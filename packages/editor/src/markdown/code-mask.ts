@@ -6,6 +6,7 @@
 export interface MarkdownFenceMatch {
   readonly char: "`" | "~";
   readonly length: number;
+  readonly bqDepth?: number | undefined;
 }
 
 export interface MarkdownProtectedRange {
@@ -171,7 +172,9 @@ export function scanMarkdownCodeStructure(
   }
 
   const openFenceAtEnd: MarkdownFenceMatch | null =
-    inFenceChar !== null ? { char: inFenceChar, length: inFenceLen } : null;
+    inFenceChar !== null
+      ? { char: inFenceChar, length: inFenceLen, bqDepth: fenceBqDepth }
+      : null;
 
   const protectedRanges: MarkdownProtectedRange[] = [];
   for (const r of fenceLineRanges) {
@@ -267,7 +270,9 @@ export function stabilizeStreamingMarkdown(markdown: string): string {
   const { openFenceAtEnd } = scanMarkdownCodeStructure(markdown);
   if (!openFenceAtEnd) return markdown;
   const suffix = markdown.endsWith("\n") ? "" : "\n";
-  return `${markdown}${suffix}${openFenceAtEnd.char.repeat(openFenceAtEnd.length)}\n`;
+  const bqDepth = openFenceAtEnd.bqDepth ?? 0;
+  const bqPrefix = bqDepth > 0 ? "> ".repeat(bqDepth) : "";
+  return `${markdown}${suffix}${bqPrefix}${openFenceAtEnd.char.repeat(openFenceAtEnd.length)}\n`;
 }
 
 function countIndentColumns(line: string): number {

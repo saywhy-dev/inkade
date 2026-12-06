@@ -38,6 +38,7 @@ export interface YjsSyncHubDeps {
   readonly persistMaxWaitMs?: number | undefined;
   readonly syncTicketTtlMs?: number | undefined;
   readonly revalidationIntervalMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
   readonly isAllowedOrigin?: ((origin: string, req: Request) => boolean) | undefined;
   readonly onUpgradeAudit?: ((event: YjsUpgradeAuditEvent) => void | Promise<void>) | undefined;
 }

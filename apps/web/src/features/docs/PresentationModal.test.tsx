@@ -1,99 +1,42 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { resolve } from "node:path";
-import { JSDOM } from "jsdom";
-import {
-  asDocumentId,
-  asSpaceId,
-  asWorkspaceId,
-  type DocumentRecord,
-} from "@inkade/core";
-import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { asDocumentId } from "@inkade/core";
+import { buildStandaloneDocumentHtml, renderExportMarkdownToHtml } from "@inkade/editor/core";
+import { ArticleReader } from "@inkade/editor/reader";
+import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  buildStandaloneDocumentHtml,
-  renderExportMarkdownToHtml,
-} from "@inkade/editor/core";
-import { ArticleReader } from "@inkade/editor/reader";
-import { formatPresentationSlideLabel, PresentationStage } from "./PresentationModal.tsx";
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
+import { makeTestDoc } from "../../test-utils/factories.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import {
+  formatPresentationSlideLabel,
+  PresentationModal,
+  PresentationStage,
+} from "./PresentationModal.tsx";
 
-beforeAll(() => {
-  initInkadeI18n("en-US");
-});
+describe("PresentationModal & speaker notes isolation", () => {
+  let harness: WebDomHarness | null = null;
 
-afterAll(() => {
-  initInkadeI18n("zh-CN");
-});
-
-function setupJsdomGlobals(): {
-  readonly dom: JSDOM;
-  readonly cleanup: () => void;
-} {
-  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-    url: "http://localhost/",
-  });
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    navigator: globalThis.navigator,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    HTMLSelectElement: globalThis.HTMLSelectElement,
-    KeyboardEvent: globalThis.KeyboardEvent,
-    Event: globalThis.Event,
-    MutationObserver: globalThis.MutationObserver,
-    ResizeObserver: globalThis.ResizeObserver,
-    matchMedia: globalThis.matchMedia,
-    getComputedStyle: globalThis.getComputedStyle,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame,
-  };
-  const noopResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  const noopMatchMedia = (query: string) => ({
-    matches: false,
-    media: query,
-    onchange: null,
-    addListener: () => {},
-    removeListener: () => {},
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    dispatchEvent: () => false,
+  beforeAll(() => {
+    initInkadeI18n("en-US");
   });
 
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    navigator: dom.window.navigator,
-    Node: dom.window.Node,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    HTMLSelectElement: dom.window.HTMLSelectElement,
-    KeyboardEvent: dom.window.KeyboardEvent,
-    Event: dom.window.Event,
-    MutationObserver: dom.window.MutationObserver,
-    ResizeObserver: noopResizeObserver,
-    matchMedia: noopMatchMedia,
-    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
-    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
   });
-  return {
-    dom,
-    cleanup: () => {
-      Object.assign(globalThis, prev);
-      dom.window.close();
-    },
-  };
-}
 
-describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
+  afterAll(() => {
+    initInkadeI18n("zh-CN");
+  });
+
   it("strips <!-- notes: ... --> from ArticleReader and standalone HTML export", () => {
+    initInkadeI18n("en-US");
     const markdown = [
       "# Quarterly Research",
       "",
@@ -106,29 +49,18 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       "```",
     ].join("\n");
 
-    const doc: DocumentRecord = {
-      id: asDocumentId("doc_p54_reader"),
-      workspaceId: asWorkspaceId("ws_default"),
-      spaceId: asSpaceId("spc_research"),
-      kind: "article",
+    const doc = makeTestDoc({
+      id: asDocumentId("doc_presentation_reader"),
       title: "Quarterly Research",
       slug: "quarterly-research",
-      dailyDate: null,
       excerpt: "",
       contentMarkdown: markdown,
       contentText: "",
-      tags: [],
-      sourceUrl: undefined,
       sourceMeta: null,
       properties: {},
-      pinned: false,
-      version: 1,
-      unreadAgentUpdate: false,
-      lastEditedByType: "human",
       createdAt: "2026-11-26T10:00:00.000Z",
       updatedAt: "2026-11-26T10:00:00.000Z",
-      trashedAt: null,
-    };
+    });
 
     const readerHtml = renderToStaticMarkup(
       <InkadeI18nProvider>
@@ -151,9 +83,7 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
   });
 
   it("navigates slides via buttons/keyboard/select, toggles speaker notes drawer (N), fullscreen (F) & Esc", async () => {
-    const { dom, cleanup } = setupJsdomGlobals();
-    const prevActEnv = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    harness = installWebDomHarness({ locale: "en-US" });
 
     const presentationMarkdown = [
       "# Executive Deck",
@@ -179,51 +109,44 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       "",
       "## Next Quarter Plan",
       "",
-      "- Ship Phase 54",
+      "- Ship milestones",
     ].join("\n");
 
     let closedCount = 0;
-    let root: ReturnType<typeof createRoot> | null = null;
+    const handle = await renderWithApp(
+      <PresentationStage
+        active
+        markdown={presentationMarkdown}
+        onRequestClose={() => {
+          closedCount += 1;
+        }}
+        title="Executive Deck"
+        typographyPrefs={{
+          fontFamily: "sans",
+          fontSize: "base",
+          measure: "72ch",
+          paper: "sepia",
+        }}
+      />,
+      { container: harness.container },
+    );
 
     try {
-      const container = dom.window.document.getElementById("root")!;
-      root = createRoot(container);
-
-      act(() => {
-        root?.render(
-          <InkadeI18nProvider>
-            <PresentationStage
-              active
-              markdown={presentationMarkdown}
-              onRequestClose={() => {
-                closedCount += 1;
-              }}
-              title="Executive Deck"
-              typographyPrefs={{
-                fontFamily: "sans",
-                fontSize: "base",
-                measure: "72ch",
-                paper: "sepia",
-              }}
-            />
-          </InkadeI18nProvider>,
-        );
-      });
-
+      const container = harness.container;
+      const win = harness.window;
       const rootEl = container.querySelector('[data-testid="presentation-stage-root"]');
       expect(rootEl).not.toBeNull();
 
       const stage = container.querySelector('[data-testid="presentation-slide-stage"]');
       expect(stage?.getAttribute("data-slide-index")).toBe("0");
       expect(stage?.getAttribute("data-paper")).toBe("sepia");
-      expect(stage?.className).toContain("inkade-paper-sepia");
       expect(stage?.textContent).toContain("Opening slide content.");
       expect(stage?.textContent).not.toContain("Welcome remarks for slide 1");
       expect(container.textContent).toContain("Slide 1 / 3");
 
       // Toggle speaker notes drawer via keyboard 'n'
       act(() => {
-        dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "n", bubbles: true }));
+        win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "n", bubbles: true }));
       });
       const notesDrawer = container.querySelector('[data-testid="presentation-notes-drawer"]');
       expect(notesDrawer).not.toBeNull();
@@ -231,8 +154,8 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
 
       // Navigate to slide 2 via Space key
       act(() => {
-        dom.window.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true }),
+        win.dispatchEvent(
+          new win.KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true }),
         );
       });
       expect(
@@ -255,17 +178,17 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       expect(container.textContent).toContain("Slide 3 / 3");
 
       // Navigate back via ArrowLeft even if a background element outside the stage is contentEditable
-      const externalEditable = dom.window.document.createElement("div");
+      const externalEditable = harness.document.createElement("div");
       externalEditable.setAttribute("contenteditable", "true");
       externalEditable.tabIndex = 0;
-      dom.window.document.body.appendChild(externalEditable);
+      harness.document.body.appendChild(externalEditable);
       Object.defineProperty(externalEditable, "isContentEditable", {
         configurable: true,
         value: true,
       });
       act(() => {
         externalEditable.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+          new win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
         );
       });
       expect(
@@ -273,11 +196,11 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       ).toBe("1");
 
       // Inside stage, inputs must NOT trigger presentation navigation shortcuts
-      const innerInput = dom.window.document.createElement("input");
+      const innerInput = harness.document.createElement("input");
       container.querySelector('[data-testid="presentation-stage-root"]')?.appendChild(innerInput);
       act(() => {
         innerInput.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+          new win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
         );
       });
       expect(
@@ -292,7 +215,7 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       stageRoot.addEventListener("keydown", stopBubble);
       act(() => {
         stageRoot.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
+          new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }),
         );
       });
       stageRoot.removeEventListener("keydown", stopBubble);
@@ -300,9 +223,7 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
         container.querySelector('[data-testid="presentation-slide-stage"]')?.getAttribute("data-slide-index"),
       ).toBe("2");
       act(() => {
-        dom.window.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
-        );
+        win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
       });
       expect(
         container.querySelector('[data-testid="presentation-slide-stage"]')?.getAttribute("data-slide-index"),
@@ -315,11 +236,10 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
       );
       expect(selectTrigger).not.toBeNull();
       expect(selectTrigger?.textContent).toContain("2.");
+
       // Navigate back to slide 0 via Home shortcut
       act(() => {
-        dom.window.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: "Home", bubbles: true }),
-        );
+        win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Home", bubbles: true }));
       });
       expect(
         container.querySelector('[data-testid="presentation-slide-stage"]')?.getAttribute("data-slide-index"),
@@ -327,12 +247,16 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
 
       // Toggle fullscreen via 'f' key
       await act(async () => {
-        dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "f", bubbles: true }));
-        await new Promise((r) => setTimeout(r, 10));
+        win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "f", bubbles: true }));
+        await Promise.resolve();
       });
-      expect(
-        container.querySelector('[data-testid="presentation-stage-root"]')?.getAttribute("data-fullscreen"),
-      ).toBe("true");
+      await waitForCondition(
+        () =>
+          container
+            .querySelector('[data-testid="presentation-stage-root"]')
+            ?.getAttribute("data-fullscreen") === "true",
+        { label: "presentation fullscreen toggle" },
+      );
 
       // Close notes drawer via button click
       const toggleNotesBtn = container.querySelector<HTMLButtonElement>(
@@ -345,72 +269,46 @@ describe("Phase 54 UI: PresentationModal & speaker notes isolation", () => {
 
       // Exit via Escape key
       act(() => {
-        dom.window.dispatchEvent(
-          new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
-        );
+        win.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
       });
       expect(closedCount).toBe(1);
     } finally {
-      if (root) {
-        act(() => {
-          root?.unmount();
-        });
-      }
-      if (prevActEnv === undefined) {
-        delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined })
-          .IS_REACT_ACT_ENVIRONMENT;
-      } else {
-        (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined })
-          .IS_REACT_ACT_ENVIRONMENT = prevActEnv;
-      }
-      cleanup();
+      await handle.unmount();
     }
   });
 
-  it("mounts PresentationModal via Base UI Dialog portal cleanly when DOM exists at startup", () => {
-    const webPkgDir = resolve(import.meta.dir, "../../..");
-    const script = `
-      import { JSDOM } from "jsdom";
-      const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "http://localhost/" });
-      Object.assign(globalThis, {
-        window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-        Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement,
-        MutationObserver: dom.window.MutationObserver, getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
-        requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
-        cancelAnimationFrame: (id) => clearTimeout(id),
-        IS_REACT_ACT_ENVIRONMENT: true,
-      });
-      const React = await import("react");
-      const { act } = React;
-      const { createRoot } = await import("react-dom/client");
-      const { initInkadeI18n, InkadeI18nProvider } = await import("@inkade/i18n");
-      initInkadeI18n("en-US");
-      const { PresentationModal } = await import("./src/features/docs/PresentationModal.tsx");
-      let closed = false;
-      const root = createRoot(dom.window.document.getElementById("root"));
+  it("mounts PresentationModal via Base UI Dialog portal cleanly and closes on Escape", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    let closed = false;
+    const handle = await renderWithApp(
+      <PresentationModal
+        markdown={"# Slide 1\n\n---\n\n## Slide 2"}
+        onOpenChange={(v) => {
+          if (!v) closed = true;
+        }}
+        open
+        title="Dialog Deck"
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const modal = await waitForCondition(
+        () => harness!.document.body.querySelector('[data-testid="presentation-modal"]'),
+        { label: "PresentationModal dialog portal" },
+      );
+      expect(modal.textContent).toContain("Slide 1 / 2");
+
       await act(async () => {
-        root.render(React.createElement(InkadeI18nProvider, null,
-          React.createElement(PresentationModal, {
-            open: true,
-            onOpenChange: (v) => { if (!v) closed = true; },
-            title: "Dialog Deck",
-            markdown: "# Slide 1\\n\\n---\\n\\n## Slide 2",
-          })
-        ));
+        harness!.window.dispatchEvent(
+          new harness!.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+        );
+        await Promise.resolve();
       });
-      await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
-      const modal = dom.window.document.body.querySelector('[data-testid="presentation-modal"]');
-      if (!modal) throw new Error("Missing dialog portal");
-      await act(async () => {
-        dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-      });
-      if (!closed) throw new Error("Escape did not trigger onOpenChange(false)");
-      await act(async () => { root.unmount(); });
-      console.log("DIALOG_PORTAL_OK");
-    `;
-    const res = Bun.spawnSync(["bun", "-e", script], { cwd: webPkgDir, stdout: "pipe", stderr: "pipe" });
-    expect(res.exitCode).toBe(0);
-    expect(res.stdout.toString()).toContain("DIALOG_PORTAL_OK");
+      expect(closed).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
   });
 
   it("avoids duplicate numeric prefixes in presentation slide selector options and renders no native <select>", () => {

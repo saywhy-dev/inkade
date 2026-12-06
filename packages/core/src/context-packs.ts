@@ -123,6 +123,16 @@ export interface RenderedContextPack {
   readonly renderedMarkdown: string;
 }
 
+function fnv1a32Hex(input: string): string {
+  const bytes = new TextEncoder().encode(input);
+  let hash = 0x811c9dc5;
+  for (const byte of bytes) {
+    hash ^= byte;
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
 export function slugifyContextPackName(name: string): string {
   const candidate = slugifyTitle(name)
     .toLowerCase()
@@ -131,7 +141,8 @@ export function slugifyContextPackName(name: string): string {
   if (candidate.length >= 2 && /^[a-z0-9]/.test(candidate)) {
     return candidate.slice(0, 80);
   }
-  return `pack-${Date.now().toString(36)}`;
+  const normalized = name.trim();
+  return `pack-${fnv1a32Hex(normalized || "untitled")}`;
 }
 
 export const CONNECT_PRESET_IDS = [

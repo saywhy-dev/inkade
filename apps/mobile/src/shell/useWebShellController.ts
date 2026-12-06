@@ -1,4 +1,3 @@
-import { parseMobileShellWebMessage } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
 import * as SystemUI from "expo-system-ui";
@@ -8,79 +7,17 @@ import type { WebView, WebViewMessageEvent } from "react-native-webview";
 import {
   createConfiguredInkadeClient,
   flushOfflineQueueNow,
-  signOutMobileSession,
+  mobileQueryClient,
 } from "../api/client.ts";
 import { triggerImpactHaptic, triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
-import { isStrictHttpUrl } from "../lib/url.ts";
 import { resolveWebFallbackViewState, type WebLoadError } from "../lib/view-models.ts";
+import { clearCredentials } from "../storage/credentials.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import { handleMobileWebShellMessage } from "./bootstrap-logic.ts";
 import { buildWebShellBootstrapScript, resolveShellRouteUrl } from "./web-shell-bridge.ts";
 
 export type WebViewInstance = WebView<object>;
-type MobileShellWebMessage = NonNullable<ReturnType<typeof parseMobileShellWebMessage>>;
-
-async function dispatchShellWebMessage(
-  msg: MobileShellWebMessage,
-  ctx: {
-    readonly hapticsEnabled: boolean;
-    readonly offlineBannerText: string;
-    readonly setWebReady: () => void;
-    readonly setWebUnreachable: (message: string) => void;
-    readonly setWebSurfaceTheme: (isDark: boolean, bg: string) => void;
-    readonly setSurfacePreference: ReturnType<typeof useMobileTheme>["setSurfacePreference"];
-    readonly setAccentPreset: ReturnType<typeof useMobileTheme>["setAccentPreset"];
-  },
-): Promise<void> {
-  switch (msg.kind) {
-    case "ready":
-      ctx.setWebReady();
-      useAppStore.getState().setIsOnline(true);
-      return;
-    case "server_unreachable":
-      ctx.setWebUnreachable(msg.message || ctx.offlineBannerText);
-      useAppStore.getState().setIsOnline(false);
-      return;
-    case "theme_sync":
-      ctx.setWebSurfaceTheme(msg.isDark, msg.backgroundColor);
-      if (msg.surface) ctx.setSurfacePreference(msg.surface);
-      if (msg.accent) ctx.setAccentPreset(msg.accent);
-      return;
-    case "open_native_capture":
-      void triggerImpactHaptic(ctx.hapticsEnabled, "light");
-      router.push({
-        pathname: "/capture",
-        params: {
-          ...(msg.target ? { target: msg.target } : {}),
-          ...(msg.text ? { text: msg.text } : {}),
-          ...(msg.url ? { url: msg.url } : {}),
-          ...(msg.title ? { title: msg.title } : {}),
-        },
-      });
-      return;
-    case "open_shell_settings":
-      void triggerSelectionHaptic(ctx.hapticsEnabled);
-      router.push("/shell");
-      return;
-    case "sign_out":
-      await signOutMobileSession();
-      return;
-    case "open_external_url":
-      if (isStrictHttpUrl(msg.url)) {
-        await Linking.openURL(msg.url).catch(() => {});
-      }
-      return;
-    case "haptic":
-      if (msg.style === "selection") {
-        void triggerSelectionHaptic(ctx.hapticsEnabled);
-      } else if (msg.style === "light") {
-        void triggerImpactHaptic(ctx.hapticsEnabled, "light");
-      } else {
-        void triggerOutcomeHaptic(ctx.hapticsEnabled, msg.style);
-      }
-      return;
-  }
-}
 
 export function useWebShellController() {
   const { t } = useInkadeTranslation();
@@ -203,18 +140,60 @@ export function useWebShellController() {
 
   const handleWebMessage = useCallback(
     async (event: WebViewMessageEvent): Promise<void> => {
-      const msg = parseMobileShellWebMessage(event.nativeEvent.data);
-      if (!msg) return;
-      await dispatchShellWebMessage(msg, {
-        hapticsEnabled,
-        offlineBannerText: t("mobile.offline.bannerOffline"),
-        setWebReady: () => setLoadState((prev) => ({ ...prev, webReady: true, webError: null })),
-        setWebUnreachable: (message) =>
-          setLoadState((prev) => ({ ...prev, webReady: false, webError: { message } })),
-        setWebSurfaceTheme,
-        setSurfacePreference,
-        setAccentPreset,
-      });
+      try {
+        await handleMobileWebShellMessage(event.nativeEvent.data, {
+          onReady: () => {
+            setLoadState((prev) => ({ ...prev, webReady: true, webError: null }));
+            useAppStore.getState().setIsOnline(true);
+          },
+          onServerUnreachable: (message) => {
+            setLoadState((prev) => ({ ...prev, webReady: false, webError: { message } }));
+            useAppStore.getState().setIsOnline(false);
+          },
+          onThemeSync: (payload) => {
+            setWebSurfaceTheme(payload.isDark, payload.backgroundColor);
+            if (payload.surface) setSurfacePreference(payload.surface);
+            if (payload.accent) setAccentPreset(payload.accent);
+          },
+          onOpenNativeCapture: (params) => {
+            void triggerImpactHaptic(hapticsEnabled, "light");
+            router.push({
+              pathname: "/capture",
+              params: {
+                ...(params.target ? { target: params.target } : {}),
+                ...(params.text ? { text: params.text } : {}),
+                ...(params.url ? { url: params.url } : {}),
+                ...(params.title ? { title: params.title } : {}),
+              },
+            });
+          },
+          onOpenShellSettings: () => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            router.push("/shell");
+          },
+          clearCredentials,
+          onSignOutComplete: () => {
+            mobileQueryClient.clear();
+            useAppStore.getState().clearConnection();
+            router.replace("/connect");
+          },
+          openExternalUrl: async (url) => {
+            await Linking.openURL(url);
+          },
+          onHaptic: (style) => {
+            if (style === "selection") {
+              void triggerSelectionHaptic(hapticsEnabled);
+            } else if (style === "light") {
+              void triggerImpactHaptic(hapticsEnabled, "light");
+            } else {
+              void triggerOutcomeHaptic(hapticsEnabled, style);
+            }
+          },
+          offlineFallbackMessage: t("mobile.offline.bannerOffline"),
+        });
+      } catch {
+        // Ignore unexpected bridge dispatch errors from untrusted WebView messages.
+      }
     },
     [hapticsEnabled, setAccentPreset, setSurfacePreference, setWebSurfaceTheme, t],
   );

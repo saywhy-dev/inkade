@@ -135,13 +135,13 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     };
   }
 
-  // Fallback for bare share intents like `/?text=...` or `inkade://?url=...`.
-  if (!host) {
+  // Handle bare share intents (`/?text=...`, `inkade://?url=...`) and explicit `inkade://share?...`.
+  if (!host || host === "share") {
     const shareText = parsed.searchParams.get("text")?.trim() || undefined;
     const shareUrl = parsed.searchParams.get("url")?.trim() || undefined;
     const shareTitle = parsed.searchParams.get("title")?.trim() || undefined;
     const rawTarget = parsed.searchParams.get("target")?.trim();
-    if (!shareText && !shareUrl) return null;
+    if (!host && !shareText && !shareUrl) return null;
     return {
       kind: "capture",
       params: {

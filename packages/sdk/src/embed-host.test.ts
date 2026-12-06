@@ -6,6 +6,7 @@ import {
   type EmbedIframeLike,
   type EmbedMessageEventLike,
 } from "./embed-host.ts";
+import { jsonResponse, makeTestEventBase, waitForCondition } from "./test-helpers.ts";
 
 function createMockHostHarness(origin = "https://inkade.example") {
   const sentMessages: Array<{ readonly message: unknown; readonly targetOrigin: string }> = [];
@@ -109,12 +110,14 @@ describe("createInkadeEmbedHost", () => {
       },
     });
 
-    await new Promise((r) => setTimeout(r, 10));
-    const responseMsg = harness.sentMessages.find(
-      (entry) => (entry.message as { requestId?: string }).requestId === "req_123",
+    const responseMsg = await waitForCondition(
+      () =>
+        harness.sentMessages.find(
+          (entry) => (entry.message as { requestId?: string }).requestId === "req_123",
+        ),
+      { label: "spawn_thread host.response" },
     );
-    expect(responseMsg).toBeDefined();
-    expect(responseMsg?.message).toEqual({
+    expect(responseMsg.message).toEqual({
       protocol: INKADE_EMBED_PROTOCOL,
       type: "host.response",
       requestId: "req_123",
@@ -189,7 +192,7 @@ describe("createInkadeEmbedHost", () => {
             : input.url;
       const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : null;
       requests.push({ url, body });
-      return Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+      return Promise.resolve(jsonResponse({ ok: true }));
     };
     const controller = createInkadeEmbedHost(null, {
       hostId: "native-shell",
@@ -278,20 +281,101 @@ describe("createInkadeEmbedHost origin hardening", () => {
     explicitController.destroy();
   });
 
-  it("registers no window message listener in SSE relay mode (iframe === null)", () => {
+  it("registers no window message listener in SSE relay mode (iframe === null) and relays hello + SSE events", async () => {
     const hostWindow: EmbedHostWindowLike = {
       addEventListener: () => {
         throw new Error("must not subscribe to window messages without an iframe");
       },
       removeEventListener: () => undefined,
     };
+    const seenRequests: Array<{ url: string; method: string; auth: string | null }> = [];
+    const receivedRoutes: string[] = [];
+    const encoder = new TextEncoder();
+
+    const matchingEvent = {
+      ...makeTestEventBase(),
+      type: "embed.shell_event",
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: "esid_top_1",
+        message: {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.route_changed",
+          payload: { path: "/docs/doc_relayed" },
+        },
+      },
+    };
+    const foreignSessionEvent = {
+      ...makeTestEventBase({ seq: 2 }),
+      type: "embed.shell_event",
+      payload: {
+        direction: "inkade_to_host",
+        embedSessionId: "esid_other",
+        message: {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.route_changed",
+          payload: { path: "/docs/doc_foreign" },
+        },
+      },
+    };
+
+    const mockFetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url =
+        typeof input === "string"
+          ? input
+          : input instanceof URL
+            ? input.toString()
+            : input.url;
+      const method = (init?.method ?? "GET").toUpperCase();
+      const auth = new Headers(init?.headers).get("authorization");
+      seenRequests.push({ url, method, auth });
+
+      if (url.endsWith("/api/v1/events")) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(
+              encoder.encode(
+                `id: 1\ndata: ${JSON.stringify(foreignSessionEvent)}\n\nid: 2\ndata: ${JSON.stringify(matchingEvent)}\n\n`,
+              ),
+            );
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+
     const controller = createInkadeEmbedHost(null, {
       hostId: "native-shell",
       hostWindow,
+      serverBaseUrl: "http://127.0.0.1:4321",
+      authToken: "tok_embed_relay",
       embedSessionId: "esid_top_1",
-      fetch: () => Promise.resolve(new Response("{}", { status: 200 })),
+      fetch: mockFetch,
+      onRouteChange: (payload) => receivedRoutes.push(payload.path),
     });
+
+    await waitForCondition(
+      () =>
+        seenRequests.some((r) => r.url.endsWith("/api/v1/embed/command") && r.method === "POST") &&
+        seenRequests.some((r) => r.url.endsWith("/api/v1/events") && r.method === "GET") &&
+        receivedRoutes.length === 1,
+      { label: "SSE relay hello + events delivery" },
+    );
     controller.destroy();
+
+    expect(
+      seenRequests.find((r) => r.url.endsWith("/api/v1/embed/command"))?.auth,
+    ).toBe("Bearer tok_embed_relay");
+    expect(
+      seenRequests.find((r) => r.url.endsWith("/api/v1/events"))?.auth,
+    ).toBe("Bearer tok_embed_relay");
+    expect(receivedRoutes).toEqual(["/docs/doc_relayed"]);
   });
 
   it("ignores forged postMessage origins and refuses unsafe open_url payloads", async () => {
@@ -323,8 +407,6 @@ describe("createInkadeEmbedHost origin hardening", () => {
         "https://evil.test",
       );
     }
-    await new Promise((r) => setTimeout(r, 10));
-    expect(opened).toEqual([]);
 
     // Same payloads from the trusted origin are dropped by the protocol schema.
     harness.emitFromIframe({
@@ -333,16 +415,176 @@ describe("createInkadeEmbedHost origin hardening", () => {
       requestId: "req_trusted_js",
       payload: { url: "javascript:alert(1)" },
     });
-    await new Promise((r) => setTimeout(r, 10));
-    expect(opened).toEqual([]);
 
+    // Follow with a valid request from the trusted origin as a deterministic causal fence.
     harness.emitFromIframe({
       protocol: INKADE_EMBED_PROTOCOL,
       type: "inkade.request.open_url",
       requestId: "req_trusted_ok",
       payload: { url: "https://inkade.app/docs" },
     });
-    await new Promise((r) => setTimeout(r, 10));
+
+    await waitForCondition(
+      () =>
+        harness.sentMessages.some(
+          (entry) => (entry.message as { requestId?: string }).requestId === "req_trusted_ok",
+        ),
+      { label: "trusted open_url response" },
+    );
+
     expect(opened).toEqual(["https://inkade.app/docs"]);
+    expect(
+      harness.sentMessages.some(
+        (entry) => (entry.message as { requestId?: string }).requestId === "req_trusted_js",
+      ),
+    ).toBe(false);
+  });
+
+  it("drops messages when event.source !== iframe.contentWindow even from the matching origin", () => {
+    const harness = createMockHostHarness("https://trusted.inkade.test");
+    const routes: string[] = [];
+
+    const controller = createInkadeEmbedHost(harness.iframe, {
+      hostId: "cursor",
+      hostWindow: harness.hostWindow,
+      onRouteChange: (payload) => routes.push(payload.path),
+    });
+
+    const impostorWindow = { postMessage: () => undefined };
+    harness.emitFromIframe(
+      {
+        protocol: INKADE_EMBED_PROTOCOL,
+        type: "inkade.route_changed",
+        payload: { path: "/spoofed" },
+      },
+      "https://trusted.inkade.test",
+      impostorWindow,
+    );
+    expect(routes).toEqual([]);
+
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.route_changed",
+      payload: { path: "/genuine" },
+    });
+    expect(routes).toEqual(["/genuine"]);
+
+    controller.destroy();
+  });
+
+  it("replies with { ok: false, error } when a request handler throws or is unconfigured", async () => {
+    const harness = createMockHostHarness("https://trusted.inkade.test");
+    const controller = createInkadeEmbedHost(harness.iframe, {
+      hostId: "cursor",
+      capabilities: ["spawn_thread", "copy_clipboard"],
+      hostWindow: harness.hostWindow,
+      onSpawnThread: () => Promise.reject(new Error("spawn quota exceeded")),
+      onCopy: () => {
+        throw new Error("clipboard locked");
+      },
+    });
+
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.request.spawn_thread",
+      requestId: "req_err_spawn",
+      payload: {
+        documentId: "doc_1",
+        documentTitle: "Spec",
+        prompt: "Review",
+        title: "Review Spec",
+      },
+    });
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.request.copy",
+      requestId: "req_err_copy",
+      payload: { text: "secret" },
+    });
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.request.open_thread",
+      requestId: "req_missing_open",
+      payload: {
+        binding: {
+          id: "bnd_1",
+          documentId: "doc_1",
+          adeKind: "cursor",
+          externalThreadId: "thr_1",
+          title: "Open Thread",
+          status: "running",
+        },
+      },
+    });
+
+    await waitForCondition(
+      () =>
+        harness.sentMessages.some(
+          (e) => (e.message as { requestId?: string }).requestId === "req_err_spawn",
+        ) &&
+        harness.sentMessages.some(
+          (e) => (e.message as { requestId?: string }).requestId === "req_err_copy",
+        ) &&
+        harness.sentMessages.some(
+          (e) => (e.message as { requestId?: string }).requestId === "req_missing_open",
+        ),
+      { label: "error host.response messages" },
+    );
+
+    const findResp = (id: string) =>
+      harness.sentMessages.find((e) => (e.message as { requestId?: string }).requestId === id)
+        ?.message;
+
+    expect(findResp("req_err_spawn")).toEqual({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "host.response",
+      requestId: "req_err_spawn",
+      payload: { ok: false, error: "spawn quota exceeded" },
+    });
+    expect(findResp("req_err_copy")).toEqual({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "host.response",
+      requestId: "req_err_copy",
+      payload: { ok: false, error: "clipboard locked" },
+    });
+    expect(findResp("req_missing_open")).toEqual({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "host.response",
+      requestId: "req_missing_open",
+      payload: { ok: false, error: "open_thread capability not configured on host" },
+    });
+
+    controller.destroy();
+  });
+
+  it("remains completely silent on outgoing commands and incoming messages after destroy()", () => {
+    const harness = createMockHostHarness("https://trusted.inkade.test");
+    const routes: string[] = [];
+    const controller = createInkadeEmbedHost(harness.iframe, {
+      hostId: "cursor",
+      hostWindow: harness.hostWindow,
+      onRouteChange: (payload) => routes.push(payload.path),
+    });
+
+    const countBeforeDestroy = harness.sentMessages.length;
+    controller.destroy();
+    // Second destroy is an idempotent no-op
+    controller.destroy();
+
+    controller.sendHello();
+    controller.navigate("/after-destroy");
+    controller.gotoAnchor({ documentId: "doc_1" });
+    controller.setTheme("dark");
+    controller.setContext({ repoName: "inkade" });
+
+    harness.emitFromIframe({
+      protocol: INKADE_EMBED_PROTOCOL,
+      type: "inkade.route_changed",
+      payload: { path: "/after-destroy" },
+    });
+
+    expect(harness.sentMessages).toHaveLength(countBeforeDestroy);
+    expect(routes).toEqual([]);
+    expect(harness.listeners.size).toBe(0);
   });
 });

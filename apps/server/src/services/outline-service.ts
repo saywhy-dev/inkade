@@ -23,7 +23,7 @@ import {
   restoreRevisionSnapshotOp,
   rolloverUncheckedNodesOp,
 } from "./outline/batch.ts";
-import { getOrCreateDailyOutlineOp } from "./outline/daily.ts";
+import { getDailyOutlineOp, getOrCreateDailyOutlineOp } from "./outline/daily.ts";
 import {
   moveNodeOp,
   softDeleteNodeOp,
@@ -55,6 +55,13 @@ export class OutlineService {
     wakeService?: WakeService,
   ) {
     this.deps = { repos, sseHub, onDocumentChanged, auditService, wakeService };
+  }
+
+  async getDailyOutline(
+    principal: Principal,
+    dailyDate: string,
+  ): Promise<DailyOutlineResult> {
+    return getDailyOutlineOp(this.deps, principal, dailyDate);
   }
 
   async getOrCreateDailyOutline(

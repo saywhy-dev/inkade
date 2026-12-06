@@ -17,8 +17,9 @@ describe("saveBlob", () => {
     }
   });
 
-  it("clicks a temporary download anchor and defers revokeObjectURL until next tick", async () => {
+  it("clicks a temporary download anchor and defers revokeObjectURL until scheduled timer callback", () => {
     const events: string[] = [];
+    const scheduledCallbacks: Array<{ fn: () => void; delay: number | undefined }> = [];
     let clickedAnchor: {
       href: string;
       download: string;
@@ -70,6 +71,10 @@ describe("saveBlob", () => {
       spyOn(URL, "revokeObjectURL").mockImplementation((url: string) => {
         events.push(`revoke:${url}`);
       }),
+      spyOn(globalThis, "setTimeout").mockImplementation(((fn: () => void, delay?: number) => {
+        scheduledCallbacks.push({ fn, delay });
+        return 1 as unknown as ReturnType<typeof setTimeout>;
+      }) as typeof setTimeout),
     );
 
     const blob = new Blob(["hello"], { type: "text/plain" });
@@ -83,8 +88,10 @@ describe("saveBlob", () => {
     expect(fakeAnchor.removed).toBe(true);
     // Must not revoke synchronously before the browser starts reading the blob URL.
     expect(events).toEqual(["create", "append", "click", "remove"]);
+    expect(scheduledCallbacks).toHaveLength(1);
+    expect(scheduledCallbacks[0]?.delay).toBe(0);
 
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    scheduledCallbacks[0]!.fn();
     expect(events).toEqual(["create", "append", "click", "remove", "revoke:blob:inkade-test-1"]);
   });
 

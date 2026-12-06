@@ -84,10 +84,11 @@ export function parseIsoToLocalCalendarDate(
   isoDate?: string | null,
   fallback: Date = new Date(),
 ): Date {
-  return (
-    (isoDate ? parseLocalIsoDate(isoDate) : null) ??
-    new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate())
-  );
+  if (!isoDate || !isValidDailyDate(isoDate)) {
+    return new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
+  }
+  const [year = 1970, month = 1, day = 1] = isoDate.split("-").map(Number);
+  return new Date(year, month - 1, day);
 }
 
 /**

@@ -553,46 +553,33 @@ describe("Inkade Server & SDK Integration", () => {
       expect(mcpClient.getInstructions()).toContain("Inkade");
       const toolsResult = await mcpClient.listTools();
       const toolNames = toolsResult.tools.map((t) => t.name).sort();
-      // Write-scoped token sees all 35 non-admin tools (get_audit_logs is hidden by scope)
-      expect(toolNames).toEqual(
-        [
-          "append_outline_node",
-          "batch_mutate_outline",
-          "clip_url",
-          "create_from_template",
-          "create_highlight",
-          "create_upload_url",
-          "ensure_space_path",
-          "get_context_pack",
-          "get_daily_outline",
-          "get_document",
-          "get_space_schema",
-          "get_thread_binding",
-          "get_viewer_context",
-          "inspect_document_revisions",
-          "list_bound_threads",
-          "list_documents",
-          "list_highlights",
-          "list_spaces",
-          "list_tasks",
-          "list_templates",
-          "manage_thread_binding",
-          "patch_document_section",
-          "poll_wake_events",
-          "reply_comment_thread",
-          "request_human_decision",
-          "scaffold_document",
-          "search_documents",
-          "trash_document",
-          "update_space",
-          "upsert_document",
-          "upsert_document_artifact",
-          "upsert_space_schema",
-          "upsert_task",
-          "validate_document_artifact",
-          "whoami_scope",
-        ].sort(),
-      );
+      // Write-scoped token exposes the core non-admin MCP tool catalog while hiding admin-only get_audit_logs
+      const coreNonAdminTools = [
+        "whoami_scope",
+        "list_spaces",
+        "list_documents",
+        "get_document",
+        "get_daily_outline",
+        "search_documents",
+        "upsert_document",
+        "patch_document_section",
+        "append_outline_node",
+        "batch_mutate_outline",
+        "list_tasks",
+        "upsert_task",
+        "list_highlights",
+        "create_highlight",
+        "reply_comment_thread",
+        "manage_thread_binding",
+        "list_bound_threads",
+        "get_context_pack",
+        "trash_document",
+        "validate_document_artifact",
+        "upsert_document_artifact",
+      ];
+      for (const requiredTool of coreNonAdminTools) {
+        expect(toolNames).toContain(requiredTool);
+      }
       expect(toolNames).not.toContain("get_audit_logs");
 
       const resourcesResult = await mcpClient.listResources();

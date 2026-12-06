@@ -76,6 +76,12 @@ export async function resolveAuthorizedEmbedSessionId(params: {
   ) {
     throw new InkadeError("FORBIDDEN", "Embed session belongs to another token");
   }
+  if (
+    principal.kind === "user" &&
+    (bound.principal.kind !== "user" || bound.principal.userId !== principal.userId)
+  ) {
+    throw new InkadeError("FORBIDDEN", "Embed session belongs to another user");
+  }
 
   await assertEmbedPrincipalActive(bound.principal, tokenRuleRepo);
   return bound.embedSessionId;

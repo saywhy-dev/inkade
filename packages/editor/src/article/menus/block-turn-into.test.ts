@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Editor, type Extensions, type JSONContent } from "@tiptap/react";
-import { JSDOM } from "jsdom";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import {
   convertArticleBlockAtPos,
@@ -17,34 +17,12 @@ function buildTestExtensions(): Extensions {
 }
 
 function withArticleDomEditor(content: JSONContent, run: (editor: Editor) => void): void {
-  const dom = new JSDOM("<!doctype html><body><div id='article-editor'></div></body>");
-  const prevGlobals = {
-    window: globalThis.window,
-    document: globalThis.document,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    DOMParser: globalThis.DOMParser,
-    MutationObserver: globalThis.MutationObserver,
-    getComputedStyle: globalThis.getComputedStyle,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame,
-  };
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    Node: dom.window.Node,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    DOMParser: dom.window.DOMParser,
-    MutationObserver: dom.window.MutationObserver,
-    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
-    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
+  const env = installEditorDomEnv({
+    html: "<!doctype html><body><div id='article-editor'></div></body>",
   });
 
   try {
-    const mount = dom.window.document.getElementById("article-editor");
+    const mount = env.document.getElementById("article-editor");
     const editor = new Editor({
       element: mount,
       extensions: buildTestExtensions(),
@@ -56,8 +34,7 @@ function withArticleDomEditor(content: JSONContent, run: (editor: Editor) => voi
       editor.destroy();
     }
   } finally {
-    Object.assign(globalThis, prevGlobals);
-    dom.window.close();
+    env.cleanup();
   }
 }
 

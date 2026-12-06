@@ -22,22 +22,52 @@ const FORBIDDEN_READER_TAGS = [
 
 const FORBIDDEN_READER_ATTRS = ["style", "srcdoc"];
 
-const URL_ATTR_NAMES = new Set(["href", "src", "xlink:href", "action"]);
+const URL_ATTR_NAMES = new Set([
+  "href",
+  "src",
+  "srcset",
+  "poster",
+  "formaction",
+  "xlink:href",
+  "action",
+]);
 
 const purifyByWindow = new WeakMap<object, DOMPurify>();
 
-function isSafeUrlAttrValue(attrName: string, rawVal: string): boolean {
-  const val = rawVal.trim().toLowerCase();
+function isSafeSingleUrlAttrValue(attrName: string, rawVal: string): boolean {
+  // Strip ASCII control characters (tabs/newlines/NUL) browsers ignore when parsing URI schemes.
+  const val = rawVal.replace(/[\u0000-\u001f\u007f]+/g, "").trim().toLowerCase();
   if (!val) return true;
-  if (val.startsWith("#") || val.startsWith("/")) return true;
+  if (val.startsWith("#")) return true;
+  // Allow root-relative paths ("/path"), but block protocol-relative URLs ("//evil.com", "/\\evil.com").
+  if (val.startsWith("/")) {
+    return !val.startsWith("//") && !val.startsWith("/\\");
+  }
   if (val.startsWith("http://") || val.startsWith("https://")) return true;
   if (
-    attrName === "src" &&
+    (attrName === "src" || attrName === "srcset") &&
     /^data:image\/(png|jpeg|jpg|gif|webp);base64,[a-z0-9+/=]+$/i.test(val)
   ) {
     return true;
   }
   return false;
+}
+
+function isSafeUrlAttrValue(attrName: string, rawVal: string): boolean {
+  if (attrName === "srcset") {
+    const trimmed = rawVal.trim();
+    if (!trimmed) return true;
+    for (const candidate of trimmed.split(",")) {
+      const entry = candidate.trim();
+      if (!entry) return false;
+      const urlPart = entry.split(/\s+/, 1)[0] ?? "";
+      if (!urlPart || !isSafeSingleUrlAttrValue("srcset", urlPart)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  return isSafeSingleUrlAttrValue(attrName, rawVal);
 }
 
 function getReaderPurifier(win: WindowLike): DOMPurify | null {

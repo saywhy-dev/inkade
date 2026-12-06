@@ -1,38 +1,23 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { asUserId, type DocumentId, type InkadeEvent } from "@inkade/core";
+import { Database } from "bun:sqlite";
+import type { DocumentId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
-import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
+import { createInkadeClient } from "@inkade/sdk";
 import type { Principal } from "./types.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  connectMcpClient,
+  expectInkadeError,
+  makeOwnerPrincipal,
+  readMcpToolText,
+  startTestServer,
+  subscribeSseUntil,
+} from "./test/harness.ts";
 
 const startPhase48Server = () =>
   startTestServer({ prefix: "inkade-wake-routing-test-" });
 
 afterEach(cleanupAllTestServers);
-
-function makeOwnerPrincipal(): Principal {
-  return {
-    kind: "user",
-    userId: asUserId("usr_local_owner"),
-    workspaceId: DEFAULT_WORKSPACE_ID,
-    scope: {
-      permission: "admin",
-      spaceIds: "*",
-      includeDescendants: true,
-      denyHardDelete: false,
-      allowGovernanceMutation: true,
-    },
-    actorType: "human",
-    actorId: asUserId("usr_local_owner"),
-  };
-}
-
-function readToolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
-  const content = result.content as Array<{ type: string; text?: string }>;
-  return content.find((c) => c.type === "text")?.text ?? "";
-}
 
 describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
   const seedPendingWake = async (
@@ -193,8 +178,8 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     expect(firstDead?.deliveryStatus).toBe("skipped");
   });
 
-  test("stays under 15ms when 1,000 pending wakes belong to trashed documents", async () => {
-    const { baseUrl, instance } = await startPhase48Server();
+  test("sweeps 1,000 dead trashed-document wakes using indexed SQLite query plan without scanning full table", async () => {
+    const { baseUrl, dbPath, instance } = await startPhase48Server();
     const ownerSdk = createInkadeClient({ baseUrl });
     const ownerPrincipal = makeOwnerPrincipal();
 
@@ -211,9 +196,11 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
       contentMarkdown: "# Perf dead",
     });
 
-    for (let i = 0; i < 1000; i += 1) {
-      await seedPendingWake(instance, deadDoc, i);
-    }
+    await instance.repos.tx.runInTx(async () => {
+      for (let i = 0; i < 1000; i += 1) {
+        await seedPendingWake(instance, deadDoc, i);
+      }
+    });
     await ownerSdk.documents.trash(deadDoc.id);
     const liveWake = await instance.services.wake.enqueueWake(ownerPrincipal, {
       documentId: liveDoc.id,
@@ -222,13 +209,33 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
       messageText: "Perf live body",
     });
 
-    const startedMs = performance.now();
-    const polled = await instance.services.wake.pollWakeEvents(ownerPrincipal, {});
-    const elapsedMs = performance.now() - startedMs;
+    // Verify the pending wake query uses an index instead of a full table scan
+    const inspectDb = new Database(dbPath, { readonly: true });
+    try {
+      const planRows = inspectDb
+        .prepare(
+          `EXPLAIN QUERY PLAN
+           SELECT id, workspace_id, delivery_status, created_at
+           FROM thread_wake_events
+           WHERE workspace_id = ? AND delivery_status = 'pending'
+           ORDER BY created_at ASC
+           LIMIT 50`,
+        )
+        .all(DEFAULT_WORKSPACE_ID) as Array<{ detail?: string }>;
+      const planText = planRows.map((row) => row.detail ?? "").join("\n");
+      expect(planText).toMatch(/SEARCH thread_wake_events USING INDEX/i);
+    } finally {
+      inspectDb.close();
+    }
 
+    const polled = await instance.services.wake.pollWakeEvents(ownerPrincipal, {});
     expect(polled.map((w) => w.id)).toEqual([liveWake.id]);
-    expect(elapsedMs).toBeLessThan(15);
-    console.log(`[SZ-09] pollWakeEvents with 1,000 dead wakes: ${elapsedMs.toFixed(2)} ms`);
+
+    const remainingActivePending = await instance.repos.wake.listPendingWakeEvents(
+      DEFAULT_WORKSPACE_ID,
+      { excludeTrashedDocuments: true, limit: 10 },
+    );
+    expect(remainingActivePending).toHaveLength(0);
   });
 });
 
@@ -321,17 +328,13 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       });
     }
 
-    let caught: unknown;
-    try {
-      await ownerSdk.threadBindings.steer(binding.id, {
+    await expectInkadeError(
+      ownerSdk.threadBindings.steer(binding.id, {
         text: "Steer #21",
         mode: "queued",
-      });
-    } catch (err) {
-      caught = err;
-    }
-    expect(caught).toBeDefined();
-    expect(caught).toMatchObject({ status: 429, code: "RATE_LIMITED" });
+      }),
+      { status: 429, code: "RATE_LIMITED" },
+    );
   });
 
   test("stores unowned wakes and transfers them once to claiming session or first agent document write", async () => {
@@ -445,19 +448,16 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       },
     });
 
-    const mcpClient = new Client({ name: "agent-write-claimer", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: {
-        headers: {
-          authorization: `Bearer ${agentToken.rawToken}`,
-          "x-inkade-host": "cursor",
-          "x-inkade-session-id": "cursor_writer_1",
-        },
+    const mcpConn = await connectMcpClient(baseUrl, {
+      name: "agent-write-claimer",
+      token: agentToken.rawToken,
+      headers: {
+        "x-inkade-host": "cursor",
+        "x-inkade-session-id": "cursor_writer_1",
       },
     });
-    await mcpClient.connect(transport);
     try {
-      const updateRes = await mcpClient.callTool({
+      const updateRes = await mcpConn.client.callTool({
         name: "upsert_document",
         arguments: {
           documentId: docB.id,
@@ -465,7 +465,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
         },
       });
       expect(updateRes.isError).toBeFalsy();
-      const parsed = JSON.parse(readToolText(updateRes)) as {
+      const parsed = JSON.parse(readMcpToolText(updateRes)) as {
         document: { id: string };
         _inkadeWakeMessages?: readonly { formattedPromptText: string }[];
       };
@@ -475,7 +475,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
         "[Unowned Request Transfer]",
       );
     } finally {
-      await transport.close();
+      await mcpConn.close();
     }
   });
 
@@ -537,11 +537,10 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     });
     const researchSdk = createInkadeClient({ baseUrl, token: researchOnlyToken.rawToken });
 
-    const receivedEvents: InkadeEvent[] = [];
-    const sub = subscribeInkadeEvents(
-      { baseUrl, token: researchOnlyToken.rawToken },
-      { onEvent: (evt) => receivedEvents.push(evt) },
-    );
+    const sse = await subscribeSseUntil({
+      baseUrl,
+      token: researchOnlyToken.rawToken,
+    });
 
     try {
       // Steer inbox (forbidden to researchSdk) and research (allowed to researchSdk)
@@ -550,7 +549,7 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
         timeoutMs: 3000,
       });
 
-      await new Promise((r) => setTimeout(r, 80));
+      // The inbox steer completes an HTTP round-trip while waitPromise is waiting on the server
       await ownerSdk.threadBindings.steer(inboxBinding.id, {
         text: "Secret inbox steering",
         mode: "queued",
@@ -572,13 +571,10 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       });
       expect(inboxPending).toHaveLength(1);
 
-      let forbiddenErr: unknown;
-      try {
-        await researchSdk.threadBindings.ackWakeEvent(inboxPending[0]!.id);
-      } catch (err) {
-        forbiddenErr = err;
-      }
-      expect(forbiddenErr).toMatchObject({ status: 403, code: "FORBIDDEN" });
+      await expectInkadeError(researchSdk.threadBindings.ackWakeEvent(inboxPending[0]!.id), {
+        status: 403,
+        code: "FORBIDDEN",
+      });
 
       // ACK research wake
       const acked = await researchSdk.threadBindings.ackWakeEvent(waited[0]!.id, {
@@ -587,28 +583,34 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
       expect(acked.deliveryStatus).toBe("acked");
       expect(acked.ackedAt).not.toBeNull();
 
-      await new Promise((r) => setTimeout(r, 80));
-      const wakeEvents = receivedEvents.filter(
+      // Wait deterministically for the final wake.acked event (flushes all prior wake events on wire)
+      await sse.waitForEvent(
+        (e) => e.type === "wake.acked" && e.documentId === researchDoc.id,
+        "wake.acked",
+      );
+      const wakeEvents = sse.events.filter(
         (e) => e.type === "wake.enqueued" || e.type === "wake.acked",
       );
       expect(wakeEvents.some((e) => e.documentId === researchDoc.id)).toBe(true);
       expect(wakeEvents.some((e) => e.documentId === inboxDoc.id)).toBe(false);
 
-      // AbortSignal cancels wait cleanly
+      // AbortSignal cancels wait cleanly with AbortError
       const abortController = new AbortController();
-      setTimeout(() => abortController.abort(), 50);
-      let aborted = false;
+      const abortPromise = researchSdk.threadBindings.waitWakeEvents(
+        { externalThreadId: "codex_live_1", timeoutMs: 5000 },
+        { signal: abortController.signal },
+      );
+      abortController.abort();
+      let abortErr: unknown = null;
       try {
-        await researchSdk.threadBindings.waitWakeEvents(
-          { externalThreadId: "codex_live_1", timeoutMs: 5000 },
-          { signal: abortController.signal },
-        );
-      } catch {
-        aborted = true;
+        await abortPromise;
+      } catch (err) {
+        abortErr = err;
       }
-      expect(aborted).toBe(true);
+      expect(abortErr).toBeInstanceOf(Error);
+      expect((abortErr as Error).name).toBe("AbortError");
     } finally {
-      sub.unsubscribe();
+      sse.close();
     }
   });
 
@@ -631,21 +633,16 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
     });
 
     // Plain MCP client without session headers is completely unaffected
-    const plainMcp = new Client({ name: "plain-mcp", version: "1.0.0" });
-    const plainTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
-    await plainMcp.connect(plainTransport);
-
-    // Session-aware MCP client with X-Inkade-Session-Id
-    const bridgeMcp = new Client({ name: "bridge-mcp", version: "1.0.0" });
-    const bridgeTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: {
+    const [plainConn, bridgeConn] = await Promise.all([
+      connectMcpClient(baseUrl, { name: "plain-mcp" }),
+      connectMcpClient(baseUrl, {
+        name: "bridge-mcp",
         headers: {
           "x-inkade-host": "claude-code",
           "x-inkade-session-id": "cc_piggy_1",
         },
-      },
-    });
-    await bridgeMcp.connect(bridgeTransport);
+      }),
+    ]);
 
     try {
       await ownerSdk.threadBindings.steer(binding.id, {
@@ -653,18 +650,18 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
         mode: "queued",
       });
 
-      const plainGet = await plainMcp.callTool({
+      const plainGet = await plainConn.client.callTool({
         name: "get_document",
         arguments: { documentId: doc.id },
       });
-      const plainJson = JSON.parse(readToolText(plainGet)) as Record<string, unknown>;
+      const plainJson = JSON.parse(readMcpToolText(plainGet)) as Record<string, unknown>;
       expect(plainJson._inkadeWakeMessages).toBeUndefined();
 
-      const bridgeGet = await bridgeMcp.callTool({
+      const bridgeGet = await bridgeConn.client.callTool({
         name: "get_document",
         arguments: { documentId: doc.id },
       });
-      const bridgeJson = JSON.parse(readToolText(bridgeGet)) as {
+      const bridgeJson = JSON.parse(readMcpToolText(bridgeGet)) as {
         document: { id: string };
         _inkadeWakeMessages?: readonly { formattedPromptText: string }[];
       };
@@ -679,18 +676,17 @@ describe("Phase 48 — Wake routing bus, bridge sessions, and MCP piggyback", ()
         text: "Steer via poll_wake_events",
         mode: "interrupt",
       });
-      const polledTool = await bridgeMcp.callTool({
+      const polledTool = await bridgeConn.client.callTool({
         name: "poll_wake_events",
         arguments: {},
       });
-      const polledJson = JSON.parse(readToolText(polledTool)) as {
+      const polledJson = JSON.parse(readMcpToolText(polledTool)) as {
         wakes: readonly { formattedPromptText: string }[];
       };
       expect(polledJson.wakes).toHaveLength(1);
       expect(polledJson.wakes[0]?.formattedPromptText).toContain("Steer via poll_wake_events");
     } finally {
-      await plainTransport.close();
-      await bridgeTransport.close();
+      await Promise.all([plainConn.close(), bridgeConn.close()]);
     }
   });
 });

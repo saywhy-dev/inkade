@@ -317,7 +317,8 @@ function buildMetadataSuffix(fields: {
       fields.durationMin > 0 &&
       fields.scheduledStartMin + fields.durationMin <= MINUTES_PER_DAY
     ) {
-      const endHm = formatScheduledStartMin(fields.scheduledStartMin + fields.durationMin);
+      const endTotal = fields.scheduledStartMin + fields.durationMin;
+      const endHm = endTotal === 1440 ? "24:00" : formatScheduledStartMin(endTotal);
       tokens.push(`⏰${startHm}-${endHm}`);
     } else {
       tokens.push(`⏰${startHm}`);

@@ -1,34 +1,27 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { asWorkspaceId, INKADE_TOOL_DEFINITIONS, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
+import { createInkadeClient } from "@inkade/sdk";
 import { REGISTERED_MCP_TOOL_NAMES } from "./mcp/server.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  connectMcpClient,
+  readMcpToolText,
+  startTestServer,
+  subscribeSseUntil,
+} from "./test/harness.ts";
 
 const startPhase2Server = () =>
   startTestServer({ prefix: "inkade-mcp-realtime-test-" });
-
-async function connectMcp(baseUrl: string, token?: string): Promise<Client> {
-  const client = new Client({ name: "phase2-test-client", version: "1.0.0" });
-  const transport = token
-    ? new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-        requestInit: { headers: { authorization: `Bearer ${token}` } },
-      })
-    : new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
-  await client.connect(transport);
-  return client;
-}
 
 afterEach(cleanupAllTestServers);
 
 describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
   test("aligns INKADE_TOOL_DEFINITIONS 1:1 with REGISTERED_MCP_TOOL_NAMES and live MCP listTools", async () => {
     const { baseUrl } = await startPhase2Server();
-    const mcp = await connectMcp(baseUrl);
+    const mcpConn = await connectMcpClient(baseUrl, { name: "phase2-test-client" });
     try {
-      const listed = await mcp.listTools();
+      const listed = await mcpConn.client.listTools();
       const serverToolNames = listed.tools.map((t) => t.name).sort();
       const catalogMcpNames = INKADE_TOOL_DEFINITIONS.map((t) => t.mcpName).sort();
       const registeredConst = [...REGISTERED_MCP_TOOL_NAMES].sort();
@@ -42,7 +35,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         expect(listedTool?.annotations).toMatchObject(catalogTool.annotations);
       }
     } finally {
-      await mcp.close();
+      await mcpConn.close();
     }
   });
 
@@ -76,60 +69,58 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
       },
     });
 
-    const adminEvents: InkadeEvent[] = [];
-    const restrictedEvents: InkadeEvent[] = [];
+    const [adminSse, restrictedSse, mcpConn] = await Promise.all([
+      subscribeSseUntil({ baseUrl }),
+      subscribeSseUntil({ baseUrl, token: restrictedToken.rawToken }),
+      connectMcpClient(baseUrl, { name: "phase2-test-client", token: researchToken.rawToken }),
+    ]);
 
-    const adminSub = subscribeInkadeEvents(
-      { baseUrl },
-      { onEvent: (evt) => adminEvents.push(evt) },
-    );
-    const restrictedSub = subscribeInkadeEvents(
-      { baseUrl, token: restrictedToken.rawToken },
-      { onEvent: (evt) => restrictedEvents.push(evt) },
-    );
-
-    const mcp = await connectMcp(baseUrl, researchToken.rawToken);
     try {
-      await new Promise((r) => setTimeout(r, 80));
-
-      const res = await mcp.callTool({
+      const res = await mcpConn.client.callTool({
         name: "get_document",
         arguments: { documentId: researchDoc.id },
       });
       expect(res.isError).toBeFalsy();
 
-      await new Promise((r) => setTimeout(r, 80));
+      const started = (await adminSse.waitForEvent(
+        (e) => e.type === "agent.tool.started",
+        "agent.tool.started",
+      )) as InkadeEvent<"agent.tool.started">;
+      const finished = (await adminSse.waitForEvent(
+        (e) => e.type === "agent.tool.finished",
+        "agent.tool.finished",
+      )) as InkadeEvent<"agent.tool.finished">;
 
-      const adminToolEvents = adminEvents.filter((e) => e.type.startsWith("agent.tool."));
-      expect(adminToolEvents.some((e) => e.type === "agent.tool.started")).toBe(true);
-      expect(adminToolEvents.some((e) => e.type === "agent.tool.finished")).toBe(true);
-
-      const started = adminToolEvents.find((e) => e.type === "agent.tool.started");
-      if (!started) {
-        throw new Error("Expected agent.tool.started event");
-      }
       expect(started.payload.toolName).toBe("get_document");
       expect(started.payload.tokenName).toBe("Research Agent");
       expect(started.payload.transport).toBe("mcp");
       expect(started.payload.mutating).toBe(false);
 
-      const finished = adminToolEvents.find((e) => e.type === "agent.tool.finished");
-      if (!finished) {
-        throw new Error("Expected agent.tool.finished event");
-      }
       expect(finished.payload.invocationId).toBe(started.payload.invocationId);
       expect(finished.payload.status).toBe("ok");
 
+      // Emit a canary sentinel event in Daily space to flush restrictedSse without sleeping
+      const canaryDoc = await adminClient.documents.create({
+        spaceId: DEFAULT_SPACE_IDS.daily,
+        kind: "article",
+        title: "Daily Canary Sentinel",
+        contentMarkdown: "flush",
+      });
+      await restrictedSse.waitForEvent(
+        (e) => e.type === "entity.changed" && e.documentId === canaryDoc.id,
+        "daily canary sentinel",
+      );
+
       // Restricted Daily token must NOT see Research Space agent.tool.* activity!
-      expect(restrictedEvents.some((e) => e.type.startsWith("agent.tool."))).toBe(false);
+      expect(restrictedSse.events.some((e) => e.type.startsWith("agent.tool."))).toBe(false);
 
       // Transient events must NOT enter SSE replay ring buffer!
       const replay = instance.sseHub.getEventsSince(0, asWorkspaceId("ws_default"));
       expect(replay.some((e) => e.type.startsWith("agent.tool."))).toBe(false);
     } finally {
-      await mcp.close();
-      adminSub.unsubscribe();
-      restrictedSub.unsubscribe();
+      await mcpConn.close();
+      adminSse.close();
+      restrictedSse.close();
     }
   });
 
@@ -158,9 +149,9 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
       mode: "interrupt",
     });
 
-    const mcp = await connectMcp(baseUrl);
+    const mcpConn = await connectMcpClient(baseUrl, { name: "phase2-test-client" });
     try {
-      const claimRes = await mcp.callTool({
+      const claimRes = await mcpConn.client.callTool({
         name: "manage_thread_binding",
         arguments: {
           action: "claim",
@@ -171,13 +162,13 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         },
       });
       expect(claimRes.isError).toBeFalsy();
-      const claimParsed = JSON.parse(
-        (claimRes.content as Array<{ text: string }>)[0]!.text,
-      ) as { binding: { adeKind: string; externalThreadId: string } };
+      const claimParsed = JSON.parse(readMcpToolText(claimRes)) as {
+        binding: { adeKind: string; externalThreadId: string };
+      };
       expect(claimParsed.binding.adeKind).toBe("cursor");
       expect(claimParsed.binding.externalThreadId).toBe("cur_thread_42");
 
-      const getRes = await mcp.callTool({
+      const getRes = await mcpConn.client.callTool({
         name: "get_thread_binding",
         arguments: {
           bindingId: pending.id,
@@ -185,13 +176,13 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         },
       });
       expect(getRes.isError).toBeFalsy();
-      const getParsed = JSON.parse(
-        (getRes.content as Array<{ text: string }>)[0]!.text,
-      ) as { binding: { steeringQueue?: Array<{ deliveredAt: string | null }> } };
+      const getParsed = JSON.parse(readMcpToolText(getRes)) as {
+        binding: { steeringQueue?: Array<{ deliveredAt: string | null }> };
+      };
       expect(getParsed.binding.steeringQueue?.length).toBe(1);
       expect(getParsed.binding.steeringQueue?.[0]?.deliveredAt).not.toBeNull();
     } finally {
-      await mcp.close();
+      await mcpConn.close();
     }
   });
 
@@ -218,8 +209,18 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
       },
     });
 
-    const writeMcp = await connectMcp(baseUrl, researchWriteToken.rawToken);
-    const readMcp = await connectMcp(baseUrl, researchReadToken.rawToken);
+    const [writeMcpConn, readMcpConn] = await Promise.all([
+      connectMcpClient(baseUrl, {
+        name: "phase2-write-client",
+        token: researchWriteToken.rawToken,
+      }),
+      connectMcpClient(baseUrl, {
+        name: "phase2-read-client",
+        token: researchReadToken.rawToken,
+      }),
+    ]);
+    const writeMcp = writeMcpConn.client;
+    const readMcp = readMcpConn.client;
     try {
       // Scoped token without '*' cannot create a top-level Space
       const rootDenied = await writeMcp.callTool({
@@ -227,7 +228,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         arguments: { parentId: null, path: ["Unauthorized Root"] },
       });
       expect(rootDenied.isError).toBe(true);
-      expect((rootDenied.content as Array<{ text: string }>)[0]!.text).toContain("FORBIDDEN");
+      expect(readMcpToolText(rootDenied)).toContain("FORBIDDEN");
 
       // Read-only token cannot create a nested Space under an authorized parent (hidden by scope + defense-in-depth)
       const readDenied = await readMcp.callTool({
@@ -235,7 +236,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         arguments: { parentId: DEFAULT_SPACE_IDS.research, path: ["Read Only Denied"] },
       });
       expect(readDenied.isError).toBe(true);
-      expect((readDenied.content as Array<{ text: string }>)[0]!.text).toContain("FORBIDDEN");
+      expect(readMcpToolText(readDenied)).toContain("FORBIDDEN");
 
       // Scoped write token can create a nested Space under its authorized parent
       const createRes = await writeMcp.callTool({
@@ -251,9 +252,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         },
       });
       expect(createRes.isError).toBeFalsy();
-      const created = JSON.parse(
-        (createRes.content as Array<{ text: string }>)[0]!.text,
-      ) as {
+      const created = JSON.parse(readMcpToolText(createRes)) as {
         leafSpace: {
           id: string;
           parentId: string | null;
@@ -293,9 +292,9 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         },
       });
       expect(updateRes.isError).toBeFalsy();
-      const updated = JSON.parse(
-        (updateRes.content as Array<{ text: string }>)[0]!.text,
-      ) as { space: { name: string; sortOrder: number; color: string } };
+      const updated = JSON.parse(readMcpToolText(updateRes)) as {
+        space: { name: string; sortOrder: number; color: string };
+      };
       expect(updated.space.name).toBe("01-主线决策与天梯看板");
       expect(updated.space.sortOrder).toBe(5);
       expect(updated.space.color).toBe("blue");
@@ -309,7 +308,7 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         },
       });
       expect(promoteDenied.isError).toBe(true);
-      expect((promoteDenied.content as Array<{ text: string }>)[0]!.text).toContain("FORBIDDEN");
+      expect(readMcpToolText(promoteDenied)).toContain("FORBIDDEN");
 
       // Self-parenting cycle is rejected cleanly with INVALID_PARENT_CYCLE
       const cycleRes = await writeMcp.callTool({
@@ -320,11 +319,9 @@ describe("Phase 2 MCP realtime SSE, claim/get tools, and tool catalog", () => {
         },
       });
       expect(cycleRes.isError).toBe(true);
-      expect((cycleRes.content as Array<{ text: string }>)[0]!.text).toContain(
-        "INVALID_PARENT_CYCLE",
-      );
+      expect(readMcpToolText(cycleRes)).toContain("INVALID_PARENT_CYCLE");
     } finally {
-      await Promise.all([writeMcp.close(), readMcp.close()]);
+      await Promise.all([writeMcpConn.close(), readMcpConn.close()]);
     }
   });
 });

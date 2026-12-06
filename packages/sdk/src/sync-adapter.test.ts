@@ -1,14 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import * as Y from "yjs";
-import {
-  asDocumentId,
-  asSpaceId,
-  asWorkspaceId,
-  type DocumentRecord,
-} from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import { InkadeClient } from "./client.ts";
-import { InkadeApiError } from "./errors.ts";
-import { MemoryOfflineCacheBackend, type OfflineMutationConflict } from "./offline.ts";
+import { MemoryOfflineCacheBackend } from "./offline.ts";
 import {
   InkadeOfflineSyncAdapter,
   YJS_SYNC_MSG_STEP_1,
@@ -16,197 +10,71 @@ import {
   YJS_SYNC_MSG_UPDATE,
   YjsDocumentSyncClient,
 } from "./sync.ts";
-
-function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
-  const now = "2026-11-24T00:00:00.000Z";
-  return {
-    id: asDocumentId("doc_test_1"),
-    workspaceId: asWorkspaceId("ws_default"),
-    spaceId: asSpaceId("spc_research"),
-    kind: "article",
-    title: "Local First Architecture",
-    slug: "local-first-architecture",
-    dailyDate: null,
-    contentMarkdown: "# Local First",
-    contentText: "Local First",
-    excerpt: "Local First",
-    tags: ["local-first"],
-    version: 1,
-    pinned: false,
-    unreadAgentUpdate: false,
-    lastEditedByType: "human",
-    trashedAt: null,
-    createdAt: now,
-    updatedAt: now,
-    ...overrides,
-  };
-}
+import { apiErrorResponse, jsonResponse, makeTestDocument, waitForCondition } from "./test-helpers.ts";
 
 describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
-  test("Offline cache stores documents and replays queued creates/updates with 409 conflict handling", async () => {
+  test("InkadeOfflineSyncAdapter caches documents, applies optimistic updates, and delegates flush to offline queue", async () => {
     const adapter = new InkadeOfflineSyncAdapter(new MemoryOfflineCacheBackend());
     await adapter.connect(asWorkspaceId("ws_default"));
     expect(adapter.kind).toBe("yjs-indexeddb");
     expect(adapter.connectedWorkspaceId).toBe(asWorkspaceId("ws_default"));
 
-    const doc1 = makeDoc({ id: asDocumentId("doc_1"), title: "Doc 1", version: 2 });
-    const doc2 = makeDoc({ id: asDocumentId("doc_2"), title: "Doc 2", version: 1 });
+    const doc1 = makeTestDocument({
+      id: asDocumentId("doc_1"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "article",
+      title: "Doc 1",
+      version: 1,
+    });
+    const doc2 = makeTestDocument({
+      id: asDocumentId("doc_2"),
+      spaceId: asSpaceId("spc_inbox"),
+      kind: "article",
+      title: "Doc 2",
+      version: 1,
+    });
     await adapter.cacheDocuments([doc1, doc2]);
-    expect((await adapter.listCachedDocuments({ spaceId: asSpaceId("spc_research") })).length).toBe(2);
+    expect(
+      (await adapter.listCachedDocuments({ spaceId: asSpaceId("spc_research") })).map((d) => d.id),
+    ).toEqual([asDocumentId("doc_1")]);
 
-    // Enqueue: (1) update doc1 with stale version (will 409), (2) create new doc, (3) update doc2
     await adapter.enqueueMutation({
       kind: "update_document",
       workspaceId: asWorkspaceId("ws_default"),
       documentId: asDocumentId("doc_1"),
-      input: { contentMarkdown: "Offline stale edit", expectedVersion: 1 },
+      input: { contentMarkdown: "Updated offline", expectedVersion: 1 },
     });
-    // Optimistic cache update applied immediately
     expect((await adapter.getCachedDocument(asDocumentId("doc_1")))?.contentMarkdown).toBe(
-      "Offline stale edit",
+      "Updated offline",
     );
-
-    await adapter.enqueueMutation({
-      kind: "create_document",
-      workspaceId: asWorkspaceId("ws_default"),
-      clientTempId: "tmp_new",
-      input: {
-        spaceId: asSpaceId("spc_research"),
-        kind: "article",
-        title: "Offline Created Note",
-        contentMarkdown: "Created while offline",
-        tags: ["offline"],
-      },
-    });
-    await adapter.enqueueMutation({
-      kind: "update_document",
-      workspaceId: asWorkspaceId("ws_default"),
-      documentId: asDocumentId("doc_2"),
-      input: { contentMarkdown: "Updated doc 2 offline", expectedVersion: 1 },
-    });
-
-    expect((await adapter.listQueuedMutations()).length).toBe(3);
-
-    const serverDoc1Latest = makeDoc({
-      id: asDocumentId("doc_1"),
-      title: "Doc 1",
-      contentMarkdown: "Server newer edit",
-      version: 3,
-    });
+    expect(await adapter.listQueuedMutations()).toHaveLength(1);
 
     const fakeFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = (init?.method ?? "GET").toUpperCase();
-
       if (url.endsWith("/api/v1/documents/doc_1") && method === "PATCH") {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              error: {
-                code: "VERSION_CONFLICT",
-                message: "Version mismatch",
-                details: { expectedVersion: 1, actualVersion: 3 },
-              },
+          jsonResponse({
+            document: makeTestDocument({
+              ...doc1,
+              contentMarkdown: "Updated offline",
+              version: 2,
             }),
-            { status: 409, headers: { "content-type": "application/json" } },
-          ),
-        );
-      }
-
-      if (url.endsWith("/api/v1/documents/doc_1") && method === "GET") {
-        return Promise.resolve(
-          new Response(JSON.stringify({ document: serverDoc1Latest }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
           }),
         );
       }
-
-      if (url.endsWith("/api/v1/documents") && method === "POST") {
-        const created = makeDoc({
-          id: asDocumentId("doc_created_server"),
-          title: "Offline Created Note",
-          contentMarkdown: "Created while offline",
-          tags: ["offline"],
-        });
-        return Promise.resolve(
-          new Response(JSON.stringify({ document: created }), {
-            status: 201,
-            headers: { "content-type": "application/json" },
-          }),
-        );
-      }
-
-      if (url.endsWith("/api/v1/documents/doc_2") && method === "PATCH") {
-        const updated = makeDoc({
-          id: asDocumentId("doc_2"),
-          title: "Doc 2",
-          contentMarkdown: "Updated doc 2 offline",
-          version: 2,
-        });
-        return Promise.resolve(
-          new Response(JSON.stringify({ document: updated }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
-      }
-
       return Promise.resolve(new Response("Not Found", { status: 404 }));
     }) as typeof fetch;
 
     const client = new InkadeClient({ baseUrl: "http://127.0.0.1:9999", fetch: fakeFetch });
-    const observedConflicts: OfflineMutationConflict[] = [];
-    const flushResult = await adapter.flushOfflineQueue(client, {
-      onConflict: (c) => observedConflicts.push(c),
-    });
-
-    expect(flushResult.conflicts).toHaveLength(1);
-    expect(observedConflicts).toHaveLength(1);
-    expect(flushResult.conflicts[0]?.status).toBe(409);
-    expect(flushResult.conflicts[0]?.serverDocument?.version).toBe(3);
-    expect(flushResult.applied).toHaveLength(2);
+    const flushResult = await adapter.flushOfflineQueue(client);
+    expect(flushResult.applied).toHaveLength(1);
     expect(flushResult.remaining).toBe(0);
-
-    // Cache should now hold serverDoc1Latest and newly created doc
-    expect((await adapter.getCachedDocument(asDocumentId("doc_1")))?.version).toBe(3);
-    expect((await adapter.getCachedDocument(asDocumentId("doc_created_server")))?.title).toBe(
-      "Offline Created Note",
-    );
-    expect((await adapter.getCachedDocument(asDocumentId("doc_2")))?.version).toBe(2);
+    expect((await adapter.getCachedDocument(asDocumentId("doc_1")))?.version).toBe(2);
 
     await adapter.disconnect();
     expect(adapter.connectedWorkspaceId).toBeNull();
-  });
-
-  test("Retryable 5xx error stops offline queue flush and increments attempts", async () => {
-    const adapter = new InkadeOfflineSyncAdapter(new MemoryOfflineCacheBackend());
-    await adapter.enqueueMutation({
-      kind: "update_document",
-      workspaceId: asWorkspaceId("ws_default"),
-      documentId: asDocumentId("doc_1"),
-      input: { title: "Retry me" },
-    });
-
-    const failingClient = new InkadeClient({
-      baseUrl: "http://127.0.0.1:9999",
-      fetch: () =>
-        Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "INTERNAL_ERROR", message: "Busy" } }), {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          }),
-        ),
-    });
-
-    const res = await adapter.flushOfflineQueue(failingClient);
-    expect(res.applied).toHaveLength(0);
-    expect(res.failed).toHaveLength(1);
-    expect(res.failed[0]?.retryable).toBe(true);
-    expect(res.remaining).toBe(1);
-    const queued = await adapter.listQueuedMutations();
-    expect(queued[0]?.attempts).toBe(1);
-    expect(InkadeApiError).toBeDefined();
   });
 
   test("Two YjsDocumentSyncClient docs merge offline concurrent edits over paired WebSocket transport", async () => {
@@ -218,7 +86,9 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
       encoding.writeVarUint8Array(enc, payload);
       return encoding.toUint8Array(enc);
     };
-    const decodeVarUint8Frame = (bytes: Uint8Array): { msgType: number; payload: Uint8Array } | null => {
+    const decodeVarUint8Frame = (
+      bytes: Uint8Array,
+    ): { msgType: number; payload: Uint8Array } | null => {
       try {
         const dec = decoding.createDecoder(bytes);
         return {
@@ -239,16 +109,17 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     let ticketSeq = 0;
 
     const mockTicketFetch: typeof fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       ticketRequests.push(`${init?.method ?? "GET"} ${url}`);
       ticketSeq++;
       return Promise.resolve(
-        new Response(
-          JSON.stringify({
+        jsonResponse(
+          {
             ticket: `ytk_mock_${ticketSeq}`,
-            expiresAt: new Date(Date.now() + 30_000).toISOString(),
-          }),
-          { status: 201, headers: { "content-type": "application/json" } },
+            expiresAt: "2026-12-01T00:00:30.000Z",
+          },
+          201,
         ),
       );
     }) as typeof fetch;
@@ -335,7 +206,15 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
 
     await clientA.connect();
     await clientB.connect();
-    await Bun.sleep(30);
+    await waitForCondition(
+      () =>
+        clientA.getStatus() === "connected" &&
+        clientB.getStatus() === "connected" &&
+        docA.getText("markdown").toJSON() === docB.getText("markdown").toJSON() &&
+        docA.getText("markdown").toJSON().includes("Alpha") &&
+        docA.getText("markdown").toJSON().includes("Beta"),
+      { label: "initial Yjs handshake convergence" },
+    );
 
     expect(ticketRequests).toEqual([
       "POST http://127.0.0.1:9999/api/v1/sync/doc_crdt_1/ticket",
@@ -348,7 +227,12 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
 
     // Concurrent online edit after both joined
     docA.getText("markdown").insert(docA.getText("markdown").length, "Gamma");
-    await Bun.sleep(30);
+    await waitForCondition(
+      () =>
+        docB.getText("markdown").toJSON() === docA.getText("markdown").toJSON() &&
+        docB.getText("markdown").toJSON().includes("Gamma"),
+      { label: "online Yjs update relay" },
+    );
 
     const textA = docA.getText("markdown").toJSON();
     const textB = docB.getText("markdown").toJSON();
@@ -363,34 +247,234 @@ describe("packages/sdk SyncAdapter & YjsDocumentSyncClient", () => {
     expect(clientA.getStatus()).toBe("disconnected");
   });
 
-  test("InkadeOfflineSyncAdapter.flushOfflineQueue forwards full FlushOfflineQueueOptions including maxRetryAttempts and onDeadLetter", async () => {
+  test("InkadeOfflineSyncAdapter preserves strict same-ms FIFO order and forwards full FlushOfflineQueueOptions", async () => {
     const adapter = new InkadeOfflineSyncAdapter(new MemoryOfflineCacheBackend());
-    await adapter.enqueueMutation({
-      kind: "daily_append",
-      workspaceId: asWorkspaceId("ws_default"),
-      date: "2026-12-06",
-      input: { contentMarkdown: "Retry capped item" },
-    });
+    const originalNow = Date.now;
+    Date.now = () => 1_760_000_000_000;
+    try {
+      for (let i = 1; i <= 12; i++) {
+        await adapter.enqueueMutation({
+          kind: "daily_append",
+          workspaceId: asWorkspaceId("ws_default"),
+          date: "2026-12-01",
+          input: { contentMarkdown: `Entry ${i}` },
+        });
+      }
+    } finally {
+      Date.now = originalNow;
+    }
 
+    const queued = await adapter.listQueuedMutations();
+    expect(queued).toHaveLength(12);
+    expect(queued.map((m) => (m.kind === "daily_append" ? m.input.contentMarkdown : ""))).toEqual(
+      Array.from({ length: 12 }, (_, idx) => `Entry ${idx + 1}`),
+    );
+    // Lexicographical ID order also keeps 000002 before 000010
+    expect(queued[1]!.id < queued[9]!.id).toBe(true);
+
+    const deadLetters: string[] = [];
+    const evicted: string[] = [];
     const client = new InkadeClient({
-      baseUrl: "http://127.0.0.1:3456///",
-      fetch: () =>
-        Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "SERVER_ERROR", message: "boom" } }), {
-            status: 503,
-            headers: { "content-type": "application/json" },
-          }),
-        ),
+      baseUrl: "http://127.0.0.1:9999",
+      fetch: () => Promise.resolve(apiErrorResponse(400, "BAD_REQUEST", "Invalid daily entry")),
     });
 
-    const deadIds: string[] = [];
-    const res = await adapter.flushOfflineQueue(client, {
-      maxRetryAttempts: 1,
+    const result = await adapter.flushOfflineQueue(client, {
       respectBackoff: false,
-      onDeadLetter: (m) => deadIds.push(m.id),
+      maxRetryAttempts: 2,
+      maxDeadLetterItems: 3,
+      onDeadLetter: (m) => deadLetters.push(m.id),
+      onDeadLetterEvicted: (m) => evicted.push(m.id),
     });
-    expect(deadIds).toHaveLength(1);
-    expect(res.deadLetterCount).toBe(1);
-    expect(res.remaining).toBe(0);
+
+    expect(result.remaining).toBe(0);
+    expect(result.deadLetterCount).toBe(3);
+    expect(deadLetters).toHaveLength(12);
+    expect(evicted).toHaveLength(9);
+  });
+
+  test("YjsDocumentSyncClient never reconnects on WS close 4001/4003 or ticket 401/403/404", async () => {
+    for (const closeCode of [4001, 4003] as const) {
+      let ticketCalls = 0;
+      let wsCreated = 0;
+
+      class ClosingWebSocket {
+        binaryType = "arraybuffer";
+        readyState = 0;
+        private readonly listeners = new Map<string, Set<(evt: { code?: number }) => void>>();
+
+        constructor() {
+          wsCreated += 1;
+          queueMicrotask(() => {
+            this.readyState = 1;
+            for (const cb of this.listeners.get("open") ?? []) cb({});
+            this.readyState = 3;
+            for (const cb of this.listeners.get("close") ?? []) cb({ code: closeCode });
+          });
+        }
+
+        addEventListener(type: string, cb: (evt: { code?: number }) => void): void {
+          const set = this.listeners.get(type) ?? new Set();
+          set.add(cb);
+          this.listeners.set(type, set);
+        }
+
+        send(): void {}
+        close(): void {}
+      }
+
+      const client = new YjsDocumentSyncClient({
+        docId: asDocumentId("doc_revoked"),
+        baseUrl: "http://127.0.0.1:9999",
+        enableIndexedDb: false,
+        initialRetryDelayMs: 10,
+        maxRetryDelayMs: 20,
+        fetch: () => {
+          ticketCalls += 1;
+          return Promise.resolve(jsonResponse({ ticket: "ytk_revoked" }, 201));
+        },
+        WebSocketImpl: ClosingWebSocket as unknown as typeof WebSocket,
+      });
+
+      await client.connect();
+      await waitForCondition(() => client.getStatus() === "offline", {
+        label: `WS close ${closeCode} -> offline`,
+      });
+      // Wait well past initialRetryDelayMs to prove no reconnect timer was scheduled
+      await new Promise((r) => setTimeout(r, 45));
+      expect(ticketCalls).toBe(1);
+      expect(wsCreated).toBe(1);
+      expect(client.getStatus()).toBe("offline");
+      await client.disconnect();
+    }
+
+    for (const status of [401, 403, 404] as const) {
+      let ticketCalls = 0;
+      let wsCreated = 0;
+      const errors: Array<{ code: string; message: string }> = [];
+
+      class UnusedWebSocket {
+        constructor() {
+          wsCreated += 1;
+        }
+      }
+
+      const client = new YjsDocumentSyncClient({
+        docId: asDocumentId("doc_denied"),
+        baseUrl: "http://127.0.0.1:9999",
+        enableIndexedDb: false,
+        initialRetryDelayMs: 10,
+        maxRetryDelayMs: 20,
+        fetch: () => {
+          ticketCalls += 1;
+          return Promise.resolve(apiErrorResponse(status, `ERR_${status}`, `Denied ${status}`));
+        },
+        WebSocketImpl: UnusedWebSocket as unknown as typeof WebSocket,
+        onError: (err) => errors.push(err),
+      });
+
+      await client.connect();
+      await new Promise((r) => setTimeout(r, 45));
+      expect(ticketCalls).toBe(1);
+      expect(wsCreated).toBe(0);
+      expect(client.getStatus()).toBe("offline");
+      expect(errors).toEqual([{ code: `ERR_${status}`, message: `Denied ${status}` }]);
+      await client.disconnect();
+    }
+  });
+
+  test("YjsDocumentSyncClient reconnects after 503 ticket error and sends SyncStep1 once connected", async () => {
+    const decoding = await import("lib0/decoding");
+    let ticketAttempt = 0;
+    const sentFrames: Uint8Array[] = [];
+
+    class ReconnectWebSocket {
+      binaryType = "arraybuffer";
+      readyState = 0;
+      private readonly listeners = new Map<string, Set<(evt: { code?: number }) => void>>();
+
+      constructor() {
+        queueMicrotask(() => {
+          this.readyState = 1;
+          for (const cb of this.listeners.get("open") ?? []) cb({});
+        });
+      }
+
+      addEventListener(type: string, cb: (evt: { code?: number }) => void): void {
+        const set = this.listeners.get(type) ?? new Set();
+        set.add(cb);
+        this.listeners.set(type, set);
+      }
+
+      send(data: Uint8Array): void {
+        sentFrames.push(data);
+      }
+
+      close(): void {
+        this.readyState = 3;
+      }
+    }
+
+    const client = new YjsDocumentSyncClient({
+      docId: asDocumentId("doc_retry_503"),
+      baseUrl: "http://127.0.0.1:9999",
+      enableIndexedDb: false,
+      initialRetryDelayMs: 10,
+      maxRetryDelayMs: 20,
+      fetch: () => {
+        ticketAttempt += 1;
+        if (ticketAttempt === 1) {
+          return Promise.resolve(apiErrorResponse(503, "UNAVAILABLE", "Try again"));
+        }
+        return Promise.resolve(jsonResponse({ ticket: "ytk_retry_ok" }, 201));
+      },
+      WebSocketImpl: ReconnectWebSocket as unknown as typeof WebSocket,
+    });
+
+    await client.connect();
+    await waitForCondition(() => client.getStatus() === "connected", {
+      label: "503 retry -> connected",
+    });
+
+    expect(ticketAttempt).toBe(2);
+    expect(sentFrames).toHaveLength(1);
+    const dec = decoding.createDecoder(sentFrames[0]!);
+    expect(decoding.readVarUint(dec)).toBe(YJS_SYNC_MSG_STEP_1);
+
+    await client.disconnect();
+  });
+
+  test("YjsDocumentSyncClient disconnect() aborts opening socket when ticket request is still in-flight", async () => {
+    let resolveTicket!: (res: Response) => void;
+    let wsCreated = 0;
+
+    class NeverOpenedWebSocket {
+      constructor() {
+        wsCreated += 1;
+      }
+    }
+
+    const client = new YjsDocumentSyncClient({
+      docId: asDocumentId("doc_abort_ticket"),
+      baseUrl: "http://127.0.0.1:9999",
+      enableIndexedDb: false,
+      fetch: () =>
+        new Promise<Response>((resolve) => {
+          resolveTicket = resolve;
+        }),
+      WebSocketImpl: NeverOpenedWebSocket as unknown as typeof WebSocket,
+    });
+
+    const connectPromise = client.connect();
+    await waitForCondition(() => client.getStatus() === "connecting", {
+      label: "connecting before ticket resolves",
+    });
+
+    await client.disconnect();
+    resolveTicket(jsonResponse({ ticket: "ytk_late" }, 201));
+    await connectPromise;
+
+    expect(wsCreated).toBe(0);
+    expect(client.getStatus()).toBe("disconnected");
   });
 });

@@ -25,7 +25,10 @@ export function generateNonce(): string {
   return `pair_${Date.now().toString(36)}_${nonceFallbackSeq.toString(36)}`;
 }
 
-function parsePendingPairingSession(raw: unknown): PendingPairingSession | null {
+function parsePendingPairingSession(
+  raw: unknown,
+  nowMs: number = Date.now(),
+): PendingPairingSession | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Partial<PendingPairingSession>;
   if (typeof obj.nonce !== "string" || !obj.nonce.trim()) return null;
@@ -43,9 +46,8 @@ function parsePendingPairingSession(raw: unknown): PendingPairingSession | null 
     return null;
   }
   if (typeof obj.createdAt !== "number" || !Number.isFinite(obj.createdAt)) return null;
-  const now = Date.now();
-  if (obj.createdAt > now + PAIRING_CLOCK_SKEW_TOLERANCE_MS) return null;
-  if (now - obj.createdAt > PAIRING_SESSION_TTL_MS) return null;
+  if (obj.createdAt > nowMs + PAIRING_CLOCK_SKEW_TOLERANCE_MS) return null;
+  if (nowMs - obj.createdAt > PAIRING_SESSION_TTL_MS) return null;
   return {
     nonce: obj.nonce,
     expectedOrigin: parsedOrigin.origin,
@@ -57,11 +59,13 @@ export async function savePendingPairingSession(session: PendingPairingSession):
   await writeStored(getLocalOnlyArea(), CLIPPER_PENDING_PAIRING_KEY, session);
 }
 
-export async function loadPendingPairingSession(): Promise<PendingPairingSession | null> {
+export async function loadPendingPairingSession(
+  nowMs: number = Date.now(),
+): Promise<PendingPairingSession | null> {
   return readStored(
     getLocalOnlyArea(),
     CLIPPER_PENDING_PAIRING_KEY,
-    parsePendingPairingSession,
+    (raw) => parsePendingPairingSession(raw, nowMs),
   );
 }
 

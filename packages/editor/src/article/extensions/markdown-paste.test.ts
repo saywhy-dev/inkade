@@ -1,63 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Editor } from "@tiptap/react";
-import { JSDOM } from "jsdom";
+import { installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
 import { createArticleEditorExtensions } from "./create-extensions.ts";
 import { looksLikeBlockMarkdown } from "../../core/extensions/smart-paste.ts";
 
-let dom: JSDOM | null = null;
-const savedGlobals = new Map<string, PropertyDescriptor | undefined>();
-const DOM_KEYS = [
-  "window",
-  "document",
-  "navigator",
-  "HTMLElement",
-  "Element",
-  "Node",
-  "Text",
-  "DocumentFragment",
-  "DOMParser",
-  "Range",
-  "Selection",
-  "MutationObserver",
-  "getComputedStyle",
-  "requestAnimationFrame",
-  "cancelAnimationFrame",
-] as const;
-
-function installJsdom(): void {
-  dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-  const win = dom.window;
-  for (const key of DOM_KEYS) {
-    savedGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    const val =
-      key === "window"
-        ? win
-        : key === "requestAnimationFrame"
-          ? (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0)
-          : key === "cancelAnimationFrame"
-            ? (id: number) => clearTimeout(id)
-            : (win as unknown as Record<string, unknown>)[key];
-    Object.defineProperty(globalThis, key, {
-      configurable: true,
-      writable: true,
-      value: val,
-    });
-  }
-}
-
-function uninstallJsdom(): void {
-  dom?.window.close();
-  dom = null;
-  for (const key of DOM_KEYS) {
-    const desc = savedGlobals.get(key);
-    if (desc) {
-      Object.defineProperty(globalThis, key, desc);
-    } else {
-      delete (globalThis as unknown as Record<string, unknown>)[key];
-    }
-  }
-  savedGlobals.clear();
-}
+let activeEnv: EditorDomEnv | null = null;
 
 function createTestEditor(content = ""): Editor {
   const element = document.createElement("div");
@@ -121,11 +68,12 @@ describe("looksLikeBlockMarkdown", () => {
 
 describe("InkadeMarkdownPasteExtension", () => {
   beforeEach(() => {
-    installJsdom();
+    activeEnv = installEditorDomEnv();
   });
 
   afterEach(() => {
-    uninstallJsdom();
+    activeEnv?.cleanup();
+    activeEnv = null;
   });
 
   test("parses pasted plain-text block Markdown into headings, bold paragraph, bullet list, and blockquote", () => {

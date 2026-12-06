@@ -15,11 +15,17 @@ const APPROVED_VAR_DURATION = /^var\(--duration-[a-z0-9-]+\)$/;
 const APPROVED_CALC_DURATION = /^calc\(.*var\(--duration-[a-z0-9-]+\).*\)$/;
 const RAW_TIME_LITERAL = /\b\d+(?:\.\d+)?(?:ms|s)\b/i;
 
-interface MotionViolation {
+export interface MotionViolation {
   readonly file: string;
   readonly line: number;
   readonly rule: string;
   readonly detail: string;
+}
+
+export interface MotionAuditResult {
+  readonly filesScanned: number;
+  readonly keyframesVerified: number;
+  readonly violations: readonly MotionViolation[];
 }
 
 function collectSourceFiles(dir: string, out: string[]): void {
@@ -200,8 +206,7 @@ function verifyReducedMotionCoverage(
   return keyframeNames.length;
 }
 
-function main(): void {
-  const repoRoot = resolve(import.meta.dir, "..");
+export function auditMotion(repoRoot: string): MotionAuditResult {
   const files: string[] = [];
   for (const relDir of TARGET_DIRS) {
     collectSourceFiles(resolve(repoRoot, relDir), files);
@@ -251,6 +256,16 @@ function main(): void {
   }
 
   const keyframesVerified = verifyReducedMotionCoverage(repoRoot, cssFiles, violations);
+  return {
+    filesScanned: files.length,
+    keyframesVerified,
+    violations,
+  };
+}
+
+function main(): void {
+  const repoRoot = resolve(import.meta.dir, "..");
+  const { filesScanned, keyframesVerified, violations } = auditMotion(repoRoot);
 
   if (violations.length > 0) {
     console.error(`Motion check FAILED with ${violations.length} violation(s):`);
@@ -261,8 +276,10 @@ function main(): void {
   }
 
   console.log(
-    `Motion check passed: ${files.length} source files and ${keyframesVerified} @keyframes verified cleanly.`,
+    `Motion check passed: ${filesScanned} source files and ${keyframesVerified} @keyframes verified cleanly.`,
   );
 }
 
-main();
+if (import.meta.main) {
+  main();
+}

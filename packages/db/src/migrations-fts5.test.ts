@@ -3,12 +3,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { InkadeError } from "@inkade/core";
-import {
-  createSqliteDatabase,
-  createSqliteRepositories,
-  DEFAULT_SPACE_IDS,
-  seedDefaultWorkspace,
-} from "./index.ts";
+import { createSqliteDatabase, DEFAULT_SPACE_IDS } from "./index.ts";
+import { withTestDb } from "./test-helpers/sqlite-harness.ts";
 
 describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
   test("applies single-source Drizzle migrations idempotently and enforces partial unique daily index", () => {
@@ -107,10 +103,8 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
   });
 
   test("ranks CJK title matches above body-only matches, indexes node notes, and pushes scope filters to SQL FTS", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
 
       const spaces = await repos.space.listSpaces(workspace.id);
       expect(spaces.find((s) => s.id === DEFAULT_SPACE_IDS.daily)?.color).toBe("amber");
@@ -275,8 +269,8 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
       const mirrorNodes = await repos.outline.listOutlineNodes(mirrorDoc.id);
       const canonicalLoaded = mirrorNodes.find((n) => n.id === canonical.id);
       expect(canonicalLoaded?.mirrorCount).toBe(1);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 });

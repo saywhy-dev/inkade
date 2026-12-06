@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
 import { buildManifestForTarget } from "../../scripts/manifests.ts";
@@ -19,8 +19,8 @@ import {
   ANTI_HOTLINK_HOST_PERMISSIONS,
   EXTENSION_COMMAND_SPECS,
 } from "../shared/extension-manifest-meta.ts";
-import { CLIPPER_OFFLINE_QUEUE_KEY } from "../shared/storage/area.ts";
-import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import {
   formatClipperQueueItemAsMarkdown,
@@ -28,44 +28,33 @@ import {
   VALID_QUEUE_KINDS,
 } from "./offline-action-registry.ts";
 import {
+  countClipperQueueBuckets,
+  formatQueueItemErrorText,
+  isRetryableNetworkError,
+} from "./offline-queue-policy.ts";
+import {
+  clearOfflineQueue,
   discardClipperDeadLetterItem,
   enqueueOfflineAction,
   flushOfflineQueue,
   listClipperDeadLetterItems,
   listClipperEvictedItems,
+  removeOfflineQueueItem,
   retryClipperDeadLetterItem,
   retryOfflineQueueItem,
 } from "./offline-queue.ts";
-import {
-  countClipperQueueBuckets,
-  formatQueueItemErrorText,
-  isRetryableNetworkError,
-} from "./offline-queue-policy.ts";
 
-let memoryStore: Record<string, unknown> = {};
+const FIXED_NOW_MS = 1_800_000_000_000;
 
-function installMockStorage(): void {
-  memoryStore = {};
-  (globalThis as unknown as { chrome: unknown }).chrome = {
-    storage: {
-      local: {
-        get: (key: string) => Promise.resolve({ [key]: memoryStore[key] }),
-        set: (patch: Record<string, unknown>) => {
-          Object.assign(memoryStore, patch);
-          return Promise.resolve();
-        },
-      },
-    },
-    action: {
-      setBadgeBackgroundColor: () => Promise.resolve(),
-      setBadgeText: () => Promise.resolve(),
-    },
-  };
-}
+describe("apps/clipper offline-queue classification, daily append & dead-letter", () => {
+  let webExt: InstalledWebExtMock;
 
-describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => {
   beforeEach(() => {
-    installMockStorage();
+    webExt = installWebExtMock();
+  });
+
+  afterEach(() => {
+    webExt.restore();
   });
 
   test("401/408/429 are classified as retryable and pause Clipper FIFO queue immediately", async () => {
@@ -93,24 +82,114 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
       },
     } as unknown as InkadeClient;
 
-    const res = await flushOfflineQueue(client);
+    const res = await flushOfflineQueue(client, { now: FIXED_NOW_MS });
     expect(called).toEqual(["https://example.com/1"]);
     expect(res.synced).toBe(0);
     expect(res.remaining).toBe(5);
 
     const stored = await loadOfflineQueueItems();
     expect(stored).toHaveLength(5);
-    expect((stored[0] as { status?: string }).status).toBe("retry_wait");
-    expect((stored[0] as { nextRetryAt?: string | null }).nextRetryAt).toBeTruthy();
+    expect(stored[0]?.status).toBe("retry_wait");
+    expect(stored[0]?.nextRetryAt).toBeTruthy();
     expect(stored[1]?.attempts).toBe(0);
-    expect(Array.isArray(memoryStore[CLIPPER_OFFLINE_QUEUE_KEY])).toBe(true);
+  });
+
+  test("flushes FIFO ingest-url and append-daily actions with badge updates and item management", async () => {
+    expect(isRetryableNetworkError(new TypeError("Failed to fetch"))).toBe(true);
+    expect(isRetryableNetworkError(new InkadeApiError(503, "SERVICE_UNAVAILABLE", "down"))).toBe(
+      true,
+    );
+    expect(isRetryableNetworkError(new InkadeApiError(403, "SCOPE_FORBIDDEN", "denied"))).toBe(
+      false,
+    );
+
+    const item1 = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "First offline URL",
+      payload: { url: "https://example.com/1", tags: [] },
+      error: new TypeError("Failed to fetch"),
+    });
+    const item2 = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Second daily link",
+      payload: {
+        title: "Doc Two",
+        url: "https://example.com/2",
+        date: "2026-11-24",
+      },
+    });
+    expect(webExt.badgeTexts.at(-1)).toMatchObject({ text: "2" });
+    expect(await loadOfflineQueueItems()).toHaveLength(2);
+
+    let dailyFailOnce = true;
+    const called: string[] = [];
+    const mockClient = {
+      clips: {
+        ingestUrl(input: { url: string }) {
+          called.push(`ingest:${input.url}`);
+          return Promise.resolve({ document: { id: "doc_1" } });
+        },
+      },
+      documents: {
+        getDaily(date: string) {
+          called.push(`daily:${date}`);
+          if (dailyFailOnce) {
+            dailyFailOnce = false;
+            return Promise.reject(new TypeError("Failed to fetch"));
+          }
+          return Promise.resolve({ document: { id: "doc_daily" } });
+        },
+      },
+      outlineNodes: {
+        create(input: { documentId: string; contentMarkdown: string }) {
+          called.push(`outline:${input.documentId}`);
+          return Promise.resolve({ id: "node_1", ...input });
+        },
+      },
+    } as unknown as InkadeClient;
+
+    const firstFlush = await flushOfflineQueue(mockClient, { now: FIXED_NOW_MS });
+    expect(firstFlush.synced).toBe(1);
+    expect(firstFlush.remaining).toBe(1);
+    expect(webExt.badgeTexts.at(-1)).toMatchObject({ text: "1" });
+
+    const remainingBeforeRetry = await loadOfflineQueueItems();
+    expect(remainingBeforeRetry[0]?.id).toBe(item2.id);
+    expect(remainingBeforeRetry[0]?.attempts).toBe(1);
+
+    const secondFlush = await flushOfflineQueue(mockClient, { now: FIXED_NOW_MS + 120_000 });
+    expect(secondFlush.synced).toBe(1);
+    expect(secondFlush.remaining).toBe(0);
+    expect(webExt.badgeTexts.at(-1)).toMatchObject({ text: "" });
+    expect(called).toContain("outline:doc_daily");
+
+    const item3 = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Remove me",
+      payload: { url: "https://example.com/3" },
+    });
+    expect(item1.id).not.toBe(item3.id);
+    await removeOfflineQueueItem(item3.id);
+    expect(await loadOfflineQueueItems()).toHaveLength(0);
+
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Clear me",
+      payload: { url: "https://a.com" },
+    });
+    await clearOfflineQueue();
+    expect(await loadOfflineQueueItems()).toHaveLength(0);
   });
 
   test("409/403/400/404 move item to dead_letter preserving payload while allowing later items to sync", async () => {
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Conflicting Clip",
-      payload: { url: "https://example.com/conflict", title: "Keep My Content", tags: ["important"] },
+      payload: {
+        url: "https://example.com/conflict",
+        title: "Keep My Content",
+        tags: ["important"],
+      },
     });
     await enqueueOfflineAction({
       kind: "ingest-url",
@@ -129,14 +208,14 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
       },
     } as unknown as InkadeClient;
 
-    const res = await flushOfflineQueue(client);
+    const res = await flushOfflineQueue(client, { now: FIXED_NOW_MS });
     expect(res.synced).toBe(1);
     expect(res.remaining).toBe(0);
 
     const stored = await loadOfflineQueueItems();
     expect(stored).toHaveLength(1);
     expect(stored[0]?.label).toBe("Conflicting Clip");
-    expect((stored[0] as { status?: string }).status).toBe("dead_letter");
+    expect(stored[0]?.status).toBe("dead_letter");
     expect(res.deadLetterCount).toBe(1);
   });
 
@@ -176,7 +255,7 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
       },
     } as unknown as InkadeClient;
 
-    const first = await flushOfflineQueue(failingClient);
+    const first = await flushOfflineQueue(failingClient, { now: FIXED_NOW_MS });
     expect(first.synced).toBe(0);
     expect(first.remaining).toBe(0);
     expect(first.deadLetterCount).toBe(1);
@@ -215,21 +294,22 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
       label: "Quota Test",
       payload: { url: "https://example.com/q", tags: [] },
     });
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: {
-        local: {
-          get: (key: string) => Promise.resolve({ [key]: memoryStore[key] }),
-          set: () => Promise.reject(new DOMException("Quota exceeded", "QuotaExceededError")),
-        },
-      },
-    };
-    const quotaFlush = await flushOfflineQueue({
-      clips: {
-        ingestUrl: () => Promise.resolve({ document: { id: "doc_q" } }),
-      },
-    } as unknown as InkadeClient);
-    expect(quotaFlush.lastError).toContain("quota exceeded");
-    expect(quotaFlush.remaining).toBe(1);
+    const origSet = webExt.local.set.bind(webExt.local);
+    webExt.local.set = () => Promise.reject(new DOMException("Quota exceeded", "QuotaExceededError"));
+    try {
+      const quotaFlush = await flushOfflineQueue(
+        {
+          clips: {
+            ingestUrl: () => Promise.resolve({ document: { id: "doc_q" } }),
+          },
+        } as unknown as InkadeClient,
+        { now: FIXED_NOW_MS },
+      );
+      expect(quotaFlush.lastError).toContain("quota exceeded");
+      expect(quotaFlush.remaining).toBe(1);
+    } finally {
+      webExt.local.set = origSet;
+    }
   });
 
   test("backoff is respected by default so a throttled server is not hammered", async () => {
@@ -243,7 +323,7 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
         ingestUrl: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow down")),
       },
     } as unknown as InkadeClient;
-    const first = await flushOfflineQueue(throttledClient);
+    const first = await flushOfflineQueue(throttledClient, { now: FIXED_NOW_MS });
     expect(first.remaining).toBe(1);
     expect((await loadOfflineQueueItems())[0]?.status).toBe("retry_wait");
 
@@ -256,12 +336,12 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
         },
       },
     } as unknown as InkadeClient;
-    const paused = await flushOfflineQueue(countingClient);
+    const paused = await flushOfflineQueue(countingClient, { now: FIXED_NOW_MS + 100 });
     expect(calls).toBe(0);
     expect(paused.synced).toBe(0);
     expect(paused.remaining).toBe(1);
 
-    const resumed = await flushOfflineQueue(countingClient, { now: Date.now() + 10 * 60 * 1000 });
+    const resumed = await flushOfflineQueue(countingClient, { now: FIXED_NOW_MS + 10 * 60 * 1000 });
     expect(resumed.synced).toBe(1);
     expect(calls).toBe(1);
   });
@@ -278,7 +358,7 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
         label: `Dead ${i}`,
         payload: { url: `https://example.com/dead-${i}` },
       });
-      await flushOfflineQueue(deadLetterClient, { now: 1_800_000_000_000 + i * 1000 });
+      await flushOfflineQueue(deadLetterClient, { now: FIXED_NOW_MS + i * 1000 });
     }
     expect((await listClipperDeadLetterItems()).map((item) => item.label)).toEqual([
       "Dead 1",
@@ -296,7 +376,10 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
         ingestUrl: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow down")),
       },
     } as unknown as InkadeClient;
-    const res = await flushOfflineQueue(throttledClient, { maxDeadLetterItems: 1 });
+    const res = await flushOfflineQueue(throttledClient, {
+      maxDeadLetterItems: 1,
+      now: FIXED_NOW_MS + 10_000,
+    });
     expect(res.synced).toBe(0);
 
     const stored = await loadOfflineQueueItems();
@@ -306,7 +389,10 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
     expect(
       stored.filter((item) => item.status === "evicted").map((item) => item.label),
     ).toEqual(["Dead 1", "Dead 2"]);
-    expect((await listClipperEvictedItems()).map((item) => item.label)).toEqual(["Dead 1", "Dead 2"]);
+    expect((await listClipperEvictedItems()).map((item) => item.label)).toEqual([
+      "Dead 1",
+      "Dead 2",
+    ]);
     expect(countClipperQueueBuckets(stored)).toMatchObject({
       activeCount: 1,
       deadLetterCount: 1,
@@ -408,5 +494,224 @@ describe("apps/clipper offline-queue SZ-07 classification & dead-letter", () => 
       EXTENSION_COMMAND_SPECS.map((c) => c.name),
     );
     expect(buildAntiHotlinkDnrRules()).toHaveLength(ANTI_HOTLINK_CDN_SPECS.length);
+  });
+
+  test("active queue 100-item exact cap, error serialization, markdown formatting, and backoff bypass", async () => {
+    // 1. Exact 100-item active cap: 100 active retained, 101st drops oldest active (and evicted items are not active)
+    const hundredActive = Array.from({ length: 100 }, (_, i) => ({
+      id: `oq_act_${i}`,
+      kind: "ingest-url" as const,
+      label: `Act ${i}`,
+      payload: { url: `https://example.com/act-${i}` },
+      createdAt: `2026-11-01T00:00:${String(i % 60).padStart(2, "0")}.000Z`,
+      attempts: 0,
+      status: "pending" as const,
+      nextRetryAt: null,
+      lastError: null,
+    }));
+    const evictedEntry = {
+      id: "oq_evicted_1",
+      kind: "ingest-url" as const,
+      label: "Evicted One",
+      payload: { url: "https://example.com/evicted" },
+      createdAt: "2026-10-01T00:00:00.000Z",
+      attempts: 5,
+      status: "evicted" as const,
+      nextRetryAt: null,
+      lastError: null,
+    };
+    const deadEntry = {
+      id: "oq_dead_1",
+      kind: "ingest-url" as const,
+      label: "Dead One",
+      payload: { url: "https://example.com/dead" },
+      createdAt: "2026-10-02T00:00:00.000Z",
+      attempts: 5,
+      status: "dead_letter" as const,
+      nextRetryAt: null,
+      lastError: null,
+    };
+    await saveOfflineQueueItems([evictedEntry, deadEntry, ...hundredActive]);
+
+    // listClipperDeadLetterItems({ includeEvicted: true }) returns dead_letter + evicted only (never pending)
+    const deadAndEvicted = await listClipperDeadLetterItems({ includeEvicted: true });
+    expect(deadAndEvicted.map((x) => x.id).sort()).toEqual(["oq_dead_1", "oq_evicted_1"]);
+
+    // Flushing with a failure when exactly 100 active items exist keeps all 100 active items
+    const fail429Client = {
+      clips: {
+        ingestUrl: () => Promise.reject(new InkadeApiError(429, "RATE_LIMITED", "slow")),
+      },
+    } as unknown as InkadeClient;
+    await flushOfflineQueue(fail429Client, { now: FIXED_NOW_MS });
+    expect(countClipperQueueBuckets(await loadOfflineQueueItems()).activeCount).toBe(100);
+
+    // Enqueueing a 101st active item drops the oldest active (oq_act_0) and keeps 100 active
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Act 100",
+      payload: { url: "https://example.com/act-100" },
+    });
+    const afterOverflow = await loadOfflineQueueItems();
+    expect(countClipperQueueBuckets(afterOverflow).activeCount).toBe(100);
+    expect(afterOverflow.some((item) => item.id === "oq_act_0")).toBe(false);
+    expect(afterOverflow.some((item) => item.id === "oq_evicted_1")).toBe(true);
+
+    // 2. Non-Error initial error serialization preserves readable structured lastError
+    await clearOfflineQueue();
+    const ingestItem = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Keep Non-Daily",
+      payload: { url: "https://example.com/keep" },
+      error: 42n,
+    });
+    expect(ingestItem.lastError?.message).toBe("42");
+
+    const objErrItem = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Obj Error",
+      payload: { url: "https://example.com/obj" },
+      error: { code: "E_CUSTOM" },
+    });
+    expect(objErrItem.lastError?.message).toBe('{"code":"E_CUSTOM"}');
+
+    // removeOfflineQueueItem deletes ONLY the targeted id
+    await removeOfflineQueueItem(objErrItem.id);
+    expect((await loadOfflineQueueItems()).map((x) => x.id)).toEqual([ingestItem.id]);
+
+    // 3. isRetryableNetworkError on plain Error messages and navigator.onLine === false
+    expect(isRetryableNetworkError(new Error("ECONNREFUSED 127.0.0.1"))).toBe(true);
+    expect(isRetryableNetworkError(new Error("Schema mismatch"))).toBe(false);
+    const prevNavDescriptor = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", {
+      value: { onLine: false },
+      configurable: true,
+    });
+    try {
+      expect(isRetryableNetworkError(new Error("Opaque failure while offline"))).toBe(true);
+    } finally {
+      if (prevNavDescriptor) {
+        Object.defineProperty(globalThis, "navigator", prevNavDescriptor);
+      } else {
+        delete (globalThis as { navigator?: unknown }).navigator;
+      }
+    }
+
+    // 4. retryOfflineQueueItem failure updates ONLY the targeted item, leaving siblings untouched
+    await clearOfflineQueue();
+    const sibA = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Sib A",
+      payload: { url: "https://example.com/a" },
+    });
+    const sibB = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Sib B",
+      payload: { url: "https://example.com/b" },
+    });
+    const retryRes = await retryOfflineQueueItem(fail429Client, sibA.id);
+    expect(retryRes.synced).toBe(false);
+    const afterSibRetry = await loadOfflineQueueItems();
+    expect(afterSibRetry.find((x) => x.id === sibA.id)?.status).toBe("retry_wait");
+    expect(afterSibRetry.find((x) => x.id === sibB.id)?.status).toBe("pending");
+    expect(afterSibRetry.find((x) => x.id === sibB.id)?.attempts).toBe(0);
+
+    // 5. flushOfflineQueue({ respectBackoff: false }) bypasses future nextRetryAt on retry_wait items
+    const okClient = {
+      clips: {
+        ingestUrl: () => Promise.resolve({ document: { id: "doc_ok" } }),
+      },
+    } as unknown as InkadeClient;
+    const forced = await flushOfflineQueue(okClient, {
+      respectBackoff: false,
+      now: FIXED_NOW_MS,
+    });
+    expect(forced.synced).toBe(2);
+    expect(forced.remaining).toBe(0);
+
+    // 6. formatClipperQueueItemAsMarkdown edge cases (empty tags, missing errors, URL title fallback)
+    const clipNoMetaMd = formatClipperQueueItemAsMarkdown({
+      id: "oq_md_1",
+      kind: "clip-page",
+      label: "Clip Label",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      attempts: 0,
+      status: "pending",
+      nextRetryAt: null,
+      lastError: null,
+      payload: {
+        spaceId: asSpaceId("spc_1"),
+        title: "Clean Clip",
+        tags: [],
+        extracted: {
+          title: "Clean Clip",
+          url: "https://example.com/clean",
+          excerpt: "Short",
+          markdown: "Body",
+          htmlSnapshot: "",
+          cleanHtml: "",
+          imageUrls: [],
+          meta: { domain: "example.com", schemaTypes: [] },
+          variables: {},
+          extractor: "test",
+        },
+      },
+    });
+    expect(clipNoMetaMd).not.toContain("- Tags:");
+    expect(clipNoMetaMd).not.toContain("- Error:");
+
+    const hlNoTagsMd = formatClipperQueueItemAsMarkdown({
+      id: "oq_md_2",
+      kind: "save-highlight",
+      label: "HL",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      attempts: 0,
+      status: "pending",
+      nextRetryAt: null,
+      lastError: null,
+      payload: {
+        url: "https://example.com/hl",
+        title: "Highlight Title",
+        tags: [],
+        anchor: { quote: "Important quote", prefixContext: "", suffixContext: "" },
+        color: "amber",
+      },
+    });
+    expect(hlNoTagsMd).not.toContain("- Tags:");
+    expect(hlNoTagsMd).toContain("> Important quote");
+
+    const dailyNoErrMd = formatClipperQueueItemAsMarkdown({
+      id: "oq_md_3",
+      kind: "append-daily",
+      label: "Daily",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      attempts: 0,
+      status: "pending",
+      nextRetryAt: null,
+      lastError: null,
+      payload: {
+        title: "Note",
+        url: "https://example.com/d",
+        date: "2026-12-01",
+      },
+    });
+    expect(dailyNoErrMd).not.toContain("- Error:");
+
+    const ingestFallbackMd = formatClipperQueueItemAsMarkdown({
+      id: "oq_md_4",
+      kind: "ingest-url",
+      label: "",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      attempts: 0,
+      status: "pending",
+      nextRetryAt: null,
+      lastError: null,
+      payload: {
+        url: "https://example.com/fallback-title",
+        tags: [],
+      },
+    });
+    expect(ingestFallbackMd).toContain("# https://example.com/fallback-title");
+    expect(ingestFallbackMd).not.toContain("- Tags:");
   });
 });

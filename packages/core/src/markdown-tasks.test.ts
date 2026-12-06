@@ -183,4 +183,166 @@ describe("markdown GFM task AST extractor and surgical updater", () => {
       "- [ ] **Bold task**! `code` [[Wiki]] [link](https://example.com) ⏳2026-12-29 !p1",
     );
   });
+
+  test("parses ~1.5h/~30m durations, RRULE recurrence, 24:00 end time, null field clearing, and multi-backtick inline code masks", () => {
+    const markdown = [
+      "- [ ] Review `` `code with !p1 📅2026-01-01 ~2h 🔁daily` `` docs ~1.5h 🔁FREQ=WEEKLY;BYDAY=MO,WE !p2",
+      "- [ ] Late night deploy 📅2026-12-06 ⏰23:00-24:00",
+      "- [ ] Quick triage ~30m 🔁daily",
+    ].join("\n");
+
+    const tasks = extractMarkdownTasks(markdown);
+    expect(tasks).toHaveLength(3);
+
+    expect(tasks[0]).toMatchObject({
+      priority: "p2",
+      scheduledDate: null,
+      durationMin: 90,
+      recurrenceRule: "FREQ=WEEKLY;BYDAY=MO,WE",
+    });
+    expect(tasks[0]!.bodyMarkdown).toContain("`` `code with !p1 📅2026-01-01 ~2h 🔁daily` ``");
+
+    expect(tasks[1]).toMatchObject({
+      scheduledDate: "2026-12-06",
+      scheduledStartMin: 23 * 60,
+      durationMin: 60,
+    });
+
+    expect(tasks[2]).toMatchObject({
+      durationMin: 30,
+      recurrenceRule: "daily",
+    });
+
+    // Updating late-night 23:00-24:00 task must preserve 24:00 end time and full 60m duration on round-trip
+    const midnightToggled = updateMarkdownTaskLine(markdown, { lineIndex: 1 }, { completed: true });
+    expect(midnightToggled?.markdown.split("\n")[1]).toBe(
+      "- [x] Late night deploy 📅2026-12-06 ⏰23:00-24:00",
+    );
+    expect(midnightToggled?.updatedTask.durationMin).toBe(60);
+
+    // Passing null clears scheduledDate, scheduledStartMin, durationMin, priority, and recurrenceRule
+    const cleared = updateMarkdownTaskLine(
+      midnightToggled!.markdown,
+      { lineIndex: 0 },
+      { priority: null, durationMin: null, recurrenceRule: null },
+    );
+    expect(cleared?.updatedTask).toMatchObject({
+      priority: null,
+      durationMin: null,
+      recurrenceRule: null,
+    });
+    expect(cleared?.markdown.split("\n")[0]).toBe(
+      "- [ ] Review `` `code with !p1 📅2026-01-01 ~2h 🔁daily` `` docs",
+    );
+  });
+
+  test("rejects invalid time ranges, out-of-bounds durations, invalid due dates, and invalid recurrence rules while preserving literal tokens", () => {
+    const markdown = [
+      "- [ ] Reversed range ⏰15:00-14:00",
+      "- [ ] Overflow range ⏰23:00-24:30",
+      "- [ ] Minimum duration ~1m",
+      "- [ ] Overlong duration ~25h",
+      "- [ ] Sub-minute duration ~0.001h",
+      "- [ ] Invalid due date ⏳2026-02-30",
+      "- [ ] Invalid recurrence 🔁not-a-valid-rule",
+    ].join("\n");
+
+    const tasks = extractMarkdownTasks(markdown);
+    expect(tasks).toHaveLength(7);
+
+    expect(tasks[0]).toMatchObject({ scheduledStartMin: 15 * 60, durationMin: null });
+    expect(tasks[1]).toMatchObject({ scheduledStartMin: 23 * 60, durationMin: null });
+    expect(tasks[2]).toMatchObject({ durationMin: 1, bodyMarkdown: "Minimum duration" });
+    expect(tasks[3]).toMatchObject({ durationMin: null });
+    expect(tasks[3]!.bodyMarkdown).toContain("~25h");
+    expect(tasks[4]).toMatchObject({ durationMin: null });
+    expect(tasks[4]!.bodyMarkdown).toContain("~0.001h");
+    expect(tasks[5]).toMatchObject({ dueDate: null });
+    expect(tasks[5]!.bodyMarkdown).toContain("⏳2026-02-30");
+    expect(tasks[6]).toMatchObject({ recurrenceRule: null });
+    expect(tasks[6]!.bodyMarkdown).toContain("🔁not-a-valid-rule");
+  });
+
+  test("handles GFM non-task bullets, continuation-line titles, title renames, and zero-duration formatting", () => {
+    const markdown = [
+      "- [x]NoSpaceAfterBracketIsNotATask",
+      "- [ ]",
+      "  Continuation paragraph title",
+      "- [ ] Original title !p2",
+    ].join("\n");
+
+    const tasks = extractMarkdownTasks(markdown);
+    expect(tasks).toHaveLength(2);
+    expect(tasks[0]).toMatchObject({
+      lineIndex: 1,
+      title: "Continuation paragraph title",
+      bodyMarkdown: "",
+    });
+    expect(tasks[1]).toMatchObject({ lineIndex: 3, title: "Original title", priority: "p2" });
+
+    // Explicit title rename updates bodyMarkdown when new title differs from current title
+    const renamed = updateMarkdownTaskLine(markdown, { lineIndex: 3 }, { title: "Renamed title" });
+    expect(renamed?.markdown.split("\n")[3]).toBe("- [ ] Renamed title !p2");
+    expect(renamed?.updatedTask.title).toBe("Renamed title");
+
+    // Zero duration with scheduledStartMin must emit single start time rather than a zero-width range
+    const zeroDur = appendMarkdownTaskLineSafe("# Log", {
+      title: "Zero duration ping",
+      scheduledStartMin: 9 * 60,
+      durationMin: 0,
+    });
+    expect(zeroDur.markdown).toBe("# Log\n- [ ] Zero duration ping ⏰09:00\n");
+
+    // Blank title with metadata must not introduce a double space after the checkbox
+    const metaOnly = appendMarkdownTaskLineSafe("# Log", {
+      title: "   ",
+      scheduledDate: "2026-12-06",
+    });
+    expect(metaOnly.markdown).toBe("# Log\n- [ ] 📅2026-12-06\n");
+  });
+
+  test("distinguishes inline backtick code, tilde fences with backticks, and nested shorter fences when closing unclosed blocks", () => {
+    // Backtick fence line whose info string contains another backtick is inline code, not an open fence
+    const inlineBackticks = "```inline`code```\n";
+    const afterInline = appendMarkdownTaskLineSafe(inlineBackticks, { title: "After inline" });
+    expect(afterInline.closedUnclosedFence).toBe(false);
+    expect(afterInline.createdTask?.title).toBe("After inline");
+
+    // Tilde fence info string MAY contain backticks in CommonMark and remains open until closed by tildes
+    const unclosedTilde = "~~~info`tick\nconst a = 1;";
+    const afterTilde = appendMarkdownTaskLineSafe(unclosedTilde, { title: "After tilde" });
+    expect(afterTilde.closedUnclosedFence).toBe(true);
+    expect(afterTilde.markdown).toContain("~~~\n\n- [ ] After tilde\n");
+    expect(afterTilde.createdTask?.title).toBe("After tilde");
+
+    // Shorter inner backticks or mismatched tildes must not prematurely close a 4-backtick outer fence
+    const nestedShorter = "````markdown\n```\n~~~\nstill inside outer fence";
+    const afterNested = appendMarkdownTaskLineSafe(nestedShorter, { title: "After 4-tick" });
+    expect(afterNested.closedUnclosedFence).toBe(true);
+    expect(afterNested.markdown).toContain("````\n\n- [ ] After 4-tick\n");
+    expect(afterNested.createdTask?.title).toBe("After 4-tick");
+  });
+
+  test("removeMarkdownTaskLine supports lineIndex and case-insensitive title selectors and returns null on misses", () => {
+    const markdown = [
+      "- [ ] First task",
+      "- [ ] Second task",
+      "- [ ] Third task",
+    ].join("\n");
+
+    const byLineIndex = removeMarkdownTaskLine(markdown, { lineIndex: 1 });
+    expect(byLineIndex).not.toBeNull();
+    expect(byLineIndex!.removedTask.title).toBe("Second task");
+    expect(byLineIndex!.markdown).toBe("- [ ] First task\n- [ ] Third task");
+
+    const byTitle = removeMarkdownTaskLine(byLineIndex!.markdown, {
+      lineIndex: null,
+      title: "  THIRD TASK  ",
+    });
+    expect(byTitle).not.toBeNull();
+    expect(byTitle!.removedTask.title).toBe("Third task");
+    expect(byTitle!.markdown).toBe("- [ ] First task");
+
+    expect(removeMarkdownTaskLine(byTitle!.markdown, { title: "Nonexistent" })).toBeNull();
+  });
 });

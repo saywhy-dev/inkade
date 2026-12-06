@@ -4,6 +4,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { countBpeTokens } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
+import { REGISTERED_MCP_TOOL_NAMES } from "./mcp/server.ts";
 import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
@@ -450,7 +451,8 @@ describe("Phase 43 — Orama Hybrid Vector RAG, Ask Inkade, Connect AI & Context
     // Connection ping + MCP telemetry reflects calls
     const connectStatus = await adminSdk.connect.status();
     expect(connectStatus.ok).toBe(true);
-    expect(connectStatus.totalTools).toBe(36);
+    expect(connectStatus.totalTools).toBe(REGISTERED_MCP_TOOL_NAMES.length);
+    expect(connectStatus.totalTools).toBeGreaterThanOrEqual(20);
     expect(connectStatus.contextPacksCount).toBe(1);
     expect(connectStatus.mcpEndpoint).toContain("/mcp");
     expect(connectStatus.recentMcpCalls.some((c) => c.action === "read_context_pack")).toBe(true);

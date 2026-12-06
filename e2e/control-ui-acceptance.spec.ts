@@ -1,4 +1,15 @@
-import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import {
+  expectZeroHorizontalOverflow,
+  gotoAndWaitReady,
+  openCommandPalette,
+  selectSkin,
+  setColorScheme,
+  waitForTwoFrames,
+  waitForVisualSettle,
+} from "./helpers/ui.ts";
+
+test.use({ disableAnimations: true });
 
 const SKINS = [
   "inkade",
@@ -109,51 +120,26 @@ function contrastRatio(fg: { r: number; g: number; b: number }, bg: { r: number;
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-async function openCommandPalette(page: import("@playwright/test").Page): Promise<void> {
-  await page.keyboard.press(`${MOD_KEY}+K`);
-  await expect(
-    page.locator('[data-control-ui="dialog"][data-slot="content"]').first(),
-  ).toBeVisible();
-}
-
 async function closeCommandPalette(page: import("@playwright/test").Page): Promise<void> {
   await page.keyboard.press("Escape");
-}
-
-async function chooseSkin(page: import("@playwright/test").Page, skin: string): Promise<void> {
-  const trigger = page.getByTestId("ui-skin-select-trigger");
-  await expect(trigger).toBeVisible();
-  await trigger.click();
-  const popup = page.getByTestId("ui-skin-select-popup");
-  await expect(popup).toBeVisible();
-  const option = popup.locator(`[data-skin-option="${skin}"]`);
-  await option.scrollIntoViewIfNeeded();
-  await option.click();
-  await expect(popup).toBeHidden();
-  await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", skin);
+  await expect(
+    page.locator('[data-control-ui="dialog"][data-slot="content"]').first(),
+  ).toBeHidden();
 }
 
 test.describe("Control UI real-browser acceptance", () => {
   test("routes render with zero console/asset errors and zero horizontal overflow", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("cu-accept");
-    const doc = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `CU Acceptance ${suffix}`,
-          contentMarkdown: "# Acceptance\n\nBody for Control UI probes.\n",
-        },
-      },
-    );
-    expect(doc.status).toBe(201);
-    const docId = doc.body.document.id;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `CU Acceptance ${suffix}`,
+      contentMarkdown: "# Acceptance\n\nBody for Control UI probes.\n",
+    });
+    const docId = doc.id;
 
     const errors: string[] = [];
     const pageErrors: string[] = [];
@@ -183,12 +169,8 @@ test.describe("Control UI real-browser acceptance", () => {
     ] as const;
 
     for (const route of routes) {
-      await page.goto(route, { waitUntil: "domcontentloaded" });
-      await page.waitForTimeout(500);
-      const overflow = await page.evaluate(
-        () => document.documentElement.scrollWidth - window.innerWidth,
-      );
-      expect(overflow, `horizontal overflow on ${route}`).toBeLessThanOrEqual(1);
+      await gotoAndWaitReady(page, route, page.locator("[data-skin] main").first());
+      await expectZeroHorizontalOverflow(page, route);
     }
 
     for (const viewport of [
@@ -197,12 +179,12 @@ test.describe("Control UI real-browser acceptance", () => {
     ]) {
       await page.setViewportSize(viewport);
       for (const route of ["/daily", `/docs/${docId}`, "/library", "/inbox"] as const) {
-        await page.goto(route, { waitUntil: "domcontentloaded" });
-        await page.waitForTimeout(450);
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - window.innerWidth,
-        );
-        expect(overflow, `overflow at ${viewport.width}x${viewport.height} on ${route}`).toBeLessThanOrEqual(1);
+        const ready =
+          viewport.width <= 480
+            ? page.locator('nav[aria-label="移动端底部导航"]').first()
+            : page.locator("[data-skin] main").first();
+        await gotoAndWaitReady(page, route, ready);
+        await expectZeroHorizontalOverflow(page, `${viewport.width}x${viewport.height} on ${route}`);
       }
     }
 
@@ -215,12 +197,15 @@ test.describe("Control UI real-browser acceptance", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/daily", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
+    await gotoAndWaitReady(page, "/daily", page.locator(".inkade-pm-outliner .ProseMirror"));
 
     const assertOverlays = async (label: string, expectedSkin: string): Promise<void> => {
+      await expect
+        .poll(async () => (await visibleOverlays(page)).length, {
+          message: `${label} produced no visible overlay`,
+        })
+        .toBeGreaterThan(0);
       const overlays = await visibleOverlays(page);
-      expect(overlays.length, `${label} produced no visible overlay`).toBeGreaterThan(0);
       for (const overlay of overlays) {
         expect(overlay.inViewport, `${label} overlay escaped the viewport`).toBe(true);
         expect(overlay.zIndex, `${label} overlay z-index`).toBeGreaterThanOrEqual(70);
@@ -228,50 +213,59 @@ test.describe("Control UI real-browser acceptance", () => {
       }
     };
 
-    await openCommandPalette(page);
+    await openCommandPalette(page, MOD_KEY);
     await assertOverlays("command-palette", "inkade");
     await closeCommandPalette(page);
 
     const workspaceMenu = page.getByRole("button", { name: /工作区菜单/ }).first();
-    if (await workspaceMenu.isVisible().catch(() => false)) {
-      await workspaceMenu.click();
-      await page.waitForTimeout(350);
-      await assertOverlays("workspace-menu", "inkade");
-      await page.keyboard.press("Escape");
-    }
+    await expect(workspaceMenu).toBeVisible();
+    await workspaceMenu.click();
+    await expect(
+      page.locator('[data-control-ui="dropdown-menu"][data-slot="content"]').first(),
+    ).toBeVisible();
+    await waitForTwoFrames(page);
+    await assertOverlays("workspace-menu", "inkade");
+    await page.keyboard.press("Escape");
+    await expect(
+      page.locator('[data-control-ui="dropdown-menu"][data-slot="content"]').first(),
+    ).toBeHidden();
 
-    await page.goto("/graph", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(900);
     const combobox = page.getByRole("combobox").first();
+    await gotoAndWaitReady(page, "/graph", combobox);
     await combobox.click();
-    await page.waitForTimeout(400);
+    await expect(
+      page.locator('[data-control-ui="select"][data-slot="content"]').first(),
+    ).toBeVisible();
+    await waitForTwoFrames(page);
     await assertOverlays("graph-select", "inkade");
     await page.keyboard.press("Escape");
 
-    await page.goto("/settings/tokens", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
     const createButton = page.getByRole("button", { name: /创建|新建/ }).first();
-    if (await createButton.isVisible().catch(() => false)) {
-      await createButton.click();
-      await page.waitForTimeout(450);
-      await assertOverlays("tokens-dialog", "inkade");
-      await page.keyboard.press("Escape");
-    }
+    await gotoAndWaitReady(page, "/settings/tokens", createButton);
+    await createButton.click();
+    await expect(
+      page.locator('[data-control-ui="dialog"][data-slot="content"]').first(),
+    ).toBeVisible();
+    await waitForTwoFrames(page);
+    await assertOverlays("tokens-dialog", "inkade");
+    await page.keyboard.press("Escape");
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/daily", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
     const navTrigger = page.getByRole("button", { name: /打开导航菜单/ }).first();
-    if (await navTrigger.isVisible().catch(() => false)) {
-      await navTrigger.click();
-      await page.waitForTimeout(450);
-      const drawer = page.getByRole("dialog", { name: /导航菜单/ });
-      await expect(drawer).toBeVisible();
-      const box = await drawer.boundingBox();
-      expect(box).not.toBeNull();
-      expect(box!.x).toBeGreaterThanOrEqual(-1);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(391);
-    }
+    await gotoAndWaitReady(page, "/daily", navTrigger);
+    await navTrigger.click();
+    const drawer = page.getByRole("dialog", { name: /导航菜单/ });
+    await expect(drawer).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await drawer.boundingBox();
+        return box ? { x: box.x, right: box.x + box.width } : null;
+      })
+      .toEqual(expect.objectContaining({ x: expect.any(Number), right: expect.any(Number) }));
+    const box = await drawer.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(-1);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(391);
   });
 
   test("all ten skins keep radius seeds, CJK fonts, dark stability, portal scope and contrast", async ({
@@ -279,25 +273,26 @@ test.describe("Control UI real-browser acceptance", () => {
   }) => {
     test.setTimeout(90_000);
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(900);
+    await gotoAndWaitReady(
+      page,
+      "/settings/appearance",
+      page.getByTestId("ui-skin-select-trigger"),
+    );
     const checkedSwitch = page.getByRole("switch").first();
+    await expect(checkedSwitch).toBeVisible();
     if ((await checkedSwitch.getAttribute("aria-checked")) !== "true") {
       await checkedSwitch.click();
     }
+    await expect(checkedSwitch).toHaveAttribute("aria-checked", "true");
 
     for (const skin of SKINS) {
-      await chooseSkin(page, skin);
+      await selectSkin(page, skin);
       const skinId = await page.locator("[data-skin]").first().getAttribute("data-skin");
       expect(skinId).toBe(skin);
       expect(await page.evaluate(() => document.documentElement.hasAttribute("data-skin"))).toBe(false);
 
       for (const theme of ["light", "dark"] as const) {
-        await page.evaluate(
-          (next) => document.documentElement.classList.toggle("dark", next === "dark"),
-          theme,
-        );
-        await page.waitForTimeout(250);
+        await setColorScheme(page, theme === "dark");
         expect(
           await page.evaluate(() => document.documentElement.classList.contains("dark")),
           `${skin}/${theme} dark class was stolen back`,
@@ -324,11 +319,20 @@ test.describe("Control UI real-browser acceptance", () => {
             const pixel = ctx.getImageData(0, 0, 1, 1).data;
             return `rgba(${pixel[0]}, ${pixel[1]}, ${pixel[2]}, ${(pixel[3] ?? 255) / 255})`;
           };
-          const read = (bg: string, fg: string): { bg: string; fg: string } => {
+          const read = (
+            bg: string,
+            fg: string,
+          ): { name: string; bg: string; fg: string; rawBg: string; rawFg: string } => {
             probe.style.backgroundColor = `var(${bg})`;
             probe.style.color = `var(${fg})`;
             const computed = getComputedStyle(probe);
-            return { bg: normalize(computed.backgroundColor), fg: normalize(computed.color) };
+            return {
+              name: `${fg} on ${bg}`,
+              bg: normalize(computed.backgroundColor),
+              fg: normalize(computed.color),
+              rawBg: computed.backgroundColor,
+              rawFg: computed.color,
+            };
           };
           const switchRoot = subtree?.querySelector(
             '[data-control-ui="switch"][data-slot="root"][data-checked]',
@@ -378,11 +382,15 @@ test.describe("Control UI real-browser acceptance", () => {
           ).toBe(true);
         }
 
-        if (theme === "dark" && metrics.switchPair) {
-          const thumb = parseRgb(metrics.switchPair.fg);
-          const track = parseRgb(metrics.switchPair.bg);
-          expect(thumb).not.toBeNull();
-          expect(track).not.toBeNull();
+        if (theme === "dark") {
+          expect(
+            metrics.switchPair,
+            `${skin}/dark checked switch pair missing`,
+          ).not.toBeNull();
+          const thumb = parseRgb(metrics.switchPair!.fg);
+          const track = parseRgb(metrics.switchPair!.bg);
+          expect(thumb, `${skin}/dark unparseable switch thumb color`).not.toBeNull();
+          expect(track, `${skin}/dark unparseable switch track color`).not.toBeNull();
           expect(
             contrastRatio(thumb!, track!),
             `${skin}/dark checked switch thumb vs track`,
@@ -392,109 +400,115 @@ test.describe("Control UI real-browser acceptance", () => {
         for (const pair of metrics.pairs) {
           const fg = parseRgb(pair.fg);
           const bg = parseRgb(pair.bg);
-          if (!fg || !bg) continue;
+          expect(fg, `${skin}/${theme} [${pair.name}] unparseable fg ${pair.fg} (raw=${pair.rawFg})`).not.toBeNull();
+          expect(bg, `${skin}/${theme} [${pair.name}] unparseable bg ${pair.bg} (raw=${pair.rawBg})`).not.toBeNull();
           expect(
-            contrastRatio(fg, bg),
-            `${skin}/${theme} contrast ${pair.fg} on ${pair.bg}`,
+            contrastRatio(fg!, bg!),
+            `${skin}/${theme} [${pair.name}] contrast ${pair.fg} on ${pair.bg} (rawFg=${pair.rawFg}, rawBg=${pair.rawBg})`,
           ).toBeGreaterThanOrEqual(4.5);
         }
       }
 
-      await page.evaluate(() => document.documentElement.classList.remove("dark"));
-      await openCommandPalette(page);
-      await page.waitForTimeout(500);
+      await setColorScheme(page, false);
+      await openCommandPalette(page, MOD_KEY);
+      await expect.poll(async () => (await visibleOverlays(page)).length).toBeGreaterThan(0);
       const portalSkin = await visibleOverlays(page);
-      expect(portalSkin.length).toBeGreaterThan(0);
       expect(portalSkin[0]!.skin, `${skin} portal skin`).toBe(skin);
       await closeCommandPalette(page);
     }
 
-    await chooseSkin(page, "inkade");
+    await selectSkin(page, "inkade");
   });
 
   test("zh-CN has no Control UI English leaks and tab middle-click close/reopen works", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("cu-i18n");
-    const docA = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_research",
-        kind: "article",
-        title: `TabAlpha-${suffix}`,
-        contentMarkdown: `Alpha ${suffix}`,
-      },
+    const docA = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `TabAlpha-${suffix}`,
+      contentMarkdown: `Alpha ${suffix}`,
     });
-    const docB = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_research",
-        kind: "article",
-        title: `TabBeta-${suffix}`,
-        contentMarkdown: `Beta ${suffix}`,
-      },
+    const docB = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `TabBeta-${suffix}`,
+      contentMarkdown: `Beta ${suffix}`,
     });
-    const docC = await apiJson<{ document: { id: string } }>(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_research",
-        kind: "article",
-        title: `TabGamma-${suffix}`,
-        contentMarkdown: `Gamma ${suffix}`,
-      },
+    const docC = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `TabGamma-${suffix}`,
+      contentMarkdown: `Gamma ${suffix}`,
     });
-    expect(docA.status).toBe(201);
-    expect(docB.status).toBe(201);
-    expect(docC.status).toBe(201);
 
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/daily", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
+    await gotoAndWaitReady(page, "/daily", page.locator(".inkade-pm-outliner .ProseMirror"));
 
-    await openCommandPalette(page);
-    await page.keyboard.type("zzzz-no-match");
-    await page.waitForTimeout(500);
-    const emptyText = await page
-      .locator('[data-control-ui="dialog"][data-slot="content"]')
-      .first()
-      .innerText();
+    const cmdDialog = await openCommandPalette(page, MOD_KEY);
+    await page.keyboard.type("/zzzz-no-match");
+    await expect(cmdDialog.getByTestId("command-slash-mode-badge")).toBeVisible();
+    await expect(cmdDialog.getByRole("status")).toContainText(/\d+ 条结果/);
+    const emptyText = await cmdDialog.innerText();
     for (const word of FORBIDDEN_ENGLISH) {
       expect(emptyText, `English leak "${word}" in command palette`).not.toContain(word);
     }
     await closeCommandPalette(page);
 
-    const quickCapture = page.getByRole("button", { name: /快速记录/ }).first();
-    if (await quickCapture.isVisible().catch(() => false)) {
-      await quickCapture.click();
-      await page.waitForTimeout(500);
-      const dialog = page.getByRole("dialog").first();
-      const text = await dialog.innerText();
-      for (const word of FORBIDDEN_ENGLISH) {
-        expect(text, `English leak "${word}" in quick capture`).not.toContain(word);
-      }
-      await page.keyboard.press("Escape");
+    const quickCapture = page.getByRole("button", { name: /^快记/ }).first();
+    await expect(quickCapture).toBeVisible();
+    await quickCapture.click();
+    const qcDialog = page.getByTestId("quick-capture-dialog");
+    await expect(qcDialog).toBeVisible();
+    const qcText = await qcDialog.innerText();
+    for (const word of FORBIDDEN_ENGLISH) {
+      expect(qcText, `English leak "${word}" in quick capture`).not.toContain(word);
     }
+    await page.keyboard.press("Escape");
+    await expect(qcDialog).toBeHidden();
 
     // Enable multi-tabs via settings, then close with middle click and reopen.
-    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
     const tabsSwitch = page.getByRole("switch", { name: "工作区多标签页" });
-    await expect(tabsSwitch).toBeVisible();
-    if (!(await tabsSwitch.isChecked())) await tabsSwitch.click();
-
-    await page.goto(`/docs/${docA.body.document.id}`, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
-    await page.goto(`/docs/${docB.body.document.id}`, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
-    await page.goto(`/docs/${docC.body.document.id}`, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
+    await gotoAndWaitReady(page, "/settings/appearance", tabsSwitch);
+    if (!(await tabsSwitch.isChecked())) {
+      await Promise.all([
+        page.waitForResponse(
+          (res) =>
+            res.url().includes("/api/v1/preferences") &&
+            res.request().method() === "PATCH" &&
+            res.status() === 200,
+        ),
+        tabsSwitch.click(),
+      ]);
+    }
+    await expect(tabsSwitch).toBeChecked();
 
     const tabStrip = page.getByTestId("workspace-tab-strip");
+    const items = [
+      { id: docA.id, title: `TabAlpha-${suffix}` },
+      { id: docB.id, title: `TabBeta-${suffix}` },
+      { id: docC.id, title: `TabGamma-${suffix}` },
+    ];
+    for (const [index, item] of items.entries()) {
+      await gotoAndWaitReady(
+        page,
+        `/docs/${item.id}`,
+        page.getByRole("heading", { level: 1, name: item.title }),
+      );
+      // WorkspaceTabStrip intentionally renders only when enableWorkspaceTabs && tabCount > 1.
+      if (index > 0) {
+        await expect(tabStrip.getByRole("tab", { name: new RegExp(item.title) })).toBeVisible();
+      }
+    }
+
     await expect(tabStrip).toBeVisible();
     const tabA = tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) });
     await expect(tabA).toBeVisible();
     const box = await tabA.boundingBox();
     expect(box).not.toBeNull();
     await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2, { button: "middle" });
-    await page.waitForTimeout(500);
     await expect(tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) })).toHaveCount(0);
 
     const reopen = page.getByRole("button", { name: /恢复已关闭标签/ });
@@ -507,7 +521,6 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(reopenBox!.y).toBeGreaterThanOrEqual(stripBox!.y - 1);
     expect(reopenBox!.y + reopenBox!.height).toBeLessThanOrEqual(stripBox!.y + stripBox!.height + 1);
     await reopen.click();
-    await page.waitForTimeout(500);
     await expect(tabStrip.getByRole("tab", { name: new RegExp(`TabAlpha-${suffix}`) })).toHaveCount(1);
   });
 
@@ -515,8 +528,8 @@ test.describe("Control UI real-browser acceptance", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(900);
+    const indigoRadio = page.getByRole("radio", { name: /墨靛|Indigo/ });
+    await gotoAndWaitReady(page, "/settings/appearance", indigoRadio);
 
     const readPrimary = async (): Promise<string> =>
       page.evaluate(() => {
@@ -535,20 +548,21 @@ test.describe("Control UI real-browser acceptance", () => {
         return `${primary}|${inkade}`;
       });
 
-    await page.getByRole("radio", { name: /墨靛|Indigo/ }).click();
-    await page.waitForTimeout(250);
+    await indigoRadio.click();
+    await expect(page.locator("html")).toHaveAttribute("data-accent", "indigo");
+    await waitForTwoFrames(page);
     for (const skin of ACCENT_INHERITING_SKINS) {
-      await chooseSkin(page, skin);
+      await selectSkin(page, skin);
       const [indigoPrimary, indigoInkade] = (await readPrimary()).split("|");
       expect(indigoPrimary, `${skin} accent did not follow indigo`).toBe(indigoInkade);
       expect(indigoPrimary, `${skin} primary is not indigo`).toBe("rgb(79, 70, 229)");
     }
 
-    await chooseSkin(page, "windows-98");
+    await selectSkin(page, "windows-98");
     const [winPrimary, winInkade] = (await readPrimary()).split("|");
     expect(winPrimary).not.toBe(winInkade);
 
-    await chooseSkin(page, "inkade");
+    await selectSkin(page, "inkade");
     await page.getByRole("radio", { name: /石墨纯素|Mono/ }).click();
 
     // SettingsGroup is a single rounded card; rows carry no extra item chrome.
@@ -571,10 +585,8 @@ test.describe("Control UI real-browser acceptance", () => {
 
     // Command palette: one header divider across the full content width, no inner
     // input underline, and a bottom fade on the scroll viewport.
-    await page.goto("/daily", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(600);
-    await openCommandPalette(page);
-    await page.waitForTimeout(400);
+    await gotoAndWaitReady(page, "/daily", page.locator(".inkade-pm-outliner .ProseMirror"));
+    await openCommandPalette(page, MOD_KEY);
     const paletteMetrics = await page.evaluate(() => {
       const content = document.querySelector('[data-control-ui="dialog"][data-slot="content"]');
       const inputWrapper = content?.querySelector('[data-slot="input-wrapper"]');
@@ -603,30 +615,25 @@ test.describe("Control UI real-browser acceptance", () => {
 
   test("visual and geometric parity across settings, right rails, inspector, and toolbars", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("cu-parity");
-    const doc = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `CU Parity ${suffix}`,
-          contentMarkdown: "# Section One\n\nInitial body.\n\n## Section Two\n\nMore details.\n",
-        },
-      },
-    );
-    expect(doc.status).toBe(201);
-    const docId = doc.body.document.id;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `CU Parity ${suffix}`,
+      contentMarkdown: "# Section One\n\nInitial body.\n\n## Section Two\n\nMore details.\n",
+    });
+    const docId = doc.id;
 
     // 1. Settings vertical & mobile alignment + uniform skin preview cards
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
-    await chooseSkin(page, "inkade");
+    await gotoAndWaitReady(
+      page,
+      "/settings/appearance",
+      page.getByTestId("ui-skin-select-trigger"),
+    );
+    await selectSkin(page, "inkade");
 
     const desktopSettings = await page.evaluate(() => {
       const items = [...document.querySelectorAll<HTMLElement>('[data-control-ui="item"][data-slot="root"]')];
@@ -664,7 +671,8 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(desktopSettings.skinTriggerHeight).toBeLessThanOrEqual(36);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForTimeout(300);
+    await expect(page.locator('nav[aria-label="移动端底部导航"]')).toBeVisible();
+    await waitForTwoFrames(page);
     const mobileSettings = await page.evaluate(() => {
       const items = [...document.querySelectorAll<HTMLElement>('[data-control-ui="item"][data-slot="root"]')];
       return items.map((item) => {
@@ -693,10 +701,8 @@ test.describe("Control UI real-browser acceptance", () => {
 
     // 2. Single 1px dividers, dark surface hierarchy, Inspector underline tabs & Timeline
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto(`/docs/${docId}`, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
-    await page.evaluate(() => document.documentElement.classList.add("dark"));
-    await page.waitForTimeout(200);
+    await gotoAndWaitReady(page, `/docs/${docId}`, page.getByTestId("document-header"));
+    await setColorScheme(page, true);
 
     const surfaceCheck = await page.evaluate(() => {
       const subtree = document.querySelector<HTMLElement>("[data-skin]");
@@ -766,18 +772,18 @@ test.describe("Control UI real-browser acceptance", () => {
 
     // 3. MasterListPane single 1px divider on /library?view=list and /threads
     for (const route of ["/library?view=list", "/threads"] as const) {
-      await page.goto(route, { waitUntil: "domcontentloaded" });
-      await page.waitForTimeout(500);
-      const borderRight = await page
-        .locator('[data-slot="master-list-pane"]')
-        .first()
-        .evaluate((el) => getComputedStyle(el).borderRightWidth);
+      const pane = page.locator('[data-slot="master-list-pane"]').first();
+      await gotoAndWaitReady(page, route, pane);
+      const borderRight = await pane.evaluate((el) => getComputedStyle(el).borderRightWidth);
       expect(borderRight, `duplicate border-r on ${route}`).toBe("0px");
     }
 
     // 4. Library toolbar control height & radius harmony + SelectPopup concentric radius
-    await page.goto("/library?view=grid", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(600);
+    await gotoAndWaitReady(
+      page,
+      "/library?view=grid",
+      page.locator('main [data-slot="segmented-control"]').first(),
+    );
     const toolbarMetrics = await page.evaluate(() => {
       const input = document.querySelector<HTMLElement>('main [data-control-family="field"][data-slot="root"], main [data-control-ui="input"][data-slot="root"]');
       const seg = document.querySelector<HTMLElement>('main [data-slot="segmented-control"]');
@@ -816,35 +822,30 @@ test.describe("Control UI real-browser acceptance", () => {
     ).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.evaluate(() => document.documentElement.classList.remove("dark"));
+    await setColorScheme(page, false);
   });
 
   test("hover-preview skin dropdown, centered PresentationModal, form drawer spacing, and border/60 dividers", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("cu-wave2");
-    const doc = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: `CU Presentation ${suffix}`,
-          contentMarkdown: "# Slide One\n\nBody paragraph.\n\n# Slide Two\n\nSecond section.\n",
-        },
-      },
-    );
-    expect(doc.status).toBe(201);
-    const docId = doc.body.document.id;
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `CU Presentation ${suffix}`,
+      contentMarkdown: "# Slide One\n\nBody paragraph.\n\n# Slide Two\n\nSecond section.\n",
+    });
+    const docId = doc.id;
 
     // 1. Skin dropdown hover preview + Escape revert + click commit persistence
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("/settings/appearance", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
-    await chooseSkin(page, "inkade");
+    await gotoAndWaitReady(
+      page,
+      "/settings/appearance",
+      page.getByTestId("ui-skin-select-trigger"),
+    );
+    await selectSkin(page, "inkade");
 
     const trigger = page.getByTestId("ui-skin-select-trigger");
     await trigger.click();
@@ -875,15 +876,14 @@ test.describe("Control UI real-browser acceptance", () => {
     await expect(page.getByTestId("ui-skin-preview-badge")).toHaveCount(0);
 
     // Explicit click commits and survives reload
-    await chooseSkin(page, "sketch");
+    await selectSkin(page, "sketch");
     await page.reload({ waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
     await expect(page.locator("[data-skin]").first()).toHaveAttribute("data-skin", "sketch");
-    await chooseSkin(page, "inkade");
+    await waitForVisualSettle(page);
+    await selectSkin(page, "inkade");
 
     // 2. PresentationModal vertical centering & fullscreen coverage + divider parity
-    await page.goto(`/docs/${docId}`, { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(700);
+    await gotoAndWaitReady(page, `/docs/${docId}`, page.getByTestId("document-header"));
 
     const dividerParity = await page.evaluate(() => {
       const header = document.querySelector("header");
@@ -928,7 +928,9 @@ test.describe("Control UI real-browser acceptance", () => {
 
     await page.getByTestId("presentation-toggle-fullscreen").click();
     await expect(presentationModal).toHaveAttribute("data-fullscreen", "true");
-    await page.waitForTimeout(260);
+    await expect
+      .poll(async () => (await presentationModal.boundingBox())?.width ?? 0)
+      .toBeGreaterThanOrEqual(1438);
     const fullscreenRect = await presentationModal.boundingBox();
     expect(fullscreenRect).not.toBeNull();
     expect(fullscreenRect!.y).toBeLessThanOrEqual(1);
@@ -937,13 +939,19 @@ test.describe("Control UI real-browser acceptance", () => {
     await page.getByTestId("presentation-close").click();
 
     // 3. QuickCapture form drawer body/footer separation >= 12px
-    await page.goto("/library", { waitUntil: "domcontentloaded" });
-    await page.waitForTimeout(500);
-    await page.getByRole("button", { name: /^快记/ }).first().click();
+    const quickCaptureTrigger = page.getByRole("button", { name: /^快记/ }).first();
+    await gotoAndWaitReady(page, "/library", quickCaptureTrigger);
+    await quickCaptureTrigger.click();
     const captureDialog = page.locator('[data-testid="quick-capture-dialog"][data-slot="content"]');
     await expect(captureDialog).toBeVisible();
-    await captureDialog.getByRole("button", { name: /保存到 Inbox/ }).click().catch(() => {});
-    await page.waitForTimeout(200);
+    const submitBtn = captureDialog.locator('button[type="submit"]');
+    await expect(submitBtn).toBeVisible();
+    await expect(submitBtn).toBeEnabled();
+    await submitBtn.click();
+    await expect(
+      captureDialog.locator('[data-slot="form-message"], [role="alert"], [data-slot="error"]').first(),
+    ).toBeVisible();
+    await waitForTwoFrames(page);
     const formGap = await captureDialog.evaluate((el) => {
       const body = el.querySelector<HTMLElement>('[data-slot="body"]');
       const footer = el.querySelector<HTMLElement>('[data-slot="footer"]');

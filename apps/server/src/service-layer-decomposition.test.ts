@@ -12,9 +12,7 @@ import {
 import { readSyncMessage, writeSyncStep1, writeUpdate } from "y-protocols/sync";
 import * as Y from "yjs";
 import {
-  ADMIN_USER_SCOPE,
   asDocumentId,
-  asUserId,
   asWorkspaceId,
   evaluateScopeAccess,
 } from "@inkade/core";
@@ -28,24 +26,17 @@ import {
 import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeAuth } from "./auth/better-auth.ts";
 import { EmbedTicketManager } from "./auth/embed-ticket.ts";
-import { createInkadeApp } from "./app.ts";
 import { YJS_MSG_AWARENESS, YJS_MSG_ERROR, YjsSyncHub } from "./realtime/yjs-sync.ts";
+import {
+  cleanupAllTestServers,
+  expectInkadeError,
+  makeOwnerPrincipal,
+  startTestServer,
+  waitForCondition,
+} from "./test/harness.ts";
 
 function createTempDir(): string {
   return mkdtempSync(join(tmpdir(), "inkade-phase2-"));
-}
-
-async function waitFor<T>(
-  predicate: () => Promise<T | undefined | null | false> | T | undefined | null | false,
-  timeoutMs = 3000,
-): Promise<T> {
-  const start = Date.now();
-  while (Date.now() - start < timeoutMs) {
-    const val = await predicate();
-    if (val) return val;
-    await Bun.sleep(15);
-  }
-  throw new Error("Timed out waiting for condition");
 }
 
 function encodeYjsFrame(type: number, payload: Uint8Array): Uint8Array {
@@ -59,34 +50,18 @@ describe("Phase 2 refactor verification suite", () => {
   const cleanups: Array<() => Promise<void> | void> = [];
 
   afterEach(async () => {
+    await cleanupAllTestServers();
     while (cleanups.length > 0) {
       const fn = cleanups.pop()!;
       await fn();
     }
   });
 
-  async function startTestApp() {
-    const dir = createTempDir();
-    const instance = createInkadeApp({
-      dbPath: join(dir, "inkade.db"),
-      dataDir: join(dir, "data"),
+  const startTestApp = () =>
+    startTestServer({
+      prefix: "inkade-phase2-",
       localAutoAuth: true,
     });
-    await instance.ready;
-    const server = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: (req, s) => instance.fetch(req, s),
-      websocket: instance.websocket,
-    });
-    const baseUrl = `http://127.0.0.1:${server.port}`;
-    cleanups.push(() => {
-      void server.stop(true);
-      instance.close();
-      rmSync(dir, { recursive: true, force: true });
-    });
-    return { instance, server, baseUrl };
-  }
 
   test("SQL scope pushdown + DocumentSummary matches evaluateScopeAccess across >1,000 docs and omits body fields", async () => {
     const { instance, baseUrl } = await startTestApp();
@@ -280,19 +255,16 @@ describe("Phase 2 refactor verification suite", () => {
 
     // Atomic tx rollback on batchMutate failure (step 2 deletes missing node after step 1 creates)
     const beforeCount = (await sdk.outlineNodes.list(outlineDoc.document.id)).length;
-    let batchErr: unknown = null;
-    try {
-      await sdk.outlineNodes.batch({
+    await expectInkadeError(
+      sdk.outlineNodes.batch({
         documentId: outlineDoc.document.id,
         operations: [
           { op: "create", contentMarkdown: "Should roll back [[Ghost Target]]", checked: false },
           { op: "delete", nodeId: "nod_nonexistent" as never },
         ],
-      });
-    } catch (err) {
-      batchErr = err;
-    }
-    expect(batchErr).toBeTruthy();
+      }),
+      { status: 404, code: "NOT_FOUND" },
+    );
 
     const afterCount = (await sdk.outlineNodes.list(outlineDoc.document.id)).length;
     expect(afterCount).toBe(beforeCount);
@@ -355,8 +327,8 @@ describe("Phase 2 refactor verification suite", () => {
         defaultWorkspaceId: DEFAULT_WORKSPACE_ID,
         localAutoAuth: true,
       },
-      persistDebounceMs: 100,
-      persistMaxWaitMs: 320,
+      persistDebounceMs: 200,
+      persistMaxWaitMs: 600,
     });
 
     const server = Bun.serve({
@@ -373,9 +345,9 @@ describe("Phase 2 refactor verification suite", () => {
       websocket: yjsHub.createBunWebSocketHandlers(),
     });
 
-    cleanups.push(() => {
-      void yjsHub.close();
-      void server.stop(true);
+    cleanups.push(async () => {
+      await yjsHub.close();
+      await server.stop(true);
       bundle.sqlite.close();
       rmSync(dir, { recursive: true, force: true });
     });
@@ -422,7 +394,9 @@ describe("Phase 2 refactor verification suite", () => {
         ws.send(encoding.toUint8Array(enc));
       });
 
-      await waitFor(() => synced && ws.readyState === WebSocket.OPEN);
+      await waitForCondition(() => synced && ws.readyState === WebSocket.OPEN, {
+        label: "Yjs peer synced",
+      });
       return { ydoc, awareness, ws };
     }
 
@@ -430,7 +404,8 @@ describe("Phase 2 refactor verification suite", () => {
     const room = yjsHub.getRoom(asWorkspaceId("ws_default"), article.id);
     expect(room).toBeDefined();
 
-    // Burst 5 updates in < 20ms -> debounced to ZERO immediate DB writes, then ONE coalesced write
+    // Burst 5 updates -> server applies all 5 into room Y.Doc before debounce fires (0 immediate DB writes),
+    // then coalesces the entire burst into ONE single DB write.
     persistCount = 0;
     for (const chunk of ["A", "B", "C", "D", "E"]) {
       peer1.ydoc.transact(() => {
@@ -438,22 +413,31 @@ describe("Phase 2 refactor verification suite", () => {
         t.insert(t.length, chunk);
       });
     }
-    await Bun.sleep(40);
+    await waitForCondition(() => room!.ydoc.getText("markdown").toJSON() === "ABCDE", {
+      label: "server room received ABCDE burst",
+    });
     expect(persistCount).toBe(0);
 
-    await waitFor(() => (persistCount >= 1 ? true : false), 1000);
+    await waitForCondition(() => persistCount >= 1, {
+      timeoutMs: 2_000,
+      label: "debounced Yjs persist",
+    });
     expect(persistCount).toBe(1);
 
-    // Send update then immediately close last peer -> synchronous flush & room eviction + destroy
+    // Send update, wait deterministically until server room receives it, then close last peer -> immediate flush & eviction
     const writesBeforeClose = persistCount;
     peer1.ydoc.getText("markdown").insert(peer1.ydoc.getText("markdown").length, "Z");
-    await Bun.sleep(20);
+    await waitForCondition(() => room!.ydoc.getText("markdown").toJSON() === "ABCDEZ", {
+      label: "server room received Z",
+    });
     peer1.ws.close(1000);
 
-    await waitFor(() => (yjsHub.getActiveRoomCount() === 0 ? true : false));
+    await waitForCondition(() => yjsHub.getActiveRoomCount() === 0, {
+      label: "room evicted after peer close",
+    });
     expect(persistCount).toBe(writesBeforeClose + 1);
     expect(room?.ydoc.isDestroyed).toBe(true);
-    expect(lastPersistedBase64).toBeTruthy();
+    expect(typeof lastPersistedBase64).toBe("string");
 
     // Check final persisted Y.Doc state contains all updates ("ABCDEZ")
     const verifyDoc = new Y.Doc();
@@ -461,11 +445,18 @@ describe("Phase 2 refactor verification suite", () => {
     expect(verifyDoc.getText("markdown").toJSON()).toBe("ABCDEZ");
     verifyDoc.destroy();
 
-    // Connect peer2, mutate, and call yjsHub.close() BEFORE debounce fires -> flushes immediately
+    // Connect peer2, mutate, wait deterministically until server receives "_END", then call yjsHub.close() BEFORE debounce fires
     const peer2 = await connectYjsPeer();
     const writesBeforeHubClose = persistCount;
     peer2.ydoc.getText("markdown").insert(peer2.ydoc.getText("markdown").length, "_END");
-    await Bun.sleep(25);
+    await waitForCondition(
+      () =>
+        yjsHub
+          .getRoom(asWorkspaceId("ws_default"), article.id)
+          ?.ydoc.getText("markdown")
+          .toJSON() === "ABCDEZ_END",
+      { label: "server room received _END" },
+    );
     await yjsHub.close();
     expect(persistCount).toBe(writesBeforeHubClose + 1);
     expect(yjsHub.getActiveRoomCount()).toBe(0);
@@ -503,13 +494,32 @@ describe("Phase 2 refactor verification suite", () => {
       ydocDestroyedDuringPersist: null,
     };
     let hubRef: YjsSyncHub | null = null;
+    const gateState: {
+      notifyEntered: (() => void) | null;
+      release: (() => void) | null;
+      gate: Promise<void>;
+    } = {
+      notifyEntered: null,
+      release: null,
+      gate: Promise.resolve(),
+    };
+
+    const armPersistGate = (): Promise<void> => {
+      gateState.gate = new Promise<void>((resolve) => {
+        gateState.release = resolve;
+      });
+      return new Promise<void>((resolve) => {
+        gateState.notifyEntered = resolve;
+      });
+    };
 
     const delayedYjsRepo = {
       ...repos.yjsState,
       getDocumentYjsState: (wsId: string, docId: string) =>
         repos.yjsState.getDocumentYjsState(wsId, docId),
       upsertDocumentYjsState: async (wsId: string, docId: string, stateBase64: string) => {
-        await Bun.sleep(25);
+        gateState.notifyEntered?.();
+        await gateState.gate;
         const room = hubRef?.getRoom(asWorkspaceId(wsId), asDocumentId(docId));
         if (room) {
           flushState.ydocDestroyedDuringPersist = room.ydoc.isDestroyed;
@@ -536,19 +546,11 @@ describe("Phase 2 refactor verification suite", () => {
     hubRef = yjsHub;
 
     try {
-      const ownerId = asUserId("usr_local_owner");
-      const peer = await yjsHub.connectProgrammaticPeer(
-        {
-          kind: "user",
-          userId: ownerId,
-          workspaceId: DEFAULT_WORKSPACE_ID,
-          scope: ADMIN_USER_SCOPE,
-          actorType: "human",
-          actorId: ownerId,
-        },
-        article.id,
-        { onBinary: () => {}, onText: () => {} },
-      );
+      const ownerPrincipal = makeOwnerPrincipal();
+      const peer = await yjsHub.connectProgrammaticPeer(ownerPrincipal, article.id, {
+        onBinary: () => {},
+        onText: () => {},
+      });
 
       const clientDoc = new Y.Doc();
       clientDoc.getText("markdown").insert(0, "ASYNC_SAFE");
@@ -559,28 +561,25 @@ describe("Phase 2 refactor verification suite", () => {
       const room = yjsHub.getRoom(DEFAULT_WORKSPACE_ID, article.id)!;
       expect(room.ydoc.isDestroyed).toBe(false);
 
+      const firstPersistEntered = armPersistGate();
       peer.close();
-      // While async upsert is in flight, room & ydoc must remain alive
+      await firstPersistEntered;
+      // While async upsert is genuinely in flight, room & ydoc must remain alive
       expect(room.ydoc.isDestroyed).toBe(false);
-      await waitFor(() => yjsHub.getActiveRoomCount() === 0);
+      gateState.release?.();
+      await waitForCondition(() => yjsHub.getActiveRoomCount() === 0, {
+        label: "room evicted after async flush",
+      });
       expect(flushState.finished).toBe(true);
       expect(flushState.ydocDestroyedDuringPersist).toBe(false);
       expect(room.ydoc.isDestroyed).toBe(true);
 
       // Verify close() awaits in-flight flush before destroying ydoc
       flushState.finished = false;
-      const peer2 = await yjsHub.connectProgrammaticPeer(
-        {
-          kind: "user",
-          userId: ownerId,
-          workspaceId: DEFAULT_WORKSPACE_ID,
-          scope: ADMIN_USER_SCOPE,
-          actorType: "human",
-          actorId: ownerId,
-        },
-        article.id,
-        { onBinary: () => {}, onText: () => {} },
-      );
+      const peer2 = await yjsHub.connectProgrammaticPeer(ownerPrincipal, article.id, {
+        onBinary: () => {},
+        onText: () => {},
+      });
       const clientDoc2 = new Y.Doc();
       clientDoc2.getText("markdown").insert(0, "HUB_CLOSE");
       const enc2 = encoding.createEncoder();
@@ -588,8 +587,11 @@ describe("Phase 2 refactor verification suite", () => {
       await peer2.send(encoding.toUint8Array(enc2));
 
       const room2 = yjsHub.getRoom(DEFAULT_WORKSPACE_ID, article.id)!;
+      const secondPersistEntered = armPersistGate();
       const closePromise = yjsHub.close();
+      await secondPersistEntered;
       expect(room2.ydoc.isDestroyed).toBe(false);
+      gateState.release?.();
       await closePromise;
       expect(flushState.finished).toBe(true);
       expect(room2.ydoc.isDestroyed).toBe(true);
@@ -597,6 +599,7 @@ describe("Phase 2 refactor verification suite", () => {
       clientDoc.destroy();
       clientDoc2.destroy();
     } finally {
+      gateState.release?.();
       bundle.sqlite.close();
       rmSync(dir, { recursive: true, force: true });
     }
@@ -626,13 +629,10 @@ describe("Phase 2 refactor verification suite", () => {
     const tokenSdk = createInkadeClient({ baseUrl, token: rawToken });
 
     // Verify fresh token scope DB lookup rejects forbidden access right away
-    let forbiddenErr: unknown = null;
-    try {
-      await tokenSdk.documents.get(doc.id);
-    } catch (err) {
-      forbiddenErr = err;
-    }
-    expect(forbiddenErr).toMatchObject({ status: 403 });
+    await expectInkadeError(tokenSdk.documents.get(doc.id), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
 
     // Expand token scope to Research -> immediate invalidation allows access right away
     await adminSdk.tokens.update(token.id, {
@@ -647,13 +647,9 @@ describe("Phase 2 refactor verification suite", () => {
 
     // Revoke token -> immediate invalidation rejects right away with 401
     await adminSdk.tokens.revoke(token.id);
-    let revokedErr: unknown = null;
-    try {
-      await tokenSdk.documents.get(doc.id);
-    } catch (err) {
-      revokedErr = err;
-    }
-    expect(revokedErr).toMatchObject({ status: 401 });
+    await expectInkadeError(tokenSdk.documents.get(doc.id), {
+      status: 401,
+    });
   });
 
   test("blocks control-plane property and frontmatter tampering on visibility and trustTier", async () => {

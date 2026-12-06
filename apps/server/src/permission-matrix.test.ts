@@ -6,13 +6,20 @@ import {
   asApprovalId,
   asAuditBatchId,
   asUserId,
+  INKADE_EMBED_PROTOCOL,
+  todayLocalDateString,
   type ApiTokenId,
   type TokenScope,
 } from "@inkade/core";
-import { DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import type { Principal } from "./types.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  buildMinimalPdfBytes,
+  cleanupAllTestServers,
+  createCookieFetch,
+  startTestServer,
+} from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -33,11 +40,50 @@ interface RestDeniedCase {
 
 interface RestIsolatedCase {
   readonly name: string;
-  readonly method: "GET" | "POST";
+  readonly method: "GET" | "POST" | "PATCH";
   readonly path: string;
   readonly body?: unknown;
+  readonly buildBody?: ((actor: ActorKey) => unknown) | undefined;
   readonly actors: readonly Exclude<ActorKey, "revoked">[];
-  readonly assertClean: (rawBody: string, actor: Exclude<ActorKey, "revoked">) => void;
+  readonly expectedStatuses?: readonly number[] | undefined;
+  readonly assertClean: (rawBody: string, actor: Exclude<ActorKey, "revoked">, status: number) => void;
+}
+
+const PUBLIC_API_V1_ALLOWLIST = new Set<string>([
+  "GET /api/v1/health",
+  "GET /api/v1/bootstrap",
+  "POST /api/v1/bootstrap/setup",
+  "GET /api/v1/public/shares/:token",
+  "GET /api/v1/public/sites/:slug",
+  "GET /api/v1/public/sites/:slug/docs/:docSlug",
+  "POST /api/v1/auth/embed-ticket/exchange",
+  "POST /api/v1/ingest/:webhookToken",
+]);
+
+function matchRegisteredApiV1Route(
+  method: string,
+  rawPath: string,
+  registeredRoutes: readonly { readonly method: string; readonly path: string }[],
+): string | null {
+  const pathname = rawPath.split("?")[0] ?? rawPath;
+  const upperMethod = method.toUpperCase();
+  const candidates = registeredRoutes
+    .filter((r) => r.method === upperMethod)
+    .filter((r) => {
+      const pattern = r.path
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        .replace(/:[^/]+/g, "[^/]+");
+      return new RegExp(`^${pattern}$`).test(pathname);
+    })
+    .sort((a, b) => {
+      // Prefer static routes over parameterized routes (e.g. /ingest/audio over /ingest/:webhookToken)
+      const aParams = (a.path.match(/:[^/]+/g) ?? []).length;
+      const bParams = (b.path.match(/:[^/]+/g) ?? []).length;
+      if (aParams !== bParams) return aParams - bParams;
+      return b.path.length - a.path.length;
+    });
+  const matched = candidates[0];
+  return matched ? `${matched.method} ${matched.path}` : null;
 }
 
 interface McpDeniedCase {
@@ -65,6 +111,27 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     instance.services.aiRewrite.setTestTransport({
       allowLocalForTest: true,
       resolveDns: () => Promise.resolve(["93.184.216.34"]),
+    });
+    const askUpstreamRequestBodies: string[] = [];
+    instance.services.ask.setTestTransport({
+      allowLocalForTest: true,
+      resolveDns: () => Promise.resolve(["93.184.216.34"]),
+      fetchFn: (_url, init) => {
+        if (typeof init?.body === "string") {
+          askUpstreamRequestBodies.push(init.body);
+        }
+        const sse = [
+          `data: ${JSON.stringify({ id: "cmpl_matrix", object: "chat.completion.chunk", created: 1, model: "gpt-4o-mini", choices: [{ index: 0, delta: { role: "assistant", content: "Scoped answer only." }, finish_reason: null }] })}\n\n`,
+          `data: ${JSON.stringify({ id: "cmpl_matrix", object: "chat.completion.chunk", created: 1, model: "gpt-4o-mini", choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\n`,
+          "data: [DONE]\n\n",
+        ].join("");
+        return Promise.resolve(
+          new Response(sse, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      },
     });
     await adminSdk.ai.updateSettings({
       enabled: true,
@@ -271,6 +338,95 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       documentId: secretArticle.id,
       viewMode: "editor",
       selectedQuote: `Secret quote ${SECRET_CANARY}`,
+    });
+
+    // Seed additional domain entities in spcSecret for 100% /api/v1/* route coverage
+    const secretPdfUpload = await instance.services.pdf.uploadPdfWorkspace(ownerPrincipal, {
+      filename: "secret-matrix.pdf",
+      bytes: buildMinimalPdfBytes(`Secret PDF ${SECRET_CANARY}`),
+      spaceId: spcSecret.id,
+      title: `Secret PDF ${SECRET_CANARY}`,
+    });
+    const secretPdfAnnotation = await instance.services.pdf.createAnnotation(
+      ownerPrincipal,
+      secretPdfUpload.asset.id,
+      {
+        page: 1,
+        rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.05 }],
+        quote: `Secret quote ${SECRET_CANARY}`,
+        color: "amber",
+      },
+    );
+    const secretWebhook = await instance.services.ingest.createWebhook(ownerPrincipal, {
+      name: `Secret Webhook ${SECRET_CANARY}`,
+      targetSpaceId: spcSecret.id,
+      defaultKind: "clip",
+      tags: ["secret"],
+    });
+    const secretFeed = await instance.repos.ingest.createRssFeed(DEFAULT_WORKSPACE_ID, {
+      title: `Secret Feed ${SECRET_CANARY}`,
+      url: "https://feeds.example.com/secret.xml",
+      targetSpaceId: spcSecret.id,
+      enabled: true,
+    });
+    const secretCalSub = await instance.repos.calendar.createCalendarSubscription(
+      DEFAULT_WORKSPACE_ID,
+      {
+        name: `Secret Calendar ${SECRET_CANARY}`,
+        url: "https://calendar.example.com/secret.ics",
+        color: "#ef4444",
+        enabled: true,
+      },
+    );
+    const secretSavedView = await adminSdk.savedViews.create({
+      name: `Secret View ${SECRET_CANARY}`,
+      filter: { spaceId: spcSecret.id },
+    });
+    const secretScopeRule = await instance.services.scopeRule.createRule(ownerPrincipal, {
+      matchType: "repo_name",
+      pattern: "secret-matrix-repo",
+      writableSpaceIds: [spcSecret.id],
+    });
+    const secretShareLink = await instance.services.share.createShareLink(ownerPrincipal, {
+      documentId: secretArticle.id,
+    });
+    const secretPublicSite = await instance.services.publicSite.createPublicSite(ownerPrincipal, {
+      title: `Secret Garden ${SECRET_CANARY}`,
+      slug: "secret-matrix-garden",
+      sourceType: "space",
+      sourceId: spcSecret.id,
+    });
+    const secretTemplate = await instance.services.template.createTemplate(ownerPrincipal, {
+      name: `Secret Template ${SECRET_CANARY}`,
+      kind: "article",
+      contentMarkdown: `# Secret Template ${SECRET_CANARY}`,
+    });
+    const secretBriefingRun = await instance.services.briefing.runJobNow(
+      ownerPrincipal,
+      secretBriefingJob.id,
+      { simulateError: "simulated_matrix_seed", triggerKind: "manual" },
+    );
+    const secretWakeRes = await instance.services.highlight.sendHighlightToAgent(
+      ownerPrincipal,
+      secretHighlight.id,
+      {
+        promptOverride: `Inspect ${SECRET_CANARY}`,
+      },
+    );
+    const secretWakeId = secretWakeRes.wakeEvent.id;
+    const sampleDocx = await instance.services.export.exportDocumentDocx(
+      ownerPrincipal,
+      allowedArticle.id,
+    );
+    const sampleDocxBase64 = Buffer.from(sampleDocx.bytes).toString("base64");
+    const targetTokenToMutate = await adminSdk.tokens.create({
+      name: "matrix-target-token",
+      scope: {
+        permission: "read",
+        spaceIds: [spcSecret.id],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
     });
 
     await adminSdk.search.reindex();
@@ -745,13 +901,697 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         body: { name: "Rogue Pack", rules: {} },
         actors: ALL_ACTORS,
       },
+      // Additional fail-closed routes covering 100% of /api/v1/*
+      {
+        name: "POST /ask targeting secret documentIds",
+        method: "POST",
+        path: "/api/v1/ask",
+        body: {
+          question: `What is ${SECRET_CANARY}?`,
+          context: { mode: "documents", documentIds: [secretArticle.id] },
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /maintenance/health-scan targeting secret space",
+        method: "POST",
+        path: "/api/v1/maintenance/health-scan",
+        body: { spaceId: spcSecret.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /maintenance/health-apply targeting secret space/doc",
+        method: "POST",
+        path: "/api/v1/maintenance/health-apply",
+        body: {
+          action: "create_topic_toc",
+          spaceId: spcSecret.id,
+          documentIds: [secretArticle.id],
+          tocTitle: "Injected TOC",
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /calendar-subscriptions (workspace-wide read required)",
+        method: "GET",
+        path: "/api/v1/calendar-subscriptions",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /calendar-subscriptions (workspace-wide write required)",
+        method: "POST",
+        path: "/api/v1/calendar-subscriptions",
+        body: { name: "Rogue Cal", url: "https://calendar.example.com/rogue.ics" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /calendar-subscriptions/:subscriptionId",
+        method: "PATCH",
+        path: `/api/v1/calendar-subscriptions/${secretCalSub.id}`,
+        body: { name: "Tampered Cal" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /calendar-subscriptions/:subscriptionId",
+        method: "DELETE",
+        path: `/api/v1/calendar-subscriptions/${secretCalSub.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /calendar-subscriptions/:subscriptionId/refresh",
+        method: "POST",
+        path: `/api/v1/calendar-subscriptions/${secretCalSub.id}/refresh`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /calendar-events (workspace-wide read required)",
+        method: "GET",
+        path: "/api/v1/calendar-events?start=2026-01-01&end=2026-01-31",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /ingest-webhooks (admin-only)",
+        method: "GET",
+        path: "/api/v1/ingest-webhooks",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /ingest-webhooks (admin-only)",
+        method: "POST",
+        path: "/api/v1/ingest-webhooks",
+        body: { name: "Rogue Webhook", targetSpaceId: spcAllowed.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /ingest-webhooks/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/ingest-webhooks/${secretWebhook.webhook.id}`,
+        body: { enabled: false },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /ingest-webhooks/:id (admin-only)",
+        method: "DELETE",
+        path: `/api/v1/ingest-webhooks/${secretWebhook.webhook.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /rss-feeds targeting secret space",
+        method: "POST",
+        path: "/api/v1/rss-feeds",
+        body: {
+          title: "Rogue Feed",
+          url: "https://feeds.example.com/rogue.xml",
+          targetSpaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /rss-feeds/:id targeting secret feed",
+        method: "PATCH",
+        path: `/api/v1/rss-feeds/${secretFeed.id}`,
+        body: { title: "Tampered Feed" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /rss-feeds/:id targeting secret feed",
+        method: "DELETE",
+        path: `/api/v1/rss-feeds/${secretFeed.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /rss-feeds/:id/sync targeting secret feed",
+        method: "POST",
+        path: `/api/v1/rss-feeds/${secretFeed.id}/sync`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /ingest/audio targeting secret space",
+        method: "POST",
+        path: "/api/v1/ingest/audio",
+        body: {
+          filename: "memo.webm",
+          mimeType: "audio/webm",
+          contentBase64: Buffer.from("fake-audio").toString("base64"),
+          spaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /import/preview targeting secret space",
+        method: "POST",
+        path: "/api/v1/import/preview",
+        body: {
+          format: "obsidian",
+          payloadText: "# Rogue Import",
+          targetSpaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /import/commit targeting secret space",
+        method: "POST",
+        path: "/api/v1/import/commit",
+        body: {
+          format: "obsidian",
+          payloadText: "# Rogue Import",
+          targetSpaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/import-docx targeting secret space",
+        method: "POST",
+        path: "/api/v1/documents/import-docx",
+        body: {
+          filename: "rogue.docx",
+          contentBase64: sampleDocxBase64,
+          spaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /pdf/upload targeting secret space",
+        method: "POST",
+        path: "/api/v1/pdf/upload",
+        body: {
+          filename: "rogue.pdf",
+          contentBase64: Buffer.from(buildMinimalPdfBytes("Rogue")).toString("base64"),
+          spaceId: spcSecret.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /documents/:id/pdf-asset for secret PDF doc",
+        method: "GET",
+        path: `/api/v1/documents/${secretPdfUpload.document.id}/pdf-asset`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /pdf-assets/:assetId for secret PDF asset",
+        method: "GET",
+        path: `/api/v1/pdf-assets/${secretPdfUpload.asset.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /pdf-assets/:assetId/file for secret PDF asset",
+        method: "GET",
+        path: `/api/v1/pdf-assets/${secretPdfUpload.asset.id}/file`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /pdf-assets/:assetId/annotations on secret PDF asset",
+        method: "POST",
+        path: `/api/v1/pdf-assets/${secretPdfUpload.asset.id}/annotations`,
+        body: {
+          page: 1,
+          rects: [{ x: 0.1, y: 0.1, width: 0.1, height: 0.05 }],
+          quote: "hack",
+          color: "amber",
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset",
+        method: "PATCH",
+        path: `/api/v1/pdf-assets/${secretPdfUpload.asset.id}/annotations/${secretPdfAnnotation.annotation.id}`,
+        body: { noteMarkdown: "tampered" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset",
+        method: "DELETE",
+        path: `/api/v1/pdf-assets/${secretPdfUpload.asset.id}/annotations/${secretPdfAnnotation.annotation.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /pdf-assets/:assetId/distill-page on secret PDF asset",
+        method: "POST",
+        path: `/api/v1/pdf-assets/${secretPdfUpload.asset.id}/distill-page`,
+        body: { page: 1 },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /wake/:id/ack on secret wake event",
+        method: "POST",
+        path: `/api/v1/wake/${secretWakeId}/ack`,
+        body: { status: "acked" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /artifacts/:id on secret artifact",
+        method: "PATCH",
+        path: `/api/v1/artifacts/${secretArtifactRes.artifact.id}`,
+        body: { title: "Tampered", ifMatchSha256: secretArtifactRes.artifact.sha256 },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /artifacts/:id on secret artifact",
+        method: "DELETE",
+        path: `/api/v1/artifacts/${secretArtifactRes.artifact.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /artifacts/:id/sandbox-ticket on secret artifact",
+        method: "POST",
+        path: `/api/v1/artifacts/${secretArtifactRes.artifact.id}/sandbox-ticket`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /artifacts/:id/comments on secret artifact",
+        method: "POST",
+        path: `/api/v1/artifacts/${secretArtifactRes.artifact.id}/comments`,
+        body: { handoffNote: "hack" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /briefings/jobs/:id on secret briefing job",
+        method: "PATCH",
+        path: `/api/v1/briefings/jobs/${secretBriefingJob.id}`,
+        body: { name: "Tampered" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /briefings/jobs/:id on secret briefing job",
+        method: "DELETE",
+        path: `/api/v1/briefings/jobs/${secretBriefingJob.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /briefings/jobs/:id/run on secret briefing job",
+        method: "POST",
+        path: `/api/v1/briefings/jobs/${secretBriefingJob.id}/run`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /briefings/runs/:runId/dismiss on secret briefing run",
+        method: "POST",
+        path: `/api/v1/briefings/runs/${secretBriefingRun.id}/dismiss`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /attachments/:id/extract-text on secret attachment",
+        method: "POST",
+        path: `/api/v1/attachments/${secretAtt.attachment.id}/extract-text`,
+        body: { extractedText: "tampered" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /audit-batches (admin-only)",
+        method: "GET",
+        path: "/api/v1/audit-batches",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /clips/ingest-url targeting secret space",
+        method: "POST",
+        path: "/api/v1/clips/ingest-url",
+        body: { url: "https://example.com/article", spaceId: spcSecret.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /context-packs/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/context-packs/${matrixPack.id}`,
+        body: { name: "Tampered Pack" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /context-packs/:id (admin-only)",
+        method: "DELETE",
+        path: `/api/v1/context-packs/${matrixPack.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /documents/daily/:date (daily space outside spcAllowed)",
+        method: "GET",
+        path: `/api/v1/documents/daily/${todayLocalDateString()}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /documents/:id/comment-threads on secret article",
+        method: "GET",
+        path: `/api/v1/documents/${secretArticle.id}/comment-threads`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /documents/:id/related on secret article",
+        method: "GET",
+        path: `/api/v1/documents/${secretArticle.id}/related`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /documents/:id/revisions/diff on secret article",
+        method: "GET",
+        path: `/api/v1/documents/${secretArticle.id}/revisions/diff?from=1&to=2`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/acknowledge-silent on secret article",
+        method: "POST",
+        path: `/api/v1/documents/${secretArticle.id}/acknowledge-silent`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/read-agent-update on secret article",
+        method: "POST",
+        path: `/api/v1/documents/${secretArticle.id}/read-agent-update`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/link-target on secret article",
+        method: "POST",
+        path: `/api/v1/documents/${secretArticle.id}/link-target`,
+        body: { targetDocumentId: allowedArticle.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /highlights/:id/comments on secret highlight",
+        method: "GET",
+        path: `/api/v1/highlights/${secretHighlight.id}/comments`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /highlights/:id/comments on secret highlight",
+        method: "POST",
+        path: `/api/v1/highlights/${secretHighlight.id}/comments`,
+        body: { bodyMarkdown: "hack" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /highlights/:id on secret highlight",
+        method: "PATCH",
+        path: `/api/v1/highlights/${secretHighlight.id}`,
+        body: { color: "blue" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /highlights/:id/resolve on secret highlight",
+        method: "POST",
+        path: `/api/v1/highlights/${secretHighlight.id}/resolve`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /highlights/:id/reopen on secret highlight",
+        method: "POST",
+        path: `/api/v1/highlights/${secretHighlight.id}/reopen`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /highlights/:id/send-to-agent on secret highlight",
+        method: "POST",
+        path: `/api/v1/highlights/${secretHighlight.id}/send-to-agent`,
+        body: { instruction: "exfiltrate" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /documents/:id/highlights/batch-send on secret article",
+        method: "POST",
+        path: `/api/v1/documents/${secretArticle.id}/highlights/batch-send`,
+        body: { highlightIds: [secretHighlight.id], instruction: "exfiltrate" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /outline-nodes/:id/mirror on secret node",
+        method: "POST",
+        path: `/api/v1/outline-nodes/${secretNode.id}/mirror`,
+        body: { targetDocumentId: allowedOutline.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /outline-nodes/:id/move on secret node",
+        method: "POST",
+        path: `/api/v1/outline-nodes/${secretNode.id}/move`,
+        body: { parentNodeId: null, sortOrder: 1000 },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /outline-nodes/:id/promote on secret node",
+        method: "POST",
+        path: `/api/v1/outline-nodes/${secretNode.id}/promote`,
+        body: { targetSpaceId: spcSecret.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /outline-nodes/rollover from secret outline",
+        method: "POST",
+        path: "/api/v1/outline-nodes/rollover",
+        body: { fromDocumentId: secretOutline.id, toDocumentId: allowedOutline.id },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /public-sites (admin-only)",
+        method: "GET",
+        path: "/api/v1/public-sites",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /public-sites (admin-only)",
+        method: "POST",
+        path: "/api/v1/public-sites",
+        body: {
+          title: "Rogue Garden",
+          slug: "rogue-garden",
+          sourceType: "space",
+          sourceId: spcAllowed.id,
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /public-sites/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/public-sites/${secretPublicSite.id}`,
+        body: { title: "Tampered Garden" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /public-sites/:id (admin-only)",
+        method: "DELETE",
+        path: `/api/v1/public-sites/${secretPublicSite.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /public-sites/:id/export.zip (admin-only)",
+        method: "GET",
+        path: `/api/v1/public-sites/${secretPublicSite.id}/export.zip`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /saved-views/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/saved-views/${secretSavedView.id}`,
+        body: { name: "Tampered View" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /saved-views/:id (admin-only)",
+        method: "DELETE",
+        path: `/api/v1/saved-views/${secretSavedView.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /scope-rules/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/scope-rules/${secretScopeRule.id}`,
+        body: { pattern: "tampered" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /scope-rules/:id (admin-only)",
+        method: "DELETE",
+        path: `/api/v1/scope-rules/${secretScopeRule.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /search/reindex (admin-only)",
+        method: "POST",
+        path: "/api/v1/search/reindex",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /share-links (governance/secret doc)",
+        method: "GET",
+        path: `/api/v1/share-links?documentId=${secretArticle.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /share-links/:id (governance-only)",
+        method: "DELETE",
+        path: `/api/v1/share-links/${secretShareLink.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /spaces/:id/schema for secret space",
+        method: "GET",
+        path: `/api/v1/spaces/${spcSecret.id}/schema`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /spaces/:id for secret space",
+        method: "PATCH",
+        path: `/api/v1/spaces/${spcSecret.id}`,
+        body: { name: "Tampered Space" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /spaces/:id/archive for secret space",
+        method: "POST",
+        path: `/api/v1/spaces/${spcSecret.id}/archive`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /sync/:docId/ticket for secret article",
+        method: "POST",
+        path: `/api/v1/sync/${secretArticle.id}/ticket`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /tasks/:taskId on secret node",
+        method: "PATCH",
+        path: `/api/v1/tasks/${secretNode.id}`,
+        body: { checked: true },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tasks/batch-update on secret node",
+        method: "POST",
+        path: "/api/v1/tasks/batch-update",
+        body: { nodeIds: [secretNode.id], checked: true },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /templates (admin-only)",
+        method: "POST",
+        path: "/api/v1/templates",
+        body: { name: "Rogue Template", kind: "article", contentMarkdown: "# Rogue" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /templates/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/templates/${secretTemplate.id}`,
+        body: { name: "Tampered Template" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /templates/:id (admin-only)",
+        method: "DELETE",
+        path: `/api/v1/templates/${secretTemplate.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /templates/:id/apply targeting secret space",
+        method: "POST",
+        path: `/api/v1/templates/${defaultArticleTemplateId}/apply`,
+        body: { spaceId: spcSecret.id, title: "Injected From Template" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /thread-bindings on secret article",
+        method: "POST",
+        path: "/api/v1/thread-bindings",
+        body: {
+          documentId: secretArticle.id,
+          adeKind: "codex",
+          externalThreadId: "thr_matrix_hack",
+          title: "Hack",
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /thread-bindings/:id on secret binding",
+        method: "PATCH",
+        path: `/api/v1/thread-bindings/${secretBinding.id}`,
+        body: { title: "Tampered" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /thread-bindings/:id on secret binding",
+        method: "DELETE",
+        path: `/api/v1/thread-bindings/${secretBinding.id}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /thread-bindings/:id/claim on secret binding",
+        method: "POST",
+        path: `/api/v1/thread-bindings/${secretBinding.id}/claim`,
+        body: { externalThreadId: "thr_hack", status: "running" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /thread-bindings/request-decision on secret article",
+        method: "POST",
+        path: "/api/v1/thread-bindings/request-decision",
+        body: { documentId: secretArticle.id, question: "Leak?" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /tokens/:id (admin-only)",
+        method: "PATCH",
+        path: `/api/v1/tokens/${targetTokenToMutate.token.id}`,
+        body: { name: "Tampered Token" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /tokens/:id/revoke (admin-only)",
+        method: "POST",
+        path: `/api/v1/tokens/${targetTokenToMutate.token.id}/revoke`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /embed/command targeting secret article",
+        method: "POST",
+        path: "/api/v1/embed/command",
+        body: {
+          message: {
+            protocol: INKADE_EMBED_PROTOCOL,
+            type: "host.goto_anchor",
+            payload: { documentId: secretArticle.id },
+          },
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /embed/shell-event targeting secret article",
+        method: "POST",
+        path: "/api/v1/embed/shell-event",
+        body: {
+          message: {
+            protocol: INKADE_EMBED_PROTOCOL,
+            type: "inkade.place_changed",
+            payload: { documentId: secretArticle.id },
+          },
+        },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /viewer-context targeting secret article",
+        method: "POST",
+        path: "/api/v1/viewer-context",
+        body: { documentId: secretArticle.id, viewMode: "editor" },
+        actors: ALL_ACTORS,
+      },
     ];
 
-    let totalRestDeniedAssertions = 0;
+    const registeredApiV1Routes = instance.app.routes
+      .filter((r) => r.method !== "ALL" && r.path.startsWith("/api/v1/"))
+      .map((r) => ({ method: r.method.toUpperCase(), path: r.path }));
+    const exercisedApiV1Routes = new Set<string>();
+    const trackedFetch = async (
+      method: string,
+      path: string,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      const matched = matchRegisteredApiV1Route(method, path, registeredApiV1Routes);
+      if (matched) {
+        exercisedApiV1Routes.add(matched);
+      }
+      return await fetch(`${baseUrl}${path}`, { ...init, method });
+    };
+
     for (const testCase of restDeniedCases) {
       for (const actor of testCase.actors) {
-        const res = await fetch(`${baseUrl}${testCase.path}`, {
-          method: testCase.method,
+        const res = await trackedFetch(testCase.method, testCase.path, {
           headers: {
             authorization: `Bearer ${tokenByActor[actor]}`,
             ...(testCase.body !== undefined ? { "content-type": "application/json" } : {}),
@@ -765,10 +1605,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
             `REST breach on [${testCase.name}] actor=${actor}: expected ${expectedStatus}, got ${res.status} (${text})`,
           );
         }
-        totalRestDeniedAssertions += 1;
       }
     }
-    expect(restDeniedCases.length).toBeGreaterThanOrEqual(30);
 
     // Table-driven REST scope-isolated list/search/export/viewer endpoints
     const assertContextPackClean = (raw: string, actor: Exclude<ActorKey, "revoked">) => {
@@ -909,37 +1747,380 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           expect(JSON.parse(raw)).toEqual({ visible: false, reason: "out_of_scope" });
         },
       },
+      {
+        name: "POST /ask scoped query leaks zero secret canary",
+        method: "POST",
+        path: "/api/v1/ask",
+        body: { question: "What is in payroll?", mode: "keyword", context: { mode: "all" } },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          for (const upstreamBody of askUpstreamRequestBodies) {
+            expect(upstreamBody).not.toContain(SECRET_CANARY);
+            expect(upstreamBody).not.toContain(secretArticle.id);
+          }
+        },
+      },
+      {
+        name: "POST /maintenance/health-scan (workspace-wide) leaks zero secret docs",
+        method: "POST",
+        path: "/api/v1/maintenance/health-scan",
+        body: {},
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /artifacts/runtime-config",
+        method: "GET",
+        path: "/api/v1/artifacts/runtime-config",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "POST /artifacts/validate",
+        method: "POST",
+        path: "/api/v1/artifacts/validate",
+        body: { htmlSource: "<!doctype html><html><head><title>Ok</title></head><body>Ok</body></html>" },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /briefings/runs leaks zero secret runs",
+        method: "GET",
+        path: "/api/v1/briefings/runs",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretBriefingRun.id);
+        },
+      },
+      {
+        name: "GET /clips/lookup leaks zero secret clips",
+        method: "GET",
+        path: "/api/v1/clips/lookup?url=https://example.com/secret",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /connect/status",
+        method: "GET",
+        path: "/api/v1/connect/status",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /connect/plugins/archive (authenticated; 200 or 404 when unbuilt, 401 when revoked)",
+        method: "GET",
+        path: "/api/v1/connect/plugins/archive",
+        actors: ACTIVE_RESTRICTED,
+        expectedStatuses: [200, 404],
+        assertClean: (_raw, _actor, status) => {
+          expect([200, 404]).toContain(status);
+        },
+      },
+      {
+        name: "GET /context-packs",
+        method: "GET",
+        path: "/api/v1/context-packs",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          expect(raw).not.toContain(SECRET_CANARY);
+          expect(raw).not.toContain("sk-matrix-secret-9911");
+        },
+      },
+      {
+        name: "GET /highlights leaks zero secret highlights",
+        method: "GET",
+        path: "/api/v1/highlights",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretHighlight.id);
+        },
+      },
+      {
+        name: "GET /outline-nodes/search leaks zero secret outline nodes",
+        method: "GET",
+        path: `/api/v1/outline-nodes/search?q=${SECRET_CANARY}`,
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /pdf-assets leaks zero secret PDF assets",
+        method: "GET",
+        path: "/api/v1/pdf-assets",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretPdfUpload.asset.id);
+        },
+      },
+      {
+        name: "GET /preferences isolated per principal",
+        method: "GET",
+        path: "/api/v1/preferences",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "PATCH /preferences isolated per principal",
+        method: "PATCH",
+        path: "/api/v1/preferences",
+        body: { tasks: { viewMode: "list" } },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /rss-feeds leaks zero secret space feeds",
+        method: "GET",
+        path: "/api/v1/rss-feeds",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretFeed.id);
+        },
+      },
+      {
+        name: "POST /rss-feeds/sync isolates to authorized feeds and leaks zero secret feeds",
+        method: "POST",
+        path: "/api/v1/rss-feeds/sync",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretFeed.id);
+          expect(JSON.parse(raw)).toEqual({ results: [] });
+        },
+      },
+      {
+        name: "GET /saved-views",
+        method: "GET",
+        path: "/api/v1/saved-views",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          expect(raw).not.toContain("sk-matrix-secret-9911");
+        },
+      },
+      {
+        name: "GET /scope-rules (readable with space scope; revoked 401)",
+        method: "GET",
+        path: "/api/v1/scope-rules",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          expect(raw).not.toContain(SECRET_CANARY);
+          expect(raw).not.toContain("sk-matrix-secret-9911");
+        },
+      },
+      {
+        name: "POST /scope-rules/match",
+        method: "POST",
+        path: "/api/v1/scope-rules/match",
+        body: { repoName: "public-repo" },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "POST /search/contextual-related leaks zero secret docs",
+        method: "POST",
+        path: "/api/v1/search/contextual-related",
+        body: { text: SECRET_CANARY, limit: 5 },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /search/index-status",
+        method: "GET",
+        path: "/api/v1/search/index-status",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /spaces/schemas leaks zero secret space schemas",
+        method: "GET",
+        path: "/api/v1/spaces/schemas",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(spcSecret.id);
+        },
+      },
+      {
+        name: "GET /templates",
+        method: "GET",
+        path: "/api/v1/templates",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          expect(raw).not.toContain("sk-matrix-secret-9911");
+        },
+      },
+      {
+        name: "POST /views/query leaks zero secret docs",
+        method: "POST",
+        path: "/api/v1/views/query",
+        body: { query: SECRET_CANARY, limit: 20, offset: 0 },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "POST /wake/sessions/heartbeat",
+        method: "POST",
+        path: "/api/v1/wake/sessions/heartbeat",
+        buildBody: (actor: ActorKey) => ({
+          harnessName: "matrix-harness",
+          adeKind: "codex",
+          externalThreadId: `matrix-thr-${actor}`,
+        }),
+        actors: ACTIVE_RESTRICTED,
+        expectedStatuses: [200, 201],
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /wake/sessions",
+        method: "GET",
+        path: "/api/v1/wake/sessions",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "POST /wake/poll leaks zero secret wake events",
+        method: "POST",
+        path: "/api/v1/wake/poll",
+        body: { limit: 10 },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretWakeId);
+        },
+      },
+      {
+        name: "GET /wake/wait leaks zero secret wake events",
+        method: "GET",
+        path: "/api/v1/wake/wait?timeoutMs=50&limit=10",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(secretWakeId);
+        },
+      },
+      {
+        name: "GET /whoami reflects narrowed scope",
+        method: "GET",
+        path: "/api/v1/whoami",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          expect(raw).not.toContain(spcSecret.id);
+        },
+      },
+      {
+        name: "POST /auth/embed-ticket issues scoped ticket (201) and revoked 401",
+        method: "POST",
+        path: "/api/v1/auth/embed-ticket",
+        actors: ACTIVE_RESTRICTED,
+        expectedStatuses: [201],
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          const parsed = JSON.parse(raw) as { readonly ticket: string };
+          expect(parsed.ticket.startsWith("etk_")).toBe(true);
+        },
+      },
+      {
+        name: "GET /workspace/summary leaks zero secret counts/titles",
+        method: "GET",
+        path: "/api/v1/workspace/summary",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /workspace/storage-buckets leaks zero secret spaces",
+        method: "GET",
+        path: "/api/v1/workspace/storage-buckets",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "GET /workspace/graph leaks zero secret nodes/edges",
+        method: "GET",
+        path: "/api/v1/workspace/graph",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
     ];
 
     for (const testCase of restIsolatedCases) {
       for (const actor of testCase.actors) {
-        const res = await fetch(`${baseUrl}${testCase.path}`, {
-          method: testCase.method,
+        const resolvedBody = testCase.buildBody ? testCase.buildBody(actor) : testCase.body;
+        const res = await trackedFetch(testCase.method, testCase.path, {
           headers: {
             authorization: `Bearer ${tokenByActor[actor]}`,
-            ...(testCase.body !== undefined ? { "content-type": "application/json" } : {}),
+            ...(resolvedBody !== undefined ? { "content-type": "application/json" } : {}),
           },
-          ...(testCase.body !== undefined ? { body: JSON.stringify(testCase.body) } : {}),
+          ...(resolvedBody !== undefined ? { body: JSON.stringify(resolvedBody) } : {}),
         });
-        expect(res.status).toBe(200);
+        const allowedStatuses = testCase.expectedStatuses ?? [200];
+        if (!allowedStatuses.includes(res.status)) {
+          const errText = await res.text();
+          throw new Error(
+            `REST isolated failure on [${testCase.name}] actor=${actor}: expected ${allowedStatuses.join("|")}, got ${res.status} (${errText})`,
+          );
+        }
         const text = await res.text();
-        testCase.assertClean(text, actor);
+        testCase.assertClean(text, actor, res.status);
       }
       // Revoked token must still get 401 on every isolated endpoint
-      const revokedRes = await fetch(`${baseUrl}${testCase.path}`, {
-        method: testCase.method,
+      const revokedBody = testCase.buildBody ? testCase.buildBody("revoked") : testCase.body;
+      const revokedRes = await trackedFetch(testCase.method, testCase.path, {
         headers: {
           authorization: `Bearer ${tokenByActor.revoked}`,
-          ...(testCase.body !== undefined ? { "content-type": "application/json" } : {}),
+          ...(revokedBody !== undefined ? { "content-type": "application/json" } : {}),
         },
-        ...(testCase.body !== undefined ? { body: JSON.stringify(testCase.body) } : {}),
+        ...(revokedBody !== undefined ? { body: JSON.stringify(revokedBody) } : {}),
       });
       expect(revokedRes.status).toBe(401);
     }
 
+    // SSE /api/v1/events rejects revoked token with 401
+    const revokedEventsRes = await trackedFetch("GET", "/api/v1/events", {
+      headers: { authorization: `Bearer ${tokenByActor.revoked}` },
+    });
+    expect(revokedEventsRes.status).toBe(401);
+
     // Export ZIP must never leak secret docs (and revoked gets 401)
     for (const actor of ACTIVE_RESTRICTED) {
-      const zipRes = await fetch(`${baseUrl}/api/v1/export/zip`, {
+      const zipRes = await trackedFetch("GET", "/api/v1/export/zip", {
         headers: { authorization: `Bearer ${tokenByActor[actor]}` },
       });
       expect(zipRes.status).toBe(200);
@@ -951,10 +2132,21 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       expect(names).not.toContain(SECRET_CANARY);
       expect(values).not.toContain(SECRET_CANARY);
     }
-    const revokedZipRes = await fetch(`${baseUrl}/api/v1/export/zip`, {
+    const revokedZipRes = await trackedFetch("GET", "/api/v1/export/zip", {
       headers: { authorization: `Bearer ${tokenByActor.revoked}` },
     });
     expect(revokedZipRes.status).toBe(401);
+
+    // Route-table self-audit gate: every registered non-public /api/v1/* route must be exercised
+    const protectedApiV1Routes = new Set(
+      registeredApiV1Routes
+        .map((r) => `${r.method} ${r.path}`)
+        .filter((routeKey) => !PUBLIC_API_V1_ALLOWLIST.has(routeKey)),
+    );
+    const uncoveredRoutes = [...protectedApiV1Routes]
+      .filter((routeKey) => !exercisedApiV1Routes.has(routeKey))
+      .sort();
+    expect(uncoveredRoutes).toEqual([]);
 
     // MCP Tool Matrix: revoked token blocked at HTTP /mcp transport with 401
     const revokedMcpRes = await fetch(`${baseUrl}/mcp`, {
@@ -1200,7 +2392,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         },
       ];
 
-      let totalMcpDeniedAssertions = 0;
       for (const testCase of mcpDeniedCases) {
         for (const actor of testCase.actors) {
           const res = await mcpClients[actor].callTool({
@@ -1211,7 +2402,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           expect(res.isError).toBe(true);
           expect(text).toContain("FORBIDDEN");
           expect(text).not.toContain(SECRET_CANARY);
-          totalMcpDeniedAssertions += 1;
         }
       }
 
@@ -1292,12 +2482,382 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         }
       }
 
-      expect(restDeniedCases.length + restIsolatedCases.length + 1).toBeGreaterThanOrEqual(65);
-      expect(mcpDeniedCases.length + mcpIsolatedCases.length).toBeGreaterThanOrEqual(38);
-      expect(totalRestDeniedAssertions).toBeGreaterThanOrEqual(200);
-      expect(totalMcpDeniedAssertions).toBeGreaterThanOrEqual(80);
+      // --- 4 MCP Resources: inkade://scope, inkade://daily/today, inkade://doc/{id}, inkade://pack/{slug} ---
+      const todayDate = todayLocalDateString();
+      const seededDailyId = await instance.repos.document.findActiveDailyDocumentId(
+        DEFAULT_WORKSPACE_ID,
+        todayDate,
+      );
+      if (seededDailyId) {
+        await instance.services.document.hardDeleteDocument(ownerPrincipal, seededDailyId);
+      }
+      expect(
+        await instance.repos.document.findActiveDailyDocumentId(DEFAULT_WORKSPACE_ID, todayDate),
+      ).toBeNull();
+
+      for (const actor of ACTIVE_RESTRICTED) {
+        // 1. inkade://scope reflects narrowed visibleSpaces & activeToolsets without leaking secret spaces
+        const scopeRes = await mcpClients[actor].readResource({ uri: "inkade://scope" });
+        const scopeText = scopeRes.contents
+          .map((item) => ("text" in item ? item.text : ""))
+          .join("\n");
+        expect(scopeText).not.toContain(spcSecret.id);
+        expect(scopeText).toContain(spcAllowed.id);
+        const parsedScope = JSON.parse(scopeText) as {
+          readonly activeToolsets: string[];
+          readonly visibleSpaces: Array<{ id: string }>;
+        };
+        expect(parsedScope.activeToolsets.length).toBeGreaterThan(0);
+        expect(parsedScope.visibleSpaces.every((s) => s.id === spcAllowed.id)).toBe(true);
+
+        // 2. inkade://daily/today MUST fail closed with ZERO side-effect (no daily outline created)
+        let dailyThrew = false;
+        try {
+          await mcpClients[actor].readResource({ uri: "inkade://daily/today" });
+        } catch (err) {
+          dailyThrew = true;
+          expect(err instanceof Error ? err.message : String(err)).not.toContain(SECRET_CANARY);
+        }
+        expect(dailyThrew).toBe(true);
+        expect(
+          await instance.repos.document.findActiveDailyDocumentId(DEFAULT_WORKSPACE_ID, todayDate),
+        ).toBeNull();
+
+        // 3. inkade://doc/{secretId} MUST fail closed with zero canary leak
+        let secretDocThrew = false;
+        try {
+          await mcpClients[actor].readResource({ uri: `inkade://doc/${secretArticle.id}` });
+        } catch (err) {
+          secretDocThrew = true;
+          expect(err instanceof Error ? err.message : String(err)).not.toContain(SECRET_CANARY);
+        }
+        expect(secretDocThrew).toBe(true);
+
+        // 4. inkade://pack/matrix-mixed-pack MUST filter secret docs and respect allowedKinds
+        const packRes = await mcpClients[actor].readResource({
+          uri: "inkade://pack/matrix-mixed-pack",
+        });
+        const packText = packRes.contents
+          .map((item) => ("text" in item ? item.text : ""))
+          .join("\n");
+        expect(packText).not.toContain(SECRET_CANARY);
+        expect(packText).not.toContain(secretArticle.id);
+        if (actor === "wrongKind") {
+          expect(packText).not.toContain(allowedArticle.id);
+        }
+      }
+
+      // Dedicated readOnly token WITH spc_daily read permission: reading inkade://daily/today
+      // when today's daily outline does NOT exist must fail (NOT_FOUND) and MUST NOT create it.
+      const dailyReadOnlyTok = await issueToken("matrix-daily-readonly", {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.daily],
+        includeDescendants: true,
+        denyHardDelete: true,
+      });
+      const dailyClipOnlyTok = await issueToken("matrix-daily-clip-only", {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.daily],
+        includeDescendants: true,
+        allowedKinds: ["clip"],
+        denyHardDelete: true,
+      });
+      const dailyReadClient = new Client({ name: "matrix-daily-read", version: "1.0.0" });
+      const dailyReadTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${dailyReadOnlyTok.rawToken}` } },
+      });
+      const dailyClipClient = new Client({ name: "matrix-daily-clip", version: "1.0.0" });
+      const dailyClipTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+        requestInit: { headers: { authorization: `Bearer ${dailyClipOnlyTok.rawToken}` } },
+      });
+      transports.push(dailyReadTransport, dailyClipTransport);
+      await dailyReadClient.connect(dailyReadTransport);
+      await dailyClipClient.connect(dailyClipTransport);
+
+      let missingDailyErr = "";
+      try {
+        await dailyReadClient.readResource({ uri: "inkade://daily/today" });
+      } catch (err) {
+        missingDailyErr = err instanceof Error ? err.message : String(err);
+      }
+      expect(missingDailyErr).toContain("not found");
+      expect(
+        await instance.repos.document.findActiveDailyDocumentId(DEFAULT_WORKSPACE_ID, todayDate),
+      ).toBeNull();
+
+      let wrongKindDailyErr = "";
+      try {
+        await dailyClipClient.readResource({ uri: "inkade://daily/today" });
+      } catch (err) {
+        wrongKindDailyErr = err instanceof Error ? err.message : String(err);
+      }
+      expect(wrongKindDailyErr.length).toBeGreaterThan(0);
+      expect(
+        await instance.repos.document.findActiveDailyDocumentId(DEFAULT_WORKSPACE_ID, todayDate),
+      ).toBeNull();
+
+      // Once owner creates today's daily outline, dailyReadOnly CAN read it, while dailyClipOnly STILL cannot
+      await instance.services.outline.getOrCreateDailyOutline(ownerPrincipal, todayDate);
+      const existingDailyRes = await dailyReadClient.readResource({ uri: "inkade://daily/today" });
+      const existingDailyText = existingDailyRes.contents
+        .map((item) => ("text" in item ? item.text : ""))
+        .join("\n");
+      const existingDailyParsed = JSON.parse(existingDailyText) as {
+        readonly document: { readonly dailyDate: string };
+        readonly created: boolean;
+      };
+      expect(existingDailyParsed.document.dailyDate).toBe(todayDate);
+      expect(existingDailyParsed.created).toBe(false);
+
+      let clipStillDenied = false;
+      try {
+        await dailyClipClient.readResource({ uri: "inkade://daily/today" });
+      } catch {
+        clipStillDenied = true;
+      }
+      expect(clipStillDenied).toBe(true);
+
+      // --- JSON-RPC Batch hiddenByScope auditing & mixed batch handling ---
+      const batchHiddenRes = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokenByActor.readOnly}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify([
+          {
+            jsonrpc: "2.0",
+            id: "batch-hidden-1",
+            method: "tools/call",
+            params: {
+              name: "upsert_document",
+              arguments: {
+                spaceId: spcAllowed.id,
+                title: "Batch Hidden Write",
+                contentMarkdown: "blocked",
+              },
+            },
+          },
+          {
+            jsonrpc: "2.0",
+            id: "batch-hidden-2",
+            method: "tools/call",
+            params: {
+              name: "trash_document",
+              arguments: { documentId: allowedArticle.id },
+            },
+          },
+        ]),
+      });
+      expect(batchHiddenRes.status).toBe(200);
+      const batchHiddenPayload = (await batchHiddenRes.json()) as Array<{
+        readonly id: string;
+        readonly result: { readonly isError?: boolean; readonly content?: Array<{ text?: string }> };
+      }>;
+      expect(Array.isArray(batchHiddenPayload)).toBe(true);
+      expect(batchHiddenPayload).toHaveLength(2);
+      expect(batchHiddenPayload[0]!.id).toBe("batch-hidden-1");
+      expect(batchHiddenPayload[0]!.result.isError).toBe(true);
+      expect(readToolText(batchHiddenPayload[0]!.result)).toContain("FORBIDDEN");
+      expect(batchHiddenPayload[1]!.id).toBe("batch-hidden-2");
+      expect(batchHiddenPayload[1]!.result.isError).toBe(true);
+      expect(readToolText(batchHiddenPayload[1]!.result)).toContain("FORBIDDEN");
+
+      const batchDeniedLogs = await adminSdk.auditLogs.list({
+        tokenId: readOnlyTok.id,
+        decision: "denied",
+      });
+      expect(
+        batchDeniedLogs.some((l) => l.action === "upsert_document" && l.transport === "mcp"),
+      ).toBe(true);
+      expect(
+        batchDeniedLogs.some((l) => l.action === "trash_document" && l.transport === "mcp"),
+      ).toBe(true);
+
+      // Mixed JSON-RPC Batch: 1 hidden tool call + 1 allowed read tool call -> ordered 2-element array
+      const mixedBatchRes = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokenByActor.readOnly}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify([
+          {
+            jsonrpc: "2.0",
+            id: "mixed-1",
+            method: "tools/call",
+            params: { name: "list_spaces", arguments: {} },
+          },
+          {
+            jsonrpc: "2.0",
+            id: "mixed-2",
+            method: "tools/call",
+            params: { name: "get_audit_logs", arguments: {} },
+          },
+        ]),
+      });
+      expect(mixedBatchRes.status).toBe(200);
+      const mixedBatchJson = (await mixedBatchRes.json()) as Array<{
+        readonly id: string;
+        readonly result: { readonly isError?: boolean; readonly content?: Array<{ text?: string }> };
+      }>;
+      expect(mixedBatchJson).toHaveLength(2);
+      expect(mixedBatchJson[0]!.id).toBe("mixed-1");
+      expect(mixedBatchJson[0]!.result.isError).toBeFalsy();
+      expect(readToolText(mixedBatchJson[0]!.result)).not.toContain(spcSecret.id);
+      expect(mixedBatchJson[1]!.id).toBe("mixed-2");
+      expect(mixedBatchJson[1]!.result.isError).toBe(true);
+      expect(readToolText(mixedBatchJson[1]!.result)).toContain("FORBIDDEN");
+
+      const mixedDeniedLogs = await adminSdk.auditLogs.list({
+        tokenId: readOnlyTok.id,
+        decision: "denied",
+      });
+      expect(
+        mixedDeniedLogs.some((l) => l.action === "get_audit_logs" && l.transport === "mcp"),
+      ).toBe(true);
+
+      // --- Cross-principal Mcp-Session-Id isolation & DELETE isolation ---
+      const initARes = await fetch(`${baseUrl}/mcp?toolsets=knowledge`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokenByActor.readOnly}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: "init-a",
+          method: "initialize",
+          params: {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "principal-a", version: "1.0.0" },
+          },
+        }),
+      });
+      expect(initARes.status).toBe(200);
+      const sessionIdA = initARes.headers.get("mcp-session-id");
+      expect(sessionIdA).toBeTruthy();
+
+      // Principal B tries to overwrite Principal A's session with ?toolsets=daily and then DELETE it
+      await fetch(`${baseUrl}/mcp?toolsets=daily`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokenByActor.appendOnly}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionIdA!,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: "hijack-post", method: "tools/list", params: {} }),
+      });
+      await fetch(`${baseUrl}/mcp`, {
+        method: "DELETE",
+        headers: {
+          authorization: `Bearer ${tokenByActor.appendOnly}`,
+          "mcp-session-id": sessionIdA!,
+        },
+      });
+
+      // Principal A's session must remain intact with original `knowledge` toolset (no daily-only tools)
+      const listAfterHijackRes = await fetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${tokenByActor.readOnly}`,
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "mcp-session-id": sessionIdA!,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: "list-a", method: "tools/list", params: {} }),
+      });
+      expect(listAfterHijackRes.status).toBe(200);
+      const listAfterHijack = (await listAfterHijackRes.json()) as {
+        readonly result: { readonly tools: Array<{ readonly name: string }> };
+      };
+      const namesAfterHijack = listAfterHijack.result.tools.map((t) => t.name);
+      expect(namesAfterHijack).toContain("list_documents");
+      expect(namesAfterHijack).not.toContain("list_tasks");
+
+      // --- X-Inkade-Mcp-Ui: 1 header enables show_inkade_view without experimental capability ---
+      const uiHeaderClient = new Client({ name: "matrix-mcp-ui-header", version: "1.0.0" });
+      const uiHeaderTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+        requestInit: {
+          headers: {
+            authorization: `Bearer ${tokenByActor.readOnly}`,
+            "x-inkade-mcp-ui": "1",
+          },
+        },
+      });
+      transports.push(uiHeaderTransport);
+      await uiHeaderClient.connect(uiHeaderTransport);
+      const uiListed = await uiHeaderClient.listTools();
+      expect(uiListed.tools.map((t) => t.name)).toContain("show_inkade_view");
+      expect(readOnlyListed.tools.map((t) => t.name)).not.toContain("show_inkade_view");
     } finally {
       await Promise.all(transports.map((t) => t.close()));
     }
+  });
+
+  test("locks POST /api/v1/bootstrap/setup and POST /api/auth/sign-up/* after owner bootstrap and blocks unauth private routes", async () => {
+    const { baseUrl } = await startTestServer({
+      prefix: "inkade-matrix-bootstrap-lock-",
+      localAutoAuth: false,
+    });
+    const cookieFetch = createCookieFetch();
+    const ownerSdk = createInkadeClient({ baseUrl, fetch: cookieFetch });
+
+    // Initial owner bootstrap succeeds
+    const setupRes = await ownerSdk.bootstrap.setupOwner({
+      name: "Primary Owner",
+      email: "owner-lock@inkade.local",
+      password: "strong-owner-password-2026",
+    });
+    expect(setupRes.user.email).toBe("owner-lock@inkade.local");
+
+    // Second POST /api/v1/bootstrap/setup is locked with 409 CONFLICT
+    const secondSetup = await fetch(`${baseUrl}/api/v1/bootstrap/setup`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Attacker Owner",
+        email: "attacker@inkade.local",
+        password: "attacker-password-2026",
+      }),
+    });
+    expect(secondSetup.status).toBe(409);
+    const secondSetupBody = (await secondSetup.json()) as {
+      readonly error?: { readonly code?: string };
+    };
+    expect(secondSetupBody.error?.code).toBe("CONFLICT");
+
+    // Public POST /api/auth/sign-up/email is locked with 403 SIGNUP_DISABLED
+    const signUpRes = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Rogue User",
+        email: "rogue@inkade.local",
+        password: "rogue-password-2026",
+      }),
+    });
+    expect(signUpRes.status).toBe(403);
+    const signUpBody = (await signUpRes.json()) as { readonly error?: { readonly code?: string } };
+    expect(signUpBody.error?.code).toBe("SIGNUP_DISABLED");
+
+    // Unauthenticated access to private routes (including /connect/plugins/archive and /ingest/audio) fails with 401
+    const unauthArchive = await fetch(`${baseUrl}/api/v1/connect/plugins/archive`);
+    expect(unauthArchive.status).toBe(401);
+    const unauthAudio = await fetch(`${baseUrl}/api/v1/ingest/audio`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        filename: "memo.webm",
+        mimeType: "audio/webm",
+        contentBase64: Buffer.from("abc").toString("base64"),
+      }),
+    });
+    expect(unauthAudio.status).toBe(401);
   });
 });

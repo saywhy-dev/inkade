@@ -31,6 +31,7 @@ export interface EmbedTicketManagerOptions {
   readonly sessionTtlMs?: number | undefined;
   readonly maxTickets?: number | undefined;
   readonly maxSessions?: number | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 /**
@@ -54,6 +55,7 @@ export class EmbedTicketManager {
       ttlMs: Math.max(this.ticketTtlMs, this.sessionTtlMs),
       maxEntries: maxSessions + maxTickets,
       pruneThrottleMs: PRUNE_THROTTLE_MS,
+      now: options.now,
       onEvict: (_id, reg, reason) => {
         if (reason === "expired") {
           if (reg.ticketHash) this.tickets.delete(reg.ticketHash);
@@ -65,6 +67,7 @@ export class EmbedTicketManager {
       ttlMs: this.ticketTtlMs,
       maxEntries: maxTickets,
       pruneThrottleMs: PRUNE_THROTTLE_MS,
+      now: options.now,
       onEvict: (_hash, entry) => {
         const reg = this.sessionsById.get(entry.embedSessionId);
         if (reg?.state === "issued") {
@@ -76,6 +79,7 @@ export class EmbedTicketManager {
       ttlMs: this.sessionTtlMs,
       maxEntries: maxSessions,
       pruneThrottleMs: PRUNE_THROTTLE_MS,
+      now: options.now,
       onEvict: (_hash, entry) => {
         this.sessionsById.delete(entry.embedSessionId);
       },

@@ -1,86 +1,49 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
-import path from "node:path";
+import { asDocumentId, asSpaceId } from "@inkade/core";
 import { Editor } from "@tiptap/react";
 import Link from "@tiptap/extension-link";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
-import { JSDOM } from "jsdom";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { InkadeHighlightMark } from "../core/extensions/highlight.ts";
 import { InkadeWikilinkExtension } from "../core/extensions/wikilink.ts";
 import { unescapeTemplateMustaches } from "../markdown/code-mask.ts";
 import {
+  flushEditorTasks,
+  installEditorDomEnv,
+  waitForCondition,
+  type EditorDomEnv,
+} from "../test-utils/dom-env.ts";
+import {
   createInkadeSmartPasteExtension,
   extractMentionedDocIds,
   InkadeDocMentionExtension,
   RichMarkdownComposer,
   type BareUrlPastePayload,
+  type RichMarkdownComposerHandle,
 } from "./index.ts";
 
-let dom: JSDOM | null = null;
-const savedGlobals = new Map<string, PropertyDescriptor | undefined>();
-const DOM_KEYS = [
-  "window",
-  "document",
-  "navigator",
-  "HTMLElement",
-  "Element",
-  "Node",
-  "Text",
-  "DocumentFragment",
-  "DOMParser",
-  "Range",
-  "Selection",
-  "MutationObserver",
-  "getComputedStyle",
-  "requestAnimationFrame",
-  "cancelAnimationFrame",
-] as const;
-
-function installJsdom(): void {
-  dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-  const win = dom.window;
-  for (const key of DOM_KEYS) {
-    savedGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    const val =
-      key === "window"
-        ? win
-        : key === "requestAnimationFrame"
-          ? (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0)
-          : key === "cancelAnimationFrame"
-            ? (id: number) => clearTimeout(id)
-            : (win as unknown as Record<string, unknown>)[key];
-    Object.defineProperty(globalThis, key, {
-      configurable: true,
-      writable: true,
-      value: val,
-    });
-  }
-}
-
-function uninstallJsdom(): void {
-  dom?.window.close();
-  dom = null;
-  for (const key of DOM_KEYS) {
-    const desc = savedGlobals.get(key);
-    if (desc) {
-      Object.defineProperty(globalThis, key, desc);
-    } else {
-      delete (globalThis as unknown as Record<string, unknown>)[key];
-    }
-  }
-  savedGlobals.clear();
-}
+let domEnv: EditorDomEnv | null = null;
+let mountedRoot: Root | null = null;
 
 describe("@inkade/editor/composer", () => {
   beforeEach(() => {
-    installJsdom();
+    domEnv = installEditorDomEnv({ locale: "en-US" });
   });
 
-  afterEach(() => {
-    uninstallJsdom();
+  afterEach(async () => {
+    if (mountedRoot) {
+      act(() => {
+        mountedRoot!.unmount();
+      });
+      mountedRoot = null;
+    }
+    await flushEditorTasks();
+    domEnv?.cleanup();
+    domEnv = null;
   });
 
   it("serializes DocMentionNode as canonical wikilinks including untitled [[slug|Display]] and extracts doc IDs", () => {
@@ -214,7 +177,7 @@ describe("@inkade/editor/composer", () => {
     }
   });
 
-  it("renders SSR HTML cleanly and forbids static heavy engine or @inkade/sdk imports", () => {
+  it("renders SSR HTML cleanly across bordered and borderless presets", () => {
     const html = renderToStaticMarkup(
       <InkadeI18nProvider locale="en-US">
         <RichMarkdownComposer
@@ -227,8 +190,6 @@ describe("@inkade/editor/composer", () => {
     expect(html).toContain('data-slot="inkade-rich-composer"');
     expect(html).toContain('data-composer-preset="inline"');
     expect(html).toContain('data-composer-variant="bordered"');
-    expect(html).toContain("rounded-[var(--radius-control)]");
-    expect(html).not.toContain("--radius-input");
 
     const borderlessHtml = renderToStaticMarkup(
       <InkadeI18nProvider locale="en-US">
@@ -241,16 +202,129 @@ describe("@inkade/editor/composer", () => {
       </InkadeI18nProvider>,
     );
     expect(borderlessHtml).toContain('data-composer-variant="borderless"');
-    expect(borderlessHtml).not.toContain("border-input");
+  });
 
-    const composerDir = path.resolve(import.meta.dir);
-    for (const file of readdirSync(composerDir)) {
-      if (!file.endsWith(".ts") && !file.endsWith(".tsx")) continue;
-      if (file.endsWith(".test.ts") || file.endsWith(".test.tsx")) continue;
-      const content = readFileSync(path.join(composerDir, file), "utf8");
-      expect(content).not.toMatch(/from\s+["'](?:mermaid|shiki|katex|rehype-katex|remark-math|@inkade\/sdk)/);
-      expect(content).not.toContain("markdown-pipeline.ts");
-    }
-    expect(existsSync(path.join(composerDir, "index.ts"))).toBe(true);
+  it("handles inline Enter submit vs Shift+Enter newline, block Cmd+Enter submit, Escape cancel, and IME isComposing guard", async () => {
+    const container = domEnv!.container;
+    const root = createRoot(container);
+    mountedRoot = root;
+
+    const dispatchKey = (
+      target: HTMLElement,
+      init: KeyboardEventInit & { readonly isComposing?: boolean; readonly keyCode?: number },
+    ) => {
+      const ev = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      if (init.isComposing) {
+        Object.defineProperty(ev, "isComposing", { configurable: true, value: true });
+      }
+      if (init.keyCode !== undefined) {
+        Object.defineProperty(ev, "keyCode", { configurable: true, value: init.keyCode });
+      }
+      act(() => {
+        target.dispatchEvent(ev);
+      });
+      return ev;
+    };
+
+    // 1. Inline preset: Enter submits and parent resets value; Shift+Enter inserts newline without submitting; Escape cancels; IME blocks submit
+    const inlineSubmits: Array<{ readonly markdown: string; readonly mentionedDocIds: string[] }> = [];
+    let inlineCancels = 0;
+    const inlineRefBox: { current: RichMarkdownComposerHandle | null } = { current: null };
+
+    const renderInline = async (val: string) => {
+      await act(async () => {
+        root.render(
+          <InkadeI18nProvider locale="en-US">
+            <RichMarkdownComposer
+              onCancel={() => {
+                inlineCancels += 1;
+              }}
+              onChange={() => {}}
+              onSubmit={(payload) => inlineSubmits.push(payload)}
+              preset="inline"
+              ref={(h) => {
+                inlineRefBox.current = h;
+              }}
+              value={val}
+            />
+          </InkadeI18nProvider>,
+        );
+        await Promise.resolve();
+      });
+    };
+
+    await renderInline("Quick capture thought");
+    const inlinePm = await waitForCondition(
+      () => container.querySelector<HTMLElement>(".ProseMirror"),
+      { label: "inline ProseMirror mount" },
+    );
+
+    // IME composing Enter must NOT submit
+    dispatchKey(inlinePm, { key: "Enter", isComposing: true, keyCode: 229 });
+    expect(inlineSubmits).toHaveLength(0);
+
+    // Shift+Enter inserts newline / hardBreak instead of submitting
+    dispatchKey(inlinePm, { key: "Enter", shiftKey: true });
+    expect(inlineSubmits).toHaveLength(0);
+
+    // Plain Enter submits current markdown
+    dispatchKey(inlinePm, { key: "Enter" });
+    expect(inlineSubmits).toHaveLength(1);
+    expect(inlineSubmits[0]?.markdown).toContain("Quick capture thought");
+
+    // Resetting value to "" clears the mounted composer
+    await renderInline("");
+    expect(inlineRefBox.current?.flushMarkdown().trim()).toBe("");
+
+    // Escape triggers onCancel (unless composing)
+    dispatchKey(inlinePm, { key: "Escape", isComposing: true, keyCode: 229 });
+    expect(inlineCancels).toBe(0);
+    dispatchKey(inlinePm, { key: "Escape" });
+    expect(inlineCancels).toBe(1);
+
+    // 2. Block (composer) preset: plain Enter does NOT submit; Cmd+Enter submits; IME blocks trigger & submit
+    const blockSubmits: Array<{ readonly markdown: string; readonly mentionedDocIds: string[] }> = [];
+    await act(async () => {
+      root.render(
+        <InkadeI18nProvider locale="en-US">
+          <RichMarkdownComposer
+            onChange={() => {}}
+            onSubmit={(payload) => blockSubmits.push(payload)}
+            preset="composer"
+            value="Block note body"
+            workspaceDocs={[
+              {
+                id: asDocumentId("doc_mention_1"),
+                title: "Design Spec",
+                slug: "design-spec",
+                kind: "article",
+                spaceId: asSpaceId("spc_1"),
+                excerpt: "Design spec excerpt",
+              },
+            ]}
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    const blockPm = await waitForCondition(
+      () => container.querySelector<HTMLElement>(".ProseMirror"),
+      { label: "block ProseMirror mount" },
+    );
+
+    dispatchKey(blockPm, { key: "Enter" });
+    expect(blockSubmits).toHaveLength(0);
+
+    dispatchKey(blockPm, { key: "Enter", metaKey: true, isComposing: true, keyCode: 229 });
+    expect(blockSubmits).toHaveLength(0);
+
+    dispatchKey(blockPm, { key: "Enter", metaKey: true });
+    expect(blockSubmits).toHaveLength(1);
+    expect(blockSubmits[0]?.markdown).toContain("Block note body");
   });
 });

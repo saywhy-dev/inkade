@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_HOST_KIND,
+  HOST_BADGE_TONES,
   adeKindSchema,
   claimThreadBindingInputSchema,
   createThreadBindingInputSchema,
@@ -56,8 +57,13 @@ describe("open host model", () => {
 
     expect(getHostBadgeTone("any")).toBe("slate");
     expect(getHostBadgeTone("generic")).toBe("slate");
+    expect(getHostBadgeTone(null)).toBe("slate");
     expect(getHostBadgeTone("bb")).toBe("blue");
-    expect(getHostBadgeTone("cursor")).toBe(getHostBadgeTone("cursor"));
+    expect(getHostBadgeTone("cursor")).toBe("amber");
+    expect(getHostBadgeTone("Cursor")).toBe("amber");
+    for (const host of ["claude-code", "codex", "opencode", "paseo", "custom.ade-1"]) {
+      expect(HOST_BADGE_TONES as readonly string[]).toContain(getHostBadgeTone(host));
+    }
   });
 
   test("schemas default create adeKind to any and allow open adeKind in claim", () => {

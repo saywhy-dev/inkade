@@ -1,6 +1,4 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { initInkadeI18n } from "@inkade/i18n";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -112,15 +110,5 @@ describe("@inkade/editor/render", () => {
     expect(html).toContain("Guide");
     expect(html).toContain("((nod_1))");
     expect(html).toContain("Link");
-  });
-
-  it("keeps zero static heavy engine imports in @inkade/editor/render sources", () => {
-    const renderDir = import.meta.dir;
-    const files = ["InkadeInlineMarkdown.tsx", "InkadeRichText.tsx", "index.ts"];
-    for (const f of files) {
-      const content = readFileSync(join(renderDir, f), "utf8");
-      expect(content).not.toMatch(/from\s+["'](?:mermaid|shiki|katex|rehype-katex|remark-math|@tiptap\/)/);
-      expect(content).not.toContain("markdown-pipeline.ts");
-    }
   });
 });

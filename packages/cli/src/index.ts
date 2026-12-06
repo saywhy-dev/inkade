@@ -20,21 +20,36 @@ export interface ParsedCliArgs {
   readonly flags: Readonly<Record<string, string | boolean>>;
 }
 
+const CLI_VALUE_FLAGS = new Set([
+  "--harness",
+  "--url",
+  "--token",
+  "--session",
+  "--workspace",
+  "--toolsets",
+]);
+
 function hasStringJsonFlag(argv: readonly string[]): boolean {
-  if (argv[0] === "profile" && argv[1] === "save") {
-    return true;
-  }
+  const positionals: string[] = [];
   for (let i = 0; i < argv.length; i += 1) {
     const token = argv[i]!;
+    if (token === "--") {
+      positionals.push(...argv.slice(i + 1));
+      break;
+    }
     if (token.startsWith("--json=")) {
       return true;
     }
-    if (token === "--json") {
-      const next = argv[i + 1];
-      return next !== undefined && !next.startsWith("-");
+    if (CLI_VALUE_FLAGS.has(token)) {
+      i += 1;
+      continue;
     }
+    if (token.startsWith("-")) {
+      continue;
+    }
+    positionals.push(token);
   }
-  return false;
+  return positionals[0] === "profile" && positionals[1] === "save";
 }
 
 export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
@@ -76,21 +91,34 @@ function readStringFlag(
   return typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined;
 }
 
-export async function runCli(argv: readonly string[]): Promise<number> {
+export interface CliWritableLike {
+  write(chunk: string): unknown;
+}
+
+export interface CliIo {
+  readonly stdout?: CliWritableLike | undefined;
+  readonly stderr?: CliWritableLike | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+}
+
+export async function runCli(argv: readonly string[], io?: CliIo): Promise<number> {
+  const stdout = io?.stdout ?? process.stdout;
+  const env = io?.env ?? process.env;
   const parsed = parseCliArgs(argv);
   const harnessName = readStringFlag(parsed.flags, "harness") ?? "any";
   const urlFlag = readStringFlag(parsed.flags, "url");
   const tokenFlag = readStringFlag(parsed.flags, "token");
   const sessionFlag = readStringFlag(parsed.flags, "session");
   const workspaceFlag = readStringFlag(parsed.flags, "workspace");
-  const toolsetsFlag = readStringFlag(parsed.flags, "toolsets") ?? process.env.INKADE_MCP_TOOLSETS;
-  const conn = resolveInkadeConnectionOptions({ url: urlFlag, token: tokenFlag });
+  const toolsetsFlag = readStringFlag(parsed.flags, "toolsets") ?? env.INKADE_MCP_TOOLSETS;
+  const conn = resolveInkadeConnectionOptions({ url: urlFlag, token: tokenFlag, env });
 
   switch (parsed.command) {
     case "mcp": {
       const profile = resolveHarnessProfile(harnessName);
       const sessionId = resolveSessionIdFromContext(profile, {
         explicitSessionId: sessionFlag,
+        env,
       });
       await runMcpBridge({
         baseUrl: conn.baseUrl,
@@ -121,6 +149,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       const profile = resolveHarnessProfile(harnessName);
       const sessionId = resolveSessionIdFromContext(profile, {
         explicitSessionId: sessionFlag,
+        env,
       });
       const controller = new AbortController();
       const onSignal = () => controller.abort();
@@ -142,13 +171,13 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       const sub = parsed.positionals[0] ?? "list";
       if (sub === "list") {
         const profiles = loadAllHarnessProfiles();
-        process.stdout.write(`${JSON.stringify({ profiles }, null, 2)}\n`);
+        stdout.write(`${JSON.stringify({ profiles }, null, 2)}\n`);
         return 0;
       }
       if (sub === "show") {
         const target = parsed.positionals[1] ?? harnessName;
         const profile = resolveHarnessProfile(target);
-        process.stdout.write(`${JSON.stringify({ profile }, null, 2)}\n`);
+        stdout.write(`${JSON.stringify({ profile }, null, 2)}\n`);
         return 0;
       }
       if (sub === "save") {
@@ -157,8 +186,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
           throw new Error("Missing --json payload for `inkade profile save`");
         }
         const parsedProfile = JSON.parse(rawJson) as Parameters<typeof saveUserHarnessProfile>[0];
-        const savedPath = saveUserHarnessProfile(parsedProfile);
-        process.stdout.write(`${JSON.stringify({ savedPath })}\n`);
+        const savedPath = saveUserHarnessProfile(parsedProfile, { env });
+        stdout.write(`${JSON.stringify({ savedPath })}\n`);
         return 0;
       }
       throw new Error(`Unknown profile subcommand "${sub}"`);
@@ -170,17 +199,18 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         harness: readStringFlag(parsed.flags, "harness"),
         url: urlFlag,
         token: tokenFlag,
+        env,
       });
       if (jsonOutput) {
-        process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+        stdout.write(`${JSON.stringify(report, null, 2)}\n`);
       } else {
-        process.stdout.write(formatDoctorHumanReport(report));
+        stdout.write(formatDoctorHumanReport(report));
       }
       return report.ok ? 0 : 1;
     }
 
     default: {
-      process.stdout.write(
+      stdout.write(
         "Usage: inkade <mcp|hook|watch|profile|doctor> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--json]\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;

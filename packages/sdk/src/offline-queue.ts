@@ -62,6 +62,7 @@ export type OfflineMutationPayload =
 interface OfflineMutationEnvelopeMeta {
   readonly id: string;
   readonly queuedAt: string;
+  readonly sequence?: number | undefined;
   readonly attempts: number;
 }
 
@@ -124,6 +125,40 @@ export function isEvictedOfflineMutation(
 }
 
 export type OfflineMutationGateway = Pick<InkadeClient, "documents" | "outlineNodes">;
+
+export function compareOfflineQueuedMutations(
+  a: OfflineQueuedMutation,
+  b: OfflineQueuedMutation,
+): number {
+  const byTime = a.queuedAt.localeCompare(b.queuedAt);
+  if (byTime !== 0) return byTime;
+  if (a.sequence !== undefined && b.sequence !== undefined && a.sequence !== b.sequence) {
+    return a.sequence - b.sequence;
+  }
+  return a.id.localeCompare(b.id);
+}
+
+const enqueueClockByBackend = new WeakMap<
+  OfflineMutationBackend,
+  { lastMs: number; seq: number }
+>();
+
+function nextMonotonicEnqueueMeta(backend: OfflineMutationBackend): {
+  readonly queuedAt: string;
+  readonly sequence: number;
+} {
+  const state = enqueueClockByBackend.get(backend) ?? { lastMs: 0, seq: 0 };
+  const nowMs = Date.now();
+  const nextMs = nowMs > state.lastMs ? nowMs : state.lastMs + 1;
+  const nextSeq = state.seq + 1;
+  enqueueClockByBackend.set(backend, { lastMs: nextMs, seq: nextSeq });
+  return {
+    queuedAt: new Date(nextMs).toISOString(),
+    sequence: nextSeq,
+  };
+}
+
+const activeFlushByBackend = new WeakMap<OfflineMutationBackend, Promise<void>>();
 
 export interface OfflineMutationConflict {
   readonly mutation: OfflineQueuedMutation;
@@ -283,9 +318,7 @@ export class MemoryOfflineCacheBackend implements OfflineCacheBackend {
   }
 
   listMutations(): Promise<readonly OfflineQueuedMutation[]> {
-    return Promise.resolve(
-      [...this.mutations.values()].sort((a, b) => a.queuedAt.localeCompare(b.queuedAt)),
-    );
+    return Promise.resolve([...this.mutations.values()].sort(compareOfflineQueuedMutations));
   }
 
   putMutation(mutation: OfflineQueuedMutation): Promise<void> {
@@ -450,10 +483,12 @@ export async function enqueueOfflineMutationWithCache(
   payload: OfflineMutationPayload,
   mutationId: string,
 ): Promise<PendingOfflineMutation> {
+  const { queuedAt, sequence } = nextMonotonicEnqueueMeta(backend);
   const mutation: PendingOfflineMutation = {
     ...payload,
     id: mutationId,
-    queuedAt: new Date().toISOString(),
+    queuedAt,
+    sequence,
     attempts: 0,
     status: "pending",
     nextRetryAt: null,
@@ -527,7 +562,27 @@ async function executeQueuedMutation(
  * backoff and halt FIFO immediately; 401 pauses FIFO via `onAuthRequired` without burning
  * retry attempts unless `retryOnUnauthorized` is explicitly `true`.
  */
-export async function flushOfflineMutationQueue(
+export function flushOfflineMutationQueue(
+  backend: OfflineMutationBackend,
+  client: OfflineMutationGateway,
+  options?: FlushOfflineQueueOptions,
+): Promise<FlushOfflineQueueResult> {
+  const previous = activeFlushByBackend.get(backend) ?? Promise.resolve();
+  const run = previous.then(() => flushOfflineMutationQueueInner(backend, client, options));
+  const settled = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  const tail = settled.finally(() => {
+    if (activeFlushByBackend.get(backend) === tail) {
+      activeFlushByBackend.delete(backend);
+    }
+  });
+  activeFlushByBackend.set(backend, tail);
+  return run;
+}
+
+async function flushOfflineMutationQueueInner(
   backend: OfflineMutationBackend,
   client: OfflineMutationGateway,
   options?: FlushOfflineQueueOptions,

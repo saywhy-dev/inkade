@@ -14,22 +14,23 @@ import type { EmbedTicketManager } from "./embed-ticket.ts";
 import { sha256Hex } from "./tokens.ts";
 
 const LAST_USED_TOUCH_INTERVAL_MS = 30_000;
+const defaultLastTouchedByTokenId = new Map<string, number>();
 
 function shouldTouchLastUsed(
   lastTouchedByTokenId: Map<string, number> | undefined,
   tokenId: string,
 ): boolean {
-  if (!lastTouchedByTokenId) return true;
+  const tracker = lastTouchedByTokenId ?? defaultLastTouchedByTokenId;
   const now = Date.now();
-  const prev = lastTouchedByTokenId.get(tokenId) ?? 0;
+  const prev = tracker.get(tokenId) ?? 0;
   if (now - prev < LAST_USED_TOUCH_INTERVAL_MS) {
     return false;
   }
-  if (lastTouchedByTokenId.size >= 1000 && !lastTouchedByTokenId.has(tokenId)) {
-    const oldest = lastTouchedByTokenId.keys().next().value;
-    if (oldest !== undefined) lastTouchedByTokenId.delete(oldest);
+  if (tracker.size >= 1000 && !tracker.has(tokenId)) {
+    const oldest = tracker.keys().next().value;
+    if (oldest !== undefined) tracker.delete(oldest);
   }
-  lastTouchedByTokenId.set(tokenId, now);
+  tracker.set(tokenId, now);
   return true;
 }
 

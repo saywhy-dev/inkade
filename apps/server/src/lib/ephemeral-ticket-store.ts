@@ -4,6 +4,7 @@ export interface EphemeralTicketStoreOptions<T> {
   readonly ttlMs: number;
   readonly maxEntries: number;
   readonly pruneThrottleMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
   readonly onEvict?: ((key: string, value: T, reason: "expired" | "capacity") => void) | undefined;
 }
 
@@ -19,6 +20,7 @@ export class EphemeralTicketStore<T> {
       ttlMs: options.ttlMs,
       maxEntries: options.maxEntries,
       pruneThrottleMs: options.pruneThrottleMs ?? 60_000,
+      now: options.now,
       onEvict: options.onEvict,
     });
   }
@@ -27,7 +29,7 @@ export class EphemeralTicketStore<T> {
     return this.cache.size;
   }
 
-  prune(force = false, nowMs = Date.now()): void {
+  prune(force = false, nowMs?: number): void {
     this.cache.prune(force, nowMs);
   }
 

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { resolve } from "node:path";
 
 export const REPO_ROOT = resolve(import.meta.dirname, "../..");
@@ -9,6 +9,7 @@ export interface CommandSpec {
   readonly cwd?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly inheritOutput?: boolean | undefined;
+  readonly timeoutMs?: number | undefined;
 }
 
 export interface CommandResult {
@@ -17,12 +18,41 @@ export interface CommandResult {
   readonly durationMs: number;
   readonly stdout: string;
   readonly stderr: string;
+  readonly timedOut?: boolean | undefined;
+}
+
+const activeChildren = new Set<ChildProcess>();
+let signalHooksInstalled = false;
+
+function terminateActiveChildren(signal: NodeJS.Signals): void {
+  for (const child of activeChildren) {
+    if (!child.killed && child.exitCode === null) {
+      try {
+        child.kill(signal);
+      } catch {
+        // Ignore race if child already exited.
+      }
+    }
+  }
+}
+
+function ensureSignalHooks(): void {
+  if (signalHooksInstalled) return;
+  signalHooksInstalled = true;
+  const onSignal = (signal: NodeJS.Signals): void => {
+    terminateActiveChildren("SIGTERM");
+    setTimeout(() => terminateActiveChildren("SIGKILL"), 1_500).unref();
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.on("SIGINT", () => onSignal("SIGINT"));
+  process.on("SIGTERM", () => onSignal("SIGTERM"));
 }
 
 /**
  * Executes a single child command and captures output unless `inheritOutput` is enabled.
  */
 export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> {
+  ensureSignalHooks();
   const startedAt = performance.now();
   const [exe, ...args] = spec.cmd;
   if (!exe) {
@@ -35,6 +65,40 @@ export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> 
       env: spec.env ? { ...process.env, ...spec.env } : process.env,
       stdio: spec.inheritOutput ? "inherit" : ["ignore", "pipe", "pipe"],
     });
+    activeChildren.add(child);
+
+    let timedOut = false;
+    let settled = false;
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+    let killHandle: ReturnType<typeof setTimeout> | undefined;
+
+    if (spec.timeoutMs && spec.timeoutMs > 0) {
+      timeoutHandle = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // ignore
+        }
+        killHandle = setTimeout(() => {
+          if (!child.killed && child.exitCode === null) {
+            try {
+              child.kill("SIGKILL");
+            } catch {
+              // ignore
+            }
+          }
+        }, 3_000);
+        killHandle.unref();
+      }, spec.timeoutMs);
+      timeoutHandle.unref();
+    }
+
+    const cleanup = (): void => {
+      activeChildren.delete(child);
+      if (timeoutHandle) clearTimeout(timeoutHandle);
+      if (killHandle) clearTimeout(killHandle);
+    };
 
     const outChunks: Buffer[] = [];
     const errChunks: Buffer[] = [];
@@ -44,24 +108,37 @@ export async function runCommandStep(spec: CommandSpec): Promise<CommandResult> 
     }
 
     child.once("error", (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       resolveResult({
         label: spec.label,
         exitCode: 1,
         durationMs: performance.now() - startedAt,
         stdout: Buffer.concat(outChunks).toString("utf8"),
         stderr: `${Buffer.concat(errChunks).toString("utf8")}\n${String(err)}`,
+        timedOut,
       });
     });
 
     child.once("exit", (code, signal) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
       const stdout = Buffer.concat(outChunks).toString("utf8");
       const stderr = Buffer.concat(errChunks).toString("utf8");
+      const suffix = timedOut
+        ? `[timed out after ${spec.timeoutMs}ms]`
+        : signal
+          ? `[killed by signal ${signal}]`
+          : "";
       resolveResult({
         label: spec.label,
-        exitCode: code ?? (signal ? 1 : 0),
+        exitCode: timedOut ? 124 : (code ?? (signal ? 1 : 0)),
         durationMs: performance.now() - startedAt,
         stdout,
-        stderr: signal ? `${stderr}\n[killed by signal ${signal}]`.trim() : stderr,
+        stderr: suffix ? `${stderr}\n${suffix}`.trim() : stderr,
+        timedOut,
       });
     });
   });

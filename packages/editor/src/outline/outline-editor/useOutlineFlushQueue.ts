@@ -99,6 +99,7 @@ export interface UseOutlineFlushQueueOptions {
   readonly sseUpdateSeqRef: React.RefObject<number>;
   readonly tempToServerIdRef: React.RefObject<Map<string, string>>;
   readonly syncMetaSlotsState: () => void;
+  readonly syncDebounceMs?: number | undefined;
 }
 
 export function useOutlineFlushQueue({
@@ -112,6 +113,7 @@ export function useOutlineFlushQueue({
   sseUpdateSeqRef,
   tempToServerIdRef,
   syncMetaSlotsState,
+  syncDebounceMs = 280,
 }: UseOutlineFlushQueueOptions) {
   const lastTeardownFlushedDocRef = useRef<PMNode | null>(null);
 
@@ -236,7 +238,11 @@ export function useOutlineFlushQueue({
     void flushChanges();
   }, [flushChanges]);
 
-  const debouncedSync = useDebounceCallback(triggerFlushChanges, 280, OUTLINE_SYNC_DEBOUNCE_OPTIONS);
+  const debouncedSync = useDebounceCallback(
+    triggerFlushChanges,
+    syncDebounceMs,
+    syncDebounceMs > 0 ? OUTLINE_SYNC_DEBOUNCE_OPTIONS : undefined,
+  );
 
   const flushPendingSnapshot = useCallback(
     (

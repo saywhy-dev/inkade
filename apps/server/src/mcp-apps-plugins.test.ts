@@ -1,13 +1,28 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { pathToFileURL } from "node:url";
 import { SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { supportsMcpAppsUi } from "./mcp/mcp-apps.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  connectMcpClient,
+  readMcpToolText,
+  startTestServer,
+} from "./test/harness.ts";
 
 const startPhase53Server = () =>
   startTestServer({ prefix: "inkade-mcp-apps-test-" });
@@ -48,43 +63,29 @@ describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle build
     });
 
     // 1. Plain MCP client MUST NOT see show_inkade_view
-    const plainClient = new Client({ name: "plain-mcp-client", version: "1.0.0" });
-    const plainTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
-    await plainClient.connect(plainTransport);
-
+    const plainConn = await connectMcpClient(baseUrl, { name: "plain-mcp-client" });
     // 2. MCP Apps UI client (advertising experimental["io.modelcontextprotocol/ui"])
-    const uiClient = new Client(
-      { name: "mcp-apps-host", version: "1.0.0" },
-      {
-        capabilities: {
-          experimental: {
-            "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
-          },
-        },
-      },
-    );
-    const uiTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`));
-    await uiClient.connect(uiTransport);
-
-    // 3. Scoped MCP Apps client (extensions["io.modelcontextprotocol/ui"]) restricted to Daily space
-    const scopedUiClient = new Client(
-      { name: "scoped-mcp-apps-host", version: "1.0.0" },
-      {
-        capabilities: {
-          extensions: {
-            "io.modelcontextprotocol/ui": {},
-          },
-        },
-      },
-    );
-    const scopedUiTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: {
-        headers: {
-          authorization: `Bearer ${dailyOnlyToken.rawToken}`,
+    const uiConn = await connectMcpClient(baseUrl, {
+      name: "mcp-apps-host",
+      capabilities: {
+        experimental: {
+          "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] },
         },
       },
     });
-    await scopedUiClient.connect(scopedUiTransport);
+    // 3. Scoped MCP Apps client (extensions["io.modelcontextprotocol/ui"]) restricted to Daily space
+    const scopedUiConn = await connectMcpClient(baseUrl, {
+      name: "scoped-mcp-apps-host",
+      token: dailyOnlyToken.rawToken,
+      capabilities: {
+        extensions: {
+          "io.modelcontextprotocol/ui": {},
+        },
+      },
+    });
+    const plainClient = plainConn.client;
+    const uiClient = uiConn.client;
+    const scopedUiClient = scopedUiConn.client;
 
     try {
       const plainTools = await plainClient.listTools();
@@ -168,7 +169,7 @@ describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle build
       expect(resultMeta?.ui?.csp?.frameDomains).toContain(baseUrl);
       expect(resultMeta?.["openai/ui"]?.permissions?.loopbackNetwork).toBe(true);
 
-      // Verify diff, daily, tasks, and inbox targets
+      // Verify diff, daily, tasks, and inbox targets plus missing documentId validation
       const diffRes = await uiClient.callTool({
         name: "show_inkade_view",
         arguments: {
@@ -179,12 +180,54 @@ describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle build
         },
       });
       expect(diffRes.isError).not.toBe(true);
-      const diffPayload = JSON.parse(
-        (diffRes.content as Array<{ type: string; text?: string }>)[0]?.text ?? "{}",
-      ) as { embedUrl: string };
+      const diffPayload = JSON.parse(readMcpToolText(diffRes)) as {
+        ok: boolean;
+        target: string;
+        embedUrl: string;
+        browserUrl: string;
+        resourceUri: string;
+      };
+      expect(diffPayload.ok).toBe(true);
+      expect(diffPayload.target).toBe("diff");
       expect(diffPayload.embedUrl).toContain("view=diff");
       expect(diffPayload.embedUrl).toContain("fromVersion=1");
       expect(diffPayload.embedUrl).toContain("toVersion=2");
+      expect(diffPayload.browserUrl).toContain(`/docs/${researchDoc.id}`);
+
+      for (const { target, expectedRoute } of [
+        { target: "daily", expectedRoute: "/daily" },
+        { target: "tasks", expectedRoute: "/tasks" },
+        { target: "inbox", expectedRoute: "/inbox" },
+      ] as const) {
+        const targetRes = await uiClient.callTool({
+          name: "show_inkade_view",
+          arguments: { target },
+        });
+        expect(targetRes.isError).not.toBe(true);
+        const payload = JSON.parse(readMcpToolText(targetRes)) as {
+          ok: boolean;
+          target: string;
+          embedUrl: string;
+          browserUrl: string;
+          resourceUri: string;
+        };
+        expect(payload.ok).toBe(true);
+        expect(payload.target).toBe(target);
+        const parsedEmbed = new URL(payload.embedUrl);
+        expect(parsedEmbed.pathname).toBe(expectedRoute);
+        expect(parsedEmbed.searchParams.get("embed")).toBe("1");
+        expect(parsedEmbed.searchParams.get("embedTicket")?.startsWith("etk_")).toBe(true);
+        expect(new URL(payload.browserUrl).pathname).toBe(expectedRoute);
+        const cardResource = await uiClient.readResource({ uri: payload.resourceUri });
+        expect((cardResource.contents[0] as { text?: string })?.text).toContain(payload.browserUrl);
+      }
+
+      const missingDocIdRes = await uiClient.callTool({
+        name: "show_inkade_view",
+        arguments: { target: "document" },
+      });
+      expect(missingDocIdRes.isError).toBe(true);
+      expect(readMcpToolText(missingDocIdRes)).toContain("VALIDATION_ERROR");
 
       // Scope boundary: Daily-only token cannot open Research document via show_inkade_view
       const forbiddenRes = await scopedUiClient.callTool({
@@ -195,179 +238,195 @@ describe("Phase 53 — MCP Apps show_inkade_view & multi-ADE plugin bundle build
         },
       });
       expect(forbiddenRes.isError).toBe(true);
-      expect(
-        (forbiddenRes.content as Array<{ text?: string }>)[0]?.text ?? "",
-      ).toContain("FORBIDDEN");
+      expect(readMcpToolText(forbiddenRes)).toContain("FORBIDDEN");
     } finally {
-      await plainTransport.close();
-      await uiTransport.close();
-      await scopedUiTransport.close();
+      await plainConn.close();
+      await uiConn.close();
+      await scopedUiConn.close();
     }
   });
 
-  test("build-ade-plugins generates all 7 ADE bundles, exact bridge hooks/MCP commands, and 4 marketplace indexes", async () => {
+  test("build-ade-plugins generates all 7 ADE bundles into an isolated temp directory without polluting repo dist/", async () => {
     const repoRoot = resolve(import.meta.dir, "../../..");
-    const modPath = join(repoRoot, "scripts", "build-ade-plugins.mjs");
-    const mod = (await import(modPath)) as {
-      buildAdePlugins: () => {
-        readonly distRoot: string;
-        readonly zipPath: string;
-        readonly harnesses: readonly string[];
-        readonly marketplaces: readonly string[];
-      };
-    };
-
-    const result = mod.buildAdePlugins();
-    const distRoot = result.distRoot;
-
-    expect(result.harnesses).toEqual([
-      "claude-code",
-      "codex",
-      "cursor",
-      "copilot",
-      "antigravity",
-      "opencode",
-      "pi",
-    ]);
-
-    // Check required bundle files per harness
-    const expectedFiles: readonly { readonly harness: string; readonly files: readonly string[] }[] = [
-      {
-        harness: "claude-code",
-        files: [
-          ".claude-plugin/plugin.json",
-          ".mcp.json",
-          "hooks/hooks.json",
-          "monitors/monitors.json",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-      {
-        harness: "codex",
-        files: [
-          "plugin.json",
-          "mcp.json",
-          "hooks/hooks.json",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-      {
-        harness: "cursor",
-        files: [
-          ".cursor-plugin/plugin.json",
-          "mcp.json",
-          "hooks/hooks.json",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-      {
-        harness: "copilot",
-        files: [
-          "plugin.json",
-          ".mcp.json",
-          "hooks/hooks.json",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-      {
-        harness: "antigravity",
-        files: [
-          "plugin.json",
-          "mcp_config.json",
-          "hooks.json",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-      {
-        harness: "opencode",
-        files: [
-          "plugin.json",
-          "opencode.json",
-          "hooks/hooks.json",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-      {
-        harness: "pi",
-        files: [
-          "plugin.json",
-          "mcp.json",
-          "extensions/inkade.mjs",
-          "skills/inkade/SKILL.md",
-          "skills/inkade/bin/inkade-bridge.mjs",
-        ],
-      },
-    ];
-
-    for (const entry of expectedFiles) {
-      expect(SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[entry.harness]).toBeDefined();
-      for (const relFile of entry.files) {
-        const full = join(distRoot, entry.harness, relFile);
-        expect(existsSync(full)).toBe(true);
-      }
-
-      const mcpFile = entry.files.find(
-        (f) => f.endsWith("mcp.json") || f === "mcp_config.json" || f === "opencode.json",
-      )!;
-      const mcpRaw = readFileSync(join(distRoot, entry.harness, mcpFile), "utf8");
-      expect(mcpRaw).toContain("inkade-bridge.mjs");
-      expect(mcpRaw).toContain("mcp");
-      expect(mcpRaw).toContain(`"${entry.harness}"`);
-
-      const hooksFile = entry.files.find((f) => f.endsWith("hooks.json"));
-      if (hooksFile) {
-        const hooksRaw = readFileSync(join(distRoot, entry.harness, hooksFile), "utf8");
-        expect(hooksRaw).toContain("inkade-bridge.mjs");
-        expect(hooksRaw).toContain(`hook `);
-        expect(hooksRaw).toContain(`--harness ${entry.harness}`);
-      }
-
-      const binPath = join(distRoot, entry.harness, "skills/inkade/bin/inkade-bridge.mjs");
-      expect(statSync(binPath).size).toBeGreaterThan(1024);
-    }
-
-    // Verify all 4 root marketplace indexes
-    for (const mpRel of [
-      ".claude-plugin/marketplace.json",
-      ".agents/plugins/marketplace.json",
-      ".cursor-plugin/marketplace.json",
-      ".github/plugin/marketplace.json",
-    ]) {
-      const mpPath = join(distRoot, mpRel);
-      expect(existsSync(mpPath)).toBe(true);
-      const parsed = JSON.parse(readFileSync(mpPath, "utf8")) as { plugins: unknown[] };
-      expect(Array.isArray(parsed.plugins)).toBe(true);
-      expect(parsed.plugins.length).toBeGreaterThan(0);
-    }
-
-    // Verify zip archive & /api/v1/connect/plugins/archive download route
-    expect(existsSync(result.zipPath)).toBe(true);
-    const zipBytes = readFileSync(result.zipPath);
-    expect(zipBytes[0]).toBe(0x50); // 'P'
-    expect(zipBytes[1]).toBe(0x4b); // 'K'
-
-    const { baseUrl } = await startPhase53Server();
-    const prevEnv = process.env.INKADE_PLUGINS_ZIP_PATH;
-    process.env.INKADE_PLUGINS_ZIP_PATH = result.zipPath;
+    const tempBuildRoot = realpathSync(mkdtempSync(join(tmpdir(), "inkade-plugins-build-test-")));
     try {
-      const dlRes = await fetch(`${baseUrl}/api/v1/connect/plugins/archive`);
-      expect(dlRes.status).toBe(200);
-      expect(dlRes.headers.get("content-type")).toBe("application/zip");
-      const buf = new Uint8Array(await dlRes.arrayBuffer());
-      expect(buf[0]).toBe(0x50);
-      expect(buf[1]).toBe(0x4b);
-    } finally {
-      if (prevEnv === undefined) {
-        delete process.env.INKADE_PLUGINS_ZIP_PATH;
-      } else {
-        process.env.INKADE_PLUGINS_ZIP_PATH = prevEnv;
+      mkdirSync(join(tempBuildRoot, "scripts"), { recursive: true });
+      copyFileSync(
+        join(repoRoot, "scripts", "build-ade-plugins.mjs"),
+        join(tempBuildRoot, "scripts", "build-ade-plugins.mjs"),
+      );
+      for (const entry of ["package.json", "packages", "packaging", "node_modules"]) {
+        symlinkSync(join(repoRoot, entry), join(tempBuildRoot, entry));
       }
+
+      const isolatedScriptUrl = pathToFileURL(
+        join(tempBuildRoot, "scripts", "build-ade-plugins.mjs"),
+      ).href;
+      const mod = (await import(isolatedScriptUrl)) as {
+        buildAdePlugins: () => {
+          readonly distRoot: string;
+          readonly zipPath: string;
+          readonly harnesses: readonly string[];
+          readonly marketplaces: readonly string[];
+        };
+      };
+
+      const result = mod.buildAdePlugins();
+      const distRoot = result.distRoot;
+      expect(distRoot.startsWith(tempBuildRoot)).toBe(true);
+      expect(result.zipPath.startsWith(tempBuildRoot)).toBe(true);
+
+      expect(result.harnesses).toEqual([
+        "claude-code",
+        "codex",
+        "cursor",
+        "copilot",
+        "antigravity",
+        "opencode",
+        "pi",
+      ]);
+
+      // Check required bundle files per harness
+      const expectedFiles: readonly { readonly harness: string; readonly files: readonly string[] }[] = [
+        {
+          harness: "claude-code",
+          files: [
+            ".claude-plugin/plugin.json",
+            ".mcp.json",
+            "hooks/hooks.json",
+            "monitors/monitors.json",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+        {
+          harness: "codex",
+          files: [
+            "plugin.json",
+            "mcp.json",
+            "hooks/hooks.json",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+        {
+          harness: "cursor",
+          files: [
+            ".cursor-plugin/plugin.json",
+            "mcp.json",
+            "hooks/hooks.json",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+        {
+          harness: "copilot",
+          files: [
+            "plugin.json",
+            ".mcp.json",
+            "hooks/hooks.json",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+        {
+          harness: "antigravity",
+          files: [
+            "plugin.json",
+            "mcp_config.json",
+            "hooks.json",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+        {
+          harness: "opencode",
+          files: [
+            "plugin.json",
+            "opencode.json",
+            "hooks/hooks.json",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+        {
+          harness: "pi",
+          files: [
+            "plugin.json",
+            "mcp.json",
+            "extensions/inkade.mjs",
+            "skills/inkade/SKILL.md",
+            "skills/inkade/bin/inkade-bridge.mjs",
+          ],
+        },
+      ];
+
+      for (const entry of expectedFiles) {
+        expect(SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME[entry.harness]).toBeDefined();
+        for (const relFile of entry.files) {
+          const full = join(distRoot, entry.harness, relFile);
+          expect(existsSync(full)).toBe(true);
+        }
+
+        const mcpFile = entry.files.find(
+          (f) => f.endsWith("mcp.json") || f === "mcp_config.json" || f === "opencode.json",
+        )!;
+        const mcpRaw = readFileSync(join(distRoot, entry.harness, mcpFile), "utf8");
+        expect(mcpRaw).toContain("inkade-bridge.mjs");
+        expect(mcpRaw).toContain("mcp");
+        expect(mcpRaw).toContain(`"${entry.harness}"`);
+
+        const hooksFile = entry.files.find((f) => f.endsWith("hooks.json"));
+        if (hooksFile) {
+          const hooksRaw = readFileSync(join(distRoot, entry.harness, hooksFile), "utf8");
+          expect(hooksRaw).toContain("inkade-bridge.mjs");
+          expect(hooksRaw).toContain(`hook `);
+          expect(hooksRaw).toContain(`--harness ${entry.harness}`);
+        }
+
+        const binPath = join(distRoot, entry.harness, "skills/inkade/bin/inkade-bridge.mjs");
+        expect(statSync(binPath).size).toBeGreaterThan(1024);
+      }
+
+      // Verify all 4 root marketplace indexes
+      for (const mpRel of [
+        ".claude-plugin/marketplace.json",
+        ".agents/plugins/marketplace.json",
+        ".cursor-plugin/marketplace.json",
+        ".github/plugin/marketplace.json",
+      ]) {
+        const mpPath = join(distRoot, mpRel);
+        expect(existsSync(mpPath)).toBe(true);
+        const parsed = JSON.parse(readFileSync(mpPath, "utf8")) as { plugins: unknown[] };
+        expect(Array.isArray(parsed.plugins)).toBe(true);
+        expect(parsed.plugins.length).toBeGreaterThan(0);
+      }
+
+      // Verify zip archive & /api/v1/connect/plugins/archive download route
+      expect(existsSync(result.zipPath)).toBe(true);
+      const zipBytes = readFileSync(result.zipPath);
+      expect(zipBytes[0]).toBe(0x50); // 'P'
+      expect(zipBytes[1]).toBe(0x4b); // 'K'
+
+      const { baseUrl } = await startPhase53Server();
+      const prevEnv = process.env.INKADE_PLUGINS_ZIP_PATH;
+      process.env.INKADE_PLUGINS_ZIP_PATH = result.zipPath;
+      try {
+        const dlRes = await fetch(`${baseUrl}/api/v1/connect/plugins/archive`);
+        expect(dlRes.status).toBe(200);
+        expect(dlRes.headers.get("content-type")).toBe("application/zip");
+        const buf = new Uint8Array(await dlRes.arrayBuffer());
+        expect(buf[0]).toBe(0x50);
+        expect(buf[1]).toBe(0x4b);
+      } finally {
+        if (prevEnv === undefined) {
+          delete process.env.INKADE_PLUGINS_ZIP_PATH;
+        } else {
+          process.env.INKADE_PLUGINS_ZIP_PATH = prevEnv;
+        }
+      }
+    } finally {
+      rmSync(tempBuildRoot, { recursive: true, force: true });
     }
   });
 });

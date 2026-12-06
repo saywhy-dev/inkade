@@ -1,3 +1,4 @@
+import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { asApprovalId, type AgentPendingApproval } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
@@ -36,39 +37,47 @@ describe("ApprovalCard", () => {
   });
 
   it("renders nested neutral tray, risk badge, restrained diff preview, and keyboard actions", () => {
-    const approval: AgentPendingApproval = {
-      id: asApprovalId("apr_1"),
-      action: "Update Executive Summary",
-      risk: "high",
-      expiresAt: new Date(Date.now() + 90_000).toISOString(),
-      diffPreview: {
-        oldSnippet: "Legacy throughput was 40 req/s",
-        newSnippet: "Updated throughput benchmark is 120 req/s",
-      },
-    };
+    const fixedNowMs = Date.parse("2026-11-24T06:00:00.000Z");
+    const origDateNow = Date.now;
+    Date.now = () => fixedNowMs;
+    try {
+      const approval: AgentPendingApproval = {
+        id: asApprovalId("apr_1"),
+        action: "Update Executive Summary",
+        risk: "high",
+        expiresAt: new Date(fixedNowMs + 90_000).toISOString(),
+        diffPreview: {
+          oldSnippet: "Legacy throughput was 40 req/s",
+          newSnippet: "Updated throughput benchmark is 120 req/s",
+        },
+      };
 
-    const html = renderToStaticMarkup(
-      React.createElement(InkadeI18nProvider, {
-        locale: "en-US",
-        children: React.createElement(ApprovalCard, {
-          approval,
-          adeKind: "bb",
-          onDecision: () => {},
-          onUndo: () => {},
+      const html = renderToStaticMarkup(
+        React.createElement(InkadeI18nProvider, {
+          locale: "en-US",
+          children: React.createElement(ApprovalCard, {
+            approval,
+            adeKind: "bb",
+            onDecision: () => {},
+            onUndo: () => {},
+          }),
         }),
-      }),
-    );
+      );
 
-    expect(html).toContain('data-slot="approval-card"');
-    expect(html).toContain('data-slot="approval-countdown"');
-    expect(html).toContain('data-slot="approval-diff-preview"');
-    expect(html).toContain("Update Executive Summary");
-    expect(html).toContain("High");
-    expect(html).toContain("Approve");
-    expect(html).toContain("Adjust");
-    expect(html).toContain("Deny");
-    expect(html).toContain("⌘⏎");
-    expect(html).toContain("Esc");
+      expect(html).toContain('data-slot="approval-card"');
+      expect(html).toContain('data-slot="approval-countdown"');
+      expect(html).toContain("01:30");
+      expect(html).toContain('data-slot="approval-diff-preview"');
+      expect(html).toContain("Update Executive Summary");
+      expect(html).toContain("High");
+      expect(html).toContain("Approve");
+      expect(html).toContain("Adjust");
+      expect(html).toContain("Deny");
+      expect(html).toContain("⌘⏎");
+      expect(html).toContain("Esc");
+    } finally {
+      Date.now = origDateNow;
+    }
   });
 
   it("morphs into compact confirmation row with Undo when already resolved", () => {

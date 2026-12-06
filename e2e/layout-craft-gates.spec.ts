@@ -5,6 +5,7 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+import { expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
 
 test.describe("V8 UX Craft Architecture & Layout Gates", () => {
   test("single <=48px topbar, 228px sidebar, mutual-exclusive right rail, quiet tasks, zero overflow & embed fallback", async ({
@@ -236,8 +237,10 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
           expect(base).not.toBeNull();
 
           for (const modeLabel of ["卡片墙", "属性表", "看板", "列表"]) {
-            await switcher.getByRole("button", { name: modeLabel, exact: true }).click();
-            await page.waitForTimeout(120);
+            const modeBtn = switcher.getByRole("button", { name: modeLabel, exact: true });
+            await modeBtn.click();
+            await expect(modeBtn).toHaveAttribute("aria-pressed", "true");
+            await waitForTwoFrames(page);
             const next = await switcher.boundingBox();
             expect(next).not.toBeNull();
             expect(
@@ -249,14 +252,10 @@ test.describe("V8 UX Craft Architecture & Layout Gates", () => {
               `${vp.width}x${vp.height} ${route} -> ${modeLabel} dy`,
             ).toBeLessThanOrEqual(1);
 
-            const overflow = await page.evaluate(() => ({
-              scrollWidth: document.documentElement.scrollWidth,
-              innerWidth: window.innerWidth,
-            }));
-            expect(
-              overflow.scrollWidth,
-              `${vp.width}x${vp.height} ${route} -> ${modeLabel} horizontal overflow`,
-            ).toBeLessThanOrEqual(overflow.innerWidth + 1);
+            await expectZeroHorizontalOverflow(
+              page,
+              `${vp.width}x${vp.height} ${route} -> ${modeLabel}`,
+            );
 
             if (vp.width < 640 && modeLabel === "看板") {
               const firstBoardCol = page.locator('[data-testid^="board-column-"]').first();

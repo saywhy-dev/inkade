@@ -144,6 +144,70 @@ module.exports = {
         ],
       },
     },
+    {
+      name: "editor-dag-markdown-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG (markdown -> core -> render -> composer -> article): markdown layer must not import higher layers.",
+      from: {
+        path: "^packages/editor/src/markdown/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/(core|render|composer|article)/",
+      },
+    },
+    {
+      name: "editor-dag-core-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG: core layer must not import render, composer, or article layers.",
+      from: {
+        path: "^packages/editor/src/core/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/(render|composer|article)/",
+      },
+    },
+    {
+      name: "editor-dag-render-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG: render layer must not import composer or article layers.",
+      from: {
+        path: "^packages/editor/src/render/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/(composer|article)/",
+      },
+    },
+    {
+      name: "editor-dag-composer-boundary",
+      severity: "error",
+      comment:
+        "Unidirectional @inkade/editor DAG: composer layer must not import article layer.",
+      from: {
+        path: "^packages/editor/src/composer/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^packages/editor/src/article/",
+      },
+    },
+    {
+      name: "editor-extensions-no-node-views",
+      severity: "error",
+      comment:
+        "packages/editor/src/article/extensions/index.ts must not reverse-export article/node-views/*.",
+      from: {
+        path: "^packages/editor/src/article/extensions/index\\.ts$",
+      },
+      to: {
+        path: "^packages/editor/src/article/node-views/",
+      },
+    },
   ],
   options: {
     doNotFollow: {

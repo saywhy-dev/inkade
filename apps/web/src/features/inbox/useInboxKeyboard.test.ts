@@ -1,42 +1,24 @@
-import { describe, expect, it } from "bun:test";
-import { JSDOM } from "jsdom";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+  installWebDomHarness,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
 import {
   processInboxKeyDown,
   processInboxMoveMenuCaptureKeyDown,
 } from "./useInboxKeyboard.ts";
 
-function withDom(run: (dom: JSDOM) => void): void {
-  const dom = new JSDOM("<!doctype html><html><body></body></html>");
-  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const keys = [
-    "Element",
-    "HTMLElement",
-    "HTMLInputElement",
-    "HTMLTextAreaElement",
-    "HTMLSelectElement",
-  ] as const;
-  const prev: Record<string, unknown> = {};
-  for (const key of keys) {
-    prev[key] = (globalThis as Record<string, unknown>)[key];
-    (globalThis as Record<string, unknown>)[key] = dom.window[key];
-  }
-  Object.defineProperty(globalThis, "document", {
-    configurable: true,
-    writable: true,
-    value: dom.window.document,
-  });
-  try {
-    run(dom);
-  } finally {
-    if (prevDocument) {
-      Object.defineProperty(globalThis, "document", prevDocument);
-    } else {
-      Reflect.deleteProperty(globalThis, "document");
-    }
-    for (const key of keys) {
-      (globalThis as Record<string, unknown>)[key] = prev[key];
-    }
-  }
+let activeHarness: WebDomHarness | null = null;
+
+afterEach(() => {
+  activeHarness?.cleanup();
+  activeHarness = null;
+});
+
+function withDom(run: (harness: WebDomHarness) => void): void {
+  activeHarness = installWebDomHarness({ locale: "en-US" });
+  run(activeHarness);
 }
 
 function makeDeps(onClearRead: () => void) {

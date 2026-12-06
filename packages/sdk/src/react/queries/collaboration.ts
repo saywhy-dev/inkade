@@ -76,11 +76,18 @@ export const collaborationQueryOptions = {
       queryFn: () => client.publicSites.list(),
     }),
 
-  publicSite: (client: InkadeClient, slug: string) =>
-    queryOptions({
-      queryKey: inkadeQueryKeys.publicSite(slug),
-      queryFn: () => client.publicSites.getPublic(slug),
-    }),
+  publicSite: (client: InkadeClient, slug: string | undefined) => {
+    const cleanSlug = slug?.trim() ?? "";
+    return queryOptions<PublicSitePayload>({
+      queryKey: cleanSlug
+        ? inkadeQueryKeys.publicSite(cleanSlug)
+        : [...inkadeQueryKeys.publicSitePrefix(), null],
+      queryFn: () =>
+        cleanSlug
+          ? client.publicSites.getPublic(cleanSlug)
+          : Promise.reject(new Error("slug is required")),
+    });
+  },
 
   publicSiteDoc: (client: InkadeClient, slug: string, docSlug: string) =>
     queryOptions({
@@ -201,7 +208,7 @@ export function useInkadePublicSite(
   const client = useInkadeClient();
   const cleanSlug = slug?.trim() ?? "";
   return useQuery({
-    ...collaborationQueryOptions.publicSite(client, cleanSlug),
+    ...collaborationQueryOptions.publicSite(client, cleanSlug || undefined),
     ...applyBaseOptions(options, Boolean(cleanSlug)),
   });
 }

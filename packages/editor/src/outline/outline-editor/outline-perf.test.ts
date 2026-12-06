@@ -2,13 +2,13 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { asDocumentId, asOutlineNodeId, type OutlineNode } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
-import type { EditorView } from "@tiptap/pm/view";
-import { JSDOM } from "jsdom";
+import { DecorationSet, type Decoration, type EditorView } from "@tiptap/pm/view";
 import React, { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
 import { outlineSchema } from "../outline-schema.ts";
-import * as livePreview from "./outline-live-preview.ts";
+import { createOutlineLivePreviewPlugin } from "./outline-live-preview.ts";
 import type { OutlineLatestState } from "./types.ts";
 import {
   IDLE_FLIGHT_SYNC_STATE,
@@ -40,39 +40,9 @@ function makeNode(index: number, overrides?: Partial<OutlineNode>): OutlineNode 
   };
 }
 
-function installDomEnv() {
-  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-    url: "http://localhost/",
-    pretendToBeVisual: true,
-  });
-  const win = dom.window;
-  const prev = {
-    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-    window: globalThis.window,
-    document: globalThis.document,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame,
-  };
-  Object.assign(globalThis, {
-    IS_REACT_ACT_ENVIRONMENT: true,
-    window: win,
-    document: win.document,
-    Node: win.Node,
-    Element: win.Element,
-    HTMLElement: win.HTMLElement,
-    requestAnimationFrame: win.requestAnimationFrame.bind(win),
-    cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
-  });
-  return {
-    dom,
-    restore: () => {
-      Object.assign(globalThis, prev);
-      win.close();
-    },
-  };
+function readDecorationAttrs(deco: Decoration): Record<string, string> | undefined {
+  return (deco as unknown as { readonly type?: { readonly attrs?: Record<string, string> } }).type
+    ?.attrs;
 }
 
 beforeAll(() => {
@@ -83,25 +53,12 @@ afterAll(() => {
 });
 
 describe("Outline 300-node incremental decoration perf & delta meta slots", () => {
-  it("updates decorations on a 300-node outline in < 12ms per keystroke via incremental plugin/cache", () => {
+  it("updates decorations on a 300-node outline in < 12ms per keystroke while preserving inline decoration semantics", () => {
     const nodes = Array.from({ length: 300 }, (_, i) => makeNode(i));
     const initialDoc = outlineToProseMirrorDoc(nodes, null, outlineSchema);
     const metaSlots = new Map<string, HTMLElement>();
 
-    const createPlugin = (
-      livePreview as unknown as {
-        createOutlineLivePreviewPlugin?: (opts: {
-          metaSlots: Map<string, HTMLElement>;
-          needsMetaSlot: (attrs: ReturnType<typeof import("../outline-schema.ts").getOutlineItemAttrs>) => boolean;
-          getHighlightedNodeId: () => string | null | undefined;
-          getEmptyLineHint: () => string | null;
-        }) => import("@tiptap/pm/state").Plugin;
-      }
-    ).createOutlineLivePreviewPlugin;
-
-    expect(typeof createPlugin).toBe("function");
-
-    const plugin = createPlugin!({
+    const plugin = createOutlineLivePreviewPlugin({
       metaSlots,
       needsMetaSlot: (attrs) => attrs.authorType === "agent",
       getHighlightedNodeId: () => null,
@@ -135,15 +92,65 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
     targetPos += 1;
 
     const samples: number[] = [];
+    let finalDecoSet: DecorationSet | null = null;
     for (let i = 0; i < 25; i += 1) {
       const t0 = performance.now();
       const tr = state.tr.insertText("a", targetPos + i);
       state = state.apply(tr);
-      const decoSet = plugin.props.decorations?.call(plugin, state);
+      const decoSet = plugin.props.decorations?.call(plugin, state) as DecorationSet | undefined;
       const dt = performance.now() - t0;
       samples.push(dt);
-      expect(decoSet).toBeDefined();
+      expect(decoSet).toBeInstanceOf(DecorationSet);
+      finalDecoSet = decoSet!;
     }
+
+    expect(finalDecoSet).toBeInstanceOf(DecorationSet);
+    const paragraphRanges: Array<{ readonly from: number; readonly to: number }> = [];
+    state.doc.descendants((node, pos) => {
+      if (node.type.name === "outlineParagraph") {
+        paragraphRanges.push({ from: pos + 1, to: pos + node.nodeSize - 1 });
+      }
+      return true;
+    });
+    expect(paragraphRanges).toHaveLength(300);
+
+    // Verify inactive node 0 retains exact wikilink, external link, tag, and hidden-delimiter decorations
+    const node0Range = paragraphRanges[0]!;
+    const node0Decos = finalDecoSet!.find(node0Range.from, node0Range.to);
+    const node0Wiki = node0Decos.find((d) => readDecorationAttrs(d)?.["data-wikilink"] === "Target 0");
+    const node0Link = node0Decos.find(
+      (d) => readDecorationAttrs(d)?.["data-external-url"] === "https://example.com/0",
+    );
+    const node0Tag = node0Decos.find((d) => readDecorationAttrs(d)?.["data-outline-tag"] === "tag0");
+    const node0HiddenDelims = node0Decos.filter((d) =>
+      (readDecorationAttrs(d)?.class ?? "").includes("text-[0px]"),
+    );
+    expect(node0Wiki).toBeDefined();
+    expect(state.doc.textBetween(node0Wiki!.from, node0Wiki!.to)).toBe("Target 0");
+    expect(node0Link).toBeDefined();
+    expect(state.doc.textBetween(node0Link!.from, node0Link!.to)).toBe("link");
+    expect(node0Tag).toBeDefined();
+    expect(state.doc.textBetween(node0Tag!.from, node0Tag!.to)).toBe("#tag0");
+    expect(node0HiddenDelims.length).toBeGreaterThanOrEqual(8);
+
+    // Verify edited active node 150 kept decorations aligned after 26 inserted characters (no offset drift)
+    const node150Range = paragraphRanges[150]!;
+    const node150Decos = finalDecoSet!.find(node150Range.from, node150Range.to);
+    const node150Wiki = node150Decos.find(
+      (d) => readDecorationAttrs(d)?.["data-wikilink"] === "Target 150",
+    );
+    const node150Link = node150Decos.find(
+      (d) => readDecorationAttrs(d)?.["data-external-url"] === "https://example.com/150",
+    );
+    const node150Tag = node150Decos.find(
+      (d) => readDecorationAttrs(d)?.["data-outline-tag"] === `tag${150 % 7}`,
+    );
+    expect(node150Wiki).toBeDefined();
+    expect(state.doc.textBetween(node150Wiki!.from, node150Wiki!.to)).toBe("Target 150");
+    expect(node150Link).toBeDefined();
+    expect(state.doc.textBetween(node150Link!.from, node150Link!.to)).toBe("link");
+    expect(node150Tag).toBeDefined();
+    expect(state.doc.textBetween(node150Tag!.from, node150Tag!.to)).toBe(`#tag${150 % 7}`);
 
     const avgMs = samples.reduce((a, b) => a + b, 0) / samples.length;
     const maxMs = Math.max(...samples);
@@ -155,9 +162,9 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
   });
 
   it("skips setState in syncMetaSlotsState when meta-annotated nodes and attributes have not changed", () => {
-    const env = installDomEnv();
+    const env = installEditorDomEnv({ locale: "en-US" });
     try {
-      const container = env.dom.window.document.getElementById("root")!;
+      const container = env.container;
       const root = createRoot(container);
       const nodes = [
         makeNode(0, { authorType: "agent" }),
@@ -167,8 +174,8 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
       const doc = outlineToProseMirrorDoc(nodes, null, outlineSchema);
       let state = EditorState.create({ doc, schema: outlineSchema });
 
-      const slotEl = env.dom.window.document.createElement("div");
-      env.dom.window.document.body.appendChild(slotEl);
+      const slotEl = env.document.createElement("div");
+      env.document.body.appendChild(slotEl);
       const metaSlotsMap = new Map<string, HTMLElement>([["nod_0", slotEl]]);
       const viewRef: React.RefObject<EditorView | null> = {
         current: {
@@ -263,7 +270,7 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
         root.unmount();
       });
     } finally {
-      env.restore();
+      env.cleanup();
     }
   });
 });

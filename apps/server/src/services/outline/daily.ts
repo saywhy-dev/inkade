@@ -12,6 +12,58 @@ import { batchMutateOutlineInTx } from "../outline-tx-workflows.ts";
 import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import type { DailyOutlineResult, OutlineServiceDeps, PendingOutlineEvent } from "./types.ts";
 
+export async function getDailyOutlineOp(
+  deps: OutlineServiceDeps,
+  principal: Principal,
+  dailyDate: string,
+): Promise<DailyOutlineResult> {
+  if (!isValidDailyDate(dailyDate)) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      `Invalid dailyDate "${dailyDate}" (expected YYYY-MM-DD)`,
+    );
+  }
+
+  const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
+  const dailySpace = resolveTargetSpaceOrThrow(allSpaces, {
+    preferredPresets: ["daily"],
+    fallbackKind: "outline",
+    allowFirstActiveFallback: false,
+    notFoundMessage: "Daily outline space not found",
+  });
+
+  const existingDocId = await deps.repos.documentRepo.findActiveDailyDocumentId(
+    principal.workspaceId,
+    dailyDate,
+  );
+
+  if (existingDocId) {
+    const existingDoc = await deps.repos.documentRepo.getDocumentById(
+      principal.workspaceId,
+      existingDocId,
+    );
+    if (existingDoc) {
+      assertScope(
+        principal.scope,
+        "read",
+        { spaceId: existingDoc.spaceId, kind: existingDoc.kind, tags: existingDoc.tags },
+        allSpaces,
+      );
+      const nodes = await deps.repos.outlineRepo.listOutlineNodes(existingDoc.id);
+      return { document: existingDoc, nodes, created: false };
+    }
+  }
+
+  assertScope(
+    principal.scope,
+    "read",
+    { spaceId: dailySpace.id, kind: "outline", tags: [] },
+    allSpaces,
+  );
+
+  throw new InkadeError("NOT_FOUND", `Daily outline for "${dailyDate}" not found`);
+}
+
 export async function getOrCreateDailyOutlineOp(
   deps: OutlineServiceDeps,
   principal: Principal,

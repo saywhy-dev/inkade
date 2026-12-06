@@ -1,20 +1,10 @@
-import { afterEach, describe, expect, it } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createInkadeApp } from "./app.ts";
+import { describe, expect, it } from "bun:test";
 import { isAllowedCorsOrigin } from "./auth/origin-policy.ts";
+import { createTestApp, registerAutoCleanup } from "./test/harness.ts";
+
+registerAutoCleanup();
 
 describe("Server CORS allowlist security", () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    while (tempDirs.length > 0) {
-      const dir = tempDirs.pop();
-      if (dir) rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   it("matches loopback origins and configured allowlists strictly while rejecting spoofs", () => {
     const defaults = ["http://localhost:*", "http://127.0.0.1:*", "https://*.inkade.example"];
     expect(isAllowedCorsOrigin("http://localhost:5173", defaults)).toBe(true);
@@ -44,19 +34,15 @@ describe("Server CORS allowlist security", () => {
   });
 
   it("allows loopback & configured origins, rejects evil cross-origin ACAO/ACAC, and passes Origin-less requests", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "inkade-cors-test-"));
-    tempDirs.push(dir);
     const prevEnv = process.env.INKADE_CORS_ORIGINS;
-    process.env.INKADE_CORS_ORIGINS = "https://*.inkade.example,chrome-extension://allowedext123";
-
-    const instance = createInkadeApp({
-      dbPath: join(dir, "inkade.db"),
-      dataDir: dir,
-      localAutoAuth: true,
-    });
-
+    delete process.env.INKADE_CORS_ORIGINS;
     try {
-      await instance.ready;
+      const { instance } = await createTestApp({
+        prefix: "inkade-cors-test-",
+        inMemory: true,
+        localAutoAuth: true,
+        corsOrigins: ["https://*.inkade.example", "chrome-extension://allowedext123"],
+      });
 
       // 1. No Origin header (CLI / server-to-server) succeeds without reflecting wildcard ACAO
       const cliRes = await instance.app.request("http://localhost/api/v1/health");
@@ -122,7 +108,6 @@ describe("Server CORS allowlist security", () => {
       } else {
         process.env.INKADE_CORS_ORIGINS = prevEnv;
       }
-      instance.close();
     }
   });
 });

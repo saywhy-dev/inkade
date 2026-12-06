@@ -236,7 +236,12 @@ export function createDocsPacksHandlers(
         return {
           mode: "diff",
           documentId: resolvedDocId,
-          diff: projectRevisionDiffForMcp(diffResult.diff),
+          diff: {
+            documentId: diffResult.documentId,
+            fromVersion: diffResult.fromVersion,
+            toVersion: diffResult.toVersion,
+            diff: projectRevisionDiffForMcp(diffResult.diff),
+          },
         };
       }
       const revisions = await services.document.listRevisions(principal, resolvedDocId);

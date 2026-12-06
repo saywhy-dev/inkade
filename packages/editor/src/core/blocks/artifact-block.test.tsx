@@ -1,6 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { resolve } from "node:path";
-import { JSDOM } from "jsdom";
+import { afterAll, afterEach, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import {
   asDocumentArtifactId,
   asDocumentId,
@@ -14,18 +12,44 @@ import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { act } from "react";
-import { createRoot } from "react-dom/client";
+import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { InkadeArtifactExtension } from "../../article/extensions/inkade-artifact.ts";
 import { InkadeCodeBlockExtension } from "../../article/extensions/code-block.ts";
+import { InkadeArtifactExtension } from "../../article/extensions/inkade-artifact.ts";
 import { ArticleReader } from "../../reader/ArticleReader.tsx";
+import {
+  flushEditorTasks,
+  installEditorDomEnv,
+  waitForCondition,
+  type EditorDomEnv,
+} from "../../test-utils/dom-env.ts";
 import {
   buildStandaloneDocumentHtml,
   renderExportMarkdownToHtml,
 } from "../document-export.ts";
 import { InkadeArtifactBlock } from "./InkadeArtifactBlock.tsx";
 
+let activeEnv: EditorDomEnv | null = null;
+let activeRoot: Root | null = null;
+
 beforeAll(() => {
+  initInkadeI18n("en-US");
+});
+
+afterEach(async () => {
+  if (activeRoot) {
+    const rootToUnmount = activeRoot;
+    activeRoot = null;
+    await act(async () => {
+      rootToUnmount.unmount();
+      await flushEditorTasks();
+    });
+  }
+  if (activeEnv) {
+    const envToCleanup = activeEnv;
+    activeEnv = null;
+    envToCleanup.cleanup();
+  }
   initInkadeI18n("en-US");
 });
 
@@ -33,7 +57,34 @@ afterAll(() => {
   initInkadeI18n("zh-CN");
 });
 
-describe("Phase 51 UI: InkadeArtifactExtension, InkadeArtifactBlock, Reader & HTML Export", () => {
+function makeSandboxTicket(overrides: {
+  readonly ticket: string;
+  readonly artifactId: string;
+  readonly documentId: string;
+  readonly title: string;
+  readonly sandboxOrigin: string;
+}): ArtifactSandboxTicket {
+  return {
+    ticket: overrides.ticket,
+    artifactId: asDocumentArtifactId(overrides.artifactId),
+    documentId: asDocumentId(overrides.documentId),
+    title: overrides.title,
+    heightPx: 320,
+    appOrigin: "http://localhost:3499",
+    sandboxOrigin: overrides.sandboxOrigin,
+    sandboxUrl: `${overrides.sandboxOrigin}/sandbox/${overrides.ticket}`,
+    ttlSeconds: 60,
+    sha256: "0".repeat(64),
+    mode: "dev_localhost",
+    sameSite: false,
+    capabilities: { theme: true, sources: false, comment: false, network: "none" },
+    sources: [],
+    fallbackMarkdown: "Fallback body",
+    expiresAt: "2099-01-01T00:00:00.000Z",
+  };
+}
+
+describe("InkadeArtifactExtension, InkadeArtifactBlock, Reader & HTML Export", () => {
   it("parses and serializes ```inkade-artifact``` blocks ahead of CodeBlock while preserving nested examples", () => {
     const manager = new MarkdownManager({
       extensions: [
@@ -159,79 +210,42 @@ describe("Phase 51 UI: InkadeArtifactExtension, InkadeArtifactBlock, Reader & HT
     expect(standaloneHtml).toContain("Static Fallback");
   });
 
-  it("surfaces a handshake timeout warning banner when sandbox iframe never sends artifact.ready and clears on artifact.ready or fallback switch", async () => {
-    const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-      url: "http://localhost/",
-    });
-    const prev = {
-      window: globalThis.window,
-      document: globalThis.document,
-      navigator: globalThis.navigator,
-      Node: globalThis.Node,
-      Element: globalThis.Element,
-      HTMLElement: globalThis.HTMLElement,
-      MessageEvent: globalThis.MessageEvent,
-      MutationObserver: globalThis.MutationObserver,
-      matchMedia: globalThis.matchMedia,
-      getComputedStyle: globalThis.getComputedStyle,
-    };
-    Object.assign(globalThis, {
-      window: dom.window,
-      document: dom.window.document,
-      navigator: dom.window.navigator,
-      Node: dom.window.Node,
-      Element: dom.window.Element,
-      HTMLElement: dom.window.HTMLElement,
-      MessageEvent: dom.window.MessageEvent,
-      MutationObserver: dom.window.MutationObserver,
-      matchMedia: (q: string) => ({
-        matches: false,
-        media: q,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        dispatchEvent: () => false,
-      }),
-      getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
+  it("surfaces a handshake timeout warning banner when sandbox iframe never sends artifact.ready and clears on artifact.ready", async () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    activeEnv = env;
+
+    const ticket = makeSandboxTicket({
+      ticket: "sbx_timeout_test",
+      artifactId: "art_timeout01",
+      documentId: "doc_timeout01",
+      title: "Timeout Probe",
+      sandboxOrigin: "http://art-timeout01.sandbox.localhost:3499",
     });
 
-    const prevAct = (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined })
-      .IS_REACT_ACT_ENVIRONMENT;
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined }).IS_REACT_ACT_ENVIRONMENT =
-      true;
+    const HANDSHAKE_TIMEOUT_SENTINEL_MS = 12_345;
+    let handshakeTimeoutCallback: (() => void) | null = null;
+    const origSetTimeout = globalThis.setTimeout;
+    const timeoutSpy = spyOn(globalThis, "setTimeout").mockImplementation(((
+      fn: (...args: unknown[]) => void,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      if (delay === HANDSHAKE_TIMEOUT_SENTINEL_MS) {
+        handshakeTimeoutCallback = () => fn(...args);
+        return 999_999 as unknown as ReturnType<typeof setTimeout>;
+      }
+      return origSetTimeout(fn, delay, ...args);
+    }) as typeof setTimeout);
 
-    const container = dom.window.document.getElementById("root")!;
-    let root: ReturnType<typeof createRoot> | null = null;
     try {
-      const ticket: ArtifactSandboxTicket = {
-        ticket: "sbx_timeout_test",
-        artifactId: asDocumentArtifactId("art_timeout01"),
-        documentId: asDocumentId("doc_timeout01"),
-        title: "Timeout Probe",
-        heightPx: 320,
-        appOrigin: "http://localhost:3499",
-        sandboxOrigin: "http://art-timeout01.sandbox.localhost:3499",
-        sandboxUrl: "http://art-timeout01.sandbox.localhost:3499/sandbox/sbx_timeout_test",
-        ttlSeconds: 60,
-        sha256: "0".repeat(64),
-        mode: "dev_localhost",
-        sameSite: false,
-        capabilities: { theme: true, sources: false, comment: false, network: "none" },
-        sources: [],
-        fallbackMarkdown: "Fallback body",
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      };
-
-      root = createRoot(container);
+      activeRoot = createRoot(env.container);
       await act(async () => {
-        root!.render(
+        activeRoot!.render(
           <InkadeI18nProvider locale="en-US">
             <InkadeArtifactBlock
               artifactId="art_timeout01"
               fallbackMarkdown="Fallback body"
-              handshakeTimeoutMs={20}
+              handshakeTimeoutMs={HANDSHAKE_TIMEOUT_SENTINEL_MS}
               onIssueTicket={() => Promise.resolve(ticket)}
               title="Timeout Probe"
             />
@@ -240,19 +254,32 @@ describe("Phase 51 UI: InkadeArtifactExtension, InkadeArtifactBlock, Reader & HT
         await Promise.resolve();
       });
 
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 80));
-      });
+      await waitForCondition(
+        async () => {
+          await act(async () => {
+            await flushEditorTasks();
+          });
+          return handshakeTimeoutCallback !== null;
+        },
+        { label: "handshake timeout timer registration" },
+      );
+      expect(
+        env.container.querySelector('[data-testid="inkade-artifact-handshake-warning"]'),
+      ).toBeNull();
 
-      const warning = container.querySelector('[data-testid="inkade-artifact-handshake-warning"]');
-      expect(warning).not.toBeNull();
+      act(() => {
+        handshakeTimeoutCallback?.();
+      });
+      expect(
+        env.container.querySelector('[data-testid="inkade-artifact-handshake-warning"]'),
+      ).not.toBeNull();
 
       // Simulate iframe reporting artifact.ready -> warning auto-clears
-      const iframe = container.querySelector<HTMLIFrameElement>("iframe");
+      const iframe = env.container.querySelector<HTMLIFrameElement>("iframe");
       expect(iframe?.contentWindow).toBeDefined();
       act(() => {
-        dom.window.dispatchEvent(
-          new dom.window.MessageEvent("message", {
+        env.window.dispatchEvent(
+          new env.window.MessageEvent("message", {
             origin: ticket.sandboxOrigin,
             source: iframe!.contentWindow,
             data: {
@@ -264,114 +291,118 @@ describe("Phase 51 UI: InkadeArtifactExtension, InkadeArtifactBlock, Reader & HT
         );
       });
       expect(
-        container.querySelector('[data-testid="inkade-artifact-handshake-warning"]'),
+        env.container.querySelector('[data-testid="inkade-artifact-handshake-warning"]'),
       ).toBeNull();
     } finally {
-      if (root) {
-        act(() => {
-          root!.unmount();
-        });
-      }
-      if (prevAct === undefined) {
-        delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined })
-          .IS_REACT_ACT_ENVIRONMENT;
-      } else {
-        (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined })
-          .IS_REACT_ACT_ENVIRONMENT = prevAct;
-      }
-      Object.assign(globalThis, prev);
-      dom.window.close();
+      timeoutSpy.mockRestore();
     }
   });
 
-  it("closes fullscreen and sources artifact dialogs on Escape and sandbox artifact.escape postMessage", () => {
-    const editorPkgDir = resolve(import.meta.dir, "../../..");
-    const script = `
-      import { JSDOM } from "jsdom";
-      const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", { url: "http://localhost/" });
-      Object.assign(globalThis, {
-        window: dom.window, document: dom.window.document, navigator: dom.window.navigator,
-        Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement,
-        MessageEvent: dom.window.MessageEvent, KeyboardEvent: dom.window.KeyboardEvent,
-        MutationObserver: dom.window.MutationObserver,
-        matchMedia: (q) => ({ matches: false, media: q, onchange: null, addListener: () => {}, removeListener: () => {}, addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => false }),
-        getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
-        requestAnimationFrame: (cb) => setTimeout(() => cb(Date.now()), 0),
-        cancelAnimationFrame: (id) => clearTimeout(id),
-        IS_REACT_ACT_ENVIRONMENT: true,
-      });
-      const React = await import("react");
-      const { act } = React;
-      const { createRoot } = await import("react-dom/client");
-      const { initInkadeI18n, InkadeI18nProvider } = await import("@inkade/i18n");
-      const { INKADE_ARTIFACT_CHANNEL } = await import("@inkade/core");
-      initInkadeI18n("en-US");
-      const { InkadeArtifactBlock } = await import("./src/core/blocks/InkadeArtifactBlock.tsx");
-      const ticket = {
-        ticket: "sbx_full_esc",
-        artifactId: "art_fullesc01",
-        documentId: "doc_fullesc01",
-        title: "Escape Probe",
-        heightPx: 320,
-        appOrigin: "http://localhost:3499",
-        sandboxOrigin: "http://art-fullesc01.sandbox.localhost:3499",
-        sandboxUrl: "http://art-fullesc01.sandbox.localhost:3499/sandbox/sbx_full_esc",
-        ttlSeconds: 60,
-        sha256: "0".repeat(64),
-        mode: "dev_localhost",
-        sameSite: false,
-        capabilities: { theme: true, sources: false, comment: false, network: "none" },
-        sources: [],
-        fallbackMarkdown: "Fallback body",
-        expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      };
-      const container = dom.window.document.getElementById("root");
-      const root = createRoot(container);
-      await act(async () => {
-        root.render(React.createElement(InkadeI18nProvider, {
-          locale: "en-US",
-          children: React.createElement(InkadeArtifactBlock, {
-            artifactId: "art_fullesc01",
-            fallbackMarkdown: "Fallback body",
-            onIssueTicket: () => Promise.resolve(ticket),
-            title: "Escape Probe",
-          }),
-        }));
-        await Promise.resolve();
-      });
-      await act(async () => { await new Promise((r) => setTimeout(r, 25)); });
-      const fullscreenBtn = container.querySelector('button[aria-label="Fullscreen"]');
-      if (!fullscreenBtn) throw new Error("Missing fullscreen button");
-      await act(async () => { fullscreenBtn.click(); await new Promise((r) => setTimeout(r, 30)); });
-      if (!dom.window.document.body.querySelector('[role="dialog"][data-open]')) {
-        throw new Error("Fullscreen dialog did not open");
-      }
-      const frames = dom.window.document.body.querySelectorAll("iframe");
-      const inlineFrame = frames[0];
-      await act(async () => {
-        dom.window.dispatchEvent(new dom.window.MessageEvent("message", {
+  it("closes fullscreen artifact dialog on sandbox artifact.escape postMessage and Escape key in-process", async () => {
+    const env = installEditorDomEnv({ locale: "en-US" });
+    activeEnv = env;
+
+    const ticket = makeSandboxTicket({
+      ticket: "sbx_full_esc",
+      artifactId: "art_fullesc01",
+      documentId: "doc_fullesc01",
+      title: "Escape Probe",
+      sandboxOrigin: "http://art-fullesc01.sandbox.localhost:3499",
+    });
+
+    activeRoot = createRoot(env.container);
+    await act(async () => {
+      activeRoot!.render(
+        <InkadeI18nProvider locale="en-US">
+          <InkadeArtifactBlock
+            artifactId="art_fullesc01"
+            fallbackMarkdown="Fallback body"
+            handshakeTimeoutMs={60_000}
+            onIssueTicket={() => Promise.resolve(ticket)}
+            title="Escape Probe"
+          />
+        </InkadeI18nProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await flushEditorTasks();
+    });
+    const fullscreenBtn = env.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Fullscreen"]',
+    );
+    expect(fullscreenBtn).not.toBeNull();
+
+    await act(async () => {
+      fullscreenBtn!.click();
+      await flushEditorTasks();
+    });
+    await waitForCondition(
+      async () => {
+        await act(async () => {
+          await flushEditorTasks();
+        });
+        return env.document.body.querySelector('[role="dialog"][data-open]');
+      },
+      { label: "fullscreen dialog open" },
+    );
+
+    const inlineFrame = env.document.body.querySelector<HTMLIFrameElement>("iframe");
+    expect(inlineFrame?.contentWindow).toBeDefined();
+
+    await act(async () => {
+      env.window.dispatchEvent(
+        new env.window.MessageEvent("message", {
           origin: ticket.sandboxOrigin,
-          source: inlineFrame.contentWindow,
-          data: { channel: INKADE_ARTIFACT_CHANNEL, artifactId: "art_fullesc01", type: "artifact.escape" },
-        }));
-        await new Promise((r) => setTimeout(r, 30));
-      });
-      if (dom.window.document.body.querySelector('[role="dialog"][data-open]')) {
-        throw new Error("artifact.escape did not close fullscreen dialog");
-      }
-      await act(async () => { fullscreenBtn.click(); await new Promise((r) => setTimeout(r, 30)); });
-      await act(async () => {
-        dom.window.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-        await new Promise((r) => setTimeout(r, 30));
-      });
-      if (dom.window.document.body.querySelector('[role="dialog"][data-open]')) {
-        throw new Error("Escape did not close fullscreen dialog");
-      }
-      await act(async () => { root.unmount(); });
-      console.log("ARTIFACT_ESCAPES_OK");
-    `;
-    const res = Bun.spawnSync(["bun", "-e", script], { cwd: editorPkgDir, stdout: "pipe", stderr: "pipe" });
-    expect(res.exitCode).toBe(0);
-    expect(res.stdout.toString()).toContain("ARTIFACT_ESCAPES_OK");
+          source: inlineFrame!.contentWindow,
+          data: {
+            channel: INKADE_ARTIFACT_CHANNEL,
+            artifactId: "art_fullesc01",
+            type: "artifact.escape",
+          },
+        }),
+      );
+      await flushEditorTasks();
+    });
+    await waitForCondition(
+      async () => {
+        await act(async () => {
+          await flushEditorTasks();
+        });
+        return env.document.body.querySelector('[role="dialog"][data-open]') === null;
+      },
+      { label: "fullscreen dialog closed via artifact.escape" },
+    );
+
+    await act(async () => {
+      fullscreenBtn!.click();
+      await flushEditorTasks();
+    });
+    await waitForCondition(
+      async () => {
+        await act(async () => {
+          await flushEditorTasks();
+        });
+        return env.document.body.querySelector('[role="dialog"][data-open]');
+      },
+      { label: "fullscreen dialog reopened" },
+    );
+
+    await act(async () => {
+      env.window.dispatchEvent(
+        new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+      );
+      await flushEditorTasks();
+    });
+    await waitForCondition(
+      async () => {
+        await act(async () => {
+          await flushEditorTasks();
+        });
+        return env.document.body.querySelector('[role="dialog"][data-open]') === null;
+      },
+      { label: "fullscreen dialog closed via Escape" },
+    );
   });
 });

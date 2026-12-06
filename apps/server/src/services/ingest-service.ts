@@ -55,7 +55,7 @@ export class IngestService {
       webhookRateLimiter: new SlidingWindowRateLimiter({
         maxRequests: WEBHOOK_RATE_LIMIT,
         windowMs: WEBHOOK_RATE_WINDOW_MS,
-        errorCode: "FORBIDDEN",
+        errorCode: "RATE_LIMITED",
         message: "Webhook rate limit exceeded; retry in 60 seconds",
       }),
     };

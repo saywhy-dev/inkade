@@ -45,16 +45,28 @@ function formatIcsUtcStamp(date: Date): string {
   );
 }
 
+const E2E_TIMEZONE = "Asia/Shanghai";
+
+function getShanghaiCalendarParts(date: Date): {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+} {
+  const formatted = new Intl.DateTimeFormat("en-CA", {
+    timeZone: E2E_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(date);
+  const [y, m, d] = formatted.split("-").map((part) => Number.parseInt(part, 10));
+  return { year: y ?? 2026, month: m ?? 1, day: d ?? 1 };
+}
+
 function buildMockIcsCalendar(): string {
   const now = new Date();
-  const start = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
-    11,
-    30,
-    0,
-  );
+  const { year, month, day } = getShanghaiCalendarParts(now);
+  // 11:30 Asia/Shanghai (UTC+8) = 03:30 UTC on the same Shanghai calendar date.
+  const start = new Date(Date.UTC(year, month - 1, day, 3, 30, 0));
   const dtStamp = formatIcsUtcStamp(now);
   const dtStart = formatIcsUtcStamp(start);
   return [
@@ -170,7 +182,8 @@ async function main(): Promise<void> {
   const server = Bun.serve({
     port,
     hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
+    fetch: (req, bunServer) => instance.fetch(req, bunServer),
+    websocket: instance.websocket,
     idleTimeout: 120,
   });
 
@@ -179,16 +192,21 @@ async function main(): Promise<void> {
   );
 
   let cleaned = false;
-  const shutdown = (): void => {
+  const shutdown = async (): Promise<void> => {
     if (cleaned) return;
     cleaned = true;
     try {
-      void server.stop(true);
+      await server.stop(true);
     } catch {
       // ignore
     }
     try {
-      void mockFixtureServer.stop(true);
+      await mockFixtureServer.stop(true);
+    } catch {
+      // ignore
+    }
+    try {
+      await instance.yjsHub.flushAllRooms();
     } catch {
       // ignore
     }
@@ -205,8 +223,12 @@ async function main(): Promise<void> {
     process.exit(0);
   };
 
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", () => {
+    void shutdown();
+  });
+  process.on("SIGTERM", () => {
+    void shutdown();
+  });
 }
 
 await main();

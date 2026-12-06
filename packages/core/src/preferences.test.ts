@@ -7,7 +7,7 @@ import {
 } from "./preferences.ts";
 
 describe("UserPreferences domain schema & helpers", () => {
-  test("parses empty or malformed inputs into defaults and migrates legacy inbox tabs cleanly", () => {
+  test("parses empty or malformed inputs into defaults and falls back to default inbox tab on unrecognized values", () => {
     expect(parseUserPreferences(null)).toEqual(DEFAULT_USER_PREFERENCES);
     expect(parseUserPreferences("not-an-object")).toEqual(DEFAULT_USER_PREFERENCES);
     expect(
@@ -47,8 +47,13 @@ describe("UserPreferences domain schema & helpers", () => {
     expect(parseUserPreferences({ inbox: { defaultTab: "snoozed" } }).inbox.defaultTab).toBe(
       "snoozed",
     );
+    // Unrecognized enum values (whether legacy names or arbitrary invalid strings) are stripped
+    // and fall back to DEFAULT_USER_PREFERENCES.inbox.defaultTab ("exceptions").
     expect(parseUserPreferences({ inbox: { defaultTab: "approvals" } }).inbox.defaultTab).toBe(
-      "exceptions",
+      DEFAULT_USER_PREFERENCES.inbox.defaultTab,
+    );
+    expect(parseUserPreferences({ inbox: { defaultTab: "bogus" } }).inbox.defaultTab).toBe(
+      DEFAULT_USER_PREFERENCES.inbox.defaultTab,
     );
   });
 

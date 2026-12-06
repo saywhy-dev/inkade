@@ -83,7 +83,7 @@ export class InkadeOfflineSyncAdapter implements SyncAdapter {
     return enqueueOfflineMutationWithCache(
       this.backend,
       payload,
-      `mut_${Date.now()}_${++this.mutationSeq}`,
+      `mut_${Date.now()}_${String(++this.mutationSeq).padStart(6, "0")}`,
     );
   }
 

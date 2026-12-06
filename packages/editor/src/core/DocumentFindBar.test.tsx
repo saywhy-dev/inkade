@@ -3,9 +3,9 @@ import { asDocumentId, asOutlineNodeId, type OutlineNode } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { EditorState } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
-import { JSDOM } from "jsdom";
 import { outlineToProseMirrorDoc } from "../outline/outline-diff-ops.ts";
 import { outlineSchema } from "../outline/outline-schema.ts";
+import { installEditorDomEnv } from "../test-utils/dom-env.ts";
 import { applyDomHighlights, findTextareaMatches } from "./DocumentFindBar.tsx";
 import { createProseMirrorFindEngine, createTextareaFindEngine } from "./find-engines.ts";
 import {
@@ -26,41 +26,10 @@ afterAll(() => {
 });
 
 function setupDom() {
-  const dom = new JSDOM("<!doctype html><body><div id='pm'></div><div id='reader'></div></body>", {
-    url: "http://localhost/",
+  return installEditorDomEnv({
+    html: "<!doctype html><body><div id='pm'></div><div id='reader'></div></body>",
+    locale: "en-US",
   });
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    Node: globalThis.Node,
-    NodeFilter: globalThis.NodeFilter,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    getComputedStyle: globalThis.getComputedStyle,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame,
-  };
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    Node: dom.window.Node,
-    NodeFilter: dom.window.NodeFilter,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    getComputedStyle: dom.window.getComputedStyle.bind(dom.window),
-    requestAnimationFrame: (cb: FrameRequestCallback) => setTimeout(() => cb(Date.now()), 0),
-    cancelAnimationFrame: (id: number) => clearTimeout(id),
-  });
-  if (!dom.window.Element.prototype.scrollIntoView) {
-    dom.window.Element.prototype.scrollIntoView = () => {};
-  }
-  return {
-    dom,
-    restore: () => {
-      Object.assign(globalThis, prev);
-      dom.window.close();
-    },
-  };
 }
 
 function makeOutlineNode(id: string, text: string): OutlineNode {
@@ -88,7 +57,7 @@ function makeOutlineNode(id: string, text: string): OutlineNode {
 describe("DocumentFindBar unified targets", () => {
   it("highlights and steps matches in raw ProseMirror Outline EditorView via Decorations without DOM clobber", () => {
     const env = setupDom();
-    const pmHost = env.dom.window.document.getElementById("pm")!;
+    const pmHost = env.document.getElementById("pm")!;
     const doc = outlineToProseMirrorDoc([
       makeOutlineNode("n1", "Alpha Milestone review"),
       makeOutlineNode("n2", "Second Milestone check"),
@@ -121,13 +90,13 @@ describe("DocumentFindBar unified targets", () => {
       expect(pmHost.querySelectorAll(".inkade-search-match").length).toBe(0);
     } finally {
       view.destroy();
-      env.restore();
+      env.cleanup();
     }
   });
 
   it("refuses to mutate live .ProseMirror subtrees in DOM fallback while highlighting static reader DOM", () => {
     const env = setupDom();
-    const readerHost = env.dom.window.document.getElementById("reader")!;
+    const readerHost = env.document.getElementById("reader")!;
     readerHost.innerHTML =
       '<div class="ProseMirror"><p>Milestone inside editor</p></div><article><p>Milestone inside reader</p></article>';
 
@@ -137,7 +106,7 @@ describe("DocumentFindBar unified targets", () => {
       expect(readerHost.querySelectorAll(".ProseMirror mark[data-inkade-dom-search]").length).toBe(0);
       expect(readerHost.querySelectorAll("article mark[data-inkade-dom-search]").length).toBe(1);
     } finally {
-      env.restore();
+      env.cleanup();
     }
   });
 
@@ -184,7 +153,7 @@ describe("DocumentFindBar unified targets", () => {
       expect(pmEngine.readStatus?.()).toEqual({ matchCount: 0, activeIndex: -1 });
     } finally {
       view.destroy();
-      env.restore();
+      env.cleanup();
     }
   });
 });

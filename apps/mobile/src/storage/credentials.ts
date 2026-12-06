@@ -1,7 +1,7 @@
 import { isEnumValue, normalizeBaseUrl } from "@inkade/core";
 import { normalizeServerBaseUrl } from "../lib/url.ts";
 import { MOBILE_KV_KEYS } from "./keys.ts";
-import { readKvString, removeKvKey, writeKvString } from "./kv.ts";
+import { readKvString, removeKvKey, writeKvString, type KvDriver } from "./kv.ts";
 
 export const MOBILE_AUTH_MODES = ["token", "local-auto"] as const;
 export type MobileAuthMode = (typeof MOBILE_AUTH_MODES)[number];
@@ -16,10 +16,15 @@ export interface StoredConnectionCredentials {
   readonly token?: string | undefined;
 }
 
-interface SecureStoreLike {
+export interface SecureStoreLike {
   getItemAsync(key: string): Promise<string | null>;
   setItemAsync(key: string, value: string): Promise<void>;
   deleteItemAsync(key: string): Promise<void>;
+}
+
+export interface CredentialsStorageAdapters {
+  readonly secureStore?: SecureStoreLike | null | undefined;
+  readonly kv?: KvDriver | undefined;
 }
 
 async function resolveSecureStore(): Promise<SecureStoreLike | null> {
@@ -57,9 +62,20 @@ function parseStoredCredentialsJson(raw: string): StoredConnectionCredentials | 
   }
 }
 
-export async function loadCredentials(): Promise<StoredConnectionCredentials | null> {
+async function resolveSecureStoreFor(
+  adapters?: CredentialsStorageAdapters,
+): Promise<SecureStoreLike | null> {
+  if (adapters && "secureStore" in adapters) {
+    return adapters.secureStore ?? null;
+  }
+  return resolveSecureStore();
+}
+
+export async function loadCredentials(
+  adapters?: CredentialsStorageAdapters,
+): Promise<StoredConnectionCredentials | null> {
   let raw: string | null = null;
-  const secure = await resolveSecureStore();
+  const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
     try {
       raw = await secure.getItemAsync(MOBILE_KV_KEYS.credentials);
@@ -68,31 +84,52 @@ export async function loadCredentials(): Promise<StoredConnectionCredentials | n
     }
   }
   if (!raw) {
-    raw = readKvString(MOBILE_KV_KEYS.credentials);
+    raw = adapters?.kv
+      ? adapters.kv.getItemSync(MOBILE_KV_KEYS.credentials)
+      : readKvString(MOBILE_KV_KEYS.credentials);
   }
   if (!raw) return null;
   return parseStoredCredentialsJson(raw);
 }
 
-export async function saveCredentials(credentials: StoredConnectionCredentials): Promise<void> {
+export async function saveCredentials(
+  credentials: StoredConnectionCredentials,
+  adapters?: CredentialsStorageAdapters,
+): Promise<void> {
   const serialized = JSON.stringify({
     baseUrl: normalizeBaseUrl(credentials.baseUrl),
     authMode: credentials.authMode,
     ...(credentials.token ? { token: credentials.token } : {}),
   });
-  const secure = await resolveSecureStore();
+  const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
-    await secure.setItemAsync(MOBILE_KV_KEYS.credentials, serialized);
-    removeKvKey(MOBILE_KV_KEYS.credentials);
-    return;
+    try {
+      await secure.setItemAsync(MOBILE_KV_KEYS.credentials, serialized);
+      if (adapters?.kv) {
+        adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
+      } else {
+        removeKvKey(MOBILE_KV_KEYS.credentials);
+      }
+      return;
+    } catch {
+      // Fall back to KV store when SecureStore fails at runtime.
+    }
   }
-  writeKvString(MOBILE_KV_KEYS.credentials, serialized);
+  if (adapters?.kv) {
+    adapters.kv.setItemSync(MOBILE_KV_KEYS.credentials, serialized);
+  } else {
+    writeKvString(MOBILE_KV_KEYS.credentials, serialized);
+  }
 }
 
-export async function clearCredentials(): Promise<void> {
-  const secure = await resolveSecureStore();
+export async function clearCredentials(adapters?: CredentialsStorageAdapters): Promise<void> {
+  const secure = await resolveSecureStoreFor(adapters);
   if (secure) {
     await secure.deleteItemAsync(MOBILE_KV_KEYS.credentials).catch(() => {});
   }
-  removeKvKey(MOBILE_KV_KEYS.credentials);
+  if (adapters?.kv) {
+    adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
+  } else {
+    removeKvKey(MOBILE_KV_KEYS.credentials);
+  }
 }

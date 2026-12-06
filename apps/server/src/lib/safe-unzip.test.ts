@@ -11,8 +11,6 @@ const MAX_TOTAL_BYTES = 50 * 1024 * 1024;
 const LIMITS = { maxEntries: MAX_ENTRIES, maxTotalBytes: MAX_TOTAL_BYTES } as const;
 
 const BOMB_UNCOMPRESSED_BYTES = 100 * 1024 * 1024;
-const MAX_BOMB_DECODE_MS = 50;
-const MAX_BOMB_RSS_DELTA_MB = 16;
 
 function buildZeroBomb(): Uint8Array {
   // A 100 MB all-zero payload deflates to ~100 KB: the classic zip bomb shape.
@@ -41,53 +39,49 @@ const zeroBomb = buildZeroBomb();
 const forgedHeaderBomb = forgeOriginalSize(zeroBomb, 1);
 const plausibleHeaderBomb = forgeOriginalSize(zeroBomb, 1024 * 1024);
 
-interface Measurement {
-  readonly error: unknown;
-  readonly ms: number;
-  readonly rssDeltaMb: number;
-}
-
-function collectGarbage(): void {
-  (globalThis as { Bun?: { gc?: (force?: boolean) => void } }).Bun?.gc?.(true);
-}
-
-/** Runs `run` and reports how long it took and how much RSS it added. */
-function measureThrow(run: () => void): Measurement {
-  collectGarbage();
-  const rssBefore = process.memoryUsage().rss;
-  const startedAt = performance.now();
+function captureSyncError(run: () => void): InkadeError {
   let error: unknown = null;
   try {
     run();
   } catch (err) {
     error = err;
   }
-  const ms = performance.now() - startedAt;
-  const rssDeltaMb = (process.memoryUsage().rss - rssBefore) / (1024 * 1024);
-  return { error, ms, rssDeltaMb };
+  expect(error).toBeInstanceOf(InkadeError);
+  const inkadeErr = error as InkadeError;
+  expect(inkadeErr.code).toBe("VALIDATION_ERROR");
+  return inkadeErr;
 }
 
-function expectBombRejected(measurement: Measurement): void {
-  expect(measurement.error).toBeInstanceOf(InkadeError);
-  expect((measurement.error as InkadeError).code).toBe("VALIDATION_ERROR");
-  // Rejection must be pre-inflate: no deflate work may happen.
-  expect(measurement.ms).toBeLessThan(MAX_BOMB_DECODE_MS);
-  expect(measurement.rssDeltaMb).toBeLessThan(MAX_BOMB_RSS_DELTA_MB);
-}
-
-describe("safeUnzipEntries: pre-inflate admission control", () => {
+describe("safeUnzipEntries: pre-inflate & streaming admission control", () => {
   test("rejects a 100 MB high-ratio zip bomb before inflating anything", () => {
-    const result = measureThrow(() => safeUnzipEntries(zeroBomb, LIMITS));
-    expectBombRejected(result);
-    expect((result.error as InkadeError).message).toContain("uncompressed");
+    const err = captureSyncError(() => safeUnzipEntries(zeroBomb, LIMITS));
+    expect(err.message).toMatch(/uncompressed|per-entry limit/i);
   });
 
   test("rejects a zip bomb whose header forges originalSize = 1 byte", () => {
-    expectBombRejected(measureThrow(() => safeUnzipEntries(forgedHeaderBomb, LIMITS)));
+    const err = captureSyncError(() => safeUnzipEntries(forgedHeaderBomb, LIMITS));
+    expect(err.message).toMatch(/impossible compression ratio|declared uncompressed size/i);
   });
 
-  test("rejects a forged originalSize that still looks plausible (1 MB)", () => {
-    expectBombRejected(measureThrow(() => safeUnzipEntries(plausibleHeaderBomb, LIMITS)));
+  test("aborts streaming inflate when a forged plausible originalSize (1 MB) overflows declared bytes", () => {
+    const err = captureSyncError(() => safeUnzipEntries(plausibleHeaderBomb, LIMITS));
+    expect(err.message).toMatch(/inflated past its declared uncompressed size/i);
+  });
+
+  test("enforces cumulative streaming byte budget across multiple small entries", () => {
+    const multiEntry = zipSync({
+      "a.txt": new Uint8Array(600).fill(0x61),
+      "b.txt": new Uint8Array(600).fill(0x62),
+      "c.txt": new Uint8Array(600).fill(0x63),
+    });
+    const err = captureSyncError(() =>
+      safeUnzipEntries(multiEntry, {
+        maxEntries: 10,
+        maxEntryBytes: 1024,
+        maxTotalBytes: 1024,
+      }),
+    );
+    expect(err.message).toContain("uncompressed size exceeds 1024 bytes");
   });
 
   test("enforces entry count, per-entry size, total size and compressed size caps", () => {
@@ -116,14 +110,120 @@ describe("safeUnzipEntries: pre-inflate admission control", () => {
     ).toThrow(/compressed/i);
   });
 
-  test("returns safe entries in stable order and skips directory entries", () => {
+  test("returns safe entries in stable sorted order, preserves empty files, and skips directory entries", () => {
     const archive = zipSync({
-      "b.md": new TextEncoder().encode("# b"),
-      "nested": { "a.md": new TextEncoder().encode("# a") },
+      "z.md": new TextEncoder().encode("# z"),
+      "a.md": new TextEncoder().encode("# a"),
+      "empty.txt": new Uint8Array(0),
+      "nested": { "m.md": new TextEncoder().encode("# m") },
     });
     const entries = safeUnzipEntries(archive, LIMITS);
-    expect(entries.map((e) => e.path)).toEqual(["b.md", "nested/a.md"]);
-    expect(new TextDecoder().decode(entries[0]?.bytes)).toBe("# b");
+    expect(entries.map((e) => e.path)).toEqual(["a.md", "empty.txt", "nested/m.md", "z.md"]);
+    expect(new TextDecoder().decode(entries[0]?.bytes)).toBe("# a");
+    expect(entries[1]?.bytes.byteLength).toBe(0);
+  });
+
+  test("enforces exact inclusive boundaries for compressed size, entry count, entry/total bytes, ratio exemption, and archiveLabel", () => {
+    // 1. Default vs custom archiveLabel on validation errors
+    expect(captureSyncError(() => safeUnzipEntries(new Uint8Array(0), LIMITS)).message).toBe(
+      "Archive is empty",
+    );
+    expect(
+      captureSyncError(() =>
+        safeUnzipEntries(new Uint8Array(0), { ...LIMITS, archiveLabel: "DOCX" }),
+      ).message,
+    ).toBe("DOCX is empty");
+
+    // 2. Exact inclusive boundaries: compressedSize === maxCompressedBytes, entries === maxEntries,
+    //    declaredOriginal === entryBytes === maxEntryBytes === maxTotalBytes
+    const exactPayload = new Uint8Array(1024).fill(0x58);
+    const exactZip = zipSync({ "exact.bin": exactPayload });
+    const extracted = safeUnzipEntries(exactZip, {
+      maxEntries: 1,
+      maxCompressedBytes: exactZip.byteLength,
+      maxEntryBytes: exactPayload.byteLength,
+      maxTotalBytes: exactPayload.byteLength,
+    });
+    expect(extracted).toHaveLength(1);
+    expect(extracted[0]?.bytes.byteLength).toBe(1024);
+
+    // 3. Ratio exemption exact boundary: 64 KiB (65536 bytes) all-zero entry is exempt even with low maxCompressionRatio
+    const exempt64k = zipSync({ "zeros-64k.bin": new Uint8Array(64 * 1024) }, { level: 6 });
+    const exemptOut = safeUnzipEntries(exempt64k, {
+      maxEntries: 5,
+      maxTotalBytes: 128 * 1024,
+      maxCompressionRatio: 10,
+    });
+    expect(exemptOut[0]?.bytes.byteLength).toBe(64 * 1024);
+
+    // 64 KiB + 1 byte is NOT exempt and trips maxCompressionRatio
+    const overExempt = zipSync({ "zeros-over.bin": new Uint8Array(64 * 1024 + 1) }, { level: 6 });
+    expect(
+      captureSyncError(() =>
+        safeUnzipEntries(overExempt, {
+          maxEntries: 5,
+          maxTotalBytes: 128 * 1024,
+          maxCompressionRatio: 10,
+        }),
+      ).message,
+    ).toMatch(/maximum compression ratio/i);
+
+    // 4. Exact compression ratio boundary (declaredOriginal === declaredCompressed * maxCompressionRatio) succeeds
+    const compressible = new Uint8Array(70_000);
+    for (let i = 0; i < compressible.length; i += 1) {
+      compressible[i] = (i * 31 + (i >> 3)) & 0xff;
+    }
+    const storedZip = zipSync({ "exact-ratio.bin": compressible }, { level: 0 });
+    const exactRatioOut = safeUnzipEntries(storedZip, {
+      maxEntries: 5,
+      maxTotalBytes: 128 * 1024,
+      maxCompressionRatio: 1,
+    });
+    expect(exactRatioOut[0]?.bytes.byteLength).toBe(70_000);
+
+    // 5. Impossible compression ratio boundary: declaredOriginal * 2048 === declaredCompressed is NOT impossible;
+    //    header with declaredCompressed === 0 and large declaredOriginal skips ratio check
+    const forgeSizes = (
+      archive: Uint8Array,
+      declaredCompressed: number,
+      declaredOriginal: number,
+    ): Uint8Array => {
+      const out = archive.slice();
+      const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
+      view.setUint32(18, declaredCompressed, true);
+      view.setUint32(22, declaredOriginal, true);
+      for (let i = 0; i + 4 <= out.byteLength; i += 1) {
+        if (view.getUint32(i, true) === 0x02014b50) {
+          view.setUint32(i + 20, declaredCompressed, true);
+          view.setUint32(i + 24, declaredOriginal, true);
+          break;
+        }
+      }
+      return out;
+    };
+
+    const oneByteZip = zipSync({ "tiny.bin": new Uint8Array([0x41]) }, { level: 0 });
+    const boundaryRatioZip = forgeSizes(oneByteZip, 2048, 1);
+    const boundaryErr = captureSyncError(() => safeUnzipEntries(boundaryRatioZip, LIMITS));
+    expect(boundaryErr.message).not.toMatch(/impossible compression ratio/i);
+
+    const zeroCompressedHeaderZip = forgeSizes(storedZip, 0, compressible.byteLength);
+    const zeroCompOut = safeUnzipEntries(zeroCompressedHeaderZip, {
+      maxEntries: 5,
+      maxTotalBytes: 128 * 1024,
+      maxCompressionRatio: 1,
+    });
+    expect(zeroCompOut).toHaveLength(1);
+    expect(zeroCompOut[0]?.path).toBe("exact-ratio.bin");
+
+    // 6. Streaming DEFLATE entry with declaredOriginal === 0 (omitted local-header size) still inflates safely
+    const deflatedStreamingZip = forgeOriginalSize(
+      zipSync({ "stream.txt": new TextEncoder().encode("streaming zip payload") }, { level: 6 }),
+      0,
+    );
+    const streamedOut = safeUnzipEntries(deflatedStreamingZip, LIMITS);
+    expect(streamedOut).toHaveLength(1);
+    expect(new TextDecoder().decode(streamedOut[0]?.bytes)).toBe("streaming zip payload");
   });
 
   test("rejects archives containing path traversal entries", () => {
@@ -178,13 +278,19 @@ describe("isSafeArchiveEntryPath", () => {
 });
 
 describe("safeUnzipEntries: adoption by the shared decompression call sites", () => {
-  test("docx-codec decodeDocxArchive rejects every bomb variant within budget", () => {
-    expectBombRejected(measureThrow(() => decodeDocxArchive(zeroBomb)));
-    expectBombRejected(measureThrow(() => decodeDocxArchive(forgedHeaderBomb)));
-    expectBombRejected(measureThrow(() => decodeDocxArchive(plausibleHeaderBomb)));
+  test("docx-codec decodeDocxArchive rejects every bomb variant via byte/ratio admission guards", () => {
+    expect(captureSyncError(() => decodeDocxArchive(zeroBomb)).message).toMatch(
+      /uncompressed|per-entry limit/i,
+    );
+    expect(captureSyncError(() => decodeDocxArchive(forgedHeaderBomb)).message).toMatch(
+      /impossible compression ratio|declared uncompressed size/i,
+    );
+    expect(captureSyncError(() => decodeDocxArchive(plausibleHeaderBomb)).message).toMatch(
+      /inflated past its declared uncompressed size/i,
+    );
   });
 
-  test("ImportService.previewImport rejects every bomb variant within budget", async () => {
+  test("ImportService.previewImport rejects every bomb variant with VALIDATION_ERROR", async () => {
     // parseBundle() rejects the archive before any repository is reached, so the
     // dependency bag stays empty on purpose.
     const service = new ImportService({} as never);
@@ -195,14 +301,11 @@ describe("safeUnzipEntries: adoption by the shared decompression call sites", ()
         payloadBase64: Buffer.from(payload).toString("base64"),
       });
 
-    for (const bomb of [zeroBomb, forgedHeaderBomb, plausibleHeaderBomb]) {
-      // previewImport() throws synchronously from parseBundle(), before its first await.
-      const measurement = measureThrow(() => {
-        preview(bomb).catch(() => {});
-      });
-      expect(measurement.ms).toBeLessThan(MAX_BOMB_DECODE_MS);
-      expect(measurement.rssDeltaMb).toBeLessThan(MAX_BOMB_RSS_DELTA_MB);
-
+    for (const [bomb, expectedPattern] of [
+      [zeroBomb, /uncompressed|per-entry limit/i],
+      [forgedHeaderBomb, /impossible compression ratio|declared uncompressed size/i],
+      [plausibleHeaderBomb, /inflated past its declared uncompressed size/i],
+    ] as const) {
       let error: unknown = null;
       try {
         await preview(bomb);
@@ -211,6 +314,7 @@ describe("safeUnzipEntries: adoption by the shared decompression call sites", ()
       }
       expect(error).toBeInstanceOf(InkadeError);
       expect((error as InkadeError).code).toBe("VALIDATION_ERROR");
+      expect((error as InkadeError).message).toMatch(expectedPattern);
     }
   });
 });

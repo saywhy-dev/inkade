@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import type { DocumentId, DocumentRecord } from "@inkade/core";
 import {
+  compareOfflineQueuedMutations,
   MemoryOfflineCacheBackend,
   type OfflineCacheBackend,
   type OfflineQueuedMutation,
@@ -61,7 +62,7 @@ export class IndexedDbOfflineCacheBackend implements OfflineCacheBackend {
   async listMutations(): Promise<readonly OfflineQueuedMutation[]> {
     const db = await this.openDb();
     const res = await db.getAll("mutations");
-    return res.sort((a, b) => a.queuedAt.localeCompare(b.queuedAt));
+    return res.sort(compareOfflineQueuedMutations);
   }
 
   async putMutation(mutation: OfflineQueuedMutation): Promise<void> {

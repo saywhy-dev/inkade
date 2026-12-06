@@ -7,49 +7,11 @@ import {
   type DocumentHighlight,
   type ReaderTypographyPrefs,
 } from "@inkade/core";
-import { JSDOM } from "jsdom";
 import React, { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { collectTextSegments, unwrapInkadeMarks, wrapTextRangeWithMark } from "./reader-dom-helpers.ts";
 import { useReaderInteractions } from "./use-reader-interactions.ts";
-
-function installDomEnv() {
-  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-    url: "http://localhost/",
-  });
-  const win = dom.window;
-  const prev = {
-    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-    window: globalThis.window,
-    document: globalThis.document,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    Text: globalThis.Text,
-    Range: globalThis.Range,
-    NodeFilter: globalThis.NodeFilter,
-    getComputedStyle: globalThis.getComputedStyle,
-  };
-  Object.assign(globalThis, {
-    IS_REACT_ACT_ENVIRONMENT: true,
-    window: win,
-    document: win.document,
-    Node: win.Node,
-    Element: win.Element,
-    HTMLElement: win.HTMLElement,
-    Text: win.Text,
-    Range: win.Range,
-    NodeFilter: win.NodeFilter,
-    getComputedStyle: win.getComputedStyle.bind(win),
-  });
-  return {
-    dom,
-    restore: () => {
-      Object.assign(globalThis, prev);
-      win.close();
-    },
-  };
-}
 
 describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs deps", () => {
   it("reuses NormalizedTextIndex for 50 highlights across a 50KB document significantly faster than baseline", () => {
@@ -105,11 +67,11 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
   });
 
   it("unwraps dynamic marks without calling parent.normalize() and preserves React-adjacent Text nodes", () => {
-    const env = installDomEnv();
+    const env = installEditorDomEnv();
     try {
-      const p = env.dom.window.document.createElement("p");
-      const reactTextA = env.dom.window.document.createTextNode("Alpha ");
-      const reactTextB = env.dom.window.document.createTextNode("Bravo Charlie Delta");
+      const p = env.document.createElement("p");
+      const reactTextA = env.document.createTextNode("Alpha ");
+      const reactTextB = env.document.createTextNode("Bravo Charlie Delta");
       p.append(reactTextA, reactTextB);
 
       let normalizeCalls = 0;
@@ -137,15 +99,14 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
       expect(reactTextA.nodeValue).toBe("Alpha ");
       expect(reactTextB.nodeValue).toBe("Bravo Charlie Delta");
     } finally {
-      env.restore();
+      env.cleanup();
     }
   });
 
-  it("does not re-run highlight DOM marking when prefs object identity changes with identical values", () => {
-    const env = installDomEnv();
+  it("preserves rendered highlight mark range and DOM node identity when prefs object identity changes with identical values", () => {
+    const env = installEditorDomEnv();
     try {
-      const container = env.dom.window.document.getElementById("root")!;
-      const root = createRoot(container);
+      const root = createRoot(env.container);
 
       const highlights: DocumentHighlight[] = [
         {
@@ -165,8 +126,6 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
           updatedAt: "2026-12-01T00:00:00.000Z",
         },
       ];
-
-      let wrapQueryCount = 0;
 
       const EMPTY_BINDINGS: readonly core.AdeThreadBinding[] = [];
 
@@ -191,57 +150,58 @@ describe("Reader NormalizedTextIndex, zero-normalize unwrap, and primitive prefs
           progressBarRef,
         });
 
-        const attachProseRef = React.useCallback((el: HTMLDivElement | null) => {
-          if (el && proseRef.current !== el) {
-            const origQSA = el.querySelectorAll.bind(el);
-            el.querySelectorAll = (selector: string) => {
-              if (selector.includes("data-inkade-dynamic-mark")) {
-                wrapQueryCount += 1;
-              }
-              return origQSA(selector);
-            };
-          }
-          proseRef.current = el;
-        }, []);
-
         return React.createElement(
           "div",
           { ref: rootRef },
           React.createElement("div", { ref: progressBarRef }),
           React.createElement(
             "div",
-            { ref: attachProseRef },
+            { ref: proseRef, "data-testid": "reader-prose" },
             React.createElement("p", null, "This is a highlighted phrase inside prose."),
           ),
         );
       }
 
-      act(() => {
-        root.render(
-          React.createElement(ReaderHarness, {
-            prefs: { fontFamily: "sans", fontSize: "base", measure: "72ch", paper: "default" },
-          }),
-        );
-      });
-      const initialWrapCount = wrapQueryCount;
-      expect(initialWrapCount).toBeGreaterThan(0);
+      try {
+        act(() => {
+          root.render(
+            React.createElement(ReaderHarness, {
+              prefs: { fontFamily: "sans", fontSize: "base", measure: "72ch", paper: "default" },
+            }),
+          );
+        });
 
-      // Re-render with a fresh prefs object carrying the exact same primitive values
-      act(() => {
-        root.render(
-          React.createElement(ReaderHarness, {
-            prefs: { fontFamily: "sans", fontSize: "base", measure: "72ch", paper: "default" },
-          }),
-        );
-      });
+        const prose = env.container.querySelector('[data-testid="reader-prose"]')!;
+        const marksBefore = Array.from(prose.querySelectorAll("mark[data-inkade-dynamic-mark]"));
+        expect(marksBefore).toHaveLength(1);
+        const markBefore = marksBefore[0]!;
+        expect(markBefore.textContent).toBe("highlighted phrase");
+        expect(markBefore.getAttribute("data-highlight-id")).toBe("hl_1");
+        expect(markBefore.getAttribute("data-color")).toBe("amber");
+        expect(prose.textContent).toBe("This is a highlighted phrase inside prose.");
 
-      expect(wrapQueryCount).toBe(initialWrapCount);
+        // Re-render with a fresh prefs object carrying the exact same primitive values:
+        // the highlight range must stay accurate and the DOM mark must NOT be torn down and recreated.
+        act(() => {
+          root.render(
+            React.createElement(ReaderHarness, {
+              prefs: { fontFamily: "sans", fontSize: "base", measure: "72ch", paper: "default" },
+            }),
+          );
+        });
 
-      act(() => {
-        root.unmount();
-      });
+        const marksAfter = Array.from(prose.querySelectorAll("mark[data-inkade-dynamic-mark]"));
+        expect(marksAfter).toHaveLength(1);
+        expect(marksAfter[0]).toBe(markBefore);
+        expect(marksAfter[0]?.textContent).toBe("highlighted phrase");
+        expect(prose.textContent).toBe("This is a highlighted phrase inside prose.");
+      } finally {
+        act(() => {
+          root.unmount();
+        });
+      }
     } finally {
-      env.restore();
+      env.cleanup();
     }
   });
 });

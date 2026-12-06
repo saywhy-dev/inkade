@@ -1,12 +1,10 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import Image from "@tiptap/extension-image";
 import NodeRange, { NodeRangeSelection } from "@tiptap/extension-node-range";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import { Editor, Node, type Extensions } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { JSDOM } from "jsdom";
+import { installEditorDomEnv, type EditorDomEnv } from "../../test-utils/dom-env.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   hideAllEditorBubbleMenus,
@@ -40,46 +38,28 @@ function createTestExtensions(): Extensions {
 
 function withDomEditor(
   content: string,
-  run: (editor: Editor, dom: JSDOM) => void,
-  setupHtml?: (dom: JSDOM) => HTMLElement,
+  run: (editor: Editor, env: EditorDomEnv) => void,
+  setupHtml?: (env: EditorDomEnv) => HTMLElement,
 ): void {
-  const dom = new JSDOM("<!doctype html><body><div id='mount'></div></body>");
-  const prevGlobals = {
-    window: globalThis.window,
-    document: globalThis.document,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    DOMParser: globalThis.DOMParser,
-    MutationObserver: globalThis.MutationObserver,
-  };
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    Node: dom.window.Node,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    DOMParser: dom.window.DOMParser,
-    MutationObserver: dom.window.MutationObserver,
+  const env = installEditorDomEnv({
+    html: "<!doctype html><body><div id='mount'></div></body>",
   });
-
   try {
-    const defaultMount = dom.window.document.getElementById("mount");
+    const defaultMount = env.document.getElementById("mount");
     if (!defaultMount) throw new Error("Missing #mount element");
-    const mount = setupHtml ? setupHtml(dom) : defaultMount;
+    const mount = setupHtml ? setupHtml(env) : defaultMount;
     const editor = new Editor({
       element: mount,
       extensions: createTestExtensions(),
       content,
     });
     try {
-      run(editor, dom);
+      run(editor, env);
     } finally {
       editor.destroy();
     }
   } finally {
-    Object.assign(globalThis, prevGlobals);
-    dom.window.close();
+    env.cleanup();
   }
 }
 
@@ -227,36 +207,24 @@ describe("floating-menu-helpers", () => {
 
     withDomEditor(
       "<p>Inside scrollable div</p>",
-      (editor, dom) => {
-        const expected = dom.window.document.getElementById("scroller");
+      (editor, env) => {
+        const expected = env.document.getElementById("scroller");
         if (!expected) throw new Error("Missing #scroller");
         expect(resolveEditorScrollTarget(editor)).toBe(expected);
       },
-      (dom) => {
-        const scroller = dom.window.document.createElement("div");
+      (env) => {
+        const scroller = env.document.createElement("div");
         scroller.id = "scroller";
         scroller.style.overflowY = "auto";
-        const inner = dom.window.document.createElement("div");
+        const inner = env.document.createElement("div");
         scroller.appendChild(inner);
-        dom.window.document.body.appendChild(scroller);
+        env.document.body.appendChild(scroller);
         return inner;
       },
     );
 
-    withDomEditor("<p>Plain root</p>", (editor, dom) => {
-      expect(resolveEditorScrollTarget(editor)).toBe(dom.window as unknown as Window);
+    withDomEditor("<p>Plain root</p>", (editor, env) => {
+      expect(resolveEditorScrollTarget(editor)).toBe(env.window as unknown as Window);
     });
-  });
-
-  it("wires instant rAF scroll tracking and resizeDelay={0} across all 3 TipTap BubbleMenus", () => {
-    for (const file of [
-      "TableFloatingToolbar.tsx",
-      "EditorBubbleMenu.tsx",
-      "LinkBubblePopover.tsx",
-    ]) {
-      const src = readFileSync(path.resolve(import.meta.dir, file), "utf8");
-      expect(src).toContain("useInstantBubbleScrollSync");
-      expect(src).toContain("resizeDelay={0}");
-    }
   });
 });

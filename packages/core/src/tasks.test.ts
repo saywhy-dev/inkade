@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  analyzeTaskTiming,
   classifyTaskBucket,
   computeNextRecurrenceDate,
   parseQuickTaskSyntax,
@@ -143,5 +144,87 @@ describe("Enterprise Todo Core Helpers (Phase 31)", () => {
     expect(badDuration.title).toContain("0h");
     expect(badDuration.title).toContain("9999m");
     expect(badDuration.title).toContain("FREQ=BOGUS");
+  });
+
+  it("parses chrono-node NLP date/time phrases, analyzes all 4 timing quadrants, and enforces 7/8 day bucket boundaries", () => {
+    const ref = new Date(2026, 10, 27, 9, 0, 0); // 2026-11-27 (Friday)
+
+    const zhNlp = parseQuickTaskSyntax("评审系统架构 后天下午3点", ref);
+    expect(zhNlp.scheduledDate).toBe("2026-11-29");
+    expect(zhNlp.scheduledStartMin).toBe(15 * 60);
+    expect(zhNlp.scheduledSlot).toBe("afternoon");
+    expect(zhNlp.title).toBe("评审系统架构");
+
+    const enNlp = parseQuickTaskSyntax("Publish release notes Dec 4 at 3pm", ref);
+    expect(enNlp.scheduledDate).toBe("2026-12-04");
+    expect(enNlp.scheduledStartMin).toBe(15 * 60);
+    expect(enNlp.title).toBe("Publish release notes");
+
+    // 7-day vs 8-day bucket boundary relative to todayIso = 2026-11-25
+    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-11-26" }, "2026-11-25")).toBe(
+      "tomorrow",
+    );
+    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-12-02" }, "2026-11-25")).toBe(
+      "week",
+    );
+    expect(classifyTaskBucket({ checked: false, scheduledDate: "2026-12-03" }, "2026-11-25")).toBe(
+      "upcoming",
+    );
+
+    // analyzeTaskTiming covers all 4 quadrants and forces deadlineStatus="none" when completed
+    expect(
+      analyzeTaskTiming(
+        { checked: false, scheduledDate: "2026-11-25", dueDate: "2026-11-24" },
+        "2026-11-25",
+      ),
+    ).toEqual({
+      bucket: "today",
+      deadlineStatus: "overdue",
+      daysUntilDue: -1,
+      quadrant: "scheduled_and_due",
+    });
+
+    expect(
+      analyzeTaskTiming({ checked: false, scheduledDate: "2026-11-26" }, "2026-11-25"),
+    ).toEqual({
+      bucket: "tomorrow",
+      deadlineStatus: "none",
+      daysUntilDue: null,
+      quadrant: "scheduled_only",
+    });
+
+    expect(
+      analyzeTaskTiming({ checked: false, dueDate: "2026-11-28" }, "2026-11-25"),
+    ).toEqual({
+      bucket: "week",
+      deadlineStatus: "due_soon",
+      daysUntilDue: 3,
+      quadrant: "due_only",
+    });
+
+    expect(
+      analyzeTaskTiming({ checked: false }, "2026-11-25"),
+    ).toEqual({
+      bucket: "anytime",
+      deadlineStatus: "none",
+      daysUntilDue: null,
+      quadrant: "unscheduled",
+    });
+
+    expect(
+      analyzeTaskTiming(
+        { checked: true, scheduledDate: "2026-11-25", dueDate: "2026-11-20" },
+        "2026-11-25",
+      ),
+    ).toMatchObject({
+      bucket: "completed",
+      deadlineStatus: "none",
+      daysUntilDue: -5,
+      quadrant: "scheduled_and_due",
+    });
+
+    // computeNextRecurrenceDate falls back safely on invalid base date and supports RFC 5545 RRULE
+    expect(computeNextRecurrenceDate("2026-11-27", "FREQ=WEEKLY;BYDAY=MO,WE")).toBe("2026-11-30");
+    expect(computeNextRecurrenceDate("invalid-date", "daily")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });

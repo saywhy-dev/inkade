@@ -233,70 +233,67 @@ describe("Phase 53 — inkade doctor read-only diagnostics", () => {
     const rawToken = "ink_secret_test_token_987654321";
     const { baseUrl } = startMockInkadeServer({ expectedToken: rawToken });
 
-    // Capture stdout for runCli
-    let capturedStdout = "";
-    const originalWrite = process.stdout.write.bind(process.stdout);
-    process.stdout.write = (chunk: string | Uint8Array) => {
-      capturedStdout += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
-      return true;
+    // Capture stdout via injected CliIo without mutating global process.stdout.
+    const runWithCapture = async (argv: readonly string[]) => {
+      let output = "";
+      const code = await runCli(argv, {
+        stdout: {
+          write: (chunk: string) => {
+            output += chunk;
+            return true;
+          },
+        },
+      });
+      return { code, output };
     };
 
-    try {
-      const okCode = await runCli([
-        "doctor",
-        "--harness",
-        "claude-code",
-        "--url",
-        baseUrl,
-        "--token",
-        rawToken,
-        "--json",
-      ]);
-      expect(okCode).toBe(0);
-      const parsedOk = JSON.parse(capturedStdout) as DoctorReport;
-      expect(parsedOk.ok).toBe(true);
-      expect(capturedStdout).not.toContain(rawToken);
+    const okRun = await runWithCapture([
+      "doctor",
+      "--harness",
+      "claude-code",
+      "--url",
+      baseUrl,
+      "--token",
+      rawToken,
+      "--json",
+    ]);
+    expect(okRun.code).toBe(0);
+    const parsedOk = JSON.parse(okRun.output) as DoctorReport;
+    expect(parsedOk.ok).toBe(true);
+    expect(okRun.output).not.toContain(rawToken);
 
-      capturedStdout = "";
-      const badTokenCode = await runCli([
-        "doctor",
-        "--url",
-        baseUrl,
-        "--token",
-        "ink_wrong_token_999999",
-        "--json",
-      ]);
-      expect(badTokenCode).toBe(1);
-      const parsedBadToken = JSON.parse(capturedStdout) as DoctorReport;
-      expect(parsedBadToken.ok).toBe(false);
-      expect(
-        parsedBadToken.checks.find((c) => c.id === "token_scope")?.status,
-      ).toBe("fail");
+    const badTokenRun = await runWithCapture([
+      "doctor",
+      "--url",
+      baseUrl,
+      "--token",
+      "ink_wrong_token_999999",
+      "--json",
+    ]);
+    expect(badTokenRun.code).toBe(1);
+    const parsedBadToken = JSON.parse(badTokenRun.output) as DoctorReport;
+    expect(parsedBadToken.ok).toBe(false);
+    expect(parsedBadToken.checks.find((c) => c.id === "token_scope")?.status).toBe("fail");
 
-      capturedStdout = "";
-      const unknownHarnessCode = await runCli([
-        "doctor",
-        "--harness",
-        "nonexistent_ade",
-        "--url",
-        baseUrl,
-        "--token",
-        rawToken,
-        "--json",
-      ]);
-      expect(unknownHarnessCode).toBe(1);
+    const unknownHarnessRun = await runWithCapture([
+      "doctor",
+      "--harness",
+      "nonexistent_ade",
+      "--url",
+      baseUrl,
+      "--token",
+      rawToken,
+      "--json",
+    ]);
+    expect(unknownHarnessRun.code).toBe(1);
 
-      capturedStdout = "";
-      const unreachableCode = await runCli([
-        "doctor",
-        "--url",
-        "http://127.0.0.1:1",
-        "--json",
-      ]);
-      expect(unreachableCode).toBe(1);
-    } finally {
-      process.stdout.write = originalWrite;
-    }
+    const unreachableRun = await runWithCapture([
+      "doctor",
+      "--url",
+      "http://127.0.0.1:1",
+      "--json",
+    ]);
+    expect(unreachableRun.code).toBe(1);
 
     if (process.platform !== "win32") {
       const cfgDir = makeTempDir("inkade-doctor-insecure-cfg-");

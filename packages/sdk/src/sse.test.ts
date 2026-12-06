@@ -1,36 +1,34 @@
 import { describe, expect, test } from "bun:test";
-import { asEventId, asSpaceId, asWorkspaceId, type InkadeEvent } from "@inkade/core";
+import { asEventId, asSpaceId, type InkadeEvent } from "@inkade/core";
 import { InkadeApiError } from "./errors.ts";
 import type { FetchLike } from "./http-transport.ts";
 import { subscribeInkadeEvents } from "./sse.ts";
+import {
+  apiErrorResponse,
+  jsonResponse,
+  makeTestEventBase,
+  waitForCondition,
+} from "./test-helpers.ts";
 
 const BASE_URL = "http://127.0.0.1:3456";
 
 const sampleEvent: InkadeEvent<"entity.changed"> = {
-  seq: 1,
-  eventId: asEventId("evt_1"),
-  workspaceId: asWorkspaceId("ws_default"),
-  spaceId: asSpaceId("spc_inbox"),
-  actorType: "human",
-  timestamp: "2026-12-01T00:00:00.000Z",
+  ...makeTestEventBase({
+    eventId: asEventId("evt_1"),
+    spaceId: asSpaceId("spc_inbox"),
+    actorType: "human",
+  }),
   type: "entity.changed",
   payload: { entity: "space", action: "created", entityId: "spc_new" },
 };
 
-function jsonResponse(status: number, body: unknown, headers: Record<string, string> = {}): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json", ...headers },
-  });
-}
-
-function apiErrorResponse(
+function apiErrorWithHeaders(
   status: number,
   code: string,
   message: string,
-  headers: Record<string, string> = {},
+  headers: Record<string, string>,
 ): Response {
-  return jsonResponse(status, { error: { code, message } }, headers);
+  return jsonResponse({ error: { code, message } }, status, headers);
 }
 
 /** A 200 SSE response that emits one event and stays open, so no reconnect races the assertion. */
@@ -45,14 +43,6 @@ function openEventStream(): Response {
     status: 200,
     headers: { "content-type": "text/event-stream" },
   });
-}
-
-async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (!predicate()) {
-    if (Date.now() > deadline) throw new Error("waitFor timed out");
-    await new Promise((resolve) => setTimeout(resolve, 5));
-  }
 }
 
 describe("packages/sdk SSE auth fatal vs retryable handling", () => {
@@ -75,7 +65,7 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
         onReconnect: (attempt) => reconnects.push(attempt),
       },
     );
-    await waitFor(() => fatals.length === 1);
+    await waitForCondition(() => fatals.length === 1, { label: "fatal SSE error" });
     sub.unsubscribe();
 
     expect(calls).toBe(1);
@@ -106,7 +96,7 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
         onFatal: (error) => fatals.push(error),
       },
     );
-    await waitFor(() => received.length === 1);
+    await waitForCondition(() => received.length === 1, { label: "recovered SSE event" });
     sub.unsubscribe();
 
     expect(calls).toBe(2);
@@ -132,7 +122,7 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
         onReconnect: (_attempt, delayMs) => reconnectDelays.push(delayMs),
       },
     );
-    await waitFor(() => fatals.length === 1);
+    await waitForCondition(() => fatals.length === 1, { label: "fatal SSE error" });
     sub.unsubscribe();
 
     expect(calls).toBe(3);
@@ -148,7 +138,7 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
       calls += 1;
       if (calls === 1) {
         return Promise.resolve(
-          apiErrorResponse(429, "RATE_LIMITED", "Slow down", { "retry-after": "2" }),
+          apiErrorWithHeaders(429, "RATE_LIMITED", "Slow down", { "retry-after": "2" }),
         );
       }
       return Promise.resolve(apiErrorResponse(403, "FORBIDDEN", "stop"));
@@ -161,7 +151,9 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
         onReconnect: (_attempt, delayMs) => reconnectDelays.push(delayMs),
       },
     );
-    await waitFor(() => reconnectDelays.length === 1);
+    await waitForCondition(() => reconnectDelays.length === 1, {
+      label: "Retry-After integer reconnect delay",
+    });
     sub.unsubscribe();
 
     expect(reconnectDelays[0]).toBe(2_000);
@@ -174,7 +166,7 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
       calls += 1;
       if (calls === 1) {
         return Promise.resolve(
-          apiErrorResponse(503, "UNAVAILABLE", "Maintenance", {
+          apiErrorWithHeaders(503, "UNAVAILABLE", "Maintenance", {
             "retry-after": new Date(Date.now() + 60_000).toUTCString(),
           }),
         );
@@ -189,9 +181,84 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
         onReconnect: (_attempt, delayMs) => reconnectDelays.push(delayMs),
       },
     );
-    await waitFor(() => reconnectDelays.length === 1);
+    await waitForCondition(() => reconnectDelays.length === 1, {
+      label: "Retry-After date reconnect delay",
+    });
     sub.unsubscribe();
 
     expect(reconnectDelays[0]).toBe(1_500);
+  });
+
+  test("parses split CRLF chunks, updates lastEventId, and honors retry: directive", async () => {
+    const encoder = new TextEncoder();
+    const evt7: InkadeEvent<"entity.changed"> = {
+      ...makeTestEventBase({
+        seq: 7,
+        eventId: asEventId("evt_7"),
+        spaceId: asSpaceId("spc_new"),
+        actorType: "human",
+      }),
+      type: "entity.changed",
+      payload: {
+        entity: "space",
+        action: "created",
+        entityId: "spc_new",
+      },
+    };
+    const rawSse = `id: 7\r\nretry: 5\r\ndata: ${JSON.stringify(evt7)}\r\n\r\n`;
+    const crSplitIndex = rawSse.indexOf("\r\n") + 1; // split right between \r and \n
+    const chunks = [rawSse.slice(0, crSplitIndex), rawSse.slice(crSplitIndex)];
+
+    let callCount = 0;
+    const seenHeaders: Array<string | null> = [];
+    const reconnectDelays: number[] = [];
+    const receivedEvents: InkadeEvent[] = [];
+
+    const fakeFetch: FetchLike = (_input, init) => {
+      callCount += 1;
+      const headers = new Headers(init?.headers);
+      seenHeaders.push(headers.get("last-event-id"));
+      if (callCount === 1) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            for (const slice of chunks) {
+              controller.enqueue(encoder.encode(slice));
+            }
+            controller.close();
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      return Promise.reject(new InkadeApiError(403, "FORBIDDEN", "stop reconnect"));
+    };
+
+    const sub = subscribeInkadeEvents(
+      {
+        baseUrl: BASE_URL,
+        fetch: fakeFetch,
+        initialRetryDelayMs: 500,
+        maxRetryDelayMs: 5_000,
+      },
+      {
+        onEvent: (event) => receivedEvents.push(event),
+        onReconnect: (_attempt, delayMs) => reconnectDelays.push(delayMs),
+      },
+    );
+
+    await waitForCondition(() => seenHeaders.length >= 2, {
+      label: "SSE reconnect with Last-Event-ID",
+    });
+    sub.unsubscribe();
+
+    expect(receivedEvents).toHaveLength(1);
+    expect(receivedEvents[0]?.seq).toBe(7);
+    expect(sub.lastEventId).toBe("7");
+    expect(reconnectDelays[0]).toBe(5);
+    expect(seenHeaders[1]).toBe("7");
   });
 });

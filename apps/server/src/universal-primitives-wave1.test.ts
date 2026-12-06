@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
+import { cleanupAllTestServers, expectInkadeError, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -120,17 +120,14 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       },
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: createdToken.rawToken });
-    let scopedErr: unknown = null;
-    try {
-      await scopedSdk.ai.askStream({
+    await expectInkadeError(
+      scopedSdk.ai.askStream({
         question: "Summarize private highlight",
         highlightIds: [hlSecret.id],
         strictGrounded: true,
-      });
-    } catch (err) {
-      scopedErr = err;
-    }
-    expect(scopedErr).toBeInstanceOf(InkadeApiError);
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
   });
 
   test("G1: batchSend supports agent_dispatch, ai_rewrite with batchId rollback, cross-doc rejection, and outline rejection", async () => {
@@ -191,16 +188,13 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
     });
 
     // 1. Cross-document highlight ID must fail closed
-    let crossDocErr: unknown = null;
-    try {
-      await sdk.highlights.batchSend(doc.id, {
+    await expectInkadeError(
+      sdk.highlights.batchSend(doc.id, {
         highlightIds: [hlFirst.id, hlOther.id],
         mode: "agent_dispatch",
-      });
-    } catch (err) {
-      crossDocErr = err;
-    }
-    expect(crossDocErr).toBeInstanceOf(InkadeApiError);
+      }),
+      { status: 404, code: "NOT_FOUND" },
+    );
 
     // 2. agent_dispatch bundles multiple highlights into one sorted wake event and marks comments sent
     const dispatchRes = await sdk.highlights.batchSend(doc.id, {
@@ -224,16 +218,13 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       model: "gpt-4o-mini",
       apiKey: "sk-test-1234567890",
     });
-    let outlineErr: unknown = null;
-    try {
-      await sdk.highlights.batchSend(outlineDoc.id, {
+    await expectInkadeError(
+      sdk.highlights.batchSend(outlineDoc.id, {
         highlightIds: [hlOutline.id],
         mode: "ai_rewrite",
-      });
-    } catch (err) {
-      outlineErr = err;
-    }
-    expect(outlineErr).toBeInstanceOf(InkadeApiError);
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
 
     // 4. ai_rewrite updates article with a single batchId revision snapshot & supports rollback
     const rewriteRes = await sdk.highlights.batchSend(doc.id, {
@@ -241,9 +232,14 @@ describe("Wave 1 — G2A strict-grounded multi-doc synthesis & G1 batch highligh
       mode: "ai_rewrite",
     });
     expect(rewriteRes.mode).toBe("ai_rewrite");
-    expect(rewriteRes.batchId).toBeDefined();
+    expect(rewriteRes.batchId).toMatch(/^bat_/);
     expect(rewriteRes.updatedDocument?.version).toBe(doc.version + 1);
     expect(rewriteRes.updatedDocument?.contentMarkdown).toContain("busy_timeout=5000ms");
+    const rewriteAuditLogs = await instance.repos.audit.listAuditLogsByBatch(
+      DEFAULT_WORKSPACE_ID,
+      rewriteRes.batchId!,
+    );
+    expect(rewriteAuditLogs.some((log) => log.documentId === doc.id && log.reversible)).toBe(true);
 
     const rollbackRes = await sdk.auditLogs.rollbackBatch(rewriteRes.batchId!);
     expect(rollbackRes.rolledBackCount).toBeGreaterThanOrEqual(1);

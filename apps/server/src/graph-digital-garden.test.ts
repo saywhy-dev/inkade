@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import { cleanupAllTestServers, expectInkadeError, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
@@ -182,21 +182,15 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
     ).toBe(true);
 
     // Self-linking or cross-scope linking is rejected by server
-    let selfLinkFailed = false;
-    try {
-      await researchSdk.documents.linkTarget(docAnchor.id, docAnchor.id);
-    } catch {
-      selfLinkFailed = true;
-    }
-    expect(selfLinkFailed).toBe(true);
+    await expectInkadeError(researchSdk.documents.linkTarget(docAnchor.id, docAnchor.id), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
 
-    let crossScopeLinkFailed = false;
-    try {
-      await researchSdk.documents.linkTarget(docAnchor.id, docSecretInbox.id);
-    } catch {
-      crossScopeLinkFailed = true;
-    }
-    expect(crossScopeLinkFailed).toBe(true);
+    await expectInkadeError(researchSdk.documents.linkTarget(docAnchor.id, docSecretInbox.id), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
   });
 
   test("publishes Space & SavedView Digital Gardens with strict guest isolation, RSS/Atom feeds, and static ZIP export", async () => {
@@ -325,17 +319,14 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
       },
     });
     const scopedSdk = createInkadeClient({ baseUrl, token: scopedToken.rawToken });
-    let scopedCreateDenied = false;
-    try {
-      await scopedSdk.publicSites.create({
+    await expectInkadeError(
+      scopedSdk.publicSites.create({
         title: "Unauthorized Site",
         sourceType: "space",
         sourceId: DEFAULT_SPACE_IDS.research,
-      });
-    } catch {
-      scopedCreateDenied = true;
-    }
-    expect(scopedCreateDenied).toBe(true);
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
 
     // Admin creates Space Digital Garden with exposedFields allowlist ["status"]
     const site = await adminSdk.publicSites.create({

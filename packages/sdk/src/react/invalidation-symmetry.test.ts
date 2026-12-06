@@ -4,14 +4,13 @@ import {
   asDocumentId,
   asEventId,
   asHighlightId,
-  asSpaceId,
-  asWorkspaceId,
   type DocumentId,
   type InkadeEvent,
   type InkadeEventEnvelopeBase,
 } from "@inkade/core";
 import type { QueryClient } from "@tanstack/react-query";
 import { inkadeInvalidations, inkadeQueryKeys } from "../query-keys.ts";
+import { makeTestEventBase } from "../test-helpers.ts";
 import { applyInkadeEventToQueryCache } from "./realtime.ts";
 
 /** Records every `invalidateQueries` prefix so two code paths can be compared key for key. */
@@ -29,24 +28,12 @@ function recordingClient(): {
   return { client, keys };
 }
 
-function makeEventBase(overrides: Partial<InkadeEventEnvelopeBase> = {}): InkadeEventEnvelopeBase {
-  return {
-    seq: 1,
-    eventId: asEventId("evt_symmetry"),
-    workspaceId: asWorkspaceId("ws_default"),
-    spaceId: asSpaceId("spc_1"),
-    actorType: "agent",
-    timestamp: new Date().toISOString(),
-    ...overrides,
-  };
-}
-
 function changedEvent(
   entity: "document" | "space" | "outline" | "thread_binding",
   overrides: Partial<InkadeEventEnvelopeBase> = {},
 ): InkadeEvent<"entity.changed"> {
   return {
-    ...makeEventBase(overrides),
+    ...makeTestEventBase({ eventId: asEventId("evt_symmetry"), ...overrides }),
     type: "entity.changed",
     payload: { entity, action: "updated", entityId: overrides.documentId ?? "doc_1" },
   };
@@ -58,6 +45,116 @@ function sorted(keys: readonly (readonly unknown[])[]): readonly string[] {
 
 function readSource(relative: string): string {
   return readFileSync(new URL(relative, import.meta.url), "utf8");
+}
+
+/**
+ * Lexically strips TypeScript comments (`//`, `/* ... *\/`) and string/template text
+ * while preserving code inside `${...}` template expressions, so static contract checks
+ * never false-positive on comments or log strings.
+ */
+function stripTsCommentsAndStrings(source: string): string {
+  let out = "";
+  let i = 0;
+  const n = source.length;
+  const templateBraceDepths: number[] = [];
+
+  while (i < n) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+
+    // Line comment
+    if (ch === "/" && next === "/") {
+      i += 2;
+      while (i < n && source[i] !== "\n") i += 1;
+      out += " ";
+      continue;
+    }
+    // Block comment
+    if (ch === "/" && next === "*") {
+      i += 2;
+      while (i < n && !(source[i] === "*" && source[i + 1] === "/")) i += 1;
+      i += 2;
+      out += " ";
+      continue;
+    }
+    // Single or double quoted string
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i += 1;
+      while (i < n && source[i] !== quote) {
+        if (source[i] === "\\") i += 2;
+        else i += 1;
+      }
+      i += 1;
+      out += " ";
+      continue;
+    }
+    // Template literal start or resume after `}`
+    if (ch === "`") {
+      i += 1;
+      while (i < n) {
+        if (source[i] === "\\") {
+          i += 2;
+        } else if (source[i] === "`") {
+          i += 1;
+          break;
+        } else if (source[i] === "$" && source[i + 1] === "{") {
+          templateBraceDepths.push(0);
+          i += 2;
+          out += " ";
+          break;
+        } else {
+          i += 1;
+        }
+      }
+      out += " ";
+      continue;
+    }
+    if (templateBraceDepths.length > 0) {
+      if (ch === "{") {
+        templateBraceDepths[templateBraceDepths.length - 1]! += 1;
+      } else if (ch === "}") {
+        const depth = templateBraceDepths[templateBraceDepths.length - 1]!;
+        if (depth === 0) {
+          templateBraceDepths.pop();
+          i += 1;
+          // Resume scanning template literal body
+          while (i < n) {
+            if (source[i] === "\\") {
+              i += 2;
+            } else if (source[i] === "`") {
+              i += 1;
+              break;
+            } else if (source[i] === "$" && source[i + 1] === "{") {
+              templateBraceDepths.push(0);
+              i += 2;
+              out += " ";
+              break;
+            } else {
+              i += 1;
+            }
+          }
+          out += " ";
+          continue;
+        }
+        templateBraceDepths[templateBraceDepths.length - 1] = depth - 1;
+      }
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function hasRawInvalidationCall(source: string): {
+  readonly rawInvalidateQueries: boolean;
+  readonly rawAllPrefix: boolean;
+} {
+  const code = stripTsCommentsAndStrings(source);
+  return {
+    rawInvalidateQueries: /\binvalidateQueries\s*\(/.test(code),
+    rawAllPrefix: /\binkadeQueryKeys\s*\.\s*all\b/.test(code),
+  };
 }
 
 describe("inkadeInvalidations symmetry between mutations and live SSE events", () => {
@@ -142,7 +239,17 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "comment-threads"]));
   });
 
-  test("no module but query-keys.ts writes a raw invalidation or __none__ query sentinel", () => {
+  test("no module but query-keys.ts writes a raw invalidation or __none__ query sentinel (comment- and string-safe lexical check)", () => {
+    // Sanity-check that comments/strings do not trigger false positives while real calls do.
+    expect(
+      hasRawInvalidationCall(
+        `// invalidateQueries({ queryKey: inkadeQueryKeys.all })\nconst note = "invalidateQueries(x) inkadeQueryKeys.all";`,
+      ),
+    ).toEqual({ rawInvalidateQueries: false, rawAllPrefix: false });
+    expect(
+      hasRawInvalidationCall(`queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });`),
+    ).toEqual({ rawInvalidateQueries: true, rawAllPrefix: true });
+
     const reactFiles = [
       "./realtime.ts",
       ...readdirSync(new URL("./mutations/", import.meta.url))
@@ -154,8 +261,9 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     ];
     for (const relative of reactFiles) {
       const source = readSource(relative);
-      expect(source.includes("invalidateQueries(")).toBe(false);
-      expect(source.includes("inkadeQueryKeys.all")).toBe(false);
+      const result = hasRawInvalidationCall(source);
+      expect(result.rawInvalidateQueries).toBe(false);
+      expect(result.rawAllPrefix).toBe(false);
       expect(source.includes('"__none__"')).toBe(false);
     }
   });

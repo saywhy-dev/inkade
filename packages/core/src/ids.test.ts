@@ -32,7 +32,9 @@ describe("@inkade/core ids, dates, markdown & tool definitions", () => {
     expect(schema.parse(docId)).toBe(docId);
     expect(schema.safeParse("spc_wrong").success).toBe(false);
     expect(schema.safeParse("").success).toBe(false);
-    expect(asDocumentId("custom_legacy")).toBe(asDocumentId("custom_legacy"));
+    expect<string>(asDocumentId("custom_legacy")).toBe("custom_legacy");
+    expect(isPrefixedId(ID_PREFIXES.document, "doc_")).toBe(false);
+    expect(isPrefixedId(ID_PREFIXES.document, "custom_legacy")).toBe(false);
   });
 
   test("shared markdown and date helpers normalize titles, domains, and dates", () => {

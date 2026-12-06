@@ -9,16 +9,10 @@ import {
 import { InkadeClient } from "../client.ts";
 import type { FetchLike } from "../http-transport.ts";
 import { MAX_OUTLINE_BATCH_OPS, OutlineBatchChunkError } from "../index.ts";
+import { apiErrorResponse, FIXED_TEST_ISO, jsonResponse } from "../test-helpers.ts";
 
 const DOC_ID = asDocumentId("doc_tree");
-const NOW = "2026-12-01T00:00:00.000Z";
-
-function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
+const NOW = FIXED_TEST_ISO;
 
 /**
  * Minimal stand-in for the real `/api/v1/outline-nodes/batch` handler: it resolves temp ids only
@@ -138,20 +132,13 @@ function createFakeOutlineBatchServer(options: { failOnRequestIndex?: number } =
     ) as BatchOutlineNodesRequestInput;
     requests.push(body);
     if (options.failOnRequestIndex === requestIndex) {
-      return Promise.resolve(
-        jsonResponse(500, { error: { code: "INTERNAL_ERROR", message: "chunk failed" } }),
-      );
+      return Promise.resolve(apiErrorResponse(500, "INTERNAL_ERROR", "chunk failed"));
     }
     try {
-      return Promise.resolve(jsonResponse(200, applyBatch(body)));
+      return Promise.resolve(jsonResponse(applyBatch(body), 200));
     } catch (error) {
       return Promise.resolve(
-        jsonResponse(400, {
-          error: {
-            code: "BAD_REQUEST",
-            message: error instanceof Error ? error.message : String(error),
-          },
-        }),
+        apiErrorResponse(400, "BAD_REQUEST", error instanceof Error ? error.message : String(error)),
       );
     }
   };

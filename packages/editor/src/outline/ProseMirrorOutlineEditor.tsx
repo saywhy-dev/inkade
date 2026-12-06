@@ -54,9 +54,9 @@ export const ProseMirrorOutlineEditor = forwardRef<
     rolloverDocDatesById, highlightedNodeId, initialFocusRootId = null, onFocusRootChange,
     onRolloverAll, onRolloverSelected, onDismissRollover, onBatchMutate, onCreateNode,
     onUpdateNode, onMoveNode, onDeleteNode, onBatchCollapseChange, readOnly = false,
-    findOpen = false, onFindOpenChange, collaborativeDoc, syncFragmentName = "outline", className,
+    findOpen = false, onFindOpenChange, collaborativeDoc, syncFragmentName = "outline",
+    syncDebounceMs, className,
   } = props;
-
   const effectiveEditorKey = editorSessionKey ?? documentId;
   const { t } = useInkadeTranslation();
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
@@ -123,7 +123,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
     viewRef, editorHostRef, metaSlotsMapRef, lastSyncedNodesRef, flightSyncRef,
     isApplyingExternalRef, latestRef, nodes, bindings, rolloverDocDatesById,
     focusRootId, highlightedNodeId, collaborativeDoc, syncFragmentName,
-    onCommitFocusRootId: commitFocusRootId, isComposingIme,
+    onCommitFocusRootId: commitFocusRootId, isComposingIme, syncDebounceMs,
   });
 
   const { requestFocusRootChange } = sync;

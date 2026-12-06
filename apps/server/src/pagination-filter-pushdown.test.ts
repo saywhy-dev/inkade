@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import { cleanupAllTestServers, seedDocumentsBatch, startTestServer } from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
 
 describe("SZ-16 server-side filter pushdown, pagination, and binding titles", () => {
   test("trashedOnly returns early trashed document past 260 active docs with total/hasMore", async () => {
-    const { baseUrl } = await startTestServer({
+    const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-sz16-trash-",
       localAutoAuth: true,
     });
@@ -21,14 +21,15 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
     });
     await sdk.documents.trash(stale.id);
 
-    for (let i = 0; i < 260; i += 1) {
-      await sdk.documents.create({
+    await seedDocumentsBatch(
+      instance,
+      Array.from({ length: 260 }, (_, i) => ({
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
+        kind: "article" as const,
         title: `Active Note ${i}`,
         contentMarkdown: `body ${i}`,
-      });
-    }
+      })),
+    );
 
     const res = await fetch(`${baseUrl}/api/v1/documents?trashedOnly=true&limit=50&offset=0`);
     expect(res.status).toBe(200);
@@ -45,21 +46,22 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
   });
 
   test("q, unreadOnly, tag, kind, pinnedOnly push down in SQL across 150+ documents", async () => {
-    const { baseUrl } = await startTestServer({
+    const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-sz16-search-",
       localAutoAuth: true,
     });
     const sdk = createInkadeClient({ baseUrl });
 
     // Create 150 documents; target doc is created early (11th, i.e. 140th in newest-first order)
-    for (let i = 0; i < 10; i += 1) {
-      await sdk.documents.create({
+    await seedDocumentsBatch(
+      instance,
+      Array.from({ length: 10 }, (_, i) => ({
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
+        kind: "article" as const,
         title: `Filler Early ${i}`,
         contentMarkdown: `filler ${i}`,
-      });
-    }
+      })),
+    );
 
     const target = await sdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
@@ -73,14 +75,15 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
       triage: { markedUnread: true },
     });
 
-    for (let i = 11; i < 150; i += 1) {
-      await sdk.documents.create({
+    await seedDocumentsBatch(
+      instance,
+      Array.from({ length: 139 }, (_, i) => ({
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
-        title: `Filler Late ${i}`,
-        contentMarkdown: `filler ${i}`,
-      });
-    }
+        kind: "article" as const,
+        title: `Filler Late ${i + 11}`,
+        contentMarkdown: `filler ${i + 11}`,
+      })),
+    );
 
     const qRes = await fetch(
       `${baseUrl}/api/v1/documents?q=${encodeURIComponent("Needle 140 Target")}&limit=50`,
@@ -170,7 +173,7 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
   });
 
   test("listBindings attaches documentTitle in batch even past 300 documents", async () => {
-    const { baseUrl } = await startTestServer({
+    const { baseUrl, instance } = await startTestServer({
       prefix: "inkade-sz16-bindings-",
       localAutoAuth: true,
     });
@@ -183,14 +186,15 @@ describe("SZ-16 server-side filter pushdown, pagination, and binding titles", ()
       contentMarkdown: "content",
     });
 
-    for (let i = 0; i < 305; i += 1) {
-      await sdk.documents.create({
+    await seedDocumentsBatch(
+      instance,
+      Array.from({ length: 305 }, (_, i) => ({
         spaceId: DEFAULT_SPACE_IDS.research,
-        kind: "article",
+        kind: "article" as const,
         title: `Newer Doc ${i}`,
         contentMarkdown: `body ${i}`,
-      });
-    }
+      })),
+    );
 
     await sdk.threadBindings.upsert({
       documentId: boundDoc.id,

@@ -1,30 +1,9 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { InkadeApiError } from "@inkade/sdk";
 import { t } from "@inkade/i18n";
-import { CLIPPER_OFFLINE_QUEUE_KEY } from "../shared/storage/area.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { withOfflineFallback } from "./offline-fallback.ts";
-
-let memoryStore: Record<string, unknown> = {};
-
-function installMockStorage(): void {
-  memoryStore = {};
-  (globalThis as unknown as { chrome: unknown }).chrome = {
-    storage: {
-      local: {
-        get: (key: string) => Promise.resolve({ [key]: memoryStore[key] }),
-        set: (patch: Record<string, unknown>) => {
-          Object.assign(memoryStore, patch);
-          return Promise.resolve();
-        },
-      },
-    },
-    action: {
-      setBadgeBackgroundColor: () => Promise.resolve(),
-      setBadgeText: () => Promise.resolve(),
-    },
-  };
-}
 
 const INGEST_PAYLOAD = {
   kind: "ingest-url" as const,
@@ -33,8 +12,14 @@ const INGEST_PAYLOAD = {
 };
 
 describe("apps/clipper withOfflineFallback", () => {
+  let webExt: InstalledWebExtMock;
+
   beforeEach(() => {
-    installMockStorage();
+    webExt = installWebExtMock();
+  });
+
+  afterEach(() => {
+    webExt.restore();
   });
 
   test("returns the action result and never touches the queue on success", async () => {
@@ -50,7 +35,6 @@ describe("apps/clipper withOfflineFallback", () => {
     expect(result).toBe("clip-created");
     expect(queued).toEqual([]);
     expect(await loadOfflineQueueItems()).toHaveLength(0);
-    expect(memoryStore[CLIPPER_OFFLINE_QUEUE_KEY] ?? []).toHaveLength(0);
   });
 
   test("a retryable network error enqueues the payload and reports the queued message", async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { notifyManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { JSDOM } from "jsdom";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -82,51 +82,45 @@ describe("useBoundMutation", () => {
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     activeRoot = createRoot(rootEl);
 
-    const origSchedule = notifyManager.schedule;
-    notifyManager.setScheduler((cb) => cb());
-    try {
-      act(() => {
-        activeRoot!.render(
-          <QueryClientProvider client={queryClient}>
-            <ToastProvider>
-              <Harness workspaceId="ws_1" />
-            </ToastProvider>
-          </QueryClientProvider>,
-        );
-      });
+    act(() => {
+      activeRoot!.render(
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>
+            <Harness workspaceId="ws_1" />
+          </ToastProvider>
+        </QueryClientProvider>,
+      );
+    });
 
-      act(() => {
-        activeRoot!.render(
-          <QueryClientProvider client={queryClient}>
-            <ToastProvider>
-              <Harness workspaceId="ws_2" />
-            </ToastProvider>
-          </QueryClientProvider>,
-        );
-      });
+    act(() => {
+      activeRoot!.render(
+        <QueryClientProvider client={queryClient}>
+          <ToastProvider>
+            <Harness workspaceId="ws_2" />
+          </ToastProvider>
+        </QueryClientProvider>,
+      );
+    });
 
-      expect(seenMutateRefs.length).toBeGreaterThanOrEqual(2);
-      expect(seenMutateRefs[0]).toBe(seenMutateRefs[1]);
+    expect(seenMutateRefs.length).toBeGreaterThanOrEqual(2);
+    expect(seenMutateRefs[0]).toBe(seenMutateRefs[1]);
 
-      let res = "";
-      await act(async () => {
-        res = await latestMutateAsync!("hello");
-      });
-      expect(res).toBe("ws_2:hello");
+    let res = "";
+    await act(async () => {
+      res = await latestMutateAsync!("hello");
+    });
+    expect(res).toBe("ws_2:hello");
 
-      await act(async () => {
-        latestMutate!("world");
-        await new Promise((r) => setTimeout(r, 0));
-      });
-      queryClient.clear();
+    await act(async () => {
+      latestMutate!("world");
+      await new Promise((r) => setTimeout(r, 15));
+    });
+    queryClient.clear();
 
-      expect(received).toEqual([
-        { value: "hello", workspaceId: "ws_2" },
-        { value: "world", workspaceId: "ws_2" },
-      ]);
-    } finally {
-      notifyManager.setScheduler(origSchedule);
-    }
+    expect(received).toEqual([
+      { value: "hello", workspaceId: "ws_2" },
+      { value: "world", workspaceId: "ws_2" },
+    ]);
   });
 
   test("notifies inkadeNotifier.error automatically when errorTitle is configured", async () => {
@@ -151,8 +145,6 @@ describe("useBoundMutation", () => {
     }
 
     const queryClient = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
-    const origSchedule = notifyManager.schedule;
-    notifyManager.setScheduler((cb) => cb());
     activeRoot = createRoot(rootEl);
     try {
       act(() => {
@@ -172,12 +164,12 @@ describe("useBoundMutation", () => {
         } catch (err) {
           errorHolder.err = err;
         }
+        await new Promise((r) => setTimeout(r, 15));
       });
       expect(errorHolder.err instanceof Error ? errorHolder.err.message : null).toBe("network down");
       queryClient.clear();
       expect(toasts).toEqual([{ title: "Save failed", type: "error" }]);
     } finally {
-      notifyManager.setScheduler(origSchedule);
       toastManager.add = origAdd;
     }
   });

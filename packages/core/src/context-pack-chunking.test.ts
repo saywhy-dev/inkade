@@ -6,7 +6,9 @@ import {
   chunkDocumentContent,
   CONNECT_HOST_KINDS,
   connectHostToHarnessName,
+  contextPackSlugSchema,
   countBpeTokens,
+  slugifyContextPackName,
   type OutlineNode,
 } from "./index.ts";
 
@@ -261,5 +263,28 @@ describe("Phase 43 — Chunking, Context Packs & Connect Config Helpers", () => 
       tags: ["empty"],
     });
     expect(emptyChunks.every((c) => (c.snippet ?? "") === "")).toBe(true);
+  });
+
+  test("slugifyContextPackName is 100% deterministic for CJK, symbol-only, and ASCII inputs without clock coupling", () => {
+    expect(slugifyContextPackName("Architecture Spec v2")).toBe("architecture-spec-v2");
+    expect(slugifyContextPackName("A".repeat(120)).length).toBeLessThanOrEqual(80);
+
+    // Pure CJK / symbol-only / single-char names must produce deterministic schema-valid slugs
+    const zhFirst = slugifyContextPackName("核心架构知识包");
+    const zhSecond = slugifyContextPackName("核心架构知识包");
+    const zhOther = slugifyContextPackName("产品季度路线图");
+    const symbolOnly = slugifyContextPackName("!!!@@@###");
+    const emptyName = slugifyContextPackName("   ");
+
+    expect(zhFirst).toBe(zhSecond);
+    expect(zhFirst).toMatch(/^pack-[0-9a-f]{8}$/);
+    expect(zhFirst).not.toBe(zhOther);
+    expect(symbolOnly).toBe(slugifyContextPackName("!!!@@@###"));
+    expect(symbolOnly).not.toBe(zhFirst);
+    expect(emptyName).toBe(slugifyContextPackName(""));
+
+    for (const slug of [zhFirst, zhOther, symbolOnly, emptyName, slugifyContextPackName("x")]) {
+      expect(contextPackSlugSchema.safeParse(slug).success).toBe(true);
+    }
   });
 });

@@ -1,14 +1,19 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { extractArtifactBlocks, type InkadeEvent } from "@inkade/core";
+import { extractArtifactBlocks } from "@inkade/core";
 import { buildSandboxArtifactOrigin } from "./lib/sandbox-origin.ts";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
+import { createInkadeClient } from "@inkade/sdk";
 import { createInkadeApp } from "./app.ts";
 import type { McpStructuredErrorPayload } from "./mcp/server.ts";
 import type { CreateInkadeAppOptions } from "./types.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  connectMcpClient,
+  expectInkadeError,
+  readMcpToolText,
+  startTestServer,
+  subscribeSseUntil,
+} from "./test/harness.ts";
 
 const startPhase51Server = (options: Omit<CreateInkadeAppOptions, "dbPath" | "dataDir"> = {}) =>
   startTestServer({
@@ -17,11 +22,6 @@ const startPhase51Server = (options: Omit<CreateInkadeAppOptions, "dbPath" | "da
   });
 
 afterEach(cleanupAllTestServers);
-
-function readToolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
-  const content = result.content as Array<{ type: string; text?: string }>;
-  return content.find((c) => c.type === "text")?.text ?? "";
-}
 
 const VALID_ARTIFACT_HTML = `<!DOCTYPE html>
 <html lang="en">
@@ -48,7 +48,7 @@ const VALID_ARTIFACT_HTML = `<!DOCTYPE html>
 
 describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", () => {
   test("SDK & REST artifact lifecycle: validate, create with fence append, sha256 lock, SSE events, and soft delete", async () => {
-    const { baseUrl, instance } = await startPhase51Server();
+    const { baseUrl } = await startPhase51Server();
     const sdk = createInkadeClient({ baseUrl });
 
     const invalidCheck = await sdk.artifacts.validate({
@@ -56,7 +56,10 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       capabilities: { network: "none" },
     });
     expect(invalidCheck.valid).toBe(false);
-    expect(invalidCheck.errors.length).toBeGreaterThanOrEqual(2);
+    expect(invalidCheck.errors.some((e) => /<title>/i.test(e))).toBe(true);
+    expect(invalidCheck.errors.some((e) => /evil\.example|capabilities\.network/i.test(e))).toBe(
+      true,
+    );
 
     const validCheck = await sdk.artifacts.validate({
       htmlSource: VALID_ARTIFACT_HTML,
@@ -71,18 +74,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       contentMarkdown: "# Retirement\n\nModeling compounding assumptions.",
     });
 
-    const seqBefore = instance.sseHub.currentSeq;
-    const receivedEvents: Array<InkadeEvent<"entity.changed">> = [];
-    const sub = subscribeInkadeEvents(
-      { baseUrl, lastEventId: String(seqBefore) },
-      {
-        onEvent: (event) => {
-          if (event.type === "entity.changed" && event.payload.entity === "document_artifact") {
-            receivedEvents.push(event);
-          }
-        },
-      },
-    );
+    const sse = await subscribeSseUntil({ baseUrl });
 
     try {
       const created = await sdk.artifacts.create(createdDoc.id, {
@@ -105,16 +97,13 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       expect(summaries[0]?.id).toBe(created.artifact.id);
       expect(summaries[0] ? "htmlSource" in summaries[0] : true).toBe(false);
 
-      let conflictErr: unknown;
-      try {
-        await sdk.artifacts.update(created.artifact.id, {
+      await expectInkadeError(
+        sdk.artifacts.update(created.artifact.id, {
           ifMatchSha256: "wrong_sha256_hash",
           heightPx: 500,
-        });
-      } catch (err) {
-        conflictErr = err;
-      }
-      expect(conflictErr).toMatchObject({ status: 409, code: "VERSION_CONFLICT" });
+        }),
+        { status: 409, code: "VERSION_CONFLICT" },
+      );
 
       const updated = await sdk.artifacts.update(created.artifact.id, {
         ifMatchSha256: created.artifact.sha256,
@@ -128,24 +117,26 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       expect(deleted.deleted).toBe(true);
       expect(await sdk.artifacts.list(createdDoc.id)).toHaveLength(0);
 
-      let missingErr: unknown;
-      try {
-        await sdk.artifacts.get(created.artifact.id);
-      } catch (err) {
-        missingErr = err;
-      }
-      expect(missingErr).toMatchObject({ status: 404, code: "NOT_FOUND" });
+      await expectInkadeError(sdk.artifacts.get(created.artifact.id), {
+        status: 404,
+        code: "NOT_FOUND",
+      });
 
-      await new Promise((r) => setTimeout(r, 80));
-      expect(receivedEvents.map((e) => e.payload.action)).toContain("created");
-      expect(receivedEvents.map((e) => e.payload.action)).toContain("updated");
-      expect(receivedEvents.map((e) => e.payload.action)).toContain("deleted");
+      for (const expectedAction of ["created", "updated", "deleted"] as const) {
+        await sse.waitForEvent(
+          (event) =>
+            event.type === "entity.changed" &&
+            event.payload.entity === "document_artifact" &&
+            event.payload.action === expectedAction,
+          `document_artifact ${expectedAction}`,
+        );
+      }
     } finally {
-      sub.unsubscribe();
+      sse.close();
     }
   });
 
-  test("MCP tools (36 total), TokenScope enforcement on artifacts & sources, and sha256 conflict recovery", async () => {
+  test("MCP artifact tools, TokenScope enforcement on artifacts & sources, and sha256 conflict recovery", async () => {
     const { baseUrl } = await startPhase51Server();
     const ownerSdk = createInkadeClient({ baseUrl });
 
@@ -172,21 +163,25 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       },
     });
 
-    const mcpClient = new Client({ name: "phase51-mcp-test", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: {
-        headers: {
-          authorization: `Bearer ${issued.rawToken}`,
-        },
-      },
+    const mcpConn = await connectMcpClient(baseUrl, {
+      name: "phase51-mcp-test",
+      token: issued.rawToken,
     });
-    await mcpClient.connect(transport);
+    const mcpClient = mcpConn.client;
 
     try {
       const listed = await mcpClient.listTools();
       const toolNames = listed.tools.map((t) => t.name);
-      expect(toolNames).toContain("validate_document_artifact");
-      expect(toolNames).toContain("upsert_document_artifact");
+      for (const requiredTool of [
+        "validate_document_artifact",
+        "upsert_document_artifact",
+        "get_document",
+        "upsert_document",
+        "list_spaces",
+        "search_documents",
+      ]) {
+        expect(toolNames).toContain(requiredTool);
+      }
 
       const valOut = await mcpClient.callTool({
         name: "validate_document_artifact",
@@ -195,7 +190,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
           capabilities: { theme: true, sources: true, network: "none" },
         },
       });
-      const valJson = JSON.parse(readToolText(valOut)) as { valid: boolean };
+      const valJson = JSON.parse(readMcpToolText(valOut)) as { valid: boolean };
       expect(valJson.valid).toBe(true);
 
       const forbiddenCrossScopeSource = await mcpClient.callTool({
@@ -211,7 +206,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
       });
       expect(forbiddenCrossScopeSource.isError).toBe(true);
       const sourceErrPayload = JSON.parse(
-        readToolText(forbiddenCrossScopeSource),
+        readMcpToolText(forbiddenCrossScopeSource),
       ) as McpStructuredErrorPayload;
       expect(sourceErrPayload.error.code).toBe("FORBIDDEN");
 
@@ -228,7 +223,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
         },
       });
       expect(createdOut.isError).toBeFalsy();
-      const createdJson = JSON.parse(readToolText(createdOut)) as {
+      const createdJson = JSON.parse(readMcpToolText(createdOut)) as {
         action: string;
         artifact: { id: string; sha256: string };
         fenceMarkdown: string;
@@ -245,7 +240,7 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
         },
       });
       expect(staleUpdate.isError).toBe(true);
-      const conflictPayload = JSON.parse(readToolText(staleUpdate)) as {
+      const conflictPayload = JSON.parse(readMcpToolText(staleUpdate)) as {
         error: { code: string; fix: string };
         current?: { sha256?: string };
       };
@@ -261,12 +256,12 @@ describe("Phase 51 — Sandboxed Document Artifacts & Dual-Origin Isolation", ()
         },
       });
       expect(retryUpdate.isError).toBeFalsy();
-      const retryJson = JSON.parse(readToolText(retryUpdate)) as {
+      const retryJson = JSON.parse(readMcpToolText(retryUpdate)) as {
         artifact: { heightPx: number };
       };
       expect(retryJson.artifact.heightPx).toBe(550);
     } finally {
-      await mcpClient.close();
+      await mcpConn.close();
     }
   });
 

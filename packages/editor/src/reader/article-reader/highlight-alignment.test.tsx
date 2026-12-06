@@ -12,60 +12,17 @@ import { initInkadeI18n } from "@inkade/i18n";
 import { Editor } from "@tiptap/react";
 import { Markdown } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
-import { JSDOM } from "jsdom";
 import { act, useRef } from "react";
 import { createRoot } from "react-dom/client";
 import {
   InkadeHighlightsDecorationExtension,
 } from "../../article/extensions/highlights-decoration.ts";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import {
   collectTextSegments,
   resolveRangeTextOffsets,
 } from "./reader-dom-helpers.ts";
 import { useReaderInteractions } from "./use-reader-interactions.ts";
-
-function installDomEnv() {
-  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-    url: "http://localhost/",
-    pretendToBeVisual: true,
-  });
-  const win = dom.window;
-  const prev = {
-    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-    window: globalThis.window,
-    document: globalThis.document,
-    navigator: globalThis.navigator,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    Text: globalThis.Text,
-    Range: globalThis.Range,
-    NodeFilter: globalThis.NodeFilter,
-    DOMParser: globalThis.DOMParser,
-    getComputedStyle: globalThis.getComputedStyle,
-  };
-  Object.assign(globalThis, {
-    IS_REACT_ACT_ENVIRONMENT: true,
-    window: win,
-    document: win.document,
-    navigator: win.navigator,
-    Node: win.Node,
-    Element: win.Element,
-    HTMLElement: win.HTMLElement,
-    Text: win.Text,
-    Range: win.Range,
-    NodeFilter: win.NodeFilter,
-    DOMParser: win.DOMParser,
-    getComputedStyle: win.getComputedStyle.bind(win),
-  });
-  return {
-    dom,
-    restore: () => {
-      Object.assign(globalThis, prev);
-      win.close();
-    },
-  };
-}
 
 function makeHighlight(partial: {
   readonly id: string;
@@ -108,9 +65,9 @@ afterAll(() => {
 
 describe("Cross-block highlight alignment and contextual >=24-char fallback", () => {
   it("aligns block-boundary spacing between Reader collectTextSegments and Editor textBetween", async () => {
-    const env = installDomEnv();
+    const env = installEditorDomEnv({ locale: "en-US" });
     try {
-      const prose = env.dom.window.document.createElement("div");
+      const prose = env.document.createElement("div");
       prose.className = "inkade-prose";
       prose.innerHTML =
         "<p>Alpha paragraph ends <strong>here</strong>.</p><p>Bravo paragraph starts now.</p><blockquote><p>Quoted line one.</p><p>Quoted line two.</p></blockquote>";
@@ -123,7 +80,7 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       // Selection spanning across two paragraphs resolves aligned quote + prefix/suffix
       const p1StrongText = prose.querySelectorAll("p")[0]!.querySelector("strong")!.firstChild!;
       const p2Text = prose.querySelectorAll("p")[1]!.firstChild!;
-      const range = env.dom.window.document.createRange();
+      const range = env.document.createRange();
       range.setStart(p1StrongText, 0);
       range.setEnd(p2Text, "Bravo paragraph".length);
 
@@ -134,7 +91,7 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
 
       // Editor ProseMirror doc produces the identical normalized match across blocks
       const editor = new Editor({
-        element: env.dom.window.document.createElement("div"),
+        element: env.document.createElement("div"),
         extensions: [
           StarterKit,
           Markdown,
@@ -170,14 +127,14 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       editor.destroy();
       await Promise.resolve();
     } finally {
-      env.restore();
+      env.cleanup();
     }
   });
 
   it("prevents >=24-char partial fallback from jumping to unrelated earlier occurrence in both Reader and Editor", async () => {
-    const env = installDomEnv();
+    const env = installEditorDomEnv({ locale: "en-US" });
     try {
-      const container = env.dom.window.document.getElementById("root")!;
+      const container = env.container;
       const root = createRoot(container);
 
       const sharedEdge = "Shared architectural boundary clause ";
@@ -259,7 +216,7 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
 
       // 4. Editor InkadeHighlightsDecorationExtension also decorates section two, never section one
       const editor = new Editor({
-        element: env.dom.window.document.createElement("div"),
+        element: env.document.createElement("div"),
         extensions: [
           StarterKit,
           Markdown,
@@ -282,7 +239,7 @@ describe("Cross-block highlight alignment and contextual >=24-char fallback", ()
       });
       await Promise.resolve();
     } finally {
-      env.restore();
+      env.cleanup();
     }
   });
 });

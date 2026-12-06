@@ -180,6 +180,16 @@ export function normalizeSortRules(
   return isSortRuleArray(sort) ? sort : [sort];
 }
 
+function matchesRelatedDocId(value: unknown, targetDocId: string): boolean {
+  if (typeof value === "string") {
+    return value.trim() === targetDocId;
+  }
+  if (Array.isArray(value)) {
+    return value.some((item) => typeof item === "string" && item.trim() === targetDocId);
+  }
+  return false;
+}
+
 /**
  * Pure deterministic evaluator for SavedView / ```inkade-view``` queries across already-authorized documents.
  */
@@ -195,12 +205,22 @@ export function evaluateViewQueryOnDocuments<T extends ViewQueryDocumentItem>(
   const queryNeedle = request.query?.trim().toLowerCase() ?? "";
   const filterEntries = Object.entries(request.filter ?? {});
   const tagFilter = request.tag?.trim().toLowerCase();
+  const relatedDocIdFilter = options?.relatedDocIdFilter?.trim() || undefined;
+  const relationFieldKeys = relatedDocIdFilter
+    ? schemaFields.filter((field) => field.type === "relation_doc").map((field) => field.key)
+    : [];
 
   const filtered = authorizedDocs.filter((doc) => {
     if (options?.matchingSpaceIds) {
       if (!options.matchingSpaceIds.has(doc.spaceId)) return false;
     } else if (request.spaceId && doc.spaceId !== request.spaceId) {
       return false;
+    }
+    if (relatedDocIdFilter) {
+      const hasRelationMatch = relationFieldKeys.some((key) =>
+        matchesRelatedDocId(doc.properties?.[key], relatedDocIdFilter),
+      );
+      if (!hasRelationMatch) return false;
     }
     if (request.kind && doc.kind !== request.kind) return false;
     if (tagFilter) {

@@ -110,22 +110,26 @@ describe("daily-studio helpers", () => {
     expect(getDailyReviewedAt({ properties: cleared })).toBeNull();
   });
 
-  test("filterDocumentsCreatedOnDate matches local date and excludes daily/trashed docs", () => {
-    const targetDay = new Date(2026, 10, 24, 9, 30, 0);
-    const prevDay = new Date(2026, 10, 23, 22, 0, 0);
+  test("filterDocumentsCreatedOnDate matches target date, deduplicates IDs, and excludes daily/trashed docs", () => {
+    const targetIsoEarly = "2026-11-24T12:00:00.000Z";
+    const targetIsoMid = "2026-11-24T12:30:00.000Z";
+    const targetIsoLate = "2026-11-24T13:00:00.000Z";
+    const prevDayIso = "2026-11-22T12:00:00.000Z";
     const docs: DocumentRecord[] = [
-      makeDoc({ id: asDocumentId("doc_daily"), kind: "outline", dailyDate: "2026-11-24", createdAt: targetDay.toISOString() }),
-      makeDoc({ id: asDocumentId("doc_art"), kind: "article", createdAt: targetDay.toISOString() }),
-      makeDoc({ id: asDocumentId("doc_art"), kind: "article", createdAt: targetDay.toISOString() }),
-      makeDoc({ id: asDocumentId("doc_clip"), kind: "clip", createdAt: new Date(2026, 10, 24, 15, 0, 0).toISOString() }),
-      makeDoc({ id: asDocumentId("doc_trashed"), kind: "article", trashedAt: targetDay.toISOString(), createdAt: targetDay.toISOString() }),
-      makeDoc({ id: asDocumentId("doc_prev"), kind: "article", createdAt: prevDay.toISOString() }),
+      makeDoc({ id: asDocumentId("doc_daily"), kind: "outline", dailyDate: "2026-11-24", createdAt: targetIsoEarly }),
+      makeDoc({ id: asDocumentId("doc_art_1"), kind: "article", createdAt: targetIsoEarly }),
+      makeDoc({ id: asDocumentId("doc_art_1"), kind: "article", createdAt: targetIsoEarly }),
+      makeDoc({ id: asDocumentId("doc_art_2"), kind: "article", createdAt: targetIsoMid }),
+      makeDoc({ id: asDocumentId("doc_clip"), kind: "clip", createdAt: targetIsoLate }),
+      makeDoc({ id: asDocumentId("doc_trashed"), kind: "article", trashedAt: targetIsoEarly, createdAt: targetIsoEarly }),
+      makeDoc({ id: asDocumentId("doc_prev"), kind: "article", createdAt: prevDayIso }),
     ];
 
     const filtered = filterDocumentsCreatedOnDate(docs, "2026-11-24", asDocumentId("doc_daily"));
     expect(filtered.map((d) => d.id)).toEqual([
       asDocumentId("doc_clip"),
-      asDocumentId("doc_art"),
+      asDocumentId("doc_art_2"),
+      asDocumentId("doc_art_1"),
     ]);
   });
 

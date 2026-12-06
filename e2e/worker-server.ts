@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { rmSync } from "node:fs";
 import { resolve } from "node:path";
 
 export interface RunningWorkerServer {
@@ -7,11 +8,13 @@ export interface RunningWorkerServer {
 }
 
 const LISTENING_LINE_RE = /listening on (http:\/\/127\.0\.0\.1:\d+)/;
+const DATA_DIR_RE = /dataDir=([^)\r\n]+)/;
 const STARTUP_TIMEOUT_MS = 30_000;
 const SHUTDOWN_TIMEOUT_MS = 4_000;
 
 async function waitForHealth(baseUrl: string, timeoutMs: number): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+  let delayMs = 40;
   while (Date.now() < deadline) {
     try {
       const res = await fetch(`${baseUrl}/api/v1/health`);
@@ -21,7 +24,8 @@ async function waitForHealth(baseUrl: string, timeoutMs: number): Promise<void> 
     } catch {
       // Server socket may still be binding; retry until deadline.
     }
-    await new Promise((r) => setTimeout(r, 40));
+    await new Promise((r) => setTimeout(r, delayMs));
+    delayMs = Math.min(200, Math.round(delayMs * 1.5));
   }
   throw new Error(`E2E worker server did not pass health check within ${timeoutMs}ms: ${baseUrl}`);
 }
@@ -46,6 +50,7 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
     cwd: repoRoot,
     env: {
       ...process.env,
+      TZ: "Asia/Shanghai",
       INKADE_E2E_PORT: "0",
     },
     stdio: ["ignore", "pipe", "pipe"],
@@ -83,7 +88,6 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
     }, STARTUP_TIMEOUT_MS);
 
     const onChunk = (chunk: Buffer): void => {
-      const text = chunk.toString("utf8");
       appendLog(chunk);
       if (settled) return;
       const match = LISTENING_LINE_RE.exec(startupOutput);
@@ -91,10 +95,6 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
         settled = true;
         clearTimeout(timer);
         resolveUrl(match[1]);
-      } else if (text.includes("FATAL") && child.exitCode !== null) {
-        settled = true;
-        clearTimeout(timer);
-        rejectUrl(new Error(`e2e/server.ts aborted during startup:\n${startupOutput}`));
       }
     };
 
@@ -118,6 +118,9 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
     });
   });
 
+  const dataDirMatch = DATA_DIR_RE.exec(startupOutput);
+  const tempDataDir = dataDirMatch?.[1]?.trim();
+
   // Drain streams after startup so child stdio buffers never block under heavy request logging.
   child.stdout?.resume();
   child.stderr?.resume();
@@ -131,8 +134,10 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
       if (child.exitCode !== null || child.signalCode !== null) {
         return;
       }
+      let forceKilled = false;
       await new Promise<void>((resolveStop) => {
         const forceTimer = setTimeout(() => {
+          forceKilled = true;
           try {
             child.kill("SIGKILL");
           } catch {
@@ -153,6 +158,13 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
           resolveStop();
         }
       });
+      if (forceKilled && tempDataDir) {
+        try {
+          rmSync(tempDataDir, { recursive: true, force: true });
+        } catch {
+          // Best-effort cleanup after forced termination.
+        }
+      }
     },
   };
 }

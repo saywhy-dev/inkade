@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { asUserId } from "@inkade/core";
-import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
-import { createInkadeApp } from "./app.ts";
+import { createSqliteDatabase, DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createTestApp, makeOwnerPrincipal, registerAutoCleanup } from "./test/harness.ts";
+
+registerAutoCleanup();
 
 describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
   test("indexes Markdown article tasks into /api/v1/tasks, writes back via AST without clobbering prose, and creates revision", async () => {
@@ -18,8 +19,9 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       "- [x] Ship Phase 40",
     ].join("\n");
 
-    const { app, repos, ready } = createInkadeApp({ dbPath: ":memory:", localAutoAuth: true });
-    await ready;
+    const {
+      instance: { app, repos },
+    } = await createTestApp({ inMemory: true, localAutoAuth: true });
 
     const createDocRes = await app.request("/api/v1/documents", {
       method: "POST",
@@ -88,12 +90,13 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
   });
 
   test("enforces TokenScope on cross-engine /api/v1/tasks queries and mutations", async () => {
-    const { app, repos, services, ready } = createInkadeApp({
-      dbPath: ":memory:",
+    const {
+      instance: { app, repos, services },
+    } = await createTestApp({
+      inMemory: true,
       localAutoAuth: false,
     });
     const defaultWorkspaceId = DEFAULT_WORKSPACE_ID;
-    await ready;
     await repos.document.createDocument(defaultWorkspaceId, {
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
@@ -111,31 +114,15 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       pinned: false,
     });
 
-    const ownerUserId = asUserId("usr_local_owner");
-    const tokenRes = await services.token.createToken(
-      {
-        kind: "user",
-        userId: ownerUserId,
-        workspaceId: defaultWorkspaceId,
-        scope: {
-          permission: "admin",
-          spaceIds: "*",
-          includeDescendants: true,
-          denyHardDelete: false,
-        },
-        actorType: "human",
-        actorId: ownerUserId,
+    const tokenRes = await services.token.createToken(makeOwnerPrincipal(), {
+      name: "Projects Read Token",
+      scope: {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.projects],
+        includeDescendants: true,
+        denyHardDelete: true,
       },
-      {
-        name: "Projects Read Token",
-        scope: {
-          permission: "read",
-          spaceIds: [DEFAULT_SPACE_IDS.projects],
-          includeDescendants: true,
-          denyHardDelete: true,
-        },
-      },
-    );
+    });
 
     const scopedListRes = await app.request("/api/v1/tasks", {
       headers: { Authorization: `Bearer ${tokenRes.rawToken}` },
@@ -182,8 +169,10 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       "END:VCALENDAR",
     ].join("\r\n");
 
-    const { app, ready } = createInkadeApp({
-      dbPath: ":memory:",
+    const {
+      instance: { app },
+    } = await createTestApp({
+      inMemory: true,
       localAutoAuth: true,
       calendarResolveDns: () => Promise.resolve(["93.184.216.34"]),
       calendarFetch: (_url, init) => {
@@ -204,7 +193,6 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
         );
       },
     });
-    await ready;
 
     const createSubRes = await app.request("/api/v1/calendar-subscriptions", {
       method: "POST",
@@ -263,8 +251,10 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
       "END:VCALENDAR",
     ].join("\r\n");
 
-    const { app, services, ready } = createInkadeApp({
-      dbPath: ":memory:",
+    const {
+      instance: { app, services },
+    } = await createTestApp({
+      inMemory: true,
       localAutoAuth: false,
       calendarResolveDns: () => Promise.resolve(["93.184.216.34"]),
       calendarFetch: () =>
@@ -275,22 +265,8 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
           }),
         ),
     });
-    await ready;
 
-    const ownerUserId = asUserId("usr_local_owner");
-    const adminPrincipal = {
-      kind: "user" as const,
-      userId: ownerUserId,
-      workspaceId: DEFAULT_WORKSPACE_ID,
-      scope: {
-        permission: "admin" as const,
-        spaceIds: "*" as const,
-        includeDescendants: true,
-        denyHardDelete: false,
-      },
-      actorType: "human" as const,
-      actorId: ownerUserId,
-    };
+    const adminPrincipal = makeOwnerPrincipal();
 
     const singleSpaceWriteToken = await services.token.createToken(adminPrincipal, {
       name: "Single Space Write Token",
@@ -424,67 +400,65 @@ describe("Phase 41 Cross-Engine Tasks & Read-Only ICS Calendar API", () => {
     ).toBe(200);
   });
 
-  test("P1-10: batchUpdateTasks rolls back outline node changes when markdown document hits 409 version conflict", async () => {
-    const { app, repos, ready } = createInkadeApp({ dbPath: ":memory:", localAutoAuth: true });
-    await ready;
+  test("P1-10: batchUpdateTasks rolls back outline node changes when markdown document hits 409 conflict", async () => {
+    const dbBundle = createSqliteDatabase(":memory:");
+    try {
+      const {
+        instance: { app, repos },
+      } = await createTestApp({ dbBundle, localAutoAuth: true });
 
-    const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "outline",
-      title: "Batch Atomic Outline",
-      contentMarkdown: "",
-      tags: [],
-      pinned: false,
-    });
-    const outlineNode = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
-      documentId: outlineDoc.id,
-      contentMarkdown: "Outline task in batch",
-      checked: false,
-    });
+      const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "outline",
+        title: "Batch Atomic Outline",
+        contentMarkdown: "",
+        tags: [],
+        pinned: false,
+      });
+      const outlineNode = await repos.outline.createOutlineNode(DEFAULT_WORKSPACE_ID, {
+        documentId: outlineDoc.id,
+        contentMarkdown: "Outline task in batch",
+        checked: false,
+      });
 
-    const mdDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
-      spaceId: DEFAULT_SPACE_IDS.research,
-      kind: "article",
-      title: "Batch Atomic Markdown",
-      contentMarkdown: "- [ ] Markdown task in batch\n",
-      tags: [],
-      pinned: false,
-    });
+      const mdDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Batch Atomic Markdown",
+        contentMarkdown: "- [ ] Markdown task in batch\n",
+        tags: [],
+        pinned: false,
+      });
 
-    const mdTasks = await repos.outline.listDocumentTasks(DEFAULT_WORKSPACE_ID, {
-      sourceEngine: "markdown",
-    });
-    const mdTask = mdTasks.find((t) => t.task.docId === mdDoc.id);
-    expect(mdTask).toBeDefined();
+      const mdTasks = await repos.outline.listDocumentTasks(DEFAULT_WORKSPACE_ID, {
+        sourceEngine: "markdown",
+      });
+      const mdTask = mdTasks.find((t) => t.task.docId === mdDoc.id);
+      expect(mdTask).toBeDefined();
 
-    // Simulate an in-flight concurrent version bump on mdDoc when TaskService reads mdDoc for patching
-    // so updateDocument throws a real VERSION_CONFLICT (409).
-    const originalGetDoc = repos.document.getDocumentById.bind(repos.document);
-    let getCallsForMdDoc = 0;
-    repos.document.getDocumentById = async (workspaceId, documentId) => {
-      const doc = await originalGetDoc(workspaceId, documentId);
-      if (doc && documentId === mdDoc.id) {
-        getCallsForMdDoc++;
-        // Call 1: scope verification at start of batchUpdateTasks; Call 2: read before patching markdown
-        if (getCallsForMdDoc === 2) {
-          return { ...doc, version: doc.version - 1 };
-        }
-      }
-      return doc;
-    };
+      // Update the underlying SQLite document row concurrently before task index refresh
+      // so TaskService.batchUpdateTasks hits a real 409 CONFLICT inside the SQLite transaction.
+      dbBundle.sqlite
+        .prepare("UPDATE documents SET content_markdown = ?, version = version + 1 WHERE id = ?")
+        .run("# Rewritten concurrently without the original checkbox line\n", mdDoc.id);
 
-    const batchRes = await app.request("/api/v1/tasks/batch-update", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        nodeIds: [outlineNode.id, mdTask!.task.id],
-        checked: true,
-      }),
-    });
-    expect(batchRes.status).toBe(409);
+      const batchRes = await app.request("/api/v1/tasks/batch-update", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          nodeIds: [outlineNode.id, mdTask!.task.id],
+          checked: true,
+        }),
+      });
+      expect(batchRes.status).toBe(409);
+      const conflictBody = (await batchRes.json()) as { error?: { code?: string } };
+      expect(conflictBody.error?.code).toBe("CONFLICT");
 
-    // Outline node change MUST have been completely rolled back!
-    const nodeAfter = await repos.outline.getOutlineNodeById(outlineDoc.id, outlineNode.id);
-    expect(nodeAfter?.checked).toBe(false);
+      // Outline node change MUST have been completely rolled back!
+      const nodeAfter = await repos.outline.getOutlineNodeById(outlineDoc.id, outlineNode.id);
+      expect(nodeAfter?.checked).toBe(false);
+    } finally {
+      dbBundle.sqlite.close();
+    }
   });
 });

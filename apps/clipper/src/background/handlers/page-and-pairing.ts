@@ -135,6 +135,10 @@ export function handleUiOpenDocMessage(
   void loadClipperSettings()
     .then((settings) => {
       const url = resolveWebAppDocUrl(settings, msg.documentId);
+      if (!url) {
+        sendResponse({ ok: false });
+        return;
+      }
       void ext?.tabs?.create?.({ url });
       sendResponse({ ok: true });
     })
@@ -181,9 +185,10 @@ export function handleCompletePairingMessage(
       }
 
       const cleanServer = normalizeServerUrl(msg.serverUrl ?? "");
-      const cleanWeb = normalizeServerUrl(msg.webAppUrl ?? "");
+      const rawWebAppUrl = (msg.webAppUrl ?? "").trim();
+      const cleanWeb = normalizeServerUrl(rawWebAppUrl);
       const cleanToken = (msg.token ?? "").trim();
-      if (!cleanServer || !cleanToken) {
+      if (!cleanServer || !cleanToken || (rawWebAppUrl.length > 0 && !cleanWeb)) {
         sendResponse({ ok: false, error: t("clipper.setupPromptTitle") });
         return;
       }

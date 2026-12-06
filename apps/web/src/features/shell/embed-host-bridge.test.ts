@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asThreadBindingId, asWorkspaceId, type AdeThreadBinding } from "@inkade/core";
 import {
   openBindingInHostOrTab,
@@ -28,14 +28,19 @@ function makeBinding(deepLink: string | null): AdeThreadBinding {
 }
 
 describe("embed-host-bridge deepLink safety guard", () => {
-  const originalWindow = (globalThis as Record<string, unknown>)["window"];
+  let originalWindowDescriptor: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+    registerEmbedHostBridge(null);
+  });
 
   afterEach(() => {
     registerEmbedHostBridge(null);
-    if (originalWindow === undefined) {
-      delete (globalThis as Record<string, unknown>)["window"];
+    if (originalWindowDescriptor) {
+      Object.defineProperty(globalThis, "window", originalWindowDescriptor);
     } else {
-      (globalThis as Record<string, unknown>)["window"] = originalWindow;
+      Reflect.deleteProperty(globalThis, "window");
     }
   });
 

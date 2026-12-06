@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import TaskList from "@tiptap/extension-task-list";
 import { Editor, type Extensions, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { JSDOM } from "jsdom";
+import { installEditorDomEnv } from "../../test-utils/dom-env.ts";
 import { InkadeCodeBlockExtension } from "./code-block.ts";
 import { ARTICLE_TYPOGRAPHY_EXTENSION } from "./create-extensions.ts";
 import { InkadeInlineMathExtension } from "./math.ts";
@@ -15,28 +15,12 @@ function getNodeAttr(node: JSONContent | undefined, key: string): unknown {
 }
 
 function withDomEditor(extensions: Extensions, run: (editor: Editor) => void): void {
-  const dom = new JSDOM("<!doctype html><body><div id='editor'></div></body>");
-  const prevGlobals = {
-    window: globalThis.window,
-    document: globalThis.document,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    HTMLElement: globalThis.HTMLElement,
-    DOMParser: globalThis.DOMParser,
-    MutationObserver: globalThis.MutationObserver,
-  };
-  Object.assign(globalThis, {
-    window: dom.window,
-    document: dom.window.document,
-    Node: dom.window.Node,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    DOMParser: dom.window.DOMParser,
-    MutationObserver: dom.window.MutationObserver,
+  const env = installEditorDomEnv({
+    html: "<!doctype html><body><div id='editor'></div></body>",
   });
 
   try {
-    const mount = dom.window.document.getElementById("editor");
+    const mount = env.document.getElementById("editor");
     const editor = new Editor({
       element: mount,
       extensions,
@@ -48,8 +32,7 @@ function withDomEditor(extensions: Extensions, run: (editor: Editor) => void): v
       editor.destroy();
     }
   } finally {
-    Object.assign(globalThis, prevGlobals);
-    dom.window.close();
+    env.cleanup();
   }
 }
 

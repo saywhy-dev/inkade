@@ -2,9 +2,11 @@ import { describe, expect, test } from "bun:test";
 import {
   buildHighlightContextFromText,
   clipperTemplateSchema,
+  createNormalizedTextIndex,
   matchClipperTrigger,
   matchHighlightAnchor,
   matchHighlightAnchorContextual,
+  matchHighlightAnchorContextualWithIndex,
   normalizeClipUrl,
   parseClipperTemplateFromDocumentTemplate,
   serializeClipperTemplateToDocumentTemplate,
@@ -171,5 +173,40 @@ describe("@inkade/core clipper contracts", () => {
     expect(doc.slice(editedStartAnchored!.start, editedStartAnchored!.end)).toContain(
       "across all devices now",
     );
+  });
+
+  test("normalizeClipUrl degrades safely on invalid URLs and supports keeping tracking params", () => {
+    expect(normalizeClipUrl("   ")).toBe("");
+    expect(normalizeClipUrl("  not a valid url://??  ")).toBe("not a valid url://??");
+    expect(
+      normalizeClipUrl("https://example.com/post?utm_source=x&id=1", {
+        stripTrackingParams: false,
+      }),
+    ).toBe("https://example.com/post?id=1&utm_source=x");
+  });
+
+  test("matchHighlightAnchorContextualWithIndex rejects ambiguous multi-candidate partial matches when strong context scores zero", () => {
+    const repeatedDoc = [
+      "Alpha chapter: persistent local storage guarantees durable offline sync across reloads.",
+      "Beta chapter: persistent local storage guarantees durable offline sync across reloads.",
+    ].join("\n\n");
+
+    const index = createNormalizedTextIndex(repeatedDoc);
+
+    // Strong mismatching context across 2 identical partial-match candidates must return null instead of guessing
+    const ambiguous = matchHighlightAnchorContextualWithIndex(index, {
+      quote: "persistent local storage guarantees durable offline sync in another era",
+      prefixContext: "Completely unrelated prefix###",
+      suffixContext: "###completely unrelated tail",
+    });
+    expect(ambiguous).toBeNull();
+
+    // Matching context against the same precomputed index resolves deterministically to Beta chapter
+    const resolved = matchHighlightAnchorContextualWithIndex(index, {
+      quote: "persistent local storage guarantees durable offline sync in another era",
+      prefixContext: "Beta chapter: ",
+    });
+    expect(resolved).not.toBeNull();
+    expect(resolved!.start).toBeGreaterThan(repeatedDoc.indexOf("Beta chapter:"));
   });
 });

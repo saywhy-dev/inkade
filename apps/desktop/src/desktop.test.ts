@@ -14,6 +14,22 @@ import {
   type TauriRuntimeBridge,
 } from "./bridge.ts";
 
+function createRecordingRuntime(
+  responses: Readonly<Record<string, unknown>> = {},
+): {
+  readonly invoked: Array<{ command: string; args?: Record<string, unknown> | undefined }>;
+  readonly runtime: TauriRuntimeBridge;
+} {
+  const invoked: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+  const runtime: TauriRuntimeBridge = {
+    invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+      invoked.push({ command, args });
+      return Promise.resolve((command in responses ? responses[command] : undefined) as T);
+    },
+  };
+  return { invoked, runtime };
+}
+
 describe("@inkade/desktop bridge", () => {
   test("parses inkade:// deep links across daily, doc, thread, capture, tasks, and settings", () => {
     expect(parseInkadeDeepLink("inkade://thread/bb/thr_123")).toEqual({
@@ -198,34 +214,58 @@ describe("@inkade/desktop bridge", () => {
     expect(invocations).toBe(0);
   });
 
-  test("validates and invokes Tauri v2 shortcut, tray, notification, and deep-link IPC commands", async () => {
-    const invoked: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
-    const mockRuntime: TauriRuntimeBridge = {
-      invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-        invoked.push({ command, args });
-        if (command === "toggle_quick_capture") {
-          return Promise.resolve(true as T);
-        }
-        return Promise.resolve(undefined as T);
-      },
-    };
+  test("registers the global quick-capture shortcut via IPC", async () => {
+    const { invoked, runtime } = createRecordingRuntime();
 
     const shortcut = await registerGlobalQuickCaptureShortcut(
       DEFAULT_QUICK_CAPTURE_SHORTCUT,
-      mockRuntime,
+      runtime,
     );
+
     expect(shortcut).toEqual({
       accelerator: "CommandOrControl+Shift+Space",
       action: "toggle-quick-capture",
       webviewWindow: "quick-capture",
     });
-    expect(() => createGlobalQuickCaptureShortcut("Space")).toThrow();
+    expect(invoked).toEqual([
+      {
+        command: "register_quick_capture_shortcut",
+        args: { accelerator: "CommandOrControl+Shift+Space" },
+      },
+    ]);
+  });
 
-    const visible = await toggleQuickCaptureWindow(true, mockRuntime);
+  test("toggles the quick-capture window via IPC", async () => {
+    const { invoked, runtime } = createRecordingRuntime({ toggle_quick_capture: true });
+
+    const visible = await toggleQuickCaptureWindow(true, runtime);
+
     expect(visible).toBe(true);
+    expect(invoked).toEqual([
+      {
+        command: "toggle_quick_capture",
+        args: { visible: true },
+      },
+    ]);
+  });
 
-    const tray = await syncTrayWaitingInputCount(2, mockRuntime);
+  test("syncs tray waiting-input badge count via IPC", async () => {
+    const { invoked, runtime } = createRecordingRuntime();
+
+    const tray = await syncTrayWaitingInputCount(2, runtime);
+
     expect(tray.hasAttention).toBe(true);
+    expect(tray.badgeText).toBe("2");
+    expect(invoked).toEqual([
+      {
+        command: "update_tray_attention",
+        args: { waitingCount: 2 },
+      },
+    ]);
+  });
+
+  test("dispatches desktop notifications via IPC", async () => {
+    const { invoked, runtime } = createRecordingRuntime();
 
     const notified = await dispatchDesktopNotification(
       {
@@ -233,26 +273,11 @@ describe("@inkade/desktop bridge", () => {
         body: "Thread thr_1 needs approval",
         deepLink: "inkade://thread/bb/thr_1",
       },
-      mockRuntime,
+      runtime,
     );
+
     expect(notified).toBe(true);
-
-    const route = await openDeepLinkInMainWindow("inkade://thread/bb/thr_1", mockRuntime);
-    expect(route?.webPath).toBe("/threads?ade=bb&threadId=thr_1");
-
     expect(invoked).toEqual([
-      {
-        command: "register_quick_capture_shortcut",
-        args: { accelerator: "CommandOrControl+Shift+Space" },
-      },
-      {
-        command: "toggle_quick_capture",
-        args: { visible: true },
-      },
-      {
-        command: "update_tray_attention",
-        args: { waitingCount: 2 },
-      },
       {
         command: "send_desktop_notification",
         args: {
@@ -261,6 +286,16 @@ describe("@inkade/desktop bridge", () => {
           deepLink: "inkade://thread/bb/thr_1",
         },
       },
+    ]);
+  });
+
+  test("opens a parsed deep link in the main window via IPC", async () => {
+    const { invoked, runtime } = createRecordingRuntime();
+
+    const route = await openDeepLinkInMainWindow("inkade://thread/bb/thr_1", runtime);
+
+    expect(route?.webPath).toBe("/threads?ade=bb&threadId=thr_1");
+    expect(invoked).toEqual([
       {
         command: "navigate_main_window",
         args: { path: "/threads?ade=bb&threadId=thr_1" },
@@ -303,56 +338,114 @@ describe("@inkade/desktop bridge", () => {
     });
   });
 
-  test("detects Tauri v2 runtime via narrowed globals without unsafe casts", async () => {
-    expect(detectTauriRuntime()).toBeNull();
-
+  test("detectTauriRuntime resolves __TAURI__.core (+event.listen) and falls back to __TAURI_INTERNALS__", async () => {
     const g = globalThis as Record<string, unknown>;
-    const prevTauri = g.__TAURI__;
-    const prevInternals = g.__TAURI_INTERNALS__;
+    const prevTauri = Object.getOwnPropertyDescriptor(globalThis, "__TAURI__");
+    const prevInternals = Object.getOwnPropertyDescriptor(globalThis, "__TAURI_INTERNALS__");
     try {
-      let lastCmd = "";
-      g.__TAURI__ = {
+      delete g["__TAURI__"];
+      delete g["__TAURI_INTERNALS__"];
+      expect(detectTauriRuntime()).toBeNull();
+
+      // Path 1: __TAURI_INTERNALS__ only
+      const internalCalls: Array<{ cmd: string; args?: Record<string, unknown> | undefined }> = [];
+      g["__TAURI_INTERNALS__"] = {
+        invoke: <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+          internalCalls.push({ cmd, args });
+          return Promise.resolve("from-internals" as T);
+        },
+      };
+      const internalsBridge = detectTauriRuntime();
+      expect(internalsBridge).not.toBeNull();
+      expect(typeof internalsBridge?.listen).toBe("undefined");
+      expect(await internalsBridge?.invoke("ping", { a: 1 })).toBe("from-internals");
+      expect(internalCalls).toEqual([{ cmd: "ping", args: { a: 1 } }]);
+
+      // Path 2: __TAURI__.core takes priority over __TAURI_INTERNALS__ and bridges __TAURI__.event.listen
+      const coreCalls: Array<{ cmd: string; args?: Record<string, unknown> | undefined }> = [];
+      const deliveredPayloads: unknown[] = [];
+      g["__TAURI__"] = {
         core: {
-          invoke: (cmd: string) => {
-            lastCmd = cmd;
-            return Promise.resolve("ok");
+          invoke: <T>(cmd: string, args?: Record<string, unknown>): Promise<T> => {
+            coreCalls.push({ cmd, args });
+            return Promise.resolve("from-core" as T);
           },
         },
         event: {
-          listen: (_ev: string, handler: (ev: { payload: unknown }) => void) => {
-            handler({ payload: { count: 2 } });
+          listen: (_event: string, cb: (ev: { readonly payload: unknown }) => void) => {
+            cb({ payload: { ok: true } });
             return Promise.resolve(() => {});
           },
         },
       };
-      const runtime = detectTauriRuntime();
-      expect(runtime).not.toBeNull();
-      expect(await runtime!.invoke("ping")).toBe("ok");
-      expect(lastCmd).toBe("ping");
-
-      let receivedPayload: unknown;
-      await runtime!.listen?.("tray", (payload) => {
-        receivedPayload = payload;
-      });
-      expect(receivedPayload).toEqual({ count: 2 });
-
-      delete g.__TAURI__;
-      g.__TAURI_INTERNALS__ = {
-        invoke: (cmd: string) => Promise.resolve(`internal:${cmd}`),
-      };
-      const fallbackRuntime = detectTauriRuntime();
-      expect(await fallbackRuntime!.invoke("hello")).toBe("internal:hello");
+      const coreBridge = detectTauriRuntime();
+      expect(coreBridge).not.toBeNull();
+      expect(await coreBridge?.invoke("pong", { b: 2 })).toBe("from-core");
+      expect(coreCalls).toEqual([{ cmd: "pong", args: { b: 2 } }]);
+      await coreBridge?.listen?.("inkade://deep-link", (payload) => deliveredPayloads.push(payload));
+      expect(deliveredPayloads).toEqual([{ ok: true }]);
     } finally {
-      if (prevTauri === undefined) {
-        delete g.__TAURI__;
-      } else {
-        g.__TAURI__ = prevTauri;
-      }
-      if (prevInternals === undefined) {
-        delete g.__TAURI_INTERNALS__;
-      } else {
-        g.__TAURI_INTERNALS__ = prevInternals;
+      if (prevTauri) Object.defineProperty(globalThis, "__TAURI__", prevTauri);
+      else delete g["__TAURI__"];
+      if (prevInternals) Object.defineProperty(globalThis, "__TAURI_INTERNALS__", prevInternals);
+      else delete g["__TAURI_INTERNALS__"];
+    }
+  });
+
+  test("dispatchDesktopNotification falls back to Web Notification API only when permission is granted", async () => {
+    const prevNotification = Object.getOwnPropertyDescriptor(globalThis, "Notification");
+    const constructed: Array<{ title: string; body?: string | undefined }> = [];
+    class FakeNotification {
+      static permission: NotificationPermission = "denied";
+      constructor(title: string, options?: NotificationOptions) {
+        constructed.push({ title, body: options?.body });
       }
     }
+    Object.defineProperty(globalThis, "Notification", {
+      value: FakeNotification,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      expect(await dispatchDesktopNotification({ title: "Muted", body: "Nope" }, null)).toBe(false);
+      expect(constructed).toHaveLength(0);
+
+      FakeNotification.permission = "granted";
+      expect(await dispatchDesktopNotification({ title: "Ping", body: "Ready" }, null)).toBe(true);
+      expect(constructed).toEqual([{ title: "Ping", body: "Ready" }]);
+    } finally {
+      if (prevNotification) Object.defineProperty(globalThis, "Notification", prevNotification);
+      else delete (globalThis as Record<string, unknown>)["Notification"];
+    }
+  });
+
+  test("parses and formats inkade://inbox and plural inkade://docs deep links", () => {
+    expect(
+      parseInkadeDeepLink(
+        "inkade://inbox?title=Note&text=Body&url=https%3A%2F%2Fexample.com&spaceId=spc_ignored",
+      ),
+    ).toEqual({
+      kind: "inbox",
+      title: "Note",
+      text: "Body",
+      url: "https://example.com",
+      webPath: "/inbox?title=Note&text=Body&url=https%3A%2F%2Fexample.com",
+    });
+    expect(parseInkadeDeepLink("inkade://inbox")).toEqual({
+      kind: "inbox",
+      webPath: "/inbox",
+    });
+    expect(parseInkadeDeepLink("inkade://docs/doc_plural_1")).toEqual({
+      kind: "document",
+      documentId: "doc_plural_1",
+      webPath: "/docs/doc_plural_1",
+    });
+    expect(parseInkadeDeepLink("inkade://docs")).toBeNull();
+    expect(formatInkadeDeepLink({ kind: "inbox", title: "Hi", url: "https://a.test" })).toBe(
+      "inkade://inbox?title=Hi&url=https%3A%2F%2Fa.test",
+    );
+    expect(formatInkadeDeepLink({ kind: "document", documentId: "doc_plural_1" })).toBe(
+      "inkade://doc/doc_plural_1",
+    );
   });
 });

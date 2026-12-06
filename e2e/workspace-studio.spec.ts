@@ -7,6 +7,7 @@ import {
   test,
   uniqueSuffix,
 } from "./fixtures.ts";
+import { expectZeroHorizontalOverflow, waitForTwoFrames } from "./helpers/ui.ts";
 
 test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
   test("1. Shell Architecture (Inset vs Flush), 4-Tier Surface Themes, Reader Typography & Geometric Topbar Alignment", async ({
@@ -150,16 +151,8 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
       for (const route of ["/daily", "/library", `/docs/${docId}`]) {
         await page.goto(route);
         await expect(page.locator("h1").first()).toBeVisible();
-        await page.evaluate(
-          () =>
-            new Promise<void>((resolve) =>
-              requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-            ),
-        );
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - window.innerWidth,
-        );
-        expect(overflow, `Overflow on ${route} at ${vp.name}`).toBeLessThanOrEqual(1);
+        await waitForTwoFrames(page);
+        await expectZeroHorizontalOverflow(page, `${route} at ${vp.name}`);
       }
     }
   });
@@ -776,12 +769,24 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
       pm.locator(`span[data-type="inkade-wikilink"][data-target="${quickLinkTitle}"]`),
     ).toBeVisible();
 
-    // Save explicitly via Save button or Cmd+S, then click the inline wikilink directly to navigate
-    const saveBtn = page.getByRole("button", { name: "保存", exact: true });
-    if (await saveBtn.isVisible()) {
-      await saveBtn.click();
-      await expect(page.getByText("已保存").first()).toBeVisible();
-    }
+    // Persist the inline wikilink edit unconditionally via Mod+S and verify server persistence before navigating
+    const savePatchPromise = page.waitForResponse(
+      (res) =>
+        res.url().includes(`/api/v1/documents/${mainDocId}`) &&
+        res.request().method() === "PATCH",
+    );
+    await page.keyboard.press(`${MOD_KEY}+s`);
+    const savePatchRes = await savePatchPromise;
+    expect(savePatchRes.status()).toBe(200);
+    await expect(page.getByText(/已(?:自动)?保存/).first()).toBeVisible();
+
+    const savedMainDoc = await apiJson<{ document: { contentMarkdown: string } }>(
+      request,
+      "GET",
+      `/api/v1/documents/${mainDocId}`,
+    );
+    expect(savedMainDoc.status).toBe(200);
+    expect(savedMainDoc.body.document.contentMarkdown).toContain(`[[${quickLinkTitle}]]`);
 
     const renderedLink = page.locator(".inkade-prose button", { hasText: quickLinkTitle }).first();
     await expect(renderedLink).toBeVisible();

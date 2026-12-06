@@ -1,9 +1,10 @@
-import { apiJson, expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import { selectTextRange } from "./helpers/ui.ts";
 
 test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () => {
   test("Chinese 1/2/3+ char FTS5 search, super filters, wikilink hover/click, highlights, graph, and share page", async ({
     page,
-    request,
+    seeder,
     browser,
   }) => {
     const suffix = uniqueSuffix("slg");
@@ -12,45 +13,29 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
     const highlightQuote = `用于持久高亮和页边批注验证的核心段落-${suffix}`;
     const marginaliaNote = `E2E页边批注内容-${suffix}`;
 
-    const targetRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: targetTitle,
-          contentMarkdown: `# ${targetTitle}\n\n这里记录了图谱节点的目标正文摘要。`,
-          tags: ["graph", "spec"],
-        },
-      },
-    );
-    expect(targetRes.status).toBe(201);
-    const targetDocId = targetRes.body.document.id;
+    const targetDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: targetTitle,
+      contentMarkdown: `# ${targetTitle}\n\n这里记录了图谱节点的目标正文摘要。`,
+      tags: ["graph", "spec"],
+    });
+    const targetDocId = targetDoc.id;
 
-    const sourceRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: sourceTitle,
-          contentMarkdown: [
-            `# ${sourceTitle}`,
-            "",
-            `龙猫系统在增量索引与 [[${targetTitle}]] 之间保持毫秒级一致性。`,
-            "",
-            highlightQuote,
-          ].join("\n"),
-          tags: ["research", "graph"],
-        },
-      },
-    );
-    expect(sourceRes.status).toBe(201);
-    const sourceDocId = sourceRes.body.document.id;
+    const sourceDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: sourceTitle,
+      contentMarkdown: [
+        `# ${sourceTitle}`,
+        "",
+        `龙猫系统在增量索引与 [[${targetTitle}]] 之间保持毫秒级一致性。`,
+        "",
+        highlightQuote,
+      ].join("\n"),
+      tags: ["research", "graph"],
+    });
+    const sourceDocId = sourceDoc.id;
 
     await page.goto("/daily");
     await expect(page.getByRole("button", { name: /搜索或运行命令/ })).toBeVisible();
@@ -109,25 +94,7 @@ test.describe("Search, Wikilinks, Highlights, Local Graph & Public Share", () =>
       await inspectorClose.click();
     }
 
-    await page.locator(".inkade-prose").evaluate((container, quoteText) => {
-      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
-      let node: Node | null;
-      while ((node = walker.nextNode())) {
-        const text = node.textContent ?? "";
-        const idx = text.indexOf(quoteText);
-        if (idx >= 0) {
-          const range = document.createRange();
-          range.setStart(node, idx);
-          range.setEnd(node, idx + quoteText.length);
-          const sel = window.getSelection();
-          sel?.removeAllRanges();
-          sel?.addRange(range);
-          container.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-          return;
-        }
-      }
-      throw new Error("Could not locate highlight quote text node");
-    }, highlightQuote);
+    await selectTextRange(page.locator(".inkade-prose"), highlightQuote);
 
     await page.getByRole("button", { name: "添加批注" }).click();
     await page.getByPlaceholder("写下边注思考（支持 Markdown）…").fill(marginaliaNote);

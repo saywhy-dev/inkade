@@ -1,5 +1,4 @@
 import {
-  apiJson,
   expect,
   MOD_KEY,
   test,
@@ -102,33 +101,27 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
 
   test("3. Inbox Snooze (H / Snoozed Tab / Wake), Mark Unread (U), and Clear Read (Shift+Backspace)", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v41-inb");
     const clipOneTitle = `暂缓测试一-${suffix}`;
     const clipTwoTitle = `已读清理二-${suffix}`;
 
-    const c1 = await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_inbox",
-        kind: "clip",
-        title: clipOneTitle,
-        contentMarkdown: `# ${clipOneTitle}\n\n测试暂缓与未读状态。`,
-        sourceUrl: "https://example.org/snooze-one",
-      },
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: clipOneTitle,
+      contentMarkdown: `# ${clipOneTitle}\n\n测试暂缓与未读状态。`,
+      sourceUrl: "https://example.org/snooze-one",
     });
-    expect(c1.status).toBe(201);
 
-    const c2 = await apiJson(request, "POST", "/api/v1/documents", {
-      data: {
-        spaceId: "spc_inbox",
-        kind: "clip",
-        title: clipTwoTitle,
-        contentMarkdown: `# ${clipTwoTitle}\n\n测试已读批量清空。`,
-        sourceUrl: "https://example.org/clear-two",
-      },
+    await seeder.createDocument({
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: clipTwoTitle,
+      contentMarkdown: `# ${clipTwoTitle}\n\n测试已读批量清空。`,
+      sourceUrl: "https://example.org/clear-two",
     });
-    expect(c2.status).toBe(201);
 
     await page.setViewportSize({ width: 1280, height: 840 });
     await page.goto("/inbox?tab=clips");
@@ -166,28 +159,20 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
 
   test("4. Library Multi-Select Bulk Bar & Display Options (Shift+V), plus Daily Focus Schedule & Serendipity Review", async ({
     page,
-    request,
+    seeder,
   }) => {
     const suffix = uniqueSuffix("v41-lib");
     const noteTitle = `知识沉淀卡片-${suffix}`;
     const todoText = `时段调度验证-${suffix}`;
 
-    const docRes = await apiJson<{ document: { id: string } }>(
-      request,
-      "POST",
-      "/api/v1/documents",
-      {
-        data: {
-          spaceId: "spc_research",
-          kind: "article",
-          title: noteTitle,
-          contentMarkdown: `# ${noteTitle}\n\n这是一段用于验证 Library 视图配置、多选批量栏以及 Daily 每日漫游卡片引用功能的充足正文文本内容。`,
-          tags: ["v41"],
-          pinned: true,
-        },
-      },
-    );
-    expect(docRes.status).toBe(201);
+    await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: noteTitle,
+      contentMarkdown: `# ${noteTitle}\n\n这是一段用于验证 Library 视图配置、多选批量栏以及 Daily 每日漫游卡片引用功能的充足正文文本内容。`,
+      tags: ["v41"],
+      pinned: true,
+    });
 
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/library");
@@ -253,13 +238,12 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     ).toBeVisible();
     await expect(reloadedRail.getByText(`Σ ${beforeMinutes + 30}m`)).toBeVisible();
 
-    // Daily Serendipity card visible & Quote to Today works
+    // Daily Serendipity card visible & Quote to Today works unconditionally (pinned doc guaranteed present)
     const serendipityCard = reloadedRail.getByTestId("daily-serendipity-card");
     await expect(serendipityCard).toBeVisible();
     const quoteBtn = serendipityCard.getByRole("button", { name: "引用至今日" }).first();
-    if ((await quoteBtn.count()) > 0) {
-      await quoteBtn.click();
-      await expect(page.getByText(/已引用 \[\[.*\]\] 至今日大纲/)).toBeVisible();
-    }
+    await expect(quoteBtn).toBeVisible();
+    await quoteBtn.click();
+    await expect(page.getByText(/已引用 \[\[.*\]\] 至今日大纲/)).toBeVisible();
   });
 });

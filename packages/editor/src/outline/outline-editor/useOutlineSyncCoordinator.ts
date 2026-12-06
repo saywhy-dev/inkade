@@ -41,13 +41,14 @@ export interface UseOutlineSyncCoordinatorOptions {
   readonly syncFragmentName: string;
   readonly onCommitFocusRootId?: ((nextId: OutlineNodeId | null, notifyParent: boolean) => void) | undefined;
   readonly isComposingIme?: boolean | undefined;
+  readonly syncDebounceMs?: number | undefined;
 }
 
 export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOptions) {
   const {
     viewRef, editorHostRef, metaSlotsMapRef, lastSyncedNodesRef, flightSyncRef, isApplyingExternalRef,
     latestRef, nodes, bindings, rolloverDocDatesById, focusRootId, highlightedNodeId,
-    collaborativeDoc, syncFragmentName, onCommitFocusRootId, isComposingIme = false,
+    collaborativeDoc, syncFragmentName, onCommitFocusRootId, isComposingIme = false, syncDebounceMs,
   } = options;
   const scopeEpochRef = useRef<number>(0);
   const docScopeRootRef = useRef<OutlineNodeId | null>(focusRootId);
@@ -80,6 +81,7 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
       sseUpdateSeqRef,
       tempToServerIdRef,
       syncMetaSlotsState,
+      syncDebounceMs,
     });
 
   const nodeActions = useOutlineNodeActions({
@@ -322,8 +324,12 @@ export function useOutlineSyncCoordinator(options: UseOutlineSyncCoordinatorOpti
       return;
     }
     if (lastScrolledHighlightRef.current === targetId || !editorHostRef.current) return;
+    const escapedId =
+      typeof CSS !== "undefined" && typeof CSS.escape === "function"
+        ? CSS.escape(targetId)
+        : targetId.replace(/["\\]/g, "\\$&");
     const el = editorHostRef.current.querySelector(
-      `[data-outline-item][data-node-id="${CSS.escape(targetId)}"]`,
+      `[data-outline-item][data-node-id="${escapedId}"]`,
     );
     if (el instanceof HTMLElement) {
       lastScrolledHighlightRef.current = targetId;

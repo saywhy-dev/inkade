@@ -16,10 +16,12 @@ import {
   isValidDailyDate,
   markdownToPlainText,
   parseDocumentOnce,
+  parseDocumentOnceCached,
   parseInkadePendingPayload,
   patchMarkdownSection,
   replacePendingBlock,
   resolveDocumentDisplayTitle,
+  rewriteWikilinksTitle,
   savedViewFilterSchema,
   slugifyTitle,
   splitMarkdownIntoSlides,
@@ -504,5 +506,99 @@ describe("markdown AST utilities", () => {
     expect(isTaskSavedView({ filter: taskFilterParsed })).toBe(true);
     expect(isDocumentSavedView({ filter: taskFilterParsed })).toBe(false);
     expect(isDocumentSavedView({ filter: {} })).toBe(true);
+  });
+
+  test("handles duplicate heading slugs, empty headingPath errors, missing-parent creation, wikilink rewrites, slide edge cases, and LRU cache eviction", () => {
+    const dupDoc = [
+      "# Overview",
+      "",
+      "## Notes",
+      "",
+      "First notes body.",
+      "",
+      "## Notes",
+      "",
+      "Second notes body.",
+    ].join("\n");
+
+    const toc = extractToc(dupDoc);
+    expect(toc.map((entry) => entry.slug)).toEqual(["overview", "notes", "notes-1"]);
+
+    // Target second duplicate heading explicitly via its GithubSlugger suffix slug
+    const patchedSecond = patchMarkdownSection(dupDoc, "notes-1", "replace", "Updated second.");
+    expect(patchedSecond).toContain("## Notes\n\nFirst notes body.");
+    expect(patchedSecond).toContain("## Notes\n\nUpdated second.");
+
+    // Empty headingPath must throw VALIDATION_ERROR
+    try {
+      patchMarkdownSection(dupDoc, "  >  ", "replace", "nope");
+      expect.unreachable("Expected empty headingPath to throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(InkadeError);
+      expect((err as InkadeError).code).toBe("VALIDATION_ERROR");
+    }
+
+    // createIfMissing when parent heading does not exist falls back to appending at depth = segments.length
+    const missingParent = patchMarkdownSection(
+      dupDoc,
+      ["Unknown Parent", "Child Section"],
+      "replace",
+      "Created leaf body.",
+      { createIfMissing: true },
+    );
+    expect(missingParent).toContain("## Child Section\n\nCreated leaf body.");
+
+    // rewriteWikilinksTitle preserves #anchor and |alias while ignoring code blocks
+    const linkDoc = [
+      "See [[Old Spec#Design|Spec Doc]] and [[old-spec#API]] and `[[Old Spec]]`.",
+      "",
+      "```md",
+      "[[Old Spec|Inside Fence]]",
+      "```",
+    ].join("\n");
+    const rewritten = rewriteWikilinksTitle(linkDoc, "Old Spec", "old-spec", "New Spec");
+    expect(rewritten.changed).toBe(true);
+    expect(rewritten.markdown).toContain("[[New Spec#Design|Spec Doc]]");
+    expect(rewritten.markdown).toContain("[[New Spec#API]]");
+    expect(rewritten.markdown).toContain("`[[Old Spec]]`");
+    expect(rewritten.markdown).toContain("[[Old Spec|Inside Fence]]");
+
+    // formatDocumentWikilinkTarget escapes `|` and `]]` safely
+    expect(
+      formatDocumentWikilinkTarget({
+        title: "Plan A | B ]]",
+        slug: "plan-a-b",
+      }),
+    ).toBe("[[plan-a-b|Plan A | B ] ]]]");
+
+    // splitMarkdownIntoSlides handles empty body + title, malformed YAML, and multiple notes in one HTML block
+    expect(splitMarkdownIntoSlides("", "Empty Deck Title").slides).toEqual([
+      {
+        index: 0,
+        title: "Empty Deck Title",
+        markdown: "# Empty Deck Title",
+        speakerNotes: "",
+      },
+    ]);
+    const badYamlSlides = splitMarkdownIntoSlides(
+      "---\ntitle: [unclosed\n---\n\nSlide body\n\n<!-- notes: First note --><!-- notes: Second note -->",
+      "Fallback Deck",
+    );
+    expect(badYamlSlides.slides).toHaveLength(1);
+    expect(badYamlSlides.slides[0]?.title).toBe("Fallback Deck");
+    expect(badYamlSlides.slides[0]?.speakerNotes).toBe("First note\n\nSecond note");
+    expect(badYamlSlides.slides[0]?.markdown).not.toContain("First note");
+
+    // parseDocumentOnceCached evicts oldest entry beyond 4-entry LRU bound without cross-talk
+    const docs = ["# Doc 1", "# Doc 2", "# Doc 3", "# Doc 4", "# Doc 5"];
+    const firstParsed = parseDocumentOnceCached(docs[0]!);
+    expect(parseDocumentOnceCached(docs[0]!)).toBe(firstParsed);
+    for (const d of docs.slice(1)) {
+      const res = parseDocumentOnceCached(d);
+      expect(res.sections[0]?.text).toBe(d.slice(2));
+    }
+    const reparsedFirst = parseDocumentOnceCached(docs[0]!);
+    expect(reparsedFirst).not.toBe(firstParsed);
+    expect(reparsedFirst.sections[0]?.text).toBe("Doc 1");
   });
 });

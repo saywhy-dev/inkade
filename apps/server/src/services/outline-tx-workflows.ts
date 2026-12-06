@@ -120,7 +120,12 @@ export async function syncMirrorClusterForNode(
         { spaceId: siblingDoc.spaceId, kind: siblingDoc.kind, tags: siblingDoc.tags },
         allSpaces,
       );
-      if (!perm.allowed) continue;
+      if (!perm.allowed) {
+        throw new InkadeError(
+          "FORBIDDEN",
+          perm.reason ?? "Write permission is required on mirrored sibling document",
+        );
+      }
     }
 
     const synced = await repos.outlineRepo.updateOutlineNode(

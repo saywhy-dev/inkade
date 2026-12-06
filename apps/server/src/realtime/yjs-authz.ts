@@ -46,6 +46,7 @@ export interface YjsAuthzDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly principalDeps: PrincipalResolverDeps;
   readonly syncTicketTtlMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
   readonly logger?: ServerLogger | undefined;
   readonly isAllowedOrigin?: ((origin: string, req: Request) => boolean) | undefined;
   readonly onUpgradeAudit?: ((event: YjsUpgradeAuditEvent) => void | Promise<void>) | undefined;
@@ -72,6 +73,7 @@ export class YjsAuthzService {
       ttlMs: deps.syncTicketTtlMs ?? DEFAULT_SYNC_TICKET_TTL_MS,
       maxEntries: DEFAULT_MAX_SYNC_TICKETS,
       pruneThrottleMs: 60_000,
+      now: deps.now,
     });
   }
 

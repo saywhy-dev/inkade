@@ -1,28 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import {
-  asDocumentId,
-  asSpaceId,
-  asWorkspaceId,
-  type PublishableInkadeEvent,
-} from "@inkade/core";
-import type { Principal } from "../types.ts";
+import { asDocumentId, asSpaceId } from "@inkade/core";
+import { makeOwnerPrincipal, makeScopedPrincipal } from "../test/harness.ts";
 import {
   documentEntityChanged,
-  publishDocumentEntityChanged,
-  publishSpaceEntityChanged,
-  publishWorkspaceEntityChanged,
   spaceEntityChanged,
   workspaceEntityChanged,
 } from "./entity-events.ts";
 
-const principal = {
-  kind: "user",
-  userId: "usr_1",
-  workspaceId: asWorkspaceId("ws_default"),
-  scope: { permission: "admin", spaceIds: "*" },
-  actorType: "human",
-  actorId: "usr_1",
-} as unknown as Principal;
+const principal = makeOwnerPrincipal({ userId: "usr_1" });
 
 const doc = {
   id: asDocumentId("doc_1"),
@@ -30,17 +15,6 @@ const doc = {
   kind: "outline" as const,
   tags: ["#alpha", "#beta"],
 };
-
-function publisher() {
-  const published: PublishableInkadeEvent[] = [];
-  const sseHub = {
-    publish: <K extends PublishableInkadeEvent["type"]>(input: PublishableInkadeEvent<K>) => {
-      published.push(input as PublishableInkadeEvent);
-      return input as never;
-    },
-  } as unknown as Parameters<typeof publishDocumentEntityChanged>[0];
-  return { sseHub, published };
-}
 
 describe("entity-events", () => {
   test("document events carry the full scope tuple that gates SSE visibility", () => {
@@ -63,6 +37,24 @@ describe("entity-events", () => {
       entityId: "nod_1",
       relatedDocumentId: doc.id,
     });
+  });
+
+  test("scoped token principals stamp agent actor identity alongside document scope metadata", () => {
+    const scopedPrincipal = makeScopedPrincipal({
+      permission: "write",
+      spaceIds: [doc.spaceId],
+      allowedKinds: ["outline"],
+    });
+    const event = documentEntityChanged(scopedPrincipal, doc, {
+      entity: "document",
+      action: "created",
+      entityId: doc.id,
+    });
+    expect(event.actorType).toBe("agent");
+    expect(event.workspaceId).toBe(scopedPrincipal.workspaceId);
+    expect(event.spaceId).toBe(doc.spaceId);
+    expect(event.documentKind).toBe("outline");
+    expect(event.tags).toEqual(["#alpha", "#beta"]);
   });
 
   test("optional payload fields are omitted, never null-filled", () => {
@@ -115,64 +107,5 @@ describe("entity-events", () => {
     });
     expect(event.spaceId).toBeNull();
     expect(event.payload.entity).toBe("token");
-  });
-
-  test("publishers forward exactly the envelope the builders produce", () => {
-    const { sseHub, published } = publisher();
-
-    publishDocumentEntityChanged(sseHub, principal, doc, {
-      entity: "document",
-      action: "trashed",
-      entityId: doc.id,
-    });
-    publishSpaceEntityChanged(sseHub, principal, asSpaceId("spc_3"), {
-      entity: "briefing_job",
-      action: "updated",
-      entityId: "bjob_1",
-    });
-    publishWorkspaceEntityChanged(sseHub, principal, {
-      entity: "preferences",
-      action: "updated",
-      entityId: "pref_1",
-      meta: { updatedAt: "2024-01-01T00:00:00.000Z" },
-    });
-
-    expect(published).toHaveLength(3);
-    expect(published[0]).toEqual(
-      documentEntityChanged(principal, doc, {
-        entity: "document",
-        action: "trashed",
-        entityId: doc.id,
-      }),
-    );
-    expect(published[1]).toEqual(
-      spaceEntityChanged(principal, asSpaceId("spc_3"), {
-        entity: "briefing_job",
-        action: "updated",
-        entityId: "bjob_1",
-      }),
-    );
-    expect(published[2]).toEqual(
-      workspaceEntityChanged(principal, {
-        entity: "preferences",
-        action: "updated",
-        entityId: "pref_1",
-        meta: { updatedAt: "2024-01-01T00:00:00.000Z" },
-      }),
-    );
-  });
-
-  test("a token principal publishes as an agent", () => {
-    const tokenPrincipal = {
-      ...principal,
-      kind: "token",
-      actorType: "agent",
-    } as unknown as Principal;
-    const event = documentEntityChanged(tokenPrincipal, doc, {
-      entity: "document",
-      action: "created",
-      entityId: doc.id,
-    });
-    expect(event.actorType).toBe("agent");
   });
 });

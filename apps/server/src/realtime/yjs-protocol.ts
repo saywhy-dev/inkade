@@ -97,6 +97,34 @@ export function encodeYjsErrorJson(code: string, message: string): string {
   return JSON.stringify({ type: "error", code, message } satisfies YjsWsJsonMessage);
 }
 
+export function encodeYjsErrorBinary(code: string, message: string): Uint8Array {
+  return encodeYjsSyncMessage(
+    YJS_MSG_ERROR,
+    new TextEncoder().encode(encodeYjsErrorJson(code, message)),
+  );
+}
+
+const STRICT_BASE64_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function decodeStrictBase64(
+  value: unknown,
+  options?: { readonly allowEmpty?: boolean },
+): Uint8Array | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.replace(/\s+/g, "");
+  if (normalized.length === 0) {
+    return options?.allowEmpty ? new Uint8Array(0) : null;
+  }
+  if (normalized.length % 4 !== 0 || !STRICT_BASE64_REGEX.test(normalized)) {
+    return null;
+  }
+  const bytes = new Uint8Array(Buffer.from(normalized, "base64"));
+  if (bytes.length === 0 && !options?.allowEmpty) {
+    return null;
+  }
+  return bytes;
+}
+
 export function encodeYjsJsonUpdate(type: "sync-step-2" | "update", bytes: Uint8Array): string {
   return JSON.stringify({
     type,
@@ -176,46 +204,91 @@ export async function dispatchYjsPeerMessage(
     const parsed = parsedResult.data;
     if (parsed.type === "sync-step-1") {
       if (!(await target.ensureCanRead())) return;
-      const sv = parsed.stateVectorBase64
-        ? new Uint8Array(Buffer.from(parsed.stateVectorBase64, "base64"))
-        : undefined;
-      target.sendText(encodeYjsJsonUpdate("sync-step-2", Y.encodeStateAsUpdate(target.ydoc, sv)));
+      let sv: Uint8Array | undefined;
+      if (parsed.stateVectorBase64 !== undefined) {
+        const decodedSv = decodeStrictBase64(parsed.stateVectorBase64, { allowEmpty: true });
+        if (decodedSv === null) {
+          target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed base64 state vector"));
+          return;
+        }
+        sv = decodedSv.length > 0 ? decodedSv : undefined;
+      }
+      try {
+        target.sendText(encodeYjsJsonUpdate("sync-step-2", Y.encodeStateAsUpdate(target.ydoc, sv)));
+      } catch {
+        target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed Yjs state vector"));
+      }
       return;
     }
     if (parsed.type === "update" || parsed.type === "sync-step-2") {
       if (!(await target.ensureCanWrite())) return;
-      Y.applyUpdate(target.ydoc, new Uint8Array(Buffer.from(parsed.updateBase64, "base64")), target.peerId);
+      const decodedUpdate = decodeStrictBase64(parsed.updateBase64);
+      if (!decodedUpdate) {
+        target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed base64 Yjs update"));
+        return;
+      }
+      try {
+        Y.applyUpdate(target.ydoc, decodedUpdate, target.peerId);
+      } catch {
+        target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed Yjs update payload"));
+        return;
+      }
       await target.awaitBroadcast();
+      return;
     }
+    target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Unsupported JSON sync message type"));
     return;
   }
 
   const bytes = rawMessage instanceof Uint8Array ? rawMessage : new Uint8Array(rawMessage);
   const decoded = decodeYjsSyncMessage(bytes);
   if (!decoded) {
-    target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed binary Yjs frame"));
+    target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Malformed binary Yjs frame"));
     return;
   }
   if (decoded.msgType === YJS_MSG_AWARENESS) {
     if (!(await target.ensureCanRead())) return;
-    applyAwarenessUpdate(target.awareness, decoded.payload, target.peerId);
+    try {
+      applyAwarenessUpdate(target.awareness, decoded.payload, target.peerId);
+    } catch {
+      target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Malformed Yjs awareness payload"));
+      return;
+    }
     await target.awaitBroadcast();
     return;
   }
   if (decoded.msgType === YJS_MSG_SYNC_STEP_1) {
     if (!(await target.ensureCanRead())) return;
-  } else if (decoded.msgType === YJS_MSG_SYNC_STEP_2 || decoded.msgType === YJS_MSG_UPDATE) {
-    if (!(await target.ensureCanWrite())) return;
-  } else {
+    const replyEncoder = encoding.createEncoder();
+    try {
+      readSyncMessage(
+        decoding.createDecoder(bytes),
+        replyEncoder,
+        target.ydoc,
+        target.peerId,
+        (err) => {
+          throw err;
+        },
+      );
+    } catch {
+      target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Malformed binary Yjs sync payload"));
+      return;
+    }
+    if (encoding.length(replyEncoder) > 0) {
+      target.sendBinary(encoding.toUint8Array(replyEncoder));
+    }
     return;
   }
-
-  const replyEncoder = encoding.createEncoder();
-  readSyncMessage(decoding.createDecoder(bytes), replyEncoder, target.ydoc, target.peerId);
-  if (encoding.length(replyEncoder) > 0) {
-    target.sendBinary(encoding.toUint8Array(replyEncoder));
-  }
   if (decoded.msgType === YJS_MSG_SYNC_STEP_2 || decoded.msgType === YJS_MSG_UPDATE) {
+    if (!(await target.ensureCanWrite())) return;
+    try {
+      Y.applyUpdate(target.ydoc, decoded.payload, target.peerId);
+    } catch {
+      target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Malformed binary Yjs sync payload"));
+      return;
+    }
     await target.awaitBroadcast();
+    return;
   }
+  target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Unsupported binary Yjs message type"));
 }

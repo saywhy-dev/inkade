@@ -1,20 +1,21 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import {
-  asUserId,
-  INKADE_EMBED_PROTOCOL,
-  type InkadeEvent,
-  type TokenScope,
-} from "@inkade/core";
-import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
-import { createInkadeClient, InkadeApiError, subscribeInkadeEvents } from "@inkade/sdk";
+import { INKADE_EMBED_PROTOCOL } from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
 import {
   DEFAULT_VIEWER_CONTEXT_TTL_MS,
   ViewerContextStore,
 } from "./services/viewer-context-store.ts";
-import type { Principal } from "./types.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  connectMcpClient,
+  expectInkadeError,
+  makeOwnerPrincipal,
+  makeScopedPrincipal,
+  readMcpToolText,
+  startTestServer,
+  subscribeSseUntil,
+} from "./test/harness.ts";
 
 const startPhase49Server = (opts?: { readonly localAutoAuth?: boolean }) =>
   startTestServer({
@@ -23,39 +24,6 @@ const startPhase49Server = (opts?: { readonly localAutoAuth?: boolean }) =>
   });
 
 afterEach(cleanupAllTestServers);
-
-function makeOwnerPrincipal(): Principal {
-  return {
-    kind: "user",
-    userId: asUserId("usr_local_owner"),
-    workspaceId: DEFAULT_WORKSPACE_ID,
-    scope: {
-      permission: "admin",
-      spaceIds: "*",
-      includeDescendants: true,
-      denyHardDelete: false,
-    },
-    actorType: "human",
-    actorId: asUserId("usr_local_owner"),
-  };
-}
-
-function makeScopedPrincipal(tokenName: string, scope: TokenScope): Principal {
-  return {
-    kind: "token",
-    tokenId: `tok_${tokenName}` as never,
-    tokenName,
-    workspaceId: DEFAULT_WORKSPACE_ID,
-    scope,
-    actorType: "agent",
-    actorId: `tok_${tokenName}` as never,
-  };
-}
-
-function readToolText(result: Awaited<ReturnType<Client["callTool"]>>): string {
-  const content = result.content as Array<{ type: string; text?: string }>;
-  return content.find((c) => c.type === "text")?.text ?? "";
-}
 
 describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 relay", () => {
   test("manages highlight comment threads, Send to Agent wake routing, collaborator downgrade, resolve/reopen, and MCP tools", async () => {
@@ -146,27 +114,18 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
         denyHardDelete: true,
       },
     });
-    const observedEvents: InkadeEvent[] = [];
-    const sub = subscribeInkadeEvents(
-      { baseUrl },
-      { onEvent: (evt) => observedEvents.push(evt) },
-    );
-
-    const mcpClient = new Client({ name: "phase49-mcp", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: {
-        headers: { authorization: `Bearer ${agentToken.rawToken}` },
-      },
+    const sse = await subscribeSseUntil({ baseUrl });
+    const mcpConn = await connectMcpClient(baseUrl, {
+      name: "phase49-mcp",
+      token: agentToken.rawToken,
     });
-    await mcpClient.connect(transport);
+    const mcpClient = mcpConn.client;
     try {
-      await new Promise((r) => setTimeout(r, 80));
-
       const openThreadsRes = await mcpClient.callTool({
         name: "list_highlights",
         arguments: { documentId: doc.id, status: "open", includeComments: true },
       });
-      const openThreadsPayload = JSON.parse(readToolText(openThreadsRes)) as {
+      const openThreadsPayload = JSON.parse(readMcpToolText(openThreadsRes)) as {
         readonly threads: readonly {
           readonly highlight: { readonly id: string; readonly status: string };
           readonly comments: readonly unknown[];
@@ -182,7 +141,7 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
           resolve: true,
         },
       });
-      const replyPayload = JSON.parse(readToolText(replyRes)) as {
+      const replyPayload = JSON.parse(readMcpToolText(replyRes)) as {
         readonly highlight: {
           readonly id: string;
           readonly status: string;
@@ -194,24 +153,21 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       expect(replyPayload.highlight.status).toBe("resolved");
       expect(replyPayload.highlight.resolvedByType).toBe("agent");
 
-      await new Promise((r) => setTimeout(r, 80));
-      expect(
-        observedEvents.some(
-          (e) =>
-            e.type === "entity.changed" &&
-            e.payload.entity === "highlight" &&
-            e.payload.action === "commented",
-        ),
-      ).toBe(true);
-      expect(
-        observedEvents.some(
-          (e) =>
-            e.type === "entity.changed" &&
-            e.payload.entity === "highlight" &&
-            e.payload.action === "resolved" &&
-            e.payload.meta?.resolved === true,
-        ),
-      ).toBe(true);
+      await sse.waitForEvent(
+        (e) =>
+          e.type === "entity.changed" &&
+          e.payload.entity === "highlight" &&
+          e.payload.action === "commented",
+        "highlight commented",
+      );
+      await sse.waitForEvent(
+        (e) =>
+          e.type === "entity.changed" &&
+          e.payload.entity === "highlight" &&
+          e.payload.action === "resolved" &&
+          e.payload.meta?.resolved === true,
+        "highlight resolved",
+      );
 
       // 5. Filtering open vs resolved + explicit reopen
       const openThreadsAfter = await ownerSdk.highlights.listCommentThreads(doc.id, "open");
@@ -228,8 +184,8 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       expect(explicitResolved.status).toBe("resolved");
       expect(explicitResolved.resolvedByType).toBe("human");
     } finally {
-      await transport.close();
-      sub.unsubscribe();
+      await mcpConn.close();
+      sse.close();
     }
   });
 
@@ -260,18 +216,24 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       selectedQuote: "Confidential details here.",
     });
 
-    const inScopePrincipal = makeScopedPrincipal("in_scope", {
-      permission: "read",
-      spaceIds: [DEFAULT_SPACE_IDS.research],
-      includeDescendants: true,
-      denyHardDelete: true,
-    });
-    const outOfScopePrincipal = makeScopedPrincipal("out_scope", {
-      permission: "read",
-      spaceIds: [DEFAULT_SPACE_IDS.inbox],
-      includeDescendants: true,
-      denyHardDelete: true,
-    });
+    const inScopePrincipal = makeScopedPrincipal(
+      {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      { tokenId: "tok_in_scope", tokenName: "in_scope" },
+    );
+    const outOfScopePrincipal = makeScopedPrincipal(
+      {
+        permission: "read",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      { tokenId: "tok_out_scope", tokenName: "out_scope" },
+    );
 
     const visibleRes = await store.getContext(inScopePrincipal);
     expect(visibleRes.visible).toBe(true);
@@ -291,6 +253,26 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       visible: false,
       reason: "unavailable",
     });
+
+    // Multi-user isolation in the same workspace: Bob must not see or overwrite Alice's context
+    const alice = makeOwnerPrincipal({ userId: "usr_alice" });
+    const bob = makeOwnerPrincipal({ userId: "usr_bob" });
+    await store.updateContext(alice, {
+      documentId: researchDoc.id,
+      viewMode: "editor",
+      selectedQuote: "Alice top secret quote",
+    });
+    const aliceSeen = await store.getContext(alice);
+    expect(aliceSeen.visible).toBe(true);
+    if (aliceSeen.visible) {
+      expect(aliceSeen.context.selectedQuote).toBe("Alice top secret quote");
+    }
+    expect(await store.getContext(bob)).toEqual({
+      visible: false,
+      reason: "unavailable",
+    });
+    await store.updateContext(bob, { documentId: null, viewMode: "reader" });
+    expect((await store.getContext(alice)).visible).toBe(true);
 
     // Full HTTP + MCP get_viewer_context integration check
     const researchToken = await ownerSdk.tokens.create({
@@ -319,27 +301,27 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       selectedQuote: "Confidential details here.",
     });
 
-    const mcpResearch = new Client({ name: "mcp-research", version: "1.0.0" });
-    const mcpInbox = new Client({ name: "mcp-inbox", version: "1.0.0" });
-    const transportResearch = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: { headers: { authorization: `Bearer ${researchToken.rawToken}` } },
+    const mcpResearchConn = await connectMcpClient(baseUrl, {
+      name: "mcp-research",
+      token: researchToken.rawToken,
     });
-    const transportInbox = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: { headers: { authorization: `Bearer ${inboxToken.rawToken}` } },
+    const mcpInboxConn = await connectMcpClient(baseUrl, {
+      name: "mcp-inbox",
+      token: inboxToken.rawToken,
     });
-    await mcpResearch.connect(transportResearch);
-    await mcpInbox.connect(transportInbox);
     try {
       const okMcp = JSON.parse(
-        readToolText(await mcpResearch.callTool({ name: "get_viewer_context", arguments: {} })),
+        readMcpToolText(
+          await mcpResearchConn.client.callTool({ name: "get_viewer_context", arguments: {} }),
+        ),
       ) as Record<string, unknown>;
       expect(okMcp.visible).toBe(true);
       expect((okMcp.context as { documentTitle: string }).documentTitle).toBe(
         "Secret Research Spec",
       );
 
-      const blockedRaw = readToolText(
-        await mcpInbox.callTool({ name: "get_viewer_context", arguments: {} }),
+      const blockedRaw = readMcpToolText(
+        await mcpInboxConn.client.callTool({ name: "get_viewer_context", arguments: {} }),
       );
       expect(JSON.parse(blockedRaw)).toEqual({ visible: false, reason: "out_of_scope" });
       expect(blockedRaw).not.toContain("Secret Research Spec");
@@ -350,8 +332,8 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       const afterClear = await ownerSdk.documents.getViewerContext();
       expect(afterClear).toEqual({ visible: false, reason: "unavailable" });
     } finally {
-      await transportResearch.close();
-      await transportInbox.close();
+      await mcpResearchConn.close();
+      await mcpInboxConn.close();
     }
   });
 
@@ -403,23 +385,16 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     expect(sessionB.embedSessionId?.startsWith("esid_")).toBe(true);
 
     // Unauthenticated POST /embed/command without embedSessionId must be 401 when localAutoAuth=false
-    let unauthRejected = false;
-    try {
-      await unauthSdk.auth.sendEmbedCommand({
+    await expectInkadeError(
+      unauthSdk.auth.sendEmbedCommand({
         message: {
           protocol: INKADE_EMBED_PROTOCOL,
           type: "host.goto_anchor",
           payload: { documentId: docResearch.id },
         },
-      });
-    } catch (err) {
-      unauthRejected = true;
-      expect(err).toBeInstanceOf(InkadeApiError);
-      if (err instanceof InkadeApiError) {
-        expect(err.status).toBe(401);
-      }
-    }
-    expect(unauthRejected).toBe(true);
+      }),
+      { status: 401 },
+    );
 
     // Cross-scope host.goto_anchor via session B targeting research doc must fail 403
     const crossScopeRes = await fetch(`${baseUrl}/api/v1/embed/command`, {
@@ -436,31 +411,14 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
     });
     expect(crossScopeRes.status).toBe(403);
 
-    const eventsWebViewA: InkadeEvent[] = [];
-    const eventsWebViewB: InkadeEvent[] = [];
-    const eventsHostA: InkadeEvent[] = [];
-    const eventsHostB: InkadeEvent[] = [];
-
-    const subWebViewA = subscribeInkadeEvents(
-      { baseUrl, token: sessionA.accessToken },
-      { onEvent: (e) => eventsWebViewA.push(e) },
-    );
-    const subWebViewB = subscribeInkadeEvents(
-      { baseUrl, token: sessionB.accessToken },
-      { onEvent: (e) => eventsWebViewB.push(e) },
-    );
-    const subHostA = subscribeInkadeEvents(
-      { baseUrl, token: tokenA.rawToken },
-      { onEvent: (e) => eventsHostA.push(e) },
-    );
-    const subHostB = subscribeInkadeEvents(
-      { baseUrl, token: tokenB.rawToken },
-      { onEvent: (e) => eventsHostB.push(e) },
-    );
+    const [sseWebViewA, sseWebViewB, sseHostA, sseHostB] = await Promise.all([
+      subscribeSseUntil({ baseUrl, token: sessionA.accessToken }),
+      subscribeSseUntil({ baseUrl, token: sessionB.accessToken }),
+      subscribeSseUntil({ baseUrl, token: tokenA.rawToken }),
+      subscribeSseUntil({ baseUrl, token: tokenB.rawToken }),
+    ]);
 
     try {
-      await new Promise((r) => setTimeout(r, 80));
-
       // Top-level host posts host.goto_anchor authenticated solely by embedSessionId A
       const cmdAck = await unauthSdk.auth.sendEmbedCommand({
         embedSessionId: sessionA.embedSessionId,
@@ -509,34 +467,43 @@ describe("Phase 49 — Threaded comments, live viewer context, and Embed v1 rela
       });
       expect(mismatchRes.status).toBe(403);
 
-      await new Promise((r) => setTimeout(r, 100));
+      await sseWebViewA.waitForEvent(
+        (e) =>
+          e.type === "embed.shell_event" &&
+          e.payload.direction === "host_to_inkade" &&
+          e.payload.embedSessionId === sessionA.embedSessionId &&
+          e.payload.message.type === "host.goto_anchor",
+        "WebView A host.goto_anchor",
+      );
+      await sseHostA.waitForEvent(
+        (e) =>
+          e.type === "embed.shell_event" &&
+          e.payload.direction === "inkade_to_host" &&
+          e.payload.embedSessionId === sessionA.embedSessionId &&
+          e.payload.message.type === "inkade.place_changed",
+        "Host A inkade.place_changed",
+      );
 
-      expect(
-        eventsWebViewA.some(
-          (e) =>
-            e.type === "embed.shell_event" &&
-            e.payload.direction === "host_to_inkade" &&
-            e.payload.embedSessionId === sessionA.embedSessionId &&
-            e.payload.message.type === "host.goto_anchor",
+      // Emit a canary sentinel event on session B's inbox space to deterministically flush B's SSE streams
+      await sdkHostB.documents.update(docInbox.id, { title: "Embed Inbox Doc (canary)" });
+      await Promise.all([
+        sseWebViewB.waitForEvent(
+          (e) => e.type === "entity.changed" && e.documentId === docInbox.id,
+          "WebView B canary",
         ),
-      ).toBe(true);
-      expect(eventsWebViewB.some((e) => e.type === "embed.shell_event")).toBe(false);
+        sseHostB.waitForEvent(
+          (e) => e.type === "entity.changed" && e.documentId === docInbox.id,
+          "Host B canary",
+        ),
+      ]);
 
-      expect(
-        eventsHostA.some(
-          (e) =>
-            e.type === "embed.shell_event" &&
-            e.payload.direction === "inkade_to_host" &&
-            e.payload.embedSessionId === sessionA.embedSessionId &&
-            e.payload.message.type === "inkade.place_changed",
-        ),
-      ).toBe(true);
-      expect(eventsHostB.some((e) => e.type === "embed.shell_event")).toBe(false);
+      expect(sseWebViewB.events.some((e) => e.type === "embed.shell_event")).toBe(false);
+      expect(sseHostB.events.some((e) => e.type === "embed.shell_event")).toBe(false);
     } finally {
-      subWebViewA.unsubscribe();
-      subWebViewB.unsubscribe();
-      subHostA.unsubscribe();
-      subHostB.unsubscribe();
+      sseWebViewA.close();
+      sseWebViewB.close();
+      sseHostA.close();
+      sseHostB.close();
     }
   });
 });

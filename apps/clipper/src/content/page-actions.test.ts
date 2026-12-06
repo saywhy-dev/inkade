@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import {
   runPageAction,
   type PageActionResponse,
@@ -6,25 +7,11 @@ import {
   type ToastInput,
 } from "./page-actions.ts";
 
-type Sent = Record<string, unknown>;
-
-const sent: Sent[] = [];
 let reply: unknown = { ok: true };
 let t: PageTranslate;
 
 const fakeT = ((key: string, options?: { readonly error?: string }) =>
   options?.error ? `${key}|${options.error}` : key) as unknown as PageTranslate;
-
-function installRuntime(sendMessage: (payload: unknown) => Promise<unknown>) {
-  (globalThis as unknown as { chrome?: unknown }).chrome = {
-    runtime: {
-      sendMessage: (payload: unknown) => {
-        sent.push(payload as Sent);
-        return sendMessage(payload);
-      },
-    },
-  };
-}
 
 function collect() {
   const toasts: ToastInput[] = [];
@@ -32,15 +19,18 @@ function collect() {
 }
 
 describe("@inkade/clipper page-actions runPageAction", () => {
+  let webExt: InstalledWebExtMock;
+
   beforeEach(() => {
-    sent.length = 0;
     reply = { ok: true };
     t = fakeT;
-    installRuntime(() => Promise.resolve(reply));
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve(reply),
+    });
   });
 
   afterEach(() => {
-    delete (globalThis as unknown as { chrome?: unknown }).chrome;
+    webExt.restore();
   });
 
   test("sends the payload and toasts the reply message with its open URL", async () => {
@@ -54,7 +44,9 @@ describe("@inkade/clipper page-actions runPageAction", () => {
       pushToast,
     });
 
-    expect(sent).toEqual([{ type: "INKADE_UI_CLIP_ARTICLE", article: { title: "t" } }]);
+    expect(webExt.sentMessages).toEqual([
+      { type: "INKADE_UI_CLIP_ARTICLE", article: { title: "t" } },
+    ]);
     expect(toasts).toEqual([
       { kind: "success", text: "Highlight saved", openUrl: "https://inkade.test/doc/1" },
     ]);
@@ -114,7 +106,8 @@ describe("@inkade/clipper page-actions runPageAction", () => {
   });
 
   test("toasts the error key when the extension runtime is missing", async () => {
-    delete (globalThis as unknown as { chrome?: unknown }).chrome;
+    webExt.restore();
+    delete (globalThis as Record<string, unknown>)["chrome"];
     const { toasts, pushToast } = collect();
 
     await runPageAction({
@@ -124,7 +117,9 @@ describe("@inkade/clipper page-actions runPageAction", () => {
       pushToast,
     });
 
-    expect(sent).toEqual([]);
-    expect(toasts).toEqual([{ kind: "error", text: "clipper.clipFailed|Extension runtime unavailable" }]);
+    expect(webExt.sentMessages).toEqual([]);
+    expect(toasts).toEqual([
+      { kind: "error", text: "clipper.clipFailed|Extension runtime unavailable" },
+    ]);
   });
 });

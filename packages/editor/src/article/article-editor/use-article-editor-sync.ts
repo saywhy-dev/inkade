@@ -284,9 +284,8 @@ export function useArticleEditorSync({
       lastEmittedMarkdownRef.current = incomingMarkdown;
       lastSyncedServerMarkdownRef.current = incomingMarkdown;
       setSourceDraft(incomingMarkdown);
-      if (triggerMatchRef.current !== null) {
-        clearTrigger();
-      }
+      triggerMatchRef.current = null;
+      clearTrigger();
       setAiSelectionRange(null);
       if (editor && !editor.isDestroyed) {
         editor.commands.setContent(incomingMarkdown, {
@@ -370,8 +369,22 @@ export function useArticleEditorSync({
     [lastEmittedMarkdownRef, setSourceDraft],
   );
 
-  // Flush pending debounced markdown edits on pagehide, document switch, or unmount
+  // Flush pending debounced markdown edits on pagehide, document switch, or unmount.
+  // Bind callback to the committed docId so switching from Doc A -> Doc B never flushes
+  // Doc A's unsaved content into Doc B's callback.
+  const committedArticleEmitRef = useRef<{
+    readonly docId: string;
+    readonly onChangeMarkdown: ((markdown: string) => void) | undefined;
+  }>({ docId, onChangeMarkdown });
+
   useEffect(() => {
+    if (committedArticleEmitRef.current.docId === docId) {
+      committedArticleEmitRef.current = { docId, onChangeMarkdown };
+    }
+  }, [docId, onChangeMarkdown]);
+
+  useEffect(() => {
+    committedArticleEmitRef.current = { docId, onChangeMarkdown: onChangeMarkdownRef.current };
     const flushPendingBeforeTeardown = (): void => {
       if (
         !pendingEmitRef.current ||
@@ -385,7 +398,7 @@ export function useArticleEditorSync({
       const md = sanitizeSerializedMarkdown(editor.getMarkdown());
       if (md !== lastEmittedMarkdownRef.current) {
         lastEmittedMarkdownRef.current = md;
-        onChangeMarkdownRef.current?.(md);
+        committedArticleEmitRef.current.onChangeMarkdown?.(md);
       }
     };
     if (typeof window !== "undefined") {

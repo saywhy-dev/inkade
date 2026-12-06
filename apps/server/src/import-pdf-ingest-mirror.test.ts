@@ -1,62 +1,27 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { zipSync } from "fflate";
-import { asSpaceId, InkadeError } from "@inkade/core";
+import { asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { validateAiEndpointUrl } from "./services/ai-provider-factory.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  buildMinimalPdfBytes,
+  cleanupAllTestServers,
+  expectInkadeError,
+  startTestServer,
+  TINY_PNG_BYTES,
+} from "./test/harness.ts";
 
-afterAll(cleanupAllTestServers);
+afterEach(cleanupAllTestServers);
 
 const startPhase44Server = () =>
   startTestServer({ prefix: "inkade-import-ingest-test-" });
-
-function escapePdfLiteral(text: string): string {
-  return text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-}
-
-function buildMinimalPdfBytes(pagesText: readonly string[]): Uint8Array {
-  const pageCount = Math.max(1, pagesText.length);
-  const objects: string[] = [];
-
-  const kidRefs = pagesText.map((_, idx) => `${4 + idx * 2} 0 R`).join(" ");
-  objects[1] = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
-  objects[2] = `2 0 obj\n<< /Type /Pages /Count ${pageCount} /Kids [${kidRefs}] >>\nendobj\n`;
-  objects[3] =
-    "3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n";
-
-  pagesText.forEach((rawText, idx) => {
-    const pageObjId = 4 + idx * 2;
-    const streamObjId = 5 + idx * 2;
-    const streamBody = `BT\n/F1 12 Tf\n72 720 Td\n(${escapePdfLiteral(rawText)}) Tj\nET\n`;
-    objects[pageObjId] =
-      `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${streamObjId} 0 R >>\nendobj\n`;
-    objects[streamObjId] =
-      `${streamObjId} 0 obj\n<< /Length ${Buffer.byteLength(streamBody, "utf8")} >>\nstream\n${streamBody}endstream\nendobj\n`;
-  });
-
-  let pdf = "%PDF-1.4\n";
-  const offsets: number[] = [0];
-  for (let id = 1; id < objects.length; id++) {
-    offsets[id] = Buffer.byteLength(pdf, "utf8");
-    pdf += objects[id]!;
-  }
-  const xrefPos = Buffer.byteLength(pdf, "utf8");
-  pdf += `xref\n0 ${objects.length}\n`;
-  pdf += "0000000000 65535 f \n";
-  for (let id = 1; id < objects.length; id++) {
-    pdf += `${String(offsets[id]!).padStart(10, "0")} 00000 n \n`;
-  }
-  pdf += `trailer\n<< /Size ${objects.length} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
-  return new TextEncoder().encode(pdf);
-}
 
 describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mirror", () => {
   test("Obsidian ZIP & Notion ZIP import preview, commit, schema sync, wikilink rebind & batch rollback", async () => {
     const { baseUrl } = await startPhase44Server();
     const sdk = createInkadeClient({ baseUrl });
 
-    const pngStub = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const obsidianZip = zipSync({
       "Engineering/Design Doc.md": new TextEncoder().encode(
         [
@@ -75,7 +40,7 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
         ].join("\n"),
       ),
       "Engineering/Roadmap.md": new TextEncoder().encode("# Q4 Roadmap\n\nTargets #planning"),
-      "attachments/diagram.png": pngStub,
+      "attachments/diagram.png": TINY_PNG_BYTES,
     });
 
     const obsidianB64 = Buffer.from(obsidianZip).toString("base64");
@@ -277,13 +242,10 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     expect(whBody.document.title).toBe("Captured via Webhook");
 
     // SSRF guard blocks loopback IP on RSS creation
-    let ssrfBlocked = false;
-    try {
-      await sdk.rssFeeds.create({ url: "http://127.0.0.1:9999/feed.xml" });
-    } catch {
-      ssrfBlocked = true;
-    }
-    expect(ssrfBlocked).toBe(true);
+    await expectInkadeError(sdk.rssFeeds.create({ url: "http://127.0.0.1:9999/feed.xml" }), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
 
     // Mock public external RSS feed with conditional 304 check
     let rssCalls = 0;
@@ -406,17 +368,12 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
 
     // Upstream error bodies are never echoed back to the client.
     whisperStatus = 500;
-    let gatewayError: unknown = null;
-    try {
-      await sdk.ingestAudio.transcribe({ file: fakeWav, filename: "failing.wav", target: "clip" });
-    } catch (err) {
-      gatewayError = err;
-    }
-    expect(gatewayError).not.toBeNull();
-    const gatewayMessage = gatewayError instanceof Error ? gatewayError.message : String(gatewayError);
-    expect(gatewayMessage).toContain("Transcription gateway returned HTTP 500");
-    expect(gatewayMessage).not.toContain("169.254.169.254");
-    expect(gatewayMessage).not.toContain("INTERNAL-METADATA-LEAK");
+    const gatewayError = await expectInkadeError(
+      sdk.ingestAudio.transcribe({ file: fakeWav, filename: "failing.wav", target: "clip" }),
+      { messageIncludes: "Transcription gateway returned HTTP 500" },
+    );
+    expect(gatewayError.message).not.toContain("169.254.169.254");
+    expect(gatewayError.message).not.toContain("INTERNAL-METADATA-LEAK");
   });
 
   test("AI endpoint policy rejects cloud metadata literals even for private loopback gateways", async () => {
@@ -428,17 +385,14 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
       "http://metadata.google.internal/v1",
     ];
     for (const url of blocked) {
-      let code: string | null = null;
-      try {
-        await validateAiEndpointUrl(url, {
+      await expectInkadeError(
+        validateAiEndpointUrl(url, {
           allowPrivateLoopback: true,
           resolveDns: () => Promise.resolve(["169.254.169.254"]),
           allowLocalForTest: false,
-        });
-      } catch (err) {
-        code = err instanceof InkadeError ? err.code : "UNKNOWN";
-      }
-      expect(code).toBe("FORBIDDEN");
+        }),
+        { status: 403, code: "FORBIDDEN" },
+      );
     }
 
     // A private LAN gateway still works for the self-hosted Ollama / whisper.cpp case.
@@ -506,13 +460,10 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
     expect(bindingsAfterSync.some((b) => b.id === bindingA.id && b.nodeId === nodeA.id)).toBe(true);
 
     // Self-mirror cycle is rejected cleanly
-    let cycleRejected = false;
-    try {
-      await sdk.outlineNodes.update(nodeA.id, { mirrorOfNodeId: mirrored.node.id });
-    } catch {
-      cycleRejected = true;
-    }
-    expect(cycleRejected).toBe(true);
+    await expectInkadeError(
+      sdk.outlineNodes.update(nodeA.id, { mirrorOfNodeId: mirrored.node.id }),
+      { status: 422, code: "INVALID_PARENT_CYCLE" },
+    );
 
     // Cross-workspace outline node search finds mirrored & canonical nodes
     const searchMatches = await sdk.outlineNodes.search("SQLite replication", 10);

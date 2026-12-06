@@ -34,7 +34,8 @@ export function defaultStartMinForSlot(slot: TaskScheduleSlot): number {
 }
 
 export function formatScheduledStartMin(startMin: number): string {
-  return formatMinutesAsHm(startMin);
+  const safeMin = Number.isFinite(startMin) ? startMin : 0;
+  return formatMinutesAsHm(Math.max(0, Math.min(1439, Math.round(safeMin))));
 }
 
 export function parseScheduledTimeHm(hm: string): number | null {

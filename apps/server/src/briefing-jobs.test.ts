@@ -7,9 +7,14 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
-import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
+import { createInkadeClient } from "@inkade/sdk";
 import type { BriefingServiceTransport } from "./services/briefing-service.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  expectInkadeError,
+  startTestServer,
+  subscribeSseUntil,
+} from "./test/harness.ts";
 
 const startBriefingTestServer = (options?: {
   readonly enableBriefingScheduler?: boolean | undefined;
@@ -22,72 +27,6 @@ const startBriefingTestServer = (options?: {
   });
 
 afterEach(cleanupAllTestServers);
-
-async function collectSseEvents(
-  url: string,
-  headers: Record<string, string>,
-  predicate: (event: InkadeEvent) => boolean,
-  timeoutMs = 3000,
-): Promise<{ readonly events: InkadeEvent[]; readonly stop: () => void }> {
-  const abortController = new AbortController();
-  const events: InkadeEvent[] = [];
-
-  const response = await fetch(url, {
-    headers: { Accept: "text/event-stream", ...headers },
-    signal: abortController.signal,
-  });
-  if (!response.ok || !response.body) {
-    throw new Error(`Failed SSE connect: ${response.status}`);
-  }
-
-  const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-
-  const loop = (async () => {
-    try {
-      while (!abortController.signal.aborted) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        let sepIdx = buffer.indexOf("\n\n");
-        while (sepIdx !== -1) {
-          const frame = buffer.slice(0, sepIdx);
-          buffer = buffer.slice(sepIdx + 2);
-          for (const line of frame.split("\n")) {
-            if (line.startsWith("data:")) {
-              const raw = line.slice(5).trim();
-              if (!raw) continue;
-              try {
-                const parsed = JSON.parse(raw) as InkadeEvent;
-                events.push(parsed);
-                if (predicate(parsed)) {
-                  abortController.abort();
-                }
-              } catch {
-                // ignore keepalive comments
-              }
-            }
-          }
-          sepIdx = buffer.indexOf("\n\n");
-        }
-      }
-    } catch {
-      // aborted cleanly
-    }
-  })();
-
-  const stop = () => {
-    abortController.abort();
-  };
-
-  setTimeout(() => {
-    abortController.abort();
-  }, timeoutMs).unref?.();
-
-  void loop;
-  return { events, stop };
-}
 
 describe("SZ-09: scheduled briefings stay inside their creator's scope", () => {
   const JOB_SOURCES: BriefingSourcesConfig = {
@@ -129,17 +68,12 @@ describe("SZ-09: scheduled briefings stay inside their creator's scope", () => {
     const restrictedSdk = createInkadeClient({ baseUrl, token: restricted.rawToken });
 
     for (const spaceIds of ["*", [foreignSpace.id]] as ("*" | SpaceId[])[]) {
-      let createErr: unknown = null;
-      try {
-        await restrictedSdk.briefings.createJob(
+      await expectInkadeError(
+        restrictedSdk.briefings.createJob(
           createJobInput({ sources: { ...JOB_SOURCES, spaceIds } }),
-        );
-      } catch (err) {
-        createErr = err;
-      }
-      expect(createErr).toBeInstanceOf(InkadeApiError);
-      expect((createErr as InkadeApiError).status).toBe(403);
-      expect((createErr as InkadeApiError).code).toBe("FORBIDDEN");
+        ),
+        { status: 403, code: "FORBIDDEN" },
+      );
     }
 
     // The same token may create a job declaring only the spaces it can read today.
@@ -147,17 +81,12 @@ describe("SZ-09: scheduled briefings stay inside their creator's scope", () => {
     expect(allowed.sources.spaceIds).toEqual([DEFAULT_SPACE_IDS.inbox]);
 
     for (const spaceIds of ["*", [foreignSpace.id]] as ("*" | SpaceId[])[]) {
-      let updateErr: unknown = null;
-      try {
-        await restrictedSdk.briefings.updateJob(allowed.id, {
+      await expectInkadeError(
+        restrictedSdk.briefings.updateJob(allowed.id, {
           sources: { ...JOB_SOURCES, spaceIds },
-        });
-      } catch (err) {
-        updateErr = err;
-      }
-      expect(updateErr).toBeInstanceOf(InkadeApiError);
-      expect((updateErr as InkadeApiError).status).toBe(403);
-      expect((updateErr as InkadeApiError).code).toBe("FORBIDDEN");
+        }),
+        { status: 403, code: "FORBIDDEN" },
+      );
     }
 
     // A rejected update leaves the persisted sources untouched.
@@ -295,33 +224,28 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     expect(initial.jobs).toHaveLength(0);
     expect(initial.presets.map((p) => p.id)).toEqual(["morning_clips_rss", "weekly_review"]);
 
-    let badCronErr: unknown = null;
-    try {
-      await sdk.briefings.createJob({
+    await expectInkadeError(
+      sdk.briefings.createJob({
         name: "Bad Cron",
         cronExpr: "not-a-cron",
         timezone: "UTC",
         promptTemplate: "Summarize",
-      });
-    } catch (err) {
-      badCronErr = err;
-    }
-    expect(badCronErr).toBeInstanceOf(InkadeApiError);
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
 
-    let badTzErr: unknown = null;
-    try {
-      await sdk.briefings.createJob({
+    await expectInkadeError(
+      sdk.briefings.createJob({
         name: "Bad Timezone",
         cronExpr: "30 7 * * *",
         timezone: "Invalid/Mars_City",
         promptTemplate: "Summarize",
-      });
-    } catch (err) {
-      badTzErr = err;
-    }
-    expect(badTzErr).toBeInstanceOf(InkadeApiError);
+      }),
+      { status: 400, code: "VALIDATION_ERROR" },
+    );
 
     const morningPreset = initial.presets.find((p) => p.id === "morning_clips_rss")!;
+    const beforeCreateMs = Date.now();
     const created = await sdk.briefings.createJob({
       name: "Morning Clips & RSS",
       cronExpr: morningPreset.cronExpr,
@@ -334,8 +258,23 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     });
 
     expect(created.id.startsWith("brj_")).toBe(true);
-    expect(created.nextRunAt).toBeTruthy();
-    expect(Number.isFinite(Date.parse(created.nextRunAt!))).toBe(true);
+    expect(typeof created.nextRunAt).toBe("string");
+    const createdNextRunMs = Date.parse(created.nextRunAt!);
+    expect(Number.isFinite(createdNextRunMs)).toBe(true);
+    expect(createdNextRunMs).toBeGreaterThan(beforeCreateMs - 1_000);
+    const [expectedMinute, expectedHour] = morningPreset.cronExpr.split(" ");
+    const shanghaiParts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "Asia/Shanghai",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
+        .formatToParts(new Date(createdNextRunMs))
+        .map((part) => [part.type, part.value]),
+    );
+    expect(Number(shanghaiParts["hour"])).toBe(Number(expectedHour));
+    expect(Number(shanghaiParts["minute"])).toBe(Number(expectedMinute));
     expect(created.enabled).toBe(true);
 
     const paused = await sdk.briefings.updateJob(created.id, { enabled: false });
@@ -344,7 +283,10 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
 
     const resumed = await sdk.briefings.updateJob(created.id, { enabled: true });
     expect(resumed.enabled).toBe(true);
-    expect(resumed.nextRunAt).toBeTruthy();
+    expect(typeof resumed.nextRunAt).toBe("string");
+    const resumedNextRunMs = Date.parse(resumed.nextRunAt!);
+    expect(Number.isFinite(resumedNextRunMs)).toBe(true);
+    expect(resumedNextRunMs).toBeGreaterThan(beforeCreateMs - 1_000);
 
     await sdk.briefings.deleteJob(created.id);
     const afterDelete = await sdk.briefings.listJobs();
@@ -352,7 +294,7 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
   });
 
   test("builtin_rag writes silent cited briefings into Daily Outline & Space Articles without blocking approvals and supports full batchId rollback", async () => {
-    const { baseUrl } = await startBriefingTestServer();
+    const { baseUrl, instance } = await startBriefingTestServer();
     const sdk = createInkadeClient({ baseUrl });
 
     // Create Work space that the job's token policy CANNOT access
@@ -434,14 +376,20 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
 
     const dailyRun = await sdk.briefings.runJobNow(dailyJob.id);
     expect(dailyRun.status).toBe("succeeded");
-    expect(dailyRun.batchId).toBeTruthy();
-    expect(dailyRun.documentId).toBeTruthy();
+    expect(dailyRun.batchId).toMatch(/^bat_/);
+    expect(dailyRun.documentId).toMatch(/^doc_/);
     expect(dailyRun.citations.length).toBeGreaterThanOrEqual(2);
     // Restricted Work space doc MUST NEVER leak into citations
     expect(dailyRun.citations.some((c) => c.docId === secretWorkDoc.id)).toBe(false);
     expect(
       dailyRun.citations.some((c) => c.docId === inboxClip.id || c.docId === rssClip.id),
     ).toBe(true);
+    const dailyBatchAuditLogs = await instance.repos.audit.listAuditLogsByBatch(
+      DEFAULT_WORKSPACE_ID,
+      dailyRun.batchId!,
+    );
+    expect(dailyBatchAuditLogs.length).toBeGreaterThanOrEqual(1);
+    expect(dailyBatchAuditLogs.some((log) => log.documentId === dailyRun.documentId)).toBe(true);
 
     // Zero blocking approvals emitted
     const bindings = await sdk.threadBindings.list({});
@@ -455,7 +403,6 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     const combinedNodesText = daily.nodes.map((n) => n.contentMarkdown).join("\n");
     expect(combinedNodesText).toContain("Morning Agent Digest");
     expect(combinedNodesText).toContain("[1]");
-    expect(dailyRun.batchId).toBeTruthy();
 
     // Undo Batch rewinds Daily outline completely back before briefing nodes
     const dailyRollback = await sdk.auditLogs.rollbackBatch(dailyRun.batchId!, { force: true });
@@ -484,9 +431,15 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
 
     const articleRun = await sdk.briefings.runJobNow(articleJob.id);
     expect(articleRun.status).toBe("succeeded");
-    expect(articleRun.documentId).toBeTruthy();
-    expect(articleRun.batchId).toBeTruthy();
-    expect(researchNote.id).toBeTruthy();
+    expect(articleRun.documentId).toMatch(/^doc_/);
+    expect(articleRun.batchId).toMatch(/^bat_/);
+    expect(articleRun.citations.some((c) => c.docId === researchNote.id)).toBe(true);
+    const articleBatchAuditLogs = await instance.repos.audit.listAuditLogsByBatch(
+      DEFAULT_WORKSPACE_ID,
+      articleRun.batchId!,
+    );
+    expect(articleBatchAuditLogs.length).toBeGreaterThanOrEqual(1);
+    expect(articleBatchAuditLogs.some((log) => log.documentId === articleRun.documentId)).toBe(true);
 
     const createdArticle = await sdk.documents.get(articleRun.documentId!);
     expect(createdArticle.spaceId).toBe(DEFAULT_SPACE_IDS.research);
@@ -498,13 +451,10 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     const articleRollback = await sdk.auditLogs.rollbackBatch(articleRun.batchId!, { force: true });
     expect(articleRollback.rolledBackCount).toBe(1);
     expect(articleRollback.deletedDocumentIds).toContain(createdArticle.id);
-    let deletedArticleErr: unknown = null;
-    try {
-      await sdk.documents.get(createdArticle.id);
-    } catch (err) {
-      deletedArticleErr = err;
-    }
-    expect(deletedArticleErr).toBeInstanceOf(InkadeApiError);
+    await expectInkadeError(sdk.documents.get(createdArticle.id), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
   });
 
   test("handles AI provider failures & simulateError by routing failed runs to Inbox Exceptions and supporting dismissRun", async () => {
@@ -563,7 +513,9 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
 
     // Dismissing one leaves 1 undismissed failed run
     const dismissed = await sdk.briefings.dismissRun(simFailedRun.id);
-    expect(dismissed.dismissedAt).toBeTruthy();
+    expect(dismissed.id).toBe(simFailedRun.id);
+    expect(typeof dismissed.dismissedAt).toBe("string");
+    expect(Number.isFinite(Date.parse(dismissed.dismissedAt!))).toBe(true);
 
     const remainingRuns = await sdk.briefings.listRuns({
       jobId: job.id,
@@ -576,6 +528,12 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     shouldFailLlm = false;
     const recoveredRun = await sdk.briefings.runJobNow(job.id);
     expect(recoveredRun.status).toBe("succeeded");
+    expect(recoveredRun.documentId).toMatch(/^doc_/);
+    const recoveredDaily = await sdk.documents.getDaily(todayLocalDateString());
+    expect(recoveredDaily.document.id).toBe(recoveredRun.documentId!);
+    expect(recoveredDaily.nodes.map((n) => n.contentMarkdown).join("\n")).toContain(
+      "Recovered briefing [1] generated after retry.",
+    );
   });
 
   test("external_ade emits briefing.wakeup SSE with batchId, updates ThreadBinding steps, and enforces TokenScope", async () => {
@@ -631,19 +589,15 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     const readOnlySdk = createInkadeClient({ baseUrl, token: readOnlyToken.rawToken });
 
     // Read-only tokens cannot create or trigger briefings
-    let createDeniedErr: unknown = null;
-    try {
-      await readOnlySdk.briefings.createJob({
+    await expectInkadeError(
+      readOnlySdk.briefings.createJob({
         name: "Unauthorized Create",
         cronExpr: "0 9 * * *",
         timezone: "UTC",
         promptTemplate: "Should fail",
-      });
-    } catch (err) {
-      createDeniedErr = err;
-    }
-    expect(createDeniedErr).toBeInstanceOf(InkadeApiError);
-    expect((createDeniedErr as InkadeApiError).status).toBe(403);
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
 
     const agentScopedPolicy = await sdk.tokens.create({
       name: "ade-briefing-agent",
@@ -679,49 +633,41 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
     });
 
     // Cannot run external_ade using read-only caller token
-    let runDeniedErr: unknown = null;
-    try {
-      await readOnlySdk.briefings.runJobNow(wakeupJob.id);
-    } catch (err) {
-      runDeniedErr = err;
-    }
-    expect(runDeniedErr).toBeInstanceOf(InkadeApiError);
-    expect((runDeniedErr as InkadeApiError).status).toBe(403);
+    await expectInkadeError(readOnlySdk.briefings.runJobNow(wakeupJob.id), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
 
     // Listen to SSE with the scoped agent token and verify briefing.wakeup arrives
-    const sse = await collectSseEvents(
-      `${baseUrl}/api/v1/events`,
-      { Authorization: `Bearer ${agentScopedPolicy.rawToken}` },
-      (evt) => evt.type === "briefing.wakeup",
-    );
+    const sse = await subscribeSseUntil({
+      baseUrl,
+      token: agentScopedPolicy.rawToken,
+    });
+    let wakeupEvent: InkadeEvent<"briefing.wakeup">;
+    let run: Awaited<ReturnType<typeof sdk.briefings.runJobNow>>;
+    try {
+      run = await sdk.briefings.runJobNow(wakeupJob.id);
+      expect(run.status).toBe("dispatched");
+      expect(run.batchId).toMatch(/^bat_/);
 
-    const run = await sdk.briefings.runJobNow(wakeupJob.id);
-    expect(run.status).toBe("dispatched");
-    expect(run.batchId).toBeTruthy();
-
-    // Wait briefly for SSE delivery
-    const deadline = Date.now() + 1500;
-    while (
-      !sse.events.some((e) => e.type === "briefing.wakeup") &&
-      Date.now() < deadline
-    ) {
-      await new Promise((r) => setTimeout(r, 25));
+      wakeupEvent = (await sse.waitForEvent(
+        (evt) => evt.type === "briefing.wakeup",
+        "briefing.wakeup",
+      )) as InkadeEvent<"briefing.wakeup">;
+    } finally {
+      sse.close();
     }
-    sse.stop();
 
-    const wakeupEvent = sse.events.find(
-      (e): e is InkadeEvent<"briefing.wakeup"> => e.type === "briefing.wakeup",
-    );
-    expect(wakeupEvent).toBeDefined();
-    expect(wakeupEvent?.payload.jobId).toBe(wakeupJob.id);
-    expect(wakeupEvent?.payload.batchId).toBe(run.batchId!);
-    expect(wakeupEvent?.payload.bindingId).toBe(binding.id);
-    expect(wakeupEvent?.payload.contextPackSlugs).toContain(pack.slug);
-    expect(wakeupEvent?.payload.allowedDocumentIds).toContain(targetDoc.id);
-    expect(wakeupEvent?.payload.allowedDocumentIds).not.toContain(secretDoc.id);
+    expect(wakeupEvent.type).toBe("briefing.wakeup");
+    expect(wakeupEvent.payload.jobId).toBe(wakeupJob.id);
+    expect(wakeupEvent.payload.batchId).toBe(run.batchId!);
+    expect(wakeupEvent.payload.bindingId).toBe(binding.id);
+    expect(wakeupEvent.payload.contextPackSlugs).toContain(pack.slug);
+    expect(wakeupEvent.payload.allowedDocumentIds).toContain(targetDoc.id);
+    expect(wakeupEvent.payload.allowedDocumentIds).not.toContain(secretDoc.id);
     // TokenScope intersection MUST enforce denyHardDelete=true on wakeup scopeSummary
-    expect(wakeupEvent?.payload.scopeSummary.denyHardDelete).toBe(true);
-    expect(wakeupEvent?.payload.scopeSummary.allowedSpaceIds).not.toContain(secretSpace.id);
+    expect(wakeupEvent.payload.scopeSummary.denyHardDelete).toBe(true);
+    expect(wakeupEvent.payload.scopeSummary.allowedSpaceIds).not.toContain(secretSpace.id);
 
     const refreshedBinding = await sdk.threadBindings.get(binding.id);
     expect(
@@ -783,9 +729,11 @@ describe("Phase 46: Scheduled Agent Briefings", () => {
 
     const zhRun = await sdk.briefings.runJobNow(zhJob.id);
     expect(zhRun.status).toBe("succeeded");
-    expect(zhRun.documentId).toBeTruthy();
+    expect(zhRun.documentId).toMatch(/^doc_/);
+    expect(zhRun.batchId).toMatch(/^bat_/);
 
     const createdDoc = await sdk.documents.get(zhRun.documentId!);
+    expect(createdDoc.id).toBe(zhRun.documentId!);
     expect(createdDoc.contentMarkdown).toContain("每日中文研究简报");
     expect(createdDoc.contentMarkdown).toContain("### 核心摘录与来源");
     expect(createdDoc.contentMarkdown).toContain("### 关注待办");

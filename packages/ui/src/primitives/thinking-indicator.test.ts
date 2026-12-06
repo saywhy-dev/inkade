@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, spyOn } from "bun:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
@@ -68,15 +68,20 @@ describe("thinking-indicator", () => {
     expect(computeElapsedSecondsFromIso("not-a-date", nowMs)).toBeNull();
     expect(computeElapsedSecondsFromIso(null, nowMs)).toBeNull();
 
-    const startedAt = new Date(Date.now() - 125_000).toISOString();
-    const html = renderToStaticMarkup(
-      React.createElement(ThinkingIndicator, {
-        label: "Indexing",
-        showTimer: true,
-        startedAt,
-      }),
-    );
-    expect(html).toContain('data-slot="thinking-indicator-timer"');
-    expect(html).toMatch(/02:0[456]/);
+    const nowSpy = spyOn(Date, "now").mockReturnValue(nowMs);
+    try {
+      const startedAt = new Date(nowMs - 125_000).toISOString();
+      const html = renderToStaticMarkup(
+        React.createElement(ThinkingIndicator, {
+          label: "Indexing",
+          showTimer: true,
+          startedAt,
+        }),
+      );
+      expect(html).toContain('data-slot="thinking-indicator-timer"');
+      expect(html).toContain("02:05");
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });

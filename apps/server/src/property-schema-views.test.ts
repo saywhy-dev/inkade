@@ -1,17 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { importMarkdownWithFrontmatter } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  cleanupAllTestServers,
+  connectMcpClient,
+  expectInkadeError,
+  readMcpToolText,
+  startTestServer,
+} from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
-
-function readToolText(res: Awaited<ReturnType<Client["callTool"]>>): string {
-  const content = res.content as Array<{ type: string; text?: string }>;
-  return content.find((c) => c.type === "text")?.text ?? "";
-}
 
 describe("Phase 42: Space property schemas, SavedView layouts, view queries, Frontmatter export & public share isolation", () => {
   test("manages Space property schemas via REST/MCP, enforces property validation, and exports schema Frontmatter", async () => {
@@ -153,18 +152,18 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
         denyHardDelete: true,
       },
     });
-    const mcpClient = new Client({ name: "inkade-p42-mcp", version: "1.0.0" });
-    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: { headers: { authorization: `Bearer ${tokenRes.rawToken}` } },
+    const mcpConn = await connectMcpClient(baseUrl, {
+      name: "inkade-p42-mcp",
+      token: tokenRes.rawToken,
     });
-    await mcpClient.connect(transport);
+    const mcpClient = mcpConn.client;
     try {
       const schemaTool = await mcpClient.callTool({
         name: "get_space_schema",
         arguments: { spaceId: DEFAULT_SPACE_IDS.research },
       });
       expect(schemaTool.isError).not.toBe(true);
-      const parsedSchema = JSON.parse(readToolText(schemaTool)) as {
+      const parsedSchema = JSON.parse(readMcpToolText(schemaTool)) as {
         schema: { fields: Array<{ key: string }> } | null;
       };
       expect(parsedSchema.schema?.fields.some((f) => f.key === "status")).toBe(true);
@@ -180,7 +179,7 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
         },
       });
       expect(mcpDocTool.isError).not.toBe(true);
-      const createdPayload = JSON.parse(readToolText(mcpDocTool)) as {
+      const createdPayload = JSON.parse(readMcpToolText(mcpDocTool)) as {
         document: { properties: Record<string, unknown> };
         schemaValidation?: { missingRequired: string[] };
       };
@@ -194,7 +193,7 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
       });
       expect(deniedSchema.isError).toBe(true);
     } finally {
-      await transport.close();
+      await mcpConn.close();
     }
   });
 
@@ -288,13 +287,10 @@ describe("Phase 42: Space property schemas, SavedView layouts, view queries, Fro
     expect(scopedIds).toContain(docPrivate.id);
     expect(scopedIds).not.toContain(docInbox.id);
 
-    let unauthorizedRejected = false;
-    try {
-      await scopedSdk.views.query({ spaceId: DEFAULT_SPACE_IDS.inbox });
-    } catch {
-      unauthorizedRejected = true;
-    }
-    expect(unauthorizedRejected).toBe(true);
+    await expectInkadeError(scopedSdk.views.query({ spaceId: DEFAULT_SPACE_IDS.inbox }), {
+      status: 403,
+      code: "FORBIDDEN",
+    });
 
     // PublicShare MUST only include docShared (active share link), never docPrivate or docRevoked
     const publicShare = await adminSdk.shareLinks.getPublic(hostShare.token);

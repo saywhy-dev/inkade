@@ -401,10 +401,14 @@ export function createInkadeMcpServer(
       mimeType: "application/json",
     },
     async (uri) => {
-      const daily = await services.outline.getOrCreateDailyOutline(
-        principal,
-        todayLocalDateString(),
-      );
+      const today = todayLocalDateString();
+      const outlineAllowed =
+        principal.scope.allowedKinds === undefined ||
+        principal.scope.allowedKinds.includes("outline");
+      const daily =
+        principal.scope.permission === "read" || !outlineAllowed
+          ? await services.outline.getDailyOutline(principal, today)
+          : await services.outline.getOrCreateDailyOutline(principal, today);
       return {
         contents: [
           {

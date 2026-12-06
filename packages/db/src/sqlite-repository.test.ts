@@ -1,7 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import {
   asAgentStepId,
   asApiTokenId,
@@ -15,67 +12,55 @@ import {
   patchMarkdownSection,
 } from "@inkade/core";
 import {
-  createSqliteDatabase,
-  createSqliteRepositories,
   DEFAULT_LOCAL_OWNER_ID,
   DEFAULT_SPACE_IDS,
   DEFAULT_WORKSPACE_ID,
   seedDefaultWorkspace,
 } from "./index.ts";
-
-function setupMemoryRepos() {
-  const { sqlite, db } = createSqliteDatabase(":memory:");
-  const repos = createSqliteRepositories(sqlite, db);
-  return { sqlite, db, repos };
-}
+import { withTestDb } from "./test-helpers/sqlite-harness.ts";
 
 describe("Narrow SQLite Repositories", () => {
   test("enables WAL mode on disk database and enforces idempotent seeding", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "inkade-db-test-"));
-    const dbFile = join(dir, "inkade.sqlite");
-    const { sqlite, db } = createSqliteDatabase(dbFile);
-    try {
-      const mode = sqlite.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
-      expect(mode?.journal_mode.toLowerCase()).toBe("wal");
+    await withTestDb(
+      async ({ sqlite, repos }) => {
+        const mode = sqlite.query<{ journal_mode: string }, []>("PRAGMA journal_mode;").get();
+        expect(mode?.journal_mode.toLowerCase()).toBe("wal");
 
-      const repos = createSqliteRepositories(sqlite, db);
-      const first = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
-      expect(first.seeded).toBe(true);
+        const first = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+        expect(first.seeded).toBe(true);
 
-      const second = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
-      expect(second.seeded).toBe(false);
+        const second = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+        expect(second.seeded).toBe(false);
 
-      const spaces = await repos.space.listSpaces(first.workspace.id);
-      expect(spaces.map((s) => s.id)).toEqual([
-        DEFAULT_SPACE_IDS.daily,
-        DEFAULT_SPACE_IDS.inbox,
-        DEFAULT_SPACE_IDS.research,
-        DEFAULT_SPACE_IDS.projects,
-      ]);
+        const spaces = await repos.space.listSpaces(first.workspace.id);
+        expect(spaces.map((s) => s.id)).toEqual([
+          DEFAULT_SPACE_IDS.daily,
+          DEFAULT_SPACE_IDS.inbox,
+          DEFAULT_SPACE_IDS.research,
+          DEFAULT_SPACE_IDS.projects,
+        ]);
 
-      const daily = await repos.document.getOrCreateDailyOutline(
-        first.workspace.id,
-        DEFAULT_SPACE_IDS.daily,
-        "2026-11-24",
-      );
-      expect(daily.created).toBe(false);
+        const daily = await repos.document.getOrCreateDailyOutline(
+          first.workspace.id,
+          DEFAULT_SPACE_IDS.daily,
+          "2026-11-24",
+        );
+        expect(daily.created).toBe(false);
 
-      const welcome = await repos.document.getDocumentBySlug(
-        first.workspace.id,
-        "welcome-to-inkade",
-      );
-      expect(welcome).not.toBeNull();
-      expect(welcome?.pinned).toBe(true);
-    } finally {
-      sqlite.close();
-      rmSync(dir, { recursive: true, force: true });
-    }
+        const welcome = await repos.document.getDocumentBySlug(
+          first.workspace.id,
+          "welcome-to-inkade",
+        );
+        expect(welcome).not.toBeNull();
+        expect(welcome?.pinned).toBe(true);
+      },
+      { fileBacked: true, skipSeed: true },
+    );
   });
 
   test("rejects cycles when reparenting spaces and supports archiving", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
       const child = await repos.space.createSpace(workspace.id, {
         parentId: DEFAULT_SPACE_IDS.research,
         name: "AI Agents",
@@ -103,15 +88,14 @@ describe("Narrow SQLite Repositories", () => {
 
       const activeSpaces = await repos.space.listSpaces(workspace.id);
       expect(activeSpaces.some((s) => s.id === grandChild.id)).toBe(false);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("manages outline nodes, fractional ordering, cycle detection, soft-delete subtree, and preserves ADE bindings", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
       const { document: daily } = await repos.document.getOrCreateDailyOutline(
         workspace.id,
         DEFAULT_SPACE_IDS.daily,
@@ -215,15 +199,14 @@ describe("Narrow SQLite Repositories", () => {
 
       const hitsAfterDelete = await repos.searchFts.searchFts(workspace.id, "Streamable");
       expect(hitsAfterDelete).toHaveLength(0);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("enforces optimistic locking, stores revisions, resolves forward/backward wikilinks, and runs safe FTS5 search", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
       const { document: daily } = await repos.document.getOrCreateDailyOutline(
         workspace.id,
         DEFAULT_SPACE_IDS.daily,
@@ -316,15 +299,14 @@ describe("Narrow SQLite Repositories", () => {
       expect((await repos.searchFts.searchFts(workspace.id, "enforces")).length).toBeGreaterThan(
         0,
       );
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("supports API tokens, selection-anchored bindings, scope rules, audit logs, buckets, AI settings, and user preferences", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
       const ts = "2026-11-24T00:00:00.000Z";
       const article = await repos.document.createDocument(workspace.id, {
         spaceId: DEFAULT_SPACE_IDS.research,
@@ -486,15 +468,14 @@ describe("Narrow SQLite Repositories", () => {
         tasks: { viewMode: "agenda" },
       });
       expect(prefs2.preferences.tasks.boardGroupBy).toBe("priority");
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("TransactionRunner rolls back failed async multi-repo tx, supports nested savepoints, and paginates >1,000 DocumentSummary rows in SQL", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ sqlite, repos, workspace }) => {
 
       // 1. Async multi-step tx rollback
       let rolledBack = false;
@@ -583,16 +564,15 @@ describe("Narrow SQLite Repositories", () => {
         expect(item.kind).toBe("article");
         expect(item.tags).toContain("priority-tag");
       }
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("claimWorkspaceOwnerIfUnset claims seeded usr_local_owner once and searchOutlineNodes enforces system isolation + tagAllowlist", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      const seeded = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
-      expect(seeded.workspace.ownerUserId).toBe(DEFAULT_LOCAL_OWNER_ID);
+    await withTestDb(
+      async ({ repos, workspace }) => {
+      expect(workspace.ownerUserId).toBe(DEFAULT_LOCAL_OWNER_ID);
 
       const claimed = await repos.workspace.claimWorkspaceOwnerIfUnset(
         DEFAULT_WORKSPACE_ID,
@@ -688,15 +668,14 @@ describe("Narrow SQLite Repositories", () => {
         tagAllowlist: ["allowed-tag"],
       });
       expect(hits.map((h) => h.documentId)).toEqual([allowedDoc.id]);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("updates document_tasks incrementally on single outline node edits without deleting untouched sibling rows", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ sqlite, repos }) => {
       const outlineDoc = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "outline",
@@ -749,15 +728,14 @@ describe("Narrow SQLite Repositories", () => {
       expect(betaAfter?.rowid).toBe(betaBefore!.rowid);
       expect(betaAfter?.updated_at).toBe(betaBefore!.updated_at);
       expect(betaAfter?.title).toBe("Task Beta");
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 
   test("findDocumentBySourceUrl performs indexed exact/normalized URL lookup with SQL scope pushdown", async () => {
-    const { sqlite, repos } = setupMemoryRepos();
-    try {
-      await seedDefaultWorkspace(repos, { dailyDate: "2026-11-24" });
+    await withTestDb(
+      async ({ repos }) => {
       const clipResearch = await repos.document.createDocument(DEFAULT_WORKSPACE_ID, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "clip",
@@ -803,8 +781,8 @@ describe("Narrow SQLite Repositories", () => {
         { tagAllowlist: ["public"], matchNormalized: true },
       );
       expect(deniedByTag).toBeNull();
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-24" },
+    );
   });
 });

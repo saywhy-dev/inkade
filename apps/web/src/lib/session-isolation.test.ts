@@ -1,15 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import "../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
-import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
+import { InkadeI18nProvider } from "@inkade/i18n";
 import { createInkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import type { Root } from "react-dom/client";
 import { QuickCapturePage } from "../pages/QuickCapturePage.tsx";
+import {
+  createRoot,
+  installWebDomHarness,
+  type WebDomHarness,
+} from "../test-utils/dom-harness.ts";
 import {
   DESKTOP_SPACE_ID_KEY,
   DESKTOP_TOKEN_STORAGE_KEY,
@@ -25,109 +30,43 @@ import {
 
 const REPO_ROOT = resolve(import.meta.dir, "../../../..");
 
-function createMemoryStorage(initial: Record<string, string> = {}): Storage {
-  const map = new Map<string, string>(Object.entries(initial));
-  return {
-    get length() {
-      return map.size;
-    },
-    clear() {
-      map.clear();
-    },
-    getItem(key: string) {
-      return map.get(key) ?? null;
-    },
-    key(index: number) {
-      return [...map.keys()][index] ?? null;
-    },
-    removeItem(key: string) {
-      map.delete(key);
-    },
-    setItem(key: string, value: string) {
-      map.set(key, String(value));
-    },
-  };
-}
-
 function setupBrowserEnv(options?: {
   readonly localInitial?: Record<string, string>;
   readonly sessionInitial?: Record<string, string>;
   readonly fetchMock?: typeof fetch;
 }): {
-  readonly dom: JSDOM;
+  readonly harness: WebDomHarness;
   readonly localStorage: Storage;
   readonly sessionStorage: Storage;
   readonly cleanup: () => void;
 } {
-  const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+  const harness = installWebDomHarness({
     url: "http://localhost:3456/",
+    locale: "en-US",
   });
-  const local = createMemoryStorage(options?.localInitial);
-  const session = createMemoryStorage(options?.sessionInitial);
-  Object.defineProperty(dom.window, "localStorage", { value: local, configurable: true });
-  Object.defineProperty(dom.window, "sessionStorage", { value: session, configurable: true });
-
-  const prev = {
-    window: globalThis.window,
-    document: globalThis.document,
-    navigator: globalThis.navigator,
-    localStorage: globalThis.localStorage,
-    sessionStorage: globalThis.sessionStorage,
-    StorageEvent: globalThis.StorageEvent,
-    Event: globalThis.Event,
-    KeyboardEvent: globalThis.KeyboardEvent,
-    HTMLElement: globalThis.HTMLElement,
-    Node: globalThis.Node,
-    Element: globalThis.Element,
-    requestAnimationFrame: globalThis.requestAnimationFrame,
-    cancelAnimationFrame: globalThis.cancelAnimationFrame,
-    fetch: globalThis.fetch,
-    IS_REACT_ACT_ENVIRONMENT: (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT,
-  };
-
-  globalThis.window = dom.window as unknown as Window & typeof globalThis;
-  globalThis.document = dom.window.document;
-  globalThis.navigator = dom.window.navigator;
-  globalThis.localStorage = local;
-  globalThis.sessionStorage = session;
-  globalThis.StorageEvent = dom.window.StorageEvent;
-  globalThis.Event = dom.window.Event;
-  globalThis.KeyboardEvent = dom.window.KeyboardEvent;
-  globalThis.HTMLElement = dom.window.HTMLElement;
-  globalThis.Node = dom.window.Node;
-  globalThis.Element = dom.window.Element;
-  globalThis.requestAnimationFrame = ((cb: FrameRequestCallback) =>
-    Number(setTimeout(() => cb(Date.now()), 0)));
-  globalThis.cancelAnimationFrame = (id: number) => {
-    clearTimeout(id);
-  };
+  const local = harness.window.localStorage;
+  const session = harness.window.sessionStorage;
+  if (options?.localInitial) {
+    for (const [k, v] of Object.entries(options.localInitial)) {
+      local.setItem(k, v);
+    }
+  }
+  if (options?.sessionInitial) {
+    for (const [k, v] of Object.entries(options.sessionInitial)) {
+      session.setItem(k, v);
+    }
+  }
+  const prevFetch = globalThis.fetch;
   if (options?.fetchMock) {
     globalThis.fetch = options.fetchMock;
   }
-  (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
-
   return {
-    dom,
+    harness,
     localStorage: local,
     sessionStorage: session,
     cleanup() {
-      globalThis.window = prev.window;
-      globalThis.document = prev.document;
-      globalThis.navigator = prev.navigator;
-      globalThis.localStorage = prev.localStorage;
-      globalThis.sessionStorage = prev.sessionStorage;
-      globalThis.StorageEvent = prev.StorageEvent;
-      globalThis.Event = prev.Event;
-      globalThis.KeyboardEvent = prev.KeyboardEvent;
-      globalThis.HTMLElement = prev.HTMLElement;
-      globalThis.Node = prev.Node;
-      globalThis.Element = prev.Element;
-      globalThis.requestAnimationFrame = prev.requestAnimationFrame;
-      globalThis.cancelAnimationFrame = prev.cancelAnimationFrame;
-      globalThis.fetch = prev.fetch;
-      (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT =
-        prev.IS_REACT_ACT_ENVIRONMENT;
-      dom.window.close();
+      globalThis.fetch = prevFetch;
+      harness.cleanup();
     },
   };
 }
@@ -142,26 +81,26 @@ function seedQueryAndMutationCache(queryClient: QueryClient): void {
   );
 }
 
-beforeAll(() => {
-  initInkadeI18n("en-US");
-});
+describe("Session isolation & CSP enforcement", () => {
+  let cleanupEnv: (() => void) | null = null;
 
-afterAll(() => {
-  initInkadeI18n("zh-CN");
-});
+  afterEach(() => {
+    cleanupEnv?.();
+    cleanupEnv = null;
+  });
 
-describe("SZ-13 session isolation & CSP enforcement", () => {
   test("signOutSession revokes desktop token best-effort and clears all tokens and React Query caches", async () => {
     const calls: string[] = [];
     const fetchMock = ((input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       calls.push(url);
       if (url.endsWith("/api/v1/whoami")) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({ principalKind: "token", tokenId: "tok_desktop_1" }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
+          new Response(JSON.stringify({ principalKind: "token", tokenId: "tok_desktop_1" }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
         );
       }
       if (url.endsWith("/api/v1/tokens/tok_desktop_1/revoke")) {
@@ -184,36 +123,33 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
       },
       fetchMock,
     });
+    cleanupEnv = env.cleanup;
 
-    try {
-      const queryClient = new QueryClient({
-        defaultOptions: { queries: { staleTime: 15_000 } },
-      });
-      seedQueryAndMutationCache(queryClient);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 15_000 } },
+    });
+    seedQueryAndMutationCache(queryClient);
 
-      let clientResetCount = 0;
-      const unsub = subscribeInkadeClient(() => {
-        clientResetCount += 1;
-      });
+    let clientResetCount = 0;
+    const unsub = subscribeInkadeClient(() => {
+      clientResetCount += 1;
+    });
 
-      await signOutSession(queryClient);
-      unsub();
+    await signOutSession(queryClient);
+    unsub();
 
-      expect(calls).toContain("/api/v1/whoami");
-      expect(calls).toContain("/api/v1/tokens/tok_desktop_1/revoke");
-      expect(calls).toContain("/api/auth/sign-out");
-      expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
-      expect(env.localStorage.getItem(DESKTOP_TOKEN_STORAGE_KEY)).toBeNull();
-      expect(env.localStorage.getItem(DESKTOP_SPACE_ID_KEY)).toBeNull();
-      expect(env.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
-      expect(env.sessionStorage.getItem(EMBED_SESSION_ID_KEY)).toBeNull();
-      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
-      expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
-      expect(clientResetCount).toBeGreaterThanOrEqual(1);
-      expect(getInkadeClient().getConnectionConfig().token).toBeUndefined();
-    } finally {
-      env.cleanup();
-    }
+    expect(calls).toContain("/api/v1/whoami");
+    expect(calls).toContain("/api/v1/tokens/tok_desktop_1/revoke");
+    expect(calls).toContain("/api/auth/sign-out");
+    expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    expect(env.localStorage.getItem(DESKTOP_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(env.localStorage.getItem(DESKTOP_SPACE_ID_KEY)).toBeNull();
+    expect(env.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
+    expect(env.sessionStorage.getItem(EMBED_SESSION_ID_KEY)).toBeNull();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+    expect(clientResetCount).toBeGreaterThanOrEqual(1);
+    expect(getInkadeClient().getConnectionConfig().token).toBeUndefined();
   });
 
   test("signOutSession always clears tokens and QueryClient cache in finally even if network fails", async () => {
@@ -231,67 +167,69 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
       },
       fetchMock,
     });
+    cleanupEnv = env.cleanup;
 
-    try {
-      const queryClient = new QueryClient({
-        defaultOptions: { queries: { staleTime: 15_000 } },
-      });
-      seedQueryAndMutationCache(queryClient);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 15_000 } },
+    });
+    seedQueryAndMutationCache(queryClient);
 
-      await signOutSession(queryClient);
+    await signOutSession(queryClient);
 
-      expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
-      expect(env.localStorage.getItem(DESKTOP_TOKEN_STORAGE_KEY)).toBeNull();
-      expect(env.localStorage.getItem(DESKTOP_SPACE_ID_KEY)).toBeNull();
-      expect(env.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
-      expect(env.sessionStorage.getItem(EMBED_SESSION_ID_KEY)).toBeNull();
-      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
-      expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
-    } finally {
-      env.cleanup();
-    }
+    expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    expect(env.localStorage.getItem(DESKTOP_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(env.localStorage.getItem(DESKTOP_SPACE_ID_KEY)).toBeNull();
+    expect(env.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
+    expect(env.sessionStorage.getItem(EMBED_SESSION_ID_KEY)).toBeNull();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
   });
 
   test("signInWithEmail and signUpWithEmail purge prior account QueryClient and mutation caches", async () => {
     const fetchMock = (() =>
-      Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))) as unknown as typeof fetch;
+      Promise.resolve(
+        new Response(JSON.stringify({ ok: true }), { status: 200 }),
+      )) as unknown as typeof fetch;
 
     const env = setupBrowserEnv({
       localInitial: { [TOKEN_STORAGE_KEY]: "tok_old_user" },
       fetchMock,
     });
+    cleanupEnv = env.cleanup;
 
-    try {
-      const queryClient = new QueryClient({
-        defaultOptions: { queries: { staleTime: 15_000 } },
-      });
-      seedQueryAndMutationCache(queryClient);
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { staleTime: 15_000 } },
+    });
+    seedQueryAndMutationCache(queryClient);
 
-      await signInWithEmail("user-b@inkade.test", "supersecret123", queryClient);
-      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
-      expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
-      expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    await signInWithEmail("user-b@inkade.test", "supersecret123", queryClient);
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+    expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
 
-      seedQueryAndMutationCache(queryClient);
-      await signUpWithEmail("User C", "user-c@inkade.test", "supersecret123", queryClient);
-      expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
-      expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
-    } finally {
-      env.cleanup();
-    }
+    seedQueryAndMutationCache(queryClient);
+    await signUpWithEmail("User C", "user-c@inkade.test", "supersecret123", queryClient);
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
   });
 
   test("InkadeSdkProvider clears mounted QueryClient cache when client identity changes", async () => {
     const env = setupBrowserEnv();
+    cleanupEnv = env.cleanup;
     let root: Root | null = null;
     try {
-      const container = env.dom.window.document.getElementById("root")!;
-      const { createRoot } = await import("react-dom/client");
+      const container = env.harness.container;
       const queryClient = new QueryClient({
         defaultOptions: { queries: { staleTime: 15_000 } },
       });
-      const clientA = createInkadeClient({ baseUrl: "http://127.0.0.1:3456", token: "tok_user_a" });
-      const clientB = createInkadeClient({ baseUrl: "http://127.0.0.1:3456", token: "tok_user_b" });
+      const clientA = createInkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        token: "tok_user_a",
+      });
+      const clientB = createInkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        token: "tok_user_b",
+      });
 
       root = createRoot(container);
       await act(async () => {
@@ -334,16 +272,15 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
           await Promise.resolve();
           root!.unmount();
         });
-        // Wait for @tiptap/react's 1ms scheduled destruction timer before closing JSDOM window.
-        await new Promise((r) => setTimeout(r, 25));
       }
-      env.cleanup();
     }
   });
 
   test("QuickCapturePage clears in-memory token and spaces on storage sign-out event", async () => {
+    const fixedIso = "2026-12-04T09:00:00.000Z";
     const fetchMock = ((input: string | URL | Request) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith("/api/v1/whoami")) {
         return Promise.resolve(
           new Response(
@@ -370,8 +307,8 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
                   color: null,
                   sortOrder: 0,
                   archivedAt: null,
-                  createdAt: new Date().toISOString(),
-                  updatedAt: new Date().toISOString(),
+                  createdAt: fixedIso,
+                  updatedAt: fixedIso,
                 },
               ],
               effectiveSummary: {
@@ -396,11 +333,11 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
       },
       fetchMock,
     });
+    cleanupEnv = env.cleanup;
 
     let root: Root | null = null;
     try {
-      const container = env.dom.window.document.getElementById("root")!;
-      const { createRoot } = await import("react-dom/client");
+      const container = env.harness.container;
       root = createRoot(container);
 
       await act(async () => {
@@ -426,8 +363,8 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
         await Promise.resolve();
         env.localStorage.removeItem(DESKTOP_TOKEN_STORAGE_KEY);
         env.localStorage.removeItem(DESKTOP_SPACE_ID_KEY);
-        env.dom.window.dispatchEvent(
-          new env.dom.window.StorageEvent("storage", {
+        env.harness.window.dispatchEvent(
+          new env.harness.window.StorageEvent("storage", {
             key: DESKTOP_TOKEN_STORAGE_KEY,
             oldValue: "tok_desktop_live",
             newValue: null,
@@ -447,10 +384,7 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
           await Promise.resolve();
           root!.unmount();
         });
-        // Wait for @tiptap/react's 1ms scheduled destruction timer before closing JSDOM window.
-        await new Promise((r) => setTimeout(r, 25));
       }
-      env.cleanup();
     }
   });
 
@@ -490,7 +424,10 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
     expect(webCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
     expect(webCsp).not.toContain("frame-ancestors");
 
-    const themeInitSource = readFileSync(resolve(REPO_ROOT, "apps/web/public/theme-init.js"), "utf8");
+    const themeInitSource = readFileSync(
+      resolve(REPO_ROOT, "apps/web/public/theme-init.js"),
+      "utf8",
+    );
     expect(themeInitSource).toContain("inkade:preferences:v1");
 
     const env = setupBrowserEnv({
@@ -500,18 +437,15 @@ describe("SZ-13 session isolation & CSP enforcement", () => {
         }),
       },
     });
-    try {
-      runInNewContext(themeInitSource, {
-        localStorage: env.localStorage,
-        URLSearchParams,
-        window: env.dom.window,
-        document: env.dom.window.document,
-      });
-      expect(env.dom.window.document.documentElement.classList.contains("dark")).toBe(true);
-      expect(env.dom.window.document.documentElement.dataset.shell).toBe("inset");
-      expect(env.dom.window.document.documentElement.dataset.accent).toBe("indigo");
-    } finally {
-      env.cleanup();
-    }
+    cleanupEnv = env.cleanup;
+    runInNewContext(themeInitSource, {
+      localStorage: env.localStorage,
+      URLSearchParams,
+      window: env.harness.window,
+      document: env.harness.document,
+    });
+    expect(env.harness.document.documentElement.classList.contains("dark")).toBe(true);
+    expect(env.harness.document.documentElement.dataset.shell).toBe("inset");
+    expect(env.harness.document.documentElement.dataset.accent).toBe("indigo");
   });
 });

@@ -150,7 +150,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     }
   });
 
-  const embedTickets = new EmbedTicketManager();
+  const embedTickets = new EmbedTicketManager({ now: options.now });
 
   const corsAllowlist = buildCorsOriginAllowlist({
     baseURL: options.baseURL,
@@ -176,6 +176,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     tokenRuleRepo: repos.tokenRule,
     principalDeps,
     logger,
+    now: options.now,
     isAllowedOrigin: (origin, req) =>
       isAllowedCorsOrigin(origin, corsAllowlist) || isSameWebSocketOrigin(origin, req),
     onUpgradeAudit: (evt) => {

@@ -141,6 +141,17 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
       });
 
       expect(heartbeats).toHaveLength(1);
+      expect(heartbeats[0]).toMatchObject({
+        harnessName: profile.name,
+        adeKind: entry.harness,
+        externalThreadId: "sess_123",
+        workspacePath: "/tmp/proj",
+        status: "online",
+        capabilities: {
+          hookDialect: profile.hookDialect ?? null,
+          wakesIdle: profile.wakesIdle,
+        },
+      });
       expect(acks).toEqual(["wke_hook_1"]);
       expect(res.output).toEqual(entry.expected);
     }
