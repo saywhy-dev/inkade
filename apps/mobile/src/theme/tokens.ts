@@ -247,6 +247,19 @@ export function resolveSpaceColor(color?: string): string {
   return SPACE_COLOR_HEX["indigo"]!;
 }
 
+function resolvePaperPalette(paperMode: MobilePaperMode, palette: SurfacePalette): PaperPalette {
+  if (paperMode === "sepia") {
+    return palette.isDark ? PAPER_SEPIA_DARK : PAPER_SEPIA_LIGHT;
+  }
+  return {
+    background: palette.background,
+    foreground: palette.foreground,
+    mutedForeground: palette.mutedForeground,
+    border: palette.border,
+    code: palette.code,
+  };
+}
+
 export function resolveEffectiveSurface(
   preference: SurfacePreference,
   systemScheme: "light" | "dark" | null | undefined,
@@ -287,18 +300,7 @@ export function buildMobileTheme(input: {
   const motionProfile = input.motionProfile ?? "comfort";
   const effectiveReducedMotion =
     motionProfile === "reduced-pulse" || Boolean(input.systemReduceMotion);
-  const paper: PaperPalette =
-    paperMode === "sepia"
-      ? palette.isDark
-        ? PAPER_SEPIA_DARK
-        : PAPER_SEPIA_LIGHT
-      : {
-          background: palette.background,
-          foreground: palette.foreground,
-          mutedForeground: palette.mutedForeground,
-          border: palette.border,
-          code: palette.code,
-        };
+  const paper = resolvePaperPalette(paperMode, palette);
 
   return {
     preference: input.preference,

@@ -1,6 +1,7 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { resolveToastAccentColor } from "../lib/view-models.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 
@@ -15,14 +16,7 @@ export function ToastHost(): React.ReactElement | null {
   const latest = toasts[toasts.length - 1];
   if (!latest) return null;
 
-  const accentColor =
-    latest.tone === "success"
-      ? theme.colors.success
-      : latest.tone === "warning"
-        ? theme.colors.warning
-        : latest.tone === "error"
-          ? theme.colors.destructive
-          : theme.colors.primary;
+  const accentColor = resolveToastAccentColor(theme)[latest.tone];
 
   return (
     <View

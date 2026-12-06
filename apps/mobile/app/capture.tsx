@@ -1,13 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useQuery } from "@tanstack/react-query";
-import * as Clipboard from "expo-clipboard";
-import { router, useLocalSearchParams } from "expo-router";
-import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
-import React, { useEffect, useMemo, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import React from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -18,270 +13,59 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import {
-  isLikelyNetworkError,
-  mobileQueryClient,
-  queueOfflineMutation,
-  useInkadeClient,
-} from "../src/api/client.ts";
-import { asSpaceId, asWorkspaceId, type SpaceId } from "@inkade/core";
-import { getLocalIsoDate } from "../src/lib/dates.ts";
-import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../src/lib/haptics.ts";
-import { parseCaptureIncomingParams } from "../src/lib/text-format.ts";
-import { useAppStore } from "../src/store/app-store.ts";
+import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
+import { MobileActionButton, MobileModalHeader } from "../src/components/MobileShellPrimitives.tsx";
+import { SpacePickerChips } from "../src/components/SpacePickerChips.tsx";
+import { CAPTURE_TARGETS, type CaptureTarget } from "../src/lib/capture-intent.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../src/theme/tokens.ts";
 
-type CaptureTarget = "daily" | "inbox" | "clip";
+const TARGET_LABEL_KEYS: Readonly<
+  Record<
+    CaptureTarget,
+    "mobile.capture.targetDaily" | "mobile.capture.targetInbox" | "mobile.capture.targetClipUrl"
+  >
+> = {
+  daily: "mobile.capture.targetDaily",
+  inbox: "mobile.capture.targetInbox",
+  clip: "mobile.capture.targetClipUrl",
+};
 
 export default function CaptureModalScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ target?: string; url?: string; text?: string; title?: string }>();
-  const client = useInkadeClient();
-  const isOnline = useAppStore((s) => s.isOnline);
-  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const showToast = useAppStore((s) => s.showToast);
-  const whoami = useAppStore((s) => s.whoami);
+  const params = useLocalSearchParams<{
+    target?: string;
+    url?: string;
+    text?: string;
+    title?: string;
+    spaceId?: string;
+  }>();
 
-  const parsedIncoming = useMemo(
-    () =>
-      parseCaptureIncomingParams({
-        target: typeof params.target === "string" ? params.target : undefined,
-        url: typeof params.url === "string" ? params.url : undefined,
-        text: typeof params.text === "string" ? params.text : undefined,
-        title: typeof params.title === "string" ? params.title : undefined,
-      }),
-    [params.target, params.url, params.text, params.title],
-  );
-
-  const [target, setTarget] = useState<CaptureTarget>(parsedIncoming.target);
-  const [content, setContent] = useState(parsedIncoming.content);
-  const [url, setUrl] = useState(parsedIncoming.url);
-  const [title, setTitle] = useState(parsedIncoming.title);
-  const [tagsRaw, setTagsRaw] = useState("");
-  const [clipboardUrl, setClipboardUrl] = useState<string | null>(parsedIncoming.detectedUrl);
-  const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | undefined>(undefined);
-  const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    setTarget(parsedIncoming.target);
-    setContent(parsedIncoming.content);
-    setUrl(parsedIncoming.url);
-    setTitle(parsedIncoming.title);
-    if (parsedIncoming.detectedUrl) {
-      setClipboardUrl(parsedIncoming.detectedUrl);
-    }
-  }, [parsedIncoming]);
-
-  const spacesQuery = useQuery({
-    queryKey: inkadeQueryKeys.spaces(false),
-    queryFn: () => client!.spaces.list({ includeArchived: false }),
-    enabled: Boolean(client),
+  const {
+    form,
+    setField,
+    selectTarget,
+    clipboardUrl,
+    applyClipboardUrl,
+    visibleSpaces,
+    defaultSpaceId,
+    setSelectedSpaceId,
+    submitting,
+    hasIncomingUrl,
+    handleSubmit,
+  } = useCaptureSubmission({
+    target: typeof params.target === "string" ? params.target : undefined,
+    url: typeof params.url === "string" ? params.url : undefined,
+    text: typeof params.text === "string" ? params.text : undefined,
+    title: typeof params.title === "string" ? params.title : undefined,
+    spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
   });
 
-  const visibleSpaces = useMemo(() => {
-    const raw = spacesQuery.data ?? whoami?.visibleSpaces ?? [];
-    return raw.filter((s) => !s.archivedAt);
-  }, [spacesQuery.data, whoami?.visibleSpaces]);
-
-  const defaultInboxSpaceId = useMemo(
-    () =>
-      selectedSpaceId ??
-      visibleSpaces.find((s) => s.slug === "inbox")?.id ??
-      visibleSpaces[0]?.id,
-    [selectedSpaceId, visibleSpaces],
-  );
-
-  useEffect(() => {
-    if (parsedIncoming.detectedUrl) return;
-    void Clipboard.getStringAsync()
-      .then((raw) => {
-        const clean = raw.trim();
-        if (/^https?:\/\/\S+$/i.test(clean)) {
-          setClipboardUrl(clean);
-        }
-      })
-      .catch(() => {});
-  }, [parsedIncoming.detectedUrl]);
-
-  const parseTags = (raw: string): string[] =>
-    raw
-      .split(",")
-      .map((s) => s.trim().replace(/^#+/, ""))
-      .filter(Boolean);
-
-  const handleSubmit = async () => {
-    if (submitting) return;
-    const cleanContent = content.trim();
-    const cleanUrl = url.trim();
-    const tags = parseTags(tagsRaw);
-
-    if (target === "clip") {
-      if (!/^https?:\/\/\S+$/i.test(cleanUrl)) {
-        showToast({ message: t("mobile.capture.emptyError"), tone: "warning" });
-        return;
-      }
-      if (!client || !isOnline) {
-        showToast({ message: t("mobile.offline.bannerOffline"), tone: "warning" });
-        return;
-      }
-      setSubmitting(true);
-      try {
-        const res = await client.clips.ingestUrl({
-          url: cleanUrl,
-          ...(defaultInboxSpaceId ? { spaceId: defaultInboxSpaceId } : {}),
-          ...(title.trim() ? { title: title.trim() } : {}),
-          tags,
-          mirrorImages: true,
-          saveHtmlSnapshot: true,
-        });
-        await mobileQueryClient.invalidateQueries({ queryKey: ["inkade", "documents"] });
-        await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        useAppStore.getState().bumpWebRefresh();
-        void triggerOutcomeHaptic(hapticsEnabled, "success");
-        showToast({
-          message: t("mobile.capture.clippedUrlToast", {
-            title: res.document.title,
-            images: res.mirroredImages,
-          }),
-          tone: "success",
-        });
-        router.back();
-      } catch (error) {
-        showToast({
-          message: error instanceof Error ? error.message : t("common.unknownError"),
-          tone: "error",
-        });
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    if (!cleanContent) {
-      showToast({ message: t("mobile.capture.emptyError"), tone: "warning" });
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      if (target === "daily") {
-        const today = getLocalIsoDate();
-        const tagSuffix = tags.length > 0 ? ` ${tags.map((tg) => `#${tg}`).join(" ")}` : "";
-        const body = `${cleanContent}${tagSuffix}`;
-        const enqueueDailyCapture = async () => {
-          await queueOfflineMutation({
-            kind: "daily_append",
-            workspaceId: whoami?.workspaceId ?? asWorkspaceId("ws_default"),
-            date: today,
-            input: {
-              contentMarkdown: body,
-              checked: null,
-              authorType: "human",
-            },
-          });
-          showToast({ message: t("mobile.offline.queuedWriteToast"), tone: "warning" });
-        };
-
-        if (client && isOnline) {
-          try {
-            const daily = await client.documents.getDaily(today);
-            await client.outlineNodes.create({
-              documentId: daily.document.id,
-              parentNodeId: null,
-              contentMarkdown: body,
-              checked: null,
-              authorType: "human",
-            });
-            await mobileQueryClient.invalidateQueries({
-              queryKey: inkadeQueryKeys.dailyOutline(today),
-            });
-            useAppStore.getState().bumpWebRefresh();
-            showToast({ message: t("mobile.capture.savedDailyToast"), tone: "success" });
-          } catch (error) {
-            if (isLikelyNetworkError(error)) {
-              await enqueueDailyCapture();
-            } else {
-              throw error;
-            }
-          }
-        } else {
-          await enqueueDailyCapture();
-        }
-      } else {
-        let targetSpace = defaultInboxSpaceId;
-        if (!targetSpace && client && isOnline) {
-          const freshSpaces = await client.spaces
-            .list({ includeArchived: false })
-            .catch(() => []);
-          const activeFresh = freshSpaces.filter((s) => !s.archivedAt);
-          targetSpace =
-            activeFresh.find((s) => s.slug === "inbox")?.id ?? activeFresh[0]?.id;
-        }
-        const computedTitle =
-          title.trim() ||
-          cleanContent.split(/\r?\n/)[0]?.slice(0, 80) ||
-          t("dialogs.defaultCaptureTitle");
-        const enqueueInboxCapture = async () => {
-          await queueOfflineMutation({
-            kind: "create_document",
-            workspaceId: whoami?.workspaceId ?? asWorkspaceId("ws_default"),
-            clientTempId: `tmp_${Date.now()}`,
-            input: {
-              spaceId: targetSpace ?? asSpaceId("spc_inbox"),
-              kind: "clip",
-              title: computedTitle,
-              contentMarkdown: cleanContent,
-              tags,
-              ...(cleanUrl ? { sourceUrl: cleanUrl } : {}),
-            },
-          });
-          showToast({ message: t("mobile.offline.queuedWriteToast"), tone: "warning" });
-        };
-
-        if (client && isOnline && targetSpace) {
-          try {
-            await client.documents.create({
-              spaceId: targetSpace,
-              kind: "clip",
-              title: computedTitle,
-              contentMarkdown: cleanContent,
-              tags,
-              ...(cleanUrl ? { sourceUrl: cleanUrl } : {}),
-            });
-            await mobileQueryClient.invalidateQueries({ queryKey: ["inkade", "documents"] });
-            await mobileQueryClient.invalidateQueries({
-              queryKey: inkadeQueryKeys.workspaceSummary(),
-            });
-            useAppStore.getState().bumpWebRefresh();
-            showToast({ message: t("mobile.capture.savedInboxToast"), tone: "success" });
-          } catch (error) {
-            if (isLikelyNetworkError(error)) {
-              await enqueueInboxCapture();
-            } else {
-              throw error;
-            }
-          }
-        } else if (client && isOnline && !targetSpace) {
-          showToast({ message: t("scope.noSpaces"), tone: "error" });
-          setSubmitting(false);
-          return;
-        } else {
-          await enqueueInboxCapture();
-        }
-      }
-      void triggerOutcomeHaptic(hapticsEnabled, "success");
-      router.back();
-    } catch (error) {
-      showToast({
-        message: error instanceof Error ? error.message : t("common.unknownError"),
-        tone: "error",
-      });
-    } finally {
-      setSubmitting(false);
-    }
+  const inputThemeStyle = {
+    color: theme.colors.foreground,
+    backgroundColor: theme.colors.card,
+    borderColor: theme.colors.input,
   };
 
   return (
@@ -289,33 +73,11 @@ export default function CaptureModalScreen(): React.ReactElement {
       style={[styles.container, { backgroundColor: theme.colors.ground }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: Math.max(insets.top, 14),
-            backgroundColor: theme.colors.card,
-            borderBottomColor: theme.colors.border,
-          },
-        ]}
-      >
-        <View style={styles.headerText}>
-          <Text style={[styles.title, { color: theme.colors.foreground }]}>
-            {t("mobile.capture.title")}
-          </Text>
-          <Text style={[styles.subtitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.capture.subtitle")}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("common.close")}
-          onPress={() => router.back()}
-          style={styles.closeBtn}
-        >
-          <CloseIcon size={20} color={theme.colors.foreground} />
-        </Pressable>
-      </View>
+      <MobileModalHeader
+        title={t("mobile.capture.title")}
+        subtitle={t("mobile.capture.subtitle")}
+        onClose={() => router.back()}
+      />
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -324,12 +86,9 @@ export default function CaptureModalScreen(): React.ReactElement {
           { paddingBottom: Math.max(insets.bottom, 20) + 24 },
         ]}
       >
-        {clipboardUrl && target !== "clip" ? (
+        {clipboardUrl && form.target !== "clip" ? (
           <Pressable
-            onPress={() => {
-              setTarget("clip");
-              setUrl(clipboardUrl);
-            }}
+            onPress={applyClipboardUrl}
             style={[
               styles.clipDetectCard,
               { backgroundColor: theme.colors.muted, borderColor: theme.colors.border },
@@ -355,43 +114,26 @@ export default function CaptureModalScreen(): React.ReactElement {
             {t("mobile.capture.targetLabel")}
           </Text>
           <View style={[styles.segmentRow, { backgroundColor: theme.colors.muted }]}>
-            {(
-              [
-                { key: "daily", label: t("mobile.capture.targetDaily") },
-                { key: "inbox", label: t("mobile.capture.targetInbox") },
-                { key: "clip", label: t("mobile.capture.targetClipUrl") },
-              ] as const
-            ).map((opt) => {
-              const active = target === opt.key;
+            {CAPTURE_TARGETS.map((key) => {
+              const active = form.target === key;
               return (
                 <Pressable
-                  key={opt.key}
-                  onPress={() => {
-                    void triggerSelectionHaptic(hapticsEnabled);
-                    setTarget(opt.key);
-                  }}
+                  key={key}
+                  onPress={() => selectTarget(key)}
                   style={[
                     styles.targetBtn,
                     active
-                      ? {
-                          backgroundColor: theme.colors.card,
-                          borderColor: theme.colors.border,
-                        }
-                      : {
-                          backgroundColor: "transparent",
-                          borderColor: "transparent",
-                        },
+                      ? { backgroundColor: theme.colors.card, borderColor: theme.colors.border }
+                      : { backgroundColor: "transparent", borderColor: "transparent" },
                   ]}
                 >
                   <Text
                     style={[
                       styles.targetText,
-                      {
-                        color: active ? theme.colors.foreground : theme.colors.mutedForeground,
-                      },
+                      { color: active ? theme.colors.foreground : theme.colors.mutedForeground },
                     ]}
                   >
-                    {opt.label}
+                    {t(TARGET_LABEL_KEYS[key])}
                   </Text>
                 </Pressable>
               );
@@ -399,74 +141,28 @@ export default function CaptureModalScreen(): React.ReactElement {
           </View>
         </View>
 
-        {target !== "daily" && visibleSpaces.length > 0 ? (
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: theme.colors.foreground }]}>
-              {t("mobile.capture.spaceLabel")}
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.spaceChips}
-            >
-              {visibleSpaces.map((sp) => {
-                const active = sp.id === defaultInboxSpaceId;
-                return (
-                  <Pressable
-                    key={sp.id}
-                    onPress={() => setSelectedSpaceId(sp.id)}
-                    style={[
-                      styles.spaceChip,
-                      {
-                        backgroundColor: active ? theme.colors.subtle : theme.colors.card,
-                        borderColor: active ? theme.colors.input : theme.colors.border,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.spaceDot,
-                        {
-                          backgroundColor: resolveSpaceColor(sp.color),
-                        },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.spaceChipText,
-                        { color: theme.colors.foreground },
-                      ]}
-                    >
-                      {sp.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          </View>
+        {form.target !== "daily" ? (
+          <SpacePickerChips
+            spaces={visibleSpaces}
+            selectedSpaceId={defaultSpaceId}
+            onSelect={setSelectedSpaceId}
+          />
         ) : null}
 
-        {target === "clip" ? (
+        {form.target === "clip" ? (
           <View style={styles.field}>
             <Text style={[styles.label, { color: theme.colors.foreground }]}>
               {t("mobile.capture.urlLabel")}
             </Text>
             <TextInput
-              value={url}
-              onChangeText={setUrl}
+              value={form.url}
+              onChangeText={(next) => setField("url", next)}
               placeholder={t("mobile.capture.urlPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
-              style={[
-                styles.input,
-                {
-                  color: theme.colors.foreground,
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.input,
-                },
-              ]}
+              style={[styles.input, inputThemeStyle]}
             />
           </View>
         ) : (
@@ -475,42 +171,28 @@ export default function CaptureModalScreen(): React.ReactElement {
               {t("mobile.capture.contentLabel")}
             </Text>
             <TextInput
-              value={content}
-              onChangeText={setContent}
+              value={form.content}
+              onChangeText={(next) => setField("content", next)}
               placeholder={t("mobile.capture.contentPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
               multiline
-              autoFocus={!parsedIncoming.url}
-              style={[
-                styles.textarea,
-                {
-                  color: theme.colors.foreground,
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.input,
-                },
-              ]}
+              autoFocus={!hasIncomingUrl}
+              style={[styles.textarea, inputThemeStyle]}
             />
           </View>
         )}
 
-        {target !== "daily" ? (
+        {form.target !== "daily" ? (
           <View style={styles.field}>
             <Text style={[styles.label, { color: theme.colors.foreground }]}>
               {t("mobile.capture.titleLabel")}
             </Text>
             <TextInput
-              value={title}
-              onChangeText={setTitle}
+              value={form.title}
+              onChangeText={(next) => setField("title", next)}
               placeholder={t("mobile.capture.titlePlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
-              style={[
-                styles.input,
-                {
-                  color: theme.colors.foreground,
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.input,
-                },
-              ]}
+              style={[styles.input, inputThemeStyle]}
             />
           </View>
         ) : null}
@@ -520,35 +202,23 @@ export default function CaptureModalScreen(): React.ReactElement {
             {t("mobile.capture.tagsLabel")}
           </Text>
           <TextInput
-            value={tagsRaw}
-            onChangeText={setTagsRaw}
+            value={form.tagsRaw}
+            onChangeText={(next) => setField("tagsRaw", next)}
             placeholder={t("mobile.capture.tagsPlaceholder")}
             placeholderTextColor={theme.colors.mutedForeground}
             autoCapitalize="none"
-            style={[
-              styles.input,
-              {
-                color: theme.colors.foreground,
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.input,
-              },
-            ]}
+            style={[styles.input, inputThemeStyle]}
           />
         </View>
 
-        <Pressable
+        <MobileActionButton
+          variant="primary"
+          minHeight={48}
           disabled={submitting}
+          loading={submitting}
+          label={submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")}
           onPress={() => void handleSubmit()}
-          style={[
-            styles.submitBtn,
-            { backgroundColor: theme.colors.primary, opacity: submitting ? 0.8 : 1 },
-          ]}
-        >
-          {submitting ? <ActivityIndicator color={theme.colors.onPrimary} /> : null}
-          <Text style={[styles.submitText, { color: theme.colors.onPrimary }]}>
-            {submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")}
-          </Text>
-        </Pressable>
+        />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -556,18 +226,6 @@ export default function CaptureModalScreen(): React.ReactElement {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerText: { flex: 1, gap: 2 },
-  title: { fontSize: 18, fontWeight: "700" },
-  subtitle: { fontSize: 12.5 },
-  closeBtn: { padding: 8 },
   scrollContent: { padding: 16, gap: 16 },
   clipDetectCard: {
     flexDirection: "row",
@@ -597,18 +255,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   targetText: { fontSize: 12.5, fontWeight: "600" },
-  spaceChips: { gap: 8 },
-  spaceChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 6,
-    borderWidth: 1,
-  },
-  spaceDot: { width: 6, height: 6, borderRadius: 3 },
-  spaceChipText: { fontSize: 13, fontWeight: "500" },
   input: {
     borderWidth: 1,
     borderRadius: 8,
@@ -626,14 +272,4 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlignVertical: "top",
   },
-  submitBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    minHeight: 48,
-    borderRadius: 8,
-    marginTop: 4,
-  },
-  submitText: { fontSize: 15.5, fontWeight: "600" },
 });
