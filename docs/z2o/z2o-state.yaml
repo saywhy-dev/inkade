@@ -14,5 +14,7 @@ gates:
       - m2-sync-engine-complete
       - m6-preslice-sidecar-runtime-complete
       - m3-web-local-first-pwa-complete
+      - m4-cross-platform-attachments-mobile-clipper-complete
+      - m6-desktop-sidecar-migration-ux-complete
   G5_verify_compound:
     status: pending
