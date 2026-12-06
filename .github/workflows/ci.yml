@@ -32,6 +32,9 @@ jobs:
       - name: Check CSS tokens & semantic hygiene
         run: bun run check:css-tokens
 
+      - name: Check test hygiene & anti-rot rules
+        run: bun run check:test-hygiene
+
       - name: Check Knip (unresolved/unlisted error, unused files/deps warn)
         run: bun run check:knip
 
@@ -45,7 +48,18 @@ jobs:
         run: bun run typecheck
 
       - name: Run test suite
-        run: bun test
+        run: bun run test --coverage
+
+      - name: Enforce core LCOV coverage ratchet
+        run: bun run check:coverage
+
+      - name: Run targeted mutation tests on changed security/core files
+        if: github.event_name == 'pull_request'
+        run: |
+          CHANGED=$(git diff --name-only origin/${{ github.base_ref }}...HEAD | tr '\n' ',')
+          if [ -n "$CHANGED" ]; then
+            bun run test:mutation --mutate "$CHANGED"
+          fi
 
       - name: Build web, plugins, and CLI
         run: bun run build:plugins && bun run build:web && bun run --filter @inkade/cli build
@@ -81,3 +95,13 @@ jobs:
 
       - name: Run Playwright E2E suite
         run: bun run test:e2e
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 7

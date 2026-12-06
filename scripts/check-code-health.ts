@@ -42,20 +42,7 @@ const SIZE_EXEMPT_FILES = new Set([
 const MAX_FILE_LINES = 400;
 const MAX_FUNCTION_LINES = 120;
 const MAX_HOOKS_PER_FILE = 8;
-const HOOK_PATTERN = /\buse(State|Effect)\s*\(/g;
-
-const RAW_PRIMITIVES: { readonly label: string; readonly pattern: RegExp }[] = [
-  { label: "unzipSync(", pattern: /\bunzipSync\s*\(/g },
-  { label: "new RegExp(", pattern: /\bnew RegExp\s*\(/g },
-  { label: "decodeURIComponent(", pattern: /\bdecodeURIComponent\s*\(/g },
-  { label: 'postMessage(…"*"', pattern: /\bpostMessage\s*\([^)]*["']\*["']/g },
-  { label: "URL.createObjectURL(", pattern: /\bURL\.createObjectURL\s*\(/g },
-];
-
-const BOILERPLATE: { readonly label: string; readonly pattern: RegExp }[] = [
-  { label: "entity.changed", pattern: /\bentity\.changed\b/g },
-  { label: "inkadeQueryKeys.all", pattern: /\binkadeQueryKeys\.all\b/g },
-];
+const REACT_HOOK_NAMES = new Set(["useState", "useEffect"]);
 
 /** Every metric here is a "structural zeroing" target. */
 const GOALS = {
@@ -66,13 +53,13 @@ const GOALS = {
   boilerplate: 0,
 } as const;
 
-interface Finding {
+export interface Finding {
   readonly file: string;
   readonly name?: string;
   readonly lines: number;
 }
 
-interface HealthReport {
+export interface HealthReport {
   readonly sourceFiles: number;
   readonly sourceLines: number;
   readonly oversizedFiles: readonly Finding[];
@@ -97,11 +84,6 @@ function collectFiles(dir: string, out: string[]): void {
       out.push(full);
     }
   }
-}
-
-function countMatches(text: string, pattern: RegExp): number {
-  const re = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
-  return text.match(re)?.length ?? 0;
 }
 
 function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
@@ -130,12 +112,49 @@ function isFunctionLike(node: ts.Node): boolean {
   );
 }
 
-function measure(relPath: string, text: string): {
+function incrementRecord(record: Record<string, number>, key: string): void {
+  record[key] = (record[key] ?? 0) + 1;
+}
+
+function getCalleeName(expr: ts.LeftHandSideExpression): string | null {
+  if (ts.isIdentifier(expr)) return expr.text;
+  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
+  return null;
+}
+
+function isUrlCreateObjectUrlCall(expr: ts.LeftHandSideExpression): boolean {
+  if (!ts.isPropertyAccessExpression(expr) || expr.name.text !== "createObjectURL") {
+    return false;
+  }
+  const target = expr.expression;
+  if (ts.isIdentifier(target) && target.text === "URL") return true;
+  if (ts.isPropertyAccessExpression(target) && target.name.text === "URL") return true;
+  return false;
+}
+
+function hasWildcardOriginArg(args: ts.NodeArray<ts.Expression>): boolean {
+  return args.some(
+    (arg) =>
+      (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) && arg.text === "*",
+  );
+}
+
+function measure(
+  relPath: string,
+  text: string,
+  includePrimitives: boolean,
+): {
   functions: Finding[];
   hooks: number;
+  rawByLabel: Record<string, number>;
+  boilerplateByLabel: Record<string, number>;
 } {
   const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true);
   const functions: Finding[] = [];
+  const rawByLabel: Record<string, number> = {};
+  const boilerplateByLabel: Record<string, number> = {};
+  let hooks = 0;
+
   const visit = (node: ts.Node) => {
     if (isFunctionLike(node)) {
       const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line;
@@ -145,15 +164,53 @@ function measure(relPath: string, text: string): {
         functions.push({ file: relPath, name: functionName(node, sourceFile), lines });
       }
     }
+
+    if (ts.isCallExpression(node)) {
+      const calleeName = getCalleeName(node.expression);
+      if (calleeName && REACT_HOOK_NAMES.has(calleeName)) {
+        hooks += 1;
+      }
+      if (includePrimitives) {
+        if (calleeName === "unzipSync") {
+          incrementRecord(rawByLabel, "unzipSync(");
+        } else if (calleeName === "decodeURIComponent") {
+          incrementRecord(rawByLabel, "decodeURIComponent(");
+        } else if (calleeName === "postMessage" && hasWildcardOriginArg(node.arguments)) {
+          incrementRecord(rawByLabel, 'postMessage(…"*"');
+        } else if (isUrlCreateObjectUrlCall(node.expression)) {
+          incrementRecord(rawByLabel, "URL.createObjectURL(");
+        }
+      }
+    } else if (includePrimitives && ts.isNewExpression(node)) {
+      const ctorName = getCalleeName(node.expression);
+      if (ctorName === "RegExp") {
+        incrementRecord(rawByLabel, "new RegExp(");
+      }
+    } else if (includePrimitives) {
+      if (
+        (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+        node.text === "entity.changed"
+      ) {
+        incrementRecord(boilerplateByLabel, "entity.changed");
+      } else if (
+        ts.isPropertyAccessExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "inkadeQueryKeys" &&
+        node.name.text === "all"
+      ) {
+        incrementRecord(boilerplateByLabel, "inkadeQueryKeys.all");
+      }
+    }
+
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return { functions, hooks: countMatches(text, HOOK_PATTERN) };
+  return { functions, hooks, rawByLabel, boilerplateByLabel };
 }
 
-export function buildHealthReport(): HealthReport {
+export function buildHealthReport(repoRoot: string = REPO_ROOT): HealthReport {
   const files: string[] = [];
-  for (const dir of SCAN_DIRS) collectFiles(join(REPO_ROOT, dir), files);
+  for (const dir of SCAN_DIRS) collectFiles(join(repoRoot, dir), files);
   files.sort();
 
   const oversizedFiles: Finding[] = [];
@@ -164,7 +221,7 @@ export function buildHealthReport(): HealthReport {
   let sourceLines = 0;
 
   for (const file of files) {
-    const relPath = relative(REPO_ROOT, file).split("\\").join("/");
+    const relPath = relative(repoRoot, file).split("\\").join("/");
     const text = readFileSync(file, "utf8");
     sourceLines += text.split("\n").length;
 
@@ -173,20 +230,18 @@ export function buildHealthReport(): HealthReport {
       if (lineCount > MAX_FILE_LINES && !SIZE_EXEMPT_FILES.has(relPath)) {
         oversizedFiles.push({ file: relPath, lines: lineCount });
       }
-      const { functions, hooks } = measure(relPath, text);
-      oversizedFunctions.push(...functions);
-      if (hooks > MAX_HOOKS_PER_FILE) oversizedHooks.push({ file: relPath, lines: hooks });
-    }
-
-    if (relPath === SELF_FILE) continue;
-
-    for (const { label, pattern } of RAW_PRIMITIVES) {
-      const hits = countMatches(text, pattern);
-      if (hits > 0) rawByLabel[label] = (rawByLabel[label] ?? 0) + hits;
-    }
-    for (const { label, pattern } of BOILERPLATE) {
-      const hits = countMatches(text, pattern);
-      if (hits > 0) boilerplateByLabel[label] = (boilerplateByLabel[label] ?? 0) + hits;
+      const includePrimitives = relPath !== SELF_FILE;
+      const measured = measure(relPath, text, includePrimitives);
+      oversizedFunctions.push(...measured.functions);
+      if (measured.hooks > MAX_HOOKS_PER_FILE) {
+        oversizedHooks.push({ file: relPath, lines: measured.hooks });
+      }
+      for (const [label, hits] of Object.entries(measured.rawByLabel)) {
+        rawByLabel[label] = (rawByLabel[label] ?? 0) + hits;
+      }
+      for (const [label, hits] of Object.entries(measured.boilerplateByLabel)) {
+        boilerplateByLabel[label] = (boilerplateByLabel[label] ?? 0) + hits;
+      }
     }
   }
 

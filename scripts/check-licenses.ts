@@ -62,11 +62,16 @@ interface PackageManifest {
   licenses?: Array<{ type?: string }>;
 }
 
-interface PackageViolation {
-  id: string;
-  license: string;
-  path: string;
-  reason: string;
+export interface PackageViolation {
+  readonly id: string;
+  readonly license: string;
+  readonly path: string;
+  readonly reason: string;
+}
+
+export interface LicenseAuditResult {
+  readonly verifiedPackages: ReadonlyMap<string, string>;
+  readonly violations: readonly PackageViolation[];
 }
 
 function normalizeLicenseToken(raw: string): string {
@@ -337,8 +342,7 @@ function inspectPackageDir(
   }
 }
 
-function main(): void {
-  const repoRoot = resolve(import.meta.dir, "..");
+export function auditLicenses(repoRoot: string): LicenseAuditResult {
   const roots = collectNodeModulesRoots(repoRoot);
   const visitedDirs = new Set<string>();
   const verifiedPackages = new Map<string, string>();
@@ -347,6 +351,13 @@ function main(): void {
   for (const nmRoot of roots) {
     scanNodeModulesDir(nmRoot, visitedDirs, verifiedPackages, violations);
   }
+
+  return { verifiedPackages, violations };
+}
+
+function main(): void {
+  const repoRoot = resolve(import.meta.dir, "..");
+  const { verifiedPackages, violations } = auditLicenses(repoRoot);
 
   if (violations.length > 0) {
     console.error(`License check FAILED with ${violations.length} violation(s):`);
@@ -359,4 +370,6 @@ function main(): void {
   console.log(`License check passed: ${verifiedPackages.size} unique packages verified.`);
 }
 
-main();
+if (import.meta.main) {
+  main();
+}

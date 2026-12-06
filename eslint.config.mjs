@@ -708,6 +708,78 @@ export default [
           minimumDescriptionLength: 8,
         },
       ],
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "CallExpression[callee.property.name='waitForTimeout']",
+          message:
+            "Playwright waitForTimeout() is banned. Use deterministic waiting (expect(locator).toBeVisible(), waitForResponse, expect.poll, waitForTwoFrames, or page.clock).",
+        },
+        {
+          selector:
+            "CallExpression[callee.property.name='catch'][callee.object.callee.property.name=/^(isVisible|isEnabled|isChecked|click)$/]",
+          message:
+            "Do not swallow Playwright visibility/click failures with .catch(() => false/{}); assert state deterministically instead.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name=/^(test|describe)$/][callee.property.name='only']",
+          message: "Do not commit focused .only() E2E tests.",
+        },
+      ],
+    },
+  },
+  // Permanent anti-rot hygiene rules for unit/integration tests
+  {
+    files: ["packages/**/*.test.{ts,tsx}", "apps/**/*.test.{ts,tsx}", "scripts/**/*.test.{ts,tsx}"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name=/^(test|it|describe)$/][callee.property.name='only']",
+          message: "Do not commit focused .only() tests.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='Bun'][callee.property.name='spawnSync'][arguments.0.type='ArrayExpression'][arguments.0.elements.0.value='bun'][arguments.0.elements.1.value='-e']",
+          message:
+            "Do not spawn inline `Bun.spawnSync(['bun', '-e', ...])` subprocesses in tests; use the shared DOM harness instead.",
+        },
+      ],
+    },
+  },
+  {
+    files: ["packages/**/*.test.{ts,tsx}", "apps/**/*.test.{ts,tsx}"],
+    ignores: [
+      "packages/ui/src/control-ui/skin.test.tsx",
+      "packages/sdk/src/react/invalidation-symmetry.test.ts",
+      "packages/db/src/repositories/sqlite/audit-hardening-migration.test.ts",
+      "packages/db/src/repositories/sqlite/document-outline-cascade.test.ts",
+      "apps/web/src/lib/session-isolation.test.ts",
+      "apps/server/src/mcp-apps-plugins.test.ts",
+    ],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector:
+            "CallExpression[callee.object.name=/^(test|it|describe)$/][callee.property.name='only']",
+          message: "Do not commit focused .only() tests.",
+        },
+        {
+          selector:
+            "CallExpression[callee.object.name='Bun'][callee.property.name='spawnSync'][arguments.0.type='ArrayExpression'][arguments.0.elements.0.value='bun'][arguments.0.elements.1.value='-e']",
+          message:
+            "Do not spawn inline `Bun.spawnSync(['bun', '-e', ...])` subprocesses in tests; use the shared DOM harness instead.",
+        },
+        {
+          selector:
+            "CallExpression[callee.name='readFileSync'], CallExpression[callee.property.name='readFileSync']",
+          message:
+            "Do not use readFileSync to regex-scan production source files in unit tests. Assert runtime behavior, or enforce architectural invariants via ESLint / check:deps / check:css-tokens.",
+        },
+      ],
     },
   },
 ];
