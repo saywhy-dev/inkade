@@ -1,9 +1,12 @@
 import {
   asSpaceId,
+  DOCUMENT_KINDS,
   SAVED_VIEW_DISPLAY_MODES,
-  type SavedViewDisplayMode,
+  stripTagPrefix,
   type DocumentKind,
+  type SavedViewDisplayMode,
   type Space,
+  type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -16,6 +19,7 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
+  FilterSelect,
   Form,
   FormControl,
   FormField,
@@ -41,8 +45,13 @@ import type React from "react";
 import { useEffect, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { z } from "zod";
+import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { getInkadeClient } from "../lib/api.ts";
-import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
+import {
+  getDocumentKindOptions,
+  getSpaceColorLabels,
+  type OptionDescriptor,
+} from "./shell/domain-labels.ts";
 
 export interface SavedViewCreateDialogProps {
   readonly open: boolean;
@@ -60,28 +69,30 @@ export function SavedViewCreateDialog({
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
 
-  const colorLabels = useMemo<Record<SpaceColorName, string>>(
-    () => ({
-      indigo: t("common.spaceColorIndigo"),
-      blue: t("common.spaceColorBlue"),
-      teal: t("common.spaceColorTeal"),
-      emerald: t("common.spaceColorEmerald"),
-      amber: t("common.spaceColorAmber"),
-      orange: t("common.spaceColorOrange"),
-      rose: t("common.spaceColorRose"),
-      pink: t("common.spaceColorPink"),
-      violet: t("common.spaceColorViolet"),
-      slate: t("common.spaceColorSlate"),
-    }),
+  const colorLabels = useMemo(() => getSpaceColorLabels(t), [t]);
+  const kindOptions = useMemo(() => getDocumentKindOptions(t, "short"), [t]);
+  const displayModeOptions = useMemo<readonly OptionDescriptor<SavedViewDisplayMode>[]>(
+    () => [
+      { value: "grid", label: t("library.savedViewGridOption") },
+      { value: "table", label: t("library.savedViewTableOption") },
+      { value: "board", label: t("library.savedViewBoardOption") },
+    ],
     [t],
+  );
+  const displayModeLabels = useMemo(
+    () =>
+      Object.fromEntries(displayModeOptions.map((opt) => [opt.value, opt.label])) as Readonly<
+        Record<SavedViewDisplayMode, string>
+      >,
+    [displayModeOptions],
   );
 
   const schema = useMemo(
     () =>
       z.object({
         name: z.string().trim().min(1, t("validation.required")),
-        spaceId: z.string(),
-        kind: z.string(),
+        spaceId: z.string().nullable(),
+        kind: z.enum(DOCUMENT_KINDS).nullable(),
         tag: z.string(),
         pinnedOnly: z.boolean(),
         unreadOnly: z.boolean(),
@@ -91,15 +102,14 @@ export function SavedViewCreateDialog({
       }),
     [t],
   );
-
   type FormValues = z.infer<typeof schema>;
 
   const form = useForm<FormValues>({
     resolver: zodResolver(schema),
     defaultValues: {
       name: "",
-      spaceId: "__all__",
-      kind: "__all__",
+      spaceId: null,
+      kind: null,
       tag: "",
       pinnedOnly: false,
       unreadOnly: false,
@@ -113,8 +123,8 @@ export function SavedViewCreateDialog({
     if (open) {
       form.reset({
         name: "",
-        spaceId: "__all__",
-        kind: "__all__",
+        spaceId: null,
+        kind: null,
         tag: "",
         pinnedOnly: false,
         unreadOnly: false,
@@ -126,12 +136,16 @@ export function SavedViewCreateDialog({
   }, [open, form]);
 
   const svColor = useWatch({ control: form.control, name: "color" });
-  const svKind = useWatch({ control: form.control, name: "kind" });
   const svDisplayMode = useWatch({ control: form.control, name: "displayMode" });
+
+  const spaceFilterOptions = useMemo(
+    () => spaces.filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
+    [spaces],
+  );
 
   const createSavedViewMutation = useMutation({
     mutationFn: async (values: FormValues) => {
-      const cleanTag = values.tag.trim().replace(/^#+/, "");
+      const cleanTag = stripTagPrefix(values.tag);
       const cleanGroupBy = values.groupByField.trim();
       return getInkadeClient().savedViews.create({
         name: values.name.trim(),
@@ -140,8 +154,8 @@ export function SavedViewCreateDialog({
         displayMode: values.displayMode,
         groupByField: values.displayMode === "board" && cleanGroupBy ? cleanGroupBy : null,
         filter: {
-          ...(values.spaceId !== "__all__" ? { spaceId: asSpaceId(values.spaceId) } : {}),
-          ...(values.kind !== "__all__" ? { kind: values.kind as DocumentKind } : {}),
+          ...(values.spaceId ? { spaceId: asSpaceId(values.spaceId) } : {}),
+          ...(values.kind ? { kind: values.kind } : {}),
           ...(cleanTag ? { tag: cleanTag } : {}),
           ...(values.pinnedOnly ? { pinnedOnly: true } : {}),
           ...(values.unreadOnly ? { unreadOnly: true } : {}),
@@ -152,15 +166,14 @@ export function SavedViewCreateDialog({
     },
     onSuccess: (created) => {
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
-      showSuccessToast(t("nav.savedViewCreated"), created.name);
+      inkadeNotifier.success(t("nav.savedViewCreated"), created.name);
       onOpenChange(false);
     },
-    onError: (err) => showErrorToast(t("nav.savedViewCreateFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("nav.savedViewCreateFailed"), err),
   });
 
   const handleSubmit = form.handleSubmit((values) => {
-    if (createSavedViewMutation.isPending) return;
-    createSavedViewMutation.mutate(values);
+    if (!createSavedViewMutation.isPending) createSavedViewMutation.mutate(values);
   });
 
   return (
@@ -183,11 +196,7 @@ export function SavedViewCreateDialog({
                   <FormItem>
                     <FormLabel>{t("nav.savedViewNameLabel")}</FormLabel>
                     <FormControl>
-                      <Input
-                        autoFocus
-                        placeholder={t("nav.savedViewNamePlaceholder")}
-                        {...field}
-                      />
+                      <Input autoFocus placeholder={t("nav.savedViewNamePlaceholder")} {...field} />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -223,33 +232,14 @@ export function SavedViewCreateDialog({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>{t("nav.savedViewSpaceLabel")}</FormLabel>
-                      <Select<string>
-                        onValueChange={(v) =>
-                          field.onChange(!v || v === "__all__" ? "__all__" : asSpaceId(v))
-                        }
-                        value={field.value}
-                      >
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue>
-                              {field.value === "__all__"
-                                ? t("nav.savedViewAllSpaces")
-                                : (spaces.find((s) => s.id === field.value)?.name ??
-                                  t("nav.savedViewAllSpaces"))}
-                            </SelectValue>
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectPopup>
-                          <SelectItem value="__all__">{t("nav.savedViewAllSpaces")}</SelectItem>
-                          {spaces
-                            .filter((s) => s.archivedAt === null)
-                            .map((s) => (
-                              <SelectItem key={s.id} value={s.id}>
-                                {s.name}
-                              </SelectItem>
-                            ))}
-                        </SelectPopup>
-                      </Select>
+                      <FormControl>
+                        <FilterSelect<SpaceId>
+                          allLabel={t("nav.savedViewAllSpaces")}
+                          onValueChange={(next) => field.onChange(next)}
+                          options={spaceFilterOptions}
+                          value={field.value ? asSpaceId(field.value) : null}
+                        />
+                      </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -261,27 +251,14 @@ export function SavedViewCreateDialog({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>{t("nav.savedViewKindLabel")}</FormLabel>
-                      <Select onValueChange={(v) => field.onChange(v ?? "__all__")} value={field.value}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue>
-                              {svKind === "article"
-                                ? t("common.kindArticle")
-                                : svKind === "clip"
-                                  ? t("common.kindClip")
-                                  : svKind === "outline"
-                                    ? t("common.kindOutline")
-                                    : t("nav.savedViewAllKinds")}
-                            </SelectValue>
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectPopup>
-                          <SelectItem value="__all__">{t("nav.savedViewAllKinds")}</SelectItem>
-                          <SelectItem value="article">{t("common.kindArticle")}</SelectItem>
-                          <SelectItem value="clip">{t("common.kindClip")}</SelectItem>
-                          <SelectItem value="outline">{t("common.kindOutline")}</SelectItem>
-                        </SelectPopup>
-                      </Select>
+                      <FormControl>
+                        <FilterSelect<DocumentKind>
+                          allLabel={t("nav.savedViewAllKinds")}
+                          onValueChange={(next) => field.onChange(next)}
+                          options={kindOptions}
+                          value={field.value}
+                        />
+                      </FormControl>
                       <FormMessage />
                     </FormItem>
                   )}
@@ -317,19 +294,15 @@ export function SavedViewCreateDialog({
                       >
                         <FormControl>
                           <SelectTrigger>
-                            <SelectValue>
-                              {svDisplayMode === "board"
-                                ? t("library.savedViewBoardOption")
-                                : svDisplayMode === "table"
-                                  ? t("library.savedViewTableOption")
-                                  : t("library.savedViewGridOption")}
-                            </SelectValue>
+                            <SelectValue>{displayModeLabels[svDisplayMode]}</SelectValue>
                           </SelectTrigger>
                         </FormControl>
                         <SelectPopup>
-                          <SelectItem value="grid">{t("library.savedViewGridOption")}</SelectItem>
-                          <SelectItem value="table">{t("library.savedViewTableOption")}</SelectItem>
-                          <SelectItem value="board">{t("library.savedViewBoardOption")}</SelectItem>
+                          {displayModeOptions.map((opt) => (
+                            <SelectItem key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </SelectItem>
+                          ))}
                         </SelectPopup>
                       </Select>
                       <FormMessage />

@@ -1,13 +1,13 @@
-import type {
-  AgentStepItem,
-  AskCitation,
-  AskContextMode,
-  AskSynthesisDepth,
-  DocumentId,
-  HighlightId,
-  SavedViewId,
-  SemanticSearchMode,
-  SpaceId,
+import {
+  asSavedViewId,
+  asSpaceId,
+  type AgentStepItem,
+  type AskCitation,
+  type AskContextMode,
+  type AskSynthesisDepth,
+  type DocumentId,
+  type HighlightId,
+  type SemanticSearchMode,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
@@ -195,11 +195,11 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
 
       const resolvedSpaceId =
         scope.contextMode === "space" && scope.selectedSpaceId
-          ? (scope.selectedSpaceId as SpaceId)
+          ? asSpaceId(scope.selectedSpaceId)
           : undefined;
       const resolvedViewId =
         scope.contextMode === "savedView" && scope.selectedViewId
-          ? (scope.selectedViewId as SavedViewId)
+          ? asSavedViewId(scope.selectedViewId)
           : undefined;
       const resolvedTag =
         scope.contextMode === "tag" && scope.selectedTag.trim() ? scope.selectedTag.trim() : undefined;

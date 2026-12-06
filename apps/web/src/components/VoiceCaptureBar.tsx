@@ -1,5 +1,6 @@
 import {
   AUDIO_LANGUAGE_HINTS,
+  formatClockSeconds,
   todayLocalDateString,
   type AudioLanguageHint,
   type AudioTranscribeMode,
@@ -20,8 +21,8 @@ import { StopIcon } from "@solar-icons/react/linear/stop";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
+import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useVoiceRecorder } from "../lib/useVoiceRecorder.ts";
-import { showErrorToast, showSuccessToast } from "../lib/undo.ts";
 
 export interface VoiceCaptureBarProps {
   readonly target?: AudioTranscribeTarget | undefined;
@@ -40,11 +41,47 @@ export interface StandaloneVoiceCaptureBarProps extends VoiceCaptureBarProps {
   readonly onInvalidateDaily?: ((today: string) => void) | undefined;
 }
 
-function formatDuration(sec: number): string {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+function VoiceRecordingTrailingActions({
+  isActive,
+  submitting,
+  onStopAndSave,
+  onCancel,
+  onClose,
+}: {
+  readonly isActive: boolean;
+  readonly submitting: boolean;
+  readonly onStopAndSave: () => void;
+  readonly onCancel: () => void;
+  readonly onClose?: (() => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (isActive) {
+    return (
+      <>
+        <Button data-testid="voice-stop-save-btn" loading={submitting} onClick={onStopAndSave} size="xs" type="button" variant="default">
+          <StopIcon className="size-3" />
+          <span>{t("voice.stopAndSaveBtn")}</span>
+        </Button>
+        <Button onClick={onCancel} size="xs" type="button" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+      </>
+    );
+  }
+  if (!onClose) return null;
+  return (
+    <Button aria-label={t("common.close")} onClick={onClose} size="icon-xs" type="button" variant="ghost">
+      <CloseIcon className="size-3" />
+    </Button>
+  );
 }
+
+const VOICE_LANG_LABEL_KEYS: Readonly<Record<AudioLanguageHint, string>> = {
+  auto: "voice.langAuto",
+  zh: "voice.langZh",
+  en: "voice.langEn",
+  "zh-en": "voice.langZhEn",
+};
 
 export function StandaloneVoiceCaptureBar({
   client,
@@ -87,10 +124,10 @@ export function StandaloneVoiceCaptureBar({
         if (result.suggestedActionItems && result.suggestedActionItems.length > 0) {
           setSuggestedItems(result.suggestedActionItems);
         }
-        showSuccessToast(t("voice.transcribeSuccessToast"));
+        inkadeNotifier.success(t("voice.transcribeSuccessToast"));
         onTranscribed?.(result);
       } catch (err) {
-        showErrorToast(t("voice.transcribeFailedToast"), err);
+        inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
       } finally {
         setSubmitting(false);
       }
@@ -98,15 +135,8 @@ export function StandaloneVoiceCaptureBar({
     [
       client.ingestAudio,
       mergeWithNotes,
-      onInvalidateDocuments,
-      onTranscribed,
-      recorder.languageHint,
-      spaceId,
-      t,
-      target,
-      targetDocumentId,
-      title,
-      userNotesMarkdown,
+      onInvalidateDocuments, onTranscribed, recorder.languageHint,
+      spaceId, t, target, targetDocumentId, title, userNotesMarkdown,
     ],
   );
 
@@ -117,7 +147,7 @@ export function StandaloneVoiceCaptureBar({
         await submitBlob(blob);
       }
     } catch (err) {
-      showErrorToast(t("voice.transcribeFailedToast"), err);
+      inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
     }
   };
 
@@ -133,9 +163,9 @@ export function StandaloneVoiceCaptureBar({
       });
       onInvalidateDaily?.(today);
       setAddedItems((prev) => new Set([...prev, text]));
-      showSuccessToast(t("voice.addedActionItemToast"));
+      inkadeNotifier.success(t("voice.addedActionItemToast"));
     } catch (err) {
-      showErrorToast(t("voice.transcribeFailedToast"), err);
+      inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
     }
   };
 
@@ -146,14 +176,16 @@ export function StandaloneVoiceCaptureBar({
     recorder.setLanguageHint(next);
   };
 
-  const langLabel =
-    recorder.languageHint === "zh-en"
-      ? t("voice.langZhEn")
-      : recorder.languageHint === "zh"
-        ? t("voice.langZh")
-        : recorder.languageHint === "en"
-          ? t("voice.langEn")
-          : t("voice.langAuto");
+  const langLabel = t(VOICE_LANG_LABEL_KEYS[recorder.languageHint] as "voice.langAuto");
+
+  const onRecoverClick = () => {
+    void recorder
+      .consumeRecoverableBlob()
+      .then((b) => (b ? submitBlob(b) : undefined))
+      .catch((err) => {
+        inkadeNotifier.error(t("voice.transcribeFailedToast"), err);
+      });
+  };
 
   return (
     <div
@@ -182,28 +214,10 @@ export function StandaloneVoiceCaptureBar({
         >
           <span>{t("voice.recoveryBannerText")}</span>
           <div className="flex items-center gap-1">
-            <Button
-              disabled={submitting}
-              onClick={() =>
-                void recorder
-                  .consumeRecoverableBlob()
-                  .then((b) => (b ? submitBlob(b) : undefined))
-                  .catch((err) => {
-                    showErrorToast(t("voice.transcribeFailedToast"), err);
-                  })
-              }
-              size="xs"
-              type="button"
-              variant="default"
-            >
+            <Button disabled={submitting} onClick={onRecoverClick} size="xs" type="button" variant="default">
               {t("voice.recoverSubmitBtn")}
             </Button>
-            <Button
-              onClick={() => void recorder.discardRecovery()}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
+            <Button onClick={() => void recorder.discardRecovery()} size="xs" type="button" variant="ghost">
               {t("voice.discardRecoveryBtn")}
             </Button>
           </div>
@@ -221,7 +235,7 @@ export function StandaloneVoiceCaptureBar({
                 )}
               />
               <span className="font-mono font-semibold text-foreground tabular-nums">
-                {formatDuration(recorder.elapsedSec)}
+                {formatClockSeconds(recorder.elapsedSec)}
               </span>
               <div aria-hidden="true" className="flex h-4 items-end gap-0.5">
                 {[0.35, 0.7, 1, 0.65, 0.4].map((weight, idx) => (
@@ -295,39 +309,13 @@ export function StandaloneVoiceCaptureBar({
             <span className="hidden sm:inline">{t("voice.uploadAudioFallbackBtn")}</span>
           </Button>
 
-          {recorder.status === "recording" || recorder.status === "paused" ? (
-            <>
-              <Button
-                data-testid="voice-stop-save-btn"
-                loading={submitting}
-                onClick={() => void handleStopAndSave()}
-                size="xs"
-                type="button"
-                variant="default"
-              >
-                <StopIcon className="size-3" />
-                <span>{t("voice.stopAndSaveBtn")}</span>
-              </Button>
-              <Button
-                onClick={recorder.cancelRecording}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-            </>
-          ) : onClose ? (
-            <Button
-              aria-label={t("common.close")}
-              onClick={onClose}
-              size="icon-xs"
-              type="button"
-              variant="ghost"
-            >
-              <CloseIcon className="size-3" />
-            </Button>
-          ) : null}
+          <VoiceRecordingTrailingActions
+            isActive={recorder.status === "recording" || recorder.status === "paused"}
+            onCancel={recorder.cancelRecording}
+            onClose={onClose}
+            onStopAndSave={() => void handleStopAndSave()}
+            submitting={submitting}
+          />
         </div>
       </div>
 
@@ -375,9 +363,7 @@ export function VoiceCaptureBar(props: VoiceCaptureBarProps): React.ReactElement
   const onInvalidateDocuments = useCallback(
     (docId?: DocumentId) => {
       void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      if (docId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
-      }
+      if (docId) void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(docId) });
     },
     [queryClient],
   );

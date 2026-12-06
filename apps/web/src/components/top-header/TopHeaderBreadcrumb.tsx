@@ -1,23 +1,36 @@
-import { safeDecodeUriComponent, type DocumentRecord, type DocumentSummary, type Space } from "@inkade/core";
+import { type DocumentRecord, type DocumentSummary, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DocumentKindIcon, SpaceIcon, TagPill } from "@inkade/ui";
-import { getRelativeDailyBadge, getTodayDailyDate } from "../../features/shell/dates.ts";
 import { Link } from "@tanstack/react-router";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { LibraryIcon } from "@solar-icons/react/linear/library";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
+import { formatTimestamp, getRelativeDailyBadge, getTodayDailyDate } from "../../features/shell/dates.ts";
+import { matchRouteMeta } from "../shell/route-meta-resolver.ts";
+import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 
 export interface MobileRouteMeta {
   readonly icon: React.ReactNode;
   readonly label: string;
   readonly meta: string | null;
+}
+
+interface BreadcrumbContext {
+  readonly pathname: string;
+  readonly searchStr: string;
+  readonly isSettingsRoute: boolean;
+  readonly spaces: readonly Space[];
+  readonly docs: readonly DocumentSummary[];
+  readonly inspectorDoc: DocumentRecord | null;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}
+
+function resolveDocumentFromRoute(
+  docId: string | null,
+  docs: readonly DocumentSummary[],
+  inspectorDoc: DocumentRecord | null,
+): DocumentSummary | DocumentRecord | null {
+  if (!docId) return null;
+  if (inspectorDoc?.id === docId) return inspectorDoc;
+  return docs.find((d) => d.id === docId) ?? null;
 }
 
 export function resolveMobileRouteMeta({
@@ -28,105 +41,37 @@ export function resolveMobileRouteMeta({
   docs,
   inspectorDoc,
   t,
-}: {
-  readonly pathname: string;
-  readonly searchStr: string;
-  readonly isSettingsRoute: boolean;
-  readonly spaces: readonly Space[];
-  readonly docs: readonly DocumentSummary[];
-  readonly inspectorDoc: DocumentRecord | null;
-  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
-}): MobileRouteMeta {
-  if (isSettingsRoute) {
+}: BreadcrumbContext): MobileRouteMeta {
+  const { rule, entities } = matchRouteMeta({ pathname, searchStr, isSettingsRoute });
+
+  if (!rule) {
+    return { icon: null, label: t("common.appName"), meta: null };
+  }
+  if (rule.id === "daily") {
+    const activeDate = entities.dailyDate ?? getTodayDailyDate();
     return {
-      icon: <SettingsIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("common.settings"),
-      meta: null,
+      icon: <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey="daily" />,
+      label: t(rule.labelKey),
+      meta: formatTimestamp(`${activeDate}T12:00:00`, { variant: "month-day" }),
     };
   }
-  if (pathname === "/daily" || pathname.startsWith("/daily/")) {
-    const dateSegment = pathname.startsWith("/daily/")
-      ? pathname.slice("/daily/".length).split("/")[0]
-      : getTodayDailyDate();
-    const activeDate = dateSegment || getTodayDailyDate();
+  if (rule.id === "library") {
     return {
-      icon: <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.tabToday"),
-      meta: activeDate.slice(5),
+      icon: <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey="library" />,
+      label: t(rule.labelKey),
+      meta: entities.libraryTag ? `#${entities.libraryTag}` : null,
     };
   }
-  if (pathname === "/inbox") {
-    return {
-      icon: <InboxIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.inbox"),
-      meta: null,
-    };
-  }
-  if (pathname === "/tasks") {
-    return {
-      icon: <CheckSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.tasks"),
-      meta: null,
-    };
-  }
-  if (pathname === "/library") {
-    const tagParam = new URLSearchParams(searchStr).get("tag");
-    return {
-      icon: <LibraryIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.library"),
-      meta: tagParam ? `#${tagParam}` : null,
-    };
-  }
-  if (pathname === "/threads") {
-    return {
-      icon: <ChatSquareCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.threads"),
-      meta: null,
-    };
-  }
-  if (pathname === "/ask") {
-    return {
-      icon: <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.askInkade"),
-      meta: null,
-    };
-  }
-  if (pathname === "/connect") {
-    return {
-      icon: <PlugCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("nav.connectAi"),
-      meta: null,
-    };
-  }
-  if (pathname === "/graph") {
-    return {
-      icon: <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("graph.navTitle"),
-      meta: null,
-    };
-  }
-  if (pathname === "/trash") {
-    return {
-      icon: <TrashBinMinimalisticIcon className="size-3.5 shrink-0 text-muted-foreground" />,
-      label: t("common.trash"),
-      meta: null,
-    };
-  }
-  if (pathname.startsWith("/spaces/")) {
-    const spaceId = safeDecodeUriComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "");
-    const space = spaces.find((s) => s.id === spaceId) ?? null;
+  if (rule.id === "space") {
+    const space = entities.spaceId ? (spaces.find((s) => s.id === entities.spaceId) ?? null) : null;
     return {
       icon: <SpaceIcon color={space?.color} icon={space?.icon} size="xs" tone="mono" />,
       label: space?.name ?? t("nav.spaces"),
       meta: null,
     };
   }
-  if (pathname.startsWith("/docs/")) {
-    const docId = safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
-    const doc =
-      inspectorDoc?.id === docId
-        ? inspectorDoc
-        : docs.find((d) => d.id === docId) ?? null;
+  if (rule.id === "document") {
+    const doc = resolveDocumentFromRoute(entities.docId, docs, inspectorDoc);
     return {
       icon: doc ? <DocumentKindIcon kind={doc.kind} size="xs" /> : null,
       label: doc?.title ?? t("common.loading"),
@@ -134,8 +79,8 @@ export function resolveMobileRouteMeta({
     };
   }
   return {
-    icon: null,
-    label: t("common.appName"),
+    icon: <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey={rule.iconKey} />,
+    label: t(rule.labelKey),
     meta: null,
   };
 }
@@ -147,119 +92,54 @@ export function TopHeaderBreadcrumb({
   spaces,
   docs,
   inspectorDoc,
-}: {
-  readonly pathname: string;
-  readonly searchStr: string;
-  readonly isSettingsRoute: boolean;
-  readonly spaces: readonly Space[];
-  readonly docs: readonly DocumentSummary[];
-  readonly inspectorDoc: DocumentRecord | null;
-}): React.ReactElement {
+}: Omit<BreadcrumbContext, "t">): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const { rule, entities, isSettings } = matchRouteMeta({ pathname, searchStr, isSettingsRoute });
 
-  if (isSettingsRoute) {
+  if (!rule) {
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <SettingsIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="truncate font-semibold text-foreground">{t("common.settings")}</span>
+        <span className="truncate font-medium text-foreground">{t("common.appName")}</span>
       </div>
     );
   }
 
-  if (pathname === "/daily" || pathname.startsWith("/daily/")) {
-    const dateSegment = pathname.startsWith("/daily/")
-      ? pathname.slice("/daily/".length).split("/")[0]
-      : getTodayDailyDate();
-    const activeDate = dateSegment || getTodayDailyDate();
+  if (isSettings) {
+    return (
+      <div className="flex min-w-0 items-center gap-2 text-sm">
+        <WorkspaceNavIcon className="size-4 shrink-0 text-muted-foreground" iconKey="settings" />
+        <span className="truncate font-semibold text-foreground">{t(rule.labelKey)}</span>
+      </div>
+    );
+  }
+
+  if (rule.id === "daily") {
+    const activeDate = entities.dailyDate ?? getTodayDailyDate();
     const rel = getRelativeDailyBadge(activeDate);
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
+        <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey="daily" />
         <span className="truncate font-medium text-foreground">
-          {t("nav.tabToday")} ·{" "}
+          {t(rule.labelKey)} ·{" "}
           <span className="font-mono text-xs text-muted-foreground">{activeDate}</span>
         </span>
-        {rel ? (
-          <span className="hidden text-xs text-muted-foreground sm:inline">{rel}</span>
-        ) : null}
+        {rel ? <span className="hidden text-xs text-muted-foreground sm:inline">{rel}</span> : null}
       </div>
     );
   }
 
-  if (pathname === "/inbox") {
+  if (rule.id === "library") {
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <InboxIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("nav.inbox")}</span>
+        <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey="library" />
+        <span className="truncate font-medium text-foreground">{t(rule.labelKey)}</span>
+        {entities.libraryTag ? <TagPill size="sm" tag={entities.libraryTag} /> : null}
       </div>
     );
   }
 
-  if (pathname === "/tasks") {
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <CheckSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("nav.tasks")}</span>
-      </div>
-    );
-  }
-
-  if (pathname === "/threads") {
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <ChatSquareCodeIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("nav.threads")}</span>
-      </div>
-    );
-  }
-  if (pathname === "/ask") {
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("nav.askInkade")}</span>
-      </div>
-    );
-  }
-  if (pathname === "/graph") {
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <SparklesIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("graph.navTitle")}</span>
-      </div>
-    );
-  }
-  if (pathname === "/connect") {
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <PlugCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("nav.connectAi")}</span>
-      </div>
-    );
-  }
-
-  if (pathname === "/trash") {
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <TrashBinMinimalisticIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("common.trash")}</span>
-      </div>
-    );
-  }
-
-  if (pathname === "/library") {
-    const tagParam = new URLSearchParams(searchStr).get("tag");
-    return (
-      <div className="flex min-w-0 items-center gap-2 text-sm">
-        <LibraryIcon className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-medium text-foreground">{t("nav.library")}</span>
-        {tagParam ? <TagPill size="sm" tag={tagParam} /> : null}
-      </div>
-    );
-  }
-
-  if (pathname.startsWith("/spaces/")) {
-    const spaceId = safeDecodeUriComponent(pathname.slice("/spaces/".length).split("/")[0] ?? "");
-    const space = spaces.find((s) => s.id === spaceId) ?? null;
+  if (rule.id === "space") {
+    const space = entities.spaceId ? (spaces.find((s) => s.id === entities.spaceId) ?? null) : null;
     return (
       <div className="flex min-w-0 items-center gap-2 text-sm">
         <SpaceIcon color={space?.color} icon={space?.icon} size="xs" tone="mono" />
@@ -270,13 +150,9 @@ export function TopHeaderBreadcrumb({
     );
   }
 
-  if (pathname.startsWith("/docs/")) {
-    const docId = safeDecodeUriComponent(pathname.slice("/docs/".length).split("/")[0] ?? "");
-    const doc =
-      inspectorDoc?.id === docId
-        ? inspectorDoc
-        : docs.find((d) => d.id === docId) ?? null;
-    const space = doc ? spaces.find((s) => s.id === doc.spaceId) ?? null : null;
+  if (rule.id === "document") {
+    const doc = resolveDocumentFromRoute(entities.docId, docs, inspectorDoc);
+    const space = doc ? (spaces.find((s) => s.id === doc.spaceId) ?? null) : null;
     return (
       <div className="flex min-w-0 items-center gap-1.5 text-sm">
         {space ? (
@@ -304,7 +180,8 @@ export function TopHeaderBreadcrumb({
 
   return (
     <div className="flex min-w-0 items-center gap-2 text-sm">
-      <span className="truncate font-medium text-foreground">{t("common.appName")}</span>
+      <WorkspaceNavIcon className="size-3.5 shrink-0 text-muted-foreground" iconKey={rule.iconKey} />
+      <span className="truncate font-medium text-foreground">{t(rule.labelKey)}</span>
     </div>
   );
 }

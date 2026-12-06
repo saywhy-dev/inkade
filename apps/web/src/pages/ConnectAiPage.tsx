@@ -4,7 +4,7 @@ import {
   buildHostConnectConfig,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocuments, useInkadeSpaces, useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeSpaces, useInkadeWhoami } from "@inkade/sdk/react";
 import {
   HostBrandIcon,
   Input,
@@ -16,6 +16,7 @@ import { PlugCircleIcon } from "@solar-icons/react/bold-duotone/plug-circle";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import type React from "react";
 import { useMemo, useState } from "react";
+import { useActiveWorkspaceDocuments } from "../components/shell/workspace-documents.ts";
 import { BriefingsPanel } from "../features/inbox/BriefingsPanel.tsx";
 import { getApiBaseUrl } from "../lib/api.ts";
 import { BridgeDiagnosticsSection } from "./connect-ai/BridgeDiagnosticsSection.tsx";
@@ -26,15 +27,11 @@ export function ConnectAiPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const whoamiQuery = useInkadeWhoami();
   const spacesQuery = useInkadeSpaces();
-  const docsQuery = useInkadeDocuments({ limit: 300 });
+  const { activeDocs: docs } = useActiveWorkspaceDocuments();
 
   const spaces = useMemo(
     () => (spacesQuery.data ?? []).filter((s) => !s.archivedAt),
     [spacesQuery.data],
-  );
-  const docs = useMemo(
-    () => (docsQuery.data ?? []).filter((d) => d.trashedAt === null),
-    [docsQuery.data],
   );
   const isAdmin = (whoamiQuery.data?.scope.permission ?? "admin") === "admin";
 

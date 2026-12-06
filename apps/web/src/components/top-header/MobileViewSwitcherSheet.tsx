@@ -11,112 +11,85 @@ import {
   DrawerPopup,
   DrawerTitle,
 } from "@inkade/ui";
-import { useNavigate } from "@tanstack/react-router";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { LibraryIcon } from "@solar-icons/react/linear/library";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { StructureIcon } from "@solar-icons/react/linear/structure";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
+import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
+import { resolveRealtimeIndicator } from "../shell/realtime-indicator.ts";
+import { matchesNavRoute, WORKSPACE_NAV_ROUTE_MAP } from "../shell/route-meta-resolver.ts";
+import { WorkspaceNavIcon } from "../shell/workspace-nav-icons.tsx";
 
 export interface MobileViewSwitcherSheetProps {
   readonly open: boolean;
   readonly pathname: string;
   readonly isSettingsRoute: boolean;
-  readonly hideQuickCapture: boolean;
   readonly realtimeState: string;
   readonly realtimeStatusText: string;
   readonly exceptionsCount: number;
   readonly recentBatchesCount: number;
   readonly activeAgentTools: readonly ActiveAgentToolCall[];
   readonly onOpenChange: (open: boolean) => void;
-  readonly onOpenQuickCapture: () => void;
 }
+
+const MOBILE_SWITCHER_SPECS = WORKSPACE_NAV_ITEMS.filter((item) => item.inMobileSwitcher);
 
 export function MobileViewSwitcherSheet({
   open,
   pathname,
   isSettingsRoute,
-  hideQuickCapture: _hideQuickCapture,
   realtimeState,
   realtimeStatusText,
   exceptionsCount,
   recentBatchesCount,
   activeAgentTools,
   onOpenChange,
-  onOpenQuickCapture: _onOpenQuickCapture,
 }: MobileViewSwitcherSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
+  const realtimeVisual = resolveRealtimeIndicator(realtimeState, 0, t);
 
-  const routeItems = [
-    {
-      to: "/daily" as const,
-      label: t("nav.dailyToday"),
-      icon: <CalendarIcon className="size-4 shrink-0" />,
-      active: pathname === "/daily" || pathname.startsWith("/daily/"),
-    },
-    {
-      to: "/tasks" as const,
-      label: t("nav.tasks"),
-      icon: <CheckSquareIcon className="size-4 shrink-0" />,
-      active: pathname === "/tasks",
-    },
-    {
-      to: "/inbox" as const,
-      label: t("nav.inbox"),
-      icon: <InboxIcon className="size-4 shrink-0" />,
-      active: pathname === "/inbox",
-    },
-    {
-      to: "/library" as const,
-      label: t("nav.library"),
-      icon: <LibraryIcon className="size-4 shrink-0" />,
-      active: pathname === "/library" || pathname.startsWith("/spaces/"),
-    },
-    {
-      to: "/threads" as const,
-      label: t("nav.threads"),
-      icon: <ChatSquareCodeIcon className="size-4 shrink-0" />,
-      active: pathname === "/threads",
-    },
-    {
-      to: "/ask" as const,
-      label: t("nav.askInkade"),
-      icon: <SparklesIcon className="size-4 shrink-0" />,
-      active: pathname === "/ask",
-    },
-    {
-      to: "/graph" as const,
-      label: t("graph.navTitle"),
-      icon: <StructureIcon className="size-4 shrink-0" />,
-      active: pathname === "/graph",
-    },
-    {
-      to: "/connect" as const,
-      label: t("nav.connectAi"),
-      icon: <PlugCircleIcon className="size-4 shrink-0" />,
-      active: pathname === "/connect",
-    },
-    {
-      to: "/trash" as const,
-      label: t("common.trash"),
-      icon: <TrashBinMinimalisticIcon className="size-4 shrink-0" />,
-      active: pathname === "/trash",
-    },
-    {
-      to: "/settings" as const,
-      label: t("common.settings"),
-      icon: <SettingsIcon className="size-4 shrink-0" />,
-      active: isSettingsRoute,
-    },
-  ];
+  const renderActivityButton = (): React.ReactElement | null => {
+    if (exceptionsCount > 0) {
+      return (
+        <Button
+          className="justify-between"
+          onClick={() => {
+            onOpenChange(false);
+            void navigate({ to: "/inbox", search: { tab: "exceptions" } });
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <span className="inline-flex items-center gap-2">
+            <span className="size-2 rounded-full bg-warning" />
+            <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
+          </span>
+          <AltArrowRightIcon className="size-4" />
+        </Button>
+      );
+    }
+    if (recentBatchesCount > 0) {
+      return (
+        <Button
+          className="justify-between"
+          onClick={() => {
+            onOpenChange(false);
+            void navigate({ to: "/threads" });
+          }}
+          size="sm"
+          variant="outline"
+        >
+          <span className="inline-flex items-center gap-2">
+            <span className="size-2 rounded-full bg-success/80" />
+            <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
+          </span>
+          <AltArrowRightIcon className="size-4" />
+        </Button>
+      );
+    }
+    return null;
+  };
 
   return (
     <Drawer onOpenChange={onOpenChange} open={open} position="bottom">
@@ -139,44 +112,37 @@ export function MobileViewSwitcherSheet({
           scrollable={false}
         >
           <div className="grid grid-cols-2 gap-2">
-            {routeItems.map((routeItem) => (
-              <button
-                className={cn(
-                  "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors",
-                  routeItem.active
-                    ? "border-primary/50 bg-accent text-foreground"
-                    : "border-border/75 bg-card text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                )}
-                key={routeItem.to}
-                onClick={() => {
-                  onOpenChange(false);
-                  void navigate({ to: routeItem.to });
-                }}
-                type="button"
-              >
-                {routeItem.icon}
-                <span className="min-w-0 flex-1 truncate">{routeItem.label}</span>
-              </button>
-            ))}
+            {MOBILE_SWITCHER_SPECS.map((spec) => {
+              const to = WORKSPACE_NAV_ROUTE_MAP[spec.id];
+              const active = matchesNavRoute(spec, pathname, isSettingsRoute);
+              return (
+                <button
+                  className={cn(
+                    "flex min-w-0 cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-left text-sm font-medium transition-colors",
+                    active
+                      ? "border-primary/50 bg-accent text-foreground"
+                      : "border-border/75 bg-card text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                  )}
+                  key={spec.id}
+                  onClick={() => {
+                    onOpenChange(false);
+                    void navigate({ to });
+                  }}
+                  type="button"
+                >
+                  <WorkspaceNavIcon className="size-4 shrink-0" iconKey={spec.iconKey} />
+                  <span className="min-w-0 flex-1 truncate">{t(spec.labelKey)}</span>
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
             <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
                 <span
-                  className={cn(
-                    "size-2 rounded-full",
-                    realtimeState === "connected"
-                      ? "bg-success"
-                      : realtimeState === "reconnecting"
-                        ? "bg-warning animate-pulse"
-                        : realtimeState === "fatal"
-                          ? "bg-destructive"
-                          : "bg-muted-foreground/50",
-                  )}
-                  data-motion-essential={
-                    realtimeState === "reconnecting" ? "pulse" : undefined
-                  }
+                  className={cn("size-2 rounded-full", realtimeVisual.dotClass)}
+                  data-motion-essential={realtimeVisual.pulse ? "pulse" : undefined}
                 />
                 <span>{realtimeStatusText}</span>
               </span>
@@ -190,39 +156,7 @@ export function MobileViewSwitcherSheet({
               )}
             </div>
 
-            {exceptionsCount > 0 ? (
-              <Button
-                className="justify-between"
-                onClick={() => {
-                  onOpenChange(false);
-                  void navigate({ to: "/inbox", search: { tab: "exceptions" } });
-                }}
-                size="sm"
-                variant="outline"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-warning" />
-                  <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
-                </span>
-                <AltArrowRightIcon className="size-4" />
-              </Button>
-            ) : recentBatchesCount > 0 ? (
-              <Button
-                className="justify-between"
-                onClick={() => {
-                  onOpenChange(false);
-                  void navigate({ to: "/threads" });
-                }}
-                size="sm"
-                variant="outline"
-              >
-                <span className="inline-flex items-center gap-2">
-                  <span className="size-2 rounded-full bg-success/80" />
-                  <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
-                </span>
-                <AltArrowRightIcon className="size-4" />
-              </Button>
-            ) : null}
+            {renderActivityButton()}
           </div>
         </DrawerPanel>
       </DrawerPopup>

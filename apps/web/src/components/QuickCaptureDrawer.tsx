@@ -59,6 +59,12 @@ export function QuickCaptureDrawer({
   };
 
   const fields = <QuickCaptureFormFields ingest={ingest} onNavigateDoc={handleNavigateDoc} />;
+  const submitLabelMap = {
+    daily: t("dialogs.writeToDaily"),
+    space: t("dialogs.writeToSpaceBtn"),
+    inbox: t("dialogs.saveToInboxBtn"),
+  } as const;
+  const submitLabel = submitLabelMap[ingest.watchedTarget];
   const footerActions = (
     <>
       <Button
@@ -74,13 +80,7 @@ export function QuickCaptureDrawer({
       </Button>
       <Button disabled={ingest.uploadingImage} loading={ingest.submitPending} type="submit">
         <PlaneIcon />
-        <span>
-          {ingest.watchedTarget === "daily"
-            ? t("dialogs.writeToDaily")
-            : ingest.watchedTarget === "space"
-              ? t("dialogs.writeToSpaceBtn")
-              : t("dialogs.saveToInboxBtn")}
-        </span>
+        <span>{submitLabel}</span>
         <Kbd className="hidden sm:inline-flex">⌘⏎</Kbd>
       </Button>
     </>

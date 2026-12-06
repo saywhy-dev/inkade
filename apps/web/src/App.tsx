@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { navigateWorkspacePath } from "./components/shell/route-meta-resolver.ts";
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
 import { installMobileShellBridge } from "./lib/mobile-shell.ts";
 import { useUiSkinId } from "./features/shell/preferences-store.ts";
@@ -41,9 +42,7 @@ export function App(): React.ReactElement {
   useEffect(() => {
     return installMobileShellBridge({
       queryClient,
-      navigateToPath: (path) => {
-        void router.navigate({ to: path as never });
-      },
+      navigateToPath: (path) => navigateWorkspacePath(router, path),
     });
   }, []);
 

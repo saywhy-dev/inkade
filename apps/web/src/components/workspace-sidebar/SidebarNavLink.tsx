@@ -64,7 +64,8 @@ export function SidebarNavLink({
           <Badge size="sm" variant={badgeVariant}>
             {badge}
           </Badge>
-        ) : badgeDot ? (
+        ) : null}
+        {!badge && badgeDot ? (
           <span
             aria-hidden="true"
             className={cn(
