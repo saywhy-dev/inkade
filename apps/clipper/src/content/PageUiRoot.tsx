@@ -83,6 +83,7 @@ export function PageUiRoot({
   });
   const [regionPickerActive, setRegionPickerActive] = useState(false);
   const [readerScrollEl, setReaderScrollEl] = useState<HTMLElement | null>(null);
+  const [readerTopClipPx, setReaderTopClipPx] = useState(0);
   const reader = useReaderState({ pushToast, t });
   const {
     documentId,
@@ -266,6 +267,7 @@ export function PageUiRoot({
         onScrollToHighlight={(hlId) => {
           scrollToHighlight(hlId);
         }}
+        onTopClipChange={setReaderTopClipPx}
         open={reader.readerOpen}
         theme={settings.readerTheme}
         width={settings.readerWidth}
@@ -281,6 +283,7 @@ export function PageUiRoot({
         pulseHighlightId={pulseId}
         rootNode={reader.readerOpen && reader.readerArticleEl ? reader.readerArticleEl : undefined}
         scrollContainer={reader.readerOpen ? readerScrollEl : undefined}
+        topClipPx={reader.readerOpen ? readerTopClipPx : 0}
       />
 
       <SelectionToolbar

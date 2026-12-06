@@ -295,11 +295,89 @@ export function createInkadeTurndownService(): TurndownService {
   return td;
 }
 
+function decodeBasicHtmlEntities(raw: string): string {
+  return raw
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_m, code: string) => {
+      const n = Number.parseInt(code, 10);
+      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
+    });
+}
+
+/**
+ * Pure-JS HTML-to-Markdown fallback used only when the host document enforces
+ * Trusted Types (`require-trusted-types-for 'script'`) and blocks Turndown's string parser.
+ */
+function fallbackTrustedTypesHtmlToMarkdown(html: string): string {
+  let text = html
+    .replace(/<(script|style|noscript|template|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+  text = text
+    .replace(/<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_m, code: string) => {
+      return `\n\n\`\`\`\n${decodeBasicHtmlEntities(code.replace(/<[^>]+>/g, "")).trim()}\n\`\`\`\n\n`;
+    })
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
+      const hashes = "#".repeat(Number(level));
+      return `\n\n${hashes} ${inner.replace(/<[^>]+>/g, "").trim()}\n\n`;
+    })
+    .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
+      const cleanLabel = label.replace(/<[^>]+>/g, "").trim();
+      return cleanLabel ? `[${cleanLabel}](${href})` : href;
+    })
+    .replace(/<img\b[^>]*>/gi, (tag) => {
+      const src = /\bsrc=["']([^"']+)["']/i.exec(tag)?.[1] ?? "";
+      const alt = /\balt=["']([^"']*)["']/i.exec(tag)?.[1] ?? "";
+      return src ? `![${escapeMarkdownAlt(alt)}](${src})` : "";
+    })
+    .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
+    .replace(/<(em|i)\b[^>]*>([\s\S]*?)<\/\1>/gi, "*$2*")
+    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, "`$1`")
+    .replace(/<li\b[^>]*>([\s\S]*?)<\/li>/gi, "\n- $1")
+    .replace(/<blockquote\b[^>]*>([\s\S]*?)<\/blockquote>/gi, (_m, inner: string) => {
+      const lines = inner
+        .replace(/<[^>]+>/g, "")
+        .trim()
+        .split(/\r?\n/)
+        .map((l) => `> ${l.trim()}`);
+      return `\n\n${lines.join("\n")}\n\n`;
+    })
+    .replace(/<hr\b[^>]*\/?>/gi, "\n\n---\n\n")
+    .replace(/<br\b[^>]*\/?>/gi, "\n")
+    .replace(/<\/(p|div|section|article|header|footer|ul|ol|tr|table)>/gi, "\n\n")
+    .replace(/<[^>]+>/g, "");
+
+  return decodeBasicHtmlEntities(text)
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function nodeToInkadeMarkdown(node: Node, service?: TurndownService): string {
+  const td = service ?? createInkadeTurndownService();
+  try {
+    return td
+      .turndown(node as unknown as TurndownService.Node)
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  } catch {
+    return (node.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
+  }
+}
+
 export function htmlToInkadeMarkdown(html: string): string {
   if (!html.trim()) return "";
   const td = createInkadeTurndownService();
-  return td
-    .turndown(html)
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  try {
+    return td
+      .turndown(html)
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  } catch {
+    return fallbackTrustedTypesHtmlToMarkdown(html);
+  }
 }

@@ -45,7 +45,7 @@ import type { OptionsCaptureSettings } from "./useOptionsController.ts";
 type SiteFilterCategory = "all" | SiteExtractorCategory;
 
 const PRESET_DOMAINS = new Set<string>(RICH_WEB_APP_BLOCK_PRESETS.map((p) => p.domain));
-const GENERIC_EXTRACTOR_KEY = "defuddle:article";
+const GENERIC_EXTRACTOR_KEY = "defuddle-full";
 
 const SITE_NAME_KEYS = {
   wechat: "clipper.sitesNameWechat",
@@ -329,16 +329,25 @@ export function OptionsSitesSection({
               <span className="text-[10.5px] font-medium text-muted-foreground">
                 {t("clipper.sitesInspectorDnrLabel")}
               </span>
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <span className="inline-flex items-start gap-1.5 text-xs font-semibold text-foreground">
                 <ShieldCheckIcon
                   className={cn(
-                    "size-3.5 shrink-0",
+                    "mt-0.5 size-3.5 shrink-0",
                     inspection.permanentDnr
                       ? "text-[var(--success-text)]"
                       : "text-[var(--info-text)]",
                   )}
                 />
-                <span className="truncate">
+                <span
+                  className="break-words leading-snug"
+                  title={
+                    inspection.permanentDnr
+                      ? t("clipper.sitesInspectorDnrPermanent", {
+                          cdn: inspection.permanentDnr.cdnPattern,
+                        })
+                      : t("clipper.sitesInspectorDnrDynamic")
+                  }
+                >
                   {inspection.permanentDnr
                     ? t("clipper.sitesInspectorDnrPermanent", {
                         cdn: inspection.permanentDnr.cdnPattern,

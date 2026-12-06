@@ -83,7 +83,7 @@ export function TemplateManager({
         </InlineCallout>
       ) : null}
 
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[276px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[240px_minmax(0,1fr)] lg:grid-cols-[276px_minmax(0,1fr)]">
         <TemplateDirectory
           isDirty={state.isDirty}
           onCreateFromBlueprint={(bp) => void state.handleCreateFromBlueprint(bp)}

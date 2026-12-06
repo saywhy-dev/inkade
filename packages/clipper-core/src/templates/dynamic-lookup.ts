@@ -1,5 +1,6 @@
 export interface DynamicLookupContext {
   readonly doc?: Document | null | undefined;
+  readonly htmlSnapshot?: string | undefined;
   readonly schemaOrgData?: unknown;
 }
 
@@ -80,33 +81,113 @@ function resolveSchemaLookup(schemaData: unknown, rawPath: string): unknown {
   return "";
 }
 
+function decodeHtmlText(raw: string): string {
+  return raw
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function readMetaContentFromHtml(html: string, metaKey: string): string {
+  if (!html || !metaKey) return "";
+  const metaRe = /<meta\b[^>]*>/gi;
+  for (const match of html.matchAll(metaRe)) {
+    const tag = match[0];
+    const name = /\b(?:name|property)=["']([^"']+)["']/i.exec(tag)?.[1];
+    if (name === metaKey) {
+      const content = /\bcontent=["']([^"']*)["']/i.exec(tag)?.[1];
+      if (content !== undefined) return decodeHtmlText(content).slice(0, MAX_DYNAMIC_TEXT_CHARS);
+    }
+  }
+  return "";
+}
+
+function querySimpleSelectorFromHtml(
+  html: string,
+  css: string,
+  innerHtmlOnly: boolean,
+): unknown {
+  if (!html || !css) return "";
+  const classMatch = /^([a-z][a-z0-9-]*)?\.([a-zA-Z0-9_-]+)$/.exec(css);
+  const idMatch = /^([a-z][a-z0-9-]*)?#([a-zA-Z0-9_-]+)$/.exec(css);
+  const tagPattern = (classMatch?.[1] ?? idMatch?.[1] ?? "[a-z][a-z0-9-]*").toLowerCase();
+  let pattern: RegExp | null = null;
+  if (classMatch) {
+    const cls = classMatch[2]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(
+      `<(${tagPattern})\\b[^>]*\\bclass=["'][^"']*\\b${cls}\\b[^"']*["'][^>]*>([\\s\\S]*?)<\\/\\1>`,
+      "gi",
+    );
+  } else if (idMatch) {
+    const id = idMatch[2]!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(
+      `<(${tagPattern})\\b[^>]*\\bid=["']${id}["'][^>]*>([\\s\\S]*?)<\\/\\1>`,
+      "gi",
+    );
+  }
+  if (!pattern) return "";
+  const hits: string[] = [];
+  for (const match of html.matchAll(pattern)) {
+    if (hits.length >= MAX_DYNAMIC_MATCHES) break;
+    const rawInner = match[2] ?? "";
+    if (innerHtmlOnly) {
+      return rawInner.trim().slice(0, MAX_DYNAMIC_HTML_CHARS);
+    }
+    const text = decodeHtmlText(rawInner).slice(0, MAX_DYNAMIC_TEXT_CHARS);
+    if (text) hits.push(text);
+  }
+  if (innerHtmlOnly) return "";
+  return hits.length <= 1 ? (hits[0] ?? "") : hits;
+}
+
 /** Resolves `selector:`, `selectorHtml:`, `meta:`, and `schema:` expressions against DOM/schema context. */
 export function resolveDynamicLookup(expr: string, ctx?: DynamicLookupContext): unknown {
   if (!ctx) return "";
   const trimmed = expr.trim();
-  if (trimmed.startsWith("selector:") && ctx.doc) {
+  if (trimmed.startsWith("selector:")) {
     const css = trimmed.slice("selector:".length).trim();
     if (!css) return "";
-    try {
-      const texts = Array.from(ctx.doc.querySelectorAll(css))
-        .slice(0, MAX_DYNAMIC_MATCHES)
-        .map((el) => (el.textContent ?? "").trim().slice(0, MAX_DYNAMIC_TEXT_CHARS));
-      return texts.length <= 1 ? (texts[0] ?? "") : texts.filter(Boolean);
-    } catch {
-      return "";
+    if (ctx.doc) {
+      try {
+        const texts = Array.from(ctx.doc.querySelectorAll(css))
+          .slice(0, MAX_DYNAMIC_MATCHES)
+          .map((el) => (el.textContent ?? "").trim().slice(0, MAX_DYNAMIC_TEXT_CHARS));
+        return texts.length <= 1 ? (texts[0] ?? "") : texts.filter(Boolean);
+      } catch {
+        return "";
+      }
     }
+    if (ctx.htmlSnapshot) {
+      return querySimpleSelectorFromHtml(ctx.htmlSnapshot, css, false);
+    }
+    return "";
   }
-  if (trimmed.startsWith("selectorHtml:") && ctx.doc) {
+  if (trimmed.startsWith("selectorHtml:")) {
     const css = trimmed.slice("selectorHtml:".length).trim();
     if (!css) return "";
-    try {
-      return ctx.doc.querySelector(css)?.innerHTML?.trim().slice(0, MAX_DYNAMIC_HTML_CHARS) ?? "";
-    } catch {
-      return "";
+    if (ctx.doc) {
+      try {
+        return ctx.doc.querySelector(css)?.innerHTML?.trim().slice(0, MAX_DYNAMIC_HTML_CHARS) ?? "";
+      } catch {
+        return "";
+      }
     }
+    if (ctx.htmlSnapshot) {
+      return querySimpleSelectorFromHtml(ctx.htmlSnapshot, css, true);
+    }
+    return "";
   }
-  if (trimmed.startsWith("meta:") && ctx.doc) {
-    return readMetaContent(ctx.doc, trimmed.slice("meta:".length).trim());
+  if (trimmed.startsWith("meta:")) {
+    const key = trimmed.slice("meta:".length).trim();
+    if (ctx.doc) return readMetaContent(ctx.doc, key);
+    if (ctx.htmlSnapshot) return readMetaContentFromHtml(ctx.htmlSnapshot, key);
+    return "";
   }
   if (trimmed.startsWith("schema:")) {
     return resolveSchemaLookup(ctx.schemaOrgData, trimmed.slice("schema:".length).trim());

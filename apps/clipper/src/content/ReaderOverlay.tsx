@@ -145,6 +145,7 @@ export interface ReaderOverlayProps {
   readonly onArticleElementChange?: ((el: HTMLElement | null) => void) | undefined;
   readonly onScrollContainerChange?: ((el: HTMLElement | null) => void) | undefined;
   readonly onScrollToHighlight?: ((highlightId: HighlightId) => void) | undefined;
+  readonly onTopClipChange?: ((px: number) => void) | undefined;
   readonly onOpenInInkade?: ((documentId: DocumentId) => void) | undefined;
   readonly onCopiedMarkdown?: (() => void) | undefined;
   readonly onClip: (article: ExtractedArticle) => Promise<void>;
@@ -166,6 +167,7 @@ export function ReaderOverlay({
   onArticleElementChange,
   onScrollContainerChange,
   onScrollToHighlight,
+  onTopClipChange,
   onOpenInInkade,
   onCopiedMarkdown,
   onClip,
@@ -193,6 +195,8 @@ export function ReaderOverlay({
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const stickyTitleRef = useRef<HTMLSpanElement | null>(null);
   const scrollRafRef = useRef(0);
+  const tocItemsRef = useRef<readonly ReaderTocEntry[]>([]);
+  const activeHeadingIdRef = useRef<string | null>(null);
   const safeFontSize = clampReaderFontSize(fontSize);
 
   const emitPrefs = useCallback(
@@ -230,6 +234,11 @@ export function ReaderOverlay({
   useEffect(() => {
     setFaviconBroken(false);
   }, [article?.url]);
+
+  useEffect(() => {
+    const headerVisible = open && (!zenMode || zenHovered);
+    onTopClipChange?.(headerVisible ? 52 : 0);
+  }, [onTopClipChange, open, zenHovered, zenMode]);
 
   // Lock background page scroll + layered Escape stack + guarded Reader hotkeys
   useEffect(() => {
@@ -345,10 +354,9 @@ export function ReaderOverlay({
     return stripDuplicateLeadingH1(sanitized, article.title);
   }, [article?.cleanHtml, article?.title]);
 
-  // Extract TOC headings (h1–h4), attach IntersectionObserver scrollspy, and inject <pre> copy buttons
+  // Extract TOC headings (h1–h4) and inject <pre> copy buttons
   useEffect(() => {
     const el = articleElRef.current;
-    const rootEl = backdropRef.current;
     if (!open || !article || !el) {
       setTocItems([]);
       return;
@@ -366,27 +374,10 @@ export function ReaderOverlay({
       entries.push({ id, text, level, element: heading });
     }
     setTocItems(entries);
-    if (entries.length > 0) {
-      setActiveHeadingId(entries[0]!.id);
-    }
-
-    let io: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== "undefined" && entries.length > 0 && rootEl) {
-      io = new IntersectionObserver(
-        (observed) => {
-          for (const item of observed) {
-            if (item.isIntersecting) {
-              const id = (item.target as HTMLElement).getAttribute("data-ink-toc-id");
-              if (id) setActiveHeadingId(id);
-            }
-          }
-        },
-        { root: rootEl, rootMargin: "-64px 0px -72% 0px", threshold: 0 },
-      );
-      for (const entry of entries) {
-        io.observe(entry.element);
-      }
-    }
+    tocItemsRef.current = entries;
+    const initialActive = entries[0]?.id ?? null;
+    activeHeadingIdRef.current = initialActive;
+    setActiveHeadingId(initialActive);
 
     // Attach crisp hover copy buttons to code blocks
     const copyButtons: HTMLButtonElement[] = [];
@@ -430,7 +421,7 @@ export function ReaderOverlay({
     el.addEventListener("click", onArticleClick);
 
     return () => {
-      io?.disconnect();
+      tocItemsRef.current = [];
       el.removeEventListener("click", onArticleClick);
       for (const btn of copyButtons) btn.remove();
     };
@@ -451,6 +442,27 @@ export function ReaderOverlay({
       }
       if (stickyTitleRef.current) {
         stickyTitleRef.current.classList.toggle("visible", el.scrollTop > 120);
+      }
+      const entries = tocItemsRef.current;
+      if (entries.length > 0) {
+        let nextActive = entries[0]!.id;
+        if (el.scrollTop <= 24) {
+          nextActive = entries[0]!.id;
+        } else if (el.scrollTop + el.clientHeight >= el.scrollHeight - 24) {
+          nextActive = entries[entries.length - 1]!.id;
+        } else {
+          for (const entry of entries) {
+            if (entry.element.getBoundingClientRect().top <= 112) {
+              nextActive = entry.id;
+            } else {
+              break;
+            }
+          }
+        }
+        if (nextActive !== activeHeadingIdRef.current) {
+          activeHeadingIdRef.current = nextActive;
+          setActiveHeadingId(nextActive);
+        }
       }
     });
   };
@@ -480,10 +492,24 @@ export function ReaderOverlay({
   const lineHeightCss = LINE_HEIGHT_CSS[lineHeight];
   const stats = article ? estimateWordCountAndMinutes(article) : null;
   const publishedStr = formatPublishedDate(article?.meta.published);
-  const faviconUrl =
-    article?.meta.domain && !faviconBroken
-      ? `https://${article.meta.domain}/favicon.ico`
-      : null;
+  const siteLabel = (article?.meta.site || article?.meta.domain || "").trim();
+  const authorLabel = (article?.meta.author || "").trim();
+  const showAuthor =
+    Boolean(authorLabel) &&
+    normalizeHeadingCompare(authorLabel) !== normalizeHeadingCompare(siteLabel);
+  let faviconUrl: string | null = null;
+  if (article && !faviconBroken) {
+    const explicitFavicon = article.meta.favicon?.trim();
+    if (explicitFavicon && /^https?:\/\//i.test(explicitFavicon)) {
+      faviconUrl = explicitFavicon;
+    } else {
+      try {
+        faviconUrl = new URL("/favicon.ico", article.url).href;
+      } catch {
+        faviconUrl = article.meta.domain ? `https://${article.meta.domain}/favicon.ico` : null;
+      }
+    }
+  }
   const showDesktopRail = railOpen && isDesktopWide && !loading && Boolean(article);
   const showMobileDrawer = railOpen && !isDesktopWide && !loading && Boolean(article);
 
@@ -689,8 +715,8 @@ export function ReaderOverlay({
                     src={faviconUrl}
                   />
                 ) : null}
-                <span>{article.meta.site || article.meta.domain}</span>
-                {article.meta.author ? <span>{`· ${article.meta.author}`}</span> : null}
+                <span>{siteLabel}</span>
+                {showAuthor ? <span>{`· ${authorLabel}`}</span> : null}
                 {publishedStr ? <span>{`· ${publishedStr}`}</span> : null}
                 {stats ? (
                   <span>

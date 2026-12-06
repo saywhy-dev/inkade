@@ -231,7 +231,7 @@ export function SurfaceThemeControl({
       <div
         className={cn(
           "grid grid-cols-2 gap-2.5",
-          includeSystemOption ? "sm:grid-cols-5" : "sm:grid-cols-4",
+          includeSystemOption ? "sm:grid-cols-3 lg:grid-cols-5" : "sm:grid-cols-2 lg:grid-cols-4",
         )}
         role="radiogroup"
       >
@@ -322,9 +322,10 @@ export function AccentPresetControl({
       settingId={settingId}
       title={t("settings.appearanceAccentTitle")}
     >
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup">
+      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" role="radiogroup">
         {UI_ACCENT_PRESETS.map((preset) => {
           const selected = value === preset;
+          const label = t(ACCENT_LABEL_KEYS[preset]);
           return (
             <button
               aria-checked={selected}
@@ -333,6 +334,7 @@ export function AccentPresetControl({
               key={preset}
               onClick={() => onChange(preset)}
               role="radio"
+              title={label}
               type="button"
             >
               <span className="flex min-w-0 items-center gap-1.5">
@@ -342,7 +344,7 @@ export function AccentPresetControl({
                   data-accent={preset}
                 />
                 <span className="truncate text-xs font-medium text-foreground">
-                  {t(ACCENT_LABEL_KEYS[preset])}
+                  {label}
                 </span>
               </span>
               {selected ? <CheckIcon className="size-3.5 shrink-0 text-primary" /> : null}

@@ -992,10 +992,39 @@ export function SiteBrandMosaic({
   }
 
   const shown = brands.slice(0, 4);
+  if (shown.length === 2) {
+    return (
+      <span
+        className={cn(
+          "inline-grid shrink-0 grid-cols-2 grid-rows-2 place-items-center gap-[1px] border border-border/75 bg-muted/45 p-[3px]",
+          TILE_SIZE_CLASSES[size],
+          className,
+        )}
+        title={shown.map((id) => SITE_BRAND_META[id].name).join(" · ")}
+      >
+        <SiteBrandIcon
+          brand={shown[0]!}
+          className={cn(
+            "col-start-1 row-start-1",
+            size === "sm" ? "size-2.5" : "size-3",
+            SITE_BRAND_META[shown[0]!].darkAdapt ? "text-foreground" : undefined,
+          )}
+        />
+        <SiteBrandIcon
+          brand={shown[1]!}
+          className={cn(
+            "col-start-2 row-start-2",
+            size === "sm" ? "size-2.5" : "size-3",
+            SITE_BRAND_META[shown[1]!].darkAdapt ? "text-foreground" : undefined,
+          )}
+        />
+      </span>
+    );
+  }
   return (
     <span
       className={cn(
-        "inline-grid shrink-0 grid-cols-2 place-items-center gap-[2px] border border-border/75 bg-muted/45 p-[3px]",
+        "inline-grid shrink-0 grid-cols-2 grid-rows-2 place-items-center gap-[2px] border border-border/75 bg-muted/45 p-[3px]",
         TILE_SIZE_CLASSES[size],
         className,
       )}

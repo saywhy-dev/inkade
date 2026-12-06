@@ -138,7 +138,35 @@ export function useHighlightGeometries({
         childList: true,
         subtree: true,
         characterData: true,
+        ...(rootNode ? { attributes: true, attributeFilter: ["style", "class"] } : {}),
       });
+    }
+
+    let parentAttrObserver: MutationObserver | null = null;
+    if (rootNode?.parentElement) {
+      parentAttrObserver = new MutationObserver(() => {
+        scheduleMeasure();
+      });
+      parentAttrObserver.observe(rootNode.parentElement, {
+        attributes: true,
+        attributeFilter: ["style", "class"],
+      });
+    }
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (rootNode && typeof ResizeObserver !== "undefined") {
+      let initialized = false;
+      resizeObserver = new ResizeObserver(() => {
+        if (!initialized) {
+          initialized = true;
+          return;
+        }
+        scheduleMeasure();
+      });
+      resizeObserver.observe(rootNode);
+      if (rootNode.parentElement) {
+        resizeObserver.observe(rootNode.parentElement);
+      }
     }
 
     return () => {
@@ -147,6 +175,8 @@ export function useHighlightGeometries({
       scrollTarget.removeEventListener("scroll", onScroll, !scrollContainer);
       window.removeEventListener("resize", scheduleMeasure);
       observer.disconnect();
+      parentAttrObserver?.disconnect();
+      resizeObserver?.disconnect();
     };
   }, [highlights, rootNode, scrollContainer]);
 

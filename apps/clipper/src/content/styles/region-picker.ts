@@ -4,12 +4,20 @@ export const PAGE_UI_REGION_CSS = `
   inset: 0;
   z-index: 2147483643;
   pointer-events: none;
-  background: rgba(9, 10, 14, 0.32);
+  background: rgba(9, 10, 14, 0.34);
   transition: clip-path 90ms var(--ease-smooth-out);
 }
 
 .ink-region-scrim.locked {
-  background: rgba(9, 10, 14, 0.44);
+  background: rgba(9, 10, 14, 0.48);
+}
+
+.ink-region-scrim.dark-host {
+  background: rgba(226, 232, 240, 0.16);
+}
+
+.ink-region-scrim.dark-host.locked {
+  background: rgba(226, 232, 240, 0.24);
 }
 
 .ink-region-box {
@@ -103,19 +111,24 @@ export const PAGE_UI_REGION_CSS = `
 
 .ink-region-hud {
   position: fixed;
-  left: 50%;
+  top: auto;
   bottom: 18px;
-  transform: translateX(-50%);
+  left: 12px;
+  right: 12px;
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100vw - 24px);
+  transform: none;
   z-index: 2147483647;
   pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  max-width: calc(100vw - 24px);
   padding: 6px 10px 6px 12px;
-  border-radius: 999px;
-  corner-shape: round;
+  border-radius: 14px;
+  corner-shape: var(--corner-shape);
   background: var(--ink-float-bg);
   color: var(--ink-float-fg);
   border: 1px solid var(--ink-float-border);
@@ -123,7 +136,7 @@ export const PAGE_UI_REGION_CSS = `
   backdrop-filter: blur(14px) saturate(1.15);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  transition: top var(--duration-fast) var(--ease-smooth-out), bottom var(--duration-fast) var(--ease-smooth-out);
+  transition: opacity var(--duration-fast) var(--ease-smooth-out), box-shadow var(--duration-fast) var(--ease-smooth-out);
 }
 
 .ink-region-hud.dock-top {

@@ -111,7 +111,9 @@ export function usePopupClipActions(options: {
             : {}),
           status: statusSuccess(
             messageOverride ||
-              t("clipper.clipSuccess", { title: doc?.title ?? clipPayload.title, images }),
+              (updateMetadataOnly
+                ? t("clipper.sidePanelMetaSaved")
+                : t("clipper.clipSuccess", { title: doc?.title ?? clipPayload.title, images })),
             doc?.id,
           ),
         });

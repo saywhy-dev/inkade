@@ -29,6 +29,7 @@ export interface ParsedRelatedQuery {
   readonly text: string;
   readonly tag?: string | undefined;
   readonly spaceId?: SpaceId | undefined;
+  readonly site?: string | undefined;
 }
 
 export function parseRelatedSearchQuery(
@@ -37,6 +38,7 @@ export function parseRelatedSearchQuery(
 ): ParsedRelatedQuery {
   let tag: string | undefined;
   let spaceId: SpaceId | undefined;
+  let site: string | undefined;
   const remaining: string[] = [];
 
   for (const token of rawQuery.trim().split(/\s+/)) {
@@ -51,6 +53,7 @@ export function parseRelatedSearchQuery(
       if (matched) spaceId = matched.id;
       else remaining.push(token.slice(6));
     } else if (token.startsWith("site:") && token.length > 5) {
+      site = token.slice(5).toLowerCase();
       remaining.push(token.slice(5));
     } else {
       remaining.push(token);
@@ -61,6 +64,7 @@ export function parseRelatedSearchQuery(
     text: remaining.join(" ").trim(),
     tag,
     spaceId,
+    site,
   };
 }
 
@@ -96,11 +100,12 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       scope: RelatedScope = useSidePanelStore.getState().relatedScope,
     ) => {
       const parsed = parseRelatedSearchQuery(queryText, useSidePanelStore.getState().spaces);
-      const q = parsed.text || queryText.trim();
+      const hasStructuredFilter = Boolean(parsed.tag || parsed.spaceId || parsed.site);
+      const q = parsed.text;
       abortRef.current?.abort();
       const seq = ++requestSeqRef.current;
 
-      if (!q || !cfg.serverUrl || !cfg.token) {
+      if ((!q && !hasStructuredFilter) || !cfg.serverUrl || !cfg.token) {
         patch({ relatedHits: [], relatedLoading: false });
         return;
       }
@@ -110,7 +115,31 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       patch({ relatedLoading: true, relatedError: "" });
       try {
         const client = createClipperSdkClient(cfg);
-        const hasStructuredFilter = Boolean(parsed.tag || parsed.spaceId);
+        if (!q && hasStructuredFilter) {
+          const docs = await client.documents.list({
+            limit: 30,
+            ...(scope === "clips" ? { kind: "clip" as const } : {}),
+            ...(parsed.tag ? { tag: parsed.tag } : {}),
+            ...(parsed.spaceId ? { spaceId: parsed.spaceId } : {}),
+          });
+          if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+          const filteredDocs = docs
+            .filter((doc) => !excludeDocId || doc.id !== excludeDocId)
+            .filter((doc) => {
+              if (!parsed.site) return true;
+              const src = (doc.sourceUrl ?? "").toLowerCase();
+              return src.includes(parsed.site);
+            })
+            .slice(0, 8);
+          patch({
+            relatedHits: filteredDocs.map((doc) => ({
+              documentId: asDocumentId(doc.id),
+              title: doc.title,
+              snippet: doc.excerpt || doc.sourceUrl || "",
+            })),
+          });
+          return;
+        }
         if (scope !== "clips" && !hasStructuredFilter) {
           try {
             const sem = await client.search.semantic(
@@ -138,7 +167,7 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
         }
         const fts = await client.search.query(
           {
-            q: parsed.text || q,
+            q,
             limit: 10,
             ...(scope === "clips" ? { kind: "clip" as const } : {}),
             ...(parsed.tag ? { tag: parsed.tag } : {}),

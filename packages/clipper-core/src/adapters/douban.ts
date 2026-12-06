@@ -48,7 +48,9 @@ export const doubanAdapter: SiteAdapter = {
 
     const rating = doc.querySelector(".rating_num")?.textContent?.trim() || "";
     const introEl =
-      doc.querySelector("#link-report .all.hidden, #link-report .intro, #link-report") ?? null;
+      doc.querySelector(
+        '#link-report-intra .all.hidden, #link-report-intra [property="v:summary"], #link-report-intra .short, #link-report .all.hidden, #link-report .intro, [property="v:summary"], #link-report-intra, #link-report',
+      ) ?? null;
     const posterUrl = resolveAbsoluteHttpUrl(
       doc.querySelector("#mainpic img")?.getAttribute("src"),
       pageUrl,

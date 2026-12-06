@@ -33,9 +33,7 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
       enabled: true,
       priority: 25,
       triggers: [
-        { type: "glob", pattern: "https://book.douban.com/subject/*" },
-        { type: "glob", pattern: "https://movie.douban.com/subject/*" },
-        { type: "glob", pattern: "https://music.douban.com/subject/*" },
+        { type: "regex", pattern: "^https://(book|movie|music)\\.douban\\.com/subject/\\d{1,16}/?" },
       ],
       behavior: "create",
       titleTemplate: "{{title}}",
@@ -60,8 +58,7 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
       enabled: true,
       priority: 25,
       triggers: [
-        { type: "url-prefix", pattern: "https://x.com/" },
-        { type: "url-prefix", pattern: "https://twitter.com/" },
+        { type: "regex", pattern: "^https://(www\\.)?(x|twitter)\\.com/[^/]{1,64}/(status|article)/\\d{1,24}" },
       ],
       behavior: "create",
       titleTemplate: "{{title}}",
@@ -85,7 +82,7 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
     template: {
       enabled: true,
       priority: 25,
-      triggers: [{ type: "url-prefix", pattern: "https://www.xiaoyuzhoufm.com/episode/" }],
+      triggers: [{ type: "regex", pattern: "^https://(www\\.)?xiaoyuzhoufm\\.com/episode/" }],
       behavior: "create",
       titleTemplate: "[Podcast] {{title}}",
       tagsTemplate: "podcast, audio",
@@ -110,7 +107,7 @@ export const TEMPLATE_STARTER_BLUEPRINTS: readonly TemplateStarterBlueprint[] = 
       priority: 20,
       triggers: [
         { type: "url-prefix", pattern: "https://news.ycombinator.com/item" },
-        { type: "url-prefix", pattern: "https://www.reddit.com/r/" },
+        { type: "regex", pattern: "^https://(www\\.|old\\.)?reddit\\.com/r/[^/]{1,64}/comments/" },
       ],
       behavior: "create",
       titleTemplate: "{{title}}",

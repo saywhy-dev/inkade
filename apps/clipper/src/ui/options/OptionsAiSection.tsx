@@ -65,7 +65,7 @@ export function OptionsAiSection({
             </Badge>
           ) : null
         }
-        description={t("clipper.aiNotConfiguredHint")}
+        description={t("clipper.optionsAiSectionDesc")}
         title={t("clipper.optionsSectionAi")}
       />
 

@@ -390,11 +390,11 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       // Type tag without pressing Enter to prove flushPending() commits pending tag draft on submit
       await popupRevisit.locator("#clip-tags").fill(`e2e-chip-${suffix}`);
       await popupRevisit.getByRole("button", { name: /仅更新标签与标题|Update Tags & Title/ }).click();
-      await expect(
-        popupRevisit
-          .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
-          .first(),
-      ).toBeVisible({ timeout: 12_000 });
+      const metaToast = popupRevisit
+        .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
+        .first();
+      await expect(metaToast).toBeVisible({ timeout: 12_000 });
+      await expect(metaToast).toContainText(/已更新标题与标签|Title & tags updated/);
       await popupRevisit.close();
 
       // 8b. Verify flagship Reader Mode & Region Picker inside Shadow DOM on live articlePage
@@ -463,6 +463,96 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
           ),
         )
         .toBe(false);
+
+      // 8c. Verify RegionPicker stale-style extension-reload hygiene & single-row HUD height <= 64px
+      await articlePage.setViewportSize({ width: 900, height: 700 });
+      await articlePage.evaluate(() => {
+        const host = document.querySelector<HTMLElement>("#inkade-clipper-root");
+        if (host?.shadowRoot) {
+          const stale = document.createElement("style");
+          stale.textContent =
+            ".ink-region-hud { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); }";
+          host.shadowRoot.prepend(stale);
+          host.style.cssText = "";
+        }
+      });
+      await serviceWorker.evaluate(async () => {
+        interface SwChrome {
+          tabs: {
+            query: (q: Record<string, unknown>) => Promise<Array<{ id?: number; url?: string }>>;
+            sendMessage: (tabId: number, msg: unknown) => Promise<unknown>;
+          };
+          scripting: {
+            executeScript: (opts: {
+              target: { tabId: number };
+              files?: string[];
+              func?: () => void;
+            }) => Promise<unknown>;
+          };
+        }
+        const c = (globalThis as unknown as { chrome: SwChrome }).chrome;
+        const tabs = await c.tabs.query({});
+        const tab = tabs.find((t) => (t.url ?? "").includes("/article"));
+        if (tab?.id !== undefined) {
+          await c.scripting.executeScript({
+            target: { tabId: tab.id },
+            func: () => {
+              delete (window as unknown as { __inkadePageUiAttached?: boolean })
+                .__inkadePageUiAttached;
+            },
+          });
+          await c.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ["content-page-ui.js"],
+          });
+          await c.tabs.sendMessage(tab.id, { type: "INKADE_START_REGION_PICKER" });
+        }
+      });
+      await expect
+        .poll(async () =>
+          articlePage.evaluate(() => {
+            const host = document.querySelector<HTMLElement>("#inkade-clipper-root");
+            const shadow = host?.shadowRoot;
+            const hud = shadow?.querySelector<HTMLElement>(".ink-region-hud");
+            if (!host || !shadow || !hud) return null;
+            const hr = hud.getBoundingClientRect();
+            return {
+              styleCount: shadow.querySelectorAll("style").length,
+              hostPosition: getComputedStyle(host).position,
+              hudHeight: Math.round(hr.height),
+            };
+          }),
+        )
+        .toEqual({ styleCount: 1, hostPosition: "fixed", hudHeight: expect.any(Number) });
+      // Lock a region so the widest HUD state (re-pick + confirm + cancel) is measured at 900px.
+      await articlePage.locator("article p").first().hover();
+      await articlePage.locator("article p").first().click();
+      await expect
+        .poll(async () =>
+          articlePage.evaluate(() => {
+            const hud = document
+              .querySelector("#inkade-clipper-root")
+              ?.shadowRoot?.querySelector<HTMLElement>(".ink-region-hud");
+            if (!hud) return null;
+            return {
+              buttonCount: hud.querySelectorAll("button").length,
+              height: Math.round(hud.getBoundingClientRect().height),
+            };
+          }),
+        )
+        .toEqual({ buttonCount: expect.any(Number), height: expect.any(Number) });
+      const lockedHudMetrics = await articlePage.evaluate(() => {
+        const hud = document
+          .querySelector("#inkade-clipper-root")
+          ?.shadowRoot?.querySelector<HTMLElement>(".ink-region-hud");
+        return {
+          buttonCount: hud ? hud.querySelectorAll("button").length : 0,
+          height: hud ? Math.round(hud.getBoundingClientRect().height) : 999,
+        };
+      });
+      expect(lockedHudMetrics.buttonCount).toBeGreaterThanOrEqual(2);
+      expect(lockedHudMetrics.height).toBeLessThanOrEqual(64);
+      await articlePage.keyboard.press("Escape");
 
       const updatedLookup = await apiJson<{
         readonly document: { readonly tags: readonly string[] } | null;

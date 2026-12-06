@@ -89,7 +89,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     category: "chinese",
     tier: "inkade",
     extractorKey: "adapter:jike",
-    domains: ["web.okjike.com", "m.okjike.com"],
+    domains: ["okjike.com", "web.okjike.com", "m.okjike.com"],
     capabilities: ["feedTarget", "carousel"],
     linkedTemplateId: "tpl_social_post",
     sampleUrl: "https://web.okjike.com/originalPost/example",
@@ -100,7 +100,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     category: "chinese",
     tier: "inkade",
     extractorKey: "adapter:douban",
-    domains: ["douban.com", "book.douban.com", "movie.douban.com"],
+    domains: ["douban.com", "book.douban.com", "movie.douban.com", "music.douban.com"],
     capabilities: ["subjectCard", "antiHotlink", "cleanProse"],
     hasDnrProtection: true,
     sampleUrl: "https://movie.douban.com/subject/1292052/",
@@ -153,7 +153,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     brand: "sspai",
     category: "chinese",
     tier: "rule",
-    extractorKey: "defuddle:article",
+    extractorKey: "defuddle-full",
     domains: ["sspai.com"],
     capabilities: ["antiHotlink", "cleanProse"],
     hasDnrProtection: true,
@@ -167,7 +167,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     category: "ai",
     tier: "defuddle",
     extractorKey: "defuddle:chatgpt",
-    domains: ["chatgpt.com", "chat.openai.com"],
+    domains: ["chatgpt.com"],
     capabilities: ["multiTurnAi", "cleanProse"],
     linkedTemplateId: "tpl_ai_chat",
     sampleUrl: "https://chatgpt.com/share/example",
@@ -212,10 +212,9 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     brand: "x",
     category: "social",
     tier: "defuddle",
-    extractorKey: "defuddle:twitter",
+    extractorKey: "defuddle:xarticle",
     domains: ["x.com", "twitter.com"],
-    capabilities: ["threads", "antiHotlink"],
-    hasDnrProtection: true,
+    capabilities: ["threads"],
     sampleUrl: "https://x.com/inkade/status/1234567890",
   },
   {
@@ -307,7 +306,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     category: "tech",
     tier: "defuddle",
     extractorKey: "defuddle:leetcode",
-    domains: ["leetcode.com", "leetcode.cn"],
+    domains: ["leetcode.com"],
     capabilities: ["structuredMeta", "cleanProse"],
     sampleUrl: "https://leetcode.com/problems/two-sum/",
   },
@@ -326,7 +325,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     brand: "arxiv",
     category: "tech",
     tier: "rule",
-    extractorKey: "defuddle:article",
+    extractorKey: "defuddle-full",
     domains: ["arxiv.org"],
     capabilities: ["structuredMeta", "latexMath"],
     linkedTemplateId: "tpl_tech_paper",
@@ -337,7 +336,7 @@ export const SITE_EXTRACTOR_CATALOG: readonly SiteExtractorCatalogEntry[] = [
     brand: "mdn",
     category: "tech",
     tier: "rule",
-    extractorKey: "defuddle:article",
+    extractorKey: "defuddle-full",
     domains: ["developer.mozilla.org"],
     capabilities: ["structuredMeta", "cleanProse"],
     linkedTemplateId: "tpl_tech_paper",
@@ -469,54 +468,68 @@ export interface UrlRuleInspectionResult {
   readonly toolbarBlocked: boolean;
 }
 
+const VALID_HOSTNAME_RE =
+  /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63})$/i;
+
+function makeInvalidUrlInspection(normalizedUrl: string): UrlRuleInspectionResult {
+  return {
+    valid: false,
+    normalizedUrl,
+    hostname: "",
+    brand: null,
+    matchedSite: null,
+    permanentDnr: null,
+    matchedTemplate: null,
+    templateAutoMatched: false,
+    toolbarBlocked: false,
+  };
+}
+
 export function inspectUrlForSiteRules(
   rawInput: string,
   templates: readonly ClipperTemplate[],
   disabledToolbarDomains: readonly string[],
+  schemaTypes?: readonly string[],
 ): UrlRuleInspectionResult {
   const trimmed = rawInput.trim();
-  if (!trimmed) {
-    return {
-      valid: false,
-      normalizedUrl: "",
-      hostname: "",
-      brand: null,
-      matchedSite: null,
-      permanentDnr: null,
-      matchedTemplate: null,
-      templateAutoMatched: false,
-      toolbarBlocked: false,
-    };
+  if (!trimmed || /\s/.test(trimmed)) {
+    return makeInvalidUrlInspection(trimmed);
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
   } catch {
-    return {
-      valid: false,
-      normalizedUrl: trimmed,
-      hostname: "",
-      brand: null,
-      matchedSite: null,
-      permanentDnr: null,
-      matchedTemplate: null,
-      templateAutoMatched: false,
-      toolbarBlocked: false,
-    };
+    return makeInvalidUrlInspection(trimmed);
+  }
+
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return makeInvalidUrlInspection(trimmed);
   }
 
   const hostname = parsed.hostname.toLowerCase();
+  if (!hostname || hostname.includes("%") || !VALID_HOSTNAME_RE.test(hostname)) {
+    return makeInvalidUrlInspection(trimmed);
+  }
+
   const normalizedUrl = parsed.toString();
   const brand = resolveSiteBrandByHostname(hostname);
 
-  const matchedSite =
+  let matchedSite =
     SITE_EXTRACTOR_CATALOG.find((entry) =>
       entry.domains.some((d) => {
         const clean = d.replace(/^www\./, "");
         return hostname === clean || hostname.endsWith(`.${clean}`);
       }),
     ) ?? null;
+
+  if (!matchedSite) {
+    if (/^\/@[^/]+\/\d+/.test(parsed.pathname)) {
+      matchedSite = SITE_EXTRACTOR_CATALOG.find((entry) => entry.id === "mastodon") ?? null;
+    } else if (/^\/t\/[^/]+\/\d+/.test(parsed.pathname)) {
+      matchedSite = SITE_EXTRACTOR_CATALOG.find((entry) => entry.id === "discourse") ?? null;
+    }
+  }
 
   const permanentDnr =
     DNR_PROTECTION_ITEMS.find((item) => {
@@ -530,7 +543,10 @@ export function inspectUrlForSiteRules(
 
   const { template: matchedTemplate, autoMatched: templateAutoMatched } = matchTemplateForPage(
     templates,
-    { url: normalizedUrl },
+    {
+      url: normalizedUrl,
+      ...(schemaTypes && schemaTypes.length > 0 ? { schemaTypes } : {}),
+    },
   );
 
   const toolbarBlocked = isHostnameBlocked(hostname, disabledToolbarDomains);

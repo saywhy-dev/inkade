@@ -10,6 +10,7 @@ import { SelectionActionBar } from "../core/SelectionActionBar.tsx";
 
 export interface ComposerSelectionToolbarProps {
   readonly editor: Editor;
+  readonly placement?: "above" | "below" | undefined;
   readonly editorState: {
     readonly bold: boolean;
     readonly italic: boolean;
@@ -31,6 +32,7 @@ export interface ComposerSelectionToolbarProps {
 
 export function ComposerSelectionToolbar({
   editor,
+  placement = "below",
   editorState,
   linkEditOpen,
   linkEditValue,
@@ -43,7 +45,13 @@ export function ComposerSelectionToolbar({
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="pointer-events-auto absolute -top-9 left-0 z-[var(--z-popup)] flex justify-start">
+    <div
+      className={
+        placement === "above"
+          ? "pointer-events-auto absolute -top-9 left-0 z-[var(--z-popup)] flex justify-start"
+          : "pointer-events-auto absolute top-[calc(100%+4px)] left-0 z-[var(--z-popup)] flex justify-start"
+      }
+    >
       <SelectionActionBar
         drawer={
           linkEditOpen ? (

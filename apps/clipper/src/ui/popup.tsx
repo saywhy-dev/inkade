@@ -1,6 +1,6 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
-import { Button, SegmentedControl, SegmentedControlItem, ToastProvider } from "@inkade/ui/primitives";
+import { Button, cn, SegmentedControl, SegmentedControlItem, ToastProvider } from "@inkade/ui/primitives";
 import {
   BookmarkCheckIcon,
   HighlighterIcon,
@@ -44,15 +44,27 @@ function PopupView() {
   });
   const clearStatus = useCallback(() => store.patch({ status: null }), [store]);
   const openDoc = useCallback((docId: string) => openDocInInkadeTab(settings, docId), [settings]);
-  useClipperToastBridge({ status: store.status, onClear: clearStatus, onOpenDoc: openDoc });
+  const { toastActive } = useClipperToastBridge({
+    status: store.status,
+    onClear: clearStatus,
+    onOpenDoc: openDoc,
+  });
 
   return (
     <InkadeAppearanceBoundary
       iconPackPreference={settings.iconPackPreference}
       skinId={settings.uiSkinId}
     >
-      <ToastProvider>
-        <div className="popup-shell">
+      <ToastProvider
+        className="top-1.5 bottom-auto start-3 end-3 w-auto"
+        rootStyle={{ top: 0, bottom: "auto" }}
+      >
+        <div
+          className={cn(
+            "popup-shell transition-[margin-top] duration-[var(--duration-quick)]",
+            toastActive && "mt-[96px] max-h-[494px]",
+          )}
+        >
         <ClipperShellHeader
           actions={
             <>

@@ -178,6 +178,7 @@ export const RichMarkdownComposer = forwardRef<
           onClearLinkError={() => setLinkError(null)}
           onLinkEditOpenChange={setLinkEditOpen}
           onLinkEditValueChange={setLinkEditValue}
+          placement={isCompact ? "below" : "above"}
         />
       )}
 

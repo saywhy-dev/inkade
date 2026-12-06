@@ -8,7 +8,7 @@ export const PAGE_UI_READER_CSS = `
   z-index: 2147483645;
   transform-origin: left center;
   transform: scaleX(0);
-  background: var(--ink-accent-bg, #2563eb);
+  background: var(--reader-accent, var(--ink-accent-bg, #2563eb));
   pointer-events: none;
   will-change: transform;
 }
@@ -37,6 +37,7 @@ export const PAGE_UI_READER_CSS = `
   --reader-card: #f8f8f9;
   --reader-border: rgba(15, 23, 42, 0.09);
   --reader-link: #1d4ed8;
+  --reader-accent: #18181b;
   --reader-code-bg: #f5f5f6;
 }
 
@@ -50,6 +51,7 @@ export const PAGE_UI_READER_CSS = `
   --reader-card: #f2ead9;
   --reader-border: rgba(120, 96, 62, 0.16);
   --reader-link: #9a3412;
+  --reader-accent: #9a3412;
   --reader-code-bg: #efe7d6;
 }
 
@@ -63,6 +65,7 @@ export const PAGE_UI_READER_CSS = `
   --reader-card: #24272e;
   --reader-border: rgba(255, 255, 255, 0.1);
   --reader-link: #7dd3fc;
+  --reader-accent: #7dd3fc;
   --reader-code-bg: #262932;
 }
 
@@ -76,6 +79,7 @@ export const PAGE_UI_READER_CSS = `
   --reader-card: #1a1b1f;
   --reader-border: rgba(255, 255, 255, 0.09);
   --reader-link: #7dd3fc;
+  --reader-accent: #7dd3fc;
   --reader-code-bg: #1a1b1f;
 }
 
@@ -247,8 +251,8 @@ export const PAGE_UI_READER_CSS = `
 .ink-reader-toc-item.active {
   color: var(--reader-fg);
   font-weight: 600;
-  border-left-color: var(--ink-accent-bg, #2563eb);
-  background: color-mix(in srgb, var(--ink-accent-bg, #2563eb) 9%, transparent);
+  border-left-color: var(--reader-accent, var(--ink-accent-bg, #2563eb));
+  background: color-mix(in srgb, var(--reader-accent, var(--ink-accent-bg, #2563eb)) 12%, transparent);
 }
 
 .ink-reader-hl-item {
@@ -675,61 +679,61 @@ export const PAGE_UI_READER_CSS = `
   text-align: center;
 }
 
-.ink-reader-backdrop.light .ink-btn-sm,
-.ink-reader-backdrop.sepia .ink-btn-sm,
-.ink-reader-backdrop.light .ink-icon-btn,
-.ink-reader-backdrop.sepia .ink-icon-btn {
+.ink-reader-backdrop.light :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm,
+.ink-reader-backdrop.sepia :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm,
+.ink-reader-backdrop.light :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn,
+.ink-reader-backdrop.sepia :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn {
   color: var(--reader-fg);
 }
 
-.ink-reader-backdrop.light .ink-btn-sm {
+.ink-reader-backdrop.light :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm {
   border-color: rgba(15, 23, 42, 0.13);
   background: rgba(15, 23, 42, 0.04);
 }
 
-.ink-reader-backdrop.light .ink-btn-sm:hover:not(:disabled),
-.ink-reader-backdrop.light .ink-icon-btn:hover:not(:disabled) {
+.ink-reader-backdrop.light :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm:hover:not(:disabled),
+.ink-reader-backdrop.light :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn:hover:not(:disabled) {
   background: rgba(15, 23, 42, 0.08);
 }
 
-.ink-reader-backdrop.sepia .ink-btn-sm {
+.ink-reader-backdrop.sepia :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm {
   border-color: rgba(120, 96, 62, 0.24);
   background: rgba(120, 96, 62, 0.08);
 }
 
-.ink-reader-backdrop.sepia .ink-btn-sm:hover:not(:disabled),
-.ink-reader-backdrop.sepia .ink-icon-btn:hover:not(:disabled) {
+.ink-reader-backdrop.sepia :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm:hover:not(:disabled),
+.ink-reader-backdrop.sepia :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn:hover:not(:disabled) {
   background: rgba(120, 96, 62, 0.15);
 }
 
-.ink-reader-backdrop.dimmed .ink-btn-sm,
-.ink-reader-backdrop.dark .ink-btn-sm {
+.ink-reader-backdrop.dimmed :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm,
+.ink-reader-backdrop.dark :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm {
   border-color: rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.065);
   color: var(--reader-fg);
 }
 
-.ink-reader-backdrop.dimmed .ink-icon-btn,
-.ink-reader-backdrop.dark .ink-icon-btn {
+.ink-reader-backdrop.dimmed :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn,
+.ink-reader-backdrop.dark :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn {
   color: var(--reader-fg);
 }
 
-.ink-reader-backdrop.dimmed .ink-btn-sm:hover:not(:disabled),
-.ink-reader-backdrop.dark .ink-btn-sm:hover:not(:disabled),
-.ink-reader-backdrop.dimmed .ink-icon-btn:hover:not(:disabled),
-.ink-reader-backdrop.dark .ink-icon-btn:hover:not(:disabled) {
+.ink-reader-backdrop.dimmed :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm:hover:not(:disabled),
+.ink-reader-backdrop.dark :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm:hover:not(:disabled),
+.ink-reader-backdrop.dimmed :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn:hover:not(:disabled),
+.ink-reader-backdrop.dark :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-icon-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.12);
 }
 
-.ink-reader-backdrop.light .ink-btn-sm.primary,
-.ink-reader-backdrop.sepia .ink-btn-sm.primary {
+.ink-reader-backdrop.light :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm.primary,
+.ink-reader-backdrop.sepia :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm.primary {
   background: #171717;
   border-color: transparent;
   color: #ffffff;
 }
 
-.ink-reader-backdrop.dimmed .ink-btn-sm.primary,
-.ink-reader-backdrop.dark .ink-btn-sm.primary {
+.ink-reader-backdrop.dimmed :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm.primary,
+.ink-reader-backdrop.dark :is(.ink-reader-bar, .ink-reader-rail, .ink-reader-rail-drawer) .ink-btn-sm.primary {
   background: #f4f4f5;
   border-color: transparent;
   color: #09090b;

@@ -125,19 +125,25 @@ export function PopupNoticeCards({
       ) : null}
 
       {existingDocId ? (
-        <Card className="gap-1.5 rounded-lg px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <Badge className="ink-badge ok min-w-0 max-w-[260px] tabular-nums" size="sm" variant="outline">
-              <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
-              <span className="truncate">
-                {existingDocTitle
-                  ? t("clipper.popupExistingSummary", {
-                      title: existingDocTitle,
-                      highlights: existingHighlightsCount,
-                    })
-                  : t("clipper.sidePanelStatusClipped", { count: existingHighlightsCount })}
-              </span>
-            </Badge>
+        <Card className="min-w-0 gap-1.5 rounded-lg px-3 py-2">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div className="min-w-0 flex-1">
+              <Badge
+                className="ink-badge ok max-w-full min-w-0 shrink overflow-hidden tabular-nums"
+                size="sm"
+                variant="outline"
+              >
+                <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-success" />
+                <span className="min-w-0 truncate">
+                  {existingDocTitle
+                    ? t("clipper.popupExistingSummary", {
+                        title: existingDocTitle,
+                        highlights: existingHighlightsCount,
+                      })
+                    : t("clipper.sidePanelStatusClipped", { count: existingHighlightsCount })}
+                </span>
+              </Badge>
+            </div>
             <Button
               className="h-auto shrink-0 px-1 py-0 text-xs"
               onClick={() => onOpenDoc(existingDocId)}

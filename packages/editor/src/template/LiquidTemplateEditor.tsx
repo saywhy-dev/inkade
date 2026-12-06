@@ -463,7 +463,7 @@ export function LiquidTemplateEditor({
                   </Button>
                 }
               />
-              <PopoverPopup align="start" className="w-84 p-0" sideOffset={6}>
+              <PopoverPopup align="start" className="w-[23.5rem] p-0" sideOffset={6}>
                 <Command className="bg-transparent">
                   <CommandInput placeholder={t("templateEditor.variableSearchPlaceholder")} />
                   <CommandList className="max-h-64">
@@ -479,14 +479,14 @@ export function LiquidTemplateEditor({
                               onSelect={() => insertSnippet(item.insertText, false)}
                               value={`${item.token} ${item.labelZh} ${item.labelEn}`}
                             >
-                              <div className="flex w-full min-w-0 items-center justify-between gap-2">
-                                <span className="flex min-w-0 items-center gap-1.5">
-                                  <span className="shrink-0 rounded bg-[color-mix(in_srgb,var(--info)_12%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--info-text)]">
+                              <div className="grid w-full min-w-0 grid-cols-[9rem_minmax(0,1fr)_auto] items-center gap-2">
+                                <span className="inline-flex min-w-0 items-center">
+                                  <span className="max-w-full truncate rounded bg-[color-mix(in_srgb,var(--info)_12%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--info-text)]">
                                     {`{{${item.token}}}`}
                                   </span>
-                                  <span className="truncate text-xs font-medium">{label}</span>
                                 </span>
-                                <span className="max-w-24 shrink-0 truncate text-[11px] text-muted-foreground">
+                                <span className="truncate text-xs font-medium">{label}</span>
+                                <span className="max-w-20 shrink-0 truncate text-right text-[11px] text-muted-foreground">
                                   {preview}
                                 </span>
                               </div>
@@ -618,6 +618,7 @@ export function LiquidTemplateEditor({
 
       <FloatingTriggerMenu
         anchorRect={inlineAnchorRect}
+        className="w-[23.5rem]"
         emptyState={
           <div className="px-2.5 py-3 text-center text-xs text-muted-foreground">
             {t("templateEditor.variableEmpty")}
@@ -640,18 +641,19 @@ export function LiquidTemplateEditor({
           </div>
         }
         isEmpty={inlineFlatVariables.length === 0}
+        listClassName="max-h-[224px] p-0 px-1 py-1"
         open={inlinePickerOpen && mode === "semantic"}
         portal
         selectedIndex={inlineActiveIdx}
       >
         <GlideHighlight
-          className="flex flex-col gap-0.5"
+          className="flex flex-col"
           highlightClassName="rounded-[var(--radius-menu-item)] bg-accent"
           mode="pointer"
         >
           {inlineGroupedVariables.map((group) => (
-            <div className="flex flex-col gap-0.5" key={group.category}>
-              <div className="px-2 pt-1.5 pb-0.5 text-[10.5px] font-semibold tracking-wide text-muted-foreground">
+            <div className="flex flex-col" key={group.category}>
+              <div className="flex h-6 shrink-0 items-center px-2 text-[10.5px] font-semibold tracking-wide text-muted-foreground">
                 {categoryLabel(group.category)}
               </div>
               {group.items.map((item) => {
@@ -661,7 +663,7 @@ export function LiquidTemplateEditor({
                 return (
                   <button
                     className={cn(
-                      "relative z-10 flex w-full shrink-0 cursor-pointer items-center justify-between gap-2 rounded-[var(--radius-menu-item)] px-2 py-1.5 text-left text-xs transition-colors duration-[var(--duration-micro)]",
+                      "relative z-10 grid h-7 w-full shrink-0 cursor-pointer grid-cols-[9rem_minmax(0,1fr)_auto] items-center gap-2 rounded-[var(--radius-menu-item)] px-2 text-left text-xs transition-colors duration-[var(--duration-micro)]",
                       isActive
                         ? "bg-accent text-accent-foreground"
                         : "text-foreground hover:bg-accent/60 hover:text-accent-foreground",
@@ -674,15 +676,15 @@ export function LiquidTemplateEditor({
                     onPointerEnter={() => setInlineActiveIdx(idx)}
                     type="button"
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="shrink-0 rounded bg-[color-mix(in_srgb,var(--info)_12%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--info-text)]">
+                    <span className="inline-flex min-w-0 items-center">
+                      <span className="max-w-full truncate rounded bg-[color-mix(in_srgb,var(--info)_12%,transparent)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--info-text)]">
                         {`{{${item.token}}}`}
                       </span>
-                      <span className="truncate font-medium">
-                        {locale === "zh" ? item.labelZh : item.labelEn}
-                      </span>
                     </span>
-                    <span className="max-w-24 shrink-0 truncate text-[11px] text-muted-foreground">
+                    <span className="truncate font-medium">
+                      {locale === "zh" ? item.labelZh : item.labelEn}
+                    </span>
+                    <span className="max-w-20 shrink-0 truncate text-right text-[11px] text-muted-foreground">
                       {preview}
                     </span>
                   </button>

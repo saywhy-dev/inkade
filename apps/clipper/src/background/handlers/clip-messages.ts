@@ -92,7 +92,9 @@ export function handleBgClipPageMessage(
           mirroredImages: res.mirroredImages,
           mirrorPending: res.mirrorPending,
           dailyOnly: res.dailyOnly,
-          message: formatClipSuccessMessage(res, docTitle),
+          message: msg.updateMetadataOnly
+            ? t("clipper.sidePanelMetaSaved")
+            : formatClipSuccessMessage(res, docTitle),
           openUrl: docId ? resolveWebAppDocUrl(settings, docId) : undefined,
         });
       },

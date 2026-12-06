@@ -24,6 +24,23 @@ const EMPTY_NAV_CAPS: RegionNavCapabilities = {
   canNextSibling: false,
 };
 
+function isDarkHostBackground(): boolean {
+  if (typeof document === "undefined" || typeof window === "undefined") return false;
+  for (const el of [document.body, document.documentElement]) {
+    if (!el) continue;
+    const bg = window.getComputedStyle(el).backgroundColor;
+    const match = /rgba?\(([^)]+)\)/.exec(bg);
+    if (!match) continue;
+    const parts = match[1]!.split(/[,\s/]+/).filter(Boolean).map(Number);
+    if (parts.length < 3 || parts.some((n) => Number.isNaN(n))) continue;
+    const alpha = parts.length >= 4 ? parts[3]! : 1;
+    if (alpha <= 0.1) continue;
+    const luminance = 0.2126 * parts[0]! + 0.7152 * parts[1]! + 0.0722 * parts[2]!;
+    return luminance < 72;
+  }
+  return false;
+}
+
 function buildSpotlightClipPath(box: RegionHighlightBox | null): string | undefined {
   if (!box || box.width <= 0 || box.height <= 0) return undefined;
   const pad = 3;
@@ -38,6 +55,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
   const { t } = useInkadeTranslation();
   const [box, setBox] = useState<RegionHighlightBox | null>(null);
   const [locked, setLocked] = useState(false);
+  const [darkHost, setDarkHost] = useState(false);
   const [navCaps, setNavCaps] = useState<RegionNavCapabilities>(EMPTY_NAV_CAPS);
   const currentElRef = useRef<Element | null>(null);
   const historyStackRef = useRef<Element[]>([]);
@@ -90,6 +108,7 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
       setNavCaps(EMPTY_NAV_CAPS);
       return;
     }
+    setDarkHost(isDarkHostBackground());
 
     const isInsideClipperUi = (event: Event): boolean => {
       const path = typeof event.composedPath === "function" ? event.composedPath() : [];
@@ -234,24 +253,50 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
 
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
   const vw = typeof window !== "undefined" ? window.innerWidth : 1200;
-  const dockTop = Boolean(box && box.top + box.height > vh - 92 && box.top > 92);
-  const clipPath = buildSpotlightClipPath(box);
+  const isBoxVisible = Boolean(
+    box &&
+      box.width > 0 &&
+      box.height > 0 &&
+      box.top + box.height > 0 &&
+      box.top < vh &&
+      box.left + box.width > 0 &&
+      box.left < vw,
+  );
+  const visibleBox = isBoxVisible ? box : null;
+  const dockTop = Boolean(
+    visibleBox && visibleBox.top + visibleBox.height > vh - 92 && visibleBox.top > 92,
+  );
+  const clipPath = buildSpotlightClipPath(visibleBox);
 
-  const tagTop = box ? (box.top >= 32 ? box.top - 28 : Math.max(8, box.top + 8)) : 0;
-  const tagLeft = box ? Math.min(Math.max(8, box.left), Math.max(8, vw - 210)) : 0;
+  let tagTop = 0;
+  if (visibleBox) {
+    if (visibleBox.top >= 32) {
+      tagTop = visibleBox.top - 28;
+    } else if (visibleBox.top + visibleBox.height + 30 <= vh) {
+      tagTop = visibleBox.top + visibleBox.height + 6;
+    } else {
+      tagTop = Math.max(8, visibleBox.top + 8);
+    }
+  }
+  const tagLeft = visibleBox ? Math.min(Math.max(8, visibleBox.left), Math.max(8, vw - 220)) : 0;
 
   return (
     <>
       <div
-        className={`ink-region-scrim ${locked ? "locked" : ""}`}
+        className={`ink-region-scrim ${locked ? "locked" : ""} ${darkHost ? "dark-host" : ""}`}
         style={clipPath ? { clipPath } : undefined}
       />
 
-      {box ? (
+      {visibleBox ? (
         <>
           <div
             className={`ink-region-box ${locked ? "locked" : ""}`}
-            style={{ left: box.left, top: box.top, width: box.width, height: box.height }}
+            style={{
+              left: visibleBox.left,
+              top: visibleBox.top,
+              width: visibleBox.width,
+              height: visibleBox.height,
+            }}
           >
             {locked ? (
               <>
@@ -267,13 +312,13 @@ export function RegionPicker({ active, onSelectElement, onCancel }: RegionPicker
             <span className="ink-region-tag-dot" />
             <span>
               {t(
-                REGION_ROLE_KEYS[box.tagName as keyof typeof REGION_ROLE_KEYS] ??
+                REGION_ROLE_KEYS[visibleBox.tagName as keyof typeof REGION_ROLE_KEYS] ??
                   "clipper.regionTagBlock",
               )}
               {" · "}
-              {t("clipper.regionPickerWords", { count: box.charCount })}
-              {box.imageCount > 0
-                ? ` · ${t("clipper.imageCountMeta", { count: box.imageCount })}`
+              {t("clipper.regionPickerWords", { count: visibleBox.charCount })}
+              {visibleBox.imageCount > 0
+                ? ` · ${t("clipper.imageCountMeta", { count: visibleBox.imageCount })}`
                 : ""}
             </span>
           </div>

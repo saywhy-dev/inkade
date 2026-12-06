@@ -3,6 +3,7 @@ import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import {
   BUILTIN_CLIPPER_TEMPLATES,
   matchTemplateForPage,
+  parseArticleSnapshotDocument,
   renderClipTemplate,
 } from "@inkade/clipper-core/templates";
 import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
@@ -247,7 +248,14 @@ export function useTemplateManagerState({
         templates.map((item) => (item.id === draftTpl.id ? draftTpl : item)),
         { url: article.url, schemaTypes: article.meta.schemaTypes },
       );
-      return { matched, plan: renderClipTemplate(draftTpl, { article }), error: null };
+      return {
+        matched,
+        plan: renderClipTemplate(draftTpl, {
+          article,
+          doc: parseArticleSnapshotDocument(article.htmlSnapshot),
+        }),
+        error: null,
+      };
     } catch (err) {
       return {
         matched: null,

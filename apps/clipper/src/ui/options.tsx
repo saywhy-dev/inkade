@@ -173,7 +173,7 @@ function OptionsView() {
       skinId={controller.capture.uiSkinId}
       skinMenuOpen={skinMenuOpen}
     >
-      <ToastProvider>
+      <ToastProvider className="sm:end-4 sm:bottom-4 sm:w-60">
         <div
           className="flex h-dvh min-h-dvh w-full flex-col overflow-hidden bg-background text-foreground md:flex-row"
           data-testid="clipper-options-shell"

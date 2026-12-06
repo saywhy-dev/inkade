@@ -2,6 +2,7 @@ import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-cor
 import {
   BUILTIN_CLIPPER_TEMPLATES,
   matchTemplateForPage,
+  parseArticleSnapshotDocument,
   renderClipTemplate,
 } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
@@ -64,7 +65,11 @@ export function usePopupBootAndDraft() {
 
   const applyTemplatePreview = useCallback(
     (tpl: ClipperTemplate, article: ExtractedArticle, baseTags: readonly string[], hlList?: ClipLookupResult["highlights"]) => {
-      const plan = renderClipTemplate(tpl, { article, highlights: hlList });
+      const plan = renderClipTemplate(tpl, {
+        article,
+        doc: parseArticleSnapshotDocument(article.htmlSnapshot),
+        highlights: hlList,
+      });
       patch({
         title: plan.title || article.title,
         tagsList: [...new Set([...baseTags, ...plan.tags])],

@@ -14,6 +14,9 @@ declare global {
   }
 }
 
+const HOST_ISOLATION_CSS =
+  "all:initial;position:fixed;inset:0;width:0;height:0;pointer-events:none;z-index:2147483647;";
+
 function mountPageUi(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
   if (window.__inkadePageUiAttached) return;
@@ -23,17 +26,27 @@ function mountPageUi(): void {
   if (!host) {
     host = document.createElement("div");
     host.id = CLIPPER_ROOT_ELEMENT_ID;
-    host.style.cssText =
-      "all:initial;position:fixed;inset:0;width:0;height:0;pointer-events:none;z-index:2147483647;";
     document.documentElement.appendChild(host);
   }
+  // Always enforce isolation styles even when reusing a host left over from an extension reload.
+  host.style.cssText = HOST_ISOLATION_CSS;
 
   const shadow = host.shadowRoot ?? host.attachShadow({ mode: "open" });
+  // Clear stale stylesheets & orphaned mount containers left by a previous extension version.
+  for (const staleStyle of Array.from(shadow.querySelectorAll("style"))) {
+    staleStyle.remove();
+  }
+  for (const staleMount of Array.from(shadow.querySelectorAll("[data-inkade-page-ui-mount]"))) {
+    staleMount.remove();
+  }
+
   const style = document.createElement("style");
+  style.setAttribute("data-inkade-page-ui-style", "1");
   style.textContent = PAGE_UI_SHADOW_CSS;
   shadow.appendChild(style);
 
   const container = document.createElement("div");
+  container.setAttribute("data-inkade-page-ui-mount", "1");
   shadow.appendChild(container);
 
   let handles: PageUiControllerHandles | null = null;

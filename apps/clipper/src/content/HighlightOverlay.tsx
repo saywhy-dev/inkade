@@ -17,6 +17,7 @@ export interface HighlightOverlayProps {
   readonly pulseHighlightId?: HighlightId | null | undefined;
   readonly rootNode?: HTMLElement | null | undefined;
   readonly scrollContainer?: HTMLElement | null | undefined;
+  readonly topClipPx?: number | undefined;
   readonly onUpdateHighlight: (
     highlightId: HighlightId,
     patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
@@ -32,6 +33,7 @@ export function HighlightOverlay({
   pulseHighlightId,
   rootNode,
   scrollContainer,
+  topClipPx = 0,
   onUpdateHighlight,
   onDeleteHighlight,
   onAskAde,
@@ -82,9 +84,23 @@ export function HighlightOverlay({
         style={{ zIndex: rootNode ? 2147483643 : 2147483640 }}
       >
         {geometries.map((item) => {
-          const visibleRects = item.rects.filter((rect) => isRectInViewport(rect, 40));
+          const visibleRects = item.rects
+            .filter((rect) => isRectInViewport(rect, 40))
+            .flatMap((rect) => {
+              if (topClipPx <= 0) return [rect];
+              const bottom = rect.top + rect.height;
+              if (bottom <= topClipPx) return [];
+              if (rect.top < topClipPx) {
+                const clippedHeight = bottom - topClipPx;
+                if (clippedHeight < 2) return [];
+                return [{ ...rect, top: topClipPx, height: clippedHeight }];
+              }
+              return [rect];
+            });
           const hasNote = item.highlight.noteMarkdown.trim().length > 0;
-          const anchorVisible = isRectInViewport(item.anchorRect, 12);
+          const anchorVisible =
+            isRectInViewport(item.anchorRect, 12) &&
+            (topClipPx <= 0 || item.anchorRect.top >= topClipPx);
           const pinPos = hasNote && anchorVisible ? computeOverlayPinPosition(item.anchorRect) : null;
 
           return (

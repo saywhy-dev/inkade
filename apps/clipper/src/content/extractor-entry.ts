@@ -93,7 +93,10 @@ function registerExtractorListener(): void {
     if (msg.type === CLIPPER_MESSAGES.extractBundle) {
       void captureCurrentPageBundleAsync({ usePointerTarget: msg.usePointerTarget })
         .then((bundle) => sendResponse(bundle))
-        .catch(() => sendResponse(null));
+        .catch((err) => {
+          console.warn("[Inkade Clipper] Failed to extract page bundle:", err);
+          sendResponse(null);
+        });
       return true;
     }
 

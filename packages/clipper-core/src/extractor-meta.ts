@@ -11,7 +11,7 @@ import type {
   ExtractedArticle,
   ExtractedPageMeta,
 } from "./extractor-types.ts";
-import { createInkadeTurndownService } from "./markdown.ts";
+import { createInkadeTurndownService, htmlToInkadeMarkdown, nodeToInkadeMarkdown } from "./markdown.ts";
 
 /**
  * Extracts deduplicated http/https image URLs embedded in Markdown image syntax.
@@ -186,7 +186,8 @@ export function extractFallbackFromBody(
     el.remove();
   }
   const cleanHtml = bodyClone.innerHTML ?? "";
-  const bodyMd = td.turndown(cleanHtml).trim();
+  // Pass the live DOM clone directly so Trusted Types pages never invoke Turndown's HTML string parser.
+  const bodyMd = nodeToInkadeMarkdown(bodyClone, td) || htmlToInkadeMarkdown(cleanHtml);
   return {
     markdown: bodyMd || metaDesc || "",
     cleanHtml,

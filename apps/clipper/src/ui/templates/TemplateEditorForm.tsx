@@ -106,7 +106,7 @@ export function TemplateEditorForm({
     >
       <Form {...form}>
         {/* Sticky Identity & Action Header */}
-        <Card className="sticky top-0 z-20 gap-3 rounded-xl border border-border bg-card/95 p-3.5 backdrop-blur-md">
+        <Card className="sticky top-4 z-20 gap-3 rounded-xl border border-border bg-card/95 p-3.5 backdrop-blur-md">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <SiteBrandMosaic
@@ -161,9 +161,9 @@ export function TemplateEditorForm({
               </Button>
             </div>
           </div>
-
-          {testerSlot}
         </Card>
+
+        {testerSlot}
 
         {/* Card Group 1: Identity & Auto-Match Triggers */}
         <Card className="gap-3.5 rounded-xl border border-border bg-card p-4">
@@ -171,7 +171,7 @@ export function TemplateEditorForm({
             {t("clipper.templateGroupIdentityTitle")}
           </h4>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <FormField
               control={form.control}
               name="name"
@@ -255,12 +255,12 @@ export function TemplateEditorForm({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
             <FormField
               control={form.control}
               name="description"
               render={({ field }) => (
-                <FormItem className="w-full min-w-0 sm:col-span-2">
+                <FormItem className="w-full min-w-0 lg:col-span-2">
                   <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-desc">
                     {t("clipper.templateDescLabel")}
                   </FormLabel>

@@ -11,7 +11,7 @@ import type {
   ExtractedPageMeta,
   ExtractArticleOptions,
 } from "./extractor-types.ts";
-import { createInkadeTurndownService } from "./markdown.ts";
+import { htmlToInkadeMarkdown } from "./markdown.ts";
 
 function resolveDefuddleConstructor(): typeof Defuddle {
   const mod = Defuddle as unknown as { default?: typeof Defuddle };
@@ -93,8 +93,7 @@ export function finalizeDefuddleOutcome(params: {
     };
   }
 
-  const td = createInkadeTurndownService();
-  let markdown = defuddleHtml ? td.turndown(defuddleHtml).trim() : defuddleMd;
+  let markdown = defuddleHtml ? htmlToInkadeMarkdown(defuddleHtml) : defuddleMd;
   let cleanHtml = defuddleHtml;
 
   if (!markdown) {

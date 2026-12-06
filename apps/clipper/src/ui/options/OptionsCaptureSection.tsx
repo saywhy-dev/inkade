@@ -109,7 +109,11 @@ export function OptionsCaptureSection({
       />
 
       <SettingsGroup>
-        <SettingRow layout="vertical" settingId="capture-defaults" title={t("clipper.defaultSpaceLabel")}>
+        <SettingRow
+          layout="vertical"
+          settingId="capture-defaults"
+          title={t("clipper.optionsCaptureDefaultsTitle")}
+        >
           <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <SpaceSelectField
               id="opt-space"
@@ -144,7 +148,7 @@ export function OptionsCaptureSection({
             />
           </Field>
 
-          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.85fr)_minmax(0,1fr)]">
             <TypedSelectField
               id="opt-mode"
               label={t("clipper.defaultClipModeLabel")}
@@ -180,7 +184,7 @@ export function OptionsCaptureSection({
         <SettingRow
           layout="vertical"
           settingId="reader-defaults"
-          title={t("clipper.defaultReaderThemeLabel")}
+          title={t("clipper.optionsReaderDefaultsTitle")}
         >
           <div className="grid w-full grid-cols-1 gap-3 sm:grid-cols-2">
             <TypedSelectField
@@ -208,69 +212,84 @@ export function OptionsCaptureSection({
             </Field>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerFontFamily: "sans" })}
-                pressed={capture.readerFontFamily === "sans"}
-              >
-                {t("clipper.readerFontSans")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerFontFamily: "serif" })}
-                pressed={capture.readerFontFamily === "serif"}
-              >
-                {t("clipper.readerFontSerif")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerFontFamily: "mono" })}
-                pressed={capture.readerFontFamily === "mono"}
-              >
-                {t("clipper.readerFontMono")}
-              </SegmentedControlItem>
-            </SegmentedControl>
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground" id="opt-reader-font-family-label">
+                {t("clipper.readerFontFamilyLabel")}
+              </span>
+              <SegmentedControl aria-labelledby="opt-reader-font-family-label" size="sm">
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerFontFamily: "sans" })}
+                  pressed={capture.readerFontFamily === "sans"}
+                >
+                  {t("clipper.readerFontSans")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerFontFamily: "serif" })}
+                  pressed={capture.readerFontFamily === "serif"}
+                >
+                  {t("clipper.readerFontSerif")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerFontFamily: "mono" })}
+                  pressed={capture.readerFontFamily === "mono"}
+                >
+                  {t("clipper.readerFontMono")}
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
 
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerLineHeight: "compact" })}
-                pressed={capture.readerLineHeight === "compact"}
-              >
-                {t("clipper.readerLineHeightCompact")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerLineHeight: "standard" })}
-                pressed={capture.readerLineHeight === "standard"}
-              >
-                {t("clipper.readerLineHeightStandard")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerLineHeight: "relaxed" })}
-                pressed={capture.readerLineHeight === "relaxed"}
-              >
-                {t("clipper.readerLineHeightRelaxed")}
-              </SegmentedControlItem>
-            </SegmentedControl>
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground" id="opt-reader-line-height-label">
+                {t("clipper.readerLineHeightLabel")}
+              </span>
+              <SegmentedControl aria-labelledby="opt-reader-line-height-label" size="sm">
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerLineHeight: "compact" })}
+                  pressed={capture.readerLineHeight === "compact"}
+                >
+                  {t("clipper.readerLineHeightCompact")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerLineHeight: "standard" })}
+                  pressed={capture.readerLineHeight === "standard"}
+                >
+                  {t("clipper.readerLineHeightStandard")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerLineHeight: "relaxed" })}
+                  pressed={capture.readerLineHeight === "relaxed"}
+                >
+                  {t("clipper.readerLineHeightRelaxed")}
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
 
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerWidth: "narrow" })}
-                pressed={capture.readerWidth === "narrow"}
-              >
-                {t("clipper.readerWidthNarrow")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerWidth: "default" })}
-                pressed={capture.readerWidth === "default"}
-              >
-                {t("clipper.readerWidthDefault")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onUpdatePatch({ readerWidth: "wide" })}
-                pressed={capture.readerWidth === "wide"}
-              >
-                {t("clipper.readerWidthWide")}
-              </SegmentedControlItem>
-            </SegmentedControl>
+            <div className="flex flex-col gap-1">
+              <span className="text-xs text-muted-foreground" id="opt-reader-width-label">
+                {t("clipper.readerMeasureLabel")}
+              </span>
+              <SegmentedControl aria-labelledby="opt-reader-width-label" size="sm">
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerWidth: "narrow" })}
+                  pressed={capture.readerWidth === "narrow"}
+                >
+                  {t("clipper.readerWidthNarrow")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerWidth: "default" })}
+                  pressed={capture.readerWidth === "default"}
+                >
+                  {t("clipper.readerWidthDefault")}
+                </SegmentedControlItem>
+                <SegmentedControlItem
+                  onClick={() => onUpdatePatch({ readerWidth: "wide" })}
+                  pressed={capture.readerWidth === "wide"}
+                >
+                  {t("clipper.readerWidthWide")}
+                </SegmentedControlItem>
+              </SegmentedControl>
+            </div>
           </div>
         </SettingRow>
 

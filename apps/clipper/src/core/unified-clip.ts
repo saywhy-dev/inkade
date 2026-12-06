@@ -2,6 +2,7 @@ import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper
 import {
   BUILTIN_CLIPPER_TEMPLATES,
   matchTemplateForPage,
+  parseArticleSnapshotDocument,
   renderClipTemplate,
   type RenderedClipPlan,
 } from "@inkade/clipper-core/templates";
@@ -65,6 +66,7 @@ export async function resolveTemplatePlanForArticle(input: {
 
   let plan = renderClipTemplate(template, {
     article: input.article,
+    doc: parseArticleSnapshotDocument(input.article.htmlSnapshot),
     selection: input.selection,
     selectionMarkdown: input.selectionMarkdown,
     highlights: input.highlights,

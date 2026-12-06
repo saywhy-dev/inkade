@@ -150,14 +150,30 @@ export function renderTemplateVariables(
   return stringifyTemplateValue(rendered);
 }
 
+/**
+ * Parses an article's HTML snapshot into a detached Document when `DOMParser` is available
+ * (browser / extension UI contexts) so `{{selector:...}}`, `{{selectorHtml:...}}`, and
+ * `{{meta:...}}` work identically in Popup, SidePanel, Options, and background renders.
+ */
+export function parseArticleSnapshotDocument(htmlSnapshot?: string): Document | null {
+  if (!htmlSnapshot?.trim() || typeof DOMParser === "undefined") return null;
+  try {
+    return new DOMParser().parseFromString(htmlSnapshot, "text/html");
+  } catch {
+    return null;
+  }
+}
+
 function renderPreparedBlock(
   template: string,
   vars: Readonly<Record<string, unknown>>,
   ctx: TemplateRenderContext,
+  resolvedDoc: Document | null,
   promptsOut: PendingAiPrompt[],
 ): string {
   const { source, dynamicScope } = prepareLiquidTemplate(template, {
-    doc: ctx.doc,
+    doc: resolvedDoc,
+    htmlSnapshot: ctx.article.htmlSnapshot,
     schemaOrgData: ctx.article.meta.schemaOrgData,
   });
   const rendered: unknown = sharedLiquidEngine.parseAndRenderSync(
@@ -203,26 +219,28 @@ export function renderClipTemplate(
 ): RenderedClipPlan {
   const vars = buildBaseVariableMap(ctx);
   const promptsOut: PendingAiPrompt[] = [];
+  const resolvedDoc = ctx.doc ?? parseArticleSnapshotDocument(ctx.article.htmlSnapshot);
 
   const title =
-    renderPreparedBlock(template.titleTemplate, vars, ctx, promptsOut).trim() ||
+    renderPreparedBlock(template.titleTemplate, vars, ctx, resolvedDoc, promptsOut).trim() ||
     ctx.article.title.trim();
   const resolvedVars = { ...vars, title };
   const contentMarkdown = renderPreparedBlock(
     template.contentTemplate,
     resolvedVars,
     ctx,
+    resolvedDoc,
     promptsOut,
   )
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  const tagsRaw = renderPreparedBlock(template.tagsTemplate, resolvedVars, ctx, promptsOut);
+  const tagsRaw = renderPreparedBlock(template.tagsTemplate, resolvedVars, ctx, resolvedDoc, promptsOut);
   const tags = deduplicateTags(tagsRaw.split(/[,，\n]/));
 
   const properties: Record<string, unknown> = {};
   for (const prop of template.properties) {
-    const evaluated = renderPreparedBlock(prop.valueTemplate, resolvedVars, ctx, promptsOut);
+    const evaluated = renderPreparedBlock(prop.valueTemplate, resolvedVars, ctx, resolvedDoc, promptsOut);
     if (evaluated.trim().length > 0) {
       properties[prop.key] = coercePropertyValue(evaluated, prop.type);
     }
@@ -232,6 +250,7 @@ export function renderClipTemplate(
     template.dailyLineTemplate,
     resolvedVars,
     ctx,
+    resolvedDoc,
     promptsOut,
   ).trim();
 

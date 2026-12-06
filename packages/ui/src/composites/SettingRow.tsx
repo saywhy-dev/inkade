@@ -126,7 +126,7 @@ export function SettingRow({
         {description ? (
           <ItemDescription
             className={cn(
-              "text-xs text-muted-foreground",
+              "line-clamp-none text-xs text-muted-foreground",
               !isVertical && "leading-relaxed",
             )}
           >

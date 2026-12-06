@@ -31,6 +31,20 @@ function formatDryRunPropertyValue(val: unknown): string {
   return JSON.stringify(val);
 }
 
+function formatLocalizedDryRunError(
+  rawError: string,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  const posMatch = /line:\s*(\d+)(?:,\s*col:\s*(\d+))?/i.exec(rawError);
+  if (posMatch) {
+    return t("clipper.templateDryRunSyntaxErrorAtLine", {
+      line: posMatch[1]!,
+      col: posMatch[2] ?? "1",
+    });
+  }
+  return t("clipper.templateDryRunSyntaxError");
+}
+
 export function TemplateDryRunTester({
   open,
   selectedTemplateId,
@@ -93,7 +107,9 @@ export function TemplateDryRunTester({
         ) : null}
 
         {preview?.error ? (
-          <span className="text-xs text-[var(--destructive-text)]">{preview.error}</span>
+          <span className="text-xs text-[var(--destructive-text)]">
+            {formatLocalizedDryRunError(preview.error, t)}
+          </span>
         ) : preview?.plan ? (
           <div className="flex flex-col gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">

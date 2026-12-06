@@ -65,7 +65,7 @@ export function TemplateDirectory({
 
   return (
     <aside
-      className="flex flex-col gap-3 lg:sticky lg:top-6"
+      className="flex flex-col gap-3 md:sticky md:top-4"
       data-testid="template-studio-directory"
     >
       <Card className="gap-2.5 rounded-xl border border-border bg-card p-3">

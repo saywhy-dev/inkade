@@ -1,4 +1,4 @@
-import { renderClipTemplate } from "@inkade/clipper-core/templates";
+import { parseArticleSnapshotDocument, renderClipTemplate } from "@inkade/clipper-core/templates";
 import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -128,6 +128,7 @@ export function PopupClipForm({
     try {
       return renderClipTemplate(vm.selectedTemplate, {
         article: extracted,
+        doc: parseArticleSnapshotDocument(extracted.htmlSnapshot),
         highlights: existingLookup?.highlights,
         selection: selection ?? undefined,
         selectionMarkdown,

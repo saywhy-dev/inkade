@@ -34,7 +34,8 @@ function asArray(value: unknown): unknown[] {
 
 function formatDateToken(raw: unknown, fmtArg?: unknown): string {
   const s = stringifyTemplateValue(raw).trim();
-  const parsed = s ? new Date(s) : new Date();
+  if (!s) return "";
+  const parsed = s.toLowerCase() === "now" ? new Date() : new Date(s);
   if (Number.isNaN(parsed.getTime())) return s;
 
   const fmt = fmtArg !== undefined ? stringifyTemplateValue(fmtArg).trim() || "YYYY-MM-DD" : "YYYY-MM-DD";

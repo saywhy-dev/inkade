@@ -32,6 +32,8 @@ export function TypedSelectField<T extends string>({
   const { t } = useInkadeTranslation();
   const selected = findCatalogOption(options, value);
 
+  const selectedLabel = t(selected.labelKey);
+
   return (
     <Field className="w-full min-w-0">
       <FieldLabel className={labelClassName} htmlFor={id}>
@@ -43,8 +45,8 @@ export function TypedSelectField<T extends string>({
         }}
         value={value}
       >
-        <SelectTrigger className={triggerClassName} id={id} size="sm">
-          <SelectValue>{t(selected.labelKey)}</SelectValue>
+        <SelectTrigger className={triggerClassName} id={id} size="sm" title={selectedLabel}>
+          <SelectValue title={selectedLabel}>{selectedLabel}</SelectValue>
         </SelectTrigger>
         <SelectPopup>
           {options.map((opt) => (
