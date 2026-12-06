@@ -1,5 +1,5 @@
-import { normalizeBaseUrl } from "@inkade/core";
-import { createInkadeClient, InkadeClient } from "@inkade/sdk";
+import { isSafeExternalUrl, normalizeBaseUrl } from "@inkade/core";
+import { createInkadeClient, type FetchLike, InkadeClient } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { getAppBasePath, withBasePath } from "./base-path.ts";
 import {
@@ -16,9 +16,11 @@ export const DESKTOP_SPACE_ID_KEY = "inkade:desktop:spaceId";
 export const DESKTOP_SERVER_URL_KEY = "inkade:desktop:serverUrl";
 export const EMBED_SESSION_TOKEN_KEY = "inkade:embed:access_token";
 export const EMBED_SESSION_ID_KEY = "inkade:embed:session_id";
+export const SIDECAR_SECRET_HEADER = "X-Inkade-Sidecar-Secret";
 
 let inMemoryEmbedToken: string | null = null;
 let inMemoryEmbedSessionId: string | null = null;
+let inMemorySidecarSecret: string | null = null;
 
 function clearQueryClientCache(queryClient?: QueryClient): void {
   if (!queryClient) return;
@@ -37,11 +39,40 @@ function clearAllAuthStorage(): void {
   removeStorageKey(window.sessionStorage, EMBED_SESSION_ID_KEY);
 }
 
+function readConfiguredRemoteServerUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  const configured = readStorageString(window.localStorage, DESKTOP_SERVER_URL_KEY);
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return normalizeBaseUrl(configured);
+  }
+  return null;
+}
+
 function resolveDesktopApiUrl(path: string, desktopServerUrl: string | null): string {
   if (desktopServerUrl && /^https?:\/\//i.test(desktopServerUrl)) {
     return `${normalizeBaseUrl(desktopServerUrl)}${path}`;
   }
   return withBasePath(path);
+}
+
+function createSidecarAwareFetch(secret: string): FetchLike {
+  return (input, init) => {
+    const baseHeaders =
+      init?.headers ?? (input instanceof Request ? input.headers : undefined);
+    const headers = new Headers(baseHeaders);
+    if (!headers.has("x-inkade-sidecar-secret")) {
+      headers.set(SIDECAR_SECRET_HEADER, secret);
+    }
+    return globalThis.fetch(input, { ...init, headers });
+  };
+}
+
+function withOptionalSidecarHeaders(headersInit?: HeadersInit): Headers {
+  const headers = new Headers(headersInit);
+  if (inMemorySidecarSecret && !headers.has("x-inkade-sidecar-secret")) {
+    headers.set(SIDECAR_SECRET_HEADER, inMemorySidecarSecret);
+  }
+  return headers;
 }
 
 async function bestEffortRevokeDesktopToken(
@@ -95,8 +126,46 @@ async function bestEffortRevokeDesktopToken(
   }
 }
 
+export function getEffectiveServerBaseUrl(): string {
+  return readConfiguredRemoteServerUrl() ?? getAppBasePath();
+}
+
+export function setRemoteServerBaseUrl(url: string | null): void {
+  const trimmed = url?.trim() ?? "";
+  if (typeof window !== "undefined") {
+    if (!trimmed) {
+      removeStorageKey(window.localStorage, DESKTOP_SERVER_URL_KEY);
+    } else {
+      if (!/^https?:\/\//i.test(trimmed) || !isSafeExternalUrl(trimmed)) {
+        throw new Error("Invalid remote server URL: expected http:// or https:// URL");
+      }
+      writeStorageString(
+        window.localStorage,
+        DESKTOP_SERVER_URL_KEY,
+        normalizeBaseUrl(trimmed),
+      );
+    }
+  }
+  resetInkadeClient();
+}
+
+export function setSidecarSecret(secret: string | null): void {
+  const cleaned = secret && secret.trim().length > 0 ? secret.trim() : null;
+  if (inMemorySidecarSecret === cleaned) return;
+  inMemorySidecarSecret = cleaned;
+  resetInkadeClient();
+}
+
+export function getSidecarSecret(): string | null {
+  return inMemorySidecarSecret;
+}
+
 export function getApiBaseUrl(): string {
   if (typeof window === "undefined") return getAppBasePath();
+  const configured = readConfiguredRemoteServerUrl();
+  if (configured) {
+    return configured;
+  }
   return `${window.location.origin}${getAppBasePath()}`;
 }
 
@@ -181,10 +250,12 @@ export function subscribeInkadeClient(listener: () => void): () => void {
 export function getInkadeClient(): InkadeClient {
   if (!cachedClient) {
     const token = getStoredBearerToken();
+    const sidecarSecret = inMemorySidecarSecret;
     cachedClient = createInkadeClient({
-      baseUrl: getAppBasePath(),
+      baseUrl: getEffectiveServerBaseUrl(),
       credentials: "include",
       ...(token ? { token } : {}),
+      ...(sidecarSecret ? { fetch: createSidecarAwareFetch(sidecarSecret) } : {}),
     });
   }
   return cachedClient;
@@ -203,10 +274,11 @@ async function submitEmailAuthRequest(
   fallbackLabel: string,
   queryClient?: QueryClient,
 ): Promise<void> {
-  const res = await fetch(withBasePath(path), {
+  const remoteUrl = readConfiguredRemoteServerUrl();
+  const res = await fetch(resolveDesktopApiUrl(path, remoteUrl), {
     method: "POST",
     credentials: "include",
-    headers: { "content-type": "application/json" },
+    headers: withOptionalSidecarHeaders({ "content-type": "application/json" }),
     body: JSON.stringify(payload),
   });
   if (!res.ok) {
@@ -260,10 +332,10 @@ export async function signOutSession(queryClient?: QueryClient): Promise<void> {
     if (desktopToken) {
       await bestEffortRevokeDesktopToken(desktopToken, desktopServerUrl, sessionBearerToken);
     }
-    await fetch(withBasePath("/api/auth/sign-out"), {
+    await fetch(resolveDesktopApiUrl("/api/auth/sign-out", desktopServerUrl), {
       method: "POST",
       credentials: "include",
-      headers: { "content-type": "application/json" },
+      headers: withOptionalSidecarHeaders({ "content-type": "application/json" }),
       body: JSON.stringify({}),
     }).catch(() => undefined);
   } finally {

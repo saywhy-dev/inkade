@@ -20,13 +20,41 @@ function devCspRelaxPlugin(): PluginOption {
   };
 }
 
+function prewarmManifestPlugin(): PluginOption {
+  return {
+    name: "inkade-prewarm-manifest",
+    apply: "build",
+    generateBundle(_outputOptions, bundle) {
+      const urls: string[] = [];
+      for (const [fileName, asset] of Object.entries(bundle)) {
+        if (
+          asset.type === "chunk" &&
+          /(?:^|\/)assets\/vendor-(?:tiptap|markdown)-[^/]+\.js$/.test(fileName)
+        ) {
+          urls.push(`./${fileName.replace(/^\.?\//, "")}`);
+        }
+      }
+      urls.sort();
+      this.emitFile({
+        type: "asset",
+        fileName: "prewarm-manifest.json",
+        source: JSON.stringify({ urls }),
+      });
+    },
+  };
+}
+
 const plugins: PluginOption[] = [
   devCspRelaxPlugin(),
   createInkadeTailwindVitePlugin({ compile, Scanner }),
   react(),
+  prewarmManifestPlugin(),
   VitePWA({
+    strategies: "injectManifest",
+    srcDir: "src",
+    filename: "sw.ts",
     injectRegister: false,
-    registerType: "autoUpdate",
+    registerType: "prompt",
     includeManifestIcons: false,
     manifest: {
       name: "Inkade — ADE-Native Knowledge Hub",
@@ -74,12 +102,8 @@ const plugins: PluginOption[] = [
         },
       ],
     },
-    workbox: {
-      skipWaiting: true,
-      clientsClaim: true,
-      cleanupOutdatedCaches: true,
-      navigateFallback: "index.html",
-      navigateFallbackDenylist: [/^\/api\//, /^\/mcp$/, /^\/site\/[^/]+\/feed\.xml$/],
+    injectManifest: {
+      rollupFormat: "iife",
       maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
       globPatterns: [
         "index.html",
@@ -115,22 +139,6 @@ const plugins: PluginOption[] = [
         "**/KaTeX_*.woff2",
         "**/icon-512*.png",
         "**/icon-maskable-512*.png",
-      ],
-      runtimeCaching: [
-        {
-          urlPattern: /\/assets\/.*\.(?:js|css|woff2)$/,
-          handler: "CacheFirst",
-          options: {
-            cacheName: "inkade-lazy-assets",
-            expiration: {
-              maxEntries: 180,
-              maxAgeSeconds: 30 * 24 * 60 * 60,
-            },
-            cacheableResponse: {
-              statuses: [0, 200],
-            },
-          },
-        },
       ],
     },
   }),
