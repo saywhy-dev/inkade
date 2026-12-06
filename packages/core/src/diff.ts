@@ -1,4 +1,5 @@
 import { formatPatch, structuredPatch } from "diff";
+import { truncateText } from "./text.ts";
 import type { DiffPreview, RevisionDiffHunk, RevisionDiffResult } from "./types/index.ts";
 
 /**
@@ -47,13 +48,6 @@ export function computeRevisionDiff(
   };
 }
 
-function truncateSnippet(raw: string, maxLength: number): string {
-  const normalized = raw.trim();
-  if (normalized.length <= maxLength) return normalized;
-  if (maxLength <= 1) return normalized.slice(0, Math.max(0, maxLength));
-  return `${normalized.slice(0, maxLength - 1).trimEnd()}…`;
-}
-
 /**
  * Extracts compact old/new changed snippets for ledger diff previews.
  */
@@ -80,7 +74,7 @@ export function buildCompactDiffPreview(
   const newRaw = added.length > 0 ? added.join("\n") : newMarkdown;
 
   return {
-    oldSnippet: truncateSnippet(oldRaw, maxSnippetLength),
-    newSnippet: truncateSnippet(newRaw, maxSnippetLength),
+    oldSnippet: truncateText(oldRaw.trim(), maxSnippetLength),
+    newSnippet: truncateText(newRaw.trim(), maxSnippetLength),
   };
 }

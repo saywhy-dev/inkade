@@ -1,0 +1,170 @@
+import { z } from "zod";
+import {
+  documentIdSchema,
+  outlineNodeIdSchema,
+  spaceIdSchema,
+  type AttachmentId,
+  type AuditBatchId,
+  type DocumentAssetId,
+  type DocumentId,
+  type IngestWebhookId,
+  type RssFeedId,
+  type SpaceId,
+  type WorkspaceId,
+} from "../ids.ts";
+import { dailyDateSchema, documentKindSchema, type DocumentKind } from "./common.ts";
+import type { DocumentRecord } from "./document.ts";
+import type { OutlineNode } from "./outline.ts";
+
+export interface RssFeedRecord {
+  readonly id: RssFeedId;
+  readonly workspaceId: WorkspaceId;
+  readonly url: string;
+  readonly title: string;
+  readonly targetSpaceId: SpaceId;
+  readonly enabled: boolean;
+  readonly etag: string | null;
+  readonly lastModified: string | null;
+  readonly lastFetchedAt: string | null;
+  readonly lastError: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+export const createRssFeedInputSchema = z.object({
+  url: z.url().max(2000),
+  title: z.string().trim().min(1).max(200).optional(),
+  targetSpaceId: spaceIdSchema.optional(),
+  enabled: z.boolean().default(true),
+});
+export type CreateRssFeedInput = z.input<typeof createRssFeedInputSchema>;
+export type ParsedCreateRssFeedInput = z.infer<typeof createRssFeedInputSchema>;
+
+export const updateRssFeedInputSchema = z.object({
+  title: z.string().trim().min(1).max(200).optional(),
+  targetSpaceId: spaceIdSchema.optional(),
+  enabled: z.boolean().optional(),
+});
+export type UpdateRssFeedInput = z.infer<typeof updateRssFeedInputSchema>;
+
+export interface RssSyncResult {
+  readonly feed: RssFeedRecord;
+  readonly fetchedCount: number;
+  readonly createdCount: number;
+  readonly skippedCount: number;
+  readonly notModified: boolean;
+  readonly createdDocumentIds: readonly DocumentId[];
+}
+
+export interface IngestWebhookRecord {
+  readonly id: IngestWebhookId;
+  readonly workspaceId: WorkspaceId;
+  readonly name: string;
+  readonly tokenPrefix: string;
+  readonly targetSpaceId: SpaceId;
+  readonly defaultKind: DocumentKind;
+  readonly tags: readonly string[];
+  readonly enabled: boolean;
+  readonly lastUsedAt: string | null;
+  readonly createdAt: string;
+}
+
+export const createIngestWebhookInputSchema = z.object({
+  name: z.string().trim().min(1).max(120),
+  targetSpaceId: spaceIdSchema.optional(),
+  defaultKind: documentKindSchema.default("clip"),
+  tags: z.array(z.string().trim().min(1).max(60)).max(20).default([]),
+  enabled: z.boolean().default(true),
+});
+export type CreateIngestWebhookInput = z.input<typeof createIngestWebhookInputSchema>;
+export type ParsedCreateIngestWebhookInput = z.infer<typeof createIngestWebhookInputSchema>;
+
+export const updateIngestWebhookInputSchema = z.object({
+  name: z.string().trim().min(1).max(120).optional(),
+  targetSpaceId: spaceIdSchema.optional(),
+  defaultKind: documentKindSchema.optional(),
+  tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  enabled: z.boolean().optional(),
+});
+export type UpdateIngestWebhookInput = z.infer<typeof updateIngestWebhookInputSchema>;
+
+export interface CreateIngestWebhookResponse {
+  readonly webhook: IngestWebhookRecord;
+  readonly rawToken: string;
+  readonly ingestPath: string;
+}
+
+export const webhookIngestPayloadSchema = z
+  .object({
+    title: z.string().trim().max(500).optional(),
+    contentMarkdown: z.string().max(1_000_000).optional(),
+    text: z.string().max(1_000_000).optional(),
+    url: z.url().max(2000).optional(),
+    tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+    kind: documentKindSchema.optional(),
+    properties: z.record(z.string(), z.unknown()).optional(),
+    sourceMeta: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine(
+    (v) => Boolean(v.contentMarkdown?.trim() || v.text?.trim() || v.url?.trim() || v.title?.trim()),
+    { message: "Webhook payload must provide contentMarkdown, text, title, or url" },
+  );
+export type WebhookIngestPayload = z.input<typeof webhookIngestPayloadSchema>;
+export type ParsedWebhookIngestPayload = z.infer<typeof webhookIngestPayloadSchema>;
+
+export interface WebhookIngestResult {
+  readonly webhookId: IngestWebhookId;
+  readonly document: DocumentRecord;
+  readonly batchId: AuditBatchId;
+}
+
+export const audioTranscribeTargetSchema = z.enum(["clip", "daily", "document"]);
+export type AudioTranscribeTarget = z.infer<typeof audioTranscribeTargetSchema>;
+
+export const AUDIO_TRANSCRIBE_MODES = ["raw_only", "merge_notes"] as const;
+export type AudioTranscribeMode = (typeof AUDIO_TRANSCRIBE_MODES)[number];
+export const audioTranscribeModeSchema = z.enum(AUDIO_TRANSCRIBE_MODES);
+
+export const AUDIO_LANGUAGE_HINTS = ["auto", "zh-en", "zh", "en"] as const;
+export type AudioLanguageHint = (typeof AUDIO_LANGUAGE_HINTS)[number];
+export const audioLanguageHintSchema = z.enum(AUDIO_LANGUAGE_HINTS);
+
+export const audioTranscribeJsonInputSchema = z.object({
+  filename: z.string().trim().min(1).max(255).default("voice-memo.webm"),
+  mimeType: z.string().trim().min(1).max(120).default("audio/webm"),
+  contentBase64: z.string().min(1).max(40_000_000),
+  language: z.string().trim().max(24).optional(),
+  languageHint: audioLanguageHintSchema.optional(),
+  mode: audioTranscribeModeSchema.default("raw_only"),
+  userNotesMarkdown: z.string().max(100_000).optional(),
+  title: z.string().trim().max(300).optional(),
+  spaceId: spaceIdSchema.optional(),
+  target: audioTranscribeTargetSchema.default("clip"),
+  documentId: documentIdSchema.optional(),
+  targetDocumentId: documentIdSchema.optional(),
+  dailyDate: dailyDateSchema.optional(),
+  tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  transcriptionModel: z.string().trim().max(120).optional(),
+});
+export type AudioTranscribeJsonInput = z.input<typeof audioTranscribeJsonInputSchema>;
+
+export interface AudioTranscribeResult {
+  readonly text: string;
+  readonly language: string | null;
+  readonly durationSec: number | null;
+  readonly attachmentId: AttachmentId;
+  readonly assetId: DocumentAssetId;
+  readonly mode?: AudioTranscribeMode | undefined;
+  readonly suggestedActionItems?: readonly string[] | undefined;
+  readonly batchId?: AuditBatchId | undefined;
+  readonly document?: DocumentRecord | null | undefined;
+  readonly node?: OutlineNode | null | undefined;
+}
+
+export const createMirrorNodeInputSchema = z.object({
+  targetDocumentId: documentIdSchema,
+  parentNodeId: outlineNodeIdSchema.nullable().default(null),
+  afterNodeId: outlineNodeIdSchema.nullable().optional(),
+  beforeNodeId: outlineNodeIdSchema.nullable().optional(),
+});
+export type CreateMirrorNodeInput = z.input<typeof createMirrorNodeInputSchema>;

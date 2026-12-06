@@ -1,10 +1,10 @@
 import type { Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
 import type { ExtractedWikilink, TocEntry } from "../types/index.ts";
-import { INKADE_ARTIFACT_FENCE_LANG, parseInkadeArtifactPayload } from "./artifact.ts";
+import { parseInkadeArtifactPayload } from "./artifact.ts";
 import { parseAst } from "./ast.ts";
+import { classifyInkadeFenceLang } from "./fence.ts";
 import { collectInlineTagsFromText, collectWikilinksFromText } from "./links.ts";
-import { INKADE_PENDING_FENCE_LANG } from "./pending.ts";
 import { buildSectionIndexFromTree } from "./sections.ts";
 
 export interface ParsedMarkdownDocument {
@@ -21,16 +21,11 @@ function collectPlainSegments(
   options?: { readonly skipCodeBlocks?: boolean | undefined },
 ): void {
   if (node.type === "code") {
-    const lang = (node.lang ?? "").trim().toLowerCase();
-    if (
-      options?.skipCodeBlocks ||
-      lang === "inkade-view" ||
-      lang === "inkade_view" ||
-      lang === INKADE_PENDING_FENCE_LANG
-    ) {
+    const fenceKind = classifyInkadeFenceLang(node.lang);
+    if (options?.skipCodeBlocks || fenceKind === "view" || fenceKind === "pending") {
       return;
     }
-    if (lang === INKADE_ARTIFACT_FENCE_LANG || lang === "inkade_artifact") {
+    if (fenceKind === "artifact") {
       const payload = parseInkadeArtifactPayload(node.value ?? "");
       if (payload.title) {
         out.push(payload.title);
@@ -139,13 +134,9 @@ function walkNodeForDocumentSignals(
 ): void {
   if (node.type === "code") {
     if (!inPlainBlock) {
-      const lang = (node.lang ?? "").trim().toLowerCase();
-      if (
-        lang !== "inkade-view" &&
-        lang !== "inkade_view" &&
-        lang !== INKADE_PENDING_FENCE_LANG
-      ) {
-        if (lang === INKADE_ARTIFACT_FENCE_LANG || lang === "inkade_artifact") {
+      const fenceKind = classifyInkadeFenceLang(node.lang);
+      if (fenceKind !== "view" && fenceKind !== "pending") {
+        if (fenceKind === "artifact") {
           const payload = parseInkadeArtifactPayload(node.value ?? "");
           if (payload.title) {
             buffers.plainSegments.push(payload.title);

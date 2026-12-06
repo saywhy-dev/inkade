@@ -1,12 +1,5 @@
 import { z } from "zod";
-import {
-  calendarEventIdSchema,
-  calendarSubIdSchema,
-  workspaceIdSchema,
-  type CalendarEventId,
-  type CalendarSubId,
-  type WorkspaceId,
-} from "../ids.ts";
+import { calendarSubIdSchema, workspaceIdSchema, type CalendarEventId, type CalendarSubId, type WorkspaceId } from "../ids.ts";
 
 export interface CalendarSubscription {
   readonly id: CalendarSubId;
@@ -123,5 +116,3 @@ export const calendarSubscriptionSchema = z.object({
   createdAt: z.string(),
   updatedAt: z.string(),
 });
-
-export const calendarEventIdRefSchema = calendarEventIdSchema;

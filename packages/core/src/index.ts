@@ -1,6 +1,15 @@
 export * from "./ids.ts";
 export * from "./json.ts";
 export * from "./dates.ts";
+export * from "./format.ts";
+export * from "./text.ts";
+export * from "./normalizers.ts";
+export * from "./deep-link.ts";
+export * from "./deep-link-citations.ts";
+export * from "./document-kind-registry.ts";
+export * from "./document-text.ts";
+export * from "./property-validation.ts";
+export * from "./view-query.ts";
 export * from "./errors.ts";
 export * from "./embed-bridge.ts";
 export * from "./hosts.ts";
@@ -8,6 +17,15 @@ export * from "./types/index.ts";
 export * from "./scope.ts";
 export * from "./ordering.ts";
 export { slugifyTitle } from "./markdown/ast.ts";
+export {
+  classifyInkadeFenceLang,
+  extractTypedFenceBlocks,
+  INKADE_FENCE_LANGS,
+  INKADE_VIEW_FENCE_LANG,
+  parseFenceYamlOrKv,
+  type ExtractedFenceContext,
+  type InkadeFenceKind,
+} from "./markdown/fence.ts";
 export {
   extractArtifactBlocks,
   formatInkadeArtifactFence,
@@ -71,7 +89,7 @@ export * from "./events.ts";
 export * from "./chunking.ts";
 export * from "./context-packs.ts";
 export * from "./mobile-bridge.ts";
-export * from "./clipper.ts";
+export * from "./clipper/index.ts";
 export * from "./agent-control.ts";
 export * from "./ai.ts";
 export * from "./highlights.ts";

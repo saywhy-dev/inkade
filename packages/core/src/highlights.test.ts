@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { formatHighlightsReviewMarkdown } from "./highlights.ts";
 import { asDocumentId, asHighlightCommentId, asHighlightId, asWorkspaceId } from "./ids.ts";
-import type { DocumentHighlight, HighlightComment } from "./types/document.ts";
+import type { DocumentHighlight, HighlightComment } from "./types/index.ts";
 
 function makeHighlight(
   overrides: Omit<Partial<DocumentHighlight>, "id"> & { id: string; quote: string },

@@ -33,7 +33,7 @@ import {
   INKADE_TOOL_DEFINITIONS,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
   type InkadeMcpToolName,
-} from "./tools.ts";
+} from "./tools/index.ts";
 
 interface DomainToMcpInputRule {
   readonly domainName: string;

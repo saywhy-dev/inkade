@@ -362,83 +362,70 @@ export function pickLeastTrustedWakeSender(
 
 export type HookDialectResponse = Record<string, unknown>;
 
+type HookWakeSummaryItem = Pick<WakeEnvelope, "id" | "formattedPromptText" | "summary">;
+
+type HookDialectFormatter = (ctx: {
+  readonly eventName: string;
+  readonly normalizedEvent: string;
+  readonly combinedContext: string;
+  readonly wakes: readonly HookWakeSummaryItem[];
+}) => HookDialectResponse;
+
+export const HOOK_DIALECT_FORMATTERS: Readonly<Record<BuiltinHookDialect, HookDialectFormatter>> = {
+  "claude-code": ({ eventName, normalizedEvent, combinedContext }) =>
+    normalizedEvent === "stop"
+      ? { decision: "block", reason: combinedContext }
+      : {
+          hookSpecificOutput: {
+            hookEventName: eventName,
+            additionalContext: combinedContext,
+          },
+        },
+  cursor: ({ normalizedEvent, combinedContext }) =>
+    normalizedEvent === "stop"
+      ? { followup_message: combinedContext }
+      : { additional_context: combinedContext },
+  copilot: ({ normalizedEvent, combinedContext }) => {
+    if (normalizedEvent === "agentstop" || normalizedEvent === "stop") {
+      return { decision: "block", reason: combinedContext };
+    }
+    if (
+      normalizedEvent === "userprompttransformed" ||
+      normalizedEvent === "userpromptsubmitted"
+    ) {
+      return { modifiedTransformedPrompt: combinedContext };
+    }
+    return { additionalContext: combinedContext };
+  },
+  antigravity: ({ normalizedEvent, combinedContext, wakes }) =>
+    normalizedEvent === "stop"
+      ? { decision: "continue", reason: combinedContext }
+      : {
+          injectSteps: wakes.map((wake) => ({
+            role: "system",
+            content: wake.formattedPromptText,
+            wakeId: wake.id,
+          })),
+        },
+};
+
 /**
  * Formats pending wake envelopes into the exact JSON payload expected by each ADE hook dialect.
  */
 export function formatHookDialectResponse(
   dialect: BuiltinHookDialect,
   eventName: string,
-  wakes: readonly Pick<WakeEnvelope, "id" | "formattedPromptText" | "summary">[],
+  wakes: readonly HookWakeSummaryItem[],
 ): HookDialectResponse {
   if (wakes.length === 0) {
     return {};
   }
-
   const normalizedEvent = eventName.trim().toLowerCase();
   const combinedContext = wakes.map((w) => w.formattedPromptText).join("\n\n---\n\n");
-
-  switch (dialect) {
-    case "claude-code":
-      if (normalizedEvent === "stop") {
-        return {
-          decision: "block",
-          reason: combinedContext,
-        };
-      }
-      return {
-        hookSpecificOutput: {
-          hookEventName: eventName,
-          additionalContext: combinedContext,
-        },
-      };
-
-    case "cursor":
-      if (normalizedEvent === "stop") {
-        return {
-          followup_message: combinedContext,
-        };
-      }
-      return {
-        additional_context: combinedContext,
-      };
-
-    case "copilot":
-      if (normalizedEvent === "agentstop" || normalizedEvent === "stop") {
-        return {
-          decision: "block",
-          reason: combinedContext,
-        };
-      }
-      if (
-        normalizedEvent === "userprompttransformed" ||
-        normalizedEvent === "userpromptsubmitted"
-      ) {
-        return {
-          modifiedTransformedPrompt: combinedContext,
-        };
-      }
-      return {
-        additionalContext: combinedContext,
-      };
-
-    case "antigravity":
-      if (normalizedEvent === "stop") {
-        return {
-          decision: "continue",
-          reason: combinedContext,
-        };
-      }
-      return {
-        injectSteps: wakes.map((wake) => ({
-          role: "system",
-          content: wake.formattedPromptText,
-          wakeId: wake.id,
-        })),
-      };
-
-    default: {
-      const _exhaustive: never = dialect;
-      return _exhaustive;
-    }
-  }
+  return HOOK_DIALECT_FORMATTERS[dialect]({
+    eventName,
+    normalizedEvent,
+    combinedContext,
+    wakes,
+  });
 }

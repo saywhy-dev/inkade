@@ -1,8 +1,6 @@
 import { InkadeError } from "./errors.ts";
 import type { SpaceId } from "./ids.ts";
 import {
-  EXECUTION_MODES,
-  executionModeSchema,
   type DocumentKind,
   type ExecutionMode,
   type ScopeAction,
@@ -14,12 +12,8 @@ import {
   type TokenScope,
 } from "./types/index.ts";
 
-export const QUIET_AUTONOMY_MODES = EXECUTION_MODES;
-export type QuietAutonomyMode = ExecutionMode;
-export const quietAutonomyModeSchema = executionModeSchema;
-
 export interface QuietGovernanceSummary {
-  readonly mode: QuietAutonomyMode;
+  readonly mode: ExecutionMode;
   readonly allowedActions: readonly string[];
   readonly blockedActions: readonly string[];
   readonly rollbackGuaranteed: boolean;
@@ -255,7 +249,7 @@ export function intersectTokenScopes(
  * Hard delete is ALWAYS denied regardless of execution mode.
  */
 export function quietModeToScopePatch(
-  mode: QuietAutonomyMode,
+  mode: ExecutionMode,
 ): Pick<TokenScope, "permission" | "denyHardDelete"> {
   switch (mode) {
     case "autonomous":

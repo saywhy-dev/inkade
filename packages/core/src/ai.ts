@@ -10,7 +10,12 @@ import {
   type SpaceId,
   type WorkspaceId,
 } from "./ids.ts";
-import { documentKindSchema, semanticSearchModeSchema, type DocumentKind } from "./types/common.ts";
+import {
+  documentKindSchema,
+  localeSchema,
+  semanticSearchModeSchema,
+  type DocumentKind,
+} from "./types/common.ts";
 import type { AgentStepItem } from "./types/thread.ts";
 
 export const AI_PROVIDER_PRESETS = [
@@ -184,7 +189,7 @@ export const aiRewriteStreamInputSchema = z.object({
   selectedText: z.string().min(1).max(40000),
   contextMarkdown: z.string().max(120000).optional(),
   docTitle: z.string().max(500).optional(),
-  targetLanguage: z.enum(["zh-CN", "en-US"]).optional(),
+  targetLanguage: localeSchema.optional(),
 });
 export type AiRewriteStreamInput = z.input<typeof aiRewriteStreamInputSchema>;
 export type ParsedAiRewriteStreamInput = z.infer<typeof aiRewriteStreamInputSchema>;
@@ -228,7 +233,7 @@ export const askRequestInputSchema = z.object({
   context: askContextScopeSchema.optional(),
   limit: z.number().int().min(1).max(20).default(8),
   mode: semanticSearchModeSchema.default("hybrid"),
-  targetLanguage: z.enum(["zh-CN", "en-US"]).optional(),
+  targetLanguage: localeSchema.optional(),
   strictGrounded: z.boolean().optional(),
   depth: askSynthesisDepthSchema.optional(),
   highlightIds: z.array(highlightIdSchema).max(50).optional(),
