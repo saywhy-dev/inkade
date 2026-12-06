@@ -1,10 +1,11 @@
 import createDOMPurify, { type DOMPurify, type WindowLike } from "dompurify";
 import mermaid, { type MermaidConfig } from "mermaid";
+import { BoundedLruCache } from "./editor-formatters.ts";
 
 let renderChain: Promise<void> = Promise.resolve();
 const svgPurifyByWindow = new WeakMap<object, DOMPurify>();
 const MAX_MERMAID_SVG_CACHE = 200;
-const mermaidSvgCache = new Map<string, string>();
+const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACHE);
 let offscreenMermaidHost: HTMLDivElement | null = null;
 
 export function buildMermaidCacheKey(chart: string, theme: "light" | "dark"): string {
@@ -12,23 +13,11 @@ export function buildMermaidCacheKey(chart: string, theme: "light" | "dark"): st
 }
 
 export function getCachedMermaidSvg(key: string): string | undefined {
-  const cached = mermaidSvgCache.get(key);
-  if (cached === undefined) return undefined;
-  mermaidSvgCache.delete(key);
-  mermaidSvgCache.set(key, cached);
-  return cached;
+  return mermaidSvgCache.get(key);
 }
 
 export function setCachedMermaidSvg(key: string, svg: string): void {
   if (!svg) return;
-  if (mermaidSvgCache.has(key)) {
-    mermaidSvgCache.delete(key);
-  } else if (mermaidSvgCache.size >= MAX_MERMAID_SVG_CACHE) {
-    const oldestKey = mermaidSvgCache.keys().next().value;
-    if (oldestKey !== undefined) {
-      mermaidSvgCache.delete(oldestKey);
-    }
-  }
   mermaidSvgCache.set(key, svg);
 }
 

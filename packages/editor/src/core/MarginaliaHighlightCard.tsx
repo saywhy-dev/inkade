@@ -12,8 +12,6 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn } from "@inkade/ui";
-import { RichMarkdownComposer } from "../composer/RichMarkdownComposer.tsx";
-import { InkadeRichText } from "../render/InkadeRichText.tsx";
 import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
 import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
@@ -26,12 +24,20 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import {
+  HIGHLIGHT_COLOR_SPEC_MAP,
+  HIGHLIGHT_COLOR_SPECS,
+} from "../markdown/block-specs.ts";
+import {
   formatThreadReceiptInfo,
-  HIGHLIGHT_COLOR_SWATCHES,
   isLegacyArtifactBoilerplateNote,
   resolveHighlightBinding,
   type MarginaliaDeliveryReceipt,
 } from "./marginalia-helpers.ts";
+import {
+  getMarginaliaSlots,
+  type MarginaliaComposerSlotProps,
+  type MarginaliaRichTextSlotProps,
+} from "./marginalia-slots.tsx";
 import {
   HighlightCommentThread,
   MarginaliaReplyComposer,
@@ -60,6 +66,8 @@ export interface MarginaliaHighlightCardProps {
   readonly readOnly: boolean;
   readonly style?: React.CSSProperties | undefined;
   readonly cardRef?: ((node: HTMLDivElement | null) => void) | undefined;
+  readonly RichTextSlot?: React.ComponentType<MarginaliaRichTextSlotProps> | undefined;
+  readonly ComposerSlot?: React.ComponentType<MarginaliaComposerSlotProps> | undefined;
   readonly onSelectHighlight?: ((highlightId: HighlightId) => void) | undefined;
   readonly onHoverChange?: ((hovered: boolean) => void) | undefined;
   readonly onToggleEdit: () => void;
@@ -118,7 +126,7 @@ function HighlightCardHeader({
   | "onUpdateHighlight"
 > & { readonly isResolved: boolean }): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const swatch = HIGHLIGHT_COLOR_SWATCHES[hl.color];
+  const colorSpec = HIGHLIGHT_COLOR_SPEC_MAP[hl.color];
 
   return (
     <div className="mb-1.5 flex items-center justify-between gap-1.5">
@@ -132,7 +140,7 @@ function HighlightCardHeader({
           />
         )}
         <button className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left" onClick={() => onSelectHighlight?.(hl.id)} title={t("reader.jumpToHighlight")} type="button">
-          <span className={cn("size-2 shrink-0 rounded-full", swatch.dotClass)} />
+          <span className={cn("size-2 shrink-0 rounded-full", colorSpec.dotClass)} />
           <span className="line-clamp-1 min-w-0 break-all font-medium text-muted-foreground">{hl.quote}</span>
         </button>
       </div>
@@ -172,6 +180,8 @@ function HighlightNoteBody({
   noteDraft,
   readOnly,
   hasComments,
+  RichTextSlot,
+  ComposerSlot,
   onUpdateHighlight,
   onNoteDraftChange,
   onCancelEdit,
@@ -179,26 +189,30 @@ function HighlightNoteBody({
   onToggleEdit,
 }: Pick<
   MarginaliaHighlightCardProps,
-  "highlight" | "isEditing" | "noteDraft" | "readOnly" | "onUpdateHighlight" | "onNoteDraftChange" | "onCancelEdit" | "onSaveEdit" | "onToggleEdit"
+  "highlight" | "isEditing" | "noteDraft" | "readOnly" | "RichTextSlot" | "ComposerSlot" | "onUpdateHighlight" | "onNoteDraftChange" | "onCancelEdit" | "onSaveEdit" | "onToggleEdit"
 > & { readonly showNoteText: boolean; readonly hasComments: boolean }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const slots = getMarginaliaSlots();
+  const MarkdownView = RichTextSlot ?? slots.RichText;
+  const MarkdownComposer = ComposerSlot ?? slots.MarkdownComposer;
+
   if (isEditing) {
     return (
       <div className="flex flex-col gap-1.5">
         {onUpdateHighlight && (
           <div className="flex items-center gap-1">
-            {(["amber", "emerald", "blue", "rose"] as const).map((color) => (
+            {HIGHLIGHT_COLOR_SPECS.map((spec) => (
               <button
-                aria-label={color}
-                className={cn("size-4 cursor-pointer rounded-full border", HIGHLIGHT_COLOR_SWATCHES[color].dotClass, hl.color === color && "ring-2 ring-foreground/50 ring-offset-1")}
-                key={color}
-                onClick={() => onUpdateHighlight(hl.id, { color })}
+                aria-label={t(spec.i18nKey)}
+                className={cn("size-4 cursor-pointer rounded-full border", spec.dotClass, hl.color === spec.color && "ring-2 ring-foreground/50 ring-offset-1")}
+                key={spec.color}
+                onClick={() => onUpdateHighlight(hl.id, { color: spec.color })}
                 type="button"
               />
             ))}
           </div>
         )}
-        <RichMarkdownComposer
+        <MarkdownComposer
           ariaLabel={t("reader.notePlaceholder")}
           autoFocus
           minRows={2}
@@ -218,7 +232,7 @@ function HighlightNoteBody({
   }
   if (showNoteText) {
     return (
-      <InkadeRichText
+      <MarkdownView
         className="text-foreground"
         compact
         markdown={hl.noteMarkdown}
@@ -249,6 +263,8 @@ export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): Re
     readOnly,
     style,
     cardRef,
+    RichTextSlot,
+    ComposerSlot,
     onHoverChange,
   } = props;
   const isResolved = hl.status === "resolved";
@@ -287,12 +303,13 @@ export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): Re
       {isExpanded && (
         <>
           <HighlightNoteBody {...props} hasComments={comments.length > 0} showNoteText={showNoteText} />
-          <HighlightCommentThread comments={comments} />
+          <HighlightCommentThread comments={comments} RichTextSlot={RichTextSlot} />
           {!readOnly && (props.canAddComment || props.canSendToAgent) && (
             <MarginaliaReplyComposer
               boundThread={boundThread}
               canAddComment={props.canAddComment}
               canSendToAgent={props.canSendToAgent}
+              ComposerSlot={ComposerSlot}
               highlightId={hl.id}
               isReplying={props.isReplying}
               isSending={props.isSending}

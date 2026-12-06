@@ -15,17 +15,25 @@ import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { UserIcon } from "@solar-icons/react/linear/user";
 import { UsersGroupRoundedIcon } from "@solar-icons/react/linear/users-group-rounded";
 import type React from "react";
-import { RichMarkdownComposer } from "../composer/RichMarkdownComposer.tsx";
-import { InkadeRichText } from "../render/InkadeRichText.tsx";
+import { formatCompactTimeHm } from "./editor-formatters.ts";
 import { formatCompactWorkspacePath, type MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
+import {
+  getMarginaliaSlots,
+  type MarginaliaComposerSlotProps,
+  type MarginaliaRichTextSlotProps,
+} from "./marginalia-slots.tsx";
 
 export function HighlightCommentThread({
   comments,
+  RichTextSlot,
 }: {
   readonly comments: readonly HighlightComment[];
+  readonly RichTextSlot?: React.ComponentType<MarginaliaRichTextSlotProps> | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   if (comments.length === 0) return null;
+
+  const MarkdownView = RichTextSlot ?? getMarginaliaSlots().RichText;
 
   return (
     <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2" data-testid="highlight-comment-list">
@@ -59,9 +67,9 @@ export function HighlightCommentThread({
                 )}
                 <span>{authorLabel}</span>
               </span>
-              <span className="tabular-nums">{comment.createdAt.slice(11, 16)}</span>
+              <span className="tabular-nums">{formatCompactTimeHm(comment.createdAt)}</span>
             </div>
-            <InkadeRichText
+            <MarkdownView
               compact
               markdown={comment.bodyMarkdown}
             />
@@ -147,6 +155,7 @@ export interface MarginaliaReplyComposerProps {
   readonly receiptSummary: MarginaliaReceiptSummary | null;
   readonly canAddComment: boolean;
   readonly canSendToAgent: boolean;
+  readonly ComposerSlot?: React.ComponentType<MarginaliaComposerSlotProps> | undefined;
   readonly onReplyDraftChange: (next: string) => void;
   readonly onSubmitReply: () => Promise<void>;
   readonly onSessionPickerOpenChange: (open: boolean) => void;
@@ -166,16 +175,18 @@ export function MarginaliaReplyComposer({
   receiptSummary,
   canAddComment,
   canSendToAgent,
+  ComposerSlot,
   onReplyDraftChange,
   onSubmitReply,
   onSessionPickerOpenChange,
   onDispatchToAgent,
 }: MarginaliaReplyComposerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const MarkdownComposer = ComposerSlot ?? getMarginaliaSlots().MarkdownComposer;
 
   return (
     <div className="mt-2 flex flex-col gap-1.5 border-t border-border/60 pt-2">
-      <RichMarkdownComposer
+      <MarkdownComposer
         minRows={1}
         onChange={onReplyDraftChange}
         onSubmit={() => {

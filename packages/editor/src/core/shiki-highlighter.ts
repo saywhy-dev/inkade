@@ -5,6 +5,7 @@ import {
   type ThemedToken,
 } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { BoundedLruCache } from "./editor-formatters.ts";
 
 export type ShikiThemeKind = "light" | "dark";
 
@@ -157,25 +158,15 @@ export const SHIKI_SUPPORTED_LANGUAGES: readonly string[] = (() => {
 const MAX_SHIKI_CACHE_ENTRIES = 200;
 const MAX_HIGHLIGHT_CHAR_LENGTH = 40_000;
 
-const shikiHtmlCache = new Map<string, string>();
-const shikiTokensCache = new Map<string, readonly (readonly ThemedToken[])[]>();
+const shikiHtmlCache = new BoundedLruCache<string, string>(MAX_SHIKI_CACHE_ENTRIES);
+const shikiTokensCache = new BoundedLruCache<string, readonly (readonly ThemedToken[])[]>(
+  MAX_SHIKI_CACHE_ENTRIES,
+);
 const loadedLanguages = new Set<string>(["plaintext", "text"]);
 const inFlightLanguageLoads = new Map<string, Promise<string>>();
 
 let highlighterInstance: HighlighterCore | null = null;
 let highlighterPromise: Promise<HighlighterCore> | null = null;
-
-function setBoundedCache<T>(cache: Map<string, T>, key: string, value: T): void {
-  if (cache.has(key)) {
-    cache.delete(key);
-  } else if (cache.size >= MAX_SHIKI_CACHE_ENTRIES) {
-    const oldestKey = cache.keys().next().value;
-    if (oldestKey !== undefined) {
-      cache.delete(oldestKey);
-    }
-  }
-  cache.set(key, value);
-}
 
 /**
  * Resolves a code block language label or alias to a canonical Shiki language identifier.
@@ -286,7 +277,7 @@ export async function highlightCodeToHtml(
       lang: code.length > MAX_HIGHLIGHT_CHAR_LENGTH ? "text" : lang,
       theme: shikiTheme,
     });
-    setBoundedCache(shikiHtmlCache, cacheKey, html);
+    shikiHtmlCache.set(cacheKey, html);
     return html;
   } catch {
     try {
@@ -295,7 +286,7 @@ export async function highlightCodeToHtml(
         lang: "text",
         theme: shikiTheme,
       });
-      setBoundedCache(shikiHtmlCache, cacheKey, fallbackHtml);
+      shikiHtmlCache.set(cacheKey, fallbackHtml);
       return fallbackHtml;
     } catch {
       return null;
@@ -337,7 +328,7 @@ export function tokenizeCodeSync(
       themes: { light: "github-light", dark: "github-dark" },
       defaultColor: false,
     });
-    setBoundedCache(shikiTokensCache, cacheKey, result.tokens);
+    shikiTokensCache.set(cacheKey, result.tokens);
     return result.tokens;
   } catch {
     return null;
@@ -373,7 +364,7 @@ export async function ensureCodeTokens(code: string, language: string): Promise<
       themes: { light: "github-light", dark: "github-dark" },
       defaultColor: false,
     });
-    setBoundedCache(shikiTokensCache, cacheKey, result.tokens);
+    shikiTokensCache.set(cacheKey, result.tokens);
     return true;
   } catch {
     return false;

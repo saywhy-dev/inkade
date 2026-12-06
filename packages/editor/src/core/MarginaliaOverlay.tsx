@@ -13,14 +13,11 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, cn, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { Badge, cn } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCopyFeedback } from "./editor-formatters.ts";
+import { MarginaliaBatchBar } from "./MarginaliaBatchBar.tsx";
 import { MarginaliaBindingCard } from "./MarginaliaBindingCard.tsx";
 import { MarginaliaHighlightCard } from "./MarginaliaHighlightCard.tsx";
 import {
@@ -42,6 +39,10 @@ import {
   type MarginaliaReceiptSummary,
   type MarginaliaStatusFilter,
 } from "./marginalia-helpers.ts";
+import type {
+  MarginaliaComposerSlotProps,
+  MarginaliaRichTextSlotProps,
+} from "./marginalia-slots.tsx";
 
 export {
   estimateMarginaliaCardHeight,
@@ -93,6 +94,8 @@ export interface MarginaliaOverlayProps {
     readonly highlightIds: readonly HighlightId[];
     readonly mode: BatchSendHighlightsMode;
   }) => void | Promise<unknown>) | undefined;
+  readonly RichTextSlot?: React.ComponentType<MarginaliaRichTextSlotProps> | undefined;
+  readonly ComposerSlot?: React.ComponentType<MarginaliaComposerSlotProps> | undefined;
   readonly mode?: "rail" | "inline" | undefined;
   readonly className?: string | undefined;
 }
@@ -220,6 +223,7 @@ function useMarginaliaCardPropsFactory(params: {
         canSendToAgent={Boolean(props.onSendToAgent)}
         cardRef={style ? getCardRefCallback(`highlight:${hl.id}`) : undefined}
         comments={(props.commentsByHighlightId ?? {})[hl.id] ?? []}
+        ComposerSlot={props.ComposerSlot}
         deliveryReceipt={(props.deliveryReceipts ?? {})[hl.id]}
         highlight={hl}
         isActive={isActive}
@@ -240,11 +244,8 @@ function useMarginaliaCardPropsFactory(params: {
         selectable={selectable}
         onHoverChange={(hovered) => {
           const next = hovered ? hl.id : null;
-          if (props.onHoverHighlight) {
-            props.onHoverHighlight(next);
-          } else {
-            setInternalHoveredId(next);
-          }
+          if (props.onHoverHighlight) props.onHoverHighlight(next);
+          else setInternalHoveredId(next);
         }}
         onDispatchToAgent={async (options) => {
           if (!props.onSendToAgent) return;
@@ -285,6 +286,7 @@ function useMarginaliaCardPropsFactory(params: {
         onlineBridgeSessions={onlineBridgeSessions}
         readOnly={props.readOnly ?? false}
         replyDraft={replyDrafts[hl.id] ?? ""}
+        RichTextSlot={props.RichTextSlot}
         sessionPickerOpen={sessionPickerHighlightId === hl.id}
         style={style}
       />
@@ -316,7 +318,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
   const { t, i18n } = useInkadeTranslation();
   const [internalFilter, setInternalFilter] = useState<MarginaliaStatusFilter>("all");
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<HighlightId>>(() => new Set());
-  const [copiedBatch, setCopiedBatch] = useState(false);
+  const { copied: copiedBatch, copyText: copyBatchText } = useCopyFeedback(1800);
   const { measuredHeights, getCardRefCallback } = useMeasuredMarginaliaCards();
 
   const statusFilter = statusFilterProp ?? internalFilter;
@@ -354,22 +356,17 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     () =>
       openHighlights
         .filter((hl) => selectedIds.has(hl.id))
-        .map((highlight) => ({
-          highlight,
-          comments: commentsByHighlightId[highlight.id] ?? [],
-        })),
+        .map((highlight) => ({ highlight, comments: commentsByHighlightId[highlight.id] ?? [] })),
     [commentsByHighlightId, openHighlights, selectedIds],
   );
 
   const handleSelectAllOpen = useCallback(() => {
-    if (selectedIds.size === openHighlights.length) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(openHighlights.map((hl) => hl.id)));
-    }
+    setSelectedIds(
+      selectedIds.size === openHighlights.length ? new Set() : new Set(openHighlights.map((hl) => hl.id)),
+    );
   }, [openHighlights, selectedIds.size]);
 
-  const handleCopyBatchChecklist = useCallback(async () => {
+  const handleCopyBatchChecklist = useCallback(() => {
     if (selectedHighlightItems.length === 0) return;
     const locale: "zh-CN" | "en-US" = i18n.language.startsWith("en") ? "en-US" : "zh-CN";
     const markdown = formatHighlightsReviewMarkdown({
@@ -378,16 +375,8 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
       items: selectedHighlightItems,
       locale,
     });
-    try {
-      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(markdown);
-      }
-      setCopiedBatch(true);
-      window.setTimeout(() => setCopiedBatch(false), 1800);
-    } catch {
-      // Ignore clipboard failures in restricted browser contexts.
-    }
-  }, [docMarkdown, docTitle, i18n.language, selectedHighlightItems]);
+    void copyBatchText(markdown);
+  }, [copyBatchText, docMarkdown, docTitle, i18n.language, selectedHighlightItems]);
 
   const handleBatchSend = useCallback(
     async (sendMode: BatchSendHighlightsMode) => {
@@ -404,87 +393,6 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
     },
     [onBatchSendHighlights, selectedHighlightItems],
   );
-
-  const batchHeaderToggle = selectable ? (
-    <button
-      className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
-      data-testid="marginalia-select-all-btn"
-      onClick={handleSelectAllOpen}
-      type="button"
-    >
-      {selectedIds.size === openHighlights.length
-        ? t("reader.batchClearSelection")
-        : t("reader.batchSelectOpen", { count: openHighlights.length })}
-    </button>
-  ) : null;
-
-  const batchActionBar =
-    selectable && selectedHighlightItems.length > 0 ? (
-      <div
-        className="sticky bottom-2 z-20 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-border bg-card/95 p-2 shadow-[var(--shadow-card)] backdrop-blur-xs"
-        data-testid="marginalia-batch-bar"
-      >
-        <div className="flex items-center gap-1.5">
-          <Badge size="sm" variant="info">
-            {t("reader.batchSelectedCount", { count: selectedHighlightItems.length })}
-          </Badge>
-          <button
-            aria-label={t("reader.batchClearSelection")}
-            className="inline-flex cursor-pointer items-center text-muted-foreground hover:text-foreground"
-            onClick={() => setSelectedIds(new Set())}
-            type="button"
-          >
-            <CloseIcon className="size-3" />
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <Button
-            data-testid="marginalia-batch-copy-btn"
-            onClick={() => void handleCopyBatchChecklist()}
-            size="xs"
-            type="button"
-            variant="outline"
-          >
-            {copiedBatch ? <CheckIcon className="size-3 text-success-text" /> : <CopyIcon className="size-3" />}
-            <span>{copiedBatch ? t("reader.batchCopiedChecklist") : t("reader.batchCopyChecklist")}</span>
-          </Button>
-          {onBatchSendHighlights && (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    data-testid="marginalia-batch-send-trigger"
-                    loading={batchSending}
-                    size="xs"
-                    type="button"
-                    variant="default"
-                  />
-                }
-              >
-                <SparklesIcon className="size-3" />
-                <span>{t("reader.batchReviseTrigger")}</span>
-              </MenuTrigger>
-              <MenuPopup align="end" side="top">
-                <MenuItem
-                  data-testid="marginalia-batch-ai-rewrite"
-                  onClick={() => void handleBatchSend("ai_rewrite")}
-                >
-                  <SparklesIcon className="size-3.5" />
-                  <span>{t("reader.batchReviseWithAi")}</span>
-                </MenuItem>
-                <MenuItem
-                  data-testid="marginalia-batch-agent-dispatch"
-                  onClick={() => void handleBatchSend("agent_dispatch")}
-                >
-                  <PlaneIcon className="size-3.5" />
-                  <span>{t("reader.batchDispatchToAgent")}</span>
-                </MenuItem>
-              </MenuPopup>
-            </Menu>
-          )}
-        </div>
-      </div>
-    ) : null;
 
   const { anchoredCards, orphanHighlights } = useMemo(
     () =>
@@ -512,6 +420,31 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
 
   if (highlights.length === 0 && anchoredBindings.length === 0) return null;
 
+  const batchHeaderToggle = selectable ? (
+    <button
+      className="cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground"
+      data-testid="marginalia-select-all-btn"
+      onClick={handleSelectAllOpen}
+      type="button"
+    >
+      {selectedIds.size === openHighlights.length
+        ? t("reader.batchClearSelection")
+        : t("reader.batchSelectOpen", { count: openHighlights.length })}
+    </button>
+  ) : null;
+
+  const batchBarNode = selectable ? (
+    <MarginaliaBatchBar
+      batchSending={batchSending}
+      copiedBatch={copiedBatch}
+      hasBatchSend={Boolean(onBatchSendHighlights)}
+      onBatchSend={(sendMode) => void handleBatchSend(sendMode)}
+      onClearSelection={() => setSelectedIds(new Set())}
+      onCopyChecklist={handleCopyBatchChecklist}
+      selectedCount={selectedHighlightItems.length}
+    />
+  ) : null;
+
   if (mode === "inline") {
     return (
       <section aria-label={t("reader.marginaliaTitle")} className={cn("mt-6 flex min-w-0 max-w-full flex-col gap-3 border-t pt-4", className)}>
@@ -528,7 +461,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
           {filteredHighlights.map((hl) => renderCard(hl))}
           {anchoredBindings.map((b) => <MarginaliaBindingCard binding={b} key={b.id} mode="inline" onOpenBinding={onOpenBinding} />)}
         </div>
-        {batchActionBar}
+        {batchBarNode}
       </section>
     );
   }
@@ -560,7 +493,7 @@ export function MarginaliaOverlay(props: MarginaliaOverlayProps): React.ReactEle
           {orphanHighlights.map((hl) => renderCard(hl, undefined, true))}
         </div>
       )}
-      {batchActionBar}
+      {batchBarNode}
     </aside>
   );
 }
