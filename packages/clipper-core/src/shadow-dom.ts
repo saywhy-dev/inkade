@@ -1,3 +1,5 @@
+import { CLIPPER_ROOT_ELEMENT_ID } from "./dom-utils.ts";
+
 function copyNodesFlatteningShadowRoots(
   sourceParent: Node,
   targetParent: Node,
@@ -23,7 +25,7 @@ function cloneNodeWithShadow(node: Node, targetDoc: Document): Node | null {
     const el = node as Element;
     const tag = el.tagName.toLowerCase();
     // Never inject our own clipper Shadow DOM container into extracted output
-    if (el.id === "inkade-clipper-root") {
+    if (el.id === CLIPPER_ROOT_ELEMENT_ID) {
       return null;
     }
 

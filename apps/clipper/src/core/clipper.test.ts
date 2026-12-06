@@ -18,6 +18,7 @@ import {
   extractArticleFromDocumentAsync,
   extractRegionFromElement,
   extractSelectionHighlightAnchor,
+  inferClipImageFilename,
 } from "@inkade/clipper-core/extractor";
 import { htmlToInkadeMarkdown } from "@inkade/clipper-core/markdown";
 import { cloneDocumentWithFlattenedShadowDom } from "@inkade/clipper-core/shadow-dom";
@@ -25,7 +26,6 @@ import { syncClipPage } from "./clip-sync.ts";
 import { appendClipToDaily } from "./connection.ts";
 import {
   dispatchClipToAde,
-  inferClipImageFilename,
   saveImageClipToInkade,
   syncHighlightToInkade,
   syncSelectionClipToInkade,
@@ -443,7 +443,6 @@ describe("@inkade/clipper Phase C1 engine", () => {
     const dailyNode = await appendClipToDaily(client, {
       title: "Clipped Post",
       url: "https://example.com/post",
-      documentId: "doc_clip123",
       date: "2026-11-24",
     });
     expect(dailyNode.id).toBe(asOutlineNodeId("nod_1"));

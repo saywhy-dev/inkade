@@ -8,7 +8,7 @@ import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
 import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
 import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
 import type React from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createClipperSdkClient } from "../core/connection.ts";
 import { normalizeServerUrl } from "../shared/storage/settings.ts";
@@ -61,12 +61,16 @@ function OptionsView() {
     },
   ];
 
-  const templateClient = controller.hasValidCredentials
-    ? createClipperSdkClient({
-        serverUrl: normalizeServerUrl(controller.watchedServerUrl),
-        token: controller.watchedToken.trim(),
-      })
-    : null;
+  const templateClient = useMemo(
+    () =>
+      controller.hasValidCredentials
+        ? createClipperSdkClient({
+            serverUrl: normalizeServerUrl(controller.watchedServerUrl),
+            token: controller.watchedToken.trim(),
+          })
+        : null,
+    [controller.hasValidCredentials, controller.watchedServerUrl, controller.watchedToken],
+  );
 
   return (
     <main className="options-shell">
@@ -150,7 +154,7 @@ function OptionsView() {
           {activeSection === "capture" ? (
             <OptionsCaptureSection
               capture={controller.capture}
-              onUpdatePatch={(cp, sp) => void controller.updateCapturePatch(cp, sp)}
+              onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
               spaces={controller.spaces}
               tagSuggestions={controller.tagSuggestions}
             />

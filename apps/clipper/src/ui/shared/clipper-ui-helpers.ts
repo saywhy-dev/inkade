@@ -1,20 +1,24 @@
+import { formatMarkdownBlockquote } from "@inkade/clipper-core/extractor";
 import {
   formatHostDisplayName,
   isNeutralHostKind,
   type AdeKind,
   type AdeThreadStatus,
+  type DocumentId,
   type HighlightColor,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
+import { formatQueueItemErrorText } from "../../core/offline-queue-policy.ts";
 import { probeLocalInkadeServers } from "../../core/local-probe.ts";
-import type { ClipperSettings } from "../../shared/storage/types.ts";
+import { findCatalogOption, HIGHLIGHT_COLORS } from "../../shared/clipper-catalog.ts";
+import { generateNonce, savePendingPairingSession } from "../../shared/storage/pairing.ts";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   normalizeServerUrl,
   resolveWebAppBaseUrl,
   resolveWebAppDocUrl,
 } from "../../shared/storage/settings.ts";
-import { generateNonce, savePendingPairingSession } from "../../shared/storage/pairing.ts";
+import type { ClipperOfflineQueueItem, ClipperSettings } from "../../shared/storage/types.ts";
 import { getWebExt } from "../../shared/webext.ts";
 
 export type ClipperTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
@@ -22,34 +26,51 @@ export type ClipperTranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
 export interface ClipperUiStatus {
   readonly kind: "success" | "error";
   readonly text: string;
-  readonly docId?: string | undefined;
+  readonly docId?: DocumentId | undefined;
 }
 
-export const HIGHLIGHT_COLOR_ORDER = ["amber", "emerald", "blue", "rose"] as const;
+export function statusSuccess(text: string, docId?: DocumentId): ClipperUiStatus {
+  return docId ? { kind: "success", text, docId } : { kind: "success", text };
+}
 
-export const HIGHLIGHT_SWATCH_CSS: Readonly<Record<HighlightColor, string>> = {
-  amber: "var(--warning)",
-  emerald: "var(--success)",
-  blue: "var(--info)",
-  rose: "var(--color-rose-500, #f43f5e)",
-};
+export function statusError(text: string): ClipperUiStatus {
+  return { kind: "error", text };
+}
+
+export interface QueueItemPresentation {
+  readonly isDead: boolean;
+  readonly badgeClassName: string;
+  readonly statusLabel: string;
+  readonly errorText: string | null;
+}
+
+export function presentQueueItem(
+  item: ClipperOfflineQueueItem,
+  t: ClipperTranslateFn,
+): QueueItemPresentation {
+  const isDead = item.status === "dead_letter" || item.status === "evicted";
+  const isRetryWait = item.status === "retry_wait";
+  return {
+    isDead,
+    badgeClassName: isDead ? "ink-badge warn" : isRetryWait ? "ink-badge amber" : "",
+    statusLabel: isDead
+      ? t("clipper.offlineStatusDeadLetter")
+      : isRetryWait
+        ? t("clipper.offlineStatusRetryWait", { attempts: item.attempts })
+        : t("clipper.offlineStatusPending"),
+    errorText: formatQueueItemErrorText(item),
+  };
+}
 
 export function formatSummaryAsCallout(summary: string): string {
   const cleaned = summary.trim();
   if (!cleaned) return "";
   if (cleaned.startsWith("> [!")) return cleaned;
-  const quoted = cleaned
-    .split(/\r?\n/)
-    .map((line) => `> ${line}`)
-    .join("\n");
-  return `> [!NOTE]\n${quoted}`;
+  return `> [!NOTE]\n${formatMarkdownBlockquote(cleaned)}`;
 }
 
 export function getHighlightColorLabel(t: ClipperTranslateFn, color: HighlightColor): string {
-  if (color === "emerald") return t("clipper.colorEmerald");
-  if (color === "blue") return t("clipper.colorBlue");
-  if (color === "rose") return t("clipper.colorRose");
-  return t("clipper.colorAmber");
+  return t(findCatalogOption(HIGHLIGHT_COLORS, color).labelKey);
 }
 
 export function getAdeHostLabel(t: ClipperTranslateFn, kind: AdeKind): string {
@@ -57,13 +78,17 @@ export function getAdeHostLabel(t: ClipperTranslateFn, kind: AdeKind): string {
   return formatHostDisplayName(kind, t("clipper.adeAny"));
 }
 
+const THREAD_STATUS_KEYS = {
+  queued: "common.statusQueued",
+  running: "common.statusRunning",
+  waiting_input: "common.statusWaitingInput",
+  completed: "common.statusCompleted",
+  failed: "common.statusFailed",
+  archived: "common.statusArchived",
+} as const satisfies Record<AdeThreadStatus, string>;
+
 export function getThreadStatusLabel(t: ClipperTranslateFn, status: AdeThreadStatus): string {
-  if (status === "queued") return t("common.statusQueued");
-  if (status === "running") return t("common.statusRunning");
-  if (status === "waiting_input") return t("common.statusWaitingInput");
-  if (status === "completed") return t("common.statusCompleted");
-  if (status === "failed") return t("common.statusFailed");
-  return t("common.statusArchived");
+  return t(THREAD_STATUS_KEYS[status]);
 }
 
 export function openClipperExternalUrl(url: string): void {

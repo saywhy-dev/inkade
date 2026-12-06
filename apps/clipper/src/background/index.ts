@@ -1,24 +1,24 @@
 import { installImageRefererRules } from "../core/dnr-rules.ts";
+import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { getWebExt, isRestrictedTabUrl } from "../shared/webext.ts";
 import { registerCommandListener } from "./commands.ts";
 import {
   registerContextMenuClickListener,
   registerContextMenus,
 } from "./context-menus.ts";
-import { handleAdeAndOfflineMessage } from "./handlers/ade-and-offline.ts";
-import {
-  handleBgClipPageMessage,
-  handleUiClipArticleMessage,
-} from "./handlers/clip-actions.ts";
-import { handleHighlightMessage } from "./handlers/highlight-actions.ts";
-import {
-  handlePageAndPairingMessage,
-  handlePageReady,
-} from "./handlers/page-and-pairing.ts";
-import type { BackgroundRuntimeMessage } from "./types.ts";
+import { handlePageReady } from "./handlers/page-and-pairing.ts";
+import { dispatchBackgroundMessage } from "./router.ts";
 import { tryFlushOfflineQueue } from "./utils.ts";
 
 const spaRouteTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+function clearSpaRouteTimer(tabId: number): void {
+  const timer = spaRouteTimers.get(tabId);
+  if (timer) {
+    clearTimeout(timer);
+    spaRouteTimers.delete(tabId);
+  }
+}
 
 function bootstrapBackground(): void {
   const ext = getWebExt();
@@ -37,7 +37,7 @@ function bootstrapBackground(): void {
   });
 
   ext.storage?.onChanged?.addListener((changes, areaName) => {
-    if ((areaName === "sync" || areaName === "local") && "inkade:clipper:settings" in changes) {
+    if ((areaName === "sync" || areaName === "local") && CLIPPER_STORAGE_KEY in changes) {
       void registerContextMenus();
     }
   });
@@ -46,8 +46,7 @@ function bootstrapBackground(): void {
   ext.tabs?.onUpdated?.addListener((tabId, changeInfo) => {
     if (!changeInfo.url || isRestrictedTabUrl(changeInfo.url)) return;
     const targetUrl = changeInfo.url;
-    const prev = spaRouteTimers.get(tabId);
-    if (prev) clearTimeout(prev);
+    clearSpaRouteTimer(tabId);
     const timer = setTimeout(() => {
       spaRouteTimers.delete(tabId);
       void handlePageReady(tabId, targetUrl);
@@ -55,39 +54,24 @@ function bootstrapBackground(): void {
     spaRouteTimers.set(tabId, timer);
   });
 
+  ext.tabs?.onRemoved?.addListener((tabId) => {
+    clearSpaRouteTimer(tabId);
+  });
+
   registerContextMenuClickListener();
   registerCommandListener();
 
-  ext.runtime?.onMessage?.addListener((message, sender, sendResponse) => {
-    if (!message || typeof message !== "object") return false;
-    const msg = message as BackgroundRuntimeMessage;
-
-    if (handlePageAndPairingMessage(msg, sender.tab?.id, sender.tab?.url, sendResponse)) {
-      return true;
-    }
-    if (handleBgClipPageMessage(msg, sender.tab?.id, sendResponse)) {
-      return true;
-    }
-    if (
-      handleHighlightMessage(
-        msg,
-        sender.tab?.id,
-        sender.tab?.url,
-        sender.tab?.title,
-        sendResponse,
-      )
-    ) {
-      return true;
-    }
-    if (handleUiClipArticleMessage(msg, sender.tab?.id, sendResponse)) {
-      return true;
-    }
-    if (handleAdeAndOfflineMessage(msg, sender.tab?.id, sendResponse)) {
-      return true;
-    }
-
-    return false;
-  });
+  ext.runtime?.onMessage?.addListener((message, sender, sendResponse) =>
+    dispatchBackgroundMessage(
+      message,
+      {
+        tabId: sender.tab?.id,
+        tabUrl: sender.tab?.url,
+        tabTitle: sender.tab?.title,
+      },
+      sendResponse,
+    ),
+  );
 }
 
 bootstrapBackground();

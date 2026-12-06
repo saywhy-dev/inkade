@@ -8,7 +8,8 @@ import {
 } from "../shared/storage/pairing.ts";
 import { clearPopupDraft, loadPopupDraft, savePopupDraft } from "../shared/storage/popup-draft.ts";
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { AI_PROVIDER_PRESETS, testAiProviderConnection } from "./interpreter.ts";
+import { AI_PROVIDER_REGISTRY } from "../shared/clipper-catalog.ts";
+import { testAiProviderConnection } from "./interpreter.ts";
 import { enqueueOfflineAction, retryOfflineQueueItem } from "./offline-queue.ts";
 import { probeLocalInkadeServers } from "./local-probe.ts";
 import { executeUnifiedClip } from "./unified-clip.ts";
@@ -240,13 +241,13 @@ describe("@inkade/clipper UX V2 unified pipeline, pairing & helpers", () => {
     );
     expect(probed?.serverUrl).toBe("http://127.0.0.1:3456");
 
-    expect(AI_PROVIDER_PRESETS.anthropic.baseUrl).toBe("https://api.anthropic.com");
+    expect(AI_PROVIDER_REGISTRY.anthropic.defaultBaseUrl).toBe("https://api.anthropic.com");
     const aiCheck = await testAiProviderConnection(
       {
         enabled: true,
         kind: "openai-compatible",
-        baseUrl: AI_PROVIDER_PRESETS["openai-compatible"].baseUrl,
-        model: AI_PROVIDER_PRESETS["openai-compatible"].model,
+        baseUrl: AI_PROVIDER_REGISTRY["openai-compatible"].defaultBaseUrl,
+        model: AI_PROVIDER_REGISTRY["openai-compatible"].defaultModel,
         apiKey: "sk-test",
       },
       () => Promise.resolve(jsonResponse({ choices: [{ message: { content: "OK" } }] })),

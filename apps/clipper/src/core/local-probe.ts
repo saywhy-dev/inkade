@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_URL } from "@inkade/core";
+import { DEFAULT_SERVER_URL, normalizeBaseUrl } from "@inkade/core";
 import type { FetchLike } from "@inkade/sdk";
 
 export interface LocalInkadeProbeResult {
@@ -19,7 +19,7 @@ export async function probeLocalInkadeServers(
   candidates: readonly string[] = DEFAULT_LOCAL_SERVER_CANDIDATES,
 ): Promise<LocalInkadeProbeResult | null> {
   for (const rawCandidate of candidates) {
-    const base = rawCandidate.replace(/\/+$/, "");
+    const base = normalizeBaseUrl(rawCandidate);
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = controller ? setTimeout(() => controller.abort(), 1500) : undefined;
     try {

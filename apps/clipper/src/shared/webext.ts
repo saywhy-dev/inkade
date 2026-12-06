@@ -121,6 +121,10 @@ export interface WebExtApi {
         ) => void,
       ): void;
     } | undefined;
+    readonly onRemoved?: {
+      addListener(listener: (tabId: number) => void): void;
+      removeListener?(listener: (tabId: number) => void): void;
+    } | undefined;
   } | undefined;
   readonly scripting?: {
     executeScript(injection: {
@@ -210,6 +214,14 @@ export function originPatternForUrl(rawUrl: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Extracts a concise human-readable error message from an unknown thrown value. */
+export function formatErrorMessage(err: unknown, fallback?: string): string {
+  if (err instanceof Error) return err.message || fallback || "Unknown error";
+  if (typeof err === "string" && err.trim()) return err;
+  if (fallback !== undefined) return fallback;
+  return String(err);
 }
 
 export async function hasHostOriginPermission(rawUrl: string): Promise<boolean> {

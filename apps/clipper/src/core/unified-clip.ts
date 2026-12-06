@@ -189,7 +189,6 @@ export async function executeUnifiedClip(
     const dailyNode = await appendClipToDaily(client, {
       title: finalTitle,
       url: input.extracted.url,
-      documentId: existingDocId ?? "daily",
       customMarkdown: input.dailyLineOverride ?? plan?.dailyLine,
     });
     return {
@@ -210,20 +209,18 @@ export async function executeUnifiedClip(
       effectiveBehavior === "append-existing" ||
       Boolean(input.dedupeByUrl));
 
+  const preferPlan = Boolean(input.preferTemplateDefaults);
+  const pickPref = <T>(primary: T | undefined, secondary: T | undefined): T | undefined =>
+    preferPlan ? (secondary ?? primary) : (primary ?? secondary);
+
   const planSpaceId = plan?.targetSpaceId || undefined;
-  const targetSpaceId = input.preferTemplateDefaults
-    ? (planSpaceId ?? input.spaceId)
-    : (input.spaceId ?? planSpaceId);
+  const targetSpaceId = pickPref(input.spaceId, planSpaceId);
   const effectiveMarkdown = input.markdownOverride ?? plan?.contentMarkdown;
   const effectiveProperties = input.properties ?? plan?.properties;
-  const effectiveMirrorImages = input.preferTemplateDefaults
-    ? (plan?.mirrorImages ?? input.mirrorImages ?? true)
-    : (input.mirrorImages ?? plan?.mirrorImages ?? true);
-  const effectiveSaveSnapshot = input.preferTemplateDefaults
-    ? (plan?.saveHtmlSnapshot ?? input.saveHtmlSnapshot ?? true)
-    : (input.saveHtmlSnapshot ?? plan?.saveHtmlSnapshot ?? true);
-  const effectiveAppendDaily = input.preferTemplateDefaults
-    ? (Boolean(input.appendToDaily) || Boolean(plan?.appendToDaily))
+  const effectiveMirrorImages = pickPref(input.mirrorImages, plan?.mirrorImages) ?? true;
+  const effectiveSaveSnapshot = pickPref(input.saveHtmlSnapshot, plan?.saveHtmlSnapshot) ?? true;
+  const effectiveAppendDaily = preferPlan
+    ? Boolean(input.appendToDaily) || Boolean(plan?.appendToDaily)
     : (input.appendToDaily ?? plan?.appendToDaily ?? false);
   const effectiveDailyLine = input.dailyLineOverride ?? plan?.dailyLine;
 

@@ -1,0 +1,183 @@
+import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/extractor";
+import type { DocumentHighlight } from "@inkade/core";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  computeHighlightGeometries,
+  type HighlightOverlayGeometry,
+  type ViewportRect,
+} from "./highlight-renderer.ts";
+import { CHROME_ATTR_SELECTOR, translateRect } from "./overlay-geometry.ts";
+
+interface PageSpaceGeometry {
+  readonly highlight: HighlightOverlayGeometry["highlight"];
+  readonly rects: readonly ViewportRect[];
+  readonly anchorRect: ViewportRect;
+}
+
+/** Measures highlight bounding boxes in page coordinates and attaches click-to-inspect hit testing. */
+export function useHighlightGeometries({
+  highlights,
+  rootNode,
+  onHitHighlight,
+  onClearActive,
+}: {
+  readonly highlights: readonly DocumentHighlight[];
+  readonly rootNode?: HTMLElement | null | undefined;
+  readonly onHitHighlight: (highlight: DocumentHighlight) => void;
+  readonly onClearActive: () => void;
+}): readonly HighlightOverlayGeometry[] {
+  const [measured, setMeasured] = useState<readonly PageSpaceGeometry[]>([]);
+  const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
+  const scrollOffsetRef = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    let rafId = 0;
+    let mutationTimer = 0;
+
+    const measure = () => {
+      const raw = computeHighlightGeometries(document, highlights, rootNode ?? document.body);
+      const sx = window.scrollX;
+      const sy = window.scrollY;
+      scrollOffsetRef.current = { x: sx, y: sy };
+      setScrollOffset({ x: sx, y: sy });
+      setMeasured(
+        raw.map((item) => ({
+          highlight: item.highlight,
+          rects: item.rects.map((rect) => translateRect(rect, sx, sy)),
+          anchorRect: translateRect(item.anchorRect, sx, sy),
+        })),
+      );
+    };
+
+    let pendingInnerScrollMeasure = false;
+    const syncScroll = () => {
+      const sx = window.scrollX;
+      const sy = window.scrollY;
+      if (sx !== scrollOffsetRef.current.x || sy !== scrollOffsetRef.current.y) {
+        scrollOffsetRef.current = { x: sx, y: sy };
+        setScrollOffset({ x: sx, y: sy });
+      }
+      if (pendingInnerScrollMeasure) {
+        pendingInnerScrollMeasure = false;
+        measure();
+      }
+    };
+
+    const schedule = (run: () => void) => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        run();
+      });
+    };
+    const scheduleMeasure = () => schedule(measure);
+    const scheduleDebouncedMutation = () => {
+      if (mutationTimer !== 0) window.clearTimeout(mutationTimer);
+      mutationTimer = window.setTimeout(() => {
+        mutationTimer = 0;
+        scheduleMeasure();
+      }, 120);
+    };
+
+    measure();
+
+    const onScroll = (event: Event) => {
+      const target = event.target;
+      if (
+        typeof Element !== "undefined" &&
+        target instanceof Element &&
+        target !== document.documentElement &&
+        target !== document.body &&
+        !target.closest?.(CHROME_ATTR_SELECTOR)
+      ) {
+        pendingInnerScrollMeasure = true;
+      }
+      schedule(syncScroll);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
+    const observerTarget = rootNode ?? document.body;
+    const observer = new MutationObserver((mutations) => {
+      const onlyOwnShadow = mutations.every(
+        (m) =>
+          (m.target as Element)?.id === CLIPPER_ROOT_ELEMENT_ID ||
+          Boolean((m.target as Element)?.closest?.(CHROME_ATTR_SELECTOR)),
+      );
+      if (!onlyOwnShadow) scheduleDebouncedMutation();
+    });
+    if (observerTarget) {
+      observer.observe(observerTarget, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      });
+    }
+
+    return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      if (mutationTimer !== 0) window.clearTimeout(mutationTimer);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", scheduleMeasure);
+      observer.disconnect();
+    };
+  }, [highlights, rootNode]);
+
+  const geometries = useMemo<readonly HighlightOverlayGeometry[]>(
+    () =>
+      measured.map((item) => ({
+        highlight: item.highlight,
+        rects: item.rects.map((rect) =>
+          translateRect(rect, -scrollOffset.x, -scrollOffset.y),
+        ),
+        anchorRect: translateRect(item.anchorRect, -scrollOffset.x, -scrollOffset.y),
+      })),
+    [measured, scrollOffset],
+  );
+  const geometriesRef = useRef<readonly HighlightOverlayGeometry[]>(geometries);
+  geometriesRef.current = geometries;
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const clickRoot: Document | HTMLElement = rootNode ?? document;
+    const onDocClick = (event: Event) => {
+      const mouseEvent = event as MouseEvent;
+      const target = mouseEvent.target as Element | null;
+      if (
+        target?.closest?.(
+          `a, button, input, textarea, ${CHROME_ATTR_SELECTOR}, .ink-float-card, .ink-reader-bar, .ink-hl-pin, .ink-toast-stack`,
+        )
+      ) {
+        return;
+      }
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) return;
+
+      const x = mouseEvent.clientX;
+      const y = mouseEvent.clientY;
+      for (const item of geometriesRef.current) {
+        if (
+          item.rects.some(
+            (r) => x >= r.left && x <= r.left + r.width && y >= r.top && y <= r.top + r.height,
+          )
+        ) {
+          onHitHighlight(item.highlight);
+          return;
+        }
+      }
+      onClearActive();
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClearActive();
+    };
+    clickRoot.addEventListener("click", onDocClick);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      clickRoot.removeEventListener("click", onDocClick);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [rootNode, onHitHighlight, onClearActive]);
+
+  return geometries;
+}

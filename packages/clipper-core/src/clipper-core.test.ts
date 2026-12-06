@@ -4,16 +4,22 @@ import { parseHTML } from "linkedom";
 import {
   applyFilterPipeline,
   BUILTIN_CLIPPER_TEMPLATES,
+  CLIPPER_ROOT_ELEMENT_ID,
+  CLIPPER_UI_CHROME_ATTR,
   cloneDocumentWithFlattenedShadowDom,
   extractArticleFromDocument,
   extractArticleFromDocumentAsync,
   extractRegionFromElement,
   extractSelectionHighlightAnchor,
+  formatMarkdownBlockquote,
   htmlToInkadeMarkdown,
+  inferClipImageFilename,
   matchTemplateForPage,
   pickBestSrcsetCandidate,
   renderClipTemplate,
   renderTemplateVariables,
+  safeDomain,
+  safeParseUrl,
 } from "./index.ts";
 
 function buildTestDocument(html: string): Document {
@@ -21,6 +27,20 @@ function buildTestDocument(html: string): Document {
 }
 
 describe("@inkade/clipper-core extraction & markdown", () => {
+  test("exports shared DOM constants, URL helpers, MIME inference, and blockquote formatting", () => {
+    expect(CLIPPER_ROOT_ELEMENT_ID).toBe("inkade-clipper-root");
+    expect(CLIPPER_UI_CHROME_ATTR).toBe("data-inkade-ui-chrome");
+    expect(safeParseUrl("https://docs.inkade.dev/guide")?.hostname).toBe("docs.inkade.dev");
+    expect(safeParseUrl("not a url")).toBeNull();
+    expect(safeDomain("https://docs.inkade.dev/guide")).toBe("docs.inkade.dev");
+    expect(safeDomain("not a url")).toBe("");
+    expect(formatMarkdownBlockquote("First\n\nSecond")).toBe("> First\n>\n> Second");
+    expect(inferClipImageFilename("https://cdn.example.com/photo", "image/webp", 0)).toBe(
+      "clip-image-1.webp",
+    );
+    expect(inferClipImageFilename("bad url", "image/svg+xml", 2)).toBe("clip-image-3.svg");
+  });
+
   test("extracts article metadata, favicon, og:image, schema.org, and clean markdown", () => {
     const doc = buildTestDocument(`<!doctype html>
 <html>

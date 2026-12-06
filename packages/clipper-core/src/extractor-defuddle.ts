@@ -1,10 +1,9 @@
 import Defuddle, { type DefuddleResponse } from "defuddle/full";
-import { resolveAbsoluteHttpUrl } from "./dom-utils.ts";
+import { resolveAbsoluteHttpUrl, safeDomain } from "./dom-utils.ts";
 import {
   extractFallbackFromBody,
   extractSchemaTypes,
   finalizeExtractedArticle,
-  safeDomain,
 } from "./extractor-meta.ts";
 import type {
   DomMediaHints,

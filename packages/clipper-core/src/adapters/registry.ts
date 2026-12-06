@@ -1,7 +1,12 @@
-import type { SiteAdapterExecutionContext, SiteAdapterResult } from "../dom-utils.ts";
+import {
+  isPromiseLike,
+  safeParseUrl,
+  type SiteAdapterExecutionContext,
+  type SiteAdapterResult,
+} from "../dom-utils.ts";
 import { doubanAdapter } from "./douban.ts";
 import { jikeAdapter } from "./jike.ts";
-import { safeParseUrl, type SiteAdapter } from "./types.ts";
+import type { SiteAdapter } from "./types.ts";
 import { v2exAdapter } from "./v2ex.ts";
 import { videoTranscriptAdapter } from "./video-transcript.ts";
 import { wechatAdapter } from "./wechat.ts";
@@ -30,14 +35,6 @@ export function matchSiteAdapter(
     if (adapter.match(parsed)) return adapter;
   }
   return null;
-}
-
-function isPromiseLike(value: unknown): value is Promise<unknown> {
-  return Boolean(
-    value &&
-      (value instanceof Promise ||
-        (typeof value === "object" && typeof (value as { then?: unknown }).then === "function")),
-  );
 }
 
 /**

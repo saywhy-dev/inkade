@@ -1,0 +1,252 @@
+import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-core/extractor";
+import {
+  BUILTIN_CLIPPER_TEMPLATES,
+  matchTemplateForPage,
+  renderClipTemplate,
+} from "@inkade/clipper-core/templates";
+import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
+import { useInkadeLocale } from "@inkade/i18n";
+import { useCallback, useEffect, useRef } from "react";
+import {
+  createClipperSdkClient,
+  lookupClipState,
+  resolveClipperConnection,
+} from "../../core/connection.ts";
+import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { loadPopupDraft } from "../../shared/storage/popup-draft.ts";
+import { loadClipperSettings, parseTagsCsv } from "../../shared/storage/settings.ts";
+import {
+  loadCachedWorkspaceTags,
+  saveCachedWorkspaceTags,
+} from "../../shared/storage/tag-cache.ts";
+import { loadStoredClipperTemplates } from "../../shared/storage/templates.ts";
+import type { ClipperSettings } from "../../shared/storage/types.ts";
+import {
+  formatErrorMessage,
+  getWebExt,
+  hasHostOriginPermission,
+  isRestrictedTabUrl,
+  resolveTargetTab,
+  sendMessageEnsuringScript,
+  type WebExtTab,
+} from "../../shared/webext.ts";
+import { usePopupStore } from "../stores/popup-store.ts";
+import { useClipperSettingsStore } from "../stores/settings-store.ts";
+import { usePopupDraftPersistence } from "./usePopupDraftPersistence.ts";
+
+export function usePopupBootAndDraft() {
+  const { setLocale } = useInkadeLocale();
+  const settingsLoaded = useClipperSettingsStore((s) => s.settingsLoaded);
+  const setSettings = useClipperSettingsStore((s) => s.setSettings);
+  const setSettingsLoaded = useClipperSettingsStore((s) => s.setSettingsLoaded);
+  const setOfflineQueueSnapshot = useClipperSettingsStore((s) => s.setOfflineQueueSnapshot);
+
+  const store = usePopupStore();
+  const { patch } = store;
+
+  const userEditedFormRef = useRef(false);
+  const draftRestoredRef = useRef(false);
+
+  const extractedUrl = store.extraction.status === "ready" ? store.extraction.article.url : undefined;
+  const { discardDraft, resumeDraftSaving } = usePopupDraftPersistence({
+    enabled: settingsLoaded && Boolean(extractedUrl),
+    url: extractedUrl,
+    title: store.title,
+    tagsList: store.tagsList,
+    spaceId: store.spaceId,
+    highlightNote: store.highlightNote,
+    aiSummaryText: store.aiSummaryText,
+  });
+
+  const applyTemplatePreview = useCallback(
+    (tpl: ClipperTemplate, article: ExtractedArticle, baseTags: readonly string[], hlList?: ClipLookupResult["highlights"]) => {
+      const plan = renderClipTemplate(tpl, { article, highlights: hlList });
+      patch({
+        title: plan.title || article.title,
+        tagsList: [...new Set([...baseTags, ...plan.tags])],
+        mirrorImages: plan.mirrorImages,
+        saveSnapshot: plan.saveHtmlSnapshot,
+        appendToDaily: plan.appendToDaily,
+        ...(plan.targetSpaceId ? { spaceId: plan.targetSpaceId } : {}),
+      });
+    },
+    [patch],
+  );
+
+  const connectToServer = useCallback(
+    async (cfg: ClipperSettings) => {
+      if (!cfg.serverUrl || !cfg.token) {
+        patch({ connection: { status: "idle" } });
+        return null;
+      }
+      patch({ connection: { status: "connecting" } });
+      try {
+        const client = createClipperSdkClient(cfg);
+        const conn = await resolveClipperConnection(client);
+        const currentSpaceId = usePopupStore.getState().spaceId;
+        patch({
+          spaces: conn.visibleSpaces.filter((s) => s.archivedAt === null),
+          connection: { status: "connected" },
+          ...(!cfg.defaultSpaceId && conn.defaultSpaceId && !currentSpaceId
+            ? { spaceId: conn.defaultSpaceId }
+            : {}),
+        });
+        void client.workspace
+          .summary()
+          .then((sum) => saveCachedWorkspaceTags(sum.tags).then(() => patch({ tagSuggestions: sum.tags })))
+          .catch((err) => console.warn("[Inkade Clipper] Failed to load workspace tags:", err));
+        return client;
+      } catch (err) {
+        patch({ connection: { status: "error", error: formatErrorMessage(err) } });
+        return null;
+      }
+    },
+    [patch],
+  );
+
+  const extractFromTab = useCallback(
+    async (
+      tab: WebExtTab,
+      catalog: readonly ClipperTemplate[],
+      baseTags: readonly string[],
+    ): Promise<PageExtractionBundle | null> => {
+      if (!tab.id) return null;
+      patch({ extraction: { status: "extracting" } });
+      resumeDraftSaving();
+      try {
+        const [hasPerm, bundle, draft] = await Promise.all([
+          tab.url ? hasHostOriginPermission(tab.url) : Promise.resolve(true),
+          sendMessageEnsuringScript<PageExtractionBundle>(tab.id, "content-extractor.js", {
+            type: CLIPPER_MESSAGES.extractBundle,
+          }),
+          tab.url ? loadPopupDraft(tab.url) : Promise.resolve(null),
+        ]);
+        patch({ missingHostPermission: !hasPerm });
+
+        if (!bundle) {
+          patch({ extraction: { status: "failed" } });
+          return null;
+        }
+
+        const hasSelection = Boolean(bundle.selection && bundle.selection.quote.trim().length >= 2);
+        patch({
+          extraction: { status: "ready", article: bundle.article },
+          selection: bundle.selection,
+          selectionMarkdown: bundle.selectionMarkdown ?? "",
+          activeMode: hasSelection ? "highlight" : "clip",
+        });
+
+        const matched = matchTemplateForPage(catalog, {
+          url: bundle.article.url,
+          schemaTypes: bundle.article.meta.schemaTypes,
+        });
+        if (matched.template) {
+          patch({
+            selectedTemplateId: matched.template.id,
+            ...(matched.autoMatched ? { autoMatchedTemplateId: matched.template.id } : {}),
+          });
+          applyTemplatePreview(matched.template, bundle.article, baseTags);
+        } else {
+          patch({ title: bundle.article.title, tagsList: [...baseTags] });
+        }
+
+        if (draft) {
+          draftRestoredRef.current = true;
+          userEditedFormRef.current = true;
+          patch({
+            ...(draft.title ? { title: draft.title } : {}),
+            ...(draft.tagsCsv ? { tagsList: parseTagsCsv(draft.tagsCsv) } : {}),
+            ...(draft.spaceId ? { spaceId: draft.spaceId } : {}),
+            ...(draft.highlightNote ? { highlightNote: draft.highlightNote } : {}),
+            ...(draft.aiSummary ? { aiSummaryText: draft.aiSummary } : {}),
+          });
+        }
+        return bundle;
+      } catch (err) {
+        console.warn("[Inkade Clipper] Failed to extract popup tab:", err);
+        patch({ extraction: { status: "failed" } });
+        return null;
+      }
+    },
+    [applyTemplatePreview, patch, resumeDraftSaving],
+  );
+
+  useEffect(() => {
+    void (async () => {
+      const [loaded, storedTemplates, queue, cachedTags] = await Promise.all([
+        loadClipperSettings(),
+        loadStoredClipperTemplates(),
+        loadOfflineQueueItems(),
+        loadCachedWorkspaceTags(),
+      ]);
+      setSettings(loaded);
+      setLocale(loaded.locale);
+      setSettingsLoaded(true);
+      setOfflineQueueSnapshot(queue);
+      const catalog = storedTemplates?.length ? storedTemplates : BUILTIN_CLIPPER_TEMPLATES;
+      patch({
+        spaceId: loaded.defaultSpaceId,
+        tagsList: [...loaded.defaultTags],
+        clipMode: loaded.clipMode,
+        mirrorImages: loaded.mirrorImages,
+        saveSnapshot: loaded.saveHtmlSnapshot,
+        appendToDaily: loaded.defaultAppendToDaily,
+        highlightColor: loaded.highlightColor,
+        templates: catalog,
+        ...(cachedTags?.tags ? { tagSuggestions: cachedTags.tags } : {}),
+      });
+
+      const ext = getWebExt();
+      const connectionPromise = connectToServer(loaded);
+      const active = ext?.tabs ? await resolveTargetTab() : null;
+      if (!active?.id || isRestrictedTabUrl(active.url)) {
+        patch({ extraction: { status: "restricted" } });
+        await connectionPromise;
+        return;
+      }
+      patch({ activeTab: active });
+
+      const lookupPromise =
+        loaded.serverUrl && loaded.token && active.url
+          ? lookupClipState(createClipperSdkClient(loaded), active.url).catch((err) => {
+              console.warn("[Inkade Clipper] Failed to look up existing clip:", err);
+              return null;
+            })
+          : Promise.resolve(null);
+
+      const [, , lookupRes] = await Promise.allSettled([
+        connectionPromise,
+        extractFromTab(active, catalog, loaded.defaultTags),
+        lookupPromise,
+      ]);
+
+      if (lookupRes.status === "fulfilled" && lookupRes.value) {
+        const lookupVal = lookupRes.value;
+        patch({ existingLookup: lookupVal });
+        if (lookupVal.found && lookupVal.document && !userEditedFormRef.current) {
+          const prevTags = usePopupStore.getState().tagsList;
+          patch({
+            spaceId: lookupVal.document.spaceId,
+            tagsList: [...new Set([...lookupVal.document.tags, ...prevTags])],
+          });
+        }
+      }
+    })();
+  }, [connectToServer, extractFromTab, patch, setLocale, setOfflineQueueSnapshot, setSettings, setSettingsLoaded]);
+
+  const markUserEdited = useCallback(() => {
+    userEditedFormRef.current = true;
+    resumeDraftSaving();
+  }, [resumeDraftSaving]);
+
+  return {
+    draftRestored: draftRestoredRef.current,
+    userEditedFormRef,
+    markUserEdited,
+    discardDraft,
+    applyTemplatePreview,
+    connectToServer,
+    extractFromTab,
+  };
+}

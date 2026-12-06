@@ -1,5 +1,5 @@
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { getWebExt } from "../shared/webext.ts";
+import { formatErrorMessage, getWebExt } from "../shared/webext.ts";
 
 /** Reply shape every background action these page helpers dispatch answers with. */
 export interface PageActionResponse {
@@ -31,10 +31,6 @@ export async function sendBgMessage<T = unknown>(payload: Record<string, unknown
     throw new Error("Extension runtime unavailable");
   }
   return ext.runtime.sendMessage<T>(payload);
-}
-
-export function errorMessage(err: unknown): string {
-  return err instanceof Error ? err.message : String(err);
 }
 
 export interface RunPageActionOptions<T extends PageActionResponse> {
@@ -69,6 +65,6 @@ export async function runPageAction<T extends PageActionResponse>({
     if (successKey) pushToast({ kind: "success", text: t(successKey) });
     else if (res.message) pushToast({ kind: "success", text: res.message, openUrl: res.openUrl });
   } catch (err) {
-    pushToast({ kind: "error", text: t(errorKey, { error: errorMessage(err) }) });
+    pushToast({ kind: "error", text: t(errorKey, { error: formatErrorMessage(err) }) });
   }
 }

@@ -1,5 +1,10 @@
 import { t } from "@inkade/i18n";
-import { getWebExt } from "../shared/webext.ts";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
+import {
+  getWebExt,
+  type WebExtContextMenuInfo,
+  type WebExtTab,
+} from "../shared/webext.ts";
 import {
   handleClipLinkAction,
   handleClipPageAction,
@@ -20,6 +25,61 @@ import {
 } from "./types.ts";
 import { loadSettingsWithI18n } from "./utils.ts";
 
+interface ContextMenuSpec {
+  readonly id: string;
+  readonly titleKey:
+    | "clipper.contextMenuClipPage"
+    | "clipper.contextMenuClipLink"
+    | "clipper.contextMenuSaveHighlight"
+    | "clipper.contextMenuClipSelection"
+    | "clipper.contextMenuSaveImage"
+    | "clipper.contextMenuRegionPicker";
+  readonly contexts: readonly string[];
+  readonly onClicked: (info: WebExtContextMenuInfo, tab?: WebExtTab) => Promise<void> | void;
+}
+
+const CONTEXT_MENU_SPECS: readonly ContextMenuSpec[] = [
+  {
+    id: MENU_CLIP_PAGE,
+    titleKey: "clipper.contextMenuClipPage",
+    contexts: ["page"],
+    onClicked: (_info, tab) => handleClipPageAction(tab, true),
+  },
+  {
+    id: MENU_CLIP_LINK,
+    titleKey: "clipper.contextMenuClipLink",
+    contexts: ["link"],
+    onClicked: (info, tab) => (info.linkUrl ? handleClipLinkAction(info.linkUrl, tab) : undefined),
+  },
+  {
+    id: MENU_SAVE_HIGHLIGHT,
+    titleKey: "clipper.contextMenuSaveHighlight",
+    contexts: ["selection"],
+    onClicked: (info, tab) => handleSaveHighlightAction(tab, info.selectionText),
+  },
+  {
+    id: MENU_CLIP_SELECTION,
+    titleKey: "clipper.contextMenuClipSelection",
+    contexts: ["selection"],
+    onClicked: (info, tab) => handleClipSelectionOnlyAction(tab, info.selectionText),
+  },
+  {
+    id: MENU_SAVE_IMAGE,
+    titleKey: "clipper.contextMenuSaveImage",
+    contexts: ["image"],
+    onClicked: (info, tab) => (info.srcUrl ? handleSaveImageAction(info.srcUrl, tab) : undefined),
+  },
+  {
+    id: MENU_REGION_PICKER,
+    titleKey: "clipper.contextMenuRegionPicker",
+    contexts: ["page"],
+    onClicked: (_info, tab) =>
+      dispatchUiTriggerToTab(tab?.id, CLIPPER_MESSAGES.startRegionPicker),
+  },
+];
+
+const CONTEXT_MENU_BY_ID = new Map(CONTEXT_MENU_SPECS.map((spec) => [spec.id, spec]));
+
 export async function registerContextMenus(): Promise<void> {
   const ext = getWebExt();
   if (!ext?.contextMenus) return;
@@ -31,63 +91,21 @@ export async function registerContextMenus(): Promise<void> {
     // ignore
   }
 
-  ext.contextMenus.create({
-    id: MENU_CLIP_PAGE,
-    title: t("clipper.contextMenuClipPage"),
-    contexts: ["page"],
-  });
-  ext.contextMenus.create({
-    id: MENU_CLIP_LINK,
-    title: t("clipper.contextMenuClipLink"),
-    contexts: ["link"],
-  });
-  ext.contextMenus.create({
-    id: MENU_SAVE_HIGHLIGHT,
-    title: t("clipper.contextMenuSaveHighlight"),
-    contexts: ["selection"],
-  });
-  ext.contextMenus.create({
-    id: MENU_CLIP_SELECTION,
-    title: t("clipper.contextMenuClipSelection"),
-    contexts: ["selection"],
-  });
-  ext.contextMenus.create({
-    id: MENU_SAVE_IMAGE,
-    title: t("clipper.contextMenuSaveImage"),
-    contexts: ["image"],
-  });
-  ext.contextMenus.create({
-    id: MENU_REGION_PICKER,
-    title: t("clipper.contextMenuRegionPicker"),
-    contexts: ["page"],
-  });
+  for (const spec of CONTEXT_MENU_SPECS) {
+    ext.contextMenus.create({
+      id: spec.id,
+      title: t(spec.titleKey),
+      contexts: spec.contexts,
+    });
+  }
 }
 
 export function registerContextMenuClickListener(): void {
   const ext = getWebExt();
   ext?.contextMenus?.onClicked?.addListener((info, tab) => {
-    if (info.menuItemId === MENU_CLIP_PAGE) {
-      void handleClipPageAction(tab, true);
-      return;
-    }
-    if (info.menuItemId === MENU_CLIP_LINK && info.linkUrl) {
-      void handleClipLinkAction(info.linkUrl, tab);
-      return;
-    }
-    if (info.menuItemId === MENU_SAVE_HIGHLIGHT) {
-      void handleSaveHighlightAction(tab, info.selectionText);
-      return;
-    }
-    if (info.menuItemId === MENU_CLIP_SELECTION) {
-      void handleClipSelectionOnlyAction(tab, info.selectionText);
-      return;
-    }
-    if (info.menuItemId === MENU_SAVE_IMAGE && info.srcUrl) {
-      void handleSaveImageAction(info.srcUrl, tab);
-      return;
-    }
-    if (info.menuItemId === MENU_REGION_PICKER) {
-      void dispatchUiTriggerToTab(tab?.id, "INKADE_START_REGION_PICKER");
+    const spec = CONTEXT_MENU_BY_ID.get(String(info.menuItemId));
+    if (spec) {
+      void spec.onClicked(info, tab);
     }
   });
 }

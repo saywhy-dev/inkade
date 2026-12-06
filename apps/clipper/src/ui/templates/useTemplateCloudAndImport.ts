@@ -1,0 +1,115 @@
+import type { ExtractedArticle, PageExtractionBundle } from "@inkade/clipper-core/extractor";
+import { clipperTemplateSchema, type ClipperTemplate } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import type { InkadeClient } from "@inkade/sdk";
+import { saveBlob } from "@inkade/ui";
+import type React from "react";
+import { useCallback, useState } from "react";
+import { pullTemplatesFromInkade, pushTemplatesToInkade } from "../../core/templates/cloud-sync.ts";
+import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
+import {
+  formatErrorMessage,
+  isRestrictedTabUrl,
+  resolveTargetTab,
+  sendMessageEnsuringScript,
+} from "../../shared/webext.ts";
+import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+
+export function useTemplateCloudAndImport(options: {
+  readonly client: InkadeClient | null;
+  readonly templates: ClipperTemplate[];
+  readonly persistList: (next: ClipperTemplate[]) => Promise<void>;
+  readonly setSelectedId: (id: string) => void;
+  readonly setNotice: (notice: ClipperUiStatus | null) => void;
+  readonly setTestUrl: (url: string) => void;
+  readonly setTestArticle: (article: ExtractedArticle | null) => void;
+  readonly setTesterOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly testUrl: string;
+}) {
+  const {
+    client,
+    templates,
+    persistList,
+    setSelectedId,
+    setNotice,
+    setTestUrl,
+    setTestArticle,
+    setTesterOpen,
+    testUrl,
+  } = options;
+  const { t } = useInkadeTranslation();
+  const [syncing, setSyncing] = useState(false);
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(templates, null, 2)], { type: "application/json" });
+    saveBlob(blob, "inkade-clipper-templates.json");
+  };
+
+  const handleImportJson = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const raw = JSON.parse(await file.text()) as unknown;
+      if (!Array.isArray(raw)) throw new Error("Invalid template JSON array");
+      const validated = raw.map((item) => clipperTemplateSchema.parse(item));
+      await persistList(validated);
+      setSelectedId(validated[0]?.id ?? "");
+      setNotice(statusSuccess(t("clipper.templateCloudSynced", { count: validated.length })));
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    } finally {
+      event.target.value = "";
+    }
+  };
+
+  const runCloudSync = async (action: "push" | "pull") => {
+    if (!client) return;
+    setSyncing(true);
+    setNotice(null);
+    try {
+      if (action === "push") {
+        const count = await pushTemplatesToInkade(client, templates);
+        setNotice(statusSuccess(t("clipper.templateCloudSynced", { count })));
+      } else {
+        const merged = await pullTemplatesFromInkade(client, templates);
+        await persistList(merged);
+        setSelectedId(merged[0]?.id ?? "");
+        setNotice(statusSuccess(t("clipper.templateCloudSynced", { count: merged.length })));
+      }
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleLoadActiveTabIntoTester = useCallback(async () => {
+    try {
+      const tab = await resolveTargetTab();
+      if (!tab?.id || isRestrictedTabUrl(tab.url)) {
+        setNotice(statusError(t("clipper.noActiveTab")));
+        return;
+      }
+      setTestUrl(tab.url ?? testUrl);
+      const bundle = await sendMessageEnsuringScript<PageExtractionBundle>(
+        tab.id,
+        "content-extractor.js",
+        { type: CLIPPER_MESSAGES.extractBundle },
+      );
+      if (bundle) {
+        setTestArticle(bundle.article);
+        setTesterOpen(true);
+      }
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    }
+  }, [setNotice, setTestArticle, setTestUrl, setTesterOpen, t, testUrl]);
+
+  return {
+    syncing,
+    handleExportJson,
+    handleImportJson,
+    runCloudSync,
+    handleLoadActiveTabIntoTester,
+  };
+}

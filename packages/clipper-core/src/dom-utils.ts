@@ -1,6 +1,13 @@
-import { pickBestSrcsetCandidate } from "./markdown.ts";
-
+export const CLIPPER_ROOT_ELEMENT_ID = "inkade-clipper-root";
+export const CLIPPER_UI_CHROME_ATTR = "data-inkade-ui-chrome";
 export const DEFAULT_MAX_EXTRACTED_IMAGES = 30;
+
+const MIME_EXTENSION_MAP: readonly (readonly [string, string])[] = [
+  ["webp", "webp"],
+  ["png", "png"],
+  ["gif", "gif"],
+  ["svg", "svg"],
+];
 
 export type ClipperFetchLike = (
   input: RequestInfo | URL,
@@ -31,6 +38,61 @@ export type SiteAdapterExecutor = (
   pageUrl: string,
   ctx: SiteAdapterExecutionContext,
 ) => Promise<SiteAdapterResult | null> | SiteAdapterResult | null;
+
+/** Parses `rawUrl` safely without throwing on malformed input. */
+export function safeParseUrl(rawUrl: string): URL | null {
+  try {
+    return new URL(rawUrl);
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts the hostname from `rawUrl`, returning `""` for invalid URLs. */
+export function safeDomain(rawUrl: string): string {
+  return safeParseUrl(rawUrl)?.hostname ?? "";
+}
+
+/** Runtime type guard for promises and thenables returned by sync/async extractors. */
+export function isPromiseLike(value: unknown): value is Promise<unknown> {
+  return Boolean(
+    value &&
+      (value instanceof Promise ||
+        (typeof value === "object" && typeof (value as { then?: unknown }).then === "function")),
+  );
+}
+
+/** Formats multi-line text as a Markdown blockquote (`>` on blank lines). */
+export function formatMarkdownBlockquote(text: string): string {
+  const trimmed = text.trim();
+  if (!trimmed) return "";
+  return trimmed
+    .split(/\r?\n/)
+    .map((line) => (line.trim() ? `> ${line}` : ">"))
+    .join("\n");
+}
+
+/**
+ * Selects the highest-resolution image candidate from an HTML `srcset` attribute.
+ */
+export function pickBestSrcsetCandidate(srcset: string | null): string | null {
+  if (!srcset) return null;
+  const candidates = srcset
+    .split(",")
+    .map((entry) => entry.trim().split(/\s+/))
+    .filter((parts) => Boolean(parts[0]))
+    .map((parts) => ({
+      url: parts[0]!,
+      weight: parts[1]?.endsWith("w")
+        ? Number.parseInt(parts[1], 10) || 0
+        : parts[1]?.endsWith("x")
+          ? Math.round((Number.parseFloat(parts[1]) || 1) * 1000)
+          : 0,
+    }));
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.weight - a.weight);
+  return candidates[0]?.url ?? null;
+}
 
 /**
  * Resolves a candidate DOM image or link URL against `baseUrl`, filtering out non-HTTP(S) schemes.
@@ -88,26 +150,16 @@ export function collectImageUrlsFromDocument(
  * Derives a safe upload filename for a mirrored image URL and resolved MIME type.
  */
 export function inferClipImageFilename(imageUrl: string, mimeType: string, idx: number): string {
-  try {
-    const pathname = new URL(imageUrl).pathname;
-    const last = pathname.split("/").filter(Boolean).pop();
+  const parsed = safeParseUrl(imageUrl);
+  if (parsed) {
+    const last = parsed.pathname.split("/").filter(Boolean).pop();
     if (last && /\.[a-zA-Z0-9]{2,5}$/.test(last)) {
       if (mimeType === "image/webp" && !last.toLowerCase().endsWith(".webp")) {
         return `${last.replace(/\.[^.]+$/, "")}.webp`.slice(0, 120);
       }
       return last.slice(0, 120);
     }
-  } catch {
-    // ignore malformed URL
   }
-  const ext = mimeType.includes("webp")
-    ? "webp"
-    : mimeType.includes("png")
-      ? "png"
-      : mimeType.includes("gif")
-        ? "gif"
-        : mimeType.includes("svg")
-          ? "svg"
-          : "jpg";
+  const ext = MIME_EXTENSION_MAP.find(([needle]) => mimeType.includes(needle))?.[1] ?? "jpg";
   return `clip-image-${idx + 1}.${ext}`;
 }

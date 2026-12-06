@@ -1,4 +1,5 @@
-import { getWebExt } from "../shared/webext.ts";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
+import { formatErrorMessage, getWebExt } from "../shared/webext.ts";
 
 declare global {
   interface Window {
@@ -6,11 +7,6 @@ declare global {
     __inkadeLoaderAttached?: boolean;
   }
 }
-
-export const CLIPPER_LOADER_MESSAGES = {
-  pageReady: "INKADE_PAGE_READY",
-  pingLoader: "INKADE_PING_LOADER",
-} as const;
 
 function bootstrapLoader(): void {
   if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -31,7 +27,7 @@ function bootstrapLoader(): void {
   ext?.runtime?.onMessage?.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message !== "object") return false;
     const type = (message as { readonly type?: string }).type;
-    if (type === CLIPPER_LOADER_MESSAGES.pingLoader) {
+    if (type === CLIPPER_MESSAGES.pingLoader) {
       sendResponse({ ok: true, url: window.location.href });
       return true;
     }
@@ -49,7 +45,7 @@ function bootstrapLoader(): void {
       readonly token?: unknown;
     } | null;
     if (!data || typeof data !== "object") return;
-    if (data.type !== "INKADE_CLIPPER_PAIRING_RESPONSE") return;
+    if (data.type !== CLIPPER_MESSAGES.pairingResponse) return;
     // Generated nonces are UUIDs/32-hex strings; a short one is a forged/replayed handshake.
     if (typeof data.nonce !== "string" || data.nonce.length < 16) return;
     if (
@@ -71,7 +67,7 @@ function bootstrapLoader(): void {
         readonly tokenName?: string;
         readonly spacesCount?: number;
       }>({
-        type: "INKADE_COMPLETE_PAIRING",
+        type: CLIPPER_MESSAGES.completePairing,
         nonce: data.nonce,
         serverUrl: data.serverUrl,
         webAppUrl: typeof data.webAppUrl === "string" ? data.webAppUrl : window.location.origin,
@@ -81,7 +77,7 @@ function bootstrapLoader(): void {
       .then((res) => {
         window.postMessage(
           {
-            type: "INKADE_CLIPPER_PAIRING_ACK",
+            type: CLIPPER_MESSAGES.pairingAck,
             nonce: data.nonce,
             ok: Boolean(res?.ok),
             error: res?.error,
@@ -94,10 +90,10 @@ function bootstrapLoader(): void {
       .catch((err) => {
         window.postMessage(
           {
-            type: "INKADE_CLIPPER_PAIRING_ACK",
+            type: CLIPPER_MESSAGES.pairingAck,
             nonce: data.nonce,
             ok: false,
-            error: err instanceof Error ? err.message : String(err),
+            error: formatErrorMessage(err),
           },
           targetOrigin,
         );
@@ -108,7 +104,7 @@ function bootstrapLoader(): void {
     try {
       void Promise.resolve(
         ext.runtime.sendMessage({
-          type: CLIPPER_LOADER_MESSAGES.pageReady,
+          type: CLIPPER_MESSAGES.pageReady,
           url: window.location.href,
         }),
       ).catch(() => {});

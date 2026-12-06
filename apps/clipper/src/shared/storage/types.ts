@@ -89,7 +89,6 @@ export interface SaveHighlightOfflinePayload {
 export interface AppendDailyOfflinePayload {
   readonly title: string;
   readonly url: string;
-  readonly documentId: string;
   readonly customMarkdown?: string | undefined;
   readonly date?: string | undefined;
 }
@@ -138,10 +137,9 @@ export interface ClipperOfflineQueueItemBase {
   readonly label: string;
   readonly createdAt: string;
   readonly attempts: number;
-  readonly status?: ClipperOfflineQueueItemStatus | undefined;
+  readonly status: ClipperOfflineQueueItemStatus;
   readonly nextRetryAt?: string | null | undefined;
-  readonly lastError?: string | undefined;
-  readonly lastErrorDetail?: ClipperOfflineQueueItemError | null | undefined;
+  readonly lastError: ClipperOfflineQueueItemError | null;
 }
 
 export type ClipperOfflineQueueItem = ClipperOfflineQueueItemBase &

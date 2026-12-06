@@ -75,8 +75,8 @@ function PopupView() {
           </>
         }
         connectionBadge={{
-          connected: store.connected,
-          connecting: store.connecting,
+          connected: store.connection.status === "connected",
+          connecting: store.connection.status === "connecting",
         }}
         deadLetterCount={deadLetterItems.length}
         flushingOffline={store.flushingOffline}
@@ -99,14 +99,11 @@ function PopupView() {
 
       <PopupNoticeCards
         activeTabUrl={store.activeTab?.url}
-        connecting={store.connecting}
-        connectionError={store.connectionError}
+        connection={store.connection}
         existingDocId={store.existingLookup?.found ? store.existingLookup.document?.id : undefined}
         existingHighlightsCount={store.existingLookup?.highlights.length ?? 0}
-        extractFailed={store.extractFailed}
-        extracting={store.extracting}
+        extraction={store.extraction}
         hasActiveTab={Boolean(store.activeTab)}
-        hasExtracted={Boolean(store.extracted)}
         isConfigured={controller.isConfigured}
         missingHostPermission={store.missingHostPermission}
         onGrantHostPerm={() => void controller.handleGrantOriginPermission()}
@@ -126,10 +123,9 @@ function PopupView() {
           }
         }}
         settingsLoaded={settingsLoaded}
-        tabRestricted={store.tabRestricted}
       />
 
-      {store.extracted ? (
+      {store.extraction.status === "ready" ? (
         <>
           {store.selection && store.selection.quote.trim().length >= 2 ? (
             <SegmentedControl className="grid w-full grid-cols-2" size="sm">

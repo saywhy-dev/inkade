@@ -8,7 +8,6 @@ import {
   FormItem,
   FormLabel,
   FormMessage,
-  GridDisclosure,
   HoldConfirmButton,
   Input,
   Select,
@@ -17,19 +16,14 @@ import {
   SelectTrigger,
   SelectValue,
   Separator,
-  Switch,
-  Textarea,
 } from "@inkade/ui/primitives";
-import { AddIcon } from "@solar-icons/react/linear/add";
 import { DisketteIcon } from "@solar-icons/react/linear/diskette";
 import { FlaskIcon } from "@solar-icons/react/linear/flask";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import { useWatch, type UseFormReturn } from "react-hook-form";
-import {
-  getBehaviorLabel,
-  getTriggerTypeLabel,
-  type TemplateEditorFormValues,
-} from "./template-utils.ts";
+import { TemplateBodyFields } from "./TemplateBodyFields.tsx";
+import { TemplateTriggersField } from "./TemplateTriggersField.tsx";
+import { getBehaviorLabel, type TemplateEditorFormValues } from "./template-utils.ts";
 
 export interface TemplateEditorFormProps {
   readonly form: UseFormReturn<TemplateEditorFormValues>;
@@ -199,217 +193,12 @@ export function TemplateEditorForm({
           />
         </div>
 
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-muted-foreground">
-              {t("clipper.templateTriggersLabel")}
-            </span>
-            <Button
-              onClick={() =>
-                form.setValue(
-                  "triggers",
-                  [...watchedTriggers, { type: "url-prefix", pattern: "" }],
-                  { shouldDirty: true },
-                )
-              }
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <AddIcon className="size-3" />
-              <span>{t("clipper.templateAddTriggerBtn")}</span>
-            </Button>
-          </div>
-          {watchedTriggers.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              {watchedTriggers.map((trigger, idx) => (
-                <div className="flex items-center gap-1.5" key={idx}>
-                  <Select
-                    onValueChange={(value) => {
-                      if (
-                        value === "url-prefix" ||
-                        value === "glob" ||
-                        value === "regex" ||
-                        value === "schema-type"
-                      ) {
-                        form.setValue(
-                          "triggers",
-                          watchedTriggers.map((item, i) =>
-                            i === idx ? { ...item, type: value } : item,
-                          ),
-                          { shouldDirty: true },
-                        );
-                      }
-                    }}
-                    value={trigger.type}
-                  >
-                    <SelectTrigger className="w-36 shrink-0" size="sm">
-                      <SelectValue>{getTriggerTypeLabel(t, trigger.type)}</SelectValue>
-                    </SelectTrigger>
-                    <SelectPopup>
-                      <SelectItem value="url-prefix">
-                        {t("clipper.triggerTypeUrlPrefix")}
-                      </SelectItem>
-                      <SelectItem value="glob">{t("clipper.triggerTypeGlob")}</SelectItem>
-                      <SelectItem value="regex">{t("clipper.triggerTypeRegex")}</SelectItem>
-                      <SelectItem value="schema-type">
-                        {t("clipper.triggerTypeSchema")}
-                      </SelectItem>
-                    </SelectPopup>
-                  </Select>
-                  <Input
-                    className="flex-1 font-mono text-xs"
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      form.setValue(
-                        "triggers",
-                        watchedTriggers.map((item, i) =>
-                          i === idx ? { ...item, pattern: val } : item,
-                        ),
-                        { shouldDirty: true },
-                      );
-                    }}
-                    placeholder={t("clipper.triggerPatternPlaceholder")}
-                    size="sm"
-                    type="text"
-                    value={trigger.pattern}
-                  />
-                  <Button
-                    aria-label={t("common.remove")}
-                    onClick={() =>
-                      form.setValue(
-                        "triggers",
-                        watchedTriggers.filter((_item, i) => i !== idx),
-                        { shouldDirty: true },
-                      )
-                    }
-                    size="icon-xs"
-                    type="button"
-                    variant="outline"
-                  >
-                    <TrashBinMinimalisticIcon className="size-3" />
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <span className="text-[11px] text-muted-foreground">
-              {t("clipper.templateNoTriggersHint")}
-            </span>
-          )}
-        </div>
-
-        <FormField
-          control={form.control}
-          name="contentTemplate"
-          render={({ field }) => (
-            <FormItem className="w-full min-w-0">
-              <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-content">
-                {t("clipper.templateContentTplLabel")}
-              </FormLabel>
-              <FormControl>
-                <Textarea
-                  {...field}
-                  className="min-h-24 w-full font-mono text-xs"
-                  id="tpl-content"
-                  size="sm"
-                />
-              </FormControl>
-              <span className="text-[11px] leading-relaxed text-muted-foreground">
-                {t("clipper.templateVarCheatsheet")}
-              </span>
-              <FormMessage />
-            </FormItem>
-          )}
+        <TemplateTriggersField
+          onChangeTriggers={(next) => form.setValue("triggers", next, { shouldDirty: true })}
+          triggers={watchedTriggers}
         />
 
-        <FormField
-          control={form.control}
-          name="propertiesJson"
-          render={({ field }) => (
-            <FormItem className="w-full min-w-0">
-              <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-props">
-                {t("clipper.templatePropsLabel")}
-              </FormLabel>
-              <FormControl>
-                <Textarea
-                  {...field}
-                  className="min-h-18 w-full font-mono text-xs"
-                  id="tpl-props"
-                  size="sm"
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
-
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <FormField
-            control={form.control}
-            name="appendToDaily"
-            render={({ field }) => (
-              <FormItem>
-                <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
-                  <FormLabel
-                    className="flex-1 cursor-pointer text-xs font-medium text-foreground"
-                    htmlFor="tpl-append-daily"
-                  >
-                    {t("clipper.appendDailyToggle")}
-                  </FormLabel>
-                  <FormControl>
-                    <Switch
-                      checked={field.value}
-                      id="tpl-append-daily"
-                      onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                    />
-                  </FormControl>
-                </div>
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="enabled"
-            render={({ field }) => (
-              <FormItem>
-                <div className="flex items-center justify-between gap-3 rounded-md bg-muted/45 px-3 py-2">
-                  <FormLabel
-                    className="flex-1 cursor-pointer text-xs font-medium text-foreground"
-                    htmlFor="tpl-enabled"
-                  >
-                    {t("clipper.templateEnabledToggle")}
-                  </FormLabel>
-                  <FormControl>
-                    <Switch
-                      checked={field.value}
-                      id="tpl-enabled"
-                      onCheckedChange={(checked) => field.onChange(Boolean(checked))}
-                    />
-                  </FormControl>
-                </div>
-              </FormItem>
-            )}
-          />
-        </div>
-
-        <GridDisclosure open={watchedAppendToDaily}>
-          <FormField
-            control={form.control}
-            name="dailyLineTemplate"
-            render={({ field }) => (
-              <FormItem className="w-full min-w-0">
-                <FormLabel className="text-xs text-muted-foreground" htmlFor="tpl-daily-line">
-                  {t("clipper.templateDailyTplLabel")}
-                </FormLabel>
-                <FormControl>
-                  <Input {...field} className="w-full" id="tpl-daily-line" size="sm" type="text" />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </GridDisclosure>
+        <TemplateBodyFields control={form.control} watchedAppendToDaily={watchedAppendToDaily} />
 
         <Separator />
 

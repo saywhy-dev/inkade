@@ -1,0 +1,219 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { createClipperSdkClient } from "../../core/connection.ts";
+import { testAiProviderConnection } from "../../core/interpreter.ts";
+import { formatClipperQueueItemAsMarkdown } from "../../core/offline-action-registry.ts";
+import {
+  clearOfflineQueue,
+  flushOfflineQueue,
+  removeOfflineQueueItem,
+  retryClipperDeadLetterItem,
+  retryOfflineQueueItem,
+} from "../../core/offline-queue.ts";
+import { AI_PROVIDER_REGISTRY } from "../../shared/clipper-catalog.ts";
+import { loadOfflineQueueItems } from "../../shared/storage/offline-queue.ts";
+import { DEFAULT_AI_PROVIDER, normalizeServerUrl } from "../../shared/storage/settings.ts";
+import type { ClipperAiProviderKind, ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
+import { useTransientFlag } from "../../shared/useTransientFlag.ts";
+import { formatErrorMessage } from "../../shared/webext.ts";
+import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
+
+export interface AiFormValues {
+  aiEnabled: boolean;
+  aiKind: ClipperAiProviderKind;
+  aiBaseUrl: string;
+  aiModel: string;
+  aiApiKey: string;
+}
+
+export function useOptionsQueueAndAi(options: {
+  readonly getCredentials: () => { readonly serverUrl: string; readonly token: string };
+  readonly onStatus: (status: ClipperUiStatus | null) => void;
+}) {
+  const { getCredentials, onStatus } = options;
+  const { t } = useInkadeTranslation();
+
+  const aiSchema = useMemo(
+    () =>
+      z.object({
+        aiEnabled: z.boolean(),
+        aiKind: z.enum(["openai-compatible", "anthropic", "gemini"]),
+        aiBaseUrl: z
+          .string()
+          .refine(
+            (val) => !val.trim() || z.url().safeParse(normalizeServerUrl(val)).success,
+            { message: t("validation.urlInvalid") },
+          ),
+        aiModel: z.string(),
+        aiApiKey: z.string(),
+      }),
+    [t],
+  );
+
+  const aiForm = useForm<AiFormValues>({
+    resolver: zodResolver(aiSchema),
+    defaultValues: {
+      aiEnabled: false,
+      aiKind: DEFAULT_AI_PROVIDER.kind,
+      aiBaseUrl: DEFAULT_AI_PROVIDER.baseUrl,
+      aiModel: DEFAULT_AI_PROVIDER.model,
+      aiApiKey: "",
+    },
+  });
+  const { getValues: getAiValues, setValue: setAiValue } = aiForm;
+
+  const [testingAi, setTestingAi] = useState(false);
+  const [offlineQueue, setOfflineQueue] = useState<readonly ClipperOfflineQueueItem[]>([]);
+  const [flushingQueue, setFlushingQueue] = useState(false);
+  const [busyQueueId, setBusyQueueId] = useState<string | null>(null);
+  const copiedQueueFlag = useTransientFlag<string>(1600);
+
+  const refreshQueueItems = useCallback(async () => {
+    setOfflineQueue(await loadOfflineQueueItems());
+  }, []);
+
+  useEffect(() => {
+    void loadOfflineQueueItems()
+      .then(setOfflineQueue)
+      .catch((err) => {
+        console.warn("[Inkade Clipper] Failed to load offline queue items:", err);
+      });
+  }, []);
+
+  const buildClient = useCallback(() => {
+    const { serverUrl, token } = getCredentials();
+    return createClipperSdkClient({
+      serverUrl: normalizeServerUrl(serverUrl),
+      token: token.trim(),
+    });
+  }, [getCredentials]);
+
+  const handleAiProviderChange = useCallback(
+    (nextKind: ClipperAiProviderKind) => {
+      const { aiKind, aiBaseUrl, aiModel } = getAiValues();
+      const prevPreset = AI_PROVIDER_REGISTRY[aiKind];
+      const nextPreset = AI_PROVIDER_REGISTRY[nextKind];
+      setAiValue("aiKind", nextKind, { shouldDirty: true });
+      if (!aiBaseUrl.trim() || normalizeServerUrl(aiBaseUrl) === prevPreset.defaultBaseUrl) {
+        setAiValue("aiBaseUrl", nextPreset.defaultBaseUrl, { shouldDirty: true, shouldValidate: true });
+      }
+      if (!aiModel.trim() || aiModel.trim() === prevPreset.defaultModel) {
+        setAiValue("aiModel", nextPreset.defaultModel, { shouldDirty: true });
+      }
+    },
+    [getAiValues, setAiValue],
+  );
+
+  const handleTestAi = useCallback(async () => {
+    setTestingAi(true);
+    onStatus(null);
+    try {
+      const { aiKind, aiBaseUrl, aiModel, aiApiKey } = getAiValues();
+      await testAiProviderConnection({
+        enabled: true,
+        kind: aiKind,
+        baseUrl: normalizeServerUrl(aiBaseUrl),
+        model: aiModel.trim(),
+        apiKey: aiApiKey.trim(),
+      });
+      onStatus(statusSuccess(t("clipper.aiTestSuccess")));
+    } catch (error) {
+      onStatus(
+        statusError(
+          t("clipper.aiEnrichFailed", { error: formatErrorMessage(error, t("common.unknownError")) }),
+        ),
+      );
+    } finally {
+      setTestingAi(false);
+    }
+  }, [getAiValues, onStatus, t]);
+
+  const handleFlushQueue = useCallback(async () => {
+    setFlushingQueue(true);
+    try {
+      const res = await flushOfflineQueue(buildClient());
+      await refreshQueueItems();
+      const text = t("clipper.offlineQueueFlushed", {
+        synced: res.synced,
+        remaining: res.remaining,
+      });
+      onStatus(res.remaining > 0 && res.lastError ? statusError(text) : statusSuccess(text));
+    } finally {
+      setFlushingQueue(false);
+    }
+  }, [buildClient, onStatus, refreshQueueItems, t]);
+
+  const handleRetryQueueItem = useCallback(
+    async (id: string) => {
+      setBusyQueueId(id);
+      try {
+        await retryClipperDeadLetterItem(id);
+        const res = await retryOfflineQueueItem(buildClient(), id);
+        await refreshQueueItems();
+        const text = res.synced
+          ? t("clipper.offlineQueueFlushed", { synced: 1, remaining: res.remaining })
+          : res.error || t("common.unknownError");
+        onStatus(res.synced ? statusSuccess(text) : statusError(text));
+      } catch (err) {
+        onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      } finally {
+        setBusyQueueId(null);
+      }
+    },
+    [buildClient, onStatus, refreshQueueItems, t],
+  );
+
+  const handleCopyQueueMarkdown = useCallback(
+    async (item: ClipperOfflineQueueItem) => {
+      try {
+        await navigator.clipboard.writeText(formatClipperQueueItemAsMarkdown(item));
+        copiedQueueFlag.trigger(item.id);
+      } catch (err) {
+        onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      }
+    },
+    [copiedQueueFlag, onStatus, t],
+  );
+
+  const handleClearQueue = useCallback(async () => {
+    try {
+      await clearOfflineQueue();
+      setOfflineQueue([]);
+    } catch (err) {
+      onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    }
+  }, [onStatus, t]);
+
+  const handleRemoveQueueItem = useCallback(
+    async (id: string) => {
+      try {
+        setOfflineQueue(await removeOfflineQueueItem(id));
+      } catch (err) {
+        onStatus(statusError(formatErrorMessage(err, t("common.unknownError"))));
+      }
+    },
+    [onStatus, t],
+  );
+
+  return {
+    aiForm,
+    testingAi,
+    offlineQueue,
+    setOfflineQueue,
+    refreshQueueItems,
+    flushingQueue,
+    busyQueueId,
+    copiedQueueId: copiedQueueFlag.value,
+    buildClient,
+    handleAiProviderChange,
+    handleTestAi,
+    handleFlushQueue,
+    handleRetryQueueItem,
+    handleCopyQueueMarkdown,
+    handleClearQueue,
+    handleRemoveQueueItem,
+  };
+}

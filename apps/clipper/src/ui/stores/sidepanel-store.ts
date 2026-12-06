@@ -4,6 +4,7 @@ import {
   type AdeKind,
   type ClipLookupResult,
   type DocumentHighlight,
+  type DocumentId,
   type HighlightId,
   type Space,
   type SpaceId,
@@ -16,7 +17,7 @@ export type SidePanelSectionTab = "capture" | "related" | "ade";
 export type RelatedScope = "title" | "selection" | "clips";
 
 export interface RelatedHitItem {
-  readonly documentId: string;
+  readonly documentId: DocumentId;
   readonly title: string;
   readonly snippet: string;
   readonly matchSource?: string | undefined;

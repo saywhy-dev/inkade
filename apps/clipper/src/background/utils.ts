@@ -1,22 +1,32 @@
-import type {
-  ExtractedArticle,
-  PageExtractionBundle,
+import {
+  safeDomain,
+  type ExtractedArticle,
+  type PageExtractionBundle,
 } from "@inkade/clipper-core/extractor";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { initInkadeI18n, t } from "@inkade/i18n";
+import { createClipperSdkClient } from "../core/connection.ts";
+import { withOfflineFallback } from "../core/offline-fallback.ts";
 import {
-  flushOfflineQueue,
   getOfflineQueueBadgeCount,
   updateOfflineBadge,
+} from "../core/offline-queue-policy.ts";
+import {
+  flushOfflineQueue,
+  type EnqueueOfflineActionInput,
 } from "../core/offline-queue.ts";
-import { createClipperSdkClient } from "../core/connection.ts";
-import type { ClipperSettings } from "../shared/storage/types.ts";
+import { CLIPPER_MESSAGES, type SendRuntimeResponse } from "../shared/runtime-protocol.ts";
+import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { loadClipperSettings } from "../shared/storage/settings.ts";
 import { loadStoredClipperTemplates } from "../shared/storage/templates.ts";
-import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
-import { getWebExt, sendMessageEnsuringScript } from "../shared/webext.ts";
-import { SEMANTIC_BADGE_SUCCESS } from "./types.ts";
+import type { ClipperSettings } from "../shared/storage/types.ts";
+import {
+  formatErrorMessage,
+  getWebExt,
+  sendMessageEnsuringScript,
+} from "../shared/webext.ts";
+import { SEMANTIC_BADGE_ERROR, SEMANTIC_BADGE_SUCCESS } from "./types.ts";
 
 const pendingBackgroundTasks = new Set<Promise<void>>();
 
@@ -38,7 +48,7 @@ export function broadcastClipperStateChanged(payload: {
   try {
     void Promise.resolve(
       ext.runtime.sendMessage({
-        type: "INKADE_CLIPPER_STATE_CHANGED",
+        type: CLIPPER_MESSAGES.clipperStateChanged,
         ...payload,
       }),
     ).catch(() => {});
@@ -145,7 +155,7 @@ export async function notifyTabToast(
 ): Promise<void> {
   if (!tabId) return;
   await sendMessageEnsuringScript(tabId, "content-page-ui.js", {
-    type: "INKADE_SHOW_TOAST",
+    type: CLIPPER_MESSAGES.showToast,
     kind,
     text,
     openUrl,
@@ -157,7 +167,7 @@ export async function extractBundleFromTab(
   usePointerTarget = false,
 ): Promise<PageExtractionBundle | null> {
   return sendMessageEnsuringScript<PageExtractionBundle>(tabId, "content-extractor.js", {
-    type: "INKADE_EXTRACT_BUNDLE",
+    type: CLIPPER_MESSAGES.extractBundle,
     usePointerTarget,
   });
 }
@@ -167,12 +177,7 @@ export function buildSelectionFallbackArticle(
   title: string,
   selectionMarkdown: string,
 ): ExtractedArticle {
-  let domain = "";
-  try {
-    domain = new URL(url).hostname;
-  } catch {
-    domain = "";
-  }
+  const domain = safeDomain(url);
   const body = `${selectionMarkdown.trim()}\n\n---\nSource: [${url}](${url})`;
   return {
     url,
@@ -211,4 +216,44 @@ export function formatClipSuccessMessage(
     title: docTitle,
     images: res.mirroredImages,
   });
+}
+
+export type BackgroundSyncDelivery =
+  | {
+      readonly mode: "toast";
+      readonly tabId: number | undefined;
+      readonly errorKey: "clipper.clipFailed" | "clipper.highlightFailed";
+    }
+  | {
+      readonly mode: "reply";
+      readonly sendResponse: SendRuntimeResponse;
+    };
+
+/** Unified execution skeleton for background sync actions with offline-fallback and error reporting. */
+export async function runBackgroundSyncAction(options: {
+  readonly delivery: BackgroundSyncDelivery;
+  readonly offlineAction?: EnqueueOfflineActionInput | undefined;
+  readonly run: () => Promise<void>;
+}): Promise<void> {
+  const { delivery, offlineAction, run } = options;
+  try {
+    if (offlineAction) {
+      await withOfflineFallback(run, offlineAction, (message) => {
+        if (delivery.mode === "toast") {
+          return notifyTabToast(delivery.tabId, "info", message);
+        }
+        delivery.sendResponse({ ok: true, queued: true, message });
+      });
+      return;
+    }
+    await run();
+  } catch (err) {
+    const error = formatErrorMessage(err);
+    if (delivery.mode === "toast") {
+      await setTransientBadge(delivery.tabId, "!", SEMANTIC_BADGE_ERROR);
+      await notifyTabToast(delivery.tabId, "error", t(delivery.errorKey, { error }));
+      return;
+    }
+    delivery.sendResponse({ ok: false, error });
+  }
 }
