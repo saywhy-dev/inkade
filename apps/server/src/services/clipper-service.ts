@@ -64,7 +64,26 @@ export class ClipperService {
   private async safeFetch(
     rawUrl: string,
     maxBytes: number,
+    options?: {
+      readonly referer?: string | undefined;
+      readonly accept?: string | undefined;
+    },
   ): Promise<{ readonly finalUrl: string; readonly response: Response; readonly bytes: Uint8Array }> {
+    const headers: Record<string, string> = {
+      "user-agent": "InkadeClipper/1.0 (+https://inkade.local)",
+      accept: options?.accept ?? "text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8",
+    };
+    if (options?.referer) {
+      try {
+        const parsedReferer = new URL(options.referer);
+        if (parsedReferer.protocol === "http:" || parsedReferer.protocol === "https:") {
+          headers.referer = parsedReferer.toString();
+        }
+      } catch {
+        // Ignore malformed referer URL
+      }
+    }
+
     const { finalUrl, response } = await safeFetchExternal(rawUrl, {
       resolveDns: this.resolveDns,
       fetchFn: this.hasCustomFetchFn ? this.fetchFn : undefined,
@@ -73,10 +92,7 @@ export class ClipperService {
       init: {
         method: "GET",
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: {
-          "user-agent": "InkadeClipper/1.0 (+https://inkade.local)",
-          accept: "text/html,application/xhtml+xml,image/*;q=0.9,*/*;q=0.8",
-        },
+        headers,
       },
     });
 
@@ -85,11 +101,52 @@ export class ClipperService {
       throw new InkadeError(
         "VALIDATION_ERROR",
         `Failed to fetch URL (${response.status} ${response.statusText})`,
+        { httpStatus: response.status },
       );
     }
 
     const bytes = await readBytesWithLimit(response, maxBytes);
     return { finalUrl, response, bytes };
+  }
+
+  private async fetchImageWithRefererFallback(
+    imgUrl: string,
+    sourcePageUrl: string,
+  ): Promise<{ readonly finalUrl: string; readonly response: Response; readonly bytes: Uint8Array }> {
+    const candidates: Array<string | undefined> = [];
+    if (sourcePageUrl) {
+      candidates.push(sourcePageUrl);
+    }
+    try {
+      const imgOriginReferer = `${new URL(imgUrl).origin}/`;
+      if (!candidates.includes(imgOriginReferer)) {
+        candidates.push(imgOriginReferer);
+      }
+    } catch {
+      // Ignore invalid URL here; safeFetchExternal enforces validation
+    }
+    candidates.push(undefined);
+
+    let lastErr: unknown;
+    for (const referer of candidates) {
+      try {
+        return await this.safeFetch(imgUrl, MAX_IMAGE_BYTES, {
+          referer,
+          accept: "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        });
+      } catch (err) {
+        lastErr = err;
+        const status =
+          err instanceof InkadeError && typeof err.details?.httpStatus === "number"
+            ? err.details.httpStatus
+            : null;
+        // Only retry alternate Referer candidates on auth/hotlink rejections (401/403).
+        if (status !== 403 && status !== 401) {
+          throw err;
+        }
+      }
+    }
+    throw lastErr;
   }
 
   private async sanitizeOptionalMetadataUrl(rawUrl: unknown): Promise<string | undefined> {
@@ -303,7 +360,10 @@ export class ClipperService {
         processed++;
 
         try {
-          const imgRes = await this.safeFetch(imgUrl, MAX_IMAGE_BYTES);
+          const imgRes = await this.fetchImageWithRefererFallback(
+            imgUrl,
+            fetched.finalUrl || input.url,
+          );
           const mimeType =
             imgRes.response.headers.get("content-type")?.split(";")[0]?.trim() ||
             "application/octet-stream";

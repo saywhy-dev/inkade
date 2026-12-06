@@ -50,13 +50,20 @@ export function useTaskDraftAutosave({
     readonly nodeId: OutlineNodeId;
     readonly patch: UpdateTaskInput;
   } | null>(null);
-  const [saveIndicator, setSaveIndicator] = useState<"idle" | "saving" | "saved">("idle");
+  const [saveIndicator, setSaveIndicator] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [confirmingDeleteForId, setConfirmingDeleteForId] = useState<OutlineNodeId | null>(null);
+  const [actionErrorState, setActionErrorState] = useState<{
+    readonly nodeId: OutlineNodeId;
+    readonly message: string;
+  } | null>(null);
 
   const activeItemRef = useRef<WorkspaceTaskItem | null>(null);
   const titleDraftRef = useRef("");
   const noteDraftRef = useRef("");
   const titleDirtyRef = useRef(false);
   const noteDirtyRef = useRef(false);
+  const inFlightTitleRef = useRef<string | null>(null);
+  const inFlightNoteRef = useRef<string | null>(null);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedFadeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveRef = useRef(onSave);
@@ -77,19 +84,35 @@ export function useTaskDraftAutosave({
     async (
       targetItem: WorkspaceTaskItem,
       patch: UpdateTaskInput,
-      onRollback?: () => void,
+      options?: {
+        readonly onSuccess?: () => void;
+        readonly onRollback?: () => void;
+      },
     ): Promise<void> => {
       if (readonly || Object.keys(patch).length === 0) return;
+      if (savedFadeTimerRef.current) {
+        clearTimeout(savedFadeTimerRef.current);
+        savedFadeTimerRef.current = null;
+      }
       setSaveIndicator("saving");
       try {
         await onSaveRef.current(targetItem, patch);
+        options?.onSuccess?.();
+        setActionErrorState((prev) => (prev?.nodeId === targetItem.node.id ? null : prev));
         markSavedSoon();
-      } catch {
-        onRollback?.();
-        setSaveIndicator("idle");
+      } catch (err: unknown) {
+        options?.onRollback?.();
+        setSaveIndicator("error");
+        setActionErrorState({
+          nodeId: targetItem.node.id,
+          message:
+            err instanceof Error && err.message.trim().length > 0
+              ? err.message
+              : t("tasks.detailAutoSaveFailedAlert"),
+        });
       }
     },
-    [markSavedSoon, readonly],
+    [markSavedSoon, readonly, t],
   );
 
   const flushPendingTextEdits = useCallback((): void => {
@@ -102,21 +125,59 @@ export function useTaskDraftAutosave({
     const isMd = isMarkdownTaskItem(current);
 
     const patch: { title?: string; contentMarkdown?: string; noteMarkdown?: string } = {};
+    let sentTitle: string | undefined;
+    let sentNote: string | undefined;
+
     if (titleDirtyRef.current) {
       const nextTitle = titleDraftRef.current.trim();
-      titleDirtyRef.current = false;
-      if (nextTitle) {
+      if (!nextTitle) {
+        titleDirtyRef.current = false;
+      } else if (inFlightTitleRef.current !== nextTitle) {
+        sentTitle = nextTitle;
+        inFlightTitleRef.current = nextTitle;
         patch.title = nextTitle;
         patch.contentMarkdown = nextTitle;
       }
     }
     if (noteDirtyRef.current && !isMd) {
       const nextNote = noteDraftRef.current;
-      noteDirtyRef.current = false;
-      patch.noteMarkdown = nextNote;
+      if (inFlightNoteRef.current !== nextNote) {
+        sentNote = nextNote;
+        inFlightNoteRef.current = nextNote;
+        patch.noteMarkdown = nextNote;
+      }
     }
     if (Object.keys(patch).length > 0) {
-      void commitPatch(current, patch);
+      void commitPatch(current, patch, {
+        onSuccess: () => {
+          if (sentTitle !== undefined && inFlightTitleRef.current === sentTitle) {
+            inFlightTitleRef.current = null;
+            if (titleDraftRef.current.trim() === sentTitle) {
+              titleDirtyRef.current = false;
+            }
+          }
+          if (sentNote !== undefined && inFlightNoteRef.current === sentNote) {
+            inFlightNoteRef.current = null;
+            if (noteDraftRef.current === sentNote) {
+              noteDirtyRef.current = false;
+            }
+          }
+        },
+        onRollback: () => {
+          if (sentTitle !== undefined) {
+            if (inFlightTitleRef.current === sentTitle) {
+              inFlightTitleRef.current = null;
+            }
+            titleDirtyRef.current = true;
+          }
+          if (sentNote !== undefined) {
+            if (inFlightNoteRef.current === sentNote) {
+              inFlightNoteRef.current = null;
+            }
+            noteDirtyRef.current = true;
+          }
+        },
+      });
     }
   }, [commitPatch, readonly]);
 
@@ -141,6 +202,8 @@ export function useTaskDraftAutosave({
       noteDraftRef.current = item.node.noteMarkdown ?? "";
       titleDirtyRef.current = false;
       noteDirtyRef.current = false;
+      inFlightTitleRef.current = null;
+      inFlightNoteRef.current = null;
     }
     activeItemRef.current = item;
   }, [flushPendingTextEdits, item, open]);
@@ -219,7 +282,7 @@ export function useTaskDraftAutosave({
       nodeId: item.node.id,
       patch: { ...(prevState?.nodeId === item.node.id ? prevState.patch : {}), ...patch },
     });
-    void commitPatch(item, patch, () => setOptimisticState(prevState));
+    void commitPatch(item, patch, { onRollback: () => setOptimisticState(prevState) });
   };
 
   const handleScheduleChange = (next: {
@@ -228,11 +291,20 @@ export function useTaskDraftAutosave({
     readonly duration?: number | null;
   }): void => {
     if (!item) return;
+    const nextDuration = next.duration !== undefined ? next.duration : durationDraft;
+    if (next.date === "") {
+      applyDiscretePatch({
+        scheduledDate: null,
+        scheduledStartMin: null,
+        scheduledSlot: null,
+        durationMin: nextDuration,
+      });
+      return;
+    }
     const nextTime = next.time !== undefined ? next.time : startTimeDraft;
     const parsedStartMin = nextTime ? parseScheduledTimeHm(nextTime) : null;
     const rawDate = next.date !== undefined ? next.date : scheduledDateDraft;
     const nextDate = rawDate || (parsedStartMin !== null ? todayDate : "");
-    const nextDuration = next.duration !== undefined ? next.duration : durationDraft;
     applyDiscretePatch({
       scheduledDate: nextDate || null,
       scheduledStartMin: nextDate ? parsedStartMin : null,
@@ -245,12 +317,6 @@ export function useTaskDraftAutosave({
       durationMin: nextDuration,
     });
   };
-
-  const [confirmingDeleteForId, setConfirmingDeleteForId] = useState<OutlineNodeId | null>(null);
-  const [actionErrorState, setActionErrorState] = useState<{
-    readonly nodeId: OutlineNodeId;
-    readonly message: string;
-  } | null>(null);
 
   const confirmingDelete = item !== null && confirmingDeleteForId === item.node.id;
   const actionError =

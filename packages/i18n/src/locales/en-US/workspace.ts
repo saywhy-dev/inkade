@@ -736,6 +736,8 @@ export const enUSWorkspace = {
     detailNotesPlaceholder: "Add notes, checklist, or type @ to link docs, / for blocks…",
     detailAutoSaving: "Saving…",
     detailAutoSaved: "Saved",
+    detailAutoSaveFailed: "Unsaved · Retry",
+    detailAutoSaveFailedAlert: "Failed to save changes. Check your connection and retry.",
     detailMoreActionsAria: "More task actions",
     detailRecurrenceToggle: "Custom rule",
     detailRecurrenceCustomLabel: "Custom RRULE",

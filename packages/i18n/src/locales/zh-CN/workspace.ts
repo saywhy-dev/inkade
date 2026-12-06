@@ -733,6 +733,8 @@ export const zhCNWorkspace = {
     detailNotesPlaceholder: "添加备注、清单，或输入 @ 引用文档、/ 插入块…",
     detailAutoSaving: "保存中…",
     detailAutoSaved: "已自动保存",
+    detailAutoSaveFailed: "未保存 · 重试",
+    detailAutoSaveFailedAlert: "保存更改失败，请检查网络后重试",
     detailMoreActionsAria: "更多待办操作",
     detailRecurrenceToggle: "高级规则",
     detailRecurrenceCustomLabel: "高级 RRULE 规则",

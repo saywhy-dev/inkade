@@ -27,7 +27,8 @@ export interface TaskDetailHeaderProps {
   readonly readonly: boolean;
   readonly isMarkdownEngine: boolean;
   readonly pending: boolean;
-  readonly saveIndicator: "idle" | "saving" | "saved";
+  readonly saveIndicator: "idle" | "saving" | "saved" | "error";
+  readonly onRetrySave?: (() => void) | undefined;
   readonly canConvertNote: boolean;
   readonly convertingNoteToDoc: boolean;
   readonly confirmingDelete: boolean;
@@ -49,6 +50,7 @@ export function TaskDetailHeader({
   isMarkdownEngine,
   pending,
   saveIndicator,
+  onRetrySave,
   canConvertNote,
   convertingNoteToDoc,
   confirmingDelete,
@@ -64,6 +66,36 @@ export function TaskDetailHeader({
 }: TaskDetailHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sourceBadgeKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
+
+  const renderSaveIndicator = (): React.ReactNode => {
+    if (pending || saveIndicator === "saving") {
+      return (
+        <span className="text-[11px] text-muted-foreground" data-testid="task-detail-save-indicator">
+          {t("tasks.detailAutoSaving")}
+        </span>
+      );
+    }
+    if (saveIndicator === "saved") {
+      return (
+        <span className="text-[11px] text-success-text" data-testid="task-detail-save-indicator">
+          {t("tasks.detailAutoSaved")}
+        </span>
+      );
+    }
+    if (saveIndicator === "error") {
+      return (
+        <button
+          className="cursor-pointer rounded px-1 py-0.5 text-[11px] font-medium text-destructive-text underline-offset-2 hover:underline"
+          data-testid="task-detail-save-indicator"
+          onClick={onRetrySave}
+          type="button"
+        >
+          {t("tasks.detailAutoSaveFailed")}
+        </button>
+      );
+    }
+    return null;
+  };
 
   return (
     <DrawerHeader className="border-b border-[var(--inkade-divider)] pb-3">
@@ -110,15 +142,7 @@ export function TaskDetailHeader({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {pending || saveIndicator === "saving" ? (
-            <span className="text-[11px] text-muted-foreground" data-testid="task-detail-save-indicator">
-              {t("tasks.detailAutoSaving")}
-            </span>
-          ) : saveIndicator === "saved" ? (
-            <span className="text-[11px] text-success-text" data-testid="task-detail-save-indicator">
-              {t("tasks.detailAutoSaved")}
-            </span>
-          ) : null}
+          {renderSaveIndicator()}
 
           {!readonly && (canConvertNote || onDispatchAde || (!isMarkdownEngine && onRequestDelete)) ? (
             <Menu>

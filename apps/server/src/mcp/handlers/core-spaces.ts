@@ -1,5 +1,5 @@
 import { buildSpacePathIndex } from "../../lib/space-tree-utils.ts";
-import { projectSpaceForMcp } from "../projections.ts";
+import { projectSpaceForMcp, projectWhoAmIScopeForMcp } from "../projections.ts";
 import { executeEnsureSpacePath, resolveSpaceRefForMcp } from "../resolvers.ts";
 import type { McpToolExecutionDeps, McpToolHandlerMap } from "./types.ts";
 
@@ -14,12 +14,7 @@ export function createCoreSpaceHandlers(
   return {
     whoami_scope: async (principal) => {
       const info = await services.token.whoamiScope(principal);
-      return {
-        ...info,
-        scope: { ...info.scope },
-        visibleSpaceIds: info.visibleSpaces.map((s) => s.id),
-        activeToolsets: [...activeToolsets],
-      };
+      return projectWhoAmIScopeForMcp(info, activeToolsets);
     },
 
     list_spaces: async (principal, args) => {

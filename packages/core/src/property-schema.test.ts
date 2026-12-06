@@ -6,7 +6,12 @@ import {
   buildDocumentExportFrontmatter,
   evaluateViewQueryOnDocuments,
   extractInkadeViewBlocks,
+  formatPropertyScalar,
+  getSavedViewTarget,
   importMarkdownWithFrontmatter,
+  isDocumentSavedView,
+  isTaskSavedView,
+  normalizeSortRules,
   parseInkadeViewBlock,
   parseMarkdownWithFrontmatter,
   propertyFieldDefinitionSchema,
@@ -434,5 +439,418 @@ limit: 12
     );
     expect(emptyRes.totalCount).toBe(0);
     expect(emptyRes.documents).toEqual([]);
+  });
+
+  test("view-query helpers, all filter operators, sorting, and numeric aggregates cover all edge branches", () => {
+    expect(getSavedViewTarget({ filter: { target: "tasks" } })).toBe("tasks");
+    expect(getSavedViewTarget({ filter: { target: "documents" } })).toBe("documents");
+    expect(getSavedViewTarget({})).toBe("documents");
+    expect(isTaskSavedView({ filter: { target: "tasks" } })).toBe(true);
+    expect(isTaskSavedView({ filter: { target: "documents" } })).toBe(false);
+    expect(isDocumentSavedView({ filter: { target: "tasks" } })).toBe(false);
+    expect(isDocumentSavedView({})).toBe(true);
+
+    expect(formatPropertyScalar(null)).toBe("");
+    expect(formatPropertyScalar(undefined)).toBe("");
+    expect(formatPropertyScalar("abc")).toBe("abc");
+    expect(formatPropertyScalar(42)).toBe("42");
+    expect(formatPropertyScalar(true)).toBe("true");
+    expect(formatPropertyScalar(BigInt(9))).toBe("9");
+    expect(formatPropertyScalar(new Date("2026-12-06T00:00:00.000Z"))).toBe("2026-12-06T00:00:00.000Z");
+    expect(formatPropertyScalar(["a", 2])).toBe("a, 2");
+    expect(formatPropertyScalar({ k: 1 })).toBe('{"k":1}');
+    const circular: Record<string, unknown> = {};
+    circular.self = circular;
+    expect(formatPropertyScalar(circular)).toBe("");
+
+    expect(normalizeSortRules(undefined, undefined)).toEqual([{ field: "updatedAt", dir: "desc" }]);
+    expect(normalizeSortRules({ field: "title", dir: "asc" })).toEqual([{ field: "title", dir: "asc" }]);
+    expect(normalizeSortRules([{ field: "rating", dir: "desc" }])).toEqual([{ field: "rating", dir: "desc" }]);
+    expect(
+      normalizeSortRules(
+        { field: "title", dir: "asc" },
+        [],
+      ),
+    ).toEqual([{ field: "title", dir: "asc" }]);
+    expect(
+      normalizeSortRules(
+        { field: "title", dir: "asc" },
+        [{ field: "createdAt", dir: "asc" }],
+      ),
+    ).toEqual([{ field: "createdAt", dir: "asc" }]);
+
+    const schema: PropertyFieldDefinition[] = [
+      { key: "score", label: "Score", type: "number", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      { key: "done", label: "Done", type: "checkbox", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      { key: "stage", label: "Stage", type: "select", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      { key: "labels", label: "Labels", type: "multi_select", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+    ];
+
+    const mkDoc = (id: string, overrides: Partial<DocumentSummary>): DocumentSummary => ({
+      id: asDocumentId(id),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_research"),
+      kind: "article",
+      title: `Title ${id}`,
+      slug: id,
+      dailyDate: null,
+      excerpt: `Excerpt ${id}`,
+      tags: ["research/ai"],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      properties: {},
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-02T00:00:00.000Z",
+      ...overrides,
+    });
+
+    const docs: DocumentSummary[] = [
+      mkDoc("doc_a", {
+        title: "Alpha 2",
+        pinned: true,
+        unreadAgentUpdate: true,
+        sourceUrl: "https://alpha.example",
+        dailyDate: "2026-12-01",
+        tags: ["research/ai", "featured"],
+        properties: { score: 10, done: false, stage: "draft", labels: ["x", "y"] },
+        updatedAt: "2026-12-02T00:00:00.000Z",
+      }),
+      mkDoc("doc_b", {
+        title: "Alpha 10",
+        kind: "clip",
+        spaceId: asSpaceId("spc_inbox"),
+        tags: ["inbox"],
+        properties: { score: "20", done: true, stage: "done", labels: ["y", "z"], sourceUrl: "https://prop-fallback.example" },
+        updatedAt: "2026-12-02T00:00:00.000Z",
+      }),
+      mkDoc("doc_c", {
+        title: "Beta",
+        excerpt: "SpecialNeedleExcerpt",
+        properties: { done: null, stage: "" },
+        updatedAt: "2026-12-03T00:00:00.000Z",
+      }),
+    ];
+
+    const resPinned = evaluateViewQueryOnDocuments(
+      docs,
+      schema,
+      viewQueryRequestSchema.parse({
+        kind: "article",
+        tag: "research",
+        pinnedOnly: true,
+        unreadOnly: true,
+        query: "featured",
+      }),
+      { matchingSpaceIds: new Set([asSpaceId("spc_research")]) },
+    );
+    expect(resPinned.documents.map((d) => d.id)).toEqual([asDocumentId("doc_a")]);
+
+    const resExcerpt = evaluateViewQueryOnDocuments(
+      docs,
+      schema,
+      viewQueryRequestSchema.parse({ spaceId: "spc_research", query: "specialneedle" }),
+    );
+    expect(resExcerpt.documents.map((d) => d.id)).toEqual([asDocumentId("doc_c")]);
+
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: { op: "eq", value: "DRAFT" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_a")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: { op: "neq", value: "draft" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_c"), asDocumentId("doc_b")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { labels: { op: "contains", value: "Z" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_b")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "contains", value: "" } } }))
+        .totalCount,
+    ).toBe(3);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { score: { op: "gt", value: 10 } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_b")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { score: { op: "gte", value: 10 } } }))
+        .totalCount,
+    ).toBe(2);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { score: { op: "lt", value: 20 } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_a")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { score: { op: "lte", value: 10 } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_a")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "gt", value: "Beta" } } }))
+        .totalCount,
+    ).toBe(0);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "gt", value: "Alpha 9" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_c")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "gte", value: "Beta" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_c")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "lt", value: "Alpha 10" } } }))
+        .totalCount,
+    ).toBe(0);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "lt", value: "Alpha 2" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_b")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { title: { op: "lte", value: "Alpha 10" } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_b")]);
+    // Equal-value strict boundary & mixed-type sorting (number vs string, bool vs string, both-empty tie-break)
+    const mixedDocs = [
+      mkDoc("doc_m1", { properties: { score: 2, done: true }, updatedAt: "2026-12-01T00:00:00.000Z" }),
+      mkDoc("doc_m2", { properties: { score: "10", done: "yes" }, updatedAt: "2026-12-02T00:00:00.000Z" }),
+      mkDoc("doc_m3", { properties: { score: 10, done: false }, updatedAt: "2026-12-03T00:00:00.000Z" }),
+      mkDoc("doc_m4", { properties: { score: null, done: null }, updatedAt: "2026-12-01T00:00:00.000Z" }),
+      mkDoc("doc_m5", { properties: { score: "", done: "" }, updatedAt: "2026-12-04T00:00:00.000Z" }),
+    ];
+    expect(
+      evaluateViewQueryOnDocuments(mixedDocs, schema, viewQueryRequestSchema.parse({ sort: { field: "score", dir: "asc" } }))
+        .documents.map((d) => d.id),
+    ).toEqual([
+      asDocumentId("doc_m1"),
+      asDocumentId("doc_m3"),
+      asDocumentId("doc_m2"),
+      asDocumentId("doc_m5"),
+      asDocumentId("doc_m4"),
+    ]);
+    expect(
+      evaluateViewQueryOnDocuments(mixedDocs, schema, viewQueryRequestSchema.parse({ sort: { field: "done", dir: "desc" } }))
+        .documents.map((d) => d.id),
+    ).toEqual([
+      asDocumentId("doc_m2"),
+      asDocumentId("doc_m1"),
+      asDocumentId("doc_m3"),
+      asDocumentId("doc_m5"),
+      asDocumentId("doc_m4"),
+    ]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: { op: "gt", value: "a" } } }))
+        .totalCount,
+    ).toBe(2);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: { op: "in", value: ["done"] } } }))
+        .documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_b")]);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: { op: "in", value: "not-array" } } }))
+        .totalCount,
+    ).toBe(0);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: ["draft", "done"] } }))
+        .totalCount,
+    ).toBe(2);
+    expect(
+      evaluateViewQueryOnDocuments(docs, schema, viewQueryRequestSchema.parse({ filter: { stage: { op: "bogus", value: "draft" } } }))
+        .totalCount,
+    ).toBe(0);
+
+    expect(
+      evaluateViewQueryOnDocuments(
+        docs,
+        schema,
+        viewQueryRequestSchema.parse({
+          filter: {
+            id: "doc_a",
+            space: "spc_research",
+            kind: "article",
+            pinned: true,
+            unreadAgentUpdate: true,
+            sourceUrl: "https://alpha.example",
+            dailyDate: "2026-12-01",
+            createdAt: "2026-12-01T00:00:00.000Z",
+            updatedAt: "2026-12-02T00:00:00.000Z",
+            tags: "featured",
+          },
+        }),
+      ).totalCount,
+    ).toBe(1);
+    expect(
+      evaluateViewQueryOnDocuments(
+        docs,
+        schema,
+        viewQueryRequestSchema.parse({ filter: { sourceUrl: "https://prop-fallback.example" } }),
+      ).documents.map((d) => d.id),
+    ).toEqual([asDocumentId("doc_b")]);
+
+    const sortedByBool = evaluateViewQueryOnDocuments(
+      docs,
+      schema,
+      viewQueryRequestSchema.parse({ sort: { field: "done", dir: "asc" } }),
+    );
+    expect(sortedByBool.documents.map((d) => d.id)).toEqual([
+      asDocumentId("doc_a"),
+      asDocumentId("doc_b"),
+      asDocumentId("doc_c"),
+    ]);
+
+    const sortedByScoreDesc = evaluateViewQueryOnDocuments(
+      docs,
+      schema,
+      viewQueryRequestSchema.parse({ sort: { field: "score", dir: "desc" }, limit: 1, offset: 1 }),
+    );
+    expect(sortedByScoreDesc.totalCount).toBe(3);
+    expect(sortedByScoreDesc.documents).toHaveLength(1);
+    expect(sortedByScoreDesc.numericAggregates).toEqual([
+      { field: "score", count: 2, sum: 30, avg: 15 },
+    ]);
+
+    const emptyAgg = evaluateViewQueryOnDocuments([], schema, viewQueryRequestSchema.parse({}));
+    expect(emptyAgg.numericAggregates).toEqual([{ field: "score", count: 0, sum: 0, avg: 0 }]);
+  });
+
+  test("validatePropertiesAgainstSchema covers all 7 field validators, normalization, empty cleanup, and invalid edges", () => {
+    const allFields: PropertyFieldDefinition[] = [
+      { key: "textField", label: "Text", type: "text", requiredByAgent: true, options: [], showInTable: true, showInCard: true },
+      { key: "numField", label: "Num", type: "number", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      { key: "boolField", label: "Bool", type: "checkbox", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      { key: "dateField", label: "Date", type: "date", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      { key: "urlField", label: "URL", type: "url", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+      {
+        key: "selField",
+        label: "Select",
+        type: "select",
+        requiredByAgent: false,
+        options: [{ value: "in_progress", label: "In Progress" }],
+        showInTable: true,
+        showInCard: true,
+      },
+      {
+        key: "selFreeField",
+        label: "Free Select",
+        type: "select",
+        requiredByAgent: false,
+        options: [],
+        showInTable: true,
+        showInCard: true,
+      },
+      {
+        key: "multiField",
+        label: "Multi",
+        type: "multi_select",
+        requiredByAgent: false,
+        options: [{ value: "ai", label: "AI Tech" }],
+        showInTable: true,
+        showInCard: true,
+      },
+      { key: "relField", label: "Rel", type: "relation_doc", requiredByAgent: false, options: [], showInTable: true, showInCard: true },
+    ];
+
+    const okRes = validatePropertiesAgainstSchema(
+      {
+        textField: 123,
+        numField: " 42.5 ",
+        boolField: "yes",
+        dateField: "2026-12-06T12:30:00.000Z",
+        urlField: "/api/v1/attachments/att_123",
+        selField: "In Progress",
+        selFreeField: "anything",
+        multiField: "AI Tech, ai, customTag",
+        relField: " doc_1 ",
+      },
+      allFields,
+    );
+    expect(okRes.valid).toBe(true);
+    expect(okRes.normalizedProperties).toEqual({
+      textField: "123",
+      numField: 42.5,
+      boolField: true,
+      dateField: "2026-12-06T12:30:00.000Z",
+      urlField: "/api/v1/attachments/att_123",
+      selField: "in_progress",
+      selFreeField: "anything",
+      multiField: ["ai", "customTag"],
+      relField: "doc_1",
+    });
+    expect(okRes.warnings.map((w) => w.code)).toEqual(["unknown_option"]);
+
+    const okRes2 = validatePropertiesAgainstSchema(
+      {
+        textField: true,
+        numField: 7,
+        boolField: false,
+        dateField: "2026-12-06",
+        urlField: "http://example.com/path",
+        selField: "unknown_opt",
+        multiField: ["ai", "  ", "ai"],
+        relField: "doc_2",
+      },
+      allFields,
+    );
+    expect(okRes2.valid).toBe(true);
+    expect(okRes2.normalizedProperties.textField).toBe("true");
+    expect(okRes2.normalizedProperties.multiField).toEqual(["ai"]);
+    expect(okRes2.warnings.some((w) => w.key === "selField" && w.code === "unknown_option")).toBe(true);
+
+    const emptyRes = validatePropertiesAgainstSchema(
+      { textField: "", numField: "   ", multiField: [], relField: null },
+      allFields,
+    );
+    expect(emptyRes.valid).toBe(true);
+    expect("textField" in emptyRes.normalizedProperties).toBe(false);
+    expect(emptyRes.missingRequired).toEqual(["textField"]);
+
+    const nullPropsRes = validatePropertiesAgainstSchema(null, allFields);
+    expect(nullPropsRes.missingRequired).toEqual(["textField"]);
+
+    const badRes = validatePropertiesAgainstSchema(
+      {
+        textField: { nested: 1 },
+        numField: "not-a-number",
+        boolField: "maybe",
+        dateField: "2026-02-30",
+        urlField: "javascript:alert(1)",
+        selField: 99,
+        multiField: ["ok", 42],
+        relField: 123,
+      },
+      allFields,
+    );
+    expect(badRes.valid).toBe(false);
+    expect(badRes.errors.map((e) => e.key).sort()).toEqual([
+      "boolField",
+      "dateField",
+      "multiField",
+      "numField",
+      "relField",
+      "selField",
+      "textField",
+      "urlField",
+    ]);
+
+    const badRes2 = validatePropertiesAgainstSchema(
+      {
+        textField: "ok",
+        numField: { a: 1 },
+        dateField: 20261206,
+        urlField: 123,
+        multiField: { a: 1 },
+      },
+      allFields,
+    );
+    expect(badRes2.valid).toBe(false);
+    expect(badRes2.errors.map((e) => e.key).sort()).toEqual(["dateField", "multiField", "numField", "urlField"]);
+
+    const badDateTs = validatePropertiesAgainstSchema(
+      { textField: "ok", dateField: "2026-12-06T99:99:99Z", urlField: "not a url" },
+      allFields,
+    );
+    expect(badDateTs.valid).toBe(false);
+    expect(badDateTs.errors.map((e) => e.key).sort()).toEqual(["dateField", "urlField"]);
   });
 });

@@ -536,6 +536,20 @@ export class ThreadBindingService {
       if (!existingBinding) {
         throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
       }
+      // Enforce scope on the existing binding's owning document BEFORE any mutation or readback.
+      await loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        existingBinding.documentId,
+        "append",
+        { allSpaces },
+      );
+      if (input.documentId && existingBinding.documentId !== input.documentId) {
+        throw new InkadeError(
+          "FORBIDDEN",
+          `Thread binding "${input.bindingId}" does not belong to document "${input.documentId}"`,
+        );
+      }
     }
 
     const targetDocId = input.documentId ?? existingBinding?.documentId;

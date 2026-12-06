@@ -75,6 +75,7 @@ async function runPostCreateAssets(
       expectedVersion: doc.version,
       originalMarkdown: contentMarkdown,
       imageUrls: input.extracted.imageUrls,
+      sourcePageUrl: input.extracted.url,
       baseSourceMeta,
       snapshotAttachmentId,
       compressWebp: input.compressWebp,

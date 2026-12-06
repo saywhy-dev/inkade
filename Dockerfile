@@ -29,10 +29,13 @@ COPY --chown=bun:bun --from=builder /app/package.json /app/bun.lock /app/tsconfi
 COPY --chown=bun:bun --from=builder /app/patches ./patches
 COPY --chown=bun:bun --from=builder /app/packages ./packages
 COPY --chown=bun:bun --from=builder /app/apps ./apps
+COPY --chown=bun:bun --from=builder /app/scripts/prune-docker-runner-modules.ts ./scripts/prune-docker-runner-modules.ts
 
-# Production dependencies only. `--filter` keeps sibling workspace runtime trees (web/editor/mobile:
-# mermaid, expo, icon sets) out of the runtime image, and --production drops devDependencies.
+# Production dependencies only. Install with --frozen-lockfile for supply-chain integrity,
+# then prune unreachable sibling/dev packages from node_modules/.bun and unused workspace trees.
 RUN bun install --frozen-lockfile --production --filter '@inkade/server' \
+  && bun run scripts/prune-docker-runner-modules.ts \
+  && rm -rf scripts \
   && mkdir -p /data \
   && chown -R bun:bun /app /data
 

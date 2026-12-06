@@ -120,6 +120,47 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 40,
   },
   {
+    file: "apps/server/src/auth/embed-session-guard.ts",
+    tests: [
+      "apps/server/src/auth/embed-ticket.test.ts",
+      "apps/server/src/security/pre-launch-regression-gates.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 50,
+  },
+  {
+    file: "apps/server/src/realtime/yjs-authz.ts",
+    tests: [
+      "apps/server/src/realtime/yjs-authz-and-protocol.test.ts",
+      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
+      "apps/server/src/security/egress-realtime-http-boundaries.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 50,
+  },
+  {
+    file: "apps/server/src/realtime/yjs-protocol.ts",
+    tests: [
+      "apps/server/src/realtime/yjs-authz-and-protocol.test.ts",
+      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
+      "apps/server/src/security/pre-launch-regression-gates.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 50,
+  },
+  {
+    file: "packages/core/src/view-query.ts",
+    tests: ["packages/core/src/property-schema.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 50,
+  },
+  {
+    file: "packages/core/src/property-validation.ts",
+    tests: ["packages/core/src/property-schema.test.ts"],
+    minKillRatePct: 85,
+    sampleLimit: 50,
+  },
+  {
     file: "packages/ade-kit/src/steering.ts",
     tests: ["packages/ade-kit/src/ade-kit.test.ts"],
     minKillRatePct: 85,

@@ -17,7 +17,9 @@
     ".": {
       "entry": [
         "scripts/check-*.ts",
+        "scripts/prune-docker-runner-modules.ts",
         "scripts/seed-showcase.ts",
+        "scripts/**/*.test.ts",
         "e2e/**/*.ts"
       ],
       "project": [

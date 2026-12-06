@@ -1,8 +1,11 @@
 import { Hono, type MiddlewareHandler } from "hono";
-import { asDocumentId, embedCommandInputSchema } from "@inkade/core";
+import { embedCommandInputSchema } from "@inkade/core";
 import type { StorageDialect, TokenRuleRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../application/dispatcher.ts";
-import { resolveAuthorizedEmbedSessionId } from "../auth/embed-session-guard.ts";
+import {
+  authorizeEmbedMessageTarget,
+  resolveAuthorizedEmbedSessionId,
+} from "../auth/embed-session-guard.ts";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
@@ -81,16 +84,19 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
         requestedEmbedSessionId: body.embedSessionId,
       });
 
-      const rawDocId =
-        body.message.type === "host.goto_anchor" ? body.message.payload.documentId : null;
-      const doc = rawDocId
-        ? await services.document.getDocument(principal, asDocumentId(rawDocId))
-        : null;
+      const { doc, spaceId } = await authorizeEmbedMessageTarget(
+        {
+          getDocument: (p, id) => services.document.getDocument(p, id),
+          getSpace: (p, id) => services.space.getSpace(p, id),
+        },
+        principal,
+        body.message,
+      );
 
       const evt = deps.sseHub.publish({
         type: "embed.shell_event",
         workspaceId: principal.workspaceId,
-        spaceId: doc?.spaceId ?? null,
+        spaceId,
         documentId: doc?.id,
         documentKind: doc?.kind,
         tags: doc?.tags,

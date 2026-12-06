@@ -121,12 +121,15 @@ export function createId<P extends IdPrefix>(prefix: P): BrandedId<P> {
   return `${prefix}_${nanoid(12)}` as BrandedId<P>;
 }
 
+const SAFE_ID_SUFFIX_PATTERN = /^[A-Za-z0-9_-]+$/;
+const SAFE_UNPREFIXED_ID_PATTERN = /^[^\r\n\0/\\]+$/;
+const DEFAULT_ID_MAX_LENGTH = 128;
+
 export function isPrefixedId<P extends IdPrefix>(prefix: P, value: unknown): value is BrandedId<P> {
-  return (
-    typeof value === "string" &&
-    value.startsWith(`${prefix}_`) &&
-    value.length > prefix.length + 1
-  );
+  if (typeof value !== "string") return false;
+  if (value.length <= prefix.length + 1 || value.length > DEFAULT_ID_MAX_LENGTH) return false;
+  if (!value.startsWith(`${prefix}_`)) return false;
+  return SAFE_ID_SUFFIX_PATTERN.test(value.slice(prefix.length + 1));
 }
 
 /**
@@ -164,15 +167,15 @@ export function idSchema<P extends IdPrefix>(
   },
 ): z.ZodType<BrandedId<P>, BrandedId<P>> {
   const enforcePrefix = options?.enforcePrefix !== false;
-  let base = z.string().trim().min(1);
-  if (options?.maxLength !== undefined) {
-    base = base.max(options.maxLength);
-  }
+  const maxLength = options?.maxLength ?? DEFAULT_ID_MAX_LENGTH;
+  const base = z.string().trim().min(1).max(maxLength);
   const schema = enforcePrefix
-    ? base.regex(new RegExp(`^${prefix}_.+`), {
-        message: `ID must start with "${prefix}_"`,
+    ? base.regex(new RegExp(`^${prefix}_[A-Za-z0-9_-]+$`), {
+        message: `ID must match "${prefix}_<alphanumeric|_|->"`,
       })
-    : base;
+    : base.regex(SAFE_UNPREFIXED_ID_PATTERN, {
+        message: "ID contains disallowed control or path separator characters",
+      });
   return schema as unknown as z.ZodType<BrandedId<P>, BrandedId<P>>;
 }
 

@@ -4,6 +4,10 @@ import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { syncClipPage } from "./clip-sync.ts";
 import {
+  buildSessionImageRefererRules,
+  withTemporaryImageRefererRules,
+} from "./dnr-rules.ts";
+import {
   MAX_SINGLE_IMAGE_BYTES,
   MAX_TOTAL_MIRROR_BYTES,
   mirrorImagesAndPatchDocument,
@@ -382,5 +386,56 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
       snapshotAttachmentId: "att_pure_snap_1",
       mirroredImages: 0,
     });
+  });
+
+  test("L4-01: buildSessionImageRefererRules & withTemporaryImageRefererRules inject and clean up dynamic Referer rules for non-builtin domains", async () => {
+    const rules = buildSessionImageRefererRules(
+      "https://blog.custom-site.example/post/42",
+      [
+        "https://blog.custom-site.example/hotlink.png",
+        "https://assets.custom-site.example/img.webp",
+        "https://mmbiz.qpic.cn/sz_mmbiz_png/already-covered/0",
+        "ftp://ignored.example/x.png",
+      ],
+      42_501,
+    );
+    expect(rules).toHaveLength(1);
+    expect(rules[0]?.id).toBe(42_501);
+    expect(rules[0]?.action.requestHeaders[0]).toEqual({
+      header: "Referer",
+      operation: "set",
+      value: "https://blog.custom-site.example/post/42",
+    });
+    expect(rules[0]?.condition.requestDomains).toEqual([
+      "blog.custom-site.example",
+      "assets.custom-site.example",
+    ]);
+
+    const dnrCalls: Array<{ readonly removeRuleIds?: readonly number[]; readonly addRules?: readonly unknown[] }> = [];
+    const globalObj = globalThis as unknown as { chrome?: unknown };
+    const prevChrome = globalObj.chrome;
+    globalObj.chrome = {
+      declarativeNetRequest: {
+        updateDynamicRules: () => Promise.resolve(),
+        updateSessionRules: (opts: { removeRuleIds?: readonly number[]; addRules?: readonly unknown[] }) => {
+          dnrCalls.push(opts);
+          return Promise.resolve();
+        },
+      },
+    };
+    try {
+      const value = await withTemporaryImageRefererRules(
+        "https://blog.custom-site.example/post/42",
+        ["https://blog.custom-site.example/hotlink.png"],
+        () => Promise.resolve("mirrored-ok"),
+      );
+      expect(value).toBe("mirrored-ok");
+      expect(dnrCalls).toHaveLength(2);
+      expect(dnrCalls[0]?.addRules).toHaveLength(1);
+      expect(dnrCalls[1]?.addRules).toBeUndefined();
+      expect(dnrCalls[1]?.removeRuleIds).toEqual(dnrCalls[0]?.removeRuleIds);
+    } finally {
+      globalObj.chrome = prevChrome;
+    }
   });
 });

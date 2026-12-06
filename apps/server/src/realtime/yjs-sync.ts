@@ -9,7 +9,7 @@ import type { SseHub } from "./sse-hub.ts";
 import { YjsAuthzService } from "./yjs-authz.ts";
 import {
   decodeYjsSyncMessage, dispatchYjsPeerMessage, encodeYjsErrorJson, encodeYjsJsonUpdate,
-  encodeYjsSyncMessage, parseSyncRouteDocumentId, sendInitialYjsSyncFrames,
+  encodeYjsSyncMessage, MAX_YJS_WS_PAYLOAD_BYTES, parseSyncRouteDocumentId, sendInitialYjsSyncFrames,
   YJS_MSG_AWARENESS, YJS_MSG_ERROR, YJS_MSG_SYNC_STEP_1, YJS_MSG_SYNC_STEP_2, YJS_MSG_UPDATE,
   yjsWsJsonMessageSchema,
   type BunWebSocketUpgradeServer, type SyncTicketRecord, type YjsSyncTicketResult,
@@ -295,6 +295,7 @@ export class YjsSyncHub {
   createBunWebSocketHandlers() {
     const activePeers = new Map<string, YjsPeerData>();
     return {
+      maxPayloadLength: MAX_YJS_WS_PAYLOAD_BYTES,
       open: async (ws: YjsWebSocketSocket) => {
         const peer: YjsPeerData = {
           peerId: ws.data.peerId, documentId: ws.data.documentId, principal: ws.data.principal,

@@ -22,7 +22,6 @@ export const CORE_MCP_TOOL_DEFINITIONS = {
     inputShape: {},
     outputShape: {
       principalKind: z.string(),
-      workspaceId: z.string(),
       tokenId: z.string().nullable().optional(),
       tokenName: z.string().nullable().optional(),
       scope: mcpGenericRecordSchema,

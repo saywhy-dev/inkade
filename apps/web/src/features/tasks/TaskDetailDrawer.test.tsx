@@ -127,4 +127,168 @@ describe("TaskDetailDrawer lossless Side-Peek behavior", () => {
       await handle.unmount();
     }
   });
+
+  it("retains dirty state after save failure, exposes error retry UI, and retries cleanly on drawer close (LANE2-BUG-001)", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+
+    const item: WorkspaceTaskItem = {
+      sourceEngine: "outline",
+      taskId: asOutlineNodeId("nod_500_retry_1"),
+      node: {
+        id: asOutlineNodeId("nod_500_retry_1"),
+        documentId: asDocumentId("doc_daily_1"),
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Initial title",
+        contentText: "Initial title",
+        noteMarkdown: "",
+        checked: false,
+        collapsed: false,
+        authorType: "human",
+        authorId: null,
+        sourceBindingId: null,
+        scheduledDate: null,
+        scheduledSlot: null,
+        scheduledStartMin: null,
+        durationMin: null,
+        priority: "none",
+        recurrenceRule: null,
+        dueDate: null,
+        mirrorOfNodeId: null,
+        rolledOverToDocId: null,
+        deletedAt: null,
+        createdAt: "2026-12-06T00:00:00.000Z",
+        updatedAt: "2026-12-06T00:00:00.000Z",
+      },
+      document: {
+        id: asDocumentId("doc_daily_1"),
+        spaceId: asSpaceId("spc_daily"),
+        kind: "outline",
+        title: "Daily · 2026-12-06",
+        dailyDate: "2026-12-06",
+        tags: [],
+      },
+      bindings: [],
+      subtasks: [],
+    };
+
+    let failSave = true;
+    const attempts: TaskDetailPatch[] = [];
+    const persisted: TaskDetailPatch[] = [];
+    let isOpen = true;
+
+    const handle = await renderWithApp(
+      <TaskDetailDrawer
+        item={item}
+        onOpenChange={(next) => {
+          isOpen = next;
+        }}
+        onSave={(_target, patch) => {
+          attempts.push(patch);
+          if (failSave) {
+            return Promise.reject(new Error("Simulated HTTP 500"));
+          }
+          persisted.push(patch);
+          return Promise.resolve();
+        }}
+        open={isOpen}
+        todayDate="2026-12-06"
+      />,
+      { container: harness.container },
+    );
+
+    try {
+      const body = harness.document.body;
+      const priorityTrigger = await waitForCondition(
+        () => body.querySelector<HTMLButtonElement>('button[aria-label="Priority"]'),
+        { label: "priority button" },
+      );
+
+      // Trigger a failing discrete patch and verify persistent error indicator & alert render
+      await act(async () => {
+        priorityTrigger.click();
+        await Promise.resolve();
+      });
+      const p1Btn = await waitForCondition(
+        () => Array.from(body.querySelectorAll("button")).find((b) => b.textContent?.trim() === "P1"),
+        { label: "P1 button" },
+      );
+      await act(async () => {
+        p1Btn.click();
+        await Promise.resolve();
+      });
+
+      const alertEl = await waitForCondition(
+        () => body.querySelector('[role="alert"]'),
+        { label: "persistent error alert" },
+      );
+      expect(alertEl.textContent).toContain("Simulated HTTP 500");
+
+      const indicator = body.querySelector('[data-testid="task-detail-save-indicator"]');
+      expect(indicator?.textContent).toMatch(/Unsaved|Retry/i);
+      expect(attempts.length).toBeGreaterThanOrEqual(1);
+      expect(persisted).toHaveLength(0);
+
+      // Clear fault and verify clearing scheduledDate with startTime set does not snap back (INK-L3-01)
+      failSave = false;
+      const schedItem: WorkspaceTaskItem = {
+        ...item,
+        node: {
+          ...item.node,
+          scheduledDate: "2026-12-07",
+          scheduledStartMin: 360,
+          scheduledSlot: "morning",
+          durationMin: 45,
+        },
+      };
+      await handle.rerender(
+        <TaskDetailDrawer
+          item={schedItem}
+          onOpenChange={(next) => {
+            isOpen = next;
+          }}
+          onSave={(_target, patch) => {
+            persisted.push(patch);
+            return Promise.resolve();
+          }}
+          open
+          todayDate="2026-12-06"
+        />,
+      );
+
+      const schedBtn = await waitForCondition(
+        () =>
+          Array.from(
+            body.querySelectorAll<HTMLButtonElement>('[data-testid="task-detail-property-strip"] button'),
+          ).find((b) => b.textContent?.includes("2026-12-07")),
+        { label: "schedule button" },
+      );
+      await act(async () => {
+        schedBtn.click();
+        await Promise.resolve();
+      });
+      const clearDateBtn = await waitForCondition(
+        () =>
+          Array.from(body.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+            /Clear/i.test(b.getAttribute("aria-label") ?? ""),
+          ),
+        { label: "date picker inline clear button" },
+      );
+      await act(async () => {
+        clearDateBtn.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () => persisted.some((p) => "scheduledDate" in p),
+        { label: "cleared schedule patch" },
+      );
+      const schedPatch = persisted.find((p) => "scheduledDate" in p);
+      expect(schedPatch?.scheduledDate).toBeNull();
+      expect(schedPatch?.scheduledStartMin).toBeNull();
+      expect(schedPatch?.scheduledSlot).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

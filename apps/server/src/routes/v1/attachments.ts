@@ -1,9 +1,9 @@
 import type { Hono } from "hono";
 import {
-  asDocumentId,
   attachmentExtractTextBodySchema,
   attachmentIdParamSchema,
   attachmentJsonBodySchema,
+  documentIdSchema,
   InkadeError,
   listAttachmentsQuerySchema,
 } from "@inkade/core";
@@ -71,11 +71,18 @@ export function registerAttachmentRoutes(
         ? (() => {
             const docIdRaw = input.formData.get("documentId");
             const extractedTextRaw = input.formData.get("extractedText");
+            let parsedDocumentId: ReturnType<typeof documentIdSchema.parse> | null = null;
+            if (typeof docIdRaw === "string" && docIdRaw.trim()) {
+              const parsed = documentIdSchema.safeParse(docIdRaw.trim());
+              if (!parsed.success) {
+                throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
+                  issues: parsed.error.issues,
+                });
+              }
+              parsedDocumentId = parsed.data;
+            }
             return {
-              documentId:
-                typeof docIdRaw === "string" && docIdRaw.trim()
-                  ? asDocumentId(docIdRaw.trim())
-                  : null,
+              documentId: parsedDocumentId,
               filename: input.file.filename,
               mimeType: input.file.mimeType,
               bytes: input.file.bytes,

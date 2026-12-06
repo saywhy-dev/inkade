@@ -112,6 +112,7 @@ export function TaskDetailDrawer({
           onDispatchAde={onDispatchAde}
           onJumpToContext={onJumpToContext}
           onRequestDelete={onDelete ? autosave.requestDelete : undefined}
+          onRetrySave={autosave.flushPendingTextEdits}
           onToggleComplete={onToggleComplete}
           pending={pending}
           readonly={readonly}

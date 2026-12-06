@@ -27,6 +27,13 @@ export const YJS_MSG_UPDATE = messageYjsUpdate;
 export const YJS_MSG_AWARENESS = 3;
 export const YJS_MSG_ERROR = 4;
 
+/** Maximum allowed size of a single binary Yjs frame or decoded update payload (2 MiB). */
+export const MAX_YJS_FRAME_BYTES = 2 * 1024 * 1024;
+/** Maximum allowed character length for a JSON-encoded Yjs WebSocket message (~2 MiB base64 + envelope). */
+export const MAX_YJS_JSON_MESSAGE_CHARS = 3 * 1024 * 1024;
+/** Transport-level Bun WebSocket maxPayloadLength cap (4 MiB). */
+export const MAX_YJS_WS_PAYLOAD_BYTES = 4 * 1024 * 1024;
+
 export const DB_BOOTSTRAP_ORIGIN = "db-bootstrap";
 export const PEER_CLOSE_ORIGIN = "peer-close";
 
@@ -196,6 +203,10 @@ export async function dispatchYjsPeerMessage(
 ): Promise<void> {
   if (typeof rawMessage === "string") {
     target.markPrefersJson();
+    if (rawMessage.length > MAX_YJS_JSON_MESSAGE_CHARS) {
+      target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Yjs message exceeds maximum allowed size"));
+      return;
+    }
     const parsedResult = parseYjsWsJsonMessage(rawMessage);
     if (!parsedResult.ok) {
       target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", parsedResult.message));
@@ -209,6 +220,10 @@ export async function dispatchYjsPeerMessage(
         const decodedSv = decodeStrictBase64(parsed.stateVectorBase64, { allowEmpty: true });
         if (decodedSv === null) {
           target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed base64 state vector"));
+          return;
+        }
+        if (decodedSv.byteLength > MAX_YJS_FRAME_BYTES) {
+          target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Yjs state vector exceeds maximum allowed size"));
           return;
         }
         sv = decodedSv.length > 0 ? decodedSv : undefined;
@@ -227,6 +242,10 @@ export async function dispatchYjsPeerMessage(
         target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Malformed base64 Yjs update"));
         return;
       }
+      if (decodedUpdate.byteLength > MAX_YJS_FRAME_BYTES) {
+        target.sendText(encodeYjsErrorJson("VALIDATION_ERROR", "Yjs update exceeds maximum allowed size"));
+        return;
+      }
       try {
         Y.applyUpdate(target.ydoc, decodedUpdate, target.peerId);
       } catch {
@@ -241,9 +260,17 @@ export async function dispatchYjsPeerMessage(
   }
 
   const bytes = rawMessage instanceof Uint8Array ? rawMessage : new Uint8Array(rawMessage);
+  if (bytes.byteLength > MAX_YJS_FRAME_BYTES) {
+    target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Yjs frame exceeds maximum allowed size"));
+    return;
+  }
   const decoded = decodeYjsSyncMessage(bytes);
   if (!decoded) {
     target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Malformed binary Yjs frame"));
+    return;
+  }
+  if (decoded.payload.byteLength > MAX_YJS_FRAME_BYTES) {
+    target.sendBinary(encodeYjsErrorBinary("VALIDATION_ERROR", "Yjs payload exceeds maximum allowed size"));
     return;
   }
   if (decoded.msgType === YJS_MSG_AWARENESS) {

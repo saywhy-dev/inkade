@@ -40,6 +40,7 @@ import {
   loadAuthorizedDocument,
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
+import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
 import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
 
 export class ShareService {
@@ -230,10 +231,15 @@ export class ShareService {
     const validBlocks = extractValidInkadeViewBlocks(doc.contentMarkdown);
     if (validBlocks.length === 0) return undefined;
 
-    const [activeLinks, schemas] = await Promise.all([
+    const [activeLinks, schemas, allSpaces] = await Promise.all([
       this.shareRepo.listActiveShareLinksByWorkspace(workspaceId),
       this.propertySchemaRepo.listSpacePropertySchemas(workspaceId),
+      getAllWorkspaceSpaces(this.spaceRepo, workspaceId),
     ]);
+
+    const allowedShareSpaceIds = collectSpaceSubtreeIds(doc.spaceId, allSpaces, {
+      excludeArchived: true,
+    });
 
     const tokenByDocId = new Map<DocumentId, string>();
     for (const link of activeLinks) {
@@ -246,6 +252,7 @@ export class ShareService {
     if (tokenByDocId.size > 0) {
       const matchedDocIds = new Set<DocumentId>();
       for await (const batch of iterateDocumentSummaryBatches(this.documentRepo, workspaceId, {
+        spaceIds: [...allowedShareSpaceIds],
         includeTrashed: false,
         includeSystem: false,
       })) {
@@ -253,6 +260,7 @@ export class ShareService {
           if (
             candidate.trashedAt !== null ||
             isSystemInternalDocument(candidate) ||
+            !allowedShareSpaceIds.has(candidate.spaceId) ||
             !tokenByDocId.has(candidate.id)
           ) {
             continue;
@@ -272,7 +280,6 @@ export class ShareService {
     }
 
     const schemaBySpaceId = indexSpaceSchemaFields(schemas);
-    const allowedSpaceIds = new Set(publicDocs.map((d) => d.spaceId));
 
     return evaluateEmbeddedInkadeViews({
       blocks: validBlocks,
@@ -280,7 +287,11 @@ export class ShareService {
       resolveSchemaFields: (spec) =>
         mergeSpacePropertySchemaFields(
           schemaBySpaceId,
-          spec.spaceId ? [spec.spaceId] : allowedSpaceIds,
+          spec.spaceId
+            ? allowedShareSpaceIds.has(spec.spaceId)
+              ? [spec.spaceId]
+              : []
+            : allowedShareSpaceIds,
         ),
       postProcessSnapshot: (evaluated) => {
         const docsWithShareToken: ViewQueryDocumentItem[] = evaluated.documents.map((item) => ({

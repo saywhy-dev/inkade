@@ -74,6 +74,11 @@ export function SplitPaneHeader({
             if (nextDocId) {
               onChangeSplitDocId(nextDocId);
               onChangeSplitMode("doc");
+            } else {
+              onChangeSplitDocId(null);
+              if (!isPrimaryDailyToday) {
+                onChangeSplitMode("daily");
+              }
             }
           }}
           options={pickerOptions}

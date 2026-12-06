@@ -1,16 +1,17 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
-  asDocumentId,
   docIdParamSchema,
   embedShellEventInputSchema,
   InkadeError,
-  type InkadeToHostMessage,
   updateViewerContextInputSchema,
 } from "@inkade/core";
 import type { TokenRuleRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
-import { resolveAuthorizedEmbedSessionId } from "../../auth/embed-session-guard.ts";
+import {
+  authorizeEmbedMessageTarget,
+  resolveAuthorizedEmbedSessionId,
+} from "../../auth/embed-session-guard.ts";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
 import { resolveCurrentPrincipalScope } from "../../auth/principal.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
@@ -26,19 +27,6 @@ export interface RealtimeRouteDeps {
   readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
-}
-
-function extractDocumentIdFromInkadeMessage(message: InkadeToHostMessage): string | null {
-  switch (message.type) {
-    case "inkade.route_changed":
-    case "inkade.place_changed":
-    case "inkade.request.spawn_thread":
-      return message.payload.documentId ?? null;
-    case "inkade.request.open_thread":
-      return message.payload.binding.documentId ?? null;
-    default:
-      return null;
-  }
 }
 
 export function registerRealtimeRoutes(
@@ -81,15 +69,19 @@ export function registerRealtimeRoutes(
         requestedEmbedSessionId: body.embedSessionId,
       });
 
-      const rawDocId = extractDocumentIdFromInkadeMessage(body.message);
-      const doc = rawDocId
-        ? await deps.services.document.getDocument(principal, asDocumentId(rawDocId))
-        : null;
+      const { doc, spaceId } = await authorizeEmbedMessageTarget(
+        {
+          getDocument: (p, id) => deps.services.document.getDocument(p, id),
+          getSpace: (p, id) => deps.services.space.getSpace(p, id),
+        },
+        principal,
+        body.message,
+      );
 
       const evt = deps.sseHub.publish({
         type: "embed.shell_event",
         workspaceId: principal.workspaceId,
-        spaceId: doc?.spaceId ?? null,
+        spaceId,
         documentId: doc?.id,
         documentKind: doc?.kind,
         tags: doc?.tags,

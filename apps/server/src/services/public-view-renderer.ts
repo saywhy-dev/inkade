@@ -10,6 +10,7 @@ import {
   type PropertyFieldDefinition,
   type SpaceId,
   type SpacePropertySchema,
+  type ViewQueryDocumentItem,
   type ViewQueryResponse,
   type WorkspaceId,
 } from "@inkade/core";
@@ -106,11 +107,39 @@ export function extractValidInkadeViewBlocks(markdown: string): ValidInkadeViewB
   );
 }
 
+/**
+ * Allowlist-projects an embedded view document item for unauthenticated Public Share and
+ * Public Site responses, stripping internal workspace/trust/visibility/sourceMeta/triage fields.
+ */
+export function sanitizePublicViewDocumentItem(
+  item: ViewQueryDocumentItem,
+  options?: { readonly includeSpaceId?: boolean | undefined },
+): ViewQueryDocumentItem {
+  const sanitized = {
+    id: item.id,
+    ...(options?.includeSpaceId === false ? {} : { spaceId: item.spaceId }),
+    kind: item.kind,
+    title: item.title,
+    slug: item.slug,
+    dailyDate: item.dailyDate,
+    excerpt: item.excerpt,
+    tags: [...item.tags],
+    pinned: item.pinned,
+    ...(item.sourceUrl !== undefined ? { sourceUrl: item.sourceUrl } : {}),
+    properties: sanitizePublicDocumentProperties(item.properties),
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    ...(item.publicShareToken !== undefined ? { publicShareToken: item.publicShareToken } : {}),
+  };
+  return sanitized as unknown as ViewQueryDocumentItem;
+}
+
 export function evaluateEmbeddedInkadeViews(input: {
   readonly blocks: readonly ValidInkadeViewBlock[];
   readonly docs: readonly DocumentSummary[];
   readonly resolveSchemaFields: (spec: InkadeViewSpec) => readonly PropertyFieldDefinition[];
   readonly postProcessSnapshot?: (response: ViewQueryResponse) => ViewQueryResponse;
+  readonly includeSpaceIdInItems?: boolean | undefined;
 }): Record<string, ViewQueryResponse> | undefined {
   if (input.blocks.length === 0) return undefined;
   const result: Record<string, ViewQueryResponse> = {};
@@ -120,7 +149,13 @@ export function evaluateEmbeddedInkadeViews(input: {
       input.resolveSchemaFields(block.parsed.spec),
       block.parsed.spec,
     );
-    const snapshot = input.postProcessSnapshot ? input.postProcessSnapshot(rawSnapshot) : rawSnapshot;
+    const processed = input.postProcessSnapshot ? input.postProcessSnapshot(rawSnapshot) : rawSnapshot;
+    const snapshot: ViewQueryResponse = {
+      ...processed,
+      documents: processed.documents.map((item) =>
+        sanitizePublicViewDocumentItem(item, { includeSpaceId: input.includeSpaceIdInItems }),
+      ),
+    };
     result[block.raw] = snapshot;
     const trimmed = block.raw.trim();
     if (trimmed !== block.raw) {

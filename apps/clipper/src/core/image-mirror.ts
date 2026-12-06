@@ -1,6 +1,7 @@
 import { inferClipImageFilename } from "@inkade/clipper-core";
 import type { AttachmentId, DocumentId } from "@inkade/core";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
 
 export const MAX_MIRRORED_IMAGES = 30;
 export const MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024;
@@ -12,6 +13,7 @@ export interface MirrorImagesInput {
   readonly expectedVersion?: number | undefined;
   readonly originalMarkdown: string;
   readonly imageUrls: readonly string[];
+  readonly sourcePageUrl?: string | undefined;
   readonly baseSourceMeta?: Record<string, unknown> | undefined;
   readonly snapshotAttachmentId?: AttachmentId | undefined;
   readonly compressWebp?: boolean | undefined;
@@ -143,7 +145,9 @@ export async function mirrorImagesAndPatchDocument(
   };
 
   const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, uniqueUrls.length);
-  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  await withTemporaryImageRefererRules(input.sourcePageUrl, uniqueUrls, async () => {
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  });
 
   let updatedMarkdown = input.originalMarkdown;
   for (const [originalUrl, localUrl] of replacements.entries()) {

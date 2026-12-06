@@ -14,9 +14,11 @@ import {
   type ContextPackDocBreakdownItem,
   type ContextPackId,
   type CreateContextPackInput,
+  type DocumentId,
   type DocumentKind,
   type DocumentRecord,
   type RenderedContextPack,
+  type Space,
   type SpaceId,
   type UpdateContextPackInput,
   INKADE_MCP_TOOL_NAMES,
@@ -83,6 +85,57 @@ export class ContextPackService {
     private readonly audit?: AuditService,
   ) {}
 
+  private isPackAccessible(
+    principal: Principal,
+    pack: ContextPack,
+    allSpaces: readonly Space[],
+  ): boolean {
+    const targetSpaces = pack.rules.spaceIds;
+    if (!targetSpaces || targetSpaces.length === 0) return true;
+    return targetSpaces.some(
+      (spaceId) =>
+        evaluateScopeAccess(principal.scope, "read", { spaceId, resourceType: "space" }, allSpaces)
+          .allowed,
+    );
+  }
+
+  private sanitizePackForPrincipal(
+    principal: Principal,
+    pack: ContextPack,
+    allSpaces: readonly Space[],
+    visibleDocIds?: ReadonlySet<string>,
+  ): ContextPack {
+    if (principal.scope.spaceIds === "*") {
+      return pack;
+    }
+    const allowedSpaceIds = pack.rules.spaceIds?.filter(
+      (spaceId) =>
+        evaluateScopeAccess(principal.scope, "read", { spaceId, resourceType: "space" }, allSpaces)
+          .allowed,
+    );
+    const filterDocIds = (ids: readonly DocumentId[] | undefined): DocumentId[] | undefined => {
+      if (!ids) return undefined;
+      if (!visibleDocIds) return [];
+      return ids.filter((id) => visibleDocIds.has(id));
+    };
+    return {
+      ...pack,
+      rules: {
+        ...pack.rules,
+        ...(allowedSpaceIds !== undefined ? { spaceIds: allowedSpaceIds } : {}),
+        ...(pack.rules.pinnedDocIds !== undefined
+          ? { pinnedDocIds: filterDocIds(pack.rules.pinnedDocIds) }
+          : {}),
+        ...(pack.rules.excludedDocIds !== undefined
+          ? { excludedDocIds: filterDocIds(pack.rules.excludedDocIds) }
+          : {}),
+        ...(pack.rules.summaryOnlyDocIds !== undefined
+          ? { summaryOnlyDocIds: filterDocIds(pack.rules.summaryOnlyDocIds) }
+          : {}),
+      },
+    };
+  }
+
   async listPacks(principal: Principal): Promise<readonly ContextPack[]> {
     const allSpaces = await getAllWorkspaceSpaces(
       this.deps.spaceRepo,
@@ -91,15 +144,9 @@ export class ContextPackService {
     const packs = await this.deps.contextPackRepo.listContextPacks(principal.workspaceId);
 
     // Filter space-pinned packs out if caller has zero overlapping access on explicitly targeted spaces
-    return packs.filter((pack) => {
-      const targetSpaces = pack.rules.spaceIds;
-      if (!targetSpaces || targetSpaces.length === 0) return true;
-      return targetSpaces.some(
-        (spaceId) =>
-          evaluateScopeAccess(principal.scope, "read", { spaceId, resourceType: "space" }, allSpaces)
-            .allowed,
-      );
-    });
+    return packs
+      .filter((pack) => this.isPackAccessible(principal, pack, allSpaces))
+      .map((pack) => this.sanitizePackForPrincipal(principal, pack, allSpaces));
   }
 
   async createPack(
@@ -234,6 +281,13 @@ export class ContextPackService {
       principal.workspaceId,
     );
 
+    if (!this.isPackAccessible(principal, pack, allSpaces)) {
+      throw new InkadeError(
+        "FORBIDDEN",
+        `Context pack "${slug}" targets spaces outside your allowed scope`,
+      );
+    }
+
     const candidateSpaceIds = resolvePackCandidateSpaceIds(principal, pack, allSpaces);
     const savedViewDocIds = await this.resolveSavedViewDocIds(principal, pack);
 
@@ -284,8 +338,14 @@ export class ContextPackService {
         summaryEmpty,
       });
 
+    const visibleDocIds = new Set<string>([
+      ...pinnedCandidates.map((c) => c.doc.id),
+      ...lazyCandidates.map((c) => c.doc.id),
+    ]);
+    const sanitizedPack = this.sanitizePackForPrincipal(principal, pack, allSpaces, visibleDocIds);
+
     const baseRendered = assembleContextPack({
-      pack,
+      pack: sanitizedPack,
       candidates: [...pinnedCandidates, ...lazyCandidates],
       maxTokensOverride,
     });

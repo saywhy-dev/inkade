@@ -181,6 +181,10 @@ export interface WebExtApi {
       readonly removeRuleIds?: readonly number[] | undefined;
       readonly addRules?: readonly WebExtDnrRule[] | undefined;
     }): Promise<void>;
+    updateSessionRules?(options: {
+      readonly removeRuleIds?: readonly number[] | undefined;
+      readonly addRules?: readonly WebExtDnrRule[] | undefined;
+    }): Promise<void>;
   } | undefined;
   readonly sidePanel?: {
     open?(options: { readonly windowId?: number; readonly tabId?: number }): Promise<void>;

@@ -27,6 +27,8 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import type { AttachmentUploadSpec } from "../services/attachment-service.ts";
+import type { WhoAmIScopeResult } from "../services/token-service.ts";
+import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 
 const CONCISE_EXCERPT_MAX_CHARS = 240;
 
@@ -657,8 +659,9 @@ export function projectContextPackSummaryForMcp(pack: ContextPack): Record<strin
 export function projectRenderedContextPackForMcp(
   rendered: RenderedContextPack,
 ): Record<string, unknown> {
+  const { workspaceId: _omitWorkspaceId, ...safePack } = rendered.pack;
   return {
-    pack: { ...rendered.pack },
+    pack: safePack,
     uri: rendered.uri,
     slug: rendered.pack.slug,
     name: rendered.pack.name,
@@ -700,7 +703,6 @@ export function projectSpacePropertySchemaForMcp(
 ): Record<string, unknown> {
   return {
     id: schema.id,
-    workspaceId: schema.workspaceId,
     spaceId: schema.spaceId,
     templateId: schema.templateId,
     fields: schema.fields.map((field) => ({ ...field })),
@@ -723,7 +725,6 @@ export function projectSchemaValidationForMcp(
 export function projectHighlightCommentForMcp(comment: HighlightComment): Record<string, unknown> {
   return {
     id: comment.id,
-    workspaceId: comment.workspaceId,
     highlightId: comment.highlightId,
     documentId: comment.documentId,
     authorType: comment.authorType,
@@ -784,7 +785,6 @@ export function projectRequestHumanDecisionResultForMcp(res: {
 export function projectWakeEventForMcp(wake: WakeEnvelope): Record<string, unknown> {
   return {
     id: wake.id,
-    workspaceId: wake.workspaceId,
     bindingId: wake.bindingId,
     documentId: wake.documentId,
     targetAdeKind: wake.targetAdeKind,
@@ -821,7 +821,6 @@ export function projectArtifactValidationForMcp(
 export function projectAuditLogForMcp(log: AuditLogRecord): Record<string, unknown> {
   return {
     id: log.id,
-    workspaceId: log.workspaceId,
     principalKind: log.principalKind,
     tokenId: log.tokenId,
     tokenName: log.tokenName,
@@ -843,6 +842,26 @@ export function projectAuditLogForMcp(log: AuditLogRecord): Record<string, unkno
     ...(log.executionMode !== undefined ? { executionMode: log.executionMode } : {}),
     ...(log.reversedByAuditId !== undefined ? { reversedByAuditId: log.reversedByAuditId } : {}),
     ...(log.undoPayload !== undefined ? { undoPayload: log.undoPayload } : {}),
+  };
+}
+
+export function projectWhoAmIScopeForMcp(
+  info: WhoAmIScopeResult,
+  activeToolsets: readonly string[],
+) {
+  const pathById = buildSpacePathIndex(info.visibleSpaces);
+  return {
+    principalKind: info.principalKind,
+    tokenId: info.tokenId,
+    tokenName: info.tokenName,
+    userId: info.userId,
+    scope: { ...info.scope } as Record<string, unknown>,
+    visibleSpaceIds: info.visibleSpaces.map((s) => s.id as string),
+    visibleSpaces: info.visibleSpaces.map((space) =>
+      projectSpaceForMcp(space, pathById, "concise"),
+    ),
+    effectiveSummary: info.effectiveSummary,
+    activeToolsets: [...activeToolsets],
   };
 }
 

@@ -52,7 +52,12 @@ import {
   registerMcpAppsExtension,
   supportsMcpAppsUi,
 } from "./mcp-apps.ts";
-import { mcpSuccess } from "./projections.ts";
+import {
+  mcpSuccess,
+  projectDocumentReadForMcp,
+  projectOutlineNodeForMcp,
+  projectWhoAmIScopeForMcp,
+} from "./projections.ts";
 import { registerInkadeMcpPrompts } from "./prompts.ts";
 
 export {
@@ -385,7 +390,7 @@ export function createInkadeMcpServer(
           {
             uri: uri.href,
             mimeType: "application/json",
-            text: JSON.stringify({ ...scopeInfo, activeToolsets }),
+            text: JSON.stringify(projectWhoAmIScopeForMcp(scopeInfo, activeToolsets)),
           },
         ],
       };
@@ -409,12 +414,20 @@ export function createInkadeMcpServer(
         principal.scope.permission === "read" || !outlineAllowed
           ? await services.outline.getDailyOutline(principal, today)
           : await services.outline.getOrCreateDailyOutline(principal, today);
+      const projectedDaily = {
+        document: projectDocumentReadForMcp(daily.document, {
+          format: "detailed",
+          maxChars: 200_000,
+        }),
+        nodes: daily.nodes.map((node) => projectOutlineNodeForMcp(node, "detailed")),
+        created: daily.created,
+      };
       return {
         contents: [
           {
             uri: uri.href,
             mimeType: "application/json",
-            text: JSON.stringify(daily),
+            text: JSON.stringify(projectedDaily),
           },
         ],
       };
@@ -449,16 +462,24 @@ export function createInkadeMcpServer(
         throw new InkadeError("VALIDATION_ERROR", "Missing or invalid document id");
       }
       const document = await services.document.getDocument(principal, parsedDocId.data);
+      const projectedDocument = projectDocumentReadForMcp(document, {
+        format: "detailed",
+        maxChars: 200_000,
+      });
       const nodes =
         document.kind === "outline"
-          ? await services.outline.listNodes(principal, document.id)
+          ? (await services.outline.listNodes(principal, document.id)).map((node) =>
+              projectOutlineNodeForMcp(node, "detailed"),
+            )
           : undefined;
       return {
         contents: [
           {
             uri: uri.href,
             mimeType: "application/json",
-            text: JSON.stringify(nodes ? { document, nodes } : { document }),
+            text: JSON.stringify(
+              nodes ? { document: projectedDocument, nodes } : { document: projectedDocument },
+            ),
           },
         ],
       };

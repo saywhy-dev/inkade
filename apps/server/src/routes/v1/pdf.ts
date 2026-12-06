@@ -1,12 +1,13 @@
 import type { Hono } from "hono";
 import {
-  asDocumentId,
-  asSpaceId,
   createPdfAnnotationInputSchema,
   documentAssetParamSchema,
   documentIdParamSchema,
+  documentIdSchema,
+  InkadeError,
   pdfAnnotationParamSchema,
   pdfDistillPageInputSchema,
+  spaceIdSchema,
   updatePdfAnnotationInputSchema,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
@@ -67,19 +68,37 @@ export function registerPdfRoutes(
       const docIdRaw = fd.get("documentId");
       const tags = multipartTagsFieldSchema.parse(fd.get("tags"));
 
+      let parsedSpaceId: ReturnType<typeof spaceIdSchema.parse> | undefined;
+      if (typeof spaceIdRaw === "string" && spaceIdRaw.trim()) {
+        const res = spaceIdSchema.safeParse(spaceIdRaw.trim());
+        if (!res.success) {
+          throw new InkadeError("VALIDATION_ERROR", "Invalid spaceId format", {
+            issues: res.error.issues,
+          });
+        }
+        parsedSpaceId = res.data;
+      }
+
+      let parsedDocId: ReturnType<typeof documentIdSchema.parse> | undefined;
+      if (typeof docIdRaw === "string" && docIdRaw.trim()) {
+        const res = documentIdSchema.safeParse(docIdRaw.trim());
+        if (!res.success) {
+          throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
+            issues: res.error.issues,
+          });
+        }
+        parsedDocId = res.data;
+      }
+
       const result = await services.pdf.uploadPdfWorkspace(
         principal,
         {
           filename: upload.file.filename,
           mimeType: upload.file.mimeType,
           bytes: upload.file.bytes,
-          ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
-            ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
-            : {}),
+          ...(parsedSpaceId ? { spaceId: parsedSpaceId } : {}),
           ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
-          ...(typeof docIdRaw === "string" && docIdRaw.trim()
-            ? { documentId: asDocumentId(docIdRaw.trim()) }
-            : {}),
+          ...(parsedDocId ? { documentId: parsedDocId } : {}),
           ...(tags ? { tags } : {}),
         },
         c.get("execCtx"),
@@ -89,6 +108,26 @@ export function registerPdfRoutes(
 
     const rawJson = upload.json;
     const tags = normalizeTagValues(rawJson.tags);
+    let parsedJsonSpaceId: ReturnType<typeof spaceIdSchema.parse> | undefined;
+    if (typeof rawJson.spaceId === "string" && rawJson.spaceId.trim()) {
+      const res = spaceIdSchema.safeParse(rawJson.spaceId.trim());
+      if (!res.success) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid spaceId format", {
+          issues: res.error.issues,
+        });
+      }
+      parsedJsonSpaceId = res.data;
+    }
+    let parsedJsonDocId: ReturnType<typeof documentIdSchema.parse> | undefined;
+    if (typeof rawJson.documentId === "string" && rawJson.documentId.trim()) {
+      const res = documentIdSchema.safeParse(rawJson.documentId.trim());
+      if (!res.success) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid documentId format", {
+          issues: res.error.issues,
+        });
+      }
+      parsedJsonDocId = res.data;
+    }
     const result = await services.pdf.uploadPdfWorkspace(
       principal,
       {
@@ -97,15 +136,11 @@ export function registerPdfRoutes(
             ? rawJson.filename.trim()
             : "document.pdf",
         bytes: upload.bytes,
-        ...(typeof rawJson.spaceId === "string" && rawJson.spaceId.trim()
-          ? { spaceId: asSpaceId(rawJson.spaceId.trim()) }
-          : {}),
+        ...(parsedJsonSpaceId ? { spaceId: parsedJsonSpaceId } : {}),
         ...(typeof rawJson.title === "string" && rawJson.title.trim()
           ? { title: rawJson.title }
           : {}),
-        ...(typeof rawJson.documentId === "string" && rawJson.documentId.trim()
-          ? { documentId: asDocumentId(rawJson.documentId.trim()) }
-          : {}),
+        ...(parsedJsonDocId ? { documentId: parsedJsonDocId } : {}),
         ...(tags ? { tags } : {}),
       },
       c.get("execCtx"),
