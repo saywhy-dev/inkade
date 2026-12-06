@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asSpaceId, clipperTemplateSchema } from "@inkade/core";
+import {
+  asSpaceId,
+  clipperTemplateSchema,
+  ID_PREFIXES,
+  isClientDeterministicId,
+  type SyncPushRequest,
+} from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import { AI_PROVIDER_REGISTRY } from "../shared/clipper-catalog.ts";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
@@ -31,7 +37,7 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
     webExt.restore();
   });
 
-  test("executeUnifiedClip handles dedupe + tag preservation, metadata-only update, and daily-only templates", async () => {
+  test("executeUnifiedClip handles dedupe + tag preservation, metadata-only update, and daily-only templates via sync/push", async () => {
     const existingDoc = {
       id: "doc_existing",
       workspaceId: "ws_1",
@@ -57,7 +63,7 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
     };
 
     const patches: Array<Record<string, unknown>> = [];
-    const createdDailyNodes: string[] = [];
+    const createdDailyNodes: Array<{ readonly nodeId: string; readonly contentMarkdown: string; readonly partitionKey: string }> = [];
 
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -79,41 +85,33 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
         patches.push(body);
         return Promise.resolve(jsonResponse({ document: { ...existingDoc, ...body, version: 3 } }));
       }
-      if (url.includes("/api/v1/documents/daily/") && method === "GET") {
+      if (url.endsWith("/api/v1/sync/push") && method === "POST") {
+        const bodyStr = typeof init?.body === "string" ? init.body : "{}";
+        const req = JSON.parse(bodyStr) as SyncPushRequest;
+        const results = req.mutations.map((mut) => {
+          if (mut.op.kind === "daily.append") {
+            createdDailyNodes.push({
+              nodeId: mut.op.nodeId,
+              contentMarkdown: mut.op.input.contentMarkdown,
+              partitionKey: mut.partitionKey,
+            });
+          }
+          return {
+            mutationId: mut.mutationId,
+            status: "applied" as const,
+            canonicalEntityId: "doc_daily",
+            canonicalDocumentId: "doc_daily",
+            newVersion: 1,
+            entity: { ...existingDoc, id: "doc_daily", kind: "outline" },
+          };
+        });
         return Promise.resolve(
           jsonResponse({
-            document: { ...existingDoc, id: "doc_daily", kind: "outline" },
-            nodes: [],
-            created: false,
+            protocolVersion: 1,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 2,
+            results,
           }),
-        );
-      }
-      if (url.endsWith("/api/v1/outline-nodes") && method === "POST") {
-        const bodyStr = typeof init?.body === "string" ? init.body : "{}";
-        const body = JSON.parse(bodyStr) as { contentMarkdown: string };
-        createdDailyNodes.push(body.contentMarkdown);
-        return Promise.resolve(
-          jsonResponse(
-            {
-              node: {
-                id: "nod_1",
-                documentId: "doc_daily",
-                parentNodeId: null,
-                orderKey: "a0",
-                contentMarkdown: body.contentMarkdown,
-                contentText: body.contentMarkdown,
-                checked: null,
-                collapsed: false,
-                authorType: "human",
-                authorId: null,
-                sourceBindingId: null,
-                createdAt: "2026-11-24T00:00:00.000Z",
-                updatedAt: "2026-11-24T00:00:00.000Z",
-                deletedAt: null,
-              },
-            },
-            201,
-          ),
         );
       }
       return Promise.reject(new Error(`Unexpected API request: ${method} ${url}`));
@@ -154,7 +152,7 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
     expect(patches[0]?.contentMarkdown).toBeUndefined();
     expect(patches[0]?.tags).toEqual(["existing-tag", "user-tag", "github"]);
 
-    // 2. Daily-only template posts directly to Daily outline without document PATCH
+    // 2. Daily-only template pushes daily.append with deterministic nod_<ulid> via /api/v1/sync/push
     const dailyTpl = clipperTemplateSchema.parse({
       id: "tpl_daily",
       name: "Daily Only",
@@ -171,7 +169,12 @@ describe("@inkade/clipper unified clip pipeline & discovery helpers", () => {
       templateIdOverride: "tpl_daily",
     });
     expect(dailyRes.dailyOnly).toBe(true);
-    expect(createdDailyNodes).toEqual(["- Starred [Inkade Knowledge Engine](https://github.com/inkade/inkade)"]);
+    expect(createdDailyNodes).toHaveLength(1);
+    expect(isClientDeterministicId(ID_PREFIXES.outlineNode, createdDailyNodes[0]?.nodeId)).toBe(true);
+    expect(createdDailyNodes[0]?.contentMarkdown).toBe(
+      "- Starred [Inkade Knowledge Engine](https://github.com/inkade/inkade)",
+    );
+    expect(createdDailyNodes[0]?.partitionKey).toMatch(/^daily:\d{4}-\d{2}-\d{2}$/);
   });
 
   test("probeLocalInkadeServers and testAiProviderConnection resolve reachable endpoints", async () => {

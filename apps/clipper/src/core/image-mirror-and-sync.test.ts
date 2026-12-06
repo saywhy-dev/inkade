@@ -1,5 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { asAttachmentId, asDocumentId, asSpaceId } from "@inkade/core";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asSpaceId,
+  ID_PREFIXES,
+  isClientDeterministicId,
+  type SyncPushRequest,
+} from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { syncClipPage } from "./clip-sync.ts";
@@ -12,6 +19,11 @@ import {
   MAX_TOTAL_MIRROR_BYTES,
   mirrorImagesAndPatchDocument,
 } from "./image-mirror.ts";
+
+function readFormField(form: FormData, key: string, fallback = ""): string {
+  const value = form.get(key);
+  return typeof value === "string" ? value : fallback;
+}
 
 function makeDocumentRecord(overrides: Record<string, unknown> = {}) {
   return {
@@ -42,30 +54,64 @@ function makeDocumentRecord(overrides: Record<string, unknown> = {}) {
 
 describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
   test("mirrorImagesAndPatchDocument rejects non-image MIME, oversized single image (>15MB), and reports partial failure stats", async () => {
-    const uploadedFilenames: string[] = [];
+    const uploadedAttachments: Array<{
+      readonly id: string;
+      readonly sha256: string;
+      readonly documentId: string;
+      readonly filename: string;
+    }> = [];
     const patchBodies: Array<Record<string, unknown>> = [];
+    const pushRequests: SyncPushRequest[] = [];
 
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/sync/push") && init?.method === "POST") {
+        const req = JSON.parse(typeof init.body === "string" ? init.body : "{}") as SyncPushRequest;
+        pushRequests.push(req);
+        const mut = req.mutations[0]!;
+        const contentMarkdown =
+          mut.op.kind === "document.update_content" ? mut.op.contentMarkdown ?? "" : "";
+        return Promise.resolve(
+          jsonResponse({
+            protocolVersion: 1,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 2,
+            results: [
+              {
+                mutationId: mut.mutationId,
+                status: "applied",
+                canonicalEntityId: "doc_1",
+                canonicalDocumentId: "doc_1",
+                newVersion: 2,
+                entity: makeDocumentRecord({ id: "doc_1", version: 2, contentMarkdown }),
+              },
+            ],
+          }),
+        );
+      }
       if (url.endsWith("/api/v1/attachments") && init?.method === "POST") {
         const form = init.body as FormData;
         const file = form.get("file") as File | null;
-        uploadedFilenames.push(file?.name ?? "unknown");
+        const attId = readFormField(form, "id");
+        const sha256 = readFormField(form, "sha256");
+        const documentId = readFormField(form, "documentId");
+        const filename = file?.name ?? "unknown";
+        uploadedAttachments.push({ id: attId, sha256, documentId, filename });
         return Promise.resolve(
           jsonResponse(
             {
               attachment: {
-                id: `att_${uploadedFilenames.length}`,
+                id: attId,
                 workspaceId: "ws_1",
-                documentId: "doc_1",
+                documentId,
                 mimeType: "image/png",
                 byteSize: 8,
-                sha256: "deadbeef",
+                sha256,
                 storageKey: "k",
-                filename: file?.name ?? "img.png",
+                filename,
                 createdAt: "2026-12-01T00:00:00.000Z",
               },
-              downloadUrl: `/api/v1/attachments/att_${uploadedFilenames.length}/download`,
+              downloadUrl: `/api/v1/attachments/${attId}/download`,
             },
             201,
           ),
@@ -75,7 +121,7 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
         patchBodies.push(
           JSON.parse(typeof init.body === "string" ? init.body : "{}") as Record<string, unknown>,
         );
-        return Promise.resolve(jsonResponse({ document: makeDocumentRecord({ id: "doc_1", version: 2 }) }));
+        return Promise.resolve(jsonResponse({ document: makeDocumentRecord({ id: "doc_1", version: 3 }) }));
       }
       return Promise.reject(new Error(`Unexpected API call: ${url}`));
     };
@@ -140,41 +186,78 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
     expect(res.failedImages).toBe(3);
     expect(res.totalBytes).toBe(4);
     expect(res.conflictSkipped).toBe(false);
-    expect(uploadedFilenames).toHaveLength(1);
-    expect(res.updatedMarkdown).toContain("![good](/api/v1/attachments/att_1/download)");
+    expect(uploadedAttachments).toHaveLength(1);
+    const uploadedAtt = uploadedAttachments[0]!;
+    expect(isClientDeterministicId(ID_PREFIXES.attachment, uploadedAtt.id)).toBe(true);
+    expect(uploadedAtt.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(uploadedAtt.documentId).toBe("doc_1");
+    expect(res.updatedMarkdown).toContain(`![good](/api/v1/attachments/${uploadedAtt.id}/download)`);
     expect(res.updatedMarkdown).toContain("https://cdn.example.com/not-an-image.html");
-    expect(patchBodies).toHaveLength(1);
-    expect(patchBodies[0]?.sourceMeta).toMatchObject({ mirroredImages: 1 });
+    expect(pushRequests).toHaveLength(1);
+    const mutOp = pushRequests[0]!.mutations[0]!.op;
+    expect(mutOp.kind).toBe("document.update_content");
+    if (mutOp.kind === "document.update_content") {
+      expect(mutOp.referencedAttachmentIds).toEqual([asAttachmentId(uploadedAtt.id)]);
+    }
+    expect(patchBodies).toHaveLength(0);
   });
 
   test("mirrorImagesAndPatchDocument enforces the 60MB total mirror cap", async () => {
     let uploadCount = 0;
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/sync/push") && init?.method === "POST") {
+        const req = JSON.parse(typeof init.body === "string" ? init.body : "{}") as SyncPushRequest;
+        const mut = req.mutations[0]!;
+        return Promise.resolve(
+          jsonResponse({
+            protocolVersion: 1,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 2,
+            results: [
+              {
+                mutationId: mut.mutationId,
+                status: "applied",
+                canonicalEntityId: "doc_cap",
+                canonicalDocumentId: "doc_cap",
+                newVersion: 2,
+                entity: makeDocumentRecord({
+                  id: "doc_cap",
+                  version: 2,
+                  contentMarkdown:
+                    mut.op.kind === "document.update_content" ? mut.op.contentMarkdown ?? "" : "",
+                }),
+              },
+            ],
+          }),
+        );
+      }
       if (url.endsWith("/api/v1/attachments") && init?.method === "POST") {
         uploadCount += 1;
+        const form = init.body as FormData;
+        const attId = readFormField(form, "id", `att_cap_${uploadCount}`);
         return Promise.resolve(
           jsonResponse(
             {
               attachment: {
-                id: `att_cap_${uploadCount}`,
+                id: attId,
                 workspaceId: "ws_1",
                 documentId: "doc_cap",
                 mimeType: "image/png",
                 byteSize: MAX_SINGLE_IMAGE_BYTES,
-                sha256: "hash",
+                sha256: readFormField(form, "sha256", "hash"),
                 storageKey: "k",
                 filename: `cap-${uploadCount}.png`,
                 createdAt: "2026-12-01T00:00:00.000Z",
               },
-              downloadUrl: `/api/v1/attachments/att_cap_${uploadCount}/download`,
+              downloadUrl: `/api/v1/attachments/${attId}/download`,
             },
             201,
           ),
         );
       }
       if (url.endsWith("/api/v1/documents/doc_cap") && init?.method === "PATCH") {
-        return Promise.resolve(jsonResponse({ document: makeDocumentRecord({ id: "doc_cap", version: 2 }) }));
+        return Promise.resolve(jsonResponse({ document: makeDocumentRecord({ id: "doc_cap", version: 3 }) }));
       }
       return Promise.reject(new Error(`Unexpected API call: ${url}`));
     };
@@ -253,8 +336,11 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
     expect("contentMarkdown" in (patchBodies[0] ?? {})).toBe(false);
   });
 
-  test("syncClipPage covers server-ingest, updateMetadataOnly, and pure HTML snapshot upload without images", async () => {
+  test("syncClipPage covers server-ingest, updateMetadataOnly, and pure HTML snapshot upload (document-first -> attachment-second)", async () => {
     const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+    const uploadedAttachments: Array<{ readonly id: string; readonly sha256: string; readonly documentId: string }> = [];
+    let pushedCreateRefs: readonly string[] | undefined;
+
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       const method = init?.method ?? "GET";
@@ -285,42 +371,59 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
           }),
         );
       }
-      if (url.endsWith("/api/v1/documents") && method === "POST") {
-        return Promise.resolve(
-          jsonResponse(
-            {
-              document: makeDocumentRecord({ id: "doc_pure_snap", version: 1 }),
-            },
-            201,
-          ),
-        );
+      if (url.endsWith("/api/v1/sync/push") && method === "POST") {
+        const req = body as SyncPushRequest;
+        const mut = req.mutations[0]!;
+        if (mut.op.kind === "document.create") {
+          pushedCreateRefs = mut.op.referencedAttachmentIds;
+          const doc = makeDocumentRecord({
+            id: mut.op.entityId,
+            version: 1,
+            sourceMeta: mut.op.input.sourceMeta ?? {},
+          });
+          return Promise.resolve(
+            jsonResponse({
+              protocolVersion: 1,
+              syncEpoch: "ep_1",
+              serverCurrentSeq: 1,
+              results: [
+                {
+                  mutationId: mut.mutationId,
+                  status: "applied",
+                  canonicalEntityId: mut.op.entityId,
+                  canonicalDocumentId: mut.op.entityId,
+                  newVersion: 1,
+                  entity: doc,
+                },
+              ],
+            }),
+          );
+        }
       }
       if (url.endsWith("/api/v1/attachments") && method === "POST") {
+        const form = init?.body as FormData;
+        const attId = readFormField(form, "id");
+        const sha256 = readFormField(form, "sha256");
+        const docId = readFormField(form, "documentId");
+        uploadedAttachments.push({ id: attId, sha256, documentId: docId });
         return Promise.resolve(
           jsonResponse(
             {
               attachment: {
-                id: "att_pure_snap_1",
+                id: attId,
                 workspaceId: "ws_1",
-                documentId: "doc_pure_snap",
+                documentId: docId,
                 mimeType: "text/html; charset=utf-8",
                 byteSize: 64,
-                sha256: "abc",
+                sha256,
                 storageKey: "snap",
                 filename: "snapshot.html",
                 createdAt: "2026-12-01T00:00:00.000Z",
               },
-              downloadUrl: "/api/v1/attachments/att_pure_snap_1/download",
+              downloadUrl: `/api/v1/attachments/${attId}/download`,
             },
             201,
           ),
-        );
-      }
-      if (url.endsWith("/api/v1/documents/doc_pure_snap") && method === "PATCH") {
-        return Promise.resolve(
-          jsonResponse({
-            document: makeDocumentRecord({ id: "doc_pure_snap", version: 2 }),
-          }),
         );
       }
       return Promise.reject(new Error(`Unexpected API call: ${method} ${url}`));
@@ -366,7 +469,7 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
       changeSummary: "Updated web clip metadata from extension",
     });
 
-    // 3. pure HTML snapshot upload (mirrorImages=false, saveHtmlSnapshot=true, no imageUrls)
+    // 3. pure HTML snapshot upload (document-first via sync/push with deterministic doc_ & att_ + sha256)
     calls.length = 0;
     const pureSnap = await syncClipPage(client, {
       extracted: sample,
@@ -375,17 +478,19 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
       mirrorImages: false,
       saveHtmlSnapshot: true,
     });
-    expect(pureSnap.snapshotAttachmentId).toBe(asAttachmentId("att_pure_snap_1"));
+    expect(isClientDeterministicId(ID_PREFIXES.document, pureSnap.document.id)).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.attachment, pureSnap.snapshotAttachmentId)).toBe(true);
     expect(pureSnap.mirroredImages).toBe(0);
     expect(calls.map((c) => `${c.method} ${new URL(c.url).pathname}`)).toEqual([
-      "POST /api/v1/documents",
+      "POST /api/v1/sync/push",
       "POST /api/v1/attachments",
-      "PATCH /api/v1/documents/doc_pure_snap",
     ]);
-    expect((calls[2]?.body as { sourceMeta?: Record<string, unknown> })?.sourceMeta).toMatchObject({
-      snapshotAttachmentId: "att_pure_snap_1",
-      mirroredImages: 0,
+    expect(pushedCreateRefs).toEqual([pureSnap.snapshotAttachmentId!]);
+    expect(uploadedAttachments[0]).toMatchObject({
+      id: pureSnap.snapshotAttachmentId,
+      documentId: pureSnap.document.id,
     });
+    expect(uploadedAttachments[0]?.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
   test("L4-01: buildSessionImageRefererRules & withTemporaryImageRefererRules inject and clean up dynamic Referer rules for non-builtin domains", async () => {

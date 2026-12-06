@@ -8,8 +8,49 @@ import {
   buildDailyAppendMarkdown,
 } from "./offline-queue-format.ts";
 import { dispatchClipToAde, syncHighlightToInkade } from "./sync.ts";
+import type { ClipperQueuedSyncMeta } from "./sync-protocol.ts";
 
 export type ClipperOfflineActionKind = ClipperOfflineQueueItem["kind"];
+
+const SYNC_META_PAYLOAD_FIELD = "__inkadeSync" as const;
+
+type PayloadWithSyncMeta<P> = P & {
+  readonly __inkadeSync?: ClipperQueuedSyncMeta | undefined;
+};
+
+export function readSyncMetaFromPayload(payload: unknown): ClipperQueuedSyncMeta | undefined {
+  if (!payload || typeof payload !== "object") return undefined;
+  const candidate = (payload as PayloadWithSyncMeta<Record<string, unknown>>).__inkadeSync;
+  if (!candidate || typeof candidate !== "object") return undefined;
+  if (
+    typeof candidate.clientId !== "string" ||
+    typeof candidate.mutationId !== "string" ||
+    typeof candidate.entityId !== "string" ||
+    typeof candidate.partitionKey !== "string"
+  ) {
+    return undefined;
+  }
+  return candidate;
+}
+
+export function stripSyncMetaFromPayload<P extends object>(payload: P): P {
+  if (!(SYNC_META_PAYLOAD_FIELD in payload)) {
+    return payload;
+  }
+  const rest = { ...payload } as Record<string, unknown>;
+  delete rest[SYNC_META_PAYLOAD_FIELD];
+  return rest as P;
+}
+
+export function attachSyncMetaToPayload<P extends object>(
+  payload: P,
+  syncMeta: ClipperQueuedSyncMeta,
+): P {
+  return {
+    ...stripSyncMetaFromPayload(payload),
+    [SYNC_META_PAYLOAD_FIELD]: syncMeta,
+  };
+}
 
 export interface OfflineActionStrategy<K extends ClipperOfflineActionKind> {
   readonly execute: (
@@ -27,7 +68,27 @@ export const OFFLINE_ACTION_REGISTRY: {
 } = {
   "clip-page": {
     execute: async (client, item) => {
-      await syncClipPage(client, item.payload);
+      const syncMeta = readSyncMetaFromPayload(item.payload);
+      const cleanPayload = stripSyncMetaFromPayload(item.payload);
+      await syncClipPage(client, {
+        ...cleanPayload,
+        ...(syncMeta
+          ? {
+              entityId: syncMeta.documentId ?? (cleanPayload.existingDocumentId ? undefined : undefined),
+              mutationId: syncMeta.mutationId,
+              clientId: syncMeta.clientId,
+              clientSeq: syncMeta.clientSeq,
+              ...(syncMeta.baseVersion !== undefined ? { baseVersion: syncMeta.baseVersion } : {}),
+              ...(syncMeta.snapshotAttachmentId
+                ? { snapshotAttachmentId: syncMeta.snapshotAttachmentId }
+                : {}),
+              ...(syncMeta.nodeId ? { dailyNodeId: syncMeta.nodeId } : {}),
+              ...(syncMeta.dailyNodeMutationId
+                ? { dailyMutationId: syncMeta.dailyNodeMutationId }
+                : {}),
+            }
+          : {}),
+      });
     },
     formatMarkdown: (item) =>
       assembleOfflineQueueMarkdown({
@@ -45,7 +106,20 @@ export const OFFLINE_ACTION_REGISTRY: {
   },
   "save-highlight": {
     execute: async (client, item) => {
-      await syncHighlightToInkade(client, item.payload);
+      const syncMeta = readSyncMetaFromPayload(item.payload);
+      const cleanPayload = stripSyncMetaFromPayload(item.payload);
+      await syncHighlightToInkade(client, {
+        ...cleanPayload,
+        ...(syncMeta
+          ? {
+              documentId: syncMeta.documentId,
+              highlightId: syncMeta.entityId as never,
+              mutationId: syncMeta.mutationId,
+              clientId: syncMeta.clientId,
+              clientSeq: syncMeta.clientSeq,
+            }
+          : {}),
+      });
     },
     formatMarkdown: (item) =>
       assembleOfflineQueueMarkdown({
@@ -61,11 +135,20 @@ export const OFFLINE_ACTION_REGISTRY: {
   },
   "append-daily": {
     execute: async (client, item) => {
+      const syncMeta = readSyncMetaFromPayload(item.payload);
       await appendClipToDaily(client, {
         title: item.payload.title,
         url: item.payload.url,
         customMarkdown: item.payload.customMarkdown,
-        date: item.payload.date,
+        date: item.payload.date ?? syncMeta?.dailyDate,
+        ...(syncMeta
+          ? {
+              nodeId: syncMeta.nodeId,
+              mutationId: syncMeta.mutationId,
+              clientId: syncMeta.clientId,
+              clientSeq: syncMeta.clientSeq,
+            }
+          : {}),
       });
     },
     formatMarkdown: (item) =>
@@ -78,7 +161,17 @@ export const OFFLINE_ACTION_REGISTRY: {
   },
   "dispatch-ade": {
     execute: async (client, item) => {
-      await dispatchClipToAde(client, item.payload);
+      const syncMeta = readSyncMetaFromPayload(item.payload);
+      const cleanPayload = stripSyncMetaFromPayload(item.payload);
+      await dispatchClipToAde(client, {
+        ...cleanPayload,
+        ...(syncMeta
+          ? {
+              documentId: syncMeta.documentId,
+              ...(syncMeta.nodeId ? { dailyNodeId: syncMeta.nodeId } : {}),
+            }
+          : {}),
+      });
     },
     formatMarkdown: (item) =>
       assembleOfflineQueueMarkdown({
@@ -97,7 +190,7 @@ export const OFFLINE_ACTION_REGISTRY: {
   },
   "ingest-url": {
     execute: async (client, item) => {
-      const { tags, ...rest } = item.payload;
+      const { tags, ...rest } = stripSyncMetaFromPayload(item.payload);
       await client.clips.ingestUrl({
         ...rest,
         ...(tags ? { tags: [...tags] } : {}),

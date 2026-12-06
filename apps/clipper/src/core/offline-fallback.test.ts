@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { InkadeApiError } from "@inkade/sdk";
+import { asSpaceId, ID_PREFIXES, isClientDeterministicId, type SyncPushRequest } from "@inkade/core";
 import { t } from "@inkade/i18n";
+import { createInkadeClient, InkadeApiError, type FetchLike } from "@inkade/sdk";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
+import { syncClipPage } from "./clip-sync.ts";
 import { withOfflineFallback } from "./offline-fallback.ts";
+import { getOfflineQueueItemSyncMeta } from "./offline-queue.ts";
 
 const INGEST_PAYLOAD = {
   kind: "ingest-url" as const,
@@ -37,7 +41,7 @@ describe("apps/clipper withOfflineFallback", () => {
     expect(await loadOfflineQueueItems()).toHaveLength(0);
   });
 
-  test("a retryable network error enqueues the payload and reports the queued message", async () => {
+  test("a retryable network error enqueues the payload with deterministic sync metadata and reports the queued message", async () => {
     const queued: string[] = [];
     const result = await withOfflineFallback<string>(
       () => Promise.reject(new TypeError("Failed to fetch")),
@@ -57,6 +61,63 @@ describe("apps/clipper withOfflineFallback", () => {
     expect(items[0]?.label).toBe(INGEST_PAYLOAD.label);
     expect(items[0]?.status).toBe("pending");
     expect(items[0]?.lastError?.message).toBe("Failed to fetch");
+
+    const meta = await getOfflineQueueItemSyncMeta(items[0]!);
+    expect(meta.mutationId.startsWith("mut_")).toBe(true);
+    expect(meta.clientId.startsWith("cli_")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.document, meta.entityId)).toBe(true);
+  });
+
+  test("reuses attempted doc_<ulid> & mutationId when online syncClipPage drops mid-flight before fallback enqueue", async () => {
+    const pushedRequests: SyncPushRequest[] = [];
+    const flakyFetch: FetchLike = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/sync/push") && init?.method === "POST") {
+        pushedRequests.push(
+          JSON.parse(typeof init.body === "string" ? init.body : "{}") as SyncPushRequest,
+        );
+        return Promise.reject(new TypeError("Failed to fetch"));
+      }
+      return Promise.reject(new Error(`Unexpected API call: ${url}`));
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+      fetch: flakyFetch,
+    });
+    const sample = makeSampleArticle({ imageUrls: [] });
+    const offlinePayload = {
+      extracted: sample,
+      spaceId: asSpaceId("spc_inbox"),
+      tags: ["resilient"],
+      mode: "client-dom" as const,
+      mirrorImages: false,
+      saveHtmlSnapshot: true,
+    };
+
+    const queued: string[] = [];
+    const outcome = await withOfflineFallback(
+      () => syncClipPage(client, offlinePayload),
+      { kind: "clip-page", label: sample.title, payload: offlinePayload },
+      (message) => {
+        queued.push(message);
+      },
+    );
+
+    expect(outcome).toBeNull();
+    expect(queued).toHaveLength(1);
+    expect(pushedRequests).toHaveLength(1);
+    const attemptedMut = pushedRequests[0]!.mutations[0]!;
+    expect(attemptedMut.op.kind).toBe("document.create");
+
+    const items = await loadOfflineQueueItems();
+    expect(items).toHaveLength(1);
+    const queuedMeta = await getOfflineQueueItemSyncMeta(items[0]!);
+    expect(queuedMeta.mutationId).toBe(attemptedMut.mutationId);
+    expect(queuedMeta.entityId).toBe(attemptedMut.op.entityId);
+    expect(queuedMeta.clientId).toBe(attemptedMut.clientId);
+    expect(queuedMeta.partitionKey).toBe(attemptedMut.partitionKey);
   });
 
   test("a non-retryable error rethrows and enqueues nothing", async () => {

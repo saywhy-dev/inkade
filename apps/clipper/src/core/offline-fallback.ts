@@ -3,9 +3,9 @@ import { enqueueOfflineAction, type EnqueueOfflineActionInput } from "./offline-
 import { isRetryableNetworkError } from "./offline-queue-policy.ts";
 
 /**
- * Runs a network-bound clipper action and parks it in the offline queue when it
- * fails with a retryable network error, so a flaky connection never loses the
- * user's clip/highlight/ADE dispatch.
+ * Runs a network-bound clipper action and parks it in the offline queue with stable
+ * deterministic sync metadata (`mutationId`, `entityId`, `partitionKey`, `clientId`)
+ * when it fails with a retryable network error, reusing any IDs generated during the failed attempt.
  *
  * Resolves with the action result, or `null` once the action is queued.
  * Non-retryable errors and offline-queue write failures rethrow to the caller.
