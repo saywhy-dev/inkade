@@ -1,5 +1,5 @@
 import { homedir } from "node:os";
-import { normalizeHostKind } from "@inkade/core";
+import { ANY_HOST_KIND, normalizeHostKind } from "@inkade/core";
 import { defaultIsPidAlive, type IsPidAliveFn } from "./nudge.ts";
 import { getDefaultHarnessesConfigDir, resolveInkadeConnectionOptions } from "./profiles.ts";
 import { buildHarnessProfileCheck } from "./checks/harness-profile.ts";
@@ -21,7 +21,6 @@ export type {
   DoctorFetchFn,
   SandboxPosture,
 } from "./checks/types.ts";
-export { maskTokenSecret } from "./checks/token-scope.ts";
 export { probeExecutableCandidate } from "./checks/nudge-runtime.ts";
 export { evaluateSandboxPosture, inspectLoopbackProxyBypass } from "./checks/sandbox-posture.ts";
 export type { LoopbackProxyCheckResult } from "./checks/sandbox-posture.ts";
@@ -74,7 +73,9 @@ function resolveDoctorContext(options: RunDoctorOptions): DoctorContext {
     configDir: options.configDir ?? getDefaultHarnessesConfigDir(homeDir),
     isPidAlive: options.isPidAlive ?? defaultIsPidAlive,
     targetHarness:
-      rawHarness && rawHarness.toLowerCase() !== "any" ? normalizeHostKind(rawHarness) : null,
+      rawHarness && rawHarness.toLowerCase() !== ANY_HOST_KIND
+        ? normalizeHostKind(rawHarness)
+        : null,
     platform: options.platform,
     darwinScutilOutput: options.darwinScutilOutput,
   };

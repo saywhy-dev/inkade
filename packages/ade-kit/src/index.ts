@@ -8,7 +8,17 @@ export interface AdeAdapterCapabilities {
   readonly supportsManagedSecrets: boolean;
 }
 
-export * from "./scope-rules.ts";
+export {
+  evaluateProjectScopeRule,
+  matchProjectScopeRule,
+  matchProjectScopeRules,
+  normalizeGitRemote,
+  type MatchedProjectScopeRule,
+  type ProjectScopeRuleCandidate,
+  type RepoContext,
+} from "@inkade/core";
+export * from "./thread-sync-patch.ts";
 export * from "./thread-sync.ts";
+export * from "./steering.ts";
 export * from "./prompts.ts";
 export * from "./dispatch.ts";

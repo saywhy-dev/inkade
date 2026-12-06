@@ -160,13 +160,20 @@ export function resolveEnvFileCredentials(
   return null;
 }
 
+export function resolveCodexBinOverride(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  const override = env.INKADE_CODEX_BIN?.trim();
+  return override || undefined;
+}
+
 function resolveExecutableCandidate(
   profileName: string,
   candidates: readonly (string | readonly string[])[],
   env: Readonly<Record<string, string | undefined>>,
 ): { readonly bin: string; readonly prefixArgs: readonly string[] } {
   if (profileName === "codex") {
-    const override = env.INKADE_CODEX_BIN?.trim() || env.OPEN_ARTIFACT_CODEX_BIN?.trim();
+    const override = resolveCodexBinOverride(env);
     if (override) {
       return { bin: override, prefixArgs: [] };
     }

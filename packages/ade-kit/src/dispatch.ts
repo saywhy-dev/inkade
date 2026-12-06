@@ -1,20 +1,26 @@
-import type {
-  AdeThreadBinding,
-  AdeThreadStatus,
-  ClaimThreadBindingInput,
-  CreateOutlineNodeInput,
-  DocumentId,
-  DocumentKind,
-  DocumentRecord,
-  OutlineNode,
-  OutlineNodeId,
-  ProjectScopeRule,
-  SpaceId,
-  ThreadBindingId,
+import {
+  truncateText,
+  type AdeThreadBinding,
+  type AdeThreadStatus,
+  type ClaimThreadBindingInput,
+  type CreateOutlineNodeInput,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentRecord,
+  type MatchedProjectScopeRule,
+  type OutlineNode,
+  type OutlineNodeId,
+  type ProjectScopeRule,
+  type ProjectScopeRuleCandidate,
+  type SpaceId,
+  type ThreadBindingId,
 } from "@inkade/core";
 import { buildDispatchPrompt, type DispatchReferenceContext } from "./prompts.ts";
-import type { MatchedProjectScopeRule, ProjectScopeRuleCandidate } from "./scope-rules.ts";
-import { truncateAssistantSummary } from "./thread-sync.ts";
+import { truncateAssistantSummary } from "./thread-sync-patch.ts";
+
+const MAX_DERIVED_BINDING_TITLE_CHARS = 80;
+const MAX_ARTICLE_TITLE_CHARS = 300;
+const DEFAULT_REPLY_NODE_MAX_CHARS = 1_500;
 
 export interface AdeKitDocumentStore {
   readonly documents: {
@@ -204,8 +210,8 @@ export async function claimQueuedBindingWithSpawner<
 
   const derivedTitle =
     binding.title.trim() ||
-    hierarchy.node?.contentText.trim().slice(0, 80) ||
-    hierarchy.node?.contentMarkdown.trim().slice(0, 80) ||
+    truncateText(hierarchy.node?.contentText.trim() ?? "", MAX_DERIVED_BINDING_TITLE_CHARS, "") ||
+    truncateText(hierarchy.node?.contentMarkdown.trim() ?? "", MAX_DERIVED_BINDING_TITLE_CHARS, "") ||
     document.title;
 
   const spawned = await spawner({
@@ -257,8 +263,8 @@ export async function appendThreadReplyToOutline(
     throw new Error("Thread reply content is empty.");
   }
 
-  const maxChars = input.maxNodeChars ?? 1_500;
-  const compact = cleaned.length <= maxChars ? cleaned : `${cleaned.slice(0, maxChars - 1).trimEnd()}…`;
+  const maxChars = input.maxNodeChars ?? DEFAULT_REPLY_NODE_MAX_CHARS;
+  const compact = truncateText(cleaned, maxChars);
 
   return store.outlineNodes.create({
     documentId: input.documentId,
@@ -297,7 +303,7 @@ export async function saveThreadReplyAsArticle(
     throw new Error("Thread reply content is empty.");
   }
 
-  const title = input.title.trim().slice(0, 300) || "Thread Research Note";
+  const title = truncateText(input.title.trim(), MAX_ARTICLE_TITLE_CHARS, "") || "Thread Research Note";
   const document = await store.documents.create({
     spaceId: input.spaceId,
     kind: "article",

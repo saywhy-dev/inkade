@@ -1,10 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import {
-  harnessWakeProfileSchema,
   SHIPPED_HARNESS_WAKE_PROFILES,
   type HarnessWakeProfile,
 } from "@inkade/core";
+import { inspectLocalHarnessProfileFile } from "../profiles.ts";
 import type { DoctorCheckResult, DoctorContext } from "./types.ts";
 
 export interface HarnessProfileOutcome {
@@ -30,36 +30,7 @@ export function scanUserHarnessProfilesReadOnly(configDir: string): {
   for (const entry of entries) {
     const fullPath = join(configDir, entry);
     try {
-      if (process.platform !== "win32") {
-        const st = statSync(fullPath);
-        if ((st.mode & 0o077) !== 0) {
-          invalidFiles.push({
-            file: fullPath,
-            error: "Insecure permissions (expected 0600)",
-          });
-          continue;
-        }
-      }
-      const raw = JSON.parse(readFileSync(fullPath, "utf8")) as Record<string, unknown>;
-      if (
-        raw.source === "shipped" ||
-        "remote" in raw ||
-        "remoteUrl" in raw ||
-        "serverOverride" in raw ||
-        "skillsDir" in raw ||
-        "mcp" in raw
-      ) {
-        invalidFiles.push({
-          file: fullPath,
-          error: "Disallowed override keys detected",
-        });
-        continue;
-      }
-      const parsed = harnessWakeProfileSchema.parse({
-        ...raw,
-        source: "user",
-      });
-      userProfiles.push(parsed);
+      userProfiles.push(inspectLocalHarnessProfileFile(fullPath));
     } catch (err) {
       invalidFiles.push({
         file: fullPath,

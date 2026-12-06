@@ -33,6 +33,7 @@ export interface ExecuteHookOptions {
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly cwd?: string | undefined;
   readonly pid?: number | undefined;
+  readonly onNonFatalError?: ((error: unknown) => void) | undefined;
 }
 
 export interface ExecuteHookResult {
@@ -71,7 +72,10 @@ export async function executeHook(options: ExecuteHookOptions): Promise<ExecuteH
         },
         status: "online",
       })
-      .catch(() => {});
+      .catch((hbErr) => {
+        // Heartbeat failure is non-fatal; hook must still poll and surface pending wakes.
+        options.onNonFatalError?.(hbErr);
+      });
   }
 
   const wakes = await options.client.threadBindings.pollWakeEvents({

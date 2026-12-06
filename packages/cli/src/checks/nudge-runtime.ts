@@ -1,7 +1,7 @@
 import { existsSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import type { HarnessWakeProfile } from "@inkade/core";
-import { resolveEnvFileCredentials } from "../nudge.ts";
+import { resolveCodexBinOverride, resolveEnvFileCredentials } from "../nudge.ts";
 import type { DoctorCheckResult, DoctorContext } from "./types.ts";
 
 function isRegularFile(filePath: string): boolean {
@@ -55,7 +55,7 @@ function buildNudgeProbe(profile: HarnessWakeProfile, ctx: DoctorContext): Nudge
   const nudgeSpec = profile.nudge!;
   const candidates: string[] = [];
   if (profile.name === "codex") {
-    const override = ctx.env.INKADE_CODEX_BIN?.trim() || ctx.env.OPEN_ARTIFACT_CODEX_BIN?.trim();
+    const override = resolveCodexBinOverride(ctx.env);
     if (override) candidates.push(override);
   }
   for (const c of nudgeSpec.command) {
@@ -124,10 +124,9 @@ export function buildNudgeRuntimeCheck(
 
   const readyCount = nudgeProbes.filter((p) => p.ready).length;
   const allReady = readyCount === nudgeProbes.length;
-  const targetMissing = ctx.targetHarness !== null && !allReady;
   return {
     id: "nudge_runtime",
-    status: allReady ? "pass" : targetMissing ? "warn" : "warn",
+    status: allReady ? "pass" : "warn",
     summary: allReady
       ? `All ${nudgeProbes.length} nudge runtime(s) ready`
       : `${readyCount}/${nudgeProbes.length} nudge runtime(s) active/found locally`,
