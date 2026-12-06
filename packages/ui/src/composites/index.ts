@@ -45,6 +45,13 @@ export {
   type MonoPreviewBlockProps,
 } from "./MonoPreviewBlock.tsx";
 export {
+  FilterSelect,
+  type FilterSelectProps,
+  OptionalSelect,
+  type OptionalSelectProps,
+  type SelectOption,
+} from "./optional-select.tsx";
+export {
   DangerZone,
   type DangerZoneProps,
   SettingRow,

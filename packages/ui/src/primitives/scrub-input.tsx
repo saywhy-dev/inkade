@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { tryReleasePointerCapture, trySetPointerCapture } from "../lib/pointer-capture.ts";
 import { clamp, cn } from "../lib/utils.ts";
 
 /**
@@ -94,7 +95,7 @@ export function ScrubInput({
         onPointerDown={(e) => {
           if (disabled) return;
           e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
+          trySetPointerCapture(e.currentTarget, e.pointerId);
           dragRef.current = { x: e.clientX, v: value };
           setScrubbing(true);
         }}
@@ -105,11 +106,7 @@ export function ScrubInput({
         }}
         onPointerUp={(e) => {
           if (dragRef.current) {
-            try {
-              e.currentTarget.releasePointerCapture(e.pointerId);
-            } catch {
-              // ignore if capture was already released
-            }
+            tryReleasePointerCapture(e.currentTarget, e.pointerId);
           }
           dragRef.current = null;
           setScrubbing(false);

@@ -7,6 +7,7 @@ import type React from "react";
 import { Badge } from "../control-ui/adapters/inkade-badge.tsx";
 import { Button } from "../control-ui/adapters/inkade-button.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
+import { normalizeTagKey, stripTagPrefix } from "../lib/tag.ts";
 import { cn } from "../lib/utils.ts";
 
 export interface TagSuggestionItem {
@@ -26,10 +27,6 @@ export interface TagChipsInputProps {
   readonly renderTag?: (tag: string, onRemove: () => void) => React.ReactNode;
 }
 
-function cleanTagToken(raw: string): string {
-  return raw.trim().replace(/^#+/, "");
-}
-
 export function TagChipsInput({
   id,
   tags,
@@ -45,6 +42,11 @@ export function TagChipsInput({
   const [focused, setFocused] = useState(false);
   const blurTimerRef = useRef<number | null>(null);
 
+  const normalizedTagSet = useMemo(
+    () => new Set(tags.map((item) => normalizeTagKey(item))),
+    [tags],
+  );
+
   useEffect(() => {
     return () => {
       if (blurTimerRef.current !== null) {
@@ -56,17 +58,18 @@ export function TagChipsInput({
   const commitDraftTokens = (raw: string) => {
     const parts = raw
       .split(/[,，\n]/)
-      .map(cleanTagToken)
+      .map(stripTagPrefix)
       .filter(Boolean);
     if (parts.length === 0) {
       setDraft("");
       return;
     }
-    const existingLower = new Set(tags.map((item) => item.toLowerCase()));
+    const seen = new Set(normalizedTagSet);
     const additions: string[] = [];
     for (const part of parts) {
-      if (!existingLower.has(part.toLowerCase())) {
-        existingLower.add(part.toLowerCase());
+      const key = normalizeTagKey(part);
+      if (!seen.has(key)) {
+        seen.add(key);
         additions.push(part);
       }
     }
@@ -77,9 +80,9 @@ export function TagChipsInput({
   };
 
   const addSingleTag = (tag: string) => {
-    const clean = cleanTagToken(tag);
+    const clean = stripTagPrefix(tag);
     if (!clean) return;
-    if (tags.some((existing) => existing.toLowerCase() === clean.toLowerCase())) return;
+    if (normalizedTagSet.has(normalizeTagKey(clean))) return;
     onChange([...tags, clean]);
     setDraft("");
   };
@@ -89,13 +92,12 @@ export function TagChipsInput({
   };
 
   const visibleSuggestions = useMemo(() => {
-    const existingLower = new Set(tags.map((item) => item.toLowerCase()));
-    const q = cleanTagToken(draft).toLowerCase();
+    const q = normalizeTagKey(draft);
     return suggestions
-      .filter((item) => !existingLower.has(item.tag.toLowerCase()))
-      .filter((item) => !q || item.tag.toLowerCase().includes(q))
+      .filter((item) => !normalizedTagSet.has(normalizeTagKey(item.tag)))
+      .filter((item) => !q || normalizeTagKey(item.tag).includes(q))
       .slice(0, 6);
-  }, [tags, suggestions, draft]);
+  }, [normalizedTagSet, suggestions, draft]);
 
   const defaultRenderTag = (tag: string, onRemove: () => void): React.ReactNode => (
     <span

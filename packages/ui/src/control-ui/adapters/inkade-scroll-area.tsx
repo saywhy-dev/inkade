@@ -7,26 +7,6 @@ import {
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 
-export type OpticalFadeTone = "background" | "sidebar" | "card" | "popover";
-
-const OPTICAL_FADE_RANGE_PX = 24;
-
-/** Kept for API stability; Control UI's edge blur replaces the custom fade overlays. */
-export function computeOpticalFadeOpacities(metrics: {
-  readonly scrollTop: number;
-  readonly scrollHeight: number;
-  readonly clientHeight: number;
-}): { readonly top: number; readonly bottom: number } {
-  const maxScroll = Math.max(0, metrics.scrollHeight - metrics.clientHeight);
-  if (maxScroll <= 1) {
-    return { top: 0, bottom: 0 };
-  }
-  const top = Math.min(1, Math.max(0, metrics.scrollTop / OPTICAL_FADE_RANGE_PX));
-  const bottomRemaining = maxScroll - metrics.scrollTop;
-  const bottom = Math.min(1, Math.max(0, bottomRemaining / OPTICAL_FADE_RANGE_PX));
-  return { top, bottom };
-}
-
 const SCROLL_AREA_VIEWPORT_SELECTOR =
   '[data-control-ui="scroll-area"][data-slot="viewport"]';
 

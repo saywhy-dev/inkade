@@ -33,6 +33,7 @@
 @import "@ctrl-ui/react/styles/recipes/tabs.css";
 @import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
 @import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
+@import "./control-ui-base.css";
 
 /* Scan only the Control UI modules the clipper can reach. */
 @source "../../node_modules/@ctrl-ui/react/dist/ui/button.js";
@@ -57,13 +58,8 @@
 @source "../../node_modules/@ctrl-ui/react/dist/ui/tabs.js";
 @source "../../node_modules/@ctrl-ui/react/dist/ui/textarea.js";
 
-/* Reclaim the Inkade font stack and fill CU's missing base variables. */
+/* Clipper omits tokens.css, so its standalone stylesheet owns its --z-* stack. */
 :root {
-  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --font-body: var(--font-sans);
-  --font-display: var(--font-sans);
-  --canvas: var(--background);
   --z-raised: 10;
   --z-sticky: 20;
   --z-rail: 25;
@@ -75,8 +71,6 @@
   --z-popup: 80;
   --z-toast: 90;
   --z-tooltip: 95;
-  --scale-neutral-seed: var(--muted-foreground);
-  --scale-primary-seed: var(--primary);
 }
 
 :where([data-skin]) {
@@ -84,44 +78,8 @@
   --inkade-divider-strong: var(--border);
 }
 
+/* Inkade semantic bridge tokens (kept in entrypoint so check:css-tokens verifies without @import resolution). */
 [data-skin="inkade"] {
-  --radius: 3px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
-  --radius-xl: 14px;
-  --radius-2xl: 16px;
-  --radius-control: 6px;
-  --radius-field: 6px;
-  --radius-panel: 10px;
-  --radius-scene: 12px;
-  --radius-popup-item: 4px;
-  --radius-popup-item-fit: 4px;
-  --radius-composer: 12px;
-  --control-h: 2rem;
-  --control-h-xs: 1.5rem;
-  --control-h-sm: 1.75rem;
-  --control-h-md: 2rem;
-  --control-h-lg: 2.25rem;
-  --shadow-size: 1;
-  --scroll-fade-size: 1rem;
-  --background: var(--inkade-surface-background);
-  --foreground: var(--inkade-surface-foreground);
-  --muted-foreground: var(--inkade-surface-muted-foreground);
-  --card: var(--inkade-surface-card);
-  --card-foreground: var(--foreground);
-  --popover: var(--inkade-surface-popover);
-  --popover-foreground: var(--foreground);
-  --sidebar: var(--inkade-surface-sidebar);
-  --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
-  --sidebar-border: var(--inkade-surface-sidebar-border);
-  --border: var(--inkade-surface-border);
-  --input: var(--inkade-surface-input);
-  --control-rim: var(--inkade-surface-input);
-  --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
-  --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
-  --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
-  --canvas: var(--background);
   --corner-shape: superellipse(1.5);
   --destructive-foreground: #ffffff;
   --destructive-text: var(--color-red-700);
@@ -135,9 +93,6 @@
 
 .dark [data-skin="inkade"],
 [data-skin="inkade"].dark {
-  --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
-  --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
-  --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
   --destructive-foreground: #ffffff;
   --destructive-text: var(--color-red-400);
   --info-foreground: #ffffff;
@@ -146,103 +101,4 @@
   --success-text: var(--color-emerald-400);
   --warning-foreground: #ffffff;
   --warning-text: var(--color-amber-400);
-}
-
-.dark [data-skin="inkade"] [data-control-family="tabs"][data-slot="root"],
-[data-skin="inkade"].dark [data-control-family="tabs"][data-slot="root"] {
-  --cui-tabs-indicator-background: var(--popover);
-}
-
-[data-skin="inkade"],
-.dark [data-skin="inkade"],
-[data-skin="inkade"].dark {
-  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --primary: var(--inkade-accent-primary);
-  --primary-foreground: var(--inkade-accent-primary-foreground);
-  --primary-text: var(--inkade-accent-primary);
-  --ring: var(--inkade-accent-ring);
-  --scale-primary-seed: var(--inkade-accent-primary);
-}
-
-[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] {
-  min-block-size: 0;
-  padding: 0;
-  gap: 0.75rem;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  align-items: stretch;
-  --cui-tabs-list-background: transparent;
-  --cui-tabs-list-shadow: none;
-  --cui-tabs-list-padding: 0px;
-  --cui-tabs-list-radius: 0px;
-}
-
-[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"] {
-  block-size: auto;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--muted-foreground);
-}
-
-[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:hover:not([data-disabled]),
-[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="tab"]:is([aria-selected="true"], [data-active]) {
-  background: transparent;
-  box-shadow: none;
-  color: var(--foreground);
-}
-
-[data-skin] [data-control-family="tabs"][data-slot="list"][data-inkade-tabs-variant="underline"] [data-control-family="tabs"][data-slot="indicator"] {
-  top: auto;
-  bottom: 0;
-  block-size: 2px;
-  border-radius: 9999px;
-  transform: translateX(var(--active-tab-left));
-  background-color: var(--foreground);
-  background-image: none;
-  box-shadow: none;
-}
-
-@layer components {
-  /* Unified Inkade button icon scale (xs: 13px, sm: 14px, md: 16px, lg: 18px). */
-  :where([data-control-family="button"][data-control="true"][data-size="xs"]) {
-    --cui-button-icon: 0.8125rem;
-  }
-  :where([data-control-family="button"][data-control="true"][data-size="sm"]) {
-    --cui-button-icon: 0.875rem;
-  }
-  :where([data-control-family="button"][data-control="true"][data-size="md"]) {
-    --cui-button-icon: 1rem;
-  }
-  :where([data-control-family="button"][data-control="true"][data-size="lg"]) {
-    --cui-button-icon: 1.125rem;
-  }
-  :where([data-control-family="button"][data-control="true"][data-loading]) {
-    --disabled-opacity: 0.85;
-  }
-}
-
-/* Restore Dialog/Drawer vertical gap when a <form> wraps Panel + Footer. */
-[data-control-family="popup"]:is([data-popup-kind="dialog"], [data-popup-kind="alert-dialog"])[data-slot="content"] > form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1 1 auto;
-  gap: calc(var(--spacing) * 4);
-}
-
-[data-control-family="popup"][data-popup-kind="drawer"][data-slot="content"] > form {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  flex: 1 1 auto;
-  gap: calc(var(--spacing) * 3);
-}
-
-/* Release backdrop pointer interception immediately on closing transitions. */
-[data-control-family="popup"][data-popup-part="backdrop"]:is([data-ending-style], [data-closed]),
-[data-control-family="popup"][data-slot="backdrop"]:is([data-ending-style], [data-closed]) {
-  pointer-events: none;
 }

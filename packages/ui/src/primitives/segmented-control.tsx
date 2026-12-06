@@ -3,6 +3,7 @@
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import * as React from "react";
+import { getCssSize, getTransformScale, isSameRect, type RectLike } from "../lib/dom-measure.ts";
 import { cn } from "../lib/utils.ts";
 
 export type SegmentedControlSize = "default" | "lg" | "sm";
@@ -125,45 +126,12 @@ const observedAttributes: string[] = [
 
 const MAX_LAYOUT_ROUNDING_ERROR = 2;
 
-interface ActiveItemRect {
-  height: number;
-  left: number;
-  top: number;
-  width: number;
-}
-
-function isSameRect(
-  a: ActiveItemRect | null,
-  b: ActiveItemRect | null,
-): boolean {
-  return (
-    a?.left === b?.left &&
-    a?.top === b?.top &&
-    a?.width === b?.width &&
-    a?.height === b?.height
-  );
-}
-
-function getCssSize(element: HTMLElement): { height: number; width: number } {
-  const style = getComputedStyle(element);
-  const width = Number.parseFloat(style.width) || 0;
-  const height = Number.parseFloat(style.height) || 0;
-  if (
-    Math.round(width) !== element.offsetWidth ||
-    Math.round(height) !== element.offsetHeight
-  ) {
-    return { height: element.offsetHeight, width: element.offsetWidth };
-  }
-  return { height, width };
-}
-
-function measureItem(item: HTMLElement, root: HTMLElement): ActiveItemRect {
+function measureItem(item: HTMLElement, root: HTMLElement): RectLike {
   const { width, height } = getCssSize(item);
   const rootSize = getCssSize(root);
   const itemRect = item.getBoundingClientRect();
   const rootRect = root.getBoundingClientRect();
-  const scaleX = rootSize.width > 0 ? rootRect.width / rootSize.width : 1;
-  const scaleY = rootSize.height > 0 ? rootRect.height / rootSize.height : 1;
+  const { scaleX, scaleY } = getTransformScale(root, rootSize, rootRect);
 
   const rectLeft =
     (itemRect.left - rootRect.left) / scaleX -
@@ -186,7 +154,7 @@ function measureItem(item: HTMLElement, root: HTMLElement): ActiveItemRect {
 
 function SegmentedControlIndicator(): React.ReactElement {
   const ref = React.useRef<HTMLSpanElement>(null);
-  const [rect, setRect] = React.useState<ActiveItemRect | null>(null);
+  const [rect, setRect] = React.useState<RectLike | null>(null);
 
   React.useLayoutEffect(() => {
     const root = ref.current?.parentElement;

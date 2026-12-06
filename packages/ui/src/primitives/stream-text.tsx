@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { cn, prefersReducedMotion } from "../lib/utils.ts";
+import { useReducedMotion } from "../lib/use-reduced-motion.ts";
+import { cn } from "../lib/utils.ts";
 
 /**
  * Splits text into the crisp settled prefix and the trailing characters for soft-blur progressive reveal.
@@ -54,7 +55,7 @@ export function StreamText({
   className,
 }: StreamTextProps): React.ReactElement {
   const controlledMode = streaming !== undefined;
-  const reduced = prefersReducedMotion();
+  const reduced = useReducedMotion();
   const shouldAnimateLocally = !controlledMode && animate && !reduced;
 
   const [shownCount, setShownCount] = React.useState<number>(() =>

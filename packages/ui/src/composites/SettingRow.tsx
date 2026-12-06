@@ -99,51 +99,16 @@ export function SettingRow({
   className,
 }: SettingRowProps): React.ReactElement {
   const rowId = settingId ? `setting-${settingId}` : undefined;
-  const highlightClasses = cn(
-    "transition-colors duration-[var(--duration-fast)]",
-    highlighted && "bg-primary/[0.05] ring-1 ring-inset ring-primary/40",
-  );
-
-  if (layout === "vertical") {
-    return (
-      <Item
-        className={cn(
-          "flex-col flex-nowrap items-stretch gap-3.5 rounded-none border-0 bg-transparent px-4 py-4 shadow-none hover:bg-transparent sm:px-5",
-          highlightClasses,
-          className,
-        )}
-        data-highlighted={highlighted ? "true" : undefined}
-        data-setting-id={settingId}
-        id={rowId}
-        variant="default"
-      >
-        <ItemContent className="w-full gap-0">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0 space-y-0.5">
-              <div className="flex flex-wrap items-center gap-2">
-                <ItemTitle className="text-sm font-medium text-foreground">
-                  {title}
-                </ItemTitle>
-                {badge}
-              </div>
-              {description ? (
-                <ItemDescription className="text-xs text-muted-foreground">
-                  {description}
-                </ItemDescription>
-              ) : null}
-            </div>
-          </div>
-        </ItemContent>
-        {children}
-      </Item>
-    );
-  }
+  const isVertical = layout === "vertical";
 
   return (
     <Item
       className={cn(
-        "flex-col flex-nowrap items-stretch gap-3 rounded-none border-0 bg-transparent px-4 py-3.5 shadow-none hover:bg-transparent sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-5",
-        highlightClasses,
+        "flex-col flex-nowrap items-stretch rounded-none border-0 bg-transparent px-4 shadow-none transition-colors duration-[var(--duration-fast)] hover:bg-transparent sm:px-5",
+        isVertical
+          ? "gap-3.5 py-4"
+          : "gap-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-6",
+        highlighted && "bg-primary/[0.05] ring-1 ring-inset ring-primary/40",
         className,
       )}
       data-highlighted={highlighted ? "true" : undefined}
@@ -151,19 +116,30 @@ export function SettingRow({
       id={rowId}
       variant="default"
     >
-      <ItemContent className="w-full min-w-0 flex-1 gap-0 sm:w-auto">
+      <ItemContent
+        className={cn("w-full gap-0", !isVertical && "min-w-0 flex-1 sm:w-auto")}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <ItemTitle className="text-sm font-medium text-foreground">{title}</ItemTitle>
           {badge}
         </div>
         {description ? (
-          <ItemDescription className="text-xs leading-relaxed text-muted-foreground">
+          <ItemDescription
+            className={cn(
+              "text-xs text-muted-foreground",
+              !isVertical && "leading-relaxed",
+            )}
+          >
             {description}
           </ItemDescription>
         ) : null}
       </ItemContent>
-      {children ? (
-        <ItemActions className="flex shrink-0 items-center gap-2 self-start sm:self-auto">{children}</ItemActions>
+      {isVertical ? (
+        children
+      ) : children ? (
+        <ItemActions className="flex shrink-0 items-center gap-2 self-start sm:self-auto">
+          {children}
+        </ItemActions>
       ) : null}
     </Item>
   );

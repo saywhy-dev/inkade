@@ -75,14 +75,23 @@ describe("Control UI skin contract", () => {
   });
 });
 
+function readResolvedStylesheet(file: string): string {
+  const css = readFileSync(join(controlUiDir, file), "utf8");
+  return css.replace(/@import\s+["'](\.\/[^"']+)["']\s*;/g, (_, rel: string) =>
+    readFileSync(join(controlUiDir, rel), "utf8"),
+  );
+}
+
 describe("Control UI closed stylesheets", () => {
   for (const file of ["control-ui.css", "control-ui-clipper.css"]) {
     it(`${file} imports no full bundle and carries the Inkade token bridge`, () => {
-      const css = readFileSync(join(controlUiDir, file), "utf8");
+      const rawCss = readFileSync(join(controlUiDir, file), "utf8");
+      const css = readResolvedStylesheet(file);
       // Split so the Wave 1 static gate (which forbids the literal) stays at 0 hits.
       expect(css).not.toContain(["styles", "index.css"].join("/"));
-      expect(css.indexOf('"@ctrl-ui/react/styles/theme.css"')).toBe(
-        css.indexOf('"@ctrl-ui/react/styles/'),
+      expect(rawCss).toContain('@import "./control-ui-base.css"');
+      expect(rawCss.indexOf('"@ctrl-ui/react/styles/theme.css"')).toBe(
+        rawCss.indexOf('"@ctrl-ui/react/styles/'),
       );
       const skinBlock = css.slice(css.indexOf('[data-skin="inkade"] {'));
       expect(skinBlock).toContain("--radius: 3px");
@@ -127,8 +136,8 @@ describe("Control UI closed stylesheets", () => {
   }
 
   it("keeps the 6 expressive/retro skins out of control-ui-clipper.css", () => {
-    const webCss = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
-    const clipperCss = readFileSync(join(controlUiDir, "control-ui-clipper.css"), "utf8");
+    const webCss = readResolvedStylesheet("control-ui.css");
+    const clipperCss = readResolvedStylesheet("control-ui-clipper.css");
     for (const skin of ["sketch", "cuicui", "mastra", "rig", "xp", "windows-98"]) {
       expect(webCss).toContain(`../vendor/skins/${skin}/theme.css`);
       expect(clipperCss).not.toContain(`vendor/skins/${skin}`);

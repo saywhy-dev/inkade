@@ -1,4 +1,3 @@
-import { ServerSquareIcon } from "@solar-icons/react/linear/server-square";
 import type React from "react";
 import { forwardRef, useId } from "react";
 
@@ -410,60 +409,3 @@ export const McpLogo = forwardRef<SVGSVGElement, BrandIconProps>(
     );
   },
 );
-
-export interface HostBrandIconProps {
-  readonly kind: string | null | undefined;
-  readonly variant?: "color" | "mono" | undefined;
-  readonly className?: string | undefined;
-}
-
-const HOST_BRAND_KEY_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
-
-function normalizeBrandKey(raw: string | null | undefined): string {
-  const trimmed = (raw ?? "").trim().toLowerCase();
-  return HOST_BRAND_KEY_PATTERN.test(trimmed) ? trimmed : "any";
-}
-
-/**
- * Renders the canonical host/AI platform logo for any ConnectHostKind or AdeKind identifier.
- */
-export function HostBrandIcon({
-  kind,
-  variant = "color",
-  className = "size-3.5 shrink-0",
-}: HostBrandIconProps): React.ReactElement {
-  const normalized = normalizeBrandKey(kind);
-
-  switch (normalized) {
-    case "claude_code":
-    case "claude-code":
-    case "claude":
-      return <ClaudeCodeLogo className={className} variant={variant} />;
-    case "cursor":
-      return <CursorLogo className={className} />;
-    case "codex":
-    case "openai":
-      return <CodexLogo className={className} variant={variant} />;
-    case "antigravity":
-      return <AntigravityLogo className={className} variant={variant} />;
-    case "copilot":
-    case "github-copilot":
-    case "github_copilot":
-    case "githubcopilot":
-      return <CopilotLogo className={className} />;
-    case "opencode":
-      return <OpenCodeLogo className={className} />;
-    case "pi":
-      return <PiLogo className={className} />;
-    case "gemini":
-      return <GeminiLogo className={className} variant={variant} />;
-    case "mcp":
-    case "http_url":
-      return <McpLogo className={className} />;
-    case "bb_paseo":
-    case "bb":
-    case "paseo":
-    default:
-      return <ServerSquareIcon className={className} />;
-  }
-}

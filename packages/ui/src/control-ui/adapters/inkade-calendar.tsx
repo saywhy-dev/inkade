@@ -75,6 +75,86 @@ const TRIGGER_SIZE_CLASSES: Readonly<Record<"xs" | "sm" | "default", string>> = 
   default: "h-9 px-3 text-sm gap-2",
 };
 
+interface PickerTriggerButtonProps {
+  readonly icon: React.ReactNode;
+  readonly value: string;
+  readonly placeholder: string;
+  readonly ariaLabel: string;
+  readonly clearLabel: string;
+  readonly size: "xs" | "sm" | "default";
+  readonly disabled: boolean;
+  readonly clearable: boolean;
+  readonly onClear: () => void;
+  readonly dataSlot: string;
+  readonly testId?: string | undefined;
+  readonly className?: string | undefined;
+  readonly triggerClassName?: string | undefined;
+}
+
+function PickerTriggerButton({
+  icon,
+  value,
+  placeholder,
+  ariaLabel,
+  clearLabel,
+  size,
+  disabled,
+  clearable,
+  onClear,
+  dataSlot,
+  testId,
+  className,
+  triggerClassName,
+}: PickerTriggerButtonProps): React.ReactElement {
+  const showClear = clearable && Boolean(value) && !disabled;
+  return (
+    <div className={cn("relative inline-flex min-w-0 items-center", className)}>
+      <PopoverTrigger
+        render={
+          <button
+            aria-label={ariaLabel}
+            className={cn(
+              "inline-flex w-full min-w-0 cursor-pointer items-center justify-between rounded-[var(--radius-control)] border border-input bg-background text-left font-normal text-foreground transition-colors hover:border-foreground/25 focus-visible:border-[var(--border-focus)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-focus)]/30 disabled:pointer-events-none disabled:opacity-50",
+              TRIGGER_SIZE_CLASSES[size],
+              showClear && "pr-7",
+              triggerClassName,
+            )}
+            data-slot={dataSlot}
+            data-testid={testId}
+            disabled={disabled}
+            type="button"
+          />
+        }
+      >
+        <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
+          {icon}
+          <span
+            className={cn(
+              "truncate",
+              value ? "font-mono tabular-nums text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {value || placeholder}
+          </span>
+        </span>
+      </PopoverTrigger>
+      {showClear ? (
+        <button
+          aria-label={clearLabel}
+          className="absolute right-1.5 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          onClick={(e) => {
+            e.stopPropagation();
+            onClear();
+          }}
+          type="button"
+        >
+          <CloseIcon className="size-3" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Skin-aware Control UI DatePicker backed by `@ctrl-ui/react/ui/calendar` (`react-day-picker`).
  * Replaces browser-native `<input type="date">` popups everywhere in Inkade Web.
@@ -119,46 +199,20 @@ export function DatePicker({
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
-      <div className={cn("relative inline-flex min-w-0 items-center", className)}>
-        <PopoverTrigger
-          render={
-            <button
-              aria-label={ariaLabel ?? resolvedPlaceholder}
-              className={cn(
-                "inline-flex w-full min-w-0 cursor-pointer items-center justify-between rounded-[var(--radius-control)] border border-input bg-background text-left font-normal text-foreground transition-colors hover:border-foreground/25 focus-visible:border-[var(--border-focus)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-focus)]/30 disabled:pointer-events-none disabled:opacity-50",
-                TRIGGER_SIZE_CLASSES[size],
-                clearable && value && !disabled && "pr-7",
-              )}
-              data-slot="inkade-date-picker-trigger"
-              data-testid={testId}
-              disabled={disabled}
-              type="button"
-            />
-          }
-        >
-          <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-            <CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            {value ? (
-              <span className="truncate font-mono tabular-nums text-foreground">{value}</span>
-            ) : (
-              <span className="truncate text-muted-foreground">{resolvedPlaceholder}</span>
-            )}
-          </span>
-        </PopoverTrigger>
-        {clearable && value && !disabled ? (
-          <button
-            aria-label={t("common.clear")}
-            className="absolute right-1.5 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onClick={(e) => {
-              e.stopPropagation();
-              onChange("");
-            }}
-            type="button"
-          >
-            <CloseIcon className="size-3" />
-          </button>
-        ) : null}
-      </div>
+      <PickerTriggerButton
+        ariaLabel={ariaLabel ?? resolvedPlaceholder}
+        className={className}
+        clearLabel={t("common.clear")}
+        clearable={clearable}
+        dataSlot="inkade-date-picker-trigger"
+        disabled={disabled}
+        icon={<CalendarIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+        onClear={() => onChange("")}
+        placeholder={resolvedPlaceholder}
+        size={size}
+        testId={testId}
+        value={value}
+      />
 
       <PopoverPopup align={align} className="w-auto" sideOffset={6} viewportClassName="p-3">
         <div className="flex flex-col gap-2.5" data-slot="inkade-date-picker-popup">
@@ -288,44 +342,21 @@ export function TimePicker({
 
   return (
     <Popover onOpenChange={setOpen} open={open}>
-      <div className={cn("relative inline-flex min-w-0 items-center", className)}>
-        <PopoverTrigger
-          render={
-            <button
-              aria-label={ariaLabel ?? t("common.pickTime")}
-              className={cn(
-                "inline-flex w-full min-w-0 cursor-pointer items-center justify-between rounded-[var(--radius-control)] border border-input bg-background text-left font-mono tabular-nums text-foreground transition-colors hover:border-foreground/25 focus-visible:border-[var(--border-focus)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-focus)]/30 disabled:pointer-events-none disabled:opacity-50",
-                TRIGGER_SIZE_CLASSES[size],
-                clearable && value && !disabled && "pr-7",
-              )}
-              data-slot="inkade-time-picker-trigger"
-              data-testid={testId}
-              disabled={disabled}
-              type="button"
-            />
-          }
-        >
-          <span className="inline-flex min-w-0 items-center gap-1.5 truncate">
-            <ClockCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />
-            <span className={cn("truncate", !value && "text-muted-foreground")}>
-              {value || placeholder}
-            </span>
-          </span>
-        </PopoverTrigger>
-        {clearable && value && !disabled ? (
-          <button
-            aria-label={t("common.clear")}
-            className="absolute right-1.5 inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            onClick={(e) => {
-              e.stopPropagation();
-              onChange("");
-            }}
-            type="button"
-          >
-            <CloseIcon className="size-3" />
-          </button>
-        ) : null}
-      </div>
+      <PickerTriggerButton
+        ariaLabel={ariaLabel ?? t("common.pickTime")}
+        className={className}
+        clearLabel={t("common.clear")}
+        clearable={clearable}
+        dataSlot="inkade-time-picker-trigger"
+        disabled={disabled}
+        icon={<ClockCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+        onClear={() => onChange("")}
+        placeholder={placeholder}
+        size={size}
+        testId={testId}
+        triggerClassName="font-mono tabular-nums"
+        value={value}
+      />
 
       <PopoverPopup align={align} className="w-60" sideOffset={6} viewportClassName="p-2.5">
         <div className="flex flex-col gap-2" data-slot="inkade-time-picker-popup">
