@@ -13,9 +13,14 @@ export const BUBBLE_MENU_PLUGIN_KEYS = {
 
 export type BubbleMenuMetaAction = "hide" | "show" | "updatePosition";
 
-export function getBubbleMenuPortalTarget(): HTMLElement {
+export function getActiveInkadeSkin(): string {
+  if (typeof document === "undefined") return "inkade";
   const skinEl = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])");
-  const activeSkin = skinEl?.getAttribute("data-skin") ?? "inkade";
+  return skinEl?.getAttribute("data-skin") ?? "inkade";
+}
+
+export function getBubbleMenuPortalTarget(): HTMLElement {
+  const activeSkin = getActiveInkadeSkin();
   let root = document.getElementById("inkade-bubble-portal-root");
   if (!root) {
     root = document.createElement("div");
@@ -27,6 +32,34 @@ export function getBubbleMenuPortalTarget(): HTMLElement {
     root.setAttribute("data-skin", activeSkin);
   }
   return root;
+}
+
+export interface SelectionAnchorWithContext {
+  readonly from: number;
+  readonly to: number;
+  readonly quote: string;
+  readonly prefixContext: string;
+  readonly suffixContext: string;
+}
+
+/**
+ * Extracts the trimmed non-empty selection quote along with 40 chars of surrounding context
+ * for contextual highlight anchor persistence.
+ */
+export function extractSelectionAnchorWithContext(
+  editor: Editor,
+  separator = " ",
+): SelectionAnchorWithContext | null {
+  const { from, to } = editor.state.selection;
+  const quote = editor.state.doc.textBetween(from, to, separator).trim();
+  if (!quote) return null;
+  const prefixContext = editor.state.doc
+    .textBetween(Math.max(0, from - 40), from, " ")
+    .slice(-40);
+  const suffixContext = editor.state.doc
+    .textBetween(to, Math.min(editor.state.doc.content.size, to + 40), " ")
+    .slice(0, 40);
+  return { from, to, quote, prefixContext, suffixContext };
 }
 
 export function isEditorDragging(editor: Editor): boolean {

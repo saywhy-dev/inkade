@@ -15,7 +15,7 @@ import {
   stepSearchMatchTransaction,
   type SearchMatchRange,
   type SearchReplacePluginState,
-} from "../../core/prosemirror-search.ts";
+} from "./prosemirror-search.ts";
 
 export {
   createSearchReplacePlugin,

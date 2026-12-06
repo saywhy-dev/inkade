@@ -1,4 +1,5 @@
 import { mergeAttributes, Node } from "@tiptap/react";
+import { readTokenRecord } from "../../core/extensions/markdown-node-helpers.ts";
 
 const COL_SEPARATOR = "<!-- inkade:col -->";
 
@@ -96,12 +97,12 @@ export const InkadeColumnsExtension = Node.create({
   },
 
   parseMarkdown(token, helpers) {
-    const t = token as {
-      leftTokens?: Parameters<typeof helpers.parseChildren>[0];
-      rightTokens?: Parameters<typeof helpers.parseChildren>[0];
-    };
-    const leftChildren = helpers.parseChildren(t.leftTokens ?? []);
-    const rightChildren = helpers.parseChildren(t.rightTokens ?? []);
+    const t = readTokenRecord(token);
+    type ChildTokensArg = Parameters<typeof helpers.parseChildren>[0];
+    const leftTokens = Array.isArray(t.leftTokens) ? (t.leftTokens as ChildTokensArg) : [];
+    const rightTokens = Array.isArray(t.rightTokens) ? (t.rightTokens as ChildTokensArg) : [];
+    const leftChildren = helpers.parseChildren(leftTokens);
+    const rightChildren = helpers.parseChildren(rightTokens);
     const leftCol = helpers.createNode(
       "inkadeColumn",
       {},

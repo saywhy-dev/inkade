@@ -1,6 +1,6 @@
 "use client";
 
-import { asDocumentId, resolveDocumentDisplayTitle, safeDecodeUriComponent } from "@inkade/core";
+import { asDocumentId, resolveDocumentDisplayTitle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, EditorPopoverSurface, Input } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
@@ -12,9 +12,9 @@ import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
-import { useEditorSurface } from "../context.tsx";
-import { normalizeExternalUrl } from "../markdown-utils.ts";
+import { useCopyFeedback } from "../../core/editor-formatters.ts";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
+import { normalizeExternalUrl, parseInternalDocumentHref } from "../../core/url-utils.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
@@ -38,9 +38,7 @@ export function LinkBubblePopover({
   const [editing, setEditing] = useState(false);
   const [hrefDraft, setHrefDraft] = useState("");
   const [hrefError, setHrefError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [, copyToClipboard] = useCopyToClipboard();
-  const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1400);
+  const { copied, copyText } = useCopyFeedback(1400);
 
   const href = useEditorState({
     editor,
@@ -85,13 +83,7 @@ export function LinkBubblePopover({
     [disabled],
   );
 
-  const internalDocMatch = href
-    ? /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(href)
-    : null;
-  const internalDocIdRaw = internalDocMatch
-    ? safeDecodeUriComponent(internalDocMatch[1] ?? internalDocMatch[2] ?? "")
-    : null;
-  const internalDocId = internalDocIdRaw && internalDocIdRaw !== "new" ? internalDocIdRaw : null;
+  const internalDocId = href ? parseInternalDocumentHref(href) : null;
   const matchedInternalDoc = useMemo(
     () => (internalDocId ? workspaceDocs.find((d) => d.id === internalDocId) : undefined),
     [internalDocId, workspaceDocs],
@@ -99,19 +91,6 @@ export function LinkBubblePopover({
   const internalDocLabel = matchedInternalDoc
     ? resolveDocumentDisplayTitle(matchedInternalDoc, t("common.untitled"))
     : href;
-
-  const handleCopy = async (): Promise<void> => {
-    if (!href) return;
-    try {
-      const ok = await copyToClipboard(href);
-      if (ok) {
-        setCopied(true);
-        scheduleResetCopied();
-      }
-    } catch {
-      // Ignore clipboard failures.
-    }
-  };
 
   const handleApplyLink = (event: React.FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
@@ -209,7 +188,7 @@ export function LinkBubblePopover({
             </Button>
             <Button
               aria-label={t("editor.copyInternalDocLink")}
-              onClick={() => void handleCopy()}
+              onClick={() => void copyText(href)}
               size="icon-xs"
               title={t("editor.copyInternalDocLink")}
               type="button"
@@ -261,7 +240,7 @@ export function LinkBubblePopover({
             </Button>
             <Button
               aria-label={t("editor.linkCopyAria")}
-              onClick={() => void handleCopy()}
+              onClick={() => void copyText(href)}
               size="icon-xs"
               type="button"
               variant="ghost"

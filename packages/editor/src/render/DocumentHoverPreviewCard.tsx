@@ -18,6 +18,7 @@ import {
 import { FileAddIcon } from "@solar-icons/react/linear/file-add";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import type React from "react";
+import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
 import { InkadeInlineMarkdown } from "./InkadeInlineMarkdown.tsx";
 
 export interface DocumentHoverPreviewDoc {
@@ -84,12 +85,6 @@ export function DocumentHoverPreviewCard({
     );
   }
 
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
-
   const displayTitle = resolveDocumentDisplayTitle(doc, t("common.untitled"));
   const updatedLabel = doc.updatedAt
     ? formatRelativeTime(doc.updatedAt, { locale, maxRelativeDays: 30 })
@@ -110,7 +105,7 @@ export function DocumentHoverPreviewCard({
         <div className="flex min-w-0 items-center gap-1.5">
           <Badge className="shrink-0" size="sm" variant="secondary">
             <DocumentKindIcon kind={doc.kind} size="xs" />
-            <span>{kindLabels[doc.kind]}</span>
+            <span>{formatDocumentKindLabel(doc.kind, t)}</span>
           </Badge>
           {space && (
             <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">

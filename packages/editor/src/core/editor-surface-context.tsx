@@ -5,6 +5,7 @@ import type {
   ArtifactSandboxTicket,
   DocumentArtifactId,
   DocumentId,
+  DocumentRecord,
   ReaderPaperModePref,
   SendHighlightToAgentResult,
   Space,
@@ -14,9 +15,14 @@ import type {
 } from "@inkade/core";
 import type React from "react";
 import { createContext, useContext } from "react";
-import type { EditorWorkspaceDocSummary } from "../core/blocks/InkadeViewBlock.tsx";
 
-export type { EditorWorkspaceDocSummary };
+export type EditorWorkspaceDocSummary = Pick<
+  DocumentRecord,
+  "id" | "title" | "slug" | "kind" | "excerpt"
+> & {
+  readonly spaceId?: string | undefined;
+  readonly tags?: readonly string[] | undefined;
+};
 
 export interface EditorSurfaceContextValue {
   readonly theme: "light" | "dark";

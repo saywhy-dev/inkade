@@ -20,42 +20,59 @@ import {
 } from "@tiptap/react";
 import type React from "react";
 import { AdeThreadChip } from "../../core/AdeThreadChip.tsx";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
+
+const INLINE_FALLBACK_BINDING_ID = "ade_inline";
+const INLINE_FALLBACK_WORKSPACE_ID = "ws_inline";
+const INLINE_FALLBACK_DOCUMENT_ID = "doc_inline";
+const INLINE_FALLBACK_THREAD_ID = "thread";
+
+function normalizeThreadStatus(raw: string): AdeThreadStatus {
+  switch (raw) {
+    case "running":
+    case "waiting_input":
+    case "completed":
+    case "failed":
+    case "archived":
+      return raw;
+    default:
+      return "queued";
+  }
+}
 
 export interface AdeThreadChipExtensionOptions {
   readonly onOpenBinding?: ((binding: AdeThreadBinding) => void) | undefined;
   readonly getBindingById?: ((id: string) => AdeThreadBinding | undefined) | undefined;
 }
 
-function normalizeAdeKind(raw: unknown): AdeKind {
-  return normalizeHostKind(raw);
-}
-
 function AdeThreadChipNodeView({
   node,
   extension,
 }: ReactNodeViewProps): React.ReactElement {
-  const attrs = node.attrs as {
-    bindingId?: string;
-    adeKind?: AdeKind;
-    status?: AdeThreadStatus;
-    title?: string;
-    externalThreadId?: string;
-  };
+  const bindingId = readStringAttr(node.attrs, "bindingId");
+  const adeKind = normalizeHostKind(node.attrs?.adeKind);
+  const status = normalizeThreadStatus(readStringAttr(node.attrs, "status", "queued"));
+  const title = readStringAttr(node.attrs, "title") || translate("editor.defaultThreadTitle");
+  const externalThreadId =
+    readStringAttr(node.attrs, "externalThreadId") || bindingId || INLINE_FALLBACK_THREAD_ID;
   const opts = extension.options as AdeThreadChipExtensionOptions;
-  const resolved = attrs.bindingId ? opts.getBindingById?.(attrs.bindingId) : undefined;
+  const resolved = bindingId ? opts.getBindingById?.(bindingId) : undefined;
 
   const binding: AdeThreadBinding = resolved ?? {
-    id: asThreadBindingId(attrs.bindingId ?? "ade_inline"),
-    workspaceId: asWorkspaceId("ws_inline"),
-    documentId: asDocumentId("doc_inline"),
+    id: asThreadBindingId(bindingId || INLINE_FALLBACK_BINDING_ID),
+    workspaceId: asWorkspaceId(INLINE_FALLBACK_WORKSPACE_ID),
+    documentId: asDocumentId(INLINE_FALLBACK_DOCUMENT_ID),
     nodeId: null,
     selectionAnchor: null,
-    adeKind: attrs.adeKind ?? "bb",
+    adeKind,
     externalWorkspaceId: null,
-    externalThreadId: attrs.externalThreadId ?? attrs.bindingId ?? "thread",
+    externalThreadId,
     deepLink: null,
-    title: attrs.title ?? translate("editor.defaultThreadTitle"),
-    status: attrs.status ?? "queued",
+    title,
+    status,
     lastSummary: null,
     unreadResult: false,
     lastSyncedAt: new Date().toISOString(),
@@ -106,7 +123,7 @@ export const AdeThreadChipExtension = Node.create<AdeThreadChipExtensionOptions>
           if (typeof el === "string") return false;
           return {
             bindingId: el.getAttribute("data-binding-id") ?? "",
-            adeKind: normalizeAdeKind(el.getAttribute("data-ade-kind")),
+            adeKind: normalizeHostKind(el.getAttribute("data-ade-kind")),
             title: el.getAttribute("data-title") ?? "",
           };
         },
@@ -119,9 +136,9 @@ export const AdeThreadChipExtension = Node.create<AdeThreadChipExtensionOptions>
       "span",
       mergeAttributes(HTMLAttributes, {
         "data-type": "ade-thread-chip",
-        "data-binding-id": String(HTMLAttributes.bindingId ?? ""),
-        "data-ade-kind": normalizeAdeKind(HTMLAttributes.adeKind),
-        "data-title": String(HTMLAttributes.title ?? "") || translate("editor.defaultThreadTitle"),
+        "data-binding-id": readStringAttr(HTMLAttributes, "bindingId"),
+        "data-ade-kind": normalizeHostKind(HTMLAttributes.adeKind),
+        "data-title": readStringAttr(HTMLAttributes, "title") || translate("editor.defaultThreadTitle"),
       }),
     ];
   },
@@ -139,7 +156,7 @@ export const AdeThreadChipExtension = Node.create<AdeThreadChipExtensionOptions>
         type: "adeThreadChip",
         raw: match[0],
         bindingId: match[1].trim(),
-        adeKind: normalizeAdeKind(match[2].trim()),
+        adeKind: normalizeHostKind(match[2].trim()),
         title: match[3].trim(),
         tokens: [],
       };
@@ -147,21 +164,20 @@ export const AdeThreadChipExtension = Node.create<AdeThreadChipExtensionOptions>
   },
 
   parseMarkdown(token, helpers) {
-    const t = token as { bindingId?: string; adeKind?: AdeKind; title?: string };
     return helpers.createNode("adeThreadChip", {
-      bindingId: String(t.bindingId ?? ""),
-      adeKind: normalizeAdeKind(t.adeKind),
-      title: String(t.title ?? ""),
+      bindingId: readTokenString(token, "bindingId"),
+      adeKind: normalizeHostKind(readTokenString(token, "adeKind")),
+      title: readTokenString(token, "title"),
     });
   },
 
   renderMarkdown(node) {
-    const bindingId = String(node.attrs?.bindingId ?? "");
-    const title = (String(node.attrs?.title ?? "").trim() || translate("editor.defaultThreadTitle")).replace(
+    const bindingId = readStringAttr(node.attrs, "bindingId");
+    const title = (readStringAttr(node.attrs, "title").trim() || translate("editor.defaultThreadTitle")).replace(
       /\]/g,
       "",
     );
-    const adeKind = normalizeAdeKind(node.attrs?.adeKind);
+    const adeKind = normalizeHostKind(node.attrs?.adeKind);
     return `[[ade:${bindingId}:${adeKind}|${title}]]`;
   },
 

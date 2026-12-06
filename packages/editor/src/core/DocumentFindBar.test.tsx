@@ -7,6 +7,7 @@ import { JSDOM } from "jsdom";
 import { outlineToProseMirrorDoc } from "../outline/outline-diff-ops.ts";
 import { outlineSchema } from "../outline/outline-schema.ts";
 import { applyDomHighlights, findTextareaMatches } from "./DocumentFindBar.tsx";
+import { createProseMirrorFindEngine, createTextareaFindEngine } from "./find-engines.ts";
 import {
   createSearchReplacePlugin,
   dispatchViewClearSearch,
@@ -148,5 +149,42 @@ describe("DocumentFindBar unified targets", () => {
     ]);
     expect(findTextareaMatches(text, "alpha", true)).toEqual([{ start: 10, end: 15 }]);
     expect(findTextareaMatches(text, "missing", false)).toEqual([]);
+  });
+
+  it("executes FindEngineAdapter strategy lifecycle cleanly for textarea and ProseMirror engines", () => {
+    let text = "Hello world, hello Inkade";
+    const textareaEngine = createTextareaFindEngine({
+      textareaRef: { current: null },
+      getText: () => text,
+      onTextChange: (next) => {
+        text = next;
+      },
+    });
+    expect(textareaEngine.supportsReplace).toBe(true);
+    expect(textareaEngine.setQuery("hello", false)).toEqual({ matchCount: 2, activeIndex: 0 });
+    expect(textareaEngine.stepNext()).toEqual({ matchCount: 2, activeIndex: 1 });
+    textareaEngine.replaceCurrent?.("hi");
+    expect(text).toBe("Hello world, hi Inkade");
+
+    const env = setupDom();
+    const pmHost = env.dom.window.document.getElementById("pm")!;
+    const doc = outlineToProseMirrorDoc([makeOutlineNode("n1", "Strategy Engine Test")]);
+    const view = new EditorView(pmHost, {
+      state: EditorState.create({
+        doc,
+        schema: outlineSchema,
+        plugins: [createSearchReplacePlugin()],
+      }),
+    });
+    try {
+      const pmEngine = createProseMirrorFindEngine(view);
+      expect(pmEngine.supportsReplace).toBe(false);
+      expect(pmEngine.setQuery("Engine", true)).toEqual({ matchCount: 1, activeIndex: 0 });
+      pmEngine.clear();
+      expect(pmEngine.readStatus?.()).toEqual({ matchCount: 0, activeIndex: -1 });
+    } finally {
+      view.destroy();
+      env.restore();
+    }
   });
 });

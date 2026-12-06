@@ -18,7 +18,6 @@ function sliceChildren(node: PmNode, fromIndex: number, toIndex: number): PmNode
 
 export const InkadeTaskItem = TaskItem.extend({
   addInputRules() {
-    // 1. Convert "- [ ] " or "- [x] " when BulletList's "- " rule already wrapped the line into bulletList > listItem > paragraph
     const convertBulletListItemRule = new InputRule({
       find: BULLET_TASK_CHECKBOX_REGEX,
       handler: ({ state, range, match }) => {
@@ -35,7 +34,6 @@ export const InkadeTaskItem = TaskItem.extend({
         if (listItemNode.type.name !== "listItem" || bulletListNode.type.name !== "bulletList") {
           return null;
         }
-        // Only trigger inside the first block (leading paragraph) of the listItem
         if ($from.index(listItemDepth) !== 0) return null;
 
         const taskListType = state.schema.nodes.taskList;
@@ -80,17 +78,12 @@ export const InkadeTaskItem = TaskItem.extend({
         }
 
         tr.replaceWith(bulletListPos, bulletListEnd, Fragment.fromArray(replacements));
-        const targetPos = Math.min(
-          tr.doc.content.size,
-          // bulletListPos -> optional beforeBullet -> taskList(+1) -> taskItem(+1) -> paragraph(+1)
-          bulletListPos + beforeSize + 3,
-        );
+        const targetPos = Math.min(tr.doc.content.size, bulletListPos + beforeSize + 3);
         tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos)));
         return;
       },
     });
 
-    // 2. Convert "- [ ] " or "* [x] " typed or inserted directly in a plain paragraph
     const paragraphDashTaskRule = new InputRule({
       find: PARAGRAPH_TASK_PREFIX_REGEX,
       handler: ({ state, range, match }) => {
@@ -130,7 +123,6 @@ export const InkadeTaskItem = TaskItem.extend({
       },
     });
 
-    // 3. Support typing "- [x] " or "[x] " inside an existing taskItem paragraph
     const existingTaskItemRule = new InputRule({
       find: EXISTING_TASK_PREFIX_REGEX,
       handler: ({ state, range, match }) => {
@@ -153,7 +145,6 @@ export const InkadeTaskItem = TaskItem.extend({
       },
     });
 
-    // 4. Support bare "[ ] ", "[] ", "[x] ", and "[X] " in a plain paragraph
     const bareTaskRule = wrappingInputRule({
       find: BARE_TASK_CHECKBOX_REGEX,
       type: this.type,

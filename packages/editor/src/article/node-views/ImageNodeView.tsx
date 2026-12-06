@@ -20,8 +20,8 @@ import {
   Separator,
 } from "@inkade/ui";
 import type React from "react";
-import { useEffect, useState } from "react";
-import { useEditorSurface } from "../context.tsx";
+import { useState } from "react";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 import type { ImageAlignPreset, ImageWidthPreset } from "../types.ts";
 
 const WIDTH_CLASS_MAP: Readonly<Record<ImageWidthPreset, string>> = {
@@ -37,6 +37,16 @@ const ALIGN_CLASS_MAP: Readonly<Record<ImageAlignPreset, string>> = {
   right: "items-end",
 };
 
+const ALIGN_OPTIONS: ReadonlyArray<{
+  readonly align: ImageAlignPreset;
+  readonly labelKey: "editor.imageAlignLeft" | "editor.imageAlignCenter" | "editor.imageAlignRight";
+  readonly icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { align: "left", labelKey: "editor.imageAlignLeft", icon: AlignLeftIcon },
+  { align: "center", labelKey: "editor.imageAlignCenter", icon: AlignHorizontalCenterIcon },
+  { align: "right", labelKey: "editor.imageAlignRight", icon: AlignRightIcon },
+];
+
 export function ImageNodeView({
   deleteNode,
   node,
@@ -46,16 +56,13 @@ export function ImageNodeView({
   const { t } = useInkadeTranslation();
   const { readOnly } = useEditorSurface();
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [imgError, setImgError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const src = String(node.attrs?.src ?? "");
   const alt = String(node.attrs?.alt ?? "");
   const widthPreset = (node.attrs?.widthPreset as ImageWidthPreset | undefined) ?? "full";
   const align = (node.attrs?.align as ImageAlignPreset | undefined) ?? "center";
-
-  useEffect(() => {
-    setImgError(false);
-  }, [src]);
+  const imgError = failedSrc === src;
 
   const widthPresets: ReadonlyArray<{ readonly id: ImageWidthPreset; readonly label: string }> = [
     { id: "sm", label: t("editor.imageWidthSm") },
@@ -99,7 +106,7 @@ export function ImageNodeView({
                 alt={alt}
                 className="block h-auto max-h-[640px] w-full object-contain"
                 draggable={false}
-                onError={() => setImgError(true)}
+                onError={() => setFailedSrc(src)}
                 src={src}
               />
             )}
@@ -133,33 +140,18 @@ export function ImageNodeView({
 
                   <Separator className="mx-0.5 h-3.5" orientation="vertical" />
 
-                  <Button
-                    aria-label={t("editor.imageAlignLeft")}
-                    onClick={() => updateAttributes({ align: "left" })}
-                    size="icon-xs"
-                    type="button"
-                    variant={align === "left" ? "secondary" : "ghost"}
-                  >
-                    <AlignLeftIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    aria-label={t("editor.imageAlignCenter")}
-                    onClick={() => updateAttributes({ align: "center" })}
-                    size="icon-xs"
-                    type="button"
-                    variant={align === "center" ? "secondary" : "ghost"}
-                  >
-                    <AlignHorizontalCenterIcon className="size-3.5" />
-                  </Button>
-                  <Button
-                    aria-label={t("editor.imageAlignRight")}
-                    onClick={() => updateAttributes({ align: "right" })}
-                    size="icon-xs"
-                    type="button"
-                    variant={align === "right" ? "secondary" : "ghost"}
-                  >
-                    <AlignRightIcon className="size-3.5" />
-                  </Button>
+                  {ALIGN_OPTIONS.map(({ align: optionAlign, labelKey, icon: AlignIcon }) => (
+                    <Button
+                      aria-label={t(labelKey)}
+                      key={optionAlign}
+                      onClick={() => updateAttributes({ align: optionAlign })}
+                      size="icon-xs"
+                      type="button"
+                      variant={align === optionAlign ? "secondary" : "ghost"}
+                    >
+                      <AlignIcon className="size-3.5" />
+                    </Button>
+                  ))}
 
                   <Separator className="mx-0.5 h-3.5" orientation="vertical" />
                 </>

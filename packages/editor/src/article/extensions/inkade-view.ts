@@ -1,4 +1,8 @@
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { InkadeViewNodeView } from "../node-views/InkadeViewNodeView.tsx";
 
 const DEFAULT_INKADE_VIEW_YAML = "mode: table\ncolumns:\n  - title\n  - updatedAt\nlimit: 12";
@@ -31,7 +35,7 @@ export const InkadeViewExtension = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const rawYaml = String(HTMLAttributes.rawYaml ?? DEFAULT_INKADE_VIEW_YAML);
+    const rawYaml = readStringAttr(HTMLAttributes, "rawYaml", DEFAULT_INKADE_VIEW_YAML);
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
@@ -61,12 +65,12 @@ export const InkadeViewExtension = Node.create({
 
   parseMarkdown(token, helpers) {
     return helpers.createNode("inkadeView", {
-      rawYaml: String((token as { rawYaml?: string }).rawYaml ?? DEFAULT_INKADE_VIEW_YAML),
+      rawYaml: readTokenString(token, "rawYaml", DEFAULT_INKADE_VIEW_YAML),
     });
   },
 
   renderMarkdown(node) {
-    const rawYaml = String(node.attrs?.rawYaml ?? DEFAULT_INKADE_VIEW_YAML).trimEnd();
+    const rawYaml = readStringAttr(node.attrs, "rawYaml", DEFAULT_INKADE_VIEW_YAML).trimEnd();
     return `\`\`\`inkade-view\n${rawYaml}\n\`\`\``;
   },
 

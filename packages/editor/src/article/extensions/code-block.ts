@@ -10,6 +10,7 @@ import {
   resolveShikiLanguage,
   tokenizeCodeSync,
 } from "../../core/shiki-highlighter.ts";
+import { readStringAttr } from "../../core/extensions/markdown-node-helpers.ts";
 
 export const inkadeShikiHighlightKey = new PluginKey<DecorationSet>("inkadeShikiHighlight");
 
@@ -91,7 +92,9 @@ function createShikiHighlightPlugin(options: {
           .setMeta("addToHistory", false);
         activeView.dispatch(tr);
       })
-      .catch(() => {})
+      .catch((error) => {
+        console.warn("[inkade/editor] failed to load Shiki code highlight tokens:", error);
+      })
       .finally(() => {
         pendingBlockLoads.delete(dedupeKey);
       });
@@ -102,10 +105,8 @@ function createShikiHighlightPlugin(options: {
     const blocks = findChildren(doc, (node) => node.type.name === options.name);
 
     for (const block of blocks) {
-      const rawLanguage =
-        (typeof block.node.attrs["language"] === "string" && block.node.attrs["language"]) ||
-        options.defaultLanguage ||
-        "plaintext";
+      const attrLang = readStringAttr(block.node.attrs, "language").trim();
+      const rawLanguage = attrLang || options.defaultLanguage || "plaintext";
       const canonical = resolveShikiLanguage(rawLanguage);
       if (canonical === "plaintext" || canonical === "mermaid") continue;
 
@@ -187,10 +188,7 @@ export const InkadeCodeBlockExtension = CodeBlock.extend({
   },
 
   renderMarkdown(node, h) {
-    const language =
-      typeof node.attrs?.language === "string" && node.attrs.language.trim()
-        ? node.attrs.language.trim()
-        : "";
+    const language = readStringAttr(node.attrs, "language").trim();
     if (!node.content || node.content.length === 0) {
       return `\`\`\`${language}\n\n\`\`\``;
     }

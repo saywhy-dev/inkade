@@ -4,7 +4,15 @@ import {
   type InkadePendingStatus,
 } from "@inkade/core";
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { InkadePendingNodeView } from "../node-views/InkadePendingNodeView.tsx";
+
+function normalizePendingStatus(raw: unknown): InkadePendingStatus {
+  return raw === "queued" || raw === "error" ? raw : "generating";
+}
 
 export const InkadePendingExtension = Node.create({
   name: "inkadePending",
@@ -29,14 +37,11 @@ export const InkadePendingExtension = Node.create({
         tag: 'div[data-type="inkade-pending"]',
         getAttrs: (el) => {
           if (typeof el === "string") return false;
-          const rawStatus = el.getAttribute("data-status") ?? "generating";
-          const status: InkadePendingStatus =
-            rawStatus === "queued" || rawStatus === "error" ? rawStatus : "generating";
           return {
             pendingId: el.getAttribute("data-pending-id") ?? "",
             label: el.getAttribute("data-label") ?? "",
             bindingId: el.getAttribute("data-binding-id") ?? "",
-            status,
+            status: normalizePendingStatus(el.getAttribute("data-status")),
           };
         },
       },
@@ -44,10 +49,10 @@ export const InkadePendingExtension = Node.create({
   },
 
   renderHTML({ HTMLAttributes }) {
-    const pendingId = String(HTMLAttributes.pendingId ?? "");
-    const label = String(HTMLAttributes.label ?? "");
-    const bindingId = String(HTMLAttributes.bindingId ?? "");
-    const status = String(HTMLAttributes.status ?? "generating");
+    const pendingId = readStringAttr(HTMLAttributes, "pendingId");
+    const label = readStringAttr(HTMLAttributes, "label");
+    const bindingId = readStringAttr(HTMLAttributes, "bindingId");
+    const status = normalizePendingStatus(HTMLAttributes.status);
     return [
       "div",
       mergeAttributes(HTMLAttributes, {
@@ -91,42 +96,23 @@ export const InkadePendingExtension = Node.create({
   },
 
   parseMarkdown(token, helpers) {
-    const t = token as {
-      pendingId?: string;
-      label?: string;
-      bindingId?: string;
-      status?: InkadePendingStatus;
-      rawBody?: string;
-    };
     return helpers.createNode("inkadePending", {
-      pendingId: String(t.pendingId ?? ""),
-      label: String(t.label ?? ""),
-      bindingId: String(t.bindingId ?? ""),
-      status:
-        t.status === "queued" || t.status === "error" || t.status === "generating"
-          ? t.status
-          : "generating",
-      rawBody: String(t.rawBody ?? ""),
+      pendingId: readTokenString(token, "pendingId"),
+      label: readTokenString(token, "label"),
+      bindingId: readTokenString(token, "bindingId"),
+      status: normalizePendingStatus(readTokenString(token, "status", "generating")),
+      rawBody: readTokenString(token, "rawBody"),
     });
   },
 
   renderMarkdown(node) {
-    const attrs = (node.attrs ?? {}) as {
-      pendingId?: string;
-      label?: string;
-      bindingId?: string;
-      status?: InkadePendingStatus;
-      rawBody?: string;
-    };
-    const pendingId = String(attrs.pendingId ?? "").trim();
-    const label = String(attrs.label ?? "").trim();
-    const bindingId = String(attrs.bindingId ?? "").trim() || undefined;
-    const rawStatus = String(attrs.status ?? "generating");
-    const status: InkadePendingStatus =
-      rawStatus === "queued" || rawStatus === "error" ? rawStatus : "generating";
+    const pendingId = readStringAttr(node.attrs, "pendingId").trim();
+    const label = readStringAttr(node.attrs, "label").trim();
+    const bindingId = readStringAttr(node.attrs, "bindingId").trim() || undefined;
+    const status = normalizePendingStatus(node.attrs?.status);
     const body = pendingId
       ? serializeInkadePendingPayload({ id: pendingId, label, bindingId, status })
-      : String(attrs.rawBody ?? "").trimEnd();
+      : readStringAttr(node.attrs, "rawBody").trimEnd();
     return `\`\`\`inkade-pending\n${body}\n\`\`\``;
   },
 

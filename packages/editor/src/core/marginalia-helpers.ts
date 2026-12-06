@@ -9,6 +9,7 @@ import {
   type HighlightStatus,
   type HighlightWakeDeliveryTarget,
 } from "@inkade/core";
+import { HIGHLIGHT_COLOR_SPEC_MAP } from "../markdown/block-specs.ts";
 
 export { matchHighlightAnchor, type AnchorMatchResult, type AnchorSpec };
 
@@ -147,10 +148,22 @@ export function resolveMarginaliaCollisions(
 export const HIGHLIGHT_COLOR_SWATCHES: Readonly<
   Record<HighlightColor, { readonly dotClass: string; readonly borderClass: string }>
 > = {
-  amber: { dotClass: "bg-amber-400", borderClass: "border-border" },
-  emerald: { dotClass: "bg-emerald-400", borderClass: "border-border" },
-  blue: { dotClass: "bg-blue-400", borderClass: "border-border" },
-  rose: { dotClass: "bg-rose-400", borderClass: "border-border" },
+  amber: {
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.dotClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.amber.borderClass,
+  },
+  emerald: {
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.dotClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.emerald.borderClass,
+  },
+  blue: {
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.blue.dotClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.blue.borderClass,
+  },
+  rose: {
+    dotClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.dotClass,
+    borderClass: HIGHLIGHT_COLOR_SPEC_MAP.rose.borderClass,
+  },
 };
 
 export interface MarginaliaAnchorPosition {

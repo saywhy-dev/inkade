@@ -1,6 +1,7 @@
 import { Fragment, type Node as PMNode, type Schema } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
+import { ARTICLE_BLOCK_TYPE_MAP } from "../../core/editor-actions.ts";
 import type { BlockTurnIntoTarget } from "../types.ts";
 
 export const NON_CONVERTIBLE_ARTICLE_BLOCK_TYPES = new Set<string>([
@@ -114,7 +115,12 @@ function wrapBlocksAsList(
       continue;
     }
 
-    if (child.isTextblock && !child.type.spec.code && child.type.name !== "paragraph" && paragraphType) {
+    if (
+      child.isTextblock &&
+      !child.type.spec.code &&
+      child.type.name !== "paragraph" &&
+      paragraphType
+    ) {
       const asPara =
         paragraphType.createAndFill(null, child.content) ??
         paragraphType.create(null, child.textContent ? [schema.text(child.textContent)] : []);
@@ -128,6 +134,46 @@ function wrapBlocksAsList(
   }
 
   return items.length > 0 ? listType.createAndFill(null, items) : null;
+}
+
+const HEADING_LEVEL_MAP: Readonly<Partial<Record<BlockTurnIntoTarget, 1 | 2 | 3>>> = {
+  h1: 1,
+  h2: 2,
+  h3: 3,
+};
+
+function unwrapContainerToHeading(
+  schema: Schema,
+  body: Fragment,
+  level: 1 | 2 | 3,
+): Fragment {
+  const headingType = schema.nodes.heading;
+  const blocks = collectFragmentChildren(body);
+  const first = blocks[0];
+  if (!headingType || !first?.isTextblock) {
+    return body;
+  }
+  const headingContent = first.type.spec.code
+    ? first.textContent
+      ? [schema.text(first.textContent)]
+      : []
+    : first.content;
+  const headingNode =
+    headingType.createAndFill({ level }, headingContent) ??
+    headingType.create({ level }, first.textContent ? [schema.text(first.textContent)] : []);
+  return Fragment.from([headingNode, ...blocks.slice(1)]);
+}
+
+function unwrapContainerToParagraph(schema: Schema, body: Fragment): Fragment | PMNode {
+  const paragraphType = schema.nodes.paragraph;
+  if (body.childCount === 1 && body.firstChild?.isTextblock && paragraphType) {
+    const first = body.firstChild;
+    return (
+      paragraphType.createAndFill(null, first.content) ??
+      paragraphType.create(null, first.textContent ? [schema.text(first.textContent)] : [])
+    );
+  }
+  return body;
 }
 
 function convertContainerBlock(
@@ -157,59 +203,39 @@ function convertContainerBlock(
   }
 
   const body = extractContainerBodyBlocks(schema, node);
+  const headingLevel = HEADING_LEVEL_MAP[target];
+  if (headingLevel) {
+    return replaceBlockRange(editor, pos, node, unwrapContainerToHeading(schema, body, headingLevel));
+  }
 
-  if (target === "paragraph") {
-    const paragraphType = schema.nodes.paragraph;
-    if (body.childCount === 1 && body.firstChild?.isTextblock && paragraphType) {
-      const first = body.firstChild;
-      const para =
-        paragraphType.createAndFill(null, first.content) ??
-        paragraphType.create(null, first.textContent ? [schema.text(first.textContent)] : []);
-      return replaceBlockRange(editor, pos, node, para);
+  switch (target) {
+    case "paragraph":
+      return replaceBlockRange(editor, pos, node, unwrapContainerToParagraph(schema, body));
+    case "code": {
+      const codeBlockType = schema.nodes.codeBlock;
+      if (!codeBlockType) return false;
+      const text = joinBlocksText(body);
+      return replaceBlockRange(editor, pos, node, codeBlockType.create(null, text ? [schema.text(text)] : []));
     }
-    return replaceBlockRange(editor, pos, node, body);
-  }
-
-  if (target === "h1" || target === "h2" || target === "h3") {
-    const level = target === "h1" ? 1 : target === "h2" ? 2 : 3;
-    const headingType = schema.nodes.heading;
-    const blocks = collectFragmentChildren(body);
-    const first = blocks[0];
-    if (headingType && first?.isTextblock) {
-      const headingContent = first.type.spec.code
-        ? first.textContent
-          ? [schema.text(first.textContent)]
-          : []
-        : first.content;
-      const headingNode =
-        headingType.createAndFill({ level }, headingContent) ??
-        headingType.create({ level }, first.textContent ? [schema.text(first.textContent)] : []);
-      return replaceBlockRange(editor, pos, node, Fragment.from([headingNode, ...blocks.slice(1)]));
+    case "blockquote": {
+      if (node.type.name === "blockquote") return false;
+      const blockquoteType = schema.nodes.blockquote;
+      if (!blockquoteType) return false;
+      const flattened = collectFragmentChildren(body).flatMap((child) =>
+        child.type.name === "blockquote" ? collectFragmentChildren(child.content) : [child],
+      );
+      const quoteNode = blockquoteType.createAndFill(null, flattened);
+      return quoteNode ? replaceBlockRange(editor, pos, node, quoteNode) : false;
     }
-    return replaceBlockRange(editor, pos, node, body);
+    case "bullet":
+    case "ordered":
+    case "task": {
+      const listNode = wrapBlocksAsList(schema, body, target);
+      return listNode ? replaceBlockRange(editor, pos, node, listNode) : false;
+    }
+    default:
+      return false;
   }
-
-  if (target === "code") {
-    const codeBlockType = schema.nodes.codeBlock;
-    if (!codeBlockType) return false;
-    const text = joinBlocksText(body);
-    const codeNode = codeBlockType.create(null, text ? [schema.text(text)] : []);
-    return replaceBlockRange(editor, pos, node, codeNode);
-  }
-
-  if (target === "blockquote") {
-    if (node.type.name === "blockquote") return false;
-    const blockquoteType = schema.nodes.blockquote;
-    if (!blockquoteType) return false;
-    const flattened = collectFragmentChildren(body).flatMap((child) =>
-      child.type.name === "blockquote" ? collectFragmentChildren(child.content) : [child],
-    );
-    const quoteNode = blockquoteType.createAndFill(null, flattened);
-    return quoteNode ? replaceBlockRange(editor, pos, node, quoteNode) : false;
-  }
-
-  const listNode = wrapBlocksAsList(schema, body, target);
-  return listNode ? replaceBlockRange(editor, pos, node, listNode) : false;
 }
 
 export function convertArticleBlockAtPos(
@@ -254,8 +280,7 @@ export function convertArticleBlockAtPos(
     const codeBlockType = schema.nodes.codeBlock;
     if (!codeBlockType) return false;
     const text = node.textBetween(0, node.content.size, "\n");
-    const codeNode = codeBlockType.create(null, text ? [schema.text(text)] : []);
-    return replaceBlockRange(editor, pos, node, codeNode);
+    return replaceBlockRange(editor, pos, node, codeBlockType.create(null, text ? [schema.text(text)] : []));
   }
 
   const maxInsidePos = Math.max(pos + 1, pos + node.nodeSize - 1);
@@ -263,42 +288,5 @@ export function convertArticleBlockAtPos(
   const resolved = TextSelection.near(editor.state.doc.resolve(innerPos));
   editor.chain().focus().setTextSelection({ from: resolved.from, to: resolved.to }).run();
 
-  if (target === "paragraph") {
-    return editor.isActive("paragraph") ? false : editor.chain().focus().setParagraph().run();
-  }
-  if (target === "h1") {
-    return editor.isActive("heading", { level: 1 })
-      ? false
-      : editor.chain().focus().setHeading({ level: 1 }).run();
-  }
-  if (target === "h2") {
-    return editor.isActive("heading", { level: 2 })
-      ? false
-      : editor.chain().focus().setHeading({ level: 2 }).run();
-  }
-  if (target === "h3") {
-    return editor.isActive("heading", { level: 3 })
-      ? false
-      : editor.chain().focus().setHeading({ level: 3 }).run();
-  }
-  if (target === "bullet") {
-    return editor.isActive("bulletList") ? false : editor.chain().focus().toggleBulletList().run();
-  }
-  if (target === "ordered") {
-    return editor.isActive("orderedList")
-      ? false
-      : editor.chain().focus().toggleOrderedList().run();
-  }
-  if (target === "task") {
-    return editor.isActive("taskList") ? false : editor.chain().focus().toggleTaskList().run();
-  }
-  if (target === "blockquote") {
-    return editor.isActive("blockquote")
-      ? false
-      : editor.chain().focus().toggleBlockquote().run();
-  }
-  if (target === "code") {
-    return editor.isActive("codeBlock") ? false : editor.chain().focus().toggleCodeBlock().run();
-  }
-  return false;
+  return ARTICLE_BLOCK_TYPE_MAP[target]?.applyTurnIntoSelection(editor) ?? false;
 }

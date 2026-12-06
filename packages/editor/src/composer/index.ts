@@ -10,7 +10,7 @@ export {
   looksLikeBlockMarkdown,
   type BareUrlPastePayload,
   type InkadeSmartPasteOptions,
-} from "./InkadeSmartPasteExtension.ts";
+} from "../core/extensions/smart-paste.ts";
 export {
   RichMarkdownComposer,
   type ComposerPromptItem,

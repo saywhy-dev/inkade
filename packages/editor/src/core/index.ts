@@ -163,3 +163,75 @@ export {
   yUndoPluginKey,
   type InkadeYjsCollaborationOptions,
 } from "./yjs-prosemirror.ts";
+export { getAdeStatusLabel } from "./ade-status.ts";
+export {
+  formatDocumentKindLabel,
+  getDocumentKindLabelMap,
+} from "./document-kind-labels.ts";
+export {
+  ARTICLE_BLOCK_TYPE_MAP,
+  ARTICLE_BLOCK_TYPES,
+  BLOCK_ACTION_DESCRIPTORS,
+  BLOCK_TURN_INTO_OPTIONS,
+  INLINE_MARK_ACTIONS,
+  type BlockHandleActionDescriptor,
+  type BlockHandleActionId,
+  type BlockTypeActionSpec,
+  type InlineFormattingActionSpec,
+  type InlineFormattingMarkId,
+  type ToolbarBlockGroup,
+} from "./editor-actions.ts";
+export {
+  BoundedLruCache,
+  deriveExtractedDocTitle,
+  findWorkspaceDocByTarget,
+  formatCompactTimeHm,
+  formatIsoDatePrefix,
+  parseTableCellNumber,
+  useCopyFeedback,
+  type InkadeTranslate,
+  type SearchableWorkspaceDocLike,
+  type UseCopyFeedbackResult,
+} from "./editor-formatters.ts";
+export {
+  EditorSurfaceContext,
+  useEditorSurface,
+  type EditorSurfaceContextValue,
+} from "./editor-surface-context.tsx";
+export {
+  ARTICLE_TYPOGRAPHY_EXTENSION,
+  createInkadeBaseExtensions,
+  createInkadeSmartPasteExtension,
+  InkadeHighlightMark,
+  InkadeMarkdownPasteExtension,
+  InkadeTaskItem,
+  InkadeWikilinkExtension,
+  looksLikeBlockMarkdown,
+  withWikilinkNodeView,
+  type BareUrlPastePayload,
+  type CreateInkadeBaseExtensionsOptions,
+  type InkadeEditorPreset,
+  type InkadeSmartPasteOptions,
+  type InkadeWikilinkOptions,
+} from "./extensions/index.ts";
+export {
+  buildMentionDateTriggerItems,
+  computeMentionDateCandidates,
+  detectEditorTrigger,
+  triggersEqual,
+  useTriggerNavigation,
+  type MentionDateCandidate,
+  type MentionDateTriggerCandidate,
+  type MentionDocumentCandidate,
+  type SlashCommandCategory,
+  type SlashCommandItem,
+  type TriggerCandidate,
+  type TriggerKeyboardState,
+  type TriggerMatch,
+  type UseTriggerNavigationOptions,
+} from "./triggers/index.ts";
+export {
+  normalizeExternalUrl,
+  normalizeImageUrl,
+  parseInternalDocumentHref,
+} from "./url-utils.ts";

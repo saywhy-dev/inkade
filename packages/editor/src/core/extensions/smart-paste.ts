@@ -1,7 +1,7 @@
 import type { EditorState } from "@tiptap/pm/state";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Extension } from "@tiptap/react";
-import { normalizeExternalUrl } from "../article/markdown-utils.ts";
+import { normalizeExternalUrl } from "../url-utils.ts";
 
 const SMART_PASTE_PLUGIN_KEY = new PluginKey("inkadeSmartPaste");
 
@@ -124,7 +124,6 @@ export function createInkadeSmartPasteExtension(config?: {
                 return false;
               }
 
-              // Preserve rich HTML pastes (web pages, Word/Docs, ProseMirror internal slices).
               const html = clipboardData.getData("text/html");
               if (html.trim().length > 0) {
                 return false;

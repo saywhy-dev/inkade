@@ -5,7 +5,7 @@ import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { InkadePendingBlock } from "../../core/blocks/InkadePendingBlock.tsx";
-import { useEditorSurface } from "../context.tsx";
+import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 
 export function InkadePendingNodeView({
   deleteNode,

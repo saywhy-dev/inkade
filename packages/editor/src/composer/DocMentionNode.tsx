@@ -25,7 +25,11 @@ import {
 } from "@tiptap/react";
 import type React from "react";
 import { useMemo } from "react";
-import { useEditorSurface, type EditorWorkspaceDocSummary } from "../article/context.tsx";
+import {
+  useEditorSurface,
+  type EditorWorkspaceDocSummary,
+} from "../core/editor-surface-context.tsx";
+import { findWorkspaceDocByTarget } from "../core/editor-formatters.ts";
 import { parseWikilinkInner } from "../markdown/syntax.ts";
 import {
   DocumentHoverPreviewCard,
@@ -231,17 +235,13 @@ export function extractMentionedDocIds(
 
     if (node.type.name === "inkadeWikilink" && workspaceDocs && workspaceDocs.length > 0) {
       const rawTarget = String(node.attrs?.target ?? "");
-      const cleanTarget = (
+      const cleanTarget =
         parseWikilinkInner(rawTarget)?.target ??
         rawTarget.split("|")[0]?.split("#")[0]?.trim() ??
-        ""
-      ).toLowerCase();
+        "";
       if (!cleanTarget) return;
-      const matched = workspaceDocs.find(
-        (doc) =>
-          doc.id.toLowerCase() === cleanTarget ||
-          doc.slug.toLowerCase() === cleanTarget ||
-          resolveDocumentDisplayTitle(doc, "").toLowerCase() === cleanTarget,
+      const matched = findWorkspaceDocByTarget(workspaceDocs, cleanTarget, (doc) =>
+        resolveDocumentDisplayTitle(doc, ""),
       );
       if (matched) ids.add(matched.id);
     }

@@ -1,13 +1,20 @@
 import type { HighlightColor } from "@inkade/core";
 import { Mark, mergeAttributes } from "@tiptap/react";
+import {
+  HIGHLIGHT_COLOR_PATTERN,
+  normalizeHighlightColor,
+} from "../../markdown/block-specs.ts";
+import { renderMarkdownChildren } from "./markdown-node-helpers.ts";
 
-function normalizeHighlightColor(raw: unknown): HighlightColor {
-  const value = (typeof raw === "string" ? raw : "amber").toLowerCase();
-  if (value === "emerald" || value === "blue" || value === "rose") {
-    return value;
-  }
-  return "amber";
-}
+const HTML_MARK_ATTR_FIRST_RE = new RegExp(
+  `^<mark\\b[^>]*data-inkade-mark=["']true["'][^>]*data-color=["'](${HIGHLIGHT_COLOR_PATTERN})["'][^>]*>([\\s\\S]+?)<\\/mark>`,
+  "i",
+);
+const HTML_MARK_COLOR_FIRST_RE = new RegExp(
+  `^<mark\\b[^>]*data-color=["'](${HIGHLIGHT_COLOR_PATTERN})["'][^>]*data-inkade-mark=["']true["'][^>]*>([\\s\\S]+?)<\\/mark>`,
+  "i",
+);
+const EQUALS_HIGHLIGHT_RE = /^==(?!=)(?!\s)([^\n=]|[^\n=][^\n]*?[^\s=])==/;
 
 export const InkadeHighlightMark = Mark.create({
   name: "inkadeHighlight",
@@ -61,14 +68,8 @@ export const InkadeHighlightMark = Mark.create({
       return Math.min(eqIdx, markIdx);
     },
     tokenize(src: string, _tokens, helpers) {
-      const htmlMatch =
-        /^<mark\b[^>]*data-inkade-mark=["']true["'][^>]*data-color=["'](amber|emerald|blue|rose)["'][^>]*>([\s\S]+?)<\/mark>/i.exec(
-          src,
-        ) ??
-        /^<mark\b[^>]*data-color=["'](amber|emerald|blue|rose)["'][^>]*data-inkade-mark=["']true["'][^>]*>([\s\S]+?)<\/mark>/i.exec(
-          src,
-        );
-      if (htmlMatch && htmlMatch[2]) {
+      const htmlMatch = HTML_MARK_ATTR_FIRST_RE.exec(src) ?? HTML_MARK_COLOR_FIRST_RE.exec(src);
+      if (htmlMatch?.[2]) {
         return {
           type: "inkadeHighlight",
           raw: htmlMatch[0],
@@ -77,8 +78,8 @@ export const InkadeHighlightMark = Mark.create({
         };
       }
 
-      const eqMatch = /^==(?!=)(?!\s)([^\n=]|[^\n=][^\n]*?[^\s=])==/.exec(src);
-      if (eqMatch && eqMatch[1]) {
+      const eqMatch = EQUALS_HIGHLIGHT_RE.exec(src);
+      if (eqMatch?.[1]) {
         return {
           type: "inkadeHighlight",
           raw: eqMatch[0],
@@ -91,17 +92,13 @@ export const InkadeHighlightMark = Mark.create({
   },
 
   parseMarkdown(token, helpers) {
-    const color = normalizeHighlightColor((token as { color?: string }).color);
-    return helpers.applyMark(
-      "inkadeHighlight",
-      helpers.parseInline(token.tokens ?? []),
-      { color },
-    );
+    const color = normalizeHighlightColor((token as { color?: unknown }).color);
+    return helpers.applyMark("inkadeHighlight", helpers.parseInline(token.tokens ?? []), { color });
   },
 
   renderMarkdown(node, h) {
     const color = normalizeHighlightColor(node.attrs?.color);
-    const inner = h.renderChildren(node);
+    const inner = renderMarkdownChildren(node, h);
     if (color === "amber") {
       return `==${inner}==`;
     }

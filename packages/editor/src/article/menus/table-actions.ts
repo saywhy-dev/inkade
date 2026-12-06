@@ -2,6 +2,9 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import Papa from "papaparse";
+import { parseTableCellNumber } from "../../core/editor-formatters.ts";
+
+const DEFAULT_ROW_HIGHLIGHT_TOKEN = "color-mix(in srgb, var(--primary) 12%, transparent)";
 
 export interface TableSelectionLocation {
   readonly tableNode: PMNode;
@@ -94,9 +97,9 @@ export function sortTableByActiveColumn(editor: Editor, dir: "asc" | "desc"): bo
   const sortedBody = [...bodyRows].sort((rowA, rowB) => {
     const textA = (colIndex < rowA.childCount ? rowA.child(colIndex).textContent : "").trim();
     const textB = (colIndex < rowB.childCount ? rowB.child(colIndex).textContent : "").trim();
-    const numA = Number(textA.replace(/[,%$¥€]/g, ""));
-    const numB = Number(textB.replace(/[,%$¥€]/g, ""));
-    if (textA !== "" && textB !== "" && Number.isFinite(numA) && Number.isFinite(numB)) {
+    const numA = parseTableCellNumber(textA);
+    const numB = parseTableCellNumber(textB);
+    if (numA !== null && numB !== null) {
       return (numA - numB) * mult;
     }
     return textA.localeCompare(textB, undefined, { numeric: true, sensitivity: "base" }) * mult;
@@ -145,7 +148,7 @@ export function toggleActiveRowHighlight(editor: Editor): boolean {
     firstCell && typeof firstCell.attrs.highlightColor === "string"
       ? firstCell.attrs.highlightColor
       : null;
-  const nextHighlight = currentHighlight ? null : "rgba(99, 102, 241, 0.10)";
+  const nextHighlight = currentHighlight ? null : DEFAULT_ROW_HIGHLIGHT_TOKEN;
 
   let tr = editor.state.tr;
   for (let c = 0; c < row.childCount; c += 1) {
@@ -210,10 +213,8 @@ export function computeActiveColumnNumericStats(editor: Editor): TableNumericSta
     if (colIndex >= row.childCount) continue;
     const cell = row.child(colIndex);
     if (r === 0 && cell.type.name === "tableHeader") continue;
-    const raw = cell.textContent.trim().replace(/[,$¥€\s]/g, "");
-    if (!raw) continue;
-    const num = Number(raw);
-    if (Number.isFinite(num)) {
+    const num = parseTableCellNumber(cell.textContent);
+    if (num !== null) {
       count += 1;
       sum += num;
     }
