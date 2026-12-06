@@ -1,19 +1,18 @@
-import type {
-  AdeKind,
-  DocumentKind,
-  DocumentRecord,
-  OutlineNode,
-  OutlineNodeId,
-  ProjectScopeRule,
-  SelectionAnchor,
-  Space,
-  SpaceId,
-  TokenScope,
+import {
+  truncateText,
+  type AdeKind,
+  type DocumentKind,
+  type DocumentRecord,
+  type MatchedProjectScopeRule,
+  type OutlineNode,
+  type OutlineNodeId,
+  type ProjectScopeRule,
+  type ProjectScopeRuleCandidate,
+  type SelectionAnchor,
+  type Space,
+  type SpaceId,
+  type TokenScope,
 } from "@inkade/core";
-import type {
-  MatchedProjectScopeRule,
-  ProjectScopeRuleCandidate,
-} from "./scope-rules.ts";
 
 export interface DispatchReferenceContext {
   readonly id: string;
@@ -63,7 +62,7 @@ export function formatReferenceContextBlock(
     if (ref.nodeId) metaParts.push(`nodeId=${ref.nodeId}`);
     lines.push(`- @${ref.title} (${metaParts.join(", ")})`);
     if (ref.snippet && ref.snippet.trim().length > 0) {
-      const compactSnippet = ref.snippet.replace(/\s+/g, " ").trim().slice(0, 320);
+      const compactSnippet = truncateText(ref.snippet.replace(/\s+/g, " ").trim(), 320, "");
       lines.push(`  > ${compactSnippet}`);
     }
   }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   asDocumentId,
   asEventId,
@@ -142,11 +142,21 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "comment-threads"]));
   });
 
-  test("no module but query-keys.ts writes a raw invalidation", () => {
-    for (const relative of ["./mutations.ts", "./realtime.ts"]) {
+  test("no module but query-keys.ts writes a raw invalidation or __none__ query sentinel", () => {
+    const reactFiles = [
+      "./realtime.ts",
+      ...readdirSync(new URL("./mutations/", import.meta.url))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => `./mutations/${f}`),
+      ...readdirSync(new URL("./queries/", import.meta.url))
+        .filter((f) => f.endsWith(".ts"))
+        .map((f) => `./queries/${f}`),
+    ];
+    for (const relative of reactFiles) {
       const source = readSource(relative);
       expect(source.includes("invalidateQueries(")).toBe(false);
       expect(source.includes("inkadeQueryKeys.all")).toBe(false);
+      expect(source.includes('"__none__"')).toBe(false);
     }
   });
 });

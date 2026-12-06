@@ -17,7 +17,7 @@ import type {
   ListAuditLogsOptions,
 } from "../ports/audit.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapAuditLogRow, mapMutationBatchRow } from "./mappers.ts";
+import { mapAuditLogRow, mapMutationBatchRow } from "./mappers/index.ts";
 
 export class SqliteAuditRepo implements AuditRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

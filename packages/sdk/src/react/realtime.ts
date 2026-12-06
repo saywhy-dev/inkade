@@ -1,13 +1,8 @@
 import type { QueryClient } from "@tanstack/react-query";
-import {
-  asDocumentArtifactId,
-  asDocumentAssetId,
-  type DocumentId,
-  type InkadeEvent,
-} from "@inkade/core";
+import type { DocumentId, InkadeEvent } from "@inkade/core";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
-import { inkadeInvalidations } from "../query-keys.ts";
+import { ENTITY_INVALIDATION_DISPATCH, inkadeInvalidations } from "../query-keys.ts";
 import { subscribeInkadeEvents, type InkadeSseSubscription } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
 
@@ -45,121 +40,6 @@ export interface UseInkadeRealtimeSyncOptions {
 
 const DEFAULT_ACTIVE_TOOL_STALE_MS = 15_000;
 
-function applyEntityChangedToQueryCache(
-  queryClient: Pick<QueryClient, "invalidateQueries">,
-  event: InkadeEvent<"entity.changed">,
-): void {
-  const docId = event.documentId;
-  const { entity, action, entityId, relatedDocumentId, highlightId } = event.payload;
-  const targetDocId = relatedDocumentId ?? docId;
-
-  switch (entity) {
-    case "space":
-      inkadeInvalidations.spaceChanged(queryClient);
-      return;
-
-    case "space_schema":
-      inkadeInvalidations.spaceSchemaChanged(queryClient);
-      return;
-
-    case "document":
-      inkadeInvalidations.documentChanged(queryClient, {
-        ...(docId ? { documentId: docId } : {}),
-        ...(event.documentKind ? { kind: event.documentKind } : {}),
-      });
-      return;
-
-    case "calendar_subscription":
-      inkadeInvalidations.calendarChanged(queryClient);
-      return;
-
-    case "outline":
-      inkadeInvalidations.outlineChanged(queryClient, docId);
-      return;
-
-    case "thread_binding":
-      inkadeInvalidations.threadBindingChanged(queryClient);
-      return;
-
-    case "highlight":
-      inkadeInvalidations.highlightChanged(queryClient, {
-        ...(docId ? { documentId: docId } : {}),
-        ...((action === "commented" || action === "resolved") && highlightId
-          ? { highlightId }
-          : {}),
-      });
-      return;
-
-    case "template":
-      inkadeInvalidations.templateChanged(queryClient);
-      return;
-
-    case "share_link":
-      inkadeInvalidations.shareLinkChanged(queryClient);
-      return;
-
-    case "saved_view":
-      inkadeInvalidations.savedViewChanged(queryClient);
-      return;
-
-    case "token":
-      inkadeInvalidations.tokenChanged(queryClient);
-      return;
-
-    case "preferences":
-      inkadeInvalidations.preferencesChanged(queryClient);
-      return;
-
-    case "context_pack":
-      inkadeInvalidations.contextPackChanged(queryClient);
-      return;
-
-    case "document_asset":
-      inkadeInvalidations.pdfAssetChanged(queryClient, {
-        ...(entityId ? { assetId: asDocumentAssetId(entityId) } : {}),
-        ...(targetDocId ? { documentId: targetDocId } : {}),
-      });
-      return;
-
-    case "document_artifact":
-      inkadeInvalidations.artifactChanged(queryClient, {
-        ...(entityId ? { artifactId: asDocumentArtifactId(entityId) } : {}),
-        ...(targetDocId ? { documentId: targetDocId } : {}),
-      });
-      return;
-
-    case "rss_feed":
-      inkadeInvalidations.rssFeedChanged(queryClient);
-      return;
-
-    case "ingest_webhook":
-      inkadeInvalidations.ingestWebhookChanged(queryClient);
-      return;
-
-    case "briefing_job":
-      inkadeInvalidations.briefingChanged(queryClient);
-      return;
-
-    case "briefing_run":
-      inkadeInvalidations.briefingChanged(queryClient);
-      if (action === "succeeded") {
-        inkadeInvalidations.documentChanged(queryClient, {
-          ...(docId ? { documentId: docId } : {}),
-        });
-        inkadeInvalidations.outlineChanged(queryClient, docId);
-        inkadeInvalidations.auditChanged(queryClient);
-      } else if (action === "failed") {
-        inkadeInvalidations.auditChanged(queryClient);
-      }
-      return;
-
-    default: {
-      const _exhaustive: never = entity;
-      return _exhaustive;
-    }
-  }
-}
-
 /**
  * Pure cache-invalidation mapping for persistent Inkade SSE events.
  * Transient `agent.tool.*` activity events intentionally do not invalidate query caches.
@@ -172,7 +52,7 @@ export function applyInkadeEventToQueryCache(
 
   switch (event.type) {
     case "entity.changed":
-      applyEntityChangedToQueryCache(queryClient, event);
+      ENTITY_INVALIDATION_DISPATCH[event.payload.entity](queryClient, event);
       return;
 
     case "agent.tool.started":
@@ -378,7 +258,10 @@ export function useInkadeRealtimeSync(
   const [lastEventSeq, setLastEventSeq] = useState<number | null>(null);
   const [activeTools, setActiveTools] = useState<readonly ActiveAgentToolCall[]>([]);
   const onEventRef = useRef(options.onEvent);
-  onEventRef.current = options.onEvent;
+
+  useEffect(() => {
+    onEventRef.current = options.onEvent;
+  }, [options.onEvent]);
 
   useEffect(() => {
     if (activeTools.length === 0) return;

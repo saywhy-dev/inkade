@@ -17,7 +17,12 @@ import React from "react";
 import { createInkadeClient } from "../client.ts";
 import { inkadeQueryKeys } from "../query-keys.ts";
 import { InkadeSdkProvider } from "./provider.tsx";
-import { inkadeQueries } from "./queries.ts";
+import {
+  applyBaseOptions,
+  inkadeQueries,
+  nullableIdQuery,
+  pickDefinedFields,
+} from "./queries/index.ts";
 import {
   applyInkadeEventToQueryCache,
   pruneStaleAgentTools,
@@ -351,6 +356,35 @@ describe("@inkade/sdk/react zero-DOM headless layer", () => {
     expect([...inkadeQueries.aiSettings(client).queryKey]).toEqual([
       ...inkadeQueryKeys.aiSettings(),
     ]);
+  });
+
+  test("query helpers forward refetchInterval, drop undefined filter keys, and use null sentinels", () => {
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:3456" });
+    const opts = applyBaseOptions(
+      { enabled: true, staleTime: 5_000, refetchInterval: 2_500 },
+      false,
+    );
+    expect(opts).toEqual({
+      enabled: false,
+      staleTime: 5_000,
+      refetchInterval: 2_500,
+    });
+
+    const filtered = pickDefinedFields(
+      { spaceId: asSpaceId("spc_1"), tag: undefined, pinnedOnly: true },
+      ["spaceId", "tag", "pinnedOnly"],
+    );
+    expect(filtered).toEqual({ spaceId: asSpaceId("spc_1"), pinnedOnly: true });
+    expect("tag" in filtered).toBe(false);
+
+    const pending = nullableIdQuery(
+      undefined,
+      inkadeQueryKeys.spaceSchemaPrefix(),
+      "spaceId is required",
+      (id) => inkadeQueries.spaceSchema(client, id as never),
+    );
+    expect(pending.queryKey).toEqual([...inkadeQueryKeys.spaceSchemaPrefix(), null]);
+    expect(pending.enabled).toBe(false);
   });
 
   test("startInkadeRealtimeSyncSubscription transitions state to fatal and clears activeTools on 403", async () => {

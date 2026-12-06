@@ -11,7 +11,7 @@ import {
 import { documents, spaces } from "../../schema/sqlite.ts";
 import type { ListSpacesOptions, SpaceRepo } from "../ports/space.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapSpaceRow } from "./mappers.ts";
+import { mapSpaceRow } from "./mappers/index.ts";
 
 export class SqliteSpaceRepo implements SpaceRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

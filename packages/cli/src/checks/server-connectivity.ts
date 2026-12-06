@@ -1,3 +1,4 @@
+import { parseApiErrorFromResponse } from "@inkade/sdk";
 import type { DoctorCheckResult, DoctorContext, DoctorFetchFn } from "./types.ts";
 
 export interface ServerConnectivityOutcome {
@@ -33,6 +34,14 @@ export async function fetchJsonSafely(
       headers,
       signal: controller.signal,
     });
+    if (!res.ok) {
+      const apiError = await parseApiErrorFromResponse(res, `HTTP ${res.status}`);
+      return {
+        ok: false,
+        status: res.status,
+        error: apiError.message,
+      };
+    }
     const text = await res.text();
     let parsed: Record<string, unknown> | undefined;
     try {
@@ -42,14 +51,6 @@ export async function fetchJsonSafely(
       }
     } catch {
       parsed = undefined;
-    }
-    if (!res.ok) {
-      return {
-        ok: false,
-        status: res.status,
-        data: parsed,
-        error: `HTTP ${res.status}`,
-      };
     }
     return {
       ok: true,

@@ -11,6 +11,8 @@ import type {
   DocumentKind,
   HighlightId,
   HighlightStatus,
+  InkadeEntityKind,
+  InkadeEvent,
   ListBridgeSessionsInput,
   ListCalendarEventsQuery,
   OutlineNodeId,
@@ -78,30 +80,43 @@ export const inkadeQueryKeys = {
   all: QUERY_ROOT,
   bootstrap: () => collection("bootstrap"),
   whoami: () => collection("whoami"),
+  spacesPrefix: () => collection("spaces"),
   spaces: (includeArchived = false) =>
     collection("spaces", { includeArchived }),
   space: (spaceId: SpaceId) => collection("space", spaceId),
   spaceSchemas: () => collection("space-schemas"),
+  spaceSchemaPrefix: () => collection("space-schema"),
   spaceSchema: (spaceId: SpaceId, templateId?: TemplateId) =>
     collection("space-schema", spaceId, { templateId }),
+  viewQueryPrefix: () => collection("view-query"),
   viewQuery: (input: ViewQueryRequestInput) =>
     collection("view-query", input),
+  documentsPrefix: () => collection("documents"),
   documents: (filter: DocumentListFilter = {}) =>
     collection("documents", filter),
+  documentPrefix: () => collection("document"),
   document: (documentId: DocumentId) => collection("document", documentId),
+  dailyPrefix: () => collection("daily"),
   dailyOutline: (date: string) => collection("daily", date),
+  outlineNodesPrefix: () => collection("outline-nodes"),
   outlineNodes: (documentId: DocumentId) =>
     collection("outline-nodes", documentId),
+  revisionsPrefix: () => collection("revisions"),
   revisions: (documentId: DocumentId) =>
     collection("revisions", documentId),
+  revisionDiffPrefix: () => collection("revision-diff"),
   revisionDiff: (documentId: DocumentId, fromVersion: number, toVersion: number) =>
     collection("revision-diff", documentId, fromVersion, toVersion),
+  backlinksPrefix: () => collection("backlinks"),
   backlinks: (documentId: DocumentId) =>
     collection("backlinks", documentId),
+  threadBindingsPrefix: () => collection("thread-bindings"),
   threadBindings: (filter: ThreadBindingListFilter = {}) =>
     collection("thread-bindings", filter),
+  searchPrefix: () => collection("search"),
   search: (query: string, spaceId?: SpaceId, kind?: DocumentKind, tag?: string) =>
     collection("search", { query, spaceId, kind, tag }),
+  semanticSearchPrefix: () => collection("semantic-search"),
   semanticSearch: (
     query: string,
     mode: SemanticSearchMode = "hybrid",
@@ -110,36 +125,50 @@ export const inkadeQueryKeys = {
     tag?: string,
   ) =>
     collection("semantic-search", { query, mode, spaceId, kind, tag }),
+  relatedDocumentsPrefix: () => collection("related-documents"),
   relatedDocuments: (documentId: DocumentId, limit = 10) =>
     collection("related-documents", documentId, limit),
   tokens: () => collection("tokens"),
   scopeRules: () => collection("scope-rules"),
   attachment: (attachmentId: AttachmentId) =>
     collection("attachment", attachmentId),
+  attachmentsPrefix: () => collection("attachments"),
   attachments: (filter: { documentId?: DocumentId; orphanOnly?: boolean } = {}) =>
     collection("attachments", filter),
   workspaceSummary: () => collection("workspace-summary"),
   storageBuckets: () => collection("storage-buckets"),
+  threadConflictsPrefix: () => collection("thread-conflicts"),
   threadConflicts: (documentId?: DocumentId) =>
     collection("thread-conflicts", { documentId }),
+  tasksPrefix: () => collection("tasks"),
   tasks: (filter: TaskListFilter = {}) => collection("tasks", filter),
+  unlinkedMentionsPrefix: () => collection("unlinked-mentions"),
   unlinkedMentions: (documentId: DocumentId) =>
     collection("unlinked-mentions", documentId),
+  documentGraphPrefix: () => collection("document-graph"),
   documentGraph: (documentId: DocumentId, depth = 2) =>
     collection("document-graph", documentId, depth),
+  highlightsPrefix: () => collection("highlights"),
   highlights: (documentId: DocumentId) =>
     collection("highlights", documentId),
+  commentThreadsPrefix: (documentId?: DocumentId) =>
+    documentId ? collection("comment-threads", documentId) : collection("comment-threads"),
   commentThreads: (documentId: DocumentId, status: HighlightStatus | "all" = "all") =>
     collection("comment-threads", documentId, { status }),
+  highlightCommentsPrefix: () => collection("highlight-comments"),
   highlightComments: (highlightId: HighlightId) =>
     collection("highlight-comments", highlightId),
   viewerContext: () => collection("viewer-context"),
   artifactRuntimeConfig: () => collection("artifact-runtime-config"),
+  artifactsPrefix: () => collection("artifacts"),
   artifacts: (documentId: DocumentId) => collection("artifacts", documentId),
+  artifactPrefix: () => collection("artifact"),
   artifact: (artifactId: DocumentArtifactId) =>
     collection("artifact", artifactId),
+  templatesPrefix: () => collection("templates"),
   templates: (kind?: DocumentKind) =>
     collection("templates", { kind }),
+  shareLinksPrefix: () => collection("share-links"),
   shareLinks: (documentId?: DocumentId) =>
     collection("share-links", { documentId }),
   publicShare: (token: string) =>
@@ -149,16 +178,21 @@ export const inkadeQueryKeys = {
   aiSettings: () => collection("ai-settings"),
   searchIndexStatus: () => collection("search-index-status"),
   contextPacks: () => collection("context-packs"),
+  contextPackPrefix: () => collection("context-pack"),
   contextPack: (slug: string, maxTokens?: number) =>
     collection("context-pack", slug, { maxTokens }),
   connectStatus: () => collection("connect-status"),
+  auditLogsPrefix: () => collection("audit-logs"),
   auditLogs: (filter: AuditLogListFilter = {}) =>
     collection("audit-logs", filter),
+  auditBatchesPrefix: () => collection("audit-batches"),
   auditBatches: (limit = 20) => collection("audit-batches", limit),
   calendarSubscriptions: () => collection("calendar-subscriptions"),
+  calendarEventsPrefix: () => collection("calendar-events"),
   calendarEvents: (filter: ListCalendarEventsQuery) =>
     collection("calendar-events", filter),
   pdfAssets: () => collection("pdf-assets"),
+  pdfAssetByDocumentPrefix: () => collection("pdf-asset-doc"),
   pdfAssetByDocument: (documentId: DocumentId) =>
     collection("pdf-asset-doc", documentId),
   pdfAsset: (assetId: DocumentAssetId) => collection("pdf-asset", assetId),
@@ -168,17 +202,23 @@ export const inkadeQueryKeys = {
     collection("outline-node-search", query),
   outlineNodeRoot: (nodeId: OutlineNodeId) =>
     collection("outline-node", nodeId),
+  workspaceGraphPrefix: () => collection("workspace-graph"),
   workspaceGraph: (filter: WorkspaceGraphQuery = {}) =>
     collection("workspace-graph", filter),
   publicSites: () => collection("public-sites"),
+  publicSitePrefix: () => collection("public-site"),
   publicSite: (slug: string) => collection("public-site", slug),
+  publicSiteDocPrefix: () => collection("public-site-doc"),
   publicSiteDoc: (slug: string, docSlug: string) =>
     collection("public-site-doc", slug, docSlug),
   briefingJobs: () => collection("briefing-jobs"),
+  briefingRunsPrefix: () => collection("briefing-runs"),
   briefingRuns: (filter: ListBriefingRunsParams = {}) =>
     collection("briefing-runs", filter),
+  bridgeSessionsPrefix: () => collection("bridge-sessions"),
   bridgeSessions: (filter: ListBridgeSessionsInput = {}) =>
     collection("bridge-sessions", filter),
+  wakeEventsPrefix: () => collection("wake-events"),
   wakeEvents: (filter: PollWakeEventsInput = {}) =>
     collection("wake-events", filter),
 };
@@ -424,6 +464,101 @@ export const inkadeInvalidations = {
   },
 
   wakeChanged(sink: InvalidationSink): readonly unknown[] {
-    return invalidate(sink, [inkadeQueryKeys.wakeEvents(), collection("thread-bindings")]);
+    return invalidate(sink, [inkadeQueryKeys.wakeEvents(), inkadeQueryKeys.threadBindingsPrefix()]);
+  },
+};
+
+export type EntityInvalidationHandler = (
+  sink: InvalidationSink,
+  event: InkadeEvent<"entity.changed">,
+) => void;
+
+export const ENTITY_INVALIDATION_DISPATCH: Readonly<
+  Record<InkadeEntityKind, EntityInvalidationHandler>
+> = {
+  space: (sink) => {
+    inkadeInvalidations.spaceChanged(sink);
+  },
+  space_schema: (sink) => {
+    inkadeInvalidations.spaceSchemaChanged(sink);
+  },
+  document: (sink, event) => {
+    inkadeInvalidations.documentChanged(sink, {
+      ...(event.documentId ? { documentId: event.documentId } : {}),
+      ...(event.documentKind ? { kind: event.documentKind } : {}),
+    });
+  },
+  calendar_subscription: (sink) => {
+    inkadeInvalidations.calendarChanged(sink);
+  },
+  outline: (sink, event) => {
+    inkadeInvalidations.outlineChanged(sink, event.documentId);
+  },
+  thread_binding: (sink) => {
+    inkadeInvalidations.threadBindingChanged(sink);
+  },
+  highlight: (sink, event) => {
+    const { action, highlightId } = event.payload;
+    inkadeInvalidations.highlightChanged(sink, {
+      ...(event.documentId ? { documentId: event.documentId } : {}),
+      ...((action === "commented" || action === "resolved") && highlightId
+        ? { highlightId }
+        : {}),
+    });
+  },
+  template: (sink) => {
+    inkadeInvalidations.templateChanged(sink);
+  },
+  share_link: (sink) => {
+    inkadeInvalidations.shareLinkChanged(sink);
+  },
+  saved_view: (sink) => {
+    inkadeInvalidations.savedViewChanged(sink);
+  },
+  token: (sink) => {
+    inkadeInvalidations.tokenChanged(sink);
+  },
+  preferences: (sink) => {
+    inkadeInvalidations.preferencesChanged(sink);
+  },
+  context_pack: (sink) => {
+    inkadeInvalidations.contextPackChanged(sink);
+  },
+  document_asset: (sink, event) => {
+    const targetDocId = event.payload.relatedDocumentId ?? event.documentId;
+    inkadeInvalidations.pdfAssetChanged(sink, {
+      ...(event.payload.entityId ? { assetId: event.payload.entityId as DocumentAssetId } : {}),
+      ...(targetDocId ? { documentId: targetDocId } : {}),
+    });
+  },
+  document_artifact: (sink, event) => {
+    const targetDocId = event.payload.relatedDocumentId ?? event.documentId;
+    inkadeInvalidations.artifactChanged(sink, {
+      ...(event.payload.entityId
+        ? { artifactId: event.payload.entityId as DocumentArtifactId }
+        : {}),
+      ...(targetDocId ? { documentId: targetDocId } : {}),
+    });
+  },
+  rss_feed: (sink) => {
+    inkadeInvalidations.rssFeedChanged(sink);
+  },
+  ingest_webhook: (sink) => {
+    inkadeInvalidations.ingestWebhookChanged(sink);
+  },
+  briefing_job: (sink) => {
+    inkadeInvalidations.briefingChanged(sink);
+  },
+  briefing_run: (sink, event) => {
+    inkadeInvalidations.briefingChanged(sink);
+    if (event.payload.action === "succeeded") {
+      inkadeInvalidations.documentChanged(sink, {
+        ...(event.documentId ? { documentId: event.documentId } : {}),
+      });
+      inkadeInvalidations.outlineChanged(sink, event.documentId);
+      inkadeInvalidations.auditChanged(sink);
+    } else if (event.payload.action === "failed") {
+      inkadeInvalidations.auditChanged(sink);
+    }
   },
 };

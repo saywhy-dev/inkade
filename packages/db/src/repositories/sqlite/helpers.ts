@@ -7,9 +7,11 @@ import {
   slugifyTitle,
   tokenizeForSearch,
   type DocumentTriageState,
+  type ExtractedWikilink,
 } from "@inkade/core";
 import type { InkadeSqliteDb } from "../../client.ts";
 import { documentLinks, documentTags, documentTriage } from "../../schema/sqlite.ts";
+import { escapeSqlLike } from "./scope-pushdown.ts";
 import type { SqliteTransactionRunner } from "./transaction.ts";
 
 export interface SqliteRepoContext {
@@ -158,7 +160,7 @@ export function deleteDocumentFtsSync(sqlite: Database, documentId: string): voi
 
 export function deleteFtsByEntityKeyPrefixSync(sqlite: Database, prefix: string): void {
   if (!prefix) return;
-  const escaped = prefix.replace(/[\\%_]/g, "\\$&");
+  const escaped = escapeSqlLike(prefix);
   sqlite.query("DELETE FROM search_fts WHERE entity_key LIKE ? ESCAPE '\\'").run(`${escaped}%`);
 }
 
@@ -189,13 +191,13 @@ export function resolveTargetDocIdSync(
   return byTitle?.id ?? null;
 }
 
-export function syncOutgoingLinksSync(
+export function replaceOutgoingLinksSync(
   sqlite: Database,
   db: InkadeSqliteDb,
   workspaceId: string,
   sourceDocumentId: string,
   sourceNodeId: string | null,
-  markdown: string,
+  extracted: readonly ExtractedWikilink[],
 ): void {
   if (sourceNodeId === null) {
     db.delete(documentLinks)
@@ -211,7 +213,6 @@ export function syncOutgoingLinksSync(
       .run();
   }
 
-  const extracted = extractWikilinks(markdown);
   if (extracted.length === 0) return;
 
   const ts = nowIso();
@@ -227,6 +228,24 @@ export function syncOutgoingLinksSync(
     createdAt: ts,
   }));
   db.insert(documentLinks).values(values).run();
+}
+
+export function syncOutgoingLinksSync(
+  sqlite: Database,
+  db: InkadeSqliteDb,
+  workspaceId: string,
+  sourceDocumentId: string,
+  sourceNodeId: string | null,
+  markdown: string,
+): void {
+  replaceOutgoingLinksSync(
+    sqlite,
+    db,
+    workspaceId,
+    sourceDocumentId,
+    sourceNodeId,
+    extractWikilinks(markdown),
+  );
 }
 
 export function resolvePendingIncomingLinksSync(

@@ -1,5 +1,7 @@
 import {
+  ANY_HOST_KIND,
   normalizeHostKind,
+  truncateText,
   type HarnessWakeProfile,
   type InkadeEvent,
   type WakeEnvelope,
@@ -19,7 +21,7 @@ export function shouldHandleWatchWake(
 ): boolean {
   if (
     wake.targetAdeKind &&
-    wake.targetAdeKind !== "any" &&
+    wake.targetAdeKind !== ANY_HOST_KIND &&
     wake.targetAdeKind !== normalizeHostKind(target.profile.name)
   ) {
     return false;
@@ -50,6 +52,7 @@ export async function processWatchWakeEvent(options: {
   readonly client: Pick<InkadeClient, "threadBindings">;
   readonly output?: NodeJS.WritableStream | undefined;
   readonly executeNudgeFn?: typeof executeNudge | undefined;
+  readonly onNonFatalError?: ((error: unknown) => void) | undefined;
 }): Promise<WatchWakeAction> {
   const { wake, target, client } = options;
 
@@ -80,13 +83,15 @@ export async function processWatchWakeEvent(options: {
       if (!res.executed) {
         return { action: "ignored", reason: res.skippedReason ?? "nudge_skipped" };
       }
-      await client.threadBindings.ackWakeEvent(wake.id, { status: "acked" }).catch(() => {});
+      await client.threadBindings
+        .ackWakeEvent(wake.id, { status: "acked" })
+        .catch((ackErr) => options.onNonFatalError?.(ackErr));
       return { action: "nudged", wakeId: wake.id };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await client.threadBindings
-        .ackWakeEvent(wake.id, { status: "failed", error: message.slice(0, 500) })
-        .catch(() => {});
+        .ackWakeEvent(wake.id, { status: "failed", error: truncateText(message, 500, "") })
+        .catch((ackErr) => options.onNonFatalError?.(ackErr));
       return { action: "nudge_failed", wakeId: wake.id, error: message };
     }
   }
@@ -102,7 +107,9 @@ export async function processWatchWakeEvent(options: {
       formattedPromptText: wake.formattedPromptText,
     })}\n`,
   );
-  await client.threadBindings.ackWakeEvent(wake.id, { status: "acked" }).catch(() => {});
+  await client.threadBindings
+    .ackWakeEvent(wake.id, { status: "acked" })
+    .catch((ackErr) => options.onNonFatalError?.(ackErr));
   return { action: "monitor_emitted", wakeId: wake.id };
 }
 
@@ -115,6 +122,7 @@ export interface RunWatchCommandOptions {
   readonly signal?: AbortSignal | undefined;
   readonly output?: NodeJS.WritableStream | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
+  readonly onNonFatalError?: ((error: unknown) => void) | undefined;
 }
 
 export function startWatchBridge(options: RunWatchCommandOptions): {
@@ -142,7 +150,7 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
         },
         status: "online",
       })
-      .catch(() => {});
+      .catch((hbErr) => options.onNonFatalError?.(hbErr));
   };
 
   sendHeartbeat();

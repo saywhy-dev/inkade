@@ -1,4 +1,7 @@
 import {
+  normalizeBaseUrl,
+  parseInkadeToHostMessage,
+  tryParseOrigin,
   type EmbedHostCapability,
   type EmbedHostTheme,
   type EmbedProjectContext,
@@ -14,7 +17,6 @@ import {
   type InkadeSaveStateChangedPayload,
   type InkadeStatusChangedPayload,
   type InkadeToHostMessage,
-  parseInkadeToHostMessage,
 } from "@inkade/core";
 import type { FetchLike } from "./http-transport.ts";
 import { subscribeInkadeEvents } from "./sse.ts";
@@ -67,6 +69,7 @@ export interface InkadeEmbedHostOptions {
   readonly authToken?: string | undefined;
   readonly embedSessionId?: string | undefined;
   readonly fetch?: FetchLike | typeof fetch | undefined;
+  readonly onRelayError?: ((error: unknown) => void) | undefined;
 }
 
 export interface InkadeEmbedHostController {
@@ -102,14 +105,8 @@ function inferTargetOrigin(iframe: EmbedIframeLike | null, explicitOrigin?: stri
 }
 
 function parseHttpOrigin(raw: string): string | null {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-    if (!parsed.hostname) return null;
-    return parsed.origin;
-  } catch {
-    return null;
-  }
+  const parsed = tryParseOrigin(raw);
+  return parsed?.hostname ? parsed.origin : null;
 }
 
 function resolveHostWindow(explicit?: EmbedHostWindowLike): EmbedHostWindowLike | null {
@@ -135,7 +132,7 @@ export function createInkadeEmbedHost(
   // has no parent window to listen to and must not register a message listener at all.
   const targetOrigin = iframe ? inferTargetOrigin(iframe, options.targetOrigin) : null;
   const hostWindow = iframe ? resolveHostWindow(options.hostWindow) : null;
-  const serverBaseUrl = options.serverBaseUrl?.replace(/\/+$/, "");
+  const serverBaseUrl = options.serverBaseUrl ? normalizeBaseUrl(options.serverBaseUrl) : undefined;
   const fetchFn: FetchLike =
     options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   let destroyed = false;
@@ -160,7 +157,9 @@ export function createInkadeEmbedHost(
           ...(options.embedSessionId ? { embedSessionId: options.embedSessionId } : {}),
           message,
         }),
-      }).catch(() => {});
+      }).catch((err) => {
+        options.onRelayError?.(err);
+      });
     }
   };
 

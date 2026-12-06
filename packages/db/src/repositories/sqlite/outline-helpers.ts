@@ -78,7 +78,7 @@ import {
   upsertFtsEntrySync,
   type SqliteRepoContext,
 } from "./helpers.ts";
-import { mapOutlineNodeRow } from "./mappers.ts";
+import { mapOutlineNodeRow } from "./mappers/index.ts";
 import { recordOutlinePostMutationRevisionSync } from "./revision-helpers.ts";
 import {
   updateDocumentTasksMetadataSync,

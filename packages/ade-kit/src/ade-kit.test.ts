@@ -666,4 +666,11 @@ describe("dispatch & companion reply helpers", () => {
     expect(noOp).toBeNull();
     coordinator.dispose();
   });
+
+  it("imports steering primitives cleanly via steering.ts and barrel index.ts", async () => {
+    const steering = await import("./steering.ts");
+    expect(typeof steering.getPendingSteeringNotes).toBe("function");
+    expect(typeof steering.formatSteeringPromptAppendix).toBe("function");
+    expect(typeof steering.deliverPendingSteeringNotes).toBe("function");
+  });
 });

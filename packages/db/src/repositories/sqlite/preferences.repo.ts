@@ -1,14 +1,22 @@
 import { and, eq } from "drizzle-orm";
 import {
   cloneDefaultUserPreferences,
+  jsonRecordSchema,
   mergeUserPreferences,
+  parseJsonWithSchema,
   parseUserPreferences,
+  type UserPreferences,
   type UserPreferencesPatch,
   type UserPreferencesRecord,
 } from "@inkade/core";
 import { userPreferences } from "../../schema/sqlite.ts";
 import type { PreferencesRepo } from "../ports/preferences.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+
+function decodeUserPreferencesJson(raw: string): UserPreferences {
+  const parsed = parseJsonWithSchema(raw, jsonRecordSchema, null);
+  return parsed ? parseUserPreferences(parsed) : cloneDefaultUserPreferences();
+}
 
 export class SqlitePreferencesRepo implements PreferencesRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -26,14 +34,10 @@ export class SqlitePreferencesRepo implements PreferencesRepo {
         )
         .get();
       if (!row) return { preferences: cloneDefaultUserPreferences(), updatedAt: null };
-      try {
-        return {
-          preferences: parseUserPreferences(JSON.parse(row.prefsJson) as unknown),
-          updatedAt: row.updatedAt,
-        };
-      } catch {
-        return { preferences: cloneDefaultUserPreferences(), updatedAt: row.updatedAt };
-      }
+      return {
+        preferences: decodeUserPreferencesJson(row.prefsJson),
+        updatedAt: row.updatedAt,
+      };
     });
   }
 
@@ -53,14 +57,7 @@ export class SqlitePreferencesRepo implements PreferencesRepo {
           ),
         )
         .get();
-      let base = cloneDefaultUserPreferences();
-      if (existing) {
-        try {
-          base = parseUserPreferences(JSON.parse(existing.prefsJson) as unknown);
-        } catch {
-          base = cloneDefaultUserPreferences();
-        }
-      }
+      const base = existing ? decodeUserPreferencesJson(existing.prefsJson) : cloneDefaultUserPreferences();
       const next = mergeUserPreferences(base, patch);
       const ts = nowIso();
       const prefsJson = JSON.stringify(next);

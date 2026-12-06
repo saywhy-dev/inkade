@@ -9,6 +9,10 @@ import {
   enqueueOfflineMutationWithCache,
   flushOfflineMutationQueue,
   formatDeadLetterAsMarkdown,
+  isDeadLetterOfflineMutation,
+  isEvictedOfflineMutation,
+  isPendingOfflineMutation,
+  isRetryWaitOfflineMutation,
   listDeadLetterMutations,
   listEvictedMutations,
   MemoryOfflineCacheBackend,
@@ -42,7 +46,7 @@ function makeDoc(overrides: Partial<DocumentRecord> = {}): DocumentRecord {
 }
 
 describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection", () => {
-  test("401 on first of 5 FIFO mutations preserves all 5 items, marks retry_wait, and halts FIFO immediately", async () => {
+  test("401 pauses FIFO via onAuthRequired without burning retries by default, and retries when retryOnUnauthorized: true", async () => {
     const backend = new MemoryOfflineCacheBackend();
     for (let i = 1; i <= 5; i++) {
       await enqueueOfflineMutationWithCache(
@@ -62,6 +66,7 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     }
 
     const attempted: string[] = [];
+    const authPaused: string[] = [];
     const fakeFetch: FetchLike = (_input, init) => {
       const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { title?: string }) : {};
       attempted.push(body.title ?? "unknown");
@@ -77,25 +82,35 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       fetch: fakeFetch,
     });
 
-    const result = await flushOfflineMutationQueue(backend, client);
+    const paused = await flushOfflineMutationQueue(backend, client, {
+      onAuthRequired: ({ mutation }) => {
+        authPaused.push(mutation.id);
+      },
+    });
     expect(attempted).toEqual(["Note 1"]);
-    expect(result.applied).toEqual([]);
-    expect(result.remaining).toBe(5);
-    expect(result.failed).toHaveLength(1);
-    expect(result.failed[0]?.retryable).toBe(true);
+    expect(authPaused).toEqual(["mut_1"]);
+    expect(paused.applied).toEqual([]);
+    expect(paused.remaining).toBe(5);
+    expect(paused.failed).toHaveLength(1);
+    expect(paused.failed[0]?.retryable).toBe(true);
 
-    const stored = await backend.listMutations();
-    expect(stored).toHaveLength(5);
-    const first = stored[0] as OfflineQueuedMutation & {
-      status?: string;
-      nextRetryAt?: string | null;
-      lastError?: { status?: number; message: string } | null;
-    };
+    const storedAfterPause = await backend.listMutations();
+    expect(storedAfterPause).toHaveLength(5);
+    expect(storedAfterPause[0]?.attempts).toBe(0);
+    expect(storedAfterPause[0]?.status).toBe("pending");
+    expect(storedAfterPause[1]?.attempts).toBe(0);
+
+    const retried = await flushOfflineMutationQueue(backend, client, {
+      retryOnUnauthorized: true,
+    });
+    expect(retried.applied).toEqual([]);
+    expect(retried.remaining).toBe(5);
+    const storedAfterRetry = await backend.listMutations();
+    const first = storedAfterRetry[0]!;
     expect(first.attempts).toBe(1);
     expect(first.status).toBe("retry_wait");
     expect(typeof first.nextRetryAt).toBe("string");
     expect(first.lastError?.status).toBe(401);
-    expect(stored[1]?.attempts).toBe(0);
   });
 
   test("429 on first of 5 FIFO mutations preserves all 5 items and halts FIFO immediately", async () => {
@@ -358,6 +373,8 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
       ...retried!,
       id: "mut_discard_1",
       status: "dead_letter",
+      nextRetryAt: null,
+      lastError: { status: 400, message: "Manual dead letter", at: new Date().toISOString() },
     });
     expect(await discardDeadLetterMutation(backend, "mut_discard_1")).toBe(true);
     expect(await discardDeadLetterMutation(backend, "mut_missing")).toBe(false);
@@ -534,5 +551,83 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     ]);
     expect(res.deadLetterCount).toBe(DEFAULT_OFFLINE_MAX_DEAD_LETTER_ITEMS);
     expect(res.remaining).toBe(0);
+  });
+
+  test("OfflineQueuedMutation enforces discriminated union state invariants at compile time and provides guards", () => {
+    const validPending: OfflineQueuedMutation = {
+      id: "du_pending",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_default"),
+      date: "2026-12-06",
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 0,
+      status: "pending",
+      nextRetryAt: null,
+      input: { contentMarkdown: "ok" },
+    };
+    const validRetry: OfflineQueuedMutation = {
+      ...validPending,
+      id: "du_retry",
+      status: "retry_wait",
+      nextRetryAt: "2026-12-06T00:01:00.000Z",
+      lastError: { status: 503, message: "Unavailable", at: "2026-12-06T00:00:00.000Z" },
+    };
+    const validDead: OfflineQueuedMutation = {
+      ...validPending,
+      id: "du_dead",
+      status: "dead_letter",
+      nextRetryAt: null,
+      lastError: { status: 400, message: "Invalid", at: "2026-12-06T00:00:00.000Z" },
+    };
+    const validEvicted: OfflineQueuedMutation = {
+      ...validPending,
+      id: "du_evicted",
+      status: "evicted",
+    };
+
+    expect(isPendingOfflineMutation(validPending)).toBe(true);
+    expect(isRetryWaitOfflineMutation(validRetry)).toBe(true);
+    expect(isDeadLetterOfflineMutation(validDead)).toBe(true);
+    expect(isEvictedOfflineMutation(validEvicted)).toBe(true);
+
+    // @ts-expect-error pending mutation cannot carry lastError
+    const invalidPending: OfflineQueuedMutation = {
+      id: "bad_pending",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_default"),
+      date: "2026-12-06",
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 0,
+      status: "pending",
+      lastError: { message: "boom", at: "2026-12-06T00:00:00.000Z" },
+      input: { contentMarkdown: "bad" },
+    };
+    // @ts-expect-error retry_wait mutation requires nextRetryAt string
+    const invalidRetry: OfflineQueuedMutation = {
+      id: "bad_retry",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_default"),
+      date: "2026-12-06",
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 1,
+      status: "retry_wait",
+      lastError: { message: "boom", at: "2026-12-06T00:00:00.000Z" },
+      input: { contentMarkdown: "bad" },
+    };
+    // @ts-expect-error dead_letter mutation must have nextRetryAt: null
+    const invalidDead: OfflineQueuedMutation = {
+      id: "bad_dead",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_default"),
+      date: "2026-12-06",
+      queuedAt: "2026-12-06T00:00:00.000Z",
+      attempts: 1,
+      status: "dead_letter",
+      nextRetryAt: "2026-12-06T00:05:00.000Z",
+      lastError: { message: "boom", at: "2026-12-06T00:00:00.000Z" },
+      input: { contentMarkdown: "bad" },
+    };
+
+    expect([invalidPending.id, invalidRetry.id, invalidDead.id]).toHaveLength(3);
   });
 });

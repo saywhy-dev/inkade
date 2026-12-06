@@ -23,7 +23,7 @@ import type {
   WorkspaceGraphQuery,
   WorkspaceSummary,
 } from "@inkade/core";
-import { buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import { buildMultipartBody, buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
 import type { AuditLogListFilter } from "../query-keys.ts";
 
 export interface CreateTokenResponse {
@@ -206,28 +206,21 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
     },
 
     upload(input) {
-      const form = new FormData();
-      let blob: Blob;
-      if (input.data instanceof Blob) {
-        blob = input.data;
-      } else {
-        const copy = new Uint8Array(input.data.byteLength);
-        copy.set(input.data);
-        blob = new Blob([copy], {
-          type: input.mimeType ?? "application/octet-stream",
-        });
-      }
-      form.set("file", blob, input.filename);
-      form.set("filename", input.filename);
-      if (input.mimeType) {
-        form.set("mimeType", input.mimeType);
-      }
-      if (input.documentId) {
-        form.set("documentId", input.documentId);
-      }
-      if (input.extractedText) {
-        form.set("extractedText", input.extractedText);
-      }
+      const form = buildMultipartBody(
+        {
+          file: {
+            data: input.data,
+            filename: input.filename,
+            mimeType: input.mimeType,
+          },
+        },
+        {
+          filename: input.filename,
+          mimeType: input.mimeType,
+          documentId: input.documentId ?? undefined,
+          extractedText: input.extractedText,
+        },
+      );
       return transport.requestJson<UploadAttachmentResponse>("/api/v1/attachments", {
         method: "POST",
         body: form,

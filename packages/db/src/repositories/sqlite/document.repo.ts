@@ -3,6 +3,7 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  isSystemSpaceId,
   isValidDailyDate,
   normalizeClipUrl,
   parseDocumentOnceCached,
@@ -12,6 +13,7 @@ import {
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
+  type DocumentTriageState,
   type UpdateDocumentInput,
 } from "@inkade/core";
 import { documentRevisions, documents, documentTriage } from "../../schema/sqlite.ts";
@@ -46,7 +48,12 @@ import {
   upsertFtsEntrySync,
   type SqliteRepoContext,
 } from "./helpers.ts";
-import { mapDocumentRow, mapDocumentSummaryRow } from "./mappers.ts";
+import {
+  mapDocumentRow,
+  mapDocumentSummaryRow,
+  type DocumentSummaryRow,
+} from "./mappers/index.ts";
+import { escapeSqlLike } from "./scope-pushdown.ts";
 import {
   deleteDocumentTasksSync,
   syncDocumentTasksForDocumentSync,
@@ -55,6 +62,29 @@ import {
 
 export class SqliteDocumentRepo implements DocumentRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
+
+  private hydrateDocumentRowsSync<T extends DocumentSummaryRow, R>(
+    rows: readonly T[],
+    mapper: (row: T, tags: readonly string[], triage?: DocumentTriageState) => R,
+  ): R[] {
+    if (rows.length === 0) return [];
+    const docIds = rows.map((r) => r.id);
+    const tagsMap = loadTagsForDocumentsSync(this.ctx.db, docIds);
+    const triageMap = loadTriageForDocumentsSync(this.ctx.db, docIds);
+    return rows.map((row) =>
+      mapper(row, tagsMap.get(row.id) ?? [], triageMap.get(row.id)),
+    );
+  }
+
+  private hydrateDocumentRowSync(
+    row: typeof documents.$inferSelect,
+    tagsOverride?: readonly string[],
+  ): DocumentRecord {
+    const tags =
+      tagsOverride ?? (loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? []);
+    const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
+    return mapDocumentRow(row, tags, triage);
+  }
 
   listDocumentSummaries(
     workspaceId: string,
@@ -72,13 +102,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
       }
-      const rows = query.all();
-      const docIds = rows.map((r) => r.id);
-      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, docIds);
-      const triageMap = loadTriageForDocumentsSync(this.ctx.db, docIds);
-      return rows.map((row) =>
-        mapDocumentSummaryRow(row, tagsMap.get(row.id) ?? [], triageMap.get(row.id)),
-      );
+      return this.hydrateDocumentRowsSync(query.all(), mapDocumentSummaryRow);
     });
   }
 
@@ -111,13 +135,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
       if (options?.limit !== null) {
         query = query.limit(options?.limit ?? 100).offset(options?.offset ?? 0);
       }
-      const rows = query.all();
-      const docIds = rows.map((r) => r.id);
-      const tagsMap = loadTagsForDocumentsSync(this.ctx.db, docIds);
-      const triageMap = loadTriageForDocumentsSync(this.ctx.db, docIds);
-      return rows.map((row) =>
-        mapDocumentRow(row, tagsMap.get(row.id) ?? [], triageMap.get(row.id)),
-      );
+      return this.hydrateDocumentRowsSync(query.all(), mapDocumentRow);
     });
   }
 
@@ -128,10 +146,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .from(documents)
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
         .get();
-      if (!row) return null;
-      const tags = loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? [];
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
-      return mapDocumentRow(row, tags, triage);
+      return row ? this.hydrateDocumentRowSync(row) : null;
     });
   }
 
@@ -142,10 +157,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .from(documents)
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.slug, slug)))
         .get();
-      if (!row) return null;
-      const tags = loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? [];
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
-      return mapDocumentRow(row, tags, triage);
+      return row ? this.hydrateDocumentRowSync(row) : null;
     });
   }
 
@@ -184,20 +196,16 @@ export class SqliteDocumentRepo implements DocumentRepo {
           .orderBy(desc(documents.updatedAt), asc(documents.id))
           .limit(1)
           .get();
-        if (!row) return null;
-        const tags = loadTagsForDocumentsSync(this.ctx.db, [row.id]).get(row.id) ?? [];
-        const triage = loadTriageForDocumentsSync(this.ctx.db, [row.id]).get(row.id);
-        return mapDocumentRow(row, tags, triage);
+        return row ? this.hydrateDocumentRowSync(row) : null;
       }
 
       const targetNormalized = normalizeClipUrl(trimmed);
       let likePattern: string | null = null;
       try {
         const parsed = new URL(targetNormalized);
-        const escapeLike = (val: string): string => val.replace(/[\\%_]/g, "\\$&");
-        const proto = escapeLike(parsed.protocol.toLowerCase());
-        const host = escapeLike(parsed.hostname.toLowerCase());
-        const pathNoTrail = escapeLike(parsed.pathname.replace(/\/+$/, ""));
+        const proto = escapeSqlLike(parsed.protocol.toLowerCase());
+        const host = escapeSqlLike(parsed.hostname.toLowerCase());
+        const pathNoTrail = escapeSqlLike(parsed.pathname.replace(/\/+$/, ""));
         likePattern = `${proto}//${host}%${pathNoTrail}%`;
       } catch {
         likePattern = null;
@@ -220,10 +228,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
           candidate.sourceUrl.trim().length > 0 &&
           normalizeClipUrl(candidate.sourceUrl) === targetNormalized,
       );
-      if (!matched) return null;
-      const tags = loadTagsForDocumentsSync(this.ctx.db, [matched.id]).get(matched.id) ?? [];
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [matched.id]).get(matched.id);
-      return mapDocumentRow(matched, tags, triage);
+      return matched ? this.hydrateDocumentRowSync(matched) : null;
     });
   }
 
@@ -258,9 +263,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         )
         .get();
       if (existing) {
-        const tags = loadTagsForDocumentsSync(this.ctx.db, [existing.id]).get(existing.id) ?? [];
-        const triage = loadTriageForDocumentsSync(this.ctx.db, [existing.id]).get(existing.id);
-        return { document: mapDocumentRow(existing, tags, triage), created: false };
+        return { document: this.hydrateDocumentRowSync(existing), created: false };
       }
       requireSpaceSync(this.ctx, workspaceId, dailySpaceId);
 
@@ -309,10 +312,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
       const actorType: ActorType = options?.actorType ?? "human";
       const ts = nowIso();
       const visibility =
-        options?.visibility ??
-        (input.spaceId === "_system" || input.spaceId.startsWith("spc__system")
-          ? "system_hidden"
-          : "user");
+        options?.visibility ?? (isSystemSpaceId(input.spaceId) ? "system_hidden" : "user");
       const trustTier = options?.trustTier ?? "owner_authored";
       const parsed = parseDocumentOnceCached(contentMarkdown);
       const slugSeed =
@@ -501,8 +501,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
           }
         }
       }
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
-      return mapDocumentRow(requireDocumentSync(this.ctx, workspaceId, documentId), savedTags, triage);
+      return this.hydrateDocumentRowSync(requireDocumentSync(this.ctx, workspaceId, documentId), savedTags);
     });
   }
 
@@ -517,9 +516,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .run();
       deleteDocumentFtsSync(this.ctx.sqlite, documentId);
       deleteDocumentTasksSync(this.ctx, documentId);
-      const tags = loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [];
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
-      return mapDocumentRow({ ...current, trashedAt: ts, updatedAt: ts }, tags, triage);
+      return this.hydrateDocumentRowSync({ ...current, trashedAt: ts, updatedAt: ts });
     });
   }
 
@@ -550,9 +547,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
       });
       restoreActiveOutlineNodesFtsSync(this.ctx, workspaceId, current);
       syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
-      const tags = loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [];
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
-      return mapDocumentRow({ ...current, trashedAt: null, updatedAt: ts }, tags, triage);
+      return this.hydrateDocumentRowSync({ ...current, trashedAt: null, updatedAt: ts });
     });
   }
 
@@ -580,9 +575,7 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .set({ unreadAgentUpdate: unread })
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
         .run();
-      const tags = loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [];
-      const triage = loadTriageForDocumentsSync(this.ctx.db, [documentId]).get(documentId);
-      return mapDocumentRow({ ...current, unreadAgentUpdate: unread }, tags, triage);
+      return this.hydrateDocumentRowSync({ ...current, unreadAgentUpdate: unread });
     });
   }
 
