@@ -15,7 +15,7 @@ Inkade 旗舰级跨浏览器剪藏扩展（Chrome / Edge / Firefox MV3），**10
   - 内置安全沉浸式 Reader View（`Alt+Shift+R`）
   - 右键链接静默剪藏、右键单图保存、右键选区剪藏
 - **双向 W3C 划词高亮**：Shadow DOM 隔离划词工具条 + 重访网页无侵入式 Range 矩形叠加层高亮回显（4 色、批注、编辑、跳转定位）。
-- **高可靠图片镜像与离线防丢**：先秒存后并发异步上传附件、DNR 注入合法 Referer 破除防盗链、409 `expectedVersion` 乐观锁防止覆盖用户编辑、持久离线重试队列。
+- **高可靠图片镜像与离线防丢**：先秒存后并发异步上传附件、内置常用 CDN + 按需临时 Session DNR 规则注入合法 Referer 破除防盗链（服务端剪藏同步支持源站 Referer 三段降级镜像）、409 `expectedVersion` 乐观锁防止覆盖用户编辑、持久离线重试队列。
 - **Agent 原生联动工作台**：Chrome Side Panel / Firefox Sidebar 伴随面板、Hybrid RAG 知识库语义回忆、一键入今日 Daily 大纲、一键派发 `AdeThreadBinding` 至外部 Agent、可选 BYOK AI Interpreter。
 
 ## 开发与构建命令
