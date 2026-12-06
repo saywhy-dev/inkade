@@ -48,4 +48,19 @@ export type {
   InkadeIconProps,
 } from "./icon-types.ts";
 export * from "./semantic-icons.ts";
+export {
+  resolveSiteBrandByHostname,
+  resolveSiteBrandsFromTriggers,
+  SITE_BRAND_IDS,
+  SITE_BRAND_META,
+  SiteBrandIcon,
+  SiteBrandMosaic,
+  SiteBrandTile,
+  type SiteBrandIconProps,
+  type SiteBrandId,
+  type SiteBrandMeta,
+  type SiteBrandMosaicProps,
+  type SiteBrandTileProps,
+  type SiteTriggerLike,
+} from "./SiteBrandIcons.tsx";
 export type { SolarCustomIconProps } from "./SolarCustomIcons.tsx";

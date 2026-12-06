@@ -13,6 +13,7 @@ export type ClipperCatalogLabelKey =
   | "clipper.clipModeServerIngest"
   | "clipper.readerThemeLight"
   | "clipper.readerThemeSepia"
+  | "clipper.readerThemeDimmed"
   | "clipper.readerThemeDark"
   | "clipper.surfaceSystem"
   | "clipper.surfaceLight"
@@ -49,6 +50,7 @@ export const CLIP_MODES = [
 export const READER_THEMES = [
   { id: "light", labelKey: "clipper.readerThemeLight" },
   { id: "sepia", labelKey: "clipper.readerThemeSepia" },
+  { id: "dimmed", labelKey: "clipper.readerThemeDimmed" },
   { id: "dark", labelKey: "clipper.readerThemeDark" },
 ] as const satisfies readonly CatalogOption<ClipperReaderTheme>[];
 

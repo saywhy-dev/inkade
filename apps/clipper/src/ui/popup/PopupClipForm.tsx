@@ -153,11 +153,12 @@ export function PopupClipForm({
         adapterName={vm.adapterName}
         metaSummary={vm.metaSummary}
         onTriggerTabUi={onTriggerTabUi}
+        pageUrl={extracted.url}
       />
 
       <Textarea
         aria-label={t("clipper.titleLabel")}
-        className="min-h-0 px-0 py-0.5 text-[15px] font-semibold leading-snug tracking-tight"
+        className="max-h-14 min-h-0 overflow-y-auto px-0 py-0.5 text-[14.5px] font-semibold leading-snug tracking-tight"
         id="clip-title"
         onChange={(e) => {
           onMarkEdited();
@@ -285,7 +286,7 @@ export function PopupClipForm({
               }}
               onSubmit={() => onClipPage(defaultSubmitAction)}
               placeholder={t("clipper.popupPersonalNotePlaceholder")}
-              preset="inline"
+              preset="compact"
               value={personalNote}
             />
           </TabsPanel>
@@ -336,7 +337,7 @@ export function PopupClipForm({
               }}
               onSubmit={() => onClipPage(defaultSubmitAction)}
               placeholder={t("clipper.popupBodyEditPlaceholder")}
-              preset="composer"
+              preset="compact"
               value={effectiveBodyValue}
             />
           </TabsPanel>
@@ -363,7 +364,7 @@ export function PopupClipForm({
             maxHeightClassName="max-h-28"
             minRows={2}
             onChange={(md) => setField("aiSummaryText", md)}
-            preset="inline"
+            preset="compact"
             value={aiSummaryText}
           />
         </div>

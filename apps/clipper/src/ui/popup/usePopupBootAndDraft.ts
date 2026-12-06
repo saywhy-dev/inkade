@@ -6,7 +6,7 @@ import {
 } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
 import { useInkadeLocale } from "@inkade/i18n";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   createClipperSdkClient,
   lookupClipState,
@@ -47,7 +47,7 @@ export function usePopupBootAndDraft() {
   const { patch } = store;
 
   const userEditedFormRef = useRef(false);
-  const draftRestoredRef = useRef(false);
+  const [draftRestored, setDraftRestored] = useState(false);
 
   const extractedUrl = store.extraction.status === "ready" ? store.extraction.article.url : undefined;
   const { discardDraft, resumeDraftSaving } = usePopupDraftPersistence({
@@ -166,7 +166,7 @@ export function usePopupBootAndDraft() {
         }
 
         if (draft) {
-          draftRestoredRef.current = true;
+          setDraftRestored(true);
           userEditedFormRef.current = true;
           patch({
             ...(draft.title ? { title: draft.title } : {}),
@@ -259,7 +259,7 @@ export function usePopupBootAndDraft() {
   }, [resumeDraftSaving]);
 
   return {
-    draftRestored: draftRestoredRef.current,
+    draftRestored,
     userEditedFormRef,
     markUserEdited,
     discardDraft,

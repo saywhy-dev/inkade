@@ -61,12 +61,13 @@ export function PopupHighlightForm({
         <RichMarkdownComposer
           ariaLabel={t("clipper.highlightNoteLabel")}
           autoFocus
+          id="highlight-note"
           maxHeightClassName="max-h-36"
           minRows={2}
           onChange={(md) => setField("highlightNote", md)}
           onSubmit={onSyncHighlight}
           placeholder={t("clipper.highlightNotePlaceholder")}
-          preset="inline"
+          preset="compact"
           value={highlightNote}
         />
       </Field>

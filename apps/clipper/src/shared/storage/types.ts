@@ -12,8 +12,9 @@ import type { InkadeLocale } from "@inkade/i18n";
 
 export type ClipExtractionMode = "client-dom" | "server-ingest";
 export type ClipperAiProviderKind = "openai-compatible" | "anthropic" | "gemini";
-export type ClipperReaderTheme = "light" | "sepia" | "dark";
-export type ClipperReaderFontFamily = "sans" | "serif";
+export type ClipperReaderTheme = "light" | "sepia" | "dimmed" | "dark";
+export type ClipperReaderFontFamily = "sans" | "serif" | "mono";
+export type ClipperReaderLineHeight = "compact" | "standard" | "relaxed";
 export type ClipperReaderWidth = "narrow" | "default" | "wide";
 export type ClipperSurfaceTheme = "system" | "light" | "light-dimmed" | "dark" | "dark-dimmed";
 export type ClipperAccentPreset = "mono" | "indigo" | "sage" | "terracotta";
@@ -46,6 +47,7 @@ export interface ClipperSettings {
   readonly readerTheme: ClipperReaderTheme;
   readonly readerFontSize: number;
   readonly readerFontFamily: ClipperReaderFontFamily;
+  readonly readerLineHeight: ClipperReaderLineHeight;
   readonly readerWidth: ClipperReaderWidth;
   readonly surfaceTheme: ClipperSurfaceTheme;
   readonly accentPreset: ClipperAccentPreset;

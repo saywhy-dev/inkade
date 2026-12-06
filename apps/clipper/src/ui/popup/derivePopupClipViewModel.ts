@@ -4,7 +4,7 @@ import { findCatalogOption, CLIP_MODES } from "../../shared/clipper-catalog.ts";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import type { ClipperTranslateFn } from "../shared/clipper-ui-helpers.ts";
 
-const GENERIC_EXTRACTORS = new Set(["defuddle", "readability", "fallback", "dom"]);
+const GENERIC_EXTRACTORS = new Set(["defuddle", "defuddle-full", "readability", "fallback", "dom"]);
 
 export interface PopupClipViewModel {
   readonly clipModeLabel: string;

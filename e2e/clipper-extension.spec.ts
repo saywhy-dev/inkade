@@ -209,8 +209,8 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await optionsPage.locator('button[type="submit"]').click();
       await expect(optionsToast).toContainText(/已保存|Settings saved/);
 
-      // Verify full-viewport Options shell has no horizontal shift between short (Sites) and tall (System) sections
-      await optionsPage.getByRole("button", { name: /站点与规则|Sites & Rules/ }).click();
+      // Verify full-viewport Options shell has no horizontal shift between short (AI) and tall (System) max-w-3xl sections
+      await optionsPage.getByRole("button", { name: /AI 增强|AI Interpreter/ }).click();
       const shortMainBox = await optionsPage.locator("main > div").boundingBox();
       await optionsPage.getByRole("button", { name: /队列与快捷键|Queue & Shortcuts/ }).click();
       const tallMainBox = await optionsPage.locator("main > div").boundingBox();
@@ -219,6 +219,15 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       expect(Math.abs((shortMainBox?.x ?? 0) - (tallMainBox?.x ?? 0))).toBeLessThanOrEqual(1);
       // Verify macOS/Windows shortcuts render as distinct split <kbd> keycaps (at least 3 caps for ⇧⌘K / Ctrl+Shift+K)
       await expect(optionsPage.locator('[data-control-ui="kbd"]').nth(2)).toBeVisible();
+
+      // Verify Sites & Rules Showcase: Live URL Rule Inspector, 34 site cards with brand logos, DNR shield & Rich App toggles
+      await optionsPage.getByRole("button", { name: /站点与规则|Sites & Rules/ }).click();
+      await expect(optionsPage.getByTestId("sites-url-inspector")).toBeVisible();
+      await expect(optionsPage.getByTestId("sites-extractor-gallery")).toBeVisible();
+      await expect(optionsPage.locator("[data-site-id='zhihu']")).toBeVisible();
+      await expect(optionsPage.locator("[data-site-id='github']")).toBeVisible();
+      await expect(optionsPage.getByTestId("sites-dnr-shield")).toBeVisible();
+      await expect(optionsPage.locator("[data-blocklist-app='docs.google.com']")).toBeVisible();
 
       // Switch to Appearance section and verify shared 4-tier surface theme & 10-skin switching
       await optionsPage.getByRole("button", { name: /外观与皮肤|Appearance/ }).click();
@@ -247,8 +256,10 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await fontInput.press("Enter");
       await expect(fontInput).toHaveValue("20");
 
-      // Verify semantic LiquidTemplateEditor pills in Templates section
+      // Verify Template Studio Master-Detail Directory & semantic LiquidTemplateEditor pills
       await optionsPage.getByRole("button", { name: /模板工坊|Templates/ }).click();
+      await expect(optionsPage.getByTestId("template-studio-directory")).toBeVisible();
+      await expect(optionsPage.getByTestId("template-studio-editor")).toBeVisible();
       await expect(optionsPage.locator(".inkade-tpl-token").first()).toBeVisible({ timeout: 10_000 });
       await optionsPage.close();
 
@@ -258,7 +269,7 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await articlePage.goto(articleUrl, { waitUntil: "networkidle" });
       await expect(articlePage.locator("h1")).toHaveText(articleTitle);
 
-      // 4. Open Popup, confirm extracted DOM metadata, and clip to Inkade
+      // 4. Open Popup, confirm extracted DOM metadata, and clip to Inkade (assert Control UI Toast)
       const popupPage = await context.newPage();
       popupPage.on("pageerror", (err) => pageErrors.push(`popup:${err.message}`));
       await popupPage.goto(`chrome-extension://${extensionId}/popup.html`, {
@@ -266,7 +277,9 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       });
       await expect(popupPage.locator("#clip-title")).toHaveValue(articleTitle, { timeout: 12_000 });
       await popupPage.getByRole("button", { name: /剪藏整页到 Inkade|Clip Page to Inkade/ }).click();
-      await expect(popupPage.locator(".ink-status.success")).toBeVisible({ timeout: 15_000 });
+      await expect(
+        popupPage.locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]').first(),
+      ).toBeVisible({ timeout: 15_000 });
       await popupPage.close();
 
       // 5. Verify exact URL lookup, rich Markdown (table + code), and attachment image mirror
@@ -343,7 +356,11 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       await adeEditor.click();
       await adeEditor.fill(`Inspect clipped doc ${suffix}`);
       await sidePanelPage.getByRole("button", { name: /派发到 ADE 队列|Dispatch to ADE Queue/ }).click();
-      await expect(sidePanelPage.locator(".ink-status.success")).toBeVisible({ timeout: 12_000 });
+      await expect(
+        sidePanelPage
+          .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
+          .first(),
+      ).toBeVisible({ timeout: 12_000 });
 
       // Verify Recall tab shows search box and excludes self docId
       await sidePanelPage.getByRole("tab", { name: /知识回忆|Recall/ }).click();
@@ -373,8 +390,79 @@ test.describe("Real Chromium MV3 Inkade Web Clipper E2E", () => {
       // Type tag without pressing Enter to prove flushPending() commits pending tag draft on submit
       await popupRevisit.locator("#clip-tags").fill(`e2e-chip-${suffix}`);
       await popupRevisit.getByRole("button", { name: /仅更新标签与标题|Update Tags & Title/ }).click();
-      await expect(popupRevisit.locator(".ink-status.success")).toBeVisible({ timeout: 12_000 });
+      await expect(
+        popupRevisit
+          .locator('[data-control-family="popup"][data-popup-kind="toast"][data-slot="root"]')
+          .first(),
+      ).toBeVisible({ timeout: 12_000 });
       await popupRevisit.close();
+
+      // 8b. Verify flagship Reader Mode & Region Picker inside Shadow DOM on live articlePage
+      const readerTriggerPopup = await context.newPage();
+      readerTriggerPopup.on("pageerror", (err) => pageErrors.push(`popup-reader:${err.message}`));
+      await readerTriggerPopup.goto(`chrome-extension://${extensionId}/popup.html`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(readerTriggerPopup.locator("#clip-title")).toBeVisible({ timeout: 12_000 });
+      await readerTriggerPopup.getByRole("button", { name: /阅读视图|Reader View/ }).click();
+      await readerTriggerPopup.close();
+
+      await expect
+        .poll(
+          async () =>
+            articlePage.evaluate(() => {
+              const shadow = document.querySelector("#inkade-clipper-root")?.shadowRoot;
+              return Boolean(
+                shadow?.querySelector(".ink-reader-backdrop") &&
+                  shadow?.querySelector(".ink-reader-hero-title"),
+              );
+            }),
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+
+      // Open Aa prefs popover via keyboard shortcut and close cleanly via layered Escape
+      await articlePage.keyboard.press("a");
+      await expect
+        .poll(async () =>
+          articlePage.evaluate(() =>
+            Boolean(
+              document
+                .querySelector("#inkade-clipper-root")
+                ?.shadowRoot?.querySelector(".ink-reader-prefs-popover"),
+            ),
+          ),
+        )
+        .toBe(true);
+      await articlePage.keyboard.press("Escape");
+      await expect
+        .poll(async () =>
+          articlePage.evaluate(() => ({
+            prefsOpen: Boolean(
+              document
+                .querySelector("#inkade-clipper-root")
+                ?.shadowRoot?.querySelector(".ink-reader-prefs-popover"),
+            ),
+            readerOpen: Boolean(
+              document
+                .querySelector("#inkade-clipper-root")
+                ?.shadowRoot?.querySelector(".ink-reader-backdrop"),
+            ),
+          })),
+        )
+        .toEqual({ prefsOpen: false, readerOpen: true });
+      await articlePage.keyboard.press("Escape");
+      await expect
+        .poll(async () =>
+          articlePage.evaluate(() =>
+            Boolean(
+              document
+                .querySelector("#inkade-clipper-root")
+                ?.shadowRoot?.querySelector(".ink-reader-backdrop"),
+            ),
+          ),
+        )
+        .toBe(false);
 
       const updatedLookup = await apiJson<{
         readonly document: { readonly tags: readonly string[] } | null;

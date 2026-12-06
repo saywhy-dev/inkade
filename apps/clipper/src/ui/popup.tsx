@@ -1,6 +1,6 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
-import { Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui/primitives";
+import { Button, SegmentedControl, SegmentedControlItem, ToastProvider } from "@inkade/ui/primitives";
 import {
   BookmarkCheckIcon,
   HighlighterIcon,
@@ -8,6 +8,7 @@ import {
   SettingsIcon,
   TranslateIcon,
 } from "@inkade/ui/icons";
+import { useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { openClipperSidePanel } from "../shared/webext.ts";
 import { PopupClipForm } from "./popup/PopupClipForm.tsx";
@@ -15,13 +16,13 @@ import { PopupHighlightForm } from "./popup/PopupHighlightForm.tsx";
 import { PopupNoticeCards } from "./popup/PopupNoticeCards.tsx";
 import { usePopupController } from "./popup/usePopupController.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
-import { ClipperStatusBanner } from "./shared/ClipperStatusBanner.tsx";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import {
   launchClipperPairingFlow,
   openClipperOptionsPage,
   openDocInInkadeTab,
 } from "./shared/clipper-ui-helpers.ts";
+import { useClipperToastBridge } from "./shared/useClipperToastBridge.ts";
 import { useOfflineDeadLetterActions } from "./shared/useOfflineDeadLetterActions.ts";
 import { usePopupStore } from "./stores/popup-store.ts";
 import { useClipperSettingsStore } from "./stores/settings-store.ts";
@@ -41,13 +42,17 @@ function PopupView() {
     isConfigured: controller.isConfigured,
     onStatus: (status) => store.patch({ status }),
   });
+  const clearStatus = useCallback(() => store.patch({ status: null }), [store]);
+  const openDoc = useCallback((docId: string) => openDocInInkadeTab(settings, docId), [settings]);
+  useClipperToastBridge({ status: store.status, onClear: clearStatus, onOpenDoc: openDoc });
 
   return (
     <InkadeAppearanceBoundary
       iconPackPreference={settings.iconPackPreference}
       skinId={settings.uiSkinId}
     >
-      <div className="popup-shell">
+      <ToastProvider>
+        <div className="popup-shell">
         <ClipperShellHeader
           actions={
             <>
@@ -177,12 +182,8 @@ function PopupView() {
             )}
           </>
         ) : null}
-
-        <ClipperStatusBanner
-          onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
-          status={store.status}
-        />
-      </div>
+        </div>
+      </ToastProvider>
     </InkadeAppearanceBoundary>
   );
 }

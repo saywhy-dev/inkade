@@ -1,5 +1,6 @@
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { InlineCallout } from "@inkade/ui/composites";
 import { Badge, Button, Card, Skeleton } from "@inkade/ui/primitives";
 import {
   ExternalLinkIcon,
@@ -109,10 +110,18 @@ export function PopupNoticeCards({
       ) : null}
 
       {missingHostPermission && activeTabUrl ? (
-        <Button onClick={onGrantHostPerm} size="sm" variant="outline">
-          <ShieldCheckIcon className="size-3.5" />
-          <span>{t("clipper.requestHostPermBtn")}</span>
-        </Button>
+        <InlineCallout
+          actions={
+            <Button onClick={onGrantHostPerm} size="xs" variant="outline">
+              <ShieldCheckIcon className="size-3" />
+              <span>{t("clipper.requestHostPermBtn")}</span>
+            </Button>
+          }
+          className="px-2.5 py-2"
+          tone="warning"
+        >
+          <span className="truncate text-[11.5px]">{t("clipper.requestHostPermBtn")}</span>
+        </InlineCallout>
       ) : null}
 
       {existingDocId ? (

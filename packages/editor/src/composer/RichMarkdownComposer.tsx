@@ -36,6 +36,7 @@ export interface RichMarkdownComposerHandle {
 }
 
 export interface RichMarkdownComposerProps {
+  readonly id?: string | undefined;
   readonly value: string;
   readonly onChange: (markdown: string) => void;
   readonly preset?: "composer" | "inline" | "compact" | undefined;
@@ -100,12 +101,17 @@ export const RichMarkdownComposer = forwardRef<
 
   const { t } = useInkadeTranslation();
   const isInline = preset === "inline";
+  const isCompact = preset === "compact";
   const resolvedMinHeight =
     minRows && minRows > 0
-      ? `${Math.max(isInline ? 2.25 : 4, minRows * 1.45)}rem`
+      ? isCompact
+        ? `calc(${minRows} * 1.4rem + 1.15rem)`
+        : `${Math.max(isInline ? 2.5 : 4.25, minRows * 1.45 + 1.125)}rem`
       : isInline
-        ? "2.5rem"
-        : "5.5rem";
+        ? "2.625rem"
+        : isCompact
+          ? "4.25rem"
+          : "5.5rem";
 
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const resolvedTheme = useResolvedTheme();
@@ -151,9 +157,11 @@ export const RichMarkdownComposer = forwardRef<
   );
   const triggerAnchorRect = triggers.computeAnchorRect(editor);
 
+  const hasContent = Boolean(props.value.trim()) || Boolean(editor && !editor.isEmpty);
+
   return (
     <div
-      className={cn("relative flex min-w-0 flex-col gap-1.5", className)}
+      className={cn("relative flex w-full min-w-0 flex-col gap-1.5", className)}
       data-composer-preset={preset}
       data-slot="inkade-rich-composer"
       data-testid={testId}
@@ -176,15 +184,19 @@ export const RichMarkdownComposer = forwardRef<
       <EditorSurfaceContext.Provider value={stableSurfaceContext}>
         <div
           className={cn(
-            "min-w-0 w-full text-sm text-foreground transition-colors",
+            "min-w-0 w-full text-foreground transition-[border-color,box-shadow] duration-[var(--duration-quick)]",
+            isCompact ? "text-[12.5px] leading-[1.55]" : "text-sm",
             variant === "bordered"
-              ? "rounded-[var(--radius-control)] border border-input bg-background px-3 py-2 focus-within:border-[var(--border-focus)] focus-within:ring-1 focus-within:ring-[var(--border-focus)]/25"
+              ? cn(
+                  "rounded-[var(--radius-control)] border border-input bg-card hover:border-[color-mix(in_oklab,var(--input)_72%,var(--foreground)_28%)] focus-within:border-[color-mix(in_oklab,var(--primary)_72%,var(--foreground)_28%)] focus-within:ring-1 focus-within:ring-[color-mix(in_oklab,var(--primary)_26%,transparent)]",
+                  isCompact ? "px-2.5 py-1.5" : "px-3 py-2",
+                )
               : "border-0 bg-transparent p-0 focus-within:ring-0",
             readOnly &&
               (variant === "bordered"
                 ? "cursor-default bg-muted/35 opacity-85"
                 : "cursor-default opacity-85"),
-            maxHeightClassName && cn("overflow-y-auto", maxHeightClassName),
+            maxHeightClassName && cn(hasContent ? "overflow-y-auto" : "overflow-y-hidden", maxHeightClassName),
             surfaceClassName,
           )}
           data-composer-variant={variant}

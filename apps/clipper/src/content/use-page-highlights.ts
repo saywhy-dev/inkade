@@ -6,7 +6,7 @@ import {
   type HighlightColor,
   type HighlightId,
 } from "@inkade/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { useTransientFlag } from "../shared/useTransientFlag.ts";
 import {
@@ -21,24 +21,17 @@ export function usePageHighlights({
   t,
   readerOpen,
   readerArticleEl,
+  readerScrollEl,
 }: {
   readonly pushToast: PushToast;
   readonly t: PageTranslate;
   readonly readerOpen: boolean;
   readonly readerArticleEl: HTMLElement | null;
+  readonly readerScrollEl?: HTMLElement | null | undefined;
 }) {
   const [documentId, setDocumentId] = useState<DocumentId | undefined>(undefined);
   const [highlights, setHighlights] = useState<readonly DocumentHighlight[]>([]);
   const { value: pulseId, trigger: triggerPulse } = useTransientFlag<HighlightId>(2000);
-  const pendingDeleteTimersRef = useRef<Map<HighlightId, ReturnType<typeof setTimeout>>>(new Map());
-
-  useEffect(() => {
-    const timers = pendingDeleteTimersRef.current;
-    return () => {
-      for (const timer of timers.values()) clearTimeout(timer);
-      timers.clear();
-    };
-  }, []);
 
   const setHighlightsState = useCallback(
     (docId: DocumentId | undefined, items: readonly DocumentHighlight[]) => {
@@ -55,6 +48,7 @@ export function usePageHighlights({
         highlightId,
         readerOpen,
         readerArticleEl,
+        readerScrollEl,
         onPulse: triggerPulse,
       });
       if (!found) {
@@ -62,7 +56,7 @@ export function usePageHighlights({
       }
       return found;
     },
-    [highlights, pushToast, readerOpen, readerArticleEl, t, triggerPulse],
+    [highlights, pushToast, readerOpen, readerArticleEl, readerScrollEl, t, triggerPulse],
   );
 
   const createHighlight = useCallback(
@@ -119,7 +113,6 @@ export function usePageHighlights({
       deleteHighlightWithUndo({
         highlight,
         documentId,
-        pendingDeleteTimers: pendingDeleteTimersRef.current,
         setHighlights,
         pushToast,
         t,

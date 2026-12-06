@@ -1,11 +1,13 @@
 "use client";
 
+import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { EditorPopoverSurface } from "@inkade/ui/composites";
 import { CloseIcon, PlusIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import { Button, Input } from "@inkade/ui/primitives";
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   INKADE_TEMPLATE_FILTERS,
   parseVariableExpression,
@@ -14,6 +16,7 @@ import {
 } from "./template-catalog.ts";
 
 export interface FilterPipelinePopoverProps {
+  readonly anchorRect: DOMRect | null;
   readonly innerExpr: string;
   readonly sampleValue?: string | undefined;
   readonly locale: "zh" | "en";
@@ -22,23 +25,57 @@ export interface FilterPipelinePopoverProps {
 }
 
 export function FilterPipelinePopover({
+  anchorRect,
   innerExpr,
   sampleValue,
   locale,
   onApply,
   onClose,
-}: FilterPipelinePopoverProps): React.ReactElement {
+}: FilterPipelinePopoverProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const parsedInitial = useMemo(() => parseVariableExpression(innerExpr), [innerExpr]);
   const [rootVar, setRootVar] = useState(parsedInitial.root);
   const [steps, setSteps] = useState<readonly ParsedTemplateFilterStep[]>(parsedInitial.filters);
   const [filterSearch, setFilterSearch] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const anchorRectRef = useRef<DOMRect | null>(anchorRect);
+  useLayoutEffect(() => {
+    anchorRectRef.current = anchorRect;
+  });
+  const [coords, setCoords] = useState<{ readonly x: number; readonly y: number } | null>(null);
 
   useEffect(() => {
     setRootVar(parsedInitial.root);
     setSteps(parsedInitial.filters);
   }, [parsedInitial]);
+
+  const left = anchorRect?.left;
+  const top = anchorRect?.top;
+  const width = anchorRect?.width;
+  const height = anchorRect?.height;
+
+  useLayoutEffect(() => {
+    const floatingEl = containerRef.current;
+    if (!floatingEl || left === undefined || top === undefined) {
+      setCoords(null);
+      return;
+    }
+    const virtualEl = {
+      getBoundingClientRect: () =>
+        anchorRectRef.current ?? new DOMRect(left, top, Math.max(1, width ?? 1), Math.max(18, height ?? 18)),
+    };
+    const update = () => {
+      void computePosition(virtualEl, floatingEl, {
+        strategy: "fixed",
+        placement: "bottom-start",
+        middleware: [offset(8), flip({ padding: 12 }), shift({ padding: 12 })],
+      })
+        .then(({ x, y }) => setCoords({ x, y }))
+        .catch(() => { /* aborted on unmount */ });
+    };
+    update();
+    return autoUpdate(virtualEl, floatingEl, update);
+  }, [height, left, top, width]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -75,9 +112,22 @@ export function FilterPipelinePopover({
 
   const serialized = serializeVariableExpression({ root: rootVar, filters: steps });
 
-  return (
-    <div ref={containerRef}>
-      <EditorPopoverSurface className="w-80 gap-2.5 text-xs" density="panel">
+  const surface = (
+    <div
+      className="fixed z-[var(--z-popup)]"
+      ref={containerRef}
+      style={
+        coords
+          ? { top: `${coords.y}px`, left: `${coords.x}px`, visibility: "visible" }
+          : { top: "-9999px", left: "-9999px", visibility: "hidden" }
+      }
+    >
+      <EditorPopoverSurface
+        className="w-80 gap-2.5 text-xs"
+        data-control-family="popup"
+        data-popup-part="surface"
+        density="panel"
+      >
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5 font-medium text-foreground">
             <SlidersHorizontalIcon className="size-3.5 shrink-0 text-primary" />
@@ -94,12 +144,12 @@ export function FilterPipelinePopover({
           </Button>
         </div>
 
-        <div className="rounded-md border border-border/75 bg-muted/40 px-2 py-1.5 font-mono text-[11px] text-foreground break-all">
+        <div className="break-all rounded-md border border-border/75 bg-muted/40 px-2.5 py-1.5 font-mono text-[11.5px] text-foreground">
           {serialized || `{{${rootVar}}}`}
         </div>
 
         {sampleValue ? (
-          <div className="flex items-center justify-between gap-2 rounded-md bg-muted/25 px-2 py-1 text-[11px] text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 rounded-md bg-muted/25 px-2.5 py-1 text-[11px] text-muted-foreground">
             <span className="shrink-0">{t("templateEditor.previewValueLabel")}</span>
             <span className="truncate font-medium text-foreground">{sampleValue}</span>
           </div>
@@ -107,7 +157,7 @@ export function FilterPipelinePopover({
 
         <div className="flex flex-col gap-1.5">
           {steps.length === 0 ? (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="m-0 text-[11px] text-muted-foreground">
               {t("templateEditor.filterEmptyHint")}
             </p>
           ) : (
@@ -192,4 +242,17 @@ export function FilterPipelinePopover({
       </EditorPopoverSurface>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    const activeSkin =
+      document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])")?.getAttribute("data-skin") ??
+      undefined;
+    return createPortal(
+      <div className="contents" data-skin={activeSkin}>
+        {surface}
+      </div>,
+      document.body,
+    );
+  }
+  return surface;
 }

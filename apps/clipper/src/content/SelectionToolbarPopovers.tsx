@@ -36,7 +36,7 @@ export function SelectionToolbarPopovers({
 
   if (activePopover === "note") {
     return (
-      <div className="ink-popover" style={{ width: 282, padding: "4px 2px 2px" }}>
+      <>
         <div className="ink-popover-actions">
           <div className="ink-toolbar-row">
             <HighlightColorDots
@@ -65,11 +65,13 @@ export function SelectionToolbarPopovers({
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") {
               e.preventDefault();
+              e.stopPropagation();
               onClose();
               return;
             }
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
+              e.stopPropagation();
               onSaveNote();
             }
           }}
@@ -77,9 +79,7 @@ export function SelectionToolbarPopovers({
           value={noteText}
         />
         <div className="ink-popover-actions">
-          <span style={{ fontSize: "11px", opacity: 0.72 }}>
-            {t("clipper.toolbarNoteCmdEnterHint")}
-          </span>
+          <span className="ink-popover-hint">{t("clipper.toolbarNoteCmdEnterHint")}</span>
           <button
             className="ink-btn-sm primary"
             disabled={busy}
@@ -89,7 +89,7 @@ export function SelectionToolbarPopovers({
             {t("clipper.toolbarSaveNoteBtn")}
           </button>
         </div>
-      </div>
+      </>
     );
   }
 
@@ -108,9 +108,9 @@ export function SelectionToolbarPopovers({
       }
     };
     return (
-      <div className="ink-popover" style={{ width: 290, padding: "4px 2px 2px" }}>
+      <>
         <div className="ink-popover-actions">
-          <div className="ink-toolbar-row" style={{ flexWrap: "wrap" }}>
+          <div className="ink-toolbar-row">
             {adePresets.map((preset) => (
               <button
                 className="ink-btn-sm"
@@ -140,11 +140,13 @@ export function SelectionToolbarPopovers({
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") {
               e.preventDefault();
+              e.stopPropagation();
               onClose();
               return;
             }
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
               e.preventDefault();
+              e.stopPropagation();
               onSubmitAde();
             }
           }}
@@ -152,9 +154,7 @@ export function SelectionToolbarPopovers({
           value={adePrompt}
         />
         <div className="ink-popover-actions">
-          <span style={{ fontSize: "11px", opacity: 0.72 }}>
-            {t("clipper.toolbarAdeCmdEnterHint")}
-          </span>
+          <span className="ink-popover-hint">{t("clipper.toolbarAdeCmdEnterHint")}</span>
           <button
             className="ink-btn-sm primary"
             disabled={busy}
@@ -165,7 +165,7 @@ export function SelectionToolbarPopovers({
             <span>{t("clipper.toolbarAskAdeSend")}</span>
           </button>
         </div>
-      </div>
+      </>
     );
   }
 

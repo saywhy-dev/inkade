@@ -222,6 +222,33 @@ export function OptionsCaptureSection({
               >
                 {t("clipper.readerFontSerif")}
               </SegmentedControlItem>
+              <SegmentedControlItem
+                onClick={() => onUpdatePatch({ readerFontFamily: "mono" })}
+                pressed={capture.readerFontFamily === "mono"}
+              >
+                {t("clipper.readerFontMono")}
+              </SegmentedControlItem>
+            </SegmentedControl>
+
+            <SegmentedControl size="sm">
+              <SegmentedControlItem
+                onClick={() => onUpdatePatch({ readerLineHeight: "compact" })}
+                pressed={capture.readerLineHeight === "compact"}
+              >
+                {t("clipper.readerLineHeightCompact")}
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                onClick={() => onUpdatePatch({ readerLineHeight: "standard" })}
+                pressed={capture.readerLineHeight === "standard"}
+              >
+                {t("clipper.readerLineHeightStandard")}
+              </SegmentedControlItem>
+              <SegmentedControlItem
+                onClick={() => onUpdatePatch({ readerLineHeight: "relaxed" })}
+                pressed={capture.readerLineHeight === "relaxed"}
+              >
+                {t("clipper.readerLineHeightRelaxed")}
+              </SegmentedControlItem>
             </SegmentedControl>
 
             <SegmentedControl size="sm">

@@ -59,7 +59,10 @@ export function findInitialSelectableElement(target: Element | null): Element | 
     current.parentElement.tagName.toUpperCase() !== "BODY" &&
     INLINE_DECORATIVE_TAGS.has(current.tagName.toUpperCase())
   ) {
-    if (current.tagName.toUpperCase() === "CODE" && current.parentElement.tagName.toUpperCase() === "PRE") {
+    if (
+      current.tagName.toUpperCase() === "CODE" &&
+      current.parentElement.tagName.toUpperCase() === "PRE"
+    ) {
       current = current.parentElement;
       break;
     }
@@ -73,7 +76,7 @@ export function findInitialSelectableElement(target: Element | null): Element | 
 }
 
 /**
- * ArrowLeft: expands region selection up to its parent container while tracking child history.
+ * ArrowUp: expands region selection up to its parent container while tracking child history.
  */
 export function expandRegionToParent(
   current: Element,
@@ -95,7 +98,7 @@ export function expandRegionToParent(
 }
 
 /**
- * ArrowRight: shrinks region selection back down the history stack or into the first meaningful child.
+ * ArrowDown: shrinks region selection back down the history stack or into the first meaningful child.
  */
 export function shrinkRegionToChild(
   current: Element,
@@ -120,7 +123,7 @@ export function shrinkRegionToChild(
 }
 
 /**
- * ArrowUp / ArrowDown: moves region selection to previous or next meaningful sibling element.
+ * ArrowLeft / ArrowRight: moves region selection to previous or next meaningful sibling element.
  */
 export function moveRegionToSibling(
   current: Element,
@@ -135,4 +138,34 @@ export function moveRegionToSibling(
     cursor = direction === -1 ? cursor.previousElementSibling : cursor.nextElementSibling;
   }
   return null;
+}
+
+export interface RegionNavCapabilities {
+  readonly canExpandParent: boolean;
+  readonly canShrinkChild: boolean;
+  readonly canPrevSibling: boolean;
+  readonly canNextSibling: boolean;
+}
+
+/** Evaluates which structural DOM navigation actions are valid from `current`. */
+export function getRegionNavCapabilities(
+  current: Element | null,
+  historyStack: readonly Element[],
+): RegionNavCapabilities {
+  if (!current) {
+    return {
+      canExpandParent: false,
+      canShrinkChild: false,
+      canPrevSibling: false,
+      canNextSibling: false,
+    };
+  }
+  const parent = expandRegionToParent(current, historyStack);
+  const child = shrinkRegionToChild(current, historyStack);
+  return {
+    canExpandParent: parent.next !== current,
+    canShrinkChild: child.next !== current,
+    canPrevSibling: moveRegionToSibling(current, -1) !== null,
+    canNextSibling: moveRegionToSibling(current, 1) !== null,
+  };
 }

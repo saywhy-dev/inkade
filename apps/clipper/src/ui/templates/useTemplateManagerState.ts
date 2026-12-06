@@ -19,6 +19,10 @@ import { formatErrorMessage } from "../../shared/webext.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "../shared/clipper-ui-helpers.ts";
 import type { TemplateDryRunPreview } from "./TemplateDryRunTester.tsx";
 import {
+  instantiateBlueprintTemplate,
+  type TemplateStarterBlueprint,
+} from "./template-blueprints.ts";
+import {
   buildDraftTemplateFromValues,
   buildSampleArticleForUrl,
   createTemplateEditorSchema,
@@ -27,7 +31,17 @@ import {
 } from "./template-utils.ts";
 import { useTemplateCloudAndImport } from "./useTemplateCloudAndImport.ts";
 
-export function useTemplateManagerState(client: InkadeClient | null) {
+export interface UseTemplateManagerOptions {
+  readonly client: InkadeClient | null;
+  readonly initialTemplateId?: string | null | undefined;
+  readonly onConsumeInitialTemplateId?: (() => void) | undefined;
+}
+
+export function useTemplateManagerState({
+  client,
+  initialTemplateId,
+  onConsumeInitialTemplateId,
+}: UseTemplateManagerOptions) {
   const { t } = useInkadeTranslation();
   const [templates, setTemplates] = useState<ClipperTemplate[]>([...BUILTIN_CLIPPER_TEMPLATES]);
   const [selectedId, setSelectedId] = useState<string>(BUILTIN_CLIPPER_TEMPLATES[0]?.id ?? "");
@@ -80,7 +94,9 @@ export function useTemplateManagerState(client: InkadeClient | null) {
       .then((stored) => {
         if (stored && stored.length > 0) {
           setTemplates(stored);
-          setSelectedId(stored[0]!.id);
+          setSelectedId((prev) =>
+            stored.some((item) => item.id === prev) ? prev : stored[0]!.id,
+          );
         }
       })
       .catch((err) => {
@@ -88,6 +104,15 @@ export function useTemplateManagerState(client: InkadeClient | null) {
         setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
       });
   }, [setNotice, t]);
+
+  useEffect(() => {
+    if (!initialTemplateId) return;
+    if (templates.some((item) => item.id === initialTemplateId)) {
+      setSelectedId(initialTemplateId);
+      setPendingSwitchId(null);
+      onConsumeInitialTemplateId?.();
+    }
+  }, [initialTemplateId, onConsumeInitialTemplateId, templates]);
 
   useEffect(() => {
     if (!selected) return;
@@ -157,6 +182,19 @@ export function useTemplateManagerState(client: InkadeClient | null) {
       });
       await persistList([...templates, newTpl]);
       setSelectedId(newTpl.id);
+    } catch (err) {
+      setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
+    }
+  };
+
+  const handleCreateFromBlueprint = async (blueprint: TemplateStarterBlueprint) => {
+    try {
+      const name = t(blueprint.nameKey);
+      const description = t(blueprint.descKey);
+      const created = instantiateBlueprintTemplate(blueprint, name, description);
+      await persistList([...templates, created]);
+      setSelectedId(created.id);
+      setNotice(statusSuccess(t("clipper.templateBlueprintCreatedToast", { name })));
     } catch (err) {
       setNotice(statusError(formatErrorMessage(err, t("common.unknownError"))));
     }
@@ -254,6 +292,7 @@ export function useTemplateManagerState(client: InkadeClient | null) {
     handleSelectTemplateTab,
     handleConfirmSaveAndSwitch,
     handleCreateTemplate,
+    handleCreateFromBlueprint,
     handleDeleteSelected,
     handleResetBuiltins,
     ...cloudAndImport,

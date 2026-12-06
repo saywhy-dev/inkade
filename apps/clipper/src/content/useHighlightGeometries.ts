@@ -14,33 +14,52 @@ interface PageSpaceGeometry {
   readonly anchorRect: ViewportRect;
 }
 
-/** Measures highlight bounding boxes in page coordinates and attaches click-to-inspect hit testing. */
+/** Measures highlight bounding boxes in container-relative coordinates and attaches click hit testing. */
 export function useHighlightGeometries({
   highlights,
   rootNode,
-  scrollTick,
+  scrollContainer,
+  hasActivePopover,
   onHitHighlight,
   onClearActive,
 }: {
   readonly highlights: readonly DocumentHighlight[];
   readonly rootNode?: HTMLElement | null | undefined;
-  readonly scrollTick?: number | undefined;
+  readonly scrollContainer?: HTMLElement | null | undefined;
+  readonly hasActivePopover?: boolean | undefined;
   readonly onHitHighlight: (highlight: DocumentHighlight) => void;
   readonly onClearActive: () => void;
 }): readonly HighlightOverlayGeometry[] {
   const [measured, setMeasured] = useState<readonly PageSpaceGeometry[]>([]);
   const [scrollOffset, setScrollOffset] = useState({ x: 0, y: 0 });
   const scrollOffsetRef = useRef({ x: 0, y: 0 });
+  const hasActiveRef = useRef(Boolean(hasActivePopover));
+
+  useLayoutEffect(() => {
+    hasActiveRef.current = Boolean(hasActivePopover);
+  });
 
   useEffect(() => {
-    if (typeof document === "undefined" || typeof window === "undefined") return;
+    if (
+      highlights.length === 0 ||
+      typeof document === "undefined" ||
+      typeof window === "undefined"
+    ) {
+      setMeasured([]);
+      return;
+    }
+
     let rafId = 0;
     let mutationTimer = 0;
 
+    const readScroll = () =>
+      scrollContainer
+        ? { x: scrollContainer.scrollLeft, y: scrollContainer.scrollTop }
+        : { x: window.scrollX, y: window.scrollY };
+
     const measure = () => {
       const raw = computeHighlightGeometries(document, highlights, rootNode ?? document.body);
-      const sx = window.scrollX;
-      const sy = window.scrollY;
+      const { x: sx, y: sy } = readScroll();
       scrollOffsetRef.current = { x: sx, y: sy };
       setScrollOffset({ x: sx, y: sy });
       setMeasured(
@@ -54,8 +73,7 @@ export function useHighlightGeometries({
 
     let pendingInnerScrollMeasure = false;
     const syncScroll = () => {
-      const sx = window.scrollX;
-      const sy = window.scrollY;
+      const { x: sx, y: sy } = readScroll();
       if (sx !== scrollOffsetRef.current.x || sy !== scrollOffsetRef.current.y) {
         scrollOffsetRef.current = { x: sx, y: sy };
         setScrollOffset({ x: sx, y: sy });
@@ -85,19 +103,26 @@ export function useHighlightGeometries({
     measure();
 
     const onScroll = (event: Event) => {
-      const target = event.target;
-      if (
-        typeof Element !== "undefined" &&
-        target instanceof Element &&
-        target !== document.documentElement &&
-        target !== document.body &&
-        !target.closest?.(CHROME_ATTR_SELECTOR)
-      ) {
-        pendingInnerScrollMeasure = true;
+      if (!scrollContainer) {
+        const target = event.target;
+        if (
+          typeof Element !== "undefined" &&
+          target instanceof Element &&
+          target !== document.documentElement &&
+          target !== document.body &&
+          !target.closest?.(CHROME_ATTR_SELECTOR)
+        ) {
+          pendingInnerScrollMeasure = true;
+        }
       }
       schedule(syncScroll);
     };
-    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+
+    const scrollTarget: EventTarget = scrollContainer ?? window;
+    scrollTarget.addEventListener("scroll", onScroll, {
+      passive: true,
+      capture: !scrollContainer,
+    });
     window.addEventListener("resize", scheduleMeasure, { passive: true });
     const observerTarget = rootNode ?? document.body;
     const observer = new MutationObserver((mutations) => {
@@ -119,11 +144,11 @@ export function useHighlightGeometries({
     return () => {
       if (rafId !== 0) window.cancelAnimationFrame(rafId);
       if (mutationTimer !== 0) window.clearTimeout(mutationTimer);
-      window.removeEventListener("scroll", onScroll, true);
+      scrollTarget.removeEventListener("scroll", onScroll, !scrollContainer);
       window.removeEventListener("resize", scheduleMeasure);
       observer.disconnect();
     };
-  }, [highlights, rootNode, scrollTick]);
+  }, [highlights, rootNode, scrollContainer]);
 
   const geometries = useMemo<readonly HighlightOverlayGeometry[]>(
     () =>
@@ -142,8 +167,8 @@ export function useHighlightGeometries({
   });
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-    const clickRoot: Document | HTMLElement = rootNode ?? document;
+    if (highlights.length === 0 || typeof document === "undefined") return;
+    const clickTarget: Document | HTMLElement = scrollContainer ?? rootNode ?? document;
     const onDocClick = (event: Event) => {
       const mouseEvent = event as MouseEvent;
       const target = mouseEvent.target as Element | null;
@@ -173,15 +198,19 @@ export function useHighlightGeometries({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClearActive();
+      if (event.key === "Escape" && hasActiveRef.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClearActive();
+      }
     };
-    clickRoot.addEventListener("click", onDocClick);
-    window.addEventListener("keydown", onKeyDown);
+    clickTarget.addEventListener("click", onDocClick);
+    document.addEventListener("keydown", onKeyDown, true);
     return () => {
-      clickRoot.removeEventListener("click", onDocClick);
-      window.removeEventListener("keydown", onKeyDown);
+      clickTarget.removeEventListener("click", onDocClick);
+      document.removeEventListener("keydown", onKeyDown, true);
     };
-  }, [rootNode, onHitHighlight, onClearActive]);
+  }, [highlights.length, rootNode, scrollContainer, onHitHighlight, onClearActive]);
 
   return geometries;
 }

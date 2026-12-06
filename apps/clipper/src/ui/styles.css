@@ -60,10 +60,34 @@
     min-height: 100dvh;
     background-color: var(--background);
     color: var(--foreground);
-    padding: 12px 14px 20px;
+    padding: 0 14px 20px;
     display: flex;
     flex-direction: column;
     gap: 10px;
+  }
+
+  /* Desktop browser extension panels (360–420px wide) must keep crisp desktop control density
+     rather than falling back to Tailwind <640px mobile touch sizes. */
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="button"][data-size="xs"]) {
+    block-size: 1.5rem;
+    min-block-size: 1.5rem;
+    font-size: 0.75rem;
+  }
+
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="button"][data-size="sm"]) {
+    block-size: 1.75rem;
+    min-block-size: 1.75rem;
+    font-size: 0.78125rem;
+  }
+
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="field"][data-size="sm"]) {
+    block-size: 1.75rem;
+    font-size: 0.78125rem;
+  }
+
+  :is(.popup-shell, .sidepanel-shell) :where([data-control-family="field"][data-size="xs"]) {
+    block-size: 1.5rem;
+    font-size: 0.75rem;
   }
 
   .ink-badge.ok {

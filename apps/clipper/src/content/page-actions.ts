@@ -22,6 +22,8 @@ export interface ToastInput {
   readonly openUrl?: string | undefined;
   readonly actionLabel?: string | undefined;
   readonly onAction?: (() => void) | undefined;
+  /** Fired once if the toast expires or is manually closed without invoking `onAction`. */
+  readonly onCommit?: (() => void) | undefined;
   readonly durationMs?: number | undefined;
 }
 

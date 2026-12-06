@@ -176,12 +176,13 @@ export function SidePanelAdeTab({
           </FieldLabel>
           <RichMarkdownComposer
             ariaLabel={t("clipper.sidePanelAdePromptLabel")}
+            id="sp-ade-prompt"
             maxHeightClassName="max-h-40"
             minRows={3}
             onChange={(md) => setField("adePrompt", md)}
             onSubmit={onDispatchAde}
             placeholder={t("clipper.sidePanelAdePromptPlaceholder")}
-            preset="inline"
+            preset="compact"
             spaces={spaces}
             testId="sp-ade-prompt"
             value={adePrompt}

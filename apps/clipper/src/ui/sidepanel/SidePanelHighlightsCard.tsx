@@ -1,8 +1,10 @@
 import { RichMarkdownComposer } from "@inkade/editor/composer";
+import { InkadeRichText } from "@inkade/editor/render";
 import type { DocumentHighlight, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, CopyButton, Separator } from "@inkade/ui/primitives";
 import { MapPinIcon, TrashIcon } from "@inkade/ui/icons";
+import { useState } from "react";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import type { NoteSaveState } from "../stores/sidepanel-store.ts";
@@ -33,6 +35,7 @@ export function SidePanelHighlightsCard({
   onFlushNoteNow,
 }: SidePanelHighlightsCardProps) {
   const { t } = useInkadeTranslation();
+  const [editingHighlightId, setEditingHighlightId] = useState<HighlightId | null>(null);
 
   return (
     <Card className="gap-2.5 rounded-lg px-3 py-3">
@@ -106,17 +109,40 @@ export function SidePanelHighlightsCard({
                   </Button>
                 </div>
               </div>
-              <RichMarkdownComposer
-                ariaLabel={t("clipper.highlightNoteLabel")}
-                maxHeightClassName="max-h-32"
-                minRows={2}
-                onBlur={() => onFlushNoteNow(hl.id)}
-                onChange={(md) => onNoteChange(hl.id, md)}
-                onSubmit={() => onFlushNoteNow(hl.id)}
-                placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
-                preset="inline"
-                value={noteDrafts[hl.id] ?? ""}
-              />
+              {editingHighlightId === hl.id ? (
+                <RichMarkdownComposer
+                  ariaLabel={t("clipper.highlightNoteLabel")}
+                  autoFocus
+                  maxHeightClassName="max-h-32"
+                  minRows={2}
+                  onBlur={() => {
+                    onFlushNoteNow(hl.id);
+                    setEditingHighlightId((prev) => (prev === hl.id ? null : prev));
+                  }}
+                  onChange={(md) => onNoteChange(hl.id, md)}
+                  onSubmit={() => {
+                    onFlushNoteNow(hl.id);
+                    setEditingHighlightId(null);
+                  }}
+                  placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
+                  preset="compact"
+                  value={noteDrafts[hl.id] ?? ""}
+                />
+              ) : (
+                <button
+                  className="w-full cursor-text rounded-[var(--radius-control)] border border-input/75 bg-card/70 px-2.5 py-1.5 text-left text-[12px] leading-relaxed transition-colors hover:border-[color-mix(in_oklab,var(--input)_72%,var(--foreground)_28%)]"
+                  onClick={() => setEditingHighlightId(hl.id)}
+                  type="button"
+                >
+                  {(noteDrafts[hl.id] ?? "").trim() ? (
+                    <InkadeRichText compact markdown={noteDrafts[hl.id] ?? ""} />
+                  ) : (
+                    <span className="text-muted-foreground">
+                      {t("clipper.sidePanelHighlightNotePlaceholder")}
+                    </span>
+                  )}
+                </button>
+              )}
             </div>
           );
         })

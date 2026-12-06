@@ -23,6 +23,8 @@ function mountPageUi(): void {
   if (!host) {
     host = document.createElement("div");
     host.id = CLIPPER_ROOT_ELEMENT_ID;
+    host.style.cssText =
+      "all:initial;position:fixed;inset:0;width:0;height:0;pointer-events:none;z-index:2147483647;";
     document.documentElement.appendChild(host);
   }
 
@@ -58,6 +60,7 @@ function mountPageUi(): void {
             initialHighlightColor={initial.highlightColor}
             initialReaderFontFamily={initial.readerFontFamily}
             initialReaderFontSize={initial.readerFontSize}
+            initialReaderLineHeight={initial.readerLineHeight}
             initialReaderTheme={initial.readerTheme}
             initialReaderWidth={initial.readerWidth}
             initialSurfaceTheme={initial.surfaceTheme}

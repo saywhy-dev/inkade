@@ -65,6 +65,7 @@ export interface SidePanelStoreState {
   readonly relatedScope: RelatedScope;
   readonly relatedHits: readonly RelatedHitItem[];
   readonly relatedLoading: boolean;
+  readonly relatedError: string;
 
   readonly adeKind: AdeKind;
   readonly adePrompt: string;
@@ -118,6 +119,7 @@ export const useSidePanelStore = create<SidePanelStoreState>((set) => ({
   relatedScope: "title",
   relatedHits: [],
   relatedLoading: false,
+  relatedError: "",
 
   adeKind: DEFAULT_HOST_KIND,
   adePrompt: "",

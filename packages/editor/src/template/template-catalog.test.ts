@@ -1,4 +1,7 @@
+import { Schema } from "@tiptap/pm/model";
 import { describe, expect, test } from "bun:test";
+import { unescapeTemplateMustaches } from "../markdown/code-mask.ts";
+import { lineDocToText, textToLineDoc } from "./LiquidTemplateEditor.tsx";
 import {
   diagnoseTemplateSyntax,
   evaluateTriggerRulePreview,
@@ -6,6 +9,14 @@ import {
   parseVariableExpression,
   serializeVariableExpression,
 } from "./template-catalog.ts";
+
+const PLAIN_LINE_SCHEMA = new Schema({
+  nodes: {
+    doc: { content: "paragraph+" },
+    paragraph: { content: "text*" },
+    text: {},
+  },
+});
 
 describe("@inkade/editor/template catalog & diagnostics", () => {
   test("parses variable, AI prompt, and control tokens accurately", () => {
@@ -56,5 +67,37 @@ describe("@inkade/editor/template catalog & diagnostics", () => {
       valid: false,
       matched: false,
     });
+  });
+
+  test("round-trips multi-line Liquid + Markdown templates losslessly through plain-line ProseMirror doc", () => {
+    const sample = [
+      "{% if description %}",
+      '{{description | callout:"NOTE"}}',
+      "{% endif %}",
+      "",
+      "## Key Excerpts",
+      "> {{author}} · {{published | date:\"YYYY-MM-DD\"}}",
+      "",
+      "{{content}}",
+      "{% if highlights %}",
+      "### Highlights",
+      "{{highlights}}",
+      "{% endif %}",
+    ].join("\n");
+
+    const json = textToLineDoc(sample, false);
+    const pmDoc = PLAIN_LINE_SCHEMA.nodeFromJSON(json);
+    expect(lineDocToText(pmDoc, false)).toBe(sample);
+
+    const singleLine = textToLineDoc("{{title}}\n{{author}}", true);
+    const singlePmDoc = PLAIN_LINE_SCHEMA.nodeFromJSON(singleLine);
+    expect(lineDocToText(singlePmDoc, true)).toBe("{{title}} {{author}}");
+  });
+
+  test("unescapes Liquid variable and control delimiters after markdown serialization", () => {
+    expect(unescapeTemplateMustaches('\\{\\{description | callout:"NOTE"\\}\\}')).toBe(
+      '{{description | callout:"NOTE"}}',
+    );
+    expect(unescapeTemplateMustaches("\\{\\% if highlights \\%\\}")).toBe("{% if highlights %}");
   });
 });

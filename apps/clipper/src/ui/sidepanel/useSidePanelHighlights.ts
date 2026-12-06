@@ -130,6 +130,14 @@ export function useSidePanelHighlights(options: {
           dirtyNoteIdsRef.current.delete(highlightId);
           pendingNotesRef.current.delete(highlightId);
           setSaveState("saved");
+          window.setTimeout(() => {
+            const latest = useSidePanelStore.getState().noteSaveStates;
+            if (latest[highlightId] === "saved") {
+              const nextStates = { ...latest };
+              delete nextStates[highlightId];
+              patch({ noteSaveStates: nextStates });
+            }
+          }, 2000);
         }
         if (!opts?.silentToast) {
           patch({ status: statusSuccess(t("clipper.highlightUpdated")) });

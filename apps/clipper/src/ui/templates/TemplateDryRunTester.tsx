@@ -2,8 +2,9 @@ import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
 import type { ClipperTemplate } from "@inkade/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { GlobeIcon } from "@inkade/ui/icons";
+import { GlobeIcon, SiteBrandIcon } from "@inkade/ui/icons";
 import { Badge, Button, GridDisclosure, Input } from "@inkade/ui/primitives";
+import type { SampleUrlChip } from "./template-blueprints.ts";
 
 export interface TemplateDryRunPreview {
   readonly matched: { readonly template: ClipperTemplate | null; readonly autoMatched: boolean } | null;
@@ -15,15 +16,26 @@ export interface TemplateDryRunTesterProps {
   readonly open: boolean;
   readonly selectedTemplateId: string;
   readonly testUrl: string;
+  readonly sampleChips?: readonly SampleUrlChip[] | undefined;
   readonly preview: TemplateDryRunPreview | null;
   readonly onChangeTestUrl: (url: string) => void;
   readonly onLoadActiveTab: () => void;
+}
+
+function formatDryRunPropertyValue(val: unknown): string {
+  if (Array.isArray(val)) return val.map((item) => formatDryRunPropertyValue(item)).join(", ");
+  if (val === null || val === undefined) return "";
+  if (typeof val === "string" || typeof val === "number" || typeof val === "boolean") {
+    return String(val);
+  }
+  return JSON.stringify(val);
 }
 
 export function TemplateDryRunTester({
   open,
   selectedTemplateId,
   testUrl,
+  sampleChips = [],
   preview,
   onChangeTestUrl,
   onLoadActiveTab,
@@ -36,7 +48,10 @@ export function TemplateDryRunTester({
 
   return (
     <GridDisclosure open={open}>
-      <div className="flex flex-col gap-2.5 rounded-md border border-border bg-muted/30 p-3">
+      <div
+        className="flex flex-col gap-2.5 rounded-lg border border-border bg-muted/25 p-3.5"
+        data-testid="template-dry-run-tester"
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-foreground">
             {t("clipper.templateTesterTitle")}
@@ -46,6 +61,7 @@ export function TemplateDryRunTester({
             <span>{t("clipper.templateTesterLoadTabBtn")}</span>
           </Button>
         </div>
+
         <Input
           className="font-mono text-xs"
           onChange={(e) => onChangeTestUrl(e.target.value)}
@@ -54,6 +70,28 @@ export function TemplateDryRunTester({
           type="url"
           value={testUrl}
         />
+
+        {sampleChips.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-muted-foreground">
+              {t("clipper.templateSampleUrlsLabel")}:
+            </span>
+            {sampleChips.map((chip) => (
+              <Button
+                className="h-6 gap-1 px-2 font-mono text-[10.5px]"
+                key={chip.url}
+                onClick={() => onChangeTestUrl(chip.url)}
+                size="xs"
+                type="button"
+                variant={testUrl === chip.url ? "secondary" : "outline"}
+              >
+                {chip.brand ? <SiteBrandIcon brand={chip.brand} className="size-3" /> : null}
+                <span>{chip.label}</span>
+              </Button>
+            ))}
+          </div>
+        ) : null}
+
         {preview?.error ? (
           <span className="text-xs text-[var(--destructive-text)]">{preview.error}</span>
         ) : preview?.plan ? (
@@ -88,37 +126,29 @@ export function TemplateDryRunTester({
             ) : null}
 
             {propertyEntries.length > 0 ? (
-              <div className="flex flex-col gap-1 rounded-md border border-border/70 bg-background/70 px-2.5 py-1.5">
-                <span className="text-[10.5px] font-medium text-muted-foreground">
-                  {t("clipper.templateTesterPropsLabel")}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-muted-foreground">
+                  {t("clipper.templateTesterPropsLabel")}:
                 </span>
-                <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                  {propertyEntries.map(([key, val]) => (
-                    <div className="flex items-center gap-1.5 truncate text-[11px]" key={key}>
-                      <span className="font-mono text-muted-foreground">{key}:</span>
-                      <span className="truncate text-foreground">
-                        {typeof val === "string" ? val : JSON.stringify(val)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                {propertyEntries.map(([key, val]) => (
+                  <Badge className="font-mono text-[10.5px]" key={key} size="sm" variant="secondary">
+                    {`${key}=${formatDryRunPropertyValue(val)}`}
+                  </Badge>
+                ))}
               </div>
             ) : null}
 
-            {preview.plan.dailyLine ? (
-              <div className="flex items-center gap-1.5 rounded-md border border-border/70 bg-background/70 px-2.5 py-1 text-[11px]">
-                <span className="shrink-0 text-muted-foreground">
-                  {t("clipper.templateTesterDailyLabel")}:
-                </span>
-                <span className="truncate font-mono text-foreground">{preview.plan.dailyLine}</span>
+            {preview.plan.appendToDaily && preview.plan.dailyLine ? (
+              <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <span>{t("clipper.templateTesterDailyLabel")}:</span>
+                <code className="rounded bg-muted px-1.5 py-0.5 text-foreground">
+                  {preview.plan.dailyLine}
+                </code>
               </div>
             ) : null}
 
-            <div className="max-h-48 overflow-y-auto rounded-md border border-border bg-background p-2.5 [scrollbar-gutter:stable]">
-              <InkadeRichText
-                compact
-                markdown={preview.plan.contentMarkdown}
-              />
+            <div className="max-h-56 overflow-y-auto rounded-md border border-border bg-background/70 px-3 py-2">
+              <InkadeRichText compact markdown={preview.plan.contentMarkdown} />
             </div>
           </div>
         ) : null}

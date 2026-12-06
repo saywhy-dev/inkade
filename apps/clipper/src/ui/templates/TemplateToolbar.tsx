@@ -1,20 +1,26 @@
-import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Badge, Button, ButtonLabel, cn, HoldConfirmButton } from "@inkade/ui/primitives";
+import { ConfirmActionDialog, InlineCallout, SettingsSectionHeader } from "@inkade/ui/composites";
 import {
   CloudDownloadIcon,
   CloudUploadIcon,
   DownloadIcon,
+  MoreHorizontalIcon,
   PlusIcon,
   RotateCcwIcon,
   UploadIcon,
 } from "@inkade/ui/icons";
+import {
+  Button,
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "@inkade/ui/primitives";
+import { useRef, useState } from "react";
 import type React from "react";
 
 export interface TemplateToolbarProps {
-  readonly templates: readonly ClipperTemplate[];
-  readonly selectedId: string | undefined;
-  readonly isDirty: boolean;
   readonly hasClient: boolean;
   readonly syncing: boolean;
   readonly pendingSwitchId: string | null;
@@ -24,16 +30,12 @@ export interface TemplateToolbarProps {
   readonly onPushCloud: () => void;
   readonly onPullCloud: () => void;
   readonly onResetBuiltins: () => void;
-  readonly onSelectTemplate: (templateId: string) => void;
   readonly onConfirmSaveAndSwitch: () => void;
   readonly onDiscardAndSwitch: () => void;
   readonly onCancelSwitch: () => void;
 }
 
 export function TemplateToolbar({
-  templates,
-  selectedId,
-  isDirty,
   hasClient,
   syncing,
   pendingSwitchId,
@@ -43,108 +45,125 @@ export function TemplateToolbar({
   onPushCloud,
   onPullCloud,
   onResetBuiltins,
-  onSelectTemplate,
   onConfirmSaveAndSwitch,
   onDiscardAndSwitch,
   onCancelSwitch,
 }: TemplateToolbarProps) {
   const { t } = useInkadeTranslation();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [resetDialogOpen, setResetDialogOpen] = useState(false);
 
   return (
-    <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <h2 className="m-0 text-[13px] font-semibold text-foreground">
-            {t("clipper.templatesHeading")}
-          </h2>
-          {isDirty ? (
-            <Badge size="sm" variant="warning">
-              {t("clipper.unsavedChangesBadge")}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button onClick={onCreateTemplate} size="xs" variant="outline">
-            <PlusIcon className="size-3" />
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SettingsSectionHeader
+          description={t("clipper.templateStudioDesc")}
+          title={t("clipper.templatesHeading")}
+        />
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button onClick={onCreateTemplate} size="sm" type="button">
+            <PlusIcon className="size-3.5" />
             <span>{t("clipper.templateNewBtn")}</span>
           </Button>
-          <Button onClick={onExportJson} size="xs" variant="outline">
-            <DownloadIcon className="size-3" />
-            <span>{t("clipper.templateExportBtn")}</span>
-          </Button>
-          <ButtonLabel size="xs" variant="outline">
-            <UploadIcon className="size-3" />
-            <span>{t("clipper.templateImportBtn")}</span>
-            <input
-              accept="application/json"
-              className="hidden"
-              onChange={onImportJson}
-              type="file"
-            />
-          </ButtonLabel>
-          <Button
-            disabled={!hasClient || syncing}
-            onClick={onPushCloud}
-            size="xs"
-            variant="outline"
-          >
-            <CloudUploadIcon className="size-3" />
-            <span>{t("clipper.templatePushCloudBtn")}</span>
-          </Button>
-          <Button
-            disabled={!hasClient || syncing}
-            onClick={onPullCloud}
-            size="xs"
-            variant="outline"
-          >
-            <CloudDownloadIcon className="size-3" />
-            <span>{t("clipper.templatePullCloudBtn")}</span>
-          </Button>
-          <HoldConfirmButton onConfirm={onResetBuiltins} size="sm">
-            <RotateCcwIcon className="size-3" />
-            <span>{t("clipper.templateResetDefaultsBtn")}</span>
-          </HoldConfirmButton>
-        </div>
-      </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
-        {templates.map((tpl) => {
-          const isSelected = tpl.id === selectedId;
-          return (
-            <Button
-              aria-pressed={isSelected}
-              className={cn(
-                isSelected
-                  ? "border-foreground/30 bg-foreground/8 text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-              key={tpl.id}
-              onClick={() => onSelectTemplate(tpl.id)}
-              size="xs"
-              variant="outline"
-            >
-              <span>{tpl.name}</span>
-            </Button>
-          );
-        })}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button disabled={!hasClient || syncing} size="sm" type="button" variant="outline">
+                  <CloudUploadIcon className="size-3.5" />
+                  <span>{t("clipper.templateCloudSyncMenuBtn")}</span>
+                </Button>
+              }
+            />
+            <MenuPopup align="end">
+              <MenuItem disabled={!hasClient || syncing} onClick={onPushCloud}>
+                <CloudUploadIcon className="size-3.5" />
+                <span>{t("clipper.templatePushCloudBtn")}</span>
+              </MenuItem>
+              <MenuItem disabled={!hasClient || syncing} onClick={onPullCloud}>
+                <CloudDownloadIcon className="size-3.5" />
+                <span>{t("clipper.templatePullCloudBtn")}</span>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  aria-label={t("clipper.templateMoreActionsAria")}
+                  size="icon-sm"
+                  title={t("clipper.templateMoreActionsAria")}
+                  type="button"
+                  variant="outline"
+                >
+                  <MoreHorizontalIcon className="size-3.5" />
+                </Button>
+              }
+            />
+            <MenuPopup align="end">
+              <MenuItem onClick={onExportJson}>
+                <DownloadIcon className="size-3.5" />
+                <span>{t("clipper.templateExportBtn")}</span>
+              </MenuItem>
+              <MenuItem onClick={() => fileInputRef.current?.click()}>
+                <UploadIcon className="size-3.5" />
+                <span>{t("clipper.templateImportBtn")}</span>
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                className="text-[var(--destructive-text)]"
+                onClick={() => setResetDialogOpen(true)}
+              >
+                <RotateCcwIcon className="size-3.5" />
+                <span>{t("clipper.templateResetDefaultsBtn")}</span>
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+
+          <input
+            accept="application/json"
+            className="hidden"
+            onChange={onImportJson}
+            ref={fileInputRef}
+            type="file"
+          />
+        </div>
       </div>
 
       {pendingSwitchId ? (
-        <div className="ink-status">
-          <span className="text-xs">{t("clipper.templateUnsavedSwitchConfirm")}</span>
-          <div className="flex items-center gap-1.5">
-            <Button onClick={onConfirmSaveAndSwitch} size="xs">
-              <span>{t("clipper.templateSaveAndSwitchBtn")}</span>
-            </Button>
-            <Button onClick={onDiscardAndSwitch} size="xs" variant="outline">
-              <span>{t("clipper.templateDiscardSwitchBtn")}</span>
-            </Button>
-            <Button onClick={onCancelSwitch} size="xs" variant="ghost">
-              <span>{t("common.cancel")}</span>
-            </Button>
-          </div>
-        </div>
+        <InlineCallout
+          actions={
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button onClick={onConfirmSaveAndSwitch} size="xs" type="button">
+                {t("clipper.templateSaveAndSwitchBtn")}
+              </Button>
+              <Button onClick={onDiscardAndSwitch} size="xs" type="button" variant="outline">
+                {t("clipper.templateDiscardSwitchBtn")}
+              </Button>
+              <Button onClick={onCancelSwitch} size="xs" type="button" variant="ghost">
+                {t("common.cancel")}
+              </Button>
+            </div>
+          }
+          tone="warning"
+        >
+          {t("clipper.templateUnsavedSwitchConfirm")}
+        </InlineCallout>
       ) : null}
-    </>
+
+      <ConfirmActionDialog
+        confirmLabel={t("clipper.templateResetDefaultsBtn")}
+        description={t("clipper.templateResetConfirmDesc")}
+        destructive
+        onConfirm={() => {
+          setResetDialogOpen(false);
+          onResetBuiltins();
+        }}
+        onOpenChange={setResetDialogOpen}
+        open={resetDialogOpen}
+        title={t("clipper.templateResetConfirmTitle")}
+      />
+    </div>
   );
 }

@@ -36,9 +36,9 @@ export function ClipperShellHeader({
   return (
     <header
       className={cn(
-        "flex items-center justify-between gap-2",
+        "flex shrink-0 items-center justify-between gap-2",
         sticky
-          ? "sticky top-0 z-10 -mx-[14px] border-b border-[var(--inkade-divider)] bg-background/95 px-[14px] pt-3 pb-2 backdrop-blur-xs"
+          ? "sticky top-0 z-10 -mx-[14px] border-b border-[var(--inkade-divider)] bg-background/95 px-[14px] pt-2.5 pb-2 backdrop-blur-xs"
           : "pb-0.5",
       )}
     >

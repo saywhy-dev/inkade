@@ -72,6 +72,7 @@ export const DEFAULT_CLIPPER_SETTINGS: ClipperSettings = {
   readerTheme: "sepia",
   readerFontSize: CLIPPER_READER_FONT_SIZE.default,
   readerFontFamily: "sans",
+  readerLineHeight: "standard",
   readerWidth: "default",
   surfaceTheme: "system",
   accentPreset: "mono",
@@ -249,9 +250,17 @@ function sanitizeSettings(
     readerTheme,
     readerFontSize,
     readerFontFamily:
-      raw.readerFontFamily === "serif" || raw.readerFontFamily === "sans"
+      raw.readerFontFamily === "serif" ||
+      raw.readerFontFamily === "sans" ||
+      raw.readerFontFamily === "mono"
         ? raw.readerFontFamily
         : DEFAULT_CLIPPER_SETTINGS.readerFontFamily,
+    readerLineHeight:
+      raw.readerLineHeight === "compact" ||
+      raw.readerLineHeight === "standard" ||
+      raw.readerLineHeight === "relaxed"
+        ? raw.readerLineHeight
+        : DEFAULT_CLIPPER_SETTINGS.readerLineHeight,
     readerWidth:
       raw.readerWidth === "narrow" || raw.readerWidth === "default" || raw.readerWidth === "wide"
         ? raw.readerWidth

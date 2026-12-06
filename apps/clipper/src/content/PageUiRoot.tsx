@@ -16,6 +16,7 @@ import { saveClipperSettings } from "../shared/storage/settings.ts";
 import type {
   ClipperAccentPreset,
   ClipperReaderFontFamily,
+  ClipperReaderLineHeight,
   ClipperReaderTheme,
   ClipperReaderWidth,
   ClipperSurfaceTheme,
@@ -46,6 +47,7 @@ export function PageUiRoot({
   initialReaderTheme,
   initialReaderFontSize,
   initialReaderFontFamily,
+  initialReaderLineHeight,
   initialReaderWidth,
   initialSurfaceTheme,
   initialAccentPreset,
@@ -58,6 +60,7 @@ export function PageUiRoot({
   readonly initialReaderTheme: ClipperReaderTheme;
   readonly initialReaderFontSize: number;
   readonly initialReaderFontFamily: ClipperReaderFontFamily;
+  readonly initialReaderLineHeight: ClipperReaderLineHeight;
   readonly initialReaderWidth: ClipperReaderWidth;
   readonly initialSurfaceTheme: ClipperSurfaceTheme;
   readonly initialAccentPreset: ClipperAccentPreset;
@@ -72,13 +75,14 @@ export function PageUiRoot({
     initialReaderTheme,
     initialReaderFontSize,
     initialReaderFontFamily,
+    initialReaderLineHeight,
     initialReaderWidth,
     initialSurfaceTheme,
     initialAccentPreset,
     initialDisabledToolbarDomains,
   });
   const [regionPickerActive, setRegionPickerActive] = useState(false);
-  const [readerScrollTick, setReaderScrollTick] = useState(0);
+  const [readerScrollEl, setReaderScrollEl] = useState<HTMLElement | null>(null);
   const reader = useReaderState({ pushToast, t });
   const {
     documentId,
@@ -94,9 +98,10 @@ export function PageUiRoot({
     t,
     readerOpen: reader.readerOpen,
     readerArticleEl: reader.readerArticleEl,
+    readerScrollEl,
   });
 
-  // Synchronize ShadowHost theme & accent tokens with Clipper surface/accent preferences
+  // Synchronize ShadowHost theme, surface & accent tokens with Clipper preferences
   useEffect(() => {
     const host = shadowRoot.host as HTMLElement | null;
     if (!host) return;
@@ -109,7 +114,10 @@ export function PageUiRoot({
         settings.surfaceTheme === "system"
           ? Boolean(darkQuery?.matches)
           : settings.surfaceTheme === "dark" || settings.surfaceTheme === "dark-dimmed";
+      const resolvedSurface =
+        settings.surfaceTheme === "system" ? (isDark ? "dark" : "light") : settings.surfaceTheme;
       host.setAttribute("data-ink-theme", isDark ? "dark" : "light");
+      host.setAttribute("data-ink-surface", resolvedSurface);
       host.setAttribute("data-ink-accent", settings.accentPreset);
     };
     apply();
@@ -200,6 +208,10 @@ export function PageUiRoot({
     [documentId, pushToast, t],
   );
 
+  const handleOpenInInkade = useCallback((docId: DocumentId) => {
+    void sendBgMessage({ type: CLIPPER_MESSAGES.uiOpenDoc, documentId: docId });
+  }, []);
+
   const selectionBroadcastRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     return () => {
@@ -231,20 +243,29 @@ export function PageUiRoot({
     <>
       <ReaderOverlay
         article={reader.readerArticle}
+        documentId={documentId}
         fontFamily={settings.readerFontFamily}
         fontSize={settings.readerFontSize}
+        highlights={highlights}
+        lineHeight={settings.readerLineHeight}
         loading={reader.readerLoading}
         onArticleElementChange={reader.setReaderArticleEl}
         onClip={clipArticle}
         onClose={reader.closeReader}
+        onCopiedMarkdown={() => pushToast({ kind: "success", text: t("clipper.sidePanelCopied") })}
+        onOpenInInkade={handleOpenInInkade}
         onPrefsChange={(prefs) => {
           settings.setReaderTheme(prefs.readerTheme);
           settings.setReaderFontSize(prefs.readerFontSize);
           settings.setReaderFontFamily(prefs.readerFontFamily);
+          settings.setReaderLineHeight(prefs.readerLineHeight);
           settings.setReaderWidth(prefs.readerWidth);
           void saveClipperSettings(prefs);
         }}
-        onScrollChange={() => setReaderScrollTick((n) => n + 1)}
+        onScrollContainerChange={setReaderScrollEl}
+        onScrollToHighlight={(hlId) => {
+          scrollToHighlight(hlId);
+        }}
         open={reader.readerOpen}
         theme={settings.readerTheme}
         width={settings.readerWidth}
@@ -255,13 +276,11 @@ export function PageUiRoot({
         highlights={highlights}
         onAskAde={handleAskAde}
         onDeleteHighlight={deleteHighlight}
-        onOpenInInkade={(docId) =>
-          void sendBgMessage({ type: CLIPPER_MESSAGES.uiOpenDoc, documentId: docId })
-        }
+        onOpenInInkade={handleOpenInInkade}
         onUpdateHighlight={updateHighlight}
         pulseHighlightId={pulseId}
         rootNode={reader.readerOpen && reader.readerArticleEl ? reader.readerArticleEl : undefined}
-        scrollTick={reader.readerOpen ? readerScrollTick : undefined}
+        scrollContainer={reader.readerOpen ? readerScrollEl : undefined}
       />
 
       <SelectionToolbar
@@ -299,7 +318,7 @@ export function PageUiRoot({
       />
 
       {toasts.length > 0 ? (
-        <div className="ink-toast-stack" {...INKADE_UI_CHROME_PROPS} role="status">
+        <div className="ink-toast-stack" {...INKADE_UI_CHROME_PROPS}>
           {toasts.map((item) => (
             <ToastCard
               closeLabel={t("common.close")}

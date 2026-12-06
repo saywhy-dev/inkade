@@ -1,34 +1,20 @@
 import type { HighlightColor } from "@inkade/core";
 import { initInkadeI18n } from "@inkade/i18n";
 import { useEffect, useState } from "react";
+import { isHostnameBlocked } from "../shared/hostname-match.ts";
 import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";
 import { loadClipperSettings } from "../shared/storage/settings.ts";
 import type {
   ClipperAccentPreset,
   ClipperReaderFontFamily,
+  ClipperReaderLineHeight,
   ClipperReaderTheme,
   ClipperReaderWidth,
   ClipperSurfaceTheme,
 } from "../shared/storage/types.ts";
 import { getWebExt } from "../shared/webext.ts";
 
-export function isHostnameBlocked(hostname: string, patterns: readonly string[]): boolean {
-  const normalizedHost = hostname.trim().toLowerCase();
-  if (!normalizedHost || patterns.length === 0) return false;
-  for (const raw of patterns) {
-    const pattern = raw.trim().toLowerCase();
-    if (!pattern) continue;
-    if (pattern.startsWith("*.")) {
-      const suffix = pattern.slice(2);
-      if (normalizedHost === suffix || normalizedHost.endsWith(`.${suffix}`)) {
-        return true;
-      }
-    } else if (normalizedHost === pattern) {
-      return true;
-    }
-  }
-  return false;
-}
+export { isHostnameBlocked };
 
 /** Settings seeded from the mount-time snapshot, then kept live across open tabs. */
 export function usePageUiSettings({
@@ -37,6 +23,7 @@ export function usePageUiSettings({
   initialReaderTheme,
   initialReaderFontSize,
   initialReaderFontFamily,
+  initialReaderLineHeight,
   initialReaderWidth,
   initialSurfaceTheme,
   initialAccentPreset,
@@ -47,6 +34,7 @@ export function usePageUiSettings({
   readonly initialReaderTheme: ClipperReaderTheme;
   readonly initialReaderFontSize: number;
   readonly initialReaderFontFamily: ClipperReaderFontFamily;
+  readonly initialReaderLineHeight: ClipperReaderLineHeight;
   readonly initialReaderWidth: ClipperReaderWidth;
   readonly initialSurfaceTheme: ClipperSurfaceTheme;
   readonly initialAccentPreset: ClipperAccentPreset;
@@ -59,6 +47,8 @@ export function usePageUiSettings({
   const [readerFontSize, setReaderFontSize] = useState<number>(initialReaderFontSize);
   const [readerFontFamily, setReaderFontFamily] =
     useState<ClipperReaderFontFamily>(initialReaderFontFamily);
+  const [readerLineHeight, setReaderLineHeight] =
+    useState<ClipperReaderLineHeight>(initialReaderLineHeight);
   const [readerWidth, setReaderWidth] = useState<ClipperReaderWidth>(initialReaderWidth);
   const [surfaceTheme, setSurfaceTheme] = useState<ClipperSurfaceTheme>(initialSurfaceTheme);
   const [accentPreset, setAccentPreset] = useState<ClipperAccentPreset>(initialAccentPreset);
@@ -79,6 +69,7 @@ export function usePageUiSettings({
             setReaderTheme(next.readerTheme);
             setReaderFontSize(next.readerFontSize);
             setReaderFontFamily(next.readerFontFamily);
+            setReaderLineHeight(next.readerLineHeight);
             setReaderWidth(next.readerWidth);
             setSurfaceTheme(next.surfaceTheme);
             setAccentPreset(next.accentPreset);
@@ -99,6 +90,7 @@ export function usePageUiSettings({
     readerTheme,
     readerFontSize,
     readerFontFamily,
+    readerLineHeight,
     readerWidth,
     surfaceTheme,
     accentPreset,
@@ -106,6 +98,7 @@ export function usePageUiSettings({
     setReaderTheme,
     setReaderFontSize,
     setReaderFontFamily,
+    setReaderLineHeight,
     setReaderWidth,
   };
 }

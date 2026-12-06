@@ -1,16 +1,17 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeAppearanceBoundary } from "@inkade/ui/appearance";
-import { Button, Card, Tabs, TabsList, TabsPanel, TabsTab } from "@inkade/ui/primitives";
+import { Button, Card, Tabs, TabsList, TabsPanel, TabsTab, ToastProvider } from "@inkade/ui/primitives";
 import { PlugIcon, RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
+import { useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";
-import { ClipperStatusBanner } from "./shared/ClipperStatusBanner.tsx";
 import { OfflineDeadLetterCard } from "./shared/OfflineDeadLetterCard.tsx";
 import {
   launchClipperPairingFlow,
   openClipperOptionsPage,
   openDocInInkadeTab,
 } from "./shared/clipper-ui-helpers.ts";
+import { useClipperToastBridge } from "./shared/useClipperToastBridge.ts";
 import { useOfflineDeadLetterActions } from "./shared/useOfflineDeadLetterActions.ts";
 import { SidePanelAdeTab } from "./sidepanel/SidePanelAdeTab.tsx";
 import { SidePanelCaptureTab } from "./sidepanel/SidePanelCaptureTab.tsx";
@@ -34,48 +35,53 @@ function SidePanelView() {
     isConfigured: controller.isConfigured,
     onStatus: (status) => store.patch({ status }),
   });
+  const clearStatus = useCallback(() => store.patch({ status: null }), [store]);
+  const openDoc = useCallback((docId: string) => openDocInInkadeTab(settings, docId), [settings]);
+  useClipperToastBridge({ status: store.status, onClear: clearStatus, onOpenDoc: openDoc });
 
   return (
     <InkadeAppearanceBoundary
       iconPackPreference={settings.iconPackPreference}
       skinId={settings.uiSkinId}
     >
-      <div className="sidepanel-shell">
-        <ClipperShellHeader
-          actions={
-            <>
-              <Button
-                aria-label={t("common.refresh")}
-                disabled={store.refreshing}
-                onClick={() => void controller.refreshContext()}
-                size="icon-xs"
-                title={t("common.refresh")}
-                variant="outline"
-              >
-                <RefreshIcon className="size-3.5" />
-              </Button>
-              <Button
-                aria-label={t("clipper.openOptions")}
-                onClick={() => openClipperOptionsPage()}
-                size="icon-xs"
-                title={t("clipper.openOptions")}
-                variant="outline"
-              >
-                <SettingsIcon className="size-3.5" />
-              </Button>
-            </>
-          }
-          connectionBadge={{
-            connected: store.connectionStatus === "connected",
-            connecting: store.connectionStatus === "connecting",
-          }}
-          deadLetterCount={deadLetterItems.length}
-          flushingOffline={store.flushingOffline}
-          isConfigured={controller.isConfigured}
-          offlineCount={offlineCount}
-          onFlushOffline={() => void controller.handleFlushOffline()}
-          onOpenDeadLetter={() => openClipperOptionsPage("system")}
-        />
+      <ToastProvider>
+        <div className="sidepanel-shell">
+          <ClipperShellHeader
+            actions={
+              <>
+                <Button
+                  aria-label={t("common.refresh")}
+                  disabled={store.refreshing}
+                  onClick={() => void controller.refreshContext()}
+                  size="icon-xs"
+                  title={t("common.refresh")}
+                  variant="outline"
+                >
+                  <RefreshIcon className="size-3.5" />
+                </Button>
+                <Button
+                  aria-label={t("clipper.openOptions")}
+                  onClick={() => openClipperOptionsPage()}
+                  size="icon-xs"
+                  title={t("clipper.openOptions")}
+                  variant="outline"
+                >
+                  <SettingsIcon className="size-3.5" />
+                </Button>
+              </>
+            }
+            connectionBadge={{
+              connected: store.connectionStatus === "connected",
+              connecting: store.connectionStatus === "connecting",
+            }}
+            deadLetterCount={deadLetterItems.length}
+            flushingOffline={store.flushingOffline}
+            isConfigured={controller.isConfigured}
+            offlineCount={offlineCount}
+            onFlushOffline={() => void controller.handleFlushOffline()}
+            onOpenDeadLetter={() => openClipperOptionsPage("system")}
+            sticky
+          />
 
         <OfflineDeadLetterCard
           busyId={deadLetterActions.busyId}
@@ -185,12 +191,8 @@ function SidePanelView() {
             />
           </TabsPanel>
         </Tabs>
-
-        <ClipperStatusBanner
-          onOpenDoc={(docId) => openDocInInkadeTab(settings, docId)}
-          status={store.status}
-        />
-      </div>
+        </div>
+      </ToastProvider>
     </InkadeAppearanceBoundary>
   );
 }

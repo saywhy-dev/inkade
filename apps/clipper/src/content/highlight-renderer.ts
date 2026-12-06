@@ -202,8 +202,30 @@ export function locateHighlightRange(
   return { range, exact: match.exact };
 }
 
+function isEnclosingBlockRect(candidate: ViewportRect, all: readonly ViewportRect[]): boolean {
+  if (all.length <= 1) return false;
+  let containedCount = 0;
+  for (const other of all) {
+    if (other === candidate) continue;
+    if (
+      other.left >= candidate.left - 2 &&
+      other.top >= candidate.top - 2 &&
+      other.left + other.width <= candidate.left + candidate.width + 2 &&
+      other.top + other.height <= candidate.top + candidate.height + 2 &&
+      other.height < candidate.height * 0.72
+    ) {
+      containedCount += 1;
+      if (containedCount >= 2) return true;
+    }
+  }
+  return false;
+}
+
 function mergeLineRects(rawRects: readonly ViewportRect[]): ViewportRect[] {
-  const valid = rawRects.filter((r) => r.width >= 1 && r.height >= 1);
+  const nonZero = rawRects.filter((r) => r.width >= 1 && r.height >= 1);
+  if (nonZero.length <= 1) return nonZero;
+  const filtered = nonZero.filter((r) => !isEnclosingBlockRect(r, nonZero));
+  const valid = filtered.length > 0 ? filtered : nonZero;
   if (valid.length <= 1) return valid;
 
   const sorted = [...valid].sort((a, b) =>

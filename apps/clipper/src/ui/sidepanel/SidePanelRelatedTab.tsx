@@ -5,6 +5,7 @@ import {
   CloseIcon,
   CornerDownLeftIcon,
   ExternalLinkIcon,
+  RefreshIcon,
   SearchIcon,
   SparklesIcon,
 } from "@inkade/ui/icons";
@@ -70,6 +71,7 @@ export function SidePanelRelatedTab({
     relatedQueryEdited,
     relatedScope,
     relatedLoading,
+    relatedError,
     relatedHits,
     selection,
     extracted,
@@ -173,6 +175,19 @@ export function SidePanelRelatedTab({
 
       {relatedLoading ? (
         <ThinkingIndicator label={t("clipper.sidePanelRelatedLoading")} size="sm" />
+      ) : relatedError ? (
+        <div className="flex items-center justify-between gap-2 rounded-md border border-destructive/25 bg-destructive/8 px-2.5 py-2 text-xs text-destructive-text">
+          <span className="min-w-0 flex-1 break-words">{relatedError}</span>
+          <Button
+            onClick={() => onSearchSubmit(displayQuery)}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <RefreshIcon className="size-3" />
+            <span>{t("common.retry")}</span>
+          </Button>
+        </div>
       ) : relatedHits.length > 0 ? (
         relatedHits.map((hit, index) => (
           <div className="flex flex-col gap-1.5" key={hit.documentId}>
@@ -192,32 +207,38 @@ export function SidePanelRelatedTab({
                 {renderHighlightedSnippet(hit.snippet)}
               </p>
             ) : null}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <CopyButton
-                copiedLabel={t("clipper.sidePanelCopied")}
-                label={t("clipper.sidePanelCopyWikilink")}
-                showLabel
-                size="xs"
-                value={`[[${hit.title}]]`}
-                variant="outline"
-              />
+            <div className="flex items-center justify-between gap-1.5 pt-0.5">
               <Button onClick={() => onCiteInAde(hit)} size="xs" variant="outline">
                 <SparklesIcon className="size-3" />
                 <span>{t("clipper.sidePanelInsertWikilinkToAde")}</span>
               </Button>
-              <Button
-                onClick={() => onAppendDaily(hit)}
-                size="xs"
-                title={t("clipper.sidePanelAppendDailyBtn")}
-                variant="outline"
-              >
-                <CalendarPlusIcon className="size-3" />
-                <span>{t("clipper.sidePanelAppendDailyBtn")}</span>
-              </Button>
-              <Button onClick={() => onOpenDoc(hit.documentId)} size="xs" variant="outline">
-                <ExternalLinkIcon className="size-3" />
-                <span>{t("clipper.openInInkade")}</span>
-              </Button>
+              <div className="flex items-center gap-1">
+                <CopyButton
+                  copiedLabel={t("clipper.sidePanelCopied")}
+                  label={t("clipper.sidePanelCopyWikilink")}
+                  size="xs"
+                  value={`[[${hit.title}]]`}
+                  variant="ghost"
+                />
+                <Button
+                  aria-label={t("clipper.sidePanelAppendDailyBtn")}
+                  onClick={() => onAppendDaily(hit)}
+                  size="icon-xs"
+                  title={t("clipper.sidePanelAppendDailyBtn")}
+                  variant="ghost"
+                >
+                  <CalendarPlusIcon className="size-3.5" />
+                </Button>
+                <Button
+                  aria-label={t("clipper.openInInkade")}
+                  onClick={() => onOpenDoc(hit.documentId)}
+                  size="icon-xs"
+                  title={t("clipper.openInInkade")}
+                  variant="ghost"
+                >
+                  <ExternalLinkIcon className="size-3.5" />
+                </Button>
+              </div>
             </div>
           </div>
         ))

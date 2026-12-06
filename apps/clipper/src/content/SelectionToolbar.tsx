@@ -7,7 +7,11 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "@inkade/ui/icons";
 import { useLayoutEffect, useRef, useState } from "react";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
-import { computeToolbarPosition, INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
+import {
+  clearDocumentAndShadowSelection,
+  computeToolbarPillAndDrawerPosition,
+  INKADE_UI_CHROME_PROPS,
+} from "./overlay-geometry.ts";
 import { SelectionToolbarPopovers } from "./SelectionToolbarPopovers.tsx";
 import { useSelectionToolbarState } from "./use-selection-toolbar.ts";
 
@@ -47,11 +51,10 @@ export function SelectionToolbar({
 }: SelectionToolbarProps) {
   const { t } = useInkadeTranslation();
   const [busy, setBusy] = useState(false);
-  const cardRef = useRef<HTMLDivElement | null>(null);
-  const [measuredSize, setMeasuredSize] = useState<{
-    readonly width: number;
-    readonly height: number;
-  } | null>(null);
+  const pillRef = useRef<HTMLDivElement | null>(null);
+  const drawerRef = useRef<HTMLDivElement | null>(null);
+  const [pillWidth, setPillWidth] = useState<number | undefined>(undefined);
+  const [drawerHeight, setDrawerHeight] = useState<number | undefined>(undefined);
 
   const {
     hiddenForSession,
@@ -75,20 +78,26 @@ export function SelectionToolbar({
   });
 
   useLayoutEffect(() => {
-    const el = cardRef.current;
-    if (!el || !state) {
-      setMeasuredSize(null);
+    const pillEl = pillRef.current;
+    if (!pillEl || !state) {
+      setPillWidth(undefined);
       return;
     }
-    const rect = el.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      setMeasuredSize((prev) =>
-        prev &&
-        Math.abs(prev.width - rect.width) < 2 &&
-        Math.abs(prev.height - rect.height) < 2
-          ? prev
-          : { width: rect.width, height: rect.height },
-      );
+    const w = pillEl.getBoundingClientRect().width;
+    if (w > 40) {
+      setPillWidth((prev) => (prev && Math.abs(prev - w) < 2 ? prev : w));
+    }
+  }, [state]);
+
+  useLayoutEffect(() => {
+    const drawerEl = drawerRef.current;
+    if (!drawerEl || activePopover === "none") {
+      setDrawerHeight(undefined);
+      return;
+    }
+    const h = drawerEl.getBoundingClientRect().height;
+    if (h > 40) {
+      setDrawerHeight((prev) => (prev && Math.abs(prev - h) < 2 ? prev : h));
     }
   }, [activePopover, state]);
 
@@ -98,7 +107,7 @@ export function SelectionToolbar({
     setBusy(true);
     try {
       await onCreateHighlight(state.anchor, color, note);
-      window.getSelection()?.removeAllRanges();
+      clearDocumentAndShadowSelection(shadowRoot);
       setState(null);
       setActivePopover("none");
       setNoteText("");
@@ -114,6 +123,7 @@ export function SelectionToolbar({
     setBusy(true);
     try {
       await onAskAde(state.anchor, finalPrompt);
+      clearDocumentAndShadowSelection(shadowRoot);
       setState(null);
       setActivePopover("none");
       setAdePrompt("");
@@ -135,111 +145,126 @@ export function SelectionToolbar({
     setState(null);
   };
 
-  const { left, top } = computeToolbarPosition({
+  const { pillLeft, pillTop, drawerLeft, drawerTop } = computeToolbarPillAndDrawerPosition({
     rectCenterX: state.rectCenterX,
     rectTop: state.rectTop,
     rectBottom: state.rectBottom,
-    popoverOpen: activePopover !== "none",
-    measuredWidth: measuredSize?.width,
-    measuredHeight: measuredSize?.height,
+    pillWidth,
+    drawerHeight,
   });
 
   const hasUnsavedDraft =
-    (activePopover === "none" && (noteText.trim().length > 0 || adePrompt.trim().length > 0)) ||
     (activePopover === "note" && noteText.trim().length > 0) ||
     (activePopover === "ade" && adePrompt.trim().length > 0);
 
   return (
-    <div
-      className="ink-float-card ink-toolbar"
-      {...INKADE_UI_CHROME_PROPS}
-      onMouseDown={(e) => e.stopPropagation()}
-      onMouseUp={(e) => e.stopPropagation()}
-      ref={cardRef}
-      style={{ left, top }}
-    >
-      <div className="ink-toolbar-row">
-        <HighlightColorDots disabled={busy} onSelect={(color) => void handleHighlight(color)} />
-        <span className="ink-sep" />
-        <button
-          aria-label={t("clipper.toolbarAddNote")}
-          className="ink-icon-btn"
-          disabled={busy}
-          onClick={() => setActivePopover((v) => (v === "note" ? "none" : "note"))}
-          title={t("clipper.toolbarAddNote")}
-          type="button"
-        >
-          <ChatPlusIcon size={14} />
-        </button>
-        <button
-          aria-label={t("clipper.toolbarClipSelection")}
-          className="ink-icon-btn"
-          disabled={busy}
-          onClick={() =>
-            void (async () => {
-              setBusy(true);
-              try {
-                await onClipSelection(state.anchor, state.selectionMarkdown);
-                setState(null);
-              } finally {
-                setBusy(false);
-              }
-            })()
-          }
-          title={t("clipper.toolbarClipSelection")}
-          type="button"
-        >
-          <ScissorsIcon size={14} />
-        </button>
-        <button
-          aria-label={t("clipper.toolbarAskAde")}
-          className="ink-icon-btn"
-          disabled={busy}
-          onClick={() => setActivePopover((v) => (v === "ade" ? "none" : "ade"))}
-          title={t("clipper.toolbarAskAde")}
-          type="button"
-        >
-          <SparklesIcon size={14} />
-        </button>
-        <button
-          aria-label={t("clipper.toolbarCopyQuote")}
-          className="ink-icon-btn"
-          onClick={() => void handleCopyQuote()}
-          title={t("clipper.toolbarCopyQuote")}
-          type="button"
-        >
-          <CopyIcon size={14} />
-        </button>
-        <button
-          aria-label={t("clipper.toolbarHidePage")}
-          className="ink-icon-btn"
-          onClick={() => {
-            setHiddenForSession(true);
-            setState(null);
-            setActivePopover("none");
-            onHiddenForSession?.(() => setHiddenForSession(false));
-          }}
-          title={t("clipper.toolbarHidePage")}
-          type="button"
-        >
-          <EyeOffIcon size={13} />
-        </button>
+    <>
+      <div
+        className="ink-float-card ink-toolbar-pill"
+        {...INKADE_UI_CHROME_PROPS}
+        onMouseDown={(e) => e.stopPropagation()}
+        onMouseUp={(e) => e.stopPropagation()}
+        ref={pillRef}
+        style={{ left: pillLeft, top: pillTop }}
+      >
+        <div className="ink-toolbar-row">
+          <HighlightColorDots disabled={busy} onSelect={(color) => void handleHighlight(color)} />
+          <span className="ink-sep" />
+          <button
+            aria-label={t("clipper.toolbarAddNote")}
+            aria-pressed={activePopover === "note"}
+            className={`ink-icon-btn ${activePopover === "note" ? "active" : ""}`}
+            disabled={busy}
+            onClick={() => setActivePopover((v) => (v === "note" ? "none" : "note"))}
+            title={t("clipper.toolbarAddNote")}
+            type="button"
+          >
+            <ChatPlusIcon size={14} />
+          </button>
+          <button
+            aria-label={t("clipper.toolbarClipSelection")}
+            className="ink-icon-btn"
+            disabled={busy}
+            onClick={() =>
+              void (async () => {
+                setBusy(true);
+                try {
+                  await onClipSelection(state.anchor, state.selectionMarkdown);
+                  clearDocumentAndShadowSelection(shadowRoot);
+                  setState(null);
+                } finally {
+                  setBusy(false);
+                }
+              })()
+            }
+            title={t("clipper.toolbarClipSelection")}
+            type="button"
+          >
+            <ScissorsIcon size={14} />
+          </button>
+          <button
+            aria-label={t("clipper.toolbarAskAde")}
+            aria-pressed={activePopover === "ade"}
+            className={`ink-icon-btn ${activePopover === "ade" ? "active" : ""}`}
+            disabled={busy}
+            onClick={() => setActivePopover((v) => (v === "ade" ? "none" : "ade"))}
+            title={t("clipper.toolbarAskAde")}
+            type="button"
+          >
+            <SparklesIcon size={14} />
+          </button>
+          <button
+            aria-label={t("clipper.toolbarCopyQuote")}
+            className="ink-icon-btn"
+            onClick={() => void handleCopyQuote()}
+            title={t("clipper.toolbarCopyQuote")}
+            type="button"
+          >
+            <CopyIcon size={14} />
+          </button>
+          <span className="ink-sep" />
+          <button
+            aria-label={t("clipper.toolbarHidePage")}
+            className="ink-icon-btn"
+            onClick={() => {
+              setHiddenForSession(true);
+              setState(null);
+              setActivePopover("none");
+              onHiddenForSession?.(() => setHiddenForSession(false));
+            }}
+            title={t("clipper.toolbarHidePage")}
+            type="button"
+          >
+            <EyeOffIcon size={13} />
+          </button>
+        </div>
       </div>
 
-      <SelectionToolbarPopovers
-        activePopover={activePopover}
-        adePrompt={adePrompt}
-        busy={busy}
-        hasUnsavedDraft={hasUnsavedDraft}
-        noteColor={noteColor}
-        noteText={noteText}
-        onChangeAdePrompt={setAdePrompt}
-        onChangeNoteText={setNoteText}
-        onClose={() => setActivePopover("none")}
-        onSaveNote={() => void handleHighlight(noteColor, noteText)}
-        onSelectNoteColor={setNoteColor}
-        onSubmitAde={() => void handleSubmitAde()}
-      />
-    </div>
+      {activePopover !== "none" ? (
+        <div
+          className="ink-float-card ink-toolbar-drawer"
+          {...INKADE_UI_CHROME_PROPS}
+          onMouseDown={(e) => e.stopPropagation()}
+          onMouseUp={(e) => e.stopPropagation()}
+          ref={drawerRef}
+          style={{ left: drawerLeft, top: drawerTop }}
+        >
+          <SelectionToolbarPopovers
+            activePopover={activePopover}
+            adePrompt={adePrompt}
+            busy={busy}
+            hasUnsavedDraft={hasUnsavedDraft}
+            noteColor={noteColor}
+            noteText={noteText}
+            onChangeAdePrompt={setAdePrompt}
+            onChangeNoteText={setNoteText}
+            onClose={() => setActivePopover("none")}
+            onSaveNote={() => void handleHighlight(noteColor, noteText)}
+            onSelectNoteColor={setNoteColor}
+            onSubmitAde={() => void handleSubmitAde()}
+          />
+        </div>
+      ) : null}
+    </>
   );
 }

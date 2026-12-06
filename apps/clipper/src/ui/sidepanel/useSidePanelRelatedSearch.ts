@@ -107,7 +107,7 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
 
       const controller = new AbortController();
       abortRef.current = controller;
-      patch({ relatedLoading: true });
+      patch({ relatedLoading: true, relatedError: "" });
       try {
         const client = createClipperSdkClient(cfg);
         const hasStructuredFilter = Boolean(parsed.tag || parsed.spaceId);
@@ -160,14 +160,17 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
       } catch (err) {
         if (controller.signal.aborted || seq !== requestSeqRef.current) return;
         console.warn("[Inkade Clipper] Related search failed:", err);
-        patch({ relatedHits: [] });
+        patch({
+          relatedHits: [],
+          relatedError: formatErrorMessage(err, t("common.unknownError")),
+        });
       } finally {
         if (seq === requestSeqRef.current) {
           patch({ relatedLoading: false });
         }
       }
     },
-    [patch],
+    [patch, t],
   );
 
   // Debounce user-typed queries by 300ms while firing immediately on tab/scope switch
@@ -175,7 +178,7 @@ export function useSidePanelRelatedSearch(isConfigured: boolean) {
     if (store.sectionTab !== "related") return;
     const q = effectiveRelatedQuery.trim();
     if (!q || !isConfigured) {
-      patch({ relatedHits: [], relatedLoading: false });
+      patch({ relatedHits: [], relatedLoading: false, relatedError: "" });
       return;
     }
     const delayMs = store.relatedQueryEdited ? 300 : 0;

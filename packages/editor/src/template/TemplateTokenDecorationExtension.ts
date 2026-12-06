@@ -24,6 +24,12 @@ export interface TemplateSemanticExtensionOptions {
 }
 
 const TEMPLATE_DECORATION_KEY = new PluginKey<DecorationSet>("inkadeTemplateTokenDecoration");
+const OPEN_CONTROL_RE = /^\{%-?\s*(if|unless|for|case)\b/;
+const MID_CONTROL_RE = /^\{%-?\s*(else|elsif|when)\b/;
+const CLOSE_CONTROL_RE = /^\{%-?\s*end(if|unless|for|case)\b/;
+const MD_HEADING_RE = /^(#{1,6}\s+)/;
+const MD_QUOTE_RE = /^(>\s?)/;
+const MD_LIST_RE = /^(\s*(?:[-*+]|\d+\.)\s+)/;
 
 function resolveVariableTooltip(
   inner: string,
@@ -51,13 +57,60 @@ function buildTemplateDecorations(
   options: TemplateSemanticExtensionOptions,
 ): DecorationSet {
   const decorations: Decoration[] = [];
+  let blockDepth = 0;
 
-  doc.descendants((node, pos) => {
-    if (!node.isText || !node.text) return true;
-    const tokens = parseTemplateTokens(node.text);
+  doc.forEach((paragraph, offset) => {
+    const lineText = paragraph.textContent;
+    const trimmed = lineText.trim();
+    const tokens = lineText ? parseTemplateTokens(lineText) : [];
+
+    // Compute control-block nesting visually without modifying source whitespace
+    const startsWithClose = CLOSE_CONTROL_RE.test(trimmed);
+    const startsWithMid = MID_CONTROL_RE.test(trimmed);
+    const displayDepth = startsWithClose || startsWithMid ? Math.max(0, blockDepth - 1) : blockDepth;
+
+    const lineClasses: string[] = ["inkade-tpl-line"];
+    if (displayDepth > 0) {
+      lineClasses.push("inkade-tpl-block-line");
+    }
+
+    const textStart = offset + 1;
+    const headingMatch = MD_HEADING_RE.exec(lineText);
+    const quoteMatch = !headingMatch ? MD_QUOTE_RE.exec(lineText) : null;
+    const listMatch = !headingMatch && !quoteMatch ? MD_LIST_RE.exec(lineText) : null;
+
+    if (headingMatch) {
+      lineClasses.push("inkade-tpl-md-heading");
+      decorations.push(
+        Decoration.inline(textStart, textStart + headingMatch[1]!.length, {
+          class: "inkade-tpl-md-syntax",
+        }),
+      );
+    } else if (quoteMatch) {
+      lineClasses.push("inkade-tpl-md-quote");
+      decorations.push(
+        Decoration.inline(textStart, textStart + quoteMatch[1]!.length, {
+          class: "inkade-tpl-md-syntax",
+        }),
+      );
+    } else if (listMatch) {
+      decorations.push(
+        Decoration.inline(textStart, textStart + listMatch[1]!.length, {
+          class: "inkade-tpl-md-syntax",
+        }),
+      );
+    }
+
+    decorations.push(
+      Decoration.node(offset, offset + paragraph.nodeSize, {
+        class: lineClasses.join(" "),
+        ...(displayDepth > 0 ? { "data-tpl-depth": String(Math.min(3, displayDepth)) } : {}),
+      }),
+    );
+
     for (const token of tokens) {
-      const from = pos + token.start;
-      const to = pos + token.end;
+      const from = textStart + token.start;
+      const to = textStart + token.end;
       if (token.kind === "variable") {
         const info = resolveVariableTooltip(
           token.inner,
@@ -94,18 +147,22 @@ function buildTemplateDecorations(
             "data-tpl-kind": "control",
           }),
         );
+        if (OPEN_CONTROL_RE.test(token.raw)) {
+          blockDepth += 1;
+        } else if (CLOSE_CONTROL_RE.test(token.raw)) {
+          blockDepth = Math.max(0, blockDepth - 1);
+        }
       }
     }
-    return true;
   });
 
   return DecorationSet.create(doc, decorations);
 }
 
 /**
- * Tiptap / ProseMirror extension that semantically highlights Liquid variables (`{{var}}`),
- * AI prompt directives (`{{"..."}}`), and control tags (`{% if %}`) as interactive inline pills
- * while keeping the underlying text 100% lossless Liquid + Markdown.
+ * Lossless Tiptap / ProseMirror extension that highlights Liquid variables (`{{var}}`),
+ * AI prompts (`{{"..."}}`), control flow blocks (`{% if %}`), and Markdown structural cues
+ * while keeping underlying text 100% raw Liquid + Markdown line-for-line.
  */
 export const TemplateTokenDecorationExtension = Extension.create<TemplateSemanticExtensionOptions>({
   name: "inkadeTemplateTokenDecoration",
@@ -121,10 +178,7 @@ export const TemplateTokenDecorationExtension = Extension.create<TemplateSemanti
 
   addKeyboardShortcuts() {
     return {
-      Tab: () => {
-        // Insert 2 spaces for clean template indentation instead of losing focus
-        return this.editor.commands.insertContent("  ");
-      },
+      Tab: () => this.editor.commands.insertContent("  "),
     };
   },
 

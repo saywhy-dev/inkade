@@ -7,6 +7,7 @@ import {
   computeOverlayPinPosition,
   computeOverlayPopoverPosition,
   INKADE_UI_CHROME_PROPS,
+  isRectInViewport,
 } from "./overlay-geometry.ts";
 import { useHighlightGeometries } from "./useHighlightGeometries.ts";
 
@@ -15,7 +16,7 @@ export interface HighlightOverlayProps {
   readonly documentId?: DocumentId | undefined;
   readonly pulseHighlightId?: HighlightId | null | undefined;
   readonly rootNode?: HTMLElement | null | undefined;
-  readonly scrollTick?: number | undefined;
+  readonly scrollContainer?: HTMLElement | null | undefined;
   readonly onUpdateHighlight: (
     highlightId: HighlightId,
     patch: { readonly color?: HighlightColor; readonly noteMarkdown?: string },
@@ -30,7 +31,7 @@ export function HighlightOverlay({
   documentId,
   pulseHighlightId,
   rootNode,
-  scrollTick,
+  scrollContainer,
   onUpdateHighlight,
   onDeleteHighlight,
   onAskAde,
@@ -50,10 +51,13 @@ export function HighlightOverlay({
   const geometries = useHighlightGeometries({
     highlights,
     rootNode,
-    scrollTick,
+    scrollContainer,
+    hasActivePopover: activeId !== null,
     onHitHighlight: handleHitHighlight,
     onClearActive: handleClearActive,
   });
+
+  if (highlights.length === 0) return null;
 
   const activeGeom = geometries.find((g) => g.highlight.id === activeId) ?? null;
 
@@ -71,46 +75,54 @@ export function HighlightOverlay({
   const popoverPos = activeGeom ? computeOverlayPopoverPosition(activeGeom.anchorRect) : null;
 
   return (
-    <div
-      className="ink-overlay-layer"
-      data-inkade-highlights={geometries.length}
-      style={{ zIndex: rootNode ? 2147483643 : 2147483640 }}
-    >
-      {geometries.map((item, idx) => {
-        const pinPos = computeOverlayPinPosition(item.anchorRect);
-        return (
-          <React.Fragment key={item.highlight.id}>
-            {item.rects.map((rect, rIdx) => (
-              <div
-                className={`ink-hl-rect ${item.highlight.color} ${
-                  pulseHighlightId === item.highlight.id ? "pulse" : ""
-                }`}
-                key={`${item.highlight.id}-${rIdx}`}
-                style={{
-                  left: rect.left,
-                  top: rect.top,
-                  width: rect.width,
-                  height: rect.height,
-                }}
-              />
-            ))}
-            <button
-              aria-label={item.highlight.noteMarkdown || item.highlight.quote}
-              className={`ink-hl-pin ${item.highlight.color}`}
-              {...INKADE_UI_CHROME_PROPS}
-              onClick={(e) => {
-                e.stopPropagation();
-                handleHitHighlight(item.highlight);
-              }}
-              style={pinPos}
-              title={item.highlight.noteMarkdown || item.highlight.quote}
-              type="button"
-            >
-              {item.highlight.noteMarkdown ? <ChatIcon size={9} /> : idx + 1}
-            </button>
-          </React.Fragment>
-        );
-      })}
+    <>
+      <div
+        className="ink-overlay-layer"
+        data-inkade-highlights={geometries.length}
+        style={{ zIndex: rootNode ? 2147483643 : 2147483640 }}
+      >
+        {geometries.map((item) => {
+          const visibleRects = item.rects.filter((rect) => isRectInViewport(rect, 40));
+          const hasNote = item.highlight.noteMarkdown.trim().length > 0;
+          const anchorVisible = isRectInViewport(item.anchorRect, 12);
+          const pinPos = hasNote && anchorVisible ? computeOverlayPinPosition(item.anchorRect) : null;
+
+          return (
+            <React.Fragment key={item.highlight.id}>
+              {visibleRects.map((rect, rIdx) => (
+                <div
+                  className={`ink-hl-rect ${item.highlight.color} ${
+                    pulseHighlightId === item.highlight.id ? "pulse" : ""
+                  }`}
+                  key={`${item.highlight.id}-${rIdx}`}
+                  style={{
+                    left: rect.left,
+                    top: rect.top,
+                    width: rect.width,
+                    height: rect.height,
+                  }}
+                />
+              ))}
+              {pinPos ? (
+                <button
+                  aria-label={item.highlight.noteMarkdown || item.highlight.quote}
+                  className={`ink-hl-pin ${item.highlight.color}`}
+                  {...INKADE_UI_CHROME_PROPS}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleHitHighlight(item.highlight);
+                  }}
+                  style={pinPos}
+                  title={item.highlight.noteMarkdown || item.highlight.quote}
+                  type="button"
+                >
+                  <ChatIcon size={9} />
+                </button>
+              ) : null}
+            </React.Fragment>
+          );
+        })}
+      </div>
 
       {activeGeom && popoverPos ? (
         <div
@@ -144,18 +156,19 @@ export function HighlightOverlay({
           <div className="ink-popover-quote">{activeGeom.highlight.quote}</div>
 
           <textarea
-            autoFocus
             className="ink-popover-textarea"
             onChange={(e) => setNoteDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               if (e.key === "Escape") {
                 e.preventDefault();
+                e.stopPropagation();
                 handleClearActive();
                 return;
               }
               if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                 e.preventDefault();
+                e.stopPropagation();
                 void runOverlayMutation(() =>
                   onUpdateHighlight(activeGeom.highlight.id, { noteMarkdown: noteDraft }),
                 );
@@ -221,6 +234,6 @@ export function HighlightOverlay({
           </div>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }

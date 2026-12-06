@@ -1,4 +1,4 @@
-import { CloseIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, CheckCircleIcon, CloseIcon, InfoCircleIcon } from "@inkade/ui/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToastInput } from "./page-actions.ts";
 
@@ -9,6 +9,7 @@ export interface ToastItem {
   readonly openUrl?: string | undefined;
   readonly actionLabel?: string | undefined;
   readonly onAction?: (() => void) | undefined;
+  readonly onCommit?: (() => void) | undefined;
   readonly durationMs: number;
 }
 
@@ -30,11 +31,23 @@ export function usePageToasts(): {
     nextToastSeq.current += 1;
     const id = Date.now() * 1000 + nextToastSeq.current;
     const durationMs =
-      item.durationMs ?? (item.kind === "error" || item.onAction || item.openUrl ? 6000 : 3600);
-    setToasts((prev) => [...prev.slice(-3), { ...item, id, durationMs }]);
+      item.durationMs ?? (item.kind === "error" || item.onAction || item.openUrl ? 5500 : 3400);
+    setToasts((prev) => {
+      const evicted = prev.length >= 4 ? prev.slice(0, prev.length - 3) : [];
+      for (const old of evicted) {
+        old.onCommit?.();
+      }
+      return [...prev.slice(-3), { ...item, id, durationMs }];
+    });
   }, []);
 
   return { toasts, pushToast, dismissToast };
+}
+
+function renderToastLeadingIcon(kind: ToastItem["kind"]) {
+  if (kind === "success") return <CheckCircleIcon size={14} />;
+  if (kind === "error") return <AlertTriangleIcon size={14} />;
+  return <InfoCircleIcon size={14} />;
 }
 
 export function ToastCard({
@@ -49,27 +62,63 @@ export function ToastCard({
   readonly closeLabel: string;
 }) {
   const [hovered, setHovered] = useState(false);
+  const remainingRef = useRef(item.durationMs);
+  const settledRef = useRef(false);
+  const barRef = useRef<HTMLDivElement | null>(null);
+
+  const commitOnce = useCallback(() => {
+    if (settledRef.current) return;
+    settledRef.current = true;
+    item.onCommit?.();
+  }, [item]);
 
   useEffect(() => {
-    if (hovered) return;
-    const timer = window.setTimeout(() => {
-      onDismiss(item.id);
-    }, item.durationMs);
-    return () => window.clearTimeout(timer);
-  }, [item.id, item.durationMs, hovered, onDismiss]);
+    if (hovered || settledRef.current) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (now: number) => {
+      const dt = Math.max(0, now - lastTs);
+      lastTs = now;
+      remainingRef.current = Math.max(0, remainingRef.current - dt);
+      const ratio = item.durationMs > 0 ? remainingRef.current / item.durationMs : 0;
+      if (barRef.current) {
+        barRef.current.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      }
+      if (remainingRef.current <= 0) {
+        commitOnce();
+        onDismiss(item.id);
+        return;
+      }
+      rafId = window.requestAnimationFrame(step);
+    };
+
+    rafId = window.requestAnimationFrame(step);
+    return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+    };
+  }, [commitOnce, hovered, item.durationMs, item.id, onDismiss]);
+
+  const leadingIcon = renderToastLeadingIcon(item.kind);
 
   return (
     <div
+      aria-live={item.kind === "error" ? "assertive" : "polite"}
       className={`ink-toast ${item.kind}`}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      role={item.kind === "error" ? "alert" : "status"}
     >
+      <span className="ink-toast-icon">{leadingIcon}</span>
       <span style={{ flex: 1 }}>{item.text}</span>
       {item.actionLabel && item.onAction ? (
         <button
           className="ink-toast-link"
           onClick={() => {
-            item.onAction?.();
+            if (!settledRef.current) {
+              settledRef.current = true;
+              item.onAction?.();
+            }
             onDismiss(item.id);
           }}
           type="button"
@@ -89,11 +138,19 @@ export function ToastCard({
       <button
         aria-label={closeLabel}
         className="ink-toast-close"
-        onClick={() => onDismiss(item.id)}
+        onClick={() => {
+          commitOnce();
+          onDismiss(item.id);
+        }}
         type="button"
       >
         <CloseIcon size={13} />
       </button>
+      <div
+        className="ink-toast-progress"
+        ref={barRef}
+        style={{ transform: "scaleX(1)" }}
+      />
     </div>
   );
 }

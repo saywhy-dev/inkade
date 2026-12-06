@@ -9,6 +9,7 @@ import {
   RotateCcwIcon,
 } from "@inkade/ui/icons";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
+import type { RegionNavCapabilities } from "./region-selector-core.ts";
 
 export interface RegionHighlightBox {
   readonly left: number;
@@ -20,7 +21,7 @@ export interface RegionHighlightBox {
   readonly imageCount: number;
 }
 
-const REGION_ROLE_KEYS = {
+export const REGION_ROLE_KEYS = {
   article: "clipper.regionTagArticle",
   main: "clipper.regionTagArticle",
   section: "clipper.regionTagSection",
@@ -35,7 +36,9 @@ const REGION_ROLE_KEYS = {
 export function RegionPickerHud({
   box,
   locked,
+  dockTop = false,
   hasSelection,
+  navCaps,
   onExpandParent,
   onShrinkChild,
   onPrevSibling,
@@ -46,7 +49,9 @@ export function RegionPickerHud({
 }: {
   readonly box: RegionHighlightBox | null;
   readonly locked: boolean;
+  readonly dockTop?: boolean | undefined;
   readonly hasSelection: boolean;
+  readonly navCaps: RegionNavCapabilities;
   readonly onExpandParent: () => void;
   readonly onShrinkChild: () => void;
   readonly onPrevSibling: () => void;
@@ -56,92 +61,106 @@ export function RegionPickerHud({
   readonly onCancel: () => void;
 }) {
   const { t } = useInkadeTranslation();
+
+  const summaryText = box
+    ? `${t(REGION_ROLE_KEYS[box.tagName as keyof typeof REGION_ROLE_KEYS] ?? "clipper.regionTagBlock")} · ${t("clipper.regionPickerWords", { count: box.charCount })}${box.imageCount > 0 ? ` · ${t("clipper.imageCountMeta", { count: box.imageCount })}` : ""}`
+    : t("clipper.regionPickerHint");
+
   return (
     <div
-      className="ink-region-hud"
+      className={`ink-region-hud ${dockTop ? "dock-top" : ""}`}
       {...INKADE_UI_CHROME_PROPS}
       onClick={(e) => e.stopPropagation()}
     >
-      {locked ? <span className="ink-locked-pill">{t("clipper.regionLockedBadge")}</span> : null}
-
-      {box ? (
-        <span>
-          {t(REGION_ROLE_KEYS[box.tagName as keyof typeof REGION_ROLE_KEYS] ?? "clipper.regionTagBlock")}
-          {" · "}
-          {t("clipper.regionPickerWords", { count: box.charCount })}
-          {box.imageCount > 0 ? ` · ${t("clipper.imageCountMeta", { count: box.imageCount })}` : ""}
-        </span>
-      ) : (
-        <span>{t("clipper.regionPickerHint")}</span>
-      )}
-
-      <div className="ink-toolbar-row">
-        <button
-          aria-label={t("clipper.regionPrevSiblingBtn")}
-          className="ink-btn-sm"
-          disabled={!box}
-          onClick={onPrevSibling}
-          title={t("clipper.regionPrevSiblingBtn")}
-          type="button"
-        >
-          <ChevronLeftIcon size={12} />
-        </button>
-        <button
-          aria-label={t("clipper.regionNextSiblingBtn")}
-          className="ink-btn-sm"
-          disabled={!box}
-          onClick={onNextSibling}
-          title={t("clipper.regionNextSiblingBtn")}
-          type="button"
-        >
-          <ChevronRightIcon size={12} />
-        </button>
-        <button
-          className="ink-btn-sm"
-          disabled={!box}
-          onClick={onExpandParent}
-          title={t("clipper.regionExpandParentBtn")}
-          type="button"
-        >
-          <ArrowUpRightIcon size={12} />
-          <span>{t("clipper.regionExpandParentBtn")}</span>
-        </button>
-        <button
-          className="ink-btn-sm"
-          disabled={!box}
-          onClick={onShrinkChild}
-          title={t("clipper.regionShrinkChildBtn")}
-          type="button"
-        >
-          <ArrowLeftDownIcon size={12} />
-          <span>{t("clipper.regionShrinkChildBtn")}</span>
-        </button>
-        {locked && hasSelection ? (
-          <>
-            <button className="ink-btn-sm primary" onClick={onConfirm} type="button">
-              <CheckIcon size={12} />
-              <span>{t("clipper.regionConfirmClipBtn")}</span>
+      {locked ? (
+        <>
+          <span className="ink-locked-pill">
+            <span className="ink-region-tag-dot" />
+            <span>{t("clipper.regionLockedBadge")}</span>
+          </span>
+          <span className="ink-region-hud-meta">{summaryText}</span>
+          <span className="ink-sep" />
+          <div className="ink-region-nav-group">
+            <button
+              aria-label={t("clipper.regionPrevSiblingBtn")}
+              className="ink-icon-btn"
+              disabled={!navCaps.canPrevSibling}
+              onClick={onPrevSibling}
+              title={t("clipper.regionPrevSiblingBtn")}
+              type="button"
+            >
+              <ChevronLeftIcon size={13} />
+            </button>
+            <button
+              aria-label={t("clipper.regionNextSiblingBtn")}
+              className="ink-icon-btn"
+              disabled={!navCaps.canNextSibling}
+              onClick={onNextSibling}
+              title={t("clipper.regionNextSiblingBtn")}
+              type="button"
+            >
+              <ChevronRightIcon size={13} />
+            </button>
+          </div>
+          <div className="ink-region-nav-group">
+            <button
+              className="ink-btn-sm"
+              disabled={!navCaps.canExpandParent}
+              onClick={onExpandParent}
+              title={t("clipper.regionExpandParentBtn")}
+              type="button"
+            >
+              <ArrowUpRightIcon size={12} />
+              <span>{t("clipper.regionExpandParentBtn")}</span>
             </button>
             <button
               className="ink-btn-sm"
-              onClick={onRepick}
-              title={t("clipper.regionRepickBtn")}
+              disabled={!navCaps.canShrinkChild}
+              onClick={onShrinkChild}
+              title={t("clipper.regionShrinkChildBtn")}
               type="button"
             >
-              <RotateCcwIcon size={12} />
+              <ArrowLeftDownIcon size={12} />
+              <span>{t("clipper.regionShrinkChildBtn")}</span>
             </button>
-          </>
-        ) : null}
-        <button
-          aria-label={t("common.cancel")}
-          className="ink-icon-btn"
-          onClick={onCancel}
-          title={t("common.cancel")}
-          type="button"
-        >
-          <CloseIcon size={14} />
-        </button>
-      </div>
+          </div>
+          {hasSelection ? (
+            <>
+              <span className="ink-sep" />
+              <button
+                className="ink-btn-sm"
+                onClick={onRepick}
+                title={t("clipper.regionRepickBtn")}
+                type="button"
+              >
+                <RotateCcwIcon size={12} />
+                <span>{t("clipper.regionRepickBtn")}</span>
+              </button>
+              <button className="ink-btn-sm primary" onClick={onConfirm} type="button">
+                <CheckIcon size={12} />
+                <span>{t("clipper.regionConfirmClipBtn")}</span>
+                <kbd className="ink-kbd">{t("clipper.regionLockEnterHint")}</kbd>
+              </button>
+            </>
+          ) : null}
+        </>
+      ) : (
+        <>
+          <span className="ink-region-hud-meta">{summaryText}</span>
+          <span className="ink-sep" />
+          <span className="ink-region-hud-hint">{t("clipper.regionHoverKeysHint")}</span>
+        </>
+      )}
+
+      <button
+        aria-label={t("common.cancel")}
+        className="ink-icon-btn"
+        onClick={onCancel}
+        title={t("common.cancel")}
+        type="button"
+      >
+        <CloseIcon size={14} />
+      </button>
     </div>
   );
 }

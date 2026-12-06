@@ -43,7 +43,7 @@ export function ComposerSelectionToolbar({
   const { t } = useInkadeTranslation();
 
   return (
-    <div className="z-20 flex justify-start pb-0.5">
+    <div className="pointer-events-auto absolute -top-9 left-0 z-[var(--z-popup)] flex justify-start">
       <SelectionActionBar
         drawer={
           linkEditOpen ? (

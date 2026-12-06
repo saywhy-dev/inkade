@@ -155,7 +155,12 @@ export function SidePanelCaptureTab({
               {extracted?.title || activeTab?.title || activeTab?.url}
             </strong>
             <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              <span>{extracted?.meta.domain ?? activeTab?.url ?? ""}</span>
+              <span
+                className="min-w-0 max-w-full truncate"
+                title={extracted?.meta.domain ?? activeTab?.url ?? ""}
+              >
+                {extracted?.meta.domain ?? activeTab?.url ?? ""}
+              </span>
               {matchedTemplateName ? (
                 <Badge size="sm" variant="secondary">
                   {matchedTemplateName}
@@ -283,11 +288,11 @@ export function SidePanelCaptureTab({
           <RichMarkdownComposer
             ariaLabel={t("clipper.highlightNoteLabel")}
             maxHeightClassName="max-h-28"
-            minRows={1}
+            minRows={2}
             onChange={(md) => setField("selectionHighlightNote", md)}
             onSubmit={onQuickCreateHighlight}
             placeholder={t("clipper.sidePanelHighlightNotePlaceholder")}
-            preset="inline"
+            preset="compact"
             value={selectionHighlightNote}
           />
         </Card>

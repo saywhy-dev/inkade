@@ -40,6 +40,7 @@ export interface UseComposerEditorOptions {
 
 export function useComposerEditor({ props, composerRef }: UseComposerEditorOptions) {
   const {
+    id,
     value,
     onChange,
     preset = "composer",
@@ -198,6 +199,7 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
       contentType: "markdown",
       editorProps: {
         attributes: {
+          ...(id ? { id } : {}),
           class: cn(
             "inkade-composer-prose w-full outline-none focus:outline-none",
             "[&_a]:text-primary [&_a]:underline [&_code]:rounded [&_code]:bg-muted/80 [&_code]:px-1 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.88em] [&_mark]:rounded-sm [&_mark]:bg-amber-500/20 [&_mark]:px-0.5",
@@ -227,8 +229,6 @@ export function useComposerEditor({ props, composerRef }: UseComposerEditorOptio
               isInline &&
               event.key === "Enter" &&
               !event.shiftKey &&
-              !event.metaKey &&
-              !event.ctrlKey &&
               !event.altKey;
             const shouldSubmitBlock =
               !isInline && event.key === "Enter" && (event.metaKey || event.ctrlKey);

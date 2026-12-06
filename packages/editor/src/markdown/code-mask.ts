@@ -406,6 +406,8 @@ export function sanitizeSerializedMarkdown(markdown: string): string {
 export function unescapeTemplateMustaches(markdown: string): string {
   if (!markdown.includes("\\{")) return markdown;
   return mapMarkdownOutsideCode(markdown, (chunk) =>
-    chunk.replace(/\\\{\\?\{([a-zA-Z0-9_.-]+)\\\}\\?\}/g, "{{$1}}"),
+    chunk
+      .replace(/\\\{\\?\{([^}\r\n]+?)\\\}\\?\}/g, "{{$1}}")
+      .replace(/\\\{\\?%([^%\r\n]+?)\\?%\\\}/g, "{%$1%}"),
   );
 }

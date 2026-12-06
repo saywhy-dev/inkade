@@ -473,7 +473,7 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
 
   test("clipper-catalog AI_PROVIDER_REGISTRY & extension-manifest-meta stay consistent with manifest & DNR rules", () => {
     expect(CLIP_MODES.map((m) => m.id)).toEqual(["client-dom", "server-ingest"]);
-    expect(READER_THEMES.map((r) => r.id)).toEqual(["light", "sepia", "dark"]);
+    expect(READER_THEMES.map((r) => r.id)).toEqual(["light", "sepia", "dimmed", "dark"]);
     expect(SURFACE_THEMES.map((s) => s.id)).toContain("dark-dimmed");
     expect(ACCENT_PRESETS.map((a) => a.id)).toContain("terracotta");
     expect(HIGHLIGHT_COLORS.map((c) => c.id)).toEqual([...HIGHLIGHT_COLOR_ORDER]);

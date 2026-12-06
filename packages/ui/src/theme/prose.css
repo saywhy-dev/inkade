@@ -669,7 +669,7 @@
 .dark .inkade-prose p.is-empty::before,
 .dark .inkade-composer-prose p.is-editor-empty:first-child::before,
 .dark .inkade-composer-prose p.is-empty::before {
-  color: color-mix(in srgb, var(--muted-foreground) 88%, var(--foreground));
+  color: color-mix(in srgb, var(--muted-foreground) 76%, transparent);
 }
 
 /* Name the outer full-pane document canvas container (outside readerMeasure) so narrow split panes disable negative gutter expansion & drag handle cleanly without breaking 65ch/72ch desktop measures */
@@ -908,33 +908,73 @@
   }
 }
 
-/* Semantic Liquid template inline pills shared by Web & Clipper template editors */
+/* Semantic Liquid template line-preserving editor & non-breaking pills (Web & Clipper) */
 @layer components {
+  .inkade-tpl-editor {
+    font-size: 0.8125rem;
+    line-height: 1.8;
+    overflow-wrap: break-word;
+  }
+
+  .inkade-tpl-editor .inkade-tpl-line {
+    margin: 0;
+    min-height: 1.8em;
+  }
+
+  .inkade-tpl-editor .inkade-tpl-block-line {
+    margin-left: 0.25rem;
+    padding-left: 0.625rem;
+    border-left: 2px solid color-mix(in srgb, var(--success) 32%, transparent);
+  }
+
+  .inkade-tpl-editor .inkade-tpl-block-line[data-tpl-depth="2"] {
+    margin-left: 0.75rem;
+  }
+
+  .inkade-tpl-editor .inkade-tpl-block-line[data-tpl-depth="3"] {
+    margin-left: 1.25rem;
+  }
+
+  .inkade-tpl-editor .inkade-tpl-md-heading {
+    font-weight: 600;
+    color: var(--foreground);
+  }
+
+  .inkade-tpl-editor .inkade-tpl-md-quote {
+    color: var(--muted-foreground);
+  }
+
+  .inkade-tpl-editor .inkade-tpl-md-syntax {
+    font-family: var(--font-mono);
+    color: color-mix(in srgb, var(--muted-foreground) 70%, transparent);
+    font-weight: 500;
+  }
+
   .inkade-tpl-token {
-    display: inline;
-    padding: 0.0625rem 0.3125rem;
-    margin: 0 0.0625rem;
+    display: inline-block;
+    white-space: nowrap;
+    padding: 0.0625rem 0.375rem;
+    margin: 0.0625rem 0.125rem;
     border-radius: var(--radius-sm, 0.3125rem);
     font-family: var(--font-mono);
-    font-size: 0.85em;
+    font-size: 0.75rem;
     font-weight: 500;
-    line-height: 1.4;
-    box-decoration-break: clone;
-    -webkit-box-decoration-break: clone;
+    line-height: 1.45;
+    vertical-align: baseline;
     transition: background-color var(--duration-micro, 80ms) ease-out,
       border-color var(--duration-micro, 80ms) ease-out;
   }
 
   .inkade-tpl-var {
     cursor: pointer;
-    border: 1px solid color-mix(in srgb, var(--primary) 30%, transparent);
-    background: color-mix(in srgb, var(--primary) 11%, transparent);
+    border: 1px solid color-mix(in srgb, var(--info) 32%, transparent);
+    background: color-mix(in srgb, var(--info) 12%, transparent);
     color: var(--info-text);
   }
 
   .inkade-tpl-var:hover {
-    border-color: color-mix(in srgb, var(--primary) 55%, transparent);
-    background: color-mix(in srgb, var(--primary) 18%, transparent);
+    border-color: color-mix(in srgb, var(--info) 58%, transparent);
+    background: color-mix(in srgb, var(--info) 20%, transparent);
   }
 
   .inkade-tpl-var-filtered {
@@ -942,7 +982,9 @@
   }
 
   .inkade-tpl-prompt {
-    border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+    white-space: normal;
+    max-width: 100%;
+    border: 1px solid color-mix(in srgb, var(--warning) 36%, transparent);
     background: color-mix(in srgb, var(--warning) 13%, transparent);
     color: var(--warning-text);
   }

@@ -56,6 +56,7 @@ function resolveSectionFromHash(): OptionsSectionId {
 function OptionsView() {
   const { t } = useInkadeTranslation();
   const [activeSection, setActiveSection] = useState<OptionsSectionId>(resolveSectionFromHash);
+  const [requestedTemplateId, setRequestedTemplateId] = useState<string | null>(null);
   const [previewSkinId, setPreviewSkinId] = useState<InkadeSkinId | null>(null);
   const [previewIconPackPreference, setPreviewIconPackPreference] =
     useState<InkadeIconPackPreference | null>(null);
@@ -101,6 +102,13 @@ function OptionsView() {
       window.history.replaceState(null, "", `#${id}`);
     }
   };
+
+  const handleOpenTemplateFromSites = (templateId: string) => {
+    setRequestedTemplateId(templateId);
+    handleSelectSection("templates");
+  };
+
+  const useWideContainer = activeSection === "sites" || activeSection === "templates";
 
   const navItems: readonly {
     readonly id: OptionsSectionId;
@@ -293,7 +301,12 @@ function OptionsView() {
             className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-background [scrollbar-gutter:stable]"
             ref={contentViewportRef}
           >
-            <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-8 md:px-10 md:py-10">
+            <div
+              className={cn(
+                "mx-auto flex w-full flex-col gap-6 px-6 py-8 md:px-10 md:py-10",
+                useWideContainer ? "max-w-5xl" : "max-w-3xl",
+              )}
+            >
               {activeSection === "connection" ? (
                 <OptionsConnectionSection
                   connInfo={controller.connInfo}
@@ -334,6 +347,7 @@ function OptionsView() {
               {activeSection === "sites" ? (
                 <OptionsSitesSection
                   capture={controller.capture}
+                  onOpenTemplate={handleOpenTemplateFromSites}
                   onUpdatePatch={(nextPatch) => void controller.updateCapturePatch(nextPatch)}
                 />
               ) : null}
@@ -349,7 +363,12 @@ function OptionsView() {
               ) : null}
 
               {activeSection === "templates" ? (
-                <TemplateManager client={templateClient} spaces={controller.spaces} />
+                <TemplateManager
+                  client={templateClient}
+                  initialTemplateId={requestedTemplateId}
+                  onConsumeInitialTemplateId={() => setRequestedTemplateId(null)}
+                  spaces={controller.spaces}
+                />
               ) : null}
 
               {activeSection === "system" ? (
