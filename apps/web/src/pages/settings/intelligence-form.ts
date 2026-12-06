@@ -1,7 +1,9 @@
 import {
   AI_PROVIDER_DEFAULTS,
-  EMBEDDING_PROVIDER_DEFAULTS,
+  AI_PROVIDER_PRESETS,
   type AiSettingsRecord,
+  EMBEDDING_PROVIDER_DEFAULTS,
+  EMBEDDING_PROVIDER_PRESETS,
   type UpdateAiSettingsInput,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
@@ -13,7 +15,7 @@ export function createIntelligenceFormSchema(
   return z
     .object({
       enabled: z.boolean(),
-      provider: z.enum(["openai", "anthropic", "deepseek", "ollama", "custom"]),
+      provider: z.enum(AI_PROVIDER_PRESETS),
       baseUrl: z.string(),
       model: z.string(),
       temperature: z.string().refine(
@@ -25,7 +27,7 @@ export function createIntelligenceFormSchema(
       ),
       apiKeyDraft: z.string(),
       clearApiKey: z.boolean(),
-      embeddingProvider: z.enum(["local", "ollama", "openai", "openai-compatible"]),
+      embeddingProvider: z.enum(EMBEDDING_PROVIDER_PRESETS),
       embeddingBaseUrl: z.string(),
       embeddingModel: z.string(),
       embeddingApiKeyDraft: z.string(),

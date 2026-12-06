@@ -1,150 +1,92 @@
+import { formatBytes } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import {
   Button,
   CopyButton,
+  DangerZone,
   HoldConfirmButton,
+  SettingRow,
+  SettingsGroup,
+  SettingsSectionHeader,
   Skeleton,
 } from "@inkade/ui";
-import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
-import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
-import { useQuery } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import { DatabaseIcon } from "@solar-icons/react/linear/database";
 import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import { DangerZone, SettingRow, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
-import { formatByteSize } from "./types.ts";
+import { useMemo, useState } from "react";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import { deleteIndexedDbByName, type OfflineStorageSnapshot, readLocalStorageSnapshot } from "./sync/offline-storage.ts";
+import { useStorageBucketSegments } from "./use-storage-bucket-segments.ts";
 
-const INKADE_YJS_DB_PREFIX = "inkade-yjs:";
-
-interface StorageSnapshot {
-  readonly supported: boolean;
-  readonly usage: number;
-  readonly quota: number;
-  readonly dbNames: readonly string[] | null;
-}
-
-async function readLocalStorageSnapshot(): Promise<StorageSnapshot> {
-  let supported = false;
-  let usage = 0;
-  let quota = 0;
-  if (typeof navigator !== "undefined" && navigator.storage?.estimate) {
-    try {
-      const estimate = await navigator.storage.estimate();
-      supported = true;
-      usage = estimate.usage ?? 0;
-      quota = estimate.quota ?? 0;
-    } catch {
-      supported = false;
-    }
-  }
-
-  let dbNames: readonly string[] | null = null;
-  if (typeof globalThis.indexedDB !== "undefined") {
-    const idb = globalThis.indexedDB as IDBFactory & {
-      databases?: () => Promise<Array<{ name?: string }>>;
-    };
-    if (typeof idb.databases === "function") {
-      try {
-        const list = await idb.databases();
-        dbNames = list
-          .map((item) => item.name ?? "")
-          .filter((name) => name.startsWith(INKADE_YJS_DB_PREFIX));
-      } catch {
-        dbNames = null;
-      }
-    }
-  }
-
-  return { supported, usage, quota, dbNames };
-}
-
-function deleteIndexedDbByName(name: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (typeof globalThis.indexedDB === "undefined") {
-      resolve();
-      return;
-    }
-    const req = globalThis.indexedDB.deleteDatabase(name);
-    req.onsuccess = () => resolve();
-    req.onerror = () => reject(req.error ?? new Error("Failed to delete IndexedDB store"));
-    req.onblocked = () => resolve();
-  });
-}
+const OFFLINE_SNAPSHOT_QUERY_KEY = ["settings", "offline-storage-snapshot"] as const;
+const EMPTY_STORAGE_SNAPSHOT: OfflineStorageSnapshot = {
+  supported: false,
+  usage: 0,
+  quota: 0,
+  dbNames: null,
+};
 
 export function OfflineSyncSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const client = useInkadeClient();
-  const [snapshot, setSnapshot] = useState<StorageSnapshot>({
-    supported: false,
-    usage: 0,
-    quota: 0,
-    dbNames: null,
-  });
-  const [loadingSnapshot, setLoadingSnapshot] = useState(true);
-  const [verifying, setVerifying] = useState(false);
+  const queryClient = useQueryClient();
   const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
-  const [clearing, setClearing] = useState(false);
+
+  const snapshotQuery = useQuery({
+    queryKey: OFFLINE_SNAPSHOT_QUERY_KEY,
+    queryFn: readLocalStorageSnapshot,
+    staleTime: 10_000,
+  });
+
+  const snapshot = snapshotQuery.data ?? EMPTY_STORAGE_SNAPSHOT;
 
   const bucketsQuery = useQuery({
     ...inkadeQueries.storageBuckets(client),
     retry: false,
   });
 
-  const refreshSnapshot = useCallback(async () => {
-    setLoadingSnapshot(true);
-    try {
+  const verifyMutation = useMutation({
+    mutationFn: async () => {
       const next = await readLocalStorageSnapshot();
-      setSnapshot(next);
+      queryClient.setQueryData(OFFLINE_SNAPSHOT_QUERY_KEY, next);
       return next;
-    } finally {
-      setLoadingSnapshot(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void refreshSnapshot();
-  }, [refreshSnapshot]);
-
-  const handleVerifyCache = async (): Promise<void> => {
-    setVerifying(true);
-    try {
-      const next = await refreshSnapshot();
+    },
+    onSuccess: (next) => {
       if (typeof globalThis.indexedDB === "undefined") {
         setVerifyMessage(t("settings.syncVerifyUnavailable"));
         return;
       }
       const count = next.dbNames?.length ?? 0;
       setVerifyMessage(t("settings.syncVerifyResult", { count }));
-      showSuccessToast(t("settings.syncVerifyOkToast"));
-    } catch {
+      inkadeNotifier.success(t("settings.syncVerifyOkToast"));
+    },
+    onError: () => {
       setVerifyMessage(t("settings.syncVerifyUnavailable"));
-    } finally {
-      setVerifying(false);
-    }
-  };
+    },
+  });
 
-  const handleClearCache = async (): Promise<void> => {
-    setClearing(true);
-    try {
+  const clearMutation = useMutation({
+    mutationFn: async () => {
       const current = await readLocalStorageSnapshot();
       const targets = current.dbNames ?? [];
       await Promise.all(targets.map((name) => deleteIndexedDbByName(name)));
-      await refreshSnapshot();
+      const next = await readLocalStorageSnapshot();
+      queryClient.setQueryData(OFFLINE_SNAPSHOT_QUERY_KEY, next);
+      return targets.length;
+    },
+    onSuccess: (clearedCount) => {
       setVerifyMessage(null);
-      showSuccessToast(t("settings.syncClearSuccessToast", { count: targets.length }));
-    } catch (err) {
-      showErrorToast(t("settings.syncClearFailedToast"), err);
-    } finally {
-      setClearing(false);
-    }
-  };
+      inkadeNotifier.success(t("settings.syncClearSuccessToast", { count: clearedCount }));
+    },
+    onError: (err) => inkadeNotifier.error(t("settings.syncClearFailedToast"), err),
+  });
 
   const usagePercent =
     snapshot.quota > 0
@@ -166,7 +108,6 @@ export function OfflineSyncSettings(): React.ReactElement {
     [snapshot.usage, t],
   );
   const syncBucketSegments = useStorageBucketSegments(bucketsQuery.data, fallbackSyncSegments);
-
   const bucketMeterCapacity = bucketsQuery.data?.quotaLimitBytes ?? snapshot.quota;
 
   const syncDiagnosticsText = useMemo(
@@ -200,7 +141,7 @@ export function OfflineSyncSettings(): React.ReactElement {
           settingId="sync-quota"
           title={t("settings.syncQuotaTitle")}
         >
-          {loadingSnapshot ? (
+          {snapshotQuery.isPending ? (
             <div aria-busy="true" className="flex flex-col gap-2">
               <div className="flex items-center justify-between gap-2">
                 <Skeleton className="h-4 w-44" />
@@ -217,8 +158,8 @@ export function OfflineSyncSettings(): React.ReactElement {
                   <SsdRoundIcon className="size-3.5 text-muted-foreground" />
                   <span>
                     {t("settings.syncQuotaSummary", {
-                      used: formatByteSize(snapshot.usage),
-                      quota: formatByteSize(snapshot.quota),
+                      used: formatBytes(snapshot.usage),
+                      quota: formatBytes(snapshot.quota),
                       percent: usagePercent,
                     })}
                   </span>
@@ -245,7 +186,7 @@ export function OfflineSyncSettings(): React.ReactElement {
               <BucketMeter
                 ariaLabel={t("settings.bucketMeterAria")}
                 capacity={bucketMeterCapacity}
-                formatValue={(bytes) => formatByteSize(bytes)}
+                formatValue={(bytes) => formatBytes(bytes)}
                 highWatermarkRatio={0.85}
                 scaleMode="auto"
                 segments={syncBucketSegments}
@@ -261,8 +202,8 @@ export function OfflineSyncSettings(): React.ReactElement {
         >
           <div className="flex justify-end">
             <Button
-              loading={verifying}
-              onClick={() => void handleVerifyCache()}
+              loading={verifyMutation.isPending}
+              onClick={() => verifyMutation.mutate()}
               size="sm"
               variant="outline"
             >
@@ -290,9 +231,9 @@ export function OfflineSyncSettings(): React.ReactElement {
           title={t("settings.syncClearTitle")}
         >
           <HoldConfirmButton
-            disabled={clearing}
+            disabled={clearMutation.isPending}
             holdingLabel={t("settings.holdingToClearCache")}
-            onConfirm={() => void handleClearCache()}
+            onConfirm={() => clearMutation.mutate()}
             size="sm"
           >
             {t("settings.holdToClearCache")}

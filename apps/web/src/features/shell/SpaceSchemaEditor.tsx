@@ -1,19 +1,13 @@
-import {
-  PROPERTY_FIELD_TYPES,
-  PROPERTY_OPTION_COLORS,
-  type PropertyFieldDefinition,
-  type PropertyFieldOption,
-  type PropertyFieldType,
-  type PropertyNumberFormat,
-  type PropertyOptionColor,
-  type SpaceId,
-  type TemplateId,
+import type {
+  PropertyFieldDefinition,
+  PropertyFieldType,
+  SpaceId,
+  TemplateId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
 import {
   Button,
-  cn,
   Dialog,
   DialogDescription,
   DialogFooter,
@@ -21,374 +15,25 @@ import {
   DialogPanel,
   DialogPopup,
   DialogTitle,
-  Input,
-  PropertyOptionPill,
-  Select,
-  SelectItem,
-  SelectPopup,
-  SelectTrigger,
-  SelectValue,
-  Switch,
-  Textarea,
 } from "@inkade/ui";
-import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../kanban/pragmatic-dnd.ts";
 import { AddIcon } from "@solar-icons/react/linear/add";
 import { DatabaseIcon } from "@solar-icons/react/linear/database";
 import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { inkadeNotifier } from "./notifier.ts";
+import {
+  createEmptyFieldDraft,
+  EMPTY_SCHEMA_FIELDS,
+  toDraft,
+  toFieldDefinition,
+  trySanitizeFieldKey,
+  validateSpaceSchemaDrafts,
+  type EditableFieldDraft,
+} from "./schema/schema-draft-utils.ts";
+import { SchemaFieldRow } from "./schema/SchemaFieldRow.tsx";
 
-const NUMBER_FORMAT_VALUES: readonly PropertyNumberFormat[] = [
-  "plain",
-  "percent",
-  "currency",
-  "unit",
-];
-
-const EMPTY_SCHEMA_FIELDS: readonly PropertyFieldDefinition[] = [];
-
-function trySanitizeFieldKey(raw: string): string {
-  const cleaned = raw
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, "_")
-    .replace(/^[^a-zA-Z_]+/, "");
-  return /[a-zA-Z0-9]/.test(cleaned) ? cleaned.slice(0, 64) : "";
-}
-
-function sanitizeFieldKey(raw: string, fallbackIndex: number): string {
-  const cleaned = trySanitizeFieldKey(raw);
-  return (cleaned || `field_${fallbackIndex + 1}`).slice(0, 64);
-}
-
-function parseOptionsLines(text: string): readonly PropertyFieldOption[] {
-  const seen = new Set<string>();
-  const out: PropertyFieldOption[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    const parts = line.split("|").map((p) => p.trim());
-    const value = (parts[0] ?? "").slice(0, 80);
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    const label = (parts[1] || value).slice(0, 80);
-    const colorCandidate = parts[2] as PropertyOptionColor | undefined;
-    const color =
-      colorCandidate && PROPERTY_OPTION_COLORS.includes(colorCandidate)
-        ? colorCandidate
-        : PROPERTY_OPTION_COLORS[out.length % PROPERTY_OPTION_COLORS.length];
-    out.push({ value, label, color });
-  }
-  return out;
-}
-
-function serializeOptionsLines(options: readonly PropertyFieldOption[]): string {
-  return options
-    .map((opt) => `${opt.value}|${opt.label}${opt.color ? `|${opt.color}` : ""}`)
-    .join("\n");
-}
-
-interface EditableFieldDraft {
-  readonly localId: string;
-  readonly key: string;
-  readonly label: string;
-  readonly type: PropertyFieldType;
-  readonly optionsText: string;
-  readonly numberFormat: PropertyNumberFormat;
-  readonly numberUnit: string;
-  readonly showInTable: boolean;
-  readonly showInCard: boolean;
-  readonly requiredByAgent: boolean;
-}
-
-function toDraft(field: PropertyFieldDefinition, index: number): EditableFieldDraft {
-  return {
-    localId: `${field.key}_${index}_${Math.random().toString(36).slice(2, 7)}`,
-    key: field.key,
-    label: field.label,
-    type: field.type,
-    optionsText: serializeOptionsLines(field.options),
-    numberFormat: field.numberFormat ?? "plain",
-    numberUnit: field.numberUnit ?? "",
-    showInTable: field.showInTable,
-    showInCard: field.showInCard,
-    requiredByAgent: field.requiredByAgent,
-  };
-}
-
-function toFieldDefinition(draft: EditableFieldDraft, index: number): PropertyFieldDefinition {
-  const key = sanitizeFieldKey(draft.key || draft.label, index);
-  const label = draft.label.trim() || key;
-  const options =
-    draft.type === "select" || draft.type === "multi_select"
-      ? [...parseOptionsLines(draft.optionsText)]
-      : [];
-  return {
-    key,
-    label,
-    type: draft.type,
-    options,
-    ...(draft.type === "number" ? { numberFormat: draft.numberFormat } : {}),
-    ...(draft.type === "number" && draft.numberUnit.trim()
-      ? { numberUnit: draft.numberUnit.trim() }
-      : {}),
-    showInTable: draft.showInTable,
-    showInCard: draft.showInCard,
-    requiredByAgent: draft.requiredByAgent,
-  };
-}
-
-function SchemaFieldRow({
-  draft,
-  error,
-  index,
-  readOnly,
-  typeLabels,
-  onChange,
-  onRemove,
-  onReorder,
-}: {
-  readonly draft: EditableFieldDraft;
-  readonly error?: string | undefined;
-  readonly index: number;
-  readonly readOnly: boolean;
-  readonly typeLabels: Readonly<Record<PropertyFieldType, string>>;
-  readonly onChange: (next: EditableFieldDraft) => void;
-  readonly onRemove: () => void;
-  readonly onReorder: (fromIndex: number, toIndex: number) => void;
-}): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const rowRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<HTMLButtonElement>(null);
-  const [dragOver, setDragOver] = useState(false);
-
-  useEffect(() => {
-    const rowEl = rowRef.current;
-    const handleEl = handleRef.current;
-    if (!rowEl || readOnly) return;
-    const cleanDrag = handleEl
-      ? bindPragmaticDraggable({
-          element: rowEl,
-          getInitialData: () => ({ type: "schema-field-row", index }),
-        })
-      : undefined;
-    const cleanDrop = bindPragmaticDropTarget({
-      element: rowEl,
-      canDrop: ({ sourceData }) =>
-        sourceData.type === "schema-field-row" && sourceData.index !== index,
-      onDragEnter: () => setDragOver(true),
-      onDragLeave: () => setDragOver(false),
-      onDrop: ({ sourceData }) => {
-        setDragOver(false);
-        const fromIdx = Number(sourceData.index);
-        if (Number.isInteger(fromIdx) && fromIdx !== index) {
-          onReorder(fromIdx, index);
-        }
-      },
-    });
-    return () => {
-      cleanDrag?.();
-      cleanDrop();
-    };
-  }, [index, onReorder, readOnly]);
-
-  const parsedOptions = useMemo(
-    () =>
-      draft.type === "select" || draft.type === "multi_select"
-        ? parseOptionsLines(draft.optionsText)
-        : [],
-    [draft.optionsText, draft.type],
-  );
-
-  return (
-    <div
-      className={cn(
-        "flex flex-col gap-2.5 rounded-xl border bg-background p-3 transition-colors",
-        error
-          ? "border-destructive/70"
-          : dragOver
-            ? "border-primary bg-brand-subtle/30"
-            : "border-border/80",
-      )}
-      ref={rowRef}
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        {!readOnly && (
-          <button
-            aria-label={t("schema.dragReorderAria")}
-            className="cursor-grab text-muted-foreground hover:text-foreground active:cursor-grabbing"
-            ref={handleRef}
-            type="button"
-          >
-            <GripVerticalIcon className="size-4" />
-          </button>
-        )}
-
-        <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-3">
-          <Input
-            aria-invalid={Boolean(error && !draft.label.trim())}
-            aria-label={t("schema.fieldLabelLabel")}
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...draft, label: e.target.value })}
-            placeholder={t("schema.fieldLabelPlaceholder")}
-            size="sm"
-            value={draft.label}
-          />
-          <Input
-            aria-invalid={Boolean(error && !trySanitizeFieldKey(draft.key))}
-            aria-label={t("schema.fieldKeyLabel")}
-            className="font-mono text-xs"
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...draft, key: e.target.value })}
-            placeholder={t("schema.fieldKeyPlaceholder")}
-            size="sm"
-            value={draft.key}
-          />
-          <Select<PropertyFieldType>
-            disabled={readOnly}
-            onValueChange={(nextType) => {
-              if (nextType) {
-                onChange({ ...draft, type: nextType });
-              }
-            }}
-            value={draft.type}
-          >
-            <SelectTrigger aria-label={t("schema.fieldTypeLabel")} size="sm">
-              <SelectValue>{typeLabels[draft.type]}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {PROPERTY_FIELD_TYPES.map((fieldType) => (
-                <SelectItem key={fieldType} value={fieldType}>
-                  {typeLabels[fieldType]}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-
-        {!readOnly && (
-          <Button
-            aria-label={t("schema.removeFieldAria", { key: draft.key || draft.label })}
-            onClick={onRemove}
-            size="icon-xs"
-            type="button"
-            variant="ghost"
-          >
-            <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
-          </Button>
-        )}
-      </div>
-
-      {draft.type === "number" && (
-        <div className="grid grid-cols-1 gap-2 pl-6 sm:grid-cols-2">
-          <Select<PropertyNumberFormat>
-            disabled={readOnly}
-            onValueChange={(val) => {
-              if (val) onChange({ ...draft, numberFormat: val });
-            }}
-            value={draft.numberFormat}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue>{draft.numberFormat}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {NUMBER_FORMAT_VALUES.map((fmt) => (
-                <SelectItem key={fmt} value={fmt}>
-                  {fmt}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Input
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...draft, numberUnit: e.target.value })}
-            placeholder={t("schema.fieldUnitPlaceholder")}
-            size="sm"
-            value={draft.numberUnit}
-          />
-        </div>
-      )}
-
-      {(draft.type === "select" || draft.type === "multi_select") && (
-        <div className="flex flex-col gap-1.5 pl-6">
-          <span className="text-[11px] text-muted-foreground">{t("schema.fieldOptionsLabel")}</span>
-          <Textarea
-            className="min-h-16 font-mono text-xs"
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...draft, optionsText: e.target.value })}
-            value={draft.optionsText}
-          />
-          {parsedOptions.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {parsedOptions.map((opt) => (
-                <PropertyOptionPill color={opt.color} key={opt.value} label={opt.label} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-4 pl-6 text-xs text-muted-foreground">
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <Switch
-            checked={draft.showInTable}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...draft, showInTable: checked })}
-          />
-          <span>{t("schema.showInTableLabel")}</span>
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <Switch
-            checked={draft.showInCard}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...draft, showInCard: checked })}
-          />
-          <span>{t("schema.showInCardLabel")}</span>
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <Switch
-            checked={draft.requiredByAgent}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...draft, requiredByAgent: checked })}
-          />
-          <span>{t("schema.requiredByAgentLabel")}</span>
-        </label>
-      </div>
-      {error && (
-        <p className="pl-6 text-xs text-destructive-text" role="alert">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-export function validateSpaceSchemaDrafts(
-  drafts: readonly Pick<EditableFieldDraft, "localId" | "key" | "label">[],
-  t: ReturnType<typeof useInkadeTranslation>["t"],
-): Readonly<Record<string, string>> {
-  const errors: Record<string, string> = {};
-  const seenKeys = new Set<string>();
-  for (const draft of drafts) {
-    if (!draft.label.trim()) {
-      errors[draft.localId] = t("schema.validationLabelRequired");
-      continue;
-    }
-    const sanitizedKey = trySanitizeFieldKey(draft.key);
-    if (!sanitizedKey) {
-      errors[draft.localId] = t("schema.validationKeyRequired");
-      continue;
-    }
-    if (seenKeys.has(sanitizedKey)) {
-      errors[draft.localId] = t("schema.validationKeyDuplicate", { key: sanitizedKey });
-      continue;
-    }
-    seenKeys.add(sanitizedKey);
-  }
-  return errors;
-}
+export { validateSpaceSchemaDrafts };
 
 export interface SpaceSchemaEditorProps {
   readonly fields: readonly PropertyFieldDefinition[];
@@ -409,18 +54,17 @@ export function SpaceSchemaEditor({
   );
   const [rowErrors, setRowErrors] = useState<Readonly<Record<string, string>>>({});
   const touchedKeyIdsRef = useRef<Set<string>>(new Set());
-  const fieldsSignature = useMemo(() => JSON.stringify(fields), [fields]);
-  const syncedSignatureRef = useRef<string>(fieldsSignature);
+  const prevFieldsRef = useRef<readonly PropertyFieldDefinition[]>(fields);
 
   useEffect(() => {
-    if (syncedSignatureRef.current === fieldsSignature) {
+    if (prevFieldsRef.current === fields) {
       return;
     }
-    syncedSignatureRef.current = fieldsSignature;
+    prevFieldsRef.current = fields;
     setDrafts(fields.map((f, idx) => toDraft(f, idx)));
     setRowErrors({});
     touchedKeyIdsRef.current.clear();
-  }, [fields, fieldsSignature]);
+  }, [fields]);
 
   const typeLabels: Readonly<Record<PropertyFieldType, string>> = useMemo(
     () => ({
@@ -436,6 +80,15 @@ export function SpaceSchemaEditor({
     [t],
   );
 
+  const clearRowError = (localId: string): void => {
+    setRowErrors((prev) => {
+      if (!prev[localId]) return prev;
+      const copy = { ...prev };
+      delete copy[localId];
+      return copy;
+    });
+  };
+
   const handleReorder = (fromIdx: number, toIdx: number): void => {
     setDrafts((prev) => {
       const next = [...prev];
@@ -447,21 +100,7 @@ export function SpaceSchemaEditor({
   };
 
   const handleAddField = (): void => {
-    setDrafts((prev) => [
-      ...prev,
-      {
-        localId: `new_${Date.now()}_${prev.length}`,
-        key: "",
-        label: "",
-        type: "text",
-        optionsText: "",
-        numberFormat: "plain",
-        numberUnit: "",
-        showInTable: true,
-        showInCard: true,
-        requiredByAgent: false,
-      },
-    ]);
+    setDrafts((prev) => [...prev, createEmptyFieldDraft(prev.length)]);
   };
 
   const handleSave = async (): Promise<void> => {
@@ -497,25 +136,14 @@ export function SpaceSchemaEditor({
                 if (next.key !== draft.key) {
                   touchedKeyIdsRef.current.add(draft.localId);
                 } else if (next.label !== draft.label && !touchedKeyIdsRef.current.has(draft.localId)) {
-                  const suggested = trySanitizeFieldKey(next.label);
-                  next = { ...next, key: suggested };
+                  next = { ...next, key: trySanitizeFieldKey(next.label) };
                 }
-                setRowErrors((prev) => {
-                  if (!prev[draft.localId]) return prev;
-                  const copy = { ...prev };
-                  delete copy[draft.localId];
-                  return copy;
-                });
+                clearRowError(draft.localId);
                 setDrafts((prev) => prev.map((item, i) => (i === idx ? next : item)));
               }}
               onRemove={() => {
                 touchedKeyIdsRef.current.delete(draft.localId);
-                setRowErrors((prev) => {
-                  if (!prev[draft.localId]) return prev;
-                  const copy = { ...prev };
-                  delete copy[draft.localId];
-                  return copy;
-                });
+                clearRowError(draft.localId);
                 setDrafts((prev) => prev.filter((_, i) => i !== idx));
               }}
               onReorder={handleReorder}

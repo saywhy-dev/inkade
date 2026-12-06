@@ -190,9 +190,6 @@ export function OutlineOverlays(props: OutlineOverlaysProps): React.ReactElement
               .then((nodeObj) => {
                 if (!nodeObj) return;
                 const deepLink = buildOutlineBlockDeepLink(documentId, nodeObj.id);
-                void navigator.clipboard?.writeText?.(deepLink).catch((err) => {
-                  console.warn("[OutlineOverlays] clipboard copy failed:", err);
-                });
                 onCopyBlockLink?.(nodeObj.id, deepLink);
               })
               .catch((err) => console.error("[OutlineOverlays] copyBlockLink failed:", err));

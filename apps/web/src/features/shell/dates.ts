@@ -81,7 +81,17 @@ export function getRelativeDailyBadge(dateStr: string, todayStr: string = getTod
   return null;
 }
 
-export type TimestampFormatVariant = "locale" | "short" | "compact" | "iso-short" | "iso-full";
+export type TimestampFormatVariant =
+  | "locale"
+  | "short"
+  | "compact"
+  | "iso-short"
+  | "iso-full"
+  | "date-only"
+  | "month-day"
+  | "hm"
+  | "iso-seconds"
+  | "iso-date";
 
 export interface FormatTimestampOptions {
   readonly variant?: TimestampFormatVariant | undefined;
@@ -100,7 +110,14 @@ export function formatTimestamp(
 
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) {
-    if (variant === "compact" || variant === "iso-short" || variant === "iso-full") {
+    if (
+      variant === "compact" ||
+      variant === "iso-short" ||
+      variant === "iso-full" ||
+      variant === "iso-seconds" ||
+      variant === "iso-date" ||
+      variant === "date-only"
+    ) {
       return iso.slice(0, 10);
     }
     return iso;
@@ -116,10 +133,20 @@ export function formatTimestamp(
       });
     case "compact":
       return format(parsed, "MM-dd HH:mm");
+    case "date-only":
+      return format(parsed, "yyyy-MM-dd");
+    case "month-day":
+      return format(parsed, "MM-dd");
+    case "hm":
+      return format(parsed, "HH:mm");
     case "iso-short":
       return parsed.toISOString().slice(5, 16).replace("T", " ");
     case "iso-full":
       return parsed.toISOString().slice(0, 16).replace("T", " ");
+    case "iso-seconds":
+      return parsed.toISOString().slice(0, 19).replace("T", " ");
+    case "iso-date":
+      return parsed.toISOString().slice(0, 10);
     case "locale":
     default:
       return parsed.toLocaleString(locale);

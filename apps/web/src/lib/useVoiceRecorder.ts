@@ -30,56 +30,62 @@ function openRecoveryDb(): Promise<IDBDatabase | null> {
   });
 }
 
-async function saveRecoveryChunks(chunks: Blob[], mimeType: string): Promise<void> {
+async function withRecoveryStore<T>(
+  mode: IDBTransactionMode,
+  fallback: T,
+  execute: (
+    store: IDBObjectStore,
+    tx: IDBTransaction,
+    finish: (value: T) => void,
+  ) => void,
+): Promise<T> {
   const db = await openRecoveryDb();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).put(
-        { chunks, mimeType, updatedAt: Date.now() } satisfies StoredRecoveryRecord,
-        RECOVERY_KEY,
-      );
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
+  if (!db) return fallback;
+  try {
+    return await new Promise<T>((resolve) => {
+      try {
+        const tx = db.transaction(IDB_STORE, mode);
+        const store = tx.objectStore(IDB_STORE);
+        execute(store, tx, resolve);
+      } catch {
+        resolve(fallback);
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function saveRecoveryChunks(chunks: Blob[], mimeType: string): Promise<void> {
+  await withRecoveryStore<void>("readwrite", undefined, (store, tx, finish) => {
+    store.put(
+      { chunks, mimeType, updatedAt: Date.now() } satisfies StoredRecoveryRecord,
+      RECOVERY_KEY,
+    );
+    tx.oncomplete = () => finish(undefined);
+    tx.onerror = () => finish(undefined);
   });
-  db.close();
 }
 
 async function loadRecoveryRecord(): Promise<StoredRecoveryRecord | null> {
-  const db = await openRecoveryDb();
-  if (!db) return null;
-  const record = await new Promise<StoredRecoveryRecord | null>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readonly");
-      const req = tx.objectStore(IDB_STORE).get(RECOVERY_KEY);
-      req.onsuccess = () => resolve((req.result as StoredRecoveryRecord | undefined) ?? null);
-      req.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-  db.close();
+  const record = await withRecoveryStore<StoredRecoveryRecord | null>(
+    "readonly",
+    null,
+    (store, _tx, finish) => {
+      const req = store.get(RECOVERY_KEY);
+      req.onsuccess = () => finish((req.result as StoredRecoveryRecord | undefined) ?? null);
+      req.onerror = () => finish(null);
+    },
+  );
   return record && record.chunks.length > 0 ? record : null;
 }
 
 async function clearRecoveryRecord(): Promise<void> {
-  const db = await openRecoveryDb();
-  if (!db) return;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(IDB_STORE, "readwrite");
-      tx.objectStore(IDB_STORE).delete(RECOVERY_KEY);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
+  await withRecoveryStore<void>("readwrite", undefined, (store, tx, finish) => {
+    store.delete(RECOVERY_KEY);
+    tx.oncomplete = () => finish(undefined);
+    tx.onerror = () => finish(undefined);
   });
-  db.close();
 }
 
 export type VoiceRecorderStatus = "idle" | "recording" | "paused" | "unsupported" | "denied";

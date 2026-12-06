@@ -1,0 +1,176 @@
+import {
+  resolveEffectiveSurfaceTheme,
+  resolveEffectiveTheme,
+  resolveToggledSurfaceTheme,
+} from "@inkade/core";
+import { useCallback } from "react";
+import { useMediaQuery } from "usehooks-ts";
+import type { StoreApi, UseBoundStore } from "zustand";
+import { useShallow } from "zustand/react/shallow";
+import { PREFERS_DARK_QUERY, type InkadePreferencesStoreState } from "./preferences-types.ts";
+
+type PreferencesStoreHook = UseBoundStore<StoreApi<InkadePreferencesStoreState>>;
+
+export function createPreferencesHooks(useStore: PreferencesStoreHook) {
+  function useUserPreferences() {
+    return useStore(
+      useShallow((s) => ({
+        preferences: s.preferences,
+        updatedAt: s.updatedAt,
+        isSyncing: s.isSyncing,
+        updatePreferences: s.updatePreferences,
+        resetPreferences: s.resetPreferences,
+      })),
+    );
+  }
+
+  function useThemePreference() {
+    const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY);
+    const { preference, setPreference } = useStore(
+      useShallow((s) => ({
+        preference: s.themePreference,
+        setPreference: s.setThemePreference,
+      })),
+    );
+    const effectiveTheme = resolveEffectiveTheme(preference, systemIsDark);
+    const toggleLightDark = useCallback(() => {
+      setPreference(effectiveTheme === "dark" ? "light" : "dark");
+    }, [effectiveTheme, setPreference]);
+    return { preference, effectiveTheme, setPreference, toggleLightDark };
+  }
+
+  function useSurfaceTheme() {
+    const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY);
+    const { themePreference, storedSurface, preferredLight, preferredDark, setSurfaceTheme } =
+      useStore(
+        useShallow((s) => ({
+          themePreference: s.themePreference,
+          storedSurface: s.surfaceTheme,
+          preferredLight: s.preferredLightSurface,
+          preferredDark: s.preferredDarkSurface,
+          setSurfaceTheme: s.setSurfaceTheme,
+        })),
+      );
+    const surfaceTheme = resolveEffectiveSurfaceTheme(themePreference, storedSurface, {
+      preferredLight,
+      preferredDark,
+      systemIsDark,
+    });
+    const toggledSurfaceTheme = resolveToggledSurfaceTheme(surfaceTheme, {
+      preferredLight,
+      preferredDark,
+    });
+    return { surfaceTheme, toggledSurfaceTheme, setSurfaceTheme };
+  }
+
+  function useShellStyle() {
+    return useStore(useShallow((s) => ({ shellStyle: s.shellStyle, setShellStyle: s.setShellStyle })));
+  }
+
+  function useUiSkinId() {
+    return useStore(
+      useShallow((s) => ({
+        uiSkinId: s.uiSkinId,
+        previewUiSkinId: s.previewUiSkinId,
+        effectiveUiSkinId: s.previewUiSkinId ?? s.uiSkinId,
+        setUiSkinId: s.setUiSkinId,
+        setPreviewUiSkinId: s.setPreviewUiSkinId,
+      })),
+    );
+  }
+
+  function useAccentPreset() {
+    return useStore(useShallow((s) => ({ accent: s.accentPreset, setAccent: s.setAccentPreset })));
+  }
+
+  function useHoverPeekPreference() {
+    return useStore(useShallow((s) => ({ hoverPeek: s.hoverPeek, setHoverPeek: s.setHoverPeek })));
+  }
+
+  function useTypesetPreset() {
+    return useStore(
+      useShallow((s) => ({ typesetPreset: s.typesetPreset, setTypesetPreset: s.setTypesetPreset })),
+    );
+  }
+
+  function useMotionProfile() {
+    return useStore(
+      useShallow((s) => ({ motionProfile: s.motionProfile, setMotionProfile: s.setMotionProfile })),
+    );
+  }
+
+  /** @deprecated Legacy `paper`/`setPaper` aliases preserved temporarily for Batch 3B pages. */
+  function usePaperMode() {
+    const { paperMode, setPaperMode } = useStore(
+      useShallow((s) => ({
+        paperMode: s.preferences.reader.paper,
+        setPaperMode: s.setPaperMode,
+      })),
+    );
+    const togglePaperMode = useCallback(() => {
+      setPaperMode(paperMode === "sepia" ? "default" : "sepia");
+    }, [paperMode, setPaperMode]);
+    return { paperMode, paper: paperMode, setPaperMode, setPaper: setPaperMode, togglePaperMode };
+  }
+
+  function useReaderFont() {
+    return useStore(
+      useShallow((s) => ({
+        readerFont: s.preferences.reader.fontFamily,
+        setReaderFont: s.setReaderFont,
+      })),
+    );
+  }
+
+  function useReaderMeasure() {
+    return useStore(
+      useShallow((s) => ({
+        readerMeasure: s.preferences.reader.measure,
+        setReaderMeasure: s.setReaderMeasure,
+      })),
+    );
+  }
+
+  function useReaderTypography() {
+    return useStore(
+      useShallow((s) => ({ typography: s.preferences.reader, setTypography: s.setReaderTypography })),
+    );
+  }
+
+  function useYjsOfflineEnabled() {
+    return useStore(
+      useShallow((s) => ({
+        yjsOfflineEnabled: s.yjsOfflineEnabled,
+        setYjsOfflineEnabled: s.setYjsOfflineEnabled,
+      })),
+    );
+  }
+
+  function useResolvedColorScheme(explicitTheme?: "light" | "dark"): "light" | "dark" {
+    const { effectiveTheme } = useThemePreference();
+    return explicitTheme ?? effectiveTheme;
+  }
+
+  function useSidebarCollapsed() {
+    return useStore(useShallow((s) => [s.sidebarCollapsed, s.setSidebarCollapsed] as const));
+  }
+
+  return {
+    useUserPreferences,
+    useThemePreference,
+    useSurfaceTheme,
+    useShellStyle,
+    useUiSkinId,
+    useAccentPreset,
+    useHoverPeekPreference,
+    useTypesetPreset,
+    useMotionProfile,
+    usePaperMode,
+    useReaderFont,
+    useReaderMeasure,
+    useReaderTypography,
+    useYjsOfflineEnabled,
+    useResolvedColorScheme,
+    useSidebarCollapsed,
+  };
+}

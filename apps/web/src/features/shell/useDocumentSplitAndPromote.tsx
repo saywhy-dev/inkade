@@ -10,7 +10,6 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient, useInkadeWhoami } from "@inkade/sdk/react";
-import { toastManager } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useRef } from "react";
 import { useAppNavigation } from "./navigation.ts";
@@ -125,17 +124,19 @@ export function useDocumentSplitAndPromote(spaces: readonly Space[]) {
             ? res.updatedNode.contentMarkdown.slice(beforeMarkdown.length)
             : "";
 
-        let toastId = "";
-        toastId = toastManager.add({
+        inkadeNotifier.withActionAndUndo({
           title: t("document.promoteSuccessTitle", { title: articleTitle }),
-          description: (
+          timeout: 6500,
+          undoLabel: t("document.promoteUndoAction"),
+          undoErrorTitle: t("document.promoteUndoFailed"),
+          description: ({ close }) => (
             <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
               {targetSpace ? <span>{targetSpace.name}</span> : null}
               <button
                 className="cursor-pointer font-medium text-primary underline-offset-2 hover:underline"
                 data-op-token={opToken}
                 onClick={() => {
-                  if (toastId) toastManager.close(toastId);
+                  close();
                   navigation.openDocument(res.article.id);
                 }}
                 type="button"
@@ -144,35 +145,23 @@ export function useDocumentSplitAndPromote(spaces: readonly Space[]) {
               </button>
             </div>
           ),
-          type: "info",
-          timeout: 6500,
-          actionProps: {
-            children: t("document.promoteUndoAction"),
-            onClick: () => {
-              if (toastId) toastManager.close(toastId);
-              void (async () => {
-                try {
-                  const latestNodes = await client.outlineNodes.list(target.documentId);
-                  const liveNode = latestNodes.find((n) => n.id === target.rootNode.id);
-                  if (liveNode) {
-                    const revertedMarkdown =
-                      res.updatedNode && liveNode.contentMarkdown === res.updatedNode.contentMarkdown
-                        ? beforeMarkdown
-                        : stripAppendedWikilinkSuffix(liveNode.contentMarkdown, appendedSuffix);
-                    if (revertedMarkdown !== liveNode.contentMarkdown) {
-                      await client.outlineNodes.update(liveNode.id, {
-                        contentMarkdown: revertedMarkdown,
-                      });
-                    }
-                  }
-                  await client.documents.trash(res.article.id);
-                  await invalidateAfterArticleCreate(target.documentId);
-                  inkadeNotifier.success(t("document.promoteUndoneToast"));
-                } catch (err) {
-                  inkadeNotifier.error(t("document.promoteUndoFailed"), err);
-                }
-              })();
-            },
+          onUndo: async () => {
+            const latestNodes = await client.outlineNodes.list(target.documentId);
+            const liveNode = latestNodes.find((n) => n.id === target.rootNode.id);
+            if (liveNode) {
+              const revertedMarkdown =
+                res.updatedNode && liveNode.contentMarkdown === res.updatedNode.contentMarkdown
+                  ? beforeMarkdown
+                  : stripAppendedWikilinkSuffix(liveNode.contentMarkdown, appendedSuffix);
+              if (revertedMarkdown !== liveNode.contentMarkdown) {
+                await client.outlineNodes.update(liveNode.id, {
+                  contentMarkdown: revertedMarkdown,
+                });
+              }
+            }
+            await client.documents.trash(res.article.id);
+            await invalidateAfterArticleCreate(target.documentId);
+            inkadeNotifier.success(t("document.promoteUndoneToast"));
           },
         });
 
@@ -228,14 +217,16 @@ export function useDocumentSplitAndPromote(spaces: readonly Space[]) {
         await invalidateAfterArticleCreate(payload.sourceDoc.id);
 
         const displayTitle = resolveDocumentDisplayTitle(created, cleanTitle);
-        let toastId = "";
-        toastId = toastManager.add({
+        inkadeNotifier.withActionAndUndo({
           title: t("document.extractSuccessTitle", { title: displayTitle }),
-          description: (
+          timeout: 6500,
+          undoLabel: t("document.promoteUndoAction"),
+          undoErrorTitle: t("document.promoteUndoFailed"),
+          description: ({ close }) => (
             <button
               className="mt-0.5 cursor-pointer text-xs font-medium text-primary underline-offset-2 hover:underline"
               onClick={() => {
-                if (toastId) toastManager.close(toastId);
+                close();
                 navigation.openDocument(created.id);
               }}
               type="button"
@@ -243,22 +234,10 @@ export function useDocumentSplitAndPromote(spaces: readonly Space[]) {
               {t("document.promoteOpenAction")}
             </button>
           ),
-          type: "info",
-          timeout: 6500,
-          actionProps: {
-            children: t("document.promoteUndoAction"),
-            onClick: () => {
-              if (toastId) toastManager.close(toastId);
-              void (async () => {
-                try {
-                  await client.documents.trash(created.id);
-                  await invalidateAfterArticleCreate(payload.sourceDoc.id);
-                  inkadeNotifier.success(t("document.promoteUndoneToast"));
-                } catch (err) {
-                  inkadeNotifier.error(t("document.promoteUndoFailed"), err);
-                }
-              })();
-            },
+          onUndo: async () => {
+            await client.documents.trash(created.id);
+            await invalidateAfterArticleCreate(payload.sourceDoc.id);
+            inkadeNotifier.success(t("document.promoteUndoneToast"));
           },
         });
 

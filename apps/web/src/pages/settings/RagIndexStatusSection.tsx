@@ -1,4 +1,4 @@
-import type { ReindexSearchResult, StorageBucketsResponse } from "@inkade/core";
+import { formatBytes, type ReindexSearchResult, type StorageBucketsResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SettingRow, SettingsGroup, Skeleton } from "@inkade/ui";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
@@ -9,7 +9,6 @@ import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";
-import { formatByteSize } from "./types.ts";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
 
 export interface RagIndexStatusSectionProps {
@@ -169,7 +168,7 @@ export function RagIndexStatusSection(props: RagIndexStatusSectionProps): React.
             <BucketMeter
               ariaLabel={t("settings.bucketMeterAria")}
               capacity={bucketsData.quotaLimitBytes}
-              formatValue={(bytes) => formatByteSize(bytes)}
+              formatValue={(bytes) => formatBytes(bytes)}
               highWatermarkRatio={0.85}
               scaleMode="auto"
               segments={bucketSegments}

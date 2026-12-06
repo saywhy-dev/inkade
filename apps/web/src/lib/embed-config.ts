@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { readStorageJson, removeStorageKey, writeStorageJson } from "./storage.ts";
 
 export type EmbedChromePreset = "full" | "minimal" | "none";
 export type EmbedHideTarget =
@@ -100,6 +101,30 @@ function computeHiddenFlags(
   };
 }
 
+const VALID_CHROME_PRESETS = ["full", "minimal", "none"] as const;
+const VALID_THEME_OVERRIDES = ["light", "dark", "system"] as const;
+const VALID_DENSITIES = ["comfortable", "compact"] as const;
+
+function parseEmbedEnum<T extends string>(
+  raw: unknown,
+  allowed: readonly T[],
+  fallback: T,
+): T;
+function parseEmbedEnum<T extends string>(
+  raw: unknown,
+  allowed: readonly T[],
+  fallback: null,
+): T | null;
+function parseEmbedEnum<T extends string>(
+  raw: unknown,
+  allowed: readonly T[],
+  fallback: T | null,
+): T | null {
+  return typeof raw === "string" && (allowed as readonly string[]).includes(raw)
+    ? (raw as T)
+    : fallback;
+}
+
 export function parseEmbedConfigFromSearch(
   search: string,
   stored?: Omit<EmbedConfig, "embedTicket"> | null,
@@ -132,34 +157,34 @@ export function parseEmbedConfigFromSearch(
     return stored ? { ...stored, embedTicket: null } : DEFAULT_EMBED_CONFIG;
   }
 
-  const chrome: EmbedChromePreset =
-    chromeParam === "minimal" || chromeParam === "none" || chromeParam === "full"
-      ? chromeParam
-      : stored?.chrome ?? "full";
+  const chrome = parseEmbedEnum<EmbedChromePreset>(
+    chromeParam,
+    VALID_CHROME_PRESETS,
+    stored?.chrome ?? "full",
+  );
 
   const parsedHidden: EmbedHideTarget[] =
     hideParam !== null
       ? hideParam
           .split(",")
           .map((part) => part.trim())
-          .filter((part): part is EmbedHideTarget =>
-            VALID_HIDE_TARGETS.has(part as EmbedHideTarget),
-          )
+          .filter(isEmbedHideTarget)
       : chromeParam !== null
         ? []
         : [...(stored?.hidden ?? [])];
 
   const hiddenFlags = computeHiddenFlags(chrome, parsedHidden);
 
-  const themeOverride: EmbedThemeOverride | null =
-    themeParam === "light" || themeParam === "dark" || themeParam === "system"
-      ? themeParam
-      : stored?.themeOverride ?? null;
+  const themeOverride =
+    parseEmbedEnum<EmbedThemeOverride>(themeParam, VALID_THEME_OVERRIDES, null) ??
+    stored?.themeOverride ??
+    null;
 
-  const density: EmbedDensity =
-    densityParam === "compact" || densityParam === "comfortable"
-      ? densityParam
-      : stored?.density ?? "comfortable";
+  const density = parseEmbedEnum<EmbedDensity>(
+    densityParam,
+    VALID_DENSITIES,
+    stored?.density ?? "comfortable",
+  );
 
   const readonly =
     readonlyParam !== null ? isTruthyFlag(readonlyParam) : (stored?.readonly ?? false);
@@ -190,45 +215,32 @@ export function parseEmbedConfigFromSearch(
 
 function readStoredEmbedConfig(): Omit<EmbedConfig, "embedTicket"> | null {
   if (typeof window === "undefined") return null;
-  try {
-    const raw = window.sessionStorage.getItem(EMBED_CONFIG_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<Omit<EmbedConfig, "embedTicket">> | null;
-    if (!parsed || typeof parsed !== "object" || !parsed.embed) return null;
-    const chrome: EmbedChromePreset =
-      parsed.chrome === "minimal" || parsed.chrome === "none" || parsed.chrome === "full"
-        ? parsed.chrome
-        : "full";
-    const hidden = Array.isArray(parsed.hidden)
-      ? parsed.hidden.filter(isEmbedHideTarget)
-      : [];
-    const flags = computeHiddenFlags(chrome, hidden);
-    return {
-      embed: Boolean(parsed.embed),
-      chrome,
-      ...flags,
-      themeOverride:
-        parsed.themeOverride === "light" ||
-        parsed.themeOverride === "dark" ||
-        parsed.themeOverride === "system"
-          ? parsed.themeOverride
-          : null,
-      density: parsed.density === "compact" ? "compact" : "comfortable",
-      readonly: Boolean(parsed.readonly),
-      hostId: typeof parsed.hostId === "string" ? parsed.hostId : null,
-    };
-  } catch {
-    return null;
-  }
+  const parsed = readStorageJson<Partial<Omit<EmbedConfig, "embedTicket">>>(
+    window.sessionStorage,
+    EMBED_CONFIG_STORAGE_KEY,
+  );
+  if (!parsed || typeof parsed !== "object" || !parsed.embed) return null;
+  const chrome = parseEmbedEnum<EmbedChromePreset>(parsed.chrome, VALID_CHROME_PRESETS, "full");
+  const hidden = Array.isArray(parsed.hidden) ? parsed.hidden.filter(isEmbedHideTarget) : [];
+  const flags = computeHiddenFlags(chrome, hidden);
+  return {
+    embed: Boolean(parsed.embed),
+    chrome,
+    ...flags,
+    themeOverride: parseEmbedEnum<EmbedThemeOverride>(
+      parsed.themeOverride,
+      VALID_THEME_OVERRIDES,
+      null,
+    ),
+    density: parseEmbedEnum<EmbedDensity>(parsed.density, VALID_DENSITIES, "comfortable"),
+    readonly: Boolean(parsed.readonly),
+    hostId: typeof parsed.hostId === "string" ? parsed.hostId : null,
+  };
 }
 
 export function clearEmbedConfigStorage(): void {
   if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(EMBED_CONFIG_STORAGE_KEY);
-  } catch {
-    // ignore storage errors
-  }
+  removeStorageKey(window.sessionStorage, EMBED_CONFIG_STORAGE_KEY);
 }
 
 export function resolveCurrentEmbedConfig(): EmbedConfig {
@@ -244,12 +256,8 @@ export function resolveCurrentEmbedConfig(): EmbedConfig {
   const stored = readStoredEmbedConfig();
   const resolved = parseEmbedConfigFromSearch(window.location.search, stored);
   if (resolved.embed) {
-    try {
-      const { embedTicket: _omit, ...persistable } = resolved;
-      window.sessionStorage.setItem(EMBED_CONFIG_STORAGE_KEY, JSON.stringify(persistable));
-    } catch {
-      // ignore storage errors
-    }
+    const { embedTicket: _omit, ...persistable } = resolved;
+    writeStorageJson(window.sessionStorage, EMBED_CONFIG_STORAGE_KEY, persistable);
   }
   return resolved;
 }

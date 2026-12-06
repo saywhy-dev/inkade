@@ -1,0 +1,65 @@
+import {
+  cloneDefaultAppearancePreferences,
+  cloneDefaultUserPreferences,
+  resolveEffectiveSurfaceTheme,
+  resolveEffectiveTheme,
+} from "@inkade/core";
+import { DEFAULT_INKADE_SKIN_ID } from "@inkade/ui";
+import { freezeTransitionsForThemeSwap } from "../../../lib/theme.ts";
+import {
+  PREFERS_DARK_QUERY,
+  type AppearanceSyncSnapshot,
+  type InkadePersistedPreferencesState,
+} from "./preferences-types.ts";
+
+export function createInitialPersistedPreferencesState(): InkadePersistedPreferencesState {
+  return {
+    preferences: cloneDefaultUserPreferences(),
+    updatedAt: null,
+    ...cloneDefaultAppearancePreferences(),
+    uiSkinId: DEFAULT_INKADE_SKIN_ID,
+    sidebarCollapsed: false,
+    paneWidths: {},
+  };
+}
+
+export function getSystemIsDark(): boolean {
+  return typeof window !== "undefined" && Boolean(window.matchMedia?.(PREFERS_DARK_QUERY)?.matches);
+}
+
+export function syncAppearanceSnapshotToDocument(
+  snapshot: AppearanceSyncSnapshot,
+  options?: { readonly freezeTransitions?: boolean | undefined },
+): "light" | "dark" {
+  const systemIsDark = getSystemIsDark();
+  const effective = resolveEffectiveTheme(snapshot.themePreference, systemIsDark);
+  const syncedSurface = resolveEffectiveSurfaceTheme(
+    snapshot.themePreference,
+    snapshot.surfaceTheme,
+    {
+      preferredLight: snapshot.preferredLightSurface,
+      preferredDark: snapshot.preferredDarkSurface,
+      systemIsDark,
+    },
+  );
+
+  if (typeof document !== "undefined" && document.documentElement) {
+    const root = document.documentElement;
+    if (options?.freezeTransitions) {
+      freezeTransitionsForThemeSwap(root);
+    }
+    root.classList?.toggle?.("dark", effective === "dark");
+    if (root.dataset) {
+      root.dataset.surface = syncedSurface;
+      root.dataset.accent = snapshot.accentPreset;
+      root.dataset.shell = snapshot.shellStyle;
+      root.dataset.typeset = snapshot.typesetPreset;
+      root.dataset.motion = snapshot.motionProfile;
+      root.dataset.paper = snapshot.preferences.reader.paper;
+      root.dataset.readerFont = snapshot.preferences.reader.fontFamily;
+      root.dataset.readerMeasure = snapshot.preferences.reader.measure;
+    }
+  }
+
+  return effective;
+}

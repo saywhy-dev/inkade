@@ -19,6 +19,11 @@ import {
   type OfflineCacheBackend,
   type OfflineQueuedMutation,
 } from "@inkade/sdk/offline";
+import {
+  readStorageJson,
+  removeStorageKey,
+  writeStorageJson,
+} from "../../lib/storage.ts";
 
 export interface NewDocDraftSeed {
   readonly draftKey: string;
@@ -96,31 +101,28 @@ export function readStoredNewDocDraft(
   draftKey: string,
 ): StoredNewDocDraft | null {
   if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(draftStorageKey(workspaceScope, draftKey));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredNewDocDraft> | null;
-    if (!parsed || typeof parsed !== "object" || typeof parsed.spaceId !== "string") {
-      return null;
-    }
-    return {
-      draftKey,
-      kind: parsed.kind === "outline" ? "outline" : "article",
-      spaceId: asSpaceId(parsed.spaceId),
-      title: typeof parsed.title === "string" ? parsed.title : "",
-      contentMarkdown: typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "",
-      tags: Array.isArray(parsed.tags)
-        ? parsed.tags.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-        : [],
-      properties:
-        parsed.properties && typeof parsed.properties === "object" && !Array.isArray(parsed.properties)
-          ? parsed.properties
-          : null,
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
-    };
-  } catch {
+  const parsed = readStorageJson<Partial<StoredNewDocDraft>>(
+    window.localStorage,
+    draftStorageKey(workspaceScope, draftKey),
+  );
+  if (!parsed || typeof parsed !== "object" || typeof parsed.spaceId !== "string") {
     return null;
   }
+  return {
+    draftKey,
+    kind: parsed.kind === "outline" ? "outline" : "article",
+    spaceId: asSpaceId(parsed.spaceId),
+    title: typeof parsed.title === "string" ? parsed.title : "",
+    contentMarkdown: typeof parsed.contentMarkdown === "string" ? parsed.contentMarkdown : "",
+    tags: Array.isArray(parsed.tags)
+      ? parsed.tags.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+      : [],
+    properties:
+      parsed.properties && typeof parsed.properties === "object" && !Array.isArray(parsed.properties)
+        ? parsed.properties
+        : null,
+    updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+  };
 }
 
 export function writeStoredNewDocDraft(
@@ -128,24 +130,17 @@ export function writeStoredNewDocDraft(
   draft: StoredNewDocDraft,
 ): void {
   if (typeof window === "undefined") return;
-  try {
-    if (!hasNonEmptyNewDocDraftContent(draft)) {
-      window.localStorage.removeItem(draftStorageKey(workspaceScope, draft.draftKey));
-      return;
-    }
-    window.localStorage.setItem(draftStorageKey(workspaceScope, draft.draftKey), JSON.stringify(draft));
-  } catch {
-    // ignore quota / restricted storage errors
+  const key = draftStorageKey(workspaceScope, draft.draftKey);
+  if (!hasNonEmptyNewDocDraftContent(draft)) {
+    removeStorageKey(window.localStorage, key);
+    return;
   }
+  writeStorageJson(window.localStorage, key, draft);
 }
 
 export function clearStoredNewDocDraft(workspaceScope: string, draftKey: string): void {
   if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(draftStorageKey(workspaceScope, draftKey));
-  } catch {
-    // ignore storage errors
-  }
+  removeStorageKey(window.localStorage, draftStorageKey(workspaceScope, draftKey));
 }
 
 export function extractOutlineDraftMarkdownFromOps(
@@ -212,25 +207,15 @@ function createWebCreateQueueBackend(workspaceScope: string): OfflineCacheBacken
   const storageKey = offlineQueueStorageKey(workspaceScope);
   const readList = (): OfflineQueuedMutation[] => {
     if (typeof window === "undefined") return [];
-    try {
-      const raw = window.localStorage.getItem(storageKey);
-      if (!raw) return [];
-      const parsed: unknown = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as OfflineQueuedMutation[]) : [];
-    } catch {
-      return [];
-    }
+    const parsed = readStorageJson<unknown>(window.localStorage, storageKey);
+    return Array.isArray(parsed) ? (parsed as OfflineQueuedMutation[]) : [];
   };
   const writeList = (items: readonly OfflineQueuedMutation[]): void => {
     if (typeof window === "undefined") return;
-    try {
-      if (items.length === 0) {
-        window.localStorage.removeItem(storageKey);
-      } else {
-        window.localStorage.setItem(storageKey, JSON.stringify(items));
-      }
-    } catch {
-      // ignore storage quota errors
+    if (items.length === 0) {
+      removeStorageKey(window.localStorage, storageKey);
+    } else {
+      writeStorageJson(window.localStorage, storageKey, items);
     }
   };
 

@@ -1,5 +1,6 @@
 import {
   type BatchOutlineNodesResult,
+  computeReadingStats,
   formatLocalIsoDate,
   parseIsoCalendarDate,
   type AdeThreadStatus,
@@ -120,23 +121,20 @@ export function extractDocumentHeadings(
  */
 export function computeDocumentReadingStats(markdown: string): DocumentReadingStats {
   const safeMarkdown = typeof markdown === "string" ? markdown : "";
-  const plain = safeMarkdown
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`[^`]*`/g, " ")
-    .replace(/[#>*_\-[\]()!|]/g, " ")
-    .trim();
-  if (!plain) {
+  const stats = computeReadingStats(safeMarkdown);
+  if (stats.words === 0) {
     return { wordCount: 0, charCount: 0, minutes: 0 };
   }
-  const cjkChars = (plain.match(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g) ?? []).length;
-  const nonCjk = plain.replace(/[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/g, " ").trim();
-  const latinWords = nonCjk ? nonCjk.split(/\s+/).filter(Boolean).length : 0;
-  const wordCount = cjkChars + latinWords;
-  const charCount = plain.replace(/\s+/g, "").length;
+  const plain = safeMarkdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/~~~[\s\S]*?~~~/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/[#>*_\-[\]()!|]/g, " ")
+    .replace(/\s+/g, "");
   return {
-    wordCount,
-    charCount,
-    minutes: wordCount === 0 ? 0 : Math.max(1, Math.ceil(wordCount / 260)),
+    wordCount: stats.words,
+    charCount: plain.length,
+    minutes: stats.readingMinutes,
   };
 }
 

@@ -1,6 +1,8 @@
 import { clamp, type DocumentId, type DocumentKind } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { create } from "zustand";
-import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
+import { createSafeWebStorage } from "../../lib/storage.ts";
 
 export const WORKSPACE_TABS_STORAGE_KEY = "inkade:workspace-tabs";
 export const MAX_CLOSED_TABS = 20;
@@ -71,48 +73,27 @@ export interface WorkspaceTabsState {
   readonly resetAll: () => void;
 }
 
-const memoryFallbackStorage = new Map<string, string>();
-
-const safeStateStorage: StateStorage = {
-  getItem: (name) => {
-    if (typeof window !== "undefined") {
-      try {
-        return window.localStorage.getItem(name);
-      } catch {
-        // Fallback below when storage access is denied.
-      }
-    }
-    return memoryFallbackStorage.get(name) ?? null;
-  },
-  setItem: (name, value) => {
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.setItem(name, value);
-        return;
-      } catch {
-        // Fallback below when storage access is denied.
-      }
-    }
-    memoryFallbackStorage.set(name, value);
-  },
-  removeItem: (name) => {
-    if (typeof window !== "undefined") {
-      try {
-        window.localStorage.removeItem(name);
-        return;
-      } catch {
-        // Fallback below.
-      }
-    }
-    memoryFallbackStorage.delete(name);
-  },
-};
-
 let tabCounter = 0;
 
 function createTabId(): string {
   tabCounter += 1;
   return `tab_${Date.now().toString(36)}_${tabCounter.toString(36)}`;
+}
+
+export function matchWorkspaceTab(
+  tabs: readonly WorkspaceTabItem[],
+  input: Pick<WorkspaceTabInput, "path" | "routeKind" | "docId">,
+): number {
+  const basePath = input.path.split("?")[0] ?? input.path;
+  return tabs.findIndex(
+    (tab) =>
+      tab.path === input.path ||
+      (input.routeKind === "doc" && input.docId !== undefined && tab.docId === input.docId) ||
+      (input.routeKind !== "doc" &&
+        input.routeKind !== "doc-new" &&
+        input.routeKind !== "other" &&
+        (tab.path.split("?")[0] ?? tab.path) === basePath),
+  );
 }
 
 export function shouldShowWorkspaceTabStrip(
@@ -135,16 +116,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
 
       syncRouteToActiveTab: (input) => {
         const state = get();
-        const inputBasePath = input.path.split("?")[0] ?? input.path;
-        const existingIndex = state.tabs.findIndex(
-          (t) =>
-            t.path === input.path ||
-            (input.routeKind === "doc" && input.docId && t.docId === input.docId) ||
-            (input.routeKind !== "doc" &&
-              input.routeKind !== "doc-new" &&
-              input.routeKind !== "other" &&
-              (t.path.split("?")[0] ?? t.path) === inputBasePath),
-        );
+        const existingIndex = matchWorkspaceTab(state.tabs, input);
         if (existingIndex >= 0) {
           const existing = state.tabs[existingIndex]!;
           const nextTitle =
@@ -196,17 +168,8 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
 
       openTab: (input, options) => {
         const state = get();
-        const basePath = input.path.split("?")[0] ?? input.path;
-        // Docs are unique per tab: reopen/navigation races must never duplicate one.
-        const existing = state.tabs.find(
-          (t) =>
-            t.path === input.path ||
-            (input.routeKind === "doc" && input.docId !== undefined && t.docId === input.docId) ||
-            (input.routeKind !== "doc" &&
-              input.routeKind !== "doc-new" &&
-              input.routeKind !== "other" &&
-              (t.path.split("?")[0] ?? t.path) === basePath),
-        );
+        const matchedIndex = matchWorkspaceTab(state.tabs, input);
+        const existing = matchedIndex >= 0 ? state.tabs[matchedIndex] : undefined;
         if (existing && !options?.inNewTab) {
           const updated: WorkspaceTabItem = {
             ...existing,
@@ -278,7 +241,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           const fallback: WorkspaceTabItem = {
             id: createTabId(),
             path: "/daily",
-            title: "Daily",
+            title: t("tabs.daily"),
             routeKind: "daily",
           };
           set({
@@ -439,7 +402,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
     }),
     {
       name: WORKSPACE_TABS_STORAGE_KEY,
-      storage: createJSONStorage(() => safeStateStorage),
+      storage: createJSONStorage(() => createSafeWebStorage()),
       partialize: (state) => ({
         tabs: state.tabs,
         activeTabId: state.activeTabId,

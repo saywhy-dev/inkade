@@ -17,6 +17,14 @@ import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
 import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import type React from "react";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
+import type { SettingsTranslationKey } from "./types.ts";
+
+const SECURITY_CHECKLIST_KEYS: readonly SettingsTranslationKey[] = [
+  "settings.securityCheckCookieStrip",
+  "settings.securityCheckHostMatch",
+  "settings.securityCheckCsp",
+  "settings.securityCheckCapabilities",
+];
 
 export function SecuritySettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -132,22 +140,12 @@ export function SecuritySettings(): React.ReactElement {
               }
             >
               <ul className="flex flex-col gap-2.5 text-sm text-foreground">
-                <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
-                  <span>{t("settings.securityCheckCookieStrip")}</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
-                  <span>{t("settings.securityCheckHostMatch")}</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
-                  <span>{t("settings.securityCheckCsp")}</span>
-                </li>
-                <li className="flex items-start gap-2">
-                  <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
-                  <span>{t("settings.securityCheckCapabilities")}</span>
-                </li>
+                {SECURITY_CHECKLIST_KEYS.map((key) => (
+                  <li className="flex items-start gap-2" key={key}>
+                    <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
+                    <span>{t(key)}</span>
+                  </li>
+                ))}
               </ul>
             </SettingRow>
           </SettingsGroup>
