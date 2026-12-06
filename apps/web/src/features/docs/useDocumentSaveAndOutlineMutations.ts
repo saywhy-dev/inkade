@@ -151,6 +151,7 @@ export function useDocumentSaveAndOutlineMutations({
   );
 
   const saveMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (payload: {
       readonly targetDocId: DocumentId;
       readonly markdown: string;

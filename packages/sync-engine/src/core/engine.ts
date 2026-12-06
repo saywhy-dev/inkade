@@ -810,6 +810,21 @@ export class SyncEngine {
     }
   }
 
+  /**
+   * Resets only the read-only local replica (`inkade_replica_*`) and search index while
+   * strictly preserving `inkade_outbox_*`, refreshes engine metadata, and triggers re-sync if online.
+   */
+  async rebuildReplicaOnly(): Promise<void> {
+    await this.replicaStore.selfHealReset();
+    if (this.searchIndex) {
+      await this.searchIndex.clear();
+    }
+    await this.refreshState();
+    if (this.started && this.online && this.isLeader && this.canHitNetwork()) {
+      await this.syncNow();
+    }
+  }
+
   async resolveConflictKeepLocal(mutationId: string): Promise<void> {
     await this.serializeOutboxOp(async () => {
       const nowIso = this.nowIso();

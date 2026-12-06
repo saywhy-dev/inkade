@@ -2,33 +2,9 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Dialog, DialogDescription, DialogPopup, DialogTitle } from "@inkade/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
+import { SettingsLayoutAdapter } from "../pages/SettingsPage.tsx";
 import { DEFAULT_SETTINGS_SECTION, type SettingsSectionId } from "../pages/settings/types.ts";
-
-const LazySettingsModalBody = lazy(() =>
-  import("../pages/SettingsPage.tsx").then((mod) => ({
-    default: function SettingsModalBody({
-      activeSection,
-      onClose,
-      onOpenFullPage,
-      onSelectSection,
-    }: {
-      readonly activeSection: SettingsSectionId;
-      readonly onClose: () => void;
-      readonly onOpenFullPage: () => void;
-      readonly onSelectSection: (nextSection: SettingsSectionId) => void;
-    }) {
-      return (
-        <mod.SettingsLayoutAdapter
-          activeSection={activeSection}
-          onClose={onClose}
-          onOpenFullPage={onOpenFullPage}
-          onSelectSection={onSelectSection}
-        />
-      );
-    },
-  })),
-);
 
 export interface SettingsModalProps {
   readonly open: boolean;
@@ -75,14 +51,12 @@ export function SettingsModal({
           {t("settings.sectionAppearanceDesc")}
         </DialogDescription>
         {open ? (
-          <Suspense fallback={null}>
-            <LazySettingsModalBody
-              activeSection={activeSection}
-              onClose={() => handleOpenChange(false)}
-              onOpenFullPage={handleOpenFullPage}
-              onSelectSection={setSelectedSection}
-            />
-          </Suspense>
+          <SettingsLayoutAdapter
+            activeSection={activeSection}
+            onClose={() => handleOpenChange(false)}
+            onOpenFullPage={handleOpenFullPage}
+            onSelectSection={setSelectedSection}
+          />
         ) : null}
       </DialogPopup>
     </Dialog>

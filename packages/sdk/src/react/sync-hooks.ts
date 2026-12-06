@@ -276,6 +276,7 @@ export function useLocalFirstCreateDocument(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstCreateDocumentResult> => {
       const { id: explicitId, singletonKind, referencedAttachmentIds: explicitRefs, ...docInput } =
@@ -406,6 +407,7 @@ export function useLocalFirstSaveDocumentContent(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstSaveDocumentContentResult> => {
       const contentSha256 = sha256Hex(vars.contentMarkdown);
@@ -541,6 +543,7 @@ export function useLocalFirstPatchDocumentMeta(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstPatchDocumentMetaResult> => {
       const replicaStore = syncCtx?.replicaStore ?? null;
@@ -677,6 +680,7 @@ export function useLocalFirstTrashRestoreDocument(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstTrashRestoreDocumentResult> => {
       if (!syncCtx?.engine) {
@@ -764,6 +768,7 @@ export function useLocalFirstOutlineBatch(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstOutlineBatchResult> => {
       if (!syncCtx?.engine) {
@@ -1090,6 +1095,7 @@ export function useLocalFirstDailyAppend(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstDailyAppendResult> => {
       if (!syncCtx?.engine) {
@@ -1295,6 +1301,7 @@ export function useLocalFirstMarkdownTaskPatch(
   const queryClient = useQueryClient();
 
   return useMutation({
+    networkMode: "always",
     ...options,
     mutationFn: async (vars): Promise<LocalFirstMarkdownTaskPatchResult> => {
       const mdPatch = mapUpdateTaskInputToMarkdownPatch(vars.patch);
@@ -1458,6 +1465,7 @@ export function useLocalFirstHighlightMutations(): UseLocalFirstHighlightMutatio
   const queryClient = useQueryClient();
 
   const create = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstCreateHighlightInput,
     ): Promise<LocalFirstHighlightResult> => {
@@ -1533,6 +1541,7 @@ export function useLocalFirstHighlightMutations(): UseLocalFirstHighlightMutatio
   });
 
   const patch = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstPatchHighlightInput,
     ): Promise<LocalFirstPatchHighlightResult> => {
@@ -1632,6 +1641,7 @@ export function useLocalFirstHighlightMutations(): UseLocalFirstHighlightMutatio
   });
 
   const remove = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstDeleteHighlightInput,
     ): Promise<{ readonly mutationId: string | null }> => {
@@ -1671,6 +1681,7 @@ export function useLocalFirstHighlightMutations(): UseLocalFirstHighlightMutatio
   });
 
   const createComment = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstCreateHighlightCommentInput,
     ): Promise<LocalFirstHighlightCommentResult> => {
@@ -1766,6 +1777,7 @@ export function useLocalFirstHighlightMutations(): UseLocalFirstHighlightMutatio
   });
 
   const deleteComment = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstDeleteHighlightCommentInput,
     ): Promise<{ readonly mutationId: string | null }> => {
@@ -1889,6 +1901,7 @@ export function useLocalFirstSpaceMutations(): UseLocalFirstSpaceMutationsResult
   };
 
   const upsert = useMutation({
+    networkMode: "always",
     mutationFn: async (vars: LocalFirstUpsertSpaceInput): Promise<LocalFirstSpaceResult> => {
       if (!syncCtx?.engine) {
         const client = requireInkadeClient(sdkCtx?.client ?? null);
@@ -1975,6 +1988,7 @@ export function useLocalFirstSpaceMutations(): UseLocalFirstSpaceMutationsResult
   });
 
   const archive = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstArchiveSpaceInput,
     ): Promise<{ readonly space: Space | null; readonly mutationId: string | null }> => {
@@ -2027,6 +2041,7 @@ export function useLocalFirstSpaceMutations(): UseLocalFirstSpaceMutationsResult
   });
 
   const remove = useMutation({
+    networkMode: "always",
     mutationFn: async (
       vars: LocalFirstDeleteSpaceInput,
     ): Promise<{ readonly mutationId: string | null }> => {

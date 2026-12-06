@@ -1,4 +1,4 @@
-import type { InkadeClient } from "@inkade/sdk";
+import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import {
   createActiveEditorRebaseRegistry,
   SyncEngineProvider,
@@ -74,8 +74,13 @@ export function WebSyncProvider({
         client,
         embed: embedConfig.embed,
         rebaseBridge: rebaseRegistry.bridge,
+        onAuthAction: (action) => {
+          if (action.kind === "token_revoked") {
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+          }
+        },
       }),
-    [client, embedConfig.embed, rebaseRegistry.bridge],
+    [client, embedConfig.embed, queryClient, rebaseRegistry.bridge],
   );
 
   useEffect(() => {
@@ -121,8 +126,7 @@ export function WebSyncProvider({
   }, [runtime]);
 
   const rebuildReplicaOnly = useCallback(async () => {
-    await runtime.replicaStore.selfHealReset();
-    await runtime.engine.syncNow();
+    await runtime.engine.rebuildReplicaOnly();
   }, [runtime]);
 
   const exportEscapeZip = useCallback(async () => {

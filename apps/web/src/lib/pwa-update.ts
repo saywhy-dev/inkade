@@ -1,3 +1,5 @@
+import { withBasePath } from "./base-path.ts";
+
 export interface PwaUpdateSnapshot {
   readonly updateAvailable: boolean;
   readonly updating: boolean;
@@ -42,7 +44,7 @@ export interface ServiceWorkerRegistrationLike {
 }
 
 const ATTACHMENT_CACHE_PREFIX = "inkade-att-";
-const PREWARM_MANIFEST_PATH = "./prewarm-manifest.json";
+const PREWARM_MANIFEST_PATH = "/prewarm-manifest.json";
 const DEFAULT_RELOAD_FALLBACK_MS = 4_000;
 
 let snapshot: PwaUpdateSnapshot = {
@@ -178,7 +180,7 @@ async function discoverEditorPrewarmUrls(): Promise<string[]> {
   }
   if (typeof fetch === "function") {
     try {
-      const manifestUrl = new URL(PREWARM_MANIFEST_PATH, window.location.href).href;
+      const manifestUrl = new URL(withBasePath(PREWARM_MANIFEST_PATH), window.location.origin).href;
       const res = await fetch(manifestUrl, { credentials: "same-origin" });
       if (res.ok) {
         const json = (await res.json()) as { readonly urls?: unknown } | null;
@@ -246,6 +248,9 @@ export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => voi
   let cancelIdle: (() => void) | null = null;
 
   const onPreloadError = (event: Event): void => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return;
+    }
     if (typeof event.preventDefault === "function") event.preventDefault();
     updateSnapshot({ preloadErrorDetected: true, updateAvailable: true });
     void activeRegistration?.update().catch(() => {

@@ -379,4 +379,24 @@ describe("useArticleEditorSync conflict lock, doc switch isolation, dirty replay
     expect(emitted).toEqual(["Flushed on pagehide"]);
     expect(mounted.getApi().markdownEmitter.isPending()).toBe(false);
   });
+
+  it("applies remote sync updates on clean documents even when initial markdown has trailing newline", async () => {
+    const editor = createLiveEditor("Initial collaborative paragraph.\n");
+
+    const mounted = await mountSyncHook({
+      docId: "doc_trailing_nl",
+      docVersion: 1,
+      serverSyncToken: "2026-12-07T00:00:00.000Z",
+      incomingMarkdown: "Initial collaborative paragraph.\n",
+      editor,
+    });
+
+    await mounted.render({
+      docVersion: 2,
+      serverSyncToken: "2026-12-07T00:01:00.000Z",
+      incomingMarkdown: "Initial collaborative paragraph.\n\nRemote sync payload.\n",
+    });
+
+    expect(editor.getMarkdown()).toContain("Remote sync payload.");
+  });
 });

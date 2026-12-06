@@ -38,7 +38,8 @@ interface InspectedSyncIdbState {
   readonly replicaMeta: readonly {
     readonly lastSeq: number;
     readonly syncEpoch: string;
-    readonly bootstrapState: string;
+    readonly bootstrapComplete: boolean;
+    readonly bootstrapPhase: string;
   }[];
   readonly outboxMutations: readonly InspectedOutboxRow[];
 }
@@ -144,16 +145,18 @@ async function inspectSyncIndexedDb(page: Page): Promise<InspectedSyncIdbState> 
     const replicaMeta: {
       lastSeq: number;
       syncEpoch: string;
-      bootstrapState: string;
+      bootstrapComplete: boolean;
+      bootstrapPhase: string;
     }[] = [];
     for (const dbName of replicaDbs) {
-      const rows = await readStore(dbName, "replica_meta");
+      const rows = await readStore(dbName, "sync_meta");
       for (const row of rows) {
         replicaMeta.push({
           lastSeq: typeof row.lastSeq === "number" ? row.lastSeq : 0,
           syncEpoch: typeof row.syncEpoch === "string" ? row.syncEpoch : "",
-          bootstrapState:
-            typeof row.bootstrapState === "string" ? row.bootstrapState : "",
+          bootstrapComplete: row.bootstrapComplete === true,
+          bootstrapPhase:
+            typeof row.bootstrapPhase === "string" ? row.bootstrapPhase : "",
         });
       }
     }
@@ -214,7 +217,7 @@ async function waitForReplicaReady(page: Page): Promise<void> {
     .poll(
       async () => {
         const idb = await inspectSyncIndexedDb(page);
-        return idb.replicaMeta.some((meta) => meta.bootstrapState === "ready");
+        return idb.replicaMeta.some((meta) => meta.bootstrapComplete);
       },
       { timeout: 20_000 },
     )
@@ -262,7 +265,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
     await waitForReplicaReady(page);
 
     const editor = page.locator(".ProseMirror[contenteditable='true']").first();
-    await expect(editor).toBeVisible({ timeout: 20_000 });
+    await expect(editor).toContainText("Initial online paragraph.", { timeout: 20_000 });
     await waitForTwoFrames(page);
 
     // Trigger genuine Chromium CDP offline mode
@@ -271,11 +274,12 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       .poll(() => page.evaluate(() => navigator.onLine))
       .toBe(false);
 
-    const offlineMarker = `OFFLINE_SURVIVAL_${uniqueSuffix("edit")}`;
-    await editor.click();
+    const offlineMarker = `OFFLINE-SURVIVAL-${uniqueSuffix("edit")}`;
+    await editor.locator("p").last().click();
+    await expect(editor).toBeFocused();
     await page.keyboard.press("End");
     await page.keyboard.press("Enter");
-    await page.keyboard.type(offlineMarker);
+    await page.keyboard.insertText(offlineMarker);
     await page.keyboard.press(`${MOD_KEY}+s`);
 
     // Assert inkade_outbox_* captures the mutation
@@ -1026,6 +1030,12 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
         title: doc2Title,
         contentMarkdown: "# Doc Two\n\nBaseline two.",
       });
+      expect(
+        (await apiJson(request, "PATCH", `/api/v1/documents/${doc1.id}`, { data: { pinned: true } })).status,
+      ).toBe(200);
+      expect(
+        (await apiJson(request, "PATCH", `/api/v1/documents/${doc2.id}`, { data: { pinned: true } })).status,
+      ).toBe(200);
 
       await resetClientAppearanceAndLocale(page);
       await page.goto(`/docs/${doc1.id}?mode=edit`, { waitUntil: "domcontentloaded" });
@@ -1037,31 +1047,41 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       } else {
         await page.goto(`/docs/${doc2.id}?mode=edit`, { waitUntil: "domcontentloaded" });
       }
-      await expect(page.locator(".ProseMirror[contenteditable='true']").first()).toBeVisible();
+      const editor = page.locator(".ProseMirror[contenteditable='true']").first();
+      await expect(editor).toContainText("Baseline two.", { timeout: 15_000 });
       await waitForReplicaReady(page);
+      await waitForTwoFrames(page);
 
       // Offline edits on two distinct doc partitions create a >=2 mutation outbox batch
       await context.setOffline(true);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
 
-      const m2Marker = `HALVE_DOC2_${uniqueSuffix("m2")}`;
-      const editor = page.locator(".ProseMirror[contenteditable='true']").first();
-      await editor.click();
+      const m2Marker = `HALVE-DOC2-${uniqueSuffix("m2")}`;
+      await editor.locator("p").last().click();
+      await expect(editor).toBeFocused();
       await page.keyboard.press("End");
       await page.keyboard.press("Enter");
-      await page.keyboard.type(m2Marker);
+      await page.keyboard.insertText(m2Marker);
       await page.keyboard.press(`${MOD_KEY}+s`);
+      await expect
+        .poll(async () => {
+          const idb = await inspectSyncIndexedDb(page);
+          return idb.outboxMutations.some((m) => m.summaryJson.includes(m2Marker));
+        })
+        .toBe(true);
 
       const navDoc1 = page.getByRole("link", { name: doc1Title }).first();
       await expect(navDoc1).toBeVisible();
       await navDoc1.click();
-      await expect(page.locator(".ProseMirror[contenteditable='true']").first()).toBeVisible();
+      await expect(editor).toContainText("Baseline one.", { timeout: 15_000 });
+      await waitForTwoFrames(page);
 
-      const m1Marker = `HALVE_DOC1_${uniqueSuffix("m1")}`;
-      await page.locator(".ProseMirror[contenteditable='true']").first().click();
+      const m1Marker = `HALVE-DOC1-${uniqueSuffix("m1")}`;
+      await editor.locator("p").last().click();
+      await expect(editor).toBeFocused();
       await page.keyboard.press("End");
       await page.keyboard.press("Enter");
-      await page.keyboard.type(m1Marker);
+      await page.keyboard.insertText(m1Marker);
       await page.keyboard.press(`${MOD_KEY}+s`);
 
       await expect
@@ -1296,8 +1316,9 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
     });
 
     test("4b-browser · Browser 401 SESSION_EXPIRED (preserves stores) vs real server TOKEN_REVOKED (wipes replica)", async ({
+      browser,
+      baseURL,
       page,
-      context,
       request,
       seeder,
     }) => {
@@ -1348,9 +1369,14 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
           }),
         });
       });
-      await page.getByTestId("sync-status-pill").click();
-      await expect(page.getByTestId("sync-status-popover")).toBeVisible();
-      await page.getByRole("button", { name: /立即同步|Sync now/i }).click();
+      if ((await page.getByTestId("auth-sync-expired-banner").count()) === 0) {
+        await page.getByTestId("sync-status-pill").click();
+        await expect(page.getByTestId("sync-status-popover")).toBeVisible();
+        const syncNowBtn = page.getByRole("button", { name: /立即同步|Sync now/i });
+        if ((await syncNowBtn.count()) > 0 && (await syncNowBtn.isEnabled())) {
+          await syncNowBtn.click();
+        }
+      }
       await expect(page.getByTestId("auth-sync-expired-banner")).toBeVisible({
         timeout: 15_000,
       });
@@ -1359,30 +1385,42 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       await page.unroute("**/api/v1/sync/**");
 
       // Browser check 2: real server 401 TOKEN_REVOKED (forwarded revoked Bearer header) wipes inkade_replica_*
-      const revokedPage = await context.newPage();
-      await resetClientAppearanceAndLocale(revokedPage);
-      await revokedPage.goto("/", { waitUntil: "domcontentloaded" });
-      await waitForReplicaReady(revokedPage);
+      // Use a fresh browser context so this tab holds Web Locks Leader independently of Tab 1.
+      const revokedContext = await browser.newContext({ baseURL, locale: "zh-CN" });
+      try {
+        const revokedPage = await revokedContext.newPage();
+        await resetClientAppearanceAndLocale(revokedPage);
+        await revokedPage.goto("/", { waitUntil: "domcontentloaded" });
+        await waitForReplicaReady(revokedPage);
 
-      await revokedPage.route("**/api/v1/sync/**", async (route) => {
-        const headers = { ...route.request().headers(), authorization: `Bearer ${rawToken}` };
-        await route.continue({ headers });
-      });
-      await revokedPage.getByTestId("sync-status-pill").click();
-      await expect(revokedPage.getByTestId("sync-status-popover")).toBeVisible();
-      await revokedPage.getByRole("button", { name: /立即同步|Sync now/i }).click();
-      await expect(revokedPage.getByTestId("auth-sync-revoked-banner")).toBeVisible({
-        timeout: 15_000,
-      });
+        await revokedPage.route("**/api/v1/sync/**", async (route) => {
+          const headers = { ...route.request().headers(), authorization: `Bearer ${rawToken}` };
+          await route.continue({ headers });
+        });
+        if ((await revokedPage.getByTestId("auth-sync-revoked-banner").count()) === 0) {
+          await revokedPage.getByTestId("sync-status-pill").click();
+          await expect(revokedPage.getByTestId("sync-status-popover")).toBeVisible();
+          const revokedSyncNowBtn = revokedPage.getByRole("button", {
+            name: /立即同步|Sync now/i,
+          });
+          if ((await revokedSyncNowBtn.count()) > 0 && (await revokedSyncNowBtn.isEnabled())) {
+            await revokedSyncNowBtn.click();
+          }
+        }
+        await expect(revokedPage.getByTestId("auth-sync-revoked-banner")).toBeVisible({
+          timeout: 15_000,
+        });
 
-      await expect
-        .poll(async () => {
-          const idb = await inspectSyncIndexedDb(revokedPage);
-          return idb.replicaMeta.every((m) => m.lastSeq === 0) || idb.replicaDbs.length === 0;
-        })
-        .toBe(true);
-      await revokedPage.unroute("**/api/v1/sync/**");
-      await revokedPage.close();
+        await expect
+          .poll(async () => {
+            const idb = await inspectSyncIndexedDb(revokedPage);
+            return idb.replicaMeta.every((m) => m.lastSeq === 0) || idb.replicaDbs.length === 0;
+          })
+          .toBe(true);
+        await revokedPage.unroute("**/api/v1/sync/**");
+      } finally {
+        await revokedContext.close();
+      }
     });
 
     test("4c · Stale sync_epoch triggers rebootstrapRequired epoch_mismatch", async ({
@@ -1454,17 +1492,19 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       await waitForReplicaReady(page);
 
       const editor = page.locator(".ProseMirror[contenteditable='true']").first();
-      await expect(editor).toBeVisible({ timeout: 20_000 });
+      await expect(editor).toContainText("Initial baseline.", { timeout: 20_000 });
+      await waitForTwoFrames(page);
 
       // Go offline and stage a real pending mutation inside inkade_outbox_*
       await context.setOffline(true);
       await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
 
-      const pendingMarker = `PRESERVE_ACROSS_REPLICA_RESET_${uniqueSuffix("r")}`;
-      await editor.click();
+      const pendingMarker = `PRESERVE-ACROSS-REPLICA-RESET-${uniqueSuffix("r")}`;
+      await editor.locator("p").last().click();
+      await expect(editor).toBeFocused();
       await page.keyboard.press("End");
       await page.keyboard.press("Enter");
-      await page.keyboard.type(pendingMarker);
+      await page.keyboard.insertText(pendingMarker);
       await page.keyboard.press(`${MOD_KEY}+s`);
 
       await expect
@@ -1503,9 +1543,7 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       // Hold 1.5s HoldConfirmButton to wipe ONLY inkade_replica_*
       const holdBtn = page.locator('button[data-slot="hold-confirm-button"]').first();
       await holdBtn.scrollIntoViewIfNeeded();
-      const box = await holdBtn.boundingBox();
-      expect(box).not.toBeNull();
-      await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2);
+      await holdBtn.hover();
       await page.mouse.down();
 
       try {
@@ -1620,17 +1658,27 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
       // Exercise offline write -> reconnect sync on promoted Leader tab to verify zero wedged IDB locks
       await followerPage.goto(`/docs/${doc.id}?mode=edit`, { waitUntil: "domcontentloaded" });
       const editor = followerPage.locator(".ProseMirror[contenteditable='true']").first();
-      await expect(editor).toBeVisible({ timeout: 20_000 });
+      await expect(editor).toContainText("Initial content.", { timeout: 20_000 });
+      await waitForReplicaReady(followerPage);
+      await waitForTwoFrames(followerPage);
 
       await context.setOffline(true);
       await expect.poll(() => followerPage.evaluate(() => navigator.onLine)).toBe(false);
 
-      const failoverMarker = `FAILOVER_SYNC_${uniqueSuffix("fo")}`;
-      await editor.click();
+      const failoverMarker = `FAILOVER-SYNC-${uniqueSuffix("fo")}`;
+      await editor.locator("p").last().click();
+      await expect(editor).toBeFocused();
       await followerPage.keyboard.press("End");
       await followerPage.keyboard.press("Enter");
-      await followerPage.keyboard.type(failoverMarker);
+      await followerPage.keyboard.insertText(failoverMarker);
       await followerPage.keyboard.press(`${MOD_KEY}+s`);
+
+      await expect
+        .poll(async () => {
+          const idb = await inspectSyncIndexedDb(followerPage);
+          return idb.outboxMutations.some((m) => m.summaryJson.includes(failoverMarker));
+        })
+        .toBe(true);
 
       await context.setOffline(false);
       await followerPage.evaluate(() => window.dispatchEvent(new Event("online")));

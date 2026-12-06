@@ -23,6 +23,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { inkadeQueryKeys } from "../query-keys.ts";
 import { hydrateQueryClientFromReplica } from "./sync-query-bridge.ts";
 
 export interface ActiveEditorRebaseResult {
@@ -312,7 +313,17 @@ export function SyncEngineProvider({
       prevState = nextState;
 
       if (nextState.phase === "revoked" && previous?.phase !== "revoked") {
-        resolvedQueryClient.clear();
+        resolvedQueryClient.removeQueries({
+          predicate: (query) => {
+            const key = query.queryKey;
+            return !(
+              Array.isArray(key) &&
+              key[0] === inkadeQueryKeys.all[0] &&
+              (key[1] === "bootstrap" || key[1] === "whoami")
+            );
+          },
+        });
+        void resolvedQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
         return;
       }
 
