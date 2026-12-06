@@ -222,6 +222,39 @@ module.exports = {
       },
     },
     {
+      name: "sync-engine-layer-purity",
+      severity: "error",
+      comment:
+        "@inkade/sync-engine must stay platform-neutral and never import UI, Editor, DB, or apps/*.",
+      from: {
+        path: "^packages/sync-engine/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^packages/(ui|editor|db|i18n|cli|ade-kit|clipper-core)/",
+          "^apps/",
+          "node_modules/drizzle-orm(?:/|$)",
+        ],
+      },
+    },
+    {
+      name: "sync-engine-root-and-sqlite-no-dexie-or-minisearch",
+      severity: "error",
+      comment:
+        "@inkade/sync-engine root (./) and ./sqlite-adapter must stay zero-DOM/zero-IndexedDB (no dexie or minisearch); only ./idb uses dexie and only ./worker uses minisearch.",
+      from: {
+        path: "^packages/sync-engine/src/(index\\.ts|core/|sqlite-adapter\\.ts|sqlite/)",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "node_modules/(?:dexie|minisearch)(?:/|$)",
+          "^packages/sync-engine/src/(idb|worker)",
+        ],
+      },
+    },
+    {
       name: "web-features-no-kanban-or-tsx-util-cross-import",
       severity: "error",
       comment:

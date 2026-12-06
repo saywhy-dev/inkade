@@ -74,6 +74,7 @@ export default [
         { type: "clipper-core", pattern: "packages/clipper-core/src/**" },
         { type: "db", pattern: "packages/db/**" },
         { type: "sdk", pattern: "packages/sdk/src/**" },
+        { type: "sync-engine", pattern: "packages/sync-engine/src/**" },
         { type: "ade-kit", pattern: "packages/ade-kit/src/**" },
         { type: "cli", pattern: "packages/cli/src/**" },
         { type: "ui", pattern: "packages/ui/src/**" },
@@ -199,7 +200,25 @@ export default [
             },
             {
               from: { element: { type: "sdk" } },
-              allow: { to: { module: { origin: "external", source: ["@inkade/core"] } } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: ["@inkade/core", "@inkade/sync-engine", "@inkade/sync-engine/*"],
+                  },
+                },
+              },
+            },
+            {
+              from: { element: { type: "sync-engine" } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: ["@inkade/core", "@inkade/sdk", "@inkade/sdk/*"],
+                  },
+                },
+              },
             },
             {
               from: { element: { type: "ade-kit" } },
@@ -337,6 +356,8 @@ export default [
                       "@inkade/i18n",
                       "@inkade/sdk",
                       "@inkade/sdk/*",
+                      "@inkade/sync-engine",
+                      "@inkade/sync-engine/*",
                       "@inkade/ade-kit",
                       "@inkade/ui",
                       "@inkade/ui/*",
@@ -360,6 +381,8 @@ export default [
                       "@inkade/i18n",
                       "@inkade/sdk",
                       "@inkade/sdk/*",
+                      "@inkade/sync-engine",
+                      "@inkade/sync-engine/*",
                       "@inkade/ui",
                       "@inkade/ui/*",
                       "@inkade/editor/*",
@@ -374,7 +397,14 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/i18n", "@inkade/sdk", "@inkade/sdk/*"],
+                    source: [
+                      "@inkade/core",
+                      "@inkade/i18n",
+                      "@inkade/sdk",
+                      "@inkade/sdk/*",
+                      "@inkade/sync-engine",
+                      "@inkade/sync-engine/*",
+                    ],
                   },
                 },
               },
@@ -385,7 +415,14 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/i18n", "@inkade/sdk", "@inkade/sdk/*"],
+                    source: [
+                      "@inkade/core",
+                      "@inkade/i18n",
+                      "@inkade/sdk",
+                      "@inkade/sdk/*",
+                      "@inkade/sync-engine",
+                      "@inkade/sync-engine/*",
+                    ],
                   },
                 },
               },
