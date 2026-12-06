@@ -12,7 +12,15 @@ import type {
 } from "@inkade/core";
 import type { InkadeClient, ListDocumentsParams, RevisionDiffResponse } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { useInkadeClient } from "../provider.tsx";
+import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
+import { useOptionalSyncEngine } from "../sync-provider.tsx";
+import {
+  executeQueryWithReplicaFallback,
+  readReplicaDocument,
+  readReplicaDocuments,
+  requireInkadeClient,
+  usePrimeQueryFromReplica,
+} from "../sync-query-bridge.ts";
 import {
   applyBaseOptions,
   nullableIdQuery,
@@ -85,9 +93,33 @@ export function useInkadeDocuments(
   params: ListDocumentsParams = {},
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly DocumentSummary[]> {
-  const client = useInkadeClient();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const normalizedParams = pickDefinedDocumentFilter(params);
+  const queryKey = inkadeQueryKeys.documents(normalizedParams);
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaDocuments(replicaStore, params),
+    shouldSeed: (docs, hasBootstrap) => hasBootstrap || docs.length > 0,
+  });
+
   return useQuery({
-    ...documentQueryOptions.documents(client, params),
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly DocumentSummary[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).documents.list(params),
+        readReplica: (replicaStore) => readReplicaDocuments(replicaStore, params),
+      }),
     ...applyBaseOptions(options),
   });
 }
@@ -96,16 +128,41 @@ export function useInkadeDocument(
   documentId: DocumentId | undefined,
   options?: BaseQueryOptions,
 ): UseQueryResult<DocumentRecord> {
-  const client = useInkadeClient();
-  return useQuery<DocumentRecord>(
-    nullableIdQuery<DocumentRecord, DocumentId>(
-      documentId,
-      inkadeQueryKeys.documentPrefix(),
-      "documentId is required",
-      (id) => documentQueryOptions.document(client, id),
-      options,
-    ),
-  );
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = documentId
+    ? inkadeQueryKeys.document(documentId)
+    : [...inkadeQueryKeys.documentPrefix(), null];
+  const enabled = Boolean(documentId) && (options?.enabled ?? true);
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) =>
+      documentId ? readReplicaDocument(replicaStore, documentId) : Promise.resolve(null),
+  });
+
+  return useQuery<DocumentRecord>({
+    queryKey,
+    queryFn: () => {
+      if (!documentId) {
+        return Promise.reject(new Error("documentId is required"));
+      }
+      return executeQueryWithReplicaFallback<DocumentRecord>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).documents.get(documentId),
+        readReplica: (replicaStore) => readReplicaDocument(replicaStore, documentId),
+        emptyErrorMessage: `Document ${documentId} is not available offline`,
+      });
+    },
+    ...applyBaseOptions(options, Boolean(documentId)),
+  });
 }
 
 export function useInkadeViewerContext(

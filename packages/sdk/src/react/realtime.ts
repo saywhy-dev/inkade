@@ -5,6 +5,7 @@ import type { FetchCredentials, FetchLike } from "../client.ts";
 import { ENTITY_INVALIDATION_DISPATCH, inkadeInvalidations } from "../query-keys.ts";
 import { subscribeInkadeEvents, type InkadeSseSubscription } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
+import { useOptionalSyncEngine } from "./sync-provider.tsx";
 
 export type RealtimeConnectionState =
   | "idle"
@@ -173,6 +174,7 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly setLastEventSeq: React.Dispatch<React.SetStateAction<number | null>>;
   readonly setActiveTools: React.Dispatch<React.SetStateAction<readonly ActiveAgentToolCall[]>>;
   readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
+  readonly onSyncPoke?: ((event: InkadeEvent<"sync.poke">) => void) | undefined;
 }
 
 /**
@@ -192,6 +194,7 @@ export function startInkadeRealtimeSyncSubscription({
   setLastEventSeq,
   setActiveTools,
   onEvent,
+  onSyncPoke,
 }: StartInkadeRealtimeSyncOptions): InkadeSseSubscription {
   setState("connecting");
   setReconnectAttempt(0);
@@ -229,6 +232,9 @@ export function startInkadeRealtimeSyncSubscription({
           return;
         }
         setLastEventSeq(event.seq);
+        if (event.type === "sync.poke") {
+          onSyncPoke?.(event);
+        }
         applyInkadeEventToQueryCache(queryClient, event);
       },
     },
@@ -237,13 +243,15 @@ export function startInkadeRealtimeSyncSubscription({
 
 /**
  * Headless zero-DOM React hook subscribing to Inkade SSE events, updating TanStack Query caches,
- * tracking reconnection attempts, and surfacing active MCP tool calls.
+ * triggering `SyncEngine.triggerPoke()` on `sync.poke`, tracking reconnection attempts, and
+ * surfacing active MCP tool calls.
  */
 export function useInkadeRealtimeSync(
   queryClient: Pick<QueryClient, "invalidateQueries">,
   options: UseInkadeRealtimeSyncOptions = {},
 ): InkadeRealtimeState {
   const sdkContext = useOptionalInkadeSdkContext();
+  const syncContext = useOptionalSyncEngine();
   const conn = sdkContext?.client.getConnectionConfig();
   const defaults = sdkContext?.sseConfig;
 
@@ -259,10 +267,15 @@ export function useInkadeRealtimeSync(
   const [lastEventSeq, setLastEventSeq] = useState<number | null>(null);
   const [activeTools, setActiveTools] = useState<readonly ActiveAgentToolCall[]>([]);
   const onEventRef = useRef(options.onEvent);
+  const syncEngineRef = useRef(syncContext?.engine ?? null);
 
   useEffect(() => {
     onEventRef.current = options.onEvent;
   }, [options.onEvent]);
+
+  useEffect(() => {
+    syncEngineRef.current = syncContext?.engine ?? null;
+  }, [syncContext?.engine]);
 
   useEffect(() => {
     if (activeTools.length === 0) return;
@@ -293,6 +306,9 @@ export function useInkadeRealtimeSync(
       setLastEventSeq,
       setActiveTools,
       onEvent: (event) => onEventRef.current?.(event),
+      onSyncPoke: () => {
+        syncEngineRef.current?.triggerPoke();
+      },
     });
 
     return () => {
