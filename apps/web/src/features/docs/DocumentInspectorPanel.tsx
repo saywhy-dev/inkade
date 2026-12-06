@@ -100,8 +100,8 @@ export function DocumentInspectorPanel({
             relationCount={data.relationCount}
           />
 
-          <ScrollArea className="min-h-0 flex-1" scrollFade>
-            <div className="p-3.5">
+          <ScrollArea className="min-h-0 flex-1" contentClassName="block w-full min-w-0" scrollFade>
+            <div className="min-w-0 overflow-x-hidden p-3.5">
               {data.activeTab === "properties" ? (
                 <InspectorPropertiesTab
                   activeShareLinks={data.activeShareLinks}

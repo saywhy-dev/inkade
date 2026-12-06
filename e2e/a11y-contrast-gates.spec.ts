@@ -119,7 +119,7 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     await expect(trigger).toBeEnabled();
     await waitForVisualSettle(page);
 
-    const auditedSkins = ["inkade", "refined", "modern-apple", "linear", "cuicui", "sketch"] as const;
+    const auditedSkins = ["inkade", "minimal", "modern-apple", "linear", "cuicui", "sketch"] as const;
     const failures: Array<{ skin: string; theme: string; violations: FormattedViolation[] }> = [];
 
     for (const skin of auditedSkins) {

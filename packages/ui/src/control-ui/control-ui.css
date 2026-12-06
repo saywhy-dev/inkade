@@ -55,9 +55,9 @@
 @import "@ctrl-ui/react/styles/recipes/code-diff.css";
 
 /* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
-/* Multi-skin CSS: refined ships with the npm package; other 8 CU skins are vendored without external runtime deps. */
-@import "@ctrl-ui/react/styles/skins/refined/skin-theme.css";
-@import "@ctrl-ui/react/styles/skins/refined/skin.css";
+/* Multi-skin CSS: inkade default skin + 9 switchable pure-CSS skins without external runtime deps. */
+@import "./inkade-skin.css";
+@import "../vendor/skins/minimal/theme.css";
 @import "../vendor/skins/modern-apple/theme.css";
 @import "../vendor/skins/modern-apple/skin.css";
 @import "../vendor/skins/linear/theme.css";
@@ -137,20 +137,6 @@
 /* Fixed-light windows-98 keeps light overlay shadow even when html carries .dark. */
 .dark [data-skin="windows-98"] {
   --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
-}
-
-/* Refined skin keeps its own surfaces; re-anchor the brand accent and CJK fonts at matching specificity. */
-:root [data-skin="refined"],
-.dark [data-skin="refined"],
-:root.dark [data-skin="refined"],
-[data-skin="refined"].dark {
-  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --primary: var(--inkade-accent-primary);
-  --primary-foreground: var(--inkade-accent-primary-foreground);
-  --primary-text: var(--inkade-accent-primary);
-  --ring: var(--inkade-accent-ring);
-  --scale-primary-seed: var(--inkade-accent-primary);
 }
 
 /* Vertically center single-line toasts (no description) and remove the close button's negative top offset. */
@@ -259,13 +245,6 @@
 }
 
 /* Subtle Web sidebar surface separation for skins whose upstream sidebar equals background/transparent. */
-[data-skin="refined"][data-skin] {
-  --sidebar: color-mix(in oklab, var(--foreground) 3%, var(--canvas));
-}
-.dark [data-skin="refined"][data-skin] {
-  --sidebar: color-mix(in oklab, var(--foreground) 4%, var(--canvas));
-}
-
 [data-skin="cuicui"][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
 }

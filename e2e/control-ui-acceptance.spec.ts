@@ -13,7 +13,7 @@ test.use({ disableAnimations: true });
 
 const SKINS = [
   "inkade",
-  "refined",
+  "minimal",
   "modern-apple",
   "linear",
   "sketch",
@@ -26,7 +26,7 @@ const SKINS = [
 
 const ACCENT_INHERITING_SKINS = [
   "inkade",
-  "refined",
+  "minimal",
   "modern-apple",
   "linear",
   "sketch",
@@ -812,7 +812,8 @@ test.describe("Control UI real-browser acceptance", () => {
     const popupRadius = await selectPopup.evaluate((el) =>
       Number.parseFloat(getComputedStyle(el).borderTopLeftRadius),
     );
-    expect(popupRadius).toBeLessThanOrEqual(9);
+    expect(popupRadius).toBeGreaterThanOrEqual(8);
+    expect(popupRadius).toBeLessThanOrEqual(14);
     await page.keyboard.press("Escape");
 
     // 5. QuickCapture preserves CU Dialog data-slot="content"

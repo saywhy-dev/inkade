@@ -1,0 +1,79 @@
+/*
+ * Minimal Skin — Flat editorial surfaces & compact 6px control radii (Inkade original flat theme).
+ */
+
+[data-skin="minimal"][data-skin] {
+  --radius: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+  --radius-xl: 14px;
+  --radius-2xl: 16px;
+  --radius-control: 6px;
+  --radius-field: 6px;
+  --radius-panel: 10px;
+  --radius-scene: 12px;
+  --radius-popup-item: 4px;
+  --radius-popup-item-fit: 4px;
+  --radius-composer: 12px;
+  --control-h: 2rem;
+  --control-h-xs: 1.5rem;
+  --control-h-sm: 1.75rem;
+  --control-h-md: 2rem;
+  --control-h-lg: 2.25rem;
+  --shadow-size: 1;
+  --scroll-fade-size: 1rem;
+  --corner-shape: superellipse(1.5);
+  --background: var(--inkade-surface-background);
+  --foreground: var(--inkade-surface-foreground);
+  --muted-foreground: var(--inkade-surface-muted-foreground);
+  --card: var(--inkade-surface-card);
+  --card-foreground: var(--foreground);
+  --popover: var(--inkade-surface-popover);
+  --popover-foreground: var(--foreground);
+  --sidebar: var(--inkade-surface-sidebar);
+  --sidebar-foreground: color-mix(in srgb, var(--foreground) 72%, var(--sidebar));
+  --sidebar-border: var(--inkade-surface-sidebar-border);
+  --border: var(--inkade-surface-border);
+  --input: var(--inkade-surface-input);
+  --control-rim: var(--inkade-surface-input);
+  --muted: color-mix(in srgb, var(--foreground) 6%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 7%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 8%, var(--background));
+  --canvas: var(--background);
+  --font-sans: "Inter", "PingFang SC", "Noto Sans SC", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --primary: var(--inkade-accent-primary);
+  --primary-foreground: var(--inkade-accent-primary-foreground);
+  --primary-text: var(--inkade-accent-primary);
+  --ring: var(--inkade-accent-ring);
+  --scale-primary-seed: var(--inkade-accent-primary);
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-700);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-700);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-700);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-800);
+}
+
+.dark [data-skin="minimal"][data-skin],
+[data-skin="minimal"].dark[data-skin] {
+  --muted: color-mix(in srgb, var(--foreground) 9%, var(--background));
+  --accent: color-mix(in srgb, var(--foreground) 10%, var(--background));
+  --secondary: color-mix(in srgb, var(--foreground) 11%, var(--background));
+  --destructive-foreground: #ffffff;
+  --destructive-text: var(--color-red-400);
+  --info-foreground: #ffffff;
+  --info-text: var(--color-blue-400);
+  --success-foreground: #ffffff;
+  --success-text: var(--color-emerald-400);
+  --warning-foreground: #ffffff;
+  --warning-text: var(--color-amber-400);
+}
+
+.dark [data-skin="minimal"] [data-control-family="tabs"][data-slot="root"],
+[data-skin="minimal"].dark [data-control-family="tabs"][data-slot="root"] {
+  --cui-tabs-indicator-background: var(--popover);
+}

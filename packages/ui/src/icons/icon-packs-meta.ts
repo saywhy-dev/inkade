@@ -23,7 +23,7 @@ export const DEFAULT_INKADE_ICON_PACK_PREFERENCE: InkadeIconPackPreference = "au
  */
 export const SKIN_DEFAULT_ICON_PACKS: Readonly<Record<InkadeSkinId, InkadeIconPackId>> = {
   inkade: "solar-linear",
-  refined: "lucide",
+  minimal: "lucide",
   "modern-apple": "solar-duotone",
   linear: "lucide",
   sketch: "phosphor",

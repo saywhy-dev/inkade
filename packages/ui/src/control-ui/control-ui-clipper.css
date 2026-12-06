@@ -33,6 +33,7 @@
 @import "@ctrl-ui/react/styles/recipes/tabs.css";
 @import "@ctrl-ui/react/styles/recipes/tabs-browser.css";
 @import "@ctrl-ui/react/styles/recipes/tabs-motion.css";
+@import "./inkade-skin.css";
 @import "./control-ui-base.css";
 
 /* Scan only the Control UI modules the clipper can reach. */

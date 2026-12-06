@@ -23,7 +23,7 @@ import type { SettingsTranslationKey } from "../types.ts";
 
 const STANDARD_SKIN_IDS: readonly InkadeSkinId[] = [
   "inkade",
-  "refined",
+  "minimal",
   "modern-apple",
   "linear",
 ];
@@ -50,12 +50,12 @@ const SKIN_META: Readonly<
   inkade: {
     labelKey: "settings.uiSkinInkade",
     tagKey: "settings.uiSkinTagInkade",
-    swatch: { backgroundColor: "#334155" },
-  },
-  refined: {
-    labelKey: "settings.uiSkinRefined",
-    tagKey: "settings.uiSkinTagRefined",
     swatch: { background: "linear-gradient(135deg, #18181b 50%, #e4e4e7 50%)" },
+  },
+  minimal: {
+    labelKey: "settings.uiSkinMinimal",
+    tagKey: "settings.uiSkinTagMinimal",
+    swatch: { backgroundColor: "#334155" },
   },
   "modern-apple": {
     labelKey: "settings.uiSkinModernApple",

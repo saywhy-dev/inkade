@@ -38,6 +38,7 @@ describe("Inkade switchable icon pack engine", () => {
       expect(autoPack).toBe(SKIN_DEFAULT_ICON_PACKS[skinId]);
     }
     expect(resolveEffectiveIconPackId("auto", "inkade")).toBe("solar-linear");
+    expect(resolveEffectiveIconPackId("auto", "minimal")).toBe("lucide");
     expect(resolveEffectiveIconPackId("auto", "linear")).toBe("lucide");
     expect(resolveEffectiveIconPackId("auto", "modern-apple")).toBe("solar-duotone");
     expect(resolveEffectiveIconPackId("auto", "sketch")).toBe("phosphor");

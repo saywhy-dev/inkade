@@ -44,7 +44,7 @@ describe("Control UI skin contract", () => {
     expect(inkadeSkin.id).toBe(DEFAULT_INKADE_SKIN_ID);
     expect(INKADE_SKIN_IDS).toEqual([
       "inkade",
-      "refined",
+      "minimal",
       "modern-apple",
       "linear",
       "sketch",
@@ -90,19 +90,16 @@ describe("Control UI closed stylesheets", () => {
       const css = readResolvedStylesheet(file);
       // Split so the Wave 1 static gate (which forbids the literal) stays at 0 hits.
       expect(css).not.toContain(["styles", "index.css"].join("/"));
+      expect(rawCss).toContain('@import "./inkade-skin.css"');
       expect(rawCss).toContain('@import "./control-ui-base.css"');
       expect(rawCss.indexOf('"@ctrl-ui/react/styles/theme.css"')).toBe(
         rawCss.indexOf('"@ctrl-ui/react/styles/'),
       );
-      const skinBlock = css.slice(css.indexOf('[data-skin="inkade"] {'));
-      expect(skinBlock).toContain("--radius: 3px");
-      expect(skinBlock).toContain("--radius-sm: 4px");
-      expect(skinBlock).toContain("--radius-md: 6px");
-      expect(skinBlock).toContain("--radius-lg: 10px");
-      expect(skinBlock).toContain("--radius-xl: 14px");
-      expect(skinBlock).toContain("--radius-control: 6px");
-      expect(skinBlock).toContain("--radius-popup-item-fit: 4px");
-      expect(skinBlock).toContain("--control-h-sm: 1.75rem");
+      const skinBlock = css.slice(css.indexOf('[data-skin="inkade"][data-skin] {'));
+      expect(skinBlock).toContain("--radius: 0.625rem");
+      expect(skinBlock).toContain("--radius-control: var(--radius)");
+      expect(skinBlock).toContain("--primary: var(--inkade-accent-primary)");
+      expect(skinBlock).toContain("--control-rim-width: 0.5px");
       expect(skinBlock).toContain("--shadow-size: 1");
       expect(skinBlock).toContain("--background: var(--inkade-surface-background)");
       expect(skinBlock).toContain("--muted-foreground: var(--inkade-surface-muted-foreground)");
@@ -147,6 +144,7 @@ describe("Control UI closed stylesheets", () => {
       expect(css).toContain('pointer-events: none');
       expect(css).toContain('[data-ending-style]');
     }
+    expect(webCss).toContain("../vendor/skins/minimal/theme.css");
     expect(webCss).toContain('[data-skin="cuicui"][data-skin]');
     expect(webCss).toContain('[data-skin="modern-apple"][data-skin]');
     expect(clipperCss).not.toContain('[data-skin="cuicui"][data-skin]');

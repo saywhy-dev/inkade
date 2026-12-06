@@ -1,6 +1,6 @@
 export const INKADE_SKIN_IDS = [
   "inkade",
-  "refined",
+  "minimal",
   "modern-apple",
   "linear",
   "sketch",

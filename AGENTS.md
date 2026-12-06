@@ -50,8 +50,7 @@ Never import `apps/*` from `packages/*`.
 - `src/composites/` — 13 zero-business pure UI composites (`@inkade/ui/composites`, including `BoardLane`/`BoardTrack` and `EditorPopoverSurface`). Forbidden
   imports: `@inkade/core`, `@inkade/sdk`, `@tanstack/react-router`; all user-facing copy must go
   through `@inkade/i18n`.
-- `src/vendor/skins/` — vendored pure-CSS skins (`modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`); `refined` ships with
-  the npm package (`inkade` is built-in). `data-skin` is applied only to the app content subtree by
+- `src/vendor/skins/` — vendored pure-CSS skins (`minimal`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`); the default `inkade` skin lives in `src/control-ui/inkade-skin.css` (adapted from `@ctrl-ui/react` MIT refined geometry). `data-skin` is applied only to the app content subtree by
   `<InkadeSkinBoundary>`, never to `<html>`, and the skin object never carries `colorScheme` or
   `motion`.
 - `src/icons/` — switchable semantic icon engine (`@inkade/ui/icons` for 242 semantic proxy icons + static default `solar-linear` pack; `@inkade/ui/icons/packs` for `IconPackProvider` + lazy-loaded `solar-duotone`, `lucide`, `phosphor`, and `pixel` packs; `SKIN_DEFAULT_ICON_PACKS` links `"auto"` mode to all 10 Control UI skins with live hover preview and manual override). `BrandIcons` (9 AI host marks), `SpaceIcon` (`kubai-icons-react`), and `apps/mobile` (`@solar-icons/react-native`) stay decoupled.

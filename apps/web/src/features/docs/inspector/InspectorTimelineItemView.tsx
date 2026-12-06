@@ -51,10 +51,10 @@ export function InspectorTimelineItemView({
         </TimelineIndicator>
         <TimelineSeparator />
         <TimelineContent className="min-w-0 flex-1">
-          <div className="flex flex-col">
+          <div className="flex min-w-0 flex-col">
             <button
               className={cn(
-                "flex w-full cursor-pointer flex-col gap-1 rounded-lg border px-2.5 py-2 text-left transition-colors",
+                "flex w-full min-w-0 cursor-pointer flex-col gap-1 overflow-hidden rounded-lg border px-2.5 py-2 text-left transition-colors",
                 isSelected ? "border-ring/60 bg-accent" : "border-border/70 bg-card hover:bg-accent/50",
               )}
               data-revision-version={rev.version}
@@ -108,13 +108,13 @@ export function InspectorTimelineItemView({
         </TimelineIndicator>
         <TimelineSeparator />
         <TimelineContent className="min-w-0 flex-1">
-          <div className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
-            <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
+            <div className="flex min-w-0 items-center justify-between gap-1.5">
               <Badge size="sm" variant="secondary">{t("inspector.activityKindThread")}</Badge>
-              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{formatInspectorTimestamp(entry.at, false)}</span>
+              <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{formatInspectorTimestamp(entry.at, false)}</span>
             </div>
-            <p className="truncate text-xs font-medium text-foreground">{t("inspector.activityThread", { title: b.title })}</p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="line-clamp-2 break-words text-xs font-medium text-foreground">{t("inspector.activityThread", { title: b.title })}</p>
+            <p className="truncate text-[11px] text-muted-foreground">
               {[b.adeKind, getAdeStatusLabel(b.status, t, "full")].filter(Boolean).join(" · ")}
             </p>
           </div>
@@ -131,13 +131,13 @@ export function InspectorTimelineItemView({
       </TimelineIndicator>
       <TimelineSeparator />
       <TimelineContent className="min-w-0 flex-1">
-        <div className="flex flex-col gap-0.5 rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
-          <div className="flex items-center justify-between gap-1.5">
-            <div className="flex items-center gap-1">
+        <div className="flex min-w-0 flex-col gap-0.5 overflow-hidden rounded-md border border-border/50 bg-background/60 px-2.5 py-1.5">
+          <div className="flex min-w-0 items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1">
               <Badge size="sm" variant="secondary">{t("inspector.activityKindAudit")}</Badge>
-              {audit.batchId && <span className="font-mono text-[10px] text-muted-foreground">{audit.batchId.slice(0, 10)}</span>}
+              {audit.batchId && <span className="truncate font-mono text-[10px] text-muted-foreground">{audit.batchId.slice(0, 10)}</span>}
             </div>
-            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{formatInspectorTimestamp(audit.createdAt, false)}</span>
+            <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{formatInspectorTimestamp(audit.createdAt, false)}</span>
           </div>
           <p className="break-words text-xs text-foreground"><InkadeInlineMarkdown text={audit.summary || audit.action} /></p>
           <p className="break-words text-[11px] text-muted-foreground">{[audit.principalKind, audit.decision, audit.resource].filter(Boolean).join(" · ")}</p>
