@@ -107,6 +107,7 @@ export function applyInkadeEventToQueryCache(
       return;
 
     case "embed.shell_event":
+    case "sync.poke":
       return;
 
     default: {

@@ -16,6 +16,7 @@ import { contextPacks } from "../../schema/sqlite.ts";
 import type { ContextPackRepo } from "../ports/context-pack.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapContextPackRow } from "./mappers/index.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteContextPackRepo implements ContextPackRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -95,6 +96,9 @@ export class SqliteContextPackRepo implements ContextPackRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(contextPacks).values(row).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "context_pack", entityId: row.id, op: "put", occurredAt: ts },
+      ]);
       return mapContextPackRow(row);
     });
   }
@@ -156,6 +160,9 @@ export class SqliteContextPackRepo implements ContextPackRepo {
       if (!updated) {
         throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
       }
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "context_pack", entityId: updated.id, op: "put", occurredAt: ts },
+      ]);
       return mapContextPackRow(updated);
     });
   }
@@ -171,6 +178,9 @@ export class SqliteContextPackRepo implements ContextPackRepo {
         throw new InkadeError("NOT_FOUND", `Context pack "${packId}" not found`);
       }
       this.ctx.db.delete(contextPacks).where(eq(contextPacks.id, existing.id)).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "context_pack", entityId: existing.id, op: "del" },
+      ]);
     });
   }
 }

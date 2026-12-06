@@ -1,5 +1,7 @@
 export type InkadeErrorCode =
   | "UNAUTHORIZED"
+  | "SESSION_EXPIRED"
+  | "TOKEN_REVOKED"
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "VALIDATION_ERROR"
@@ -13,6 +15,8 @@ export type InkadeErrorCode =
 
 export const ERROR_HTTP_STATUS: Readonly<Record<InkadeErrorCode, number>> = {
   UNAUTHORIZED: 401,
+  SESSION_EXPIRED: 401,
+  TOKEN_REVOKED: 401,
   FORBIDDEN: 403,
   NOT_FOUND: 404,
   VALIDATION_ERROR: 400,

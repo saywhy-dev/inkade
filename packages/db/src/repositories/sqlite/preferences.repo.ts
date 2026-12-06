@@ -12,6 +12,7 @@ import {
 import { userPreferences } from "../../schema/sqlite.ts";
 import type { PreferencesRepo } from "../ports/preferences.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 function decodeUserPreferencesJson(raw: string): UserPreferences {
   const parsed = parseJsonWithSchema(raw, jsonRecordSchema, null);
@@ -69,6 +70,14 @@ export class SqlitePreferencesRepo implements PreferencesRepo {
           set: { prefsJson, updatedAt: ts },
         })
         .run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "user_preferences",
+          entityId: principalKey,
+          op: "put",
+          occurredAt: ts,
+        },
+      ]);
       return { preferences: next, updatedAt: ts };
     });
   }

@@ -20,6 +20,7 @@ import type {
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapThreadBindingRow } from "./mappers/index.ts";
 import { escapeSqlLike } from "./scope-pushdown.ts";
+import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 function resolveNextRunningSince(
   nextStatus: AdeThreadStatus,
@@ -209,6 +210,21 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
         if (!refreshed) {
           throw new InkadeError("INTERNAL_ERROR", "Failed to read updated thread binding");
         }
+        const docMeta = lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, refreshed.documentId);
+        if (docMeta && docMeta.trashedAt === null) {
+          recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+            {
+              entityType: "thread_binding",
+              entityId: refreshed.id,
+              op: "put",
+              documentId: refreshed.documentId,
+              spaceId: docMeta.spaceId,
+              kind: docMeta.kind,
+              visibility: docMeta.visibility,
+              occurredAt: ts,
+            },
+          ]);
+        }
         return mapThreadBindingRow(refreshed);
       }
 
@@ -237,6 +253,21 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
         steeringQueueJson: input.steeringQueue ? JSON.stringify(input.steeringQueue) : null,
       };
       this.ctx.db.insert(adeThreadBindings).values(row).run();
+      const docMeta = lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, row.documentId);
+      if (docMeta && docMeta.trashedAt === null) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "thread_binding",
+            entityId: row.id,
+            op: "put",
+            documentId: row.documentId,
+            spaceId: docMeta.spaceId,
+            kind: docMeta.kind,
+            visibility: docMeta.visibility,
+            occurredAt: ts,
+          },
+        ]);
+      }
       return mapThreadBindingRow(row);
     });
   }
@@ -308,6 +339,21 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
         .get();
       if (!updated) {
         throw new InkadeError("INTERNAL_ERROR", "Failed to read updated thread binding");
+      }
+      const docMeta = lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, updated.documentId);
+      if (docMeta && docMeta.trashedAt === null) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "thread_binding",
+            entityId: updated.id,
+            op: "put",
+            documentId: updated.documentId,
+            spaceId: docMeta.spaceId,
+            kind: docMeta.kind,
+            visibility: docMeta.visibility,
+            occurredAt: ts,
+          },
+        ]);
       }
       return mapThreadBindingRow(updated);
     });
@@ -407,6 +453,21 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
       if (!updated) {
         throw new InkadeError("INTERNAL_ERROR", "Failed to read claimed thread binding");
       }
+      const docMeta = lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, updated.documentId);
+      if (docMeta && docMeta.trashedAt === null) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "thread_binding",
+            entityId: updated.id,
+            op: "put",
+            documentId: updated.documentId,
+            spaceId: docMeta.spaceId,
+            kind: docMeta.kind,
+            visibility: docMeta.visibility,
+            occurredAt: ts,
+          },
+        ]);
+      }
       return mapThreadBindingRow(updated);
     });
   }
@@ -414,7 +475,7 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
   deleteThreadBinding(workspaceId: string, bindingId: string): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
-        .select({ id: adeThreadBindings.id })
+        .select({ id: adeThreadBindings.id, documentId: adeThreadBindings.documentId })
         .from(adeThreadBindings)
         .where(
           and(
@@ -426,7 +487,17 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
       if (!existing) {
         throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
       }
+      const docMeta = lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, existing.documentId);
       this.ctx.db.delete(adeThreadBindings).where(eq(adeThreadBindings.id, bindingId)).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "thread_binding",
+          entityId: bindingId,
+          op: "del",
+          documentId: existing.documentId,
+          spaceId: docMeta?.spaceId ?? null,
+        },
+      ]);
     });
   }
 }

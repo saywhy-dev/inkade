@@ -249,6 +249,7 @@ export const DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY = {
   noteMarkdown: "concise",
   bindingId: "concise",
   status: "concise",
+  anchorStatus: "concise",
   resolvedAt: "concise",
   resolvedByType: "detailed",
   commentCount: "concise",

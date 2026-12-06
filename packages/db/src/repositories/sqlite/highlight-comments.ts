@@ -15,6 +15,7 @@ import { documentHighlights, highlightComments } from "../../schema/sqlite.ts";
 import type { CreateHighlightCommentRecordInput } from "../ports/revision-link.port.ts";
 import { nowIso, type SqliteRepoContext } from "./helpers.ts";
 import { mapHighlightCommentRow, mapHighlightRow } from "./mappers/index.ts";
+import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 export function countCommentsForHighlightSync(
   ctx: SqliteRepoContext,
@@ -93,6 +94,21 @@ export function createHighlightCommentSync(
     createdAt,
   };
   ctx.db.insert(highlightComments).values(row).run();
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, input.documentId);
+  if (docMeta && docMeta.trashedAt === null) {
+    recordSyncChangeSync(ctx.sqlite, workspaceId, [
+      {
+        entityType: "highlight_comment",
+        entityId: id,
+        op: "put",
+        documentId: input.documentId,
+        spaceId: docMeta.spaceId,
+        kind: docMeta.kind,
+        visibility: docMeta.visibility,
+        occurredAt: createdAt,
+      },
+    ]);
+  }
   return mapHighlightCommentRow(row);
 }
 
@@ -115,7 +131,7 @@ export function markHighlightCommentsSentToAgentSync(
     )
     .run();
 
-  return ctx.db
+  const rows = ctx.db
     .select()
     .from(highlightComments)
     .where(
@@ -125,8 +141,25 @@ export function markHighlightCommentsSentToAgentSync(
       ),
     )
     .orderBy(asc(highlightComments.createdAt), asc(highlightComments.id))
-    .all()
-    .map(mapHighlightCommentRow);
+    .all();
+  for (const r of rows) {
+    const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, r.documentId);
+    if (docMeta && docMeta.trashedAt === null) {
+      recordSyncChangeSync(ctx.sqlite, workspaceId, [
+        {
+          entityType: "highlight_comment",
+          entityId: r.id,
+          op: "put",
+          documentId: r.documentId,
+          spaceId: docMeta.spaceId,
+          kind: docMeta.kind,
+          visibility: docMeta.visibility,
+          occurredAt: sentAt,
+        },
+      ]);
+    }
+  }
+  return rows.map(mapHighlightCommentRow);
 }
 
 export function updateHighlightStatusSync(
@@ -171,5 +204,51 @@ export function updateHighlightStatusSync(
   if (!updated) {
     throw new InkadeError("INTERNAL_ERROR", "Failed to read updated highlight");
   }
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, updated.documentId);
+  if (docMeta && docMeta.trashedAt === null) {
+    recordSyncChangeSync(ctx.sqlite, workspaceId, [
+      {
+        entityType: "document_highlight",
+        entityId: updated.id,
+        op: "put",
+        documentId: updated.documentId,
+        spaceId: docMeta.spaceId,
+        kind: docMeta.kind,
+        visibility: docMeta.visibility,
+        occurredAt: ts,
+      },
+    ]);
+  }
   return mapHighlightRow(updated, countCommentsForHighlightSync(ctx, workspaceId, updated.id));
+}
+
+export function deleteHighlightCommentSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  commentId: HighlightCommentId | string,
+): void {
+  const existing = ctx.db
+    .select({ id: highlightComments.id, documentId: highlightComments.documentId })
+    .from(highlightComments)
+    .where(
+      and(
+        eq(highlightComments.workspaceId, workspaceId),
+        eq(highlightComments.id, commentId),
+      ),
+    )
+    .get();
+  if (!existing) {
+    throw new InkadeError("NOT_FOUND", `Highlight comment "${commentId}" not found`);
+  }
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, existing.documentId);
+  ctx.db.delete(highlightComments).where(eq(highlightComments.id, commentId)).run();
+  recordSyncChangeSync(ctx.sqlite, workspaceId, [
+    {
+      entityType: "highlight_comment",
+      entityId: commentId,
+      op: "del",
+      documentId: existing.documentId,
+      spaceId: docMeta?.spaceId ?? null,
+    },
+  ]);
 }

@@ -22,6 +22,7 @@ import { loadTagsForDocumentsSync, nowIso, type SqliteRepoContext } from "./help
 import { countCommentsForHighlightSync } from "./highlight-comments.ts";
 import { mapHighlightRow } from "./mappers/index.ts";
 import { buildDrizzleDocumentScopeConditions, toSqlLikePattern } from "./scope-pushdown.ts";
+import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 export function listDocumentHighlightsSync(
   ctx: SqliteRepoContext,
@@ -206,12 +207,28 @@ export function createDocumentHighlightSync(
     noteMarkdown: input.noteMarkdown ?? "",
     bindingId: input.bindingId ?? null,
     status: "open",
+    anchorStatus: "anchored",
     resolvedAt: null,
     resolvedByType: null,
     createdAt: ts,
     updatedAt: ts,
   };
   ctx.db.insert(documentHighlights).values(row).run();
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, documentId);
+  if (docMeta && docMeta.trashedAt === null) {
+    recordSyncChangeSync(ctx.sqlite, workspaceId, [
+      {
+        entityType: "document_highlight",
+        entityId: id,
+        op: "put",
+        documentId,
+        spaceId: docMeta.spaceId,
+        kind: docMeta.kind,
+        visibility: docMeta.visibility,
+        occurredAt: ts,
+      },
+    ]);
+  }
   return mapHighlightRow(row, 0);
 }
 
@@ -242,6 +259,7 @@ export function updateDocumentHighlightSync(
       noteMarkdown: input.noteMarkdown ?? current.noteMarkdown,
       bindingId: input.bindingId !== undefined ? input.bindingId : current.bindingId,
       status: input.status ?? current.status,
+      anchorStatus: input.anchorStatus ?? current.anchorStatus,
       resolvedAt: input.resolvedAt !== undefined ? input.resolvedAt : current.resolvedAt,
       resolvedByType:
         input.resolvedByType !== undefined ? input.resolvedByType : current.resolvedByType,
@@ -258,6 +276,21 @@ export function updateDocumentHighlightSync(
   if (!updated) {
     throw new InkadeError("INTERNAL_ERROR", "Failed to read updated highlight");
   }
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, updated.documentId);
+  if (docMeta && docMeta.trashedAt === null) {
+    recordSyncChangeSync(ctx.sqlite, workspaceId, [
+      {
+        entityType: "document_highlight",
+        entityId: updated.id,
+        op: "put",
+        documentId: updated.documentId,
+        spaceId: docMeta.spaceId,
+        kind: docMeta.kind,
+        visibility: docMeta.visibility,
+        occurredAt: ts,
+      },
+    ]);
+  }
   return mapHighlightRow(updated, countCommentsForHighlightSync(ctx, workspaceId, updated.id));
 }
 
@@ -267,7 +300,7 @@ export function deleteDocumentHighlightSync(
   highlightId: HighlightId | string,
 ): void {
   const current = ctx.db
-    .select({ id: documentHighlights.id })
+    .select({ id: documentHighlights.id, documentId: documentHighlights.documentId })
     .from(documentHighlights)
     .where(
       and(
@@ -279,5 +312,33 @@ export function deleteDocumentHighlightSync(
   if (!current) {
     throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
   }
+  const childComments = ctx.db
+    .select({ id: highlightComments.id })
+    .from(highlightComments)
+    .where(
+      and(
+        eq(highlightComments.workspaceId, workspaceId),
+        eq(highlightComments.highlightId, highlightId),
+      ),
+    )
+    .all();
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, current.documentId);
   ctx.db.delete(documentHighlights).where(eq(documentHighlights.id, highlightId)).run();
+  const delEntries = [
+    ...childComments.map((c) => ({
+      entityType: "highlight_comment" as const,
+      entityId: c.id,
+      op: "del" as const,
+      documentId: current.documentId,
+      spaceId: docMeta?.spaceId ?? null,
+    })),
+    {
+      entityType: "document_highlight" as const,
+      entityId: highlightId,
+      op: "del" as const,
+      documentId: current.documentId,
+      spaceId: docMeta?.spaceId ?? null,
+    },
+  ];
+  recordSyncChangeSync(ctx.sqlite, workspaceId, delEntries);
 }

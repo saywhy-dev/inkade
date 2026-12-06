@@ -23,3 +23,4 @@ export * from "./docx.ts";
 export * from "./trust.ts";
 export * from "./maintenance.ts";
 export * from "./route-queries.ts";
+export * from "./sync.ts";

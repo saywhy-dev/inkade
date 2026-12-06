@@ -403,7 +403,12 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     if (upgradeResponse) {
       return upgradeResponse;
     }
-    if (parseSyncRouteDocumentId(new URL(req.url).pathname) && server) {
+    if (
+      req.method.toUpperCase() === "GET" &&
+      req.headers.get("upgrade")?.trim().toLowerCase() === "websocket" &&
+      parseSyncRouteDocumentId(new URL(req.url).pathname) &&
+      server
+    ) {
       // Upgraded successfully by Bun; return undefined so Bun completes the 101 handshake.
       return undefined;
     }

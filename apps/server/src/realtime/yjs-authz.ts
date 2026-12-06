@@ -226,6 +226,8 @@ export class YjsAuthzService {
   }
 
   async handleHttpUpgrade(req: Request, server?: BunWebSocketUpgradeServer): Promise<Response | undefined> {
+    if (req.method.toUpperCase() !== "GET") return undefined;
+    if (req.headers.get("upgrade")?.trim().toLowerCase() !== "websocket") return undefined;
     const url = new URL(req.url);
     const documentId = parseSyncRouteDocumentId(url.pathname);
     if (!documentId) return undefined;

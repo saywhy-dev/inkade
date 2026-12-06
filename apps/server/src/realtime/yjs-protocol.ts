@@ -13,6 +13,8 @@ import * as Y from "yjs";
 import { z } from "zod";
 import {
   asDocumentId,
+  ID_PREFIXES,
+  isPrefixedId,
   safeDecodeUriComponent,
   type ApiTokenId,
   type DocumentId,
@@ -163,7 +165,7 @@ export function parseSyncRouteDocumentId(pathname: string): DocumentId | null {
   const match = SYNC_ROUTE_REGEX.exec(pathname);
   if (!match?.[1]) return null;
   const decoded = safeDecodeUriComponent(match[1]).trim();
-  return decoded ? asDocumentId(decoded) : null;
+  return decoded && isPrefixedId(ID_PREFIXES.document, decoded) ? asDocumentId(decoded) : null;
 }
 
 export function sendInitialYjsSyncFrames(

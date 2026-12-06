@@ -36,6 +36,13 @@
       "when": 1796377500000,
       "tag": "0004_universal_primitives",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796377600000,
+      "tag": "0005_sync_engine",
+      "breakpoints": true
     }
   ]
 }

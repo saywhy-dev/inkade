@@ -20,6 +20,7 @@ import { SqliteSearchFtsRepo } from "./search-fts.repo.ts";
 import { SqliteShareRepo } from "./share.repo.ts";
 import { SqliteSpaceRepo } from "./space.repo.ts";
 import { SqliteStorageStatsRepo } from "./storage-stats.repo.ts";
+import { SqliteSyncRepo } from "./sync.repo.ts";
 import { SqliteThreadBindingRepo } from "./thread-binding.repo.ts";
 import { SqliteTokenRuleRepo } from "./token-rule.repo.ts";
 import { SqliteTransactionRunner } from "./transaction.ts";
@@ -53,6 +54,7 @@ export function createSqliteRepositories(
     tokenRule: new SqliteTokenRuleRepo(ctx),
     audit: new SqliteAuditRepo(ctx),
     storageStats: new SqliteStorageStatsRepo(ctx),
+    sync: new SqliteSyncRepo(ctx),
     attachment: new SqliteAttachmentRepo(ctx),
     searchFts: new SqliteSearchFtsRepo(ctx),
     ragIndex: new SqliteRagIndexRepo(ctx),
@@ -84,6 +86,7 @@ export * from "./search-fts.repo.ts";
 export * from "./share.repo.ts";
 export * from "./space.repo.ts";
 export * from "./storage-stats.repo.ts";
+export * from "./sync.repo.ts";
 export * from "./thread-binding.repo.ts";
 export * from "./token-rule.repo.ts";
 export * from "./wake.repo.ts";

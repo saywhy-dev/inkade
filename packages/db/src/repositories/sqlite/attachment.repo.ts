@@ -41,6 +41,7 @@ import {
 } from "./document-assets.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapAttachmentRow } from "./mappers/index.ts";
+import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteAttachmentRepo implements AttachmentRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -66,6 +67,23 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
         createdAt: ts,
       };
       this.ctx.db.insert(attachments).values(row).run();
+      const docMeta = row.documentId
+        ? lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, row.documentId)
+        : null;
+      if (!row.documentId || (docMeta && docMeta.trashedAt === null)) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "attachment_meta",
+            entityId: row.id,
+            op: "put",
+            documentId: row.documentId,
+            spaceId: docMeta?.spaceId ?? null,
+            kind: docMeta?.kind ?? null,
+            visibility: docMeta?.visibility ?? null,
+            occurredAt: ts,
+          },
+        ]);
+      }
       return mapAttachmentRow(row);
     });
   }
@@ -102,6 +120,22 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
         .set({ extractedText, extractionStatus })
         .where(eq(attachments.id, attachmentId))
         .run();
+      const docMeta = existing.documentId
+        ? lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, existing.documentId)
+        : null;
+      if (!existing.documentId || (docMeta && docMeta.trashedAt === null)) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "attachment_meta",
+            entityId: attachmentId,
+            op: "put",
+            documentId: existing.documentId,
+            spaceId: docMeta?.spaceId ?? null,
+            kind: docMeta?.kind ?? null,
+            visibility: docMeta?.visibility ?? null,
+          },
+        ]);
+      }
       return mapAttachmentRow({
         ...existing,
         extractedText,
@@ -142,14 +176,64 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
   deleteAttachment(workspaceId: string, attachmentId: string): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
       const existing = this.ctx.db
-        .select({ id: attachments.id })
+        .select({ id: attachments.id, documentId: attachments.documentId })
         .from(attachments)
         .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)))
         .get();
       if (!existing) {
         throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
       }
+      const docMeta = existing.documentId
+        ? lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, existing.documentId)
+        : null;
       this.ctx.db.delete(attachments).where(eq(attachments.id, attachmentId)).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "attachment_meta",
+          entityId: attachmentId,
+          op: "del",
+          documentId: existing.documentId,
+          spaceId: docMeta?.spaceId ?? null,
+        },
+      ]);
+    });
+  }
+
+  bindDocumentId(
+    workspaceId: string,
+    attachmentId: string,
+    documentId: DocumentId,
+  ): Promise<AttachmentRecord | null> {
+    return this.ctx.tx.runAtomic(() => {
+      const existing = this.ctx.db
+        .select()
+        .from(attachments)
+        .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)))
+        .get();
+      if (!existing) return null;
+      if (existing.documentId === documentId) {
+        return mapAttachmentRow(existing);
+      }
+      this.ctx.db
+        .update(attachments)
+        .set({ documentId })
+        .where(and(eq(attachments.workspaceId, workspaceId), eq(attachments.id, attachmentId)))
+        .run();
+      const docMeta = lookupDocumentMetaForSync(this.ctx.sqlite, workspaceId, documentId);
+      if (docMeta && docMeta.trashedAt === null) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "attachment_meta",
+            entityId: attachmentId,
+            op: "put",
+            documentId,
+            spaceId: docMeta.spaceId,
+            kind: docMeta.kind,
+            visibility: docMeta.visibility,
+          },
+        ]);
+      }
+      return mapAttachmentRow({ ...existing, documentId });
     });
   }
 

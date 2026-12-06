@@ -1,0 +1,14 @@
+version: 1
+feature: offline-sync-engine
+base_commit: 93ab09420c79cc2528321037c18005159f476515
+integration_branch: feat/offline-sync-engine
+gates:
+  G1_constitution: passed
+  G2_design_lock: passed
+  G3_arch_guardrails: passed
+  G4_slice_delivery:
+    status: in_progress
+    completed_slices:
+      - m1-foundation-core-db-yjs-tighten
+  G5_verify_compound:
+    status: pending

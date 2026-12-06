@@ -15,6 +15,7 @@ import type {
 } from "../ports/attachment.port.ts";
 import { nowIso, type SqliteRepoContext } from "./helpers.ts";
 import { mapDocumentArtifactRow, mapDocumentArtifactSummaryRow } from "./mappers/index.ts";
+import { lookupDocumentMetaForSync, recordSyncChangeSync } from "./sync-tracker.ts";
 
 export function createDocumentArtifactSync(
   ctx: SqliteRepoContext,
@@ -40,6 +41,21 @@ export function createDocumentArtifactSync(
     deletedAt: null,
   };
   ctx.db.insert(documentArtifacts).values(row).run();
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, input.documentId);
+  if (docMeta && docMeta.trashedAt === null) {
+    recordSyncChangeSync(ctx.sqlite, workspaceId, [
+      {
+        entityType: "document_artifact",
+        entityId: row.id,
+        op: "put",
+        documentId: input.documentId,
+        spaceId: docMeta.spaceId,
+        kind: docMeta.kind,
+        visibility: docMeta.visibility,
+        occurredAt: ts,
+      },
+    ]);
+  }
   return mapDocumentArtifactRow(row);
 }
 
@@ -150,6 +166,21 @@ export function updateDocumentArtifactSync(
     })
     .where(eq(documentArtifacts.id, existing.id))
     .run();
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, existing.documentId);
+  if (docMeta && docMeta.trashedAt === null) {
+    recordSyncChangeSync(ctx.sqlite, workspaceId, [
+      {
+        entityType: "document_artifact",
+        entityId: existing.id,
+        op: "put",
+        documentId: existing.documentId,
+        spaceId: docMeta.spaceId,
+        kind: docMeta.kind,
+        visibility: docMeta.visibility,
+        occurredAt: ts,
+      },
+    ]);
+  }
   return mapDocumentArtifactRow(next);
 }
 
@@ -183,5 +214,16 @@ export function softDeleteDocumentArtifactSync(
     .set({ deletedAt: ts, updatedAt: ts })
     .where(eq(documentArtifacts.id, existing.id))
     .run();
+  const docMeta = lookupDocumentMetaForSync(ctx.sqlite, workspaceId, existing.documentId);
+  recordSyncChangeSync(ctx.sqlite, workspaceId, [
+    {
+      entityType: "document_artifact",
+      entityId: existing.id,
+      op: "del",
+      documentId: existing.documentId,
+      spaceId: docMeta?.spaceId ?? null,
+      occurredAt: ts,
+    },
+  ]);
   return mapDocumentArtifactRow(next);
 }

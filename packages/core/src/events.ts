@@ -143,6 +143,12 @@ export interface InkadeEventPayloadMap {
     readonly createdCount: number;
     readonly updatedCount: number;
   };
+  readonly "sync.poke": {
+    readonly syncSeq: number;
+    readonly syncEpoch: string;
+    readonly reason?: string | undefined;
+    readonly entityTypes?: readonly string[] | undefined;
+  };
 }
 
 export type InkadeEventType = keyof InkadeEventPayloadMap;

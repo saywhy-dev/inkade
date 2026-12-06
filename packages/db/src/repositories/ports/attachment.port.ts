@@ -89,6 +89,11 @@ export interface AttachmentRepo {
     documentId: string,
   ): Promise<readonly AttachmentRecord[]>;
   deleteAttachment(workspaceId: string, attachmentId: string): Promise<void>;
+  bindDocumentId(
+    workspaceId: string,
+    attachmentId: string,
+    documentId: DocumentId,
+  ): Promise<AttachmentRecord | null>;
   updateAttachmentExtraction(
     workspaceId: string,
     attachmentId: string,

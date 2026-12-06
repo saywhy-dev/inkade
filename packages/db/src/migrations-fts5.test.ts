@@ -17,7 +17,13 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      expect(migrations1).toHaveLength(5);
+      expect(migrations1).toHaveLength(6);
+
+      const highlightColumns = bundle1.sqlite
+        .query<{ name: string }, []>("PRAGMA table_info(document_highlights)")
+        .all()
+        .map((c) => c.name);
+      expect(highlightColumns).toContain("anchor_status");
 
       const attachmentColumns = bundle1.sqlite
         .query<{ name: string }, []>("PRAGMA table_info(attachments)")
@@ -58,6 +64,11 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
         "highlight_comments",
         "audit_logs",
         "mutation_batches",
+        "sync_workspace_state",
+        "sync_changelog",
+        "sync_applied_mutations",
+        "sync_client_id_aliases",
+        "sync_entity_checksums",
         "document_templates",
         "share_links",
         "saved_views",
