@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { asId, type BrandedId, ID_PREFIXES, type IdPrefix } from "@inkade/core";
+import { asId, type BrandedId, ID_PREFIXES, type IdPrefix, isPrefixedId } from "@inkade/core";
 import {
   dailyKanbanGroupBySchema,
   dailyViewModeSchema,
@@ -35,8 +35,10 @@ function optionalEnumParam<T extends string>(schema: z.ZodType<T>) {
 
 function optionalBrandedIdParam<P extends IdPrefix>(prefix: P) {
   return z.unknown().transform((val): BrandedId<P> | undefined => {
-    if (typeof val !== "string" || val.trim().length === 0) return undefined;
-    return asId(prefix, val);
+    if (typeof val !== "string") return undefined;
+    const trimmed = val.trim();
+    if (!trimmed || !isPrefixedId(prefix, trimmed)) return undefined;
+    return asId(prefix, trimmed);
   });
 }
 

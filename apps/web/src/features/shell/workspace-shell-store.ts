@@ -74,35 +74,35 @@ const EMPTY_BLOCKER: UnsavedBlockerRegistration = {
   confirmMessage: "",
 };
 
-let activeUnsavedBlocker: UnsavedBlockerRegistration = EMPTY_BLOCKER;
-
 export function setUnsavedNavigationBlocker(next: UnsavedBlockerRegistration): void {
-  activeUnsavedBlocker = next;
+  useWorkspaceShellStore.getState().setActiveUnsavedBlocker(next);
 }
 
 export function clearUnsavedNavigationBlocker(): void {
-  activeUnsavedBlocker = EMPTY_BLOCKER;
+  useWorkspaceShellStore.getState().clearActiveUnsavedBlocker();
 }
 
 export function getUnsavedNavigationBlocker(): UnsavedBlockerRegistration {
-  return activeUnsavedBlocker;
+  return useWorkspaceShellStore.getState().activeUnsavedBlocker;
 }
 
-let pendingDraftMaterializePath: string | null = null;
-
 export function allowNextDraftMaterializationNavigation(docId: DocumentId): void {
-  pendingDraftMaterializePath = `/docs/${docId}`;
+  useWorkspaceShellStore.getState().setPendingDraftMaterializePath(`/docs/${docId}`);
 }
 
 export function consumeDraftMaterializationBypass(nextPathname: string): boolean {
-  if (pendingDraftMaterializePath && nextPathname === pendingDraftMaterializePath) {
-    pendingDraftMaterializePath = null;
-    return true;
-  }
-  return false;
+  return useWorkspaceShellStore.getState().consumePendingDraftMaterializePath(nextPathname);
 }
 
 export interface WorkspaceShellState {
+  readonly activeUnsavedBlocker: UnsavedBlockerRegistration;
+  readonly pendingDraftMaterializePath: string | null;
+  readonly setActiveUnsavedBlocker: (next: UnsavedBlockerRegistration) => void;
+  readonly clearActiveUnsavedBlocker: () => void;
+  readonly setPendingDraftMaterializePath: (path: string | null) => void;
+  readonly consumePendingDraftMaterializePath: (nextPathname: string) => boolean;
+  readonly resetTransientNavigationState: () => void;
+
   readonly activeRightRail: WorkspaceRightRailKind | null;
   readonly inspectorTab: InspectorPrimaryTab;
   readonly inspectorFocusSubTarget: InspectorFocusSubTarget | null;
@@ -181,7 +181,26 @@ export interface WorkspaceShellState {
   readonly setReportedPlace: (payload: InkadePlaceChangedPayload | null) => void;
 }
 
-export const useWorkspaceShellStore = create<WorkspaceShellState>()((set) => ({
+export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) => ({
+  activeUnsavedBlocker: EMPTY_BLOCKER,
+  pendingDraftMaterializePath: null,
+  setActiveUnsavedBlocker: (next) => set({ activeUnsavedBlocker: next }),
+  clearActiveUnsavedBlocker: () => set({ activeUnsavedBlocker: EMPTY_BLOCKER }),
+  setPendingDraftMaterializePath: (path) => set({ pendingDraftMaterializePath: path }),
+  consumePendingDraftMaterializePath: (nextPathname) => {
+    const current = get().pendingDraftMaterializePath;
+    if (current && nextPathname === current) {
+      set({ pendingDraftMaterializePath: null });
+      return true;
+    }
+    return false;
+  },
+  resetTransientNavigationState: () =>
+    set({
+      activeUnsavedBlocker: EMPTY_BLOCKER,
+      pendingDraftMaterializePath: null,
+    }),
+
   activeRightRail: null,
   inspectorTab: "properties",
   inspectorFocusSubTarget: null,

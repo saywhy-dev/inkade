@@ -194,6 +194,26 @@ const ROW_DENSITY_CLASS: Readonly<Record<MasterListRowDensity, string>> = {
   comfortable: "gap-1.5 py-2.5",
 };
 
+const ROW_TONE_CLASS: Readonly<Record<MasterListRowTone, string>> = {
+  bulk: "bg-primary/[0.06] ring-1 ring-inset ring-primary/45",
+  split: "bg-info/10 ring-1 ring-inset ring-info/35",
+  unread: "bg-brand-subtle/25 hover:bg-brand-subtle/40",
+  default: "",
+};
+
+function resolveMasterListRowSurfaceClass(
+  tone: MasterListRowTone,
+  selected: boolean,
+  glideManaged: boolean,
+): string {
+  if (tone === "bulk") return ROW_TONE_CLASS.bulk;
+  if (selected) return "bg-surface-active";
+  if (tone !== "default") return ROW_TONE_CLASS[tone];
+  return glideManaged
+    ? "bg-transparent hover:bg-muted/45 in-data-[glide-visible=true]:hover:bg-transparent"
+    : "bg-transparent hover:bg-accent";
+}
+
 /**
  * Pure presentational rounded-card row for master-detail queues.
  * Owns surface fill states so consumers never override selection backgrounds via `cn()`.
@@ -208,18 +228,7 @@ export function MasterListRow(props: MasterListRowProps): React.ReactElement {
     children,
   } = props;
 
-  const surfaceClass =
-    tone === "bulk"
-      ? "bg-primary/[0.06] ring-1 ring-inset ring-primary/45"
-      : selected
-        ? "bg-surface-active"
-        : tone === "split"
-          ? "bg-info/10 ring-1 ring-inset ring-info/35"
-          : tone === "unread"
-            ? "bg-brand-subtle/25 hover:bg-brand-subtle/40"
-            : glideManaged
-              ? "bg-transparent hover:bg-muted/45 in-data-[glide-visible=true]:hover:bg-transparent"
-              : "bg-transparent hover:bg-accent";
+  const surfaceClass = resolveMasterListRowSurfaceClass(tone, selected, glideManaged);
 
   const rowClassName = cn(
     "group flex w-full cursor-pointer flex-col rounded-md px-[var(--inkade-pad-row-x)] text-left transition-colors duration-[var(--duration-micro)]",
