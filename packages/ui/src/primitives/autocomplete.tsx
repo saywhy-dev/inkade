@@ -2,8 +2,7 @@
 
 import { Autocomplete as AutocompletePrimitive } from "@base-ui/react/autocomplete";
 import { useSkin } from "@ctrl-ui/react/skin-provider";
-import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { ChevronsUpDownIcon, CloseIcon } from "../icons/index.ts";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS, GlideHighlight } from "./glide-highlight.tsx";

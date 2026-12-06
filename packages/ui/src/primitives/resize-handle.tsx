@@ -1,7 +1,6 @@
 "use client";
 
-import { GripHorizontalIcon } from "@solar-icons/react/linear/grip-horizontal";
-import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
+import { GripHorizontalIcon, GripVerticalIcon } from "../icons/index.ts";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useIsomorphicLayoutEffect, useLocalStorage } from "usehooks-ts";

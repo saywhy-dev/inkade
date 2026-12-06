@@ -1,7 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloseIcon } from "../icons/index.ts";
 import type React from "react";
 import { Badge } from "../control-ui/adapters/inkade-badge.tsx";
 import { Button } from "../control-ui/adapters/inkade-button.tsx";

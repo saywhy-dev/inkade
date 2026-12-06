@@ -1,15 +1,17 @@
 "use client";
 
-import { Book2Icon } from "@solar-icons/react/linear/book-2";
-import { BookIcon } from "@solar-icons/react/linear/book";
-import { BugIcon } from "@solar-icons/react/linear/bug";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
-import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
-import { MicroscopeIcon } from "@solar-icons/react/linear/microscope";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  BookIcon,
+  BookOpenIcon,
+  BugIcon,
+  CalendarIcon,
+  CheckSquareIcon,
+  Code2Icon,
+  HashtagIcon,
+  LightbulbIcon,
+  MicroscopeIcon,
+  SparklesIcon,
+} from "../icons/index.ts";
 import type React from "react";
 import { normalizeTagKey, stripTagPrefix } from "../lib/tag.ts";
 import { cn } from "../lib/utils.ts";
@@ -45,7 +47,7 @@ type IconComponentType = React.ComponentType<{
 }>;
 
 const TAG_ICON_COMPONENTS: Readonly<Record<TagConName, IconComponentType>> = {
-  BookOpen: Book2Icon,
+  BookOpen: BookOpenIcon,
   Microscope: MicroscopeIcon,
   Bug: BugIcon,
   Lightbulb: LightbulbIcon,

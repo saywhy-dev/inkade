@@ -8,7 +8,7 @@ import {
   ItemTitle,
 } from "@ctrl-ui/react/ui/item";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { AlertTriangleIcon } from "../icons/index.ts";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
 
@@ -168,7 +168,7 @@ export function DangerZone({
       )}
     >
       <div className="flex items-start gap-2.5 border-b border-destructive/20 bg-destructive/[0.04] px-4 py-3 sm:px-5">
-        <DangerTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
         <div className="min-w-0 space-y-0.5">
           <h2 className="text-sm font-semibold text-destructive-text">
             {title ?? t("settings.dangerZoneTitle")}

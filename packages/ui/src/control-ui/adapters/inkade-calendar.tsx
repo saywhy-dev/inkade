@@ -2,9 +2,7 @@
 
 import { Calendar as CuCalendar, type CalendarProps as CuCalendarProps } from "@ctrl-ui/react/ui/calendar";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CalendarIcon, ClockIcon, CloseIcon } from "../../icons/index.ts";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "../../lib/utils.ts";
@@ -349,7 +347,7 @@ export function TimePicker({
         clearable={clearable}
         dataSlot="inkade-time-picker-trigger"
         disabled={disabled}
-        icon={<ClockCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />}
+        icon={<ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />}
         onClear={() => onChange("")}
         placeholder={placeholder}
         size={size}

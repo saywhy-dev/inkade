@@ -1,8 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
+import { CheckIcon, CopyIcon } from "../icons/index.ts";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";

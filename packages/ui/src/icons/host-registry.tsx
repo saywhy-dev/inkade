@@ -1,4 +1,3 @@
-import { ServerSquareIcon } from "@solar-icons/react/linear/server-square";
 import type React from "react";
 import {
   AntigravityLogo,
@@ -11,6 +10,7 @@ import {
   OpenCodeLogo,
   PiLogo,
 } from "./BrandIcons.tsx";
+import { ServerIcon } from "./semantic-icons.ts";
 
 export type HostBadgeTone = "blue" | "emerald" | "violet" | "amber" | "rose" | "slate";
 
@@ -97,7 +97,7 @@ export const HOST_BRAND_REGISTRY: readonly HostBrandDescriptor[] = [
   {
     canonicalKey: "bb_paseo",
     aliases: ["bb_paseo", "bb", "paseo"],
-    Icon: ServerSquareIcon,
+    Icon: ServerIcon,
     supportsVariant: false,
     tone: "blue",
   },
@@ -139,7 +139,7 @@ export function HostBrandIcon({
 }: HostBrandIconProps): React.ReactElement {
   const descriptor = resolveHostBrand(kind);
   if (!descriptor) {
-    return <ServerSquareIcon className={className} />;
+    return <ServerIcon className={className} />;
   }
   const Icon = descriptor.Icon;
   return descriptor.supportsVariant ? (

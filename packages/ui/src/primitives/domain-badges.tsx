@@ -1,8 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { BookmarkIcon, FileTextIcon } from "../icons/index.ts";
 import type React from "react";
 import {
   HostBrandIcon,

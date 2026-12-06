@@ -13,7 +13,7 @@ import {
   type DrawerContentProps as CuDrawerContentProps,
   type DrawerSide as CuDrawerSide,
 } from "@ctrl-ui/react/ui/drawer";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloseIcon } from "../../icons/index.ts";
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 import { useControlUiLabels } from "../labels.ts";

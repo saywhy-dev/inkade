@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CheckIcon } from "../icons/index.ts";
 import type { KubaiIconComponent } from "kubai-icons-react";
 import ArchiveLayered from "kubai-icons-react/icons/archive";
 import BookOpenLayered from "kubai-icons-react/icons/book-open";

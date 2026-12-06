@@ -1,7 +1,7 @@
 export {
   AntigravityLogo,
-  CodexLogo,
   ClaudeCodeLogo,
+  CodexLogo,
   CopilotLogo,
   CursorLogo,
   GeminiLogo,
@@ -10,6 +10,12 @@ export {
   PiLogo,
   type BrandIconProps,
 } from "./BrandIcons.tsx";
+export { INKADE_ICON_NAMES, type InkadeIconName } from "./catalog.ts";
+export {
+  InkadeIcon,
+  useIconPack,
+  type InkadeDynamicIconProps,
+} from "./context.tsx";
 export {
   HOST_BRAND_MAP,
   HOST_BRAND_REGISTRY,
@@ -23,17 +29,22 @@ export {
   type HostBrandIconProps,
 } from "./host-registry.tsx";
 export {
-  AtSignIcon,
-  CaseSensitiveIcon,
-  CornerDownLeftIcon,
-  Heading1Icon,
-  Heading2Icon,
-  Heading3Icon,
-  ImageOffIcon,
-  ListTreeIcon,
-  SigmaIcon,
-  SlashIcon,
-  TerminalPromptIcon,
-  WebhookIcon,
-  type SolarCustomIconProps,
-} from "./SolarCustomIcons.tsx";
+  DEFAULT_INKADE_ICON_PACK_ID,
+  DEFAULT_INKADE_ICON_PACK_PREFERENCE,
+  INKADE_ICON_PACK_IDS,
+  INKADE_ICON_PACK_PREFERENCES,
+  isInkadeIconPackId,
+  isInkadeIconPackPreference,
+  resolveEffectiveIconPackId,
+  SKIN_DEFAULT_ICON_PACKS,
+} from "./icon-packs-meta.ts";
+export type {
+  InkadeIconComponent,
+  InkadeIconContextValue,
+  InkadeIconPack,
+  InkadeIconPackId,
+  InkadeIconPackPreference,
+  InkadeIconProps,
+} from "./icon-types.ts";
+export * from "./semantic-icons.ts";
+export type { SolarCustomIconProps } from "./SolarCustomIcons.tsx";
