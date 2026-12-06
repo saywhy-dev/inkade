@@ -1,5 +1,12 @@
 import type { Hono } from "hono";
-import { asAttachmentId, asDocumentId, InkadeError } from "@inkade/core";
+import {
+  asDocumentId,
+  attachmentExtractTextBodySchema,
+  attachmentIdParamSchema,
+  attachmentJsonBodySchema,
+  InkadeError,
+  listAttachmentsQuerySchema,
+} from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
@@ -8,11 +15,6 @@ import {
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
-import {
-  attachmentExtractTextBodySchema,
-  attachmentJsonBodySchema,
-  listAttachmentsQuerySchema,
-} from "./schemas.ts";
 
 const SAFE_INLINE_ATTACHMENT_MIMES = new Set([
   "image/png",
@@ -87,31 +89,32 @@ export function registerAttachmentRoutes(
     return c.json(result, 201);
   });
 
-  router.get("/attachments/:id", async (c) => {
+  router.get("/attachments/:id", zValidate("param", attachmentIdParamSchema), async (c) => {
     const attachment = await services.attachment.getAttachment(
       c.get("principal"),
-      asAttachmentId(c.req.param("id")),
+      c.req.valid("param").id,
     );
     return c.json({ attachment });
   });
 
   router.post(
     "/attachments/:id/extract-text",
+    zValidate("param", attachmentIdParamSchema),
     zValidate("json", attachmentExtractTextBodySchema),
     async (c) => {
       const attachment = await services.attachment.setAttachmentExtractedText(
         c.get("principal"),
-        asAttachmentId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json").extractedText,
       );
       return c.json({ attachment });
     },
   );
 
-  router.get("/attachments/:id/download", async (c) => {
+  router.get("/attachments/:id/download", zValidate("param", attachmentIdParamSchema), async (c) => {
     const { attachment, bytes } = await services.attachment.downloadAttachment(
       c.get("principal"),
-      asAttachmentId(c.req.param("id")),
+      c.req.valid("param").id,
     );
     const body = new Uint8Array(bytes.byteLength);
     body.set(bytes);

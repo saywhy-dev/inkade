@@ -2,6 +2,7 @@ import {
   createId,
   ID_PREFIXES,
   InkadeError,
+  normalizeClipUrl,
   type DocumentId,
   type DocumentSummary,
   type ParsedWorkspaceHealthApplyInput,
@@ -24,26 +25,9 @@ import type { DocumentService } from "./document-service.ts";
 
 const MIN_TOPIC_CLUSTER_SIZE = 5;
 const MAX_SCAN_DOCS = 500;
+const OUTGOING_LINKS_BATCH_SIZE = 16;
 const ARCHIVED_MARKER = "<!-- inkade:health-archived -->";
-
-function normalizeSourceUrl(raw: string | undefined): string | null {
-  if (!raw?.trim()) return null;
-  try {
-    const parsed = new URL(raw.trim());
-    parsed.hash = "";
-    const keepParams = new URLSearchParams();
-    for (const [k, v] of parsed.searchParams.entries()) {
-      if (!/^utm_/i.test(k) && k.toLowerCase() !== "ref") {
-        keepParams.append(k, v);
-      }
-    }
-    const query = keepParams.toString();
-    const pathname = parsed.pathname.replace(/\/+$/, "") || "/";
-    return `${parsed.protocol.toLowerCase()}//${parsed.host.toLowerCase()}${pathname}${query ? `?${query}` : ""}`;
-  } catch {
-    return raw.trim().toLowerCase().replace(/\/+$/, "");
-  }
-}
+export const HEALTH_SYSTEM_TAGS = new Set(["archived", "merged-duplicate"]);
 
 function normalizeTitle(raw: string): string {
   return raw.trim().toLowerCase().replace(/\s+/g, " ");
@@ -104,7 +88,7 @@ export class WorkspaceHealthService {
     const byUrl = new Map<string, DocumentSummary[]>();
     const byTitle = new Map<string, DocumentSummary[]>();
     for (const doc of activeDocs) {
-      const normUrl = normalizeSourceUrl(doc.sourceUrl);
+      const normUrl = doc.sourceUrl ? normalizeClipUrl(doc.sourceUrl) : null;
       if (normUrl) {
         const key = `${doc.spaceId}::url::${normUrl}`;
         const list = byUrl.get(key) ?? [];
@@ -167,15 +151,28 @@ export class WorkspaceHealthService {
     // 2. Broken outgoing wikilinks or stale unread clips
     const staleCutoffMs = Date.now() - input.staleDays * 24 * 60 * 60 * 1000;
     const staleOrBrokenBySpace = new Map<SpaceId, WorkspaceHealthFindingDoc[]>();
+    const nonOutlineDocs = activeDocs.filter((doc) => doc.kind !== "outline");
+    const brokenCountsByDocId = new Map<DocumentId, number>();
 
-    for (const doc of activeDocs) {
-      if (doc.kind === "outline") continue;
-      const reasons: string[] = [];
-      const outgoing = await this.deps.revisionLinkRepo.listOutgoingLinks(
-        principal.workspaceId,
-        doc.id,
+    for (let i = 0; i < nonOutlineDocs.length; i += OUTGOING_LINKS_BATCH_SIZE) {
+      const slice = nonOutlineDocs.slice(i, i + OUTGOING_LINKS_BATCH_SIZE);
+      const linksList = await Promise.all(
+        slice.map((doc) =>
+          this.deps.revisionLinkRepo.listOutgoingLinks(principal.workspaceId, doc.id),
+        ),
       );
-      const brokenCount = outgoing.filter((link) => link.targetDocumentId === null).length;
+      slice.forEach((doc, idx) => {
+        const outgoing = linksList[idx] ?? [];
+        brokenCountsByDocId.set(
+          doc.id,
+          outgoing.filter((link) => link.targetDocumentId === null).length,
+        );
+      });
+    }
+
+    for (const doc of nonOutlineDocs) {
+      const reasons: string[] = [];
+      const brokenCount = brokenCountsByDocId.get(doc.id) ?? 0;
       if (brokenCount > 0) {
         reasons.push(`${brokenCount} unresolved wikilink(s)`);
       }
@@ -219,7 +216,7 @@ export class WorkspaceHealthService {
 
       for (const rawTag of doc.tags) {
         const tag = rawTag.trim();
-        if (!tag || tag.toLowerCase() === "archived" || tag.toLowerCase() === "merged-duplicate") {
+        if (!tag || HEALTH_SYSTEM_TAGS.has(tag.toLowerCase())) {
           continue;
         }
         const key = `${doc.spaceId}::${tag.toLowerCase()}`;
@@ -289,176 +286,215 @@ export class WorkspaceHealthService {
       execCtx.auditSink.recorded = true;
     }
 
-    if (input.action === "create_topic_toc") {
-      const loaded = [];
-      for (const docId of input.documentIds) {
-        loaded.push(await this.deps.documentService.getDocument(principal, docId));
-      }
-
-      const tocTitle =
-        input.tocTitle?.trim() || (input.tag ? `${input.tag} TOC` : "Topic Index");
-      const lines = [
-        `# ${tocTitle}`,
-        "",
-        ...(input.tag ? [`Topic tag: #${input.tag}`, ""] : []),
-        ...loaded.map((doc) => {
-          const snippet = doc.excerpt.trim().slice(0, 120);
-          return snippet ? `- [[${doc.title}]] — ${snippet}` : `- [[${doc.title}]]`;
-        }),
-        "",
-      ];
-
-      const created = await this.deps.documentService.createDocument(
-        principal,
-        {
-          spaceId: input.spaceId,
-          kind: "article",
-          title: tocTitle,
-          contentMarkdown: lines.join("\n"),
-          tags: input.tag ? [input.tag, "toc"] : ["toc"],
-        },
-        withSuppressedAudit(batchDocCtx),
-      );
-
-      const afterRev = await this.deps.revisionLinkRepo.getRevision(created.id, created.version);
-      await this.deps.auditService.recordCapturedEvent(
-        principal,
-        {
-          transport,
-          action: "maintenance.document.create",
-          resource: `document:${created.id}`,
-          spaceId: created.spaceId,
-          documentId: created.id,
-          beforeRevisionId: null,
-          afterRevisionId: afterRev?.id ?? null,
-          summary: `Health audit created topic TOC "${created.title}" (${loaded.length} links)`,
-          reversible: true,
-          batchId,
-          executionMode: "autonomous",
-        },
-        batchDocCtx,
-      );
-
-      return {
-        batchId,
-        action: input.action,
-        affectedDocumentIds: [created.id],
-        createdDocumentId: created.id,
-        summary: `Created topic index "${created.title}" linking ${loaded.length} document(s)`,
-      };
-    }
-
-    if (input.action === "merge_duplicates") {
-      const uniqueIds = [...new Set(input.documentIds)];
-      if (uniqueIds.length < 2) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          "merge_duplicates requires at least 2 distinct documents",
-        );
-      }
-      const primaryId = input.primaryDocumentId ?? uniqueIds[0]!;
-      if (!uniqueIds.includes(primaryId)) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          "primaryDocumentId must be included in documentIds",
-        );
-      }
-
-      const primaryDoc = await this.deps.documentService.getDocument(principal, primaryId);
-      if (primaryDoc.kind === "outline") {
-        throw new InkadeError("VALIDATION_ERROR", "Cannot merge outline documents");
-      }
-
-      const secondaryDocs = [];
-      for (const docId of uniqueIds) {
-        if (docId === primaryId) continue;
-        const sec = await this.deps.documentService.getDocument(principal, docId);
-        if (sec.kind === "outline") {
-          throw new InkadeError("VALIDATION_ERROR", "Cannot merge outline documents");
-        }
-        secondaryDocs.push(sec);
-      }
-
-      const mergedBlocks = secondaryDocs.map((sec) => {
-        const sourceLine = sec.sourceUrl ? `\n> Source: ${sec.sourceUrl}\n` : "";
-        return `\n\n---\n\n## Merged from: ${sec.title}${sourceLine}\n${sec.contentMarkdown.trim()}`;
-      });
-      const nextPrimaryMarkdown = `${primaryDoc.contentMarkdown.trimEnd()}${mergedBlocks.join("")}\n`;
-      const mergedTags = [
-        ...new Set([...primaryDoc.tags, ...secondaryDocs.flatMap((s) => s.tags)]),
-      ];
-
-      await this.deps.documentService.updateDocument(
-        principal,
-        primaryDoc.id,
-        {
-          contentMarkdown: nextPrimaryMarkdown,
-          tags: mergedTags,
-          changeSummary: `Health audit merged ${secondaryDocs.length} duplicate(s) into "${primaryDoc.title}"`,
-        },
-        batchDocCtx,
-      );
-
-      const affectedIds: DocumentId[] = [primaryDoc.id];
-      for (const sec of secondaryDocs) {
-        const notice = `> Merged into [[${primaryDoc.title}]]\n\n`;
-        const nextSecMarkdown = sec.contentMarkdown.startsWith(notice)
-          ? sec.contentMarkdown
-          : `${notice}${sec.contentMarkdown}`;
-        await this.deps.documentService.updateDocument(
-          principal,
-          sec.id,
-          {
-            contentMarkdown: nextSecMarkdown,
-            triage: { archived: true },
-            changeSummary: `Health audit marked duplicate "${sec.title}" as merged into "${primaryDoc.title}"`,
-          },
-          batchDocCtx,
-        );
-        affectedIds.push(sec.id);
-      }
-
-      return {
-        batchId,
-        action: input.action,
-        affectedDocumentIds: affectedIds,
-        summary: `Merged ${secondaryDocs.length} duplicate(s) into "${primaryDoc.title}"`,
-      };
-    }
-
-    // archive_stale
-    const affectedIds: DocumentId[] = [];
-    for (const docId of [...new Set(input.documentIds)]) {
-      const doc = await this.deps.documentService.getDocument(principal, docId);
-      if (doc.kind === "outline") continue;
-      const nextMarkdown = doc.contentMarkdown.startsWith(ARCHIVED_MARKER)
-        ? doc.contentMarkdown
-        : `${ARCHIVED_MARKER}\n${doc.contentMarkdown}`;
-      await this.deps.documentService.updateDocument(
-        principal,
-        doc.id,
-        {
-          contentMarkdown: nextMarkdown,
-          triage: { archived: true },
-          changeSummary: `Health audit archived stale/broken-link note "${doc.title}"`,
-        },
-        batchDocCtx,
-      );
-      affectedIds.push(doc.id);
-    }
-
-    if (affectedIds.length === 0) {
-      throw new InkadeError(
-        "VALIDATION_ERROR",
-        "No eligible non-outline documents to archive",
-      );
-    }
-
-    return {
+    const handler = HEALTH_ACTION_HANDLERS[input.action];
+    return handler({
+      deps: this.deps,
+      principal,
+      input,
       batchId,
-      action: input.action,
-      affectedDocumentIds: affectedIds,
-      summary: `Archived ${affectedIds.length} document(s)`,
-    };
+      transport,
+      batchDocCtx,
+    });
   }
 }
+
+interface HealthActionContext {
+  readonly deps: WorkspaceHealthServiceDeps;
+  readonly principal: Principal;
+  readonly input: ParsedWorkspaceHealthApplyInput;
+  readonly batchId: ReturnType<typeof createId<"bat">>;
+  readonly transport: ExecutionContext["transport"];
+  readonly batchDocCtx: ExecutionContext;
+}
+
+type HealthActionHandler = (ctx: HealthActionContext) => Promise<WorkspaceHealthApplyResult>;
+
+async function applyCreateTopicToc(
+  ctx: HealthActionContext,
+): Promise<WorkspaceHealthApplyResult> {
+  const { deps, principal, input, batchId, transport, batchDocCtx } = ctx;
+  const loaded = [];
+  for (const docId of input.documentIds) {
+    loaded.push(await deps.documentService.getDocument(principal, docId));
+  }
+
+  const tocTitle =
+    input.tocTitle?.trim() || (input.tag ? `${input.tag} TOC` : "Topic Index");
+  const lines = [
+    `# ${tocTitle}`,
+    "",
+    ...(input.tag ? [`Topic tag: #${input.tag}`, ""] : []),
+    ...loaded.map((doc) => {
+      const snippet = doc.excerpt.trim().slice(0, 120);
+      return snippet ? `- [[${doc.title}]] — ${snippet}` : `- [[${doc.title}]]`;
+    }),
+    "",
+  ];
+
+  const created = await deps.documentService.createDocument(
+    principal,
+    {
+      spaceId: input.spaceId,
+      kind: "article",
+      title: tocTitle,
+      contentMarkdown: lines.join("\n"),
+      tags: input.tag ? [input.tag, "toc"] : ["toc"],
+    },
+    withSuppressedAudit(batchDocCtx),
+  );
+
+  const afterRev = await deps.revisionLinkRepo.getRevision(created.id, created.version);
+  await deps.auditService.recordCapturedEvent(
+    principal,
+    {
+      transport,
+      action: "maintenance.document.create",
+      resource: `document:${created.id}`,
+      spaceId: created.spaceId,
+      documentId: created.id,
+      beforeRevisionId: null,
+      afterRevisionId: afterRev?.id ?? null,
+      summary: `Health audit created topic TOC "${created.title}" (${loaded.length} links)`,
+      reversible: true,
+      batchId,
+      executionMode: "autonomous",
+    },
+    batchDocCtx,
+  );
+
+  return {
+    batchId,
+    action: input.action,
+    affectedDocumentIds: [created.id],
+    createdDocumentId: created.id,
+    summary: `Created topic index "${created.title}" linking ${loaded.length} document(s)`,
+  };
+}
+
+async function applyMergeDuplicates(
+  ctx: HealthActionContext,
+): Promise<WorkspaceHealthApplyResult> {
+  const { deps, principal, input, batchId, batchDocCtx } = ctx;
+  const uniqueIds = [...new Set(input.documentIds)];
+  if (uniqueIds.length < 2) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "merge_duplicates requires at least 2 distinct documents",
+    );
+  }
+  const primaryId = input.primaryDocumentId ?? uniqueIds[0]!;
+  if (!uniqueIds.includes(primaryId)) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "primaryDocumentId must be included in documentIds",
+    );
+  }
+
+  const primaryDoc = await deps.documentService.getDocument(principal, primaryId);
+  if (primaryDoc.kind === "outline") {
+    throw new InkadeError("VALIDATION_ERROR", "Cannot merge outline documents");
+  }
+
+  const secondaryDocs = [];
+  for (const docId of uniqueIds) {
+    if (docId === primaryId) continue;
+    const sec = await deps.documentService.getDocument(principal, docId);
+    if (sec.kind === "outline") {
+      throw new InkadeError("VALIDATION_ERROR", "Cannot merge outline documents");
+    }
+    secondaryDocs.push(sec);
+  }
+
+  const mergedBlocks = secondaryDocs.map((sec) => {
+    const sourceLine = sec.sourceUrl ? `\n> Source: ${sec.sourceUrl}\n` : "";
+    return `\n\n---\n\n## Merged from: ${sec.title}${sourceLine}\n${sec.contentMarkdown.trim()}`;
+  });
+  const nextPrimaryMarkdown = `${primaryDoc.contentMarkdown.trimEnd()}${mergedBlocks.join("")}\n`;
+  const mergedTags = [
+    ...new Set([...primaryDoc.tags, ...secondaryDocs.flatMap((s) => s.tags)]),
+  ];
+
+  await deps.documentService.updateDocument(
+    principal,
+    primaryDoc.id,
+    {
+      contentMarkdown: nextPrimaryMarkdown,
+      tags: mergedTags,
+      changeSummary: `Health audit merged ${secondaryDocs.length} duplicate(s) into "${primaryDoc.title}"`,
+    },
+    batchDocCtx,
+  );
+
+  const affectedIds: DocumentId[] = [primaryDoc.id];
+  for (const sec of secondaryDocs) {
+    const notice = `> Merged into [[${primaryDoc.title}]]\n\n`;
+    const nextSecMarkdown = sec.contentMarkdown.startsWith(notice)
+      ? sec.contentMarkdown
+      : `${notice}${sec.contentMarkdown}`;
+    await deps.documentService.updateDocument(
+      principal,
+      sec.id,
+      {
+        contentMarkdown: nextSecMarkdown,
+        triage: { archived: true },
+        changeSummary: `Health audit marked duplicate "${sec.title}" as merged into "${primaryDoc.title}"`,
+      },
+      batchDocCtx,
+    );
+    affectedIds.push(sec.id);
+  }
+
+  return {
+    batchId,
+    action: input.action,
+    affectedDocumentIds: affectedIds,
+    summary: `Merged ${secondaryDocs.length} duplicate(s) into "${primaryDoc.title}"`,
+  };
+}
+
+async function applyArchiveStale(
+  ctx: HealthActionContext,
+): Promise<WorkspaceHealthApplyResult> {
+  const { deps, principal, input, batchId, batchDocCtx } = ctx;
+  const affectedIds: DocumentId[] = [];
+  for (const docId of [...new Set(input.documentIds)]) {
+    const doc = await deps.documentService.getDocument(principal, docId);
+    if (doc.kind === "outline") continue;
+    const nextMarkdown = doc.contentMarkdown.startsWith(ARCHIVED_MARKER)
+      ? doc.contentMarkdown
+      : `${ARCHIVED_MARKER}\n${doc.contentMarkdown}`;
+    await deps.documentService.updateDocument(
+      principal,
+      doc.id,
+      {
+        contentMarkdown: nextMarkdown,
+        triage: { archived: true },
+        changeSummary: `Health audit archived stale/broken-link note "${doc.title}"`,
+      },
+      batchDocCtx,
+    );
+    affectedIds.push(doc.id);
+  }
+
+  if (affectedIds.length === 0) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "No eligible non-outline documents to archive",
+    );
+  }
+
+  return {
+    batchId,
+    action: input.action,
+    affectedDocumentIds: affectedIds,
+    summary: `Archived ${affectedIds.length} document(s)`,
+  };
+}
+
+export const HEALTH_ACTION_HANDLERS: Readonly<
+  Record<ParsedWorkspaceHealthApplyInput["action"], HealthActionHandler>
+> = {
+  create_topic_toc: applyCreateTopicToc,
+  merge_duplicates: applyMergeDuplicates,
+  archive_stale: applyArchiveStale,
+};

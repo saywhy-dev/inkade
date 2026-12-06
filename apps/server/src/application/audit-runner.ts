@@ -1,0 +1,217 @@
+import {
+  asDocumentArtifactId,
+  asDocumentId,
+  asSpaceId,
+  ID_PREFIXES,
+  isInkadeError,
+  isPrefixedId,
+  type AuditBatchId,
+  type AuditTransport,
+  type DocumentArtifactId,
+  type DocumentId,
+  type ExecutionMode,
+  type SpaceId,
+} from "@inkade/core";
+import type { ServerLogger } from "../logger.ts";
+import type { AuditService } from "../services/audit-service.ts";
+import type { Principal } from "../types.ts";
+import {
+  createExecutionContext,
+  type AuditSink,
+  type ExecutionContext,
+} from "./execution-context.ts";
+
+export interface AuditTargetIds {
+  readonly spaceId: SpaceId | null;
+  readonly documentId: DocumentId | null;
+  readonly artifactId: DocumentArtifactId | null;
+}
+
+export function extractAuditTargetIds(
+  args: Record<string, unknown>,
+  options?: { readonly requirePrefixed?: boolean | undefined },
+): AuditTargetIds {
+  const requirePrefixed = options?.requirePrefixed ?? false;
+  const rawSpace =
+    typeof args.spaceId === "string" && args.spaceId.length > 0
+      ? args.spaceId
+      : typeof args.parentId === "string" && args.parentId.length > 0
+        ? args.parentId
+        : null;
+  const rawDoc = typeof args.documentId === "string" && args.documentId.length > 0 ? args.documentId : null;
+  const rawArt = typeof args.artifactId === "string" && args.artifactId.length > 0 ? args.artifactId : null;
+
+  return {
+    spaceId:
+      rawSpace && (!requirePrefixed || isPrefixedId(ID_PREFIXES.space, rawSpace))
+        ? asSpaceId(rawSpace)
+        : null,
+    documentId:
+      rawDoc && (!requirePrefixed || isPrefixedId(ID_PREFIXES.document, rawDoc))
+        ? asDocumentId(rawDoc)
+        : null,
+    artifactId:
+      rawArt && (!requirePrefixed || isPrefixedId(ID_PREFIXES.documentArtifact, rawArt))
+        ? asDocumentArtifactId(rawArt)
+        : null,
+  };
+}
+
+export function resolveDynamicMutatingOp(
+  op: string,
+  args: Record<string, unknown>,
+  baseMutating: boolean,
+): boolean {
+  if (op === "get_thread_binding") {
+    return Boolean(args.consumeSteering);
+  }
+  if (op === "poll_wake_events") {
+    return args.markDelivered !== false;
+  }
+  return baseMutating;
+}
+
+export function resolveDefaultAuditResource(op: string, targetIds: AuditTargetIds): string {
+  if (targetIds.documentId) {
+    return `document:${targetIds.documentId}`;
+  }
+  if (targetIds.artifactId) {
+    return `artifact:${targetIds.artifactId}`;
+  }
+  if (targetIds.spaceId) {
+    return `space:${targetIds.spaceId}`;
+  }
+  return `op:${op}`;
+}
+
+export function isAccessDeniedError(error: unknown): boolean {
+  return (
+    isInkadeError(error) &&
+    (error.code === "FORBIDDEN" || error.code === "HARD_DELETE_BLOCKED")
+  );
+}
+
+export type PrincipalAuditEventInput = Parameters<AuditService["recordPrincipalEvent"]>[1];
+
+export async function recordAuditOutcomeSafe(
+  auditService: AuditService,
+  principal: Principal,
+  event: PrincipalAuditEventInput,
+  ctx: ExecutionContext,
+  logger?: ServerLogger,
+): Promise<void> {
+  try {
+    await auditService.recordPrincipalEvent(principal, event, ctx);
+  } catch (err) {
+    logger?.warn(
+      { err, action: event.action, transport: event.transport, decision: event.decision },
+      "Failed to persist audit event",
+    );
+  }
+}
+
+export function buildSinkAuditFields(input: {
+  readonly transport: AuditTransport;
+  readonly action: string;
+  readonly defaultResource: string;
+  readonly targetIds: AuditTargetIds;
+  readonly sink: AuditSink;
+  readonly batchMeta: { readonly batchId: AuditBatchId | null; readonly executionMode: ExecutionMode };
+}): Pick<
+  PrincipalAuditEventInput,
+  "transport" | "action" | "resource" | "spaceId" | "documentId" | "batchId" | "executionMode"
+> {
+  const { sink, targetIds, batchMeta } = input;
+  return {
+    transport: input.transport,
+    action: sink.action ?? input.action,
+    resource: sink.resource ?? input.defaultResource,
+    spaceId: sink.spaceId ?? targetIds.spaceId,
+    documentId: sink.documentId ?? targetIds.documentId,
+    batchId: sink.batchId ?? batchMeta.batchId,
+    executionMode: sink.executionMode ?? batchMeta.executionMode,
+  };
+}
+
+export interface RunAuditedUseCaseOptions {
+  readonly auditService: AuditService;
+  readonly principal: Principal;
+  readonly action: string;
+  readonly transport: AuditTransport;
+  readonly mutating: boolean;
+  readonly targetIds: AuditTargetIds;
+  readonly execCtx?: ExecutionContext | undefined;
+  readonly logger?: ServerLogger | undefined;
+}
+
+export async function runAuditedUseCase<T>(
+  options: RunAuditedUseCaseOptions,
+  execute: (effectiveCtx: ExecutionContext, sink: AuditSink) => Promise<T>,
+): Promise<T> {
+  const sink: AuditSink = options.execCtx?.auditSink ?? {};
+  const effectiveCtx = options.execCtx?.auditSink
+    ? options.execCtx
+    : options.execCtx
+      ? { ...options.execCtx, auditSink: sink }
+      : createExecutionContext({ transport: options.transport, auditSink: sink });
+  const batchMeta = options.auditService.ensureActiveBatchContext(options.principal, effectiveCtx);
+  const defaultResource = resolveDefaultAuditResource(options.action, options.targetIds);
+
+  try {
+    const result = await execute(effectiveCtx, sink);
+    if (options.mutating && !sink.recorded) {
+      sink.recorded = true;
+      await recordAuditOutcomeSafe(
+        options.auditService,
+        options.principal,
+        {
+          ...buildSinkAuditFields({
+            transport: effectiveCtx.transport,
+            action: options.action,
+            defaultResource,
+            targetIds: options.targetIds,
+            sink,
+            batchMeta,
+          }),
+          decision: "allowed",
+          summary: sink.summary ?? `${options.action} succeeded`,
+          beforeRevisionId: sink.beforeRevisionId ?? null,
+          afterRevisionId: sink.afterRevisionId ?? null,
+          diffPreview: sink.diffPreview ?? null,
+          reversible: sink.reversible ?? false,
+          irreversibleReason: sink.irreversibleReason ?? null,
+        },
+        effectiveCtx,
+        options.logger,
+      );
+    }
+    return result;
+  } catch (error) {
+    const denied = isAccessDeniedError(error);
+    if ((denied || options.mutating) && !sink.recorded) {
+      sink.recorded = true;
+      await recordAuditOutcomeSafe(
+        options.auditService,
+        options.principal,
+        {
+          ...buildSinkAuditFields({
+            transport: effectiveCtx.transport,
+            action: options.action,
+            defaultResource,
+            targetIds: options.targetIds,
+            sink,
+            batchMeta,
+          }),
+          decision: denied ? "denied" : "allowed",
+          reason: error instanceof Error ? error.message : String(error),
+          summary: `${options.action} failed`,
+          reversible: false,
+          irreversibleReason: denied ? "Access denied" : "Operation failed",
+        },
+        effectiveCtx,
+        options.logger,
+      );
+    }
+    throw error;
+  }
+}

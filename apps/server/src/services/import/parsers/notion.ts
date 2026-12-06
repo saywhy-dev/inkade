@@ -8,7 +8,8 @@ import {
   stripNotionUuidSuffix,
 } from "@inkade/core";
 import { coerceCsvCellValue, inferCsvPropertySchema } from "../csv-schema.ts";
-import { expandNestedZipEntries, guessMimeType } from "../payload.ts";
+import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
+import { expandNestedZipEntries } from "../payload.ts";
 import type {
   ParsedImportAttachmentCandidate,
   ParsedImportBundle,
@@ -48,7 +49,7 @@ export function parseNotionBundle(
       attachments.push({
         sourcePath: entry.path,
         filename: basename(entry.path),
-        mimeType: guessMimeType(entry.path),
+        mimeType: guessMimeTypeFromArchivePath(entry.path, entry.bytes),
         bytes: entry.bytes,
       });
     }

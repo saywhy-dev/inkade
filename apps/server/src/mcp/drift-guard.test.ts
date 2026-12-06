@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   asApiTokenId,
   asDocumentArtifactId,
@@ -19,9 +22,16 @@ import {
   type OutlineNode,
   type Space,
 } from "@inkade/core";
-import { REST_OP_MCP_COVERAGE, type RestOpMcpCoverageEntry } from "./coverage.ts";
+import { createInkadeApp } from "../app.ts";
+import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 import {
-  buildSpacePathIndex,
+  REST_OP_MCP_COVERAGE,
+  REST_ROUTE_MCP_COVERAGE,
+  type RestOpMcpCoverageEntry,
+  type RestRouteMcpCoverageEntry,
+} from "./coverage.ts";
+import { SHOW_INKADE_VIEW_TOOL_NAME } from "./mcp-apps.ts";
+import {
   DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
   DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY,
   DOCUMENT_READ_MCP_FIELD_POLICY,
@@ -33,9 +43,11 @@ import {
   projectHighlightForMcp,
   projectOutlineNodeForMcp,
   projectSpaceForMcp,
+  projectTaskItemForMcp,
   projectThreadBindingForMcp,
   SPACE_MCP_FIELD_POLICY,
   THREAD_BINDING_MCP_FIELD_POLICY,
+  WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY,
   type McpFieldProjectionPolicy,
 } from "./projections.ts";
 
@@ -76,6 +88,43 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
         expect(entry.reason.trim().length).toBeGreaterThan(0);
       }
       expect(restOp.length).toBeGreaterThan(0);
+    }
+  });
+
+  test("REST_ROUTE_MCP_COVERAGE covers every mounted HTTP route in createInkadeApp()", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-route-coverage-"));
+    const inst = createInkadeApp({
+      dbPath: join(dir, "db.sqlite"),
+      dataDir: dir,
+      localAutoAuth: true,
+    });
+    try {
+      await inst.ready;
+      const mountedRoutes = [
+        ...new Set(
+          inst.app.routes
+            .filter((route) => !["ALL", "USE"].includes(route.method) && !route.path.includes("*"))
+            .map((route) => `${route.method} ${route.path}`),
+        ),
+      ];
+      const coverageMap: Readonly<Record<string, RestRouteMcpCoverageEntry>> = REST_ROUTE_MCP_COVERAGE;
+      const missingRoutes = mountedRoutes.filter((routeKey) => !(routeKey in coverageMap));
+      expect(missingRoutes).toEqual([]);
+
+      for (const [routeKey, entry] of Object.entries(coverageMap)) {
+        if (entry.status === "exposed") {
+          expect(
+            entry.mcpTool in INKADE_TOOL_DEFINITIONS_BY_NAME ||
+              entry.mcpTool === SHOW_INKADE_VIEW_TOOL_NAME,
+          ).toBe(true);
+        } else {
+          expect(entry.reason.trim().length).toBeGreaterThan(0);
+        }
+        expect(routeKey.length).toBeGreaterThan(0);
+      }
+    } finally {
+      inst.close();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 
@@ -274,6 +323,35 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
       projectedArtifact,
       projectedArtifact,
+    );
+
+    const taskItem = {
+      sourceEngine: "outline" as const,
+      node: outlineNode,
+      document: {
+        id: docId,
+        title: "Fixture Doc",
+        kind: "outline" as const,
+        spaceId,
+        dailyDate: "2026-12-06",
+        tags: ["research"],
+      },
+      bindings: [binding],
+      subtasks: [
+        {
+          id: nodeId,
+          contentMarkdown: "Subtask",
+          contentText: "Subtask",
+          checked: false,
+          orderKey: "a1",
+        },
+      ],
+    };
+    assertProjectionMatchesPolicy(
+      "WorkspaceTaskItem",
+      WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY,
+      projectTaskItemForMcp(taskItem, "concise"),
+      projectTaskItemForMcp(taskItem, "detailed"),
     );
   });
 });

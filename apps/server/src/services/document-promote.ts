@@ -1,4 +1,5 @@
-import { renderOutlineNodesToMarkdown, type OutlineNode } from "@inkade/core";
+import type { OutlineNode } from "@inkade/core";
+import { buildOutlineDocumentMarkdown } from "../lib/outline-markdown.ts";
 
 export function buildSubtreeMarkdown(
   root: OutlineNode,
@@ -13,30 +14,20 @@ export function buildSubtreeMarkdown(
         ? plainRoot.slice(0, 120)
         : "Promoted Note";
 
-  const lines: string[] = [`# ${title}`, ""];
-  if (root.contentMarkdown.trim().length > 0) {
-    lines.push(root.contentMarkdown.trim());
-  }
   const rootNote = (root.noteMarkdown ?? "").trim();
-  if (rootNote.length > 0) {
-    lines.push("", rootNote);
-  }
-  lines.push("");
-
+  const body = [root.contentMarkdown.trim(), rootNote].filter(Boolean).join("\n\n");
   const normalizedNodes = allNodes.map((node) => ({
     ...node,
     contentMarkdown: node.contentMarkdown.trim() || node.contentText.trim(),
   }));
-  const subtreeMarkdown = renderOutlineNodesToMarkdown(normalizedNodes, {
+  const content = buildOutlineDocumentMarkdown(body, normalizedNodes, {
     rootParentId: root.id,
     notePrefix: "",
   });
-  if (subtreeMarkdown.length > 0) {
-    lines.push(subtreeMarkdown);
-  }
 
+  const markdown = content ? `# ${title}\n\n${content}\n` : `# ${title}\n`;
   return {
     title,
-    markdown: lines.join("\n").trimEnd() + "\n",
+    markdown,
   };
 }

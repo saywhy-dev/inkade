@@ -14,7 +14,7 @@ import {
 import type { ExecutionContext } from "../application/execution-context.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { Principal } from "../types.ts";
-import { buildSpacePathIndex } from "./projections.ts";
+import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 
 /**
  * Resolves a semantic Space reference (`spc_*`, slug, or slash path like `research/01-board`)

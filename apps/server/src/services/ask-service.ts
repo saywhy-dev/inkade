@@ -1,6 +1,8 @@
 import {
   asAgentStepId,
+  asSpaceId,
   cleanDisplaySnippet,
+  containsCjk,
   countBpeTokens,
   InkadeError,
   isDocumentSavedView,
@@ -20,14 +22,9 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { AiConfigRepo, DocumentRepo, RevisionLinkRepo, SpaceRepo } from "@inkade/db";
-import { streamText } from "ai";
+import { streamAiModelText } from "../lib/ai-stream.ts";
 import type { Principal } from "../types.ts";
-import {
-  createChatLanguageModel,
-  extractUpstreamErrorMessage,
-  isStreamEndedWithoutFinishReason,
-  validateAiEndpointUrl,
-} from "./ai-provider-factory.ts";
+import { createChatLanguageModel, validateAiEndpointUrl } from "./ai-provider-factory.ts";
 import type { AuditService } from "./audit-service.ts";
 import {
   applySafeFetchTransport,
@@ -143,7 +140,7 @@ function buildOfflineEvidenceAnswer(
 ): string {
   const isZh =
     targetLanguage === "zh-CN" ||
-    (targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(question));
+    (targetLanguage !== "en-US" && containsCjk(question));
 
   if (citations.length === 0) {
     if (strictGrounded) {
@@ -241,133 +238,29 @@ export class AskService {
           ? undefined
           : [...allowedSpaces];
 
-    let narrowedDocIds: Set<DocumentId> | undefined;
-    const explicitDocs: DocumentRecord[] = [];
-    const validatedHighlights: ValidatedAskHighlight[] = [];
     const scopeSources: AgentStepSource[] = [];
-
-    if (mode === "space" && context?.spaceId) {
-      const targetSpace = allSpaces.find((s) => s.id === context.spaceId);
-      if (targetSpace) {
-        scopeSources.push({ label: targetSpace.name, kind: "space" });
-      }
-    }
-
-    if (mode === "documents" && context?.documentIds && context.documentIds.length > 0) {
-      narrowedDocIds = new Set<DocumentId>();
-      for (const docId of context.documentIds) {
-        const { doc } = await loadAuthorizedActiveDocument(
-          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
-          principal,
-          docId,
-          "read",
-          { allSpaces, excludeSystemInternal: true },
-        );
-        narrowedDocIds.add(docId);
-        explicitDocs.push(doc);
-        if (scopeSources.length < 6 && doc.title.trim()) {
-          scopeSources.push({ label: doc.title.trim(), kind: "doc" });
-        }
-      }
-    } else if (mode === "savedView" && context?.savedViewId) {
-      const view = await this.deps.workspaceRepo.getSavedViewById(
-        principal.workspaceId,
-        context.savedViewId,
-      );
-      if (!view) {
-        throw new InkadeError("NOT_FOUND", `Saved view "${context.savedViewId}" not found`);
-      }
-      if (!isDocumentSavedView(view as { readonly filter?: { readonly target?: "documents" | "tasks" } })) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Saved view "${context.savedViewId}" targets tasks, not documents`,
-        );
-      }
-      const filterObj = (view.filter ?? {}) as {
-        spaceId?: string;
-        kind?: DocumentRecord["kind"];
-        tag?: string;
-        pinnedOnly?: boolean;
-        unreadOnly?: boolean;
-        query?: string;
-        propertyFilter?: Record<string, unknown>;
-      };
-      const queryResult = await this.deps.viewQuery.queryView(principal, {
-        ...(filterObj.spaceId ? { spaceId: filterObj.spaceId as never } : {}),
-        ...(filterObj.kind ? { kind: filterObj.kind } : {}),
-        ...(filterObj.tag ? { tag: filterObj.tag } : {}),
-        ...(filterObj.pinnedOnly !== undefined ? { pinnedOnly: filterObj.pinnedOnly } : {}),
-        ...(filterObj.unreadOnly !== undefined ? { unreadOnly: filterObj.unreadOnly } : {}),
-        ...(filterObj.query ? { query: filterObj.query } : {}),
-        ...(filterObj.propertyFilter ? { propertyFilter: filterObj.propertyFilter } : {}),
-        limit: 500,
-        offset: 0,
-      });
-      narrowedDocIds = new Set(queryResult.documents.map((d) => d.id));
-    }
-
-    if (!narrowedDocIds && spaceFilterIds !== undefined && spaceFilterIds.length === 0) {
-      narrowedDocIds = new Set<DocumentId>();
-    } else if (!narrowedDocIds && mode === "tag" && context?.tag) {
-      scopeSources.push({ label: `#${context.tag}`, kind: "tag" });
-      const { documents: taggedDocs } = await listAuthorizedSummaries(
-        {
-          documentRepo: this.deps.documentRepo,
-          spaceRepo: this.deps.spaceRepo,
-        },
+    const { narrowedDocIds: initialNarrowedIds, explicitDocs } =
+      await this.resolveContextNarrowedDocuments({
         principal,
-        {
-          allSpaces,
-          ...(context.kind !== undefined ? { kind: context.kind } : {}),
-          tag: context.tag,
-          ...(spaceFilterIds !== undefined ? { spaceIds: spaceFilterIds } : {}),
-        },
-      );
-      narrowedDocIds = new Set(taggedDocs.map((d) => d.id));
-    }
+        mode,
+        context,
+        allSpaces,
+        spaceFilterIds,
+        scopeSources,
+      });
 
     const requestedHighlightIds: readonly HighlightId[] = [
       ...new Set([...(rawInput.highlightIds ?? []), ...(context?.highlightIds ?? [])]),
     ].slice(0, 50);
 
-    if (requestedHighlightIds.length > 0 && this.deps.revisionLinkRepo) {
-      const docCache = new Map<DocumentId, DocumentRecord>();
-      for (const doc of explicitDocs) {
-        docCache.set(doc.id, doc);
-      }
-      for (const hlId of requestedHighlightIds) {
-        const hl = await this.deps.revisionLinkRepo.getDocumentHighlightById(
-          principal.workspaceId,
-          hlId,
-        );
-        if (!hl) {
-          throw new InkadeError("NOT_FOUND", `Highlight "${hlId}" not found`);
-        }
-        let doc = docCache.get(hl.documentId);
-        if (!doc) {
-          const loaded = await loadAuthorizedActiveDocument(
-            { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
-            principal,
-            hl.documentId,
-            "read",
-            { allSpaces, excludeSystemInternal: true },
-          );
-          doc = loaded.doc;
-          docCache.set(doc.id, doc);
-        }
-        validatedHighlights.push({ highlight: hl, doc });
-        if (scopeSources.length < 6 && doc.title.trim() && !scopeSources.some((s) => s.label === doc.title.trim())) {
-          scopeSources.push({ label: doc.title.trim(), kind: "doc" });
-        }
-      }
-      if (!narrowedDocIds) {
-        narrowedDocIds = new Set(validatedHighlights.map((item) => item.doc.id));
-      } else {
-        for (const item of validatedHighlights) {
-          narrowedDocIds.add(item.doc.id);
-        }
-      }
-    }
+    const { validatedHighlights, narrowedDocIds } = await this.resolveValidatedHighlights({
+      principal,
+      requestedHighlightIds,
+      explicitDocs,
+      initialNarrowedIds,
+      allSpaces,
+      scopeSources,
+    });
 
     const strictGrounded = rawInput.strictGrounded ?? false;
     const depth: AskSynthesisDepth = rawInput.depth ?? "concise";
@@ -422,6 +315,174 @@ export class AskService {
       fallbackMode: !hasConfiguredLlm,
       validationDurationMs: Math.max(0, Date.now() - startMs),
     };
+  }
+
+  private async resolveContextNarrowedDocuments(params: {
+    readonly principal: Principal;
+    readonly mode: NonNullable<AskRequestInput["context"]>["mode"];
+    readonly context: AskRequestInput["context"];
+    readonly allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][];
+    readonly spaceFilterIds: readonly SpaceId[] | undefined;
+    readonly scopeSources: AgentStepSource[];
+  }): Promise<{
+    readonly narrowedDocIds: Set<DocumentId> | undefined;
+    readonly explicitDocs: DocumentRecord[];
+  }> {
+    const { principal, mode, context, allSpaces, spaceFilterIds, scopeSources } = params;
+    let narrowedDocIds: Set<DocumentId> | undefined;
+    const explicitDocs: DocumentRecord[] = [];
+
+    if (mode === "space" && context?.spaceId) {
+      const targetSpace = allSpaces.find((s) => s.id === context.spaceId);
+      if (targetSpace) {
+        scopeSources.push({ label: targetSpace.name, kind: "space" });
+      }
+    }
+
+    if (mode === "documents" && context?.documentIds && context.documentIds.length > 0) {
+      narrowedDocIds = new Set<DocumentId>();
+      for (const docId of context.documentIds) {
+        const { doc } = await loadAuthorizedActiveDocument(
+          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+          principal,
+          docId,
+          "read",
+          { allSpaces, excludeSystemInternal: true },
+        );
+        narrowedDocIds.add(docId);
+        explicitDocs.push(doc);
+        if (scopeSources.length < 6 && doc.title.trim()) {
+          scopeSources.push({ label: doc.title.trim(), kind: "doc" });
+        }
+      }
+    } else if (mode === "savedView" && context?.savedViewId) {
+      const view = await this.deps.workspaceRepo.getSavedViewById(
+        principal.workspaceId,
+        context.savedViewId,
+      );
+      if (!view) {
+        throw new InkadeError("NOT_FOUND", `Saved view "${context.savedViewId}" not found`);
+      }
+      if (!isDocumentSavedView(view as { readonly filter?: { readonly target?: "documents" | "tasks" } })) {
+        throw new InkadeError(
+          "VALIDATION_ERROR",
+          `Saved view "${context.savedViewId}" targets tasks, not documents`,
+        );
+      }
+      const filterObj = (view.filter ?? {}) as {
+        spaceId?: string;
+        kind?: DocumentRecord["kind"];
+        tag?: string;
+        pinnedOnly?: boolean;
+        unreadOnly?: boolean;
+        query?: string;
+        propertyFilter?: Record<string, unknown>;
+      };
+      const queryResult = await this.deps.viewQuery.queryView(principal, {
+        ...(filterObj.spaceId ? { spaceId: asSpaceId(filterObj.spaceId) } : {}),
+        ...(filterObj.kind ? { kind: filterObj.kind } : {}),
+        ...(filterObj.tag ? { tag: filterObj.tag } : {}),
+        ...(filterObj.pinnedOnly !== undefined ? { pinnedOnly: filterObj.pinnedOnly } : {}),
+        ...(filterObj.unreadOnly !== undefined ? { unreadOnly: filterObj.unreadOnly } : {}),
+        ...(filterObj.query ? { query: filterObj.query } : {}),
+        ...(filterObj.propertyFilter ? { propertyFilter: filterObj.propertyFilter } : {}),
+        limit: 500,
+        offset: 0,
+      });
+      narrowedDocIds = new Set(queryResult.documents.map((d) => d.id));
+    }
+
+    if (!narrowedDocIds && spaceFilterIds !== undefined && spaceFilterIds.length === 0) {
+      narrowedDocIds = new Set<DocumentId>();
+    } else if (!narrowedDocIds && mode === "tag" && context?.tag) {
+      scopeSources.push({ label: `#${context.tag}`, kind: "tag" });
+      const { documents: taggedDocs } = await listAuthorizedSummaries(
+        {
+          documentRepo: this.deps.documentRepo,
+          spaceRepo: this.deps.spaceRepo,
+        },
+        principal,
+        {
+          allSpaces,
+          ...(context.kind !== undefined ? { kind: context.kind } : {}),
+          tag: context.tag,
+          ...(spaceFilterIds !== undefined ? { spaceIds: spaceFilterIds } : {}),
+        },
+      );
+      narrowedDocIds = new Set(taggedDocs.map((d) => d.id));
+    }
+
+    return { narrowedDocIds, explicitDocs };
+  }
+
+  private async resolveValidatedHighlights(params: {
+    readonly principal: Principal;
+    readonly requestedHighlightIds: readonly HighlightId[];
+    readonly explicitDocs: readonly DocumentRecord[];
+    readonly initialNarrowedIds: Set<DocumentId> | undefined;
+    readonly allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][];
+    readonly scopeSources: AgentStepSource[];
+  }): Promise<{
+    readonly validatedHighlights: ValidatedAskHighlight[];
+    readonly narrowedDocIds: Set<DocumentId> | undefined;
+  }> {
+    const {
+      principal,
+      requestedHighlightIds,
+      explicitDocs,
+      initialNarrowedIds,
+      allSpaces,
+      scopeSources,
+    } = params;
+    const validatedHighlights: ValidatedAskHighlight[] = [];
+    let narrowedDocIds = initialNarrowedIds;
+
+    if (requestedHighlightIds.length === 0 || !this.deps.revisionLinkRepo) {
+      return { validatedHighlights, narrowedDocIds };
+    }
+
+    const docCache = new Map<DocumentId, DocumentRecord>();
+    for (const doc of explicitDocs) {
+      docCache.set(doc.id, doc);
+    }
+    for (const hlId of requestedHighlightIds) {
+      const hl = await this.deps.revisionLinkRepo.getDocumentHighlightById(
+        principal.workspaceId,
+        hlId,
+      );
+      if (!hl) {
+        throw new InkadeError("NOT_FOUND", `Highlight "${hlId}" not found`);
+      }
+      let doc = docCache.get(hl.documentId);
+      if (!doc) {
+        const loaded = await loadAuthorizedActiveDocument(
+          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+          principal,
+          hl.documentId,
+          "read",
+          { allSpaces, excludeSystemInternal: true },
+        );
+        doc = loaded.doc;
+        docCache.set(doc.id, doc);
+      }
+      validatedHighlights.push({ highlight: hl, doc });
+      if (
+        scopeSources.length < 6 &&
+        doc.title.trim() &&
+        !scopeSources.some((s) => s.label === doc.title.trim())
+      ) {
+        scopeSources.push({ label: doc.title.trim(), kind: "doc" });
+      }
+    }
+
+    if (!narrowedDocIds) {
+      narrowedDocIds = new Set(validatedHighlights.map((item) => item.doc.id));
+    } else {
+      for (const item of validatedHighlights) {
+        narrowedDocIds.add(item.doc.id);
+      }
+    }
+    return { validatedHighlights, narrowedDocIds };
   }
 
   private async retrieveAskEvidence(validated: ValidatedAskContext): Promise<{
@@ -634,7 +695,7 @@ export class AskService {
   ): AsyncGenerator<AskStreamEvent, void, void> {
     const isZh =
       validated.input.targetLanguage === "zh-CN" ||
-      (validated.input.targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(validated.input.question));
+      (validated.input.targetLanguage !== "en-US" && containsCjk(validated.input.question));
 
     yield {
       type: "stage",
@@ -706,7 +767,7 @@ export class AskService {
     const activeModel = prepared.fallbackMode ? "evidence-summary" : prepared.settings.model;
     const isZh =
       prepared.input.targetLanguage === "zh-CN" ||
-      (prepared.input.targetLanguage !== "en-US" && /[\u4e00-\u9fff]/.test(prepared.input.question));
+      (prepared.input.targetLanguage !== "en-US" && containsCjk(prepared.input.question));
 
     yield {
       type: "meta",
@@ -762,79 +823,64 @@ export class AskService {
       return;
     }
 
-    try {
-      const model = createChatLanguageModel({
-        provider: prepared.settings.provider,
-        baseUrl: prepared.settings.baseUrl,
-        model: prepared.settings.model,
-        apiKey: prepared.settings.apiKey,
-        fetchFn: this.transport.fetchFn,
-      });
+    const model = createChatLanguageModel({
+      provider: prepared.settings.provider,
+      baseUrl: prepared.settings.baseUrl,
+      model: prepared.settings.model,
+      apiKey: prepared.settings.apiKey,
+      fetchFn: this.transport.fetchFn,
+    });
 
-      const result = streamText({
-        model,
-        system: buildAskSystemPrompt(prepared.input.targetLanguage, {
-          strictGrounded: prepared.input.strictGrounded,
-          depth: prepared.input.depth,
-        }),
-        prompt: prepared.evidencePrompt,
-        temperature: prepared.settings.temperature,
-        maxRetries: 0,
-        ...(signal ? { abortSignal: signal } : {}),
-      });
-
-      let fullText = "";
-      for await (const part of result.stream) {
-        if (signal?.aborted) return;
-        if (part.type === "text-delta") {
-          fullText += part.text;
-          yield { type: "delta", text: part.text };
-        } else if (part.type === "error") {
-          if (fullText.length > 0 && isStreamEndedWithoutFinishReason(part.error)) {
-            break;
-          }
-          const message = extractUpstreamErrorMessage(part.error, "AI provider stream error");
-          yield {
-            type: "stage",
-            step: {
-              ...synthesizeRunningStep,
-              status: "failed",
-              durationMs: Math.max(0, Date.now() - synthesizeStart),
-            },
-          };
-          yield { type: "error", message, code: "UPSTREAM_ERROR" };
-          return;
-        }
+    let fullText = "";
+    for await (const event of streamAiModelText({
+      model,
+      system: buildAskSystemPrompt(prepared.input.targetLanguage, {
+        strictGrounded: prepared.input.strictGrounded,
+        depth: prepared.input.depth,
+      }),
+      prompt: prepared.evidencePrompt,
+      temperature: prepared.settings.temperature,
+      signal,
+      fallbackStreamErrorMessage: "AI provider stream error",
+      fallbackFetchErrorMessage: "Failed to stream Ask response",
+    })) {
+      if (event.type === "aborted") {
+        return;
       }
-
-      yield {
-        type: "stage",
-        step: {
-          ...synthesizeRunningStep,
-          status: "completed",
-          durationMs: Math.max(0, Date.now() - synthesizeStart),
-        },
-      };
-      yield {
-        type: "done",
-        fullText,
-        citations: prepared.citations,
-        fallbackMode: false,
-        provider: activeProvider,
-        model: activeModel,
-      };
-    } catch (err) {
-      if (signal?.aborted) return;
-      const msg = extractUpstreamErrorMessage(err, "Failed to stream Ask response");
-      yield {
-        type: "stage",
-        step: {
-          ...synthesizeRunningStep,
-          status: "failed",
-          durationMs: Math.max(0, Date.now() - synthesizeStart),
-        },
-      };
-      yield { type: "error", message: msg, code: "UPSTREAM_FETCH_ERROR" };
+      if (event.type === "delta") {
+        fullText = `${fullText}${event.text}`;
+        yield event;
+      } else if (event.type === "done") {
+        fullText = event.fullText;
+      } else {
+        yield {
+          type: "stage",
+          step: {
+            ...synthesizeRunningStep,
+            status: "failed",
+            durationMs: Math.max(0, Date.now() - synthesizeStart),
+          },
+        };
+        yield event;
+        return;
+      }
     }
+
+    yield {
+      type: "stage",
+      step: {
+        ...synthesizeRunningStep,
+        status: "completed",
+        durationMs: Math.max(0, Date.now() - synthesizeStart),
+      },
+    };
+    yield {
+      type: "done",
+      fullText,
+      citations: prepared.citations,
+      fallbackMode: false,
+      provider: activeProvider,
+      model: activeModel,
+    };
   }
 }

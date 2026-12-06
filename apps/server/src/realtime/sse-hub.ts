@@ -167,6 +167,10 @@ export class SseHub {
     return this.seq;
   }
 
+  hasActiveListeners(): boolean {
+    return this.subscribers.size > 0 || this.publishListeners.size > 0;
+  }
+
   onPublish(listener: (envelope: InkadeEvent) => void): () => void {
     this.publishListeners.add(listener);
     return () => {
@@ -229,8 +233,8 @@ export class SseHub {
     for (const listener of this.publishListeners) {
       try {
         listener(envelope);
-      } catch {
-        // Keep SSE publishing resilient if an observer fails
+      } catch (err) {
+        console.warn("SSE publish observer failed:", err);
       }
     }
     void this.dispatch(envelope);

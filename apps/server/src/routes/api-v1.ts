@@ -4,6 +4,7 @@ import type { StorageDialect, TokenRuleRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../application/dispatcher.ts";
 import { resolveAuthorizedEmbedSessionId } from "../auth/embed-session-guard.ts";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
+import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { YjsSyncHub } from "../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../services/index.ts";
@@ -49,6 +50,7 @@ export interface ApiV1RouterDeps {
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
   readonly principalMiddleware: MiddlewareHandler<InkadeAppEnv>;
+  readonly logger?: ServerLogger | undefined;
 }
 
 export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
@@ -63,7 +65,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerPublicIngestRoutes(router, services);
 
   router.use("*", deps.principalMiddleware);
-  router.use("*", createRestAuditMiddleware(services.audit, services.wake));
+  router.use("*", createRestAuditMiddleware(services.audit, services.wake, deps.logger));
 
   router.post(
     "/embed/command",

@@ -105,7 +105,7 @@ export class SemanticSearchService {
     this.injectedProvider = options?.embeddingProvider;
     this.transport = createSafeFetchTransport(options);
     const fetchFn = this.transport.fetchFn;
-    this.envFallbackProvider = createEmbeddingProviderFromEnv(fetchFn as EmbeddingFetchFn);
+    this.envFallbackProvider = createEmbeddingProviderFromEnv(fetchFn);
     this.auditService = options?.auditService;
     this.logger = options?.logger;
     this.oramaIndex = options?.oramaIndex ?? new OramaIndexService();
@@ -201,7 +201,9 @@ export class SemanticSearchService {
           this.docOpTails.delete(key);
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        this.logger?.warn({ err, key }, "Failed to release serialized document op tail");
+      });
     return next;
   }
 
@@ -423,7 +425,9 @@ export class SemanticSearchService {
           },
           ctx,
         )
-        .catch(() => {});
+        .catch((err) => {
+          this.logger?.warn({ err }, "Failed to record semantic search audit entry");
+        });
     }
 
     const chunkHits = await this.searchChunks(principal, {
@@ -570,6 +574,18 @@ export class SemanticSearchService {
       .slice(0, input.limit);
 
     return { hits: results };
+  }
+
+  dispose(): void {
+    this.pendingJobs.clear();
+    this.dirtyDocsByWorkspace.clear();
+    this.docOpTails.clear();
+    this.dirtyWorkspaces.clear();
+    this.postReindexDirtyDocs.clear();
+    this.inFlightReindex.clear();
+    this.reindexProgress.clear();
+    this.centroidCache.clear();
+    this.oramaIndex.clearAll();
   }
 }
 

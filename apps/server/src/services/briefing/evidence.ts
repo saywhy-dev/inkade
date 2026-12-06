@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   cleanDisplaySnippet,
+  containsCjk,
   InkadeError,
   resolveAllowedSpaceIds,
   type AgentBriefingJobRecord,
@@ -123,16 +124,6 @@ async function collectClipAndRssEvidence(
       clipCount += 1;
     }
   }
-
-  if (job.sources.includeRssFeeds && rssCount === 0) {
-    const feeds = await deps.ingestRepo.listRssFeeds(principal.workspaceId);
-    const scopedFeedIds = new Set(effectiveSourceSpaces ?? []);
-    for (const feed of feeds) {
-      if (feed.enabled && (!effectiveSourceSpaces || scopedFeedIds.has(feed.targetSpaceId))) {
-        void feed;
-      }
-    }
-  }
 }
 
 async function collectContextPackEvidence(
@@ -203,7 +194,7 @@ async function collectOpenTaskEvidence(
       docSpaceId = doc?.spaceId ?? row.task.spaceId;
       taskDocCache.set(row.task.docId, docSpaceId);
     }
-    const isZhTask = /[\u4e00-\u9fff]/.test(job.name + row.task.title);
+    const isZhTask = containsCjk(job.name + row.task.title);
     citations.push({
       docId: row.task.docId,
       title: row.documentTitle,

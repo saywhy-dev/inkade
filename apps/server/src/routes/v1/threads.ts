@@ -2,26 +2,24 @@ import type { Hono } from "hono";
 import {
   ackWakeEventInputSchema,
   approveThreadBindingInputSchema,
-  asThreadBindingId,
-  asWakeEventId,
   claimThreadBindingInputSchema,
   createThreadBindingInputSchema,
+  getThreadBindingQuerySchema,
   heartbeatBridgeSessionInputSchema,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
+  listBridgeSessionsQuerySchema,
+  listThreadBindingsQuerySchema,
   pollWakeEventsInputSchema,
   steerThreadBindingInputSchema,
+  threadBindingIdParamSchema,
   updateThreadBindingInputSchema,
+  waitWakeEventsQuerySchema,
+  wakeEventIdParamSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
-import {
-  getThreadBindingQuerySchema,
-  listBridgeSessionsQuerySchema,
-  listThreadBindingsQuerySchema,
-  waitWakeEventsQuerySchema,
-} from "./schemas.ts";
 
 export function registerThreadRoutes(
   router: Hono<InkadeAppEnv>,
@@ -40,13 +38,14 @@ export function registerThreadRoutes(
 
   router.get(
     "/thread-bindings/:id",
+    zValidate("param", threadBindingIdParamSchema),
     zValidate("query", getThreadBindingQuerySchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "get_thread_binding",
         principal: c.get("principal"),
         input: {
-          bindingId: asThreadBindingId(c.req.param("id")),
+          bindingId: c.req.valid("param").id,
           consumeSteering: Boolean(c.req.valid("query").consumeSteering),
         },
         ctx: c.get("execCtx"),
@@ -71,13 +70,14 @@ export function registerThreadRoutes(
 
   router.patch(
     "/thread-bindings/:id",
+    zValidate("param", threadBindingIdParamSchema),
     zValidate("json", updateThreadBindingInputSchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "update_thread_binding",
         principal: c.get("principal"),
         input: {
-          bindingId: asThreadBindingId(c.req.param("id")),
+          bindingId: c.req.valid("param").id,
           ...c.req.valid("json"),
         },
         ctx: c.get("execCtx"),
@@ -86,11 +86,15 @@ export function registerThreadRoutes(
     },
   );
 
-  router.delete("/thread-bindings/:id", async (c) => {
-    const id = asThreadBindingId(c.req.param("id"));
-    await services.threadBinding.deleteBinding(c.get("principal"), id);
-    return c.json({ deleted: true, id });
-  });
+  router.delete(
+    "/thread-bindings/:id",
+    zValidate("param", threadBindingIdParamSchema),
+    async (c) => {
+      const { id } = c.req.valid("param");
+      await services.threadBinding.deleteBinding(c.get("principal"), id);
+      return c.json({ deleted: true, id });
+    },
+  );
 
   router.post(
     "/thread-bindings/request-decision",
@@ -108,13 +112,14 @@ export function registerThreadRoutes(
 
   router.post(
     "/thread-bindings/:id/claim",
+    zValidate("param", threadBindingIdParamSchema),
     zValidate("json", claimThreadBindingInputSchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "claim_thread_binding",
         principal: c.get("principal"),
         input: {
-          bindingId: asThreadBindingId(c.req.param("id")),
+          bindingId: c.req.valid("param").id,
           ...c.req.valid("json"),
         },
         ctx: c.get("execCtx"),
@@ -125,11 +130,12 @@ export function registerThreadRoutes(
 
   router.post(
     "/thread-bindings/:id/approve",
+    zValidate("param", threadBindingIdParamSchema),
     zValidate("json", approveThreadBindingInputSchema),
     async (c) => {
       const binding = await services.threadBinding.approveBinding(
         c.get("principal"),
-        asThreadBindingId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
         c.get("execCtx"),
       );
@@ -139,11 +145,12 @@ export function registerThreadRoutes(
 
   router.post(
     "/thread-bindings/:id/steer",
+    zValidate("param", threadBindingIdParamSchema),
     zValidate("json", steerThreadBindingInputSchema),
     async (c) => {
       const binding = await services.threadBinding.steerBinding(
         c.get("principal"),
-        asThreadBindingId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
         c.get("execCtx"),
       );
@@ -206,11 +213,12 @@ export function registerThreadRoutes(
 
   router.post(
     "/wake/:id/ack",
+    zValidate("param", wakeEventIdParamSchema),
     zValidate("json", ackWakeEventInputSchema),
     async (c) => {
       const wake = await services.wake.ackWakeEvent(
         c.get("principal"),
-        asWakeEventId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
       );
       return c.json({ wake });

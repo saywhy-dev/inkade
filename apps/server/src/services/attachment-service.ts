@@ -1,5 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, resolve, sep } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import {
   createId,
   evaluateScopeAccess,
@@ -9,7 +9,6 @@ import {
   type AttachmentId,
   type AttachmentRecord,
   type DocumentId,
-  type DocumentRecord,
 } from "@inkade/core";
 import type {
   AttachmentRepo,
@@ -19,11 +18,18 @@ import type {
   SpaceRepo,
 } from "@inkade/db";
 import { sha256Hex } from "../auth/tokens.ts";
+import {
+  buildAttachmentDownloadUrl,
+  INTERNAL_ATTACHMENT_UPLOAD_PATH,
+  normalizeAttachmentFilename,
+} from "../lib/internal-asset-urls.ts";
 import type { Principal } from "../types.ts";
 import {
   assertAdminPrincipal,
   getAllWorkspaceSpaces,
+  isUnrestrictedAdmin,
   loadAuthorizedActiveDocument,
+  loadDocumentMapByIds,
 } from "./scope-guard.ts";
 
 export interface UploadAttachmentInput {
@@ -126,9 +132,9 @@ export class AttachmentService {
     },
   ): Promise<AttachmentUploadSpec> {
     await this.assertUploadAuthorized(principal, input.documentId);
-    const cleanFilename = basename(input.filename.trim() || "attachment.bin");
+    const cleanFilename = normalizeAttachmentFilename(input.filename);
     return {
-      uploadUrl: "/api/v1/attachments",
+      uploadUrl: INTERNAL_ATTACHMENT_UPLOAD_PATH,
       method: "POST",
       contentTypes: ["multipart/form-data", "application/json"],
       documentId: input.documentId ?? null,
@@ -144,7 +150,7 @@ export class AttachmentService {
     await this.assertUploadAuthorized(principal, input.documentId);
 
     const attachmentId = createId(ID_PREFIXES.attachment);
-    const safeFilename = basename(input.filename.trim() || "attachment.bin");
+    const safeFilename = normalizeAttachmentFilename(input.filename);
     const mimeType = input.mimeType.trim() || "application/octet-stream";
     const sha256 = await sha256Hex(input.bytes);
     const storageKey = `${principal.workspaceId}/${attachmentId}`;
@@ -178,7 +184,7 @@ export class AttachmentService {
 
     return {
       attachment,
-      downloadUrl: `/api/v1/attachments/${attachment.id}/download`,
+      downloadUrl: buildAttachmentDownloadUrl(attachment.id),
     };
   }
 
@@ -281,18 +287,13 @@ export class AttachmentService {
     ]);
     if (items.length === 0) return [];
 
-    const docCache = new Map<DocumentId, DocumentRecord | null>();
-    const docIds = [
-      ...new Set(items.map((a) => a.documentId).filter((id): id is DocumentId => Boolean(id))),
-    ];
-    await Promise.all(
-      docIds.map(async (docId) => {
-        docCache.set(docId, await this.documentRepo.getDocumentById(principal.workspaceId, docId));
-      }),
+    const docCache = await loadDocumentMapByIds(
+      this.documentRepo,
+      principal.workspaceId,
+      items.map((a) => a.documentId),
     );
 
-    const isAdmin =
-      principal.scope.permission === "admin" && principal.scope.spaceIds === "*";
+    const isAdmin = isUnrestrictedAdmin(principal);
 
     return items.filter((att) => {
       if (!att.documentId) {
@@ -316,9 +317,11 @@ export class AttachmentService {
     for (const key of uniqueKeys) {
       try {
         const blobPath = this.resolveSafeBlobPath(key);
-        await rm(blobPath, { force: true }).catch(() => {});
-      } catch {
-        // Best-effort post-commit blob deletion
+        await rm(blobPath, { force: true }).catch((err) => {
+          console.warn("Best-effort blob removal failed:", key, err);
+        });
+      } catch (err) {
+        console.warn("Skipped invalid attachment storage key during cleanup:", key, err);
       }
     }
   }
@@ -340,7 +343,9 @@ export class AttachmentService {
 
     for (const att of orphans) {
       const blobPath = this.resolveSafeBlobPath(att.storageKey);
-      await rm(blobPath, { force: true }).catch(() => {});
+      await rm(blobPath, { force: true }).catch((err) => {
+        console.warn("Orphan blob removal failed:", att.id, err);
+      });
       await this.attachmentRepo.deleteAttachment(principal.workspaceId, att.id);
       deletedIds.push(att.id);
       freedBytes += att.byteSize;

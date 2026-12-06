@@ -324,8 +324,11 @@ export async function ensureHydratedAndIndexed(params: {
       docIds,
     });
 
-    if (embeddings.length === 0 && targetModelKey !== "local:local-ngram-128") {
-      const localKey = "local:local-ngram-128";
+    const localKey = buildEmbeddingModelKey(
+      fallbackProvider.providerName,
+      fallbackProvider.model,
+    );
+    if (embeddings.length === 0 && targetModelKey !== localKey) {
       const localEmbeddings = await repos.ragIndexRepo.listChunkEmbeddings(workspaceId, localKey, {
         docIds,
       });

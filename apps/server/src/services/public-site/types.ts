@@ -1,0 +1,132 @@
+import { createHash } from "node:crypto";
+import {
+  INTERNAL_HIDDEN_PROPERTY_KEYS,
+  type DocumentSummary,
+  type PropertyFieldDefinition,
+  type PublicSite,
+  type PublicSiteDocSummary,
+  type PublicSiteMeta,
+  type PublicSitePayload,
+  type PublicSiteDocumentPayload,
+  type PublicSiteSpaceInfo,
+  type Space,
+} from "@inkade/core";
+import type {
+  AttachmentRepo,
+  DocumentRepo,
+  OutlineRepo,
+  PropertySchemaRepo,
+  PublicSiteRepo,
+  RevisionLinkRepo,
+  SpaceRepo,
+  WorkspaceRepo,
+} from "@inkade/db";
+import type { BoundedLruCache } from "../../lib/bounded-cache.ts";
+
+export interface PublicSiteServiceRepos {
+  readonly spaceRepo: SpaceRepo;
+  readonly publicSiteRepo: PublicSiteRepo;
+  readonly propertySchemaRepo: PropertySchemaRepo;
+  readonly workspaceRepo: WorkspaceRepo;
+  readonly documentRepo: DocumentRepo;
+  readonly outlineRepo: OutlineRepo;
+  readonly revisionLinkRepo: RevisionLinkRepo;
+  readonly attachmentRepo?: AttachmentRepo | undefined;
+}
+
+export interface GardenDocsSelection {
+  readonly activeSpaces: readonly Space[];
+  readonly schemas: Awaited<ReturnType<PropertySchemaRepo["listSpacePropertySchemas"]>> | null;
+  readonly matchingDocs: readonly DocumentSummary[];
+  readonly docsWatermark: string;
+}
+
+export interface ResolvedGardenContext {
+  readonly site: PublicSite;
+  readonly meta: PublicSiteMeta;
+  readonly spaces: readonly PublicSiteSpaceInfo[];
+  readonly schemaFields: readonly PropertyFieldDefinition[];
+  readonly visibleDocs: readonly DocumentSummary[];
+  readonly visibleSummaries: readonly PublicSiteDocSummary[];
+  readonly sanitizedSummaryDocs: readonly DocumentSummary[];
+}
+
+export interface CachedPublicJsonResponse<T> {
+  readonly payload: T;
+  readonly jsonBody: string;
+  readonly etag: string;
+  readonly cacheHit: boolean;
+}
+
+export interface CachedPublicFeedResponse {
+  readonly xml: string;
+  readonly etag: string;
+  readonly cacheHit: boolean;
+}
+
+export interface CachedSiteValue<V> {
+  readonly siteId: string;
+  readonly value: V;
+}
+
+export interface PublicSiteCacheSet {
+  readonly siteIndexCache: BoundedLruCache<
+    string,
+    CachedSiteValue<{
+      readonly payload: PublicSitePayload;
+      readonly jsonBody: string;
+      readonly etag: string;
+    }>
+  >;
+  readonly siteDocCache: BoundedLruCache<
+    string,
+    CachedSiteValue<{
+      readonly payload: PublicSiteDocumentPayload;
+      readonly jsonBody: string;
+      readonly etag: string;
+    }>
+  >;
+  readonly feedCache: BoundedLruCache<
+    string,
+    CachedSiteValue<{
+      readonly xml: string;
+      readonly etag: string;
+    }>
+  >;
+}
+
+export const PUBLIC_SITE_CACHE_MAX_ENTRIES = 128;
+
+export function buildStrongEtag(content: string): string {
+  const hash = createHash("sha256").update(content).digest("base64url").slice(0, 27);
+  return `"${hash}"`;
+}
+
+export function sanitizeExposedFieldKeys(keys: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const rawKey of keys) {
+    const key = rawKey.trim();
+    if (!key || key.startsWith("_") || INTERNAL_HIDDEN_PROPERTY_KEYS.has(key) || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    clean.push(key);
+  }
+  return clean;
+}
+
+export function toPublicMeta(site: PublicSite): PublicSiteMeta {
+  return {
+    id: site.id,
+    slug: site.slug,
+    title: site.title,
+    subtitle: site.subtitle,
+    sourceType: site.sourceType,
+    sourceId: site.sourceId,
+    exposedFields: site.exposedFields,
+    enableRss: site.enableRss,
+    createdAt: site.createdAt,
+    updatedAt: site.updatedAt,
+  };
+}

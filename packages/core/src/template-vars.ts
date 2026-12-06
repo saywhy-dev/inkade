@@ -1,30 +1,3 @@
-import type { ApiTokenId, DocumentId, UserId } from "./ids.ts";
-import { buildOutlineBatchOpsFromMarkdown } from "./markdown/outline-parse.ts";
-import type { OutlineBatchOperation } from "./types/outline.ts";
-
-/**
- * Parses an indented Markdown bullet/checklist into hierarchical `OutlineBatchOperation[]` items
- * by delegating to the canonical `buildOutlineBatchOpsFromMarkdown` parser.
- */
-export function parseMarkdownListToOutlineOps(
-  documentId: DocumentId,
-  markdown: string,
-  actorType: "human" | "agent",
-  actorId: UserId | ApiTokenId,
-): OutlineBatchOperation[] {
-  return buildOutlineBatchOpsFromMarkdown(markdown, { tempIdPrefix: "tpl_nod_" }).map((op) => {
-    if (op.op !== "create") return op;
-    return {
-      ...op,
-      documentId,
-      checked: op.checked ?? null,
-      collapsed: false,
-      authorType: actorType,
-      authorId: actorId,
-    };
-  });
-}
-
 function lookupVariablePath(
   variables: Readonly<Record<string, unknown>>,
   path: string,

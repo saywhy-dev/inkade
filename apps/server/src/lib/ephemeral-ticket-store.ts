@@ -1,7 +1,4 @@
-interface StoredTicketEntry<T> {
-  readonly value: T;
-  readonly expiresAtMs: number;
-}
+import { BoundedLruCache } from "./bounded-cache.ts";
 
 export interface EphemeralTicketStoreOptions<T> {
   readonly ttlMs: number;
@@ -15,89 +12,38 @@ export interface EphemeralTicketStoreOptions<T> {
  * MCP card entries, and streamable HTTP session descriptors.
  */
 export class EphemeralTicketStore<T> {
-  private readonly entries = new Map<string, StoredTicketEntry<T>>();
-  private readonly ttlMs: number;
-  private readonly maxEntries: number;
-  private readonly pruneThrottleMs: number;
-  private readonly onEvict?:
-    | ((key: string, value: T, reason: "expired" | "capacity") => void)
-    | undefined;
-  private lastPrunedAtMs = 0;
+  private readonly cache: BoundedLruCache<string, T>;
 
   constructor(options: EphemeralTicketStoreOptions<T>) {
-    this.ttlMs = Math.max(1, options.ttlMs);
-    this.maxEntries = Math.max(1, options.maxEntries);
-    this.pruneThrottleMs = Math.max(0, options.pruneThrottleMs ?? 60_000);
-    this.onEvict = options.onEvict;
+    this.cache = new BoundedLruCache<string, T>({
+      ttlMs: options.ttlMs,
+      maxEntries: options.maxEntries,
+      pruneThrottleMs: options.pruneThrottleMs ?? 60_000,
+      onEvict: options.onEvict,
+    });
   }
 
   get size(): number {
-    return this.entries.size;
+    return this.cache.size;
   }
 
   prune(force = false, nowMs = Date.now()): void {
-    if (!force && nowMs - this.lastPrunedAtMs < this.pruneThrottleMs) {
-      return;
-    }
-    this.lastPrunedAtMs = nowMs;
-    for (const [key, entry] of this.entries) {
-      if (entry.expiresAtMs <= nowMs) {
-        this.entries.delete(key);
-        this.onEvict?.(key, entry.value, "expired");
-      }
-    }
+    this.cache.prune(force, nowMs);
   }
 
   set(key: string, value: T, ttlMsOverride?: number): { readonly expiresAtMs: number } {
-    const nowMs = Date.now();
-    this.prune(true, nowMs);
-    this.entries.delete(key);
-    while (this.entries.size >= this.maxEntries) {
-      const oldestKey = this.entries.keys().next().value;
-      if (oldestKey === undefined) break;
-      const evicted = this.entries.get(oldestKey);
-      this.entries.delete(oldestKey);
-      if (evicted) {
-        this.onEvict?.(oldestKey, evicted.value, "capacity");
-      }
-    }
-    const effectiveTtl = ttlMsOverride !== undefined ? Math.max(1, ttlMsOverride) : this.ttlMs;
-    const expiresAtMs = nowMs + effectiveTtl;
-    this.entries.set(key, { value, expiresAtMs });
-    return { expiresAtMs };
+    return this.cache.set(key, value, ttlMsOverride);
   }
 
   get(key: string, options?: { readonly touchLru?: boolean | undefined }): T | undefined {
-    const nowMs = Date.now();
-    this.prune(false, nowMs);
-    const entry = this.entries.get(key);
-    if (!entry) return undefined;
-    if (entry.expiresAtMs <= nowMs) {
-      this.entries.delete(key);
-      this.onEvict?.(key, entry.value, "expired");
-      return undefined;
-    }
-    if (options?.touchLru) {
-      this.entries.delete(key);
-      this.entries.set(key, entry);
-    }
-    return entry.value;
+    return this.cache.get(key, { touchLru: options?.touchLru ?? false });
   }
 
   take(key: string): T | undefined {
-    const nowMs = Date.now();
-    this.prune(true, nowMs);
-    const entry = this.entries.get(key);
-    this.entries.delete(key);
-    if (!entry) return undefined;
-    if (entry.expiresAtMs <= nowMs) {
-      this.onEvict?.(key, entry.value, "expired");
-      return undefined;
-    }
-    return entry.value;
+    return this.cache.take(key);
   }
 
   delete(key: string): boolean {
-    return this.entries.delete(key);
+    return this.cache.delete(key);
   }
 }

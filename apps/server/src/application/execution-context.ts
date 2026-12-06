@@ -4,6 +4,7 @@ import type {
   AuditTransport,
   DiffPreview,
   DocumentId,
+  DocumentKind,
   ExecutionMode,
   RevisionId,
   SpaceId,
@@ -22,6 +23,8 @@ export interface AuditSink {
   executionMode?: ExecutionMode | undefined;
   spaceId?: SpaceId | null | undefined;
   documentId?: DocumentId | null | undefined;
+  documentKind?: DocumentKind | undefined;
+  tags?: readonly string[] | undefined;
   beforeRevisionId?: RevisionId | null | undefined;
   afterRevisionId?: RevisionId | null | undefined;
   diffPreview?: DiffPreview | null | undefined;

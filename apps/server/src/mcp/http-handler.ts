@@ -11,9 +11,11 @@ import {
 } from "@inkade/core";
 import type { InkadeRepositories } from "@inkade/db";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
+import { recordAuditOutcomeSafe } from "../application/audit-runner.ts";
 import { createExecutionContext } from "../application/execution-context.ts";
 import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
 import { resolveForwardedBaseUrl } from "../lib/forwarded-origin.ts";
+import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
@@ -77,6 +79,7 @@ export interface InkadeMcpHttpHandlerDeps {
   readonly sseHub: SseHub;
   readonly embedTickets: EmbedTicketManager;
   readonly configuredBasePath: string;
+  readonly logger?: ServerLogger | undefined;
 }
 
 /**
@@ -119,6 +122,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
           hasParsedBody = true;
         }
       } catch {
+        // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
         hasParsedBody = false;
       }
     }
@@ -176,18 +180,19 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       services.audit.resolveRequestBatchHeader(reqMcpSessionId);
     const bridgeContext = services.wake.parseBridgeHeaders(c.req.raw.headers);
 
+    const visibleToolPartition = selectVisibleMcpTools(
+      principal.scope,
+      activeToolsets,
+      INKADE_TOOL_DEFINITIONS,
+    );
+
     // Defense-in-depth gate: tools hidden from `tools/list` by TokenScope still fail closed
     // with an audited FORBIDDEN payload if directly invoked by a raw/stale client.
     if (hasParsedBody) {
       const singleCall = extractSingleToolCallRequest(parsedBody);
       if (singleCall && singleCall.toolName in INKADE_TOOL_DEFINITIONS_BY_NAME) {
         const toolName = singleCall.toolName as InkadeMcpToolName;
-        const partition = selectVisibleMcpTools(
-          principal.scope,
-          activeToolsets,
-          INKADE_TOOL_DEFINITIONS,
-        );
-        if (partition.hiddenByScope.has(toolName)) {
+        if (visibleToolPartition.hiddenByScope.has(toolName)) {
           const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
           const deniedError = new InkadeError(
             "FORBIDDEN",
@@ -199,26 +204,26 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
             ...(bridgeContext ? { bridgeContext } : {}),
           });
           const batchMeta = services.audit.ensureActiveBatchContext(principal, execCtx);
-          await services.audit
-            .recordPrincipalEvent(
-              principal,
-              {
-                transport: "mcp",
-                action: toolName,
-                resource: `op:${toolName}`,
-                spaceId: null,
-                documentId: null,
-                decision: "denied",
-                reason: deniedError.message,
-                summary: `${toolName} denied by TokenScope`,
-                reversible: false,
-                irreversibleReason: "Access denied",
-                batchId: batchMeta.batchId,
-                executionMode: batchMeta.executionMode,
-              },
-              execCtx,
-            )
-            .catch(() => {});
+          await recordAuditOutcomeSafe(
+            services.audit,
+            principal,
+            {
+              transport: "mcp",
+              action: toolName,
+              resource: `op:${toolName}`,
+              spaceId: null,
+              documentId: null,
+              decision: "denied",
+              reason: deniedError.message,
+              summary: `${toolName} denied by TokenScope`,
+              reversible: false,
+              irreversibleReason: "Access denied",
+              batchId: batchMeta.batchId,
+              executionMode: batchMeta.executionMode,
+            },
+            execCtx,
+            deps.logger,
+          );
 
           return new Response(
             JSON.stringify({
@@ -236,7 +241,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
           );
         }
 
-        if (partition.hiddenByToolset.has(toolName)) {
+        if (visibleToolPartition.hiddenByToolset.has(toolName)) {
           const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
           const toolsetErr = new InkadeError(
             "VALIDATION_ERROR",
@@ -268,12 +273,14 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       spaceRepo: repos.space,
       documentRepo: repos.document,
       activeToolsets,
+      visibleToolPartition,
       batchId: explicitBatchId,
       bridgeContext,
       embedTickets,
       clientCapabilities,
       requestOrigin,
       mcpAppCardStore,
+      logger: deps.logger,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,

@@ -213,9 +213,13 @@ export class YjsAuthzService {
     if (!this.deps.onUpgradeAudit) return;
     try {
       const pending = this.deps.onUpgradeAudit(event);
-      if (pending && typeof pending === "object" && "catch" in pending) void pending.catch(() => {});
-    } catch {
-      // Never let audit callback failure break WebSocket upgrade flow
+      if (pending && typeof pending === "object" && "catch" in pending) {
+        void pending.catch((err: unknown) => {
+          this.deps.logger?.warn({ err }, "WebSocket upgrade audit callback rejected");
+        });
+      }
+    } catch (err) {
+      this.deps.logger?.warn({ err }, "WebSocket upgrade audit callback threw");
     }
   }
 

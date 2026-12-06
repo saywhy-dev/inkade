@@ -4,7 +4,8 @@ import {
   hashTextForEmbedding,
   parseMarkdownWithFrontmatter,
 } from "@inkade/core";
-import { guessMimeType } from "../payload.ts";
+import { guessMimeTypeFromArchivePath } from "../../../lib/archive-mime.ts";
+import { parseObsidianWikiLinks } from "../../../lib/wikilink-ast.ts";
 import type {
   ParsedImportAttachmentCandidate,
   ParsedImportBundle,
@@ -34,7 +35,7 @@ export function parseObsidianBundle(
       attachments.push({
         sourcePath: entry.path,
         filename: basename(entry.path),
-        mimeType: guessMimeType(entry.path),
+        mimeType: guessMimeTypeFromArchivePath(entry.path, entry.bytes),
         bytes: entry.bytes,
       });
     }
@@ -70,12 +71,10 @@ function toObsidianDoc(
     cleanProps[k] = v;
   }
 
-  const wikiLinks = parsedFm.bodyMarkdown.includes("[[")
-    ? Array.from(parsedFm.bodyMarkdown.matchAll(/(!)?\[\[([^[\]]+?)\]\]/g))
-    : [];
+  const wikiLinks = parseObsidianWikiLinks(parsedFm.bodyMarkdown);
   const localAttachmentRefs = wikiLinks
-    .filter((m) => Boolean(m[1]))
-    .map((m) => (m[2] ?? "").split("|")[0]?.trim() ?? "")
+    .filter((link) => link.isEmbed)
+    .map((link) => link.target.trim())
     .filter(Boolean);
 
   return {
@@ -88,7 +87,7 @@ function toObsidianDoc(
     aliases,
     properties: cleanProps,
     contentFingerprint: hashTextForEmbedding(`${fmTitle}\n${parsedFm.bodyMarkdown}`),
-    rawWikilinksCount: wikiLinks.filter((m) => !m[1]).length,
+    rawWikilinksCount: wikiLinks.length,
     localAttachmentRefs,
   };
 }

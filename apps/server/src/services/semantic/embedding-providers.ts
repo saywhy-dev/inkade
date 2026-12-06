@@ -11,7 +11,6 @@ import {
 import type { AiConfigRepo } from "@inkade/db";
 import { embed as aiEmbed, embedMany as aiEmbedMany, type EmbeddingModel } from "ai";
 import { computeLocalTextEmbedding } from "../../lib/rag.ts";
-import type { FetchFn } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
 import {
   createAiSdkEmbeddingModel,
@@ -80,7 +79,6 @@ export function createEmbeddingProviderFromEnv(
   fetchFn: EmbeddingFetchFn = (input, init) => globalThis.fetch(input, init),
 ): EmbeddingProvider {
   const providerRaw = (process.env.INKADE_EMBEDDING_PROVIDER ?? "local").trim().toLowerCase();
-  const customFetch = fetchFn as unknown as FetchFn;
 
   if (providerRaw === "openai" || providerRaw === "openai-compatible") {
     const apiKey = (process.env.INKADE_EMBEDDING_API_KEY ?? "").trim();
@@ -98,7 +96,7 @@ export function createEmbeddingProviderFromEnv(
           baseUrl,
           model,
           apiKey,
-          fetchFn: customFetch,
+          fetchFn,
         }),
       });
     }
@@ -115,7 +113,7 @@ export function createEmbeddingProviderFromEnv(
         baseUrl,
         model,
         apiKey: "",
-        fetchFn: customFetch,
+        fetchFn,
       }),
     });
   }

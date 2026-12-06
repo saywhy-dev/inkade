@@ -15,8 +15,7 @@ import type {
   SearchFtsRepo,
   SpaceRepo,
 } from "@inkade/db";
-import type { DnsResolver } from "../../lib/ssrf-fetch.ts";
-import type { SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
+import type { DnsResolver, FetchFn, SafeFetchTransport } from "../../lib/ssrf-fetch.ts";
 import type { ServerLogger } from "../../logger.ts";
 import type { AuditService } from "../audit-service.ts";
 import type { OramaIndexService } from "../orama-index-service.ts";
@@ -28,10 +27,7 @@ export interface EmbeddingProvider {
   embedMany?(texts: readonly string[]): Promise<readonly (readonly number[])[]>;
 }
 
-export type EmbeddingFetchFn = (
-  input: RequestInfo | URL,
-  init?: RequestInit,
-) => Promise<Response>;
+export type EmbeddingFetchFn = FetchFn;
 
 export interface SemanticSearchRepos {
   readonly ragIndexRepo: RagIndexRepo;

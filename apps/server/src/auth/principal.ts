@@ -104,7 +104,9 @@ export async function resolvePrincipalContextFromRequest(
     }
 
     if (shouldTouchLastUsed(deps.lastTouchedByTokenId, token.id)) {
-      void deps.tokenRuleRepo.touchApiTokenLastUsed(token.id).catch(() => {});
+      void deps.tokenRuleRepo.touchApiTokenLastUsed(token.id).catch((err) => {
+        console.warn("touchApiTokenLastUsed failed:", err);
+      });
     }
 
     return {

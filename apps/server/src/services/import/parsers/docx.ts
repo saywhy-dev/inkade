@@ -1,4 +1,4 @@
-import { basename, posix } from "node:path";
+import { basename } from "node:path";
 import {
   extractInlineTags,
   hashTextForEmbedding,
@@ -6,7 +6,8 @@ import {
   stripLeadingDuplicateTitle,
 } from "@inkade/core";
 import { parseDocxPackageFiles } from "../../../lib/docx/import.ts";
-import { decodeDocxArchive } from "../../docx-codec.ts";
+import { decodeDocxArchive } from "../../../lib/docx/index.ts";
+import { folderSegmentsOf } from "./common.ts";
 import type {
   ParsedImportAttachmentCandidate,
   ParsedImportBundle,
@@ -63,13 +64,10 @@ export function parseDocxBundle(
     );
   }
   docxEntries.forEach((entry, idx) => {
-    const dir = posix.dirname(entry.path);
-    const folderSegments =
-      dir === "." ? [] : dir.split("/").filter((seg) => Boolean(seg) && seg !== ".");
     appendParsedDocx({
       filesMap: decodeDocxArchive(entry.bytes),
       sourcePath: entry.path,
-      folderSegments,
+      folderSegments: folderSegmentsOf(entry.path),
       docIndex: idx,
       defaultTags,
       docs,

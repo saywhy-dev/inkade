@@ -1,13 +1,14 @@
 import type { Hono } from "hono";
 import {
-  asIngestWebhookId,
-  asRssFeedId,
   createIngestWebhookInputSchema,
   createRssFeedInputSchema,
+  ingestWebhookIdParamSchema,
   InkadeError,
+  rssFeedIdParamSchema,
   updateIngestWebhookInputSchema,
   updateRssFeedInputSchema,
   webhookIngestPayloadSchema,
+  webhookTokenParamSchema,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -19,8 +20,8 @@ export function registerPublicIngestRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.post("/ingest/:webhookToken", async (c, next) => {
-    const webhookToken = c.req.param("webhookToken");
+  router.post("/ingest/:webhookToken", zValidate("param", webhookTokenParamSchema), async (c, next) => {
+    const { webhookToken } = c.req.valid("param");
     if (webhookToken === "audio") {
       return next();
     }
@@ -79,25 +80,30 @@ export function registerIngestFeedsAndWebhooksRoutes(
     return c.json({ feed }, 201);
   });
 
-  router.patch("/rss-feeds/:id", zValidate("json", updateRssFeedInputSchema), async (c) => {
-    const feed = await services.ingest.updateFeed(
-      c.get("principal"),
-      asRssFeedId(c.req.param("id")),
-      c.req.valid("json"),
-    );
-    return c.json({ feed });
-  });
+  router.patch(
+    "/rss-feeds/:id",
+    zValidate("param", rssFeedIdParamSchema),
+    zValidate("json", updateRssFeedInputSchema),
+    async (c) => {
+      const feed = await services.ingest.updateFeed(
+        c.get("principal"),
+        c.req.valid("param").id,
+        c.req.valid("json"),
+      );
+      return c.json({ feed });
+    },
+  );
 
-  router.delete("/rss-feeds/:id", async (c) => {
-    const id = asRssFeedId(c.req.param("id"));
+  router.delete("/rss-feeds/:id", zValidate("param", rssFeedIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
     await services.ingest.deleteFeed(c.get("principal"), id);
     return c.json({ deleted: true, id });
   });
 
-  router.post("/rss-feeds/:id/sync", async (c) => {
+  router.post("/rss-feeds/:id/sync", zValidate("param", rssFeedIdParamSchema), async (c) => {
     const result = await services.ingest.syncFeed(
       c.get("principal"),
-      asRssFeedId(c.req.param("id")),
+      c.req.valid("param").id,
       c.get("execCtx"),
     );
     return c.json(result);
@@ -128,19 +134,20 @@ export function registerIngestFeedsAndWebhooksRoutes(
 
   router.patch(
     "/ingest-webhooks/:id",
+    zValidate("param", ingestWebhookIdParamSchema),
     zValidate("json", updateIngestWebhookInputSchema),
     async (c) => {
       const webhook = await services.ingest.updateWebhook(
         c.get("principal"),
-        asIngestWebhookId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
       );
       return c.json({ webhook });
     },
   );
 
-  router.delete("/ingest-webhooks/:id", async (c) => {
-    const id = asIngestWebhookId(c.req.param("id"));
+  router.delete("/ingest-webhooks/:id", zValidate("param", ingestWebhookIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
     await services.ingest.deleteWebhook(c.get("principal"), id);
     return c.json({ deleted: true, id });
   });

@@ -1,14 +1,15 @@
 import type { Hono } from "hono";
 import {
-  asApiTokenId,
-  asAuditBatchId,
-  asAuditLogId,
-  asProjectRuleId,
+  apiTokenIdParamSchema,
+  auditBatchIdParamSchema,
+  auditLogIdParamSchema,
   batchRollbackInputSchema,
   createApiTokenInputSchema,
   InkadeError,
+  listAuditBatchesQuerySchema,
   listAuditLogsQuerySchema,
   matchProjectScopeRulesInputSchema,
+  projectRuleIdParamSchema,
   projectScopeRuleInputSchema,
   updateApiTokenInputSchema,
 } from "@inkade/core";
@@ -17,7 +18,6 @@ import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { parseOptionalJsonBody } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
-import { listAuditBatchesQuerySchema } from "./schemas.ts";
 
 export function registerAdminRoutes(
   router: Hono<InkadeAppEnv>,
@@ -34,20 +34,22 @@ export function registerAdminRoutes(
     return c.json(created, 201);
   });
 
-  router.patch("/tokens/:id", zValidate("json", updateApiTokenInputSchema), async (c) => {
-    const token = await services.token.updateToken(
-      c.get("principal"),
-      asApiTokenId(c.req.param("id")),
-      c.req.valid("json"),
-    );
-    return c.json({ token });
-  });
+  router.patch(
+    "/tokens/:id",
+    zValidate("param", apiTokenIdParamSchema),
+    zValidate("json", updateApiTokenInputSchema),
+    async (c) => {
+      const token = await services.token.updateToken(
+        c.get("principal"),
+        c.req.valid("param").id,
+        c.req.valid("json"),
+      );
+      return c.json({ token });
+    },
+  );
 
-  router.post("/tokens/:id/revoke", async (c) => {
-    const token = await services.token.revokeToken(
-      c.get("principal"),
-      asApiTokenId(c.req.param("id")),
-    );
+  router.post("/tokens/:id/revoke", zValidate("param", apiTokenIdParamSchema), async (c) => {
+    const token = await services.token.revokeToken(c.get("principal"), c.req.valid("param").id);
     return c.json({ token });
   });
 
@@ -72,19 +74,20 @@ export function registerAdminRoutes(
 
   router.patch(
     "/scope-rules/:id",
+    zValidate("param", projectRuleIdParamSchema),
     zValidate("json", projectScopeRuleInputSchema.partial()),
     async (c) => {
       const rule = await services.scopeRule.updateRule(
         c.get("principal"),
-        asProjectRuleId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
       );
       return c.json({ rule });
     },
   );
 
-  router.delete("/scope-rules/:id", async (c) => {
-    const id = asProjectRuleId(c.req.param("id"));
+  router.delete("/scope-rules/:id", zValidate("param", projectRuleIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
     await services.scopeRule.deleteRule(c.get("principal"), id);
     return c.json({ deleted: true, id });
   });
@@ -99,10 +102,10 @@ export function registerAdminRoutes(
     return c.json(result);
   });
 
-  router.post("/audit-logs/:id/rollback", async (c) => {
+  router.post("/audit-logs/:id/rollback", zValidate("param", auditLogIdParamSchema), async (c) => {
     const result = await services.auditRollback.rollback(
       c.get("principal"),
-      asAuditLogId(c.req.param("id")),
+      c.req.valid("param").id,
       c.get("execCtx"),
     );
     return c.json(result);
@@ -114,20 +117,24 @@ export function registerAdminRoutes(
     return c.json({ batches });
   });
 
-  router.post("/audit/batches/:batchId/rollback", async (c) => {
-    const rawBody = await parseOptionalJsonBody<unknown>(c.req);
-    const parsed = batchRollbackInputSchema.safeParse(rawBody);
-    if (!parsed.success) {
-      throw new InkadeError("VALIDATION_ERROR", "Invalid batch rollback payload", {
-        issues: parsed.error.issues,
-      });
-    }
-    const result = await services.auditRollback.rollbackBatch(
-      c.get("principal"),
-      asAuditBatchId(c.req.param("batchId")),
-      parsed.data,
-      c.get("execCtx"),
-    );
-    return c.json(result);
-  });
+  router.post(
+    "/audit/batches/:batchId/rollback",
+    zValidate("param", auditBatchIdParamSchema),
+    async (c) => {
+      const rawBody = await parseOptionalJsonBody<unknown>(c.req);
+      const parsed = batchRollbackInputSchema.safeParse(rawBody);
+      if (!parsed.success) {
+        throw new InkadeError("VALIDATION_ERROR", "Invalid batch rollback payload", {
+          issues: parsed.error.issues,
+        });
+      }
+      const result = await services.auditRollback.rollbackBatch(
+        c.get("principal"),
+        c.req.valid("param").batchId,
+        parsed.data,
+        c.get("execCtx"),
+      );
+      return c.json(result);
+    },
+  );
 }

@@ -558,7 +558,6 @@ export class CalendarService {
     };
 
     const instances: CalendarEventInstance[] = [];
-
     for (const ev of cached) {
       const startInstant = Temporal.Instant.from(ev.startAt);
       const endInstant = Temporal.Instant.from(ev.endAt);
@@ -566,115 +565,165 @@ export class CalendarService {
         60_000,
         endInstant.epochMilliseconds - startInstant.epochMilliseconds,
       );
-      const durationNs = BigInt(durationMs) * 1_000_000n;
       const uidRecordCount = uidRecordCounts.get(`${ev.subscriptionId}\u0000${ev.uid}`) ?? 1;
       const startKey = ev.allDay ? ev.startAt.slice(0, 10) : startInstant.toString();
 
       if (!ev.rrule) {
-        if (
-          Temporal.Instant.compare(endInstant, windowStart) > 0 &&
-          Temporal.Instant.compare(startInstant, windowEnd) < 0
-        ) {
+        if (isIntervalOverlappingWindow(startInstant, endInstant, windowStart, windowEnd)) {
           const baseId =
             uidRecordCount > 1
               ? `${ev.subscriptionId}_${ev.uid}_${startKey}`
               : `${ev.subscriptionId}_${ev.uid}`;
-          instances.push({
-            id: allocateUniqueInstanceId(baseId, ev.id),
-            eventId: ev.id,
-            subscriptionId: ev.subscriptionId,
-            subscriptionName: ev.subscriptionName,
-            color: ev.color,
-            uid: ev.uid,
-            title: ev.title,
-            description: ev.description,
-            location: ev.location,
-            startAt: ev.allDay ? ev.startAt.slice(0, 10) : ev.startAt,
-            endAt: ev.allDay ? ev.endAt.slice(0, 10) : ev.endAt,
-            allDay: ev.allDay,
-            timezone: ev.timezone,
-            recurring: false,
-            readOnly: true,
-          });
+          instances.push(
+            toCalendarEventInstance({
+              id: allocateUniqueInstanceId(baseId, ev.id),
+              ev,
+              startAt: ev.allDay ? ev.startAt.slice(0, 10) : ev.startAt,
+              endAt: ev.allDay ? ev.endAt.slice(0, 10) : ev.endAt,
+              recurring: false,
+            }),
+          );
         }
         continue;
       }
 
-      const parsedExdates = parseExdates(ev.exdates, ev.allDay);
-
-      try {
-        const tz = sanitizeTimeZone(ev.timezone);
-        const dtstartStamp = formatZonedCompactStamp(ev.startAt, tz);
-        const rule = new RRuleTemporal({
-          rruleString: `DTSTART;TZID=${tz}:${dtstartStamp}\nRRULE:${ev.rrule}`,
-        });
-        const searchAfter = Temporal.Instant.fromEpochNanoseconds(
-          windowStart.epochNanoseconds - durationNs,
-        ).toZonedDateTimeISO(tz);
-        const searchBefore = windowEnd.toZonedDateTimeISO(tz);
-        const occurrences = rule.between(searchAfter, searchBefore, true);
-
-        for (let i = 0; i < occurrences.length && i < MAX_RRULE_INSTANCES_PER_EVENT; i++) {
-          const occInstant = occurrences[i]!.toInstant();
-          const occEndInstant = Temporal.Instant.fromEpochNanoseconds(
-            occInstant.epochNanoseconds + BigInt(durationMs) * 1_000_000n,
-          );
-          if (
-            Temporal.Instant.compare(occEndInstant, windowStart) <= 0 ||
-            Temporal.Instant.compare(occInstant, windowEnd) >= 0
-          ) {
-            continue;
-          }
-          const occKey = ev.allDay ? occInstant.toString().slice(0, 10) : occInstant.toString();
-          if (isOccurrenceExcluded(occInstant, occKey, ev.allDay, parsedExdates)) {
-            continue;
-          }
-          instances.push({
-            id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}_${occKey}`, ev.id),
-            eventId: ev.id,
-            subscriptionId: ev.subscriptionId,
-            subscriptionName: ev.subscriptionName,
-            color: ev.color,
-            uid: ev.uid,
-            title: ev.title,
-            description: ev.description,
-            location: ev.location,
-            startAt: ev.allDay ? occInstant.toString().slice(0, 10) : occInstant.toString(),
-            endAt: ev.allDay ? occEndInstant.toString().slice(0, 10) : occEndInstant.toString(),
-            allDay: ev.allDay,
-            timezone: ev.timezone,
-            recurring: true,
-            readOnly: true,
-          });
-        }
-      } catch {
-        // Fallback: if RRULE failed to parse, emit the base DTSTART occurrence if inside window and not excluded
-        if (
-          !isOccurrenceExcluded(startInstant, startKey, ev.allDay, parsedExdates) &&
-          Temporal.Instant.compare(endInstant, windowStart) > 0 &&
-          Temporal.Instant.compare(startInstant, windowEnd) < 0
-        ) {
-          instances.push({
-            id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}`, ev.id),
-            eventId: ev.id,
-            subscriptionId: ev.subscriptionId,
-            subscriptionName: ev.subscriptionName,
-            color: ev.color,
-            uid: ev.uid,
-            title: ev.title,
-            description: ev.description,
-            location: ev.location,
-            startAt: ev.allDay ? ev.startAt.slice(0, 10) : ev.startAt,
-            endAt: ev.allDay ? ev.endAt.slice(0, 10) : ev.endAt,
-            allDay: ev.allDay,
-            timezone: ev.timezone,
-            recurring: false,
-            readOnly: true,
-          });
-        }
-      }
+      instances.push(
+        ...expandRecurringCalendarEvent({
+          ev,
+          startInstant,
+          endInstant,
+          durationMs,
+          startKey,
+          windowStart,
+          windowEnd,
+          allocateUniqueInstanceId,
+        }),
+      );
     }
 
     return instances.sort((a, b) => a.startAt.localeCompare(b.startAt));
+  }
+}
+
+function isIntervalOverlappingWindow(
+  startInstant: Temporal.Instant,
+  endInstant: Temporal.Instant,
+  windowStart: Temporal.Instant,
+  windowEnd: Temporal.Instant,
+): boolean {
+  return (
+    Temporal.Instant.compare(endInstant, windowStart) > 0 &&
+    Temporal.Instant.compare(startInstant, windowEnd) < 0
+  );
+}
+
+type CachedCalendarEventWithMeta = CalendarEventCacheRecord & {
+  readonly subscriptionName: string;
+  readonly color: string;
+};
+
+function toCalendarEventInstance(params: {
+  readonly id: string;
+  readonly ev: CachedCalendarEventWithMeta;
+  readonly startAt: string;
+  readonly endAt: string;
+  readonly recurring: boolean;
+}): CalendarEventInstance {
+  const { id, ev, startAt, endAt, recurring } = params;
+  return {
+    id,
+    eventId: ev.id,
+    subscriptionId: ev.subscriptionId,
+    subscriptionName: ev.subscriptionName,
+    color: ev.color,
+    uid: ev.uid,
+    title: ev.title,
+    description: ev.description,
+    location: ev.location,
+    startAt,
+    endAt,
+    allDay: ev.allDay,
+    timezone: ev.timezone,
+    recurring,
+    readOnly: true,
+  };
+}
+
+function expandRecurringCalendarEvent(params: {
+  readonly ev: CachedCalendarEventWithMeta;
+  readonly startInstant: Temporal.Instant;
+  readonly endInstant: Temporal.Instant;
+  readonly durationMs: number;
+  readonly startKey: string;
+  readonly windowStart: Temporal.Instant;
+  readonly windowEnd: Temporal.Instant;
+  readonly allocateUniqueInstanceId: (baseId: string, fallbackSuffix: string) => string;
+}): CalendarEventInstance[] {
+  const {
+    ev,
+    startInstant,
+    endInstant,
+    durationMs,
+    startKey,
+    windowStart,
+    windowEnd,
+    allocateUniqueInstanceId,
+  } = params;
+  const durationNs = BigInt(durationMs) * 1_000_000n;
+  const parsedExdates = parseExdates(ev.exdates, ev.allDay);
+  const emitted: CalendarEventInstance[] = [];
+
+  try {
+    const tz = sanitizeTimeZone(ev.timezone);
+    const dtstartStamp = formatZonedCompactStamp(ev.startAt, tz);
+    const rule = new RRuleTemporal({
+      rruleString: `DTSTART;TZID=${tz}:${dtstartStamp}\nRRULE:${ev.rrule}`,
+    });
+    const searchAfter = Temporal.Instant.fromEpochNanoseconds(
+      windowStart.epochNanoseconds - durationNs,
+    ).toZonedDateTimeISO(tz);
+    const searchBefore = windowEnd.toZonedDateTimeISO(tz);
+    const occurrences = rule.between(searchAfter, searchBefore, true);
+
+    for (let i = 0; i < occurrences.length && i < MAX_RRULE_INSTANCES_PER_EVENT; i++) {
+      const occInstant = occurrences[i]!.toInstant();
+      const occEndInstant = Temporal.Instant.fromEpochNanoseconds(
+        occInstant.epochNanoseconds + durationNs,
+      );
+      if (!isIntervalOverlappingWindow(occInstant, occEndInstant, windowStart, windowEnd)) {
+        continue;
+      }
+      const occKey = ev.allDay ? occInstant.toString().slice(0, 10) : occInstant.toString();
+      if (isOccurrenceExcluded(occInstant, occKey, ev.allDay, parsedExdates)) {
+        continue;
+      }
+      emitted.push(
+        toCalendarEventInstance({
+          id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}_${occKey}`, ev.id),
+          ev,
+          startAt: occKey,
+          endAt: ev.allDay ? occEndInstant.toString().slice(0, 10) : occEndInstant.toString(),
+          recurring: true,
+        }),
+      );
+    }
+    return emitted;
+  } catch (err) {
+    console.warn("Failed to expand calendar RRULE, falling back to base DTSTART:", ev.id, err);
+    if (
+      !isOccurrenceExcluded(startInstant, startKey, ev.allDay, parsedExdates) &&
+      isIntervalOverlappingWindow(startInstant, endInstant, windowStart, windowEnd)
+    ) {
+      return [
+        toCalendarEventInstance({
+          id: allocateUniqueInstanceId(`${ev.subscriptionId}_${ev.uid}`, ev.id),
+          ev,
+          startAt: ev.allDay ? ev.startAt.slice(0, 10) : ev.startAt,
+          endAt: ev.allDay ? ev.endAt.slice(0, 10) : ev.endAt,
+          recurring: false,
+        }),
+      ];
+    }
+    return [];
   }
 }
