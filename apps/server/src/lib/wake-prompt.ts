@@ -4,15 +4,11 @@ import type {
   WakeReason,
   WakeSenderKind,
 } from "@inkade/core";
-import { sanitizeExternalFeedbackText, wrapUntrustedDataBlock } from "./trust.ts";
-
-function sanitizeInlineField(raw: string, maxLength = 120): string {
-  return raw
-    .replace(/[\r\n\t\0<>]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, maxLength);
-}
+import {
+  sanitizeExternalFeedbackText,
+  sanitizeInlinePromptField,
+  wrapUntrustedDataBlock,
+} from "./trust.ts";
 
 export function formatUnownedWakeTransferHeader(
   reason: WakeReason,
@@ -63,9 +59,9 @@ const DATA_BOUNDARY_FOOTER =
  * link redaction, optional unowned transfer context, and a fixed data-boundary notice.
  */
 export function formatWakePromptText(input: FormatWakePromptTextInput): string {
-  const safeSender = sanitizeInlineField(input.senderName, 80) || "Unknown";
-  const safeTitle = sanitizeInlineField(input.documentTitle, 160) || input.documentId;
-  const safeSummary = sanitizeExternalFeedbackText(sanitizeInlineField(input.summary, 120));
+  const safeSender = sanitizeInlinePromptField(input.senderName, 80) || "Unknown";
+  const safeTitle = sanitizeInlinePromptField(input.documentTitle, 160) || input.documentId;
+  const safeSummary = sanitizeExternalFeedbackText(sanitizeInlinePromptField(input.summary, 120));
   const sanitizedMessage = sanitizeExternalFeedbackText(input.messageText).trim();
   const body = sanitizedMessage.length > 0 ? sanitizedMessage : safeSummary;
 

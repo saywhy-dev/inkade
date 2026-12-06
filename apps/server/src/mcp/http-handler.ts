@@ -119,6 +119,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
           hasParsedBody = true;
         }
       } catch {
+        // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
         hasParsedBody = false;
       }
     }
@@ -176,18 +177,19 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       services.audit.resolveRequestBatchHeader(reqMcpSessionId);
     const bridgeContext = services.wake.parseBridgeHeaders(c.req.raw.headers);
 
+    const visibleToolPartition = selectVisibleMcpTools(
+      principal.scope,
+      activeToolsets,
+      INKADE_TOOL_DEFINITIONS,
+    );
+
     // Defense-in-depth gate: tools hidden from `tools/list` by TokenScope still fail closed
     // with an audited FORBIDDEN payload if directly invoked by a raw/stale client.
     if (hasParsedBody) {
       const singleCall = extractSingleToolCallRequest(parsedBody);
       if (singleCall && singleCall.toolName in INKADE_TOOL_DEFINITIONS_BY_NAME) {
         const toolName = singleCall.toolName as InkadeMcpToolName;
-        const partition = selectVisibleMcpTools(
-          principal.scope,
-          activeToolsets,
-          INKADE_TOOL_DEFINITIONS,
-        );
-        if (partition.hiddenByScope.has(toolName)) {
+        if (visibleToolPartition.hiddenByScope.has(toolName)) {
           const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
           const deniedError = new InkadeError(
             "FORBIDDEN",
@@ -236,7 +238,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
           );
         }
 
-        if (partition.hiddenByToolset.has(toolName)) {
+        if (visibleToolPartition.hiddenByToolset.has(toolName)) {
           const def = INKADE_TOOL_DEFINITIONS_BY_NAME[toolName];
           const toolsetErr = new InkadeError(
             "VALIDATION_ERROR",
@@ -268,6 +270,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       spaceRepo: repos.space,
       documentRepo: repos.document,
       activeToolsets,
+      visibleToolPartition,
       batchId: explicitBatchId,
       bridgeContext,
       embedTickets,

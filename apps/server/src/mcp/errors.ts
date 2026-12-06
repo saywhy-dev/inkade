@@ -32,58 +32,61 @@ export interface ConflictErrorContext {
   readonly fix?: string | undefined;
 }
 
-function defaultExecutionStatusForCode(code: InkadeErrorCode): McpExecutionStatus {
-  switch (code) {
-    case "UNAUTHORIZED":
-    case "FORBIDDEN":
-    case "HARD_DELETE_BLOCKED":
-    case "NOT_FOUND":
-    case "SECTION_NOT_FOUND":
-    case "VALIDATION_ERROR":
-    case "CONFLICT":
-    case "VERSION_CONFLICT":
-    case "INVALID_PARENT_CYCLE":
-    case "RATE_LIMITED":
-      return "not_executed";
-    case "INTERNAL_ERROR":
-      return "unknown";
-    default: {
-      const _exhaustive: never = code;
-      return _exhaustive;
-    }
-  }
+export interface McpErrorPolicyEntry {
+  readonly executionStatus: McpExecutionStatus;
+  readonly fix: string;
 }
 
-function defaultMcpFixForCode(code: InkadeErrorCode): string {
-  switch (code) {
-    case "VERSION_CONFLICT":
-      return "Call get_document to read the latest content and version, then retry with updated expectedVersion.";
-    case "CONFLICT":
-      return "Resource state conflict. Inspect the latest state via get_document, list_spaces, or list_bound_threads before retrying.";
-    case "FORBIDDEN":
-      return "Current TokenScope denies this action. Call whoami_scope to inspect allowed permissions, spaces, kinds, and tags.";
-    case "HARD_DELETE_BLOCKED":
-      return "Hard delete is blocked by token policy. Use trash_document for reversible soft deletion.";
-    case "UNAUTHORIZED":
-      return "Authentication failed or token revoked/expired. Verify Authorization Bearer token.";
-    case "NOT_FOUND":
-      return "Target resource not found or outside TokenScope. Verify ID/slug via list_spaces, list_documents, or search_documents.";
-    case "SECTION_NOT_FOUND":
-      return "Heading section not found. Inspect document.headings via get_document or pass createIfMissing: true to patch_document_section.";
-    case "VALIDATION_ERROR":
-      return "Invalid arguments. Check parameter formats/ID prefixes or inspect get_space_schema before retrying.";
-    case "INVALID_PARENT_CYCLE":
-      return "Parent assignment creates a hierarchy cycle. Inspect list_spaces or outline nodes before moving.";
-    case "RATE_LIMITED":
-      return "Rate limit exceeded. Wait briefly before retrying.";
-    case "INTERNAL_ERROR":
-      return "Internal server error; execution outcome is unknown. Read current resource state before retrying.";
-    default: {
-      const _exhaustive: never = code;
-      return _exhaustive;
-    }
-  }
-}
+/**
+ * Exhaustive compile-time policy mapping every `InkadeErrorCode` to its MCP execution
+ * status and self-recovery guidance.
+ */
+export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEntry>> = {
+  UNAUTHORIZED: {
+    executionStatus: "not_executed",
+    fix: "Authentication failed or token revoked/expired. Verify Authorization Bearer token.",
+  },
+  FORBIDDEN: {
+    executionStatus: "not_executed",
+    fix: "Current TokenScope denies this action. Call whoami_scope to inspect allowed permissions, spaces, kinds, and tags.",
+  },
+  HARD_DELETE_BLOCKED: {
+    executionStatus: "not_executed",
+    fix: "Hard delete is blocked by token policy. Use trash_document for reversible soft deletion.",
+  },
+  NOT_FOUND: {
+    executionStatus: "not_executed",
+    fix: "Target resource not found or outside TokenScope. Verify ID/slug via list_spaces, list_documents, or search_documents.",
+  },
+  SECTION_NOT_FOUND: {
+    executionStatus: "not_executed",
+    fix: "Heading section not found. Inspect document.headings via get_document or pass createIfMissing: true to patch_document_section.",
+  },
+  VALIDATION_ERROR: {
+    executionStatus: "not_executed",
+    fix: "Invalid arguments. Check parameter formats/ID prefixes or inspect get_space_schema before retrying.",
+  },
+  CONFLICT: {
+    executionStatus: "not_executed",
+    fix: "Resource state conflict. Inspect the latest state via get_document, list_spaces, or list_bound_threads before retrying.",
+  },
+  VERSION_CONFLICT: {
+    executionStatus: "not_executed",
+    fix: "Call get_document to read the latest content and version, then retry with updated expectedVersion.",
+  },
+  INVALID_PARENT_CYCLE: {
+    executionStatus: "not_executed",
+    fix: "Parent assignment creates a hierarchy cycle. Inspect list_spaces or outline nodes before moving.",
+  },
+  RATE_LIMITED: {
+    executionStatus: "not_executed",
+    fix: "Rate limit exceeded. Wait briefly before retrying.",
+  },
+  INTERNAL_ERROR: {
+    executionStatus: "unknown",
+    fix: "Internal server error; execution outcome is unknown. Read current resource state before retrying.",
+  },
+} as const satisfies Record<InkadeErrorCode, McpErrorPolicyEntry>;
 
 /**
  * Formats an error into a compact structured MCP self-recovery payload.
@@ -98,8 +101,9 @@ export function formatMcpErrorPayload(
     : error instanceof Error && error.message
       ? error.message
       : "Unexpected MCP error";
-  const executionStatus = extra?.executionStatus ?? defaultExecutionStatusForCode(code);
-  const fix = extra?.fix ?? defaultMcpFixForCode(code);
+  const policy = MCP_ERROR_POLICY[code];
+  const executionStatus = extra?.executionStatus ?? policy.executionStatus;
+  const fix = extra?.fix ?? policy.fix;
 
   return {
     error: {

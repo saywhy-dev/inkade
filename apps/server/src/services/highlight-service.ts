@@ -91,9 +91,15 @@ export class HighlightService {
   async listHighlights(
     principal: Principal,
     documentId: DocumentId,
+    options?: { readonly status?: HighlightStatus | "all" | undefined },
   ): Promise<readonly DocumentHighlight[]> {
     await loadAuthorizedActiveDocument(this.authDeps, principal, documentId, "read");
-    return this.revisionLinkRepo.listDocumentHighlights(principal.workspaceId, documentId);
+    const highlights = await this.revisionLinkRepo.listDocumentHighlights(
+      principal.workspaceId,
+      documentId,
+    );
+    const status = options?.status ?? "all";
+    return status === "all" ? highlights : highlights.filter((hl) => hl.status === status);
   }
 
   async listWorkspaceHighlights(
@@ -234,9 +240,7 @@ export class HighlightService {
     documentId: DocumentId,
     status: HighlightStatus | "all" = "all",
   ): Promise<readonly HighlightCommentThread[]> {
-    const highlights = await this.listHighlights(principal, documentId);
-    const filteredHighlights =
-      status === "all" ? highlights : highlights.filter((hl) => hl.status === status);
+    const filteredHighlights = await this.listHighlights(principal, documentId, { status });
     if (filteredHighlights.length === 0) {
       return [];
     }

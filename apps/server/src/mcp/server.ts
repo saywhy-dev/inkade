@@ -3,7 +3,9 @@ import {
   asDocumentArtifactId,
   asDocumentId,
   asSpaceId,
+  documentIdSchema,
   evaluateScopeAccess,
+  InkadeError,
   INKADE_MCP_INSTRUCTIONS,
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
@@ -63,11 +65,18 @@ export {
 
 export const REGISTERED_MCP_TOOL_NAMES = INKADE_MCP_TOOL_NAMES;
 
+export interface McpVisibleToolPartition {
+  readonly visible: readonly (typeof INKADE_TOOL_DEFINITIONS)[number][];
+  readonly hiddenByScope: ReadonlySet<InkadeMcpToolName>;
+  readonly hiddenByToolset: ReadonlySet<InkadeMcpToolName>;
+}
+
 export interface InkadeMcpServerDeps {
   readonly sseHub?: SseHub | undefined;
   readonly spaceRepo: SpaceRepo;
   readonly documentRepo: DocumentRepo;
   readonly activeToolsets?: readonly McpToolset[] | undefined;
+  readonly visibleToolPartition?: McpVisibleToolPartition | undefined;
   readonly batchId?: AuditBatchId | undefined;
   readonly bridgeContext?: BridgeRequestContext | undefined;
   readonly embedTickets?: EmbedTicketManager | undefined;
@@ -191,8 +200,12 @@ export function createInkadeMcpServer(
     const tokenName = principal.kind === "token" ? principal.tokenName : null;
     const startedAt = performance.now();
 
-    const startMeta = await resolveToolScopeTarget(argDocumentId, argSpaceId);
-    if (deps.sseHub) {
+    const sseHub = deps.sseHub;
+    const sseActive = sseHub?.hasActiveListeners() ?? false;
+    const startMeta = sseActive
+      ? await resolveToolScopeTarget(argDocumentId, argSpaceId)
+      : { spaceId: null };
+    if (sseHub) {
       const startPayload: AgentToolActivityPayload = {
         invocationId,
         transport: "mcp",
@@ -201,7 +214,7 @@ export function createInkadeMcpServer(
         tokenName,
         mutating,
       };
-      deps.sseHub.publish(
+      sseHub.publish(
         {
           type: "agent.tool.started",
           workspaceId: principal.workspaceId,
@@ -292,11 +305,23 @@ export function createInkadeMcpServer(
         }
       }
 
-      if (deps.sseHub) {
-        const finalMeta = await resolveToolScopeTarget(
-          sink.documentId ?? argDocumentId,
-          sink.spaceId ?? argSpaceId,
-        );
+      if (sseHub) {
+        const effectiveDocId = sink.documentId ?? argDocumentId;
+        const effectiveSpaceId = sink.spaceId ?? argSpaceId;
+        const finalMeta = !sseActive
+          ? { spaceId: null }
+          : sink.spaceId !== undefined &&
+              (!effectiveDocId || sink.documentKind !== undefined)
+            ? {
+                spaceId: sink.spaceId,
+                documentId: sink.documentId ?? undefined,
+                documentKind: sink.documentKind,
+                tags: sink.tags,
+              }
+            : effectiveDocId === (startMeta.documentId ?? null) &&
+                effectiveSpaceId === startMeta.spaceId
+              ? startMeta
+              : await resolveToolScopeTarget(effectiveDocId, effectiveSpaceId);
         const finishPayload: AgentToolActivityPayload = {
           invocationId,
           transport: "mcp",
@@ -307,7 +332,7 @@ export function createInkadeMcpServer(
           status: "ok",
           durationMs: Math.max(0, Math.round(performance.now() - startedAt)),
         };
-        deps.sseHub.publish(
+        sseHub.publish(
           {
             type: "agent.tool.finished",
             workspaceId: principal.workspaceId,
@@ -387,11 +412,9 @@ export function createInkadeMcpServer(
   }
 
   // Register strictly the tools visible to this principal's TokenScope AND requested toolsets.
-  const { visible } = selectVisibleMcpTools(
-    principal.scope,
-    activeToolsets,
-    INKADE_TOOL_DEFINITIONS,
-  );
+  const { visible } =
+    deps.visibleToolPartition ??
+    selectVisibleMcpTools(principal.scope, activeToolsets, INKADE_TOOL_DEFINITIONS);
 
   for (const tool of visible) {
     server.registerTool(
@@ -482,10 +505,11 @@ export function createInkadeMcpServer(
     async (uri, variables) => {
       const rawId = variables.id;
       const docId = Array.isArray(rawId) ? rawId[0] : rawId;
-      if (!docId) {
-        throw new Error("Missing document id");
+      const parsedDocId = documentIdSchema.safeParse(docId);
+      if (!parsedDocId.success) {
+        throw new InkadeError("VALIDATION_ERROR", "Missing or invalid document id");
       }
-      const document = await services.document.getDocument(principal, asDocumentId(docId));
+      const document = await services.document.getDocument(principal, parsedDocId.data);
       const nodes =
         document.kind === "outline"
           ? await services.outline.listNodes(principal, document.id)
@@ -526,7 +550,7 @@ export function createInkadeMcpServer(
       const rawSlug = variables.slug;
       const slug = Array.isArray(rawSlug) ? rawSlug[0] : rawSlug;
       if (!slug) {
-        throw new Error("Missing context pack slug");
+        throw new InkadeError("VALIDATION_ERROR", "Missing context pack slug");
       }
       const rendered = await services.contextPack.renderPackBySlug(principal, slug);
       return {

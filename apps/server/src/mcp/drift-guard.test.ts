@@ -19,9 +19,9 @@ import {
   type OutlineNode,
   type Space,
 } from "@inkade/core";
+import { buildSpacePathIndex } from "../lib/space-tree-utils.ts";
 import { REST_OP_MCP_COVERAGE, type RestOpMcpCoverageEntry } from "./coverage.ts";
 import {
-  buildSpacePathIndex,
   DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
   DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY,
   DOCUMENT_READ_MCP_FIELD_POLICY,
@@ -33,9 +33,11 @@ import {
   projectHighlightForMcp,
   projectOutlineNodeForMcp,
   projectSpaceForMcp,
+  projectTaskItemForMcp,
   projectThreadBindingForMcp,
   SPACE_MCP_FIELD_POLICY,
   THREAD_BINDING_MCP_FIELD_POLICY,
+  WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY,
   type McpFieldProjectionPolicy,
 } from "./projections.ts";
 
@@ -274,6 +276,35 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
       projectedArtifact,
       projectedArtifact,
+    );
+
+    const taskItem = {
+      sourceEngine: "outline" as const,
+      node: outlineNode,
+      document: {
+        id: docId,
+        title: "Fixture Doc",
+        kind: "outline" as const,
+        spaceId,
+        dailyDate: "2026-12-06",
+        tags: ["research"],
+      },
+      bindings: [binding],
+      subtasks: [
+        {
+          id: nodeId,
+          contentMarkdown: "Subtask",
+          contentText: "Subtask",
+          checked: false,
+          orderKey: "a1",
+        },
+      ],
+    };
+    assertProjectionMatchesPolicy(
+      "WorkspaceTaskItem",
+      WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY,
+      projectTaskItemForMcp(taskItem, "concise"),
+      projectTaskItemForMcp(taskItem, "detailed"),
     );
   });
 });

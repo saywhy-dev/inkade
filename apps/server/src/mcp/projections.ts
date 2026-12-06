@@ -1,21 +1,104 @@
 import {
   extractToc,
   type AdeThreadBinding,
+  type ArtifactHtmlValidationResult,
+  type AuditLogRecord,
+  type ContextPack,
   type DocumentArtifact,
   type DocumentArtifactSummary,
   type DocumentHighlight,
   type DocumentRecord,
+  type DocumentRevision,
   type DocumentSummary,
+  type DocumentTemplate,
+  type GetViewerContextResult,
+  type HighlightComment,
+  type HighlightCommentThread,
   type McpResponseFormat,
   type OutlineNode,
+  type PropertySchemaValidationResult,
+  type RenderedContextPack,
+  type RevisionDiffResult,
   type Space,
   type SpaceId,
+  type SpacePropertySchema,
+  type WakeEnvelope,
+  type WorkspaceHighlightItem,
   type WorkspaceTaskItem,
 } from "@inkade/core";
+import type { AttachmentUploadSpec } from "../services/attachment-service.ts";
 
 const CONCISE_EXCERPT_MAX_CHARS = 240;
 
 export type McpFieldProjectionPolicy = "concise" | "detailed" | `omitted:${string}`;
+
+export type PolicyFieldFilter<T> = (
+  value: unknown,
+  entity: T,
+  format: McpResponseFormat,
+) => boolean;
+
+export type PolicyFieldTransform<T> = (
+  value: unknown,
+  entity: T,
+  format: McpResponseFormat,
+) => unknown;
+
+export interface ProjectEntityOptions<T extends object> {
+  readonly shouldInclude?: Partial<Record<keyof T & string, PolicyFieldFilter<T>>> | undefined;
+  readonly transform?: Partial<Record<keyof T & string, PolicyFieldTransform<T>>> | undefined;
+  readonly extras?: Readonly<Record<string, unknown>> | undefined;
+}
+
+/**
+ * Runtime policy-driven entity projection engine.
+ * Reads `*_MCP_FIELD_POLICY` at runtime so field visibility changes take effect immediately
+ * without parallel manual `if (format === "detailed")` branching.
+ */
+export function projectEntityByPolicy<T extends object>(
+  entity: T,
+  policy: Readonly<Record<keyof T & string, McpFieldProjectionPolicy>>,
+  format: McpResponseFormat = "concise",
+  options?: ProjectEntityOptions<T>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  const record = entity as Readonly<Record<string, unknown>>;
+  const entries = Object.entries(policy) as Array<[keyof T & string, McpFieldProjectionPolicy]>;
+
+  for (const [key, rule] of entries) {
+    if (rule.startsWith("omitted:")) continue;
+    if (rule === "detailed" && format !== "detailed") continue;
+
+    const rawValue = record[key];
+    const filterFn = options?.shouldInclude?.[key];
+    if (filterFn) {
+      if (!filterFn(rawValue, entity, format)) continue;
+    } else if (rawValue === undefined) {
+      continue;
+    }
+
+    const transformFn = options?.transform?.[key];
+    out[key] = transformFn ? transformFn(rawValue, entity, format) : rawValue;
+  }
+
+  if (options?.extras) {
+    for (const [key, value] of Object.entries(options.extras)) {
+      if (value !== undefined) {
+        out[key] = value;
+      }
+    }
+  }
+  return out;
+}
+
+const isNonNull = (value: unknown): boolean => value !== null && value !== undefined;
+const isTruthy = (value: unknown): boolean => Boolean(value);
+const isNonEmptyRecord = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  !Array.isArray(value) &&
+  Object.keys(value).length > 0;
+const isNonEmptyArray = (value: unknown): boolean => Array.isArray(value) && value.length > 0;
 
 /**
  * Compile-time exhaustiveness policies for every core entity projected to MCP.
@@ -36,7 +119,7 @@ export const SPACE_MCP_FIELD_POLICY = {
   archivedAt: "concise",
   createdAt: "detailed",
   updatedAt: "detailed",
-} as const satisfies Record<keyof Space, McpFieldProjectionPolicy>;
+} satisfies Record<keyof Space, McpFieldProjectionPolicy>;
 
 export const DOCUMENT_SUMMARY_MCP_FIELD_POLICY = {
   id: "concise",
@@ -61,7 +144,7 @@ export const DOCUMENT_SUMMARY_MCP_FIELD_POLICY = {
   trashedAt: "concise",
   createdAt: "detailed",
   updatedAt: "concise",
-} as const satisfies Record<keyof DocumentSummary, McpFieldProjectionPolicy>;
+} satisfies Record<keyof DocumentSummary, McpFieldProjectionPolicy>;
 
 export const DOCUMENT_READ_MCP_FIELD_POLICY = {
   id: "concise",
@@ -88,7 +171,7 @@ export const DOCUMENT_READ_MCP_FIELD_POLICY = {
   updatedAt: "concise",
   contentMarkdown: "concise",
   contentText: "omitted:duplicate_plain_text_of_contentMarkdown",
-} as const satisfies Record<keyof DocumentRecord, McpFieldProjectionPolicy>;
+} satisfies Record<keyof DocumentRecord, McpFieldProjectionPolicy>;
 
 export const OUTLINE_NODE_MCP_FIELD_POLICY = {
   id: "concise",
@@ -119,7 +202,39 @@ export const OUTLINE_NODE_MCP_FIELD_POLICY = {
   createdAt: "detailed",
   updatedAt: "detailed",
   deletedAt: "omitted:deleted_nodes_filtered_before_mcp",
-} as const satisfies Record<keyof OutlineNode, McpFieldProjectionPolicy>;
+} satisfies Record<keyof OutlineNode, McpFieldProjectionPolicy>;
+
+export const WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY = {
+  taskId: "omitted:projected_as_id",
+  sourceEngine: "concise",
+  blockKey: "omitted:internal_markdown_block_key",
+  lineIndex: "omitted:internal_markdown_line_index",
+  node: "detailed",
+  document: "omitted:flattened_to_documentId_documentTitle_spaceId_documentKind_tags",
+  bindings: "detailed",
+  subtasks: "omitted:summarized_as_subtaskTotal_subtaskCompleted",
+} satisfies Record<keyof WorkspaceTaskItem, McpFieldProjectionPolicy>;
+
+export const TASK_FLATTENED_MCP_FIELD_POLICY = {
+  id: "concise",
+  documentId: "concise",
+  documentTitle: "concise",
+  spaceId: "concise",
+  title: "concise",
+  checked: "concise",
+  priority: "concise",
+  scheduledDate: "concise",
+  scheduledStartMin: "concise",
+  dueDate: "concise",
+  durationMin: "concise",
+  recurrenceRule: "concise",
+  noteMarkdown: "concise",
+  bindingIds: "concise",
+  documentKind: "detailed",
+  tags: "detailed",
+  subtaskTotal: "detailed",
+  subtaskCompleted: "detailed",
+} satisfies Record<string, McpFieldProjectionPolicy>;
 
 export const DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY = {
   id: "concise",
@@ -137,7 +252,7 @@ export const DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY = {
   commentCount: "concise",
   createdAt: "detailed",
   updatedAt: "concise",
-} as const satisfies Record<keyof DocumentHighlight, McpFieldProjectionPolicy>;
+} satisfies Record<keyof DocumentHighlight, McpFieldProjectionPolicy>;
 
 export const THREAD_BINDING_MCP_FIELD_POLICY = {
   id: "concise",
@@ -161,7 +276,7 @@ export const THREAD_BINDING_MCP_FIELD_POLICY = {
   progressSteps: "concise",
   pendingApproval: "concise",
   steeringQueue: "concise",
-} as const satisfies Record<keyof AdeThreadBinding, McpFieldProjectionPolicy>;
+} satisfies Record<keyof AdeThreadBinding, McpFieldProjectionPolicy>;
 
 export const DOCUMENT_ARTIFACT_MCP_FIELD_POLICY = {
   id: "concise",
@@ -178,7 +293,7 @@ export const DOCUMENT_ARTIFACT_MCP_FIELD_POLICY = {
   createdAt: "omitted:compact_receipt_uses_updatedAt",
   updatedAt: "concise",
   deletedAt: "omitted:deleted_artifacts_not_returned",
-} as const satisfies Record<keyof DocumentArtifact, McpFieldProjectionPolicy>;
+} satisfies Record<keyof DocumentArtifact, McpFieldProjectionPolicy>;
 
 /**
  * Emits compact JSON text (zero pretty-print whitespace overhead) paired with
@@ -191,55 +306,16 @@ export function mcpSuccess<T extends Record<string, unknown>>(structured: T) {
   };
 }
 
-/**
- * Builds canonical slash-delimited Space slug paths (e.g. `research/01-board`).
- */
-export function buildSpacePathIndex(spaces: readonly Space[]): Map<SpaceId, string> {
-  const byId = new Map<SpaceId, Space>(spaces.map((space) => [space.id, space]));
-  const memo = new Map<SpaceId, string>();
-
-  const resolvePath = (id: SpaceId, seen = new Set<SpaceId>()): string => {
-    const cached = memo.get(id);
-    if (cached !== undefined) return cached;
-    const space = byId.get(id);
-    if (!space) return "";
-    if (seen.has(id)) return space.slug;
-    seen.add(id);
-    const parentPath =
-      space.parentId && byId.has(space.parentId) ? resolvePath(space.parentId, seen) : "";
-    const full = parentPath ? `${parentPath}/${space.slug}` : space.slug;
-    memo.set(id, full);
-    return full;
-  };
-
-  for (const space of spaces) {
-    resolvePath(space.id);
-  }
-  return memo;
-}
-
 export function projectSpaceForMcp(
   space: Space,
   pathById: ReadonlyMap<SpaceId, string>,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  const base: Record<string, unknown> = {
-    id: space.id,
-    parentId: space.parentId,
-    slug: space.slug,
-    path: pathById.get(space.id) ?? space.slug,
-    name: space.name,
-    sortOrder: space.sortOrder,
-    archivedAt: space.archivedAt,
-  };
-  if (space.defaultKind !== undefined) base.defaultKind = space.defaultKind;
-  if (space.icon !== undefined) base.icon = space.icon;
-  if (space.color !== undefined) base.color = space.color;
-  if (format === "detailed") {
-    base.createdAt = space.createdAt;
-    base.updatedAt = space.updatedAt;
-  }
-  return base;
+  return projectEntityByPolicy(space, SPACE_MCP_FIELD_POLICY, format, {
+    extras: {
+      path: pathById.get(space.id) ?? space.slug,
+    },
+  });
 }
 
 /**
@@ -291,36 +367,26 @@ export function projectDocumentSummaryForMcp(
   doc: DocumentSummary,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  const trimmedExcerpt =
-    format === "concise" && doc.excerpt.length > CONCISE_EXCERPT_MAX_CHARS
-      ? `${doc.excerpt.slice(0, CONCISE_EXCERPT_MAX_CHARS - 1).trimEnd()}…`
-      : doc.excerpt;
-
-  const out: Record<string, unknown> = {
-    id: doc.id,
-    spaceId: doc.spaceId,
-    kind: doc.kind,
-    title: doc.title,
-    slug: doc.slug,
-    version: doc.version,
-    tags: doc.tags,
-    pinned: doc.pinned,
-    excerpt: trimmedExcerpt,
-    updatedAt: doc.updatedAt,
-    uri: `inkade://doc/${doc.id}`,
-  };
-  if (doc.dailyDate !== null) out.dailyDate = doc.dailyDate;
-  if (doc.properties && Object.keys(doc.properties).length > 0) out.properties = doc.properties;
-  if (doc.trashedAt !== null) out.trashedAt = doc.trashedAt;
-
-  if (format === "detailed") {
-    if (doc.sourceUrl) out.sourceUrl = doc.sourceUrl;
-    out.lastEditedByType = doc.lastEditedByType;
-    out.unreadAgentUpdate = doc.unreadAgentUpdate;
-    out.createdAt = doc.createdAt;
-    if (doc.trustTier) out.trustTier = doc.trustTier;
-  }
-  return out;
+  return projectEntityByPolicy(doc, DOCUMENT_SUMMARY_MCP_FIELD_POLICY, format, {
+    shouldInclude: {
+      dailyDate: isNonNull,
+      properties: isNonEmptyRecord,
+      trashedAt: isNonNull,
+      sourceUrl: isTruthy,
+      trustTier: isTruthy,
+    },
+    transform: {
+      excerpt: (raw, _entity, activeFormat) => {
+        const excerpt = typeof raw === "string" ? raw : "";
+        return activeFormat === "concise" && excerpt.length > CONCISE_EXCERPT_MAX_CHARS
+          ? `${excerpt.slice(0, CONCISE_EXCERPT_MAX_CHARS - 1).trimEnd()}…`
+          : excerpt;
+      },
+    },
+    extras: {
+      uri: `inkade://doc/${doc.id}`,
+    },
+  });
 }
 
 /**
@@ -349,189 +415,450 @@ export function projectDocumentReadForMcp(
         }))
       : undefined;
 
-  const out: Record<string, unknown> = {
-    id: doc.id,
-    spaceId: doc.spaceId,
-    kind: doc.kind,
-    title: doc.title,
-    slug: doc.slug,
-    version: doc.version,
-    tags: doc.tags,
-    pinned: doc.pinned,
-    contentMarkdown: returnedBody,
-    updatedAt: doc.updatedAt,
-    uri: `inkade://doc/${doc.id}`,
-  };
-  if (headings && headings.length > 0) out.headings = headings;
-  if (truncated) {
-    out.truncated = true;
-    out.totalChars = totalChars;
-    out.returnedChars = returnedBody.length;
-    out.truncationHint = `Body truncated at ${returnedBody.length}/${totalChars} chars. Raise maxChars (up to 200000), read inkade://doc/${doc.id}, or patch a specific heading from document.headings via patch_document_section.`;
-  }
-  if (doc.dailyDate !== null) out.dailyDate = doc.dailyDate;
-  if (doc.sourceUrl) out.sourceUrl = doc.sourceUrl;
-  if (doc.properties && Object.keys(doc.properties).length > 0) out.properties = doc.properties;
-  if (doc.trashedAt !== null) out.trashedAt = doc.trashedAt;
-
-  if (options.format === "detailed") {
-    out.createdAt = doc.createdAt;
-    out.lastEditedByType = doc.lastEditedByType;
-    out.unreadAgentUpdate = doc.unreadAgentUpdate;
-    if (doc.sourceMeta) out.sourceMeta = doc.sourceMeta;
-    if (doc.triage) out.triage = doc.triage;
-    if (doc.excerpt) out.excerpt = doc.excerpt;
-  }
-  return out;
+  return projectEntityByPolicy(doc, DOCUMENT_READ_MCP_FIELD_POLICY, options.format, {
+    shouldInclude: {
+      dailyDate: isNonNull,
+      sourceUrl: isTruthy,
+      properties: isNonEmptyRecord,
+      trashedAt: isNonNull,
+      sourceMeta: isTruthy,
+      triage: isTruthy,
+      excerpt: isTruthy,
+    },
+    transform: {
+      contentMarkdown: () => returnedBody,
+    },
+    extras: {
+      uri: `inkade://doc/${doc.id}`,
+      ...(headings && headings.length > 0 ? { headings } : {}),
+      ...(truncated
+        ? {
+            truncated: true,
+            totalChars,
+            returnedChars: returnedBody.length,
+            truncationHint: `Body truncated at ${returnedBody.length}/${totalChars} chars. Raise maxChars (up to 200000), read inkade://doc/${doc.id}, or patch a specific heading from document.headings via patch_document_section.`,
+          }
+        : {}),
+    },
+  });
 }
 
 export function projectOutlineNodeForMcp(
   node: OutlineNode,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    id: node.id,
-    documentId: node.documentId,
-    parentNodeId: node.parentNodeId,
-    orderKey: node.orderKey,
-    contentMarkdown: node.contentMarkdown,
-  };
-  if (node.noteMarkdown) out.noteMarkdown = node.noteMarkdown;
-  if (node.checked !== null) out.checked = node.checked;
-  if (node.collapsed) out.collapsed = node.collapsed;
-  if (node.priority) out.priority = node.priority;
-  if (node.scheduledDate) out.scheduledDate = node.scheduledDate;
-  if (node.scheduledStartMin !== undefined && node.scheduledStartMin !== null) {
-    out.scheduledStartMin = node.scheduledStartMin;
-  }
-  if (node.durationMin !== undefined && node.durationMin !== null) {
-    out.durationMin = node.durationMin;
-  }
-  if (node.dueDate) out.dueDate = node.dueDate;
-  if (node.recurrenceRule) out.recurrenceRule = node.recurrenceRule;
-  if (node.sourceBindingId) out.sourceBindingId = node.sourceBindingId;
-
-  if (format === "detailed") {
-    out.authorType = node.authorType;
-    out.authorId = node.authorId;
-    if (node.scheduledSlot) out.scheduledSlot = node.scheduledSlot;
-    out.createdAt = node.createdAt;
-    out.updatedAt = node.updatedAt;
-  }
-  return out;
+  return projectEntityByPolicy(node, OUTLINE_NODE_MCP_FIELD_POLICY, format, {
+    shouldInclude: {
+      noteMarkdown: isTruthy,
+      checked: isNonNull,
+      collapsed: isTruthy,
+      priority: isTruthy,
+      scheduledDate: isTruthy,
+      scheduledStartMin: isNonNull,
+      durationMin: isNonNull,
+      dueDate: isTruthy,
+      recurrenceRule: isTruthy,
+      sourceBindingId: isTruthy,
+      scheduledSlot: isTruthy,
+    },
+  });
 }
 
 export function projectTaskItemForMcp(
   item: WorkspaceTaskItem,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {
+  const flattened = {
     id: item.node.id,
-    sourceEngine: item.sourceEngine,
     documentId: item.document.id,
     documentTitle: item.document.title,
     spaceId: item.document.spaceId,
     title: item.node.contentMarkdown,
     checked: item.node.checked === true,
+    priority: item.node.priority ?? undefined,
+    scheduledDate: item.node.scheduledDate ?? undefined,
+    scheduledStartMin: item.node.scheduledStartMin ?? undefined,
+    dueDate: item.node.dueDate ?? undefined,
+    durationMin: item.node.durationMin ?? undefined,
+    recurrenceRule: item.node.recurrenceRule ?? undefined,
+    noteMarkdown: item.node.noteMarkdown || undefined,
+    bindingIds: item.bindings.length > 0 ? item.bindings.map((b) => b.id) : undefined,
+    documentKind: item.document.kind ?? undefined,
+    tags: item.document.tags,
+    subtaskTotal: item.subtasks ? item.subtasks.length : undefined,
+    subtaskCompleted: item.subtasks
+      ? item.subtasks.filter((sub) => sub.checked === true).length
+      : undefined,
   };
-  if (item.node.priority) out.priority = item.node.priority;
-  if (item.node.scheduledDate) out.scheduledDate = item.node.scheduledDate;
-  if (item.node.scheduledStartMin !== undefined && item.node.scheduledStartMin !== null) {
-    out.scheduledStartMin = item.node.scheduledStartMin;
-  }
-  if (item.node.dueDate) out.dueDate = item.node.dueDate;
-  if (item.node.durationMin !== undefined && item.node.durationMin !== null) {
-    out.durationMin = item.node.durationMin;
-  }
-  if (item.node.recurrenceRule) out.recurrenceRule = item.node.recurrenceRule;
-  if (item.node.noteMarkdown) out.noteMarkdown = item.node.noteMarkdown;
-  if (item.bindings.length > 0) {
-    out.bindingIds = item.bindings.map((b) => b.id);
-  }
 
-  if (format === "detailed") {
-    if (item.document.kind) out.documentKind = item.document.kind;
-    out.tags = item.document.tags;
-    if (item.subtasks) {
-      out.subtaskTotal = item.subtasks.length;
-      out.subtaskCompleted = item.subtasks.filter((sub) => sub.checked === true).length;
-    }
-    out.node = projectOutlineNodeForMcp(item.node, "detailed");
-    out.bindings = item.bindings.map((b) => projectThreadBindingForMcp(b, "concise"));
-  }
-  return out;
+  const flattenedProjected = projectEntityByPolicy(
+    flattened,
+    TASK_FLATTENED_MCP_FIELD_POLICY,
+    format,
+  );
+
+  return projectEntityByPolicy(item, WORKSPACE_TASK_ITEM_MCP_FIELD_POLICY, format, {
+    transform: {
+      node: () => projectOutlineNodeForMcp(item.node, "detailed"),
+      bindings: () => item.bindings.map((b) => projectThreadBindingForMcp(b, "concise")),
+    },
+    extras: flattenedProjected,
+  });
 }
 
 export function projectHighlightForMcp(
   highlight: DocumentHighlight,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    id: highlight.id,
-    documentId: highlight.documentId,
-    quote: highlight.quote,
-    color: highlight.color,
-    noteMarkdown: highlight.noteMarkdown,
-    status: highlight.status,
-    resolvedAt: highlight.resolvedAt,
-    updatedAt: highlight.updatedAt,
-  };
-  if (highlight.bindingId) out.bindingId = highlight.bindingId;
-  if (highlight.commentCount !== undefined) out.commentCount = highlight.commentCount;
-  if (format === "detailed") {
-    out.prefixContext = highlight.prefixContext;
-    out.suffixContext = highlight.suffixContext;
-    out.resolvedByType = highlight.resolvedByType;
-    out.createdAt = highlight.createdAt;
-  }
-  return out;
+  return projectEntityByPolicy(highlight, DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY, format, {
+    shouldInclude: {
+      bindingId: isTruthy,
+      commentCount: (value) => value !== undefined,
+    },
+  });
 }
 
 export function projectThreadBindingForMcp(
   binding: AdeThreadBinding,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  const out: Record<string, unknown> = {
-    id: binding.id,
-    documentId: binding.documentId,
-    nodeId: binding.nodeId,
-    adeKind: binding.adeKind,
-    externalThreadId: binding.externalThreadId,
-    title: binding.title,
-    status: binding.status,
-    unreadResult: binding.unreadResult,
-    lastSyncedAt: binding.lastSyncedAt,
-  };
-  if (binding.lastSummary !== null) out.lastSummary = binding.lastSummary;
-  if (binding.pendingApproval) out.pendingApproval = binding.pendingApproval;
-  if (binding.steeringQueue && binding.steeringQueue.length > 0) {
-    out.steeringQueue = binding.steeringQueue;
-  }
-  if (binding.progressSteps && binding.progressSteps.length > 0) {
-    out.progressSteps = binding.progressSteps;
-  }
-  if (format === "detailed") {
-    if (binding.externalWorkspaceId) out.externalWorkspaceId = binding.externalWorkspaceId;
-    if (binding.deepLink) out.deepLink = binding.deepLink;
-    if (binding.parentBindingId) out.parentBindingId = binding.parentBindingId;
-    if (binding.selectionAnchor) out.selectionAnchor = binding.selectionAnchor;
-    out.createdAt = binding.createdAt;
-  }
-  return out;
+  return projectEntityByPolicy(binding, THREAD_BINDING_MCP_FIELD_POLICY, format, {
+    shouldInclude: {
+      lastSummary: isNonNull,
+      pendingApproval: isTruthy,
+      steeringQueue: isNonEmptyArray,
+      progressSteps: isNonEmptyArray,
+      externalWorkspaceId: isTruthy,
+      deepLink: isTruthy,
+      parentBindingId: isTruthy,
+      selectionAnchor: isTruthy,
+    },
+  });
 }
 
 export function projectArtifactForMcp(
   artifact: DocumentArtifact | DocumentArtifactSummary,
 ): Record<string, unknown> {
+  const fullArtifact: DocumentArtifact = {
+    ...artifact,
+    htmlSource: "htmlSource" in artifact ? artifact.htmlSource : "",
+    deletedAt: "deletedAt" in artifact ? artifact.deletedAt : null,
+  };
+  return projectEntityByPolicy(fullArtifact, DOCUMENT_ARTIFACT_MCP_FIELD_POLICY, "concise", {
+    extras: {
+      sourcesCount: artifact.sources.length,
+    },
+  });
+}
+
+export interface ProjectableSearchHit {
+  readonly documentId: string;
+  readonly nodeId?: string | null | undefined;
+  readonly spaceId: string;
+  readonly kind: string;
+  readonly title: string;
+  readonly snippet: string;
+  readonly tags?: readonly string[] | undefined;
+  readonly score?: number | undefined;
+  readonly keywordScore?: number | undefined;
+  readonly semanticScore?: number | undefined;
+  readonly matchSource?: "hybrid" | "semantic" | "keyword" | undefined;
+  readonly headingPath?: string | null | undefined;
+  readonly chunkId?: string | null | undefined;
+  readonly entityType?: "document" | "outline_node" | undefined;
+  readonly updatedAt?: string | undefined;
+  readonly trustTier: string;
+  readonly untrustedDataNotice?: string | undefined;
+}
+
+const SEARCH_HIT_MCP_FIELD_POLICY: Record<
+  keyof ProjectableSearchHit,
+  McpFieldProjectionPolicy
+> = {
+  documentId: "concise",
+  nodeId: "concise",
+  spaceId: "concise",
+  kind: "concise",
+  title: "concise",
+  snippet: "concise",
+  tags: "detailed",
+  score: "detailed",
+  keywordScore: "detailed",
+  semanticScore: "detailed",
+  matchSource: "detailed",
+  headingPath: "detailed",
+  chunkId: "detailed",
+  entityType: "detailed",
+  updatedAt: "detailed",
+  trustTier: "concise",
+  untrustedDataNotice: "concise",
+};
+
+export function projectSearchHitForMcp(
+  hit: ProjectableSearchHit,
+  format: McpResponseFormat = "concise",
+  options?: { readonly includeScoreInConcise?: boolean | undefined },
+): Record<string, unknown> {
+  const projected = projectEntityByPolicy(hit, SEARCH_HIT_MCP_FIELD_POLICY, format, {
+    shouldInclude: {
+      nodeId: (value, _e, activeFormat) =>
+        activeFormat === "detailed" ? value !== undefined : isTruthy(value),
+      untrustedDataNotice: isTruthy,
+    },
+    extras: {
+      uri: `inkade://doc/${hit.documentId}`,
+    },
+  });
+  if (format === "concise" && options?.includeScoreInConcise) {
+    if (hit.score !== undefined) projected.score = hit.score;
+    if (hit.matchSource !== undefined) projected.matchSource = hit.matchSource;
+  }
+  return projected;
+}
+
+export function projectDocumentRevisionForMcp(rev: DocumentRevision): Record<string, unknown> {
   return {
-    id: artifact.id,
-    documentId: artifact.documentId,
-    title: artifact.title,
-    sha256: artifact.sha256,
-    version: artifact.version,
-    heightPx: artifact.heightPx,
-    capabilities: artifact.capabilities,
-    sourcesCount: artifact.sources.length,
-    updatedAt: artifact.updatedAt,
+    id: rev.id,
+    version: rev.version,
+    changeSummary: rev.changeSummary,
+    actorType: rev.actorType,
+    actorId: rev.actorId,
+    batchId: rev.batchId,
+    createdAt: rev.createdAt,
+  };
+}
+
+export function projectRevisionDiffForMcp(diff: RevisionDiffResult): Record<string, unknown> {
+  return {
+    additions: diff.additions,
+    deletions: diff.deletions,
+    hunks: diff.hunks.map((hunk) => ({
+      oldStart: hunk.oldStart,
+      oldLines: hunk.oldLines,
+      newStart: hunk.newStart,
+      newLines: hunk.newLines,
+      lines: [...hunk.lines],
+    })),
+    unifiedPatch: diff.unifiedPatch,
+  };
+}
+
+export function projectContextPackSummaryForMcp(pack: ContextPack): Record<string, unknown> {
+  return {
+    id: pack.id,
+    slug: pack.slug,
+    name: pack.name,
+    description: pack.description,
+    maxTokens: pack.maxTokens,
+    uri: `inkade://pack/${pack.slug}`,
+  };
+}
+
+export function projectRenderedContextPackForMcp(
+  rendered: RenderedContextPack,
+): Record<string, unknown> {
+  return {
+    pack: { ...rendered.pack },
+    uri: rendered.uri,
+    slug: rendered.pack.slug,
+    name: rendered.pack.name,
+    renderedMarkdown: rendered.renderedMarkdown,
+    totalTokens: rendered.totalTokens,
+    budgetTokens: rendered.budgetTokens,
+    truncated: rendered.truncated,
+    omittedCount: rendered.omittedCount,
+    truncatedCount: rendered.truncatedCount,
+    breakdown: rendered.breakdown.map((entry) => ({ ...entry })),
+    items: rendered.items.map((item) => ({ ...item })),
+  };
+}
+
+export function projectTemplateSummaryForMcp(tpl: DocumentTemplate): Record<string, unknown> {
+  return {
+    id: tpl.id,
+    name: tpl.name,
+    kind: tpl.kind,
+    description: tpl.description,
+    isDefaultDaily: tpl.isDefaultDaily,
+    updatedAt: tpl.updatedAt,
+  };
+}
+
+export function projectUploadSpecForMcp(spec: AttachmentUploadSpec) {
+  return {
+    uploadUrl: spec.uploadUrl,
+    method: spec.method,
+    contentTypes: [...spec.contentTypes],
+    documentId: spec.documentId,
+    filename: spec.filename,
+    mimeType: spec.mimeType,
+  };
+}
+
+export function projectSpacePropertySchemaForMcp(
+  schema: SpacePropertySchema,
+): Record<string, unknown> {
+  return {
+    id: schema.id,
+    workspaceId: schema.workspaceId,
+    spaceId: schema.spaceId,
+    templateId: schema.templateId,
+    fields: schema.fields.map((field) => ({ ...field })),
+    updatedAt: schema.updatedAt,
+  };
+}
+
+export function projectSchemaValidationForMcp(
+  validation: PropertySchemaValidationResult,
+): Record<string, unknown> {
+  return {
+    valid: validation.valid,
+    errors: validation.errors.map((issue) => ({ ...issue })),
+    warnings: validation.warnings.map((issue) => ({ ...issue })),
+    missingRequired: [...validation.missingRequired],
+    normalizedProperties: { ...validation.normalizedProperties },
+  };
+}
+
+export function projectHighlightCommentForMcp(comment: HighlightComment): Record<string, unknown> {
+  return {
+    id: comment.id,
+    workspaceId: comment.workspaceId,
+    highlightId: comment.highlightId,
+    documentId: comment.documentId,
+    authorType: comment.authorType,
+    authorId: comment.authorId,
+    authorName: comment.authorName,
+    bodyMarkdown: comment.bodyMarkdown,
+    sentToAgentAt: comment.sentToAgentAt,
+    wakeEventId: comment.wakeEventId,
+    createdAt: comment.createdAt,
+  };
+}
+
+export function projectHighlightCommentThreadForMcp(
+  thread: HighlightCommentThread,
+  format: McpResponseFormat = "concise",
+): Record<string, unknown> {
+  return {
+    highlight: projectHighlightForMcp(thread.highlight, format),
+    comments: thread.comments.map(projectHighlightCommentForMcp),
+  };
+}
+
+export function projectWorkspaceHighlightForMcp(
+  item: WorkspaceHighlightItem,
+  format: McpResponseFormat = "concise",
+): Record<string, unknown> {
+  return {
+    ...projectHighlightForMcp(item, format),
+    documentTitle: item.documentTitle,
+    documentKind: item.documentKind,
+    spaceId: item.spaceId,
+    documentTags: [...item.documentTags],
+  };
+}
+
+export function projectReplyCommentThreadResultForMcp(res: {
+  readonly highlight: DocumentHighlight;
+  readonly comment: HighlightComment;
+}): Record<string, unknown> {
+  return {
+    highlight: projectHighlightForMcp(res.highlight, "detailed"),
+    comment: projectHighlightCommentForMcp(res.comment),
+    resolved: res.highlight.status === "resolved",
+  };
+}
+
+export function projectRequestHumanDecisionResultForMcp(res: {
+  readonly binding: AdeThreadBinding;
+  readonly questionId: string;
+}): Record<string, unknown> {
+  return {
+    binding: projectThreadBindingForMcp(res.binding, "detailed"),
+    questionId: res.questionId,
+    documentId: res.binding.documentId,
+  };
+}
+
+export function projectWakeEventForMcp(wake: WakeEnvelope): Record<string, unknown> {
+  return {
+    id: wake.id,
+    workspaceId: wake.workspaceId,
+    bindingId: wake.bindingId,
+    documentId: wake.documentId,
+    targetAdeKind: wake.targetAdeKind,
+    targetExternalThreadId: wake.targetExternalThreadId,
+    targetWorkspacePath: wake.targetWorkspacePath,
+    ...(wake.targetTokenId !== undefined ? { targetTokenId: wake.targetTokenId } : {}),
+    senderKind: wake.senderKind,
+    senderName: wake.senderName,
+    reason: wake.reason,
+    summary: wake.summary,
+    formattedPromptText: wake.formattedPromptText,
+    sourcePayload: { ...wake.sourcePayload },
+    deliveryStatus: wake.deliveryStatus,
+    attemptCount: wake.attemptCount,
+    ...(wake.lastError !== undefined ? { lastError: wake.lastError } : {}),
+    createdAt: wake.createdAt,
+    deliveredAt: wake.deliveredAt,
+    ackedAt: wake.ackedAt,
+  };
+}
+
+export function projectArtifactValidationForMcp(
+  validation: ArtifactHtmlValidationResult,
+): Record<string, unknown> {
+  return {
+    valid: validation.valid,
+    byteSize: validation.byteSize,
+    title: validation.title,
+    errors: [...validation.errors],
+    warnings: [...validation.warnings],
+  };
+}
+
+export function projectAuditLogForMcp(log: AuditLogRecord): Record<string, unknown> {
+  return {
+    id: log.id,
+    workspaceId: log.workspaceId,
+    principalKind: log.principalKind,
+    tokenId: log.tokenId,
+    tokenName: log.tokenName,
+    transport: log.transport,
+    action: log.action,
+    resource: log.resource,
+    spaceId: log.spaceId,
+    documentId: log.documentId,
+    decision: log.decision,
+    reason: log.reason,
+    summary: log.summary,
+    createdAt: log.createdAt,
+    ...(log.beforeRevisionId !== undefined ? { beforeRevisionId: log.beforeRevisionId } : {}),
+    ...(log.afterRevisionId !== undefined ? { afterRevisionId: log.afterRevisionId } : {}),
+    ...(log.diffPreview !== undefined ? { diffPreview: log.diffPreview } : {}),
+    ...(log.reversible !== undefined ? { reversible: log.reversible } : {}),
+    ...(log.irreversibleReason !== undefined ? { irreversibleReason: log.irreversibleReason } : {}),
+    ...(log.batchId !== undefined ? { batchId: log.batchId } : {}),
+    ...(log.executionMode !== undefined ? { executionMode: log.executionMode } : {}),
+    ...(log.reversedByAuditId !== undefined ? { reversedByAuditId: log.reversedByAuditId } : {}),
+    ...(log.undoPayload !== undefined ? { undoPayload: log.undoPayload } : {}),
+  };
+}
+
+export function projectViewerContextForMcp(
+  res: GetViewerContextResult,
+):
+  | { readonly visible: true; readonly context: Record<string, unknown> }
+  | { readonly visible: false; readonly reason: string } {
+  if (res.visible) {
+    return {
+      visible: true,
+      context: { ...res.context },
+    };
+  }
+  return {
+    visible: false,
+    reason: res.reason,
   };
 }
