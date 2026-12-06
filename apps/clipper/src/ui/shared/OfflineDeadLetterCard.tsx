@@ -1,9 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/primitives";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { AlertTriangleIcon, CopyIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { presentQueueItem } from "./clipper-ui-helpers.ts";
 
@@ -32,7 +29,7 @@ export function OfflineDeadLetterCard({
   return (
     <Card className="gap-2 rounded-lg border-destructive/40 px-3 py-2.5">
       <div className="flex items-center gap-1.5 text-destructive-text">
-        <DangerTriangleIcon className="size-3.5 shrink-0" />
+        <AlertTriangleIcon className="size-3.5 shrink-0" />
         <strong className="text-xs font-semibold tabular-nums">
           {t("clipper.offlineDeadLetterTitle", { count: items.length })}
         </strong>
@@ -79,7 +76,7 @@ export function OfflineDeadLetterCard({
                   onConfirm={() => onDiscard(item.id)}
                   size="sm"
                 >
-                  <TrashBinMinimalisticIcon className="size-3" />
+                  <TrashIcon className="size-3" />
                   <span>{t("clipper.offlineDeadLetterDiscard")}</span>
                 </HoldConfirmButton>
               </div>

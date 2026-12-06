@@ -1,8 +1,7 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeSkinBoundary } from "@inkade/ui/primitives";
 import { Button, Card, Tabs, TabsList, TabsPanel, TabsTab } from "@inkade/ui/primitives";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { RefreshIcon, SettingsIcon } from "@inkade/ui/icons";
 import { createRoot } from "react-dom/client";
 import { getWebExt } from "../shared/webext.ts";
 import { ClipperShellHeader } from "./shared/ClipperShellHeader.tsx";

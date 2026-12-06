@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DatePicker, Input, OptionalSelect, PropertyOptionPill, Switch } from "@inkade/ui";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../../shell/dates.ts";
 import { SchemaFieldReadonlyValue } from "./SchemaFieldReadonlyValue.tsx";
@@ -172,7 +172,7 @@ function UrlFieldControl({ field, value, onChangeValue, t }: SchemaFieldRenderCo
           target="_blank"
           title={t("schema.urlOpenLink")}
         >
-          <SquareTopDownIcon className="size-3" />
+          <ExternalLinkIcon className="size-3" />
         </a>
       )}
     </div>

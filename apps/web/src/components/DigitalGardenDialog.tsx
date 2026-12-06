@@ -25,7 +25,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@inkade/ui";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { GlobeIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { inkadeNotifier } from "../features/shell/notifier.ts";

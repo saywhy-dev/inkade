@@ -1,8 +1,7 @@
 import type { ApiTokenRecord, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SettingsEmptyCard, SettingsGroup } from "@inkade/ui";
-import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import { KeyIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ScopeSentence } from "../../../features/agents/ScopeSentence.tsx";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
@@ -45,7 +44,7 @@ export function TokenListGroup({
           >
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <KeyMinimalisticIcon className="size-3.5 text-muted-foreground" />
+                <KeyIcon className="size-3.5 text-muted-foreground" />
                 <span className="text-sm font-semibold">{tok.name}</span>
                 <Badge size="sm" variant="outline">
                   <span className="font-mono">{tok.tokenPrefix}…</span>
@@ -81,7 +80,7 @@ export function TokenListGroup({
 
             {!isRevoked ? (
               <Button onClick={() => onEditScope(tok)} size="xs" variant="outline">
-                <SliderHorizontalIcon />
+                <SlidersHorizontalIcon />
                 {t("settings.hotEditScope")}
               </Button>
             ) : null}

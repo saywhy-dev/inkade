@@ -1,8 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, HoldConfirmButton, Separator } from "@inkade/ui/primitives";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { CopyIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import { countClipperQueueBuckets } from "../../core/offline-queue-policy.ts";
 import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
 import { presentQueueItem } from "../shared/clipper-ui-helpers.ts";
@@ -61,7 +59,7 @@ export function OptionsSystemSection({
               <span>{t("clipper.offlineQueueFlushBtn")}</span>
             </Button>
             <HoldConfirmButton disabled={offlineQueue.length === 0} onConfirm={onClearQueue} size="sm">
-              <TrashBinMinimalisticIcon className="size-3" />
+              <TrashIcon className="size-3" />
               <span>{t("clipper.offlineQueueClearBtn")}</span>
             </HoldConfirmButton>
           </div>
@@ -123,7 +121,7 @@ export function OptionsSystemSection({
                         onConfirm={() => onRemoveItem(item.id)}
                         size="sm"
                       >
-                        <TrashBinMinimalisticIcon className="size-3" />
+                        <TrashIcon className="size-3" />
                         <span>{t("clipper.offlineDeadLetterDiscard")}</span>
                       </HoldConfirmButton>
                     ) : (
@@ -135,7 +133,7 @@ export function OptionsSystemSection({
                         title={t("common.remove")}
                         variant="outline"
                       >
-                        <TrashBinMinimalisticIcon className="size-3" />
+                        <TrashIcon className="size-3" />
                       </Button>
                     )}
                   </div>

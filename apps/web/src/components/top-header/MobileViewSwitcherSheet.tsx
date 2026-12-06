@@ -11,8 +11,7 @@ import {
   DrawerPopup,
   DrawerTitle,
 } from "@inkade/ui";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { ChevronRightIcon, SparklesIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
@@ -65,7 +64,7 @@ export function MobileViewSwitcherSheet({
             <span className="size-2 rounded-full bg-warning" />
             <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
           </span>
-          <AltArrowRightIcon className="size-4" />
+          <ChevronRightIcon className="size-4" />
         </Button>
       );
     }
@@ -84,7 +83,7 @@ export function MobileViewSwitcherSheet({
             <span className="size-2 rounded-full bg-success/80" />
             <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
           </span>
-          <AltArrowRightIcon className="size-4" />
+          <ChevronRightIcon className="size-4" />
         </Button>
       );
     }

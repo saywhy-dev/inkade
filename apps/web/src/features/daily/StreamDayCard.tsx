@@ -20,7 +20,7 @@ import {
 } from "@inkade/editor/outline";
 import { Badge, Button } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
+import { ArrowRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { PromoteOutlineNodeTarget } from "../shell/useDocumentSplitAndPromote.tsx";

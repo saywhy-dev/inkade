@@ -1,9 +1,7 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { ChatIcon, SendIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -81,9 +79,9 @@ export function DocumentContextualAiButton({ onDispatch }: { readonly onDispatch
         </MenuTrigger>
         <MenuPopup align="end" side="top">
           <MenuItem onClick={() => useWorkspaceShellStore.getState().toggleRightRail("ask")}>
-            <ChatSquareIcon /><span>{t("document.contextualAskAction")}</span>
+            <ChatIcon /><span>{t("document.contextualAskAction")}</span>
           </MenuItem>
-          <MenuItem onClick={onDispatch}><PlaneIcon /><span>{t("document.contextualDispatchAction")}</span></MenuItem>
+          <MenuItem onClick={onDispatch}><SendIcon /><span>{t("document.contextualDispatchAction")}</span></MenuItem>
         </MenuPopup>
       </Menu>
     </div>

@@ -1,25 +1,27 @@
 import { extractToc, type AdeThreadBinding, type SelectionAnchor } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { FileCodeIcon } from "@solar-icons/react/linear/file-code";
-import { GalleryIcon } from "@solar-icons/react/linear/gallery";
-import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
-import { LayoutFreeformIcon } from "@solar-icons/react/linear/layout-freeform";
-import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
-import { ListIcon } from "@solar-icons/react/linear/list";
-import { ListOrderedIcon } from "@solar-icons/react/linear/list-ordered";
-import { MinusIcon } from "@solar-icons/react/linear/minus";
-import { ParagraphIcon } from "@solar-icons/react/linear/paragraph";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TableIcon } from "@solar-icons/react/linear/table";
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  CheckSquareIcon,
+  ChevronRightIcon,
+  Code2Icon,
+  Columns2Icon,
+  DatabaseIcon,
+  FileCodeIcon,
+  ImageIcon,
+  InfoCircleIcon,
+  LayoutFreeformIcon,
+  LightbulbIcon,
+  ListIcon,
+  ListOrderedIcon,
+  MinusIcon,
+  ParagraphIcon,
+  QuoteIcon,
+  ShieldWarningIcon,
+  SparklesIcon,
+  TableIcon,
+} from "@inkade/ui/icons";
 import {
   Heading1Icon,
   Heading2Icon,
@@ -62,8 +64,8 @@ const CALLOUT_SLASH_META: Readonly<
 const CALLOUT_SLASH_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
   info: <InfoCircleIcon className="size-4 text-info-text" />,
   lightbulb: <LightbulbIcon className="size-4 text-success-text" />,
-  "danger-circle": <DangerCircleIcon className="size-4 text-violet-600 dark:text-violet-400" />,
-  "danger-triangle": <DangerTriangleIcon className="size-4 text-warning-text" />,
+  "danger-circle": <AlertCircleIcon className="size-4 text-violet-600 dark:text-violet-400" />,
+  "danger-triangle": <AlertTriangleIcon className="size-4 text-warning-text" />,
   "shield-warning": <ShieldWarningIcon className="size-4 text-destructive-text" />,
 };
 
@@ -226,7 +228,7 @@ export function buildArticleSlashCommands({
       label: t("editor.slashImage"),
       description: t("editor.slashImageDesc"),
       keywords: "image photo picture upload img",
-      icon: <GalleryIcon className="size-4" />,
+      icon: <ImageIcon className="size-4" />,
       run: onOpenImageDialog,
     },
     {
@@ -246,7 +248,7 @@ export function buildArticleSlashCommands({
       label: t("editor.slashToggle"),
       description: t("editor.slashToggleDesc"),
       keywords: "toggle collapse details fold accordion",
-      icon: <AltArrowRightIcon className="size-4" />,
+      icon: <ChevronRightIcon className="size-4" />,
       run: () =>
         editor
           .chain()

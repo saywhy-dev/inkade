@@ -14,10 +14,7 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { PencilIcon, PlusIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -99,7 +96,7 @@ export function TemplatesSettings(): React.ReactElement {
             }}
             size="sm"
           >
-            <AddIcon />
+            <PlusIcon />
             {t("settings.createTemplate")}
           </Button>
         }
@@ -159,7 +156,7 @@ export function TemplatesSettings(): React.ReactElement {
                   size="xs"
                   variant="outline"
                 >
-                  <Pen2Icon />
+                  <PencilIcon />
                   {t("common.edit")}
                 </Button>
               </div>
@@ -194,7 +191,7 @@ export function TemplatesSettings(): React.ReactElement {
                 size="sm"
                 variant="destructive-outline"
               >
-                <TrashBinMinimalisticIcon />
+                <TrashIcon />
                 {t("common.delete")}
               </Button>
             </div>

@@ -1,11 +1,13 @@
 import type { EventDisplayInfo } from "@fullcalendar/react";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
-import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { LockIcon } from "@solar-icons/react/linear/lock";
+import {
+  CalendarIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  LockIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatAgendaWeekRange, formatDailyHeading } from "../../shell/dates.ts";
 import { CalendarSubscriptionsPopover } from "../CalendarSubscriptionsPopover.tsx";
@@ -121,9 +123,9 @@ export function AgendaCalendarToolbar({
         </SegmentedControl>
         <CalendarSubscriptionsPopover readonly={readonly} />
         <div className="flex items-center gap-0.5">
-          <Button aria-label={t("tasks.agendaPrevDay")} onClick={onPrev} size="icon-xs" variant="ghost"><AltArrowLeftIcon /></Button>
+          <Button aria-label={t("tasks.agendaPrevDay")} onClick={onPrev} size="icon-xs" variant="ghost"><ChevronLeftIcon /></Button>
           <Button onClick={onToday} size="xs" variant={activeDate === todayDate ? "secondary" : "ghost"}>{t("tasks.agendaToday")}</Button>
-          <Button aria-label={t("tasks.agendaNextDay")} onClick={onNext} size="icon-xs" variant="ghost"><AltArrowRightIcon /></Button>
+          <Button aria-label={t("tasks.agendaNextDay")} onClick={onNext} size="icon-xs" variant="ghost"><ChevronRightIcon /></Button>
         </div>
       </div>
     </header>

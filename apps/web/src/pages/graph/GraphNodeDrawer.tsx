@@ -8,11 +8,13 @@ import type {
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, ScrollArea, Skeleton } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import {
+  CloseIcon,
+  Columns2Icon,
+  ExternalLinkIcon,
+  Link2Icon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 
 export interface GraphNodeDrawerProps {
@@ -79,7 +81,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
 
       <div className="flex items-center gap-2 border-b px-4 py-2">
         <Button className="flex-1" onClick={() => onOpenPrimary(selectedNode.id)} size="xs" variant="default">
-          <SquareTopDownIcon />
+          <ExternalLinkIcon />
           <span>{t("graph.previewOpenPrimary")}</span>
         </Button>
         <Button className="hidden flex-1 lg:inline-flex" onClick={() => onOpenSplit(selectedNode.id)} size="xs" variant="outline">
@@ -154,7 +156,7 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
                       </span>
                     </div>
                     <Button loading={linkPending} onClick={() => onLinkSemantic(node.id)} size="xs" variant="secondary">
-                      <LinkMinimalistic2Icon />
+                      <Link2Icon />
                       <span>{t("graph.linkAction")}</span>
                     </Button>
                   </div>

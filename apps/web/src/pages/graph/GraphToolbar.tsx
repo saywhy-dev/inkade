@@ -1,9 +1,7 @@
 import type { DocumentKind, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FilterSelect, Input, Switch } from "@inkade/ui";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { MaximizeIcon, RefreshIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { getDocumentKindOptions } from "../../components/shell/domain-labels.ts";
@@ -74,7 +72,7 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
             className="h-8 text-xs"
             onChange={(e) => onSearchQueryChange(e.target.value)}
             placeholder={t("graph.searchPlaceholder")}
-            startAddon={<MagnifierIcon className="size-3.5" />}
+            startAddon={<SearchIcon className="size-3.5" />}
             value={searchQuery}
           />
         </div>

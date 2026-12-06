@@ -1,13 +1,15 @@
 import type { DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
-import { Book2Icon } from "@solar-icons/react/linear/book-2";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { ListIcon } from "@solar-icons/react/linear/list";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import {
+  BookOpenIcon,
+  Code2Icon,
+  GitDiffIcon,
+  ListIcon,
+  PencilIcon,
+  SaveIcon,
+  SendIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { DocumentHeaderMenu, type DocumentHeaderMenuProps } from "./DocumentHeaderMenu.tsx";
@@ -93,12 +95,12 @@ export function DocumentHeaderActionRow({
       )}
       {supportsDirectMarkdown && !view.isReadOnly && view.editing && save.isDirty && !draftIsUnmaterialized && (
         <Button aria-label={t("common.save")} className="text-foreground" disabled={save.hasConflict} loading={save.pending} onClick={docActions.onImmediateSave} size="icon-sm" title={t("common.save")} type="button" variant="secondary">
-          <DisketteIcon />
+          <SaveIcon />
         </Button>
       )}
       {supportsDirectMarkdown && !view.isReadOnly && view.editing && !draftIsUnmaterialized && (
         <Button aria-label={t("editor.readingLockMode")} className="text-muted-foreground hover:text-foreground" onClick={docActions.onLockReadMode} size="icon-sm" title={t("editor.readingLockMode")} type="button" variant="ghost">
-          <Book2Icon />
+          <BookOpenIcon />
         </Button>
       )}
       {supportsDirectMarkdown && !view.isReadOnly && !view.editing && (
@@ -111,7 +113,7 @@ export function DocumentHeaderActionRow({
           type="button"
           variant="secondary"
         >
-          <Pen2Icon className="size-3.5" />
+          <PencilIcon className="size-3.5" />
           <span className="hidden @[36rem]/header:inline">
             {isClip ? t("editor.clipReadModePill") : t("editor.readingModePill")}
           </span>
@@ -119,7 +121,7 @@ export function DocumentHeaderActionRow({
       )}
       {!view.isReadOnly && !draftIsUnmaterialized && (
         <Button aria-label={t("document.dispatchAde")} className="text-muted-foreground hover:text-foreground" onClick={docActions.onOpenDispatch} size="sm" title={t("document.dispatchAde")} type="button" variant="ghost">
-          <PlaneIcon className="size-3.5" />
+          <SendIcon className="size-3.5" />
           <span className="hidden @[44rem]/header:inline">{t("document.dispatchAde")}</span>
         </Button>
       )}

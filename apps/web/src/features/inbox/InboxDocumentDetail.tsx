@@ -15,8 +15,7 @@ import type {
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
+import { ArrowLeftIcon, DocumentTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";

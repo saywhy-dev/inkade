@@ -17,10 +17,7 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui/primitives";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
-import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { EyeIcon, EyeOffIcon, PlugIcon, SaveIcon } from "@inkade/ui/icons";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import {
@@ -205,14 +202,14 @@ export function OptionsAiSection({
                 type="button"
                 variant="outline"
               >
-                <PlugCircleIcon className="size-3.5" />
+                <PlugIcon className="size-3.5" />
                 <span>
                   {testingAi ? t("clipper.testingConnection") : t("clipper.aiTestBtn")}
                 </span>
               </Button>
             ) : null}
             <Button className="flex-1" size="sm" type="submit">
-              <DisketteIcon className="size-3.5" />
+              <SaveIcon className="size-3.5" />
               <span>{t("clipper.saveSettingsBtn")}</span>
             </Button>
           </div>

@@ -6,9 +6,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBridgeSessions, useInkadeConnectStatus } from "@inkade/sdk/react";
 import { Badge, Button } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { Pulse2Icon } from "@solar-icons/react/linear/pulse-2";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { CheckCircleIcon, PulseIcon, RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
@@ -130,7 +128,7 @@ export function BridgeDiagnosticsSection({
       <section className="flex flex-col gap-3 rounded-xl border bg-card p-4 shadow-[var(--shadow-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Pulse2Icon className="size-4 text-primary" />
+            <PulseIcon className="size-4 text-primary" />
             <h2 className="text-sm font-semibold text-foreground">{t("connect.step3Title")}</h2>
             {statusQuery.data?.ok ? (
               <Badge size="sm" variant="success">

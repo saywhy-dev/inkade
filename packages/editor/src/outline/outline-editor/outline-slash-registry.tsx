@@ -2,21 +2,25 @@ import { asOutlineNodeId, collectSubtreeIds } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { ExportIcon } from "@solar-icons/react/linear/export";
-import { GitBranchIcon } from "@solar-icons/react/linear/git-branch";
-import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
-import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { MinusIcon } from "@solar-icons/react/linear/minus";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { Heading1Icon, Heading2Icon, Heading3Icon } from "@inkade/ui/icons";
+import {
+  AlertTriangleIcon,
+  CalendarIcon,
+  ChatPlusIcon,
+  CheckSquareIcon,
+  Code2Icon,
+  ExportIcon,
+  GitBranchIcon,
+  Heading1Icon,
+  Heading2Icon,
+  Heading3Icon,
+  InfoCircleIcon,
+  LightbulbIcon,
+  Link2Icon,
+  MinusIcon,
+  QuoteIcon,
+  RepeatIcon,
+  SendIcon,
+} from "@inkade/ui/icons";
 import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
 import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { findNoteInItem } from "./pm-helpers.ts";
@@ -35,7 +39,7 @@ export const OUTLINE_SLASH_COMMAND_DEFS = [
     labelKey: "outline.slashNoteLabel",
     descriptionKey: "outline.slashNoteDesc",
     keywords: "note subline 备注",
-    renderIcon: () => <ChatSquarePlusIcon className="size-3.5" />,
+    renderIcon: () => <ChatPlusIcon className="size-3.5" />,
   },
   {
     id: "heading1",
@@ -90,7 +94,7 @@ export const OUTLINE_SLASH_COMMAND_DEFS = [
     labelKey: "editor.slashCalloutWarning",
     descriptionKey: "editor.slashCalloutDesc",
     keywords: "callout warn warning 警告",
-    renderIcon: () => <DangerTriangleIcon className="size-3.5" />,
+    renderIcon: () => <AlertTriangleIcon className="size-3.5" />,
     snippet: "> [!WARNING] ",
   },
   {
@@ -136,7 +140,7 @@ export const OUTLINE_SLASH_COMMAND_DEFS = [
     labelKey: "outline.slashDispatchLabel",
     descriptionKey: "outline.slashDispatchDesc",
     keywords: "ade agent dispatch 派单",
-    renderIcon: () => <PlaneIcon className="size-3.5" />,
+    renderIcon: () => <SendIcon className="size-3.5" />,
   },
   {
     id: "promote",
@@ -150,7 +154,7 @@ export const OUTLINE_SLASH_COMMAND_DEFS = [
     labelKey: "outline.slashLinkLabel",
     descriptionKey: "outline.slashLinkDesc",
     keywords: "link wikilink 双链",
-    renderIcon: () => <LinkMinimalistic2Icon className="size-3.5" />,
+    renderIcon: () => <Link2Icon className="size-3.5" />,
   },
   {
     id: "blockref",

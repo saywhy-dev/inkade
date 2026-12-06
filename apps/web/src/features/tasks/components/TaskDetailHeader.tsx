@@ -13,11 +13,13 @@ import {
   MenuTrigger,
   SpaceIcon,
 } from "@inkade/ui";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  ArrowRightIcon,
+  FileTextIcon,
+  MoreHorizontalIcon,
+  SendIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { getTaskSourceEngineBadgeKey } from "../../shared/task-presenters.ts";
 
@@ -156,7 +158,7 @@ export function TaskDetailHeader({
                   />
                 }
               >
-                <MenuDotsIcon className="size-4" />
+                <MoreHorizontalIcon className="size-4" />
               </MenuTrigger>
               <MenuPopup align="end">
                 {!isMarkdownEngine && canConvertNote && onConvertNoteToDoc ? (
@@ -171,7 +173,7 @@ export function TaskDetailHeader({
                 ) : null}
                 {onDispatchAde ? (
                   <MenuItem onClick={() => onDispatchAde(item)}>
-                    <PlaneIcon />
+                    <SendIcon />
                     <span>{t("document.dispatchAde")}</span>
                   </MenuItem>
                 ) : null}
@@ -183,7 +185,7 @@ export function TaskDetailHeader({
                       onClick={onRequestDelete}
                       variant="destructive"
                     >
-                      <TrashBinMinimalisticIcon />
+                      <TrashIcon />
                       <span>{t("tasks.deleteTask")}</span>
                     </MenuItem>
                   </>

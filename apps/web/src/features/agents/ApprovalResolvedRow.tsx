@@ -2,13 +2,15 @@ import type { AdeKind, AgentApprovalDecision, AgentApprovalRisk, AgentPendingApp
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, getHostToneStyle } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { CloseCircleIcon } from "@solar-icons/react/linear/close-circle";
-import { PauseIcon } from "@solar-icons/react/linear/pause";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import {
+  CheckCircleIcon,
+  ClockIcon,
+  CloseCircleIcon,
+  PauseIcon,
+  RotateCcwIcon,
+  ShieldWarningIcon,
+  SlidersHorizontalIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatCountdownMmSs, formatLocalHmTimestamp } from "../shared/formatters.ts";
 
@@ -73,7 +75,7 @@ const RESOLVED_DECISION_META: Readonly<
   },
   adjusted: {
     labelKey: "agentControl.resolvedAdjusted",
-    Icon: SliderHorizontalIcon,
+    Icon: SlidersHorizontalIcon,
     iconClassName: "text-warning-text",
   },
 };
@@ -135,7 +137,7 @@ export function ApprovalResolvedRow({
           type="button"
           variant="ghost"
         >
-          <RotateAnticlockwiseIcon className="size-3" />
+          <RotateCcwIcon className="size-3" />
           <span>{t("agentControl.undoDecision")}</span>
         </Button>
       ) : null}
@@ -202,7 +204,7 @@ export function ApprovalCardHeader({
               {isPaused && remainingMs > 0 ? (
                 <PauseIcon className="size-3 text-amber-600 dark:text-warning" />
               ) : (
-                <ClockCircleIcon className="size-3" />
+                <ClockIcon className="size-3" />
               )}
               <span>
                 {remainingMs === 0

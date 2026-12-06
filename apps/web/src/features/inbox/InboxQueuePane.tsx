@@ -18,10 +18,7 @@ import {
   SegmentedControlItem,
   TagList,
 } from "@inkade/ui";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { AlertTriangleIcon, ClockIcon, InboxIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef } from "react";
 import { ClipFavicon } from "../shared/clip-media.tsx";
@@ -182,7 +179,7 @@ export function InboxQueuePane({
           onChange={(e) => onChangeFilterText(e.target.value)}
           placeholder={t("inbox.filterPlaceholder")}
           size="xs"
-          startAddon={<MagnifierIcon />}
+          startAddon={<SearchIcon />}
           value={filterText}
         />
       }
@@ -233,7 +230,7 @@ export function InboxQueuePane({
           <Empty className="py-8" density="compact" role="alert">
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <DangerTriangleIcon className="text-destructive-text" />
+                <AlertTriangleIcon className="text-destructive-text" />
               </EmptyMedia>
               <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
               <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
@@ -390,7 +387,7 @@ export function InboxQueuePane({
                       )}
                       {item.snoozedUntil && (
                         <Badge className="shrink-0" size="sm" variant="outline">
-                          <ClockCircleIcon className="size-2.5" />
+                          <ClockIcon className="size-2.5" />
                           <span>
                             {t("inbox.snoozedUntilBadge", {
                               until: formatSnoozeUntilShort(item.snoozedUntil),

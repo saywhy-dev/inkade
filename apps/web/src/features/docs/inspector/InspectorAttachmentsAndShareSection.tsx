@@ -13,10 +13,7 @@ import {
   SelectValue,
   Skeleton,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
-import { ShareIcon } from "@solar-icons/react/linear/share";
+import { ChevronDownIcon, DownloadIcon, PaperclipIcon, ShareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ShareLinkRow } from "../share/ShareLinkRow.tsx";
 import {
@@ -87,7 +84,7 @@ export function InspectorAttachmentsAndShareSection({
                 </Badge>
               )}
             </span>
-            <AltArrowDownIcon
+            <ChevronDownIcon
               className={`size-3.5 text-muted-foreground transition-transform ${
                 shareOpen ? "rotate-180" : ""
               }`}
@@ -155,7 +152,7 @@ export function InspectorAttachmentsAndShareSection({
                 </Badge>
               )}
             </span>
-            <AltArrowDownIcon
+            <ChevronDownIcon
               className={`size-3.5 text-muted-foreground transition-transform ${
                 attachmentsOpen ? "rotate-180" : ""
               }`}

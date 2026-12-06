@@ -21,9 +21,7 @@ import {
 } from "@inkade/ui";
 import { BacklinksPanel } from "../BacklinksPanel.tsx";
 import { LocalGraphPanel } from "../LocalGraphPanel.tsx";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { StructureIcon } from "@solar-icons/react/linear/structure";
+import { Link2Icon, SparklesIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   InspectorOutboundRelationsSection,
@@ -73,7 +71,7 @@ export function InspectorRelationsTab({
           onClick={() => onChangeBacklinksView("links")}
           pressed={backlinksView === "links"}
         >
-          <LinkMinimalistic2Icon />
+          <Link2Icon />
           {t("reader.graphLinksTab")}
         </SegmentedControlItem>
         <SegmentedControlItem

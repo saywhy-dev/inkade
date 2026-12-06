@@ -1,9 +1,5 @@
 import type { AdeThreadBinding, AdeThreadStatus } from "@inkade/core";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
+import { ArchiveIcon, CheckCircleIcon, EyeIcon, RotateCcwIcon, UnlinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export type BindingActionPatch = {
@@ -40,7 +36,7 @@ export const BINDING_ACTION_DESCRIPTORS: readonly BindingActionDescriptor[] = [
   {
     id: "retry",
     labelKey: "agentControl.awayActionRetry",
-    Icon: RotateAnticlockwiseIcon,
+    Icon: RotateCcwIcon,
     whenInMenu: (binding) => binding.status === "failed",
     patch: { status: "queued" },
   },

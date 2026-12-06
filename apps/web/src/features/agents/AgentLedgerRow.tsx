@@ -2,8 +2,7 @@
 
 import type { AuditLogId, AuditLogRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { LockIcon } from "@solar-icons/react/linear/lock";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { LockIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type * as React from "react";
 import { Button, cn } from "@inkade/ui";
 
@@ -187,7 +186,7 @@ export function AgentLedgerRow({
               size="xs"
               variant="outline"
             >
-              <RotateAnticlockwiseIcon className="size-3" />
+              <RotateCcwIcon className="size-3" />
               <span>{restoreLabel}</span>
             </Button>
           ) : (

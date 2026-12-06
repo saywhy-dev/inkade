@@ -4,13 +4,15 @@ import { ArticleReader } from "@inkade/editor/reader";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, DocumentKindIcon, Input, ScrollArea } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { BookBookmarkIcon } from "@solar-icons/react/linear/book-bookmark";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { RssIcon } from "@solar-icons/react/linear/rss";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import {
+  BookMarkedIcon,
+  ChevronDownIcon,
+  GlobeIcon,
+  MoonIcon,
+  RssIcon,
+  SearchIcon,
+  SunIcon,
+} from "@inkade/ui/icons";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, type ComponentProps } from "react";
@@ -57,7 +59,7 @@ export function PublicSiteHeader({
             </a>
           ) : null}
           <Button aria-label={t("settings.appearancePaperTitle")} onClick={onTogglePaper} size="icon-xs" variant={paper === "sepia" ? "secondary" : "ghost"}>
-            <BookBookmarkIcon />
+            <BookMarkedIcon />
           </Button>
           <Button aria-label={effectiveTheme === "dark" ? t("nav.switchToLight") : t("nav.switchToDark")} onClick={onToggleTheme} size="icon-xs" variant="ghost">
             {effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}
@@ -98,11 +100,11 @@ export function PublicSiteNavSidebar({
           <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
             {t("garden.publicNotesNav", { count: documents.length })}
           </span>
-          <AltArrowDownIcon className={cn("size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] md:hidden", mobileNavOpen && "rotate-180")} />
+          <ChevronDownIcon className={cn("size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] md:hidden", mobileNavOpen && "rotate-180")} />
         </button>
         <div className={cn("flex-col gap-3", mobileNavOpen ? "flex" : "hidden md:flex")}>
           <div className="relative">
-            <MagnifierIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+            <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input aria-label={t("garden.publicSearchPlaceholder")} className="h-8 pl-8 text-xs" onChange={(e) => onNavSearchChange(e.target.value)} placeholder={t("garden.publicSearchPlaceholder")} value={navSearch} />
           </div>
           <ScrollArea className="max-h-60 md:max-h-[calc(100vh-12rem)]" overscrollContain>

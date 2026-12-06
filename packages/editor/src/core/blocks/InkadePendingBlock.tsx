@@ -6,11 +6,13 @@ import {
   type InkadePendingStatus,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { PenNewSquareIcon } from "@solar-icons/react/linear/pen-new-square";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  AlertCircleIcon,
+  ClockIcon,
+  PenSquareIcon,
+  SparklesIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import {
   Badge,
@@ -112,9 +114,9 @@ export function InkadePendingBlock({
               startedAt={startedAt}
             />
           ) : effectiveStatus === "error" ? (
-            <DangerCircleIcon className="size-3.5 shrink-0 text-destructive-text" />
+            <AlertCircleIcon className="size-3.5 shrink-0 text-destructive-text" />
           ) : (
-            <ClockCircleIcon className="size-3.5 shrink-0 text-muted-foreground" />
+            <ClockIcon className="size-3.5 shrink-0 text-muted-foreground" />
           )}
 
           <Badge size="sm" variant={badgeVariant}>
@@ -171,7 +173,7 @@ export function InkadePendingBlock({
                 type="button"
                 variant="outline"
               >
-                <PenNewSquareIcon className="size-3" />
+                <PenSquareIcon className="size-3" />
                 <span>{t("inkadePending.convertToProse")}</span>
               </Button>
             ) : null}
@@ -185,7 +187,7 @@ export function InkadePendingBlock({
                 type="button"
                 variant="ghost"
               >
-                <TrashBinMinimalisticIcon className="size-3" />
+                <TrashIcon className="size-3" />
                 <span>{t("inkadePending.removePlaceholder")}</span>
               </Button>
             ) : null}

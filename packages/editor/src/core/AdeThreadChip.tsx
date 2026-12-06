@@ -6,15 +6,17 @@ import {
   formatRelativeTime,
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
-import { RestartIcon } from "@solar-icons/react/linear/restart";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
+import {
+  AlertCircleIcon,
+  ArchiveIcon,
+  ChatIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  RestartIcon,
+  UnlinkIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import {
   Badge,
@@ -36,15 +38,15 @@ function StatusIcon({ status }: { status: AdeThreadStatus }): React.ReactElement
     case "running":
       return <RestartIcon className="size-3 animate-spin" />;
     case "waiting_input":
-      return <ChatSquareIcon className="size-3" />;
+      return <ChatIcon className="size-3" />;
     case "completed":
       return <CheckCircleIcon className="size-3" />;
     case "failed":
-      return <DangerCircleIcon className="size-3" />;
+      return <AlertCircleIcon className="size-3" />;
     case "archived":
       return <ArchiveIcon className="size-3" />;
     case "queued":
-      return <ClockCircleIcon className="size-3" />;
+      return <ClockIcon className="size-3" />;
   }
 }
 
@@ -171,9 +173,9 @@ export function AdeThreadChip({
                   ) : step.status === "running" ? (
                     <RestartIcon className="size-3 animate-spin text-info-text" />
                   ) : step.status === "failed" ? (
-                    <DangerCircleIcon className="size-3 text-destructive-text" />
+                    <AlertCircleIcon className="size-3 text-destructive-text" />
                   ) : (
-                    <ClockCircleIcon className="size-3 text-muted-foreground" />
+                    <ClockIcon className="size-3 text-muted-foreground" />
                   )}
                 </span>
                 <span
@@ -211,7 +213,7 @@ export function AdeThreadChip({
                     size="xs"
                     variant="default"
                   >
-                    <SquareTopDownIcon />
+                    <ExternalLinkIcon />
                     {t("adeChip.openInAde")}
                   </Button>
                 )}

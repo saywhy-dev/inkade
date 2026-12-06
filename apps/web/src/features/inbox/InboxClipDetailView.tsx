@@ -1,11 +1,7 @@
 import type { DocumentId, DocumentRecord, DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Kbd } from "@inkade/ui";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { ArchiveIcon, ExternalLinkIcon, FileTextIcon, SendIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
@@ -82,7 +78,7 @@ export function InboxClipDetailView({
             title={t("inbox.dispatchAde")}
             variant="ghost"
           >
-            <PlaneIcon />
+            <SendIcon />
             <span className="hidden 2xl:inline">{t("inbox.dispatchAde")}</span>
             <Kbd className="hidden 2xl:inline-flex">D</Kbd>
           </Button>
@@ -106,7 +102,7 @@ export function InboxClipDetailView({
             size="xs"
             variant="ghost"
           >
-            <TrashBinMinimalisticIcon className="text-muted-foreground hover:text-destructive-text" />
+            <TrashIcon className="text-muted-foreground hover:text-destructive-text" />
             <Kbd className="hidden 2xl:inline-flex">⌫</Kbd>
           </Button>
         </div>
@@ -121,7 +117,7 @@ export function InboxClipDetailView({
               title={t("inbox.sourceOriginal")}
               variant="ghost"
             >
-              <SquareTopDownIcon />
+              <ExternalLinkIcon />
               <span className="hidden 2xl:inline">{t("inbox.sourceOriginal")}</span>
             </Button>
           )}

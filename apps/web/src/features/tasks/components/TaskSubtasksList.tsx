@@ -2,7 +2,7 @@ import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 type SubtaskItem = NonNullable<WorkspaceTaskItem["subtasks"]>[number];

@@ -2,11 +2,13 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, CaseSensitiveIcon, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import type { EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { AltArrowUpIcon } from "@solar-icons/react/linear/alt-arrow-up";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
+import {
+  ChevronDownIcon,
+  ChevronUpIcon,
+  CloseIcon,
+  SearchIcon,
+  TransferHorizontalIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DocumentFindReplaceRow } from "./DocumentFindReplaceRow.tsx";
@@ -167,7 +169,7 @@ export function DocumentFindBar({
             placeholder={t("editor.findPlaceholder")}
             ref={queryInputRef}
             size="xs"
-            startAddon={<MagnifierIcon className="size-3.5 text-muted-foreground" />}
+            startAddon={<SearchIcon className="size-3.5 text-muted-foreground" />}
             value={query}
           />
         </div>
@@ -194,11 +196,11 @@ export function DocumentFindBar({
         ) : null}
 
         <Button aria-label={t("editor.findPreviousAria")} disabled={matchCount === 0} onClick={() => stepMatch(-1)} size="icon-xs" title={t("editor.findPreviousAria")} type="button" variant="ghost">
-          <AltArrowUpIcon className="size-3.5" />
+          <ChevronUpIcon className="size-3.5" />
         </Button>
 
         <Button aria-label={t("editor.findNextAria")} disabled={matchCount === 0} onClick={() => stepMatch(1)} size="icon-xs" title={t("editor.findNextAria")} type="button" variant="ghost">
-          <AltArrowDownIcon className="size-3.5" />
+          <ChevronDownIcon className="size-3.5" />
         </Button>
 
         {canReplace && supportsReplace && (

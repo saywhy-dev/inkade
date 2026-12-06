@@ -7,12 +7,14 @@ import type {
   PdfRect,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { MinusIcon } from "@solar-icons/react/linear/minus";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MinusIcon,
+  PlusIcon,
+  SparklesIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import {
   getDocument,
   GlobalWorkerOptions,
@@ -265,7 +267,7 @@ function PdfPageCanvas({
                   }}
                   type="button"
                 >
-                  <TrashBinMinimalisticIcon className="size-2.5" />
+                  <TrashIcon className="size-2.5" />
                 </button>
               )}
             </div>
@@ -534,7 +536,7 @@ export function PdfStudyViewer({
             type="button"
             variant="ghost"
           >
-            <AltArrowLeftIcon />
+            <ChevronLeftIcon />
           </Button>
           <span className="px-1.5 font-mono text-xs tabular-nums text-muted-foreground">
             {t("pdfStudy.pageIndicator", { page: currentPage, total: Math.max(1, numPages) })}
@@ -547,7 +549,7 @@ export function PdfStudyViewer({
             type="button"
             variant="ghost"
           >
-            <AltArrowRightIcon />
+            <ChevronRightIcon />
           </Button>
         </div>
 
@@ -577,7 +579,7 @@ export function PdfStudyViewer({
             type="button"
             variant="ghost"
           >
-            <AddIcon />
+            <PlusIcon />
           </Button>
 
           {!readOnly && onDistillPage && numPages > 0 && (

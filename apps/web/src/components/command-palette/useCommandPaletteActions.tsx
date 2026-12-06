@@ -5,14 +5,16 @@ import {
   type Space,
 } from "@inkade/core";
 import { SpaceIcon } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
-import { PanelRightIcon } from "@solar-icons/react/linear/panel-right";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { BoltIcon } from "@solar-icons/react/linear/bolt";
+import {
+  BoltIcon,
+  CalendarIcon,
+  ChatCodeIcon,
+  DownloadIcon,
+  FilePlusIcon,
+  PanelRightCloseIcon,
+  PanelRightIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import { useMemo } from "react";
 import { getTodayDailyDate, shiftDailyDate } from "../../features/shell/dates.ts";
 import { useAccentPreset, useSurfaceTheme } from "../../features/shell/preferences-store.ts";
@@ -83,7 +85,7 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
           label: b.title,
           description: b.lastSummary ?? t("command.waitingThreadStatus"),
           shortcut: t("command.waitingThreadStatus"),
-          icon: <ChatSquareCodeIcon className="size-4 text-amber-600 dark:text-warning" />,
+          icon: <ChatCodeIcon className="size-4 text-amber-600 dark:text-warning" />,
           alwaysShow: true,
           onSelect: () => {
             const doc = docById.get(b.documentId);
@@ -128,7 +130,7 @@ export function useCommandPaletteActions(options: UseCommandPaletteActionsOption
     const utilityActions: CommandPaletteAction[] = [
       { id: "open-ask-drawer", label: t("command.openAskDrawerLabel"), description: t("command.openAskDrawerDesc"), shortcut: getWorkspaceShortcutChord("cmd-shift-j"), icon: <SparklesIcon className="size-4" />, keywords: ["ask", "ai", "rag", "search", "drawer", "question"], onSelect: options.onOpenAskDrawer },
       { id: "quick-capture", label: t("command.quickCaptureLabel"), description: t("command.quickCaptureDesc"), shortcut: getWorkspaceShortcutChord("quick-capture"), icon: <BoltIcon className="size-4" />, keywords: ["capture", "note", "quick"], onSelect: options.onQuickCapture },
-      { id: "new-article", label: t("command.newArticleLabel"), description: t("command.newArticleDesc"), icon: <FileAddIcon className="size-4" />, keywords: ["new", "create", "article", "document"], onSelect: options.onNewDocument },
+      { id: "new-article", label: t("command.newArticleLabel"), description: t("command.newArticleDesc"), icon: <FilePlusIcon className="size-4" />, keywords: ["new", "create", "article", "document"], onSelect: options.onNewDocument },
       { id: "toggle-inspector", label: t("command.toggleInspectorLabel"), description: t("command.toggleInspectorDesc"), shortcut: getWorkspaceShortcutChord("cmd-dot"), icon: <PanelRightIcon className="size-4" />, keywords: ["inspector", "backlinks", "revisions"], onSelect: toggleInspector },
       ...appearanceActions,
     ];

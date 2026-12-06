@@ -4,7 +4,10 @@ import {
   resolveEffectiveSurfaceTheme,
   resolveEffectiveTheme,
 } from "@inkade/core";
-import { DEFAULT_INKADE_SKIN_ID } from "@inkade/ui";
+import {
+  DEFAULT_INKADE_ICON_PACK_PREFERENCE,
+  DEFAULT_INKADE_SKIN_ID,
+} from "@inkade/ui";
 import { freezeTransitionsForThemeSwap } from "../../../lib/theme.ts";
 import {
   PREFERS_DARK_QUERY,
@@ -18,6 +21,7 @@ export function createInitialPersistedPreferencesState(): InkadePersistedPrefere
     updatedAt: null,
     ...cloneDefaultAppearancePreferences(),
     uiSkinId: DEFAULT_INKADE_SKIN_ID,
+    iconPackPreference: DEFAULT_INKADE_ICON_PACK_PREFERENCE,
     sidebarCollapsed: false,
     paneWidths: {},
   };

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, SettingRow, SettingsGroup } from "@inkade/ui";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { DownloadIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useExportWorkspaceZip } from "../../features/shell/export-workspace.ts";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";

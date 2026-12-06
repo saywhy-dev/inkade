@@ -22,7 +22,7 @@ import {
   useSigma,
 } from "@react-sigma/core";
 import "@react-sigma/core/lib/style.css";
-import { StructureIcon } from "@solar-icons/react/linear/structure";
+import { StructureIcon } from "@inkade/ui/icons";
 import { MultiUndirectedGraph } from "graphology";
 import forceAtlas2 from "graphology-layout-forceatlas2";
 import type React from "react";

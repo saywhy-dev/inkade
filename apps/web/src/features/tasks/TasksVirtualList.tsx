@@ -1,12 +1,14 @@
 import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
 import { cn } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
-import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import {
+  AlertTriangleIcon,
+  CalendarIcon,
+  CalendarMarkIcon,
+  ChevronDownIcon,
+  CircleDashedIcon,
+  MoonIcon,
+  SunIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
@@ -17,7 +19,7 @@ import type { TaskSectionIconKey, TasksFlatVirtualRow } from "./types.ts";
 import type { TasksWorkspaceState } from "./useTasksWorkspace.ts";
 
 const SECTION_ICONS: Readonly<Record<TaskSectionIconKey, React.ReactElement>> = {
-  alert: <DangerTriangleIcon className="size-3.5 text-amber-500" />,
+  alert: <AlertTriangleIcon className="size-3.5 text-amber-500" />,
   sun: <SunIcon className="size-3.5 text-amber-500" />,
   moon: <MoonIcon className="size-3.5 text-indigo-500" />,
   clock: <CalendarMarkIcon className="size-3.5 text-indigo-500" />,
@@ -205,7 +207,7 @@ export function TasksVirtualList({
                     onClick={() => setShowCompletedInAll((prev) => !prev)}
                     type="button"
                   >
-                    <AltArrowDownIcon className={cn("size-3.5 transition-transform duration-[var(--duration-micro)]", row.expanded && "rotate-180")} />
+                    <ChevronDownIcon className={cn("size-3.5 transition-transform duration-[var(--duration-micro)]", row.expanded && "rotate-180")} />
                     <span>{row.expanded ? t("tasks.hideCompleted", { count: row.count }) : t("tasks.showCompletedCount", { count: row.count })}</span>
                   </button>
                 </div>

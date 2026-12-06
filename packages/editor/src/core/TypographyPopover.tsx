@@ -1,6 +1,6 @@
 import type { ReaderTypographyPrefs } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
+import { TextFormatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import type { InkadeTranslate, InkadeTranslationKey } from "./editor-formatters.ts";

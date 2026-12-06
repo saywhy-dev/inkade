@@ -1,9 +1,11 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ArrowLeftDownIcon } from "@solar-icons/react/linear/arrow-left-down";
-import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import {
+  ArrowLeftDownIcon,
+  ArrowUpRightIcon,
+  CheckIcon,
+  CloseIcon,
+  RotateCcwIcon,
+} from "@inkade/ui/icons";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 
 export interface RegionHighlightBox {
@@ -73,7 +75,7 @@ export function RegionPickerHud({
           title={t("clipper.regionExpandParentBtn")}
           type="button"
         >
-          <ArrowRightUpIcon size={12} />
+          <ArrowUpRightIcon size={12} />
           <span>{t("clipper.regionExpandParentBtn")}</span>
         </button>
         <button
@@ -98,7 +100,7 @@ export function RegionPickerHud({
               title={t("clipper.regionRepickBtn")}
               type="button"
             >
-              <RotateAnticlockwiseIcon size={12} />
+              <RotateCcwIcon size={12} />
             </button>
           </>
         ) : null}

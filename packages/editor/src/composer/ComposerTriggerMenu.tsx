@@ -3,11 +3,13 @@
 import { asDocumentId, resolveDocumentDisplayTitle, type DocumentId, type Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, DocumentKindIcon, GlideHighlight, Heading1Icon, Kbd } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  CalendarIcon,
+  CheckSquareIcon,
+  HighlighterIcon,
+  QuoteIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
 import type { EditorWorkspaceDocSummary } from "../core/editor-surface-context.tsx";

@@ -2,14 +2,16 @@
 
 import type { OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { ChevronsDownUpIcon } from "@solar-icons/react/linear/chevrons-down-up";
-import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
-import { ListIndentDecreaseIcon } from "@solar-icons/react/linear/list-indent-decrease";
-import { ListIndentIncreaseIcon } from "@solar-icons/react/linear/list-indent-increase";
-import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
-import { UndoRightIcon } from "@solar-icons/react/linear/undo-right";
+import {
+  ChevronRightIcon,
+  ChevronsDownUpIcon,
+  ChevronsUpDownIcon,
+  ListIndentDecreaseIcon,
+  ListIndentIncreaseIcon,
+  PlusIcon,
+  RedoIcon,
+  UndoIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn } from "@inkade/ui";
 import type { OutlineBreadcrumbItem } from "../outline-helpers.ts";
@@ -64,7 +66,7 @@ export function OutlineToolbarHeader({
             const isLast = idx === breadcrumbs.length - 1;
             return (
               <span className="inline-flex items-center gap-1" key={crumb.id}>
-                {idx > 0 && <AltArrowRightIcon className="size-3.5 text-muted-foreground" />}
+                {idx > 0 && <ChevronRightIcon className="size-3.5 text-muted-foreground" />}
                 <button
                   className={cn(
                     "cursor-pointer rounded px-1.5 py-0.5 text-left transition-colors hover:bg-muted",
@@ -92,7 +94,7 @@ export function OutlineToolbarHeader({
               title={t("outline.undo")}
               variant="ghost"
             >
-              <UndoLeftIcon />
+              <UndoIcon />
             </Button>
             <Button
               aria-label={t("outline.redo")}
@@ -102,7 +104,7 @@ export function OutlineToolbarHeader({
               title={t("outline.redo")}
               variant="ghost"
             >
-              <UndoRightIcon />
+              <RedoIcon />
             </Button>
             <span className="inline-flex items-center gap-0.5 md:hidden">
               <Button
@@ -150,7 +152,7 @@ export function OutlineToolbarHeader({
         )}
         {!readOnly && (
           <Button onClick={onAddRootNode} size="xs" variant="outline">
-            <AddIcon />
+            <PlusIcon />
             {t("outline.newNode")}
           </Button>
         )}

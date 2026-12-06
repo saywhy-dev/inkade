@@ -1,8 +1,7 @@
 import type { AgentBriefingJobRecord, AgentBriefingRunRecord, AuditBatchId, DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button } from "@inkade/ui";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { formatLocalizedBriefingSummary } from "./briefings-i18n.ts";
@@ -89,13 +88,13 @@ export function BriefingRunHistory({
                       size="xs"
                       variant="ghost"
                     >
-                      <RotateAnticlockwiseIcon />
+                      <RotateCcwIcon />
                       <span>{t("briefings.retryNowBtn")}</span>
                     </Button>
                   ) : null}
                   {run.documentId ? (
                     <Button onClick={() => onOpenDoc(run.documentId!)} size="xs" variant="outline">
-                      <SquareTopDownIcon />
+                      <ExternalLinkIcon />
                       <span>{t("briefings.openTargetDoc")}</span>
                     </Button>
                   ) : null}
@@ -106,7 +105,7 @@ export function BriefingRunHistory({
                       size="xs"
                       variant="outline"
                     >
-                      <RotateAnticlockwiseIcon />
+                      <RotateCcwIcon />
                       <span>{t("briefings.undoBatchBtn")}</span>
                     </Button>
                   ) : null}

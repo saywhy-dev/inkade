@@ -4,8 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Menu, MenuTrigger } from "@inkade/ui";
 import DragHandle from "@tiptap/extension-drag-handle-react";
 import { type Editor, useEditorState } from "@tiptap/react";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
+import { GripVerticalIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef, useState } from "react";
 import { isConvertibleArticleBlockType } from "./block-turn-into.ts";
@@ -152,7 +151,7 @@ export function EditorDragHandle({
           type="button"
           variant="ghost"
         >
-          <AddIcon className="size-3.5" />
+          <PlusIcon className="size-3.5" />
         </Button>
 
         <div className="relative inline-flex">

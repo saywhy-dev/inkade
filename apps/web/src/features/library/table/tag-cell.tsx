@@ -1,8 +1,7 @@
 import { stripTagPrefix, type DocumentId, type DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, Popover, PopoverPopup, PopoverTrigger, TagList } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 
@@ -60,7 +59,7 @@ export function InlineTagEditorCell({
             />
           </div>
           {!isReadOnly && (
-            <AddIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
+            <PlusIcon className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/tagbtn:opacity-100" />
           )}
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-64" viewportClassName="p-2.5">
@@ -122,7 +121,7 @@ export function InlineTagEditorCell({
                     onClick={() => onUpdateTags(doc.id, [...doc.tags, tag])}
                     type="button"
                   >
-                    <AddIcon className="size-2.5" />
+                    <PlusIcon className="size-2.5" />
                     <span>{tag}</span>
                   </button>
                 ))}

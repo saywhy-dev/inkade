@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Checkbox, cn, GridDisclosure } from "@inkade/ui/primitives";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ChevronDownIcon } from "@inkade/ui/icons";
 import { CLIP_MODES } from "../../shared/clipper-catalog.ts";
 import type { ClipExtractionMode } from "../../shared/storage/types.ts";
 import { TypedSelectField } from "../shared/TypedSelectField.tsx";
@@ -45,7 +45,7 @@ export function PopupAdvancedDisclosure({
         type="button"
       >
         <span className="truncate">{advancedSummary}</span>
-        <AltArrowDownIcon
+        <ChevronDownIcon
           className={cn(
             "size-3.5 shrink-0 transition-transform duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
             showAdvanced && "rotate-180",

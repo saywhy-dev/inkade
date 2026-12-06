@@ -2,9 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { CloseIcon, FilePlusIcon, Link2Icon } from "@inkade/ui/icons";
 import type React from "react";
 import type { BareUrlPastePayload } from "../core/extensions/index.ts";
 
@@ -35,7 +33,7 @@ export function ComposerBareUrlBar({
       data-testid="composer-bare-url-bar"
     >
       <div className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
-        <LinkMinimalistic2Icon className="size-3.5 shrink-0 text-primary" />
+        <Link2Icon className="size-3.5 shrink-0 text-primary" />
         <span className="max-w-52 truncate font-mono text-[11px]">{prompt.url}</span>
       </div>
       <div className="flex shrink-0 items-center gap-1">
@@ -49,7 +47,7 @@ export function ComposerBareUrlBar({
         )}
         {canIngest && (
           <Button disabled={busy} onClick={onIngest} size="xs" type="button" variant="secondary">
-            <FileAddIcon className="size-3.5" />
+            <FilePlusIcon className="size-3.5" />
             {t("editor.composerBareUrlClip")}
           </Button>
         )}

@@ -10,7 +10,7 @@ import {
   PreviewCardPopup,
   PreviewCardTrigger,
 } from "@inkade/ui";
-import { LinkIcon } from "@solar-icons/react/linear/link";
+import { LinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface UnlinkedMentionsSectionProps {

@@ -5,13 +5,15 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Separator, SigmaIcon } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { ExportIcon } from "@solar-icons/react/linear/export";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  ChevronDownIcon,
+  ExportIcon,
+  HighlighterIcon,
+  Link2Icon,
+  PencilIcon,
+  SparklesIcon,
+  WandIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { ARTICLE_BLOCK_TYPES, INLINE_MARK_ACTIONS } from "../../core/editor-actions.ts";
 import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";
@@ -133,7 +135,7 @@ export function EditorBubbleMenu({
             variant={drawerKind === "turn" ? "secondary" : "ghost"}
           >
             <span className="max-w-20 truncate">{currentBlockLabel}</span>
-            <AltArrowDownIcon className="size-3 opacity-70" />
+            <ChevronDownIcon className="size-3 opacity-70" />
           </Button>
 
           <Separator className="mx-0.5 h-4" orientation="vertical" />
@@ -177,7 +179,7 @@ export function EditorBubbleMenu({
             type="button"
             variant={editorState.link || drawerKind === "link" ? "secondary" : "ghost"}
           >
-            <LinkMinimalistic2Icon />
+            <Link2Icon />
           </Button>
           <Button
             aria-label={t("editor.bubbleHighlight")}
@@ -203,7 +205,7 @@ export function EditorBubbleMenu({
               type="button"
               variant={drawerKind === "note" ? "secondary" : "ghost"}
             >
-              <Pen2Icon />
+              <PencilIcon />
               {t("reader.addNote")}
             </Button>
           )}
@@ -249,7 +251,7 @@ export function EditorBubbleMenu({
             type="button"
             variant="ghost"
           >
-            <MagicWand2Icon className="text-primary" />
+            <WandIcon className="text-primary" />
             {t("editor.bubbleAiRewrite")}
           </Button>
         </SelectionActionBar>

@@ -1,5 +1,5 @@
 import { Badge, Button, ScrollArea } from "@inkade/ui";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { EyeIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { DailyCreatedTodaySection } from "./DailyCreatedTodaySection.tsx";
 import { DailyFocusTasksSection } from "./DailyFocusTasksSection.tsx";

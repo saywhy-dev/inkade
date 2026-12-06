@@ -10,11 +10,13 @@ import {
   SettingsSectionHeader,
   Skeleton,
 } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { LockIcon } from "@solar-icons/react/linear/lock";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
+import {
+  CheckCircleIcon,
+  LockIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  ShieldWarningIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import type { SettingsTranslationKey } from "./types.ts";

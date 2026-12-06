@@ -22,8 +22,7 @@ import {
   SettingRow,
   SettingsGroup,
 } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
+import { CheckCircleIcon, PlugIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import type { AiFormValues } from "./intelligence-form.ts";
@@ -167,7 +166,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
           <Button disabled={!canReindex} loading={testEmbPending} onClick={onTestEmbedding} size="sm" type="button" variant="outline">
-            <PlugCircleIcon className="size-3.5" />
+            <PlugIcon className="size-3.5" />
             <span>{testEmbPending ? t("settings.embTestingAction") : t("settings.embTestAction")}</span>
           </Button>
           {lastEmbTest ? (

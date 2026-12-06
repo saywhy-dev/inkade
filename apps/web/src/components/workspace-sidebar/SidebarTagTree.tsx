@@ -2,12 +2,14 @@ import type { SavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, GridDisclosure, SpaceIcon } from "@inkade/ui";
 import type { NestedTagTreeNode } from "../../features/shell/super-command-parser.ts";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  GlobeIcon,
+  HashtagIcon,
+  PlusIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 
 export interface SidebarViewsAndTagsSectionProps {
@@ -70,9 +72,9 @@ export function SidebarViewsAndTagsSection({
                 type="button"
               >
                 {isExpanded ? (
-                  <AltArrowDownIcon className="size-3" />
+                  <ChevronDownIcon className="size-3" />
                 ) : (
-                  <AltArrowRightIcon className="size-3" />
+                  <ChevronRightIcon className="size-3" />
                 )}
               </button>
             ) : (
@@ -112,7 +114,7 @@ export function SidebarViewsAndTagsSection({
             onClick={onToggleViewsExpanded}
             type="button"
           >
-            <AltArrowRightIcon
+            <ChevronRightIcon
               className={cn(
                 "size-3 shrink-0 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
                 viewsExpanded && "rotate-90",
@@ -126,7 +128,7 @@ export function SidebarViewsAndTagsSection({
             onClick={onOpenSavedViewDialog}
             type="button"
           >
-            <AddIcon className="size-3.5" />
+            <PlusIcon className="size-3.5" />
           </button>
         </div>
         {savedViews.length > 0 ? (
@@ -180,7 +182,7 @@ export function SidebarViewsAndTagsSection({
                       onClick={() => onDeleteSavedView(view.id)}
                       type="button"
                     >
-                      <TrashBinMinimalisticIcon className="size-3" />
+                      <TrashIcon className="size-3" />
                     </button>
                   </div>
                 );
@@ -200,7 +202,7 @@ export function SidebarViewsAndTagsSection({
             type="button"
           >
             <span className="flex items-center gap-1">
-              <AltArrowRightIcon
+              <ChevronRightIcon
                 className={cn(
                   "size-3 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
                   tagsExpanded && "rotate-90",

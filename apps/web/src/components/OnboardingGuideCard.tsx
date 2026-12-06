@@ -12,13 +12,15 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { CommandIcon } from "@solar-icons/react/linear/command";
-import { Grid2x2Icon } from "@solar-icons/react/linear/grid-2x2";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  CalendarIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  CommandIcon,
+  Grid2x2Icon,
+  SlidersHorizontalIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
@@ -116,7 +118,7 @@ export function OnboardingGuideCard({
         title: t("library.onboarding.stepAppearanceTitle"),
         description: t("library.onboarding.stepAppearanceDesc"),
         actionLabel: t("library.onboarding.stepAppearanceAction"),
-        icon: <SliderHorizontalIcon className="size-3.5 text-primary" />,
+        icon: <SlidersHorizontalIcon className="size-3.5 text-primary" />,
         run: () => {
           markStepCompleted("appearance", true);
           (onOpenSettings ?? defaultOpenSettings)();
@@ -182,7 +184,7 @@ export function OnboardingGuideCard({
               </span>
               <span className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
                 <span>{progressText}</span>
-                <AltArrowRightIcon className="size-3" />
+                <ChevronRightIcon className="size-3" />
               </span>
             </PopoverTrigger>
 

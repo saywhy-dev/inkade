@@ -3,12 +3,14 @@
 import type { AdeThreadBinding, DocumentTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
-import { LayoutFreeformIcon } from "@solar-icons/react/linear/layout-freeform";
-import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  AlertTriangleIcon,
+  EyeIcon,
+  LayoutFreeformIcon,
+  SaveIcon,
+  SparklesIcon,
+  WandIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import {
   Badge,
@@ -77,7 +79,7 @@ export function ArticleEditorTopChrome({
           role="alert"
         >
           <div className="flex items-center gap-2 text-warning-text">
-            <DangerTriangleIcon className="size-4 shrink-0" />
+            <AlertTriangleIcon className="size-4 shrink-0" />
             <span>{t("editor.conflictBanner", { version: docVersion })}</span>
           </div>
           {onResolveConflict && (
@@ -149,7 +151,7 @@ export function ArticleEditorTopChrome({
                   </span>
                 </Button>
                 <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
-                  <MagicWand2Icon />
+                  <WandIcon />
                   <span>{t("editor.bubbleAiRewrite")}</span>
                 </Button>
               </>
@@ -169,7 +171,7 @@ export function ArticleEditorTopChrome({
                 type="button"
                 variant="default"
               >
-                <DisketteIcon />
+                <SaveIcon />
                 {t("common.save")}
               </Button>
             )}

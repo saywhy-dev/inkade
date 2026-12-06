@@ -18,15 +18,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@inkade/ui";
-import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
-import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { Grid2x2Icon } from "@solar-icons/react/linear/grid-2x2";
-import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";
-import { ListIcon } from "@solar-icons/react/linear/list";
-import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TableIcon } from "@solar-icons/react/linear/table";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckIcon,
+  Grid2x2Icon,
+  KanbanIcon,
+  ListIcon,
+  SortVerticalIcon,
+  SparklesIcon,
+  TableIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import type { DocumentSortField } from "../shell/typed-properties.ts";
 import type { AdeSummary } from "./document-presenters.ts";
@@ -35,7 +37,7 @@ const VIEW_SWITCHER_MODES = [
   { mode: "list", labelKey: "library.viewList", Icon: ListIcon },
   { mode: "grid", labelKey: "library.viewGrid", Icon: Grid2x2Icon },
   { mode: "table", labelKey: "library.viewTable", Icon: TableIcon },
-  { mode: "board", labelKey: "library.viewBoard", Icon: KanbanSquareIcon },
+  { mode: "board", labelKey: "library.viewBoard", Icon: KanbanIcon },
 ] as const;
 
 export function SortColumnHeader({

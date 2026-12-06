@@ -8,10 +8,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CloseIcon, ExternalLinkIcon, Link2Icon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface ContextualRelatedBadgeProps {
@@ -104,7 +101,7 @@ export function ContextualRelatedBadge({
                         type="button"
                         variant="ghost"
                       >
-                        <LinkMinimalistic2Icon className="size-3" />
+                        <Link2Icon className="size-3" />
                         <span>{t("document.contextualInsertLink")}</span>
                       </Button>
                     )}
@@ -115,7 +112,7 @@ export function ContextualRelatedBadge({
                         type="button"
                         variant="ghost"
                       >
-                        <SquareTopDownIcon className="size-3" />
+                        <ExternalLinkIcon className="size-3" />
                         <span>{t("document.contextualOpenSplit")}</span>
                       </Button>
                     )}

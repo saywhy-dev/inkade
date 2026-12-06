@@ -9,8 +9,7 @@ import {
   Skeleton,
   TagPill,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
+import { ChevronDownIcon, FileTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { indexSpacesById } from "./selectors.ts";
@@ -28,7 +27,7 @@ export function DailyCreatedTodaySection({
     <Collapsible className="flex flex-col gap-2.5 py-3.5" defaultOpen>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-          <AltArrowDownIcon className="size-3.5 -rotate-90 transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
+          <ChevronDownIcon className="size-3.5 -rotate-90 transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
           <span>{t("daily.createdTodayTitle")}</span>
         </span>
         <span className="font-mono text-[11px] text-muted-foreground tabular-nums">

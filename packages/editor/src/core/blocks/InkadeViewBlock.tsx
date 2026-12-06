@@ -8,11 +8,13 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { SortingState } from "@tanstack/react-table";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { Grid2x2Icon } from "@solar-icons/react/linear/grid-2x2";
-import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";
-import { TableIcon } from "@solar-icons/react/linear/table";
+import {
+  AlertTriangleIcon,
+  DatabaseIcon,
+  Grid2x2Icon,
+  KanbanIcon,
+  TableIcon,
+} from "@inkade/ui/icons";
 import {
   Badge,
   cn,
@@ -105,7 +107,7 @@ export function InkadeViewBlock({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 font-medium">
-            <DangerTriangleIcon className="size-3.5 shrink-0" />
+            <AlertTriangleIcon className="size-3.5 shrink-0" />
             <span>{t("editor.inkadeViewInvalidYaml")}</span>
           </div>
           {headerExtra}
@@ -203,7 +205,7 @@ export function InkadeViewBlock({
               onClick={() => setDisplayMode("board")}
               pressed={displayMode === "board"}
             >
-              <KanbanSquareIcon className="size-3" />
+              <KanbanIcon className="size-3" />
               <span>{t("inkadeView.modeBoard")}</span>
             </SegmentedControlItem>
           </SegmentedControl>

@@ -10,10 +10,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import { BotIcon } from "@solar-icons/react/linear/bot";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { UserIcon } from "@solar-icons/react/linear/user";
-import { UsersGroupRoundedIcon } from "@solar-icons/react/linear/users-group-rounded";
+import { BotIcon, SendIcon, UserIcon, UsersIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatCompactTimeHm } from "./editor-formatters.ts";
 import { formatCompactWorkspacePath, type MarginaliaReceiptSummary } from "./marginalia-helpers.ts";
@@ -61,7 +58,7 @@ export function HighlightCommentThread({
                 {comment.authorType === "agent" ? (
                   <BotIcon className="size-3 text-primary" />
                 ) : comment.authorType === "collaborator" ? (
-                  <UsersGroupRoundedIcon className="size-3 text-amber-600 dark:text-amber-400" />
+                  <UsersIcon className="size-3 text-amber-600 dark:text-amber-400" />
                 ) : (
                   <UserIcon className="size-3" />
                 )}
@@ -102,7 +99,7 @@ function BridgeSessionPickerPopover({
       <PopoverTrigger
         render={
           <Button disabled={isSending} loading={isSending} size="xs" type="button" variant="secondary">
-            <PlaneIcon className="size-3" />
+            <SendIcon className="size-3" />
             {isSending ? t("reader.sendingToAgent") : t("reader.sendToAgent")}
           </Button>
         }
@@ -210,7 +207,7 @@ export function MarginaliaReplyComposer({
         {canSendToAgent &&
           (boundThread || onlineBridgeSessions.length === 0 ? (
             <Button disabled={isSending} loading={isSending} onClick={() => void onDispatchToAgent(boundThread ? { bindingId: boundThread.id } : undefined)} size="xs" type="button" variant="secondary">
-              <PlaneIcon className="size-3" />
+              <SendIcon className="size-3" />
               {isSending ? t("reader.sendingToAgent") : t("reader.sendToAgent")}
             </Button>
           ) : (

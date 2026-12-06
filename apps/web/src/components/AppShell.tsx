@@ -9,7 +9,7 @@ import {
   INKADE_MEDIA_QUERIES,
   ResizeHandle,
 } from "@inkade/ui";
-import { WiFiOffIcon } from "@solar-icons/react/linear/wi-fi-off";
+import { WifiOffIcon } from "@inkade/ui/icons";
 import { Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
 import { Suspense, useCallback, useMemo } from "react";
@@ -268,7 +268,7 @@ function AppShellInner(): React.ReactElement {
               className="flex items-center justify-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-xs text-destructive-text"
               role="alert"
             >
-              <WiFiOffIcon className="size-3.5 shrink-0" />
+              <WifiOffIcon className="size-3.5 shrink-0" />
               <span>{t("nav.realtimeFatalBanner")}</span>
             </div>
           ) : null}
@@ -277,7 +277,7 @@ function AppShellInner(): React.ReactElement {
               className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
               role="status"
             >
-              <WiFiOffIcon className="size-3.5" />
+              <WifiOffIcon className="size-3.5" />
               <span>{t("nav.realtimeBanner", { attempt: realtime.reconnectAttempt })}</span>
             </div>
           ) : null}

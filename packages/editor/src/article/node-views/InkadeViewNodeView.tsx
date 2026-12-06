@@ -2,9 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { CheckIcon, Code2Icon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { Button, Textarea } from "@inkade/ui";
@@ -71,7 +69,7 @@ export function InkadeViewNodeView({
                 type="button"
                 variant="ghost"
               >
-                <TrashBinMinimalisticIcon className="size-3.5" />
+                <TrashIcon className="size-3.5" />
               </Button>
             </div>
           ) : null

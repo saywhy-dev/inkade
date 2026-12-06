@@ -12,10 +12,12 @@ import {
   SelectTrigger,
   SelectValue,
   SettingRow,
+  SKIN_DEFAULT_ICON_PACKS,
 } from "@inkade/ui";
+import { preloadIconPack } from "@inkade/ui/icons/packs";
 import type React from "react";
 import { useEffect } from "react";
-import { useUiSkinId } from "../../../features/shell/preferences-store.ts";
+import { useIconPackPreference, useUiSkinId } from "../../../features/shell/preferences-store.ts";
 import { useHighlightedSettingId } from "../settings-search-context.tsx";
 import type { SettingsTranslationKey } from "../types.ts";
 
@@ -107,6 +109,7 @@ export function SkinSelectRow({ open, onOpenChange }: SkinSelectRowProps): React
   const highlightedSettingId = useHighlightedSettingId();
   const { uiSkinId, previewUiSkinId, effectiveUiSkinId, setUiSkinId, setPreviewUiSkinId } =
     useUiSkinId();
+  const { iconPackPreference } = useIconPackPreference();
 
   useEffect(() => {
     return () => {
@@ -115,6 +118,9 @@ export function SkinSelectRow({ open, onOpenChange }: SkinSelectRowProps): React
   }, [setPreviewUiSkinId]);
 
   const previewSkin = (skinId: InkadeSkinId): void => {
+    if (iconPackPreference === "auto") {
+      preloadIconPack(SKIN_DEFAULT_ICON_PACKS[skinId]);
+    }
     setPreviewUiSkinId(skinId === uiSkinId ? null : skinId);
   };
 

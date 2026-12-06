@@ -4,9 +4,7 @@ import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { EditorPopoverSurface } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { ExportIcon } from "@solar-icons/react/linear/export";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { CheckSquareIcon, ExportIcon, ExternalLinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { useEventListener } from "usehooks-ts";
@@ -108,7 +106,7 @@ export function EditorContextMenu({
           role="menuitem"
           type="button"
         >
-          <SquareTopDownIcon className="size-3.5 text-primary" />
+          <ExternalLinkIcon className="size-3.5 text-primary" />
           <span>{t("editor.contextOpenLink")}</span>
         </button>
       )}

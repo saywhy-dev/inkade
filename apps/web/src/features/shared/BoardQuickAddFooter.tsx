@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
+import { PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 
@@ -39,7 +39,7 @@ export function BoardQuickAddFooter({
         onClick={() => setAdding(true)}
         type="button"
       >
-        <AddIcon className="size-3.5 shrink-0" />
+        <PlusIcon className="size-3.5 shrink-0" />
         <span>{triggerLabel}</span>
       </button>
     );

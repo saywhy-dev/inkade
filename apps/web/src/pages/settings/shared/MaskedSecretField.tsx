@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, FormControl, FormField, FormItem, FormMessage, Input } from "@inkade/ui";
-import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { KeyIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { FieldValues, Path, PathValue, UseFormReturn } from "react-hook-form";
 
@@ -65,7 +64,7 @@ export function MaskedSecretField<TValues extends FieldValues>({
                     : t("settings.aiApiKeyEmptyPlaceholder")
                 }
                 size="sm"
-                startAddon={<KeyMinimalisticIcon className="size-3.5 text-muted-foreground" />}
+                startAddon={<KeyIcon className="size-3.5 text-muted-foreground" />}
                 type="password"
                 value={typeof field.value === "string" ? field.value : ""}
               />
@@ -87,7 +86,7 @@ export function MaskedSecretField<TValues extends FieldValues>({
                 type="button"
                 variant="outline"
               >
-                <TrashBinMinimalisticIcon className="size-3.5" />
+                <TrashIcon className="size-3.5" />
                 <span>{clearActionLabel}</span>
               </Button>
             ) : null}

@@ -8,9 +8,7 @@ import {
   type OutlineNodeId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { BotIcon } from "@solar-icons/react/linear/bot";
-import { CalendarAddIcon } from "@solar-icons/react/linear/calendar-add";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { BotIcon, CalendarAddIcon, RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { createPortal } from "react-dom";
 import { Badge } from "@inkade/ui";

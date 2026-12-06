@@ -2,7 +2,7 @@ import { normalizeBaseUrl } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadePublicSite, useInkadePublicSiteDoc } from "@inkade/sdk/react";
 import { cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, Skeleton } from "@inkade/ui";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { GlobeIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";

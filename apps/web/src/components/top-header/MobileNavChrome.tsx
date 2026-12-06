@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
+import { PlusIcon } from "@inkade/ui/icons";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useUnifiedWorkspaceBadges } from "../../features/inbox/use-unified-badges.ts";
@@ -99,7 +99,7 @@ export function MobileNavChrome({
               title={t("nav.quickCapture")}
               type="button"
             >
-              <AddIcon className="size-4" />
+              <PlusIcon className="size-4" />
             </Button>
           </div>
         ) : null}

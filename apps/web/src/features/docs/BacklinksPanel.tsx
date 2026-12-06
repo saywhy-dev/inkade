@@ -14,8 +14,6 @@ import {
 } from "@inkade/core";
 import { DocumentHoverPreviewCard, InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import type React from "react";
 import { useMemo } from "react";
 import {
@@ -30,7 +28,7 @@ import {
   PreviewCardPopup,
   PreviewCardTrigger,
 } from "@inkade/ui";
-import { ListTreeIcon } from "@inkade/ui/icons";
+import { ArrowUpRightIcon, Link2Icon, ListTreeIcon } from "@inkade/ui/icons";
 import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
 import { UnlinkedMentionsSection } from "./UnlinkedMentionsSection.tsx";
 
@@ -119,7 +117,7 @@ export function BacklinksPanel({
       <Empty className={cn("py-6", className)} density="compact">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <LinkMinimalistic2Icon />
+            <Link2Icon />
           </EmptyMedia>
           <EmptyTitle>{t("reader.backlinksEmptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("reader.backlinksEmptyDesc")}</EmptyDescription>
@@ -195,14 +193,14 @@ export function BacklinksPanel({
                           {item.sourceNodeId ? (
                             <ListTreeIcon className="size-3.5 shrink-0" />
                           ) : (
-                            <LinkMinimalistic2Icon className="size-3.5 shrink-0" />
+                            <Link2Icon className="size-3.5 shrink-0" />
                           )}
                           <span className="truncate">
                             {sourceNode?.contentText ||
                               (item.anchorText ? `#${item.anchorText}` : t("reader.documentMention"))}
                           </span>
                         </div>
-                        <ArrowRightUpIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                        <ArrowUpRightIcon className="size-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
                       </div>
                       {item.contextSnippet && (
                         <p className="line-clamp-2 text-xs leading-relaxed text-foreground/85">

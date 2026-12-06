@@ -19,13 +19,15 @@ import {
   TASK_PRIORITY_STYLES,
 } from "../shared/task-presenters.ts";
 import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { FlagIcon } from "@solar-icons/react/linear/flag";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import {
+  ArrowRightIcon,
+  CalendarIcon,
+  CheckSquareIcon,
+  FileTextIcon,
+  FlagIcon,
+  RepeatIcon,
+  SendIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
@@ -235,7 +237,7 @@ export function DailyFocusTasksList({
                 size="xs"
                 variant="ghost"
               >
-                <PlaneIcon className="size-3.5" />
+                <SendIcon className="size-3.5" />
               </Button>
               <Button
                 onClick={() => {

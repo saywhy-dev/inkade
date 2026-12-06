@@ -1,7 +1,7 @@
 import type { PrimaryNavItemId, SidebarBadgeStyle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
+import { MoreHorizontalIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import {
@@ -121,7 +121,7 @@ export function SidebarPrimaryNavSection({
                 />
               }
             >
-              <MenuDotsIcon className="size-4 shrink-0" />
+              <MoreHorizontalIcon className="size-4 shrink-0" />
               <span className="truncate">
                 {t("nav.moreWorkspaces", { count: hiddenNavIds.length })}
               </span>

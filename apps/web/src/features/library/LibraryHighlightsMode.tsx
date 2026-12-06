@@ -20,9 +20,7 @@ import {
   ScrollArea,
   Skeleton,
 } from "@inkade/ui";
-import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { BookmarkIcon, CopyIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";

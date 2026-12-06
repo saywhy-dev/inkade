@@ -1,7 +1,7 @@
 import type { DocumentId, DocumentRecord, DocumentSummary, OutlineNodeId, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeBacklinks, useInkadeUnlinkedMentions } from "@inkade/sdk/react";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Link2Icon } from "@inkade/ui/icons";
 import type React from "react";
 import { BacklinksPanel } from "./BacklinksPanel.tsx";
 import { useLinkMentionMutation } from "./useLinkMentionMutation.ts";
@@ -41,7 +41,7 @@ export function EmbeddedDocumentBacklinks({
       data-testid="embedded-document-backlinks"
     >
       <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-        <LinkMinimalistic2Icon className="size-3.5" />
+        <Link2Icon className="size-3.5" />
         <span>{t("reader.graphLinksTab")}</span>
       </div>
       <BacklinksPanel

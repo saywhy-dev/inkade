@@ -3,24 +3,26 @@ import {
   Heading2Icon,
   Heading3Icon,
 } from "@inkade/ui";
-import { ParagraphIcon } from "@solar-icons/react/linear/paragraph";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
-import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { CodeIcon } from "@solar-icons/react/linear/code";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { ExportIcon } from "@solar-icons/react/linear/export";
-import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
-import { ListIcon } from "@solar-icons/react/linear/list";
-import { ListOrderedIcon } from "@solar-icons/react/linear/list-ordered";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
-import { TextBoldIcon } from "@solar-icons/react/linear/text-bold";
-import { TextCrossIcon } from "@solar-icons/react/linear/text-cross";
-import { TextItalicIcon } from "@solar-icons/react/linear/text-italic";
-import { TextUnderlineIcon } from "@solar-icons/react/linear/text-underline";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  CheckSquareIcon,
+  ChevronRightIcon,
+  Code2Icon,
+  CodeIcon,
+  CopyIcon,
+  ExportIcon,
+  InfoCircleIcon,
+  ListIcon,
+  ListOrderedIcon,
+  ParagraphIcon,
+  QuoteIcon,
+  TextBoldIcon,
+  TextItalicIcon,
+  TextStrikethroughIcon,
+  TextUnderlineIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import type { InkadeTranslationKey } from "./editor-formatters.ts";
@@ -67,7 +69,7 @@ export const INLINE_MARK_ACTIONS: readonly InlineFormattingActionSpec[] = [
   {
     id: "strike",
     labelKey: "editor.strike",
-    icon: TextCrossIcon,
+    icon: TextStrikethroughIcon,
     toggle: (editor) => {
       editor.chain().focus().toggleStrike().run();
     },
@@ -250,7 +252,7 @@ export const ARTICLE_BLOCK_TYPES: readonly BlockTypeActionSpec[] = [
     target: "toggle",
     menuLabelKey: "editor.slashToggle",
     includeInBubbleTurn: false,
-    icon: AltArrowRightIcon,
+    icon: ChevronRightIcon,
     isActive: (ed) => ed.isActive("inkadeToggle"),
     toggleFromToolbar: () => false,
     applyTurnIntoSelection: () => false,
@@ -310,7 +312,7 @@ export const BLOCK_ACTION_DESCRIPTORS: readonly BlockHandleActionDescriptor[] = 
     id: "toggleBelow",
     labelKey: "editor.blockInsertToggleBelow",
     keywords: "toggle collapse 折叠",
-    icon: AltArrowRightIcon,
+    icon: ChevronRightIcon,
   },
   {
     id: "duplicate",
@@ -334,7 +336,7 @@ export const BLOCK_ACTION_DESCRIPTORS: readonly BlockHandleActionDescriptor[] = 
     id: "delete",
     labelKey: "editor.blockDelete",
     keywords: "delete remove 删除",
-    icon: TrashBinMinimalisticIcon,
+    icon: TrashIcon,
     variant: "destructive",
   },
 ];

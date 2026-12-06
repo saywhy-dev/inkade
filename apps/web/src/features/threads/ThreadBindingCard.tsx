@@ -13,11 +13,13 @@ import {
 } from "@inkade/ui";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { Plane2Icon } from "@solar-icons/react/linear/plane-2";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import {
+  ExternalLinkIcon,
+  FileTextIcon,
+  GitDiffIcon,
+  MoreHorizontalIcon,
+  SendAltIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatShortId } from "../shared/formatters.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
@@ -110,7 +112,7 @@ export function ThreadBindingCard({
                   />
                 }
               >
-                <MenuDotsIcon />
+                <MoreHorizontalIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 {BINDING_ACTION_DESCRIPTORS.filter((action) => action.whenInMenu(binding)).map(
@@ -267,7 +269,7 @@ export function ThreadBindingCard({
                 size="sm"
                 type="button"
               >
-                <Plane2Icon className="size-3.5" />
+                <SendAltIcon className="size-3.5" />
                 <span>{t("agentControl.steeringSend")}</span>
               </Button>
             </div>
@@ -351,7 +353,7 @@ export function ThreadBindingCard({
               size="xs"
               variant="outline"
             >
-              <SquareTopDownIcon />
+              <ExternalLinkIcon />
               {t("threads.openAde")}
             </Button>
           ) : (

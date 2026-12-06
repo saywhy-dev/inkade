@@ -1,8 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { CloseIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { SettingsSectionEntry } from "./registry.ts";
 import { SettingsNavAction } from "./SettingsNavAction.tsx";
@@ -40,12 +38,12 @@ export function SettingsMobileHeader({
           onChange={(e) => onFilterChange(e.target.value)}
           placeholder={t("settings.filterSectionsPlaceholder")}
           size="sm"
-          startAddon={<MagnifierIcon />}
+          startAddon={<SearchIcon />}
           value={filterQuery}
         />
         {isModal && onOpenFullPage ? (
           <Button onClick={onOpenFullPage} size="sm" variant="outline">
-            <SquareTopDownIcon />
+            <ExternalLinkIcon />
             <span>{t("settings.openFullPage")}</span>
           </Button>
         ) : null}

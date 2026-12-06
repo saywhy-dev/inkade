@@ -110,6 +110,7 @@ const plugins: PluginOption[] = [
         "**/vendor-markdown*",
         "**/vendor-structured*",
         "**/vendor-shiki-*",
+        "**/icon-pack-*",
         "**/pdf.worker*",
         "**/KaTeX_*.woff2",
         "**/icon-512*.png",
@@ -210,6 +211,37 @@ export default defineConfig({
             return "vendor-base-ui";
           }
           if (
+            normalized.includes("/packages/ui/src/icons/packs/lucide.") ||
+            normalized.includes("node_modules/lucide-react/")
+          ) {
+            return "icon-pack-lucide";
+          }
+          if (
+            normalized.includes("/packages/ui/src/icons/packs/phosphor.") ||
+            normalized.includes("node_modules/@phosphor-icons/")
+          ) {
+            return "icon-pack-phosphor";
+          }
+          if (
+            normalized.includes("/packages/ui/src/icons/packs/pixel.") ||
+            normalized.includes("/packages/ui/src/icons/PixelCustomIcons.") ||
+            normalized.includes("node_modules/pixelarticons/")
+          ) {
+            return "icon-pack-pixel";
+          }
+          if (
+            normalized.includes("/packages/ui/src/icons/packs/solar-duotone.") ||
+            (normalized.includes("node_modules/@solar-icons/react/dist/icons/bold-duotone/") &&
+              !/\/bold-duotone\/(?:calendar|chat-square-code|checklist-minimalistic|inbox|library|plug-circle)\./.test(
+                normalized,
+              ))
+          ) {
+            return "icon-pack-solar-duotone";
+          }
+          if (
+            normalized.includes("/packages/ui/src/icons/adapters.") ||
+            normalized.includes("/packages/ui/src/icons/SolarCustomIcons.") ||
+            normalized.includes("/packages/ui/src/icons/packs/solar-linear.") ||
             normalized.includes("node_modules/@solar-icons/") ||
             normalized.includes("node_modules/kubai-icons")
           ) {

@@ -1,9 +1,7 @@
 import type { AgentBriefingJobRecord, AgentBriefingRunRecord, AuditBatchId, DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Switch } from "@inkade/ui";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { PlayIcon } from "@solar-icons/react/linear/play";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { PencilIcon, PlayIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../shell/dates.ts";
 import { BriefingRunHistory, BriefingStatusBadge } from "./BriefingRunHistory.tsx";
@@ -96,7 +94,7 @@ export function BriefingJobCard({
               <span>{isRunningThis ? t("briefings.runningBtn") : t("briefings.runNowBtn")}</span>
             </Button>
             <Button onClick={() => onEdit(job)} size="xs" variant="ghost">
-              <Pen2Icon />
+              <PencilIcon />
               <span>{t("briefings.editBtn")}</span>
             </Button>
             <Button
@@ -105,7 +103,7 @@ export function BriefingJobCard({
               size="xs"
               variant="ghost"
             >
-              <TrashBinMinimalisticIcon />
+              <TrashIcon />
               <span>{t("briefings.deleteBtn")}</span>
             </Button>
           </div>

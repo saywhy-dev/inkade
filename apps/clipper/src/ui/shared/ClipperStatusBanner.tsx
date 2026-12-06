@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui/primitives";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { CheckCircleIcon, ExternalLinkIcon } from "@inkade/ui/icons";
 import type { ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
 export interface ClipperStatusBannerProps {
@@ -36,7 +35,7 @@ export function ClipperStatusBanner({
           variant="link"
         >
           <span>{t("clipper.openInInkade")}</span>
-          <SquareTopDownIcon className="size-3" />
+          <ExternalLinkIcon className="size-3" />
         </Button>
       ) : null}
     </div>

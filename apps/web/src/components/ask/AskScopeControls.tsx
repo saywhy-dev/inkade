@@ -22,7 +22,7 @@ import {
   SelectValue,
   Switch,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import type { OptionDescriptor } from "../shell/domain-labels.ts";

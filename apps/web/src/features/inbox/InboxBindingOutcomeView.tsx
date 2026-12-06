@@ -7,11 +7,13 @@ import {
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  ExternalLinkIcon,
+  MoreHorizontalIcon,
+  RotateCcwIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { formatTimestamp } from "../shell/dates.ts";
@@ -83,7 +85,7 @@ export function InboxBindingOutcomeView({
               size="xs"
               variant="secondary"
             >
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               <span>{t("inbox.retryRun")}</span>
             </Button>
           )}
@@ -93,7 +95,7 @@ export function InboxBindingOutcomeView({
                 <Button aria-label={t("document.moreActionsAria")} size="icon-xs" variant="ghost" />
               }
             >
-              <MenuDotsIcon />
+              <MoreHorizontalIcon />
             </MenuTrigger>
             <MenuPopup align="end">
               <MenuItem disabled={archivePending} onClick={() => onArchiveBinding(binding.id)}>
@@ -102,12 +104,12 @@ export function InboxBindingOutcomeView({
               </MenuItem>
               {targetDoc && (
                 <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                  <SquareTopDownIcon />
+                  <ExternalLinkIcon />
                   <span>{t("inbox.openDocForConflict")}</span>
                 </MenuItem>
               )}
               <MenuItem onClick={() => onOpenThreads(false)}>
-                <SquareTopDownIcon />
+                <ExternalLinkIcon />
                 <span>{t("inbox.openThreadsConsole")}</span>
               </MenuItem>
             </MenuPopup>

@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import {
@@ -131,7 +131,7 @@ export function TaskRecurrenceSelector({
             onClick={() => setCustomOpen((prev) => !prev)}
             type="button"
           >
-            <AltArrowDownIcon className={cn("size-3 transition-transform", customOpen && "rotate-180")} />
+            <ChevronDownIcon className={cn("size-3 transition-transform", customOpen && "rotate-180")} />
             <span>{t("tasks.detailRecurrenceToggle")}</span>
           </button>
           {customOpen ? (

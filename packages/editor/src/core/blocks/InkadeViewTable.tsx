@@ -15,7 +15,7 @@ import {
   type OnChangeFn,
   type SortingState,
 } from "@tanstack/react-table";
-import { SortVerticalIcon } from "@solar-icons/react/linear/sort-vertical";
+import { SortVerticalIcon } from "@inkade/ui/icons";
 import {
   cn,
   DocumentKindIcon,

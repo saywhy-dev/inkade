@@ -9,11 +9,7 @@ import {
   CollapsibleTrigger,
   Skeleton,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import { ChevronDownIcon, ClockIcon, MoonIcon, RepeatIcon, SunIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { formatTaskDurationLabel } from "../shared/formatters.ts";
@@ -30,7 +26,7 @@ function renderSlotIcon(slot: TaskScheduleSlot): React.ReactElement | null {
     case "morning":
       return <SunIcon className="size-3 text-amber-500" />;
     case "afternoon":
-      return <ClockCircleIcon className="size-3 text-sky-500" />;
+      return <ClockIcon className="size-3 text-sky-500" />;
     case "evening":
       return <MoonIcon className="size-3 text-indigo-500" />;
     default:
@@ -76,7 +72,7 @@ export function DailyFocusTasksSection({
       <div className="flex flex-col gap-2">
         <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between gap-2 text-xs font-medium text-foreground">
           <span className="inline-flex items-center gap-1">
-            <AltArrowDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
+            <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
             <span>{t("daily.focusOpenTasksLabel")}</span>
           </span>
           <div className="flex items-center gap-1.5">
@@ -215,7 +211,7 @@ export function DailyFocusTasksSection({
                                 title={t("daily.schedulePickAria")}
                                 type="button"
                               >
-                                <ClockCircleIcon className="size-2.5" />
+                                <ClockIcon className="size-2.5" />
                                 {activeDuration !== null && activeDuration > 0 && (
                                   <span>{formatTaskDurationLabel(activeDuration, t)}</span>
                                 )}

@@ -25,9 +25,7 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { LockIcon } from "@solar-icons/react/linear/lock";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { LockIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { WorkspaceLayout } from "../components/shell/WorkspaceLayout.tsx";
@@ -134,7 +132,7 @@ function TrashDocumentRow({
           size="xs"
           variant="outline"
         >
-          <RotateAnticlockwiseIcon />
+          <RotateCcwIcon />
           {t("common.restore")}
         </Button>
         {canHardDelete ? (
@@ -145,7 +143,7 @@ function TrashDocumentRow({
             onConfirm={() => onHardDelete(doc.id)}
             size="sm"
           >
-            <TrashBinMinimalisticIcon className="size-3.5" />
+            <TrashIcon className="size-3.5" />
             <span>{t("trash.hardDelete")}</span>
           </HoldConfirmButton>
         ) : (
@@ -275,7 +273,7 @@ export function TrashPage(): React.ReactElement {
       return (
         <Empty className="rounded-xl border border-dashed py-14">
           <EmptyHeader>
-            <EmptyMedia variant="icon"><TrashBinMinimalisticIcon /></EmptyMedia>
+            <EmptyMedia variant="icon"><TrashIcon /></EmptyMedia>
             <EmptyTitle>{t("trash.emptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("trash.emptyDesc")}</EmptyDescription>
           </EmptyHeader>

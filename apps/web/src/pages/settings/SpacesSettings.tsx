@@ -13,9 +13,7 @@ import {
   SettingsSectionHeader,
   SpaceIcon,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { ArchiveIcon, PencilIcon, PlusIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -92,7 +90,7 @@ export function SpacesSettings(): React.ReactElement {
             }}
             size="sm"
           >
-            <AddIcon />
+            <PlusIcon />
             {t("settings.createSpace")}
           </Button>
         }
@@ -153,7 +151,7 @@ export function SpacesSettings(): React.ReactElement {
                   size="xs"
                   variant="outline"
                 >
-                  <Pen2Icon />
+                  <PencilIcon />
                   {t("common.edit")}
                 </Button>
               </div>

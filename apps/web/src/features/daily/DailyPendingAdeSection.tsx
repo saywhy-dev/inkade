@@ -9,7 +9,7 @@ import {
   CollapsibleTrigger,
   Skeleton,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
 import { ThreadSteeringBar } from "../agents/ThreadSteeringBar.tsx";
@@ -44,7 +44,7 @@ export function DailyPendingAdeSection({
     <Collapsible className="flex flex-col gap-1.5 py-3.5" defaultOpen>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between text-xs font-medium text-foreground">
         <span className="inline-flex items-center gap-1">
-          <AltArrowDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
+          <ChevronDownIcon className="size-3.5 -rotate-90 text-muted-foreground transition-transform duration-[var(--duration-micro)] group-data-[panel-open]:rotate-0" />
           <span>{t("daily.focusPendingAdeLabel")}</span>
         </span>
         <span className="font-mono text-[11px] text-muted-foreground tabular-nums">

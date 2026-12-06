@@ -7,8 +7,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Input } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { getPropertyPresets } from "../../shell/typed-properties.ts";
@@ -196,7 +195,7 @@ export function InspectorSchemaPropertiesSection({
             type="button"
             variant="ghost"
           >
-            <AddIcon className="size-3" />
+            <PlusIcon className="size-3" />
             {t("document.addProperty")}
           </Button>
           {availablePresets.map((preset) => (
@@ -215,7 +214,7 @@ export function InspectorSchemaPropertiesSection({
               type="button"
               variant="ghost"
             >
-              <AddIcon className="size-3" />
+              <PlusIcon className="size-3" />
               {t(preset.labelKey)}
             </Button>
           ))}

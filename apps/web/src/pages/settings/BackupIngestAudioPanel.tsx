@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@inkade/ui";
-import { FileAudioIcon } from "@solar-icons/react/linear/file-audio";
+import { FileAudioIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";

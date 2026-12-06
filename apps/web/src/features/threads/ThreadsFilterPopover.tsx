@@ -2,7 +2,7 @@ import type { AdeKind } from "@inkade/core";
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import { FilterIcon } from "@solar-icons/react/linear/filter";
+import { FilterIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { SECONDARY_ASK_VIEWS, type ThreadsAskView } from "./thread-projections.ts";
 

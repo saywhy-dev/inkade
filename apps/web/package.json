@@ -30,7 +30,6 @@
     "date-fns": "^4.1.0",
     "graphology": "^0.26.0",
     "graphology-layout-forceatlas2": "^0.10.1",
-    "@solar-icons/react": "^2.8.0",
     "papaparse": "^5.7.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.3.1",

@@ -16,9 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
+import { DatabaseIcon, PlusIcon, SaveIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { inkadeNotifier } from "./notifier.ts";
@@ -157,7 +155,7 @@ export function SpaceSchemaEditor({
       {!readOnly && (
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <Button onClick={handleAddField} size="xs" type="button" variant="outline">
-            <AddIcon className="size-3.5" />
+            <PlusIcon className="size-3.5" />
             <span>{t("schema.addFieldButton")}</span>
           </Button>
           <Button
@@ -166,7 +164,7 @@ export function SpaceSchemaEditor({
             size="xs"
             type="button"
           >
-            <DisketteIcon className="size-3.5" />
+            <SaveIcon className="size-3.5" />
             <span>{t("schema.saveSchemaButton")}</span>
           </Button>
         </div>

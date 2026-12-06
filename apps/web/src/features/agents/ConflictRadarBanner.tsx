@@ -9,8 +9,7 @@ import {
 } from "@inkade/core";
 import { CONFLICT_SCOPE_LABEL_KEYS } from "../shared/conflict-presenters.ts";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { AlertTriangleIcon, GitDiffIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Badge, Button, cn, getHostToneStyle } from "@inkade/ui";
 
@@ -130,7 +129,7 @@ export function ConflictRadarBanner({
           aria-hidden="true"
           className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-warning/12 text-warning-text dark:bg-warning/15 dark:text-warning"
         >
-          <DangerTriangleIcon className="size-3.5" />
+          <AlertTriangleIcon className="size-3.5" />
         </span>
 
         <div className="flex min-w-0 flex-wrap items-center gap-2">

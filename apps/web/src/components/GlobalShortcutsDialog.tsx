@@ -9,7 +9,7 @@ import {
   Input,
   KbdChordGroup,
 } from "@inkade/ui";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import {
@@ -122,7 +122,7 @@ export function GlobalShortcutsDialog({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("nav.shortcutsSearchPlaceholder")}
             size="sm"
-            startAddon={<MagnifierIcon />}
+            startAddon={<SearchIcon />}
             type="text"
             value={query}
           />

@@ -13,11 +13,13 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, cn } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
-import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
-import { StopIcon } from "@solar-icons/react/linear/stop";
+import {
+  CheckCircleIcon,
+  CloseIcon,
+  MicrophoneAltIcon,
+  PaperclipIcon,
+  StopIcon,
+} from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
@@ -258,7 +260,7 @@ export function StandaloneVoiceCaptureBar({
               type="button"
               variant="default"
             >
-              <Microphone3Icon className="size-3.5" />
+              <MicrophoneAltIcon className="size-3.5" />
               <span>{t("voice.startRecordingBtn")}</span>
             </Button>
           )}

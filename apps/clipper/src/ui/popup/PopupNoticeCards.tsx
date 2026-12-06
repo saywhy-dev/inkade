@@ -1,11 +1,13 @@
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Skeleton } from "@inkade/ui/primitives";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import {
+  ExternalLinkIcon,
+  PlugIcon,
+  RefreshIcon,
+  SettingsIcon,
+  ShieldCheckIcon,
+} from "@inkade/ui/icons";
 import type { PopupConnectionState, PopupExtractionState } from "../stores/popup-store.ts";
 
 export interface PopupNoticeCardsProps {
@@ -55,7 +57,7 @@ export function PopupNoticeCards({
           <span className="text-xs text-muted-foreground">{t("clipper.setupPromptDesc")}</span>
           <div className="flex items-center gap-2">
             <Button className="flex-1" onClick={onOneClickPair} size="sm">
-              <PlugCircleIcon className="size-3.5" />
+              <PlugIcon className="size-3.5" />
               <span>{t("clipper.oneClickPairBtn")}</span>
             </Button>
             <Button onClick={onOpenOptions} size="sm" variant="outline">
@@ -121,7 +123,7 @@ export function PopupNoticeCards({
               variant="link"
             >
               <span>{t("clipper.openInInkade")}</span>
-              <SquareTopDownIcon className="size-3" />
+              <ExternalLinkIcon className="size-3" />
             </Button>
           </div>
         </Card>

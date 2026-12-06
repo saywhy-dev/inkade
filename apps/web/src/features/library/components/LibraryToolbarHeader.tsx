@@ -12,13 +12,15 @@ import {
   SegmentedControlItem,
   SpaceIcon,
 } from "@inkade/ui";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { FileSendIcon } from "@solar-icons/react/linear/file-send";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  BookmarkCheckIcon,
+  DatabaseIcon,
+  FilePlusIcon,
+  FileSendIcon,
+  MoreHorizontalIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { ViewHeaderBar } from "../../shell/ViewHeaderBar.tsx";
 import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
@@ -190,7 +192,7 @@ export function LibraryToolbarHeader({
                   />
                 }
               >
-                <MenuDotsIcon />
+                <MoreHorizontalIcon />
               </MenuTrigger>
               <MenuPopup align="end">
                 <MenuItem
@@ -256,7 +258,7 @@ export function LibraryToolbarHeader({
             title={t("library.newDoc")}
             variant="outline"
           >
-            <FileAddIcon />
+            <FilePlusIcon />
             <span className="hidden sm:inline">{t("library.newDoc")}</span>
           </Button>
         </div>

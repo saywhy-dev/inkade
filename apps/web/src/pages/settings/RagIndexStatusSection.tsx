@@ -1,11 +1,13 @@
 import { formatBytes, type ReindexSearchResult, type StorageBucketsResponse } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SettingRow, SettingsGroup, Skeleton } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { CpuIcon } from "@solar-icons/react/linear/cpu";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  CheckCircleIcon,
+  CpuIcon,
+  DatabaseIcon,
+  RefreshIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { BucketMeter, type BucketMeterSegment } from "./BucketMeter.tsx";

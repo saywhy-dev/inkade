@@ -14,7 +14,7 @@ import {
   type UserPreferencesPatch,
   type UserPreferencesRecord,
 } from "@inkade/core";
-import type { InkadeSkinId } from "@inkade/ui";
+import type { InkadeIconPackPreference, InkadeSkinId } from "@inkade/ui";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createSafeWebStorage } from "../../lib/storage.ts";
@@ -64,6 +64,7 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
       return {
         ...createInitialPersistedPreferencesState(),
         previewUiSkinId: null,
+        previewIconPackPreference: null,
         isSyncing: false,
         pendingServerPatch: null,
 
@@ -164,6 +165,22 @@ export const usePreferencesStore = create<InkadePreferencesStoreState>()(
           );
         },
 
+        setIconPackPreference: (next: InkadeIconPackPreference) => {
+          set((state) => ({
+            ...state,
+            iconPackPreference: next,
+            previewIconPackPreference: null,
+          }));
+        },
+
+        setPreviewIconPackPreference: (next: InkadeIconPackPreference | null) => {
+          set((state) =>
+            state.previewIconPackPreference === next
+              ? state
+              : { ...state, previewIconPackPreference: next },
+          );
+        },
+
         setHoverPeek: (enabled: boolean) => set({ hoverPeek: enabled }),
         setYjsOfflineEnabled: (enabled: boolean) => set({ yjsOfflineEnabled: enabled }),
 
@@ -229,6 +246,7 @@ export const useThemePreference = preferencesHooks.useThemePreference;
 export const useSurfaceTheme = preferencesHooks.useSurfaceTheme;
 export const useShellStyle = preferencesHooks.useShellStyle;
 export const useUiSkinId = preferencesHooks.useUiSkinId;
+export const useIconPackPreference = preferencesHooks.useIconPackPreference;
 export const useAccentPreset = preferencesHooks.useAccentPreset;
 export const useHoverPeekPreference = preferencesHooks.useHoverPeekPreference;
 export const useTypesetPreset = preferencesHooks.useTypesetPreset;
@@ -249,6 +267,7 @@ export function resetPreferencesStoreForTests(): void {
   const nextState = {
     ...createInitialPersistedPreferencesState(),
     previewUiSkinId: null,
+    previewIconPackPreference: null,
     isSyncing: false,
     pendingServerPatch: null,
   };

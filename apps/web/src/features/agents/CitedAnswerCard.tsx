@@ -9,8 +9,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeRichText } from "@inkade/editor/render";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon, FileTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn, GridDisclosure } from "@inkade/ui";
@@ -299,7 +298,7 @@ export function CitedAnswerCard({
                   type="button"
                 >
                   <span>{t("agentControl.openSourceLink")}</span>
-                  <SquareTopDownIcon aria-hidden="true" className="size-3" />
+                  <ExternalLinkIcon aria-hidden="true" className="size-3" />
                 </button>
               ) : null}
             </div>

@@ -8,8 +8,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { GitDiffIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { CONFLICT_SCOPE_LABEL_KEYS } from "../shared/conflict-presenters.ts";
 import { ThreadBindingCard } from "./ThreadBindingCard.tsx";

@@ -8,7 +8,7 @@ import {
   EmptyTitle,
   Skeleton,
 } from "@inkade/ui";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
+import { CheckSquareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";

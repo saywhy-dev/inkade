@@ -22,14 +22,16 @@ import {
   Spinner,
   Switch,
 } from "@inkade/ui";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { GalleryAddIcon } from "@solar-icons/react/linear/gallery-add";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  ArrowRightIcon,
+  CheckCircleIcon,
+  GlobeIcon,
+  HashtagIcon,
+  ImagePlusIcon,
+  Link2Icon,
+  MicrophoneAltIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import type { useQuickCaptureIngest } from "./useQuickCaptureIngest.ts";
@@ -165,11 +167,11 @@ function QuickCaptureThoughtField({
             </FormControl>
           </div>
           <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span className="hidden items-center gap-1.5 sm:inline-flex"><GalleryAddIcon className="size-3 shrink-0" /><span>{t("dialogs.imageDropHint")}</span></span>
+            <span className="hidden items-center gap-1.5 sm:inline-flex"><ImagePlusIcon className="size-3 shrink-0" /><span>{t("dialogs.imageDropHint")}</span></span>
             <div className="flex flex-wrap items-center gap-1">
               {ingest.watchedTarget === "daily" && (
                 <Button onClick={() => ingest.setShowUrlField((prev) => !prev)} size="xs" type="button" variant={urlFieldVisible ? "secondary" : "ghost"}>
-                  <LinkMinimalistic2Icon className="size-3" /><span>{t("dialogs.addLinkToggle")}</span>
+                  <Link2Icon className="size-3" /><span>{t("dialogs.addLinkToggle")}</span>
                 </Button>
               )}
               <Button onClick={() => ingest.setShowTagsField((prev) => !prev)} size="xs" type="button" variant={tagsFieldVisible ? "secondary" : "ghost"}>
@@ -183,7 +185,7 @@ function QuickCaptureThoughtField({
                 type="button"
                 variant={voiceOpen ? "secondary" : "ghost"}
               >
-                <Microphone3Icon className="size-3" /><span>{t("voice.quickCaptureVoiceBtn")}</span>
+                <MicrophoneAltIcon className="size-3" /><span>{t("voice.quickCaptureVoiceBtn")}</span>
               </Button>
             </div>
           </div>

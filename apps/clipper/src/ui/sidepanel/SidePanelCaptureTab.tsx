@@ -1,10 +1,7 @@
 import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Checkbox } from "@inkade/ui/primitives";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
+import { BookmarkCheckIcon, ExternalLinkIcon, HighlighterIcon, UndoIcon } from "@inkade/ui/icons";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";
 import { useSidePanelStore } from "../stores/sidepanel-store.ts";
 import { SidePanelHighlightsCard } from "./SidePanelHighlightsCard.tsx";
@@ -82,7 +79,7 @@ export function SidePanelCaptureTab({
               variant="link"
             >
               <span>{t("clipper.openInInkade")}</span>
-              <SquareTopDownIcon className="size-3" />
+              <ExternalLinkIcon className="size-3" />
             </Button>
           ) : null}
         </div>
@@ -173,7 +170,7 @@ export function SidePanelCaptureTab({
         <div className="ink-status">
           <span className="truncate text-xs">{t("clipper.sidePanelDeleteUndoPrompt")}</span>
           <Button onClick={onUndoDeleteHighlight} size="xs" variant="outline">
-            <UndoLeftIcon className="size-3" />
+            <UndoIcon className="size-3" />
             <span>{t("common.undo")}</span>
           </Button>
         </div>

@@ -1,7 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input } from "@inkade/ui";
-import { RoundTransferHorizontalIcon } from "@solar-icons/react/linear/round-transfer-horizontal";
-import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
+import { TransferHorizontalCircleIcon, TransferHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface DocumentFindReplaceRowProps {
@@ -60,7 +59,7 @@ export function DocumentFindReplaceRow({
         type="button"
         variant="outline"
       >
-        <RoundTransferHorizontalIcon className="size-3" />
+        <TransferHorizontalCircleIcon className="size-3" />
         <span>{t("editor.replaceAll")}</span>
       </Button>
     </div>

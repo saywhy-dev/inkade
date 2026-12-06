@@ -6,13 +6,15 @@ import {
   type SurfaceTheme,
 } from "@inkade/core";
 import type { InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { PaletteIcon } from "@solar-icons/react/linear/palette";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import {
+  CalendarIcon,
+  CheckSquareIcon,
+  FileTextIcon,
+  InboxIcon,
+  MoonIcon,
+  PaletteIcon,
+  SunIcon,
+} from "@inkade/ui/icons";
 import type { useNavigate } from "@tanstack/react-router";
 import type { ParsedSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
 import type { WorkspaceNavId, WorkspaceNavItemSpec } from "../../features/shell/workspace-commands.ts";

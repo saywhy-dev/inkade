@@ -12,14 +12,16 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { FlagIcon } from "@solar-icons/react/linear/flag";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import {
+  ArrowRightIcon,
+  CalendarIcon,
+  CalendarMarkIcon,
+  ClockIcon,
+  FlagIcon,
+  InboxIcon,
+  RepeatIcon,
+  SunIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { getTodayDailyDate } from "../shell/dates.ts";
@@ -173,7 +175,7 @@ export function TaskSchedulePopover({
 
         <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
           <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-            <span className="flex items-center gap-1"><ClockCircleIcon className="size-3" /><span>{t("tasks.startTimeLabel")}</span></span>
+            <span className="flex items-center gap-1"><ClockIcon className="size-3" /><span>{t("tasks.startTimeLabel")}</span></span>
             {resolvedStartMin !== null && (
               <button className="cursor-pointer text-[10px] hover:text-foreground" disabled={isDisabled} onClick={() => applyPatch({ scheduledStartMin: null }, false)} type="button">
                 {t("tasks.startTimeClear")}
@@ -195,7 +197,7 @@ export function TaskSchedulePopover({
 
         <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
           <span className="flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-            <ClockCircleIcon className="size-3" />
+            <ClockIcon className="size-3" />
             <span>{t("tasks.slotLabel")}</span>
           </span>
           <TaskSlotButtonsGrid

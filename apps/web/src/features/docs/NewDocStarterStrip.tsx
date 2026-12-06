@@ -10,12 +10,14 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
-import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
+import {
+  CloseIcon,
+  CodeFileIcon,
+  DocumentTextIcon,
+  Link2Icon,
+  MicrophoneAltIcon,
+  PaperclipIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useRef, useState } from "react";
 import { VoiceCaptureBar } from "../../components/VoiceCaptureBar.tsx";
@@ -163,7 +165,7 @@ export function NewDocStarterStrip({
           active={activeInputPanel === "clip"}
           disabled={busy}
           expanded={activeInputPanel === "clip"}
-          icon={<LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />}
+          icon={<Link2Icon className="size-3.5 text-muted-foreground" />}
           label={t("document.starterPasteClip")}
           onClick={() => togglePanel("clip")}
           testId="starter-paste-clip"
@@ -180,7 +182,7 @@ export function NewDocStarterStrip({
           active={activeInputPanel === "voice"}
           disabled={busy}
           expanded={activeInputPanel === "voice"}
-          icon={<Microphone3Icon className="size-3.5 text-muted-foreground" />}
+          icon={<MicrophoneAltIcon className="size-3.5 text-muted-foreground" />}
           label={t("document.starterVoiceCapture")}
           onClick={() => togglePanel("voice")}
           testId="starter-voice-capture"

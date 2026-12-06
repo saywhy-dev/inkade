@@ -15,12 +15,14 @@ import {
   Toolbar,
 } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
-import { GalleryIcon } from "@solar-icons/react/linear/gallery";
-import { LayoutFreeformIcon } from "@solar-icons/react/linear/layout-freeform";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TableIcon } from "@solar-icons/react/linear/table";
+import {
+  ImageIcon,
+  LayoutFreeformIcon,
+  Link2Icon,
+  SparklesIcon,
+  TableIcon,
+  WandIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { ARTICLE_BLOCK_TYPES, INLINE_MARK_ACTIONS } from "../../core/editor-actions.ts";
 import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
@@ -174,7 +176,7 @@ export function ArticleFormattingToolbar({
         type="button"
         variant="ghost"
       >
-        <GalleryIcon />
+        <ImageIcon />
       </Button>
       <Button
         aria-label={t("editor.insertTable")}
@@ -192,7 +194,7 @@ export function ArticleFormattingToolbar({
 
       <Popover onOpenChange={onWikilinkOpenChange} open={wikilinkOpen}>
         <PopoverTrigger render={<Button size="xs" type="button" variant="ghost" />}>
-          <LinkMinimalistic2Icon />
+          <Link2Icon />
           {t("editor.insertWikilink")}
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-72" viewportClassName="gap-2 p-2.5">
@@ -249,7 +251,7 @@ export function ArticleFormattingToolbar({
       )}
 
       <Button onClick={onOpenAiMenu} size="xs" type="button" variant="ghost">
-        <MagicWand2Icon />
+        <WandIcon />
         <span>{t("editor.bubbleAiRewrite")}</span>
       </Button>
     </Toolbar>

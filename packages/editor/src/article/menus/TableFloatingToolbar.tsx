@@ -3,23 +3,25 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { AlignHorizontalCenterIcon } from "@solar-icons/react/linear/align-horizontal-center";
-import { AlignLeftIcon } from "@solar-icons/react/linear/align-left";
-import { AlignRightIcon } from "@solar-icons/react/linear/align-right";
-import { ArrowDownToLineIcon } from "@solar-icons/react/linear/arrow-down-to-line";
-import { ArrowLeftToLineIcon } from "@solar-icons/react/linear/arrow-left-to-line";
-import { ArrowRightToLineIcon } from "@solar-icons/react/linear/arrow-right-to-line";
-import { ArrowUpToLineIcon } from "@solar-icons/react/linear/arrow-up-to-line";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { FileSpreadsheetIcon } from "@solar-icons/react/linear/file-spreadsheet";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
-import { Rows3Icon } from "@solar-icons/react/linear/rows-3";
-import { SortFromBottomToTopIcon } from "@solar-icons/react/linear/sort-from-bottom-to-top";
-import { SortFromTopToBottomIcon } from "@solar-icons/react/linear/sort-from-top-to-bottom";
-import { TableCellsMergeIcon } from "@solar-icons/react/linear/table-cells-merge";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  AlignCenterIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  ArrowDownToLineIcon,
+  ArrowLeftToLineIcon,
+  ArrowRightToLineIcon,
+  ArrowUpToLineIcon,
+  CheckIcon,
+  CloseIcon,
+  CopyIcon,
+  FileSpreadsheetIcon,
+  HighlighterIcon,
+  Rows3Icon,
+  SortAscIcon,
+  SortDescIcon,
+  TableCellsMergeIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Separator, Toolbar } from "@inkade/ui";
@@ -114,13 +116,13 @@ const TABLE_TOOLBAR_GROUPS: readonly (readonly TableActionButtonSpec[])[] = [
       id: "sortAsc",
       labelKey: "editor.tableSortAsc",
       run: (ed) => sortTableByActiveColumn(ed, "asc"),
-      icon: <SortFromBottomToTopIcon className="size-3.5" />,
+      icon: <SortAscIcon className="size-3.5" />,
     },
     {
       id: "sortDesc",
       labelKey: "editor.tableSortDesc",
       run: (ed) => sortTableByActiveColumn(ed, "desc"),
-      icon: <SortFromTopToBottomIcon className="size-3.5" />,
+      icon: <SortDescIcon className="size-3.5" />,
     },
     {
       id: "alignLeft",
@@ -132,7 +134,7 @@ const TABLE_TOOLBAR_GROUPS: readonly (readonly TableActionButtonSpec[])[] = [
       id: "alignCenter",
       labelKey: "editor.tableAlignCenter",
       run: (ed) => alignActiveTableColumn(ed, "center"),
-      icon: <AlignHorizontalCenterIcon className="size-3.5" />,
+      icon: <AlignCenterIcon className="size-3.5" />,
     },
     {
       id: "alignRight",
@@ -348,7 +350,7 @@ export function TableFloatingToolbar({
           type="button"
           variant="ghost"
         >
-          <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
+          <TrashIcon className="size-3.5 text-destructive-text" />
         </Button>
 
         {numericStats && (

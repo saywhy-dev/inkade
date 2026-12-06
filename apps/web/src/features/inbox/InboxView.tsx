@@ -8,10 +8,7 @@ import {
   EmptyTitle,
   Kbd,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { AlertTriangleIcon, CalendarIcon, CheckCircleIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -54,7 +51,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
             size="xs"
             variant="outline"
           >
-            <AddIcon />
+            <PlusIcon />
             {t("inbox.addQuickCapture")}
           </Button>
         </div>
@@ -93,7 +90,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
               <Button onClick={() => openQuickCapture({ target: "inbox" })} size="sm">
-                <AddIcon />
+                <PlusIcon />
                 {t("inbox.recordOne")}
                 <Kbd className="ml-1">C</Kbd>
               </Button>
@@ -112,7 +109,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
           >
             <EmptyHeader>
               <EmptyMedia variant="icon">
-                <DangerTriangleIcon className="text-destructive-text" />
+                <AlertTriangleIcon className="text-destructive-text" />
               </EmptyMedia>
               <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
               <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>

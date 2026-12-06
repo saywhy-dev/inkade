@@ -26,12 +26,14 @@ import {
   PreviewCardTrigger,
 } from "@inkade/ui";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
-import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  InfoCircleIcon,
+  LightbulbIcon,
+  ShieldWarningIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import React, { createContext, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
@@ -75,8 +77,8 @@ const CALLOUT_META: Readonly<
 > = {
   note: { icon: InfoCircleIcon, titleClass: "text-info-text" },
   tip: { icon: LightbulbIcon, titleClass: "text-success-text" },
-  important: { icon: DangerCircleIcon, titleClass: "text-violet-600 dark:text-violet-400" },
-  warning: { icon: DangerTriangleIcon, titleClass: "text-warning-text" },
+  important: { icon: AlertCircleIcon, titleClass: "text-violet-600 dark:text-violet-400" },
+  warning: { icon: AlertTriangleIcon, titleClass: "text-warning-text" },
   caution: { icon: ShieldWarningIcon, titleClass: "text-destructive-text" },
 };
 

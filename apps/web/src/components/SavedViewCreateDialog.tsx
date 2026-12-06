@@ -39,8 +39,7 @@ import {
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
-import { CheckIcon } from "@solar-icons/react/linear/check";
+import { BookmarkIcon, CheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo } from "react";
 import { useForm, useWatch } from "react-hook-form";

@@ -9,7 +9,7 @@ import {
   parseUserPreferences,
   type UserPreferencesPatch,
 } from "@inkade/core";
-import { isInkadeSkinId } from "@inkade/ui";
+import { isInkadeIconPackPreference, isInkadeSkinId } from "@inkade/ui";
 import type {
   InkadePersistedPreferencesState,
   InkadePreferencesStoreState,
@@ -31,6 +31,7 @@ export function extractPersistedPreferencesSlice(
     shellStyle: state.shellStyle,
     accentPreset: state.accentPreset,
     uiSkinId: state.uiSkinId,
+    iconPackPreference: state.iconPackPreference,
     typesetPreset: state.typesetPreset,
     motionProfile: state.motionProfile,
     hoverPeek: state.hoverPeek,
@@ -138,6 +139,9 @@ export function mergePersistedPreferencesState(
       ? raw.accentPreset
       : currentState.accentPreset,
     uiSkinId: isInkadeSkinId(raw.uiSkinId) ? raw.uiSkinId : currentState.uiSkinId,
+    iconPackPreference: isInkadeIconPackPreference(raw.iconPackPreference)
+      ? raw.iconPackPreference
+      : currentState.iconPackPreference,
     typesetPreset: isTypesetPreset(raw.typesetPreset)
       ? raw.typesetPreset
       : currentState.typesetPreset,

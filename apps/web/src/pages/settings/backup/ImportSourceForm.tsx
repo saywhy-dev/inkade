@@ -18,8 +18,7 @@ import {
   SelectValue,
   Textarea,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { CloudUploadIcon } from "@solar-icons/react/linear/cloud-upload";
+import { CloseIcon, CloudUploadIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useRef } from "react";
 

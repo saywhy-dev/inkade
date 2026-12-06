@@ -5,11 +5,13 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, CopyButton, cn } from "@inkade/ui";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { RadioIcon } from "@solar-icons/react/linear/radio";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { StethoscopeIcon } from "@solar-icons/react/linear/stethoscope";
-import { WrenchIcon } from "@solar-icons/react/linear/wrench";
+import {
+  DownloadIcon,
+  RadioIcon,
+  RefreshIcon,
+  StethoscopeIcon,
+  WrenchIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 

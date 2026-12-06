@@ -1,9 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, GlideHighlight, Input, Kbd, ScrollArea } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ArrowLeftIcon, CloseIcon, ExternalLinkIcon, SearchIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -146,7 +143,7 @@ export function SettingsLayout({
               onChange={(e) => setFilterQuery(e.target.value)}
               placeholder={t("settings.filterSectionsPlaceholder")}
               size="sm"
-              startAddon={<MagnifierIcon />}
+              startAddon={<SearchIcon />}
               value={filterQuery}
             />
           </div>
@@ -224,7 +221,7 @@ export function SettingsLayout({
               <div className="flex shrink-0 items-center gap-1.5">
                 {onOpenFullPage ? (
                   <Button onClick={onOpenFullPage} size="xs" variant="outline">
-                    <SquareTopDownIcon />
+                    <ExternalLinkIcon />
                     <span>{t("settings.openFullPage")}</span>
                   </Button>
                 ) : null}

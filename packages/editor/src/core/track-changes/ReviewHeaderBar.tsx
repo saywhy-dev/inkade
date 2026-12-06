@@ -1,14 +1,16 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CheckReadIcon } from "@solar-icons/react/linear/check-read";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { UndoLeftIcon } from "@solar-icons/react/linear/undo-left";
+import {
+  CheckDoubleIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  UndoIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import {
   Badge,
@@ -98,7 +100,7 @@ export function ReviewHeaderBar({
                 size="icon-xs"
                 variant="ghost"
               >
-                <AltArrowLeftIcon />
+                <ChevronLeftIcon />
               </Button>
             )}
             {onNextDocument && (
@@ -109,7 +111,7 @@ export function ReviewHeaderBar({
                 size="icon-xs"
                 variant="ghost"
               >
-                <AltArrowRightIcon />
+                <ChevronRightIcon />
               </Button>
             )}
           </div>
@@ -117,7 +119,7 @@ export function ReviewHeaderBar({
 
         {hasHistory && (
           <Button onClick={onUndo} size="xs" variant="ghost">
-            <UndoLeftIcon />
+            <UndoIcon />
             {t("reviewCenter.undoHunkAction")}
           </Button>
         )}
@@ -136,11 +138,11 @@ export function ReviewHeaderBar({
         {hunksCount > 0 && (
           <>
             <Button onClick={onAcceptAll} size="xs" variant="outline">
-              <CheckReadIcon />
+              <CheckDoubleIcon />
               {t("reader.acceptAll")}
             </Button>
             <Button onClick={onRejectAll} size="xs" variant="ghost">
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               {t("reader.rejectAll")}
             </Button>
           </>

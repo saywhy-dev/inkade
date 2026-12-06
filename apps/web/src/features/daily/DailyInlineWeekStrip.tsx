@@ -1,5 +1,4 @@
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
+import { CheckCircleIcon, CircleDashedIcon } from "@inkade/ui/icons";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
 import type React from "react";

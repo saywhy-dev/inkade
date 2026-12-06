@@ -1,7 +1,7 @@
 import type { DocumentId, DocumentSummary, OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { DocumentKindIcon } from "@inkade/ui";
-import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
+import { ArrowUpRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface OutboundRelationItem {
@@ -58,7 +58,7 @@ export function InspectorOutboundRelationsSection({
                     {item.label}
                   </span>
                 )}
-                <ArrowRightUpIcon className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                <ArrowUpRightIcon className="size-3 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
               </span>
             </button>
           ))}

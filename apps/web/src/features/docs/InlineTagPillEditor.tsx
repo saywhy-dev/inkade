@@ -1,8 +1,7 @@
 import { stripTagPrefix } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, TagPill, cn } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { TagIcon } from "@solar-icons/react/linear/tag";
+import { CloseIcon, TagIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 

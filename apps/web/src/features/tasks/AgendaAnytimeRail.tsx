@@ -1,8 +1,7 @@
 import { type WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn, Input } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
+import { InboxIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { formatTaskDurationLabel } from "../shared/formatters.ts";
@@ -209,7 +208,7 @@ export function AgendaAnytimeRail({
                 size="icon-sm"
                 type="submit"
               >
-                <AddIcon className="size-3.5" />
+                <PlusIcon className="size-3.5" />
               </Button>
             </form>
           )}

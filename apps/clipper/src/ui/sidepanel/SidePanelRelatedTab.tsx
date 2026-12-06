@@ -1,6 +1,11 @@
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CornerDownLeftIcon } from "@inkade/ui/icons";
+import {
+  CalendarPlusIcon,
+  CornerDownLeftIcon,
+  ExternalLinkIcon,
+  SearchIcon,
+} from "@inkade/ui/icons";
 import {
   Badge,
   Button,
@@ -11,9 +16,6 @@ import {
   Separator,
   ThinkingIndicator,
 } from "@inkade/ui/primitives";
-import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import React from "react";
 import {
   useSidePanelStore,
@@ -110,7 +112,7 @@ export function SidePanelRelatedTab({
           onChange={(e) => patch({ relatedQueryEdited: true, relatedQuery: e.target.value })}
           placeholder={t("clipper.sidePanelRelatedSearchPlaceholder")}
           size="sm"
-          startAddon={<MagnifierIcon className="size-3.5" />}
+          startAddon={<SearchIcon className="size-3.5" />}
           type="text"
           value={displayQuery}
         />
@@ -180,7 +182,7 @@ export function SidePanelRelatedTab({
                 <span>{t("clipper.sidePanelAppendDailyBtn")}</span>
               </Button>
               <Button onClick={() => onOpenDoc(hit.documentId)} size="xs" variant="outline">
-                <SquareTopDownIcon className="size-3" />
+                <ExternalLinkIcon className="size-3" />
                 <span>{t("clipper.openInInkade")}</span>
               </Button>
             </div>

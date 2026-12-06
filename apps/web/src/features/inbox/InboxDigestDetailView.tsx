@@ -10,9 +10,7 @@ import {
 import { InlineTrackChangesViewer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, DocumentKindIcon, Kbd } from "@inkade/ui";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { ArchiveIcon, CheckIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import { InboxUndoBatchConflictBanner } from "./InboxDocumentActions.tsx";
@@ -115,7 +113,7 @@ export function InboxDigestDetailView({
               title={t("inbox.undoBatch")}
               variant="ghost"
             >
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               <span className="hidden 2xl:inline">{t("inbox.undoBatch")}</span>
             </Button>
           )}

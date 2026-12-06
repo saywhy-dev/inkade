@@ -1,12 +1,14 @@
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, ButtonLabel, cn, HoldConfirmButton } from "@inkade/ui/primitives";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CloudDownloadIcon } from "@solar-icons/react/linear/cloud-download";
-import { CloudUploadIcon } from "@solar-icons/react/linear/cloud-upload";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { UploadIcon } from "@solar-icons/react/linear/upload";
+import {
+  CloudDownloadIcon,
+  CloudUploadIcon,
+  DownloadIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  UploadIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 
 export interface TemplateToolbarProps {
@@ -63,7 +65,7 @@ export function TemplateToolbar({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <Button onClick={onCreateTemplate} size="xs" variant="outline">
-            <AddIcon className="size-3" />
+            <PlusIcon className="size-3" />
             <span>{t("clipper.templateNewBtn")}</span>
           </Button>
           <Button onClick={onExportJson} size="xs" variant="outline">
@@ -99,7 +101,7 @@ export function TemplateToolbar({
             <span>{t("clipper.templatePullCloudBtn")}</span>
           </Button>
           <HoldConfirmButton onConfirm={onResetBuiltins} size="sm">
-            <RotateAnticlockwiseIcon className="size-3" />
+            <RotateCcwIcon className="size-3" />
             <span>{t("clipper.templateResetDefaultsBtn")}</span>
           </HoldConfirmButton>
         </div>

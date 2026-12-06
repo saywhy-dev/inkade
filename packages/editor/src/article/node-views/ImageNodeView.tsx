@@ -2,11 +2,13 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { AlignHorizontalCenterIcon } from "@solar-icons/react/linear/align-horizontal-center";
-import { AlignLeftIcon } from "@solar-icons/react/linear/align-left";
-import { AlignRightIcon } from "@solar-icons/react/linear/align-right";
-import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  AlignCenterIcon,
+  AlignLeftIcon,
+  AlignRightIcon,
+  MaximizeIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import {
   Button,
   cn,
@@ -43,7 +45,7 @@ const ALIGN_OPTIONS: ReadonlyArray<{
   readonly icon: React.ComponentType<{ className?: string }>;
 }> = [
   { align: "left", labelKey: "editor.imageAlignLeft", icon: AlignLeftIcon },
-  { align: "center", labelKey: "editor.imageAlignCenter", icon: AlignHorizontalCenterIcon },
+  { align: "center", labelKey: "editor.imageAlignCenter", icon: AlignCenterIcon },
   { align: "right", labelKey: "editor.imageAlignRight", icon: AlignRightIcon },
 ];
 
@@ -175,7 +177,7 @@ export function ImageNodeView({
                   type="button"
                   variant="ghost"
                 >
-                  <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
+                  <TrashIcon className="size-3.5 text-destructive-text" />
                 </Button>
               )}
           </EditorPopoverSurface>

@@ -1,8 +1,7 @@
 import type { AuditBatchId, BatchRollbackConflict, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Kbd, Menu, MenuItem, MenuPopup, MenuTrigger, SpaceIcon } from "@inkade/ui";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
+import { AlertTriangleIcon, FolderMoveIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export function InboxMoveToSpaceMenu({
@@ -31,7 +30,7 @@ export function InboxMoveToSpaceMenu({
           />
         }
       >
-        <MoveToFolderIcon />
+        <FolderMoveIcon />
         <span className="hidden 2xl:inline">{t("inbox.moveToSpace")}</span>
         <Kbd className="hidden 2xl:inline-flex">M</Kbd>
       </MenuTrigger>
@@ -69,7 +68,7 @@ export function InboxUndoBatchConflictBanner({
       data-slot="inbox-undo-batch-conflict"
     >
       <div className="flex items-start gap-2 text-warning-text">
-        <DangerTriangleIcon className="mt-0.5 size-4 shrink-0" />
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0" />
         <div className="min-w-0 flex-1 space-y-1">
           <p className="font-semibold">{t("inbox.undoBatchConflictTitle")}</p>
           <p className="text-muted-foreground">{t("inbox.undoBatchConflictDesc")}</p>

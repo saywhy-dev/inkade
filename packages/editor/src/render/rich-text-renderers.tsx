@@ -8,12 +8,14 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Checkbox, cn, TagPill } from "@inkade/ui";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
-import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  InfoCircleIcon,
+  LightbulbIcon,
+  ShieldWarningIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import React, { createContext, Fragment, useContext } from "react";
 import type { Components, ExtraProps } from "react-markdown";
 import {
@@ -43,8 +45,8 @@ const CALLOUT_ICON_COMPONENTS: Readonly<
 > = {
   info: InfoCircleIcon,
   lightbulb: LightbulbIcon,
-  "danger-circle": DangerCircleIcon,
-  "danger-triangle": DangerTriangleIcon,
+  "danger-circle": AlertCircleIcon,
+  "danger-triangle": AlertTriangleIcon,
   "shield-warning": ShieldWarningIcon,
 };
 

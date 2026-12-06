@@ -13,9 +13,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { FlagIcon } from "@solar-icons/react/linear/flag";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { CalendarIcon, FlagIcon, RepeatIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";

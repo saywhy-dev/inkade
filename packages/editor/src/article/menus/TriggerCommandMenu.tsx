@@ -4,11 +4,7 @@ import type { DocumentKind, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, DocumentKindIcon, GlideHighlight, Kbd } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
-import { RestartIcon } from "@solar-icons/react/linear/restart";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CalendarIcon, HashtagIcon, PlusIcon, RestartIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { formatDocumentKindLabel } from "../../core/document-kind-labels.ts";
@@ -156,7 +152,7 @@ export function TriggerCommandMenu({
           ) : isBindAde ? (
             <SparklesIcon className="size-3.5 text-primary" />
           ) : (
-            <AddIcon className="size-3.5 text-primary" />
+            <PlusIcon className="size-3.5 text-primary" />
           )}
         </span>
         <div className="min-w-0 flex-1">

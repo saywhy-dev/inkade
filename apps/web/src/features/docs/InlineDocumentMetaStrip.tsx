@@ -22,7 +22,7 @@ import {
   SelectValue,
   SpaceIcon,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { InlineTagPillEditor } from "./InlineTagPillEditor.tsx";
@@ -157,7 +157,7 @@ export function InlineDocumentMetaStrip({
                 {missingRequiredCount}
               </Badge>
             )}
-            <AltArrowDownIcon
+            <ChevronDownIcon
               className={cn(
                 "size-3 transition-transform duration-[var(--duration-fast)]",
                 schemaOpen && "rotate-180",

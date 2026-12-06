@@ -6,10 +6,7 @@ import {
   trimReadableExcerpt,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { PinIcon } from "@solar-icons/react/linear/pin";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { PinIcon, QuoteIcon, RefreshIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Badge, Button, cn, DocumentKindIcon, Skeleton, TagPill } from "@inkade/ui";
 

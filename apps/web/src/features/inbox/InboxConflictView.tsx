@@ -8,8 +8,7 @@ import {
 import { ADE_STATUS_META } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, ThinkingIndicator } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
+import { ArrowLeftIcon, GitDiffIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
 import { ThreadSteeringBar } from "../agents/ThreadSteeringBar.tsx";

@@ -4,11 +4,7 @@ import {
 } from "@inkade/clipper-core/extractor";
 import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
-import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "@inkade/ui/icons";
 import { useState } from "react";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import { computeToolbarPosition, INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
@@ -141,7 +137,7 @@ export function SelectionToolbar({
           title={t("clipper.toolbarAddNote")}
           type="button"
         >
-          <ChatSquarePlusIcon size={14} />
+          <ChatPlusIcon size={14} />
         </button>
         <button
           aria-label={t("clipper.toolbarClipSelection")}

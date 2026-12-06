@@ -1,10 +1,6 @@
 import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatSquareIcon } from "@solar-icons/react/linear/chat-square";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { ChatIcon, CloseIcon, ExternalLinkIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
 import React, { useCallback, useState } from "react";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import {
@@ -107,7 +103,7 @@ export function HighlightOverlay({
               title={item.highlight.noteMarkdown || item.highlight.quote}
               type="button"
             >
-              {item.highlight.noteMarkdown ? <ChatSquareIcon size={9} /> : idx + 1}
+              {item.highlight.noteMarkdown ? <ChatIcon size={9} /> : idx + 1}
             </button>
           </React.Fragment>
         );
@@ -193,7 +189,7 @@ export function HighlightOverlay({
                   title={t("clipper.openInInkade")}
                   type="button"
                 >
-                  <SquareTopDownIcon size={12} />
+                  <ExternalLinkIcon size={12} />
                 </button>
               ) : null}
               <button
@@ -209,7 +205,7 @@ export function HighlightOverlay({
                 title={t("clipper.sidePanelDeleteHighlight")}
                 type="button"
               >
-                <TrashBinMinimalisticIcon size={12} />
+                <TrashIcon size={12} />
               </button>
             </div>
           </div>

@@ -1,8 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Card, Separator } from "@inkade/ui/primitives";
 import { KbdChordGroup } from "@inkade/ui/composites";
-import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon, KeyboardIcon } from "@inkade/ui/icons";
 import React, { useEffect, useState } from "react";
 import { EXTENSION_COMMAND_SPECS } from "../shared/extension-manifest-meta.ts";
 import { getWebExt } from "../shared/webext.ts";
@@ -61,7 +60,7 @@ export function ShortcutsPanel() {
           <span className="text-xs text-muted-foreground">{t("clipper.shortcutsDesc")}</span>
         </div>
         <Button onClick={() => void handleOpenBrowserShortcuts()} size="xs" variant="outline">
-          <SquareTopDownIcon className="size-3" />
+          <ExternalLinkIcon className="size-3" />
           <span>{t("clipper.shortcutsCustomizeBtn")}</span>
         </Button>
       </div>

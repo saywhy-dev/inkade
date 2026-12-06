@@ -11,6 +11,7 @@ import {
 import type React from "react";
 import { useState } from "react";
 import { useMotionProfile, useTypesetPreset } from "../../features/shell/preferences-store.ts";
+import { IconPackSelectRow } from "./appearance/IconPackSelectRow.tsx";
 import { OpenSourceAttributions } from "./appearance/OpenSourceAttributions.tsx";
 import { SkinSelectRow } from "./appearance/SkinSelectRow.tsx";
 import {
@@ -25,12 +26,14 @@ export function AppearanceSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const [skinMenuOpen, setSkinMenuOpen] = useState(false);
+  const [iconPackMenuOpen, setIconPackMenuOpen] = useState(false);
   const { typesetPreset, setTypesetPreset } = useTypesetPreset();
   const { motionProfile, setMotionProfile } = useMotionProfile();
 
   return (
     <div
       className="flex flex-col gap-6"
+      data-icon-pack-menu-open={iconPackMenuOpen ? "true" : undefined}
       data-skin-menu-open={skinMenuOpen ? "true" : undefined}
     >
       <SettingsSectionHeader
@@ -48,6 +51,7 @@ export function AppearanceSettings(): React.ReactElement {
         <DescriptorSettingRows group="appearance-device" />
         <AccentPresetSettingCard />
         <SkinSelectRow onOpenChange={setSkinMenuOpen} open={skinMenuOpen} />
+        <IconPackSelectRow onOpenChange={setIconPackMenuOpen} open={iconPackMenuOpen} />
 
         <SettingRow
           badge={

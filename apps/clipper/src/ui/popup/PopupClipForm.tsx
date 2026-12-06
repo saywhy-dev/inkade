@@ -14,8 +14,7 @@ import {
   Textarea,
   ThinkingIndicator,
 } from "@inkade/ui/primitives";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CloseIcon, SparklesIcon } from "@inkade/ui/icons";
 import { isAiInterpreterReady } from "../../core/interpreter.ts";
 import type { TabUiTriggerMessageType } from "../../shared/runtime-protocol.ts";
 import { SpaceSelectField } from "../shared/SpaceSelectField.tsx";

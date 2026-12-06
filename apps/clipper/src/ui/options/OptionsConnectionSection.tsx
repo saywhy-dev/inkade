@@ -11,11 +11,7 @@ import {
   FormMessage,
   Input,
 } from "@inkade/ui/primitives";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
-import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { WiFiIcon } from "@solar-icons/react/linear/wi-fi";
+import { EyeIcon, EyeOffIcon, PlugIcon, SaveIcon, WifiIcon } from "@inkade/ui/icons";
 import { useState, type FormEvent } from "react";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import type { ClipperConnectionInfo } from "../../core/connection.ts";
@@ -63,7 +59,7 @@ export function OptionsConnectionSection({
                 type="button"
                 variant="outline"
               >
-                <WiFiIcon className="size-3" />
+                <WifiIcon className="size-3" />
                 <span>{probing ? t("clipper.probingLocal") : t("clipper.probeLocalBtn")}</span>
               </Button>
               <Button
@@ -77,7 +73,7 @@ export function OptionsConnectionSection({
                 type="button"
                 variant="outline"
               >
-                <PlugCircleIcon className="size-3" />
+                <PlugIcon className="size-3" />
                 <span>{t("clipper.oneClickPairBtn")}</span>
               </Button>
             </div>
@@ -198,13 +194,13 @@ export function OptionsConnectionSection({
               type="button"
               variant="outline"
             >
-              <PlugCircleIcon className="size-3.5" />
+              <PlugIcon className="size-3.5" />
               <span>
                 {testing ? t("clipper.testingConnection") : t("clipper.testConnectionBtn")}
               </span>
             </Button>
             <Button className="flex-1" size="sm" type="submit">
-              <DisketteIcon className="size-3.5" />
+              <SaveIcon className="size-3.5" />
               <span>{t("clipper.saveSettingsBtn")}</span>
             </Button>
           </div>

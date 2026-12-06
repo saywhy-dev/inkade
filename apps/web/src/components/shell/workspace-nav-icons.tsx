@@ -1,51 +1,50 @@
 import type { DocumentKind } from "@inkade/core";
-import { ListTreeIcon } from "@inkade/ui";
-import { CalendarIcon as CalendarDuotoneIcon } from "@solar-icons/react/bold-duotone/calendar";
-import { ChatSquareCodeIcon as ChatSquareCodeDuotoneIcon } from "@solar-icons/react/bold-duotone/chat-square-code";
-import { ChecklistMinimalisticIcon as ChecklistDuotoneIcon } from "@solar-icons/react/bold-duotone/checklist-minimalistic";
-import { InboxIcon as InboxDuotoneIcon } from "@solar-icons/react/bold-duotone/inbox";
-import { LibraryIcon as LibraryDuotoneIcon } from "@solar-icons/react/bold-duotone/library";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { FolderTreeIcon } from "@solar-icons/react/linear/folder-tree";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { LibraryIcon } from "@solar-icons/react/linear/library";
-import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { StructureIcon } from "@solar-icons/react/linear/structure";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  CalendarIcon,
+  ChatCodeIcon,
+  ChecklistIcon,
+  CheckSquareIcon,
+  FilePlusIcon,
+  FileTextIcon,
+  FolderTreeIcon,
+  InboxIcon,
+  type InkadeIconComponent,
+  LibraryIcon,
+  ListTreeIcon,
+  PaperclipIcon,
+  PlugIcon,
+  SettingsIcon,
+  SparklesIcon,
+  StructureIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import type { WorkspaceNavIconKey } from "../../features/shell/workspace-commands.ts";
 import type { WorkspaceTabItem, WorkspaceTabRouteKind } from "../../features/shell/workspace-tabs-store.ts";
 
-export type NavIconComponent = React.ComponentType<{ readonly className?: string | undefined }>;
+export type NavIconComponent = InkadeIconComponent;
 
-const LINEAR_NAV_ICONS: Readonly<Record<WorkspaceNavIconKey, NavIconComponent>> = {
+const NAV_ICONS: Readonly<Record<WorkspaceNavIconKey, NavIconComponent>> = {
   daily: CalendarIcon,
   tasks: CheckSquareIcon,
   inbox: InboxIcon,
   library: LibraryIcon,
-  threads: ChatSquareCodeIcon,
+  threads: ChatCodeIcon,
   ask: SparklesIcon,
   graph: StructureIcon,
-  connect: PlugCircleIcon,
-  trash: TrashBinMinimalisticIcon,
+  connect: PlugIcon,
+  trash: TrashIcon,
   settings: SettingsIcon,
   space: FolderTreeIcon,
   document: FileTextIcon,
 };
 
 const DUOTONE_NAV_ICONS: Readonly<Partial<Record<WorkspaceNavIconKey, NavIconComponent>>> = {
-  daily: CalendarDuotoneIcon,
-  tasks: ChecklistDuotoneIcon,
-  inbox: InboxDuotoneIcon,
-  library: LibraryDuotoneIcon,
-  threads: ChatSquareCodeDuotoneIcon,
+  daily: CalendarIcon,
+  tasks: ChecklistIcon,
+  inbox: InboxIcon,
+  library: LibraryIcon,
+  threads: ChatCodeIcon,
 };
 
 export interface WorkspaceNavIconProps {
@@ -59,24 +58,24 @@ export function WorkspaceNavIcon({
   variant = "linear",
   className = "size-4 shrink-0",
 }: WorkspaceNavIconProps): React.ReactElement {
-  const Icon =
-    variant === "duotone"
-      ? (DUOTONE_NAV_ICONS[iconKey] ?? LINEAR_NAV_ICONS[iconKey])
-      : LINEAR_NAV_ICONS[iconKey];
-  return <Icon className={className} />;
+  const isDuotone = variant === "duotone";
+  const Icon = isDuotone
+    ? (DUOTONE_NAV_ICONS[iconKey] ?? NAV_ICONS[iconKey])
+    : NAV_ICONS[iconKey];
+  return <Icon className={className} duotone={isDuotone} />;
 }
 
 const TAB_ICON_BY_ROUTE_KIND: Readonly<Record<Exclude<WorkspaceTabRouteKind, "doc">, NavIconComponent>> = {
   daily: CalendarIcon,
   tasks: CheckSquareIcon,
   inbox: InboxIcon,
-  threads: ChatSquareCodeIcon,
+  threads: ChatCodeIcon,
   ask: SparklesIcon,
   graph: StructureIcon,
   library: FolderTreeIcon,
-  "connect-ai": PlugCircleIcon,
+  "connect-ai": PlugIcon,
   settings: SettingsIcon,
-  "doc-new": FileAddIcon,
+  "doc-new": FilePlusIcon,
   other: FileTextIcon,
 };
 

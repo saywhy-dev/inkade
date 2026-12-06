@@ -2,10 +2,7 @@
 
 import { EXECUTION_MODES, type ExecutionMode, type QuietGovernanceSummary } from "@inkade/core";
 import { type InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { LockIcon } from "@solar-icons/react/linear/lock";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { CheckCircleIcon, LockIcon, RotateCcwIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type * as React from "react";
 import { cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 
@@ -174,7 +171,7 @@ export function AutonomyDial({
           <span>{t("settings.autonomyHardDeleteLock")}</span>
         </span>
         <span className="inline-flex items-center gap-1 font-medium text-emerald-700 dark:text-emerald-300">
-          <RotateAnticlockwiseIcon className="size-3 shrink-0" />
+          <RotateCcwIcon className="size-3 shrink-0" />
           <span>{t("settings.autonomyRollbackGuarantee")}</span>
         </span>
       </div>

@@ -1,7 +1,7 @@
 import { asDocumentId, type ViewQueryRequestInput } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { Button, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, ScrollArea } from "@inkade/ui";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { AlertTriangleIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback } from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
@@ -164,7 +164,7 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
     return wrapWorkspace(
       <div className="mx-auto flex max-w-xl flex-col items-center justify-center p-8">
         <Empty className="w-full rounded-xl border border-dashed py-12">
-          <EmptyHeader><EmptyMedia variant="icon"><DangerTriangleIcon /></EmptyMedia><EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle><EmptyDescription>{docQuery.error instanceof Error ? docQuery.error.message : t("document.loadFailedDesc")}</EmptyDescription></EmptyHeader>
+          <EmptyHeader><EmptyMedia variant="icon"><AlertTriangleIcon /></EmptyMedia><EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle><EmptyDescription>{docQuery.error instanceof Error ? docQuery.error.message : t("document.loadFailedDesc")}</EmptyDescription></EmptyHeader>
           <Button onClick={() => void docQuery.refetch()} size="sm">{t("common.retry")}</Button>
         </Empty>
       </div>,

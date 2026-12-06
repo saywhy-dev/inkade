@@ -14,11 +14,7 @@ import {
   MenuPopup,
   MenuTrigger,
 } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { FlagIcon } from "@solar-icons/react/linear/flag";
-import { InboxIcon } from "@solar-icons/react/linear/inbox";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import { CalendarIcon, CheckIcon, FlagIcon, InboxIcon, SunIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../shared/task-presenters.ts";
 import { buildQuickSchedulePresets } from "./schedule-presets.ts";

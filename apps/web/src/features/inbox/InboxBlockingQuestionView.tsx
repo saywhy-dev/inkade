@@ -8,9 +8,7 @@ import type {
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ArrowLeftIcon, ExternalLinkIcon, MoreHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
@@ -70,17 +68,17 @@ export function InboxBlockingQuestionView({
                 <Button aria-label={t("document.moreActionsAria")} size="icon-xs" variant="ghost" />
               }
             >
-              <MenuDotsIcon />
+              <MoreHorizontalIcon />
             </MenuTrigger>
             <MenuPopup align="end">
               {targetDoc && (
                 <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                  <SquareTopDownIcon />
+                  <ExternalLinkIcon />
                   <span>{t("inbox.openDocForConflict")}</span>
                 </MenuItem>
               )}
               <MenuItem onClick={() => onOpenThreads(false)}>
-                <SquareTopDownIcon />
+                <ExternalLinkIcon />
                 <span>{t("inbox.openThreadsConsole")}</span>
               </MenuItem>
             </MenuPopup>

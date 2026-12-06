@@ -14,8 +14,7 @@ import {
   SegmentedControlItem,
   Skeleton,
 } from "@inkade/ui";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { ChatCodeIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { ConflictRadarBanner } from "../agents/ConflictRadarBanner.tsx";
@@ -109,7 +108,7 @@ export function ThreadsMasterPane({
             onChange={(e) => setSearchText(e.target.value)}
             placeholder={t("threads.searchPlaceholder")}
             size="xs"
-            startAddon={<MagnifierIcon />}
+            startAddon={<SearchIcon />}
             value={searchText}
           />
           <ThreadsFilterPopover
@@ -169,7 +168,7 @@ export function ThreadsMasterPane({
         <Empty className="mx-3 my-4 py-6" density="compact">
           <EmptyHeader>
             <EmptyMedia variant="icon">
-              <ChatSquareCodeIcon />
+              <ChatCodeIcon />
             </EmptyMedia>
             <EmptyTitle>{t("threads.emptyTitle")}</EmptyTitle>
             <EmptyDescription>{t("threads.emptyGuideHint")}</EmptyDescription>

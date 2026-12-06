@@ -9,7 +9,7 @@ import {
   ScrollArea,
   Tabs,
 } from "@inkade/ui";
-import { BotIcon } from "@solar-icons/react/linear/bot";
+import { BotIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { dispatchOrOpenThreadDialog } from "../shell/embed-host-bridge.ts";

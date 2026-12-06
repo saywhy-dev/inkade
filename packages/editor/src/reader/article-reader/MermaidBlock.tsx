@@ -2,8 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button } from "@inkade/ui";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import { DownloadIcon, MaximizeIcon } from "@inkade/ui/icons";
 import React, { useState } from "react";
 import {
   exportMermaidSvg,

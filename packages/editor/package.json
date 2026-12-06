@@ -21,7 +21,6 @@
     "@inkade/core": "workspace:*",
     "@inkade/i18n": "workspace:*",
     "@inkade/ui": "workspace:*",
-    "@solar-icons/react": "^2.8.0",
     "@tanstack/react-table": "^8.21.3",
     "@tiptap/extension-code-block": "^3.35.0",
     "@tiptap/extension-drag-handle-react": "^3.35.0",

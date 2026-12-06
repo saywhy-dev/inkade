@@ -9,7 +9,7 @@ import {
   type ViewQueryDocumentItem,
 } from "@inkade/core";
 import { Badge, DocumentKindIcon, PropertyOptionPill, TagPill } from "@inkade/ui";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon } from "@inkade/ui/icons";
 import React from "react";
 import { formatDocumentKindLabel } from "../document-kind-labels.ts";
 import { formatIsoDatePrefix, type InkadeTranslate } from "../editor-formatters.ts";
@@ -165,7 +165,7 @@ const VIEW_FIELD_RENDERERS: Readonly<Partial<Record<PropertyFieldType, FieldRend
         target="_blank"
       >
         <span className="truncate">{raw}</span>
-        <SquareTopDownIcon className="size-3 shrink-0" />
+        <ExternalLinkIcon className="size-3 shrink-0" />
       </a>
     );
   },

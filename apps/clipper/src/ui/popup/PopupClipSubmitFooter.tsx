@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Kbd } from "@inkade/ui/primitives";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
+import { BookmarkCheckIcon } from "@inkade/ui/icons";
 
 export function PopupClipSubmitFooter({
   existingFound,

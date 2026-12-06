@@ -10,9 +10,7 @@ import {
   TableHeader,
   TableRow,
 } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { AlertTriangleIcon, CheckCircleIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getDocumentKindLabel } from "../../features/shell/document-kind-ui-registry.ts";
 
@@ -71,7 +69,7 @@ export function BackupImportPreviewPanel({
       {previewResult.warnings.length > 0 && (
         <div className="rounded-lg border border-warning/30 bg-warning/10 p-3 text-xs text-warning-text">
           <div className="mb-1 flex items-center gap-1.5 font-semibold">
-            <DangerTriangleIcon className="size-3.5" />
+            <AlertTriangleIcon className="size-3.5" />
             <span>
               {t("importHub.warningsHeading", { count: previewResult.warnings.length })}
             </span>
@@ -188,7 +186,7 @@ export function BackupImportResultPanel({
           type="button"
           variant="outline"
         >
-          <RotateAnticlockwiseIcon />
+          <RotateCcwIcon />
           <span>
             {rollbackLoading ? t("importHub.rollingBackBtn") : t("importHub.rollbackBatchBtn")}
           </span>

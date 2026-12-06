@@ -2,8 +2,7 @@
 
 import type { DocumentId, OutlineNode, OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import { RepeatIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
@@ -262,7 +261,7 @@ function OutlineMirrorDialogBody({
             }}
             placeholder={t("mirrorNode.mirrorPickerSearchPlaceholder")}
             size="sm"
-            startAddon={<MagnifierIcon />}
+            startAddon={<SearchIcon />}
             value={query}
           />
 

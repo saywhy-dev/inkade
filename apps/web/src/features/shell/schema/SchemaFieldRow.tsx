@@ -17,8 +17,7 @@ import {
   Switch,
   Textarea,
 } from "@inkade/ui";
-import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { GripVerticalIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";
@@ -167,7 +166,7 @@ export function SchemaFieldRow({
             type="button"
             variant="ghost"
           >
-            <TrashBinMinimalisticIcon className="size-3.5 text-destructive-text" />
+            <TrashIcon className="size-3.5 text-destructive-text" />
           </Button>
         )}
       </div>

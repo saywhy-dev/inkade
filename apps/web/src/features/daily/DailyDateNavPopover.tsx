@@ -6,7 +6,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
+import { ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatDailyCompactHeading, formatDailyHeading } from "../shell/dates.ts";
 import { MiniCalendarHeatmap } from "./MiniCalendarHeatmap.tsx";
@@ -54,7 +54,7 @@ export function DailyDateNavPopover({
               {formatDailyHeading(activeDate, locale)}
             </span>
           </h1>
-          <AltArrowDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+          <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-[304px]" viewportClassName="gap-3 p-3.5">
           <div>

@@ -1,8 +1,7 @@
 import type { DocumentHighlight, HighlightColor, HighlightId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Card, Separator, Textarea } from "@inkade/ui/primitives";
-import { MapPointIcon } from "@solar-icons/react/linear/map-point";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { MapPinIcon, TrashIcon } from "@inkade/ui/icons";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import type { NoteSaveState } from "../stores/sidepanel-store.ts";
@@ -75,7 +74,7 @@ export function SidePanelHighlightsCard({
                     title={t("clipper.sidePanelLocateHighlight")}
                     variant="outline"
                   >
-                    <MapPointIcon className="size-3" />
+                    <MapPinIcon className="size-3" />
                   </Button>
                   <Button
                     aria-label={t("clipper.sidePanelDeleteHighlight")}
@@ -85,7 +84,7 @@ export function SidePanelHighlightsCard({
                     title={t("clipper.sidePanelDeleteHighlight")}
                     variant="destructive-outline"
                   >
-                    <TrashBinMinimalisticIcon className="size-3" />
+                    <TrashIcon className="size-3" />
                   </Button>
                 </div>
               </div>

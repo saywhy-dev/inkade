@@ -16,8 +16,7 @@ import {
   SegmentedControlItem,
   TagPill,
 } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { getTaskPriorityLabelKey } from "../shared/task-presenters.ts";
@@ -126,7 +125,7 @@ export function TasksFilterBar({
             onChange={(e) => onSearchQueryChange(e.target.value)}
             placeholder={isSmUp ? t("tasks.searchPlaceholder") : t("tasks.searchPlaceholderCompact")}
             size="sm"
-            startAddon={<MagnifierIcon />}
+            startAddon={<SearchIcon />}
             value={searchQuery}
           />
           <TasksFilterPopover

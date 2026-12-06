@@ -6,12 +6,14 @@ import {
   useInkadePublicSites,
 } from "@inkade/sdk/react";
 import { Badge, Button, CopyButton, SettingsGroup } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  DownloadIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  PencilIcon,
+  PlusIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import { useMutation } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -66,7 +68,7 @@ export function PublicSitesSection(): React.ReactElement {
             size="xs"
             variant="outline"
           >
-            <AddIcon />
+            <PlusIcon />
             <span>{t("garden.createButton")}</span>
           </Button>
         </div>
@@ -122,7 +124,7 @@ export function PublicSitesSection(): React.ReactElement {
                     size="xs"
                     variant="ghost"
                   >
-                    <SquareTopDownIcon />
+                    <ExternalLinkIcon />
                     <span>{t("garden.openPublicButton")}</span>
                   </Button>
                   <Button
@@ -142,7 +144,7 @@ export function PublicSitesSection(): React.ReactElement {
                     size="xs"
                     variant="ghost"
                   >
-                    <Pen2Icon />
+                    <PencilIcon />
                     <span>{t("garden.editButton")}</span>
                   </Button>
                   <Button
@@ -151,7 +153,7 @@ export function PublicSitesSection(): React.ReactElement {
                     size="xs"
                     variant="destructive-outline"
                   >
-                    <TrashBinMinimalisticIcon />
+                    <TrashIcon />
                     <span>{t("garden.deleteButton")}</span>
                   </Button>
                 </div>

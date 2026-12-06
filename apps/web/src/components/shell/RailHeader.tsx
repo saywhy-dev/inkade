@@ -1,6 +1,5 @@
 import { Button, cn } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { PanelRightCloseIcon } from "@solar-icons/react/linear/panel-right-close";
+import { CloseIcon, PanelRightCloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface RailHeaderProps {

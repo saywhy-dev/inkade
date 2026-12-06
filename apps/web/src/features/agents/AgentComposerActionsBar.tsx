@@ -10,9 +10,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { AtSignIcon, SlashIcon } from "@inkade/ui/icons";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { AtSignIcon, SendIcon, SlashIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import type { ComposerDocumentOption, ComposerTemplateOption } from "./AgentComposerPanel.tsx";
@@ -170,7 +168,7 @@ export function AgentComposerActionsBar({
         type="button"
         variant="default"
       >
-        <PlaneIcon className="size-3.5" />
+        <SendIcon className="size-3.5" />
         <span>{t("agentControl.dispatchThreadCta")}</span>
         <Kbd>⌘⏎</Kbd>
       </Button>

@@ -9,14 +9,16 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, Skeleton } from "@inkade/ui";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  AlertTriangleIcon,
+  DatabaseIcon,
+  FileTextIcon,
+  MaximizeIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  ShieldWarningIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import Markdown from "react-markdown";
 import {
@@ -153,7 +155,7 @@ function ArtifactBlockBody({
         {frame.handshakeTimedOut && !frame.handshakeReady ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/35 bg-amber-500/12 px-3.5 py-2 text-xs text-amber-950 dark:text-amber-100" data-testid="inkade-artifact-handshake-warning" role="status">
             <div className="flex items-start gap-2">
-              <DangerTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+              <AlertTriangleIcon className="mt-0.5 size-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
               <div className="flex flex-col gap-0.5">
                 <span className="font-medium">{t("inkadeArtifact.handshakeTimeoutTitle")}</span>
                 <span className="text-[11px] opacity-85">{t("inkadeArtifact.handshakeTimeoutDesc")}</span>
@@ -184,7 +186,7 @@ function ArtifactBlockBody({
     <div className="flex flex-col gap-3 p-4">
       {frame.loadError ? (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-text">
-          <div className="flex items-center gap-2"><DangerTriangleIcon className="size-4 shrink-0" /><span>{frame.loadError}</span></div>
+          <div className="flex items-center gap-2"><AlertTriangleIcon className="size-4 shrink-0" /><span>{frame.loadError}</span></div>
           {hasIssueTicket ? <Button onClick={frame.triggerRefresh} size="xs" type="button" variant="outline">{t("inkadeArtifact.retryLoad")}</Button> : null}
         </div>
       ) : null}
@@ -219,7 +221,7 @@ export function InkadeArtifactBlock({
     return (
       <div className={cn("not-typeset my-3 rounded-[var(--radius-card)] border border-dashed border-amber-500/40 bg-amber-500/5 px-4 py-3 text-sm", className)}>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300"><DangerTriangleIcon className="size-4 shrink-0" /><span>{t("inkadeArtifact.missingIdError")}</span></div>
+          <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300"><AlertTriangleIcon className="size-4 shrink-0" /><span>{t("inkadeArtifact.missingIdError")}</span></div>
           {headerExtra}
         </div>
       </div>

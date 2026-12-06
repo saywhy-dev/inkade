@@ -11,8 +11,7 @@ import {
   DialogTitle,
   Input,
 } from "@inkade/ui";
-import { GalleryIcon } from "@solar-icons/react/linear/gallery";
-import { UploadIcon } from "@solar-icons/react/linear/upload";
+import { ImageIcon, UploadIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef, useState } from "react";
 import { normalizeImageUrl } from "../../core/url-utils.ts";
@@ -81,7 +80,7 @@ export function ImageInsertDialog({
       <DialogPopup className="max-w-md">
         <DialogHeader>
           <DialogTitle className="inline-flex items-center gap-2">
-            <GalleryIcon className="size-4 text-muted-foreground" />
+            <ImageIcon className="size-4 text-muted-foreground" />
             {t("editor.imageUrlTitle")}
           </DialogTitle>
         </DialogHeader>

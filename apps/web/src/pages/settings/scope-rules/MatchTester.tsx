@@ -2,7 +2,7 @@ import type { MatchedProjectScopeRule } from "@inkade/ade-kit";
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Input, SettingRow } from "@inkade/ui";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { SpaceBadgesPair } from "./SpaceBadgesPair.tsx";
 

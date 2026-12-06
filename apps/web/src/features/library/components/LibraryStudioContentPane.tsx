@@ -1,9 +1,7 @@
 import type { DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input, ScrollArea, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { BookmarkCheckIcon, DatabaseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { resolveWidthContainerClass } from "../../shell/geometry.ts";
 import {
@@ -84,7 +82,7 @@ export function LibraryStudioContentPane({
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder={t("library.filterPlaceholder")}
                 size="sm"
-                startAddon={<MagnifierIcon />}
+                startAddon={<SearchIcon />}
                 value={searchText}
               />
             </div>

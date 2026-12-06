@@ -11,10 +11,7 @@ import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
 import { AdeThreadChip } from "@inkade/editor/core";
 import { InkadeRichText } from "@inkade/editor/render";
 import { Button, CopyButton, Skeleton, TabsPanel } from "@inkade/ui";
-import { BotIcon } from "@solar-icons/react/linear/bot";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { BotIcon, CheckIcon, ExternalLinkIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   InspectorActivityTimelineSection,
@@ -95,7 +92,7 @@ export function InspectorActivityThreadsTab({
           </span>
           {!isReadOnly && onDispatchAde && (
             <Button onClick={onDispatchAde} size="xs" type="button" variant="ghost">
-              <PlaneIcon className="size-3" />
+              <SendIcon className="size-3" />
               {t("inspector.dispatchAgentQuick")}
             </Button>
           )}
@@ -148,7 +145,7 @@ export function InspectorActivityThreadsTab({
                         size="icon-xs"
                         variant="ghost"
                       >
-                        <SquareTopDownIcon />
+                        <ExternalLinkIcon />
                       </Button>
                     )}
                   </div>

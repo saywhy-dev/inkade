@@ -12,16 +12,18 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  ChatPlusIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  PencilIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import {
   HIGHLIGHT_COLOR_SPEC_MAP,
@@ -154,18 +156,18 @@ function HighlightCardHeader({
         )}
         {!readOnly && isResolved && onReopenHighlight && (
           <Button aria-label={t("reader.reopenThread")} onClick={() => onReopenHighlight(hl.id)} size="icon-xs" title={t("reader.reopenThread")} variant="ghost">
-            <RotateAnticlockwiseIcon className="size-3" />
+            <RotateCcwIcon className="size-3" />
           </Button>
         )}
         {!readOnly && onUpdateHighlight && (
-          <Button aria-label={t("reader.editNote")} onClick={onToggleEdit} size="icon-xs" variant="ghost"><Pen2Icon className="size-3" /></Button>
+          <Button aria-label={t("reader.editNote")} onClick={onToggleEdit} size="icon-xs" variant="ghost"><PencilIcon className="size-3" /></Button>
         )}
         {!readOnly && onAskFromHighlight && (
           <Button aria-label={t("reader.askAgent")} onClick={() => onAskFromHighlight(hl)} size="icon-xs" variant="ghost"><SparklesIcon className="size-3" /></Button>
         )}
         {!readOnly && onDeleteHighlight && (
           <Button aria-label={t("reader.deleteHighlight")} onClick={() => onDeleteHighlight(hl.id)} size="icon-xs" variant="ghost">
-            <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
+            <TrashIcon className="size-3 text-muted-foreground hover:text-destructive-text" />
           </Button>
         )}
       </div>
@@ -242,7 +244,7 @@ function HighlightNoteBody({
   if (!readOnly && onUpdateHighlight && !hasComments) {
     return (
       <button className="inline-flex cursor-pointer items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" onClick={onToggleEdit} type="button">
-        <ChatSquarePlusIcon className="size-3" />{t("reader.addNote")}
+        <ChatPlusIcon className="size-3" />{t("reader.addNote")}
       </button>
     );
   }
@@ -296,7 +298,7 @@ export function MarginaliaHighlightCard(props: MarginaliaHighlightCardProps): Re
         <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
           <span>{t("reader.commentCountLabel", { count: comments.length })}</span>
           <button className="inline-flex cursor-pointer items-center gap-0.5 hover:text-foreground" onClick={props.onToggleResolvedExpand} type="button">
-            {isExpanded ? <><AltArrowDownIcon className="size-3" />{t("reader.expandResolved")}</> : <><AltArrowRightIcon className="size-3" />{t("reader.collapseResolved")}</>}
+            {isExpanded ? <><ChevronDownIcon className="size-3" />{t("reader.expandResolved")}</> : <><ChevronRightIcon className="size-3" />{t("reader.collapseResolved")}</>}
           </button>
         </div>
       )}

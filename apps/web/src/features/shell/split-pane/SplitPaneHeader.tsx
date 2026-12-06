@@ -1,9 +1,7 @@
 import type { DocumentId, DocumentSummary } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, OptionalSelect, type SelectOption } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { TransferHorizontalIcon } from "@solar-icons/react/linear/transfer-horizontal";
+import { CalendarIcon, CloseIcon, TransferHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export function resolveSplitPickerOptions(options: {

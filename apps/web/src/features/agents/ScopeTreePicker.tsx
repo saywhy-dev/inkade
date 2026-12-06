@@ -12,13 +12,15 @@ import {
 } from "@inkade/core";
 import { getDocumentKindLabelMap } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { FolderIcon } from "@solar-icons/react/linear/folder";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  FolderIcon,
+  GlobeIcon,
+  PlusIcon,
+  ShieldCheckIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import {
@@ -316,9 +318,9 @@ export function ScopeTreePicker({
                         type="button"
                       >
                         {isCollapsed ? (
-                          <AltArrowRightIcon className="size-3.5" />
+                          <ChevronRightIcon className="size-3.5" />
                         ) : (
-                          <AltArrowDownIcon className="size-3.5" />
+                          <ChevronDownIcon className="size-3.5" />
                         )}
                       </button>
                     ) : (
@@ -396,7 +398,7 @@ export function ScopeTreePicker({
               size="sm"
               variant="outline"
             >
-              <AddIcon />
+              <PlusIcon />
               {t("common.add")}
             </Button>
           </div>

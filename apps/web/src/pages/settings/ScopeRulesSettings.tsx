@@ -25,7 +25,7 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
+import { PlusIcon } from "@inkade/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -145,7 +145,7 @@ export function ScopeRulesSettings(): React.ReactElement {
             }}
             size="sm"
           >
-            <AddIcon />
+            <PlusIcon />
             {t("settings.createRule")}
           </Button>
         }

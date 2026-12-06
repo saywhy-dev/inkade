@@ -12,9 +12,7 @@ import {
   EmptyTitle,
   TagPill,
 } from "@inkade/ui";
-import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { LibraryIcon } from "@solar-icons/react/linear/library";
+import { BookmarkIcon, FilePlusIcon, LibraryIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 
@@ -73,7 +71,7 @@ export function LibraryEmptyState({
           size="sm"
           variant="outline"
         >
-          <FileAddIcon />
+          <FilePlusIcon />
           {t("library.createArticle")}
         </Button>
       </EmptyContent>

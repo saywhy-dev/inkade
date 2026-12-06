@@ -22,9 +22,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
+import { DocumentTextIcon, FilePlusIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import type { UseFormReturn } from "react-hook-form";
@@ -145,7 +143,7 @@ export function TasksQuickAddBar({
                       field.ref(node);
                     }}
                     size="sm"
-                    startAddon={<AddIcon />}
+                    startAddon={<PlusIcon />}
                     title={t("tasks.quickSyntaxHint")}
                   />
                 </FormControl>
@@ -241,11 +239,11 @@ export function TasksQuickAddBar({
               type="button"
               variant={noteExpanded ? "secondary" : "outline"}
             >
-              <FileAddIcon className="size-3.5" />
+              <FilePlusIcon className="size-3.5" />
             </Button>
           )}
           <Button disabled={!watchedText.trim() || isPending} size="sm" type="submit">
-            <AddIcon className="size-3.5" />
+            <PlusIcon className="size-3.5" />
             <span>{t("tasks.quickAddSubmit")}</span>
           </Button>
         </div>

@@ -7,8 +7,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, Input, WebhookIcon } from "@inkade/ui";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { CopyIcon, TrashIcon } from "@inkade/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useState } from "react";
@@ -150,7 +149,7 @@ export function WebhookPanel(): React.ReactElement {
                 type="button"
                 variant="ghost"
               >
-                <TrashBinMinimalisticIcon className="text-destructive" />
+                <TrashIcon className="text-destructive" />
               </Button>
             </div>
           ))}

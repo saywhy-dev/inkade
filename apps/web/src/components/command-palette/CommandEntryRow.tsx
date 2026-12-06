@@ -1,9 +1,7 @@
 import { resolveDocumentDisplayTitle, type DocumentKind } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, CommandItem, CommandShortcut, DocumentKindIcon, Kbd } from "@inkade/ui";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { LoaderIcon } from "@solar-icons/react/linear/loader";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { Link2Icon, LoaderIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getDocumentKindLabels } from "../../features/shell/document-kind-ui-registry.ts";
 import { HighlightedSnippet, type InternalCommandPaletteEntry } from "./command-palette-types.tsx";
@@ -28,7 +26,7 @@ const ENTRY_RENDERERS: EntryRendererMap = {
           {entry.urlClip.loading ? (
             <LoaderIcon className="size-4 animate-spin" />
           ) : (
-            <LinkMinimalistic2Icon className="size-4" />
+            <Link2Icon className="size-4" />
           )}
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">

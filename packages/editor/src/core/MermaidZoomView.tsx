@@ -11,10 +11,7 @@ import {
   DialogTitle,
   saveBlob,
 } from "@inkade/ui";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in";
-import { MagnifierZoomOutIcon } from "@solar-icons/react/linear/magnifier-zoom-out";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { DownloadIcon, RotateCcwIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -229,7 +226,7 @@ export function MermaidZoomDialog({
                 size="icon-xs"
                 variant="outline"
               >
-                <MagnifierZoomOutIcon />
+                <ZoomOutIcon />
               </Button>
               <Badge size="sm" variant="secondary">
                 {t("reader.zoomLevel", { percent: Math.round(scale * 100) })}
@@ -240,7 +237,7 @@ export function MermaidZoomDialog({
                 size="icon-xs"
                 variant="outline"
               >
-                <MagnifierZoomInIcon />
+                <ZoomInIcon />
               </Button>
               <Button
                 onClick={() => {
@@ -250,7 +247,7 @@ export function MermaidZoomDialog({
                 size="xs"
                 variant="ghost"
               >
-                <RotateAnticlockwiseIcon />
+                <RotateCcwIcon />
                 {t("reader.resetView")}
               </Button>
               <Button

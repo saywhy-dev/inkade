@@ -1,7 +1,6 @@
 import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { CloseIcon, SendIcon } from "@inkade/ui/icons";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 
 export interface SelectionToolbarPopoversProps {
@@ -122,7 +121,7 @@ export function SelectionToolbarPopovers({
             onClick={onSubmitAde}
             type="button"
           >
-            <PlaneIcon size={11} />
+            <SendIcon size={11} />
             <span>{t("clipper.toolbarAskAdeSend")}</span>
           </button>
         </div>

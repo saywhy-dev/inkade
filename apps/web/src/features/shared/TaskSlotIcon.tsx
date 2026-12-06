@@ -1,8 +1,6 @@
 import type { TaskScheduleSlot } from "@inkade/core";
 import { cn } from "@inkade/ui";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import { ClockIcon, MoonIcon, SunIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface TaskSlotIconProps {
@@ -24,5 +22,5 @@ export function TaskSlotIcon({
   if (slot === "evening") {
     return <MoonIcon className={cn("size-3 shrink-0 text-indigo-500", className)} />;
   }
-  return <ClockCircleIcon className={cn("size-3 shrink-0 text-sky-500", className)} />;
+  return <ClockIcon className={cn("size-3 shrink-0 text-sky-500", className)} />;
 }

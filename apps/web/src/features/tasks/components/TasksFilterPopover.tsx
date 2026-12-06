@@ -14,7 +14,7 @@ import {
   PopoverTrigger,
   TagPill,
 } from "@inkade/ui";
-import { FilterIcon } from "@solar-icons/react/linear/filter";
+import { FilterIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { getTaskPriorityLabelKey } from "../../shared/task-presenters.ts";

@@ -1,12 +1,14 @@
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, CopyButton, ScrollArea, ThinkingIndicator } from "@inkade/ui";
-import { ChatSquareCodeIcon } from "@solar-icons/react/linear/chat-square-code";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
-import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
+import {
+  AlertCircleIcon,
+  ChatCodeIcon,
+  FilePlusIcon,
+  SparklesIcon,
+  TrashIcon,
+  TuningIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { AgentStepsLog } from "../../features/agents/AgentStepsLog.tsx";
 import { CitedAnswerCard, type CitedSourceItem } from "../../features/agents/CitedAnswerCard.tsx";
@@ -42,13 +44,13 @@ function AskAnswerActionBar({
     <div className="flex flex-wrap items-center gap-2 border-t pt-3">
       <CopyButton copiedLabel={t("ask.copiedAnswerToast")} label={t("ask.copyAnswer")} showLabel size="sm" value={markdownExport} variant="outline" />
       <Button disabled={!hasSpaces} loading={savePending} onClick={onSaveAsArticle} size="sm" variant="outline">
-        <FileAddIcon className="size-3.5" /><span>{savePending ? t("ask.savingArticle") : t("ask.saveAsArticle")}</span>
+        <FilePlusIcon className="size-3.5" /><span>{savePending ? t("ask.savingArticle") : t("ask.saveAsArticle")}</span>
       </Button>
       <Button loading={sendAdePending} onClick={onSendToAde} size="sm" variant="outline">
-        <ChatSquareCodeIcon className="size-3.5" /><span>{sendAdePending ? t("ask.sendingToAde") : t("ask.sendToAde")}</span>
+        <ChatCodeIcon className="size-3.5" /><span>{sendAdePending ? t("ask.sendingToAde") : t("ask.sendToAde")}</span>
       </Button>
       <Button className="ml-auto" onClick={onClear} size="sm" variant="ghost">
-        <TrashBinMinimalisticIcon className="size-3.5" /><span>{t("ask.clear")}</span>
+        <TrashIcon className="size-3.5" /><span>{t("ask.clear")}</span>
       </Button>
     </div>
   );
@@ -96,7 +98,7 @@ export function AskResultsPane(props: AskResultsPaneProps): React.ReactElement {
               {streamState.citations.length > 0 ? <Badge size="sm" variant="outline">{t("ask.citationsHeading", { count: streamState.citations.length })}</Badge> : null}
             </div>
             {streamState.fallbackMode ? (
-              <Button onClick={props.onConfigureAi} size="xs" variant="ghost"><Tuning2Icon className="size-3" /><span>{t("ask.configureAiLink")}</span></Button>
+              <Button onClick={props.onConfigureAi} size="xs" variant="ghost"><TuningIcon className="size-3" /><span>{t("ask.configureAiLink")}</span></Button>
             ) : null}
           </div>
           {streamState.stages.length > 0 ? (
@@ -111,7 +113,7 @@ export function AskResultsPane(props: AskResultsPaneProps): React.ReactElement {
           {streamState.fallbackMode && !streamState.answerText ? <p className="text-xs text-muted-foreground">{t("ask.offlineTip")}</p> : null}
           {streamState.phase === "error" ? (
             <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
-              <DangerCircleIcon className="mt-0.5 size-4 shrink-0" /><span>{t("ask.errorPrefix")}{streamState.error}</span>
+              <AlertCircleIcon className="mt-0.5 size-4 shrink-0" /><span>{t("ask.errorPrefix")}{streamState.error}</span>
             </div>
           ) : null}
           {streamState.answerText || citedCardItems.length > 0 ? (

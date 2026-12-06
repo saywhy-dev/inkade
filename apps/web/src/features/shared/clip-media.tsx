@@ -1,6 +1,6 @@
 "use client";
 
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { GlobeIcon } from "@inkade/ui/icons";
 import * as React from "react";
 import { cn } from "@inkade/ui";
 

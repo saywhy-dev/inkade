@@ -12,27 +12,29 @@ import {
   MenuTrigger,
   SpaceIcon,
 } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { Code2Icon } from "@solar-icons/react/linear/code-2";
-import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
-import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
-import { EyeOffIcon } from "@solar-icons/react/linear/eye-off";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
-import { PinIcon } from "@solar-icons/react/linear/pin";
-import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
-import { PresentationGraphIcon } from "@solar-icons/react/linear/presentation-graph";
-import { PrinterIcon } from "@solar-icons/react/linear/printer";
-import { ShareIcon } from "@solar-icons/react/linear/share";
-import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
-import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
+import {
+  CheckIcon,
+  Code2Icon,
+  CodeFileIcon,
+  Columns2Icon,
+  DownloadIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FileTextIcon,
+  FolderMoveIcon,
+  GitDiffIcon,
+  Link2Icon,
+  MoreHorizontalIcon,
+  PinIcon,
+  PinOffIcon,
+  PresentationIcon,
+  PrinterIcon,
+  SearchIcon,
+  ShareIcon,
+  TextFormatIcon,
+  TrashIcon,
+  TuningIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import type { SplitMode } from "./types.ts";
@@ -104,14 +106,14 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
           />
         }
       >
-        <MenuDotsIcon />
+        <MoreHorizontalIcon />
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuItem onClick={props.onOpenTypography}><TextFormatIcon /><span>{t("document.readingTypographyMenu")}</span></MenuItem>
-        <MenuItem onClick={props.onToggleFind}><MagnifierIcon /><span>{t("editor.findActionAria")}</span></MenuItem>
+        <MenuItem onClick={props.onToggleFind}><SearchIcon /><span>{t("editor.findActionAria")}</span></MenuItem>
         {doc.version > 1 && <MenuItem onClick={props.onToggleAgentDiff}><GitDiffIcon /><span>{t("reader.viewDiff")}</span></MenuItem>}
         {supportsDirectMarkdown && (
-          <MenuItem data-testid="document-presentation-btn" onClick={props.onOpenPresentation}><PresentationGraphIcon /><span>{t("document.presentAction")}</span></MenuItem>
+          <MenuItem data-testid="document-presentation-btn" onClick={props.onOpenPresentation}><PresentationIcon /><span>{t("document.presentAction")}</span></MenuItem>
         )}
         {!isReadOnly && (
           <MenuItem data-testid="toggle-share-viewer-context" onClick={props.onToggleShareViewerContext}>
@@ -124,7 +126,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
             <MenuSeparator />
             {editorMode === "rich" && (
               <MenuItem onClick={props.onToggleFormatBar}>
-                <Tuning2Icon />
+                <TuningIcon />
                 <span className="flex-1">{t("editor.toggleFormatToolbar")}</span>
                 {showFormatBar ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
               </MenuItem>
@@ -133,7 +135,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
               <Code2Icon /><span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span>
             </MenuItem>
             <MenuItem onClick={props.onToggleSyncBacklinks}>
-              <LinkMinimalistic2Icon />
+              <Link2Icon />
               <span className="flex-1">{t("document.syncBacklinksAuto")}</span>
               {syncBacklinks ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
             </MenuItem>
@@ -150,7 +152,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
           {doc.pinned ? <PinOffIcon /> : <PinIcon />}<span>{doc.pinned ? t("document.unpin") : t("document.pin")}</span>
         </MenuItem>
         <MenuSub>
-          <MenuSubTrigger><MoveToFolderIcon /><span>{t("document.move")}</span></MenuSubTrigger>
+          <MenuSubTrigger><FolderMoveIcon /><span>{t("document.move")}</span></MenuSubTrigger>
           <MenuSubPopup>
             {activeSpaces.map((s) => (
               <MenuItem disabled={s.id === doc.spaceId} key={s.id} onClick={() => props.onMoveSpace(s.id)}>
@@ -165,7 +167,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
           </MenuItem>
         ))}
         <MenuSeparator />
-        <MenuItem onClick={props.onTrash} variant="destructive"><TrashBinMinimalisticIcon /><span>{t("document.trashAria")}</span></MenuItem>
+        <MenuItem onClick={props.onTrash} variant="destructive"><TrashIcon /><span>{t("document.trashAria")}</span></MenuItem>
       </MenuPopup>
     </Menu>
   );

@@ -7,7 +7,7 @@ import type {
 } from "@inkade/core";
 import { SUPPORTED_LOCALES, type InkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, SegmentedControl, SegmentedControlItem, SettingRow, Switch } from "@inkade/ui";
-import { BookBookmarkIcon } from "@solar-icons/react/linear/book-bookmark";
+import { BookMarkedIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   useHoverPeekPreference,
@@ -135,7 +135,7 @@ export function DescriptorSettingRows({
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <BookBookmarkIcon className="size-3.5" />
+              <BookMarkedIcon className="size-3.5" />
               <span>
                 {checked ? t("settings.paperSepiaLabel") : t("settings.paperDefaultLabel")}
               </span>

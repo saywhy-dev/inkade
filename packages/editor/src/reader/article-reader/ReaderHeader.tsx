@@ -8,15 +8,17 @@ import type {
   ReaderTypographyPrefs,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Book2Icon } from "@solar-icons/react/linear/book-2";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import {
+  BookOpenIcon,
+  CheckIcon,
+  ClockIcon,
+  ExternalLinkIcon,
+  GitDiffIcon,
+  GlobeIcon,
+  PencilIcon,
+  SlidersHorizontalIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -246,7 +248,7 @@ export function ReaderHeader({
                   {t("common.version", { version: doc.version })}
                 </span>
                 <Badge size="sm" variant="outline">
-                  <ClockCircleIcon className="size-3" />
+                  <ClockIcon className="size-3" />
                   <span>{t("reader.readingTime", { minutes: readingStats.minutes })}</span>
                 </Badge>
                 <span className="font-mono text-xs text-muted-foreground">
@@ -280,7 +282,7 @@ export function ReaderHeader({
                   target="_blank"
                 >
                   <span>{t("reader.openOriginalUrl")}</span>
-                  <SquareTopDownIcon className="size-3" />
+                  <ExternalLinkIcon className="size-3" />
                 </a>
               )}
               {snapshotAttachmentId && (
@@ -290,7 +292,7 @@ export function ReaderHeader({
                   rel="noreferrer noopener"
                   target="_blank"
                 >
-                  <Book2Icon className="size-3" />
+                  <BookOpenIcon className="size-3" />
                   <span>{t("reader.openOfflineSnapshot")}</span>
                 </a>
               )}
@@ -312,7 +314,7 @@ export function ReaderHeader({
                   />
                 }
               >
-                <SliderHorizontalIcon />
+                <SlidersHorizontalIcon />
                 <span className="hidden sm:inline">{t("reader.readingPrefs")}</span>
               </PopoverTrigger>
               <PopoverPopup align="end" className="w-[min(20rem,calc(100vw-2rem))] p-3.5" sideOffset={8}>
@@ -331,7 +333,7 @@ export function ReaderHeader({
 
           {onEdit && (
             <Button onClick={onEdit} size="sm" variant="outline">
-              <Pen2Icon />
+              <PencilIcon />
               {t("common.edit")}
             </Button>
           )}

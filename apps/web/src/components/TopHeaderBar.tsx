@@ -19,13 +19,15 @@ import {
 } from "@inkade/ui";
 import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
-import { HamburgerMenuIcon } from "@solar-icons/react/linear/hamburger-menu";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
-import { PanelRightIcon } from "@solar-icons/react/linear/panel-right";
+import {
+  ArrowLeftIcon,
+  ChevronsUpDownIcon,
+  MenuIcon,
+  PanelLeftOpenIcon,
+  PanelRightIcon,
+  PlusIcon,
+  SearchIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { MobileNavChrome, type MobileNavChromeProps } from "./top-header/MobileNavChrome.tsx";
@@ -153,7 +155,7 @@ export function TopHeaderBar({
                   size="icon-sm"
                   variant="ghost"
                 >
-                  <HamburgerMenuIcon />
+                  <MenuIcon />
                 </Button>
               }
             />
@@ -187,7 +189,7 @@ export function TopHeaderBar({
                   size="icon-sm"
                   variant="ghost"
                 >
-                  <MagnifierIcon />
+                  <SearchIcon />
                 </Button>
               }
             />
@@ -306,7 +308,7 @@ export function TopHeaderBar({
                       size="sm"
                       variant="ghost"
                     >
-                      <AddIcon />
+                      <PlusIcon />
                       <span className="hidden @[36rem]/topbar:inline">{t("nav.quickCapture")}</span>
                     </Button>
                   }

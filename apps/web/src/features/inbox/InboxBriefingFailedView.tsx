@@ -7,12 +7,14 @@ import {
 } from "@inkade/core";
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import {
+  AlertTriangleIcon,
+  ArchiveIcon,
+  ArrowLeftIcon,
+  ExternalLinkIcon,
+  MoreHorizontalIcon,
+  RotateCcwIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
@@ -57,7 +59,7 @@ export function InboxBriefingFailedView({
           >
             <ArrowLeftIcon />
           </Button>
-          <DangerTriangleIcon className="size-4 shrink-0 text-destructive" />
+          <AlertTriangleIcon className="size-4 shrink-0 text-destructive" />
           <Badge size="sm" variant="destructive">
             {t("inbox.kindBriefingFailed")}
           </Badge>
@@ -75,7 +77,7 @@ export function InboxBriefingFailedView({
               size="xs"
               variant="secondary"
             >
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               <span>{t("inbox.retryBriefing")}</span>
             </Button>
           ) : null}
@@ -85,7 +87,7 @@ export function InboxBriefingFailedView({
                 <Button aria-label={t("document.moreActionsAria")} size="icon-xs" variant="ghost" />
               }
             >
-              <MenuDotsIcon />
+              <MoreHorizontalIcon />
             </MenuTrigger>
             <MenuPopup align="end">
               {onDismissBriefing ? (
@@ -99,12 +101,12 @@ export function InboxBriefingFailedView({
               ) : null}
               {targetDoc ? (
                 <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                  <SquareTopDownIcon />
+                  <ExternalLinkIcon />
                   <span>{t("inbox.openDocForConflict")}</span>
                 </MenuItem>
               ) : null}
               <MenuItem onClick={() => onOpenThreads(false)}>
-                <SquareTopDownIcon />
+                <ExternalLinkIcon />
                 <span>{t("inbox.openThreadsConsole")}</span>
               </MenuItem>
             </MenuPopup>
@@ -163,7 +165,7 @@ export function InboxBriefingFailedView({
               size="xs"
               variant="default"
             >
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               <span>{t("inbox.retryBriefing")}</span>
             </Button>
           ) : null}

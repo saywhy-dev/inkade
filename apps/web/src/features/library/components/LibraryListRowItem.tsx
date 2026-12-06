@@ -19,9 +19,7 @@ import {
   SpaceIcon,
   TagList,
 } from "@inkade/ui";
-import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
-import { PinIcon } from "@solar-icons/react/linear/pin";
-import { PinOffIcon } from "@solar-icons/react/linear/pin-off";
+import { Columns2Icon, PinIcon, PinOffIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ClipFavicon } from "../../shared/clip-media.tsx";
 import { MasterListRow } from "../../shell/MasterListPane.tsx";

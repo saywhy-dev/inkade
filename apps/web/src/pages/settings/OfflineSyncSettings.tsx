@@ -11,10 +11,7 @@ import {
   SettingsSectionHeader,
   Skeleton,
 } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { DatabaseIcon } from "@solar-icons/react/linear/database";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
+import { CheckCircleIcon, DatabaseIcon, ShieldCheckIcon, SsdIcon } from "@inkade/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -155,7 +152,7 @@ export function OfflineSyncSettings(): React.ReactElement {
             <div className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                  <SsdRoundIcon className="size-3.5 text-muted-foreground" />
+                  <SsdIcon className="size-3.5 text-muted-foreground" />
                   <span>
                     {t("settings.syncQuotaSummary", {
                       used: formatBytes(snapshot.usage),

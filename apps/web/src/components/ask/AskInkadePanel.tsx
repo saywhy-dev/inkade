@@ -20,10 +20,7 @@ import {
   useInkadeSpaces,
 } from "@inkade/sdk/react";
 import { Badge, Button, cn } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { StopIcon } from "@solar-icons/react/linear/stop";
+import { CloseIcon, DocumentTextIcon, SendIcon, StopIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import type React from "react";
@@ -354,7 +351,7 @@ export function AskInkadePanel({
           {isStreaming ? (
             <Button onClick={stopStream} size="xs" type="button" variant="outline"><StopIcon className="size-3.5" /><span>{t("ask.stop")}</span></Button>
           ) : (
-            <Button disabled={!question.trim()} size="xs" type="submit"><PlaneIcon className="size-3.5" /><span>{t("ask.submit")}</span></Button>
+            <Button disabled={!question.trim()} size="xs" type="submit"><SendIcon className="size-3.5" /><span>{t("ask.submit")}</span></Button>
           )}
         </div>
       </form>

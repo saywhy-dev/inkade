@@ -17,9 +17,7 @@ import {
   SegmentedControlItem,
   Separator,
 } from "@inkade/ui";
-import { ArrowDownIcon } from "@solar-icons/react/linear/arrow-down";
-import { ArrowUpIcon } from "@solar-icons/react/linear/arrow-up";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import { ArrowDownIcon, ArrowUpIcon, SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WORKSPACE_NAV_ITEMS } from "../../features/shell/workspace-commands.ts";
 
@@ -105,7 +103,7 @@ export function SidebarCustomizePopover({
           />
         }
       >
-        <SliderHorizontalIcon />
+        <SlidersHorizontalIcon />
       </PopoverTrigger>
       <PopoverPopup align="start" className="w-64" side="top" viewportClassName="p-3">
         <div className="flex flex-col gap-3" data-testid="sidebar-customize-popover">

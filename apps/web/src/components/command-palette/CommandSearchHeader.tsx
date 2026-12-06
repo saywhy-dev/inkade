@@ -1,9 +1,7 @@
 import type { Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, CommandInput, Kbd, SpaceIcon } from "@inkade/ui";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CloseIcon, SearchIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type {
   CommandPaletteFilterChip,
@@ -100,7 +98,7 @@ export function CommandSearchHeader({
             {searchMode === "hybrid" ? (
               <SparklesIcon className="size-3" />
             ) : (
-              <MagnifierIcon className="size-3" />
+              <SearchIcon className="size-3" />
             )}
             <span>
               {searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}

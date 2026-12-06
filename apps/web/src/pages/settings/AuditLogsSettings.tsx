@@ -25,8 +25,7 @@ import {
   SettingsEmptyCard,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
+import { RefreshIcon, SearchIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -215,7 +214,7 @@ export function AuditLogsSettings(): React.ReactElement {
           onChange={(e) => setActionFilter(e.target.value)}
           placeholder={t("settings.filterActionPlaceholder")}
           size="sm"
-          startAddon={<MagnifierIcon />}
+          startAddon={<SearchIcon />}
           value={actionFilter}
         />
       </div>

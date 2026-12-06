@@ -8,7 +8,7 @@ import {
   PopoverPopup,
   PopoverTrigger,
 } from "@inkade/ui";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Link2Icon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 
@@ -53,7 +53,7 @@ export function SchemaRelationDocControl({
         <PopoverTrigger
           render={
             <Button size="xs" type="button" variant="ghost">
-              <LinkMinimalistic2Icon className="size-3" />
+              <Link2Icon className="size-3" />
               <span>{relatedDoc ? t("common.edit") : t("schema.types.relation_doc")}</span>
             </Button>
           }

@@ -11,9 +11,7 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
+import { LogoutIcon, ShieldCheckIcon, UserCheckIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import {
@@ -174,7 +172,7 @@ export function AccountSettings(): React.ReactElement {
           title={t("settings.signOut")}
         >
           <Button onClick={() => void handleSignOut()} size="sm" variant="destructive-outline">
-            <Logout2Icon />
+            <LogoutIcon />
             {t("settings.signOut")}
           </Button>
         </SettingRow>

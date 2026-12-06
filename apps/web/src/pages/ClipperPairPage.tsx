@@ -11,9 +11,7 @@ import { Badge, Button, Card, CardDescription, CardHeader, CardTitle } from "@in
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { ArrowLeftIcon, PlugIcon, ScissorsIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -272,7 +270,7 @@ export function ClipperPairPage({
         </Button>
         {nonce ? (
           <Badge size="sm" variant="outline">
-            <PlugCircleIcon className="size-3" />
+            <PlugIcon className="size-3" />
             <span>{t("clipper.webPairBrowserHandshakeBadge")}</span>
           </Badge>
         ) : null}

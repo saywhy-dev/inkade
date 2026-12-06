@@ -10,7 +10,7 @@ import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button, CopyButton, Input, cn } from "@inkade/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
+import { CheckCircleIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";

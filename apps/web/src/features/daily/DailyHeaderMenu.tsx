@@ -6,12 +6,14 @@ import {
   MenuSeparator,
   MenuTrigger,
 } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
-import { MenuDotsIcon } from "@solar-icons/react/linear/menu-dots";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  CalendarIcon,
+  CheckCircleIcon,
+  CircleDashedIcon,
+  MoreHorizontalIcon,
+  SendIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
@@ -54,7 +56,7 @@ export function DailyHeaderMenu({
           <Button aria-label={t("daily.moreActionsAria")} size="icon-sm" variant="ghost" />
         }
       >
-        <MenuDotsIcon />
+        <MoreHorizontalIcon />
       </MenuTrigger>
       <MenuPopup align="end">
         {!isToday && (
@@ -102,7 +104,7 @@ export function DailyHeaderMenu({
               })
             }
           >
-            <PlaneIcon />
+            <SendIcon />
             <span>{t("daily.dispatchAde")}</span>
           </MenuItem>
         )}

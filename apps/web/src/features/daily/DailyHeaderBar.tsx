@@ -4,13 +4,15 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  CheckSquareIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  Columns3Icon,
+  DocumentTextIcon,
+  PanelRightOpenIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { shiftDailyDate } from "../shell/dates.ts";
 import { ViewDisplayPopover } from "../shell/ViewDisplayPopover.tsx";
@@ -83,7 +85,7 @@ export function DailyHeaderBar({
               size="icon-sm"
               variant="ghost"
             >
-              <AltArrowLeftIcon />
+              <ChevronLeftIcon />
             </Button>
             <Button
               className="hidden @[27rem]/header:inline-flex"
@@ -99,7 +101,7 @@ export function DailyHeaderBar({
               size="icon-sm"
               variant="ghost"
             >
-              <AltArrowRightIcon />
+              <ChevronRightIcon />
             </Button>
           </div>
 

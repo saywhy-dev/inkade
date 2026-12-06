@@ -11,10 +11,7 @@ import {
   type SimulationLinkDatum,
   type SimulationNodeDatum,
 } from "d3-force";
-import { MagnifierZoomInIcon } from "@solar-icons/react/linear/magnifier-zoom-in";
-import { MagnifierZoomOutIcon } from "@solar-icons/react/linear/magnifier-zoom-out";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { StructureIcon } from "@solar-icons/react/linear/structure";
+import { RotateCcwIcon, StructureIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -270,7 +267,7 @@ export function LocalGraphPanel({
             size="icon-xs"
             variant="ghost"
           >
-            <MagnifierZoomOutIcon />
+            <ZoomOutIcon />
           </Button>
           <Button
             aria-label={t("reader.graphZoomIn")}
@@ -278,7 +275,7 @@ export function LocalGraphPanel({
             size="icon-xs"
             variant="ghost"
           >
-            <MagnifierZoomInIcon />
+            <ZoomInIcon />
           </Button>
           <Button
             aria-label={t("reader.graphReset")}
@@ -286,7 +283,7 @@ export function LocalGraphPanel({
             size="icon-xs"
             variant="ghost"
           >
-            <RotateAnticlockwiseIcon />
+            <RotateCcwIcon />
           </Button>
         </div>
       </div>

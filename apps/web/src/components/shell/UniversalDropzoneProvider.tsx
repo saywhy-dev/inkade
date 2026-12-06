@@ -3,10 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Button, Spinner } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { FileSendIcon } from "@solar-icons/react/linear/file-send";
+import { AlertCircleIcon, CheckCircleIcon, CloseIcon, FileSendIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -157,7 +154,7 @@ export function UniversalDropzoneProvider({
   const renderStatusIcon = (): React.ReactElement => {
     if (job?.status === "uploading") return <Spinner className="size-3.5 shrink-0 text-primary" size="xs" />;
     if (job?.status === "done") return <CheckCircleIcon className="size-4 shrink-0 text-success-text" />;
-    return <DangerCircleIcon className="size-4 shrink-0 text-destructive-text" />;
+    return <AlertCircleIcon className="size-4 shrink-0 text-destructive-text" />;
   };
 
   let statusDescription = "";

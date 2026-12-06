@@ -19,7 +19,6 @@
     "@inkade/sdk": "workspace:*",
     "@inkade/ui": "workspace:*",
     "dompurify": "^3.5.0",
-    "@solar-icons/react": "^2.8.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-hook-form": "^7.92.0",

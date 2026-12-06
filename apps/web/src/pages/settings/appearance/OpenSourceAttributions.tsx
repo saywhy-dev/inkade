@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SettingRow, SettingsGroup } from "@inkade/ui";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { openExternalUrlWithHostFallback } from "../../../features/shell/embed-host-bridge.ts";
 import type { SettingsTranslationKey } from "../types.ts";
@@ -24,6 +24,30 @@ const ATTRIBUTION_ITEMS: readonly AttributionSpec[] = [
     badgeVariant: "info",
     repoUrl: "https://github.com/480-Design/Solar-Icon-Set",
     licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
+  },
+  {
+    key: "lucide",
+    titleKey: "settings.openSourceLucideTitle",
+    descKey: "settings.openSourceLucideDesc",
+    badgeKey: "settings.openSourceIscBadge",
+    badgeVariant: "secondary",
+    repoUrl: "https://github.com/lucide-icons/lucide",
+  },
+  {
+    key: "phosphor",
+    titleKey: "settings.openSourcePhosphorTitle",
+    descKey: "settings.openSourcePhosphorDesc",
+    badgeKey: "settings.openSourceMitBadge",
+    badgeVariant: "secondary",
+    repoUrl: "https://github.com/phosphor-icons/react",
+  },
+  {
+    key: "pixelart",
+    titleKey: "settings.openSourcePixelTitle",
+    descKey: "settings.openSourcePixelDesc",
+    badgeKey: "settings.openSourceMitBadge",
+    badgeVariant: "secondary",
+    repoUrl: "https://github.com/halfmage/pixelarticons",
   },
   {
     key: "kubai",
@@ -79,7 +103,7 @@ export function OpenSourceAttributions(): React.ReactElement {
                 size="xs"
                 variant="outline"
               >
-                <SquareTopDownIcon />
+                <ExternalLinkIcon />
                 <span>{t("settings.openSourceLicenseLink")}</span>
               </Button>
             ) : null}
@@ -98,7 +122,7 @@ export function OpenSourceAttributions(): React.ReactElement {
               size="xs"
               variant="outline"
             >
-              <SquareTopDownIcon />
+              <ExternalLinkIcon />
               <span>{t("settings.openSourceRepoLink")}</span>
             </Button>
           </div>

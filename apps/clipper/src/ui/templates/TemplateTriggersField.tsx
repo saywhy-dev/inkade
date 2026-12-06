@@ -9,8 +9,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@inkade/ui/primitives";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { PlusIcon, TrashIcon } from "@inkade/ui/icons";
 import { getTriggerTypeLabel } from "./template-utils.ts";
 
 const TRIGGER_TYPES: ReadonlyArray<ClipperTriggerType> = [
@@ -45,7 +44,7 @@ export function TemplateTriggersField({
           type="button"
           variant="outline"
         >
-          <AddIcon className="size-3" />
+          <PlusIcon className="size-3" />
           <span>{t("clipper.templateAddTriggerBtn")}</span>
         </Button>
       </div>
@@ -93,7 +92,7 @@ export function TemplateTriggersField({
                 type="button"
                 variant="outline"
               >
-                <TrashBinMinimalisticIcon className="size-3" />
+                <TrashIcon className="size-3" />
               </Button>
             </div>
           ))}

@@ -11,7 +11,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge } from "@inkade/ui";
-import { MoveToFolderIcon } from "@solar-icons/react/linear/move-to-folder";
+import { FolderMoveIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useState } from "react";
@@ -121,7 +121,7 @@ export function BackupImportTab({ activeSpaces }: BackupImportTabProps): React.R
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-            <MoveToFolderIcon className="size-4 text-primary" />
+            <FolderMoveIcon className="size-4 text-primary" />
             <span>{t("importHub.sectionTitle")}</span>
           </h3>
           <p className="text-xs text-muted-foreground">{t("importHub.sectionDesc")}</p>

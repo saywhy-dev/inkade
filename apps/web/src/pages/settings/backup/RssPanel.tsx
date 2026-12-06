@@ -3,9 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Button, Input, OptionalSelect } from "@inkade/ui";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { RssIcon } from "@solar-icons/react/linear/rss";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { RefreshIcon, RssIcon, TrashIcon } from "@inkade/ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -177,7 +175,7 @@ export function RssPanel({ activeSpaces }: RssPanelProps): React.ReactElement {
                   type="button"
                   variant="ghost"
                 >
-                  <TrashBinMinimalisticIcon className="text-destructive" />
+                  <TrashIcon className="text-destructive" />
                 </Button>
               </div>
             </div>

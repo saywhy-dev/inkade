@@ -13,7 +13,7 @@ import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { ArticleReader, type ArticleReaderProps } from "@inkade/editor/reader";
 import { Skeleton } from "@inkade/ui";
-import { Columns2Icon } from "@solar-icons/react/linear/columns-2";
+import { Columns2Icon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DailyOutlineResponse } from "@inkade/sdk";
 import { DocumentDetailSkeleton, OutlineTreeSkeleton } from "../ViewSkeletons.tsx";

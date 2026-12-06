@@ -5,8 +5,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, DatePicker, Input, Switch } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { SchemaMultiSelectCell, SchemaSelectCell } from "./choice-cells.tsx";
@@ -81,7 +80,7 @@ function SchemaUrlDisplay({
         target="_blank"
       >
         <span className="truncate">{href}</span>
-        <SquareTopDownIcon className="size-3 shrink-0" />
+        <ExternalLinkIcon className="size-3 shrink-0" />
       </a>
       {!readOnly && (
         <button
@@ -90,7 +89,7 @@ function SchemaUrlDisplay({
           onClick={onStartEdit}
           type="button"
         >
-          <AddIcon className="size-2.5" />
+          <PlusIcon className="size-2.5" />
         </button>
       )}
     </div>

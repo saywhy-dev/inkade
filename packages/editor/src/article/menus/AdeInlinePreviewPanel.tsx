@@ -5,9 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, StreamText } from "@inkade/ui";
 import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { RotateClockwiseIcon } from "@solar-icons/react/linear/rotate-clockwise";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
+import { CheckIcon, RotateCwIcon, SettingsIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
@@ -343,7 +341,7 @@ export function AdeInlineResultBody({
             type="button"
             variant="ghost"
           >
-            <RotateClockwiseIcon className="size-3" />
+            <RotateCwIcon className="size-3" />
             <span>{t("editor.aiRegenerate")}</span>
           </Button>
           <Button onClick={insertPreviewBelow} size="xs" type="button" variant="outline">

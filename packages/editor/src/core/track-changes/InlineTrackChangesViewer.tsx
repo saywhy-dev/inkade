@@ -1,8 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { GitDiffIcon, SparklesIcon } from "@inkade/ui/icons";
 import { cn } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

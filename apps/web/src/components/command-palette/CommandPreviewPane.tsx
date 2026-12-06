@@ -2,8 +2,7 @@ import type { DocumentId, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { DocumentHoverPreviewCard } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CommandFooter, Kbd } from "@inkade/ui";
-import { CommandIcon } from "@solar-icons/react/linear/command";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CommandIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   HighlightedSnippet,

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Card, Field, FieldLabel, Kbd, Separator, Textarea } from "@inkade/ui/primitives";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
+import { HighlighterIcon } from "@inkade/ui/icons";
 import { HighlightColorSelector } from "../shared/HighlightColorSelector.tsx";
 import { HIGHLIGHT_SWATCH_CSS } from "../../shared/clipper-catalog.ts";
 import { usePopupStore } from "../stores/popup-store.ts";

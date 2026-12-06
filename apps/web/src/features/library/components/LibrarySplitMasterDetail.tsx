@@ -11,9 +11,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { BookmarkCheckIcon, FileTextIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { DocumentDetailView } from "../../docs/DocumentDetailView.tsx";
 import { MasterListPane } from "../../shell/MasterListPane.tsx";
@@ -128,7 +126,7 @@ export function LibrarySplitMasterDetail({
                 onChange={(e) => setSearchText(e.target.value)}
                 placeholder={t("library.filterPlaceholder")}
                 size="xs"
-                startAddon={<MagnifierIcon />}
+                startAddon={<SearchIcon />}
                 value={searchText}
               />
               <LibrarySortControls

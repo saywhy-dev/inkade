@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn } from "@inkade/ui/primitives";
-import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { ScissorsIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface ClipperShellHeaderProps {

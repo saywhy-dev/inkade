@@ -4,11 +4,7 @@ import type { SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, EditorPopoverSurface, Input, ThinkingIndicator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MagicWand2Icon } from "@solar-icons/react/linear/magic-wand-2";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { StopIcon } from "@solar-icons/react/linear/stop";
+import { CloseIcon, SendIcon, SparklesIcon, StopIcon, WandIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -121,7 +117,7 @@ export function AdeInlineActionMenu({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
-          <MagicWand2Icon className="size-3.5 text-primary" />
+          <WandIcon className="size-3.5 text-primary" />
           {hasAiHandler ? t("editor.aiMenuTitle") : t("editor.adeDispatchTitle")}
         </span>
         <Button aria-label={t("common.close")} onClick={handleClose} size="icon-xs" type="button" variant="ghost">
@@ -167,7 +163,7 @@ export function AdeInlineActionMenu({
           </Button>
         ) : (
           <Button aria-label={hasAiHandler ? t("editor.aiMenuTitle") : t("editor.aiDispatchAde")} size="icon-sm" type="submit">
-            {hasAiHandler ? <SparklesIcon /> : <PlaneIcon />}
+            {hasAiHandler ? <SparklesIcon /> : <SendIcon />}
           </Button>
         )}
       </form>
@@ -206,7 +202,7 @@ export function AdeInlineActionMenu({
       {onDispatchAde && (
         <div className="border-t border-border/60 pt-2">
           <Button className="w-full justify-center" onClick={() => dispatchToAde(prompt)} size="xs" type="button" variant={hasAiHandler ? "secondary" : "default"}>
-            <PlaneIcon />
+            <SendIcon />
             {t("editor.aiDispatchAde")}
           </Button>
         </div>

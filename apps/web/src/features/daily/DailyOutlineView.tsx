@@ -7,7 +7,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
+import { CalendarIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspaceLayout } from "../../components/shell/WorkspaceLayout.tsx";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";

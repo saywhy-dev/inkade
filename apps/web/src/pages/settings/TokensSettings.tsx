@@ -25,8 +25,7 @@ import {
   SettingRow,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
+import { PlusIcon, ScissorsIcon } from "@inkade/ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
@@ -112,7 +111,7 @@ export function TokensSettings(): React.ReactElement {
       <SettingsSectionHeader
         actions={
           <Button onClick={() => setCreateTokenOpen(true)} size="sm">
-            <AddIcon />
+            <PlusIcon />
             {t("settings.createToken")}
           </Button>
         }

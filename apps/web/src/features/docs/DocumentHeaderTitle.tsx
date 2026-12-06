@@ -1,9 +1,7 @@
 import { resolveDocumentDisplayTitle, type DocumentRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, SpaceIcon } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
-import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
+import { ArrowLeftIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
 

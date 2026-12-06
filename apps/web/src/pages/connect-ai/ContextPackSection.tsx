@@ -13,8 +13,7 @@ import {
   useUpdateContextPackMutation,
 } from "@inkade/sdk/react";
 import { Button } from "@inkade/ui";
-import { AddSquareIcon } from "@solar-icons/react/linear/add-square";
-import { LayersIcon } from "@solar-icons/react/linear/layers";
+import { LayersIcon, PlusSquareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -119,7 +118,7 @@ export function ContextPackSection({
             size="sm"
             variant="outline"
           >
-            <AddSquareIcon className="size-3.5" />
+            <PlusSquareIcon className="size-3.5" />
             <span>{t("connect.newPackBtn")}</span>
           </Button>
         ) : null}

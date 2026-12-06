@@ -3,7 +3,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Selection } from "@tiptap/pm/state";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
+import { ChevronRightIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { cn, GridDisclosure } from "@inkade/ui";
@@ -102,7 +102,7 @@ export function ToggleNodeView({
           onClick={toggleOpenState}
           type="button"
         >
-          <AltArrowRightIcon
+          <ChevronRightIcon
             className={cn(
               "size-3.5 transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
               isOpen && "rotate-90",

@@ -38,9 +38,7 @@ import {
   type AgentComposerSubmitPayload,
   type ComposerDocumentOption,
 } from "../agents/AgentComposerPanel.tsx";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { CheckIcon, CopyIcon, ExternalLinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -379,7 +377,7 @@ export function DispatchAdeDialog({
               type="button"
               variant="outline"
             >
-              <SquareTopDownIcon />
+              <ExternalLinkIcon />
               {t("dialogs.openLink")}
             </Button>
           )}

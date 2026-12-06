@@ -15,7 +15,7 @@ import type {
   UserPreferencesPatch,
   UserPreferencesRecord,
 } from "@inkade/core";
-import type { InkadeSkinId } from "@inkade/ui";
+import type { InkadeIconPackPreference, InkadeSkinId } from "@inkade/ui";
 
 export const USER_PREFERENCES_STORAGE_KEY = "inkade:preferences:v1";
 export const PREFERS_DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -45,6 +45,7 @@ export interface InkadePersistedPreferencesState {
   readonly shellStyle: ShellStyle;
   readonly accentPreset: AccentPreset;
   readonly uiSkinId: InkadeSkinId;
+  readonly iconPackPreference: InkadeIconPackPreference;
   readonly typesetPreset: TypesetPreset;
   readonly motionProfile: MotionProfile;
   readonly hoverPeek: boolean;
@@ -73,6 +74,9 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly previewUiSkinId: InkadeSkinId | null;
   readonly setUiSkinId: (next: InkadeSkinId) => void;
   readonly setPreviewUiSkinId: (next: InkadeSkinId | null) => void;
+  readonly previewIconPackPreference: InkadeIconPackPreference | null;
+  readonly setIconPackPreference: (next: InkadeIconPackPreference) => void;
+  readonly setPreviewIconPackPreference: (next: InkadeIconPackPreference | null) => void;
   readonly setTypesetPreset: (next: TypesetPreset) => void;
   readonly setMotionProfile: (next: MotionProfile) => void;
   readonly setHoverPeek: (enabled: boolean) => void;

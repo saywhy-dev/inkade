@@ -1,6 +1,6 @@
 import type { LibraryViewMode, WorkspaceCanvasWidth } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { StructureIcon } from "@solar-icons/react/linear/structure";
+import { StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { ViewDisplayPopover } from "../../shell/ViewDisplayPopover.tsx";
 import type { LibraryDisplayOptions } from "../types.ts";

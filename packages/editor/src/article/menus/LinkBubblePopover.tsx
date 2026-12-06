@@ -5,11 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, EditorPopoverSurface, Input } from "@inkade/ui";
 import { type Editor, useEditorState } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
+import { CheckIcon, CopyIcon, ExternalLinkIcon, PencilIcon, UnlinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useCopyFeedback } from "../../core/editor-formatters.ts";
@@ -184,7 +180,7 @@ export function LinkBubblePopover({
               type="button"
               variant="ghost"
             >
-              <SquareTopDownIcon className="size-3.5" />
+              <ExternalLinkIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("editor.copyInternalDocLink")}
@@ -207,7 +203,7 @@ export function LinkBubblePopover({
               type="button"
               variant="ghost"
             >
-              <Pen2Icon className="size-3.5" />
+              <PencilIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("editor.bubbleRemoveLink")}
@@ -236,7 +232,7 @@ export function LinkBubblePopover({
               size="icon-xs"
               variant="ghost"
             >
-              <SquareTopDownIcon className="size-3.5" />
+              <ExternalLinkIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("editor.linkCopyAria")}
@@ -258,7 +254,7 @@ export function LinkBubblePopover({
               type="button"
               variant="ghost"
             >
-              <Pen2Icon className="size-3.5" />
+              <PencilIcon className="size-3.5" />
             </Button>
             <Button
               aria-label={t("editor.bubbleRemoveLink")}

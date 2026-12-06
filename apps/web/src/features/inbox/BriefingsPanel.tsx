@@ -1,9 +1,7 @@
 import type { AgentBriefingJobRecord, BriefingPresetId, BriefingPresetTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CalendarMarkIcon, PlusIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { BriefingJobCard } from "./BriefingJobCard.tsx";
 import { BriefingJobDialog } from "./BriefingJobDialog.tsx";
@@ -80,7 +78,7 @@ export function BriefingsPanel({ className }: BriefingsPanelProps): React.ReactE
         </div>
         {!state.isReadOnly ? (
           <Button onClick={() => state.openCreateDialog()} size="sm" variant="default">
-            <AddIcon />
+            <PlusIcon />
             <span>{t("briefings.newJobBtn")}</span>
           </Button>
         ) : null}

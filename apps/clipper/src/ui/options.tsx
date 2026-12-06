@@ -1,12 +1,14 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeSkinBoundary } from "@inkade/ui/primitives";
 import { Badge, Button, cn, GlideHighlight } from "@inkade/ui/primitives";
-import { BotIcon } from "@solar-icons/react/linear/bot";
-import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
-import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { PlugCircleIcon } from "@solar-icons/react/linear/plug-circle";
-import { ScissorsIcon } from "@solar-icons/react/linear/scissors";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import {
+  BotIcon,
+  CodeFileIcon,
+  KeyboardIcon,
+  PlugIcon,
+  ScissorsIcon,
+  SlidersHorizontalIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -36,12 +38,12 @@ function OptionsView() {
     {
       id: "connection",
       label: t("clipper.optionsNavConnection"),
-      icon: <PlugCircleIcon className="size-3.5" />,
+      icon: <PlugIcon className="size-3.5" />,
     },
     {
       id: "capture",
       label: t("clipper.optionsNavCapture"),
-      icon: <SliderHorizontalIcon className="size-3.5" />,
+      icon: <SlidersHorizontalIcon className="size-3.5" />,
     },
     {
       id: "ai",

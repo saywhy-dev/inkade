@@ -7,14 +7,16 @@ import {
   type TaskPriority,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { BotIcon } from "@solar-icons/react/linear/bot";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { FlagIcon } from "@solar-icons/react/linear/flag";
-import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { TargetIcon } from "@solar-icons/react/linear/target";
+import {
+  BotIcon,
+  CalendarIcon,
+  ClockIcon,
+  FlagIcon,
+  GripVerticalIcon,
+  RepeatIcon,
+  SendIcon,
+  TargetIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AdeThreadChip } from "@inkade/editor/core";
@@ -178,7 +180,7 @@ export function KanbanCard({
             )}
             {effectiveDuration !== null && effectiveDuration > 0 && (
               <Badge className="font-mono tabular-nums" size="sm" variant="outline">
-                <ClockCircleIcon className="size-3" />
+                <ClockIcon className="size-3" />
                 <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
               </Badge>
             )}
@@ -240,7 +242,7 @@ export function KanbanCard({
               size="xs"
               variant="ghost"
             >
-              <PlaneIcon className="size-3" />
+              <SendIcon className="size-3" />
               {t("outline.dispatchNode")}
             </Button>
           )}

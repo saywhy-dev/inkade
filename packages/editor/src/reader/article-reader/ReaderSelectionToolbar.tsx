@@ -2,10 +2,7 @@
 
 import type { HighlightColor, SelectionAnchor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
+import { ChatPlusIcon, CopyIcon, PencilIcon, QuoteIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import { HIGHLIGHT_COLOR_SWATCHES } from "../../core/MarginaliaOverlay.tsx";
@@ -165,7 +162,7 @@ export function ReaderSelectionToolbar({
               size="xs"
               variant="ghost"
             >
-              <Pen2Icon />
+              <PencilIcon />
               {t("reader.addNote")}
             </Button>
             <span aria-hidden className="mx-1 h-4 w-px bg-border" />
@@ -182,7 +179,7 @@ export function ReaderSelectionToolbar({
             size="xs"
             variant="default"
           >
-            <ChatSquarePlusIcon />
+            <ChatPlusIcon />
             {t("reader.askAgent")}
           </Button>
         )}

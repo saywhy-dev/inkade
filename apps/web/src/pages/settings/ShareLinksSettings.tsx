@@ -16,7 +16,7 @@ import {
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Link2Icon } from "@inkade/ui/icons";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -84,7 +84,7 @@ export function ShareLinksSettings(): React.ReactElement {
               >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />
+                    <Link2Icon className="size-3.5 text-muted-foreground" />
                     <Link
                       className="truncate text-sm font-medium text-foreground hover:underline"
                       params={{ docId: link.documentId }}

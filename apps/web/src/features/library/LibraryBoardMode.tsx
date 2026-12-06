@@ -13,8 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@inkade/ui";
-import { BookmarkPlusIcon } from "@solar-icons/react/linear/bookmark-plus";
-import { KanbanSquareIcon } from "@solar-icons/react/linear/kanban-square";
+import { BookmarkPlusIcon, KanbanIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo } from "react";
 import { getTaskPriorityLabelKey } from "../shared/task-presenters.ts";
@@ -164,7 +163,7 @@ export function LibraryBoardMode({
       <Empty className="border-border/70">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <KanbanSquareIcon />
+            <KanbanIcon />
           </EmptyMedia>
           <EmptyTitle>{t("library.emptyTitle")}</EmptyTitle>
           <EmptyDescription>{t("library.emptyDesc")}</EmptyDescription>

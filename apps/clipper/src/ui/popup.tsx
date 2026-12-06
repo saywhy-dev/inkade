@@ -1,11 +1,13 @@
 import { InkadeI18nProvider, useInkadeTranslation } from "@inkade/i18n";
 import { InkadeSkinBoundary } from "@inkade/ui/primitives";
 import { Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui/primitives";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
-import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
-import { TranslateIcon } from "@solar-icons/react/linear/translate";
+import {
+  BookmarkCheckIcon,
+  HighlighterIcon,
+  PanelRightOpenIcon,
+  SettingsIcon,
+  TranslateIcon,
+} from "@inkade/ui/icons";
 import { createRoot } from "react-dom/client";
 import { getWebExt, openClipperSidePanel } from "../shared/webext.ts";
 import { PopupClipForm } from "./popup/PopupClipForm.tsx";

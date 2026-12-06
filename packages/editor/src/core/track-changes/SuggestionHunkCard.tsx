@@ -1,10 +1,7 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { ChatPlusIcon, CheckIcon, CloseIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   Badge,
@@ -113,7 +110,7 @@ export function SuggestionHunkCard({
               size="xs"
               variant="ghost"
             >
-              <ChatSquarePlusIcon />
+              <ChatPlusIcon />
               {t("reader.commentRework")}
             </Button>
           )}
@@ -170,7 +167,7 @@ export function SuggestionHunkCard({
               value={commentDraft}
             />
             <Button size="sm" type="submit">
-              <PlaneIcon />
+              <SendIcon />
               {t("reader.sendReworkToAde")}
             </Button>
           </form>

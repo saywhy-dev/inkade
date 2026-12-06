@@ -1,17 +1,19 @@
-import { ArchiveUpMinimalisticIcon } from "@solar-icons/react/linear/archive-up-minimalistic";
-import { CodeFileIcon } from "@solar-icons/react/linear/code-file";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { FolderKanbanIcon } from "@solar-icons/react/linear/folder-kanban";
-import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { PaletteIcon } from "@solar-icons/react/linear/palette";
-import { ServerSquareUpdateIcon } from "@solar-icons/react/linear/server-square-update";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { ShieldKeyholeIcon } from "@solar-icons/react/linear/shield-keyhole";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { SsdRoundIcon } from "@solar-icons/react/linear/ssd-round";
-import { UserCheckIcon } from "@solar-icons/react/linear/user-check";
+import {
+  ArchiveRestoreIcon,
+  CodeFileIcon,
+  DocumentTextIcon,
+  FolderKanbanIcon,
+  KeyboardIcon,
+  KeyIcon,
+  Link2Icon,
+  PaletteIcon,
+  ServerUpdateIcon,
+  ShieldCheckIcon,
+  ShieldKeyholeIcon,
+  SparklesIcon,
+  SsdIcon,
+  UserCheckIcon,
+} from "@inkade/ui/icons";
 import { type ComponentType, createElement, type ReactElement } from "react";
 import { AccountSettings } from "./AccountSettings.tsx";
 import { AppearanceSettings } from "./AppearanceSettings.tsx";
@@ -112,7 +114,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     labelKey: "settings.sectionStorageLabel",
     descriptionKey: "settings.sectionStorageDesc",
     keywords: ["storage", "attachments", "media", "tags", "orphan", "cleanup", "存储", "附件", "标签", "孤儿", "清理"],
-    Icon: SsdRoundIcon,
+    Icon: SsdIcon,
     render: () => createElement(StorageSettings),
   },
   {
@@ -121,7 +123,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     labelKey: "settings.sectionBackupLabel",
     descriptionKey: "settings.sectionBackupDesc",
     keywords: ["backup", "export", "import", "zip", "markdown", "备份", "导出", "导入"],
-    Icon: ArchiveUpMinimalisticIcon,
+    Icon: ArchiveRestoreIcon,
     render: () => createElement(BackupSettings),
   },
   {
@@ -139,7 +141,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     labelKey: "settings.sectionSyncLabel",
     descriptionKey: "settings.sectionSyncDesc",
     keywords: ["sync", "offline", "yjs", "indexeddb", "crdt", "cache", "quota", "离线", "同步", "缓存", "配额"],
-    Icon: ServerSquareUpdateIcon,
+    Icon: ServerUpdateIcon,
     render: () => createElement(OfflineSyncSettings),
   },
   {
@@ -148,7 +150,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     labelKey: "settings.sectionTokensLabel",
     descriptionKey: "settings.sectionTokensDesc",
     keywords: ["tokens", "api", "mcp", "bearer", "scope", "revoke", "claude", "codex", "cursor", "agent", "密钥", "吊销"],
-    Icon: KeyMinimalisticIcon,
+    Icon: KeyIcon,
     render: () => createElement(TokensSettings),
   },
   {
@@ -184,7 +186,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     labelKey: "settings.sectionShareLinksLabel",
     descriptionKey: "settings.sectionShareLinksDesc",
     keywords: ["share", "links", "public", "readonly", "revoke", "expires", "分享", "链接", "公开", "吊销"],
-    Icon: LinkMinimalistic2Icon,
+    Icon: Link2Icon,
     render: () => createElement(ShareLinksSettings),
   },
 ];

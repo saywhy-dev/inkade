@@ -16,6 +16,10 @@ const FORBIDDEN_BUNDLE_MARKERS = [
   "react-resizable-panels",
   "getPanelGroupElement",
   "diffArrays",
+  "inkade-icon--lucide",
+  "inkade-icon--phosphor",
+  "inkade-icon--pixel",
+  "PixelBoldGlyph",
 ] as const;
 const CLASSIC_CONTENT_SCRIPTS = [
   "content-loader.js",

@@ -2,8 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { NotebookIcon } from "@solar-icons/react/linear/notebook";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { NotebookIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Button } from "@inkade/ui";
 import { RichMarkdownComposer } from "../../composer/RichMarkdownComposer.tsx";
@@ -45,7 +44,7 @@ export function InkadeSpeakerNoteNodeView({
             type="button"
             variant="ghost"
           >
-            <TrashBinMinimalisticIcon className="size-3" />
+            <TrashIcon className="size-3" />
           </Button>
         )}
       </div>

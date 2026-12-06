@@ -1,15 +1,17 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CalendarAddIcon } from "@solar-icons/react/linear/calendar-add";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { ExportIcon } from "@solar-icons/react/linear/export";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { TargetIcon } from "@solar-icons/react/linear/target";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  CalendarAddIcon,
+  ChatPlusIcon,
+  CheckSquareIcon,
+  ExportIcon,
+  Link2Icon,
+  RepeatIcon,
+  SendIcon,
+  TargetIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { Fragment, useState } from "react";
 import { cn, EditorPopoverSurface, Input, Kbd } from "@inkade/ui";
@@ -97,7 +99,7 @@ export function OutlineNodeActionMenu({
       group: "edit",
       label: t("outline.addNote"),
       keywords: "note comment 备注",
-      icon: <ChatSquarePlusIcon className="size-3.5 text-muted-foreground" />,
+      icon: <ChatPlusIcon className="size-3.5 text-muted-foreground" />,
       shortcut: "⇧↵",
       visible: true,
       execute: (target) => onAddOrFocusNote(target.itemPos, target.nodeId),
@@ -127,7 +129,7 @@ export function OutlineNodeActionMenu({
       group: "workflow",
       label: t("outline.dispatchNode"),
       keywords: "ade dispatch agent 派单",
-      icon: <PlaneIcon className="size-3.5 text-muted-foreground" />,
+      icon: <SendIcon className="size-3.5 text-muted-foreground" />,
       visible: true,
       execute: (target) => onDispatchToAde(target.itemPos, target.nodeId),
     },
@@ -163,7 +165,7 @@ export function OutlineNodeActionMenu({
       group: "workflow",
       label: t("mirrorNode.copyBlockLinkAction"),
       keywords: "copy link 链接 复制",
-      icon: <LinkMinimalistic2Icon className="size-3.5 text-muted-foreground" />,
+      icon: <Link2Icon className="size-3.5 text-muted-foreground" />,
       visible: Boolean(onCopyBlockLink),
       execute: (target) => onCopyBlockLink?.(target.itemPos, target.nodeId),
     },
@@ -172,7 +174,7 @@ export function OutlineNodeActionMenu({
       group: "danger",
       label: t("outline.deleteNode"),
       keywords: "delete remove 删除",
-      icon: <TrashBinMinimalisticIcon className="size-3.5" />,
+      icon: <TrashIcon className="size-3.5" />,
       tone: "destructive",
       visible: true,
       execute: (target) => onDeleteNode(target.itemPos, target.nodeId, target.sourceBindingId),

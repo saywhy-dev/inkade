@@ -3,6 +3,10 @@ import {
   resolveEffectiveTheme,
   resolveToggledSurfaceTheme,
 } from "@inkade/core";
+import {
+  resolveEffectiveIconPackId,
+  SKIN_DEFAULT_ICON_PACKS,
+} from "@inkade/ui";
 import { useCallback } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import type { StoreApi, UseBoundStore } from "zustand";
@@ -76,6 +80,29 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
         setUiSkinId: s.setUiSkinId,
         setPreviewUiSkinId: s.setPreviewUiSkinId,
       })),
+    );
+  }
+
+  function useIconPackPreference() {
+    return useStore(
+      useShallow((s) => {
+        const effectiveUiSkinId = s.previewUiSkinId ?? s.uiSkinId;
+        const effectiveIconPackPreference = s.previewIconPackPreference ?? s.iconPackPreference;
+        const recommendedIconPackId = SKIN_DEFAULT_ICON_PACKS[effectiveUiSkinId];
+        const effectiveIconPackId = resolveEffectiveIconPackId(
+          effectiveIconPackPreference,
+          effectiveUiSkinId,
+        );
+        return {
+          iconPackPreference: s.iconPackPreference,
+          previewIconPackPreference: s.previewIconPackPreference,
+          effectiveIconPackPreference,
+          recommendedIconPackId,
+          effectiveIconPackId,
+          setIconPackPreference: s.setIconPackPreference,
+          setPreviewIconPackPreference: s.setPreviewIconPackPreference,
+        };
+      }),
     );
   }
 
@@ -160,6 +187,7 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     useSurfaceTheme,
     useShellStyle,
     useUiSkinId,
+    useIconPackPreference,
     useAccentPreset,
     useHoverPeekPreference,
     useTypesetPreset,

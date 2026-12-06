@@ -23,22 +23,24 @@ import {
 import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
 import { useAccentPreset } from "../../features/shell/preferences-store.ts";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { Logout2Icon } from "@solar-icons/react/linear/logout-2";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { PaletteIcon } from "@solar-icons/react/linear/palette";
-import { PanelLeftCloseIcon } from "@solar-icons/react/linear/panel-left-close";
-import { PanelLeftOpenIcon } from "@solar-icons/react/linear/panel-left-open";
-import { PaperclipIcon } from "@solar-icons/react/linear/paperclip";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import {
+  ChevronDownIcon,
+  CloseIcon,
+  DownloadIcon,
+  FilePlusIcon,
+  KeyboardIcon,
+  Link2Icon,
+  LogoutIcon,
+  MoonIcon,
+  PaletteIcon,
+  PanelLeftCloseIcon,
+  PanelLeftOpenIcon,
+  PaperclipIcon,
+  SearchIcon,
+  SettingsIcon,
+  SparklesIcon,
+  SunIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { getAccentLabels } from "../shell/domain-labels.ts";
 import { getWorkspaceShortcutChord } from "../shell/route-meta-resolver.ts";
@@ -122,7 +124,7 @@ export function SidebarWorkspaceMenu({
                 {permissionLabels[whoami.scope.permission]}
               </Badge>
             ) : null}
-            <AltArrowDownIcon className="size-3 shrink-0 text-muted-foreground" />
+            <ChevronDownIcon className="size-3 shrink-0 text-muted-foreground" />
           </MenuTrigger>
 
           <MenuPopup align="start" className="w-64">
@@ -222,7 +224,7 @@ export function SidebarWorkspaceMenu({
             <MenuSeparator />
 
             <MenuItem onClick={() => void onSignOut()} variant="destructive">
-              <Logout2Icon />
+              <LogoutIcon />
               <span>{t("nav.signOut")}</span>
             </MenuItem>
           </MenuPopup>
@@ -275,7 +277,7 @@ export function SidebarWorkspaceMenu({
           type="button"
         >
           <span className="flex min-w-0 items-center gap-2">
-            <MagnifierIcon className="size-3.5 shrink-0" />
+            <SearchIcon className="size-3.5 shrink-0" />
             <span className="truncate">{t("nav.searchOrCommand")}</span>
           </span>
           {!isDrawer ? <Kbd>{getWorkspaceShortcutChord("cmd-k")}</Kbd> : null}
@@ -293,7 +295,7 @@ export function SidebarWorkspaceMenu({
               title={t("nav.newDocument")}
               variant="ghost"
             >
-              <FileAddIcon />
+              <FilePlusIcon />
             </Button>
             <span aria-hidden="true" className="h-4 w-px bg-border/75" />
             <Menu>
@@ -308,7 +310,7 @@ export function SidebarWorkspaceMenu({
                   />
                 }
               >
-                <AltArrowDownIcon className="size-3" />
+                <ChevronDownIcon className="size-3" />
               </MenuTrigger>
               <MenuPopup align="end" sideOffset={4}>
                 <MenuItem
@@ -317,7 +319,7 @@ export function SidebarWorkspaceMenu({
                     onOpenNewDoc({ kind: "article" });
                   }}
                 >
-                  <FileAddIcon />
+                  <FilePlusIcon />
                   <span>{t("nav.newDocument")}</span>
                 </MenuItem>
                 <MenuItem
@@ -345,7 +347,7 @@ export function SidebarWorkspaceMenu({
                     onOpenNewDoc({ starterAction: "clip" });
                   }}
                 >
-                  <LinkMinimalistic2Icon />
+                  <Link2Icon />
                   <span>{t("nav.newClipUrl")}</span>
                 </MenuItem>
                 <MenuItem

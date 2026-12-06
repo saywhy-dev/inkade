@@ -1,6 +1,7 @@
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
+import { IconPackProvider } from "@inkade/ui/icons/packs";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
@@ -8,7 +9,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { navigateWorkspacePath } from "./components/shell/route-meta-resolver.ts";
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
 import { installMobileShellBridge } from "./lib/mobile-shell.ts";
-import { useUiSkinId } from "./features/shell/preferences-store.ts";
+import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
 import { router } from "./router.tsx";
 
 initInkadeI18n();
@@ -24,6 +25,7 @@ const queryClient = new QueryClient({
 
 export function App(): React.ReactElement {
   const { effectiveUiSkinId } = useUiSkinId();
+  const { effectiveIconPackId } = useIconPackPreference();
   const inkadeSkin = useMemo(() => createInkadeSkin({ id: effectiveUiSkinId }), [effectiveUiSkinId]);
 
   const inkadeClient = useSyncExternalStore(
@@ -48,15 +50,17 @@ export function App(): React.ReactElement {
 
   return (
     <InkadeI18nProvider>
-      <InkadeSkinBoundary skin={inkadeSkin}>
-        <QueryClientProvider client={queryClient}>
-          <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
-            <ToastProvider>
-              <RouterProvider router={router} />
-            </ToastProvider>
-          </InkadeSdkProvider>
-        </QueryClientProvider>
-      </InkadeSkinBoundary>
+      <IconPackProvider packId={effectiveIconPackId}>
+        <InkadeSkinBoundary skin={inkadeSkin}>
+          <QueryClientProvider client={queryClient}>
+            <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
+              <ToastProvider>
+                <RouterProvider router={router} />
+              </ToastProvider>
+            </InkadeSdkProvider>
+          </QueryClientProvider>
+        </InkadeSkinBoundary>
+      </IconPackProvider>
     </InkadeI18nProvider>
   );
 }

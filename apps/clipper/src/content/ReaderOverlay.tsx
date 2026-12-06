@@ -1,9 +1,6 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { BookmarkCheckIcon } from "@solar-icons/react/linear/bookmark-check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MinusIcon } from "@solar-icons/react/linear/minus";
+import { BookmarkCheckIcon, CloseIcon, MinusIcon, PlusIcon } from "@inkade/ui/icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CLIPPER_READER_FONT_SIZE,
@@ -153,7 +150,7 @@ export function ReaderOverlay({
             title={t("clipper.readerIncreaseFont")}
             type="button"
           >
-            <AddIcon size={12} />
+            <PlusIcon size={12} />
           </button>
         </div>
 

@@ -19,9 +19,7 @@ import {
   TabsPanel,
   TabsTab,
 } from "@inkade/ui";
-import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
-import { Login2Icon } from "@solar-icons/react/linear/login-2";
-import { UserPlusIcon } from "@solar-icons/react/linear/user-plus";
+import { KeyIcon, LoginIcon, UserPlusIcon } from "@inkade/ui/icons";
 import { useMutation } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo } from "react";
@@ -168,7 +166,7 @@ export function SignInView({
             >
               <TabsList className="w-full">
                 <TabsTab value="signin">
-                  <Login2Icon />
+                  <LoginIcon />
                   {t("auth.tabSignIn")}
                 </TabsTab>
                 {allowSignup && (
@@ -178,7 +176,7 @@ export function SignInView({
                   </TabsTab>
                 )}
                 <TabsTab value="token">
-                  <KeyMinimalisticIcon />
+                  <KeyIcon />
                   {t("auth.tabToken")}
                 </TabsTab>
               </TabsList>

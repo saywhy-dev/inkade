@@ -7,11 +7,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { CalendarMarkIcon } from "@solar-icons/react/linear/calendar-mark";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
-import { ListIcon } from "@solar-icons/react/linear/list";
+import { CalendarMarkIcon, CloseIcon, Columns3Icon, ListIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { ViewHeaderBar } from "../shell/ViewHeaderBar.tsx";
@@ -125,7 +121,7 @@ export function TasksHeaderBar({
                 title={t("tasks.quickSyntaxHint")}
                 variant={quickAddExpanded ? "secondary" : "outline"}
               >
-                {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <AddIcon className="size-3.5" />}
+                {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}
                 <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
               </Button>
             )}

@@ -8,11 +8,13 @@ import type {
 import { DiffViewer, InlineTrackChangesViewer } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  AlertTriangleIcon,
+  CheckIcon,
+  GitDiffIcon,
+  RotateCcwIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { TrackChangesSkeleton } from "../shell/ViewSkeletons.tsx";
 
@@ -76,7 +78,7 @@ function DocumentConflictBanner({
     <div className="overflow-hidden rounded-lg border border-warning/45 bg-card">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-warning/25 bg-warning/10 px-4 py-3">
         <div className="flex items-center gap-2 text-xs text-warning-text">
-          <DangerTriangleIcon className="size-4 shrink-0" />
+          <AlertTriangleIcon className="size-4 shrink-0" />
           <div>
             <p className="font-semibold">{t("editor.conflictTitle")}</p>
             <p>{t("editor.conflictDesc", { serverVersion: conflict.serverDoc.version })}</p>
@@ -199,7 +201,7 @@ function DocumentQuietUpdateBanner({
               type="button"
               variant="outline"
             >
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               {t("reader.quietUndoBatch")}
             </Button>
           )}
@@ -215,7 +217,7 @@ function DocumentQuietUpdateBanner({
       {undoConflict && undoConflict.batchId === latestRevision?.batchId && undoConflict.conflicts.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-warning-text">
           <span className="inline-flex items-center gap-1.5">
-            <DangerTriangleIcon className="size-3.5 shrink-0" />
+            <AlertTriangleIcon className="size-3.5 shrink-0" />
             <span>{t("inbox.undoBatchConflictDesc")}</span>
           </span>
           <div className="flex items-center gap-1.5">

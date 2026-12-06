@@ -1,8 +1,7 @@
 import type { ShareLink, ShareLinkId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, CopyButton } from "@inkade/ui";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { ExternalLinkIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTimestamp } from "../../shell/dates.ts";
 
@@ -64,7 +63,7 @@ export function ShareLinkRow({
           size="icon-xs"
           variant="ghost"
         >
-          <SquareTopDownIcon />
+          <ExternalLinkIcon />
         </Button>
         {onRevoke && (
           <Button
@@ -77,7 +76,7 @@ export function ShareLinkRow({
             type="button"
             variant="ghost"
           >
-            <TrashBinMinimalisticIcon className={revokeIconClassName} />
+            <TrashIcon className={revokeIconClassName} />
           </Button>
         )}
       </div>

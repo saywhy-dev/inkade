@@ -2,9 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, EditorPopoverSurface, Input } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { HighlighterIcon } from "@solar-icons/react/linear/highlighter";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { CheckIcon, HighlighterIcon, Link2Icon } from "@inkade/ui/icons";
 import type { Editor } from "@tiptap/react";
 import type React from "react";
 import { INLINE_MARK_ACTIONS } from "../core/editor-actions.ts";
@@ -125,7 +123,7 @@ export function ComposerSelectionToolbar({
           type="button"
           variant={editorState.link || linkEditOpen ? "secondary" : "ghost"}
         >
-          <LinkMinimalistic2Icon className="size-3.5" />
+          <Link2Icon className="size-3.5" />
         </Button>
       </SelectionActionBar>
     </div>

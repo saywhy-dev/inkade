@@ -198,5 +198,36 @@ describe("apps/web unified Zustand preferences store", () => {
     expect(dataset["shell"]).toBe("flush");
     expect(dataset["typeset"]).toBe("relaxed");
     expect(dataset["motion"]).toBe("reduced-pulse");
+    expect(state.iconPackPreference).toBe("auto");
+  });
+
+  test("persists iconPackPreference and falls back to auto on invalid stored values", async () => {
+    const { store } = installMemoryDom(false);
+
+    expect(usePreferencesStore.getState().iconPackPreference).toBe("auto");
+    usePreferencesStore.getState().setPreviewIconPackPreference("pixel");
+    expect(usePreferencesStore.getState().previewIconPackPreference).toBe("pixel");
+
+    usePreferencesStore.getState().setIconPackPreference("lucide");
+    expect(usePreferencesStore.getState().iconPackPreference).toBe("lucide");
+    expect(usePreferencesStore.getState().previewIconPackPreference).toBeNull();
+
+    const persisted = JSON.parse(store.get(USER_PREFERENCES_STORAGE_KEY) ?? "{}") as {
+      state?: { iconPackPreference?: string };
+    };
+    expect(persisted.state?.iconPackPreference).toBe("lucide");
+
+    store.set(
+      USER_PREFERENCES_STORAGE_KEY,
+      JSON.stringify({
+        version: 1,
+        state: {
+          iconPackPreference: "not-a-valid-pack",
+        },
+      }),
+    );
+    resetPreferencesStoreForTests();
+    await usePreferencesStore.persist.rehydrate();
+    expect(usePreferencesStore.getState().iconPackPreference).toBe("auto");
   });
 });

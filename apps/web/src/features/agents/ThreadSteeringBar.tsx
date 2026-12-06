@@ -3,7 +3,7 @@
 import type { AdeThreadBinding, AgentSteeringMode, ThreadBindingId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, ThinkingIndicator } from "@inkade/ui";
-import { Plane2Icon } from "@solar-icons/react/linear/plane-2";
+import { SendAltIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface ThreadSteeringBarProps {
@@ -87,7 +87,7 @@ export function ThreadSteeringBar({
       size="icon-sm"
       type="button"
     >
-      <Plane2Icon className="size-3.5" />
+      <SendAltIcon className="size-3.5" />
     </Button>
   );
 

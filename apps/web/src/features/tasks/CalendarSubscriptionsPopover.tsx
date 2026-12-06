@@ -17,10 +17,7 @@ import {
   PopoverTrigger,
   Switch,
 } from "@inkade/ui";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { LockIcon } from "@solar-icons/react/linear/lock";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { GlobeIcon, LockIcon, RefreshIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../shell/notifier.ts";
@@ -69,7 +66,7 @@ function CalendarSubscriptionRow({
           </Button>
           {!readonly && (
             <Button aria-label={t("tasks.agendaCalendarRemovedToast")} disabled={deletePending} onClick={() => onDelete(id)} size="icon-xs" variant="ghost">
-              <TrashBinMinimalisticIcon className="size-3 text-muted-foreground hover:text-destructive" />
+              <TrashIcon className="size-3 text-muted-foreground hover:text-destructive" />
             </Button>
           )}
         </div>

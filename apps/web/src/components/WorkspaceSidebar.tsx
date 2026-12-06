@@ -18,12 +18,14 @@ import {
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import { Button, cn, ScrollArea } from "@inkade/ui";
-import { KeyboardIcon } from "@solar-icons/react/linear/keyboard";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { SettingsIcon } from "@solar-icons/react/linear/settings";
-import { SmartphoneIcon } from "@solar-icons/react/linear/smartphone";
-import { SunIcon } from "@solar-icons/react/linear/sun";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import {
+  KeyboardIcon,
+  MoonIcon,
+  SettingsIcon,
+  SmartphoneIcon,
+  SunIcon,
+  TrashIcon,
+} from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type React from "react";
@@ -222,7 +224,7 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
             <Button aria-label={t("mobile.shell.openShellControls")} onClick={() => { onCloseDrawers(); postToNativeShell({ kind: "open_shell_settings" }); }} size="icon-xs" title={t("mobile.shell.openShellControls")} variant="ghost"><SmartphoneIcon /></Button>
           ) : null}
           <Button aria-label={t("nav.toggleTheme")} onClick={onToggleTheme} size="icon-xs" title={t("nav.toggleTheme")} variant="ghost">{effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}</Button>
-          <Button aria-label={t("nav.trash")} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashBinMinimalisticIcon /></Button>
+          <Button aria-label={t("nav.trash")} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashIcon /></Button>
           {!isDrawer ? (
             <>
               <SidebarCustomizePopover onUpdatePreferences={updatePreferences} sidebarPrefs={sidebarPrefs} />

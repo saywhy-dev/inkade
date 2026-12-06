@@ -13,12 +13,14 @@ import {
   SegmentedControlItem,
 } from "@inkade/ui";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
-import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  DownloadIcon,
+  MaximizeIcon,
+  SearchIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useCopyFeedback } from "../../core/editor-formatters.ts";
@@ -119,7 +121,7 @@ export function CodeBlockNodeView({
                   }
                 >
                   <span>{displayLangLabel}</span>
-                  <AltArrowDownIcon className="size-3 opacity-70" />
+                  <ChevronDownIcon className="size-3 opacity-70" />
                 </PopoverTrigger>
                 <PopoverPopup align="start" className="w-52" viewportClassName="gap-1.5 p-2">
                   <Input
@@ -127,7 +129,7 @@ export function CodeBlockNodeView({
                     onChange={(e) => setLangQuery(e.target.value)}
                     placeholder={t("editor.codeLanguagePlaceholder")}
                     size="xs"
-                    startAddon={<MagnifierIcon className="size-3" />}
+                    startAddon={<SearchIcon className="size-3" />}
                     value={langQuery}
                   />
                   <div className="max-h-48 overflow-y-auto [scrollbar-gutter:stable]">

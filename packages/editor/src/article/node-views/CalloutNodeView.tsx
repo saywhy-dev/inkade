@@ -2,13 +2,15 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { DangerCircleIcon } from "@solar-icons/react/linear/danger-circle";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
-import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
-import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
-import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
+import {
+  AlertCircleIcon,
+  AlertTriangleIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  InfoCircleIcon,
+  LightbulbIcon,
+  ShieldWarningIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { cn, GlideHighlight, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
@@ -23,8 +25,8 @@ import {
 const CALLOUT_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
   info: <InfoCircleIcon className="size-3.5 text-info-text" />,
   lightbulb: <LightbulbIcon className="size-3.5 text-success-text" />,
-  "danger-circle": <DangerCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
-  "danger-triangle": <DangerTriangleIcon className="size-3.5 text-warning-text" />,
+  "danger-circle": <AlertCircleIcon className="size-3.5 text-violet-600 dark:text-violet-400" />,
+  "danger-triangle": <AlertTriangleIcon className="size-3.5 text-warning-text" />,
   "shield-warning": <ShieldWarningIcon className="size-3.5 text-destructive-text" />,
 };
 
@@ -64,7 +66,7 @@ export function CalloutNodeView({
             >
               {CALLOUT_ICONS[spec.iconId]}
               <span>{headingText}</span>
-              <AltArrowDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75" />
+              <ChevronDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75" />
             </PopoverTrigger>
             <PopoverPopup align="start" className="w-44" viewportClassName="p-1">
               <GlideHighlight

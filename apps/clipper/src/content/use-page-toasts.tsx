@@ -1,4 +1,4 @@
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { CloseIcon } from "@inkade/ui/icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToastInput } from "./page-actions.ts";
 

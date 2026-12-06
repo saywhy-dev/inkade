@@ -12,7 +12,7 @@ import {
   CommandSeparator,
   Skeleton,
 } from "@inkade/ui";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { CommandEntryRow } from "./CommandEntryRow.tsx";
@@ -244,7 +244,7 @@ export function CommandPalette({
             {groups.length === 0 && !loading && (
               <CommandEmpty>
                 <div className="flex flex-col items-center gap-1.5 py-6 text-center">
-                  <MagnifierIcon className="size-5 text-muted-foreground/70" />
+                  <SearchIcon className="size-5 text-muted-foreground/70" />
                   <p className="text-sm font-medium text-foreground">{t("command.noResultsTitle")}</p>
                   <p className="text-xs text-muted-foreground">{t("command.noResultsDesc")}</p>
                 </div>

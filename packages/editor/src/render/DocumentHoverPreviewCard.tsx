@@ -15,8 +15,7 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { FileAddIcon } from "@solar-icons/react/linear/file-add";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ExternalLinkIcon, FilePlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatDocumentKindLabel } from "../core/document-kind-labels.ts";
 import { InkadeInlineMarkdown } from "./InkadeInlineMarkdown.tsx";
@@ -76,7 +75,7 @@ export function DocumentHoverPreviewCard({
               type="button"
               variant="outline"
             >
-              <FileAddIcon className="size-3.5" />
+              <FilePlusIcon className="size-3.5" />
               {t("reader.createMissingDoc")}
             </Button>
           </div>
@@ -162,7 +161,7 @@ export function DocumentHoverPreviewCard({
             type="button"
             variant="outline"
           >
-            <SquareTopDownIcon className="size-3.5" />
+            <ExternalLinkIcon className="size-3.5" />
             {t("reader.openDocumentAction")}
           </Button>
         </div>

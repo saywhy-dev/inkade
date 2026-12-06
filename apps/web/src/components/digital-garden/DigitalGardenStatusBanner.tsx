@@ -2,10 +2,7 @@ import { type PublicSite } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { Badge, Button } from "@inkade/ui";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { RssIcon } from "@solar-icons/react/linear/rss";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { DownloadIcon, ExternalLinkIcon, Link2Icon, RssIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
@@ -74,7 +71,7 @@ export function DigitalGardenStatusBanner({
           type="button"
           variant="outline"
         >
-          <LinkMinimalistic2Icon />
+          <Link2Icon />
           <span>{t("garden.copyUrlButton")}</span>
         </Button>
         {site.enableRss ? (
@@ -104,7 +101,7 @@ export function DigitalGardenStatusBanner({
           type="button"
           variant="ghost"
         >
-          <SquareTopDownIcon />
+          <ExternalLinkIcon />
           <span>{t("garden.openPublicButton")}</span>
         </Button>
       </div>

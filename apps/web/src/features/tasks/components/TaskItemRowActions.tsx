@@ -1,9 +1,7 @@
 import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn } from "@inkade/ui";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
-import { PanelRightOpenIcon } from "@solar-icons/react/linear/panel-right-open";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { ArrowRightIcon, PanelRightOpenIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { TaskSchedulePatch } from "../schedule-presets.ts";
 import { TaskSchedulePopover } from "../TaskSchedulePopover.tsx";
@@ -102,7 +100,7 @@ export function TaskItemRowActions({
       )}
       {!readonly && onDispatchAde && !compact && (
         <Button aria-label={t("tasks.dispatchAde")} className="hidden sm:inline-flex" onClick={() => onDispatchAde(item)} size="xs" title={t("tasks.dispatchAde")} variant="ghost">
-          <PlaneIcon className="size-3.5" />
+          <SendIcon className="size-3.5" />
           <span className="hidden md:inline">{t("tasks.dispatchAde")}</span>
         </Button>
       )}

@@ -1,7 +1,7 @@
 import type { ProjectScopeRule, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, SettingsEmptyCard, SettingsGroup } from "@inkade/ui";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
+import { PencilIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { SettingsGroupSkeleton } from "../SettingsSkeletons.tsx";
 import { SpaceBadgesPair } from "./SpaceBadgesPair.tsx";
@@ -56,7 +56,7 @@ export function ScopeRuleRowList({
           </div>
 
           <Button onClick={() => onEdit(rule)} size="xs" variant="outline">
-            <Pen2Icon />
+            <PencilIcon />
             {t("common.edit")}
           </Button>
         </div>

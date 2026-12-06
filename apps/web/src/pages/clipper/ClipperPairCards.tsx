@@ -17,9 +17,7 @@ import {
   Separator,
   Switch,
 } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { KeyMinimalisticIcon } from "@solar-icons/react/linear/key-minimalistic";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { CheckCircleIcon, KeyIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { UseFormReturn } from "react-hook-form";
 import { ScopeTreePicker } from "../../features/agents/ScopeTreePicker.tsx";
@@ -229,7 +227,7 @@ export function ClipperPairForm({
         <CardFooter className="mt-2 justify-end gap-2">
           <Button onClick={onCancel} size="sm" type="button" variant="outline">{t("common.cancel")}</Button>
           <Button loading={loading} size="sm" type="submit">
-            <KeyMinimalisticIcon className="size-3.5" />
+            <KeyIcon className="size-3.5" />
             <span>{submitButtonLabel}</span>
           </Button>
         </CardFooter>

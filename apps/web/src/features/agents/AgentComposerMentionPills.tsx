@@ -11,8 +11,7 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AtSignIcon } from "@inkade/ui/icons";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { AtSignIcon, CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface ComposerDocumentOption {

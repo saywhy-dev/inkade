@@ -2,13 +2,15 @@
 
 import type { RevisionDiffHunk, RevisionDiffResult } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatSquarePlusIcon } from "@solar-icons/react/linear/chat-square-plus";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { GitDiffIcon } from "@solar-icons/react/linear/git-diff";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  ChatPlusIcon,
+  CheckIcon,
+  CloseIcon,
+  GitDiffIcon,
+  RotateCcwIcon,
+  SendIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useState } from "react";
 import {
@@ -134,7 +136,7 @@ export function DiffViewer({
               size="xs"
               variant="outline"
             >
-              <RotateAnticlockwiseIcon />
+              <RotateCcwIcon />
               {t("diff.restoreVersion")}
             </Button>
           )}
@@ -213,7 +215,7 @@ export function DiffViewer({
                           size="xs"
                           variant="ghost"
                         >
-                          <ChatSquarePlusIcon />
+                          <ChatPlusIcon />
                           {t("diff.commentRework")}
                         </Button>
                       )}
@@ -244,7 +246,7 @@ export function DiffViewer({
                         value={reworkText}
                       />
                       <Button size="sm" type="submit">
-                        <PlaneIcon />
+                        <SendIcon />
                         {t("diff.sendRework")}
                       </Button>
                     </form>

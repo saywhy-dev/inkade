@@ -2,7 +2,7 @@ import type { RenderedClipPlan } from "@inkade/clipper-core/templates";
 import type { ClipperTemplate } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, GridDisclosure, Input } from "@inkade/ui/primitives";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
+import { GlobeIcon } from "@inkade/ui/icons";
 
 export interface TemplateDryRunPreview {
   readonly matched: { readonly template: ClipperTemplate | null; readonly autoMatched: boolean } | null;

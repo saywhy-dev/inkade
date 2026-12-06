@@ -18,7 +18,7 @@ import {
   SpaceIcon,
   TagList,
 } from "@inkade/ui";
-import { PinIcon } from "@solar-icons/react/linear/pin";
+import { PinIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";

@@ -17,9 +17,7 @@ import {
   SelectValue,
   Separator,
 } from "@inkade/ui/primitives";
-import { DisketteIcon } from "@solar-icons/react/linear/diskette";
-import { FlaskIcon } from "@solar-icons/react/linear/flask";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
+import { FlaskIcon, SaveIcon, TrashIcon } from "@inkade/ui/icons";
 import { useWatch, type UseFormReturn } from "react-hook-form";
 import { TemplateBodyFields } from "./TemplateBodyFields.tsx";
 import { TemplateTriggersField } from "./TemplateTriggersField.tsx";
@@ -205,7 +203,7 @@ export function TemplateEditorForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Button size="sm" type="submit">
-              <DisketteIcon className="size-3.5" />
+              <SaveIcon className="size-3.5" />
               <span>{t("clipper.templateSaveBtn")}</span>
             </Button>
             <Button
@@ -225,7 +223,7 @@ export function TemplateEditorForm({
             </Button>
           </div>
           <HoldConfirmButton disabled={!canDelete} onConfirm={onDeleteSelected} size="sm">
-            <TrashBinMinimalisticIcon className="size-3.5" />
+            <TrashIcon className="size-3.5" />
             <span>{t("clipper.templateDeleteBtn")}</span>
           </HoldConfirmButton>
         </div>

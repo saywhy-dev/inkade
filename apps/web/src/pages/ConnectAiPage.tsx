@@ -11,9 +11,7 @@ import {
   MonoPreviewBlock,
   cn,
 } from "@inkade/ui";
-import { CodeSquareIcon } from "@solar-icons/react/linear/code-square";
-import { PlugCircleIcon } from "@solar-icons/react/bold-duotone/plug-circle";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { CodeSquareIcon, PlugIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { useActiveWorkspaceDocuments } from "../components/shell/workspace-documents.ts";
@@ -72,7 +70,7 @@ export function ConnectAiPage(): React.ReactElement {
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
       <header className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <PlugCircleIcon className="size-4.5 text-primary" />
+          <PlugIcon className="size-4.5 text-primary" duotone />
           <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground sm:text-xl">
             {t("connect.pageTitle")}
           </h1>

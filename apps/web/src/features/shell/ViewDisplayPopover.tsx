@@ -11,7 +11,7 @@ import {
   Switch,
   cn,
 } from "@inkade/ui";
-import { SliderHorizontalIcon } from "@solar-icons/react/linear/slider-horizontal";
+import { SlidersHorizontalIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 const READER_MEASURE_OPTIONS = [
@@ -128,7 +128,7 @@ export function ViewDisplayPopover({
           />
         }
       >
-        <SliderHorizontalIcon />
+        <SlidersHorizontalIcon />
         {!compact ? <span>{t("display.triggerLabel")}</span> : null}
       </PopoverTrigger>
       <PopoverPopup align="end" className="w-68" viewportClassName="p-3">

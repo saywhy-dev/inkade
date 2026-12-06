@@ -1,9 +1,7 @@
 import type { DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, GlideHighlight, GridDisclosure } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { PinIcon } from "@solar-icons/react/linear/pin";
+import { ChevronRightIcon, PinIcon, PlusIcon } from "@inkade/ui/icons";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
@@ -56,7 +54,7 @@ export function SidebarSpacesAndPinnedSection({
             type="button"
           >
             <span className="flex items-center gap-1">
-              <AltArrowRightIcon
+              <ChevronRightIcon
                 className={cn(
                   "size-3 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
                   pinnedExpanded && "rotate-90",
@@ -105,7 +103,7 @@ export function SidebarSpacesAndPinnedSection({
             onClick={onToggleSpaces}
             type="button"
           >
-            <AltArrowRightIcon
+            <ChevronRightIcon
               className={cn(
                 "size-3 shrink-0 transition-transform duration-[var(--duration-fast)] ease-[var(--ease-out-strong)]",
                 spacesExpanded && "rotate-90",
@@ -119,7 +117,7 @@ export function SidebarSpacesAndPinnedSection({
             onClick={() => onOpenSpaceDialog({})}
             type="button"
           >
-            <AddIcon className="size-3.5" />
+            <PlusIcon className="size-3.5" />
           </button>
         </div>
         <GridDisclosure open={spacesExpanded}>

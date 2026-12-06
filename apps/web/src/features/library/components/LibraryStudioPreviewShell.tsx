@@ -1,8 +1,7 @@
 import type { DocumentId, DocumentRecord, DocumentSummary, LibraryViewMode, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button } from "@inkade/ui";
-import { ArrowLeftIcon } from "@solar-icons/react/linear/arrow-left";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
+import { ArrowLeftIcon, ExternalLinkIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspaceLayout } from "../../../components/shell/WorkspaceLayout.tsx";
 import { DocumentDetailView } from "../../docs/DocumentDetailView.tsx";
@@ -44,7 +43,7 @@ export function LibraryStudioPreviewShell({
             viewMode={viewMode}
           />
           <Button onClick={() => onOpenFullPage(studioDocId)} size="xs" variant="outline">
-            <SquareTopDownIcon />
+            <ExternalLinkIcon />
             {t("library.openFullPage")}
           </Button>
         </div>

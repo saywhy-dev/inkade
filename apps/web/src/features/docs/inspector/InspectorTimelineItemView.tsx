@@ -4,9 +4,7 @@ import { DiffViewer } from "@inkade/editor/core";
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import type { useInkadeRevisionDiff } from "@inkade/sdk/react";
 import { Badge, cn, TimelineContent, TimelineIndicator, TimelineItem, TimelineSeparator } from "@inkade/ui";
-import { BotIcon } from "@solar-icons/react/linear/bot";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { BotIcon, ClockIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getAdeStatusLabel } from "../../agents/ade-status-labels.ts";
 import { TrackChangesSkeleton } from "../../shell/ViewSkeletons.tsx";
@@ -49,7 +47,7 @@ export function InspectorTimelineItemView({
     return (
       <TimelineItem state={isCurrent ? "success" : "neutral"}>
         <TimelineIndicator className="flex items-center justify-center border border-border/80 bg-card shadow-2xs">
-          <ClockCircleIcon className="size-2.5" />
+          <ClockIcon className="size-2.5" />
         </TimelineIndicator>
         <TimelineSeparator />
         <TimelineContent className="min-w-0 flex-1">

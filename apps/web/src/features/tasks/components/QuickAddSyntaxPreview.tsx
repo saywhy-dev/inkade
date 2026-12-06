@@ -6,14 +6,16 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { FlagIcon } from "@solar-icons/react/linear/flag";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  CalendarIcon,
+  CircleDashedIcon,
+  ClockIcon,
+  CloseIcon,
+  DocumentTextIcon,
+  FlagIcon,
+  RepeatIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
 import {
@@ -101,13 +103,13 @@ export function QuickAddSyntaxPreview({
           )}
           {parsedQuickSyntax.durationMin !== undefined && (
             <Badge className="font-mono tabular-nums" size="sm" variant="outline">
-              <ClockCircleIcon className="size-3" />
+              <ClockIcon className="size-3" />
               <span>{formatTaskDurationLabel(parsedQuickSyntax.durationMin, t)}</span>
             </Badge>
           )}
           {parsedQuickSyntax.scheduledStartMin !== undefined && (
             <Badge className="font-mono tabular-nums" size="sm" variant="secondary">
-              <ClockCircleIcon className="size-3 text-primary" />
+              <ClockIcon className="size-3 text-primary" />
               <span>{formatScheduledStartMin(parsedQuickSyntax.scheduledStartMin)}</span>
             </Badge>
           )}

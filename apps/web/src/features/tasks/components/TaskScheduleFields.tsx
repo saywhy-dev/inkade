@@ -8,8 +8,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, DatePicker, TimePicker } from "@inkade/ui";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
+import { CalendarIcon, ClockIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
 import { getTaskSlotLabelKey } from "../../shared/task-presenters.ts";
@@ -141,7 +140,7 @@ export function TaskDurationButtonsGrid({
     <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2">
       <div className="flex items-center justify-between text-[11px] font-medium text-muted-foreground">
         <span className="inline-flex items-center gap-1">
-          <ClockCircleIcon className="size-3" />
+          <ClockIcon className="size-3" />
           <span>{t("tasks.durationLabel")}</span>
         </span>
         {durationMin !== null && onClear ? (

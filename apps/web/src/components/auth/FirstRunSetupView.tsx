@@ -16,7 +16,7 @@ import {
   FormMessage,
   Input,
 } from "@inkade/ui";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { SparklesIcon } from "@inkade/ui/icons";
 import { useMutation } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo } from "react";

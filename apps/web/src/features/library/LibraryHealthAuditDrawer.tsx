@@ -19,11 +19,13 @@ import {
   ScrollArea,
   Spinner,
 } from "@inkade/ui";
-import { ArchiveIcon } from "@solar-icons/react/linear/archive";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { RefreshIcon } from "@solar-icons/react/linear/refresh";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import {
+  ArchiveIcon,
+  CheckCircleIcon,
+  RefreshIcon,
+  ShieldCheckIcon,
+  SparklesIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import {
   HEALTH_ACTION_LABEL_KEYS,

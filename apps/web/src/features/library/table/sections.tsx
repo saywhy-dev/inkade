@@ -20,10 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { Columns3Icon } from "@solar-icons/react/linear/columns-3";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
+import { ChevronDownIcon, ChevronRightIcon, Columns3Icon, DownloadIcon } from "@inkade/ui/icons";
 import {
   flexRender,
   type Column,
@@ -185,9 +182,9 @@ export function LibraryGroupedTableRow({
       <TableCell colSpan={visibleColumnsCount}>
         <div className="flex flex-wrap items-center gap-2 text-xs font-semibold text-foreground">
           {row.getIsExpanded() ? (
-            <AltArrowDownIcon className="size-3.5 text-muted-foreground" />
+            <ChevronDownIcon className="size-3.5 text-muted-foreground" />
           ) : (
-            <AltArrowRightIcon className="size-3.5 text-muted-foreground" />
+            <ChevronRightIcon className="size-3.5 text-muted-foreground" />
           )}
           {groupOpt ? (
             <PropertyOptionPill color={groupOpt.color} label={groupOpt.label} />

@@ -3,14 +3,16 @@ import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { DEFAULT_QUICK_CAPTURE_SHORTCUT, toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
 import { setInkadeLocale, useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, cn, Input, Select, SelectItem, SelectPopup, SelectTrigger, SelectValue, SpaceIcon } from "@inkade/ui";
-import { CalendarPlusIcon } from "@solar-icons/react/linear/calendar-plus";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { Microphone3Icon } from "@solar-icons/react/linear/microphone-3";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import { TranslateIcon } from "@solar-icons/react/linear/translate";
-import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
+import {
+  CalendarPlusIcon,
+  CloseIcon,
+  GlobeIcon,
+  MicrophoneAltIcon,
+  SendIcon,
+  SparklesIcon,
+  TranslateIcon,
+  TuningIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { QuickCaptureConnectionPanel } from "./QuickCaptureConnectionPanel.tsx";
@@ -161,7 +163,7 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
           </div>
           <div className="flex items-center gap-1.5">
             <Button aria-label={t("desktop.languageToggle")} onClick={() => { const next = locale === "zh-CN" ? "en-US" : "zh-CN"; setInkadeLocale(next); setLocale(next); }} size="icon-sm" title={t("desktop.languageToggle")} type="button" variant="outline"><TranslateIcon className="size-3.5" /></Button>
-            <Button aria-label={t("desktop.configureConnection")} onClick={() => setConnState((prev) => ({ ...prev, showSettings: !prev.showSettings }))} size="icon-sm" title={t("desktop.configureConnection")} type="button" variant="outline"><Tuning2Icon className="size-3.5" /></Button>
+            <Button aria-label={t("desktop.configureConnection")} onClick={() => setConnState((prev) => ({ ...prev, showSettings: !prev.showSettings }))} size="icon-sm" title={t("desktop.configureConnection")} type="button" variant="outline"><TuningIcon className="size-3.5" /></Button>
             <Button aria-label={t("desktop.closeWindow")} onClick={() => void toggleQuickCaptureWindow(false)} size="icon-sm" title={t("desktop.closeWindow")} type="button" variant="outline"><CloseIcon className="size-3.5" /></Button>
           </div>
         </header>
@@ -223,7 +225,7 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Button aria-expanded={composer.voiceOpen} data-testid="quick-capture-page-voice-toggle" onClick={() => setComposer((prev) => ({ ...prev, voiceOpen: !prev.voiceOpen }))} size="xs" type="button" variant={composer.voiceOpen ? "secondary" : "ghost"}>
-                <Microphone3Icon className="size-3.5" />
+                <MicrophoneAltIcon className="size-3.5" />
                 <span>{t("voice.quickCaptureVoiceBtn")}</span>
               </Button>
               {pendingOfflineCount > 0 ? (
@@ -233,7 +235,7 @@ export function QuickCapturePage({ chromeless = false }: QuickCapturePageProps):
               )}
             </div>
             <Button disabled={composer.submitting || !composer.content.trim()} size="sm" type="submit" variant="default">
-              <PlaneIcon className="size-3.5" />
+              <SendIcon className="size-3.5" />
               <span>{composer.submitting ? t("desktop.submittingCapture") : t("desktop.submitCapture")}</span>
             </Button>
           </div>

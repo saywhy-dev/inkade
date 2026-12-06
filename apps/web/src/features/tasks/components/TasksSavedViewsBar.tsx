@@ -1,8 +1,7 @@
 import type { SavedView, SavedViewId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, Input, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
-import { BookmarkIcon } from "@solar-icons/react/linear/bookmark";
-import { CloseIcon } from "@solar-icons/react/linear/close";
+import { BookmarkIcon, CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 

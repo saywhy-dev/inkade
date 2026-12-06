@@ -9,7 +9,7 @@ import {
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Checkbox, cn } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
+import { CheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { resolveTaskDisplayTitle } from "../shared/task-presenters.ts";

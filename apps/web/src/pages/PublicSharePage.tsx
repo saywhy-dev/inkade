@@ -19,10 +19,7 @@ import {
   PopoverTrigger,
   Skeleton,
 } from "@inkade/ui";
-import { DocumentTextIcon } from "@solar-icons/react/linear/document-text";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { SunIcon } from "@solar-icons/react/linear/sun";
-import { UnlinkIcon } from "@solar-icons/react/linear/unlink";
+import { DocumentTextIcon, MoonIcon, SunIcon, UnlinkIcon } from "@inkade/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";

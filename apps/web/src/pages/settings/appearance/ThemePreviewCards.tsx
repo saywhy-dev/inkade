@@ -8,9 +8,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, SettingRow } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { MoonIcon } from "@solar-icons/react/linear/moon";
-import { SunIcon } from "@solar-icons/react/linear/sun";
+import { CheckIcon, MoonIcon, SunIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   useAccentPreset,

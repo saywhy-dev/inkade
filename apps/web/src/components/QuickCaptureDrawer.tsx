@@ -20,8 +20,7 @@ import {
   INKADE_MEDIA_QUERIES,
   Kbd,
 } from "@inkade/ui";
-import { BoltIcon } from "@solar-icons/react/linear/bolt";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
+import { BoltIcon, SendIcon } from "@inkade/ui/icons";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
@@ -79,7 +78,7 @@ export function QuickCaptureDrawer({
         {t("common.cancel")}
       </Button>
       <Button disabled={ingest.uploadingImage} loading={ingest.submitPending} type="submit">
-        <PlaneIcon />
+        <SendIcon />
         <span>{submitLabel}</span>
         <Kbd className="hidden sm:inline-flex">⌘⏎</Kbd>
       </Button>

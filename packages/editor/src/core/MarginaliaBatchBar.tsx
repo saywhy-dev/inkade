@@ -3,11 +3,7 @@
 import type { BatchSendHighlightsMode } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Menu, MenuItem, MenuPopup, MenuTrigger } from "@inkade/ui";
-import { CheckIcon } from "@solar-icons/react/linear/check";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { CopyIcon } from "@solar-icons/react/linear/copy";
-import { PlaneIcon } from "@solar-icons/react/linear/plane";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { CheckIcon, CloseIcon, CopyIcon, SendIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export interface MarginaliaBatchBarProps {
@@ -89,7 +85,7 @@ export function MarginaliaBatchBar({
                 data-testid="marginalia-batch-agent-dispatch"
                 onClick={() => onBatchSend("agent_dispatch")}
               >
-                <PlaneIcon className="size-3.5" />
+                <SendIcon className="size-3.5" />
                 <span>{t("reader.batchDispatchToAgent")}</span>
               </MenuItem>
             </MenuPopup>

@@ -14,13 +14,15 @@ import {
   type ViewQueryResponse,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AltArrowLeftIcon } from "@solar-icons/react/linear/alt-arrow-left";
-import { AltArrowRightIcon } from "@solar-icons/react/linear/alt-arrow-right";
-import { CloseIcon } from "@solar-icons/react/linear/close";
-import { MaximizeIcon } from "@solar-icons/react/linear/maximize";
-import { MinimizeIcon } from "@solar-icons/react/linear/minimize";
-import { NotebookIcon } from "@solar-icons/react/linear/notebook";
-import { PresentationGraphIcon } from "@solar-icons/react/linear/presentation-graph";
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CloseIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  NotebookIcon,
+  PresentationIcon,
+} from "@inkade/ui/icons";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_TYPOGRAPHY_PREFS } from "@inkade/editor/core";
 import { MemoizedMarkdownProse, type ReaderWorkspaceDoc } from "@inkade/editor/reader";
@@ -314,7 +316,7 @@ export function PresentationStage({
       {/* Top HUD */}
       <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border bg-card/85 px-4 py-2.5 backdrop-blur-sm sm:px-6">
         <div className="flex min-w-0 items-center gap-2.5">
-          <PresentationGraphIcon className="size-4 shrink-0 text-primary" />
+          <PresentationIcon className="size-4 shrink-0 text-primary" />
           {renderHeadingTitle ? (
             renderHeadingTitle(headingLabel)
           ) : (
@@ -520,7 +522,7 @@ export function PresentationStage({
               type="button"
               variant="outline"
             >
-              <AltArrowLeftIcon className="size-3.5" />
+              <ChevronLeftIcon className="size-3.5" />
               <span className="hidden sm:inline">{t("presentation.prevSlide")}</span>
             </Button>
 
@@ -574,7 +576,7 @@ export function PresentationStage({
               variant="outline"
             >
               <span className="hidden sm:inline">{t("presentation.nextSlide")}</span>
-              <AltArrowRightIcon className="size-3.5" />
+              <ChevronRightIcon className="size-3.5" />
             </Button>
           </div>
 

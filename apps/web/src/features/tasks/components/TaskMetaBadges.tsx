@@ -9,13 +9,15 @@ import {
 import { AdeThreadChip } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, cn, SpaceIcon, TagList } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { CircleDashedIcon } from "@solar-icons/react/linear/circle-dashed";
-import { ClockCircleIcon } from "@solar-icons/react/linear/clock-circle";
-import { FileTextIcon } from "@solar-icons/react/linear/file-text";
-import { ListCheckMinimalisticIcon } from "@solar-icons/react/linear/list-check-minimalistic";
-import { RepeatIcon } from "@solar-icons/react/linear/repeat";
+import {
+  CalendarIcon,
+  ChevronDownIcon,
+  CircleDashedIcon,
+  ClockIcon,
+  FileTextIcon,
+  ListCheckIcon,
+  RepeatIcon,
+} from "@inkade/ui/icons";
 import type React from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
 import {
@@ -154,7 +156,7 @@ export function TaskMetaBadges({
 
       {effectiveStartMin !== null && (
         <span className="inline-flex items-center gap-1 font-mono text-foreground/80 tabular-nums">
-          <ClockCircleIcon className="size-3 shrink-0 text-primary" />
+          <ClockIcon className="size-3 shrink-0 text-primary" />
           <span>{formatScheduledStartMin(effectiveStartMin)}</span>
         </span>
       )}
@@ -168,7 +170,7 @@ export function TaskMetaBadges({
 
       {effectiveDuration !== null && effectiveDuration > 0 && (
         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-          <ClockCircleIcon className="size-3 shrink-0" />
+          <ClockIcon className="size-3 shrink-0" />
           <span>{formatTaskDurationLabel(effectiveDuration, t)}</span>
         </span>
       )}
@@ -197,9 +199,9 @@ export function TaskMetaBadges({
           }}
           type="button"
         >
-          <ListCheckMinimalisticIcon className="size-3 shrink-0" />
+          <ListCheckIcon className="size-3 shrink-0" />
           <span>{t("tasks.subtasksProgress", { done: subtasksDone, total: subtasksCount })}</span>
-          <AltArrowDownIcon className={cn("size-3 transition-transform duration-[var(--duration-micro)]", subtasksExpanded && "rotate-180")} />
+          <ChevronDownIcon className={cn("size-3 transition-transform duration-[var(--duration-micro)]", subtasksExpanded && "rotate-180")} />
         </button>
       )}
 

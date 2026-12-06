@@ -7,8 +7,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import { Button, cn, Tabs, TabsList, TabsTab } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { PlusIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import type React from "react";
@@ -220,7 +219,7 @@ export function WorkspaceTabStrip({
             title={t("tabs.reopenClosedTab")}
             variant="ghost"
           >
-            <RotateAnticlockwiseIcon className="size-3.5" />
+            <RotateCcwIcon className="size-3.5" />
           </Button>
         ) : null}
 
@@ -231,7 +230,7 @@ export function WorkspaceTabStrip({
           title={t("tabs.newTab")}
           variant="ghost"
         >
-          <AddIcon className="size-3.5" />
+          <PlusIcon className="size-3.5" />
         </Button>
       </div>
     </Tabs>

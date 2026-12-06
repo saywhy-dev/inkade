@@ -1,10 +1,8 @@
 "use client";
 
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CalendarIcon } from "@solar-icons/react/linear/calendar";
-import { HashtagIcon } from "@solar-icons/react/linear/hashtag";
 import { Badge, cn } from "@inkade/ui";
-import { AtSignIcon } from "@inkade/ui/icons";
+import { AtSignIcon, CalendarIcon, HashtagIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { FloatingTriggerMenu, toDomRect } from "../../core/FloatingTriggerMenu.tsx";
 import { lookupDocByKey } from "../../reader/article-reader/reader-utils.ts";

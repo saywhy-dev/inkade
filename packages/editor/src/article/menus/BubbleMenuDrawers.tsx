@@ -4,7 +4,7 @@ import type { HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, EditorPopoverSurface, GlideHighlight, Input, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
-import { EraserIcon } from "@solar-icons/react/linear/eraser";
+import { EraserIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARTICLE_BLOCK_TYPES } from "../../core/editor-actions.ts";

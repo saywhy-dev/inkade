@@ -1,7 +1,7 @@
 import { HIGHLIGHT_COLORS, type HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, Input, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import {
   HIGHLIGHT_COLOR_DOT_CLASSES,
@@ -37,7 +37,7 @@ export function HighlightsToolbar({
         onChange={(e) => onSearchTextChange(e.target.value)}
         placeholder={t("library.highlightsSearchPlaceholder")}
         size="sm"
-        startAddon={<MagnifierIcon />}
+        startAddon={<SearchIcon />}
         value={searchText}
       />
 

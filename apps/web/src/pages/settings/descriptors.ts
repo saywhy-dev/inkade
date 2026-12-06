@@ -172,6 +172,7 @@ export const NON_DESCRIPTOR_SETTING_ITEMS: readonly SettingsItemMeta[] = [
   { id: "surface-theme", sectionId: "appearance", labelKey: "settings.appearanceSurfaceTitle", descriptionKey: "settings.appearanceSurfaceDesc", keywords: ["theme", "dark", "light", "dimmed", "表面", "主题"] },
   { id: "accent-preset", sectionId: "appearance", labelKey: "settings.appearanceAccentTitle", descriptionKey: "settings.appearanceAccentDesc", keywords: ["accent", "color", "indigo", "sage", "强调色"] },
   { id: "ui-skin", sectionId: "appearance", labelKey: "settings.uiSkinTitle", descriptionKey: "settings.uiSkinDesc", keywords: ["skin", "control ui", "linear", "sketch", "cuicui", "xp", "皮肤"] },
+  { id: "icon-pack", sectionId: "appearance", labelKey: "settings.iconPackTitle", descriptionKey: "settings.iconPackDesc", keywords: ["icon", "pack", "solar", "lucide", "phosphor", "pixel", "pixelart", "图标", "图标包"] },
   { id: "stream-rhythm", sectionId: "appearance", labelKey: "settings.appearanceStreamRhythmTitle", descriptionKey: "settings.appearanceStreamRhythmDesc", keywords: ["typeset", "motion", "rhythm", "排版", "动效"] },
   { id: "account-permission", sectionId: "account", labelKey: "scope.permissionLevel", keywords: ["permission", "admin", "write", "read", "权限"] },
   { id: "account-sign-out", sectionId: "account", labelKey: "settings.signOut", descriptionKey: "settings.signOutDesc", keywords: ["sign out", "logout", "token", "退出"] },

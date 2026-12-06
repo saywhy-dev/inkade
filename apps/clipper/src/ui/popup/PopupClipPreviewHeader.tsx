@@ -1,8 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, GridDisclosure } from "@inkade/ui/primitives";
-import { Book2Icon } from "@solar-icons/react/linear/book-2";
-import { CropIcon } from "@solar-icons/react/linear/crop";
-import { EyeIcon } from "@solar-icons/react/linear/eye";
+import { BookOpenIcon, CropIcon, EyeIcon } from "@inkade/ui/icons";
 import { CLIPPER_MESSAGES, type TabUiTriggerMessageType } from "../../shared/runtime-protocol.ts";
 
 export function PopupClipPreviewHeader({
@@ -58,7 +56,7 @@ export function PopupClipPreviewHeader({
             title={t("clipper.readerViewBtn")}
             variant="outline"
           >
-            <Book2Icon className="size-3" />
+            <BookOpenIcon className="size-3" />
           </Button>
         </div>
       </div>

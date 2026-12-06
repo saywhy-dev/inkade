@@ -4,9 +4,7 @@ import type { AdeKind } from "@inkade/core";
 import { formatAdeKindLabel } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, getHostToneStyle, Input } from "@inkade/ui";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { ShieldCheckIcon } from "@solar-icons/react/linear/shield-check";
+import { ChevronDownIcon, PlusIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 
@@ -46,7 +44,7 @@ export function AgentComposerCollapsedBanner({
         </span>
       </div>
       <Button onClick={onExpand} size="xs" type="button" variant="outline">
-        <AltArrowDownIcon className="size-3.5" />
+        <ChevronDownIcon className="size-3.5" />
         <span>{t("agentControl.composerExpand")}</span>
       </Button>
     </div>
@@ -151,7 +149,7 @@ export function AgentComposerTopBar({
                   title={t("common.customHostLabel")}
                   type="button"
                 >
-                  <AddIcon className="size-3" />
+                  <PlusIcon className="size-3" />
                 </button>
               )}
             </div>
@@ -177,7 +175,7 @@ export function AgentComposerTopBar({
             type="button"
             variant="ghost"
           >
-            <AltArrowDownIcon className="size-3.5" />
+            <ChevronDownIcon className="size-3.5" />
           </Button>
         ) : null}
       </div>

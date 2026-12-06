@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Input, KbdChordGroup, SettingsEmptyCard, SettingsGroup, SettingsSectionHeader } from "@inkade/ui";
-import { MagnifierIcon } from "@solar-icons/react/linear/magnifier";
+import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import {
@@ -76,7 +76,7 @@ export function ShortcutsSettings(): React.ReactElement {
               onChange={(e) => setSearch(e.target.value)}
               placeholder={t("settings.shortcutsSearchPlaceholder")}
               size="sm"
-              startAddon={<MagnifierIcon />}
+              startAddon={<SearchIcon />}
               value={search}
             />
           </div>

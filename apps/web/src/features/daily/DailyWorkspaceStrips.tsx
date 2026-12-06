@@ -1,9 +1,6 @@
 import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Button, Checkbox, cn, InlineCallout } from "@inkade/ui";
-import { AltArrowDownIcon } from "@solar-icons/react/linear/alt-arrow-down";
-import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
-import { CheckSquareIcon } from "@solar-icons/react/linear/check-square";
-import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import { ArrowRightIcon, CheckSquareIcon, ChevronDownIcon, SparklesIcon } from "@inkade/ui/icons";
 import type React from "react";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
@@ -167,7 +164,7 @@ export function DailyTodayTodosStrip({
             </span>
           )}
         </span>
-        <AltArrowDownIcon
+        <ChevronDownIcon
           className={cn(
             "size-3.5 shrink-0 transition-transform duration-[var(--duration-micro)]",
             todosExpanded && "rotate-180",

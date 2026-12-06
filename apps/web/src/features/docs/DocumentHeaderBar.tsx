@@ -9,7 +9,7 @@ import type {
 import { TypographySettingsPanel, type ReaderTypographyPrefs } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Popover, PopoverPopup } from "@inkade/ui";
-import { DangerTriangleIcon } from "@solar-icons/react/linear/danger-triangle";
+import { AlertTriangleIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useRef } from "react";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
@@ -185,7 +185,7 @@ export function DocumentHeaderBar({
       {missingRequiredFields.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/25 bg-warning/8 px-3 py-1.5 text-xs text-warning-text" data-testid="hero-required-props-banner">
           <span className="inline-flex min-w-0 items-center gap-1.5">
-            <DangerTriangleIcon className="size-3.5 shrink-0" />
+            <AlertTriangleIcon className="size-3.5 shrink-0" />
             <span className="truncate">{t("inspector.requiredMissingBanner", { count: missingRequiredFields.length })}</span>
             <span className="hidden truncate opacity-80 sm:inline">{missingRequiredFields.map((f) => f.label).join(", ")}</span>
           </span>

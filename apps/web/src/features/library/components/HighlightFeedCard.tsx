@@ -8,9 +8,7 @@ import type {
 import { InkadeRichText } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn, DocumentKindIcon, SpaceIcon } from "@inkade/ui";
-import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
-import { QuoteIcon } from "@solar-icons/react/linear/quote";
-import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
+import { CheckCircleIcon, QuoteIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 
 export const HIGHLIGHT_COLOR_DOT_CLASSES: Readonly<Record<HighlightColor, string>> = {
@@ -158,7 +156,7 @@ export function HighlightFeedCard({
               type="button"
               variant="ghost"
             >
-              <RotateAnticlockwiseIcon className="size-3.5" />
+              <RotateCcwIcon className="size-3.5" />
             </Button>
           )}
         </div>
