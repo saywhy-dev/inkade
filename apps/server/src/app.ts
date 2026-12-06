@@ -350,6 +350,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const dispatcher = createUseCaseDispatcher({
     services,
     documentRepo: repos.document,
+    logger,
   });
   const apiV1 = createApiV1Router({
     dialect: repos.dialect,
@@ -360,6 +361,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     services,
     dispatcher,
     principalMiddleware,
+    logger,
   });
   app.route("/api/v1", apiV1);
 
@@ -370,6 +372,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     sseHub,
     embedTickets,
     configuredBasePath,
+    logger,
   });
   app.all("/mcp", principalMiddleware, handleMcpRequest);
 

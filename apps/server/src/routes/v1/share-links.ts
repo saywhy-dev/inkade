@@ -1,9 +1,12 @@
 import type { Hono } from "hono";
-import { asShareLinkId, createShareLinkInputSchema } from "@inkade/core";
+import {
+  createShareLinkInputSchema,
+  listShareLinksQuerySchema,
+  shareLinkIdParamSchema,
+} from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
-import { listShareLinksQuerySchema } from "./schemas.ts";
 
 export function registerShareLinkRoutes(
   router: Hono<InkadeAppEnv>,
@@ -25,11 +28,9 @@ export function registerShareLinkRoutes(
     return c.json({ shareLink }, 201);
   });
 
-  router.delete("/share-links/:id", async (c) => {
-    const shareLink = await services.share.revokeShareLink(
-      c.get("principal"),
-      asShareLinkId(c.req.param("id")),
-    );
+  router.delete("/share-links/:id", zValidate("param", shareLinkIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
+    const shareLink = await services.share.revokeShareLink(c.get("principal"), id);
     return c.json({ shareLink });
   });
 }

@@ -1,14 +1,21 @@
 import type { Hono } from "hono";
 import { z } from "zod";
 import {
-  asDocumentId,
   asSpaceId,
   createDocumentInputSchema,
   dailyDateSchema,
+  deleteDocumentQuerySchema,
+  documentGraphQuerySchema,
+  documentIdParamSchema,
+  documentRevisionRestoreParamSchema,
   DOCX_MIME_TYPE,
+  exportDocumentQuerySchema,
   importConflictPolicySchema,
   linkDocumentTargetInputSchema,
+  listDocumentsQuerySchema,
   patchDocumentSectionInputSchema,
+  relatedDocumentsQuerySchema,
+  revisionDiffQuerySchema,
   scaffoldDocumentInputSchema,
   updateDocumentInputSchema,
 } from "@inkade/core";
@@ -17,19 +24,11 @@ import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
+  multipartTagsFieldSchema,
   normalizeTagValues,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
-import {
-  deleteDocumentQuerySchema,
-  documentGraphQuerySchema,
-  exportDocumentQuerySchema,
-  listDocumentsQuerySchema,
-  multipartTagsFieldSchema,
-  relatedDocumentsQuerySchema,
-  revisionDiffQuerySchema,
-} from "./schemas.ts";
 
 function buildDocxImportPayloadFromFields(params: {
   readonly filename: string;
@@ -106,54 +105,65 @@ function registerDocumentCrudRoutes(
     },
   );
 
-  router.get("/documents/:id", async (c) => {
+  router.get("/documents/:id", zValidate("param", documentIdParamSchema), async (c) => {
     const result = await dispatcher.dispatch({
       op: "get_document",
       principal: c.get("principal"),
-      input: { documentId: asDocumentId(c.req.param("id")) },
+      input: { documentId: c.req.valid("param").id },
       ctx: c.get("execCtx"),
     });
     return c.json(result);
   });
 
-  router.patch("/documents/:id", zValidate("json", updateDocumentInputSchema), async (c) => {
-    const result = await dispatcher.dispatch({
-      op: "update_document",
-      principal: c.get("principal"),
-      input: {
-        documentId: asDocumentId(c.req.param("id")),
-        ...c.req.valid("json"),
-      },
-      ctx: c.get("execCtx"),
-    });
-    return c.json(result);
-  });
+  router.patch(
+    "/documents/:id",
+    zValidate("param", documentIdParamSchema),
+    zValidate("json", updateDocumentInputSchema),
+    async (c) => {
+      const result = await dispatcher.dispatch({
+        op: "update_document",
+        principal: c.get("principal"),
+        input: {
+          documentId: c.req.valid("param").id,
+          ...c.req.valid("json"),
+        },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
+    },
+  );
 
-  router.delete("/documents/:id", zValidate("query", deleteDocumentQuerySchema), async (c) => {
-    const { hard } = c.req.valid("query");
-    const id = asDocumentId(c.req.param("id"));
-    if (hard) {
-      await services.document.hardDeleteDocument(c.get("principal"), id, c.get("execCtx"));
-      return c.json({ deleted: true, id });
-    }
-    const result = await dispatcher.dispatch({
-      op: "trash_document",
-      principal: c.get("principal"),
-      input: { documentId: id },
-      ctx: c.get("execCtx"),
-    });
-    return c.json(result);
-  });
+  router.delete(
+    "/documents/:id",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", deleteDocumentQuerySchema),
+    async (c) => {
+      const { hard } = c.req.valid("query");
+      const { id } = c.req.valid("param");
+      if (hard) {
+        await services.document.hardDeleteDocument(c.get("principal"), id, c.get("execCtx"));
+        return c.json({ deleted: true, id });
+      }
+      const result = await dispatcher.dispatch({
+        op: "trash_document",
+        principal: c.get("principal"),
+        input: { documentId: id },
+        ctx: c.get("execCtx"),
+      });
+      return c.json(result);
+    },
+  );
 
   router.post(
     "/documents/:id/patch-section",
+    zValidate("param", documentIdParamSchema),
     zValidate("json", patchDocumentSectionInputSchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "patch_document_section",
         principal: c.get("principal"),
         input: {
-          documentId: asDocumentId(c.req.param("id")),
+          documentId: c.req.valid("param").id,
           ...c.req.valid("json"),
         },
         ctx: c.get("execCtx"),
@@ -168,11 +178,11 @@ function registerDocumentRevisionRoutes(
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
 ): void {
-  router.get("/documents/:id/revisions", async (c) => {
+  router.get("/documents/:id/revisions", zValidate("param", documentIdParamSchema), async (c) => {
     const result = await dispatcher.dispatch({
       op: "list_revisions",
       principal: c.get("principal"),
-      input: { documentId: asDocumentId(c.req.param("id")) },
+      input: { documentId: c.req.valid("param").id },
       ctx: c.get("execCtx"),
     });
     return c.json(result);
@@ -180,6 +190,7 @@ function registerDocumentRevisionRoutes(
 
   router.get(
     "/documents/:id/revisions/diff",
+    zValidate("param", documentIdParamSchema),
     zValidate("query", revisionDiffQuerySchema),
     async (c) => {
       const { from, to } = c.req.valid("query");
@@ -187,7 +198,7 @@ function registerDocumentRevisionRoutes(
         op: "get_revision_diff",
         principal: c.get("principal"),
         input: {
-          documentId: asDocumentId(c.req.param("id")),
+          documentId: c.req.valid("param").id,
           fromVersion: from,
           toVersion: to,
         },
@@ -199,12 +210,12 @@ function registerDocumentRevisionRoutes(
 
   router.post(
     "/documents/:id/revisions/:version/restore",
-    zValidate("param", z.object({ id: z.string().min(1), version: z.coerce.number().int().positive() })),
+    zValidate("param", documentRevisionRestoreParamSchema),
     async (c) => {
       const { id, version } = c.req.valid("param");
       const document = await services.document.restoreRevision(
         c.get("principal"),
-        asDocumentId(id),
+        id,
         version,
         c.get("execCtx"),
       );
@@ -212,79 +223,97 @@ function registerDocumentRevisionRoutes(
     },
   );
 
-  router.post("/documents/:id/trash", async (c) => {
+  router.post("/documents/:id/trash", zValidate("param", documentIdParamSchema), async (c) => {
     const result = await dispatcher.dispatch({
       op: "trash_document",
       principal: c.get("principal"),
-      input: { documentId: asDocumentId(c.req.param("id")) },
+      input: { documentId: c.req.valid("param").id },
       ctx: c.get("execCtx"),
     });
     return c.json(result);
   });
 
-  router.post("/documents/:id/restore", async (c) => {
+  router.post("/documents/:id/restore", zValidate("param", documentIdParamSchema), async (c) => {
     const document = await services.document.restoreDocument(
       c.get("principal"),
-      asDocumentId(c.req.param("id")),
+      c.req.valid("param").id,
       c.get("execCtx"),
     );
     return c.json({ document });
   });
 
-  router.post("/documents/:id/read-agent-update", async (c) => {
-    const document = await services.document.markAgentUpdateRead(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ document });
-  });
+  router.post(
+    "/documents/:id/read-agent-update",
+    zValidate("param", documentIdParamSchema),
+    async (c) => {
+      const document = await services.document.markAgentUpdateRead(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return c.json({ document });
+    },
+  );
 
-  router.post("/documents/:id/acknowledge-silent", async (c) => {
-    const document = await services.document.acknowledgeSilent(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ document });
-  });
+  router.post(
+    "/documents/:id/acknowledge-silent",
+    zValidate("param", documentIdParamSchema),
+    async (c) => {
+      const document = await services.document.acknowledgeSilent(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return c.json({ document });
+    },
+  );
 }
 
 function registerDocumentGraphRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
 ): void {
-  router.get("/documents/:id/backlinks", async (c) => {
+  router.get("/documents/:id/backlinks", zValidate("param", documentIdParamSchema), async (c) => {
     const backlinks = await services.document.listBacklinks(
       c.get("principal"),
-      asDocumentId(c.req.param("id")),
+      c.req.valid("param").id,
     );
     return c.json({ backlinks });
   });
 
-  router.get("/documents/:id/unlinked-mentions", async (c) => {
-    const mentions = await services.graph.findUnlinkedMentions(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-    );
-    return c.json({ mentions });
-  });
+  router.get(
+    "/documents/:id/unlinked-mentions",
+    zValidate("param", documentIdParamSchema),
+    async (c) => {
+      const mentions = await services.graph.findUnlinkedMentions(
+        c.get("principal"),
+        c.req.valid("param").id,
+      );
+      return c.json({ mentions });
+    },
+  );
 
-  router.get("/documents/:id/graph", zValidate("query", documentGraphQuerySchema), async (c) => {
-    const { depth } = c.req.valid("query");
-    const graph = await services.graph.getDocumentGraph(
-      c.get("principal"),
-      asDocumentId(c.req.param("id")),
-      depth,
-    );
-    return c.json(graph);
-  });
+  router.get(
+    "/documents/:id/graph",
+    zValidate("param", documentIdParamSchema),
+    zValidate("query", documentGraphQuerySchema),
+    async (c) => {
+      const { depth } = c.req.valid("query");
+      const graph = await services.graph.getDocumentGraph(
+        c.get("principal"),
+        c.req.valid("param").id,
+        depth,
+      );
+      return c.json(graph);
+    },
+  );
 
   router.post(
     "/documents/:id/link-target",
+    zValidate("param", documentIdParamSchema),
     zValidate("json", linkDocumentTargetInputSchema),
     async (c) => {
       const result = await services.document.linkDocumentTarget(
         c.get("principal"),
-        asDocumentId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json").targetDocumentId,
         c.get("execCtx"),
       );
@@ -294,12 +323,13 @@ function registerDocumentGraphRoutes(
 
   router.get(
     "/documents/:id/related",
+    zValidate("param", documentIdParamSchema),
     zValidate("query", relatedDocumentsQuerySchema),
     async (c) => {
       const { limit } = c.req.valid("query");
       const related = await services.semanticSearch.getRelatedDocuments(
         c.get("principal"),
-        asDocumentId(c.req.param("id")),
+        c.req.valid("param").id,
         limit,
       );
       return c.json({ related });
@@ -313,10 +343,11 @@ function registerDocumentTransferRoutes(
 ): void {
   router.get(
     "/documents/:id/export",
+    zValidate("param", documentIdParamSchema),
     zValidate("query", exportDocumentQuerySchema),
     async (c) => {
       const { format } = c.req.valid("query");
-      const docId = asDocumentId(c.req.param("id"));
+      const docId = c.req.valid("param").id;
       if (format === "docx") {
         const { filename, bytes } = await services.export.exportDocumentDocx(
           c.get("principal"),

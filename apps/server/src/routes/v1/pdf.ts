@@ -1,9 +1,11 @@
 import type { Hono } from "hono";
 import {
-  asDocumentAssetId,
   asDocumentId,
   asSpaceId,
   createPdfAnnotationInputSchema,
+  documentAssetParamSchema,
+  documentIdParamSchema,
+  pdfAnnotationParamSchema,
   pdfDistillPageInputSchema,
   updatePdfAnnotationInputSchema,
 } from "@inkade/core";
@@ -11,11 +13,11 @@ import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
   buildDownloadHeaders,
+  multipartTagsFieldSchema,
   normalizeTagValues,
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
-import { multipartTagsFieldSchema } from "./schemas.ts";
 
 function parseByteRangeHeader(
   rangeHeader: string | undefined,
@@ -111,70 +113,75 @@ export function registerPdfRoutes(
     return c.json(result, 201);
   });
 
-  router.get("/documents/:id/pdf-asset", async (c) => {
+  router.get("/documents/:id/pdf-asset", zValidate("param", documentIdParamSchema), async (c) => {
     const asset = await services.pdf.getPdfAssetByDocumentId(
       c.get("principal"),
-      asDocumentId(c.req.param("id")),
+      c.req.valid("param").id,
     );
     return c.json({ asset });
   });
 
-  router.get("/pdf-assets/:assetId", async (c) => {
+  router.get("/pdf-assets/:assetId", zValidate("param", documentAssetParamSchema), async (c) => {
     const asset = await services.pdf.getPdfAssetById(
       c.get("principal"),
-      asDocumentAssetId(c.req.param("assetId")),
+      c.req.valid("param").assetId,
     );
     return c.json({ asset });
   });
 
-  router.get("/pdf-assets/:assetId/file", async (c) => {
-    const { asset, bytes } = await services.pdf.downloadPdfBytes(
-      c.get("principal"),
-      asDocumentAssetId(c.req.param("assetId")),
-    );
-    const range = parseByteRangeHeader(c.req.header("range"), bytes.byteLength);
-    const filename = asset.filename ?? "document.pdf";
-    if (range) {
-      const slice = bytes.slice(range.start, range.end + 1);
-      return new Response(slice, {
-        status: 206,
+  router.get(
+    "/pdf-assets/:assetId/file",
+    zValidate("param", documentAssetParamSchema),
+    async (c) => {
+      const { asset, bytes } = await services.pdf.downloadPdfBytes(
+        c.get("principal"),
+        c.req.valid("param").assetId,
+      );
+      const range = parseByteRangeHeader(c.req.header("range"), bytes.byteLength);
+      const filename = asset.filename ?? "document.pdf";
+      if (range) {
+        const slice = bytes.slice(range.start, range.end + 1);
+        return new Response(slice, {
+          status: 206,
+          headers: buildDownloadHeaders({
+            filename,
+            mimeType: "application/pdf",
+            byteLength: slice.byteLength,
+            disposition: "inline",
+            fallbackFilename: "document.pdf",
+            extraHeaders: {
+              "accept-ranges": "bytes",
+              "content-range": `bytes ${range.start}-${range.end}/${bytes.byteLength}`,
+            },
+          }),
+        });
+      }
+      const body = new Uint8Array(bytes.byteLength);
+      body.set(bytes);
+      return new Response(body, {
+        status: 200,
         headers: buildDownloadHeaders({
           filename,
           mimeType: "application/pdf",
-          byteLength: slice.byteLength,
+          byteLength: bytes.byteLength,
           disposition: "inline",
           fallbackFilename: "document.pdf",
           extraHeaders: {
             "accept-ranges": "bytes",
-            "content-range": `bytes ${range.start}-${range.end}/${bytes.byteLength}`,
           },
         }),
       });
-    }
-    const body = new Uint8Array(bytes.byteLength);
-    body.set(bytes);
-    return new Response(body, {
-      status: 200,
-      headers: buildDownloadHeaders({
-        filename,
-        mimeType: "application/pdf",
-        byteLength: bytes.byteLength,
-        disposition: "inline",
-        fallbackFilename: "document.pdf",
-        extraHeaders: {
-          "accept-ranges": "bytes",
-        },
-      }),
-    });
-  });
+    },
+  );
 
   router.post(
     "/pdf-assets/:assetId/annotations",
+    zValidate("param", documentAssetParamSchema),
     zValidate("json", createPdfAnnotationInputSchema),
     async (c) => {
       const result = await services.pdf.createAnnotation(
         c.get("principal"),
-        asDocumentAssetId(c.req.param("assetId")),
+        c.req.valid("param").assetId,
         c.req.valid("json"),
         c.get("execCtx"),
       );
@@ -184,34 +191,42 @@ export function registerPdfRoutes(
 
   router.patch(
     "/pdf-assets/:assetId/annotations/:annotationId",
+    zValidate("param", pdfAnnotationParamSchema),
     zValidate("json", updatePdfAnnotationInputSchema),
     async (c) => {
+      const { assetId, annotationId } = c.req.valid("param");
       const asset = await services.pdf.updateAnnotation(
         c.get("principal"),
-        asDocumentAssetId(c.req.param("assetId")),
-        c.req.param("annotationId"),
+        assetId,
+        annotationId,
         c.req.valid("json"),
       );
       return c.json({ asset });
     },
   );
 
-  router.delete("/pdf-assets/:assetId/annotations/:annotationId", async (c) => {
-    const asset = await services.pdf.deleteAnnotation(
-      c.get("principal"),
-      asDocumentAssetId(c.req.param("assetId")),
-      c.req.param("annotationId"),
-    );
-    return c.json({ asset });
-  });
+  router.delete(
+    "/pdf-assets/:assetId/annotations/:annotationId",
+    zValidate("param", pdfAnnotationParamSchema),
+    async (c) => {
+      const { assetId, annotationId } = c.req.valid("param");
+      const asset = await services.pdf.deleteAnnotation(
+        c.get("principal"),
+        assetId,
+        annotationId,
+      );
+      return c.json({ asset });
+    },
+  );
 
   router.post(
     "/pdf-assets/:assetId/distill-page",
+    zValidate("param", documentAssetParamSchema),
     zValidate("json", pdfDistillPageInputSchema),
     async (c) => {
       const result = await services.pdf.distillPage(
         c.get("principal"),
-        asDocumentAssetId(c.req.param("assetId")),
+        c.req.valid("param").assetId,
         c.req.valid("json"),
         c.get("execCtx"),
       );

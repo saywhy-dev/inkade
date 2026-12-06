@@ -1,10 +1,13 @@
 import type { Hono } from "hono";
-import { contextualRelatedInputSchema, semanticSearchInputSchema } from "@inkade/core";
+import {
+  contextualRelatedInputSchema,
+  searchRouteQuerySchema,
+  semanticSearchInputSchema,
+} from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
-import { searchRouteQuerySchema } from "./schemas.ts";
 
 export function registerSearchRoutes(
   router: Hono<InkadeAppEnv>,

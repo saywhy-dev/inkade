@@ -2,6 +2,7 @@ import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
   asDocumentId,
+  docIdParamSchema,
   embedShellEventInputSchema,
   InkadeError,
   type InkadeToHostMessage,
@@ -111,9 +112,9 @@ export function registerRealtimeRoutes(
     },
   );
 
-  router.post("/sync/:docId/ticket", async (c) => {
+  router.post("/sync/:docId/ticket", zValidate("param", docIdParamSchema), async (c) => {
     const principal = c.get("principal");
-    const documentId = asDocumentId(c.req.param("docId"));
+    const { docId: documentId } = c.req.valid("param");
     const sink = c.get("execCtx").auditSink;
     if (sink) {
       sink.action = "POST /api/v1/sync/:docId/ticket";

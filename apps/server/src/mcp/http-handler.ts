@@ -11,9 +11,11 @@ import {
 } from "@inkade/core";
 import type { InkadeRepositories } from "@inkade/db";
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
+import { recordAuditOutcomeSafe } from "../application/audit-runner.ts";
 import { createExecutionContext } from "../application/execution-context.ts";
 import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
 import { resolveForwardedBaseUrl } from "../lib/forwarded-origin.ts";
+import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
@@ -77,6 +79,7 @@ export interface InkadeMcpHttpHandlerDeps {
   readonly sseHub: SseHub;
   readonly embedTickets: EmbedTicketManager;
   readonly configuredBasePath: string;
+  readonly logger?: ServerLogger | undefined;
 }
 
 /**
@@ -201,26 +204,26 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
             ...(bridgeContext ? { bridgeContext } : {}),
           });
           const batchMeta = services.audit.ensureActiveBatchContext(principal, execCtx);
-          await services.audit
-            .recordPrincipalEvent(
-              principal,
-              {
-                transport: "mcp",
-                action: toolName,
-                resource: `op:${toolName}`,
-                spaceId: null,
-                documentId: null,
-                decision: "denied",
-                reason: deniedError.message,
-                summary: `${toolName} denied by TokenScope`,
-                reversible: false,
-                irreversibleReason: "Access denied",
-                batchId: batchMeta.batchId,
-                executionMode: batchMeta.executionMode,
-              },
-              execCtx,
-            )
-            .catch(() => {});
+          await recordAuditOutcomeSafe(
+            services.audit,
+            principal,
+            {
+              transport: "mcp",
+              action: toolName,
+              resource: `op:${toolName}`,
+              spaceId: null,
+              documentId: null,
+              decision: "denied",
+              reason: deniedError.message,
+              summary: `${toolName} denied by TokenScope`,
+              reversible: false,
+              irreversibleReason: "Access denied",
+              batchId: batchMeta.batchId,
+              executionMode: batchMeta.executionMode,
+            },
+            execCtx,
+            deps.logger,
+          );
 
           return new Response(
             JSON.stringify({
@@ -277,6 +280,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       clientCapabilities,
       requestOrigin,
       mcpAppCardStore,
+      logger: deps.logger,
     });
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,

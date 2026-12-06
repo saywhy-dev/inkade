@@ -3,9 +3,11 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Hono } from "hono";
 import {
-  asContextPackId,
+  contextPackIdParamSchema,
+  contextPackSlugParamSchema,
   createContextPackInputSchema,
   InkadeError,
+  readContextPackQuerySchema,
   updateContextPackInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
@@ -13,7 +15,6 @@ import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
-import { readContextPackQuerySchema } from "./schemas.ts";
 
 export function registerContextPackRoutes(
   router: Hono<InkadeAppEnv>,
@@ -37,13 +38,14 @@ export function registerContextPackRoutes(
 
   router.get(
     "/context-packs/:slug",
+    zValidate("param", contextPackSlugParamSchema),
     zValidate("query", readContextPackQuerySchema),
     async (c) => {
       const result = await dispatcher.dispatch({
         op: "read_context_pack",
         principal: c.get("principal"),
         input: {
-          slug: c.req.param("slug"),
+          slug: c.req.valid("param").slug,
           maxTokens: c.req.valid("query").maxTokens,
         },
         ctx: c.get("execCtx"),
@@ -54,19 +56,20 @@ export function registerContextPackRoutes(
 
   router.patch(
     "/context-packs/:id",
+    zValidate("param", contextPackIdParamSchema),
     zValidate("json", updateContextPackInputSchema),
     async (c) => {
       const pack = await services.contextPack.updatePack(
         c.get("principal"),
-        asContextPackId(c.req.param("id")),
+        c.req.valid("param").id,
         c.req.valid("json"),
       );
       return c.json({ pack });
     },
   );
 
-  router.delete("/context-packs/:id", async (c) => {
-    const id = asContextPackId(c.req.param("id"));
+  router.delete("/context-packs/:id", zValidate("param", contextPackIdParamSchema), async (c) => {
+    const { id } = c.req.valid("param");
     await services.contextPack.deletePack(c.get("principal"), id);
     return c.json({ deleted: true, id });
   });

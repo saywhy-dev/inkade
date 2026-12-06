@@ -1,6 +1,7 @@
 import type { Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { InkadeError } from "@inkade/core";
+import { z } from "zod";
+import { deduplicateTags, InkadeError, parseTagListInput } from "@inkade/core";
 import type { InkadeAppEnv } from "../types.ts";
 
 /**
@@ -217,8 +218,24 @@ export function streamJsonSseEvents<TEvent extends { readonly type: string }>(
 
 export function normalizeTagValues(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
-  const tags = raw
-    .map((v) => String(v).trim().replace(/^#+/, ""))
-    .filter(Boolean);
+  const tags = deduplicateTags(raw.map((v) => String(v)));
   return tags.length > 0 ? tags : undefined;
 }
+
+export const multipartTagsFieldSchema = z.preprocess((raw) => {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        return normalizeTagValues(parsed);
+      }
+    } catch {
+      // Malformed JSON array fallback: treat input as delimited tag tokens below
+    }
+  }
+  const tags = parseTagListInput(trimmed);
+  return tags.length > 0 ? tags : undefined;
+}, z.array(z.string()).optional());

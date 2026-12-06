@@ -9,8 +9,7 @@ import {
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { parseJsonBodyOrThrow, readMultipartFile } from "../http-io.ts";
-import { multipartTagsFieldSchema } from "./schemas.ts";
+import { multipartTagsFieldSchema, parseJsonBodyOrThrow, readMultipartFile } from "../http-io.ts";
 
 async function parseImportMultipartOrJson(c: Context<InkadeAppEnv>) {
   const contentType = c.req.header("content-type") ?? "";

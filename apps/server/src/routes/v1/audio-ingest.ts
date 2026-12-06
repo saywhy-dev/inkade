@@ -3,8 +3,7 @@ import { z } from "zod";
 import { audioTranscribeJsonInputSchema, InkadeError } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
-import { readMultipartFileOrBase64 } from "../http-io.ts";
-import { multipartTagsFieldSchema } from "./schemas.ts";
+import { multipartTagsFieldSchema, readMultipartFileOrBase64 } from "../http-io.ts";
 
 const audioMultipartMetadataSchema = z.object({
   target: audioTranscribeJsonInputSchema.shape.target.optional(),
