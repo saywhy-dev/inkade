@@ -1,26 +1,26 @@
 "use client";
 
 import {
+  asDocumentId,
   resolveDocumentDisplayTitle,
+  type DocumentId,
   type DocumentKind,
   type DocumentLink,
   type DocumentSummary,
   type OutlineNode,
+  type OutlineNodeId,
   type Space,
   type UnlinkedMentionItem,
 } from "@inkade/core";
 import { DocumentHoverPreviewCard, InkadeInlineMarkdown } from "@inkade/editor/render";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ArrowRightUpIcon } from "@solar-icons/react/linear/arrow-right-up";
-import { LinkIcon } from "@solar-icons/react/linear/link";
 import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
 import type React from "react";
 import { useMemo } from "react";
 import {
   Badge,
-  Button,
   cn,
-  DocumentKindIcon,
   Empty,
   EmptyDescription,
   EmptyHeader,
@@ -31,6 +31,8 @@ import {
   PreviewCardTrigger,
 } from "@inkade/ui";
 import { ListTreeIcon } from "@inkade/ui/icons";
+import { getDocumentKindLabels } from "../shell/document-kind-ui-registry.ts";
+import { UnlinkedMentionsSection } from "./UnlinkedMentionsSection.tsx";
 
 export type BacklinksPanelSourceDoc = Pick<DocumentSummary, "id" | "title" | "slug" | "kind"> &
   Partial<Pick<DocumentSummary, "spaceId" | "tags" | "excerpt" | "updatedAt">>;
@@ -42,7 +44,9 @@ export interface BacklinksPanelProps {
   readonly sourceNodes?: readonly Pick<OutlineNode, "id" | "documentId" | "contentText">[] | undefined;
   readonly spaces?: readonly Space[] | undefined;
   readonly variant?: "panel" | "embedded" | undefined;
-  readonly onNavigate?: ((sourceDocumentId: string, sourceNodeId: string | null) => void) | undefined;
+  readonly onNavigate?:
+    | ((sourceDocumentId: DocumentId, sourceNodeId: OutlineNodeId | null) => void)
+    | undefined;
   readonly onLinkMention?: ((mention: UnlinkedMentionItem) => void) | undefined;
   readonly linkingMentionKey?: string | null | undefined;
   readonly className?: string | undefined;
@@ -61,11 +65,7 @@ export function BacklinksPanel({
   className,
 }: BacklinksPanelProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const kindLabels: Readonly<Record<DocumentKind, string>> = {
-    outline: t("common.kindOutline"),
-    article: t("common.kindArticle"),
-    clip: t("common.kindClip"),
-  };
+  const kindLabels = getDocumentKindLabels(t);
 
   const docMap = useMemo(
     () => new Map(sourceDocuments.map((doc) => [doc.id, doc])),
@@ -83,9 +83,9 @@ export function BacklinksPanel({
 
   const grouped = useMemo(() => {
     const groups = new Map<
-      string,
+      DocumentId,
       {
-        readonly sourceDocumentId: string;
+        readonly sourceDocumentId: DocumentId;
         readonly title: string;
         readonly kind: DocumentKind | null;
         readonly doc: BacklinksPanelSourceDoc | null;
@@ -167,7 +167,7 @@ export function BacklinksPanel({
                       <DocumentHoverPreviewCard
                         compact
                         doc={group.doc}
-                        onOpenDocument={onNavigate ? (id) => onNavigate(id, null) : undefined}
+                        onOpenDocument={onNavigate ? (id) => onNavigate(asDocumentId(id), null) : undefined}
                         space={matchedSpace}
                       />
                     </PreviewCardPopup>
@@ -221,90 +221,15 @@ export function BacklinksPanel({
 
       {/* Unlinked Mentions */}
       {(variant === "panel" || unlinkedMentions.length > 0) && (
-        <div
-          className={cn(
-            "flex flex-col gap-2",
-            grouped.length > 0 && "border-t pt-3",
-          )}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {t("reader.unlinkedMentionsTitle", { count: unlinkedMentions.length })}
-            </span>
-          </div>
-
-          {unlinkedMentions.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t("reader.unlinkedMentionsEmpty")}</p>
-          ) : (
-            <div className="flex flex-col gap-2">
-              {unlinkedMentions.map((mention) => {
-                const mentionKey = `${mention.documentId}:${mention.nodeId ?? "doc"}`;
-                const isLinking = linkingMentionKey === mentionKey;
-                const mentionDoc = docMap.get(mention.documentId) ?? null;
-                const mentionSpace = mentionDoc?.spaceId ? spaceMap.get(mentionDoc.spaceId) : undefined;
-                const mentionTriggerBtn = (
-                  <button
-                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left hover:underline"
-                    onClick={() => onNavigate?.(mention.documentId, mention.nodeId)}
-                    type="button"
-                  >
-                    <DocumentKindIcon kind={mention.kind} size="xs" />
-                    <span className="truncate text-xs font-semibold">
-                      {mention.documentTitle.trim() || t("common.untitled")}
-                    </span>
-                  </button>
-                );
-                return (
-                  <div
-                    className="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3 text-card-foreground"
-                    key={mentionKey}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      {mentionDoc ? (
-                        <PreviewCard>
-                          <PreviewCardTrigger render={mentionTriggerBtn} />
-                          <PreviewCardPopup className="w-80 p-3">
-                            <DocumentHoverPreviewCard
-                              compact
-                              doc={mentionDoc}
-                              onOpenDocument={onNavigate ? (id) => onNavigate(id, null) : undefined}
-                              space={mentionSpace}
-                            />
-                          </PreviewCardPopup>
-                        </PreviewCard>
-                      ) : (
-                        mentionTriggerBtn
-                      )}
-                      <Badge size="sm" variant="outline">
-                        {t("reader.mentionCount", { count: mention.matchCount })}
-                      </Badge>
-                    </div>
-
-                    {mention.snippet && (
-                      <p className="line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                        <InkadeInlineMarkdown text={mention.snippet} />
-                      </p>
-                    )}
-
-                    {onLinkMention && (
-                      <div className="flex justify-end">
-                        <Button
-                          loading={isLinking}
-                          onClick={() => onLinkMention(mention)}
-                          size="xs"
-                          variant="outline"
-                        >
-                          <LinkIcon />
-                          {t("reader.linkMentionAction")}
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        <UnlinkedMentionsSection
+          docMap={docMap}
+          hasGroupedLinks={grouped.length > 0}
+          linkingMentionKey={linkingMentionKey}
+          onLinkMention={onLinkMention}
+          onNavigate={onNavigate}
+          spaceMap={spaceMap}
+          unlinkedMentions={unlinkedMentions}
+        />
       )}
     </div>
   );

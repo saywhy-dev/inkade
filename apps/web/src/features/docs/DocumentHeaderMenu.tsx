@@ -34,6 +34,7 @@ import { TextFormatIcon } from "@solar-icons/react/linear/text-format";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import { Tuning2Icon } from "@solar-icons/react/linear/tuning-2";
 import type React from "react";
+import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import type { SplitMode } from "./types.ts";
 
 export interface DocumentHeaderMenuProps {
@@ -66,69 +67,50 @@ export interface DocumentHeaderMenuProps {
   readonly onTrash: () => void;
 }
 
-function DocumentSpaceAndExportMenuItems({
-  doc,
-  activeSpaces,
-  onOpenShare,
-  onTogglePin,
-  onMoveSpace,
-  onExportMd,
-  onExportHtml,
-  onExportDocx,
-  onPrintPdf,
-  onTrash,
-}: Pick<
-  DocumentHeaderMenuProps,
-  | "doc"
-  | "activeSpaces"
-  | "onOpenShare"
-  | "onTogglePin"
-  | "onMoveSpace"
-  | "onExportMd"
-  | "onExportHtml"
-  | "onExportDocx"
-  | "onPrintPdf"
-  | "onTrash"
->): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  return (
-    <>
-      <MenuItem onClick={onOpenShare}><ShareIcon /><span>{t("document.shareAction")}</span></MenuItem>
-      <MenuItem onClick={onTogglePin}>{doc.pinned ? <PinOffIcon /> : <PinIcon />}<span>{doc.pinned ? t("document.unpin") : t("document.pin")}</span></MenuItem>
-      <MenuSub>
-        <MenuSubTrigger><MoveToFolderIcon /><span>{t("document.move")}</span></MenuSubTrigger>
-        <MenuSubPopup>
-          {activeSpaces.map((s) => (
-            <MenuItem disabled={s.id === doc.spaceId} key={s.id} onClick={() => onMoveSpace(s.id)}>
-              <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" /><span>{s.name}</span>
-            </MenuItem>
-          ))}
-        </MenuSubPopup>
-      </MenuSub>
-      <MenuItem onClick={onExportMd}><DownloadIcon /><span>{t("document.exportMarkdownLabel")}</span></MenuItem>
-      <MenuItem onClick={onExportHtml}><CodeFileIcon /><span>{t("editor.exportHtmlAction")}</span></MenuItem>
-      <MenuItem data-testid="document-export-docx-item" onClick={onExportDocx}><FileTextIcon /><span>{t("document.exportDocxLabel")}</span></MenuItem>
-      <MenuItem onClick={onPrintPdf}><PrinterIcon /><span>{t("editor.exportPdfAction")}</span></MenuItem>
-      <MenuSeparator />
-      <MenuItem onClick={onTrash} variant="destructive"><TrashBinMinimalisticIcon /><span>{t("document.trashAria")}</span></MenuItem>
-    </>
-  );
+interface ExportActionDescriptor {
+  readonly id: string;
+  readonly labelKey:
+    | "document.exportMarkdownLabel"
+    | "editor.exportHtmlAction"
+    | "document.exportDocxLabel"
+    | "editor.exportPdfAction";
+  readonly icon: React.ReactElement;
+  readonly testId?: string | undefined;
+  readonly onSelect: () => void;
 }
 
 export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { doc, isReadOnly, editing, editorMode, showFormatBar, isLgUp, splitMode, syncBacklinks, shareViewerContext } = props;
+  const { doc, isReadOnly, editing, editorMode, showFormatBar, isLgUp, splitMode, syncBacklinks, shareViewerContext, activeSpaces } = props;
+  const supportsDirectMarkdown = DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit;
+
+  const exportActions: readonly ExportActionDescriptor[] = [
+    { id: "md", labelKey: "document.exportMarkdownLabel", icon: <DownloadIcon />, onSelect: props.onExportMd },
+    { id: "html", labelKey: "editor.exportHtmlAction", icon: <CodeFileIcon />, onSelect: props.onExportHtml },
+    { id: "docx", labelKey: "document.exportDocxLabel", icon: <FileTextIcon />, testId: "document-export-docx-item", onSelect: props.onExportDocx },
+    { id: "pdf", labelKey: "editor.exportPdfAction", icon: <PrinterIcon />, onSelect: props.onPrintPdf },
+  ];
 
   return (
     <Menu>
-      <MenuTrigger render={<Button aria-label={t("document.moreActionsAria")} className="text-muted-foreground hover:text-foreground" size="icon-sm" title={t("document.moreActionsAria")} variant="ghost" />}>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("document.moreActionsAria")}
+            className="text-muted-foreground hover:text-foreground"
+            size="icon-sm"
+            title={t("document.moreActionsAria")}
+            variant="ghost"
+          />
+        }
+      >
         <MenuDotsIcon />
       </MenuTrigger>
       <MenuPopup align="end">
         <MenuItem onClick={props.onOpenTypography}><TextFormatIcon /><span>{t("document.readingTypographyMenu")}</span></MenuItem>
         <MenuItem onClick={props.onToggleFind}><MagnifierIcon /><span>{t("editor.findActionAria")}</span></MenuItem>
         {doc.version > 1 && <MenuItem onClick={props.onToggleAgentDiff}><GitDiffIcon /><span>{t("reader.viewDiff")}</span></MenuItem>}
-        {doc.kind !== "outline" && (
+        {supportsDirectMarkdown && (
           <MenuItem data-testid="document-presentation-btn" onClick={props.onOpenPresentation}><PresentationGraphIcon /><span>{t("document.presentAction")}</span></MenuItem>
         )}
         {!isReadOnly && (
@@ -137,7 +119,7 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
             <span>{shareViewerContext ? t("document.shareViewerContextActive") : t("document.shareViewerContext")}</span>
           </MenuItem>
         )}
-        {doc.kind !== "outline" && !isReadOnly && editing && (
+        {supportsDirectMarkdown && !isReadOnly && editing && (
           <>
             <MenuSeparator />
             {editorMode === "rich" && (
@@ -147,7 +129,9 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
                 {showFormatBar ? <CheckIcon className="ml-auto size-3.5 text-primary" /> : null}
               </MenuItem>
             )}
-            <MenuItem onClick={props.onToggleEditorMode}><Code2Icon /><span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span></MenuItem>
+            <MenuItem onClick={props.onToggleEditorMode}>
+              <Code2Icon /><span>{editorMode === "rich" ? t("editor.sourceModeToggle") : t("editor.richModeToggle")}</span>
+            </MenuItem>
             <MenuItem onClick={props.onToggleSyncBacklinks}>
               <LinkMinimalistic2Icon />
               <span className="flex-1">{t("document.syncBacklinksAuto")}</span>
@@ -161,7 +145,27 @@ export function DocumentHeaderMenu(props: DocumentHeaderMenuProps): React.ReactE
             <Columns2Icon /><span>{splitMode !== "closed" ? t("document.splitPaneClose") : t("document.splitPaneOpen")}</span>
           </MenuItem>
         )}
-        <DocumentSpaceAndExportMenuItems {...props} />
+        <MenuItem onClick={props.onOpenShare}><ShareIcon /><span>{t("document.shareAction")}</span></MenuItem>
+        <MenuItem onClick={props.onTogglePin}>
+          {doc.pinned ? <PinOffIcon /> : <PinIcon />}<span>{doc.pinned ? t("document.unpin") : t("document.pin")}</span>
+        </MenuItem>
+        <MenuSub>
+          <MenuSubTrigger><MoveToFolderIcon /><span>{t("document.move")}</span></MenuSubTrigger>
+          <MenuSubPopup>
+            {activeSpaces.map((s) => (
+              <MenuItem disabled={s.id === doc.spaceId} key={s.id} onClick={() => props.onMoveSpace(s.id)}>
+                <SpaceIcon color={s.color} icon={s.icon} size="xs" tone="mono" /><span>{s.name}</span>
+              </MenuItem>
+            ))}
+          </MenuSubPopup>
+        </MenuSub>
+        {exportActions.map((item) => (
+          <MenuItem data-testid={item.testId} key={item.id} onClick={item.onSelect}>
+            {item.icon}<span>{t(item.labelKey)}</span>
+          </MenuItem>
+        ))}
+        <MenuSeparator />
+        <MenuItem onClick={props.onTrash} variant="destructive"><TrashBinMinimalisticIcon /><span>{t("document.trashAria")}</span></MenuItem>
       </MenuPopup>
     </Menu>
   );

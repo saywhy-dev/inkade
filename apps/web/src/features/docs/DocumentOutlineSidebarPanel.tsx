@@ -10,7 +10,8 @@ import { InkadeInlineMarkdown } from "@inkade/editor/render";
 import { Badge, Button, cn, GlideHighlight } from "@inkade/ui";
 import type React from "react";
 import { memo, useSyncExternalStore } from "react";
-import { type ActiveHeadingStore, getBindingStatusLabel } from "./types.ts";
+import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
+import type { ActiveHeadingStore } from "./active-heading-store.ts";
 
 export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarPanel({
   store,
@@ -151,7 +152,7 @@ export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarP
                     </span>
                   </span>
                   <Badge size="sm" variant={meta.badgeVariant}>
-                    {getBindingStatusLabel(binding.status, t)}
+                    {getAdeStatusLabel(binding.status, t)}
                   </Badge>
                 </button>
               );

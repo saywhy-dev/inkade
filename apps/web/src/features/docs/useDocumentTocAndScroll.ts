@@ -16,7 +16,7 @@ import {
   extractDocumentHeadings,
 } from "../shell/daily-studio.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
-import { type ActiveHeadingStore, scrollContainerToElement } from "./types.ts";
+import { type ActiveHeadingStore, scrollContainerToElement } from "./active-heading-store.ts";
 
 export interface UseDocumentTocAndScrollOptions {
   readonly documentId?: DocumentId | undefined;

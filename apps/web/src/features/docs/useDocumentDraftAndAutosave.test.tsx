@@ -15,9 +15,12 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestDoc } from "../../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../../test-utils/render-with-app.tsx";
-import { createActiveHeadingStore } from "./types.ts";
+import { createActiveHeadingStore } from "./active-heading-store.ts";
 import { getUnsavedNavigationBlocker } from "../shell/workspace-shell-store.ts";
-import { useDocumentDetailMutations } from "./useDocumentDetailMutations.ts";
+import {
+  type DocumentConflictState,
+  useDocumentDetailMutations,
+} from "./useDocumentDetailMutations.ts";
 import { useDocumentDetailState } from "./useDocumentDetailState.ts";
 import { useDocumentDraftAndAutosave } from "./useDocumentDraftAndAutosave.ts";
 
@@ -98,8 +101,8 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const [autosaveStatus, setAutosaveStatus] = useState<
         "idle" | "saving" | "saved" | "unsaved"
       >("idle");
-      const [hasConflict, setHasConflict] = useState(false);
-      const [conflictServerDoc, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+      const hasConflict = Boolean(conflict);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
       const [, setFindOpen] = useState(false);
@@ -130,8 +133,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,
@@ -149,10 +151,8 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         isDirty,
         setIsDirty,
         setAutosaveStatus,
-        hasConflict,
-        setHasConflict,
-        conflictServerDoc,
-        setConflictServerDoc,
+        conflict,
+        setConflict,
         setViewModeOverride,
         setEditorMode,
         setFindOpen,
@@ -260,8 +260,8 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const [autosaveStatus, setAutosaveStatus] = useState<
         "idle" | "saving" | "saved" | "unsaved"
       >("unsaved");
-      const [hasConflict, setHasConflict] = useState(false);
-      const [, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+      const hasConflict = Boolean(conflict);
       const [, setShowAgentDiff] = useState(false);
       const [, setUndoBatchConflict] = useState<null>(null);
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
@@ -277,8 +277,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,
@@ -376,8 +375,9 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const [autosaveStatus, setAutosaveStatus] = useState<
         "idle" | "saving" | "saved" | "unsaved"
       >("idle");
-      const [hasConflict, setHasConflict] = useState(false);
-      const [conflictServerDoc, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
+      const hasConflict = Boolean(conflict);
+      const conflictServerDoc = conflict?.serverDoc ?? null;
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
       const [, setFindOpen] = useState(false);
@@ -403,8 +403,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,
@@ -423,10 +422,8 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         isDirty,
         setIsDirty,
         setAutosaveStatus,
-        hasConflict,
-        setHasConflict,
-        conflictServerDoc,
-        setConflictServerDoc,
+        conflict,
+        setConflict,
         setViewModeOverride,
         setEditorMode,
         setFindOpen,
@@ -525,14 +522,11 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
     queryClient.setQueryData(inkadeQueryKeys.highlights(doc.id), []);
     queryClient.setQueryData(inkadeQueryKeys.revisions(doc.id), []);
     queryClient.setQueryData(inkadeQueryKeys.templates("article"), []);
-    queryClient.setQueryData([...inkadeQueryKeys.all, "pdf-asset-doc", doc.id], null);
+    queryClient.setQueryData(inkadeQueryKeys.pdfAssetByDocument(doc.id), null);
     queryClient.setQueryData(inkadeQueryKeys.threadBindings({ documentId: doc.id }), []);
     queryClient.setQueryData(inkadeQueryKeys.spaceSchema(doc.spaceId), null);
-    queryClient.setQueryData(
-      [...inkadeQueryKeys.all, "comment-threads", doc.id, { status: "all" }],
-      [],
-    );
-    queryClient.setQueryData([...inkadeQueryKeys.all, "bridge-sessions", { status: "online" }], []);
+    queryClient.setQueryData(inkadeQueryKeys.commentThreads(doc.id, "all"), []);
+    queryClient.setQueryData(inkadeQueryKeys.bridgeSessions({ status: "online" }), []);
 
     let silentAckCalls = 0;
     const client = createTestInkadeClient((input) => {
@@ -551,7 +545,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       }
       return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
     });
-    client.documents.acknowledgeSilent = () => {
+    client.documents.markAgentUpdateRead = () => {
       silentAckCalls += 1;
       return Promise.resolve({ ...doc, unreadAgentUpdate: false });
     };
@@ -571,8 +565,8 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         { silentAckDelayMs: 0 },
       );
       controls = {
-        setDirty: state.setIsDirty,
-        setConflict: state.setHasConflict,
+        setDirty: state.draft.setIsDirty,
+        setConflict: (next: boolean) => state.review.setConflict(next ? { serverDoc: null } : null),
       };
       return <div />;
     }
@@ -644,8 +638,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const latestDraftRef = useRef("v2");
       const [isDirty, setIsDirty] = useState(true);
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("unsaved");
-      const [hasConflict, setHasConflict] = useState(false);
-      const [conflictServerDoc, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
       const [, setViewModeOverride] = useState<"edit" | "read" | null>(null);
       const [, setEditorMode] = useState<"rich" | "source">("rich");
       const [, setFindOpen] = useState(false);
@@ -660,7 +653,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
       const activeHeadingStore = useRef(createActiveHeadingStore()).current;
 
       setDirtyState = setIsDirty;
-      setConflictState = setHasConflict;
+      setConflictState = (next: boolean) => setConflict(next ? { serverDoc: null } : null);
       setDraftText = (next: string) => {
         latestDraftRef.current = next;
         setDraftMarkdown(next);
@@ -677,8 +670,7 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,
@@ -696,10 +688,8 @@ describe("useDocumentDraftAndAutosave single-flight & 409 self-heal", () => {
         isDirty,
         setIsDirty,
         setAutosaveStatus,
-        hasConflict,
-        setHasConflict,
-        conflictServerDoc,
-        setConflictServerDoc,
+        conflict,
+        setConflict,
         setViewModeOverride,
         setEditorMode,
         setFindOpen,

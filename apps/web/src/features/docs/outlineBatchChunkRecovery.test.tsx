@@ -149,8 +149,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       const { t } = useInkadeTranslation();
       const latestDraftRef = useRef("");
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
-      const [, setHasConflict] = useState(false);
-      const [, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [, setConflict] = useState<null>(null);
       const [, setIsDirty] = useState(false);
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
       const [, setShowAgentDiff] = useState(false);
@@ -167,8 +166,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict: setConflict as never,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,
@@ -297,8 +295,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       const { t } = useInkadeTranslation();
       const latestDraftRef = useRef("");
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
-      const [, setHasConflict] = useState(false);
-      const [, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [, setConflict] = useState<null>(null);
       const [, setIsDirty] = useState(false);
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
       const [, setShowAgentDiff] = useState(false);
@@ -315,8 +312,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict: setConflict as never,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,
@@ -473,8 +469,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
       const { t } = useInkadeTranslation();
       const latestDraftRef = useRef("");
       const primaryContentRef = useRef<HTMLDivElement | null>(null);
-      const [, setHasConflict] = useState(false);
-      const [, setConflictServerDoc] = useState<DocumentRecord | null>(null);
+      const [, setConflict] = useState<null>(null);
       const [, setIsDirty] = useState(false);
       const [, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
       const [showAgentDiff, setShowAgentDiff] = useState(true);
@@ -492,8 +487,7 @@ describe("OutlineBatchChunkError partial commit recovery", () => {
         typographyPrefs: DEFAULT_TYPOGRAPHY,
         latestDraftRef,
         primaryContentRef,
-        setHasConflict,
-        setConflictServerDoc,
+        setConflict: setConflict as never,
         setIsDirty,
         setAutosaveStatus,
         setShowAgentDiff,

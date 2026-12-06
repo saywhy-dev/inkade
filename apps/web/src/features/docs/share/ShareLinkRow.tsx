@@ -4,6 +4,7 @@ import { Badge, Button, cn, CopyButton } from "@inkade/ui";
 import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
+import { formatTimestamp } from "../../shell/dates.ts";
 
 export function isShareLinkExpired(
   link: Pick<ShareLink, "expiresAt">,
@@ -11,6 +12,14 @@ export function isShareLinkExpired(
 ): boolean {
   if (!link.expiresAt) return false;
   return new Date(link.expiresAt).getTime() <= nowMs;
+}
+
+export function filterActiveShareLinks(
+  links: readonly ShareLink[] | undefined,
+  nowMs: number = Date.now(),
+): ShareLink[] {
+  if (!links) return [];
+  return links.filter((link) => link.revokedAt === null && !isShareLinkExpired(link, nowMs));
 }
 
 export interface ShareLinkRowProps {
@@ -42,7 +51,9 @@ export function ShareLinkRow({
           {expired ? t("inspector.shareExpiredBadge") : t("inspector.shareActiveBadge")}
         </Badge>
         <span className="truncate font-mono text-[11px] text-muted-foreground">
-          {link.expiresAt ? link.expiresAt.slice(0, 10) : t("inspector.shareExpiryNever")}
+          {link.expiresAt
+            ? formatTimestamp(link.expiresAt, { variant: "iso-date" })
+            : t("inspector.shareExpiryNever")}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-0.5">
