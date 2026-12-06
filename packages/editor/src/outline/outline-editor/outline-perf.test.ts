@@ -10,7 +10,11 @@ import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
 import { outlineSchema } from "../outline-schema.ts";
 import * as livePreview from "./outline-live-preview.ts";
 import type { OutlineLatestState } from "./types.ts";
-import { useOutlineSync } from "./use-outline-sync.ts";
+import {
+  IDLE_FLIGHT_SYNC_STATE,
+  type FlightSyncState,
+} from "./useOutlineFlushQueue.ts";
+import { useOutlineSyncCoordinator } from "./useOutlineSyncCoordinator.ts";
 
 function makeNode(index: number, overrides?: Partial<OutlineNode>): OutlineNode {
   return {
@@ -185,9 +189,7 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
         const editorHostRef = useRef<HTMLDivElement | null>(null);
         const metaSlotsMapRef = useRef(metaSlotsMap);
         const lastSyncedNodesRef = useRef<readonly OutlineNode[]>(nodes);
-        const pendingFlushRef = useRef(false);
-        const inFlightBatchRef = useRef(false);
-        const inFlightPromiseRef = useRef(null);
+        const flightSyncRef = useRef<FlightSyncState>(IDLE_FLIGHT_SYNC_STATE);
         const isApplyingExternalRef = useRef(false);
         const latestRef = useRef<OutlineLatestState>({
           documentId: asDocumentId("doc_perf"),
@@ -214,14 +216,12 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
           emptyLineHint: "",
         });
 
-        const res = useOutlineSync({
+        const res = useOutlineSyncCoordinator({
           viewRef,
           editorHostRef,
           metaSlotsMapRef,
           lastSyncedNodesRef,
-          pendingFlushRef,
-          inFlightBatchRef,
-          inFlightPromiseRef,
+          flightSyncRef,
           isApplyingExternalRef,
           latestRef,
           nodes,

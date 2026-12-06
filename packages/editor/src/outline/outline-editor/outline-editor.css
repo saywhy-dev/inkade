@@ -1,0 +1,92 @@
+.inkade-pm-outliner .ProseMirror {
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+}
+
+.inkade-pm-outliner [data-outline-item][data-row-hover="true"] > div > [data-outline-handle="true"] {
+  opacity: 1;
+}
+
+.inkade-pm-outliner [data-outline-item][data-focused="true"] > div > [data-outline-handle="true"] {
+  opacity: 0.65;
+}
+
+.inkade-pm-outliner [data-outline-item][data-focused="true"] > div > .inkade-bullet-halo {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
+}
+
+.inkade-pm-outliner [data-outline-item][data-collapsed="true"] > .inkade-pm-content > [data-outline-item] {
+  display: none;
+}
+
+.inkade-pm-outliner [data-outline-paragraph] {
+  min-height: 1.5rem;
+  padding: 0.125rem 0.5rem 0.125rem 0;
+  font-size: 0.875rem;
+  line-height: 1.625;
+  color: var(--foreground);
+}
+
+@media (min-width: 640px) {
+  .inkade-pm-outliner [data-outline-paragraph] {
+    padding-right: 1rem;
+  }
+}
+
+.inkade-pm-outliner [data-outline-paragraph][data-empty-hint] {
+  position: relative;
+}
+
+.inkade-pm-outliner [data-outline-paragraph][data-empty-hint]::before {
+  pointer-events: none;
+  user-select: none;
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  right: 1rem;
+  display: block;
+  line-height: 1.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  content: attr(data-empty-hint);
+}
+
+.dark .inkade-pm-outliner [data-outline-paragraph][data-empty-hint]::before {
+  color: color-mix(in oklab, var(--foreground) 58%, transparent);
+}
+
+.inkade-pm-outliner .ProseMirror:focus [data-outline-paragraph][data-empty-hint]::before,
+.inkade-pm-outliner [data-outline-item]:only-child [data-outline-paragraph][data-empty-hint]::before {
+  opacity: 1;
+}
+
+.inkade-pm-outliner[data-ime-composing="true"] [data-outline-paragraph]::before {
+  display: none;
+}
+
+.inkade-pm-outliner [data-outline-item][data-checked="true"] > .inkade-pm-content > [data-outline-paragraph] {
+  color: var(--muted-foreground);
+  text-decoration-line: line-through;
+  text-decoration-color: color-mix(in oklab, var(--muted-foreground) 45%, transparent);
+}
+
+.inkade-pm-outliner [data-outline-note] {
+  margin-bottom: 0.25rem;
+  border-left: 2px solid color-mix(in oklab, var(--border) 70%, transparent);
+  padding-left: 0.5rem;
+  font-size: 0.75rem;
+  line-height: 1.625;
+  color: var(--muted-foreground);
+}
+
+.inkade-pm-outliner .inkade-pm-content > [data-outline-item] {
+  margin-top: 0.125rem;
+  margin-left: calc(28px - var(--inkade-content-pad, 62px));
+}

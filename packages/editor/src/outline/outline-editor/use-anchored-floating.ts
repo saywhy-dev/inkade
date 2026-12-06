@@ -40,7 +40,9 @@ export function useAnchoredFloatingPosition(
         middleware: [offset(6), flip({ padding }), shift({ padding })],
       })
         .then(({ x, y }) => setCoords({ x, y }))
-        .catch(() => {});
+        .catch((err) => {
+          console.warn("[useAnchoredFloatingPosition] computePosition failed:", err);
+        });
     };
 
     update();

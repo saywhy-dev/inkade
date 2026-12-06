@@ -46,7 +46,9 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
           setHighlightedHtml(html);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        // Fall back to unhighlighted <code> rendering if Shiki fails to load.
+      });
 
     return () => {
       cancelled = true;

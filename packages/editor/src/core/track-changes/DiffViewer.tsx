@@ -10,7 +10,7 @@ import { PlaneIcon } from "@solar-icons/react/linear/plane";
 import { RotateAnticlockwiseIcon } from "@solar-icons/react/linear/rotate-anticlockwise";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
 import type React from "react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Badge,
   Button,
@@ -26,92 +26,6 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-
-export interface UnifiedDiffRow {
-  readonly kind: "context" | "add" | "del";
-  readonly oldLine: number | null;
-  readonly newLine: number | null;
-  readonly text: string;
-}
-
-export interface SplitDiffRow {
-  readonly left: {
-    readonly lineNumber: number | null;
-    readonly text: string;
-    readonly kind: "context" | "del" | "empty";
-  };
-  readonly right: {
-    readonly lineNumber: number | null;
-    readonly text: string;
-    readonly kind: "context" | "add" | "empty";
-  };
-}
-
-export function buildUnifiedRows(hunk: RevisionDiffHunk): UnifiedDiffRow[] {
-  const rows: UnifiedDiffRow[] = [];
-  let oldLine = hunk.oldStart;
-  let newLine = hunk.newStart;
-
-  for (const raw of hunk.lines) {
-    if (raw.startsWith("+")) {
-      rows.push({ kind: "add", oldLine: null, newLine, text: raw.slice(1) });
-      newLine++;
-    } else if (raw.startsWith("-")) {
-      rows.push({ kind: "del", oldLine, newLine: null, text: raw.slice(1) });
-      oldLine++;
-    } else {
-      const content = raw.startsWith(" ") ? raw.slice(1) : raw;
-      rows.push({ kind: "context", oldLine, newLine, text: content });
-      oldLine++;
-      newLine++;
-    }
-  }
-  return rows;
-}
-
-export function buildSplitRows(hunk: RevisionDiffHunk): SplitDiffRow[] {
-  const rows: SplitDiffRow[] = [];
-  let oldLine = hunk.oldStart;
-  let newLine = hunk.newStart;
-  let pendingDels: Array<{ lineNumber: number; text: string }> = [];
-  let pendingAdds: Array<{ lineNumber: number; text: string }> = [];
-
-  const flushPending = (): void => {
-    const maxLen = Math.max(pendingDels.length, pendingAdds.length);
-    for (let i = 0; i < maxLen; i++) {
-      const delItem = pendingDels[i];
-      const addItem = pendingAdds[i];
-      rows.push({
-        left: delItem
-          ? { lineNumber: delItem.lineNumber, text: delItem.text, kind: "del" }
-          : { lineNumber: null, text: "", kind: "empty" },
-        right: addItem
-          ? { lineNumber: addItem.lineNumber, text: addItem.text, kind: "add" }
-          : { lineNumber: null, text: "", kind: "empty" },
-      });
-    }
-    pendingDels = [];
-    pendingAdds = [];
-  };
-
-  for (const raw of hunk.lines) {
-    if (raw.startsWith("-")) {
-      pendingDels.push({ lineNumber: oldLine++, text: raw.slice(1) });
-    } else if (raw.startsWith("+")) {
-      pendingAdds.push({ lineNumber: newLine++, text: raw.slice(1) });
-    } else {
-      flushPending();
-      const content = raw.startsWith(" ") ? raw.slice(1) : raw;
-      rows.push({
-        left: { lineNumber: oldLine++, text: content, kind: "context" },
-        right: { lineNumber: newLine++, text: content, kind: "context" },
-      });
-    }
-  }
-
-  flushPending();
-  return rows;
-}
 
 export interface DiffViewerProps {
   readonly diff: RevisionDiffResult;
@@ -168,16 +82,6 @@ export function DiffViewer({
     );
   }, [defaultMode, diff]);
 
-  const renderedHunks = useMemo(
-    () =>
-      diff.hunks.map((hunk) => ({
-        hunk,
-        unified: buildUnifiedRows(hunk),
-        split: buildSplitRows(hunk),
-      })),
-    [diff.hunks],
-  );
-
   return (
     <div
       className={cn(
@@ -210,14 +114,14 @@ export function DiffViewer({
 
           <SegmentedControl size="sm">
             <SegmentedControlItem
-              data-pressed={mode === "unified" ? "" : undefined}
               onClick={() => setMode("unified")}
+              pressed={mode === "unified"}
             >
               {t("diff.unified")}
             </SegmentedControlItem>
             <SegmentedControlItem
-              data-pressed={mode === "split" ? "" : undefined}
               onClick={() => setMode("split")}
+              pressed={mode === "split"}
             >
               {t("diff.split")}
             </SegmentedControlItem>
@@ -258,7 +162,7 @@ export function DiffViewer({
         </div>
       )}
 
-      {renderedHunks.length === 0 ? (
+      {diff.hunks.length === 0 ? (
         <Empty className="py-10">
           <EmptyHeader>
             <EmptyMedia variant="icon">
@@ -270,7 +174,7 @@ export function DiffViewer({
         </Empty>
       ) : (
         <div className="overflow-x-auto font-mono text-xs leading-relaxed">
-          {renderedHunks.map(({ hunk }, hunkIdx) => {
+          {diff.hunks.map((hunk, hunkIdx) => {
             const decision = hunkDecisions?.[hunkIdx] ?? "pending";
             const isCommenting = commentingIdx === hunkIdx;
             return (

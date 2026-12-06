@@ -117,12 +117,8 @@ export {
   type ShikiThemeKind,
 } from "./shiki-highlighter.ts";
 export {
-  buildSplitRows,
-  buildUnifiedRows,
   DiffViewer,
   type DiffViewerProps,
-  type SplitDiffRow,
-  type UnifiedDiffRow,
 } from "./track-changes/DiffViewer.tsx";
 export {
   InlineTrackChangesViewer,

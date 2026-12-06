@@ -1,13 +1,10 @@
-import {
-  draggable,
-  dropTargetForElements,
-} from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { t as translate } from "@inkade/i18n";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView, NodeView } from "@tiptap/pm/view";
 import { cn } from "@inkade/ui";
 import { countOutlineHiddenDescendants } from "../outline-diff-ops.ts";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
+import { setupOutlineItemDnd } from "./outline-item-dnd.ts";
 import { getChildOutlineItems } from "./pm-helpers.ts";
 import type { NodeViewActionBridge } from "./types.ts";
 
@@ -83,34 +80,19 @@ export class OutlineItemNodeView implements NodeView {
       "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground/55 opacity-0 transition-[opacity,background-color,color] duration-[var(--duration-quick)] hover:bg-accent hover:text-foreground active:cursor-grabbing";
     this.gripBtn.innerHTML =
       '<svg class="size-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>';
-    this.gripBtn.addEventListener("click", (e) => {
-      if (this.didDrag || this.bridge.readOnly()) return;
-      const pos = this.getPos();
-      if (pos === undefined) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const attrs = getOutlineItemAttrs(this.node.attrs);
-      this.bridge.onOpenNodeMenu(
-        pos,
-        attrs.nodeId,
-        attrs.sourceBindingId,
-        this.gripBtn.getBoundingClientRect(),
-      );
-    });
-    this.gripBtn.addEventListener("contextmenu", (e) => {
+    const openNodeMenuForTarget = (anchor: Element) => (e: MouseEvent): void => {
       if (this.bridge.readOnly()) return;
       const pos = this.getPos();
       if (pos === undefined) return;
       e.preventDefault();
       e.stopPropagation();
       const attrs = getOutlineItemAttrs(this.node.attrs);
-      this.bridge.onOpenNodeMenu(
-        pos,
-        attrs.nodeId,
-        attrs.sourceBindingId,
-        this.gripBtn.getBoundingClientRect(),
-      );
+      this.bridge.onOpenNodeMenu(pos, attrs.nodeId, attrs.sourceBindingId, anchor.getBoundingClientRect());
+    };
+    this.gripBtn.addEventListener("click", (e) => {
+      if (!this.didDrag) openNodeMenuForTarget(this.gripBtn)(e);
     });
+    this.gripBtn.addEventListener("contextmenu", openNodeMenuForTarget(this.gripBtn));
 
     this.chevronBtn = document.createElement("button");
     this.chevronBtn.type = "button";
@@ -141,20 +123,7 @@ export class OutlineItemNodeView implements NodeView {
       const id = getOutlineItemAttrs(this.node.attrs).nodeId;
       if (id) this.bridge.onZoomIn(id);
     });
-    this.bulletBtn.addEventListener("contextmenu", (e) => {
-      if (this.bridge.readOnly()) return;
-      const pos = this.getPos();
-      if (pos === undefined) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const attrs = getOutlineItemAttrs(this.node.attrs);
-      this.bridge.onOpenNodeMenu(
-        pos,
-        attrs.nodeId,
-        attrs.sourceBindingId,
-        this.bulletBtn.getBoundingClientRect(),
-      );
-    });
+    this.bulletBtn.addEventListener("contextmenu", openNodeMenuForTarget(this.bulletBtn));
 
     this.hiddenBadge = document.createElement("span");
     this.hiddenBadge.className =
@@ -203,63 +172,18 @@ export class OutlineItemNodeView implements NodeView {
   }
 
   private setupDnd(): void {
-    const attrs = getOutlineItemAttrs(this.node.attrs);
-    if (!attrs.nodeId || this.bridge.readOnly()) return;
-    const nodeId = attrs.nodeId;
-
-    const cleanDrag = draggable({
-      element: this.dom,
-      dragHandle: this.gripBtn,
-      getInitialData: () => ({ type: "inkade-pm-outline-node", nodeId }),
-      onDragStart: () => {
-        this.didDrag = true;
-        this.dom.style.opacity = "0.45";
-      },
-      onDrop: () => {
-        this.dom.style.opacity = "";
-        requestAnimationFrame(() => {
-          this.didDrag = false;
-        });
+    this.cleanDnd = setupOutlineItemDnd({
+      dom: this.dom,
+      gripBtn: this.gripBtn,
+      dropTop: this.dropTop,
+      dropBottom: this.dropBottom,
+      dropChild: this.dropChild,
+      nodeId: getOutlineItemAttrs(this.node.attrs).nodeId,
+      bridge: this.bridge,
+      setDidDrag: (dragging) => {
+        this.didDrag = dragging;
       },
     });
-
-    const cleanDrop = dropTargetForElements({
-      element: this.dom,
-      canDrop: ({ source }) =>
-        source.data["type"] === "inkade-pm-outline-node" &&
-        source.data["nodeId"] !== nodeId,
-      onDrag: ({ location }) => {
-        const rect = this.dom.getBoundingClientRect();
-        const relY = location.current.input.clientY - rect.top;
-        const ratio = rect.height > 0 ? relY / rect.height : 0.5;
-        this.dropTop.classList.toggle("hidden", ratio >= 0.25);
-        this.dropBottom.classList.toggle("hidden", ratio <= 0.75);
-        this.dropChild.classList.toggle("hidden", ratio < 0.25 || ratio > 0.75);
-      },
-      onDragLeave: () => {
-        this.dropTop.classList.add("hidden");
-        this.dropBottom.classList.add("hidden");
-        this.dropChild.classList.add("hidden");
-      },
-      onDrop: ({ source, location }) => {
-        this.dropTop.classList.add("hidden");
-        this.dropBottom.classList.add("hidden");
-        this.dropChild.classList.add("hidden");
-        const draggedId = source.data["nodeId"];
-        if (typeof draggedId !== "string") return;
-        const rect = this.dom.getBoundingClientRect();
-        const relY = location.current.input.clientY - rect.top;
-        const ratio = rect.height > 0 ? relY / rect.height : 0.5;
-        const pos: "above" | "below" | "child" =
-          ratio < 0.25 ? "above" : ratio > 0.75 ? "below" : "child";
-        this.bridge.onDropMove(draggedId, nodeId, pos);
-      },
-    });
-
-    this.cleanDnd = () => {
-      cleanDrag();
-      cleanDrop();
-    };
   }
 
   private syncDomFromNode(node: PMNode): void {
@@ -308,18 +232,15 @@ export class OutlineItemNodeView implements NodeView {
     this.bulletBtn.classList.toggle("border", isMirrored);
     this.bulletBtn.classList.toggle("border-dashed", isMirrored);
     this.bulletBtn.classList.toggle("border-teal-500/75", isMirrored);
+    let dotToneClass = "bg-foreground/65";
+    if (attrs.authorType === "agent") {
+      dotToneClass = "bg-info";
+    } else if (attrs.collapsed && hasChildren) {
+      dotToneClass = "bg-primary";
+    }
     this.bulletDot.className = cn(
       "transition-colors",
-      isMirrored
-        ? "size-1.5 rotate-45 rounded-[1px] bg-teal-500"
-        : cn(
-            "size-1.5 rounded-full",
-            attrs.authorType === "agent"
-              ? "bg-info"
-              : attrs.collapsed && hasChildren
-                ? "bg-primary"
-                : "bg-foreground/65",
-          ),
+      isMirrored ? "size-1.5 rotate-45 rounded-[1px] bg-teal-500" : cn("size-1.5 rounded-full", dotToneClass),
     );
 
     if (attrs.collapsed && hiddenCount > 0) {
