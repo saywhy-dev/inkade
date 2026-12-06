@@ -8,9 +8,9 @@ import StarterKit from "@tiptap/starter-kit";
 import { JSDOM } from "jsdom";
 import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeI18nProvider } from "@inkade/i18n";
-import { InkadeHighlightMark } from "../article/extensions/highlight.ts";
-import { InkadeWikilinkExtension } from "../article/extensions/wikilink.ts";
-import { unescapeTemplateMustaches } from "../article/markdown-utils.ts";
+import { InkadeHighlightMark } from "../core/extensions/highlight.ts";
+import { InkadeWikilinkExtension } from "../core/extensions/wikilink.ts";
+import { unescapeTemplateMustaches } from "../markdown/code-mask.ts";
 import {
   createInkadeSmartPasteExtension,
   extractMentionedDocIds,
