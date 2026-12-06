@@ -1,10 +1,7 @@
-import type { PublicSite, ShareLink } from "@inkade/core";
+import type { ShareLink } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useDeletePublicSiteMutation,
-  useInkadeClient,
   useInkadeDocuments,
-  useInkadePublicSites,
   useInkadeShareLinks,
   useRevokeShareLinkMutation,
 } from "@inkade/sdk/react";
@@ -13,66 +10,29 @@ import {
   Button,
   ConfirmActionDialog,
   CopyButton,
-  SettingsEmptyCard,
-} from "@inkade/ui";
-import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
-import { Link } from "@tanstack/react-router";
-import { AddIcon } from "@solar-icons/react/linear/add";
-import { DownloadIcon } from "@solar-icons/react/linear/download";
-import { GlobeIcon } from "@solar-icons/react/linear/globe";
-import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
-import { Pen2Icon } from "@solar-icons/react/linear/pen-2";
-import { SquareTopDownIcon } from "@solar-icons/react/linear/square-top-down";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
-import type React from "react";
-import { useMemo, useState } from "react";
-import {
-  buildGardenPublicUrl,
-  buildGardenRssUrl,
-  DigitalGardenDialog,
-  triggerUint8ArrayDownload,
-} from "../../components/DigitalGardenDialog.tsx";
-import { isShareLinkExpired } from "../../features/docs/share/ShareLinkRow.tsx";
-import { formatTimestamp } from "../../features/shell/dates.ts";
-import { getApiBaseUrl } from "../../lib/api.ts";
-import { buildPublicShareUrl } from "../../lib/public-urls.ts";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
-import {
   DangerZone,
   SettingRow,
+  SettingsEmptyCard,
   SettingsGroup,
   SettingsSectionHeader,
 } from "@inkade/ui";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { Link } from "@tanstack/react-router";
+import type React from "react";
+import { useMemo, useState } from "react";
+import { isShareLinkExpired } from "../../features/docs/share/ShareLinkRow.tsx";
+import { formatTimestamp } from "../../features/shell/dates.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { getApiBaseUrl } from "../../lib/api.ts";
+import { buildPublicShareUrl } from "../../lib/public-urls.ts";
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
+import { PublicSitesSection } from "./share-links/PublicSitesSection.tsx";
 
 export function ShareLinksSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
   const [revokeTarget, setRevokeTarget] = useState<ShareLink | null>(null);
-  const [gardenDialogOpen, setGardenDialogOpen] = useState(false);
-  const [editingSite, setEditingSite] = useState<PublicSite | null>(null);
-  const [exportingSiteId, setExportingSiteId] = useState<string | null>(null);
 
   const shareLinksQuery = useInkadeShareLinks();
-  const publicSitesQuery = useInkadePublicSites();
-  const publicSites = useMemo(() => publicSitesQuery.data ?? [], [publicSitesQuery.data]);
-  const deleteSiteMutation = useDeletePublicSiteMutation({
-    onSuccess: () => showSuccessToast(t("garden.deletedToast")),
-    onError: (err) => showErrorToast(t("garden.deleteFailedToast"), err),
-  });
-
-  const handleExportSiteZip = async (site: PublicSite) => {
-    setExportingSiteId(site.id);
-    try {
-      const bytes = await client.publicSites.exportZip(site.id);
-      triggerUint8ArrayDownload(bytes, `${site.slug}-garden.zip`, "application/zip");
-      showSuccessToast(t("garden.exportedToast"));
-    } catch (err) {
-      showErrorToast(t("garden.exportFailedToast"), err);
-    } finally {
-      setExportingSiteId(null);
-    }
-  };
-
   const docsQuery = useInkadeDocuments({ limit: 300 });
 
   const docTitleById = useMemo(
@@ -89,9 +49,9 @@ export function ShareLinksSettings(): React.ReactElement {
   const revokeMutation = useRevokeShareLinkMutation({
     onSuccess: () => {
       setRevokeTarget(null);
-      showSuccessToast(t("settings.shareLinkRevoked"));
+      inkadeNotifier.success(t("settings.shareLinkRevoked"));
     },
-    onError: (err) => showErrorToast(t("settings.shareLinkRevokeFailed"), err),
+    onError: (err) => inkadeNotifier.error(t("settings.shareLinkRevokeFailed"), err),
   });
 
   const baseUrl = getApiBaseUrl();
@@ -133,21 +93,17 @@ export function ShareLinksSettings(): React.ReactElement {
                       {docTitle}
                     </Link>
                     {revoked ? (
-                      <Badge size="sm" variant="error">
-                        {t("common.revoked")}
-                      </Badge>
+                      <Badge size="sm" variant="error">{t("common.revoked")}</Badge>
                     ) : expired ? (
-                      <Badge size="sm" variant="warning">
-                        {t("settings.shareLinkExpired")}
-                      </Badge>
+                      <Badge size="sm" variant="warning">{t("settings.shareLinkExpired")}</Badge>
                     ) : (
-                      <Badge size="sm" variant="success">
-                        {t("settings.shareLinkActive")}
-                      </Badge>
+                      <Badge size="sm" variant="success">{t("settings.shareLinkActive")}</Badge>
                     )}
                   </div>
                   <p className="font-mono text-[11px] text-muted-foreground">
-                    {t("settings.createdAt", { date: link.createdAt.slice(0, 10) })}
+                    {t("settings.createdAt", {
+                      date: formatTimestamp(link.createdAt, { variant: "iso-date" }),
+                    })}
                     {" · "}
                     {revoked && link.revokedAt
                       ? t("settings.shareLinkRevokedAt", {
@@ -197,11 +153,7 @@ export function ShareLinksSettings(): React.ReactElement {
                 key={link.id}
                 title={docTitle}
               >
-                <Button
-                  onClick={() => setRevokeTarget(link)}
-                  size="xs"
-                  variant="destructive-outline"
-                >
+                <Button onClick={() => setRevokeTarget(link)} size="xs" variant="destructive-outline">
                   {t("settings.revoke")}
                 </Button>
               </SettingRow>
@@ -210,124 +162,7 @@ export function ShareLinksSettings(): React.ReactElement {
         </DangerZone>
       ) : null}
 
-      <section className="flex flex-col gap-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
-          <div className="space-y-0.5">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              {t("garden.sectionTitle")}
-            </h2>
-            <p className="text-xs text-muted-foreground">{t("garden.sectionDesc")}</p>
-          </div>
-          <Button
-            onClick={() => {
-              setEditingSite(null);
-              setGardenDialogOpen(true);
-            }}
-            size="xs"
-            variant="outline"
-          >
-            <AddIcon />
-            <span>{t("garden.createButton")}</span>
-          </Button>
-        </div>
-
-        <SettingsGroup>
-          {publicSitesQuery.isPending ? (
-            <SettingsGroupSkeleton rows={2} variant="share" />
-        ) : publicSites.length === 0 ? (
-          <div className="px-4 py-6 text-center text-xs text-muted-foreground">
-            {t("garden.emptyList")}
-          </div>
-        ) : (
-          publicSites.map((site) => (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3" key={site.id}>
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <GlobeIcon className="size-3.5 text-primary" />
-                  <span className="truncate text-sm font-medium text-foreground">{site.title}</span>
-                  <Badge size="sm" variant={site.enabled ? "default" : "outline"}>
-                    {site.enabled ? t("garden.statusLive") : t("garden.statusPaused")}
-                  </Badge>
-                  <Badge size="sm" variant="secondary">
-                    {site.sourceType === "space"
-                      ? t("garden.sourceSpace")
-                      : t("garden.sourceSavedView")}
-                  </Badge>
-                </div>
-                <div className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
-                  {`/site/${site.slug}`}
-                  {site.subtitle ? ` · ${site.subtitle}` : ""}
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-1.5">
-                <CopyButton
-                  label={t("garden.copyUrlButton")}
-                  showLabel
-                  size="xs"
-                  value={buildGardenPublicUrl(site.slug)}
-                  variant="outline"
-                />
-                {site.enableRss ? (
-                  <CopyButton
-                    label={t("garden.copyRssButton")}
-                    showLabel
-                    size="xs"
-                    value={buildGardenRssUrl(site.slug)}
-                    variant="outline"
-                  />
-                ) : null}
-                <Button
-                  onClick={() =>
-                    window.open(buildGardenPublicUrl(site.slug), "_blank", "noopener,noreferrer")
-                  }
-                  size="xs"
-                  variant="ghost"
-                >
-                  <SquareTopDownIcon />
-                  <span>{t("garden.openPublicButton")}</span>
-                </Button>
-                <Button
-                  loading={exportingSiteId === site.id}
-                  onClick={() => void handleExportSiteZip(site)}
-                  size="xs"
-                  variant="secondary"
-                >
-                  <DownloadIcon />
-                  <span>{t("garden.exportZipButton")}</span>
-                </Button>
-                <Button
-                  onClick={() => {
-                    setEditingSite(site);
-                    setGardenDialogOpen(true);
-                  }}
-                  size="xs"
-                  variant="ghost"
-                >
-                  <Pen2Icon />
-                  <span>{t("garden.editButton")}</span>
-                </Button>
-                <Button
-                  loading={deleteSiteMutation.isPending}
-                  onClick={() => deleteSiteMutation.mutate(site.id)}
-                  size="xs"
-                  variant="destructive-outline"
-                >
-                  <TrashBinMinimalisticIcon />
-                  <span>{t("garden.deleteButton")}</span>
-                </Button>
-              </div>
-            </div>
-          ))
-        )}
-        </SettingsGroup>
-      </section>
-
-      <DigitalGardenDialog
-        initialSite={editingSite}
-        onOpenChange={setGardenDialogOpen}
-        open={gardenDialogOpen}
-      />
+      <PublicSitesSection />
 
       <ConfirmActionDialog
         confirmLabel={t("settings.confirmRevoke")}
