@@ -1,24 +1,54 @@
-import { InkadeApiError } from "@inkade/sdk";
+import { isEnumValue, MOBILE_CAPTURE_TARGETS, type MobileCaptureTarget } from "@inkade/core";
+import { isStrictHttpUrl } from "./url.ts";
+
+export const CAPTURE_TARGETS = MOBILE_CAPTURE_TARGETS;
+export type CaptureTarget = MobileCaptureTarget;
+
+export function isCaptureTarget(value: unknown): value is CaptureTarget {
+  return isEnumValue(CAPTURE_TARGETS, value);
+}
 
 export interface CaptureIncomingParams {
   readonly target?: string | undefined;
   readonly url?: string | undefined;
   readonly text?: string | undefined;
   readonly title?: string | undefined;
+  readonly spaceId?: string | undefined;
 }
 
 export interface ParsedCaptureParams {
-  readonly target: "daily" | "inbox" | "clip";
+  readonly target: CaptureTarget;
   readonly content: string;
   readonly url: string;
   readonly title: string;
+  readonly spaceId?: string | undefined;
   readonly detectedUrl: string | null;
 }
 
-function extractFirstHttpUrl(raw: string): string | null {
+export function extractFirstHttpUrl(raw: string): string | null {
   const match = raw.match(/https?:\/\/[^\s<>"'`]+/i);
   if (!match?.[0]) return null;
   return match[0].replace(/[),.;!?]+$/, "");
+}
+
+/**
+ * Formats capture parameters into an Expo Router `/capture` URL path.
+ */
+export function formatCaptureRoutePath(params: {
+  readonly target?: CaptureTarget | undefined;
+  readonly url?: string | undefined;
+  readonly text?: string | undefined;
+  readonly title?: string | undefined;
+  readonly spaceId?: string | undefined;
+}): string {
+  const sp = new URLSearchParams();
+  if (params.target) sp.set("target", params.target);
+  if (params.url) sp.set("url", params.url);
+  if (params.text) sp.set("text", params.text);
+  if (params.title) sp.set("title", params.title);
+  if (params.spaceId) sp.set("spaceId", params.spaceId);
+  const qs = sp.toString();
+  return qs ? `/capture?${qs}` : "/capture";
 }
 
 /**
@@ -29,14 +59,12 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
   const rawUrl = (params.url ?? "").trim();
   const rawText = (params.text ?? "").trim();
   const rawTitle = (params.title ?? "").trim();
+  const rawSpaceId = (params.spaceId ?? "").trim() || undefined;
   const inlineUrl = rawUrl || extractFirstHttpUrl(rawText) || "";
-  const hasEffectiveUrl = /^https?:\/\/\S+$/i.test(inlineUrl);
+  const hasEffectiveUrl = isStrictHttpUrl(inlineUrl);
   const isPureUrlText = Boolean(hasEffectiveUrl && rawText === inlineUrl);
 
-  const explicitTarget =
-    params.target === "daily" || params.target === "inbox" || params.target === "clip"
-      ? params.target
-      : null;
+  const explicitTarget = isCaptureTarget(params.target) ? params.target : null;
 
   if (explicitTarget) {
     return {
@@ -44,6 +72,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
       content: explicitTarget === "clip" && isPureUrlText ? "" : rawText,
       url: hasEffectiveUrl ? inlineUrl : rawUrl,
       title: rawTitle,
+      ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),
       detectedUrl: hasEffectiveUrl ? inlineUrl : null,
     };
   }
@@ -54,6 +83,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
       content: "",
       url: inlineUrl,
       title: rawTitle,
+      ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),
       detectedUrl: inlineUrl,
     };
   }
@@ -65,6 +95,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
       content: combinedContent,
       url: inlineUrl,
       title: rawTitle,
+      ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),
       detectedUrl: inlineUrl,
     };
   }
@@ -74,21 +105,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
     content: rawText,
     url: "",
     title: rawTitle,
+    ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),
     detectedUrl: null,
   };
-}
-
-/**
- * Returns true when an error indicates transport / server reachability failure rather than an
- * explicit HTTP rejection from the Inkade API server.
- */
-export function isLikelyNetworkError(error: unknown): boolean {
-  if (error instanceof InkadeApiError) return false;
-  if (error instanceof TypeError) return true;
-  if (error instanceof Error) {
-    return /network|fetch|timed?\s*out|abort|connect|econnrefused|offline|socket|failed to load/i.test(
-      error.message,
-    );
-  }
-  return false;
 }

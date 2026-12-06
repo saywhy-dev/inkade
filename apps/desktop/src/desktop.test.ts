@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   createGlobalQuickCaptureShortcut,
   DEFAULT_QUICK_CAPTURE_SHORTCUT,
+  detectTauriRuntime,
   dispatchDesktopNotification,
   formatInkadeDeepLink,
   openDeepLinkInMainWindow,
@@ -272,5 +273,86 @@ describe("@inkade/desktop bridge", () => {
     expect((await syncTrayWaitingInputCount(5, null)).badgeText).toBe("5");
     expect(await dispatchDesktopNotification({ title: "T", body: "B" }, null)).toBe(false);
     expect((await openDeepLinkInMainWindow("inkade://tasks", null))?.webPath).toBe("/tasks");
+  });
+
+  test("preserves %20 encoding without double-encoding and supports extended core routes", () => {
+    expect(parseInkadeDeepLink("inkade://doc/doc%2042")).toEqual({
+      kind: "document",
+      documentId: "doc 42",
+      webPath: "/docs/doc%2042",
+    });
+    expect(parseInkadeDeepLink("inkade://docs/doc%2042#node=nod_7")).toEqual({
+      kind: "document",
+      documentId: "doc 42",
+      nodeId: "nod_7",
+      webPath: "/docs/doc%2042?nodeId=nod_7",
+    });
+    expect(parseInkadeDeepLink("inkade://threads")).toEqual({
+      kind: "threads",
+      webPath: "/threads",
+    });
+    expect(parseInkadeDeepLink("inkade://library")).toEqual({
+      kind: "library",
+      webPath: "/library",
+    });
+    expect(parseInkadeDeepLink("inkade://pdf/doc_pdf1#page=3")).toEqual({
+      kind: "pdf",
+      documentId: "doc_pdf1",
+      page: 3,
+      webPath: "/docs/doc_pdf1?page=3",
+    });
+  });
+
+  test("detects Tauri v2 runtime via narrowed globals without unsafe casts", async () => {
+    expect(detectTauriRuntime()).toBeNull();
+
+    const g = globalThis as Record<string, unknown>;
+    const prevTauri = g.__TAURI__;
+    const prevInternals = g.__TAURI_INTERNALS__;
+    try {
+      let lastCmd = "";
+      g.__TAURI__ = {
+        core: {
+          invoke: (cmd: string) => {
+            lastCmd = cmd;
+            return Promise.resolve("ok");
+          },
+        },
+        event: {
+          listen: (_ev: string, handler: (ev: { payload: unknown }) => void) => {
+            handler({ payload: { count: 2 } });
+            return Promise.resolve(() => {});
+          },
+        },
+      };
+      const runtime = detectTauriRuntime();
+      expect(runtime).not.toBeNull();
+      expect(await runtime!.invoke("ping")).toBe("ok");
+      expect(lastCmd).toBe("ping");
+
+      let receivedPayload: unknown;
+      await runtime!.listen?.("tray", (payload) => {
+        receivedPayload = payload;
+      });
+      expect(receivedPayload).toEqual({ count: 2 });
+
+      delete g.__TAURI__;
+      g.__TAURI_INTERNALS__ = {
+        invoke: (cmd: string) => Promise.resolve(`internal:${cmd}`),
+      };
+      const fallbackRuntime = detectTauriRuntime();
+      expect(await fallbackRuntime!.invoke("hello")).toBe("internal:hello");
+    } finally {
+      if (prevTauri === undefined) {
+        delete g.__TAURI__;
+      } else {
+        g.__TAURI__ = prevTauri;
+      }
+      if (prevInternals === undefined) {
+        delete g.__TAURI_INTERNALS__;
+      } else {
+        g.__TAURI_INTERNALS__ = prevInternals;
+      }
+    }
   });
 });
