@@ -116,7 +116,8 @@ export function AskResultsPane(props: AskResultsPaneProps): React.ReactElement {
           ) : null}
           {streamState.answerText || citedCardItems.length > 0 ? (
             <CitedAnswerCard answer={streamState.answerText} citations={citedCardItems} defaultExpandedIndex={citedCardItems.length > 0 ? 0 : null} onOpenSource={props.onOpenCitation} streaming={isStreaming} />
-          ) : !isStreaming && streamState.phase !== "error" ? (
+          ) : null}
+          {!streamState.answerText && citedCardItems.length === 0 && !isStreaming && streamState.phase !== "error" ? (
             <p className="text-xs text-muted-foreground">{t("ask.noCitations")}</p>
           ) : null}
           {!isStreaming && streamState.answerText.trim().length > 0 ? <AskAnswerActionBar {...props} /> : null}

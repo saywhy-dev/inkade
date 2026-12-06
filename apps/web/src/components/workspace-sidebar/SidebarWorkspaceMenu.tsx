@@ -240,7 +240,8 @@ export function SidebarWorkspaceMenu({
             >
               <CloseIcon />
             </Button>
-          ) : isPeek ? (
+          ) : null}
+          {!isDrawer && isPeek ? (
             <Button
               aria-label={t("nav.pinSidebarOpen")}
               className="transition-[transform,color,background-color,border-color] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] active:scale-[0.985]"

@@ -38,6 +38,7 @@ export function GlobalCommandPalette({
     debouncedQuery,
     searchMode,
     setSearchMode,
+    semanticFallbackError,
     lockedSpace,
     lockedSpaceId,
     setLockedSpaceId,
@@ -161,6 +162,7 @@ export function GlobalCommandPalette({
       scopeLockChip={scopeLockChip}
       searchHits={filteredSearchHits}
       searchMode={searchMode}
+      semanticFallbackError={semanticFallbackError}
       selectedSpaceId={lockedSpaceId}
       selectedTag={quickTagFilter}
       spaces={activeSpaces}

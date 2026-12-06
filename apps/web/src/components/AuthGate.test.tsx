@@ -17,7 +17,9 @@ import {
 } from "../test-utils/dom-harness.ts";
 import { createTestInkadeClient } from "../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-app.tsx";
+import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { AuthGate } from "./AuthGate.tsx";
+import { readAuthSkeletonChrome } from "./auth/AuthLoadingSkeleton.tsx";
 
 function setNativeInputValue(input: HTMLInputElement, nextValue: string): void {
   const win = input.ownerDocument.defaultView ?? window;
@@ -226,5 +228,11 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     } finally {
       await handle.unmount();
     }
+  });
+
+  it("uses unified PANE_WIDTH_BOUNDS.sidebar defaultWidth for AuthLoadingSkeleton", () => {
+    const chrome = readAuthSkeletonChrome();
+    expect(chrome.sidebarWidth).toBe(PANE_WIDTH_BOUNDS.sidebar.defaultWidth);
+    expect(chrome.sidebarWidth).toBe(244);
   });
 });

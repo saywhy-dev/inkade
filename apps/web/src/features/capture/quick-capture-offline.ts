@@ -144,23 +144,26 @@ function parseValidatedOfflineMutation(rawItem: unknown): OfflineQueuedMutation 
   const dailyParsed = OFFLINE_DAILY_APPEND_SCHEMA.safeParse(rawItem);
   if (dailyParsed.success) {
     const val = dailyParsed.data;
-    return {
+    const base = {
       id: val.id,
       queuedAt: val.queuedAt,
       attempts: val.attempts,
       ...(val.sequence !== undefined ? { sequence: val.sequence } : {}),
-      kind: "daily_append",
+      kind: "daily_append" as const,
       workspaceId: asWorkspaceId(val.workspaceId),
       date: val.date,
       input: val.input,
-      ...(val.status === "retry_wait" && val.nextRetryAt && val.lastError
-        ? { status: "retry_wait" as const, nextRetryAt: val.nextRetryAt, lastError: val.lastError }
-        : val.status === "dead_letter" && val.lastError
-          ? { status: "dead_letter" as const, nextRetryAt: null, lastError: val.lastError }
-          : val.status === "evicted"
-            ? { status: "evicted" as const, ...(val.lastError ? { lastError: val.lastError } : {}) }
-            : {}),
     };
+    if (val.status === "retry_wait" && val.nextRetryAt && val.lastError) {
+      return { ...base, status: "retry_wait", nextRetryAt: val.nextRetryAt, lastError: val.lastError };
+    }
+    if (val.status === "dead_letter" && val.lastError) {
+      return { ...base, status: "dead_letter", nextRetryAt: null, lastError: val.lastError };
+    }
+    if (val.status === "evicted") {
+      return { ...base, status: "evicted", ...(val.lastError ? { lastError: val.lastError } : {}) };
+    }
+    return base;
   }
   const docParsed = OFFLINE_CREATE_DOCUMENT_SCHEMA.safeParse(rawItem);
   if (!docParsed.success) return null;

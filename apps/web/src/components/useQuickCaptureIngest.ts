@@ -219,7 +219,12 @@ export function useQuickCaptureIngest({
   const handleExpandToFullDraft = useCallback(() => {
     const values = getCaptureValues();
     const liveMarkdown = composerRef.current?.flushMarkdown() ?? values.text;
-    const targetSpaceId = values.target === "space" && values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : values.target === "inbox" ? defaultInboxSpaceId : defaultWritableSpaceId;
+    let targetSpaceId = defaultWritableSpaceId;
+    if (values.target === "space" && values.spaceId.trim()) {
+      targetSpaceId = asSpaceId(values.spaceId.trim());
+    } else if (values.target === "inbox") {
+      targetSpaceId = defaultInboxSpaceId;
+    }
     const urlNote = values.sourceUrl.trim() ? `\n\n${values.sourceUrl.trim()}` : "";
     const draftKey = `qc_${Date.now().toString(36)}`;
     const scope = resolveNewDocWorkspaceScope(getInkadeClient().getConnectionConfig().baseUrl);

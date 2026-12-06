@@ -59,12 +59,12 @@ export function QuickCaptureDrawer({
   };
 
   const fields = <QuickCaptureFormFields ingest={ingest} onNavigateDoc={handleNavigateDoc} />;
-  const submitLabel =
-    ingest.watchedTarget === "daily"
-      ? t("dialogs.writeToDaily")
-      : ingest.watchedTarget === "space"
-        ? t("dialogs.writeToSpaceBtn")
-        : t("dialogs.saveToInboxBtn");
+  const submitLabelMap = {
+    daily: t("dialogs.writeToDaily"),
+    space: t("dialogs.writeToSpaceBtn"),
+    inbox: t("dialogs.saveToInboxBtn"),
+  } as const;
+  const submitLabel = submitLabelMap[ingest.watchedTarget];
   const footerActions = (
     <>
       <Button

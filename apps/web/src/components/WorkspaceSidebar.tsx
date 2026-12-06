@@ -154,11 +154,9 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   const orderedNavIds = useMemo(() => normalizePrimaryNavOrder(sidebarPrefs.primaryNavOrder), [sidebarPrefs.primaryNavOrder]);
   const hiddenNavSet = useMemo(() => new Set<PrimaryNavItemId>(sidebarPrefs.hiddenPrimaryNav), [sidebarPrefs.hiddenPrimaryNav]);
   const realtimeVisual = resolveRealtimeIndicator(realtimeState, reconnectAttempt, t);
-  const surfaceClass = isPeek
-    ? "bg-sidebar/95"
-    : shellStyle === "inset"
-      ? "bg-sidebar lg:bg-transparent"
-      : "bg-sidebar";
+  let surfaceClass = "bg-sidebar";
+  if (isPeek) surfaceClass = "bg-sidebar/95";
+  else if (shellStyle === "inset") surfaceClass = "bg-sidebar lg:bg-transparent";
 
   const handleOpenSavedView = (view: SavedView): void => {
     onCloseDrawers();

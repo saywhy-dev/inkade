@@ -13,7 +13,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@solar-icons/react/linear/check-circle";
 import type React from "react";
 import { useMemo, useState } from "react";
-import { showErrorToast, showSuccessToast } from "../../lib/undo.ts";
+import { formatTimestamp } from "../../features/shell/dates.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
 
 export interface TokenPresetSectionProps {
   readonly spaces: readonly Space[];
@@ -99,18 +100,20 @@ export function TokenPresetSection({
   const generateTokenMutation = useMutation({
     mutationFn: async () => {
       const tmpl = selectedPreset;
-      const resolvedSpaceIds: "*" | SpaceId[] =
-        presetSpaceIds.length > 0
-          ? [...presetSpaceIds]
-          : tmpl.scopeTemplate.spaceIds === "*"
-            ? "*"
-            : [...tmpl.scopeTemplate.spaceIds];
+      let resolvedSpaceIds: "*" | SpaceId[];
+      if (presetSpaceIds.length > 0) {
+        resolvedSpaceIds = [...presetSpaceIds];
+      } else if (tmpl.scopeTemplate.spaceIds === "*") {
+        resolvedSpaceIds = "*";
+      } else {
+        resolvedSpaceIds = [...tmpl.scopeTemplate.spaceIds];
+      }
       const scope: TokenScope = {
         ...tmpl.scopeTemplate,
         spaceIds: resolvedSpaceIds,
       };
       return client.tokens.create({
-        name: `${tmpl.defaultTokenName} (${new Date().toISOString().slice(5, 10)})`,
+        name: `${tmpl.defaultTokenName} (${formatTimestamp(new Date().toISOString(), { variant: "month-day" })})`,
         scope,
       });
     },
@@ -121,9 +124,9 @@ export function TokenPresetSection({
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tokens() }),
         queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.connectStatus() }),
       ]);
-      showSuccessToast(t("connect.tokenGeneratedToast", { name: created.token.name }));
+      inkadeNotifier.success(t("connect.tokenGeneratedToast", { name: created.token.name }));
     },
-    onError: (err) => showErrorToast(t("connect.tokenGenerateFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("connect.tokenGenerateFailedToast"), err),
   });
 
   return (
@@ -173,6 +176,7 @@ export function TokenPresetSection({
           {t("connect.presetSpaceFilterLabel")}
         </span>
         <button
+          aria-pressed={presetSpaceIds.length === 0}
           className={cn(
             "cursor-pointer rounded-full border px-2 py-px text-xs transition-colors duration-[var(--duration-micro)]",
             presetSpaceIds.length === 0
@@ -188,6 +192,7 @@ export function TokenPresetSection({
           const active = presetSpaceIds.includes(space.id);
           return (
             <button
+              aria-pressed={active}
               className={cn(
                 "cursor-pointer rounded-full border px-2 py-px text-xs transition-colors duration-[var(--duration-micro)]",
                 active

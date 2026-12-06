@@ -339,10 +339,10 @@ export async function submitDrawerQuickCapture(
     return { mode: "daily", today: todayDate, isTodo };
   }
 
-  const targetSpaceId =
-    values.target === "space"
-      ? (values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId)
-      : defaultInboxSpaceId;
+  let targetSpaceId = defaultInboxSpaceId;
+  if (values.target === "space") {
+    targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
+  }
   const title = inferCaptureTitle(trimmed, undefined, defaultTitle, 72);
   const doc = await createCapturedDocument(client, {
     spaceId: targetSpaceId,

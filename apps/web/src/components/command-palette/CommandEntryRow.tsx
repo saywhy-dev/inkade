@@ -1,0 +1,157 @@
+import { resolveDocumentDisplayTitle, type DocumentKind } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, CommandItem, CommandShortcut, DocumentKindIcon, Kbd } from "@inkade/ui";
+import { LinkMinimalistic2Icon } from "@solar-icons/react/linear/link-minimalistic-2";
+import { LoaderIcon } from "@solar-icons/react/linear/loader";
+import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
+import type React from "react";
+import { getDocumentKindLabels } from "../../features/shell/document-kind-ui-registry.ts";
+import { HighlightedSnippet, type InternalCommandPaletteEntry } from "./command-palette-types.tsx";
+
+interface EntryRenderContext {
+  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}
+
+type EntryRendererMap = {
+  readonly [K in InternalCommandPaletteEntry["entryType"]]: (
+    entry: Extract<InternalCommandPaletteEntry, { readonly entryType: K }>,
+    ctx: EntryRenderContext,
+  ) => React.ReactElement;
+};
+
+const ENTRY_RENDERERS: EntryRendererMap = {
+  "url-clip": (entry) => (
+    <div className="flex w-full min-w-0 items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="shrink-0 text-primary">
+          {entry.urlClip.loading ? (
+            <LoaderIcon className="size-4 animate-spin" />
+          ) : (
+            <LinkMinimalistic2Icon className="size-4" />
+          )}
+        </span>
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate font-medium text-foreground">{entry.urlClip.label}</span>
+          <span className="truncate font-mono text-xs text-muted-foreground">
+            {entry.urlClip.url}
+          </span>
+        </div>
+      </div>
+      <Kbd>↵</Kbd>
+    </div>
+  ),
+  hit: (entry, { kindLabels, t }) => {
+    const hitMatchSource = entry.matchSource ?? entry.hit.matchSource;
+    const isSemanticOrHybrid = hitMatchSource === "hybrid" || hitMatchSource === "semantic";
+    const typeLabel =
+      entry.hit.entityType === "outline_node"
+        ? t("command.nodeBadge")
+        : kindLabels[entry.hit.kind];
+
+    return (
+      <div className="flex w-full min-w-0 items-center justify-between gap-3 py-0.5">
+        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+          <span className="mt-0.5 shrink-0">
+            <DocumentKindIcon className="size-4 text-muted-foreground" kind={entry.hit.kind} />
+          </span>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate font-medium text-foreground">
+              {entry.hit.title.trim() || t("common.untitled")}
+            </span>
+            {entry.hit.snippet && <HighlightedSnippet snippet={entry.hit.snippet} />}
+          </div>
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+          {isSemanticOrHybrid && (
+            <Badge size="sm" variant={hitMatchSource === "hybrid" ? "info" : "secondary"}>
+              <SparklesIcon className="size-2.5" />
+              {hitMatchSource === "hybrid"
+                ? t("command.matchSourceHybrid")
+                : t("command.matchSourceSemantic")}
+            </Badge>
+          )}
+          <span className="font-normal text-muted-foreground/80">{typeLabel}</span>
+        </div>
+      </div>
+    );
+  },
+  document: (entry, { kindLabels, t }) => (
+    <div className="flex w-full min-w-0 items-center justify-between gap-3">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <DocumentKindIcon className="size-4 text-muted-foreground" kind={entry.document.kind} />
+        <span className="truncate font-medium text-foreground">
+          {resolveDocumentDisplayTitle(entry.document, t("common.untitled"))}
+        </span>
+      </div>
+      <span className="shrink-0 text-[11px] text-muted-foreground/80">
+        {kindLabels[entry.document.kind]}
+      </span>
+    </div>
+  ),
+  action: (entry) => (
+    <div className="flex w-full min-w-0 items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <span className="shrink-0 text-muted-foreground [&_svg]:text-current">
+          {entry.action.icon ?? <SparklesIcon className="size-4" />}
+        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{entry.action.label}</span>
+          {entry.action.description && (
+            <span className="truncate text-xs text-muted-foreground">
+              {entry.action.description}
+            </span>
+          )}
+        </div>
+      </div>
+      {entry.action.shortcut && <CommandShortcut>{entry.action.shortcut}</CommandShortcut>}
+    </div>
+  ),
+};
+
+function renderCommandEntryContent(
+  entry: InternalCommandPaletteEntry,
+  ctx: EntryRenderContext,
+): React.ReactElement {
+  switch (entry.entryType) {
+    case "url-clip":
+      return ENTRY_RENDERERS["url-clip"](entry, ctx);
+    case "hit":
+      return ENTRY_RENDERERS.hit(entry, ctx);
+    case "document":
+      return ENTRY_RENDERERS.document(entry, ctx);
+    case "action":
+      return ENTRY_RENDERERS.action(entry, ctx);
+  }
+}
+
+export interface CommandEntryRowProps {
+  readonly entry: InternalCommandPaletteEntry;
+  readonly onSelect: (entry: InternalCommandPaletteEntry) => void;
+  readonly onHover: (entryId: string) => void;
+}
+
+export function CommandEntryRow({
+  entry,
+  onSelect,
+  onHover,
+}: CommandEntryRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const kindLabels = getDocumentKindLabels(t);
+
+  return (
+    <CommandItem
+      className={
+        entry.entryType === "url-clip"
+          ? "rounded-[var(--radius-popup-item-fit)] border border-primary/25 bg-primary/8 px-3 py-2 data-highlighted:border-primary/45 data-highlighted:bg-primary/14"
+          : undefined
+      }
+      onClick={() => onSelect(entry)}
+      onMouseEnter={() => onHover(entry.id)}
+      onSelect={() => onSelect(entry)}
+      value={entry.id}
+    >
+      {renderCommandEntryContent(entry, { kindLabels, t })}
+    </CommandItem>
+  );
+}
