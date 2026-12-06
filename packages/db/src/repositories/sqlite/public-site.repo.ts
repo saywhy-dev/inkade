@@ -11,7 +11,7 @@ import {
 import { publicSites } from "../../schema/sqlite.ts";
 import type { CreatePublicSiteRecordInput, PublicSiteRepo } from "../ports/public-site.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapPublicSiteRow } from "./mappers.ts";
+import { mapPublicSiteRow } from "./mappers/index.ts";
 
 export class SqlitePublicSiteRepo implements PublicSiteRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

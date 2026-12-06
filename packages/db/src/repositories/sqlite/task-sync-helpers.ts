@@ -1,10 +1,9 @@
-import { and, asc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import {
   createId,
   extractMarkdownTasks,
   ID_PREFIXES,
   markdownToPlainText,
-  type DocumentKind,
   type DocumentTaskRecord,
 } from "@inkade/core";
 import { documents, documentTasks, outlineNodes } from "../../schema/sqlite.ts";
@@ -13,7 +12,8 @@ import type {
   ListDocumentTasksFilter,
 } from "../ports/outline.port.ts";
 import { chunkIdsForInArray, loadTagsForDocumentsSync, type SqliteRepoContext } from "./helpers.ts";
-import { mapDocumentTaskRow } from "./mappers.ts";
+import { mapDocumentTaskRow } from "./mappers/index.ts";
+import { buildDrizzleDocumentScopeConditions } from "./scope-pushdown.ts";
 
 export function isDocRowIndexableForTasks(
   doc: Pick<typeof documents.$inferSelect, "visibility" | "trashedAt">,
@@ -296,14 +296,14 @@ export function listDocumentTasksSync(
   workspaceId: string,
   filter?: ListDocumentTasksFilter,
 ): IndexedDocumentTaskRow[] {
-  if (filter?.spaceIds !== undefined && filter.spaceIds.length === 0) return [];
-  if (filter?.allowedKinds !== undefined && filter.allowedKinds.length === 0) return [];
-
-  const conds: SQL[] = [
-    eq(documentTasks.workspaceId, workspaceId),
-    isNull(documents.trashedAt),
-    inArray(documents.visibility, ["user", "tasks_inbox"]),
-  ];
+  const conds = buildDrizzleDocumentScopeConditions(workspaceId, filter, {
+    workspaceCol: documentTasks.workspaceId,
+    spaceIdCol: documentTasks.spaceId,
+    kindCol: documents.kind,
+    docIdCol: documentTasks.docId,
+    allowedVisibilities: ["user", "tasks_inbox"],
+  });
+  if (!conds) return [];
 
   if (filter?.status === "open") {
     conds.push(eq(documentTasks.completed, false));
@@ -312,15 +312,6 @@ export function listDocumentTasksSync(
   }
   if (filter?.sourceEngine) {
     conds.push(eq(documentTasks.sourceEngine, filter.sourceEngine));
-  }
-  if (filter?.spaceId) {
-    conds.push(eq(documentTasks.spaceId, filter.spaceId));
-  }
-  if (filter?.spaceIds && filter.spaceIds.length > 0) {
-    conds.push(inArray(documentTasks.spaceId, [...filter.spaceIds]));
-  }
-  if (filter?.allowedKinds && filter.allowedKinds.length > 0) {
-    conds.push(inArray(documents.kind, [...filter.allowedKinds]));
   }
   if (filter?.priority) {
     conds.push(eq(documentTasks.priority, filter.priority));
@@ -333,20 +324,6 @@ export function listDocumentTasksSync(
   }
   if (filter?.includeAnytime === false) {
     conds.push(isNotNull(documentTasks.scheduledDate));
-  }
-  if (filter?.tag) {
-    conds.push(
-      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documentTasks.docId} AND dt.tag = ${filter.tag})`,
-    );
-  }
-  if (filter?.tagAllowlist && filter.tagAllowlist.length > 0) {
-    const allowedList = sql.join(
-      filter.tagAllowlist.map((t) => sql`${t}`),
-      sql`, `,
-    );
-    conds.push(
-      sql`EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documentTasks.docId} AND dt.tag IN (${allowedList}))`,
-    );
   }
 
   let query = ctx.db
@@ -376,7 +353,7 @@ export function listDocumentTasksSync(
   return rows.map((row) => ({
     task: mapDocumentTaskRow(row.task),
     documentTitle: row.documentTitle,
-    documentKind: row.documentKind as DocumentKind,
+    documentKind: row.documentKind,
     documentDailyDate: row.documentDailyDate,
   }));
 }
@@ -407,7 +384,7 @@ export function getDocumentTaskByIdSync(
   return {
     task: mapDocumentTaskRow(row.task),
     documentTitle: row.documentTitle,
-    documentKind: row.documentKind as DocumentKind,
+    documentKind: row.documentKind,
     documentDailyDate: row.documentDailyDate,
   };
 }

@@ -9,7 +9,7 @@ import {
 import { documents, shareLinks } from "../../schema/sqlite.ts";
 import type { CreateShareLinkRecordInput, ShareRepo } from "../ports/share.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapShareLinkRow } from "./mappers.ts";
+import { mapShareLinkRow } from "./mappers/index.ts";
 
 export class SqliteShareRepo implements ShareRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}

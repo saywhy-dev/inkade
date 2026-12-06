@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import {
   AI_PROVIDER_DEFAULTS,
+  aiProviderPresetSchema,
   asWorkspaceId,
   EMBEDDING_PROVIDER_DEFAULTS,
+  embeddingProviderPresetSchema,
   maskApiKey,
   type AiProviderPreset,
   type AiSettingsRecord,
@@ -13,73 +15,59 @@ import { aiSettings } from "../../schema/sqlite.ts";
 import type { AiConfigRepo, AiSettingsSecretRecord } from "../ports/ai-config.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 
-function normalizeAiProviderPreset(raw: string): AiProviderPreset {
-  if (
-    raw === "openai" ||
-    raw === "anthropic" ||
-    raw === "deepseek" ||
-    raw === "ollama" ||
-    raw === "custom"
-  ) {
-    return raw;
-  }
-  return "custom";
+function parseAiProviderPreset(raw: string): AiProviderPreset {
+  const parsed = aiProviderPresetSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "custom";
 }
 
-function normalizeEmbeddingProviderPreset(raw: string): EmbeddingProviderPreset {
-  if (
-    raw === "local" ||
-    raw === "ollama" ||
-    raw === "openai" ||
-    raw === "openai-compatible"
-  ) {
-    return raw;
-  }
-  return "local";
+function parseEmbeddingProviderPreset(raw: string): EmbeddingProviderPreset {
+  const parsed = embeddingProviderPresetSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "local";
+}
+
+function toPublicAiSettings(secret: AiSettingsSecretRecord): AiSettingsRecord {
+  return {
+    workspaceId: secret.workspaceId,
+    enabled: secret.enabled,
+    provider: secret.provider,
+    baseUrl: secret.baseUrl,
+    model: secret.model,
+    hasApiKey: secret.apiKey.trim().length > 0,
+    apiKeyMasked: maskApiKey(secret.apiKey),
+    temperature: secret.temperature,
+    embeddingProvider: secret.embeddingProvider,
+    embeddingBaseUrl: secret.embeddingBaseUrl,
+    embeddingModel: secret.embeddingModel,
+    hasEmbeddingApiKey: secret.embeddingApiKey.trim().length > 0,
+    embeddingApiKeyMasked: maskApiKey(secret.embeddingApiKey),
+    updatedAt: secret.updatedAt,
+  };
 }
 
 export class SqliteAiConfigRepo implements AiConfigRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  private mapAiSettingsRow(row: typeof aiSettings.$inferSelect): AiSettingsRecord {
-    const provider = normalizeAiProviderPreset(row.provider);
-    const embeddingProvider = normalizeEmbeddingProviderPreset(row.embeddingProvider);
+  private mapAiSettingsSecretRow(row: typeof aiSettings.$inferSelect): AiSettingsSecretRecord {
+    const provider = parseAiProviderPreset(row.provider);
+    const embeddingProvider = parseEmbeddingProviderPreset(row.embeddingProvider);
     return {
       workspaceId: asWorkspaceId(row.workspaceId),
       enabled: Boolean(row.enabled),
       provider,
       baseUrl: row.baseUrl,
       model: row.model,
-      hasApiKey: row.apiKey.trim().length > 0,
-      apiKeyMasked: maskApiKey(row.apiKey),
+      apiKey: row.apiKey,
       temperature: Number.isFinite(row.temperature) ? row.temperature : 0.3,
       embeddingProvider,
       embeddingBaseUrl: row.embeddingBaseUrl,
-      embeddingModel: row.embeddingModel,
-      hasEmbeddingApiKey: row.embeddingApiKey.trim().length > 0,
-      embeddingApiKeyMasked: maskApiKey(row.embeddingApiKey),
+      embeddingModel: row.embeddingModel || EMBEDDING_PROVIDER_DEFAULTS[embeddingProvider].model,
+      embeddingApiKey: row.embeddingApiKey,
       updatedAt: row.updatedAt,
     };
   }
 
   async getAiSettings(workspaceId: string): Promise<AiSettingsRecord> {
-    const s = await this.getAiSettingsSecret(workspaceId);
-    return {
-      workspaceId: s.workspaceId,
-      enabled: s.enabled,
-      provider: s.provider,
-      baseUrl: s.baseUrl,
-      model: s.model,
-      hasApiKey: s.apiKey.trim().length > 0,
-      apiKeyMasked: maskApiKey(s.apiKey),
-      temperature: s.temperature,
-      embeddingProvider: s.embeddingProvider,
-      embeddingBaseUrl: s.embeddingBaseUrl,
-      embeddingModel: s.embeddingModel,
-      hasEmbeddingApiKey: s.embeddingApiKey.trim().length > 0,
-      embeddingApiKeyMasked: maskApiKey(s.embeddingApiKey),
-      updatedAt: s.updatedAt,
-    };
+    return toPublicAiSettings(await this.getAiSettingsSecret(workspaceId));
   }
 
   getAiSettingsSecret(workspaceId: string): Promise<AiSettingsSecretRecord> {
@@ -105,22 +93,7 @@ export class SqliteAiConfigRepo implements AiConfigRepo {
           updatedAt: nowIso(),
         };
       }
-      const provider = normalizeAiProviderPreset(row.provider);
-      const embeddingProvider = normalizeEmbeddingProviderPreset(row.embeddingProvider);
-      return {
-        workspaceId: asWorkspaceId(row.workspaceId),
-        enabled: Boolean(row.enabled),
-        provider,
-        baseUrl: row.baseUrl,
-        model: row.model,
-        apiKey: row.apiKey,
-        temperature: Number.isFinite(row.temperature) ? row.temperature : 0.3,
-        embeddingProvider,
-        embeddingBaseUrl: row.embeddingBaseUrl,
-        embeddingModel: row.embeddingModel || EMBEDDING_PROVIDER_DEFAULTS[embeddingProvider].model,
-        embeddingApiKey: row.embeddingApiKey,
-        updatedAt: row.updatedAt,
-      };
+      return this.mapAiSettingsSecretRow(row);
     });
   }
 
@@ -198,7 +171,9 @@ export class SqliteAiConfigRepo implements AiConfigRepo {
         .from(aiSettings)
         .where(eq(aiSettings.workspaceId, workspaceId))
         .get();
-      return saved ? this.mapAiSettingsRow(saved) : this.getAiSettings(workspaceId);
+      return saved
+        ? toPublicAiSettings(this.mapAiSettingsSecretRow(saved))
+        : this.getAiSettings(workspaceId);
     });
   }
 }

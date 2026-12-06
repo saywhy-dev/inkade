@@ -21,6 +21,7 @@ import {
   upsertFtsEntrySync,
   type SqliteRepoContext,
 } from "./helpers.ts";
+import { buildSqlDocumentScopePushdown } from "./scope-pushdown.ts";
 
 function highlightSnippetFallback(snippet: string, rawQuery: string): string {
   if (!snippet || snippet.includes("<mark>")) return snippet;
@@ -49,42 +50,25 @@ export class SqliteSearchFtsRepo implements SearchFtsRepo {
     return syncToPromise(() => {
       const ftsQuery = buildFtsMatchQuery(query);
       if (!ftsQuery) return [];
-      if (options?.spaceIds !== undefined && options.spaceIds.length === 0) return [];
-      if (options?.allowedKinds !== undefined && options.allowedKinds.length === 0) return [];
 
-      const whereClauses: string[] = ["workspace_id = ?", "search_fts MATCH ?"];
-      const params: Array<string | number> = [query.trim(), workspaceId, ftsQuery];
-
-      // Orphaned FTS rows (parent document missing or trashed) must never leak, even for system docs.
-      whereClauses.push(
+      const whereClauses: string[] = [
+        "workspace_id = ?",
+        "search_fts MATCH ?",
+        // Orphaned FTS rows (parent document missing or trashed) must never leak, even for system docs.
         options?.includeSystem
           ? "EXISTS (SELECT 1 FROM documents d WHERE d.id = search_fts.document_id AND d.trashed_at IS NULL)"
           : "EXISTS (SELECT 1 FROM documents d WHERE d.id = search_fts.document_id AND d.trashed_at IS NULL AND d.visibility = 'user')",
-      );
+      ];
+      const params: Array<string | number> = [query.trim(), workspaceId, ftsQuery];
 
-      if (options?.spaceIds && options.spaceIds.length > 0) {
-        whereClauses.push(`space_id IN (${options.spaceIds.map(() => "?").join(", ")})`);
-        params.push(...options.spaceIds);
-      }
-      if (options?.kind) {
-        whereClauses.push("kind = ?");
-        params.push(options.kind);
-      }
-      if (options?.allowedKinds && options.allowedKinds.length > 0) {
-        whereClauses.push(`kind IN (${options.allowedKinds.map(() => "?").join(", ")})`);
-        params.push(...options.allowedKinds);
-      }
-      if (options?.tag) {
-        whereClauses.push(
-          "EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = search_fts.document_id AND dt.tag = ?)",
-        );
-        params.push(options.tag);
-      }
-      if (options?.tagAllowlist && options.tagAllowlist.length > 0) {
-        whereClauses.push(
-          `EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = search_fts.document_id AND dt.tag IN (${options.tagAllowlist.map(() => "?").join(", ")}))`,
-        );
-        params.push(...options.tagAllowlist);
+      if (
+        !buildSqlDocumentScopePushdown(whereClauses, params, options, {
+          docIdExpr: "search_fts.document_id",
+          spaceIdCol: "space_id",
+          kindCol: "kind",
+        })
+      ) {
+        return [];
       }
       params.push(Math.min(Math.max(options?.limit ?? 25, 1), 100));
 

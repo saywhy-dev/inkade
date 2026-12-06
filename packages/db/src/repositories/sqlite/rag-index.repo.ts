@@ -2,7 +2,6 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import {
   asDocumentChunkId,
   asDocumentId,
-  asOutlineNodeId,
   asWorkspaceId,
   createId,
   ID_PREFIXES,
@@ -15,6 +14,7 @@ import {
 import { chunkEmbeddings, documentChunks } from "../../schema/sqlite.ts";
 import type { DocumentChunkVectorRow, RagIndexRepo } from "../ports/rag-index.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
+import { mapDocumentChunkRow } from "./mappers/index.ts";
 
 function encodeFloat32Vector(vector: readonly number[]): Buffer {
   const arr = new Float32Array(vector.length);
@@ -32,22 +32,6 @@ function decodeFloat32Vector(raw: Uint8Array | Buffer): number[] {
   aligned.set(raw);
   const f32 = new Float32Array(aligned.buffer);
   return Array.from(f32);
-}
-
-function mapDocumentChunkRow(row: typeof documentChunks.$inferSelect): DocumentChunkRecord {
-  return {
-    id: asDocumentChunkId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    docId: asDocumentId(row.docId),
-    chunkIndex: row.chunkIndex,
-    headingPath: row.headingPath,
-    nodeId: row.nodeId ? asOutlineNodeId(row.nodeId) : null,
-    tokenCount: row.tokenCount,
-    snippet: row.snippet,
-    contentText: row.contentText,
-    contentHash: row.contentHash,
-    updatedAt: row.updatedAt,
-  };
 }
 
 export class SqliteRagIndexRepo implements RagIndexRepo {

@@ -4,7 +4,10 @@ import {
   DEFAULT_HOST_KIND,
   ID_PREFIXES,
   InkadeError,
+  isPendingExternalThreadId,
+  PENDING_THREAD_PREFIX,
   type AdeThreadBinding,
+  type AdeThreadStatus,
   type ClaimThreadBindingInput,
   type CreateThreadBindingInput,
   type UpdateThreadBindingInput,
@@ -15,7 +18,21 @@ import type {
   ThreadBindingRepo,
 } from "../ports/thread-binding.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-import { mapThreadBindingRow } from "./mappers.ts";
+import { mapThreadBindingRow } from "./mappers/index.ts";
+import { escapeSqlLike } from "./scope-pushdown.ts";
+
+function resolveNextRunningSince(
+  nextStatus: AdeThreadStatus,
+  explicitRunningSince: string | null | undefined,
+  previousStatus: AdeThreadStatus,
+  previousRunningSince: string | null,
+  fallbackTs: string,
+): string | null {
+  if (nextStatus !== "running") return null;
+  if (explicitRunningSince !== undefined) return explicitRunningSince ?? fallbackTs;
+  if (previousStatus === "running") return previousRunningSince ?? fallbackTs;
+  return fallbackTs;
+}
 
 export class SqliteThreadBindingRepo implements ThreadBindingRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -131,14 +148,13 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
       const ts = nowIso();
       if (existing) {
         const nextStatus = input.status ?? existing.status;
-        const nextRunningSince =
-          nextStatus === "running"
-            ? input.runningSince !== undefined
-              ? (input.runningSince ?? ts)
-              : existing.status === "running"
-                ? (existing.runningSince ?? ts)
-                : ts
-            : null;
+        const nextRunningSince = resolveNextRunningSince(
+          nextStatus,
+          input.runningSince,
+          existing.status,
+          existing.runningSince,
+          ts,
+        );
 
         this.ctx.db
           .update(adeThreadBindings)
@@ -247,14 +263,13 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
 
       const ts = input.lastSyncedAt ?? nowIso();
       const nextStatus = input.status ?? current.status;
-      const nextRunningSince =
-        nextStatus === "running"
-          ? input.runningSince !== undefined
-            ? (input.runningSince ?? ts)
-            : current.status === "running"
-              ? (current.runningSince ?? ts)
-              : ts
-          : null;
+      const nextRunningSince = resolveNextRunningSince(
+        nextStatus,
+        input.runningSince,
+        current.status,
+        current.runningSince,
+        ts,
+      );
 
       this.ctx.db
         .update(adeThreadBindings)
@@ -318,7 +333,7 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
         throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
       }
 
-      if (!current.externalThreadId.startsWith("thr_pending_")) {
+      if (!isPendingExternalThreadId(current.externalThreadId)) {
         throw new InkadeError(
           "CONFLICT",
           `Thread binding "${bindingId}" has already been claimed (${current.externalThreadId})`,
@@ -360,7 +375,7 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
                  WHEN COALESCE(?, status) = 'running' THEN COALESCE(running_since, ?)
                  ELSE NULL
                END
-           WHERE id = ? AND workspace_id = ? AND external_thread_id LIKE 'thr_pending_%'`,
+           WHERE id = ? AND workspace_id = ? AND external_thread_id LIKE ? ESCAPE '\\'`,
         )
         .run(
           targetAdeKind,
@@ -374,6 +389,7 @@ export class SqliteThreadBindingRepo implements ThreadBindingRepo {
           ts,
           bindingId,
           workspaceId,
+          `${escapeSqlLike(PENDING_THREAD_PREFIX)}%`,
         );
 
       if (result.changes !== 1) {

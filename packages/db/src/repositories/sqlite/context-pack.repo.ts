@@ -1,8 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import {
   asContextPackId,
-  asDocumentId,
-  asWorkspaceId,
   contextPackRulesSchema,
   createId,
   ID_PREFIXES,
@@ -12,57 +10,12 @@ import {
   type ContextPack,
   type ContextPackId,
   type CreateContextPackInput,
-  type DocumentId,
   type UpdateContextPackInput,
 } from "@inkade/core";
 import { contextPacks } from "../../schema/sqlite.ts";
 import type { ContextPackRepo } from "../ports/context-pack.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
-
-function parseDocIdListJson(raw: string | null | undefined): DocumentId[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    const out: DocumentId[] = [];
-    for (const item of parsed) {
-      if (typeof item === "string" && item.trim().length > 0) {
-        out.push(asDocumentId(item));
-      }
-    }
-    return out;
-  } catch {
-    return [];
-  }
-}
-
-function mapContextPackRow(row: typeof contextPacks.$inferSelect): ContextPack {
-  const parsedRules = parseJsonWithSchema(row.rulesJson, contextPackRulesSchema, {
-    excludeSystem: true,
-  });
-  const colSummaryOnly = parseDocIdListJson(row.summaryOnlyDocIdsJson);
-  const colExcluded = parseDocIdListJson(row.excludedDocIdsJson);
-  const summaryOnlyDocIds =
-    colSummaryOnly.length > 0 ? colSummaryOnly : (parsedRules.summaryOnlyDocIds ?? []);
-  const excludedDocIds =
-    colExcluded.length > 0 ? colExcluded : (parsedRules.excludedDocIds ?? []);
-  const rules = {
-    ...parsedRules,
-    ...(summaryOnlyDocIds.length > 0 ? { summaryOnlyDocIds } : {}),
-    ...(excludedDocIds.length > 0 ? { excludedDocIds } : {}),
-  };
-  return {
-    id: asContextPackId(row.id),
-    workspaceId: asWorkspaceId(row.workspaceId),
-    slug: row.slug,
-    name: row.name,
-    description: row.description,
-    rules,
-    maxTokens: row.maxTokens,
-    createdAt: row.createdAt,
-    updatedAt: row.updatedAt,
-  };
-}
+import { mapContextPackRow } from "./mappers/index.ts";
 
 export class SqliteContextPackRepo implements ContextPackRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
