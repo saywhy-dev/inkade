@@ -1,4 +1,5 @@
 import TurndownService from "turndown";
+import { pickBestSrcsetCandidate } from "./dom-utils.ts";
 
 function getChildrenArray(node: Node): Element[] {
   const result: Element[] = [];
@@ -95,28 +96,6 @@ function serializeHtmlTableToGfm(table: Element): string {
   const separator = `| ${Array.from({ length: maxCols }, () => "---").join(" | ")} |`;
   const [headerRow, ...bodyRows] = normalizedRows;
   return `\n\n${[headerRow, separator, ...bodyRows].join("\n")}\n\n`;
-}
-
-/**
- * Selects the highest-resolution image candidate from an HTML `srcset` attribute.
- */
-export function pickBestSrcsetCandidate(srcset: string | null): string | null {
-  if (!srcset) return null;
-  const candidates = srcset
-    .split(",")
-    .map((entry) => entry.trim().split(/\s+/))
-    .filter((parts) => Boolean(parts[0]))
-    .map((parts) => ({
-      url: parts[0]!,
-      weight: parts[1]?.endsWith("w")
-        ? Number.parseInt(parts[1], 10) || 0
-        : parts[1]?.endsWith("x")
-          ? Math.round((Number.parseFloat(parts[1]) || 1) * 1000)
-          : 0,
-    }));
-  if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.weight - a.weight);
-  return candidates[0]?.url ?? null;
 }
 
 function findLatexAnnotationText(root: Node): string {

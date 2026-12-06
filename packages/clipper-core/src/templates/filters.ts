@@ -1,4 +1,5 @@
 import { Liquid } from "liquidjs";
+import { formatMarkdownBlockquote } from "../dom-utils.ts";
 import { htmlToInkadeMarkdown } from "../markdown.ts";
 
 export function stringifyTemplateValue(value: unknown): string {
@@ -94,23 +95,11 @@ export const INKADE_LIQUID_FILTERS: Readonly<Record<string, LiquidFilterImpl>> =
       .replace(/\s+/g, " ")
       .trim(),
   markdown: (val) => htmlToInkadeMarkdown(stringifyTemplateValue(val)),
-  blockquote: (val) => {
-    const s = stringifyTemplateValue(val).trim();
-    if (!s) return "";
-    return s
-      .split(/\r?\n/)
-      .map((line) => (line.trim() ? `> ${line}` : ">"))
-      .join("\n");
-  },
+  blockquote: (val) => formatMarkdownBlockquote(stringifyTemplateValue(val)),
   callout: (val, kindArg) => {
     const kind = (stringifyTemplateValue(kindArg) || "NOTE").trim().toUpperCase() || "NOTE";
-    const body = stringifyTemplateValue(val).trim();
-    if (!body) return "";
-    const quoted = body
-      .split(/\r?\n/)
-      .map((line) => `> ${line}`)
-      .join("\n");
-    return `> [!${kind}]\n${quoted}`;
+    const quoted = formatMarkdownBlockquote(stringifyTemplateValue(val));
+    return quoted ? `> [!${kind}]\n${quoted}` : "";
   },
   wikilink: (val) => {
     const s = stringifyTemplateValue(val).trim();

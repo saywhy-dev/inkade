@@ -1,7 +1,10 @@
+import { computeReadingStats, stripMarkdownToExcerpt, truncateText } from "@inkade/core";
 import {
+  CLIPPER_ROOT_ELEMENT_ID,
   collectImageUrlsFromDocument,
   DEFAULT_MAX_EXTRACTED_IMAGES,
   resolveAbsoluteHttpUrl,
+  safeDomain,
 } from "./dom-utils.ts";
 import type {
   DomMediaHints,
@@ -9,14 +12,6 @@ import type {
   ExtractedPageMeta,
 } from "./extractor-types.ts";
 import { createInkadeTurndownService } from "./markdown.ts";
-
-export function safeDomain(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).hostname;
-  } catch {
-    return "";
-  }
-}
 
 /**
  * Extracts deduplicated http/https image URLs embedded in Markdown image syntax.
@@ -99,26 +94,14 @@ export function readDomMediaHints(doc: Document, pageUrl: string): DomMediaHints
 }
 
 export function buildExcerpt(markdown: string, description?: string): string {
-  const plain = markdown
-    .replace(/^#+\s+/gm, "")
-    .replace(/!\[[^\]]*\]\([^)]+\)/g, "")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/[`*_>#~-]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  const source = plain || description?.trim() || "";
-  return source.length > 220 ? `${source.slice(0, 217)}…` : source;
+  const plain = stripMarkdownToExcerpt(markdown, 220);
+  if (plain) return plain;
+  const desc = description?.trim() ?? "";
+  return desc ? truncateText(desc, 220) : "";
 }
 
 export function countArticleWords(text: string): number {
-  const trimmed = text.trim();
-  if (!trimmed) return 0;
-  const cjkChars = (trimmed.match(/[\u4e00-\u9fff]/g) ?? []).length;
-  const latinWords = trimmed
-    .replace(/[\u4e00-\u9fff]/g, " ")
-    .split(/\s+/)
-    .filter(Boolean).length;
-  return cjkChars + latinWords;
+  return computeReadingStats(text).words;
 }
 
 export function absolutizeRelativeMarkdownUrls(markdown: string, baseUrl: string): string {
@@ -198,7 +181,7 @@ export function extractFallbackFromBody(
   }
 
   for (const el of bodyClone.querySelectorAll(
-    "script, style, noscript, nav, footer, aside, #inkade-clipper-root",
+    `script, style, noscript, nav, footer, aside, #${CLIPPER_ROOT_ELEMENT_ID}`,
   )) {
     el.remove();
   }

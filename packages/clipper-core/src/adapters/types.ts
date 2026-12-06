@@ -1,5 +1,9 @@
 import type { SiteAdapterExecutionContext, SiteAdapterResult } from "../dom-utils.ts";
-import { collectImageUrlsFromDocument, resolveAbsoluteHttpUrl } from "../dom-utils.ts";
+import {
+  CLIPPER_ROOT_ELEMENT_ID,
+  collectImageUrlsFromDocument,
+  resolveAbsoluteHttpUrl,
+} from "../dom-utils.ts";
 import { htmlToInkadeMarkdown } from "../markdown.ts";
 
 export interface SiteAdapter {
@@ -15,14 +19,6 @@ export interface SiteAdapter {
   ): Promise<SiteAdapterResult | null> | SiteAdapterResult | null;
 }
 
-export function safeParseUrl(rawUrl: string): URL | null {
-  try {
-    return new URL(rawUrl);
-  } catch {
-    return null;
-  }
-}
-
 export function hostMatches(hostname: string, domains: readonly string[]): boolean {
   const lower = hostname.toLowerCase();
   return domains.some((d) => lower === d || lower.endsWith(`.${d}`));
@@ -33,7 +29,7 @@ export function cloneCleanedFragment(
   removeSelectors: readonly string[] = [],
 ): Element {
   const clone = element.cloneNode(true) as Element;
-  const defaultNoise = ["script", "style", "noscript", "iframe", "#inkade-clipper-root"];
+  const defaultNoise = ["script", "style", "noscript", "iframe", `#${CLIPPER_ROOT_ELEMENT_ID}`];
   for (const sel of [...defaultNoise, ...removeSelectors]) {
     for (const bad of clone.querySelectorAll(sel)) {
       bad.remove();

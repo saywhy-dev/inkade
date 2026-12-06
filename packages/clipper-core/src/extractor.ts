@@ -5,8 +5,10 @@ import {
   MAX_HIGHLIGHT_QUOTE_CHARS,
 } from "@inkade/core";
 import {
+  CLIPPER_ROOT_ELEMENT_ID,
   collectImageUrlsFromDocument,
   DEFAULT_MAX_EXTRACTED_IMAGES,
+  safeDomain,
 } from "./dom-utils.ts";
 import {
   finalizeDefuddleOutcome,
@@ -18,7 +20,6 @@ import {
   buildExcerpt,
   collectImageUrlsFromMarkdown,
   countArticleWords,
-  safeDomain,
 } from "./extractor-meta.ts";
 import {
   attemptAdapterAsync,
@@ -43,10 +44,16 @@ export {
 } from "@inkade/core";
 
 export {
+  CLIPPER_ROOT_ELEMENT_ID,
+  CLIPPER_UI_CHROME_ATTR,
   collectImageUrlsFromDocument,
   DEFAULT_MAX_EXTRACTED_IMAGES,
+  formatMarkdownBlockquote,
   inferClipImageFilename,
+  pickBestSrcsetCandidate,
   resolveAbsoluteHttpUrl,
+  safeDomain,
+  safeParseUrl,
 } from "./dom-utils.ts";
 
 export {
@@ -122,7 +129,7 @@ export async function extractArticleFromDocumentAsync(
 export function extractRegionFromElement(element: Element, pageUrl: string): ExtractedArticle {
   const doc = element.ownerDocument;
   const clone = element.cloneNode(true) as Element;
-  for (const el of clone.querySelectorAll("script, style, noscript, #inkade-clipper-root")) {
+  for (const el of clone.querySelectorAll(`script, style, noscript, #${CLIPPER_ROOT_ELEMENT_ID}`)) {
     el.remove();
   }
   const td = createInkadeTurndownService();

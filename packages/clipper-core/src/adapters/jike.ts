@@ -1,4 +1,4 @@
-import { resolveAbsoluteHttpUrl } from "../dom-utils.ts";
+import { formatMarkdownBlockquote, resolveAbsoluteHttpUrl } from "../dom-utils.ts";
 import type { SiteAdapter } from "./types.ts";
 import { elementHtmlToCleanMarkdown, hostMatches } from "./types.ts";
 
@@ -51,7 +51,7 @@ export const jikeAdapter: SiteAdapter = {
     }
     if (body.markdown) sections.push(body.markdown);
     if (quoteText && !body.markdown.includes(quoteText)) {
-      sections.push(`> ${quoteText.replace(/\n/g, "\n> ")}`);
+      sections.push(formatMarkdownBlockquote(quoteText));
     }
     for (const u of imgs) {
       if (!body.markdown.includes(u)) sections.push(`![](${u})`);
