@@ -2,6 +2,7 @@ import { zhCNAgent } from "./agent.ts";
 import { zhCNClipper } from "./clipper.ts";
 import { zhCNCommon } from "./common.ts";
 import { zhCNControlUi } from "./control-ui.ts";
+import { zhCNDesktop } from "./desktop.ts";
 import { zhCNEditor } from "./editor.ts";
 import { mobileZhCN } from "./mobile.ts";
 import { zhCNSettings } from "./settings.ts";
@@ -17,6 +18,10 @@ export const zhCN = {
   ...zhCNAgent,
   ...zhCNClipper,
   ...zhCNControlUi,
+  desktop: {
+    ...zhCNCommon.desktop,
+    ...zhCNDesktop.desktop,
+  },
   mobile: mobileZhCN,
 } as const;
 

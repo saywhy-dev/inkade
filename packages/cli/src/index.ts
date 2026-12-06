@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
 import { runHookCommand } from "./hook.ts";
-import { runMcpBridge } from "./mcp-bridge.ts";
+import { resolveMcpTargetBaseUrl } from "./local-discovery.ts";
+import { runMcpBridge, type BridgeFetchLike } from "./mcp-bridge.ts";
+import type { IsPidAliveFn } from "./nudge.ts";
 import {
   loadAllHarnessProfiles,
   resolveHarnessProfile,
@@ -98,7 +100,11 @@ export interface CliWritableLike {
 export interface CliIo {
   readonly stdout?: CliWritableLike | undefined;
   readonly stderr?: CliWritableLike | undefined;
+  readonly stdin?: NodeJS.ReadableStream | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly discoveryPath?: string | undefined;
+  readonly fetchImpl?: BridgeFetchLike | undefined;
+  readonly isPidAlive?: IsPidAliveFn | undefined;
 }
 
 export async function runCli(argv: readonly string[], io?: CliIo): Promise<number> {
@@ -120,13 +126,28 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         explicitSessionId: sessionFlag,
         env,
       });
+      const profileServerUrl =
+        "serverUrl" in profile && typeof profile.serverUrl === "string"
+          ? profile.serverUrl
+          : undefined;
+      const baseUrl = await resolveMcpTargetBaseUrl({
+        explicitUrl: urlFlag,
+        profileServerUrl,
+        env,
+        discoveryPath: io?.discoveryPath,
+        fetchImpl: io?.fetchImpl,
+        isPidAlive: io?.isPidAlive,
+      });
       await runMcpBridge({
-        baseUrl: conn.baseUrl,
+        baseUrl,
         token: conn.token,
         profile,
         sessionId,
         workspacePath: workspaceFlag ?? process.cwd(),
         toolsets: toolsetsFlag,
+        input: io?.stdin,
+        output: stdout,
+        fetchImpl: io?.fetchImpl,
       });
       return 0;
     }
@@ -220,6 +241,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
 export * from "./doctor.ts";
 export * from "./profiles.ts";
+export * from "./local-discovery.ts";
 export * from "./mcp-bridge.ts";
 export * from "./hook.ts";
 export * from "./nudge.ts";

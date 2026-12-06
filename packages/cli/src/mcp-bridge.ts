@@ -6,6 +6,8 @@ import {
   type HarnessWakeProfile,
 } from "@inkade/core";
 import { parseSseDataPayloads } from "@inkade/sdk";
+import { resolveMcpTargetBaseUrl } from "./local-discovery.ts";
+import type { IsPidAliveFn } from "./nudge.ts";
 
 export interface McpBridgeHeaderOptions {
   readonly harnessName: string;
@@ -136,27 +138,48 @@ export async function forwardMcpJsonRpcLine(
   }
 }
 
+export interface McpBridgeWritableLike {
+  write(chunk: string): unknown;
+}
+
 export interface RunMcpBridgeOptions {
-  readonly baseUrl: string;
-  readonly profile: Pick<HarnessWakeProfile, "name">;
+  readonly baseUrl?: string | undefined;
+  readonly profile: Pick<HarnessWakeProfile, "name"> & {
+    readonly serverUrl?: string | undefined;
+  };
   readonly sessionId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
   readonly toolsets?: string | undefined;
   readonly input?: NodeJS.ReadableStream | undefined;
-  readonly output?: NodeJS.WritableStream | undefined;
+  readonly output?: McpBridgeWritableLike | undefined;
   readonly fetchImpl?: BridgeFetchLike | undefined;
+  readonly discoveryPath?: string | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly homeDir?: string | undefined;
+  readonly isPidAlive?: IsPidAliveFn | undefined;
+  readonly discoveryTimeoutMs?: number | undefined;
 }
 
 export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
+  const baseUrl = await resolveMcpTargetBaseUrl({
+    explicitUrl: options.baseUrl,
+    profileServerUrl: options.profile.serverUrl,
+    env: options.env,
+    homeDir: options.homeDir,
+    discoveryPath: options.discoveryPath,
+    fetchImpl: options.fetchImpl,
+    isPidAlive: options.isPidAlive,
+    timeoutMs: options.discoveryTimeoutMs,
+  });
   const rl = createInterface({ input, crlfDelay: Infinity });
   let mcpSessionId: string | undefined;
 
   for await (const line of rl) {
     const res = await forwardMcpJsonRpcLine({
-      baseUrl: options.baseUrl,
+      baseUrl,
       line,
       profile: options.profile,
       sessionId: options.sessionId,
