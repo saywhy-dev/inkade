@@ -200,7 +200,6 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/documents/:id/trash": REST_OP_MCP_COVERAGE.trash_document,
   "POST /api/v1/documents/:id/restore": { status: "rest_only", reason: "Human trash restoration in Web UI" },
   "POST /api/v1/documents/:id/read-agent-update": { status: "rest_only", reason: "Human UI receipt acknowledgment for agent edits" },
-  "POST /api/v1/documents/:id/acknowledge-silent": { status: "rest_only", reason: "Legacy alias for read-agent-update pending Batch 3B SDK migration" },
   "GET /api/v1/documents/:id/backlinks": { status: "exposed", mcpTool: "search_documents", note: "Backlink discovery consolidated into search & document wikilinks" },
   "GET /api/v1/documents/:id/unlinked-mentions": { status: "rest_only", reason: "Web inspector panel suggestion engine" },
   "GET /api/v1/documents/:id/graph": { status: "rest_only", reason: "Interactive local graph visualization in Web UI" },

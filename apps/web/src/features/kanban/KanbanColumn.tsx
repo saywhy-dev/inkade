@@ -13,7 +13,7 @@ import { Badge, cn } from "@inkade/ui";
 import { BoardQuickAddFooter } from "../shared/BoardQuickAddFooter.tsx";
 import { bindPragmaticDropTarget } from "../shared/pragmatic-dnd.ts";
 import { KanbanCard } from "./KanbanCard.tsx";
-import type { KanbanColumnModel } from "./task-styles.ts";
+import type { KanbanColumnModel } from "./kanban-columns.ts";
 
 export interface KanbanColumnProps {
   readonly column: KanbanColumnModel;

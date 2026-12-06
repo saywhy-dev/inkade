@@ -12,12 +12,12 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@inkade/ui";
+import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import {
-  formatTaskDurationLabel,
   getTaskPriorityLabelKey,
   getTaskRecurrenceLabelKey,
   TASK_PRIORITY_STYLES,
-} from "../kanban/task-styles.ts";
+} from "../shared/task-presenters.ts";
 import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
 import { ArrowRightIcon } from "@solar-icons/react/linear/arrow-right";
 import { CalendarIcon } from "@solar-icons/react/linear/calendar";

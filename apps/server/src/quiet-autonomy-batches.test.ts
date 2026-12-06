@@ -39,7 +39,7 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
     expect(tasks.some((t) => t.node.id === createdTask.node.id)).toBe(true);
   });
 
-  test("Multi-document batchId rollback rewinds cleanly, detects manual conflicts, and honors acknowledge-silent", async () => {
+  test("Multi-document batchId rollback rewinds cleanly, detects manual conflicts, and honors markAgentUpdateRead", async () => {
     const { baseUrl } = await startPhase40Server();
     const ownerSdk = createInkadeClient({ baseUrl });
 
@@ -111,10 +111,10 @@ describe("V6 Phase 40: Quiet Autonomy Governance, Batch Rollback & Tasks Inbox G
       await transport.close();
     }
 
-    // Verify unreadAgentUpdate -> acknowledge-silent clears it cleanly
+    // Verify unreadAgentUpdate -> markAgentUpdateRead clears it cleanly
     const beforeAck = await ownerSdk.documents.get(docA.id);
     expect(beforeAck.unreadAgentUpdate).toBe(true);
-    const acked = await ownerSdk.documents.acknowledgeSilent(docA.id);
+    const acked = await ownerSdk.documents.markAgentUpdateRead(docA.id);
     expect(acked.unreadAgentUpdate).toBe(false);
 
     // Verify batch digest summary contains both docs under sharedBatchId

@@ -122,7 +122,6 @@ export interface DocumentsResource {
     { readonly deleted: boolean; readonly id: DocumentId } | { readonly document: DocumentRecord }
   >;
   markAgentUpdateRead(documentId: DocumentId): Promise<DocumentRecord>;
-  acknowledgeSilent(documentId: DocumentId): Promise<DocumentRecord>;
   listRevisions(documentId: DocumentId): Promise<readonly DocumentRevision[]>;
   getRevisionDiff(
     documentId: DocumentId,
@@ -263,14 +262,6 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
     async markAgentUpdateRead(documentId) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/read-agent-update`,
-        { method: "POST" },
-      );
-      return res.document;
-    },
-
-    async acknowledgeSilent(documentId) {
-      const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/acknowledge-silent`,
         { method: "POST" },
       );
       return res.document;

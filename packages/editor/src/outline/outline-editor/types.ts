@@ -1,15 +1,12 @@
 import type {
   AdeThreadBinding,
   BatchOutlineNodesResult,
-  CreateOutlineNodeInput,
   DocumentId,
   DocumentKind,
   DocumentRecord,
-  MoveOutlineNodeInput,
   OutlineBatchOperation,
   OutlineNode,
   OutlineNodeId,
-  UpdateOutlineNodeInput,
 } from "@inkade/core";
 import type React from "react";
 import type * as Y from "yjs";
@@ -62,10 +59,6 @@ export interface ProseMirrorOutlineEditorProps {
   readonly onBatchMutate?: ((
     operations: readonly OutlineBatchOperation[],
   ) => Promise<BatchOutlineNodesResult | void> | void) | undefined;
-  readonly onCreateNode?: ((input: CreateOutlineNodeInput) => void) | undefined;
-  readonly onUpdateNode?: ((nodeId: OutlineNodeId, patch: UpdateOutlineNodeInput) => void) | undefined;
-  readonly onMoveNode?: ((nodeId: OutlineNodeId, move: MoveOutlineNodeInput) => void) | undefined;
-  readonly onDeleteNode?: ((nodeId: OutlineNodeId) => void) | undefined;
   readonly onBatchCollapseChange?: ((
     collapsed: boolean,
     scopeNodeIds: readonly OutlineNodeId[],
@@ -196,10 +189,6 @@ export interface OutlineLatestState {
   readonly readOnly: boolean;
   readonly highlightedNodeId: OutlineNodeId | null | undefined;
   readonly onBatchMutate: ProseMirrorOutlineEditorProps["onBatchMutate"];
-  readonly onCreateNode: ProseMirrorOutlineEditorProps["onCreateNode"];
-  readonly onUpdateNode: ProseMirrorOutlineEditorProps["onUpdateNode"];
-  readonly onMoveNode: ProseMirrorOutlineEditorProps["onMoveNode"];
-  readonly onDeleteNode: ProseMirrorOutlineEditorProps["onDeleteNode"];
   readonly onDeferNode: ProseMirrorOutlineEditorProps["onDeferNode"];
   readonly onDispatchToAde: ProseMirrorOutlineEditorProps["onDispatchToAde"];
   readonly onPromoteToArticle: ProseMirrorOutlineEditorProps["onPromoteToArticle"];

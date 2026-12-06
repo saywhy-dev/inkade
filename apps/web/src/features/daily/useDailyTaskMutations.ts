@@ -5,7 +5,7 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
-import type { TaskSchedulePatch } from "../tasks/TaskSchedulePopover.tsx";
+import type { TaskSchedulePatch } from "../tasks/schedule-presets.ts";
 
 export type TaskEndpointPatchInput = Readonly<
   Pick<

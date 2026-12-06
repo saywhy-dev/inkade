@@ -112,10 +112,9 @@ test.describe("Enterprise Modeless Article Editor, Rich Blocks, Inline Title & A
 
     // 4. Selection Floating BubbleMenu + static toolbar toggle + Cmd+J honest ADE dispatch menu
     const selectTargetPhrase = async () => {
-      await selectTextRange(
-        pm.locator("p", { hasText: "用于选中测试的原始正文内容" }).first(),
-        "选中测试",
-      );
+      const targetParagraph = pm.locator("p", { hasText: "用于选中测试的原始正文内容" }).first();
+      await targetParagraph.scrollIntoViewIfNeeded();
+      await selectTextRange(targetParagraph, "选中测试");
       await pm.focus();
     };
     await selectTargetPhrase();

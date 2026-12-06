@@ -1,9 +1,8 @@
-import {
-  asOutlineNodeId,
-  type BatchOutlineNodesResult,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type OutlineNodeId,
+import type {
+  BatchOutlineNodesResult,
+  OutlineBatchOperation,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { EditorView } from "@tiptap/pm/view";
@@ -32,60 +31,16 @@ function readFlightState(ref: React.RefObject<FlightSyncState>): FlightSyncState
   return ref.current;
 }
 
-type OutlineMutationHandlers = Pick<
-  OutlineLatestState,
-  | "documentId"
-  | "onBatchMutate"
-  | "onCreateNode"
-  | "onUpdateNode"
-  | "onMoveNode"
-  | "onDeleteNode"
->;
+type OutlineMutationHandlers = Pick<OutlineLatestState, "documentId" | "onBatchMutate">;
 
 export function dispatchOutlineOpsWithHandlers(
   ops: readonly OutlineBatchOperation[],
   handlers: OutlineMutationHandlers,
 ): void {
-  if (ops.length === 0) return;
-  if (handlers.onBatchMutate) {
-    void Promise.resolve(handlers.onBatchMutate(ops)).catch((err) => {
-      console.error("[outline-sync] batch mutate dispatch failed:", err);
-    });
-    return;
-  }
-  for (const op of ops) {
-    if (op.op === "create") {
-      handlers.onCreateNode?.({
-        documentId: handlers.documentId,
-        parentNodeId: op.parentNodeId ? asOutlineNodeId(op.parentNodeId) : null,
-        orderKey: op.orderKey,
-        contentMarkdown: op.contentMarkdown,
-        noteMarkdown: op.noteMarkdown,
-        checked: op.checked ?? null,
-        collapsed: op.collapsed ?? false,
-        authorType: op.authorType ?? "human",
-        sourceBindingId: op.sourceBindingId,
-        mirrorOfNodeId:
-          op.mirrorOfNodeId == null ? op.mirrorOfNodeId : asOutlineNodeId(op.mirrorOfNodeId),
-      });
-    } else if (op.op === "update") {
-      handlers.onUpdateNode?.(op.nodeId, {
-        contentMarkdown: op.contentMarkdown,
-        noteMarkdown: op.noteMarkdown,
-        checked: op.checked,
-        collapsed: op.collapsed,
-        mirrorOfNodeId:
-          op.mirrorOfNodeId == null ? op.mirrorOfNodeId : asOutlineNodeId(op.mirrorOfNodeId),
-      });
-    } else if (op.op === "move") {
-      handlers.onMoveNode?.(op.nodeId, {
-        parentNodeId: op.parentNodeId === null ? null : asOutlineNodeId(op.parentNodeId),
-        orderKey: op.orderKey,
-      });
-    } else if (op.op === "delete") {
-      handlers.onDeleteNode?.(op.nodeId);
-    }
-  }
+  if (ops.length === 0 || !handlers.onBatchMutate) return;
+  void Promise.resolve(handlers.onBatchMutate(ops)).catch((err) => {
+    console.error("[outline-sync] batch mutate dispatch failed:", err);
+  });
 }
 
 export interface UseOutlineFlushQueueOptions {

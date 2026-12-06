@@ -99,7 +99,6 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     );
   }
 
-  /** @deprecated Legacy `paper`/`setPaper` aliases preserved temporarily for Batch 3B pages. */
   function usePaperMode() {
     const { paperMode, setPaperMode } = useStore(
       useShallow((s) => ({
@@ -110,7 +109,7 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     const togglePaperMode = useCallback(() => {
       setPaperMode(paperMode === "sepia" ? "default" : "sepia");
     }, [paperMode, setPaperMode]);
-    return { paperMode, paper: paperMode, setPaperMode, setPaper: setPaperMode, togglePaperMode };
+    return { paperMode, setPaperMode, togglePaperMode };
   }
 
   function useReaderFont() {

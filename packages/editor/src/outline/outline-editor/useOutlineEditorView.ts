@@ -39,10 +39,6 @@ export interface CommittedOutlineSession {
   readonly documentId: DocumentId;
   readonly readOnly: boolean;
   readonly onBatchMutate: ProseMirrorOutlineEditorProps["onBatchMutate"];
-  readonly onCreateNode: ProseMirrorOutlineEditorProps["onCreateNode"];
-  readonly onUpdateNode: ProseMirrorOutlineEditorProps["onUpdateNode"];
-  readonly onMoveNode: ProseMirrorOutlineEditorProps["onMoveNode"];
-  readonly onDeleteNode: ProseMirrorOutlineEditorProps["onDeleteNode"];
 }
 
 export interface UseOutlineEditorViewOptions {
@@ -51,10 +47,6 @@ export interface UseOutlineEditorViewOptions {
   readonly readOnly: boolean;
   readonly rolloverDocDatesById?: ProseMirrorOutlineEditorProps["rolloverDocDatesById"];
   readonly onBatchMutate: ProseMirrorOutlineEditorProps["onBatchMutate"];
-  readonly onCreateNode: ProseMirrorOutlineEditorProps["onCreateNode"];
-  readonly onUpdateNode: ProseMirrorOutlineEditorProps["onUpdateNode"];
-  readonly onMoveNode: ProseMirrorOutlineEditorProps["onMoveNode"];
-  readonly onDeleteNode: ProseMirrorOutlineEditorProps["onDeleteNode"];
   readonly collaborativeDoc?: Y.Doc | undefined;
   readonly syncFragmentName: string;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
@@ -90,7 +82,7 @@ export interface UseOutlineEditorViewOptions {
 export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
   const {
     effectiveEditorKey, documentId, readOnly, rolloverDocDatesById,
-    onBatchMutate, onCreateNode, onUpdateNode, onMoveNode, onDeleteNode,
+    onBatchMutate,
     collaborativeDoc, syncFragmentName, editorHostRef, viewRef, metaSlotsMapRef,
     lastSyncedNodesRef, isApplyingExternalRef, latestRef, activeTriggerRef, triggerSelectionRef,
     setActiveTrigger, setTriggerIndex, updateTriggerFromView, setNodeMenu, setDeleteGuard,
@@ -236,10 +228,6 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       documentId: latestRef.current.documentId,
       readOnly: latestRef.current.readOnly,
       onBatchMutate: latestRef.current.onBatchMutate,
-      onCreateNode: latestRef.current.onCreateNode,
-      onUpdateNode: latestRef.current.onUpdateNode,
-      onMoveNode: latestRef.current.onMoveNode,
-      onDeleteNode: latestRef.current.onDeleteNode,
     };
     const handleUnloadFlush = (): void => {
       flushPendingSnapshot(view, committedSessionRef.current);
@@ -302,20 +290,12 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       documentId,
       readOnly,
       onBatchMutate,
-      onCreateNode,
-      onUpdateNode,
-      onMoveNode,
-      onDeleteNode,
     };
   }, [
     documentId,
     effectiveEditorKey,
     flushPendingSnapshot,
     onBatchMutate,
-    onCreateNode,
-    onDeleteNode,
-    onMoveNode,
-    onUpdateNode,
     readOnly,
     viewRef,
   ]);

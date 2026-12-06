@@ -40,8 +40,6 @@ import {
   type TaskScheduleValue,
 } from "./schedule-presets.ts";
 
-export type { TaskSchedulePatch, TaskScheduleValue };
-
 export interface TaskSchedulePopoverProps {
   readonly value: TaskScheduleValue;
   readonly onUpdate: (patch: TaskSchedulePatch) => void | Promise<void>;

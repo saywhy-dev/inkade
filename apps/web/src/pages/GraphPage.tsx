@@ -21,7 +21,7 @@ export function GraphPage(): React.ReactElement {
   const navigate = useNavigate();
   const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
   const { surfaceTheme } = useSurfaceTheme();
-  const { paper } = usePaperMode();
+  const { paperMode } = usePaperMode();
   const { effectiveTheme } = useThemePreference();
 
   const [filters, setFilters] = useState<{
@@ -42,13 +42,13 @@ export function GraphPage(): React.ReactElement {
 
   const graphProbeRef = useRef<HTMLDivElement | null>(null);
   const [palette, setPalette] = useState<GraphThemePalette>(() =>
-    resolveGraphThemePalette(surfaceTheme, paper, effectiveTheme, null),
+    resolveGraphThemePalette(surfaceTheme, paperMode, effectiveTheme, null),
   );
 
   // Sync theme palette synchronously in layout phase to eliminate the 1-frame fallback flicker.
   useLayoutEffect(() => {
     const syncPalette = (): void => {
-      setPalette(resolveGraphThemePalette(surfaceTheme, paper, effectiveTheme, graphProbeRef.current));
+      setPalette(resolveGraphThemePalette(surfaceTheme, paperMode, effectiveTheme, graphProbeRef.current));
     };
     syncPalette();
     if (typeof MutationObserver === "undefined") return;
@@ -58,7 +58,7 @@ export function GraphPage(): React.ReactElement {
       attributeFilter: ["class", "data-accent", "data-surface", "data-paper", "data-skin", "data-theme"],
     });
     return () => observer.disconnect();
-  }, [effectiveTheme, paper, surfaceTheme]);
+  }, [effectiveTheme, paperMode, surfaceTheme]);
 
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);

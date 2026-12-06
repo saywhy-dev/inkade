@@ -52,8 +52,8 @@ export const ProseMirrorOutlineEditor = forwardRef<
     documentId, editorSessionKey, rootTitle, hideRootBreadcrumbTitle = false, deferBaseDate,
     nodes, bindings = [], workspaceDocs = [], workspaceTags = [], rolloverTodos = [],
     rolloverDocDatesById, highlightedNodeId, initialFocusRootId = null, onFocusRootChange,
-    onRolloverAll, onRolloverSelected, onDismissRollover, onBatchMutate, onCreateNode,
-    onUpdateNode, onMoveNode, onDeleteNode, onBatchCollapseChange, readOnly = false,
+    onRolloverAll, onRolloverSelected, onDismissRollover, onBatchMutate,
+    onBatchCollapseChange, readOnly = false,
     findOpen = false, onFindOpenChange, collaborativeDoc, syncFragmentName = "outline",
     syncDebounceMs, className,
   } = props;
@@ -152,7 +152,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
 
   const editorViewState = useOutlineEditorView({
     effectiveEditorKey, documentId, readOnly, rolloverDocDatesById,
-    onBatchMutate, onCreateNode, onUpdateNode, onMoveNode, onDeleteNode,
+    onBatchMutate,
     collaborativeDoc, syncFragmentName, editorHostRef, viewRef, metaSlotsMapRef,
     lastSyncedNodesRef, isApplyingExternalRef, latestRef,
     activeTriggerRef: triggers.activeTriggerRef, triggerSelectionRef: triggers.triggerSelectionRef,

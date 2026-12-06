@@ -289,7 +289,7 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
     expect(roundTripped).toEqual(rawPayload);
   });
 
-  test("acknowledge-silent route delegates directly to markAgentUpdateRead without DocumentService shim", async () => {
+  test("legacy acknowledge-silent route and DocumentService shim are removed in favor of read-agent-update", async () => {
     const prototypeDescriptor = Object.getOwnPropertyDescriptor(
       DocumentService.prototype,
       "acknowledgeSilent",
@@ -316,15 +316,14 @@ describe("server MCP projection, param validation, cache & lifecycle contracts",
     });
     expect(createdByAgent.unreadAgentUpdate).toBe(true);
 
-    const ackRes = await fetch(
+    const legacyRes = await fetch(
       `${baseUrl}/api/v1/documents/${createdByAgent.id}/acknowledge-silent`,
       { method: "POST" },
     );
-    expect(ackRes.status).toBe(200);
-    const ackJson = (await ackRes.json()) as {
-      readonly document: { readonly unreadAgentUpdate: boolean };
-    };
-    expect(ackJson.document.unreadAgentUpdate).toBe(false);
+    expect(legacyRes.status).toBe(404);
+
+    const ackedDoc = await ownerSdk.documents.markAgentUpdateRead(createdByAgent.id);
+    expect(ackedDoc.unreadAgentUpdate).toBe(false);
   });
 
   test("app.close() disposes wake waiters and clears semanticSearch Orama index cleanly", async () => {

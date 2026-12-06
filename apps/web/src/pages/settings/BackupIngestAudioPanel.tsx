@@ -21,13 +21,11 @@ import { inkadeNotifier } from "../../features/shell/notifier.ts";
 type SelectableAudioTarget = Exclude<AudioTranscribeTarget, "document">;
 type AudioTargetLabelKey =
   | "ingestHub.audioTargetClip"
-  | "ingestHub.audioTargetDaily"
-  | "ingestHub.audioTargetDocument";
+  | "ingestHub.audioTargetDaily";
 
-const AUDIO_TARGET_LABELS: Readonly<Record<AudioTranscribeTarget, AudioTargetLabelKey>> = {
+const AUDIO_TARGET_LABELS: Readonly<Record<SelectableAudioTarget, AudioTargetLabelKey>> = {
   clip: "ingestHub.audioTargetClip",
   daily: "ingestHub.audioTargetDaily",
-  document: "ingestHub.audioTargetDocument",
 };
 
 const SELECTABLE_AUDIO_TARGETS: readonly SelectableAudioTarget[] = ["clip", "daily"];

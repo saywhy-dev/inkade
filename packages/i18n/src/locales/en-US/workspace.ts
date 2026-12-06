@@ -932,7 +932,6 @@ export const enUSWorkspace = {
     audioTargetLabel: "Destination",
     audioTargetClip: "Create Audio Clip Document",
     audioTargetDaily: "Append to Today's Daily Outline",
-    audioTargetDocument: "Append to Target Outline",
     audioLanguageLabel: "Language hint (optional, e.g. en / zh)",
     audioLanguagePlaceholder: "Auto-detect",
     audioTitleLabel: "Title (optional)",

@@ -16,11 +16,11 @@ import { RepeatIcon } from "@solar-icons/react/linear/repeat";
 import { SunIcon } from "@solar-icons/react/linear/sun";
 import type React from "react";
 import { useMemo } from "react";
+import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import {
-  formatTaskDurationLabel,
   getTaskRecurrenceLabelKey,
   TASK_PRIORITY_STYLES,
-} from "../kanban/task-styles.ts";
+} from "../shared/task-presenters.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { buildVisibleScheduleGroups, getDailyScheduleSlotLabelKey } from "./selectors.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";

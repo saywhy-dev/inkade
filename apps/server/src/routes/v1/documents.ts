@@ -253,18 +253,6 @@ function registerDocumentRevisionRoutes(
       return c.json({ document });
     },
   );
-
-  router.post(
-    "/documents/:id/acknowledge-silent",
-    zValidate("param", documentIdParamSchema),
-    async (c) => {
-      const document = await services.document.markAgentUpdateRead(
-        c.get("principal"),
-        c.req.valid("param").id,
-      );
-      return c.json({ document });
-    },
-  );
 }
 
 function registerDocumentGraphRoutes(

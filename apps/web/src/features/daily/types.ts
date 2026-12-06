@@ -1,5 +1,5 @@
 import type { OutlineNode, OutlineNodeId } from "@inkade/core";
-import type { KanbanGroupMode } from "../kanban/task-styles.ts";
+import type { KanbanGroupMode } from "../shared/task-presenters.ts";
 
 export type DailyViewMode = "outline" | "kanban" | "tasks";
 

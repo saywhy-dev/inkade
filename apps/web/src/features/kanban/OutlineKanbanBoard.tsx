@@ -16,9 +16,9 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { buildOutlineChildrenMap } from "@inkade/editor/outline";
 import { cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import type { KanbanGroupMode } from "../shared/task-presenters.ts";
 import { KanbanColumn } from "./KanbanColumn.tsx";
-import { buildKanbanColumns } from "./kanban-columns.ts";
-import type { KanbanColumnModel, KanbanGroupMode } from "./task-styles.ts";
+import { buildKanbanColumns, type KanbanColumnModel } from "./kanban-columns.ts";
 
 export interface OutlineKanbanBoardProps {
   readonly documentId: DocumentId;

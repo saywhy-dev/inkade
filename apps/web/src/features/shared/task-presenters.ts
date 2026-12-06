@@ -6,6 +6,8 @@ import {
   type TaskSourceEngine,
 } from "@inkade/core";
 
+export type KanbanGroupMode = "status" | "priority" | "branch";
+
 export interface TaskPriorityStyleSpec {
   readonly iconClass: string;
   readonly dotClass: string;

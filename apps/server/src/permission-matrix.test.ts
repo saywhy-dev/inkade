@@ -1247,12 +1247,6 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         actors: ALL_ACTORS,
       },
       {
-        name: "POST /documents/:id/acknowledge-silent on secret article",
-        method: "POST",
-        path: `/api/v1/documents/${secretArticle.id}/acknowledge-silent`,
-        actors: ALL_ACTORS,
-      },
-      {
         name: "POST /documents/:id/read-agent-update on secret article",
         method: "POST",
         path: `/api/v1/documents/${secretArticle.id}/read-agent-update`,

@@ -11,8 +11,19 @@ import {
   getTaskPriorityLabelKey,
   resolveTaskDisplayTitle,
   TASK_PRIORITY_STYLES,
+  type KanbanGroupMode,
 } from "../shared/task-presenters.ts";
-import type { KanbanColumnModel, KanbanGroupMode } from "./task-styles.ts";
+
+export interface KanbanColumnModel {
+  readonly id: string;
+  readonly title: string;
+  readonly count: number;
+  readonly accentClass: string;
+  readonly cards: readonly OutlineNode[];
+  readonly targetParentId: OutlineNodeId | null;
+  readonly targetChecked?: boolean | null | undefined;
+  readonly targetPriority?: TaskPriority | undefined;
+}
 
 export function buildKanbanColumns(options: {
   readonly groupBy: KanbanGroupMode;

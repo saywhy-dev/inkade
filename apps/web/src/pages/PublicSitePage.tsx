@@ -34,7 +34,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
   const navigate = useNavigate();
   const { effectiveTheme, toggleLightDark } = useThemePreference();
   const { typography } = useReaderTypography();
-  const { paper, setPaper } = usePaperMode();
+  const { paperMode, togglePaperMode } = usePaperMode();
   const [navSearch, setNavSearch] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -111,14 +111,14 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
 
   return (
     <div
-      className={cn("flex min-h-screen flex-col bg-background text-foreground", paper === "sepia" && "inkade-paper-sepia")}
-      data-paper={paper === "sepia" ? "sepia" : undefined}
+      className={cn("flex min-h-screen flex-col bg-background text-foreground", paperMode === "sepia" && "inkade-paper-sepia")}
+      data-paper={paperMode === "sepia" ? "sepia" : undefined}
     >
       <PublicSiteHeader
         effectiveTheme={effectiveTheme}
-        onTogglePaper={() => setPaper(paper === "sepia" ? "default" : "sepia")}
+        onTogglePaper={togglePaperMode}
         onToggleTheme={toggleLightDark}
-        paper={paper}
+        paper={paperMode}
         rssHref={rssHref}
         site={site}
       />

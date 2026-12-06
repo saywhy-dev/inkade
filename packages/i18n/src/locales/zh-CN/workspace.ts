@@ -929,7 +929,6 @@ export const zhCNWorkspace = {
     audioTargetLabel: "写入目标",
     audioTargetClip: "新建语音摘录文档",
     audioTargetDaily: "追加到今日日记节点",
-    audioTargetDocument: "追加到指定大纲文档",
     audioLanguageLabel: "识别语言（可选，如 zh / en）",
     audioLanguagePlaceholder: "留空自动识别",
     audioTitleLabel: "笔记标题（可选）",

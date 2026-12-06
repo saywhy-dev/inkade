@@ -1,6 +1,6 @@
 import type { OutlineNodeId } from "@inkade/core";
 import { useCallback, useEffect, useState } from "react";
-import type { KanbanGroupMode } from "../kanban/task-styles.ts";
+import type { KanbanGroupMode } from "../shared/task-presenters.ts";
 import { useUserPreferences } from "../shell/preferences-store.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DailyOutlineViewProps, DailyViewMode } from "./types.ts";

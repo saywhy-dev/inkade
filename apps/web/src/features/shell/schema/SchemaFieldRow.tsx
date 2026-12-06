@@ -21,7 +21,7 @@ import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react/linear/trash-bin-minimalistic";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../kanban/pragmatic-dnd.ts";
+import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";
 import {
   NUMBER_FORMAT_VALUES,
   parseOptionsLines,
