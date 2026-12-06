@@ -32,7 +32,8 @@ export function defaultStartMinForSlot(slot: TaskScheduleSlot): number {
 }
 
 export function formatScheduledStartMin(startMin: number): string {
-  const clamped = Math.max(0, Math.min(1440, Math.round(startMin)));
+  const safeMin = Number.isFinite(startMin) ? startMin : 0;
+  const clamped = Math.max(0, Math.min(1439, Math.round(safeMin)));
   const hh = Math.floor(clamped / 60)
     .toString()
     .padStart(2, "0");

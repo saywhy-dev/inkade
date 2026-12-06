@@ -68,6 +68,9 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
       let resolvedEmbedSessionId: string | null = c.get("embedSessionId") ?? null;
 
       if (body.embedSessionId) {
+        if (resolvedEmbedSessionId && resolvedEmbedSessionId !== body.embedSessionId) {
+          throw new InkadeError("FORBIDDEN", "Embed session mismatch for bearer session");
+        }
         const session = deps.embedTickets.resolveSessionById(body.embedSessionId);
         if (!session) {
           throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
@@ -81,6 +84,13 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
             session.principal.tokenId !== principal.tokenId)
         ) {
           throw new InkadeError("FORBIDDEN", "Embed session belongs to another token");
+        }
+        if (
+          principal.kind === "user" &&
+          (session.principal.kind !== "user" ||
+            session.principal.userId !== principal.userId)
+        ) {
+          throw new InkadeError("FORBIDDEN", "Embed session belongs to another user");
         }
         resolvedEmbedSessionId = session.embedSessionId;
       }

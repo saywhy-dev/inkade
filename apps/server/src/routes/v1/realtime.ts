@@ -106,6 +106,12 @@ export function registerRealtimeRoutes(
           ) {
             throw new InkadeError("FORBIDDEN", "Embed session belongs to another token");
           }
+          if (
+            principal.kind === "user" &&
+            (bound.principal.kind !== "user" || bound.principal.userId !== principal.userId)
+          ) {
+            throw new InkadeError("FORBIDDEN", "Embed session belongs to another user");
+          }
           effectiveEmbedSessionId = bound.embedSessionId;
         } else {
           effectiveEmbedSessionId = effectiveEmbedSessionId ?? body.embedSessionId;

@@ -344,7 +344,7 @@ export class IngestService {
       (ts) => now - ts < WEBHOOK_RATE_WINDOW_MS,
     );
     if (bucket.length >= WEBHOOK_RATE_LIMIT) {
-      throw new InkadeError("FORBIDDEN", "Webhook rate limit exceeded; retry in 60 seconds");
+      throw new InkadeError("RATE_LIMITED", "Webhook rate limit exceeded; retry in 60 seconds");
     }
     bucket.push(now);
     this.webhookRateBuckets.set(webhookId, bucket);

@@ -21,7 +21,28 @@ import {
 import type { Principal } from "../types.ts";
 import { getAllWorkspaceSpaces, iterateDocumentSummaryBatches } from "./scope-guard.ts";
 
-export function buildRecentDateKeys(days = 90, now: Date = new Date()): string[] {
+export function buildRecentDateKeys(
+  days = 90,
+  now: Date = new Date(),
+  timeZone?: string,
+): string[] {
+  if (timeZone) {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now);
+    const year = Number(parts.find((p) => p.type === "year")?.value);
+    const month = Number(parts.find((p) => p.type === "month")?.value);
+    const day = Number(parts.find((p) => p.type === "day")?.value);
+    const anchorUtc = Date.UTC(year, month - 1, day);
+    const result: string[] = [];
+    for (let i = days - 1; i >= 0; i--) {
+      result.push(new Date(anchorUtc - i * 86_400_000).toISOString().slice(0, 10));
+    }
+    return result;
+  }
   const result: string[] = [];
   for (let i = days - 1; i >= 0; i--) {
     result.push(formatLocalIsoDate(shiftLocalCalendarDate(now, -i)));
@@ -51,7 +72,11 @@ export interface WorkspaceStatsServiceRepos {
 export class WorkspaceStatsService {
   constructor(private readonly repos: WorkspaceStatsServiceRepos) {}
 
-  async getSummary(principal: Principal, now: Date = new Date()): Promise<WorkspaceSummary> {
+  async getSummary(
+    principal: Principal,
+    now: Date = new Date(),
+    timeZone?: string,
+  ): Promise<WorkspaceSummary> {
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     const filter = buildScopeFilter(principal, allSpaces);
     const [summaryDocs, attentionItems] = filter.isEmpty
@@ -143,7 +168,7 @@ export class WorkspaceStatsService {
       failedBriefingsCount++;
     }
 
-    const dateKeys = buildRecentDateKeys(90, now);
+    const dateKeys = buildRecentDateKeys(90, now, timeZone);
     const dailyActivity = dateKeys.map((date) => {
       const doc = dailyDocByDate.get(date);
       if (!doc) {

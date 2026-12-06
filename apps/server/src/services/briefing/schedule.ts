@@ -274,7 +274,7 @@ export function registerCronForBriefingJob(params: {
   readonly activeCronJobs: Map<BriefingJobId, Cron>;
   readonly schedulerEnabled: boolean;
   readonly job: AgentBriefingJobRecord;
-  readonly onTick: (workspaceId: WorkspaceId, jobId: BriefingJobId) => void;
+  readonly onTick: (workspaceId: WorkspaceId, jobId: BriefingJobId) => void | Promise<void>;
   readonly warn?: ((msg: string, meta?: unknown) => void) | undefined;
 }): void {
   const { activeCronJobs, schedulerEnabled, job, onTick, warn } = params;

@@ -63,6 +63,7 @@ export interface CreateInkadeAppOptions {
   readonly sandboxOrigin?: string | undefined;
   readonly sandboxSameSite?: boolean | undefined;
   readonly sandboxAllowedNetworkOrigins?: readonly string[] | undefined;
+  readonly now?: (() => number) | undefined;
 }
 
 export interface ServerStorageContext {

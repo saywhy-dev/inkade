@@ -58,6 +58,30 @@ function parseBearerHeader(authorization: string | null): string | null {
   return credential;
 }
 
+async function refreshEmbedPrincipal(
+  embedPrincipal: Principal,
+  tokenRuleRepo: TokenRuleRepo,
+): Promise<Principal> {
+  if (embedPrincipal.kind !== "token") {
+    return embedPrincipal;
+  }
+  const latest = await tokenRuleRepo.getApiTokenById(
+    embedPrincipal.workspaceId,
+    embedPrincipal.tokenId,
+  );
+  if (
+    !latest ||
+    latest.revokedAt !== null ||
+    (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= Date.now())
+  ) {
+    throw new InkadeError("UNAUTHORIZED", "Underlying API token is no longer active");
+  }
+  return {
+    ...embedPrincipal,
+    scope: latest.scope,
+  };
+}
+
 /**
  * Resolves the authenticated Principal (plus optional embed session ID) directly from SQLite/session/embed state.
  */
@@ -75,29 +99,12 @@ export async function resolvePrincipalContextFromRequest(
       if (!details) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session token");
       }
-      const embedPrincipal = details.principal;
-      if (embedPrincipal.kind === "token") {
-        const latest = await deps.tokenRuleRepo.getApiTokenById(
-          embedPrincipal.workspaceId,
-          embedPrincipal.tokenId,
-        );
-        if (
-          !latest ||
-          latest.revokedAt !== null ||
-          (latest.expiresAt !== null && Date.parse(latest.expiresAt) <= Date.now())
-        ) {
-          throw new InkadeError("UNAUTHORIZED", "Underlying API token is no longer active");
-        }
-        return {
-          principal: {
-            ...embedPrincipal,
-            scope: latest.scope,
-          },
-          embedSessionId: details.embedSessionId,
-        };
-      }
+      const refreshedPrincipal = await refreshEmbedPrincipal(
+        details.principal,
+        deps.tokenRuleRepo,
+      );
       return {
-        principal: embedPrincipal,
+        principal: refreshedPrincipal,
         embedSessionId: details.embedSessionId,
       };
     }
@@ -161,8 +168,12 @@ export async function resolvePrincipalContextFromRequest(
       if (!embedSession) {
         throw new InkadeError("UNAUTHORIZED", "Invalid or expired embed session");
       }
+      const refreshedPrincipal = await refreshEmbedPrincipal(
+        embedSession.principal,
+        deps.tokenRuleRepo,
+      );
       return {
-        principal: embedSession.principal,
+        principal: refreshedPrincipal,
         embedSessionId: embedSession.embedSessionId,
       };
     }

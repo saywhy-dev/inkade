@@ -198,6 +198,7 @@ export interface YjsSyncHubDeps {
   readonly persistMaxWaitMs?: number | undefined;
   readonly syncTicketTtlMs?: number | undefined;
   readonly revalidationIntervalMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
   readonly isAllowedOrigin?: ((origin: string, req: Request) => boolean) | undefined;
   readonly onUpgradeAudit?: ((event: YjsUpgradeAuditEvent) => void | Promise<void>) | undefined;
 }
@@ -207,6 +208,24 @@ export function encodeYjsSyncMessage(msgType: number, payload: Uint8Array): Uint
   encoding.writeVarUint(enc, msgType);
   encoding.writeVarUint8Array(enc, payload);
   return encoding.toUint8Array(enc);
+}
+
+const STRICT_BASE64_REGEX = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function decodeStrictBase64(value: unknown, options?: { readonly allowEmpty?: boolean }): Uint8Array | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.replace(/\s+/g, "");
+  if (normalized.length === 0) {
+    return options?.allowEmpty ? new Uint8Array(0) : null;
+  }
+  if (normalized.length % 4 !== 0 || !STRICT_BASE64_REGEX.test(normalized)) {
+    return null;
+  }
+  const bytes = new Uint8Array(Buffer.from(normalized, "base64"));
+  if (bytes.length === 0 && !options?.allowEmpty) {
+    return null;
+  }
+  return bytes;
 }
 
 export function decodeYjsSyncMessage(
@@ -253,6 +272,7 @@ export class YjsSyncHub {
       ttlMs: deps.syncTicketTtlMs ?? DEFAULT_SYNC_TICKET_TTL_MS,
       maxEntries: DEFAULT_MAX_SYNC_TICKETS,
       pruneThrottleMs: 60_000,
+      now: deps.now,
     });
   }
 
@@ -985,85 +1005,138 @@ export class YjsSyncHub {
       peer.prefersJson = true;
       let parsed: YjsWsJsonMessage | null = null;
       try {
-        parsed = JSON.parse(rawMessage) as YjsWsJsonMessage;
+        const candidate = JSON.parse(rawMessage) as unknown;
+        if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+          throw new Error("Expected JSON object");
+        }
+        parsed = candidate as YjsWsJsonMessage;
       } catch {
-        peer.sendText(
-          JSON.stringify({
-            type: "error",
-            code: "VALIDATION_ERROR",
-            message: "Invalid JSON sync message",
-          } satisfies YjsWsJsonMessage),
-        );
+        this.sendJsonValidationError(peer, "Invalid JSON sync message");
         return;
       }
 
       if (parsed.type === "sync-step-1") {
         if (!(await this.ensurePeerCanRead(peer, room))) return;
-        const sv = parsed.stateVectorBase64
-          ? new Uint8Array(Buffer.from(parsed.stateVectorBase64, "base64"))
-          : undefined;
-        const diff = Y.encodeStateAsUpdate(room.ydoc, sv);
-        peer.sendText(
-          JSON.stringify({
-            type: "sync-step-2",
-            updateBase64: Buffer.from(diff.buffer, diff.byteOffset, diff.byteLength).toString(
-              "base64",
-            ),
-          } satisfies YjsWsJsonMessage),
-        );
+        let sv: Uint8Array | undefined;
+        if (parsed.stateVectorBase64 !== undefined) {
+          const decodedSv = decodeStrictBase64(parsed.stateVectorBase64, { allowEmpty: true });
+          if (decodedSv === null) {
+            this.sendJsonValidationError(peer, "Malformed base64 state vector");
+            return;
+          }
+          sv = decodedSv.length > 0 ? decodedSv : undefined;
+        }
+        try {
+          const diff = Y.encodeStateAsUpdate(room.ydoc, sv);
+          peer.sendText(
+            JSON.stringify({
+              type: "sync-step-2",
+              updateBase64: Buffer.from(diff.buffer, diff.byteOffset, diff.byteLength).toString(
+                "base64",
+              ),
+            } satisfies YjsWsJsonMessage),
+          );
+        } catch {
+          this.sendJsonValidationError(peer, "Malformed Yjs state vector");
+        }
         return;
       }
 
       if (parsed.type === "update" || parsed.type === "sync-step-2") {
         if (!(await this.ensurePeerCanWrite(peer, room))) return;
-        Y.applyUpdate(room.ydoc, new Uint8Array(Buffer.from(parsed.updateBase64, "base64")), peer.peerId);
+        const decodedUpdate = decodeStrictBase64(parsed.updateBase64);
+        if (!decodedUpdate) {
+          this.sendJsonValidationError(peer, "Malformed base64 Yjs update");
+          return;
+        }
+        try {
+          Y.applyUpdate(room.ydoc, decodedUpdate, peer.peerId);
+        } catch {
+          this.sendJsonValidationError(peer, "Malformed Yjs update payload");
+          return;
+        }
         await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
+        return;
       }
+
+      this.sendJsonValidationError(peer, "Unsupported JSON sync message type");
       return;
     }
 
     const bytes = rawMessage instanceof Uint8Array ? rawMessage : new Uint8Array(rawMessage);
     const decoded = decodeYjsSyncMessage(bytes);
     if (!decoded) {
-      peer.sendText(
-        JSON.stringify({
-          type: "error",
-          code: "VALIDATION_ERROR",
-          message: "Malformed binary Yjs frame",
-        } satisfies YjsWsJsonMessage),
-      );
+      this.sendBinaryValidationError(peer, "Malformed binary Yjs frame");
       return;
     }
 
     if (decoded.msgType === YJS_MSG_AWARENESS) {
       if (!(await this.ensurePeerCanRead(peer, room))) return;
-      applyAwarenessUpdate(room.awareness, decoded.payload, peer.peerId);
+      try {
+        applyAwarenessUpdate(room.awareness, decoded.payload, peer.peerId);
+      } catch {
+        this.sendBinaryValidationError(peer, "Malformed Yjs awareness payload");
+        return;
+      }
       await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
       return;
     }
 
     if (decoded.msgType === YJS_MSG_SYNC_STEP_1) {
       if (!(await this.ensurePeerCanRead(peer, room))) return;
+      const replyEncoder = encoding.createEncoder();
+      try {
+        readSyncMessage(
+          decoding.createDecoder(bytes),
+          replyEncoder,
+          room.ydoc,
+          peer.peerId,
+          (err) => {
+            throw err;
+          },
+        );
+      } catch {
+        this.sendBinaryValidationError(peer, "Malformed binary Yjs sync payload");
+        return;
+      }
+      if (encoding.length(replyEncoder) > 0) {
+        peer.sendBinary(encoding.toUint8Array(replyEncoder));
+      }
+      return;
     }
 
     if (decoded.msgType === YJS_MSG_SYNC_STEP_2 || decoded.msgType === YJS_MSG_UPDATE) {
       if (!(await this.ensurePeerCanWrite(peer, room))) return;
+      try {
+        Y.applyUpdate(room.ydoc, decoded.payload, peer.peerId);
+      } catch {
+        this.sendBinaryValidationError(peer, "Malformed binary Yjs sync payload");
+        return;
+      }
+      await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
+      return;
     }
 
-    if (
-      decoded.msgType === YJS_MSG_SYNC_STEP_1 ||
-      decoded.msgType === YJS_MSG_SYNC_STEP_2 ||
-      decoded.msgType === YJS_MSG_UPDATE
-    ) {
-      const replyEncoder = encoding.createEncoder();
-      readSyncMessage(decoding.createDecoder(bytes), replyEncoder, room.ydoc, peer.peerId);
-      if (encoding.length(replyEncoder) > 0) {
-        peer.sendBinary(encoding.toUint8Array(replyEncoder));
-      }
-      if (decoded.msgType === YJS_MSG_SYNC_STEP_2 || decoded.msgType === YJS_MSG_UPDATE) {
-        await (this.roomBroadcastQueues.get(room) ?? Promise.resolve());
-      }
-    }
+    this.sendBinaryValidationError(peer, "Unsupported binary Yjs message type");
+  }
+
+  private sendJsonValidationError(peer: YjsPeerData, message: string): void {
+    peer.sendText(
+      JSON.stringify({
+        type: "error",
+        code: "VALIDATION_ERROR",
+        message,
+      } satisfies YjsWsJsonMessage),
+    );
+  }
+
+  private sendBinaryValidationError(peer: YjsPeerData, message: string): void {
+    const payload = JSON.stringify({
+      type: "error",
+      code: "VALIDATION_ERROR",
+      message,
+    } satisfies YjsWsJsonMessage);
+    peer.sendBinary(encodeYjsSyncMessage(YJS_MSG_ERROR, new TextEncoder().encode(payload)));
   }
 
   private async evictRevokedPeer(room: YjsRoom, peer: YjsPeerData, reason: string): Promise<void> {

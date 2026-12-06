@@ -136,6 +136,62 @@ export class OutlineService {
     return doc;
   }
 
+  async getDailyOutline(
+    principal: Principal,
+    dailyDate: string,
+  ): Promise<DailyOutlineResult> {
+    if (!isValidDailyDate(dailyDate)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        `Invalid dailyDate "${dailyDate}" (expected YYYY-MM-DD)`,
+      );
+    }
+
+    const allSpaces = await getAllWorkspaceSpaces(
+      this.repos.spaceRepo,
+      principal.workspaceId,
+    );
+    const dailySpace =
+      allSpaces.find((s) => s.id === DEFAULT_SPACE_IDS.daily && s.archivedAt === null) ??
+      allSpaces.find((s) => s.slug === "daily" && s.archivedAt === null) ??
+      allSpaces.find((s) => s.defaultKind === "outline" && s.archivedAt === null);
+
+    if (!dailySpace) {
+      throw new InkadeError("NOT_FOUND", "Daily outline space not found");
+    }
+
+    const existingDocId = await this.repos.documentRepo.findActiveDailyDocumentId(
+      principal.workspaceId,
+      dailyDate,
+    );
+
+    if (existingDocId) {
+      const existingDoc = await this.repos.documentRepo.getDocumentById(
+        principal.workspaceId,
+        existingDocId,
+      );
+      if (existingDoc) {
+        assertScope(
+          principal.scope,
+          "read",
+          { spaceId: existingDoc.spaceId, kind: existingDoc.kind, tags: existingDoc.tags },
+          allSpaces,
+        );
+        const nodes = await this.repos.outlineRepo.listOutlineNodes(existingDoc.id);
+        return { document: existingDoc, nodes, created: false };
+      }
+    }
+
+    assertScope(
+      principal.scope,
+      "read",
+      { spaceId: dailySpace.id, kind: "outline", tags: [] },
+      allSpaces,
+    );
+
+    throw new InkadeError("NOT_FOUND", `Daily outline for "${dailyDate}" not found`);
+  }
+
   async getOrCreateDailyOutline(
     principal: Principal,
     dailyDate: string,

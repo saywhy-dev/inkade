@@ -7,6 +7,7 @@ export interface EphemeralTicketStoreOptions<T> {
   readonly ttlMs: number;
   readonly maxEntries: number;
   readonly pruneThrottleMs?: number | undefined;
+  readonly now?: (() => number) | undefined;
   readonly onEvict?: ((key: string, value: T, reason: "expired" | "capacity") => void) | undefined;
 }
 
@@ -19,6 +20,7 @@ export class EphemeralTicketStore<T> {
   private readonly ttlMs: number;
   private readonly maxEntries: number;
   private readonly pruneThrottleMs: number;
+  private readonly now: () => number;
   private readonly onEvict?:
     | ((key: string, value: T, reason: "expired" | "capacity") => void)
     | undefined;
@@ -28,6 +30,7 @@ export class EphemeralTicketStore<T> {
     this.ttlMs = Math.max(1, options.ttlMs);
     this.maxEntries = Math.max(1, options.maxEntries);
     this.pruneThrottleMs = Math.max(0, options.pruneThrottleMs ?? 60_000);
+    this.now = options.now ?? (() => Date.now());
     this.onEvict = options.onEvict;
   }
 
@@ -35,7 +38,7 @@ export class EphemeralTicketStore<T> {
     return this.entries.size;
   }
 
-  prune(force = false, nowMs = Date.now()): void {
+  prune(force = false, nowMs = this.now()): void {
     if (!force && nowMs - this.lastPrunedAtMs < this.pruneThrottleMs) {
       return;
     }
@@ -49,7 +52,7 @@ export class EphemeralTicketStore<T> {
   }
 
   set(key: string, value: T, ttlMsOverride?: number): { readonly expiresAtMs: number } {
-    const nowMs = Date.now();
+    const nowMs = this.now();
     this.prune(true, nowMs);
     this.entries.delete(key);
     while (this.entries.size >= this.maxEntries) {
@@ -68,7 +71,7 @@ export class EphemeralTicketStore<T> {
   }
 
   get(key: string, options?: { readonly touchLru?: boolean | undefined }): T | undefined {
-    const nowMs = Date.now();
+    const nowMs = this.now();
     this.prune(false, nowMs);
     const entry = this.entries.get(key);
     if (!entry) return undefined;
@@ -85,7 +88,7 @@ export class EphemeralTicketStore<T> {
   }
 
   take(key: string): T | undefined {
-    const nowMs = Date.now();
+    const nowMs = this.now();
     this.prune(true, nowMs);
     const entry = this.entries.get(key);
     this.entries.delete(key);

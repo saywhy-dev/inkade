@@ -79,7 +79,8 @@ async function runE2E(): Promise<void> {
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch: instance.app.fetch,
+    fetch: (req, bunServer) => instance.fetch(req, bunServer),
+    websocket: instance.websocket,
     idleTimeout: 30,
   });
   const baseUrl = `http://127.0.0.1:${server.port}`;
@@ -191,7 +192,7 @@ async function runE2E(): Promise<void> {
     assert.equal(binding.status, "completed");
 
     const mcpClient = new Client({ name: "inkade-e2e-agent", version: "1.0.0" });
-    const mcpTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+    const mcpTransport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp?toolsets=all`), {
       requestInit: { headers: { authorization: `Bearer ${agentToken}` } },
     });
     await mcpClient.connect(mcpTransport);
@@ -202,7 +203,7 @@ async function runE2E(): Promise<void> {
     assert.ok(readToolText(whoamiTool).includes("bb-agent-worker"));
 
     const replyTool = await mcpClient.callTool({
-      name: "append_node_reply",
+      name: "append_outline_node",
       arguments: {
         documentId: today.document.id,
         parentNodeId: dispatchNode.id,
@@ -237,7 +238,7 @@ async function runE2E(): Promise<void> {
     // Journey 3: MCP Article Create + Section Patch + Backlinks + Selection Anchor
     // -----------------------------------------------------------------------
     const reportCreateRes = await mcpClient.callTool({
-      name: "create_document",
+      name: "upsert_document",
       arguments: {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
@@ -249,10 +250,11 @@ async function runE2E(): Promise<void> {
     });
     assert.notEqual(reportCreateRes.isError, true);
     const reportCreated = JSON.parse(readToolText(reportCreateRes)) as {
-      document: { id: DocumentId; unreadAgentUpdate: boolean; version: number };
+      document: { id: DocumentId; version: number };
     };
-    assert.equal(reportCreated.document.unreadAgentUpdate, true);
     assert.equal(reportCreated.document.version, 1);
+    const reportStored = await ownerSdk.documents.get(reportCreated.document.id);
+    assert.equal(reportStored.unreadAgentUpdate, true);
 
     const backlinks = await ownerSdk.documents.listBacklinks(reportCreated.document.id);
     assert.ok(
@@ -274,7 +276,7 @@ async function runE2E(): Promise<void> {
     assert.notEqual(patchRes.isError, true);
 
     const diffRes = await mcpClient.callTool({
-      name: "get_revision_diff",
+      name: "inspect_document_revisions",
       arguments: {
         documentId: reportCreated.document.id,
         fromVersion: 1,
@@ -283,10 +285,10 @@ async function runE2E(): Promise<void> {
     });
     assert.notEqual(diffRes.isError, true);
     const diffPayload = JSON.parse(readToolText(diffRes)) as {
-      diff: { additions: number; unifiedPatch: string };
+      diff: { diff: { additions: number; unifiedPatch: string } };
     };
-    assert.ok(diffPayload.diff.additions > 0);
-    assert.ok(diffPayload.diff.unifiedPatch.includes("Latency remained under 15ms"));
+    assert.ok(diffPayload.diff.diff.additions > 0);
+    assert.ok(diffPayload.diff.diff.unifiedPatch.includes("Latency remained under 15ms"));
 
     const readAck = await ownerSdk.documents.markAgentUpdateRead(reportCreated.document.id);
     assert.equal(readAck.unreadAgentUpdate, false);
@@ -380,7 +382,7 @@ async function runE2E(): Promise<void> {
     cleanups.push(() => restrictedTransport.close());
 
     const mcpWriteAttempt = await restrictedMcp.callTool({
-      name: "create_document",
+      name: "upsert_document",
       arguments: {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
@@ -631,7 +633,7 @@ async function runE2E(): Promise<void> {
     );
 
     const mcpPackTool = await mcpClient.callTool({
-      name: "read_context_pack",
+      name: "get_context_pack",
       arguments: { slug: "v6-live-pack", maxTokens: 520 },
     });
     assert.notEqual(mcpPackTool.isError, true);
