@@ -1,44 +1,72 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { OfflineQueuedMutation } from "@inkade/sdk/offline";
-import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
-import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React, { useCallback, useEffect, useState } from "react";
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Switch,
-  Text,
-  View,
-} from "react-native";
+import React from "react";
+import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  discardMobileDeadLetterMutation,
   flushOfflineQueueNow,
-  formatMobileDeadLetterMarkdown,
-  listMobileDeadLetterMutations,
   mobileQueryClient,
-  retryMobileDeadLetterMutation,
+  signOutMobileSession,
 } from "../src/api/client.ts";
+import { useDeadLetterController } from "../src/api/useDeadLetterController.ts";
 import { DeadLetterQueueSection } from "../src/components/DeadLetterQueueSection.tsx";
 import { HoldConfirmButton } from "../src/components/HoldConfirmButton.tsx";
+import {
+  InfoRow,
+  MobileActionButton,
+  MobileModalHeader,
+  type InfoRowItem,
+} from "../src/components/MobileShellPrimitives.tsx";
 import { triggerOutcomeHaptic } from "../src/lib/haptics.ts";
-import { clearCredentials } from "../src/storage/credentials.ts";
+import { formatPrincipalDisplayName } from "../src/lib/view-models.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
+
+function InfoCard({
+  title,
+  rows,
+  children,
+}: {
+  readonly title: string;
+  readonly rows: readonly InfoRowItem[];
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>{title}</Text>
+      <View
+        style={[
+          styles.card,
+          { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+        ]}
+      >
+        {rows.map((row, index) => (
+          <InfoRow
+            key={row.key}
+            label={row.label}
+            value={row.value}
+            valueColor={row.valueColor}
+            numberOfLines={row.numberOfLines}
+            isLast={index === rows.length - 1}
+          />
+        ))}
+        {children}
+      </View>
+    </View>
+  );
+}
 
 export default function NativeShellModalScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
 
-  const baseUrl = useAppStore((s) => s.baseUrl);
-  const whoami = useAppStore((s) => s.whoami);
+  const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
@@ -46,68 +74,54 @@ export default function NativeShellModalScreen(): React.ReactElement {
   const setHapticsEnabled = useAppStore((s) => s.setHapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
-  const [deadLetterItems, setDeadLetterItems] = useState<readonly OfflineQueuedMutation[]>([]);
-  const [busyDeadLetterId, setBusyDeadLetterId] = useState<string | null>(null);
+  const deadLetters = useDeadLetterController(pendingMutationCount, deadLetterMutationCount);
+  const connected = connection.status === "connected" ? connection : null;
+  const whoami = connected?.whoami;
 
-  const loadDeadLetters = useCallback(async () => {
-    const items = await listMobileDeadLetterMutations().catch(() => []);
-    setDeadLetterItems(items);
-  }, []);
+  const connectionRows: readonly InfoRowItem[] = [
+    {
+      key: "server",
+      label: t("mobile.settings.serverUrlLabel"),
+      value: connected?.baseUrl ?? t("common.none"),
+      numberOfLines: 1,
+    },
+    {
+      key: "principal",
+      label: t("mobile.settings.principalLabel"),
+      value: formatPrincipalDisplayName(whoami, t("common.none")),
+    },
+    {
+      key: "permission",
+      label: t("mobile.settings.permissionLabel"),
+      value: whoami?.scope.permission ?? t("common.none"),
+    },
+    {
+      key: "spaces",
+      label: t("mobile.settings.visibleSpacesLabel"),
+      value: String(whoami?.visibleSpaces.length ?? 0),
+    },
+  ];
 
-  useEffect(() => {
-    void loadDeadLetters();
-  }, [deadLetterMutationCount, pendingMutationCount, loadDeadLetters]);
-
-  const handleRetryDeadLetter = async (id: string): Promise<void> => {
-    setBusyDeadLetterId(id);
-    try {
-      const ok = await retryMobileDeadLetterMutation(id);
-      await loadDeadLetters();
-      if (ok) {
-        showToast({ message: t("mobile.offline.retriedToast"), tone: "success" });
-      }
-    } catch {
-      // Failure leaves the dead-letter row intact for retry.
-    } finally {
-      setBusyDeadLetterId(null);
-    }
-  };
-
-  const handleCopyDeadLetter = async (item: OfflineQueuedMutation): Promise<void> => {
-    try {
-      await Clipboard.setStringAsync(formatMobileDeadLetterMarkdown(item));
-      void triggerOutcomeHaptic(hapticsEnabled, "success");
-      showToast({ message: t("common.copied"), tone: "success" });
-    } catch {
-      // Ignore clipboard failures on restricted devices.
-    }
-  };
-
-  const handleDiscardDeadLetter = async (id: string): Promise<void> => {
-    setBusyDeadLetterId(id);
-    try {
-      const removed = await discardMobileDeadLetterMutation(id);
-      await loadDeadLetters();
-      if (removed) {
-        showToast({ message: t("mobile.offline.discardedToast"), tone: "success" });
-      }
-    } catch {
-      // Failure preserves the dead-letter item so the user can retry.
-    } finally {
-      setBusyDeadLetterId(null);
-    }
-  };
-
-  const handleSwitchServer = async () => {
-    try {
-      await clearCredentials();
-    } catch {
-      // Proceed to clear in-memory session even if secure store cleanup fails.
-    }
-    mobileQueryClient.clear();
-    useAppStore.getState().clearConnection();
-    router.replace("/connect");
-  };
+  const syncRows: readonly InfoRowItem[] = [
+    {
+      key: "network",
+      label: t("mobile.settings.networkStatusLabel"),
+      value: isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline"),
+      valueColor: isOnline ? theme.colors.success : theme.colors.warning,
+    },
+    {
+      key: "pending",
+      label: t("mobile.settings.pendingMutationsLabel"),
+      value: t("mobile.settings.pendingCount", { count: pendingMutationCount }),
+    },
+    {
+      key: "dead",
+      label: t("mobile.offline.deadLetterSectionLabel"),
+      value: t("mobile.offline.deadLetterCount", { count: deadLetterMutationCount }),
+      valueColor:
+        deadLetterMutationCount > 0 ? theme.colors.destructive : theme.colors.foreground,
+    },
+  ];
 
   const handleClearCache = (): void => {
     mobileQueryClient.clear();
@@ -117,33 +131,11 @@ export default function NativeShellModalScreen(): React.ReactElement {
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
-      <View
-        style={[
-          styles.header,
-          {
-            paddingTop: Math.max(insets.top, 14),
-            backgroundColor: theme.colors.card,
-            borderBottomColor: theme.colors.border,
-          },
-        ]}
-      >
-        <View style={styles.headerText}>
-          <Text style={[styles.headerTitle, { color: theme.colors.foreground }]}>
-            {t("mobile.shell.title")}
-          </Text>
-          <Text style={[styles.headerSubtitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.shell.subtitle")}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("common.close")}
-          onPress={() => router.back()}
-          style={styles.closeBtn}
-        >
-          <CloseIcon size={20} color={theme.colors.foreground} />
-        </Pressable>
-      </View>
+      <MobileModalHeader
+        title={t("mobile.shell.title")}
+        subtitle={t("mobile.shell.subtitle")}
+        onClose={() => router.back()}
+      />
 
       <ScrollView
         contentContainerStyle={[
@@ -151,170 +143,42 @@ export default function NativeShellModalScreen(): React.ReactElement {
           { paddingBottom: Math.max(insets.bottom, 20) + 24 },
         ]}
       >
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.settings.connectionSection")}
-          </Text>
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
-            ]}
-          >
-            <View style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.settings.serverUrlLabel")}
-              </Text>
-              <Text numberOfLines={1} style={[styles.rowValue, { color: theme.colors.foreground }]}>
-                {baseUrl ?? t("common.none")}
-              </Text>
-            </View>
-            <View style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.settings.principalLabel")}
-              </Text>
-              <Text style={[styles.rowValue, { color: theme.colors.foreground }]}>
-                {whoami?.tokenName || whoami?.principalKind || t("common.none")}
-              </Text>
-            </View>
-            <View style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.settings.permissionLabel")}
-              </Text>
-              <Text style={[styles.rowValue, { color: theme.colors.foreground }]}>
-                {whoami?.scope.permission ?? t("common.none")}
-              </Text>
-            </View>
-            <View style={styles.rowLast}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.settings.visibleSpacesLabel")}
-              </Text>
-              <Text style={[styles.rowValue, { color: theme.colors.foreground }]}>
-                {String(whoami?.visibleSpaces.length ?? 0)}
-              </Text>
-            </View>
+        <InfoCard title={t("mobile.settings.connectionSection")} rows={connectionRows}>
+          <MobileActionButton
+            icon={<ServerIcon size={15} color={theme.colors.foreground} />}
+            label={t("mobile.settings.switchServerBtn")}
+            onPress={() => void signOutMobileSession()}
+          />
+        </InfoCard>
 
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => void handleSwitchServer()}
-              style={[
-                styles.cardActionBtn,
-                {
-                  backgroundColor: theme.colors.background,
-                  borderWidth: 1,
-                  borderColor: theme.colors.border,
-                },
-              ]}
-            >
-              <ServerIcon size={15} color={theme.colors.foreground} />
-              <Text style={[styles.cardActionText, { color: theme.colors.foreground }]}>
-                {t("mobile.settings.switchServerBtn")}
-              </Text>
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.settings.syncSection")}
-          </Text>
-          <View
-            style={[
-              styles.card,
-              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
-            ]}
-          >
-            <View style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.settings.networkStatusLabel")}
-              </Text>
-              <Text
-                style={[
-                  styles.rowValue,
-                  { color: isOnline ? theme.colors.success : theme.colors.warning },
-                ]}
-              >
-                {isOnline
-                  ? t("mobile.settings.networkOnline")
-                  : t("mobile.settings.networkOffline")}
-              </Text>
-            </View>
-            <View style={[styles.row, { borderBottomColor: theme.colors.border }]}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.settings.pendingMutationsLabel")}
-              </Text>
-              <Text style={[styles.rowValue, { color: theme.colors.foreground }]}>
-                {t("mobile.settings.pendingCount", { count: pendingMutationCount })}
-              </Text>
-            </View>
-            <View style={styles.rowLast}>
-              <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>
-                {t("mobile.offline.deadLetterSectionLabel")}
-              </Text>
-              <Text
-                style={[
-                  styles.rowValue,
-                  {
-                    color:
-                      deadLetterMutationCount > 0
-                        ? theme.colors.destructive
-                        : theme.colors.foreground,
-                  },
-                ]}
-              >
-                {t("mobile.offline.deadLetterCount", { count: deadLetterMutationCount })}
-              </Text>
-            </View>
-
-            <DeadLetterQueueSection
-              busyId={busyDeadLetterId}
-              items={deadLetterItems}
-              onCopyMarkdown={(item) => void handleCopyDeadLetter(item)}
-              onDiscard={(id) => void handleDiscardDeadLetter(id)}
-              onRetry={(id) => void handleRetryDeadLetter(id)}
+        <InfoCard title={t("mobile.settings.syncSection")} rows={syncRows}>
+          <DeadLetterQueueSection
+            busyId={deadLetters.busyId}
+            items={deadLetters.items}
+            onCopyMarkdown={(item) => void deadLetters.copyMarkdown(item)}
+            onDiscard={(id) => void deadLetters.discard(id)}
+            onRetry={(id) => void deadLetters.retry(id)}
+          />
+          <View style={styles.actionsCol}>
+            <MobileActionButton
+              variant="primary"
+              icon={<AddCircleIcon size={15} color={theme.colors.onPrimary} />}
+              label={t("mobile.shell.openQuickCapture")}
+              onPress={() => router.replace({ pathname: "/capture", params: { target: "daily" } })}
             />
-
-            <View style={styles.actionsCol}>
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => {
-                  router.replace({ pathname: "/capture", params: { target: "daily" } });
-                }}
-                style={[styles.cardActionBtn, { backgroundColor: theme.colors.primary }]}
-              >
-                <AddCircleIcon size={15} color={theme.colors.onPrimary} />
-                <Text style={[styles.cardActionText, { color: theme.colors.onPrimary }]}>
-                  {t("mobile.shell.openQuickCapture")}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => void flushOfflineQueueNow(false)}
-                style={[
-                  styles.cardActionBtn,
-                  {
-                    backgroundColor: theme.colors.background,
-                    borderWidth: 1,
-                    borderColor: theme.colors.border,
-                  },
-                ]}
-              >
-                <RefreshIcon size={15} color={theme.colors.foreground} />
-                <Text style={[styles.cardActionText, { color: theme.colors.foreground }]}>
-                  {t("mobile.settings.flushQueueBtn")}
-                </Text>
-              </Pressable>
-
-              <HoldConfirmButton
-                label={t("mobile.settings.holdClearCacheBtn")}
-                holdingLabel={t("mobile.common.keepHolding")}
-                icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
-                onConfirm={handleClearCache}
-              />
-            </View>
+            <MobileActionButton
+              icon={<RefreshIcon size={15} color={theme.colors.foreground} />}
+              label={t("mobile.settings.flushQueueBtn")}
+              onPress={() => void flushOfflineQueueNow(false)}
+            />
+            <HoldConfirmButton
+              label={t("mobile.settings.holdClearCacheBtn")}
+              holdingLabel={t("mobile.common.keepHolding")}
+              icon={<TrashBinMinimalisticIcon size={15} color={theme.colors.destructive} />}
+              onConfirm={handleClearCache}
+            />
           </View>
-        </View>
+        </InfoCard>
 
         <View style={styles.section}>
           <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
@@ -358,18 +222,6 @@ export default function NativeShellModalScreen(): React.ReactElement {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  headerText: { flex: 1, gap: 2 },
-  headerTitle: { fontSize: 18.5, fontWeight: "700" },
-  headerSubtitle: { fontSize: 12.5 },
-  closeBtn: { padding: 8 },
   content: { padding: 16, gap: 20 },
   section: { gap: 8 },
   sectionTitle: { fontSize: 12.5, fontWeight: "600", paddingHorizontal: 4 },
@@ -379,34 +231,7 @@ const styles = StyleSheet.create({
     padding: 14,
     gap: 12,
   },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  rowLast: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  rowLabel: { fontSize: 13.5 },
-  rowValue: { fontSize: 13.5, fontWeight: "600", flexShrink: 1, textAlign: "right" },
   actionsCol: { gap: 8 },
-  cardActionBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    minHeight: 42,
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-  },
-  cardActionText: { fontSize: 13, fontWeight: "600" },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",

@@ -1,4 +1,10 @@
-import { InkadeI18nProvider, setInkadeLocale, type InkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import {
+  InkadeI18nProvider,
+  setInkadeLocale,
+  type InkadeLocale,
+  useInkadeTranslation,
+} from "@inkade/i18n";
+import { InkadeApiError } from "@inkade/sdk";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -12,17 +18,21 @@ import {
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
+import { formatErrorMessage } from "../src/lib/errors.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
+import { MOBILE_KV_KEYS } from "../src/storage/keys.ts";
 import { readKvString } from "../src/storage/kv.ts";
-import { loadCachedWhoami, useAppStore } from "../src/store/app-store.ts";
+import {
+  createOfflineFallbackWhoami,
+  loadCachedWhoami,
+} from "../src/store/whoami-cache.ts";
+import { useAppStore } from "../src/store/app-store.ts";
 import { InkadeMobileThemeProvider, useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
-const LOCALE_KV_KEY = "inkade:mobile:locale";
-
 function readStoredLocale(): InkadeLocale | undefined {
-  const raw = readKvString(LOCALE_KV_KEY);
+  const raw = readKvString(MOBILE_KV_KEYS.locale);
   if (raw === "zh-CN" || raw === "en-US") return raw;
   return undefined;
 }
@@ -69,26 +79,18 @@ function AppRuntimeBootstrap(): React.ReactElement {
           });
         } catch (error) {
           if (!active) return;
-          // Allow entering the thin shell with offline fallback when credentials exist locally.
           const isAuthReject =
-            typeof error === "object" &&
-            error !== null &&
-            "status" in error &&
-            ((error as { status: number }).status === 401 ||
-              (error as { status: number }).status === 403);
+            error instanceof InkadeApiError && (error.status === 401 || error.status === 403);
           if (isAuthReject) {
-            useAppStore
-              .getState()
-              .setConnectionError(
-                error instanceof Error ? error.message : t("common.unknownError"),
-              );
+            useAppStore.getState().setConnectionError(formatErrorMessage(error, t));
           } else {
-            const cachedWhoami = loadCachedWhoami();
-            useAppStore.setState({
-              connectionStatus: "connected",
-              connectionError: null,
-              isOnline: false,
-              ...(cachedWhoami ? { whoami: cachedWhoami } : {}),
+            const offlineWhoami =
+              loadCachedWhoami() ?? createOfflineFallbackWhoami(creds.authMode);
+            useAppStore.getState().setConnectionOfflineReady({
+              baseUrl: creds.baseUrl,
+              authMode: creds.authMode,
+              token: creds.token,
+              whoami: offlineWhoami,
             });
           }
         }

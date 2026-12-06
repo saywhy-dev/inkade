@@ -1,10 +1,14 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
-import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { asDocumentId, asSpaceId, asWorkspaceId, type Space } from "@inkade/core";
 import {
   InkadeApiError,
   InkadeClient,
+  isLikelyNetworkError,
   type FetchLike,
+  type WhoAmIScopeResponse,
 } from "@inkade/sdk";
 import {
   discardDeadLetterMutation,
@@ -14,50 +18,115 @@ import {
   retryDeadLetterMutation,
 } from "@inkade/sdk/offline";
 import {
-  isLikelyNetworkError,
+  CAPTURE_TARGETS,
+  formatCaptureRoutePath,
+  isCaptureTarget,
   parseCaptureIncomingParams,
-} from "../lib/text-format.ts";
+} from "../lib/capture-intent.ts";
+import { formatErrorMessage } from "../lib/errors.ts";
+import { isHttpUrl, isStrictHttpUrl, normalizeServerBaseUrl } from "../lib/url.ts";
 import {
-  advanceMobileHoldProgress,
   ALMOST_READY_THRESHOLD,
   DEFAULT_HOLD_DURATION_MS,
+  advanceMobileHoldProgress,
 } from "../lib/v35-primitives.ts";
+import {
+  deriveCaptureTitle,
+  formatDeadLetterItemViewModel,
+  formatPrincipalDisplayName,
+  resolveDefaultCaptureSpaceId,
+  resolveOfflineBannerState,
+  resolveToastAccentColor,
+  resolveWebFallbackViewState,
+  selectActiveSpaces,
+} from "../lib/view-models.ts";
 import {
   buildWebShellBootstrapScript,
   classifyWebViewNavigation,
   mapDeepLinkToShellAction,
   resolveShellRouteUrl,
 } from "../shell/web-shell-bridge.ts";
-import { normalizeServerBaseUrl } from "../storage/credentials.ts";
+import { isMobileAuthMode } from "../storage/credentials.ts";
+import { MOBILE_KV_KEYS } from "../storage/keys.ts";
+import { writeKvString } from "../storage/kv.ts";
 import {
   SqliteOfflineCacheBackend,
+  type SqliteBindPrimitive,
   type SqliteDbDriver,
 } from "../storage/sqlite-offline-backend.ts";
+import { loadCachedWhoami } from "../store/whoami-cache.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { readAllThemePrefs, THEME_PREF_SPECS } from "../theme/theme-prefs.ts";
 import {
   buildMobileTheme,
   getMinTouchTarget,
   MOTION_DURATIONS,
+  resolveSpaceColor,
+  SPACE_COLOR_HEX,
   TYPESET_SPECS,
 } from "../theme/tokens.ts";
 
-function createBunSqliteDriver(): SqliteDbDriver {
+function createBunSqliteDriver(): { driver: SqliteDbDriver; db: Database } {
   const db = new Database(":memory:");
-  return {
+  const driver: SqliteDbDriver = {
     execAsync(source) {
       db.exec(source);
       return Promise.resolve();
     },
-    runAsync(source, params) {
-      return Promise.resolve(db.query(source).run(...(params as never[])));
+    runAsync(source: string, params: readonly SqliteBindPrimitive[]) {
+      return Promise.resolve(db.query(source).run(...params));
     },
-    getFirstAsync<T>(source: string, params: unknown[]): Promise<T | null> {
-      return Promise.resolve((db.query(source).get(...(params as never[])) as T | undefined) ?? null);
+    getFirstAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T | null> {
+      return Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null);
     },
-    getAllAsync<T>(source: string, params: unknown[]): Promise<T[]> {
-      return Promise.resolve(db.query(source).all(...(params as never[])) as T[]);
+    getAllAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T[]> {
+      return Promise.resolve(db.query(source).all(...params) as T[]);
     },
   };
+  return { driver, db };
 }
+
+function makeTestWhoami(overrides?: Partial<WhoAmIScopeResponse>): WhoAmIScopeResponse {
+  return {
+    workspaceId: asWorkspaceId("ws_1"),
+    principalKind: "token",
+    tokenId: null,
+    tokenName: "Mobile Dev",
+    userId: null,
+    scope: {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: true,
+    },
+    visibleSpaces: [
+      {
+        id: asSpaceId("spc_inbox"),
+        workspaceId: asWorkspaceId("ws_1"),
+        parentId: null,
+        slug: "inbox",
+        name: "Inbox",
+        sortOrder: 0,
+        archivedAt: null,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ],
+    effectiveSummary: {
+      permission: "write",
+      allowedSpaceIds: "*",
+      includeDescendants: true,
+      tagAllowlist: null,
+      allowedKinds: null,
+      denyHardDelete: true,
+    },
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  useAppStore.getState().clearConnection();
+});
 
 describe("apps/mobile thin-shell core logic", () => {
   test("builds XSS-safe WebView bootstrap script for token and local-auto modes", () => {
@@ -132,6 +201,36 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(mapDeepLinkToShellAction("https://example.com")).toBeNull();
   });
 
+  test("unifies inkade:// deep-link routes without %2520 double-encoding and rejects open redirects", () => {
+    expect(mapDeepLinkToShellAction("inkade://doc/doc%2042")).toEqual({
+      kind: "web_path",
+      path: "/docs/doc%2042",
+    });
+    expect(mapDeepLinkToShellAction("inkade://docs/doc_99#node=nod_3")).toEqual({
+      kind: "web_path",
+      path: "/docs/doc_99?nodeId=nod_3",
+    });
+    expect(mapDeepLinkToShellAction("inkade://thread/bb/thr_123")).toEqual({
+      kind: "web_path",
+      path: "/threads?ade=bb&threadId=thr_123",
+    });
+    expect(mapDeepLinkToShellAction("inkade://settings/tokens")).toEqual({
+      kind: "web_path",
+      path: "/settings/tokens",
+    });
+    expect(mapDeepLinkToShellAction("inkade://daily/2026-11-24?nodeId=nod_42")).toEqual({
+      kind: "web_path",
+      path: "/daily/2026-11-24?nodeId=nod_42",
+    });
+    expect(mapDeepLinkToShellAction("inkade://daily/2026-02-31")).toBeNull();
+    expect(mapDeepLinkToShellAction("//evil.com")).toBeNull();
+    expect(mapDeepLinkToShellAction("/\\evil.com")).toBeNull();
+    expect(mapDeepLinkToShellAction("inkade://web?path=%2F%2Fevil.com")).toEqual({
+      kind: "web_path",
+      path: "/daily",
+    });
+  });
+
   test("classifies WebView navigation URLs strictly by origin and scheme safety", () => {
     const base = "http://127.0.0.1:3488";
     expect(classifyWebViewNavigation("http://127.0.0.1:3488/daily", base)).toBe(
@@ -147,7 +246,8 @@ describe("apps/mobile thin-shell core logic", () => {
   });
 
   test("persists and replays mutations via real SQLite OfflineMutationQueueBackend", async () => {
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
+    const { driver } = createBunSqliteDriver();
+    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(driver));
 
     await backend.putMutation({
       id: "m1",
@@ -184,7 +284,59 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(normalizeServerBaseUrl("ftp://bad.host")).toBeNull();
   });
 
-  test("normalizes deep-link and Android share capture params while preserving text and URL", () => {
+  test("logs structured warnings and recovers valid rows when SQLite contains corrupted mutations", async () => {
+    const { driver, db } = createBunSqliteDriver();
+    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(driver));
+
+    await backend.putMutation({
+      id: "m_valid",
+      kind: "daily_append",
+      workspaceId: asWorkspaceId("ws_1"),
+      date: "2026-12-06",
+      queuedAt: "2026-12-06T03:00:00.000Z",
+      attempts: 0,
+      input: { contentMarkdown: "Keep me" },
+    });
+    db.query(
+      "INSERT INTO offline_mutations (id, queued_at, attempts, payload_json) VALUES (?, ?, ?, ?)",
+    ).run("m_bad_json", "2026-12-06T01:00:00.000Z", 0, "{not-valid-json");
+    db.query(
+      "INSERT INTO offline_mutations (id, queued_at, attempts, payload_json) VALUES (?, ?, ?, ?)",
+    ).run(
+      "m_bad_schema",
+      "2026-12-06T02:00:00.000Z",
+      0,
+      JSON.stringify({ id: "m_bad_schema", kind: "unknown_kind", queuedAt: "x", attempts: 0 }),
+    );
+
+    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const recovered = await backend.listMutations();
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0]?.id).toBe("m_valid");
+      expect(warnSpy).toHaveBeenCalledTimes(2);
+      expect(warnSpy.mock.calls[0]?.[1]).toMatchObject({ rowId: "m_bad_json" });
+      expect(warnSpy.mock.calls[1]?.[1]).toMatchObject({ rowId: "m_bad_schema" });
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  test("normalizes capture intent, URLs, auth modes, and route paths consistently", () => {
+    expect(CAPTURE_TARGETS).toEqual(["daily", "inbox", "clip"]);
+    expect(isCaptureTarget("inbox")).toBe(true);
+    expect(isCaptureTarget("unknown")).toBe(false);
+    expect(isMobileAuthMode("token")).toBe(true);
+    expect(isMobileAuthMode("local-auto")).toBe(true);
+    expect(isMobileAuthMode("oauth")).toBe(false);
+    expect(isHttpUrl("https://inkade.app/docs")).toBe(true);
+    expect(isStrictHttpUrl("https://inkade.app/docs")).toBe(true);
+    expect(isStrictHttpUrl("javascript:alert(1)")).toBe(false);
+    expect(isStrictHttpUrl("https://")).toBe(false);
+    expect(
+      formatCaptureRoutePath({ target: "inbox", text: "note", spaceId: "spc_1" }),
+    ).toBe("/capture?target=inbox&text=note&spaceId=spc_1");
+
     expect(
       parseCaptureIncomingParams({
         text: "SharedNoteFromAndroid https://inkade.app/docs",
@@ -230,6 +382,223 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(isLikelyNetworkError(new InkadeApiError(409, "CONFLICT", "Version conflict"))).toBe(false);
   });
 
+  test("enforces ConnectionState discriminated union, whoami validation, and toastTimers cleanup", async () => {
+    const store = useAppStore.getState();
+    store.setConnectionBooting();
+    expect(useAppStore.getState().connection).toEqual({ status: "booting" });
+
+    store.setConnectionConnecting("https://notes.example.com", "token", "tok_secret");
+    expect(useAppStore.getState().connection).toEqual({
+      status: "connecting",
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_secret",
+    });
+
+    const validWhoami = makeTestWhoami();
+    store.setConnectionReady({
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_secret",
+      whoami: validWhoami,
+    });
+    expect(useAppStore.getState().connection).toEqual({
+      status: "connected",
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_secret",
+      whoami: validWhoami,
+    });
+    expect(loadCachedWhoami()).toEqual(validWhoami);
+
+    // Corrupted cached whoami payloads must fail runtime validation cleanly.
+    writeKvString(
+      MOBILE_KV_KEYS.whoamiCache,
+      JSON.stringify({ workspaceId: "ws_1", visibleSpaces: "not-an-array" }),
+    );
+    expect(loadCachedWhoami()).toBeNull();
+
+    store.setConnectionError("Unauthorized");
+    expect(useAppStore.getState().connection).toEqual({
+      status: "error",
+      message: "Unauthorized",
+    });
+
+    const clearSpy = spyOn(globalThis, "clearTimeout");
+    try {
+      const id1 = store.showToast({ message: "First", tone: "default" }, 40);
+      store.dismissToast(id1);
+      expect(clearSpy).toHaveBeenCalled();
+      expect(useAppStore.getState().toasts).toHaveLength(0);
+
+      store.showToast({ message: "Session A", tone: "warning" }, 40);
+      store.clearConnection();
+      expect(useAppStore.getState().connection).toEqual({ status: "unconfigured" });
+      expect(useAppStore.getState().toasts).toHaveLength(0);
+
+      // Show a fresh toast after clearing connection; old 40ms timer must never clear it early.
+      const idNew = store.showToast({ message: "Session B", tone: "success" }, 150);
+      await Bun.sleep(60);
+      expect(useAppStore.getState().toasts.map((toast) => toast.id)).toContain(idNew);
+      store.dismissToast(idNew);
+    } finally {
+      clearSpy.mockRestore();
+    }
+  });
+
+  test("resolves offline banner, toast colors, capture helpers, and theme preferences cleanly", () => {
+    expect(
+      resolveOfflineBannerState({
+        isOnline: true,
+        isSyncingQueue: false,
+        pendingMutationCount: 0,
+        deadLetterMutationCount: 0,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveOfflineBannerState({
+        isOnline: true,
+        isSyncingQueue: true,
+        pendingMutationCount: 3,
+        deadLetterMutationCount: 1,
+      }),
+    ).toEqual({
+      tone: "warning",
+      icon: "sync",
+      messageKey: "mobile.offline.bannerSyncing",
+      showManageDeadLetter: true,
+      showSyncNow: false,
+    });
+
+    expect(
+      resolveOfflineBannerState({
+        isOnline: true,
+        isSyncingQueue: false,
+        pendingMutationCount: 0,
+        deadLetterMutationCount: 2,
+      }),
+    ).toEqual({
+      tone: "destructive",
+      icon: "danger",
+      messageKey: "mobile.offline.bannerDeadLetter",
+      messageParams: { count: 2 },
+      showManageDeadLetter: true,
+      showSyncNow: false,
+    });
+
+    expect(
+      resolveOfflineBannerState({
+        isOnline: false,
+        isSyncingQueue: false,
+        pendingMutationCount: 4,
+        deadLetterMutationCount: 0,
+      }),
+    ).toEqual({
+      tone: "warning",
+      icon: "offline",
+      messageKey: "mobile.offline.bannerOfflineQueued",
+      messageParams: { count: 4 },
+      showManageDeadLetter: false,
+      showSyncNow: false,
+    });
+
+    const theme = buildMobileTheme({ preference: "system", systemScheme: "light" });
+    expect(resolveToastAccentColor(theme)).toEqual({
+      success: theme.colors.success,
+      warning: theme.colors.warning,
+      error: theme.colors.destructive,
+      default: theme.colors.primary,
+    });
+
+    expect(formatPrincipalDisplayName(makeTestWhoami({ tokenName: "Phone" }), "None")).toBe("Phone");
+    expect(formatPrincipalDisplayName(null, "None")).toBe("None");
+
+    expect(
+      formatDeadLetterItemViewModel(
+        {
+          id: "m_dl",
+          kind: "daily_append",
+          workspaceId: asWorkspaceId("ws_1"),
+          date: "2026-12-06",
+          queuedAt: "2026-12-06T00:00:00.000Z",
+          attempts: 1,
+          status: "dead_letter",
+          nextRetryAt: null,
+          lastError: { status: 403, message: "Forbidden", at: "2026-12-06T00:01:00.000Z" },
+          input: { contentMarkdown: "body" },
+        },
+        "Unknown",
+      ),
+    ).toEqual({
+      id: "m_dl",
+      title: "Daily · 2026-12-06",
+      kind: "daily_append",
+      errorText: "HTTP 403 · Forbidden",
+    });
+
+    expect(resolveWebFallbackViewState({ code: 502, message: "Bad Gateway" }, true, false, "Offline")).toEqual({
+      showFallbackOverlay: true,
+      errorReason: "502",
+    });
+    expect(resolveWebFallbackViewState(null, true, true, "Offline")).toEqual({
+      showFallbackOverlay: false,
+      errorReason: "Offline",
+    });
+
+    const spaces: readonly Space[] = [
+      {
+        id: asSpaceId("spc_arch"),
+        workspaceId: asWorkspaceId("ws_1"),
+        parentId: null,
+        slug: "old",
+        name: "Old",
+        sortOrder: 0,
+        archivedAt: "2026-01-01T00:00:00.000Z",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      ...makeTestWhoami().visibleSpaces,
+    ];
+    const activeSpaces = selectActiveSpaces(spaces);
+    expect(activeSpaces).toHaveLength(1);
+    expect(resolveDefaultCaptureSpaceId(undefined, activeSpaces)).toBe(asSpaceId("spc_inbox"));
+    expect(deriveCaptureTitle("", "First line\nSecond line", "Fallback")).toBe("First line");
+    expect(formatErrorMessage(new Error("Boom"), () => "Unknown error")).toBe("Boom");
+    expect(formatErrorMessage({ weird: true }, () => "Unknown error")).toBe("Unknown error");
+
+    writeKvString(THEME_PREF_SPECS.surface.key, "invalid-surface");
+    writeKvString(THEME_PREF_SPECS.accent.key, "sage");
+    expect(readAllThemePrefs()).toMatchObject({
+      surface: "system",
+      accent: "sage",
+      paper: "default",
+    });
+  });
+
+  test("keeps SPACE_COLOR_HEX aligned 1:1 with @inkade/ui semantic-palette hues", () => {
+    const palettePath = resolve(
+      import.meta.dir,
+      "../../../../packages/ui/src/theme/semantic-palette.ts",
+    );
+    const paletteSource = readFileSync(palettePath, "utf8");
+    const match = paletteSource.match(/export const SEMANTIC_HUES = \[([\s\S]*?)\] as const;/);
+    expect(match?.[1]).toBeTruthy();
+
+    const uiHues = [...(match?.[1] ?? "").matchAll(/"([a-z]+)"/g)].flatMap((m) =>
+      m[1] ? [m[1]] : [],
+    );
+    expect(uiHues).toHaveLength(10);
+    expect(Object.keys(SPACE_COLOR_HEX)).toEqual(uiHues);
+
+    for (const hex of Object.values(SPACE_COLOR_HEX)) {
+      expect(hex).toMatch(/^#[0-9a-f]{6}$/i);
+    }
+    expect(resolveSpaceColor("emerald")).toBe("#059669");
+    expect(resolveSpaceColor("#123456")).toBe("#123456");
+    expect(resolveSpaceColor("not-a-hue")).toBe("#4f46e5");
+  });
+
   test("resolves shell theme tokens and V3.5 hold-to-confirm math", () => {
     expect(MOTION_DURATIONS.fast).toBe(220);
     expect(TYPESET_SPECS.standard.fontSizePx).toBe(15.5);
@@ -249,7 +618,8 @@ describe("apps/mobile thin-shell core logic", () => {
   });
 
   test("preserves 401/429 and 409/403 dead-letter mutations in real SQLite backend with explicit recovery", async () => {
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
+    const { driver } = createBunSqliteDriver();
+    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(driver));
 
     await backend.putMutation({
       id: "m_sql_dead",
@@ -276,7 +646,14 @@ describe("apps/mobile thin-shell core logic", () => {
 
     let phase: "401" | "403_first" | "201" = "401";
     const fakeFetch: FetchLike = (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      let url: string;
+      if (typeof input === "string") {
+        url = input;
+      } else if (input instanceof URL) {
+        url = input.toString();
+      } else {
+        url = input.url;
+      }
       if (phase === "401") {
         return Promise.resolve(
           new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Expired" } }), {

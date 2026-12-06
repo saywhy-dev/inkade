@@ -8,7 +8,7 @@ import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 export default function IndexGateScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const status = useAppStore((s) => s.connectionStatus);
+  const status = useAppStore((s) => s.connection.status);
 
   if (status === "connected") {
     return <Redirect href="/web" />;
