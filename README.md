@@ -110,6 +110,13 @@ Mint least-privilege tokens (`read` / `append` / `write` / `admin`) scoped by Sp
 
 ---
 
+### 8. Composable Multi-Theme Engine & 10 Pure-CSS Skins
+Adapt Inkade's visual identity without breaking layout invariants or triggering reloads. Compose **10 switchable pure-CSS Control UI skins** (`inkade`, `refined`, `modern-apple`, `linear`, `sketch`, `cuicui`, `mastra`, `rig`, `xp`, `windows-98`) independently with **4 surface modes** (`Light`, `Light Dimmed`, `Dark`, `Dark Dimmed`), **4 accent presets** (`Ink Indigo`, `Sage Forest`, `Terracotta`, `Mono Graphite`), warm **Sepia Paper** reading mode, and `Inset` / `Flush` shell styles — with live hover-and-arrow preview inside **Settings → Appearance (`/settings/appearance`)**.
+
+<img alt="Inkade 2x2 Multi-Skin Theme Showcase: Modern Apple, Linear Dark, Sketch Hand-Drawn, and Windows 98" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+
+---
+
 ## Comparison with Similar Open-Source Knowledge Hubs
 
 | Capability | **Inkade** | Outline / AFFiNE / Memos | Obsidian (Local Vault) |
@@ -121,6 +128,7 @@ Mint least-privilege tokens (`read` / `append` / `write` / `admin`) scoped by Sp
 | **Interactive Sandbox** | **Dual-origin cookie-stripped iframe + CSP + theme bridge** | None or same-origin | Limited local scripts |
 | **Agent Thread Sync** | **Node-bound `AdeThreadBinding` + wake coalescing + Context Packs** | Not native | Not native |
 | **Web Clipper** | **First-party MIT MV3 extension (Chrome / Edge / Firefox) + Referer-safe image mirroring** | Varies / partial | Community / proprietary |
+| **Theming & Skins** | **10 pure-CSS skins × 4 surfaces × 4 accents + Sepia reader + live preview** | Light / Dark only | Community themes / CSS snippets |
 
 ---
 

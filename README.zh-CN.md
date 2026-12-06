@@ -110,6 +110,13 @@
 
 ---
 
+### 8. 可组合多主题引擎与 10 套纯 CSS 皮肤
+在不破坏布局几何契约、无需刷新页面的前提下，自由切换工作台视觉语言。将 **10 套纯 CSS Control UI 皮肤**（`inkade`、`refined`、`modern-apple`、`linear`、`sketch`、`cuicui`、`mastra`、`rig`、`xp`、`windows-98`）与 **4 档表面明暗**（浅色、暖象牙柔光、暗色、柔雾石板）、**4 种强调色**（墨靛、森绿、暖陶、石墨纯素）、**暖纸阅读模式（Sepia）**及 `Inset` / `Flush` 壳层风格正交组合，并在 **设置 → 外观（`/settings/appearance`）** 中支持悬停与方向键实时预览。
+
+<img alt="Inkade 2×2 多皮肤主题实景对比：Modern Apple、Linear 深色、Sketch 手绘与 Windows 98 复古" src="./docs/assets/showcase/multi-skin-themes.png" width="100%" />
+
+---
+
 ## 与同类开源知识库对比
 
 | 维度 | **Inkade** | Outline / AFFiNE / Memos | Obsidian（本地仓库） |
@@ -121,6 +128,7 @@
 | **交互式沙盒** | **双源无 Cookie 域名 + CSP + 主题令牌同步** | 无或同域弱隔离 | 受限本地脚本 |
 | **Agent 会话同步** | **行内 `AdeThreadBinding` + 防抖唤醒 + Context Packs** | 非原生能力 | 非原生能力 |
 | **网页剪藏** | **官方 MIT MV3 扩展（Chrome / Edge / Firefox）+ 防盗链图片镜像** | 支持不一 | 社区 / 闭源插件 |
+| **多主题与换肤** | **10 套纯 CSS 皮肤 × 4 档明暗 × 4 强调色 + 暖纸阅读 + 实时预览** | 仅基础浅色 / 深色 | 依赖社区主题 / CSS 片段 |
 
 ---
 
