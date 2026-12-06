@@ -10,15 +10,31 @@ import type React from "react";
 import { Button, cn, EditorPopoverSurface, Input } from "@inkade/ui";
 import { HIGHLIGHT_COLOR_SWATCHES } from "../../core/MarginaliaOverlay.tsx";
 import { SelectionActionBar } from "../../core/SelectionActionBar.tsx";
-import type { FloatingSelectionState } from "./reader-dom-helpers.ts";
+import {
+  formatReaderBlockquoteExcerpt,
+  type SelectionOverlayState,
+} from "./reader-utils.ts";
+
+const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<
+  Record<
+    HighlightColor,
+    "reader.highlightAmber" | "reader.highlightEmerald" | "reader.highlightBlue" | "reader.highlightRose"
+  >
+> = {
+  amber: "reader.highlightAmber",
+  emerald: "reader.highlightEmerald",
+  blue: "reader.highlightBlue",
+  rose: "reader.highlightRose",
+};
+
+const HIGHLIGHT_COLOR_ENTRIES = Object.entries(HIGHLIGHT_COLOR_SWATCHES) as ReadonlyArray<
+  readonly [HighlightColor, (typeof HIGHLIGHT_COLOR_SWATCHES)[HighlightColor]]
+>;
 
 export interface ReaderSelectionToolbarProps {
   readonly docTitle: string;
-  readonly selectionState: FloatingSelectionState;
-  readonly noteComposerOpen: boolean;
-  readonly noteInput: string;
-  readonly noteColor: HighlightColor;
-  readonly onNoteComposerOpenChange: (next: boolean | ((prev: boolean) => boolean)) => void;
+  readonly overlayState: NonNullable<SelectionOverlayState>;
+  readonly onToggleComposer: () => void;
   readonly onNoteInputChange: (value: string) => void;
   readonly onNoteColorChange: (color: HighlightColor) => void;
   readonly onClose: () => void;
@@ -36,11 +52,8 @@ export interface ReaderSelectionToolbarProps {
 
 export function ReaderSelectionToolbar({
   docTitle,
-  selectionState,
-  noteComposerOpen,
-  noteInput,
-  noteColor,
-  onNoteComposerOpenChange,
+  overlayState,
+  onToggleComposer,
   onNoteInputChange,
   onNoteColorChange,
   onClose,
@@ -50,21 +63,15 @@ export function ReaderSelectionToolbar({
   onCopyQuote,
 }: ReaderSelectionToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-
-  const colorLabel = (color: HighlightColor): string =>
-    color === "amber"
-      ? t("reader.highlightAmber")
-      : color === "emerald"
-        ? t("reader.highlightEmerald")
-        : color === "blue"
-          ? t("reader.highlightBlue")
-          : t("reader.highlightRose");
+  const isComposerOpen = overlayState.mode === "composer";
+  const noteColor: HighlightColor = isComposerOpen ? overlayState.noteColor : "amber";
+  const noteInput = isComposerOpen ? overlayState.noteInput : "";
 
   return (
     <div
       className="absolute z-[var(--z-popup)]"
       data-inkade-ui-overlay="true"
-      style={{ top: `${selectionState.top}px`, left: `${selectionState.left}px` }}
+      style={{ top: `${overlayState.top}px`, left: `${overlayState.left}px` }}
     >
       <SelectionActionBar
         drawer={
@@ -73,28 +80,26 @@ export function ReaderSelectionToolbar({
               as="form"
               className="w-80"
               density="panel"
-              key={noteComposerOpen ? "reader-note-open" : "reader-note-closed"}
+              key={isComposerOpen ? "reader-note-open" : "reader-note-closed"}
               onSubmit={(e) => {
                 e.preventDefault();
                 onCreateHighlight({
-                  quote: selectionState.anchor.quote,
-                  prefixContext: selectionState.prefixContext,
-                  suffixContext: selectionState.suffixContext,
+                  quote: overlayState.anchor.quote,
+                  prefixContext: overlayState.prefixContext,
+                  suffixContext: overlayState.suffixContext,
                   color: noteColor,
                   noteMarkdown: noteInput.trim(),
                 });
-                onNoteComposerOpenChange(false);
-                onNoteInputChange("");
                 onClose();
               }}
             >
               <div className="flex items-center gap-1.5">
-                {(["amber", "emerald", "blue", "rose"] as const).map((color) => (
+                {HIGHLIGHT_COLOR_ENTRIES.map(([color, swatch]) => (
                   <button
-                    aria-label={colorLabel(color)}
+                    aria-label={t(HIGHLIGHT_COLOR_LABEL_KEYS[color])}
                     className={cn(
                       "size-4 cursor-pointer rounded-full border",
-                      HIGHLIGHT_COLOR_SWATCHES[color].dotClass,
+                      swatch.dotClass,
                       noteColor === color && "ring-2 ring-foreground/50 ring-offset-1",
                     )}
                     key={color}
@@ -104,7 +109,7 @@ export function ReaderSelectionToolbar({
                 ))}
               </div>
               <Input
-                autoFocus={noteComposerOpen}
+                autoFocus={isComposerOpen}
                 onChange={(e) => onNoteInputChange(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
@@ -127,26 +132,26 @@ export function ReaderSelectionToolbar({
             </EditorPopoverSurface>
           ) : undefined
         }
-        drawerOpen={Boolean(noteComposerOpen && onCreateHighlight)}
-        morphKey={noteComposerOpen ? "note" : "bar"}
+        drawerOpen={Boolean(isComposerOpen && onCreateHighlight)}
+        morphKey={isComposerOpen ? "note" : "bar"}
         pillClassName="px-1.5"
         shape="pill"
       >
         {onCreateHighlight && (
           <>
-            {(["amber", "emerald", "blue", "rose"] as const).map((color) => (
+            {HIGHLIGHT_COLOR_ENTRIES.map(([color, swatch]) => (
               <button
-                aria-label={colorLabel(color)}
+                aria-label={t(HIGHLIGHT_COLOR_LABEL_KEYS[color])}
                 className={cn(
                   "mx-0.5 size-4 cursor-pointer rounded-full border transition-transform hover:scale-110 active:scale-95",
-                  HIGHLIGHT_COLOR_SWATCHES[color].dotClass,
+                  swatch.dotClass,
                 )}
                 key={color}
                 onClick={() => {
                   onCreateHighlight({
-                    quote: selectionState.anchor.quote,
-                    prefixContext: selectionState.prefixContext,
-                    suffixContext: selectionState.suffixContext,
+                    quote: overlayState.anchor.quote,
+                    prefixContext: overlayState.prefixContext,
+                    suffixContext: overlayState.suffixContext,
                     color,
                   });
                   onClose();
@@ -156,7 +161,7 @@ export function ReaderSelectionToolbar({
             ))}
             <Button
               className="rounded-full"
-              onClick={() => onNoteComposerOpenChange((prev) => !prev)}
+              onClick={onToggleComposer}
               size="xs"
               variant="ghost"
             >
@@ -171,7 +176,7 @@ export function ReaderSelectionToolbar({
           <Button
             className="rounded-full"
             onClick={() => {
-              onAskAgent(selectionState.anchor);
+              onAskAgent(overlayState.anchor);
               onClose();
             }}
             size="xs"
@@ -185,12 +190,9 @@ export function ReaderSelectionToolbar({
           <Button
             className="rounded-full"
             onClick={() => {
-              const ref = selectionState.anchor.headingSlug
-                ? `[[${docTitle}#${selectionState.anchor.headingSlug}]]`
-                : `[[${docTitle}]]`;
               onExcerptToDaily(
-                selectionState.anchor,
-                `> ${selectionState.anchor.quote} (${ref})`,
+                overlayState.anchor,
+                formatReaderBlockquoteExcerpt(docTitle, overlayState.anchor, "inline"),
               );
               onClose();
             }}
@@ -203,7 +205,7 @@ export function ReaderSelectionToolbar({
         )}
         <Button
           className="rounded-full"
-          onClick={() => onCopyQuote(selectionState.anchor)}
+          onClick={() => onCopyQuote(overlayState.anchor)}
           size="xs"
           variant="ghost"
         >

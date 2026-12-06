@@ -32,7 +32,7 @@ import { InfoCircleIcon } from "@solar-icons/react/linear/info-circle";
 import { LightbulbIcon } from "@solar-icons/react/linear/lightbulb";
 import { ShieldWarningIcon } from "@solar-icons/react/linear/shield-warning";
 import { SparklesIcon } from "@solar-icons/react/linear/sparkles";
-import React, { createContext, useContext, useMemo, useRef } from "react";
+import React, { createContext, useContext, useLayoutEffect, useMemo, useRef } from "react";
 import Markdown from "react-markdown";
 import { DocumentHoverPreviewCard } from "../../render/DocumentHoverPreviewCard.tsx";
 import { InkadeArtifactBlock } from "../../core/blocks/InkadeArtifactBlock.tsx";
@@ -46,6 +46,7 @@ import {
 } from "../../core/markdown-pipeline.ts";
 import { MermaidBlock } from "./MermaidBlock.tsx";
 import type { ReaderWorkspaceDoc } from "./reader-dom-helpers.ts";
+import { lookupDocByKey, parseInternalDocHref } from "./reader-utils.ts";
 import { ShikiCodeBlock } from "./ShikiCodeBlock.tsx";
 
 export interface MemoizedProseProps {
@@ -114,14 +115,18 @@ function MarkdownPre({ children }: React.ComponentPropsWithoutRef<"pre">): React
   return <>{children}</>;
 }
 
+interface MarkdownBlockquoteProps extends React.ComponentPropsWithoutRef<"blockquote"> {
+  readonly "data-callout"?: GfmCalloutKind | undefined;
+  readonly "data-callout-title"?: string | undefined;
+}
+
 function MarkdownBlockquote({
   children,
+  "data-callout": calloutKind,
+  "data-callout-title": customTitle,
   ...rest
-}: React.ComponentPropsWithoutRef<"blockquote">): React.ReactElement {
+}: MarkdownBlockquoteProps): React.ReactElement {
   const ctx = useContext(MarkdownRenderContext);
-  const props = rest as Record<string, unknown>;
-  const calloutKind = props["data-callout"] as GfmCalloutKind | undefined;
-  const customTitle = props["data-callout-title"] as string | undefined;
   if (calloutKind && CALLOUT_META[calloutKind] && ctx) {
     const meta = CALLOUT_META[calloutKind];
     const Icon = meta.icon;
@@ -301,9 +306,15 @@ function MarkdownAnchor({
 
   if (href?.startsWith("wikilink:") && ctx) {
     const fullTarget = safeDecodeUriComponent(href.slice("wikilink:".length));
-    const baseTarget = (fullTarget.split("#")[0] ?? fullTarget).trim().toLowerCase();
-    const matchedDoc = ctx.docsByKey.get(baseTarget);
+    const targetTitle = (fullTarget.split("#")[0] ?? fullTarget).trim();
+    const matchedDoc = lookupDocByKey(ctx.docsByKey, targetTitle);
     const matchedSpace = matchedDoc ? ctx.spaceById.get(matchedDoc.spaceId) : undefined;
+    const onOpenPreviewDoc = ctx.callbacksRef.current.onOpenWikilink
+      ? (_docId: string, e?: React.MouseEvent) =>
+          ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)
+      : ctx.callbacksRef.current.onOpenDocument
+        ? (id: string) => ctx.callbacksRef.current.onOpenDocument?.(asDocumentId(id))
+        : undefined;
 
     if (matchedDoc) {
       return (
@@ -322,13 +333,7 @@ function MarkdownAnchor({
           <PreviewCardPopup align="start" className="w-80 flex-col gap-2.5 p-3.5">
             <DocumentHoverPreviewCard
               doc={matchedDoc}
-              onOpenDocument={
-                ctx.callbacksRef.current.onOpenWikilink
-                  ? (_docId, e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)
-                  : ctx.callbacksRef.current.onOpenDocument
-                    ? (id) => ctx.callbacksRef.current.onOpenDocument?.(asDocumentId(id))
-                    : undefined
-              }
+              onOpenDocument={onOpenPreviewDoc}
               space={matchedSpace}
             />
           </PreviewCardPopup>
@@ -336,7 +341,6 @@ function MarkdownAnchor({
       );
     }
 
-    const targetTitle = (fullTarget.split("#")[0] ?? fullTarget).trim();
     return (
       <PreviewCard>
         <PreviewCardTrigger
@@ -367,13 +371,8 @@ function MarkdownAnchor({
     );
   }
 
-  const internalDocMatch = href
-    ? /^\/docs\/([^/?#]+)|^inkade:\/\/doc\/([^/?#]+)/i.exec(href)
-    : null;
-  const internalDocId = internalDocMatch
-    ? safeDecodeUriComponent(internalDocMatch[1] ?? internalDocMatch[2] ?? "")
-    : null;
-  if (internalDocId && internalDocId !== "new" && ctx?.callbacksRef.current.onOpenDocument) {
+  const internalDocId = parseInternalDocHref(href);
+  if (internalDocId && ctx?.callbacksRef.current.onOpenDocument) {
     return (
       <a
         href={href}
@@ -434,18 +433,26 @@ function MarkdownSummary({
   );
 }
 
+interface MarkdownDivProps extends React.ComponentPropsWithoutRef<"div"> {
+  readonly node?: unknown;
+  readonly "data-type"?: string | undefined;
+}
+
 function MarkdownDiv({
   children,
   className,
+  "data-type": dataType,
   ...rest
-}: React.ComponentPropsWithoutRef<"div"> & { readonly node?: unknown }): React.ReactElement {
+}: MarkdownDivProps): React.ReactElement {
   const { node: _node, ...domProps } = rest;
-  const props = domProps as Record<string, unknown>;
-  const dataType = props["data-type"];
   const tokens = typeof className === "string" ? className.split(/\s+/) : [];
   if (dataType === "inkade-columns" || tokens.includes("inkade-columns")) {
     return (
-      <div className={cn("my-3 grid grid-cols-1 gap-4 sm:grid-cols-2", className)} {...domProps}>
+      <div
+        className={cn("my-3 grid grid-cols-1 gap-4 sm:grid-cols-2", className)}
+        data-type={dataType}
+        {...domProps}
+      >
         {children}
       </div>
     );
@@ -457,6 +464,7 @@ function MarkdownDiv({
           "min-w-0 rounded-md border border-dashed border-border bg-muted/30 p-3 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0",
           className,
         )}
+        data-type={dataType}
         {...domProps}
       >
         {children}
@@ -464,7 +472,7 @@ function MarkdownDiv({
     );
   }
   return (
-    <div className={className} {...domProps}>
+    <div className={className} data-type={dataType} {...domProps}>
       {children}
     </div>
   );
@@ -514,17 +522,19 @@ export const MemoizedMarkdownProse = React.memo(function MemoizedMarkdownProse({
     onSubmitArtifactComment,
     onOpenSecuritySettings,
   });
-  callbacksRef.current = {
-    onOpenWikilink,
-    onOpenDocument,
-    onCreateMissingDoc,
-    onOpenBinding,
-    onOpenBindingById,
-    onQueryInkadeView,
-    onIssueArtifactTicket,
-    onSubmitArtifactComment,
-    onOpenSecuritySettings,
-  };
+  useLayoutEffect(() => {
+    callbacksRef.current = {
+      onOpenWikilink,
+      onOpenDocument,
+      onCreateMissingDoc,
+      onOpenBinding,
+      onOpenBindingById,
+      onQueryInkadeView,
+      onIssueArtifactTicket,
+      onSubmitArtifactComment,
+      onOpenSecuritySettings,
+    };
+  });
 
   const bindingById = useMemo(
     () => new Map<string, AdeThreadBinding>(bindings.map((b) => [b.id, b])),
