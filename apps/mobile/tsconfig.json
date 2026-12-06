@@ -20,6 +20,8 @@
     "app/**/*.tsx",
     "src/**/*.ts",
     "src/**/*.tsx",
+    "modules/**/*.ts",
+    "scripts/**/*.ts",
     "app.config.ts",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"

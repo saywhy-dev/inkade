@@ -12,6 +12,25 @@ export interface WebShellBootstrapInput {
   readonly token?: string | null | undefined;
   readonly platform: string;
   readonly locale?: string | null | undefined;
+  readonly enableNativeRpcBridge?: boolean | undefined;
+  readonly offlineShellOrigin?: string | null | undefined;
+}
+
+export interface ResolveWebViewShellEntryInput {
+  readonly serverBaseUrl: string;
+  readonly platform: string;
+  readonly bundledShellOrigin?: string | null | undefined;
+  readonly initialPath?: string | null | undefined;
+}
+
+export interface WebViewShellEntryResolution {
+  readonly uri: string;
+  readonly isBundledOffline: boolean;
+  readonly bundledOrigin: string | null;
+}
+
+export interface ClassifyWebViewNavigationOptions {
+  readonly bundledOrigin?: string | null | undefined;
 }
 
 export type DeepLinkShellAction =
@@ -35,13 +54,131 @@ function safeInlineJson(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e");
 }
 
+function buildNativeRpcBridgeSnippet(): string {
+  return `
+    if (!window.__INKADE_MOBILE_BRIDGE__) {
+      var rpcSeq = 0;
+      var pendingRpc = new Map();
+      window.addEventListener("inkade:mobile-bridge-response", function (evt) {
+        var detail = evt && evt.detail;
+        if (!detail || typeof detail.requestId !== "string") return;
+        var entry = pendingRpc.get(detail.requestId);
+        if (!entry) return;
+        pendingRpc.delete(detail.requestId);
+        entry.resolve(detail);
+      });
+      var rpcCall = function (payload) {
+        return new Promise(function (resolve, reject) {
+          if (!window.ReactNativeWebView || typeof window.ReactNativeWebView.postMessage !== "function") {
+            reject(new Error("ReactNativeWebView bridge unavailable"));
+            return;
+          }
+          rpcSeq += 1;
+          var requestId = "mob_rpc_" + rpcSeq + "_" + Date.now();
+          var timer = setTimeout(function () {
+            pendingRpc.delete(requestId);
+            reject(new Error("Mobile bridge request timed out"));
+          }, 30000);
+          pendingRpc.set(requestId, {
+            resolve: function (res) { clearTimeout(timer); resolve(res); },
+            reject: function (err) { clearTimeout(timer); reject(err); }
+          });
+          window.ReactNativeWebView.postMessage(JSON.stringify(Object.assign({}, payload, { requestId: requestId })));
+        });
+      };
+      var base64ToBytes = function (b64) {
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i += 1) { bytes[i] = bin.charCodeAt(i); }
+        return bytes;
+      };
+      var bufferToBase64 = function (buf) {
+        var bytes = new Uint8Array(buf);
+        var chunks = [];
+        for (var i = 0; i < bytes.length; i += 32768) {
+          chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + 32768)));
+        }
+        return btoa(chunks.join(""));
+      };
+      var origFetch = typeof window.fetch === "function" ? window.fetch.bind(window) : null;
+      window.__INKADE_MOBILE_BRIDGE__ = {
+        version: 1,
+        request: rpcCall,
+        searchFts: function (query, opts) {
+          return rpcCall(Object.assign({ kind: "sqlite_fts_search", query: query }, opts || {}));
+        },
+        getReplicaEntity: function (entityType, entityId) {
+          return rpcCall({ kind: "sqlite_replica_get", entityType: entityType, entityId: entityId });
+        },
+        listReplicaEntities: function (entityType, opts) {
+          return rpcCall(Object.assign({ kind: "sqlite_replica_list", entityType: entityType }, opts || {}));
+        },
+        enqueueOutbox: function (op, clientId) {
+          return rpcCall({ kind: "sqlite_outbox_enqueue", op: op, clientId: clientId });
+        },
+        getOutboxStats: function () {
+          return rpcCall({ kind: "sqlite_outbox_stats" });
+        }
+      };
+      if (origFetch) {
+        window.fetch = function (reqInput, reqInit) {
+          try {
+            var rawUrl = typeof reqInput === "string" ? reqInput : (reqInput && reqInput.url) || "";
+            var parsed = new URL(rawUrl, window.location.href);
+            var reqMethod = ((reqInit && reqInit.method) || (typeof reqInput !== "string" && reqInput && reqInput.method) || "GET").toUpperCase();
+            var isAttachDownload = (reqMethod === "GET" || reqMethod === "HEAD") && /^\\/api\\/v1\\/attachments\\/[A-Za-z0-9_-]+\\/download$/.test(parsed.pathname);
+            var sameShell = rawUrl.startsWith("/") || (parsed.protocol === window.location.protocol && parsed.host === window.location.host);
+            if (sameShell && parsed.pathname.indexOf("/api/v1/") === 0 && !isAttachDownload) {
+              var headers = {};
+              if (reqInit && reqInit.headers) {
+                new Headers(reqInit.headers).forEach(function (v, k) { headers[k] = v; });
+              }
+              var bodyPromise;
+              if (!reqInit || reqInit.body === undefined || reqInit.body === null) {
+                bodyPromise = Promise.resolve({});
+              } else if (typeof reqInit.body === "string") {
+                bodyPromise = Promise.resolve({ bodyText: reqInit.body });
+              } else if (reqInit.body instanceof ArrayBuffer) {
+                bodyPromise = Promise.resolve({ bodyBase64: bufferToBase64(reqInit.body) });
+              } else if (ArrayBuffer.isView(reqInit.body)) {
+                var sliced = reqInit.body.buffer.slice(reqInit.body.byteOffset, reqInit.body.byteOffset + reqInit.body.byteLength);
+                bodyPromise = Promise.resolve({ bodyBase64: bufferToBase64(sliced) });
+              } else if (typeof Blob !== "undefined" && reqInit.body instanceof Blob) {
+                bodyPromise = reqInit.body.arrayBuffer().then(function (ab) { return { bodyBase64: bufferToBase64(ab) }; });
+              } else {
+                bodyPromise = Promise.resolve({ bodyText: String(reqInit.body) });
+              }
+              return bodyPromise.then(function (bp) {
+                return rpcCall(Object.assign({ kind: "http_request", path: parsed.pathname + parsed.search, method: reqMethod, headers: headers }, bp));
+              }).then(function (resp) {
+                if (resp.status === 0) {
+                  return Promise.reject(new TypeError(resp.errorMessage || "Network request failed"));
+                }
+                var status = resp.status || 500;
+                var body = (status === 204 || status === 304) ? null : (typeof resp.bodyBase64 === "string" ? base64ToBytes(resp.bodyBase64) : (resp.bodyText !== undefined ? resp.bodyText : null));
+                return new Response(body, { status: status, headers: resp.headers || {} });
+              });
+            }
+          } catch (bridgeErr) {}
+          return origFetch(reqInput, reqInit);
+        };
+      }
+    }`;
+}
+
 /**
  * Generates an inline bootstrap script run inside the embedded `@inkade/web` WebView before
- * page scripts execute, injecting bearer auth token / locale and marking `data-mobile-shell="native"`.
+ * page scripts execute, injecting native bridge capabilities / locale and marking `data-mobile-shell="native"`.
+ * When `enableNativeRpcBridge` is enabled for the bundled offline shell, bearer tokens are NOT
+ * exposed into JS/localStorage; API requests travel over the native Keychain-backed HTTP bridge.
  */
 export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): string {
+  const exposeTokenInJs = !input.enableNativeRpcBridge;
   const cleanToken =
-    input.authMode === "token" && typeof input.token === "string" && input.token.trim().length > 0
+    exposeTokenInJs &&
+    input.authMode === "token" &&
+    typeof input.token === "string" &&
+    input.token.trim().length > 0
       ? input.token.trim()
       : null;
 
@@ -51,10 +188,13 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
     authMode: input.authMode,
     ...(cleanToken ? { token: cleanToken } : {}),
     ...(input.locale ? { locale: input.locale } : {}),
+    ...(input.enableNativeRpcBridge ? { nativeBridge: true } : {}),
+    ...(input.offlineShellOrigin ? { offlineShellOrigin: input.offlineShellOrigin } : {}),
   };
 
   const authKey = safeInlineJson(WEB_SHELL_STORAGE_KEYS.authToken);
   const localeKey = safeInlineJson(WEB_SHELL_STORAGE_KEYS.locale);
+  const rpcSnippet = input.enableNativeRpcBridge ? buildNativeRpcBridgeSnippet() : "";
 
   return `(function () {
   try {
@@ -70,7 +210,7 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
           ? `window.localStorage.setItem(${localeKey}, ${safeInlineJson(input.locale)});`
           : ""
       }
-    }
+    }${rpcSnippet}
     if (typeof document !== "undefined" && document.documentElement) {
       document.documentElement.dataset.mobileShell = "native";
       document.documentElement.dataset.mobilePlatform = ${safeInlineJson(input.platform)};
@@ -86,6 +226,30 @@ export function resolveShellRouteUrl(baseUrl: string, path?: string | null): str
   const normalizedBase = normalizeBaseUrl(baseUrl);
   const safePath = sanitizeRelativeWebPath(path, "/daily");
   return `${normalizedBase}${safePath}`;
+}
+
+/**
+ * Resolves whether the embedded WebView loads the local bundled offline shell origin
+ * (`inkade-app://localhost` on iOS or `https://appassets.androidplatform.net` on Android)
+ * or falls back to the configured remote server URL.
+ */
+export function resolveWebViewShellEntry(
+  input: ResolveWebViewShellEntryInput,
+): WebViewShellEntryResolution {
+  const safePath = sanitizeRelativeWebPath(input.initialPath, "/daily");
+  const cleanBundledOrigin = input.bundledShellOrigin?.trim().replace(/\/+$/, "") || null;
+  if (cleanBundledOrigin) {
+    return {
+      uri: `${cleanBundledOrigin}${safePath}`,
+      isBundledOffline: true,
+      bundledOrigin: cleanBundledOrigin,
+    };
+  }
+  return {
+    uri: resolveShellRouteUrl(input.serverBaseUrl, safePath),
+    isBundledOffline: false,
+    bundledOrigin: null,
+  };
 }
 
 const MOBILE_STATIC_SHELL_ACTIONS: Readonly<Record<string, DeepLinkShellAction>> = {
@@ -188,12 +352,23 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
   };
 }
 
+function canonicalUrlOriginKey(parsed: URL): string {
+  const proto = parsed.protocol.toLowerCase();
+  if (proto === "http:" || proto === "https:") {
+    return parsed.origin.toLowerCase();
+  }
+  return `${proto}//${parsed.host.toLowerCase()}`;
+}
+
 /**
- * Classifies WebView navigation requests so only same-origin HTTP(S) pages load inside the shell.
+ * Classifies WebView navigation requests so only same-origin HTTP(S) pages or the active bundled
+ * offline shell origin (`inkade-app://localhost` / `https://appassets.androidplatform.net`) load
+ * inside the shell.
  */
 export function classifyWebViewNavigation(
   requestUrl: string,
   baseUrl: string,
+  options?: ClassifyWebViewNavigationOptions,
 ): WebViewNavigationPolicy {
   const clean = requestUrl.trim();
   if (!clean) return "block";
@@ -217,6 +392,17 @@ export function classifyWebViewNavigation(
     protocol === "blob:"
   ) {
     return "block";
+  }
+
+  if (options?.bundledOrigin) {
+    try {
+      const bundled = new URL(options.bundledOrigin);
+      if (canonicalUrlOriginKey(req) === canonicalUrlOriginKey(bundled)) {
+        return "allow_in_webview";
+      }
+    } catch {
+      // Ignore malformed bundledOrigin override and continue standard origin checks.
+    }
   }
 
   if ((protocol === "http:" || protocol === "https:") && req.origin === base.origin) {

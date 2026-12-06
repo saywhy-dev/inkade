@@ -12,7 +12,11 @@ import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { mobileQueryClient, queueOfflineMutation, useInkadeClient } from "../api/client.ts";
+import {
+  captureOfflineNote,
+  mobileQueryClient,
+  useInkadeClient,
+} from "../api/client.ts";
 import {
   parseCaptureIncomingParams,
   type CaptureIncomingParams,
@@ -94,11 +98,13 @@ async function submitDailyCapture(ctx: {
   const tagSuffix = ctx.tags.length > 0 ? ` ${ctx.tags.map((tg) => `#${tg}`).join(" ")}` : "";
   const body = `${ctx.cleanContent}${tagSuffix}`;
   const enqueue = async () => {
-    await queueOfflineMutation({
-      kind: "daily_append",
+    await captureOfflineNote({
+      target: "daily",
+      clientId: "cli_mobile_capture",
       workspaceId: ctx.workspaceId,
       date: today,
-      input: { contentMarkdown: body, checked: null, authorType: "human" },
+      contentMarkdown: body,
+      checked: null,
     });
     ctx.showToast({ message: ctx.t("mobile.offline.queuedWriteToast"), tone: "warning" });
   };
@@ -153,18 +159,16 @@ async function submitInboxCapture(ctx: {
     ctx.t("dialogs.defaultCaptureTitle"),
   );
   const enqueue = async () => {
-    await queueOfflineMutation({
-      kind: "create_document",
+    await captureOfflineNote({
+      target: "inbox",
+      clientId: "cli_mobile_capture",
       workspaceId: ctx.workspaceId,
-      clientTempId: `tmp_${Date.now()}`,
-      input: {
-        spaceId: targetSpace ?? asSpaceId("spc_inbox"),
-        kind: "clip",
-        title: computedTitle,
-        contentMarkdown: ctx.cleanContent,
-        tags: [...ctx.tags],
-        ...(ctx.cleanUrl ? { sourceUrl: ctx.cleanUrl } : {}),
-      },
+      spaceId: targetSpace ?? asSpaceId("spc_inbox"),
+      kind: "clip",
+      title: computedTitle,
+      contentMarkdown: ctx.cleanContent,
+      tags: [...ctx.tags],
+      ...(ctx.cleanUrl ? { sourceUrl: ctx.cleanUrl } : {}),
     });
     ctx.showToast({ message: ctx.t("mobile.offline.queuedWriteToast"), tone: "warning" });
   };

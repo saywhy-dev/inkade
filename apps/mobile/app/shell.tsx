@@ -4,8 +4,8 @@ import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React from "react";
-import { ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   flushOfflineQueueNow,
@@ -22,7 +22,11 @@ import {
   type InfoRowItem,
 } from "../src/components/MobileShellPrimitives.tsx";
 import { triggerOutcomeHaptic } from "../src/lib/haptics.ts";
-import { formatPrincipalDisplayName } from "../src/lib/view-models.ts";
+import {
+  formatPrincipalDisplayName,
+  resolveFetchStatusTranslationKey,
+} from "../src/lib/view-models.ts";
+import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
@@ -68,15 +72,19 @@ export default function NativeShellModalScreen(): React.ReactElement {
 
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
+  const fetchStatus = useAppStore((s) => s.fetchStatus);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const setHapticsEnabled = useAppStore((s) => s.setHapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const { results: offlineSearchResults } = useOfflineSearch(searchQuery);
   const deadLetters = useDeadLetterController(pendingMutationCount, deadLetterMutationCount);
   const connected = connection.status === "connected" ? connection : null;
   const whoami = connected?.whoami;
+  const trimmedSearch = searchQuery.trim();
 
   const connectionRows: readonly InfoRowItem[] = [
     {
@@ -102,12 +110,24 @@ export default function NativeShellModalScreen(): React.ReactElement {
     },
   ];
 
+  const fetchStatusColors: Readonly<Record<string, string>> = {
+    session_expired: theme.colors.destructive,
+    revoked: theme.colors.destructive,
+    offline_paused: theme.colors.warning,
+  };
+  const fetchStatusColor = fetchStatusColors[fetchStatus] ?? theme.colors.foreground;
   const syncRows: readonly InfoRowItem[] = [
     {
       key: "network",
       label: t("mobile.settings.networkStatusLabel"),
       value: isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline"),
       valueColor: isOnline ? theme.colors.success : theme.colors.warning,
+    },
+    {
+      key: "fetchStatus",
+      label: t("sync.popoverTitle"),
+      value: t(resolveFetchStatusTranslationKey(fetchStatus)),
+      valueColor: fetchStatusColor,
     },
     {
       key: "pending",
@@ -149,6 +169,71 @@ export default function NativeShellModalScreen(): React.ReactElement {
             label={t("mobile.settings.switchServerBtn")}
             onPress={() => void signOutMobileSession()}
           />
+        </InfoCard>
+
+        <InfoCard title={t("command.footerTitle")} rows={[]}>
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder={t("command.placeholder")}
+            placeholderTextColor={theme.colors.mutedForeground}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[
+              styles.searchInput,
+              {
+                color: theme.colors.foreground,
+                backgroundColor: theme.colors.background,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          />
+          {trimmedSearch.length > 0 ? (
+            <View style={styles.searchResultsWrap}>
+              <Text style={[styles.searchGroupLabel, { color: theme.colors.mutedForeground }]}>
+                {offlineSearchResults.length > 0
+                  ? t("command.groupSearchResults")
+                  : t("command.noResultsTitle")}
+              </Text>
+              {offlineSearchResults.map((hit) => (
+                <Pressable
+                  key={hit.id}
+                  accessibilityRole="button"
+                  onPress={() => {
+                    useAppStore.getState().requestWebNavigation(`/documents/${hit.id}`);
+                    router.replace("/web");
+                  }}
+                  style={[
+                    styles.searchHitRow,
+                    {
+                      backgroundColor: theme.colors.background,
+                      borderColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.searchHitHeader}>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.searchHitTitle, { color: theme.colors.foreground }]}
+                    >
+                      {hit.title || t("document.untitledPlaceholder")}
+                    </Text>
+                    <Text style={[styles.searchHitKind, { color: theme.colors.mutedForeground }]}>
+                      {hit.kind}
+                    </Text>
+                  </View>
+                  {hit.excerpt ? (
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.searchHitExcerpt, { color: theme.colors.mutedForeground }]}
+                    >
+                      {hit.excerpt}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </InfoCard>
 
         <InfoCard title={t("mobile.settings.syncSection")} rows={syncRows}>
@@ -244,4 +329,28 @@ const styles = StyleSheet.create({
   archDivider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 4 },
   archTitle: { fontSize: 13, fontWeight: "600" },
   archDesc: { fontSize: 12.5, lineHeight: 18 },
+  searchInput: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontSize: 14,
+  },
+  searchResultsWrap: { gap: 8 },
+  searchGroupLabel: { fontSize: 12, fontWeight: "600" },
+  searchHitRow: {
+    borderWidth: 1,
+    borderRadius: 6,
+    padding: 10,
+    gap: 4,
+  },
+  searchHitHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  searchHitTitle: { flex: 1, fontSize: 13.5, fontWeight: "600" },
+  searchHitKind: { fontSize: 11.5 },
+  searchHitExcerpt: { fontSize: 12, lineHeight: 16 },
 });

@@ -1,13 +1,24 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asWorkspaceId } from "@inkade/core";
-import { InkadeClient, type FetchLike, type WhoAmIScopeResponse } from "@inkade/sdk";
 import {
-  SqliteOfflineCacheBackend,
-  type SqliteBindPrimitive,
-  type SqliteDbDriver,
-} from "../storage/sqlite-offline-backend.ts";
+  asDocumentId,
+  asSpaceId,
+  asWorkspaceId,
+  type SyncPushResponse,
+  type SyncPullResponse,
+} from "@inkade/core";
+import type { FetchLike, WhoAmIScopeResponse } from "@inkade/sdk";
+import { SyncEngine, type DeadLetterRecord, type OutboxMutationRecord } from "@inkade/sync-engine";
+import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
+import {
+  createExpoSqliteExecutor,
+  createMobileSharedSyncStores,
+  type ExpoSqliteBindValue,
+  type ExpoSqliteDatabaseLike,
+  type MobileSharedSyncStores,
+} from "../storage/sync-sqlite-store.ts";
 import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
+import { createMobileNativeSyncTransport } from "./native-http-bridge.ts";
 import {
   countOfflineMutationBuckets,
   createOfflineSyncController,
@@ -15,51 +26,133 @@ import {
 
 const TEST_WHOAMI: WhoAmIScopeResponse = createOfflineFallbackWhoami("token");
 
-function createBunSqliteDriver(): SqliteDbDriver {
+function createInMemorySharedStores(): Promise<MobileSharedSyncStores> {
   const db = new Database(":memory:");
-  return {
+  const expoDb: ExpoSqliteDatabaseLike = {
     execAsync(source) {
       db.exec(source);
       return Promise.resolve();
     },
     runAsync(source, params) {
-      return Promise.resolve(db.query(source).run(...(params as never[])));
+      const res = db.query(source).run(...params);
+      return Promise.resolve({
+        changes: res.changes,
+        lastInsertRowId: Number(res.lastInsertRowid),
+      });
     },
-    getFirstAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T | null> {
+    getFirstAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T | null> {
       return Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null);
     },
-    getAllAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T[]> {
+    getAllAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T[]> {
       return Promise.resolve(db.query(source).all(...params) as T[]);
     },
+  };
+  const executor = createExpoSqliteExecutor(expoDb);
+  return ensureSqliteSyncSchema(executor).then(() =>
+    createMobileSharedSyncStores(executor, "ns_test_ctrl"),
+  );
+}
+
+function buildPullResponse(seq = 1): SyncPullResponse {
+  return {
+    protocolVersion: 1,
+    serverInstanceId: "srv_1",
+    syncEpoch: "ep_1",
+    serverCurrentSeq: seq,
+    scopeHash: "sc_1",
+    entries: [],
+    hasMore: false,
+    nextCursor: null,
+    appliedSeq: seq,
   };
 }
 
 describe("@inkade/mobile offline-sync-controller", () => {
   test("single-flight lock replays queued mutation only once across concurrent flushOfflineQueueNow calls", async () => {
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
-    await backend.putMutation({
-      id: "mut_single_flight",
-      kind: "update_document",
-      workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_sf_1"),
-      queuedAt: "2026-12-01T00:00:00.000Z",
-      attempts: 0,
-      input: { title: "Single Flight Title", expectedVersion: 1 },
+    const stores = await createInMemorySharedStores();
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      scopeHash: "sc_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "mut_single_flight",
+      clientId: "cli_mobile_test",
+      clientSeq: 1,
+      partitionKey: "doc:doc_sf_1",
+      dependsOn: [],
+      op: {
+        kind: "document.patch_meta",
+        entityId: asDocumentId("doc_sf_1"),
+        patch: { title: "Single Flight Title" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
     });
 
-    let fetchCalls = 0;
-    let releaseFetch!: () => void;
-    const fetchGate = new Promise<void>((resolve) => {
-      releaseFetch = resolve;
+    let pushCalls = 0;
+    let releasePush!: () => void;
+    const pushGate = new Promise<void>((resolve) => {
+      releasePush = resolve;
     });
 
-    const slowFetch: FetchLike = async () => {
-      fetchCalls += 1;
-      await fetchGate;
+    const slowFetch: FetchLike = async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/whoami")) {
+        return new Response(
+          JSON.stringify({
+            workspaceId: asWorkspaceId("ws_1"),
+            serverInstanceId: "srv_1",
+            principalKind: "token",
+            tokenId: "tok_1",
+            userId: null,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/v1/sync/push")) {
+        pushCalls += 1;
+        await pushGate;
+        const body: SyncPushResponse = {
+          protocolVersion: 1,
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 2,
+          results: [
+            {
+              mutationId: "mut_single_flight",
+              status: "applied",
+              entityType: "document",
+              entityId: asDocumentId("doc_sf_1"),
+              newVersion: 2,
+              syncSeq: 2,
+            },
+          ],
+        };
+        return new Response(JSON.stringify(body), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (url.endsWith("/api/v1/sync/pull")) {
+        return new Response(JSON.stringify(buildPullResponse(2)), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
       return new Response(
-        JSON.stringify({
-          document: { id: "doc_sf_1", title: "Single Flight Title", version: 2 },
-        }),
+        JSON.stringify({ syncEpoch: "ep_1", serverCurrentSeq: 2, stale: false, buckets: [] }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     };
@@ -68,7 +161,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
     let appliedBatches = 0;
 
     const controller = createOfflineSyncController({
-      backend,
+      getStores: () => stores,
       getConnection: () => ({
         status: "connected",
         baseUrl: "http://127.0.0.1:3456",
@@ -76,8 +169,12 @@ describe("@inkade/mobile offline-sync-controller", () => {
         token: "tok_sf",
         whoami: TEST_WHOAMI,
       }),
-      createClient: (baseUrl, _authMode, token) =>
-        new InkadeClient({ baseUrl, ...(token ? { token } : {}), fetch: slowFetch }),
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          fetchImpl: slowFetch,
+        }),
       setSyncState: (syncing, pending, dead) => {
         syncTransitions.push({ syncing, pending, dead });
       },
@@ -88,46 +185,154 @@ describe("@inkade/mobile offline-sync-controller", () => {
 
     const p1 = controller.flushOfflineQueueNow(false);
     const p2 = controller.flushOfflineQueueNow(false);
+
+    // Wait briefly so p1 enters syncNow() and stalls at pushGate.
+    await new Promise((r) => setTimeout(r, 25));
     expect(controller.isFlushing()).toBe(true);
 
-    releaseFetch();
+    releasePush();
     await Promise.all([p1, p2]);
 
-    expect(fetchCalls).toBe(1);
+    expect(pushCalls).toBe(1);
     expect(appliedBatches).toBe(1);
     expect(controller.isFlushing()).toBe(false);
     expect(syncTransitions.at(-1)).toEqual({ syncing: false, pending: 0, dead: 0 });
-    expect(await backend.listMutations()).toHaveLength(0);
+    expect(await stores.outboxStore.listMutations()).toHaveLength(0);
   });
 
-  test("triggers onConflicts callback on HTTP 409 VERSION_CONFLICT and records dead-letter count", async () => {
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
-    await backend.putMutation({
-      id: "mut_conflict_409",
-      kind: "update_document",
-      workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_409"),
-      queuedAt: "2026-12-01T00:00:00.000Z",
-      attempts: 0,
-      input: { title: "Conflicting Edit", expectedVersion: 1 },
+  test("triggers onConflicts on version conflict and moves rejected mutation to dead-letter", async () => {
+    const stores = await createInMemorySharedStores();
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      scopeHash: "sc_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "mut_conflict",
+      clientId: "cli_mobile_test",
+      clientSeq: 1,
+      partitionKey: "doc:doc_409",
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: asDocumentId("doc_409"),
+        baseVersion: 1,
+        contentMarkdown: "local edit",
+        contentSha256: "sha_local_edit",
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "mut_rejected",
+      clientId: "cli_mobile_test",
+      clientSeq: 2,
+      partitionKey: "doc:doc_403",
+      dependsOn: [],
+      op: {
+        kind: "document.create",
+        entityId: asDocumentId("doc_403"),
+        input: {
+          spaceId: asSpaceId("spc_forbidden"),
+          kind: "clip",
+          title: "Forbidden Note",
+          contentMarkdown: "Denied",
+        },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:01.000Z",
+      updatedAt: "2026-12-01T00:00:01.000Z",
     });
 
-    const conflictIds: string[] = [];
-    let nonConflictDeadCalls = 0;
+    const recordedConflicts: number[] = [];
+    const recordedDeadLetters: number[] = [];
     const syncTransitions: Array<{ syncing: boolean; pending: number; dead: number }> = [];
 
-    const conflictFetch: FetchLike = () =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify({
-            error: { code: "VERSION_CONFLICT", message: "Stale version" },
+    const mockFetch: FetchLike = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/whoami")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: asWorkspaceId("ws_1"),
+              serverInstanceId: "srv_1",
+              principalKind: "token",
+              tokenId: "tok_1",
+              userId: null,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/sync/push")) {
+        const body: SyncPushResponse = {
+          protocolVersion: 1,
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 1,
+          results: [
+            {
+              mutationId: "mut_conflict",
+              status: "conflict",
+              entityType: "document",
+              entityId: asDocumentId("doc_409"),
+              conflict: {
+                ancestorMarkdown: null,
+                baseVersion: 1,
+                serverVersion: 2,
+                serverMarkdown: "server edit",
+                localMarkdown: "local edit",
+                reason: "overlapping_changes",
+              },
+            },
+            {
+              mutationId: "mut_rejected",
+              status: "rejected",
+              entityType: "document",
+              entityId: asDocumentId("doc_403"),
+              errorCode: "FORBIDDEN",
+              errorMessage: "Space outside scope",
+            },
+          ],
+        };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
           }),
-          { status: 409, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/api/v1/sync/pull")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(buildPullResponse(1)), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ syncEpoch: "ep_1", serverCurrentSeq: 1, stale: false, buckets: [] }),
+          { status: 200, headers: { "content-type": "application/json" } },
         ),
       );
+    };
 
     const controller = createOfflineSyncController({
-      backend,
+      getStores: () => stores,
       getConnection: () => ({
         status: "connected",
         baseUrl: "http://127.0.0.1:3456",
@@ -135,40 +340,123 @@ describe("@inkade/mobile offline-sync-controller", () => {
         token: "tok_409",
         whoami: TEST_WHOAMI,
       }),
-      createClient: (baseUrl) => new InkadeClient({ baseUrl, fetch: conflictFetch }),
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          fetchImpl: mockFetch,
+        }),
       setSyncState: (syncing, pending, dead) => {
         syncTransitions.push({ syncing, pending, dead });
       },
-      onConflicts: (res) => {
-        conflictIds.push(...res.conflicts.map((c) => c.mutation.id));
+      onConflicts: (count) => {
+        recordedConflicts.push(count);
       },
-      onDeadLetters: () => {
-        nonConflictDeadCalls += 1;
+      onDeadLetters: (newDead) => {
+        recordedDeadLetters.push(newDead);
       },
     });
 
     await controller.flushOfflineQueueNow(false);
 
-    expect(conflictIds).toEqual(["mut_conflict_409"]);
-    expect(nonConflictDeadCalls).toBe(0);
-    expect(syncTransitions.at(-1)).toEqual({ syncing: false, pending: 0, dead: 1 });
+    expect(recordedConflicts).toEqual([1]);
+    expect(recordedDeadLetters).toEqual([1]);
+    expect(syncTransitions.at(-1)).toEqual({ syncing: false, pending: 1, dead: 1 });
+    expect(SyncEngine).toBeDefined();
   });
 
-  test("resets isSyncingQueue to false in finally and releases lock when a callback or replay throws", async () => {
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(createBunSqliteDriver()));
-    await backend.putMutation({
-      id: "mut_throw_1",
-      kind: "update_document",
-      workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_err"),
-      queuedAt: "2026-12-01T00:00:00.000Z",
-      attempts: 0,
-      input: { title: "Boom", expectedVersion: 1 },
+  test("resets isSyncingQueue to false in finally when callback throws and counts mutation buckets", async () => {
+    const stores = await createInMemorySharedStores();
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      scopeHash: "sc_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+    });
+    await stores.outboxStore.enqueue({
+      mutationId: "mut_throw_1",
+      clientId: "cli_mobile_test",
+      clientSeq: 1,
+      partitionKey: "doc:doc_err",
+      dependsOn: [],
+      op: {
+        kind: "document.patch_meta",
+        entityId: asDocumentId("doc_err"),
+        patch: { title: "Boom" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
     });
 
     const syncHistory: boolean[] = [];
+    const okFetch: FetchLike = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/whoami")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: asWorkspaceId("ws_1"),
+              serverInstanceId: "srv_1",
+              principalKind: "token",
+              tokenId: "tok_1",
+              userId: null,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/sync/push")) {
+        const body: SyncPushResponse = {
+          protocolVersion: 1,
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 2,
+          results: [
+            {
+              mutationId: "mut_throw_1",
+              status: "applied",
+              entityType: "document",
+              entityId: asDocumentId("doc_err"),
+              newVersion: 2,
+              syncSeq: 2,
+            },
+          ],
+        };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/sync/pull")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(buildPullResponse(2)), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ syncEpoch: "ep_1", serverCurrentSeq: 2, stale: false, buckets: [] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    };
+
     const controller = createOfflineSyncController({
-      backend,
+      getStores: () => stores,
       getConnection: () => ({
         status: "connected",
         baseUrl: "http://127.0.0.1:3456",
@@ -176,16 +464,11 @@ describe("@inkade/mobile offline-sync-controller", () => {
         token: "tok_err",
         whoami: TEST_WHOAMI,
       }),
-      createClient: (baseUrl) =>
-        new InkadeClient({
-          baseUrl,
-          fetch: () =>
-            Promise.resolve(
-              new Response(JSON.stringify({ document: { id: "doc_err", version: 2 } }), {
-                status: 200,
-                headers: { "content-type": "application/json" },
-              }),
-            ),
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          fetchImpl: okFetch,
         }),
       setSyncState: (syncing) => {
         syncHistory.push(syncing);
@@ -202,41 +485,50 @@ describe("@inkade/mobile offline-sync-controller", () => {
     expect(syncHistory.at(-1)).toBe(false);
     expect(controller.isFlushing()).toBe(false);
 
-    expect(
-      countOfflineMutationBuckets([
-        {
-          id: "1",
-          kind: "daily_append",
-          workspaceId: asWorkspaceId("ws_1"),
+    const mutations: OutboxMutationRecord[] = [
+      {
+        mutationId: "1",
+        clientId: "cli_1",
+        clientSeq: 1,
+        partitionKey: "daily:2026-12-01",
+        dependsOn: [],
+        op: {
+          kind: "daily.append",
+          entityId: "daily:2026-12-01",
           date: "2026-12-01",
-          queuedAt: "2026-12-01T00:00:00.000Z",
-          attempts: 0,
-          status: "pending",
+          nodeId: "nod_1" as never,
           input: { contentMarkdown: "a" },
         },
-        {
-          id: "2",
-          kind: "daily_append",
-          workspaceId: asWorkspaceId("ws_1"),
+        status: "pending",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-12-01T00:00:00.000Z",
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      },
+    ];
+    const deadLetters: DeadLetterRecord[] = [
+      {
+        mutationId: "2",
+        clientId: "cli_1",
+        clientSeq: 2,
+        partitionKey: "daily:2026-12-01",
+        dependsOn: [],
+        op: {
+          kind: "daily.append",
+          entityId: "daily:2026-12-01",
           date: "2026-12-01",
-          queuedAt: "2026-12-01T00:00:00.000Z",
-          attempts: 1,
-          status: "dead_letter",
-          nextRetryAt: null,
-          lastError: { status: 400, message: "Bad payload", at: "2026-12-01T00:00:01.000Z" },
+          nodeId: "nod_2" as never,
           input: { contentMarkdown: "b" },
         },
-        {
-          id: "3",
-          kind: "daily_append",
-          workspaceId: asWorkspaceId("ws_1"),
-          date: "2026-12-01",
-          queuedAt: "2026-12-01T00:00:00.000Z",
-          attempts: 1,
-          status: "evicted",
-          input: { contentMarkdown: "c" },
-        },
-      ]),
-    ).toEqual({ pendingCount: 1, deadLetterCount: 1 });
+        errorCode: "BAD_REQUEST",
+        errorMessage: "Bad payload",
+        failedAt: "2026-12-01T00:00:01.000Z",
+        retryable: false,
+      },
+    ];
+    expect(countOfflineMutationBuckets(mutations, deadLetters)).toEqual({
+      pendingCount: 1,
+      deadLetterCount: 1,
+    });
   });
 });
