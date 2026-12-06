@@ -668,8 +668,9 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await expect(prose.locator("mark[data-highlight-id]", { hasText: "第一处待高亮短语" })).toBeVisible();
     await expect(prose.locator("mark[data-highlight-id]", { hasText: "同段落第二处待高亮短语" })).toBeVisible();
 
-    // Open Reader reading preferences popover -> verify shared TypographySettingsPanel renders inside PopoverPopup with zero horizontal overflow
-    await page.getByRole("button", { name: "打开阅读排版偏好" }).first().click();
+    // Open Reader reading preferences popover via document overflow menu -> verify shared TypographySettingsPanel renders inside PopoverPopup with zero horizontal overflow
+    await page.getByRole("button", { name: "更多文档操作" }).click();
+    await page.getByRole("menuitem", { name: "排版与阅读偏好" }).click();
     const prefsPanel = page.getByTestId("typography-popover-panel");
     await expect(prefsPanel).toBeVisible();
     const prefsPopup = page.locator('[data-control-ui="popover"][data-slot="content"]', { has: prefsPanel });
