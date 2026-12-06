@@ -230,7 +230,6 @@ describe("Outline 300-node incremental decoration perf & delta meta slots", () =
           nodes,
           bindings: [],
           focusRootId: null,
-          syncFragmentName: "outline",
         });
 
         syncFn = res.syncMetaSlotsState;

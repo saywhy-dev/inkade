@@ -9,7 +9,6 @@ import type {
   OutlineNodeId,
 } from "@inkade/core";
 import type React from "react";
-import type * as Y from "yjs";
 import type { SlashCommandId } from "./outline-slash-registry.tsx";
 
 export type { SlashCommandId };
@@ -94,8 +93,6 @@ export interface ProseMirrorOutlineEditorProps {
   readonly readOnly?: boolean | undefined;
   readonly findOpen?: boolean | undefined;
   readonly onFindOpenChange?: ((open: boolean) => void) | undefined;
-  readonly collaborativeDoc?: Y.Doc | undefined;
-  readonly syncFragmentName?: string | undefined;
   readonly syncDebounceMs?: number | undefined;
   readonly className?: string | undefined;
 }

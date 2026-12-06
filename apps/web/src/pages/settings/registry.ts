@@ -140,7 +140,7 @@ export const SETTINGS_SECTION_REGISTRY: readonly SettingsSectionEntry[] = [
     group: "intelligence",
     labelKey: "settings.sectionSyncLabel",
     descriptionKey: "settings.sectionSyncDesc",
-    keywords: ["sync", "offline", "yjs", "indexeddb", "crdt", "cache", "quota", "离线", "同步", "缓存", "配额"],
+    keywords: ["sync", "offline", "indexeddb", "outbox", "replica", "conflict", "cache", "quota", "离线", "同步", "副本", "冲突", "缓存", "配额"],
     Icon: ServerUpdateIcon,
     render: () => createElement(OfflineSyncSettings),
   },

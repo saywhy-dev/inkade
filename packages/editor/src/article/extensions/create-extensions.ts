@@ -3,12 +3,10 @@ import { TableCell, TableHeader, TableKit, TableView } from "@tiptap/extension-t
 import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/core";
 import type { Extensions } from "@tiptap/react";
 import type React from "react";
-import type * as Y from "yjs";
 import {
   ARTICLE_TYPOGRAPHY_EXTENSION,
   createInkadeBaseExtensions,
 } from "../../core/extensions/create-base-extensions.ts";
-import { InkadeYjsCollaborationExtension } from "../../core/yjs-prosemirror.ts";
 import { WikilinkNodeView } from "../node-views/WikilinkNodeView.tsx";
 import { AdeThreadChipExtension } from "./ade-thread-chip-extension.tsx";
 import { InkadeCalloutExtension } from "./callout.ts";
@@ -89,7 +87,6 @@ export interface CreateEditorExtensionsOptions {
   readonly focusedLinePlaceholder: string;
   readonly getEmptyDocPlaceholder?: (() => string) | undefined;
   readonly getFocusedLinePlaceholder?: (() => string) | undefined;
-  readonly yjsFragment: Y.XmlFragment | null;
   readonly getBindingById: (id: string) => AdeThreadBinding | undefined;
   readonly getHighlights?: (() => readonly DocumentHighlight[]) | undefined;
   readonly getActiveHighlightId?: (() => HighlightId | null) | undefined;
@@ -104,7 +101,6 @@ export function createArticleEditorExtensions({
   focusedLinePlaceholder,
   getEmptyDocPlaceholder,
   getFocusedLinePlaceholder,
-  yjsFragment,
   getBindingById,
   getHighlights,
   getActiveHighlightId,
@@ -115,7 +111,6 @@ export function createArticleEditorExtensions({
 }: CreateEditorExtensionsOptions): Extensions {
   return createInkadeBaseExtensions({
     preset: "full",
-    disableUndoRedo: Boolean(yjsFragment),
     linkOnPaste: true,
     includeTypography: true,
     placeholder: ({ editor, node }) => {
@@ -182,9 +177,6 @@ export function createArticleEditorExtensions({
               getHoveredHighlightId: getHoveredHighlightId ?? (() => null),
             }),
           ]
-        : []),
-      ...(yjsFragment
-        ? [InkadeYjsCollaborationExtension.configure({ fragment: yjsFragment })]
         : []),
     ],
   });

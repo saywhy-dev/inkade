@@ -1,7 +1,6 @@
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback } from "usehooks-ts";
-import type * as Y from "yjs";
 import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
 import type { TriggerMatch } from "../types.ts";
@@ -24,7 +23,6 @@ export interface UseArticleEditorSyncOptions {
   readonly mode: "rich" | "source";
   readonly sourceDraft: string;
   readonly setSourceDraft: (next: string) => void;
-  readonly yjsFragment: Y.XmlFragment | null;
   readonly editor: Editor | null;
   readonly onChangeMarkdown?: ((markdown: string) => void) | undefined;
   readonly onUploadFile?:
@@ -51,7 +49,6 @@ export function useArticleEditorSync({
   mode,
   sourceDraft,
   setSourceDraft,
-  yjsFragment,
   editor,
   onChangeMarkdown,
   onUploadFile,
@@ -269,13 +266,6 @@ export function useArticleEditorSync({
       return;
     }
 
-    if (yjsFragment && yjsFragment.length > 0) {
-      lastDocIdRef.current = docId;
-      lastVersionRef.current = docVersion;
-      lastSyncedServerTokenRef.current = serverSyncToken;
-      return;
-    }
-
     if (switchedDoc) {
       lastDocIdRef.current = docId;
       lastVersionRef.current = docVersion;
@@ -357,7 +347,6 @@ export function useArticleEditorSync({
     setAiSelectionRange,
     setSourceDraft,
     triggerMatchRef,
-    yjsFragment,
   ]);
 
   const handleSourceChange = useCallback(

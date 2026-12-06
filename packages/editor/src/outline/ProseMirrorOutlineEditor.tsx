@@ -9,7 +9,6 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffec
 import { useEventListener, useMediaQuery } from "usehooks-ts";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import { DocumentFindBar } from "../core/DocumentFindBar.tsx";
-import { yjsRedoCommand, yjsUndoCommand } from "../core/yjs-prosemirror.ts";
 import { getDocumentKindLabels } from "../reader/article-reader/reader-utils.ts";
 import { isClientTempNodeId } from "./outline-diff-ops.ts";
 import "./outline-editor/outline-editor.css";
@@ -54,7 +53,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
     rolloverDocDatesById, highlightedNodeId, initialFocusRootId = null, onFocusRootChange,
     onRolloverAll, onRolloverSelected, onDismissRollover, onBatchMutate,
     onBatchCollapseChange, readOnly = false,
-    findOpen = false, onFindOpenChange, collaborativeDoc, syncFragmentName = "outline",
+    findOpen = false, onFindOpenChange,
     syncDebounceMs, className,
   } = props;
   const effectiveEditorKey = editorSessionKey ?? documentId;
@@ -122,7 +121,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
   const sync = useOutlineSyncCoordinator({
     viewRef, editorHostRef, metaSlotsMapRef, lastSyncedNodesRef, flightSyncRef,
     isApplyingExternalRef, latestRef, nodes, bindings, rolloverDocDatesById,
-    focusRootId, highlightedNodeId, collaborativeDoc, syncFragmentName,
+    focusRootId, highlightedNodeId,
     onCommitFocusRootId: commitFocusRootId, isComposingIme, syncDebounceMs,
   });
 
@@ -153,7 +152,7 @@ export const ProseMirrorOutlineEditor = forwardRef<
   const editorViewState = useOutlineEditorView({
     effectiveEditorKey, documentId, readOnly, rolloverDocDatesById,
     onBatchMutate,
-    collaborativeDoc, syncFragmentName, editorHostRef, viewRef, metaSlotsMapRef,
+    editorHostRef, viewRef, metaSlotsMapRef,
     lastSyncedNodesRef, isApplyingExternalRef, latestRef,
     activeTriggerRef: triggers.activeTriggerRef, triggerSelectionRef: triggers.triggerSelectionRef,
     setActiveTrigger: triggers.setActiveTrigger, setTriggerIndex: triggers.setTriggerIndex,
@@ -223,9 +222,9 @@ export const ProseMirrorOutlineEditor = forwardRef<
         onExpandAll={() => onBatchCollapseChange?.(false, getCollapsedNodeIds(indexes.activeNodes))}
         onIndent={() => runViewCommand(indentOutlineSelection)}
         onOutdent={() => runViewCommand(outdentOutlineSelection)}
-        onRedo={() => runViewCommand(collaborativeDoc ? yjsRedoCommand : redo)}
+        onRedo={() => runViewCommand(redo)}
         onSelectBreadcrumb={setFocusRootId}
-        onUndo={() => runViewCommand(collaborativeDoc ? yjsUndoCommand : undo)}
+        onUndo={() => runViewCommand(undo)}
         readOnly={readOnly}
       />
       <div

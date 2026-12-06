@@ -7,15 +7,7 @@ import { EditorState } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type * as Y from "yjs";
 import { searchReplacePluginKey, createSearchReplacePlugin } from "../../core/prosemirror-search.ts";
-import {
-  createInkadeYjsProseMirrorPlugins,
-  prosemirrorToYXmlFragment,
-  yjsRedoCommand,
-  yjsUndoCommand,
-  ySyncPluginKey,
-} from "../../core/yjs-prosemirror.ts";
 import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
 import { outlineSchema } from "../outline-schema.ts";
 import { createOutlineKeymapPlugin } from "./outline-commands.ts";
@@ -47,8 +39,6 @@ export interface UseOutlineEditorViewOptions {
   readonly readOnly: boolean;
   readonly rolloverDocDatesById?: ProseMirrorOutlineEditorProps["rolloverDocDatesById"];
   readonly onBatchMutate: ProseMirrorOutlineEditorProps["onBatchMutate"];
-  readonly collaborativeDoc?: Y.Doc | undefined;
-  readonly syncFragmentName: string;
   readonly editorHostRef: React.RefObject<HTMLDivElement | null>;
   readonly viewRef: React.RefObject<EditorView | null>;
   readonly metaSlotsMapRef: React.RefObject<Map<string, HTMLElement>>;
@@ -83,7 +73,7 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
   const {
     effectiveEditorKey, documentId, readOnly, rolloverDocDatesById,
     onBatchMutate,
-    collaborativeDoc, syncFragmentName, editorHostRef, viewRef, metaSlotsMapRef,
+    editorHostRef, viewRef, metaSlotsMapRef,
     lastSyncedNodesRef, isApplyingExternalRef, latestRef, activeTriggerRef, triggerSelectionRef,
     setActiveTrigger, setTriggerIndex, updateTriggerFromView, setNodeMenu, setDeleteGuard,
     resetSyncScope, scheduleFlush, flushPendingSnapshot, syncMetaSlotsState, syncHighlightScroll,
@@ -149,23 +139,15 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       },
     };
 
-    const yjsFragment = collaborativeDoc ? collaborativeDoc.getXmlFragment(syncFragmentName) : null;
-    if (yjsFragment && yjsFragment.length === 0) {
-      prosemirrorToYXmlFragment(initialDoc, yjsFragment);
-    }
-    const isCollaborative = Boolean(yjsFragment);
-    const undoHandler = yjsFragment ? yjsUndoCommand : undo;
-    const redoHandler = yjsFragment ? yjsRedoCommand : redo;
-
     const state = EditorState.create({
-      ...(yjsFragment ? {} : { doc: initialDoc }),
+      doc: initialDoc,
       schema: outlineSchema,
       plugins: [
-        ...(yjsFragment ? createInkadeYjsProseMirrorPlugins(yjsFragment) : [history()]),
+        history(),
         createOutlineKeymapPlugin({
           latestRef,
-          undoHandler,
-          redoHandler,
+          undoHandler: undo,
+          redoHandler: redo,
           executeToggleTodo,
           executeDeferNode,
           executeToggleCollapse,
@@ -189,14 +171,13 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       dispatchTransaction: (tr) => {
         const nextState = view.state.apply(tr);
         view.updateState(nextState);
-        setCanUndo(undoHandler(nextState));
-        setCanRedo(redoHandler(nextState));
+        setCanUndo(undo(nextState));
+        setCanRedo(redo(nextState));
         if (tr.docChanged || Boolean(tr.getMeta(searchReplacePluginKey))) {
           setSearchTxSeq((prev) => prev + 1);
         }
 
-        const isRemoteYjs = Boolean(tr.getMeta(ySyncPluginKey));
-        if (!isCollaborative && !isApplyingExternalRef.current && !isRemoteYjs && tr.docChanged) {
+        if (!isApplyingExternalRef.current && tr.docChanged) {
           scheduleFlush(false);
         }
         if (tr.docChanged || tr.selectionSet) {
@@ -252,7 +233,6 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     };
   }, [
     activeTriggerRef,
-    collaborativeDoc,
     editorHostRef,
     effectiveEditorKey,
     executeAddOrFocusNote,
@@ -272,7 +252,6 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     setDeleteGuard,
     setNodeMenu,
     setTriggerIndex,
-    syncFragmentName,
     syncHighlightScroll,
     syncMetaSlotsState,
     triggerSelectionRef,

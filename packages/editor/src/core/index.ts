@@ -151,18 +151,6 @@ export {
   type ReviewHistoryEntry,
   type ReviewSessionState,
 } from "./track-changes/review-session.ts";
-export {
-  createInkadeYjsProseMirrorPlugins,
-  InkadeYjsCollaborationExtension,
-  prosemirrorToYXmlFragment,
-  yjsRedoCommand,
-  yjsUndoCommand,
-  ySyncPlugin,
-  ySyncPluginKey,
-  yUndoPlugin,
-  yUndoPluginKey,
-  type InkadeYjsCollaborationOptions,
-} from "./yjs-prosemirror.ts";
 export { getAdeStatusLabel } from "./ade-status.ts";
 export {
   formatDocumentKindLabel,
