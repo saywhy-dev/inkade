@@ -238,10 +238,99 @@ export class AskService {
           ? undefined
           : [...allowedSpaces];
 
+    const scopeSources: AgentStepSource[] = [];
+    const { narrowedDocIds: initialNarrowedIds, explicitDocs } =
+      await this.resolveContextNarrowedDocuments({
+        principal,
+        mode,
+        context,
+        allSpaces,
+        spaceFilterIds,
+        scopeSources,
+      });
+
+    const requestedHighlightIds: readonly HighlightId[] = [
+      ...new Set([...(rawInput.highlightIds ?? []), ...(context?.highlightIds ?? [])]),
+    ].slice(0, 50);
+
+    const { validatedHighlights, narrowedDocIds } = await this.resolveValidatedHighlights({
+      principal,
+      requestedHighlightIds,
+      explicitDocs,
+      initialNarrowedIds,
+      allSpaces,
+      scopeSources,
+    });
+
+    const strictGrounded = rawInput.strictGrounded ?? false;
+    const depth: AskSynthesisDepth = rawInput.depth ?? "concise";
+    const limit = Math.min(Math.max(rawInput.limit ?? (depth === "detailed" ? 12 : 8), 1), 20);
+    const searchMode = rawInput.mode ?? "hybrid";
+
+    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
+    const hasConfiguredLlm =
+      settings.enabled &&
+      Boolean(settings.model.trim()) &&
+      Boolean(settings.baseUrl.trim()) &&
+      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
+
+    if (hasConfiguredLlm) {
+      await validateAiEndpointUrl(settings.baseUrl, {
+        allowPrivateLoopback: settings.provider === "ollama",
+        resolveDns: this.transport.resolveDns,
+        allowLocalForTest: this.transport.allowLocalForTest,
+      });
+    }
+
+    return {
+      principal,
+      input: {
+        question: rawInput.question,
+        limit,
+        mode: searchMode,
+        strictGrounded,
+        depth,
+        ...(requestedHighlightIds.length > 0 ? { highlightIds: [...requestedHighlightIds] } : {}),
+        ...(rawInput.context ? { context: { ...rawInput.context, mode } } : {}),
+        ...(rawInput.targetLanguage ? { targetLanguage: rawInput.targetLanguage } : {}),
+      },
+      mode,
+      strictGrounded,
+      depth,
+      scopeSources,
+      ...(mode === "space" && context?.spaceId ? { spaceIdFilter: context.spaceId } : {}),
+      ...(context?.kind ? { kindFilter: context.kind } : {}),
+      ...(mode === "tag" && context?.tag ? { tagFilter: context.tag } : {}),
+      ...(narrowedDocIds ? { narrowedDocIds } : {}),
+      ...(explicitDocs.length > 0 ? { explicitDocs } : {}),
+      ...(validatedHighlights.length > 0 ? { validatedHighlights } : {}),
+      settings: {
+        enabled: settings.enabled,
+        provider: settings.provider,
+        baseUrl: settings.baseUrl,
+        model: settings.model,
+        apiKey: settings.apiKey,
+        temperature: settings.temperature,
+      },
+      fallbackMode: !hasConfiguredLlm,
+      validationDurationMs: Math.max(0, Date.now() - startMs),
+    };
+  }
+
+  private async resolveContextNarrowedDocuments(params: {
+    readonly principal: Principal;
+    readonly mode: NonNullable<AskRequestInput["context"]>["mode"];
+    readonly context: AskRequestInput["context"];
+    readonly allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][];
+    readonly spaceFilterIds: readonly SpaceId[] | undefined;
+    readonly scopeSources: AgentStepSource[];
+  }): Promise<{
+    readonly narrowedDocIds: Set<DocumentId> | undefined;
+    readonly explicitDocs: DocumentRecord[];
+  }> {
+    const { principal, mode, context, allSpaces, spaceFilterIds, scopeSources } = params;
     let narrowedDocIds: Set<DocumentId> | undefined;
     const explicitDocs: DocumentRecord[] = [];
-    const validatedHighlights: ValidatedAskHighlight[] = [];
-    const scopeSources: AgentStepSource[] = [];
 
     if (mode === "space" && context?.spaceId) {
       const targetSpace = allSpaces.find((s) => s.id === context.spaceId);
@@ -323,102 +412,77 @@ export class AskService {
       narrowedDocIds = new Set(taggedDocs.map((d) => d.id));
     }
 
-    const requestedHighlightIds: readonly HighlightId[] = [
-      ...new Set([...(rawInput.highlightIds ?? []), ...(context?.highlightIds ?? [])]),
-    ].slice(0, 50);
+    return { narrowedDocIds, explicitDocs };
+  }
 
-    if (requestedHighlightIds.length > 0 && this.deps.revisionLinkRepo) {
-      const docCache = new Map<DocumentId, DocumentRecord>();
-      for (const doc of explicitDocs) {
+  private async resolveValidatedHighlights(params: {
+    readonly principal: Principal;
+    readonly requestedHighlightIds: readonly HighlightId[];
+    readonly explicitDocs: readonly DocumentRecord[];
+    readonly initialNarrowedIds: Set<DocumentId> | undefined;
+    readonly allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][];
+    readonly scopeSources: AgentStepSource[];
+  }): Promise<{
+    readonly validatedHighlights: ValidatedAskHighlight[];
+    readonly narrowedDocIds: Set<DocumentId> | undefined;
+  }> {
+    const {
+      principal,
+      requestedHighlightIds,
+      explicitDocs,
+      initialNarrowedIds,
+      allSpaces,
+      scopeSources,
+    } = params;
+    const validatedHighlights: ValidatedAskHighlight[] = [];
+    let narrowedDocIds = initialNarrowedIds;
+
+    if (requestedHighlightIds.length === 0 || !this.deps.revisionLinkRepo) {
+      return { validatedHighlights, narrowedDocIds };
+    }
+
+    const docCache = new Map<DocumentId, DocumentRecord>();
+    for (const doc of explicitDocs) {
+      docCache.set(doc.id, doc);
+    }
+    for (const hlId of requestedHighlightIds) {
+      const hl = await this.deps.revisionLinkRepo.getDocumentHighlightById(
+        principal.workspaceId,
+        hlId,
+      );
+      if (!hl) {
+        throw new InkadeError("NOT_FOUND", `Highlight "${hlId}" not found`);
+      }
+      let doc = docCache.get(hl.documentId);
+      if (!doc) {
+        const loaded = await loadAuthorizedActiveDocument(
+          { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
+          principal,
+          hl.documentId,
+          "read",
+          { allSpaces, excludeSystemInternal: true },
+        );
+        doc = loaded.doc;
         docCache.set(doc.id, doc);
       }
-      for (const hlId of requestedHighlightIds) {
-        const hl = await this.deps.revisionLinkRepo.getDocumentHighlightById(
-          principal.workspaceId,
-          hlId,
-        );
-        if (!hl) {
-          throw new InkadeError("NOT_FOUND", `Highlight "${hlId}" not found`);
-        }
-        let doc = docCache.get(hl.documentId);
-        if (!doc) {
-          const loaded = await loadAuthorizedActiveDocument(
-            { documentRepo: this.deps.documentRepo, spaceRepo: this.deps.spaceRepo },
-            principal,
-            hl.documentId,
-            "read",
-            { allSpaces, excludeSystemInternal: true },
-          );
-          doc = loaded.doc;
-          docCache.set(doc.id, doc);
-        }
-        validatedHighlights.push({ highlight: hl, doc });
-        if (scopeSources.length < 6 && doc.title.trim() && !scopeSources.some((s) => s.label === doc.title.trim())) {
-          scopeSources.push({ label: doc.title.trim(), kind: "doc" });
-        }
-      }
-      if (!narrowedDocIds) {
-        narrowedDocIds = new Set(validatedHighlights.map((item) => item.doc.id));
-      } else {
-        for (const item of validatedHighlights) {
-          narrowedDocIds.add(item.doc.id);
-        }
+      validatedHighlights.push({ highlight: hl, doc });
+      if (
+        scopeSources.length < 6 &&
+        doc.title.trim() &&
+        !scopeSources.some((s) => s.label === doc.title.trim())
+      ) {
+        scopeSources.push({ label: doc.title.trim(), kind: "doc" });
       }
     }
 
-    const strictGrounded = rawInput.strictGrounded ?? false;
-    const depth: AskSynthesisDepth = rawInput.depth ?? "concise";
-    const limit = Math.min(Math.max(rawInput.limit ?? (depth === "detailed" ? 12 : 8), 1), 20);
-    const searchMode = rawInput.mode ?? "hybrid";
-
-    const settings = await this.deps.aiConfigRepo.getAiSettingsSecret(principal.workspaceId);
-    const hasConfiguredLlm =
-      settings.enabled &&
-      Boolean(settings.model.trim()) &&
-      Boolean(settings.baseUrl.trim()) &&
-      (settings.provider === "ollama" || Boolean(settings.apiKey.trim()));
-
-    if (hasConfiguredLlm) {
-      await validateAiEndpointUrl(settings.baseUrl, {
-        allowPrivateLoopback: settings.provider === "ollama",
-        resolveDns: this.transport.resolveDns,
-        allowLocalForTest: this.transport.allowLocalForTest,
-      });
+    if (!narrowedDocIds) {
+      narrowedDocIds = new Set(validatedHighlights.map((item) => item.doc.id));
+    } else {
+      for (const item of validatedHighlights) {
+        narrowedDocIds.add(item.doc.id);
+      }
     }
-
-    return {
-      principal,
-      input: {
-        question: rawInput.question,
-        limit,
-        mode: searchMode,
-        strictGrounded,
-        depth,
-        ...(requestedHighlightIds.length > 0 ? { highlightIds: [...requestedHighlightIds] } : {}),
-        ...(rawInput.context ? { context: { ...rawInput.context, mode } } : {}),
-        ...(rawInput.targetLanguage ? { targetLanguage: rawInput.targetLanguage } : {}),
-      },
-      mode,
-      strictGrounded,
-      depth,
-      scopeSources,
-      ...(mode === "space" && context?.spaceId ? { spaceIdFilter: context.spaceId } : {}),
-      ...(context?.kind ? { kindFilter: context.kind } : {}),
-      ...(mode === "tag" && context?.tag ? { tagFilter: context.tag } : {}),
-      ...(narrowedDocIds ? { narrowedDocIds } : {}),
-      ...(explicitDocs.length > 0 ? { explicitDocs } : {}),
-      ...(validatedHighlights.length > 0 ? { validatedHighlights } : {}),
-      settings: {
-        enabled: settings.enabled,
-        provider: settings.provider,
-        baseUrl: settings.baseUrl,
-        model: settings.model,
-        apiKey: settings.apiKey,
-        temperature: settings.temperature,
-      },
-      fallbackMode: !hasConfiguredLlm,
-      validationDurationMs: Math.max(0, Date.now() - startMs),
-    };
+    return { validatedHighlights, narrowedDocIds };
   }
 
   private async retrieveAskEvidence(validated: ValidatedAskContext): Promise<{

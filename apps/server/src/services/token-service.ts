@@ -63,8 +63,8 @@ export class TokenService {
     for (const listener of this.tokenChangeListeners) {
       try {
         await listener(tokenId, action);
-      } catch {
-        // Keep token mutation resilient if an observer fails
+      } catch (err) {
+        console.warn("Token change listener failed", err);
       }
     }
   }

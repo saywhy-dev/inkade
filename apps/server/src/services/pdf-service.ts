@@ -131,7 +131,8 @@ export class PdfService {
         totalPages: Math.max(res.totalPages || pages.length, pages.length),
         pages,
       };
-    } catch {
+    } catch (err) {
+      console.warn("PDF text extraction failed, falling back to single empty page:", err);
       return { totalPages: 1, pages: [] };
     }
   }
@@ -593,7 +594,8 @@ export class PdfService {
           summaryMarkdown = result.text.trim();
           usedFallback = false;
         }
-      } catch {
+      } catch (err) {
+        console.warn("PDF page AI distillation failed, falling back to local summary:", err);
         usedFallback = true;
       }
     }

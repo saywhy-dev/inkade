@@ -315,19 +315,16 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     },
     document,
   );
-  const publicSite = new PublicSiteService(
-    {
-      spaceRepo: deps.repos.space,
-      publicSiteRepo: deps.repos.publicSite,
-      propertySchemaRepo: deps.repos.propertySchema,
-      workspaceRepo: deps.repos.workspace,
-      documentRepo: deps.repos.document,
-      outlineRepo: deps.repos.outline,
-      revisionLinkRepo: deps.repos.revisionLink,
-      attachmentRepo: deps.repos.attachment,
-    },
-    deps.sseHub,
-  );
+  const publicSite = new PublicSiteService({
+    spaceRepo: deps.repos.space,
+    publicSiteRepo: deps.repos.publicSite,
+    propertySchemaRepo: deps.repos.propertySchema,
+    workspaceRepo: deps.repos.workspace,
+    documentRepo: deps.repos.document,
+    outlineRepo: deps.repos.outline,
+    revisionLinkRepo: deps.repos.revisionLink,
+    attachmentRepo: deps.repos.attachment,
+  });
   const clipper = new ClipperService({
     spaceRepo: deps.repos.space,
     documentRepo: deps.repos.document,

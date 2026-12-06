@@ -431,12 +431,14 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       unsubscribeYjsTokenWatcher();
       lastTouchedByTokenId.clear();
       services.briefing.stopScheduler();
+      services.semanticSearch.dispose();
+      services.wake.dispose();
       void yjsHub.close();
       if (ownsSqlite) {
         try {
           bundle.sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-        } catch {
-          // Best-effort WAL flush on shutdown
+        } catch (err) {
+          logger.warn({ err }, "Best-effort SQLite WAL checkpoint failed during close");
         }
         bundle.sqlite.close();
       }

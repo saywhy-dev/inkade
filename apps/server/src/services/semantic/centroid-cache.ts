@@ -55,6 +55,10 @@ export class CentroidLruCache {
       }
     }
   }
+
+  clear(): void {
+    this.buckets.clear();
+  }
 }
 
 export async function hydrateDocCentroids(params: {

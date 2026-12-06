@@ -153,6 +153,10 @@ export class OramaIndexService {
     return `${workspaceId}::${modelKey}::${Math.max(1, Math.floor(dimensions))}`;
   }
 
+  clearAll(): void {
+    this.slots.clear();
+  }
+
   private createEmptyBucket(
     workspaceId: WorkspaceId,
     modelKey: string,

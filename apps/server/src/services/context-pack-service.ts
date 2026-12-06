@@ -51,6 +51,21 @@ import {
 import type { ViewQueryService } from "./view-query-service.ts";
 import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
+function resolvePackCandidateSpaceIds(
+  principal: Principal,
+  pack: ContextPack,
+  allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][],
+): SpaceId[] | undefined {
+  const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
+  if (pack.rules.spaceIds && pack.rules.spaceIds.length > 0) {
+    const packSpaceSet = collectSpaceSubtreeIds(pack.rules.spaceIds, allSpaces);
+    return allowedSpaces === "*"
+      ? [...packSpaceSet]
+      : [...packSpaceSet].filter((id) => allowedSpaces.has(id));
+  }
+  return allowedSpaces === "*" ? undefined : [...allowedSpaces];
+}
+
 export class ContextPackService {
   constructor(
     private readonly deps: {
@@ -219,44 +234,8 @@ export class ContextPackService {
       principal.workspaceId,
     );
 
-    const allowedSpaces = resolveAllowedSpaceIds(principal.scope, allSpaces);
-    let candidateSpaceIds: SpaceId[] | undefined;
-
-    if (pack.rules.spaceIds && pack.rules.spaceIds.length > 0) {
-      // Expand descendant spaces for pack rule spaces when token permits descendants
-      const packSpaceSet = collectSpaceSubtreeIds(pack.rules.spaceIds, allSpaces);
-      const intersection =
-        allowedSpaces === "*"
-          ? [...packSpaceSet]
-          : [...packSpaceSet].filter((id) => allowedSpaces.has(id));
-      candidateSpaceIds = intersection;
-    } else if (allowedSpaces !== "*") {
-      candidateSpaceIds = [...allowedSpaces];
-    }
-
-    let savedViewDocIds: Set<string> | null = null;
-    if (pack.rules.savedViewId) {
-      const view = await this.deps.workspaceRepo.getSavedViewById(
-        principal.workspaceId,
-        pack.rules.savedViewId,
-      );
-      if (view && isDocumentSavedView(view)) {
-        const viewRes = await this.deps.viewQuery.queryView(principal, {
-          ...(view.filter.spaceId ? { spaceId: view.filter.spaceId } : {}),
-          ...(view.filter.kind ? { kind: view.filter.kind } : {}),
-          ...(view.filter.tag ? { tag: view.filter.tag } : {}),
-          ...(view.filter.pinnedOnly !== undefined ? { pinnedOnly: view.filter.pinnedOnly } : {}),
-          ...(view.filter.unreadOnly !== undefined ? { unreadOnly: view.filter.unreadOnly } : {}),
-          ...(view.filter.query ? { query: view.filter.query } : {}),
-          ...(view.filter.propertyFilter ? { propertyFilter: view.filter.propertyFilter } : {}),
-          limit: 500,
-          offset: 0,
-        });
-        savedViewDocIds = new Set(viewRes.documents.map((d) => d.id));
-      } else {
-        savedViewDocIds = new Set();
-      }
-    }
+    const candidateSpaceIds = resolvePackCandidateSpaceIds(principal, pack, allSpaces);
+    const savedViewDocIds = await this.resolveSavedViewDocIds(principal, pack);
 
     const cutoffIso =
       pack.rules.recentDays && pack.rules.recentDays > 0
@@ -277,7 +256,116 @@ export class ContextPackService {
       (candidateSpaceIds !== undefined && candidateSpaceIds.length === 0) ||
       (effectiveAllowedKinds !== undefined && effectiveAllowedKinds.length === 0);
 
-    // Evaluate explicitly pinnedDocIds first (they bypass recentDays/savedView, strictly enforced by TokenScope)
+    const pinnedCandidates = await this.collectPinnedPackCandidates({
+      principal,
+      pack,
+      allSpaces,
+      pinnedSet,
+      summaryOnlySet,
+      excludedSet,
+    });
+
+    const budgetTokens = clamp(maxTokensOverride ?? pack.maxTokens, 100, 200_000);
+    const { lazyCandidates, unloadedBreakdown, unloadedOmittedCount } =
+      await this.collectLazyPackCandidates({
+        principal,
+        pack,
+        allSpaces,
+        budgetTokens,
+        pinnedCandidates,
+        pinnedSet,
+        summaryOnlySet,
+        excludedSet,
+        savedViewDocIds,
+        candidateSpaceIds,
+        effectiveAllowedKinds,
+        ruleTags,
+        cutoffIso,
+        summaryEmpty,
+      });
+
+    const baseRendered = assembleContextPack({
+      pack,
+      candidates: [...pinnedCandidates, ...lazyCandidates],
+      maxTokensOverride,
+    });
+    const combinedBreakdown =
+      unloadedBreakdown.length > 0
+        ? [...baseRendered.breakdown, ...unloadedBreakdown]
+        : baseRendered.breakdown;
+    const rendered: RenderedContextPack =
+      unloadedOmittedCount > 0 || unloadedBreakdown.length > 0
+        ? {
+            ...baseRendered,
+            truncated: baseRendered.truncated || unloadedOmittedCount > 0,
+            omittedCount: baseRendered.omittedCount + unloadedOmittedCount,
+            truncatedCount: combinedBreakdown.filter((b) => b.status === "truncated").length,
+            breakdown: combinedBreakdown,
+          }
+        : baseRendered;
+
+    if (principal.kind === "token" && this.audit) {
+      await this.audit
+        .recordCapturedEvent(
+          principal,
+          {
+            action: "read_context_pack",
+            resource: `context_pack:${pack.slug}`,
+            spaceId: null,
+            documentId: null,
+            decision: "allowed",
+            summary: `Context pack "${pack.slug}" (${rendered.totalTokens}/${rendered.budgetTokens} tokens, ${rendered.items.length} docs)`,
+            beforeRevisionId: null,
+            afterRevisionId: null,
+            diffPreview: null,
+            reversible: false,
+            irreversibleReason: null,
+          },
+          ctx,
+        )
+        .catch((err) => {
+          console.warn("Context pack audit event failed:", pack.slug, err);
+        });
+    }
+
+    return rendered;
+  }
+
+  private async resolveSavedViewDocIds(
+    principal: Principal,
+    pack: ContextPack,
+  ): Promise<Set<string> | null> {
+    if (!pack.rules.savedViewId) return null;
+    const view = await this.deps.workspaceRepo.getSavedViewById(
+      principal.workspaceId,
+      pack.rules.savedViewId,
+    );
+    if (!view || !isDocumentSavedView(view)) {
+      return new Set();
+    }
+    const viewRes = await this.deps.viewQuery.queryView(principal, {
+      ...(view.filter.spaceId ? { spaceId: view.filter.spaceId } : {}),
+      ...(view.filter.kind ? { kind: view.filter.kind } : {}),
+      ...(view.filter.tag ? { tag: view.filter.tag } : {}),
+      ...(view.filter.pinnedOnly !== undefined ? { pinnedOnly: view.filter.pinnedOnly } : {}),
+      ...(view.filter.unreadOnly !== undefined ? { unreadOnly: view.filter.unreadOnly } : {}),
+      ...(view.filter.query ? { query: view.filter.query } : {}),
+      ...(view.filter.propertyFilter ? { propertyFilter: view.filter.propertyFilter } : {}),
+      limit: 500,
+      offset: 0,
+    });
+    return new Set(viewRes.documents.map((d) => d.id));
+  }
+
+  private async collectPinnedPackCandidates(params: {
+    readonly principal: Principal;
+    readonly pack: ContextPack;
+    readonly allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][];
+    readonly pinnedSet: ReadonlySet<DocumentRecord["id"]>;
+    readonly summaryOnlySet: ReadonlySet<string>;
+    readonly excludedSet: ReadonlySet<string>;
+  }): Promise<AssembleContextPackCandidate[]> {
+    const { principal, pack, allSpaces, pinnedSet, summaryOnlySet, excludedSet } = params;
     const pinnedCandidates: AssembleContextPackCandidate[] = [];
     for (const pinnedId of pinnedSet) {
       const doc = await this.deps.documentRepo.getDocumentById(principal.workspaceId, pinnedId);
@@ -307,8 +395,46 @@ export class ContextPackService {
       });
     }
     pinnedCandidates.sort((a, b) => b.doc.updatedAt.localeCompare(a.doc.updatedAt));
+    return pinnedCandidates;
+  }
 
-    const budgetTokens = clamp(maxTokensOverride ?? pack.maxTokens, 100, 200_000);
+  private async collectLazyPackCandidates(params: {
+    readonly principal: Principal;
+    readonly pack: ContextPack;
+    readonly allSpaces: readonly Awaited<ReturnType<typeof getAllWorkspaceSpaces>>[number][];
+    readonly budgetTokens: number;
+    readonly pinnedCandidates: readonly AssembleContextPackCandidate[];
+    readonly pinnedSet: ReadonlySet<string>;
+    readonly summaryOnlySet: ReadonlySet<string>;
+    readonly excludedSet: ReadonlySet<string>;
+    readonly savedViewDocIds: ReadonlySet<string> | null;
+    readonly candidateSpaceIds: readonly SpaceId[] | undefined;
+    readonly effectiveAllowedKinds: readonly DocumentKind[] | undefined;
+    readonly ruleTags: readonly string[];
+    readonly cutoffIso: string | null;
+    readonly summaryEmpty: boolean;
+  }): Promise<{
+    readonly lazyCandidates: AssembleContextPackCandidate[];
+    readonly unloadedBreakdown: ContextPackDocBreakdownItem[];
+    readonly unloadedOmittedCount: number;
+  }> {
+    const {
+      principal,
+      pack,
+      allSpaces,
+      budgetTokens,
+      pinnedCandidates,
+      pinnedSet,
+      summaryOnlySet,
+      excludedSet,
+      savedViewDocIds,
+      candidateSpaceIds,
+      effectiveAllowedKinds,
+      ruleTags,
+      cutoffIso,
+      summaryEmpty,
+    } = params;
+
     const headerText = [
       `# Context Pack: ${pack.name}`,
       `URI: inkade://pack/${pack.slug}`,
@@ -341,8 +467,6 @@ export class ContextPackService {
       }
     }
 
-    // Lazy-load remaining candidates in paginated SQL batches until budget is reached,
-    // then count remaining matching summaries without loading full document bodies.
     const lazyCandidates: AssembleContextPackCandidate[] = [];
     const unloadedBreakdown: ContextPackDocBreakdownItem[] = [];
     let skippedMatchingCount = 0;
@@ -432,8 +556,7 @@ export class ContextPackService {
             explicitPinned: false,
             summaryOnly: isSummaryOnly,
           });
-          const fitted = accountCandidateTokens(fullDoc, bodyText);
-          if (fitted) {
+          if (accountCandidateTokens(fullDoc, bodyText)) {
             consecutiveSkips = 0;
           } else {
             consecutiveSkips += 1;
@@ -442,50 +565,11 @@ export class ContextPackService {
       }
     }
 
-    const unloadedOmittedCount = skippedMatchingCount + (scanTruncated ? 1 : 0);
-    const baseRendered = assembleContextPack({
-      pack,
-      candidates: [...pinnedCandidates, ...lazyCandidates],
-      maxTokensOverride,
-    });
-    const combinedBreakdown =
-      unloadedBreakdown.length > 0
-        ? [...baseRendered.breakdown, ...unloadedBreakdown]
-        : baseRendered.breakdown;
-    const rendered: RenderedContextPack =
-      unloadedOmittedCount > 0 || unloadedBreakdown.length > 0
-        ? {
-            ...baseRendered,
-            truncated: baseRendered.truncated || unloadedOmittedCount > 0,
-            omittedCount: baseRendered.omittedCount + unloadedOmittedCount,
-            truncatedCount: combinedBreakdown.filter((b) => b.status === "truncated").length,
-            breakdown: combinedBreakdown,
-          }
-        : baseRendered;
-
-    if (principal.kind === "token" && this.audit) {
-      await this.audit
-        .recordCapturedEvent(
-          principal,
-          {
-            action: "read_context_pack",
-            resource: `context_pack:${pack.slug}`,
-            spaceId: null,
-            documentId: null,
-            decision: "allowed",
-            summary: `Context pack "${pack.slug}" (${rendered.totalTokens}/${rendered.budgetTokens} tokens, ${rendered.items.length} docs)`,
-            beforeRevisionId: null,
-            afterRevisionId: null,
-            diffPreview: null,
-            reversible: false,
-            irreversibleReason: null,
-          },
-          ctx,
-        )
-        .catch(() => {});
-    }
-
-    return rendered;
+    return {
+      lazyCandidates,
+      unloadedBreakdown,
+      unloadedOmittedCount: skippedMatchingCount + (scanTruncated ? 1 : 0),
+    };
   }
 
   async getConnectStatus(

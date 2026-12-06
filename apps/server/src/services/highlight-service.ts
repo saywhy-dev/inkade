@@ -22,6 +22,7 @@ import {
   type ParsedSendHighlightToAgentInput,
   type SendHighlightToAgentResult,
   type Space,
+  type ThreadBindingId,
   type UpdateDocumentHighlightInput,
   type WakeSenderKind,
   type WorkspaceHighlightsPageResponse,
@@ -393,6 +394,78 @@ export class HighlightService {
     });
   }
 
+  private async resolveHighlightSendTarget(params: {
+    readonly workspaceId: Principal["workspaceId"];
+    readonly documentId: DocumentId;
+    readonly principal: Principal;
+    readonly requestedBindingId?: ThreadBindingId | null | undefined;
+    readonly requestedBridgeSessionId?: string | null | undefined;
+    readonly fallbackBindingId?: ThreadBindingId | null | undefined;
+    readonly senderType?: "collaborator" | "owner" | undefined;
+    readonly senderName?: string | undefined;
+    readonly hasCollaboratorComment?: boolean | undefined;
+    readonly defaultCollaboratorName?: string | undefined;
+  }): Promise<{
+    readonly targetBindingId: ThreadBindingId | null;
+    readonly deliveryTarget: HighlightWakeDeliveryTarget;
+    readonly senderKind: WakeSenderKind;
+    readonly senderName: string;
+  }> {
+    let targetBindingId: ThreadBindingId | null = params.requestedBindingId ?? null;
+    let deliveryTarget: HighlightWakeDeliveryTarget = "unowned";
+
+    if (targetBindingId) {
+      deliveryTarget = "bound_session";
+    } else if (params.requestedBridgeSessionId) {
+      deliveryTarget = "bridge_session";
+    } else if (this.threadBindingRepo) {
+      if (params.fallbackBindingId) {
+        const existingBinding = await this.threadBindingRepo.getThreadBindingById(
+          params.workspaceId,
+          params.fallbackBindingId,
+        );
+        if (
+          existingBinding &&
+          existingBinding.documentId === params.documentId &&
+          existingBinding.status !== "archived"
+        ) {
+          targetBindingId = existingBinding.id;
+          deliveryTarget = "bound_session";
+        }
+      }
+      if (!targetBindingId) {
+        const docBindings = await this.threadBindingRepo.listThreadBindings(params.workspaceId, {
+          documentId: params.documentId,
+        });
+        const pickByStatus = (status: AdeThreadBinding["status"]) =>
+          docBindings.find((b) => b.status === status);
+        const preferred =
+          pickByStatus("running") ?? pickByStatus("waiting_input") ?? pickByStatus("queued");
+        if (preferred) {
+          targetBindingId = preferred.id;
+          deliveryTarget = "bound_session";
+        }
+      }
+    }
+
+    const senderKind: WakeSenderKind =
+      params.senderType === "collaborator" || params.hasCollaboratorComment
+        ? "collaborator"
+        : params.principal.kind === "user"
+          ? "owner"
+          : "system";
+
+    const senderName =
+      params.senderName?.trim() ||
+      (senderKind === "collaborator"
+        ? params.defaultCollaboratorName || "Collaborator"
+        : params.principal.kind === "user"
+          ? "Owner"
+          : params.principal.tokenName || "Agent");
+
+    return { targetBindingId, deliveryTarget, senderKind, senderName };
+  }
+
   async sendHighlightToAgent(
     principal: Principal,
     highlightId: HighlightId,
@@ -427,61 +500,28 @@ export class HighlightService {
       highlightId,
     );
 
-    let targetBindingId = input.bindingId ?? null;
-    let deliveryTarget: HighlightWakeDeliveryTarget = "unowned";
-
-    if (targetBindingId) {
-      deliveryTarget = "bound_session";
-    } else if (input.bridgeSessionId) {
-      deliveryTarget = "bridge_session";
-    } else if (existing.bindingId && this.threadBindingRepo) {
-      const existingBinding = await this.threadBindingRepo.getThreadBindingById(
-        principal.workspaceId,
-        existing.bindingId,
-      );
-      if (
-        existingBinding &&
-        existingBinding.documentId === doc.id &&
-        existingBinding.status !== "archived"
-      ) {
-        targetBindingId = existingBinding.id;
-        deliveryTarget = "bound_session";
-      }
-    } else if (this.threadBindingRepo) {
-      const docBindings = await this.threadBindingRepo.listThreadBindings(principal.workspaceId, {
-        documentId: doc.id,
-      });
-      const pickByStatus = (status: AdeThreadBinding["status"]) =>
-        docBindings.find((b) => b.status === status);
-      const preferred =
-        pickByStatus("running") ?? pickByStatus("waiting_input") ?? pickByStatus("queued");
-      if (preferred) {
-        targetBindingId = preferred.id;
-        deliveryTarget = "bound_session";
-      }
-    }
-
     const unsentComments = comments.filter((c) => c.sentToAgentAt === null);
     const commentsForPrompt = unsentComments.length > 0 ? unsentComments : comments;
-
     const hasCollaboratorComment = commentsForPrompt.some(
       (c) => c.authorType === "collaborator",
     );
-    const senderKind: WakeSenderKind =
-      input.senderType === "collaborator" || hasCollaboratorComment
-        ? "collaborator"
-        : principal.kind === "user"
-          ? "owner"
-          : "system";
+    const defaultCollaboratorName = commentsForPrompt.find(
+      (c) => c.authorType === "collaborator",
+    )?.authorName;
 
-    const senderName =
-      input.senderName?.trim() ||
-      (senderKind === "collaborator"
-        ? commentsForPrompt.find((c) => c.authorType === "collaborator")?.authorName ||
-          "Collaborator"
-        : principal.kind === "user"
-          ? "Owner"
-          : principal.tokenName || "Agent");
+    const { targetBindingId, deliveryTarget, senderKind, senderName } =
+      await this.resolveHighlightSendTarget({
+        workspaceId: principal.workspaceId,
+        documentId: doc.id,
+        principal,
+        requestedBindingId: input.bindingId,
+        requestedBridgeSessionId: input.bridgeSessionId,
+        fallbackBindingId: existing.bindingId,
+        senderType: input.senderType,
+        senderName: input.senderName,
+        hasCollaboratorComment,
+        defaultCollaboratorName,
+      });
 
     const threadLines = commentsForPrompt.map(
       (c) => `- [${c.authorType}:${c.authorName}] ${c.bodyMarkdown}`,
@@ -679,57 +719,19 @@ export class HighlightService {
       throw new InkadeError("INTERNAL_ERROR", "WakeService is unavailable");
     }
 
-    let targetBindingId = input.bindingId ?? null;
-    let deliveryTarget: HighlightWakeDeliveryTarget = "unowned";
-
-    if (targetBindingId) {
-      deliveryTarget = "bound_session";
-    } else if (input.bridgeSessionId) {
-      deliveryTarget = "bridge_session";
-    } else if (this.threadBindingRepo) {
-      const boundCandidate = matchedItems.find((item) => item.highlight.bindingId)?.highlight.bindingId;
-      if (boundCandidate) {
-        const existingBinding = await this.threadBindingRepo.getThreadBindingById(
-          principal.workspaceId,
-          boundCandidate,
-        );
-        if (
-          existingBinding &&
-          existingBinding.documentId === doc.id &&
-          existingBinding.status !== "archived"
-        ) {
-          targetBindingId = existingBinding.id;
-          deliveryTarget = "bound_session";
-        }
-      }
-      if (!targetBindingId) {
-        const docBindings = await this.threadBindingRepo.listThreadBindings(principal.workspaceId, {
-          documentId: doc.id,
-        });
-        const preferred =
-          docBindings.find((b) => b.status === "running") ??
-          docBindings.find((b) => b.status === "waiting_input") ??
-          docBindings.find((b) => b.status === "queued");
-        if (preferred) {
-          targetBindingId = preferred.id;
-          deliveryTarget = "bound_session";
-        }
-      }
-    }
-
-    const senderKind: WakeSenderKind =
-      input.senderType === "collaborator"
-        ? "collaborator"
-        : principal.kind === "user"
-          ? "owner"
-          : "system";
-    const senderName =
-      input.senderName?.trim() ||
-      (senderKind === "collaborator"
-        ? "Collaborator"
-        : principal.kind === "user"
-          ? "Owner"
-          : principal.tokenName || "Agent");
+    const fallbackBindingId =
+      matchedItems.find((item) => item.highlight.bindingId)?.highlight.bindingId ?? null;
+    const { targetBindingId, deliveryTarget, senderKind, senderName } =
+      await this.resolveHighlightSendTarget({
+        workspaceId: principal.workspaceId,
+        documentId: doc.id,
+        principal,
+        requestedBindingId: input.bindingId,
+        requestedBridgeSessionId: input.bridgeSessionId,
+        fallbackBindingId,
+        senderType: input.senderType,
+        senderName: input.senderName,
+      });
 
     const wakeEvent = await this.wakeService.enqueueWake(principal, {
       documentId: doc.id,

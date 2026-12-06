@@ -235,8 +235,8 @@ export class ClipperService {
             extractorLabel = "tier2-renderer";
           }
         }
-      } catch {
-        // Keep Tier 1 output if Tier 2 renderer fails
+      } catch (err) {
+        this.deps.logger?.warn({ err, url: fetched.finalUrl }, "Tier 2 clipper renderer fallback");
       }
     }
 
@@ -317,8 +317,8 @@ export class ClipperService {
           });
           mirroredReplacements.set(imgUrl, uploaded.downloadUrl);
           mirroredImages++;
-        } catch {
-          // Keep original URL if image mirroring fails or is blocked by SSRF
+        } catch (err) {
+          this.deps.logger?.warn({ err, imgUrl, documentId: doc.id }, "Clip image mirror skipped");
         }
       }
 

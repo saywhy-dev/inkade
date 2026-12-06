@@ -124,16 +124,6 @@ async function collectClipAndRssEvidence(
       clipCount += 1;
     }
   }
-
-  if (job.sources.includeRssFeeds && rssCount === 0) {
-    const feeds = await deps.ingestRepo.listRssFeeds(principal.workspaceId);
-    const scopedFeedIds = new Set(effectiveSourceSpaces ?? []);
-    for (const feed of feeds) {
-      if (feed.enabled && (!effectiveSourceSpaces || scopedFeedIds.has(feed.targetSpaceId))) {
-        void feed;
-      }
-    }
-  }
 }
 
 async function collectContextPackEvidence(

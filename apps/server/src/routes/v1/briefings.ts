@@ -11,6 +11,7 @@ import {
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { parseOptionalJsonBody } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 
 export function registerBriefingRoutes(
@@ -58,17 +59,10 @@ export function registerBriefingRoutes(
     zValidate("query", runBriefingJobQuerySchema),
     async (c) => {
       const querySimulateError = c.req.valid("query").simulateError;
+      const rawBody = await parseOptionalJsonBody<unknown>(c.req);
       let bodySimulateError: string | undefined;
-
-      const rawBody = await c.req.text();
-      if (rawBody.trim().length > 0) {
-        let parsedJson: unknown;
-        try {
-          parsedJson = JSON.parse(rawBody);
-        } catch {
-          throw new InkadeError("VALIDATION_ERROR", "Invalid JSON body");
-        }
-        const parsed = runBriefingJobInputSchema.safeParse(parsedJson);
+      if (rawBody !== undefined) {
+        const parsed = runBriefingJobInputSchema.safeParse(rawBody);
         if (!parsed.success) {
           throw new InkadeError("VALIDATION_ERROR", "Request validation failed", {
             target: "json",

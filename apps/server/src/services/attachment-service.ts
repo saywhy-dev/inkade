@@ -317,9 +317,11 @@ export class AttachmentService {
     for (const key of uniqueKeys) {
       try {
         const blobPath = this.resolveSafeBlobPath(key);
-        await rm(blobPath, { force: true }).catch(() => {});
-      } catch {
-        // Best-effort post-commit blob deletion
+        await rm(blobPath, { force: true }).catch((err) => {
+          console.warn("Best-effort blob removal failed:", key, err);
+        });
+      } catch (err) {
+        console.warn("Skipped invalid attachment storage key during cleanup:", key, err);
       }
     }
   }
@@ -341,7 +343,9 @@ export class AttachmentService {
 
     for (const att of orphans) {
       const blobPath = this.resolveSafeBlobPath(att.storageKey);
-      await rm(blobPath, { force: true }).catch(() => {});
+      await rm(blobPath, { force: true }).catch((err) => {
+        console.warn("Orphan blob removal failed:", att.id, err);
+      });
       await this.attachmentRepo.deleteAttachment(principal.workspaceId, att.id);
       deletedIds.push(att.id);
       freedBytes += att.byteSize;

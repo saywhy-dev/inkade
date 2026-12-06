@@ -12,6 +12,7 @@ import {
   type DocumentRecord,
   type OutlineNode,
   type PropertyFieldDefinition,
+  type SpaceId,
 } from "@inkade/core";
 import type { DocumentRepo, OutlineRepo, PropertySchemaRepo, SpaceRepo } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
@@ -72,6 +73,33 @@ export class ExportService {
     private readonly attachmentService?: AttachmentService,
   ) {}
 
+  private async recordExportAuditSafe(
+    principal: Principal,
+    payload: {
+      readonly action: string;
+      readonly resource: string;
+      readonly spaceId: SpaceId | null;
+      readonly documentId: DocumentId | null;
+      readonly irreversibleReason: string;
+      readonly summary: string;
+    },
+    ctx?: ExecutionContext,
+  ): Promise<void> {
+    if (!this.auditService) return;
+    await this.auditService
+      .recordCapturedEvent(
+        principal,
+        {
+          ...payload,
+          reversible: false,
+        },
+        ctx,
+      )
+      .catch((err) => {
+        console.warn("Export audit event failed:", payload.action, err);
+      });
+  }
+
   async exportDocumentDocx(
     principal: Principal,
     documentId: DocumentId,
@@ -117,21 +145,18 @@ export class ExportService {
       media,
     });
 
-    await this.auditService
-      ?.recordCapturedEvent(
-        principal,
-        {
-          action: "document.export.docx",
-          resource: `document:${doc.id}:export.docx`,
-          spaceId: doc.spaceId,
-          documentId: doc.id,
-          reversible: false,
-          irreversibleReason: "Exported DOCX artifacts leave server control",
-          summary: `Exported "${displayTitle}" as DOCX`,
-        },
-        ctx,
-      )
-      .catch(() => {});
+    await this.recordExportAuditSafe(
+      principal,
+      {
+        action: "document.export.docx",
+        resource: `document:${doc.id}.docx`,
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        irreversibleReason: "Exported DOCX artifacts leave server control",
+        summary: `Exported "${displayTitle}" as DOCX`,
+      },
+      ctx,
+    );
 
     return {
       filename: `${doc.slug || doc.id}.docx`,
@@ -158,21 +183,18 @@ export class ExportService {
       outlineNodes,
       spaceSchema?.fields ?? [],
     );
-    await this.auditService
-      ?.recordCapturedEvent(
-        principal,
-        {
-          action: "document.export.markdown",
-          resource: `document:${doc.id}:export:markdown`,
-          spaceId: doc.spaceId,
-          documentId: doc.id,
-          reversible: false,
-          irreversibleReason: "Exported Markdown artifacts leave server control",
-          summary: `Exported "${resolveDocumentDisplayTitle(doc)}" as Markdown`,
-        },
-        ctx,
-      )
-      .catch(() => {});
+    await this.recordExportAuditSafe(
+      principal,
+      {
+        action: "document.export.markdown",
+        resource: `document:${doc.id}:export:markdown`,
+        spaceId: doc.spaceId,
+        documentId: doc.id,
+        irreversibleReason: "Exported Markdown artifacts leave server control",
+        summary: `Exported "${resolveDocumentDisplayTitle(doc)}" as Markdown`,
+      },
+      ctx,
+    );
     return {
       filename: `${doc.slug || doc.id}.md`,
       markdown,
@@ -232,21 +254,18 @@ export class ExportService {
 
     const zipBytes = zipSync(files);
     const dateStamp = formatUtcIsoDate(new Date());
-    await this.auditService
-      ?.recordCapturedEvent(
-        principal,
-        {
-          action: "workspace.export.zip",
-          resource: `workspace:${principal.workspaceId}:export.zip`,
-          spaceId: null,
-          documentId: null,
-          reversible: false,
-          irreversibleReason: "Exported ZIP archive leaves server control",
-          summary: `Exported ${exportedCount} documents to ZIP archive`,
-        },
-        ctx,
-      )
-      .catch(() => {});
+    await this.recordExportAuditSafe(
+      principal,
+      {
+        action: "workspace.export.zip",
+        resource: `workspace:${principal.workspaceId}:export.zip`,
+        spaceId: null,
+        documentId: null,
+        irreversibleReason: "Exported ZIP archive leaves server control",
+        summary: `Exported ${exportedCount} documents to ZIP archive`,
+      },
+      ctx,
+    );
     return {
       filename: `inkade-export-${dateStamp}.zip`,
       bytes: zipBytes,

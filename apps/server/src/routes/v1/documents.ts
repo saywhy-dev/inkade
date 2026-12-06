@@ -258,7 +258,7 @@ function registerDocumentRevisionRoutes(
     "/documents/:id/acknowledge-silent",
     zValidate("param", documentIdParamSchema),
     async (c) => {
-      const document = await services.document.acknowledgeSilent(
+      const document = await services.document.markAgentUpdateRead(
         c.get("principal"),
         c.req.valid("param").id,
       );

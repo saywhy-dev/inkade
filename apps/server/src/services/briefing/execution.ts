@@ -84,7 +84,12 @@ export async function recordFailedBriefingRun(params: {
         },
         execCtx,
       )
-      .catch(() => {});
+      .catch((err: unknown) => {
+        deps.logger?.warn?.("Briefing failure audit event failed", {
+          jobId: job.id,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
   }
 
   publishSpaceEntityChanged(

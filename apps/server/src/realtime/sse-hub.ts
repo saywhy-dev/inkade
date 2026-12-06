@@ -233,8 +233,8 @@ export class SseHub {
     for (const listener of this.publishListeners) {
       try {
         listener(envelope);
-      } catch {
-        // Keep SSE publishing resilient if an observer fails
+      } catch (err) {
+        console.warn("SSE publish observer failed:", err);
       }
     }
     void this.dispatch(envelope);
