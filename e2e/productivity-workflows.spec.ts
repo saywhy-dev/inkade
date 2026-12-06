@@ -27,11 +27,45 @@ test.describe("V4.1 Productivity & Craft Workflows", () => {
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThan(360);
 
-    // Progressive disclosure: URL & Tags hidden by default on daily target until toggled
+    // Regression: empty taskItem in RichMarkdownComposer must stretch > div to full row width so clicking right of the checkbox focuses and types inside the task item (not jumping into the trailing paragraph).
+    const composerEditor = composer.locator(".ProseMirror");
+    await composerEditor.click();
+    await page.keyboard.type("[] ");
+    const taskItem = composerEditor.locator('li[data-type="taskItem"]').first();
+    await expect(taskItem).toBeVisible();
+    const taskContent = taskItem.locator(":scope > div");
+    const taskRowBox = await taskItem.boundingBox();
+    const taskContentBox = await taskContent.boundingBox();
+    expect(taskRowBox).not.toBeNull();
+    expect(taskContentBox).not.toBeNull();
+    expect(taskContentBox!.width).toBeGreaterThan(taskRowBox!.width * 0.6);
+
+    // Progressive disclosure: URL & Tags hidden by default on daily target until toggled (also moves focus out of composer)
     const tagsInput = quickCaptureDialog.getByPlaceholder("例如：idea, research");
     await expect(tagsInput).toHaveCount(0);
     await quickCaptureDialog.getByRole("button", { name: "添加标签" }).click();
     await expect(tagsInput).toBeVisible();
+
+    // Click real coordinates to the right of the checkbox on the empty task row and type -> text must land inside the taskItem
+    const taskNote = `右侧点击输入待办-${suffix}`;
+    const clickTargetBox = await taskItem.boundingBox();
+    expect(clickTargetBox).not.toBeNull();
+    await page.mouse.click(
+      clickTargetBox!.x + Math.round(clickTargetBox!.width * 0.45),
+      clickTargetBox!.y + Math.round(clickTargetBox!.height / 2),
+    );
+    await page.keyboard.type(taskNote);
+    await expect(taskContent).toContainText(taskNote);
+    await expect(composerEditor.locator(":scope > p")).not.toContainText(taskNote);
+
+    // Checking the task item marks it completed with strikethrough styling
+    const taskCheckbox = taskItem.locator('input[type="checkbox"]').first();
+    await taskCheckbox.click();
+    await expect(taskItem).toHaveAttribute("data-checked", "true");
+    const checkedDecoration = await taskContent.evaluate((el) =>
+      getComputedStyle(el).textDecorationLine,
+    );
+    expect(checkedDecoration).toContain("line-through");
 
     await page.keyboard.press("Escape");
     await expect(quickCaptureDialog).toHaveCount(0);

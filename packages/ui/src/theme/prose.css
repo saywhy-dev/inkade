@@ -173,8 +173,41 @@
   margin-block-end: 0;
 }
 
-.inkade-prose ul.contains-task-list:not(.not-typeset, .not-typeset *),
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) {
+/* Compact Rich Composer Surface (.inkade-composer-prose) — shares TaskList/TaskItem & Placeholder SSOT with .inkade-prose */
+.inkade-composer-prose {
+  --prose-leading: 1.5;
+  line-height: var(--prose-leading);
+  overflow-wrap: anywhere;
+}
+
+.inkade-composer-prose p {
+  margin-block: 0.125rem;
+}
+
+.inkade-composer-prose :is(ul, ol) {
+  margin-block: 0.25rem;
+  padding-left: 1.25rem;
+}
+
+.inkade-composer-prose ul {
+  list-style-type: disc;
+}
+
+.inkade-composer-prose ol {
+  list-style-type: decimal;
+}
+
+.inkade-composer-prose li + li {
+  margin-block-start: 0.1875rem;
+}
+
+.inkade-composer-prose :is(li, li > div) > :is(ul, ol) {
+  margin-block-start: 0.1875rem;
+  margin-block-end: 0;
+}
+
+:is(.inkade-prose, .inkade-composer-prose) ul.contains-task-list:not(.not-typeset, .not-typeset *),
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) {
   list-style: none;
   padding-left: 0.25rem;
 }
@@ -194,43 +227,43 @@
   accent-color: var(--primary);
 }
 
-.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *),
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li {
+:is(.inkade-prose, .inkade-composer-prose) li[data-type="taskItem"]:not(.not-typeset, .not-typeset *),
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
   list-style: none;
 }
 
-.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > label,
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > label {
+:is(.inkade-prose, .inkade-composer-prose) li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > label,
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > label {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  height: calc(1em * var(--typeset-leading, 1.8));
+  height: calc(1em * var(--prose-leading, var(--typeset-leading, 1.8)));
   user-select: none;
 }
 
-.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > label input[type="checkbox"],
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > label input[type="checkbox"] {
+:is(.inkade-prose, .inkade-composer-prose) li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > label input[type="checkbox"],
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > label input[type="checkbox"] {
   margin: 0;
   cursor: pointer;
   accent-color: var(--primary);
 }
 
-.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > div,
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > div {
+:is(.inkade-prose, .inkade-composer-prose) li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > div,
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > div {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.inkade-prose li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > div > p,
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > div > p {
+:is(.inkade-prose, .inkade-composer-prose) li[data-type="taskItem"]:not(.not-typeset, .not-typeset *) > div > p,
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li > div > p {
   margin: 0;
 }
 
-.inkade-prose li[data-type="taskItem"][data-checked="true"]:not(.not-typeset, .not-typeset *) > div,
-.inkade-prose ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li[data-checked="true"] > div {
+:is(.inkade-prose, .inkade-composer-prose) li[data-type="taskItem"][data-checked="true"]:not(.not-typeset, .not-typeset *) > div,
+:is(.inkade-prose, .inkade-composer-prose) ul[data-type="taskList"]:not(.not-typeset, .not-typeset *) > li[data-checked="true"] > div {
   color: var(--muted-foreground);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
