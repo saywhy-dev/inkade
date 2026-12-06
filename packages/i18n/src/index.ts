@@ -31,19 +31,31 @@ export function normalizeInkadeLocale(raw: string | null | undefined): InkadeLoc
   return DEFAULT_LOCALE;
 }
 
+function readStoredLocale(): InkadeLocale | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = window.localStorage?.getItem(LOCALE_STORAGE_KEY);
+    return stored === "zh-CN" || stored === "en-US" ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredLocale(locale: InkadeLocale): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function detectInitialLocale(): InkadeLocale {
-  if (typeof window !== "undefined") {
-    try {
-      const stored = window.localStorage?.getItem(LOCALE_STORAGE_KEY);
-      if (stored === "zh-CN" || stored === "en-US") {
-        return stored;
-      }
-    } catch {
-      // ignore storage errors
-    }
-    if (typeof navigator !== "undefined" && navigator.language) {
-      return normalizeInkadeLocale(navigator.language);
-    }
+  const stored = readStoredLocale();
+  if (stored) return stored;
+  if (typeof navigator !== "undefined" && navigator.language) {
+    return normalizeInkadeLocale(navigator.language);
   }
   return DEFAULT_LOCALE;
 }
@@ -88,22 +100,12 @@ export function getInkadeLocale(): InkadeLocale {
 }
 
 export function setInkadeLocale(locale: InkadeLocale): void {
-  if (typeof window !== "undefined") {
-    try {
-      window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
-    } catch {
-      // ignore storage errors
-    }
-  }
+  writeStoredLocale(locale);
   syncDocumentLang(locale);
   void inkadeI18n.changeLanguage(locale);
 }
 
-export const t = ((...args: unknown[]) =>
-  (inkadeI18n.t as unknown as (...inner: unknown[]) => string)(...args)) as unknown as TFunction<
-  "translation",
-  undefined
->;
+export const t: TFunction<"translation", undefined> = inkadeI18n.t.bind(inkadeI18n);
 
 export function useInkadeTranslation() {
   return useTranslation("translation", { i18n: inkadeI18n });

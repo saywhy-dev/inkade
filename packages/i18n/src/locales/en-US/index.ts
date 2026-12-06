@@ -1,0 +1,20 @@
+import type { InkadeTranslationSchema } from "../zh-CN/index.ts";
+import { enUSAgent } from "./agent.ts";
+import { enUSClipper } from "./clipper.ts";
+import { enUSCommon } from "./common.ts";
+import { enUSControlUi } from "./control-ui.ts";
+import { enUSEditor } from "./editor.ts";
+import { mobileEnUS } from "./mobile.ts";
+import { enUSSettings } from "./settings.ts";
+import { enUSWorkspace } from "./workspace.ts";
+
+export const enUS: InkadeTranslationSchema = {
+  ...enUSCommon,
+  ...enUSWorkspace,
+  ...enUSEditor,
+  ...enUSSettings,
+  ...enUSAgent,
+  ...enUSClipper,
+  ...enUSControlUi,
+  mobile: mobileEnUS,
+};
