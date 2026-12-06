@@ -1,10 +1,11 @@
 @layer components {
 /* Editorial Reading Surface (.inkade-prose) — Streaming-Safe Single-Direction Rhythm */
 .inkade-prose {
-  max-width: 70ch;
+  max-width: var(--prose-max-width, 70ch);
   color: var(--foreground);
-  font-size: var(--typeset-size, 0.96875rem);
-  line-height: var(--typeset-leading, 1.8);
+  font-family: var(--prose-font, inherit);
+  font-size: var(--prose-size, var(--typeset-size, 0.96875rem));
+  line-height: var(--prose-leading, var(--typeset-leading, 1.8));
   word-wrap: break-word;
 }
 
@@ -47,14 +48,10 @@
     color var(--duration-normal) var(--ease-out-strong);
 }
 
-:root[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia {
-  --card: #fdfaf3;
-  --popover: #fefcf7;
-}
-
+:root[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia,
 .dark[data-paper="sepia"] [data-slot="document-canvas"].inkade-paper-sepia {
-  --card: #1b1814;
-  --popover: #221e19;
+  --card: var(--inkade-surface-card);
+  --popover: var(--inkade-surface-popover);
 }
 
 .inkade-prose > * {
@@ -132,7 +129,7 @@
   text-underline-offset: 3px;
   text-underline-position: from-font;
   text-decoration-skip-ink: auto;
-  transition: text-decoration-color var(--motion-base) var(--motion-ease);
+  transition: text-decoration-color var(--duration-quick) var(--ease-out-strong);
 }
 
 .inkade-prose a:not(.not-typeset, .not-typeset *):hover {
@@ -399,44 +396,44 @@
    Phase 9: KaTeX, GFM Callouts, Marginalia, Track Changes & Editor Handles
    ========================================================================== */
 
-/* Reader typography & measure variants */
-.inkade-prose[data-font="serif"] {
-  font-family: Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif;
+/* Reader & Editor typography/measure variants — single custom-property source for .inkade-prose and .inkade-prose-host */
+:is(.inkade-prose, .inkade-prose-host)[data-font="serif"] {
+  --prose-font: Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif;
 }
 
-.inkade-prose[data-font="mono"] {
-  font-family: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+:is(.inkade-prose, .inkade-prose-host)[data-font="mono"] {
+  --prose-font: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
 }
 
-.inkade-prose[data-size="sm"] {
-  font-size: calc(var(--typeset-size, 0.96875rem) * 0.94);
-  line-height: var(--typeset-leading, 1.8);
+:is(.inkade-prose, .inkade-prose-host)[data-size="sm"] {
+  --prose-size: calc(var(--typeset-size, 0.96875rem) * 0.94);
+  --prose-leading: var(--typeset-leading, 1.8);
 }
 
-.inkade-prose[data-size="base"] {
-  font-size: var(--typeset-size, 0.96875rem);
-  line-height: var(--typeset-leading, 1.8);
+:is(.inkade-prose, .inkade-prose-host)[data-size="base"] {
+  --prose-size: var(--typeset-size, 0.96875rem);
+  --prose-leading: var(--typeset-leading, 1.8);
 }
 
-.inkade-prose[data-size="lg"] {
-  font-size: calc(var(--typeset-size, 0.96875rem) * 1.12);
-  line-height: calc(var(--typeset-leading, 1.8) + 0.08);
+:is(.inkade-prose, .inkade-prose-host)[data-size="lg"] {
+  --prose-size: calc(var(--typeset-size, 0.96875rem) * 1.12);
+  --prose-leading: calc(var(--typeset-leading, 1.8) + 0.08);
 }
 
-.inkade-prose[data-measure="65ch"] {
-  max-width: 65ch;
+:is(.inkade-prose, .inkade-prose-host)[data-measure="65ch"] {
+  --prose-max-width: var(--inkade-measure-narrow, 65ch);
 }
 
-.inkade-prose[data-measure="72ch"] {
-  max-width: 72ch;
+:is(.inkade-prose, .inkade-prose-host)[data-measure="72ch"] {
+  --prose-max-width: var(--inkade-measure-default, 72ch);
 }
 
-.inkade-prose[data-measure="88ch"] {
-  max-width: 88ch;
+:is(.inkade-prose, .inkade-prose-host)[data-measure="88ch"] {
+  --prose-max-width: var(--inkade-measure-wide, 88ch);
 }
 
-.inkade-prose[data-measure="full"] {
-  max-width: none;
+:is(.inkade-prose, .inkade-prose-host)[data-measure="full"] {
+  --prose-max-width: none;
 }
 
 /* KaTeX math layout inside .inkade-prose */
@@ -507,7 +504,7 @@
   cursor: pointer;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-  transition: background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+  transition: background-color var(--duration-quick) var(--ease-out-strong), box-shadow var(--duration-quick) var(--ease-out-strong);
 }
 
 .inkade-prose mark[data-inkade-mark][data-color="amber"] {
@@ -536,7 +533,7 @@
 
 .inkade-prose mark[data-inkade-mark][data-dimmed="true"] {
   opacity: 0.42;
-  transition: opacity var(--motion-fast) var(--motion-ease), background-color var(--motion-fast) var(--motion-ease), box-shadow var(--motion-fast) var(--motion-ease);
+  transition: opacity var(--duration-quick) var(--ease-out-strong), background-color var(--duration-quick) var(--ease-out-strong), box-shadow var(--duration-quick) var(--ease-out-strong);
 }
 
 /* Readwise-style paragraph keyboard cursor */
@@ -642,46 +639,6 @@
   color: color-mix(in srgb, var(--muted-foreground) 88%, var(--foreground));
 }
 
-/* Unified typography propagation when ArticleEditor wraps EditorContent with data-font/data-measure */
-.inkade-prose-host[data-font="serif"] .inkade-prose {
-  font-family: Georgia, Cambria, "Songti SC", "Noto Serif CJK SC", "Times New Roman", serif;
-}
-
-.inkade-prose-host[data-font="mono"] .inkade-prose {
-  font-family: "SFMono-Regular", ui-monospace, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
-}
-
-.inkade-prose-host[data-size="sm"] .inkade-prose {
-  font-size: calc(var(--typeset-size, 0.96875rem) * 0.94);
-  line-height: var(--typeset-leading, 1.8);
-}
-
-.inkade-prose-host[data-size="base"] .inkade-prose {
-  font-size: var(--typeset-size, 0.96875rem);
-  line-height: var(--typeset-leading, 1.8);
-}
-
-.inkade-prose-host[data-size="lg"] .inkade-prose {
-  font-size: calc(var(--typeset-size, 0.96875rem) * 1.12);
-  line-height: calc(var(--typeset-leading, 1.8) + 0.08);
-}
-
-.inkade-prose-host[data-measure="65ch"] .inkade-prose {
-  max-width: 65ch;
-}
-
-.inkade-prose-host[data-measure="72ch"] .inkade-prose {
-  max-width: 72ch;
-}
-
-.inkade-prose-host[data-measure="88ch"] .inkade-prose {
-  max-width: 88ch;
-}
-
-.inkade-prose-host[data-measure="full"] .inkade-prose {
-  max-width: none;
-}
-
 /* Name the outer full-pane document canvas container (outside readerMeasure) so narrow split panes disable negative gutter expansion & drag handle cleanly without breaking 65ch/72ch desktop measures */
 [data-slot="document-canvas"] {
   container-type: inline-size;
@@ -693,18 +650,7 @@
   .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
     margin-left: -3.5rem;
     padding-left: 3.5rem;
-  }
-
-  .inkade-prose-host[data-measure="65ch"] .ProseMirror[contenteditable="true"].inkade-prose {
-    max-width: calc(65ch + 3.5rem);
-  }
-
-  .inkade-prose-host[data-measure="72ch"] .ProseMirror[contenteditable="true"].inkade-prose {
-    max-width: calc(72ch + 3.5rem);
-  }
-
-  .inkade-prose-host[data-measure="88ch"] .ProseMirror[contenteditable="true"].inkade-prose {
-    max-width: calc(88ch + 3.5rem);
+    max-width: calc(var(--prose-max-width, 70ch) + 3.5rem);
   }
 
   .inkade-prose-host[data-measure="full"] .ProseMirror[contenteditable="true"].inkade-prose {
@@ -717,18 +663,7 @@
   .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
     margin-left: 0;
     padding-left: 0;
-  }
-
-  .inkade-prose-host[data-measure="65ch"] .ProseMirror[contenteditable="true"].inkade-prose {
-    max-width: 65ch;
-  }
-
-  .inkade-prose-host[data-measure="72ch"] .ProseMirror[contenteditable="true"].inkade-prose {
-    max-width: 72ch;
-  }
-
-  .inkade-prose-host[data-measure="88ch"] .ProseMirror[contenteditable="true"].inkade-prose {
-    max-width: 88ch;
+    max-width: var(--prose-max-width, 70ch);
   }
 
   .inkade-drag-handle {

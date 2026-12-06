@@ -12,13 +12,11 @@ export { toastManager };
 
 export type ToastProviderProps = Omit<CuToasterProps, "label" | "closeLabel"> & {
   children: React.ReactNode;
-  portalProps?: unknown;
 };
 
 /** Single Control UI toast engine for the whole app. Toasts are pinned bottom-end by Control UI. */
 export function ToastProvider({
   children,
-  portalProps: _portalProps,
   ...props
 }: ToastProviderProps): React.ReactElement {
   const labels = useControlUiLabels();
