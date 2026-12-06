@@ -15,14 +15,14 @@ A single `bun apps/server/src/index.ts` process serves all subsystems on `PORT` 
 | **REST API** | `/api/v1/*` | Hono + Zod validation + `TokenScope` SQL pushdown |
 | **Streamable HTTP MCP** | `/mcp` | Official `@modelcontextprotocol/sdk` + `@hono/mcp` |
 | **Authentication** | `/api/auth/*` | Better Auth (`POST /api/auth/sign-up/*` locks after first owner unless opted in) |
-| **Realtime Events (SSE)** | `/api/v1/events` | Scope-filtered in-memory `SseHub` (`Last-Event-ID` replay) |
-| **Yjs CRDT Sync** | `/api/v1/sync/:docId` | `Bun.serve` WebSocket (`y-protocols`, `idleTimeout: 120`, debounced SQLite persist) |
+| **Realtime Events (SSE)** | `/api/v1/events` | Scope-filtered in-memory `SseHub` (`Last-Event-ID` replay + `sync.poke` signals) |
+| **Offline Sync Engine** | `/api/v1/sync/*` | Server-Authoritative Pull-Push-Rebase (`push`, `pull` Modes A/B/C, chunked blobs `<= 384KB`, streaming oversize entities, 64-bucket checksums) |
 | **Artifact Sandbox Host** | `/sandbox/*` & `*.sandbox` | Dual-origin iframe tickets (`Zero Cookie Access`, strict CSP) |
 | **Health Check** | `GET /api/v1/health` | Verifies live SQLite readability (`200 OK` or `503`) |
-| **Web & PWA Static Assets** | `/` | Prebuilt `apps/web/dist` (`INKADE_WEB_DIST_DIR`) |
-| **SQLite + Blobs** | `INKADE_DB_PATH` & `INKADE_DATA_DIR` | SQLite WAL + FTS5 database and attachment files on persistent disk |
+| **Web & PWA Static Assets** | `/` | Prebuilt `apps/web/dist` (`INKADE_WEB_DIST_DIR`, `injectManifest` SW) |
+| **SQLite + Blobs** | `INKADE_DB_PATH` & `INKADE_DATA_DIR` | SQLite WAL + FTS5 + `0005_sync_engine.sql` tables and attachment/sync blob staging on persistent disk |
 
-On `SIGINT` / `SIGTERM`, the server stops accepting new traffic, flushes open Yjs rooms (`flushAllRooms()`), and runs `PRAGMA wal_checkpoint(TRUNCATE)` before exit.
+On `SIGINT` / `SIGTERM`, the server stops accepting new traffic, cleanly closes active SSE & request handlers, and runs `PRAGMA wal_checkpoint(TRUNCATE)` before exit.
 
 ---
 
@@ -30,10 +30,10 @@ On `SIGINT` / `SIGTERM`, the server stops accepting new traffic, flushes open Yj
 
 | Topology | Best For | Pros | Limitations / Watchouts |
 | :--- | :--- | :--- | :--- |
-| **Docker Compose + Caddy / Nginx (VPS)** | Public SaaS-like personal instance | Auto TLS (incl. wildcard sandboxes with DNS-01), full SSE/WebSocket control, ~$4–6/mo | Requires a small VM with persistent block disk |
+| **Docker Compose + Caddy / Nginx (VPS)** | Public SaaS-like personal instance | Auto TLS (incl. wildcard sandboxes with DNS-01), full SSE & `/api/v1/sync/*` control, ~$4–6/mo | Requires a small VM with persistent block disk |
 | **Home Server / Mini PC + Cloudflare Tunnel + R2** | Zero open firewall ports, local hardware | Zero VPS cost or cheap NAT box, free CF edge, automatic off-site R2 backups via Litestream | CF Free Universal SSL only covers first-level wildcards (`*.sandbox.tld`); see Section 4 |
-| **Local Single-User Workstation** | Offline-first personal use | Zero TLS config, native `*.sandbox.localhost` subdomain isolation | Single machine only unless tunneled |
-| **Pure Cloudflare Workers + D1 + Pages** | **Not supported today** | — | Server relies on `bun:sqlite` WAL/FTS5, `Bun.serve` stateful Yjs WebSocket rooms, local FS blobs (`INKADE_DATA_DIR`), in-memory `@orama/orama`, and `croner` |
+| **Local Workstation / Desktop Local Sidecar** | Offline-first personal use & local ADEs | Zero TLS config, native `*.sandbox.localhost` / `INKADE_SANDBOX_SAME_SITE=true`, Desktop local Sidecar `127.0.0.1:3456` + `~/.config/inkade/local-server.json` MCP auto-discovery | Single machine unless tunneled |
+| **Pure Cloudflare Workers + D1 + Pages** | **Not supported today** | — | Server relies on `bun:sqlite` WAL/FTS5, transactional Sync Engine (`sync_changelog` / `sync_entity_checksums`), local FS blobs (`INKADE_DATA_DIR`), in-memory `@orama/orama`, and `croner` |
 
 ---
 
@@ -77,7 +77,7 @@ curl -fsS http://127.0.0.1:3456/api/v1/health
 
 ### Step 3: Reverse Proxy Configuration
 
-Because Inkade uses **Server-Sent Events (`/api/v1/events`)** and **Yjs WebSockets (`/api/v1/sync/:docId`)**, your proxy must disable response buffering for SSE and forward standard `Upgrade` + `X-Forwarded-*` headers.
+Because Inkade uses **Server-Sent Events (`/api/v1/events`)** and HTTP **Sync Engine transfers (`/api/v1/sync/*`)**, your proxy must disable response buffering for SSE, preserve `X-Forwarded-*` headers, and set `client_max_body_size` appropriately (50 MB recommended for attachments). Notice the Sync Engine automatically chunks outbound documents `>400 KB` (`> SYNC_OVERSIZE_ENTITY_BYTES`) via `POST /api/v1/sync/blobs/:sha256/chunks/:index` (`<= 384 KB` per chunk, up to 32 MB total), streams oversize pull entities via `GET /api/v1/sync/entities/:entityType/:entityId`, and dynamically halves push batch sizes on HTTP `413 Payload Too Large` so strict edge proxy limits stay resilient.
 
 #### Caddy (`Caddyfile`)
 
@@ -113,7 +113,7 @@ server {
     proxy_set_header X-Forwarded-Proto $scheme;
     proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
 
-    # Critical for SSE (/api/v1/events) and long-lived Yjs sync sessions
+    # Critical for SSE (/api/v1/events) and streaming /api/v1/sync/* payloads
     proxy_buffering off;
     proxy_cache off;
     proxy_read_timeout 86400s;
@@ -166,6 +166,13 @@ tar -czf "/tmp/inkade-archive-$(date +%F).tar.gz" \
   -C /path/to/data attachments
 ```
 
+### Sync Engine Restore & `sync_epoch` Auto-Rebootstrap
+
+Every server workspace tracks a monotonic `syncSeq` and an instance/restore epoch token `sync_epoch` (`sync_workspace_state` in `0005_sync_engine.sql`). When you restore a SQLite backup from an older snapshot:
+
+- Connected clients immediately detect either `epoch_mismatch` (`lastSyncEpoch !== serverSyncEpoch`), `seq_ahead_of_server`, or `seq_pruned` via `POST /api/v1/sync/pull` (`rebootstrapRequired: true`).
+- `@inkade/sync-engine` responds automatically by wiping **only** the read-only local cache (`inkade_replica_*`) while **preserving** the write-ahead queue (`inkade_outbox_*`), rebootstrapping fresh server state (`bootstrap_hot` -> `bootstrap_full`), and pushing or 3-way-merging pending offline mutations against restored revisions cleanly without silent data loss.
+
 ### Schema Migrations
 
 Schema migrations run automatically from single-source Drizzle SQL files (`packages/db/drizzle/*.sql`) on server startup or explicitly via:
@@ -174,3 +181,13 @@ Schema migrations run automatically from single-source Drizzle SQL files (`packa
 bun run db:migrate   # Back up legacy data and apply schema migrations
 bun run db:reset     # Danger: drop and recreate a clean database
 ```
+
+---
+
+## 7. Desktop Local Standalone Sidecar Mode (`apps/desktop`)
+
+For single-machine local-first workflows without deploying an external server, the Tauri v2 desktop app supports an optional **Local Standalone Sidecar** mode (`apps/desktop/src-tauri/src/sidecar.rs` + `apps/desktop/src/sidecar-bridge.ts`):
+
+- **Port & Lifecycle**: Binds `127.0.0.1:3456` (automatically falling back to `:0` if `3456` is occupied), guards concurrent launches with an OS-locked `<dataDir>/sidecar.lock`, and runs with `INKADE_LOCAL_AUTO_AUTH=true` and `INKADE_SANDBOX_SAME_SITE=true`.
+- **Internal Secret & Mode Switching**: Passes a runtime-generated `INKADE_SIDECAR_SECRET` and executes clean SQLite `VACUUM INTO` / WAL checkpoints before migrating or switching between Local Standalone and Remote Hosted servers.
+- **MCP Auto-Discovery (`~/.config/inkade/local-server.json`)**: When the desktop Sidecar starts cleanly, it writes `{ baseUrl, mcpUrl, healthUrl, pid, port, startedAt }` to `~/.config/inkade/local-server.json` (`0600` permissions) and removes it on clean shutdown so `@inkade/cli` (`discoverLocalServer`) and external ADE clients connect automatically without manual port edits.
