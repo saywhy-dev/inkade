@@ -20,7 +20,6 @@ import type {
   ListDocumentsOptions,
   OutlineRepo,
   SpaceRepo,
-  TransactionRunner,
 } from "@inkade/db";
 import type { Principal } from "../types.ts";
 
@@ -61,71 +60,22 @@ export function resolvePrincipalActorKey(principal: Principal): string {
   return principal.kind === "user" ? `user:${principal.userId}` : `token:${principal.tokenId}`;
 }
 
-export interface SlidingWindowRateLimiterOptions {
-  readonly maxRequests: number;
-  readonly windowMs: number;
-  readonly now?: (() => number) | undefined;
-  readonly message?: string | undefined;
+export function isUnrestrictedAdmin(principal: Principal): boolean {
+  return (
+    principal.scope.permission === "admin" &&
+    principal.scope.spaceIds === "*" &&
+    (principal.scope.tagAllowlist === undefined || principal.scope.tagAllowlist.length === 0) &&
+    principal.scope.allowedKinds === undefined
+  );
 }
 
-/**
- * Bounded per-key sliding-window rate limiter shared across server security gates.
- */
-export class SlidingWindowRateLimiter {
-  private readonly hitsByKey = new Map<string, number[]>();
-  private maxRequests: number;
-  private windowMs: number;
-  private now: () => number;
-  private readonly message: string;
-
-  constructor(options: SlidingWindowRateLimiterOptions) {
-    this.maxRequests = Math.max(1, options.maxRequests);
-    this.windowMs = Math.max(100, options.windowMs);
-    this.now = options.now ?? (() => Date.now());
-    this.message = options.message ?? "Rate limit exceeded. Please wait before retrying.";
-  }
-
-  configure(options: {
-    readonly maxRequests?: number | undefined;
-    readonly windowMs?: number | undefined;
-    readonly now?: (() => number) | undefined;
-  }): void {
-    if (options.maxRequests !== undefined) {
-      this.maxRequests = Math.max(1, options.maxRequests);
-    }
-    if (options.windowMs !== undefined) {
-      this.windowMs = Math.max(100, options.windowMs);
-    }
-    if (options.now !== undefined) {
-      this.now = options.now;
-    }
-    this.hitsByKey.clear();
-  }
-
-  consume(key: string): void {
-    const nowMs = this.now();
-    const cutoff = nowMs - this.windowMs;
-    const recent = (this.hitsByKey.get(key) ?? []).filter((ts) => ts >= cutoff);
-
-    if (recent.length >= this.maxRequests) {
-      this.hitsByKey.set(key, recent);
-      throw new InkadeError("RATE_LIMITED", this.message, {
-        limit: this.maxRequests,
-        windowMs: this.windowMs,
-      });
-    }
-
-    recent.push(nowMs);
-    this.hitsByKey.set(key, recent);
-
-    if (this.hitsByKey.size > 2000) {
-      for (const [k, timestamps] of this.hitsByKey) {
-        if (timestamps.every((ts) => ts < cutoff)) {
-          this.hitsByKey.delete(k);
-        }
-      }
-    }
-  }
+export function hasScopeAccess(
+  scope: TokenScope,
+  action: ScopeAction,
+  target: ScopeTarget,
+  allSpaces: readonly Pick<Space, "id" | "parentId">[],
+): boolean {
+  return evaluateScopeAccess(scope, action, target, allSpaces).allowed;
 }
 
 export async function loadAuthorizedDocument<A extends ScopeAction>(
@@ -218,28 +168,6 @@ export async function resolveOutlineNodeDocumentId(
 
 export const DEFAULT_SUMMARY_BATCH_SIZE = 200;
 export const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
-
-export function resolveTransactionRunner(
-  explicitTx: TransactionRunner | undefined,
-  ...repos: readonly unknown[]
-): TransactionRunner | undefined {
-  if (explicitTx) return explicitTx;
-  for (const repo of repos) {
-    if (!repo || typeof repo !== "object") continue;
-    const ctx = (repo as { readonly ctx?: unknown }).ctx;
-    if (!ctx || typeof ctx !== "object") continue;
-    const tx = (ctx as { readonly tx?: unknown }).tx;
-    if (
-      tx &&
-      typeof tx === "object" &&
-      typeof (tx as TransactionRunner).runInTx === "function" &&
-      typeof (tx as TransactionRunner).runAtomic === "function"
-    ) {
-      return tx as TransactionRunner;
-    }
-  }
-  return undefined;
-}
 
 export interface IterateDocumentSummaryBatchesOptions
   extends Omit<ListDocumentsOptions, "limit" | "offset"> {

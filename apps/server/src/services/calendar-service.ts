@@ -17,9 +17,12 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import {
   assertSafeExternalUrl,
-  defaultDnsResolver,
+  createSafeFetchTransport,
+  readBytesWithLimit,
+  safeFetchExternal,
   type DnsResolver,
   type FetchFn,
+  type SafeFetchTransport,
 } from "../lib/ssrf-fetch.ts";
 import { getAllWorkspaceSpaces } from "./scope-guard.ts";
 import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
@@ -313,19 +316,18 @@ export interface CalendarServiceRepos {
 export interface CalendarServiceOptions {
   readonly fetchFn?: FetchFn | undefined;
   readonly resolveDns?: DnsResolver | undefined;
+  readonly allowLocalForTest?: boolean | undefined;
 }
 
 export class CalendarService {
-  private readonly fetchFn: FetchFn;
-  private readonly resolveDns: DnsResolver;
+  private readonly transport: SafeFetchTransport;
 
   constructor(
     private readonly repos: CalendarServiceRepos,
     private readonly sseHub: SseHub,
     options?: CalendarServiceOptions,
   ) {
-    this.fetchFn = options?.fetchFn ?? ((input, init) => fetch(input, init));
-    this.resolveDns = options?.resolveDns ?? defaultDnsResolver;
+    this.transport = createSafeFetchTransport(options);
   }
 
   private async assertSubscriptionPermission(
@@ -365,7 +367,9 @@ export class CalendarService {
   ): Promise<{ readonly subscription: CalendarSubscription; readonly syncedCount: number }> {
     await this.assertSubscriptionPermission(principal, "write");
     const fetchUrl = normalizeCalendarFeedUrl(input.url);
-    await assertSafeExternalUrl(fetchUrl, this.resolveDns);
+    if (!this.transport.allowLocalForTest) {
+      await assertSafeExternalUrl(fetchUrl, this.transport.resolveDns);
+    }
 
     const created = await this.repos.calendarRepo.createCalendarSubscription(
       principal.workspaceId,
@@ -384,8 +388,8 @@ export class CalendarService {
     input: UpdateCalendarSubscriptionInput,
   ): Promise<CalendarSubscription> {
     await this.assertSubscriptionPermission(principal, "write");
-    if (input.url !== undefined) {
-      await assertSafeExternalUrl(normalizeCalendarFeedUrl(input.url), this.resolveDns);
+    if (input.url !== undefined && !this.transport.allowLocalForTest) {
+      await assertSafeExternalUrl(normalizeCalendarFeedUrl(input.url), this.transport.resolveDns);
     }
     const updated = await this.repos.calendarRepo.updateCalendarSubscription(
       principal.workspaceId,
@@ -436,7 +440,6 @@ export class CalendarService {
     const normalizedUrl = normalizeCalendarFeedUrl(sub.url);
     const ts = new Date().toISOString();
     try {
-      await assertSafeExternalUrl(normalizedUrl, this.resolveDns);
       const headers: Record<string, string> = {
         Accept: "text/calendar, text/plain;q=0.9, */*;q=0.8",
       };
@@ -447,17 +450,21 @@ export class CalendarService {
       const timeoutId = setTimeout(() => controller.abort(), ICS_FETCH_TIMEOUT_MS);
       let response: Response;
       try {
-        response = await this.fetchFn(normalizedUrl, {
-          method: "GET",
-          headers,
-          redirect: "manual",
-          signal: controller.signal,
-        });
+        ({ response } = await safeFetchExternal(normalizedUrl, {
+          transport: this.transport,
+          maxRedirects: 5,
+          init: {
+            method: "GET",
+            headers,
+            signal: controller.signal,
+          },
+        }));
       } finally {
         clearTimeout(timeoutId);
       }
 
       if (response.status === 304) {
+        await response.body?.cancel().catch(() => {});
         const updated = await this.repos.calendarRepo.updateCalendarSubscription(
           principal.workspaceId,
           sub.id,
@@ -471,13 +478,12 @@ export class CalendarService {
       }
 
       if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
         throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
       }
 
-      const rawText = await response.text();
-      if (Buffer.byteLength(rawText, "utf8") > MAX_ICS_BYTES) {
-        throw new Error("ICS feed exceeds 5 MB limit");
-      }
+      const bytes = await readBytesWithLimit(response, MAX_ICS_BYTES);
+      const rawText = new TextDecoder().decode(bytes);
 
       const parsed = convertIcsCalendar(undefined, rawText);
       const eventRecords = buildCalendarEventCacheRecords(parsed.events ?? []);

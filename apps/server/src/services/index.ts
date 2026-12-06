@@ -142,6 +142,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
 
   const wake = new WakeService(
     {
+      tx: deps.repos.tx,
       threadBindingRepo: deps.repos.threadBinding,
       wakeRepo: deps.repos.wake,
       documentRepo: deps.repos.document,
@@ -225,6 +226,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
   });
   const threadBinding = new ThreadBindingService(
     {
+      tx: deps.repos.tx,
       threadBindingRepo: deps.repos.threadBinding,
       documentRepo: deps.repos.document,
       spaceRepo: deps.repos.space,

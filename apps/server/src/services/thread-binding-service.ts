@@ -28,6 +28,7 @@ import type {
   TransactionRunner,
 } from "@inkade/db";
 import type { ExecutionContext } from "../application/execution-context.ts";
+import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
@@ -36,8 +37,6 @@ import {
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
   resolvePrincipalActorKey,
-  resolveTransactionRunner,
-  SlidingWindowRateLimiter,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
 import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
@@ -46,7 +45,7 @@ export const DEFAULT_STEER_RATE_LIMIT_MAX_PER_MIN = 20;
 export const DEFAULT_STEER_RATE_LIMIT_WINDOW_MS = 60_000;
 
 export interface ThreadBindingServiceRepos {
-  readonly tx?: TransactionRunner | undefined;
+  readonly tx: TransactionRunner;
   readonly threadBindingRepo: ThreadBindingRepo;
   readonly documentRepo: DocumentRepo;
   readonly spaceRepo: SpaceRepo;
@@ -81,17 +80,8 @@ export class ThreadBindingService {
     };
   }
 
-  private get tx(): TransactionRunner | undefined {
-    return resolveTransactionRunner(
-      this.repos.tx,
-      this.repos.threadBindingRepo,
-      this.repos.documentRepo,
-    );
-  }
-
   private runInTx<T>(fn: () => Promise<T>): Promise<T> {
-    const runner = this.tx;
-    return runner ? runner.runInTx(fn) : fn();
+    return this.repos.tx.runInTx(fn);
   }
 
   async listBindings(
