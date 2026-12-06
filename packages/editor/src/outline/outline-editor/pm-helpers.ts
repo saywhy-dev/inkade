@@ -3,6 +3,31 @@ import { EditorState, type Transaction } from "@tiptap/pm/state";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
 import type { OutlineDeferTarget } from "./types.ts";
 
+export const PM_TX_META = {
+  ADD_TO_HISTORY: "addToHistory",
+  EXTERNAL_SYNC: "inkadeExternalSync",
+  RECONCILE: "inkadeReconcile",
+  REFRESH_DECOS: "inkadeRefreshDecos",
+} as const;
+
+export function markExternalSyncTr(tr: Transaction): Transaction {
+  tr.setMeta(PM_TX_META.ADD_TO_HISTORY, false);
+  tr.setMeta(PM_TX_META.EXTERNAL_SYNC, true);
+  return tr;
+}
+
+export function markRefreshDecosTr(tr: Transaction): Transaction {
+  tr.setMeta(PM_TX_META.ADD_TO_HISTORY, false);
+  tr.setMeta(PM_TX_META.REFRESH_DECOS, true);
+  return tr;
+}
+
+export function markReconcileTr(tr: Transaction): Transaction {
+  tr.setMeta(PM_TX_META.ADD_TO_HISTORY, false);
+  tr.setMeta(PM_TX_META.RECONCILE, true);
+  return tr;
+}
+
 export interface EnclosingItemInfo {
   readonly item: PMNode;
   readonly itemPos: number;
@@ -187,9 +212,7 @@ export function applyTempIdMapToState(
   });
 
   if (!changed) return null;
-  tr.setMeta("addToHistory", false);
-  tr.setMeta("inkadeReconcile", true);
-  return tr;
+  return markReconcileTr(tr);
 }
 
 export function applyTempIdMapToDoc(

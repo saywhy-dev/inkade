@@ -14,11 +14,9 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { ProseMirrorOutlineEditor } from "../ProseMirrorOutlineEditor.tsx";
 import { outlineToProseMirrorDoc } from "../outline-diff-ops.ts";
-import {
-  buildOutlineSlashCommands,
-  createOutlineKeymapPlugin,
-  handleOutlinePaste,
-} from "./outline-commands.tsx";
+import { createOutlineKeymapPlugin } from "./outline-commands.ts";
+import { handleOutlinePaste } from "./outline-dom-events.ts";
+import { buildOutlineSlashCommands } from "./outline-slash-registry.tsx";
 import type { OutlineLatestState } from "./types.ts";
 
 function setupDomGlobals() {

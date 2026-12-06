@@ -6,7 +6,7 @@ import {
   type OutlineNodeId,
   type ThreadBindingId,
 } from "@inkade/core";
-import { Schema } from "@tiptap/pm/model";
+import { Fragment, type Node as PMNode, Schema } from "@tiptap/pm/model";
 
 export interface OutlineItemAttrs {
   readonly nodeId: string | null;
@@ -17,6 +17,16 @@ export interface OutlineItemAttrs {
   readonly mirrorOfNodeId: OutlineNodeId | null;
   readonly rolledOverToDocId: DocumentId | null;
 }
+
+export const DEFAULT_OUTLINE_ITEM_ATTRS: OutlineItemAttrs = {
+  nodeId: null,
+  checked: null,
+  collapsed: false,
+  authorType: "human",
+  sourceBindingId: null,
+  mirrorOfNodeId: null,
+  rolledOverToDocId: null,
+};
 
 /**
  * ProseMirror schema for Inkade's recursive outliner:
@@ -33,13 +43,13 @@ export const outlineSchema = new Schema({
       content: "outlineParagraph outlineNote? outlineItem*",
       defining: true,
       attrs: {
-        nodeId: { default: null },
-        checked: { default: null },
-        collapsed: { default: false },
-        authorType: { default: "human" },
-        sourceBindingId: { default: null },
-        mirrorOfNodeId: { default: null },
-        rolledOverToDocId: { default: null },
+        nodeId: { default: DEFAULT_OUTLINE_ITEM_ATTRS.nodeId },
+        checked: { default: DEFAULT_OUTLINE_ITEM_ATTRS.checked },
+        collapsed: { default: DEFAULT_OUTLINE_ITEM_ATTRS.collapsed },
+        authorType: { default: DEFAULT_OUTLINE_ITEM_ATTRS.authorType },
+        sourceBindingId: { default: DEFAULT_OUTLINE_ITEM_ATTRS.sourceBindingId },
+        mirrorOfNodeId: { default: DEFAULT_OUTLINE_ITEM_ATTRS.mirrorOfNodeId },
+        rolledOverToDocId: { default: DEFAULT_OUTLINE_ITEM_ATTRS.rolledOverToDocId },
       },
       parseDOM: [
         {
@@ -62,7 +72,7 @@ export const outlineSchema = new Schema({
         },
       ],
       toDOM(node) {
-        const attrs = node.attrs as OutlineItemAttrs;
+        const attrs = getOutlineItemAttrs(node.attrs);
         return [
           "div",
           {
@@ -104,6 +114,26 @@ export const outlineSchema = new Schema({
     },
   },
 });
+
+export function createOutlineItemNode(
+  overrides: Partial<OutlineItemAttrs> & { readonly nodeId: string },
+  children?: PMNode | readonly PMNode[] | Fragment,
+  schema: Schema = outlineSchema,
+): PMNode {
+  const itemType = schema.nodes["outlineItem"];
+  const paraType = schema.nodes["outlineParagraph"];
+  if (!itemType || !paraType) {
+    throw new Error("Invalid outline schema: missing outlineItem or outlineParagraph");
+  }
+  const resolvedChildren = children ?? [paraType.create()];
+  return itemType.create(
+    {
+      ...DEFAULT_OUTLINE_ITEM_ATTRS,
+      ...overrides,
+    },
+    resolvedChildren,
+  );
+}
 
 export function getOutlineItemAttrs(attrs: Record<string, unknown>): OutlineItemAttrs {
   const checked =

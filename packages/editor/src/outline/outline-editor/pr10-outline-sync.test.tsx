@@ -20,7 +20,11 @@ import { getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { createOutlineLivePreviewPlugin } from "./outline-live-preview.ts";
 import { findEnclosingOutlineItem, findItemPosByNodeId, findNoteInItem } from "./pm-helpers.ts";
 import type { OutlineLatestState } from "./types.ts";
-import { useOutlineSync } from "./use-outline-sync.ts";
+import {
+  IDLE_FLIGHT_SYNC_STATE,
+  type FlightSyncState,
+} from "./useOutlineFlushQueue.ts";
+import { useOutlineSyncCoordinator } from "./useOutlineSyncCoordinator.ts";
 
 class DomRectPolyfill {
   readonly x: number;
@@ -173,8 +177,7 @@ function createDeferred<T>() {
 
 interface SyncHarnessHandle {
   readonly view: EditorView;
-  readonly pendingFlushRef: React.RefObject<boolean>;
-  readonly inFlightBatchRef: React.RefObject<boolean>;
+  readonly flightSyncRef: React.RefObject<FlightSyncState>;
   readonly lastSyncedNodesRef: React.RefObject<readonly OutlineNode[]>;
   readonly requestFocusRootChange: (
     nextId: OutlineNodeId | null,
@@ -206,9 +209,7 @@ function createSyncHarness(
     const editorHostRef = useRef<HTMLDivElement | null>(mount);
     const metaSlotsMapRef = useRef<Map<string, HTMLElement>>(new Map());
     const lastSyncedNodesRef = useRef<readonly OutlineNode[]>(initialNodes);
-    const pendingFlushRef = useRef<boolean>(false);
-    const inFlightBatchRef = useRef<boolean>(false);
-    const inFlightPromiseRef = useRef<Promise<BatchOutlineNodesResult | null> | null>(null);
+    const flightSyncRef = useRef<FlightSyncState>(IDLE_FLIGHT_SYNC_STATE);
     const isApplyingExternalRef = useRef<boolean>(false);
 
     const activeNodes = props.nodes.filter((n) => n.deletedAt === null);
@@ -245,14 +246,12 @@ function createSyncHarness(
       onBatchMutate,
     };
 
-    const sync = useOutlineSync({
+    const sync = useOutlineSyncCoordinator({
       viewRef,
       editorHostRef,
       metaSlotsMapRef,
       lastSyncedNodesRef,
-      pendingFlushRef,
-      inFlightBatchRef,
-      inFlightPromiseRef,
+      flightSyncRef,
       isApplyingExternalRef,
       latestRef,
       nodes: props.nodes,
@@ -294,8 +293,7 @@ function createSyncHarness(
 
     handle = {
       view: viewInstance,
-      pendingFlushRef,
-      inFlightBatchRef,
+      flightSyncRef,
       lastSyncedNodesRef,
       requestFocusRootChange: sync.requestFocusRootChange,
     };
@@ -399,7 +397,7 @@ describe("PR-10 Outline single-writer sync fixes", () => {
           const paraSize = view.state.doc.nodeAt(childPos)!.child(0).content.size;
           view.dispatch(view.state.tr.insertText("Child edited", childPos + 2, childPos + 2 + paraSize));
         });
-        expect(harness.getHandle().pendingFlushRef.current).toBe(true);
+        expect(harness.getHandle().flightSyncRef.current).toEqual({ status: "idle", dirty: true });
 
         // Immediately zoom into root_a before debounce fires
         await act(async () => {
@@ -488,7 +486,7 @@ describe("PR-10 Outline single-writer sync fixes", () => {
           await new Promise((r) => setTimeout(r, 320));
         });
         expect(capturedBatches).toHaveLength(1);
-        expect(harness.getHandle().inFlightBatchRef.current).toBe(true);
+        expect(harness.getHandle().flightSyncRef.current.status).toBe("in_flight");
 
         // Force scope switch back to null BEFORE the old zoomed batch resolves
         harness.rerender(initialNodes, null);
@@ -650,7 +648,7 @@ describe("PR-10 Outline single-writer sync fixes", () => {
           tr = tr.setSelection(TextSelection.create(tr.doc, n1Pos + 2 + 8));
           view.dispatch(tr);
         });
-        expect(harness.getHandle().pendingFlushRef.current).toBe(true);
+        expect(harness.getHandle().flightSyncRef.current).toEqual({ status: "idle", dirty: true });
 
         // 2. BEFORE debounce fires, SSE updates N2 and inserts N3
         const n2AgentV2 = { ...n2, contentMarkdown: "Agent v2" };
@@ -699,7 +697,7 @@ describe("PR-10 Outline single-writer sync fixes", () => {
           await new Promise((r) => setTimeout(r, 320));
         });
         expect(capturedBatches).toHaveLength(2);
-        expect(harness.getHandle().inFlightBatchRef.current).toBe(true);
+        expect(harness.getHandle().flightSyncRef.current.status).toBe("in_flight");
 
         const n4Agent = makeNode({
           id: "n4",

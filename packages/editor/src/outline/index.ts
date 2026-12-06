@@ -38,19 +38,14 @@ export type {
 export {
   buildOutlineChildrenMap,
   compareOrderKeys,
-  computeDropMoveTarget,
   cycleTodoState,
   toggleTodoCheckedState,
   extractSlashTrigger,
   extractWikilinkTrigger,
-  flattenVisibleOutline,
   getOutlineBreadcrumbs,
   isImeComposing,
-  resolveOutlineKeyboardAction,
-  type FlattenedOutlineNode,
   type KeyboardEventLike,
   type OutlineBreadcrumbItem,
-  type OutlineKeyboardAction,
 } from "./outline-helpers.ts";
 export {
   getOutlineItemAttrs,

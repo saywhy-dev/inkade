@@ -20,16 +20,12 @@ import {
 } from "@inkade/ui";
 import type { ProseMirrorWorkspaceDocSummary, WorkspaceOutlineSearchMatch } from "./types.ts";
 
+export type OutlineMirrorDialogState =
+  | { readonly mode: "push"; readonly sourceNode: OutlineNode }
+  | { readonly mode: "pull"; readonly insertAfterNodeId?: OutlineNodeId | undefined };
+
 export interface OutlineMirrorDialogProps {
-  readonly state:
-    | { readonly mode: "push"; readonly sourceNode: OutlineNode }
-    | {
-        readonly mode: "pull";
-        readonly insertAfterNodeId?: OutlineNodeId | undefined;
-        readonly parentNodeId?: OutlineNodeId | null | undefined;
-        readonly pmItemPos?: number | undefined;
-      }
-    | null;
+  readonly state: OutlineMirrorDialogState | null;
   readonly currentDocumentId: DocumentId;
   readonly workspaceDocs: readonly ProseMirrorWorkspaceDocSummary[];
   readonly localNodes: readonly OutlineNode[];
@@ -44,7 +40,7 @@ export interface OutlineMirrorDialogProps {
   readonly onClose: () => void;
 }
 
-export function OutlineMirrorDialog({
+function OutlineMirrorDialogBody({
   state,
   currentDocumentId,
   workspaceDocs,
@@ -53,24 +49,23 @@ export function OutlineMirrorDialog({
   onConfirmPushMirror,
   onConfirmPullMirror,
   onClose,
-}: OutlineMirrorDialogProps): React.ReactElement | null {
+}: Omit<OutlineMirrorDialogProps, "state"> & {
+  readonly state: OutlineMirrorDialogState;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [query, setQuery] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [matches, setMatches] = useState<readonly WorkspaceOutlineSearchMatch[]>([]);
   const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
 
   useEffect(() => {
-    if (!state) {
-      setQuery("");
-      setMatches([]);
-      return;
-    }
     if (state.mode !== "pull") return;
 
     let cancelled = false;
     const trimmed = query.trim();
+    setSearchError(false);
 
     if (!onSearchWorkspaceNodes) {
       const localMatches: WorkspaceOutlineSearchMatch[] = localNodes
@@ -95,8 +90,12 @@ export function OutlineMirrorDialog({
         .then((res) => {
           if (!cancelled) setMatches(res);
         })
-        .catch(() => {
-          if (!cancelled) setMatches([]);
+        .catch((err) => {
+          console.error("[OutlineMirrorDialog] workspace node search failed:", err);
+          if (!cancelled) {
+            setMatches([]);
+            setSearchError(true);
+          }
         })
         .finally(() => {
           if (!cancelled) setSearching(false);
@@ -107,9 +106,7 @@ export function OutlineMirrorDialog({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [currentDocumentId, localNodes, onSearchWorkspaceNodes, query, state, t]);
-
-  if (!state) return null;
+  }, [currentDocumentId, localNodes, onSearchWorkspaceNodes, query, state.mode, t]);
 
   const outlineDocs = workspaceDocs.filter(
     (d) =>
@@ -228,6 +225,10 @@ export function OutlineMirrorDialog({
                 <p className="px-3 py-4 text-center text-xs text-muted-foreground">
                   {t("mirrorNode.mirrorPickerCreating")}
                 </p>
+              ) : searchError ? (
+                <p className="px-3 py-4 text-center text-xs text-destructive-text">
+                  {t("common.errorTitle")} · {t("common.pleaseRetry")}
+                </p>
               ) : matches.length === 0 ? (
                 <p className="px-3 py-4 text-center text-xs text-muted-foreground">
                   {t("mirrorNode.mirrorPickerEmpty")}
@@ -268,4 +269,13 @@ export function OutlineMirrorDialog({
       </DialogPopup>
     </Dialog>
   );
+}
+
+export function OutlineMirrorDialog(props: OutlineMirrorDialogProps): React.ReactElement | null {
+  if (!props.state) return null;
+  const resetKey =
+    props.state.mode === "push"
+      ? `push:${props.state.sourceNode.id}`
+      : `pull:${props.state.insertAfterNodeId ?? ""}`;
+  return <OutlineMirrorDialogBody key={resetKey} {...props} state={props.state} />;
 }
