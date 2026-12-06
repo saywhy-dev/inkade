@@ -82,7 +82,7 @@ export function GraphToolbar(props: GraphToolbarProps): React.ReactElement {
         <FilterSelect<SpaceId>
           allLabel={t("graph.filterSpaceAll")}
           ariaLabel={t("graph.filterSpaceAll")}
-          className="h-8 w-24 text-xs"
+          className="h-8 w-28 text-xs"
           onValueChange={onSpaceFilterChange}
           options={activeSpaceOptions}
           size="sm"
