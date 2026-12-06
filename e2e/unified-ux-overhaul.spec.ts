@@ -368,11 +368,18 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
       const triageCard = page.getByTestId("inbox-triage-note-card");
       await expect(triageCard).toBeVisible();
+      const triagePatchPromise = page.waitForResponse(
+        (res) =>
+          res.url().includes(`/api/v1/documents/${clipRes.body.document.id}`) &&
+          res.request().method() === "PATCH",
+      );
       const triageInput = triageCard.locator(".ProseMirror");
       await triageInput.click();
       await page.keyboard.insertText(`私人审阅备注-${suffix}`);
-      await triageCard.getByRole("button", { name: "保存备注" }).click();
-      await expect(page.getByText("分拣备注已保存").first()).toBeVisible();
+      await triageInput.blur();
+      const triagePatchRes = await triagePatchPromise;
+      expect(triagePatchRes.status()).toBe(200);
+      await expect(triageCard.getByText("已自动保存")).toBeVisible();
 
       const quickEditBtn = page.getByRole("button", { name: "快速编辑", exact: true });
       await expect(quickEditBtn).toBeVisible();

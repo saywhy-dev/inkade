@@ -344,16 +344,49 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
 
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
-    await drawer.getByLabel("计划安排").fill(today);
-    await drawer.getByLabel("开始时间").fill("10:00");
-    await drawer.getByRole("button", { name: "1h", exact: true }).click();
-    await drawer.getByLabel("截止日期").fill(today);
 
-    const detailSavePatch = page.waitForResponse(
-      (res) => res.url().includes("/api/v1/tasks/") && res.request().method() === "PATCH",
-    );
-    await drawer.getByRole("button", { name: "保存更改" }).click();
-    await detailSavePatch;
+    const waitTaskPatch = () =>
+      page.waitForResponse(
+        (res) => res.url().includes("/api/v1/tasks/") && res.request().method() === "PATCH",
+      );
+
+    // Open Schedule popover pill -> pick today via Control UI DatePicker, 10:00 via TimePicker, and 1h duration (instant auto-save)
+    const schedulePill = drawer
+      .getByTestId("task-detail-property-strip")
+      .getByRole("button", { name: "计划安排" });
+    await schedulePill.click();
+
+    const scheduleDatePatch = waitTaskPatch();
+    await page.locator('[data-slot="inkade-date-picker-trigger"][aria-label="计划安排"]').click();
+    await page.locator('[data-slot="inkade-date-picker-popup"]').getByRole("button", { name: "今天", exact: true }).click();
+    expect((await scheduleDatePatch).status()).toBe(200);
+
+    const scheduleTimePatch = waitTaskPatch();
+    await page.locator('[data-slot="inkade-time-picker-trigger"][aria-label="开始时间"]').click();
+    const timeInput = page.locator('[data-slot="inkade-time-picker-popup"] input');
+    await timeInput.fill("10:00");
+    await timeInput.press("Enter");
+    expect((await scheduleTimePatch).status()).toBe(200);
+
+    const scheduleDurationPatch = waitTaskPatch();
+    await page.getByRole("button", { name: "1h", exact: true }).click();
+    expect((await scheduleDurationPatch).status()).toBe(200);
+
+    await page.keyboard.press("Escape");
+    await expect(schedulePill).toContainText(today);
+    await expect(schedulePill).toContainText("10:00");
+
+    // Pick today's deadline via Control UI DatePicker pill (instant auto-save)
+    const deadlineTrigger = drawer.locator('[data-slot="inkade-date-picker-trigger"][aria-label="截止日期"]');
+    const deadlinePatch = waitTaskPatch();
+    await deadlineTrigger.click();
+    await page.locator('[data-slot="inkade-date-picker-popup"]').getByRole("button", { name: "今天", exact: true }).click();
+    expect((await deadlinePatch).status()).toBe(200);
+    await expect(deadlineTrigger).toContainText(today);
+
+    // Close drawer before switching to FullCalendar Agenda view
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
 
     // Switch to FullCalendar Agenda view, test Week toggle & reload persistence
     await page.getByRole("button", { name: "日程", exact: true }).click();
