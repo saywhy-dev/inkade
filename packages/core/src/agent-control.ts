@@ -20,14 +20,11 @@ import {
   type OutlineNode,
   type SelectionAnchor,
 } from "./types/index.ts";
-import { INKADE_TOOL_DEFINITIONS } from "./mcp/tools.ts";
+import { INKADE_TOOL_DEFINITIONS } from "./mcp/tools/index.ts";
 
 export {
-  QUIET_AUTONOMY_MODES,
   deriveQuietGovernanceSummary,
-  quietAutonomyModeSchema,
   quietModeToScopePatch,
-  type QuietAutonomyMode,
   type QuietGovernanceSummary,
 } from "./scope.ts";
 

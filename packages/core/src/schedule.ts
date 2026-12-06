@@ -1,3 +1,5 @@
+import { formatMinutesAsHm, parseClockTimeHm } from "./dates.ts";
+
 export const TASK_SCHEDULE_SLOTS = [
   "today",
   "morning",
@@ -9,7 +11,7 @@ export type TaskScheduleSlot = (typeof TASK_SCHEDULE_SLOTS)[number];
 
 export const TASK_DURATION_MINUTES = [15, 30, 45, 60, 90, 120] as const;
 
-export type TaskDurationMinutes = number;
+export type TaskDurationMinutes = (typeof TASK_DURATION_MINUTES)[number];
 
 export function slotForScheduledStartMin(startMin: number): TaskScheduleSlot {
   if (startMin < 720) return "morning";
@@ -32,18 +34,9 @@ export function defaultStartMinForSlot(slot: TaskScheduleSlot): number {
 }
 
 export function formatScheduledStartMin(startMin: number): string {
-  const clamped = Math.max(0, Math.min(1440, Math.round(startMin)));
-  const hh = Math.floor(clamped / 60)
-    .toString()
-    .padStart(2, "0");
-  const mm = (clamped % 60).toString().padStart(2, "0");
-  return `${hh}:${mm}`;
+  return formatMinutesAsHm(startMin);
 }
 
 export function parseScheduledTimeHm(hm: string): number | null {
-  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(hm.trim());
-  if (!match) return null;
-  const hh = Number(match[1]);
-  const mm = Number(match[2]);
-  return hh * 60 + mm;
+  return parseClockTimeHm(hm, { allowSingleDigitHour: false, allow2400: false });
 }

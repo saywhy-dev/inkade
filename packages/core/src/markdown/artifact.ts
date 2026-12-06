@@ -1,14 +1,18 @@
-import type { Nodes } from "mdast";
-import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { stringify as stringifyYaml } from "yaml";
 import {
   ARTIFACT_DEFAULT_HEIGHT_PX,
   ARTIFACT_MAX_HEIGHT_PX,
   ARTIFACT_MIN_HEIGHT_PX,
 } from "../types/artifact.ts";
 import { clamp } from "../utils/index.ts";
-import { chooseFenceMarker, parseAst, parseKeyValueLinesFallback, readFenceField } from "./ast.ts";
+import { chooseFenceMarker, readFenceField } from "./ast.ts";
+import {
+  extractTypedFenceBlocks,
+  INKADE_ARTIFACT_FENCE_LANG,
+  parseFenceYamlOrKv,
+} from "./fence.ts";
 
-export const INKADE_ARTIFACT_FENCE_LANG = "inkade-artifact";
+export { INKADE_ARTIFACT_FENCE_LANG };
 
 export interface InkadeArtifactFencePayload {
   readonly id: string;
@@ -35,22 +39,7 @@ function parseArtifactHeightPx(raw: unknown): number | undefined {
  * Parses the YAML/key-value body inside an ```inkade-artifact fenced block.
  */
 export function parseInkadeArtifactPayload(rawBody: string): InkadeArtifactFencePayload {
-  const safeBody = typeof rawBody === "string" ? rawBody : "";
-  let parsedRecord: Record<string, unknown> | null = null;
-  if (safeBody.trim()) {
-    try {
-      const yamlValue: unknown = parseYaml(safeBody);
-      if (yamlValue && typeof yamlValue === "object" && !Array.isArray(yamlValue)) {
-        parsedRecord = yamlValue as Record<string, unknown>;
-      }
-    } catch {
-      parsedRecord = null;
-    }
-    if (!parsedRecord) {
-      parsedRecord = parseKeyValueLinesFallback(safeBody);
-    }
-  }
-  const record = parsedRecord ?? {};
+  const record = parseFenceYamlOrKv(rawBody);
   const id = readFenceField(record, "id");
   const title = readFenceField(record, "title") || undefined;
   const height = parseArtifactHeightPx(record.height ?? record.heightPx);
@@ -105,43 +94,17 @@ export function formatInkadeArtifactFence(payload: {
  * ignoring fake fences nested inside outer code blocks.
  */
 export function extractArtifactBlocks(markdown: string): readonly InkadeArtifactBlock[] {
-  if (typeof markdown !== "string" || !markdown.includes(INKADE_ARTIFACT_FENCE_LANG)) {
-    return [];
-  }
-  const tree = parseAst(markdown);
-  const blocks: InkadeArtifactBlock[] = [];
-
-  function walk(node: Nodes): void {
-    if (node.type === "code") {
-      if ((node.lang ?? "").trim().toLowerCase() === INKADE_ARTIFACT_FENCE_LANG) {
-        const startOffset = node.position?.start.offset;
-        const endOffset = node.position?.end.offset;
-        if (startOffset !== undefined && endOffset !== undefined) {
-          const rawBody = node.value ?? "";
-          const payload = parseInkadeArtifactPayload(rawBody);
-          if (payload.id) {
-            blocks.push({
-              ...payload,
-              startOffset,
-              endOffset,
-              rawFence: markdown.slice(startOffset, endOffset),
-              rawBody,
-            });
-          }
-        }
-      }
-      return;
-    }
-
-    if ("children" in node && Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walk(child);
-      }
-    }
-  }
-
-  walk(tree);
-  return blocks;
+  return extractTypedFenceBlocks(markdown, "artifact", ({ rawBody, startOffset, endOffset, rawFence }) => {
+    const payload = parseInkadeArtifactPayload(rawBody);
+    if (!payload.id) return null;
+    return {
+      ...payload,
+      startOffset,
+      endOffset,
+      rawFence,
+      rawBody,
+    };
+  });
 }
 
 /**

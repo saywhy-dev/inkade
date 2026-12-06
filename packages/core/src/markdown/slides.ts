@@ -1,6 +1,7 @@
 import type { Nodes, RootContent } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
-import { parse as parseYaml } from "yaml";
+import { parseMarkdownWithFrontmatter } from "../frontmatter.ts";
+import { normalizeLineEndings, truncateText } from "../text.ts";
 import { parseAst } from "./ast.ts";
 import { markdownToPlainText } from "./parse-once.ts";
 
@@ -18,7 +19,7 @@ export interface SplitMarkdownSlidesResult {
 const SPEAKER_NOTES_COMMENT_REGEX = /<!--\s*notes\s*:([\s\S]*?)-->/gi;
 
 function normalizeSpeakerNoteBody(rawBody: string): string {
-  const normalized = rawBody.replace(/\r\n?/g, "\n");
+  const normalized = normalizeLineEndings(rawBody);
   const lines = normalized.split("\n");
   while (lines.length > 0 && lines[0]?.trim() === "") lines.shift();
   while (lines.length > 0 && lines[lines.length - 1]?.trim() === "") lines.pop();
@@ -175,33 +176,19 @@ function startsWithH1(markdown: string): boolean {
 function extractFirstPlainLine(markdown: string): string {
   const plain = markdownToPlainText(markdown);
   const firstLine = plain.split(/\r?\n/).find((l) => l.trim().length > 0)?.trim() ?? "";
-  return firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine;
+  return truncateText(firstLine, 72);
 }
 
 function extractBodyAndFrontmatterTitle(
   markdown: string,
   documentTitle?: string,
 ): { readonly body: string; readonly effectiveTitle: string } {
-  const rawTree = parseAst(markdown);
-  const firstNode = rawTree.children[0];
-  let body = markdown;
-  let fmTitle = "";
-
-  if (firstNode && firstNode.type === "yaml" && firstNode.position?.end.offset !== undefined) {
-    body = markdown.slice(firstNode.position.end.offset).replace(/^(?:\r?\n){1,2}/, "");
-    try {
-      const parsedFm: unknown = parseYaml(firstNode.value ?? "");
-      if (parsedFm && typeof parsedFm === "object" && !Array.isArray(parsedFm)) {
-        const rawTitle = (parsedFm as Record<string, unknown>).title;
-        if (typeof rawTitle === "string") fmTitle = rawTitle.trim();
-      }
-    } catch {
-      fmTitle = "";
-    }
-  }
+  const parsed = parseMarkdownWithFrontmatter(markdown);
+  const rawTitle = parsed.frontmatter.title;
+  const fmTitle = typeof rawTitle === "string" ? rawTitle.trim() : "";
 
   return {
-    body,
+    body: parsed.bodyMarkdown,
     effectiveTitle: (documentTitle ?? "").trim() || fmTitle,
   };
 }

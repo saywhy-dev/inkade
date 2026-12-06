@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPlainRecord } from "./utils/index.ts";
 import { selectionAnchorSchema } from "./types/index.ts";
 import { safeExternalUrlSchema } from "./url.ts";
 
@@ -282,15 +283,13 @@ export const embedShellEventInputSchema = z.object({
 export type EmbedShellEventInput = z.infer<typeof embedShellEventInputSchema>;
 
 export function parseHostToInkadeMessage(raw: unknown): HostToInkadeMessage | null {
-  if (!raw || typeof raw !== "object") return null;
-  if ((raw as Record<string, unknown>)["protocol"] !== INKADE_EMBED_PROTOCOL) return null;
+  if (!isPlainRecord(raw) || raw.protocol !== INKADE_EMBED_PROTOCOL) return null;
   const parsed = hostToInkadeMessageSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
 
 export function parseInkadeToHostMessage(raw: unknown): InkadeToHostMessage | null {
-  if (!raw || typeof raw !== "object") return null;
-  if ((raw as Record<string, unknown>)["protocol"] !== INKADE_EMBED_PROTOCOL) return null;
+  if (!isPlainRecord(raw) || raw.protocol !== INKADE_EMBED_PROTOCOL) return null;
   const parsed = inkadeToHostMessageSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }

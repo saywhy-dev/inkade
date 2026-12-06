@@ -8,7 +8,7 @@ import {
   normalizeClipUrl,
   parseClipperTemplateFromDocumentTemplate,
   serializeClipperTemplateToDocumentTemplate,
-} from "./clipper.ts";
+} from "./clipper/index.ts";
 
 describe("@inkade/core clipper contracts", () => {
   test("normalizeClipUrl removes hash, trailing slash, tracking params, and sorts remaining query", () => {

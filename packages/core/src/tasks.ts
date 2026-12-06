@@ -11,11 +11,13 @@ import {
 } from "./task-schemas.ts";
 import {
   formatLocalIsoDate,
+  MINUTES_PER_DAY,
+  parseClockTimeHm,
   parseIsoCalendarDate,
+  parseTimeRangeHm,
   shiftLocalCalendarDate,
 } from "./dates.ts";
 import {
-  parseScheduledTimeHm,
   slotForScheduledStartMin,
   TASK_SCHEDULE_SLOTS,
   type TaskScheduleSlot,
@@ -92,11 +94,6 @@ function resolveRelativeDatePhrase(phrase: string, ref: Date): string | null {
     return formatLocalIsoDate(enMatch.start.date());
   }
   return null;
-}
-
-function parseExplicitClockTime(text: string): number | null {
-  const normalized = text.trim().replace(/^(\d):/, "0$1:");
-  return parseScheduledTimeHm(normalized);
 }
 
 /**
@@ -194,27 +191,24 @@ export function parseQuickTaskSyntax(
   }
 
   // Explicit time range: 14:30-16:00 or 9:00~10:30
-  stripMatch(/(?:^|\s)⏰?(\d{1,2}:[0-5]\d)\s*[-~–]\s*(\d{1,2}:[0-5]\d)(?=\s|$)/u, (m) => {
-    const startMin = m[1] ? parseExplicitClockTime(m[1]) : null;
-    if (startMin === null) return false;
-    const endRaw = m[2]?.trim().replace(/^(\d):/, "0$1:");
-    const endMin =
-      endRaw === "24:00"
-        ? 1440
-        : endRaw
-          ? parseScheduledTimeHm(endRaw)
-          : null;
-    scheduledStartMin = startMin;
-    if (endMin !== null && endMin > startMin) {
-      durationMin = Math.min(1440, endMin - startMin);
+  stripMatch(/(?:^|\s)⏰?(\d{1,2}:[0-5]\d\s*[-~–]\s*\d{1,2}:[0-5]\d)(?=\s|$)/u, (m) => {
+    const range = m[1] ? parseTimeRangeHm(m[1]) : null;
+    if (!range) {
+      const startPart = m[1]?.split(/[-~–]/)[0];
+      const fallbackStart = startPart ? parseClockTimeHm(startPart) : null;
+      if (fallbackStart === null) return false;
+      scheduledStartMin = fallbackStart;
+      return true;
     }
+    scheduledStartMin = range.startMin;
+    durationMin = range.durationMin;
     return true;
   });
 
   // Explicit single clock time: 14:30 or ⏰09:00
   if (scheduledStartMin === undefined) {
-    stripMatch(/(?:^|\s)⏰?([01]?\d|2[0-3]):([0-5]\d)(?=\s|$)/u, (m) => {
-      const parsed = parseExplicitClockTime(`${m[1]}:${m[2]}`);
+    stripMatch(/(?:^|\s)⏰?([01]?\d:[0-5]\d|2[0-3]:[0-5]\d)(?=\s|$)/u, (m) => {
+      const parsed = m[1] ? parseClockTimeHm(m[1]) : null;
       if (parsed === null) return false;
       scheduledStartMin = parsed;
       return true;
@@ -233,7 +227,7 @@ export function parseQuickTaskSyntax(
   if (durationMin === undefined) {
     stripMatch(/(?:^|\s)~?(\d+)\s*(minutes?|mins?|m|分钟|分)(?=\s|$)/i, (m) => {
       const num = Number(m[1]);
-      if (!Number.isFinite(num) || num <= 0 || num > 1440) return false;
+      if (!Number.isFinite(num) || num <= 0 || num > MINUTES_PER_DAY) return false;
       durationMin = Math.round(num);
       return true;
     });
@@ -329,7 +323,7 @@ export function parseQuickTaskSyntax(
         if (match.end && match.end.isCertain("hour") && durationMin === undefined) {
           const endDate = match.end.date();
           const diffMin = Math.round((endDate.getTime() - startDate.getTime()) / 60000);
-          if (diffMin > 0 && diffMin <= 1440) {
+          if (diffMin > 0 && diffMin <= MINUTES_PER_DAY) {
             durationMin = diffMin;
           }
         }

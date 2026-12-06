@@ -6,8 +6,8 @@ import {
   buildPdfCitationUri,
   parseOutlineBlockDeepLink,
   parsePdfCitationUri,
-  stripNotionUuidSuffix,
-} from "./types/ingest-pdf.ts";
+} from "./deep-link-citations.ts";
+import { stripNotionUuidSuffix } from "./text.ts";
 
 describe("Phase 44 Core Ingest & Chunking Utilities", () => {
   test("stripNotionUuidSuffix strips 32-hex trailing IDs while preserving normal names", () => {

@@ -1,5 +1,5 @@
 import type { Nodes } from "mdast";
-import { resolveDocumentDisplayTitle } from "../types/document.ts";
+import { resolveDocumentDisplayTitle } from "../document-text.ts";
 import type { ExtractedWikilink } from "../types/index.ts";
 import { parseAst, walkNonCodeTextNodes } from "./ast.ts";
 

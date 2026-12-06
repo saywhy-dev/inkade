@@ -1,4 +1,6 @@
-import type { DocumentHighlight, HighlightComment } from "./types/document.ts";
+import { buildSectionIndex, type InternalSectionEntry } from "./markdown/sections.ts";
+import type { SupportedLocale } from "./types/common.ts";
+import type { DocumentHighlight, HighlightComment } from "./types/index.ts";
 
 export interface HighlightReviewItem {
   readonly highlight: DocumentHighlight;
@@ -10,7 +12,7 @@ export interface FormatHighlightsReviewOptions {
   readonly contentMarkdown?: string | undefined;
   readonly items: readonly HighlightReviewItem[];
   readonly instruction?: string | undefined;
-  readonly locale?: "zh-CN" | "en-US" | undefined;
+  readonly locale?: SupportedLocale | undefined;
 }
 
 interface PositionedReviewItem {
@@ -38,30 +40,20 @@ function findHighlightOffset(content: string, hl: DocumentHighlight): number {
   return Number.MAX_SAFE_INTEGER;
 }
 
-function resolveNearestHeading(content: string, offset: number): string | null {
-  if (!content || offset < 0 || offset === Number.MAX_SAFE_INTEGER) return null;
-  const prefix = content.slice(0, offset);
-  const lines = prefix.split("\n");
-  const stack: Array<{ readonly level: number; readonly text: string }> = [];
-  let inFence = false;
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (/^(`{3,}|~{3,})/.test(trimmed)) {
-      inFence = !inFence;
-      continue;
+function resolveNearestHeading(
+  sections: readonly InternalSectionEntry[],
+  offset: number,
+): string | null {
+  if (sections.length === 0 || offset < 0 || offset === Number.MAX_SAFE_INTEGER) return null;
+  let nearest: InternalSectionEntry | null = null;
+  for (const section of sections) {
+    if (section.startOffset <= offset) {
+      nearest = section;
+    } else {
+      break;
     }
-    if (inFence) continue;
-    const match = /^(#{1,6})\s+(.+?)\s*#*$/.exec(trimmed);
-    if (!match) continue;
-    const level = match[1]?.length ?? 1;
-    const text = (match[2] ?? "").trim();
-    if (!text) continue;
-    while (stack.length > 0 && (stack.at(-1)?.level ?? 0) >= level) {
-      stack.pop();
-    }
-    stack.push({ level, text });
   }
-  return stack.length > 0 ? stack.map((entry) => entry.text).join(" › ") : null;
+  return nearest && nearest.path.length > 0 ? nearest.path.join(" › ") : null;
 }
 
 /**
@@ -71,9 +63,10 @@ function resolveNearestHeading(content: string, offset: number): string | null {
 export function formatHighlightsReviewMarkdown(options: FormatHighlightsReviewOptions): string {
   const isZh = options.locale !== "en-US";
   const content = options.contentMarkdown ?? "";
+  const sections = content ? buildSectionIndex(content) : [];
   const positioned: PositionedReviewItem[] = options.items.map((item) => {
     const offset = findHighlightOffset(content, item.highlight);
-    const headingPath = resolveNearestHeading(content, offset);
+    const headingPath = resolveNearestHeading(sections, offset);
     return { item, offset, headingPath };
   });
 

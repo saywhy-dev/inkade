@@ -1,15 +1,10 @@
 import type { Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
 import { countTokens, decode, encode } from "gpt-tokenizer/encoding/cl100k_base";
-import remarkFrontmatter from "remark-frontmatter";
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
 import { hashTextForEmbedding } from "./utils/index.ts";
-import {
-  INKADE_ARTIFACT_FENCE_LANG,
-  parseInkadeArtifactPayload,
-} from "./markdown/artifact.ts";
+import { parseInkadeArtifactPayload } from "./markdown/artifact.ts";
+import { parseAst } from "./markdown/ast.ts";
+import { classifyInkadeFenceLang } from "./markdown/fence.ts";
 import { trimReadableExcerpt } from "./markdown/parse-once.ts";
 import type { DocumentKind, OutlineNode } from "./types/index.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
@@ -34,11 +29,6 @@ export interface DocumentChunkDraft {
   readonly contentText: string;
   readonly contentHash: string;
 }
-
-const markdownChunkParser = unified()
-  .use(remarkParse)
-  .use(remarkFrontmatter, ["yaml"])
-  .use(remarkGfm);
 
 /**
  * Counts exact BPE tokens using `cl100k_base` (via `gpt-tokenizer`).
@@ -151,9 +141,9 @@ interface RawSemanticSection {
 function extractNodePlainText(node: Nodes): string {
   if (node.type === "yaml") return "";
   if (node.type === "code") {
-    const lang = (node.lang ?? "").trim().toLowerCase();
-    if (lang === "inkade-view" || lang === "inkade_view" || lang === "inkade-pending") return "";
-    if (lang === INKADE_ARTIFACT_FENCE_LANG || lang === "inkade_artifact") {
+    const fenceKind = classifyInkadeFenceLang(node.lang);
+    if (fenceKind === "view" || fenceKind === "pending") return "";
+    if (fenceKind === "artifact") {
       const payload = parseInkadeArtifactPayload(node.value ?? "");
       return payload.title ? `[Artifact] ${payload.title}` : "";
     }
@@ -190,7 +180,7 @@ function extractMarkdownSections(markdown: string, docTitle: string): RawSemanti
       : [];
   }
 
-  const tree: Root = markdownChunkParser.parse(trimmed);
+  const tree: Root = parseAst(trimmed);
   const sections: Array<{
     headingPath: string | null;
     blocks: string[];

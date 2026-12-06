@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { ID_PREFIXES } from "../ids.ts";
+import { documentKindSchema } from "../types/common.ts";
 
 /**
  * Semantic Space reference: accepts an opaque Space ID (`spc_*`), a Space slug
@@ -9,7 +11,7 @@ export const mcpSpaceRefSchema = z
   .trim()
   .min(1)
   .max(500)
-  .describe("Space ID (spc_*), slug, or slash path (e.g. 'research/01-board').");
+  .describe(`Space ID (${ID_PREFIXES.space}_*), slug, or slash path (e.g. 'research/01-board').`);
 
 /**
  * Semantic Document reference: accepts an opaque Document ID (`doc_*`) or
@@ -20,7 +22,7 @@ export const mcpDocumentRefSchema = z
   .trim()
   .min(1)
   .max(500)
-  .describe("Document ID (doc_*) or 'spaceSlug/docSlug'.");
+  .describe(`Document ID (${ID_PREFIXES.document}_*) or 'spaceSlug/docSlug'.`);
 
 export const mcpGenericRecordSchema = z.record(z.string(), z.unknown());
 
@@ -41,7 +43,7 @@ export const mcpSpaceOutputSchema = z.object({
   name: z.string(),
   sortOrder: z.number(),
   archivedAt: z.string().nullable(),
-  defaultKind: z.enum(["outline", "article", "clip"]).optional(),
+  defaultKind: documentKindSchema.optional(),
   icon: z.string().optional(),
   color: z.string().optional(),
   createdAt: z.string().optional(),
@@ -51,7 +53,7 @@ export const mcpSpaceOutputSchema = z.object({
 export const mcpDocumentReceiptOutputSchema = z.object({
   id: z.string(),
   spaceId: z.string(),
-  kind: z.enum(["outline", "article", "clip"]),
+  kind: documentKindSchema,
   title: z.string(),
   slug: z.string(),
   version: z.number(),
@@ -69,7 +71,7 @@ export const mcpDocumentReceiptOutputSchema = z.object({
 export const mcpDocumentSummaryOutputSchema = z.object({
   id: z.string(),
   spaceId: z.string(),
-  kind: z.enum(["outline", "article", "clip"]),
+  kind: documentKindSchema,
   title: z.string(),
   slug: z.string(),
   version: z.number(),
@@ -91,7 +93,7 @@ export const mcpDocumentSummaryOutputSchema = z.object({
 export const mcpDocumentReadOutputSchema = z.object({
   id: z.string(),
   spaceId: z.string(),
-  kind: z.enum(["outline", "article", "clip"]),
+  kind: documentKindSchema,
   title: z.string(),
   slug: z.string(),
   version: z.number(),

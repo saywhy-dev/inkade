@@ -8,6 +8,11 @@ export const DOCUMENT_KINDS = ["outline", "article", "clip"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 export const documentKindSchema = z.enum(DOCUMENT_KINDS);
 
+export const SUPPORTED_LOCALES = ["zh-CN", "en-US"] as const;
+export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number];
+export const supportedLocaleSchema = z.enum(SUPPORTED_LOCALES);
+export const localeSchema = supportedLocaleSchema;
+
 export const ACTOR_TYPES = ["human", "agent", "system"] as const;
 export type ActorType = (typeof ACTOR_TYPES)[number];
 export const actorTypeSchema = z.enum(ACTOR_TYPES);

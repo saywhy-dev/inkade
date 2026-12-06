@@ -1,7 +1,6 @@
 import { z } from "zod";
 import {
   attachmentIdSchema,
-  documentArtifactIdSchema,
   documentIdSchema,
   type AttachmentId,
   type DocumentArtifactId,
@@ -236,5 +235,3 @@ export interface SandboxRuntimeConfigStatus {
 }
 
 export const INKADE_ARTIFACT_CHANNEL = "inkade.artifact.v1" as const;
-
-export const artifactIdParamSchema = documentArtifactIdSchema;

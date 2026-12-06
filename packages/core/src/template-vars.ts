@@ -1,25 +1,10 @@
 import type { ApiTokenId, DocumentId, UserId } from "./ids.ts";
+import { buildOutlineBatchOpsFromMarkdown } from "./markdown/outline-parse.ts";
 import type { OutlineBatchOperation } from "./types/outline.ts";
 
-const WEEKDAY_NAMES = [
-  "Sunday",
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-] as const;
-
 /**
- * Formats the English UTC weekday name for a Date.
- */
-export function formatUtcWeekdayName(date: Date): string {
-  return WEEKDAY_NAMES[date.getUTCDay()] ?? "Monday";
-}
-
-/**
- * Parses an indented Markdown bullet/checklist into hierarchical `OutlineBatchOperation[]` items.
+ * Parses an indented Markdown bullet/checklist into hierarchical `OutlineBatchOperation[]` items
+ * by delegating to the canonical `buildOutlineBatchOpsFromMarkdown` parser.
  */
 export function parseMarkdownListToOutlineOps(
   documentId: DocumentId,
@@ -27,45 +12,17 @@ export function parseMarkdownListToOutlineOps(
   actorType: "human" | "agent",
   actorId: UserId | ApiTokenId,
 ): OutlineBatchOperation[] {
-  const lines = markdown.split(/\r?\n/);
-  const ops: OutlineBatchOperation[] = [];
-  const stack: Array<{ indent: number; tempId: string }> = [];
-  let seq = 0;
-
-  for (const rawLine of lines) {
-    if (!rawLine.trim()) continue;
-    const match = /^(\s*)(?:[-*+]|\d+\.)\s+(.*)$/.exec(rawLine);
-    const indent = match ? (match[1]?.length ?? 0) : 0;
-    let body = (match ? match[2] : rawLine.trim()) ?? "";
-    let checked: boolean | null = null;
-
-    const todoMatch = /^\[([ xX])\]\s+(.*)$/.exec(body);
-    if (todoMatch) {
-      checked = todoMatch[1]?.toLowerCase() === "x";
-      body = todoMatch[2] ?? "";
-    }
-
-    while (stack.length > 0 && (stack[stack.length - 1]?.indent ?? 0) >= indent) {
-      stack.pop();
-    }
-
-    const tempId = `tpl_nod_${++seq}`;
-    const parentNodeId = stack.length > 0 ? (stack[stack.length - 1]?.tempId ?? null) : null;
-    ops.push({
-      op: "create",
-      tempId,
+  return buildOutlineBatchOpsFromMarkdown(markdown, { tempIdPrefix: "tpl_nod_" }).map((op) => {
+    if (op.op !== "create") return op;
+    return {
+      ...op,
       documentId,
-      parentNodeId,
-      contentMarkdown: body,
-      checked,
+      checked: op.checked ?? null,
       collapsed: false,
       authorType: actorType,
       authorId: actorId,
-    });
-    stack.push({ indent, tempId });
-  }
-
-  return ops;
+    };
+  });
 }
 
 function lookupVariablePath(
