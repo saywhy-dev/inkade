@@ -34,7 +34,6 @@ function resolveLintConcurrency(): number {
   }
   const memGb = totalmem() / (1024 ** 3);
   const cpus = availableParallelism();
-  if (memGb >= 24 && cpus >= 8) return 4;
   if (memGb >= 12 && cpus >= 4) return 2;
   return 1;
 }
@@ -84,7 +83,7 @@ if (changedOnly && targets.length < 8) {
 
 const cmd: string[] = [
   "node",
-  `--max-old-space-size=${concurrency > 1 ? 4096 : 8192}`,
+  "--max-old-space-size=8192",
   ESLINT_BIN,
 ];
 if (concurrency > 1) {

@@ -438,14 +438,6 @@ export function OfflineSyncSettings({
                     })}
                   </span>
                 </span>
-                <CopyButton
-                  copiedLabel={t("settings.diagnosticsCopied")}
-                  label={t("settings.syncCopyDiagnostics")}
-                  showLabel
-                  size="xs"
-                  value={syncDiagnosticsJson}
-                  variant="outline"
-                />
               </div>
               <BucketMeter
                 ariaLabel={t("settings.bucketMeterAria")}

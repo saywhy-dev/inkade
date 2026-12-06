@@ -1386,7 +1386,10 @@ test.describe("Wave 5C · Offline Sync Chaos & Protocol Verification", () => {
 
       // Browser check 2: real server 401 TOKEN_REVOKED (forwarded revoked Bearer header) wipes inkade_replica_*
       // Use a fresh browser context so this tab holds Web Locks Leader independently of Tab 1.
-      const revokedContext = await browser.newContext({ baseURL, locale: "zh-CN" });
+      const revokedContext = await browser.newContext({
+        ...(baseURL ? { baseURL } : {}),
+        locale: "zh-CN",
+      });
       try {
         const revokedPage = await revokedContext.newPage();
         await resetClientAppearanceAndLocale(revokedPage);

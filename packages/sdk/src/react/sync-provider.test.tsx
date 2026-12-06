@@ -1588,9 +1588,13 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     await mountDirect.unmount();
 
     // Offline hydration preserves existing cached query views without calling invalidateQueries
+    // and never clobbers 4-segment useInfiniteQuery keys or regresses newer cached document versions
     let invalidateCalls = 0;
     const spyQc = createTrackedQueryClient();
     spyQc.setQueryData(inkadeQueryKeys.documents({}), []);
+    const infiniteKey = [...inkadeQueryKeys.documents({}), "infinite"] as const;
+    const infiniteSentinel = { pages: [{ documents: [], total: 0, hasMore: false }], pageParams: [0] };
+    spyQc.setQueryData(infiniteKey, infiniteSentinel);
     const origInvalidate = spyQc.invalidateQueries.bind(spyQc);
     spyQc.invalidateQueries = (...args: Parameters<QueryClient["invalidateQueries"]>) => {
       invalidateCalls += 1;
@@ -1606,6 +1610,22 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       "Replica Fallback Doc",
     );
     expect(spyQc.getQueryData<readonly unknown[]>(inkadeQueryKeys.documents({}))).toHaveLength(1);
+    expect(spyQc.getQueryData(infiniteKey)).toEqual(infiniteSentinel);
+
+    // Newer live server version in QueryClient must never be regressed by an older replica entry
+    const cachedDoc = spyQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))!;
+    spyQc.setQueryData(inkadeQueryKeys.document(docId), {
+      ...cachedDoc,
+      title: "Newer Server Title v99",
+      version: 99,
+    });
+    await hydrateQueryClientFromReplica(spyQc, replicaStore, {
+      online: false,
+      changedDocumentIds: [docId],
+    });
+    expect(spyQc.getQueryData<DocumentRecord>(inkadeQueryKeys.document(docId))?.title).toBe(
+      "Newer Server Title v99",
+    );
   });
 
   test("realtime.ts sync.poke triggers SyncEngine.triggerPoke() in startInkadeRealtimeSyncSubscription & SyncEngineProvider", async () => {

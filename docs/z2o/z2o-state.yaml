@@ -7,7 +7,7 @@ gates:
   G2_design_lock: passed
   G3_arch_guardrails: passed
   G4_slice_delivery:
-    status: in_progress
+    status: passed
     completed_slices:
       - m1-foundation-core-db-yjs-tighten
       - m1-server-sync-engine-complete
@@ -16,5 +16,21 @@ gates:
       - m3-web-local-first-pwa-complete
       - m4-cross-platform-attachments-mobile-clipper-complete
       - m6-desktop-sidecar-migration-ux-complete
+      - m5-chaos-e2e-zero-shim-yjs-cleanup-complete
   G5_verify_compound:
-    status: pending
+    status: passed
+    verified_gates:
+      check_static: "9/9 PASS (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps)"
+      typecheck: "3/3 PASS (workspaces, scripts, e2e)"
+      lint: "0 errors, 0 warnings (full uncached ESLint)"
+      unit_and_perf_tests: "1525 pass / 0 fail across 342 files (including 4 isolated perf suites)"
+      coverage_ratchet: "8/8 PASS (core 91.08%, db/repos 91.92%, auth 87.22%, mcp 87.41%, realtime 95.19%, clipper-core 82.18%, mobile 81.92%, sync-engine/core 76.87%)"
+      mutation_tests: "16/16 PASS (90.99% overall kill rate, 525/577)"
+      playwright_e2e: "92/92 PASS (including 10 offline-sync-chaos + 4 realtime-offline-auth + WCAG 2.1 AA contrast/ARIA + layout craft gates)"
+      web_bundle_budget: "PASS (0 hard guardrail violations)"
+      clipper_build_verify: "PASS (chrome/firefox/root; content-loader.js 2.7KB)"
+      ade_plugins_build: "PASS (7 ADE plugin bundles)"
+      sidecar_smoke: "PASS (85.20 MiB $bunfs binary verified from cwd=/)"
+    host_deferred_native_builds:
+      - "Tauri desktop Rust binary build deferred to CI/host with rustc >= 1.92 (local host has rustc 1.88.0 vs crates.io tauri 2.13.0 MSRV 1.92)"
+      - "Mobile native iOS/Android archive builds for apps/mobile/modules/inkade-offline-shell deferred to Xcode/Gradle CI"

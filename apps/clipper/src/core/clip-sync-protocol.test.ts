@@ -6,12 +6,16 @@ import {
   isClientDeterministicId,
   sha256Hex,
   SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_MAX_PUSH_BATCH_SIZE,
   SYNC_OVERSIZE_ENTITY_BYTES,
   type SyncPushMutationResult,
   type SyncPushRequest,
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
-import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import {
+  loadOfflineQueueItems,
+  saveOfflineQueueItems,
+} from "../shared/storage/offline-queue.ts";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { syncClipPage } from "./clip-sync.ts";
@@ -655,5 +659,501 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
       () => {},
     );
     expect(fallbackOut).toBe("ok");
+  });
+
+  test("preserves syncMeta overrides and enforces saveHtmlSnapshot, mirrorImages & title boundaries", async () => {
+    const sim = createStatefulSyncSimulator();
+    let imageFetchCalls = 0;
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("cdn.example.com")) {
+        imageFetchCalls += 1;
+        return new Response(new Uint8Array([137, 80, 78, 71]), {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        token: "ink_test",
+        fetch: sim.fetch,
+      });
+
+      const explicit = await enqueueOfflineAction({
+        kind: "clip-page",
+        label: "Explicit Meta",
+        syncMeta: {
+          clientId: "cli_explicit_99",
+          clientSeq: 77,
+          mutationId: "mut_explicit_99",
+        },
+        payload: {
+          extracted: makeSampleArticle({
+            url: "https://example.com/no-snap",
+            title: "Fallback Extracted Title",
+            htmlSnapshot: "<p>should not upload when disabled</p>",
+            imageUrls: ["https://cdn.example.com/ignored.png"],
+          }),
+          title: "   ",
+          spaceId: asSpaceId("spc_inbox"),
+          mode: "client-dom",
+          mirrorImages: false,
+          saveHtmlSnapshot: false,
+        },
+      });
+      const explicitMeta = await getOfflineQueueItemSyncMeta(explicit);
+      expect(explicitMeta.clientId).toBe("cli_explicit_99");
+      expect(explicitMeta.clientSeq).toBe(77);
+      expect(explicitMeta.mutationId).toBe("mut_explicit_99");
+      expect(explicitMeta.snapshotAttachmentId).toBeUndefined();
+
+      const emptySnap = await enqueueOfflineAction({
+        kind: "clip-page",
+        label: "Empty Snap",
+        payload: {
+          extracted: makeSampleArticle({
+            url: "https://example.com/empty-snap",
+            title: "Original Title",
+            htmlSnapshot: "   ",
+            imageUrls: [],
+          }),
+          title: "Custom Title",
+          spaceId: asSpaceId("spc_inbox"),
+          mode: "client-dom",
+          mirrorImages: true,
+          saveHtmlSnapshot: true,
+        },
+      });
+      const emptySnapMeta = await getOfflineQueueItemSyncMeta(emptySnap);
+      expect(emptySnapMeta.snapshotAttachmentId).toBeUndefined();
+
+      const res = await flushOfflineQueue(client);
+      expect(res).toEqual({ synced: 2, remaining: 0 });
+      expect(imageFetchCalls).toBe(0);
+      expect(sim.attachments.size).toBe(0);
+      const titles = [...sim.docs.values()].map((d) => d.title).sort();
+      expect(titles).toEqual(["Custom Title", "Fallback Extracted Title"]);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  test("splits multi-item batches on HTTP 413 or PAYLOAD_TOO_LARGE, never splits 500, and fails single-item 413 cleanly", async () => {
+    const pushSizes: number[] = [];
+    let failMode: "413-multi" | "code-multi" | "500" | "413-single" = "413-multi";
+    const sim = createStatefulSyncSimulator();
+
+    const customFetch: FetchLike = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      if (pathname === "/api/v1/sync/push") {
+        const body = JSON.parse(
+          typeof init?.body === "string" ? init.body : "{}",
+        ) as SyncPushRequest;
+        pushSizes.push(body.mutations.length);
+        if (failMode === "413-multi" && body.mutations.length > 1) {
+          return jsonResponse({ error: { code: "TOO_BIG", message: "Too big" } }, 413);
+        }
+        if (failMode === "code-multi" && body.mutations.length > 1) {
+          return jsonResponse({ error: { code: "PAYLOAD_TOO_LARGE", message: "Too big" } }, 400);
+        }
+        if (failMode === "500") {
+          return jsonResponse({ error: { code: "INTERNAL_ERROR", message: "Boom" } }, 500);
+        }
+        if (failMode === "413-single") {
+          return jsonResponse({ error: { code: "PAYLOAD_TOO_LARGE", message: "Single too big" } }, 413);
+        }
+      }
+      return sim.fetch(input, init);
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+      fetch: customFetch,
+    });
+
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "D1",
+      payload: { title: "D1", url: "https://example.com/1", date: "2026-12-07" },
+    });
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "D2",
+      payload: { title: "D2", url: "https://example.com/2", date: "2026-12-07" },
+    });
+    expect(await flushOfflineQueue(client)).toEqual({ synced: 2, remaining: 0 });
+    expect(pushSizes).toEqual([2, 1, 1]);
+
+    pushSizes.length = 0;
+    failMode = "code-multi";
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "D3",
+      payload: { title: "D3", url: "https://example.com/3", date: "2026-12-07" },
+    });
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "D4",
+      payload: { title: "D4", url: "https://example.com/4", date: "2026-12-07" },
+    });
+    expect(await flushOfflineQueue(client)).toEqual({ synced: 2, remaining: 0 });
+    expect(pushSizes).toEqual([2, 1, 1]);
+
+    pushSizes.length = 0;
+    failMode = "500";
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "D5",
+      payload: { title: "D5", url: "https://example.com/5", date: "2026-12-07" },
+    });
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "D6",
+      payload: { title: "D6", url: "https://example.com/6", date: "2026-12-07" },
+    });
+    const res500 = await flushOfflineQueue(client);
+    expect(res500.synced).toBe(0);
+    expect(res500.remaining).toBe(2);
+    expect(pushSizes).toEqual([2]);
+
+    await saveOfflineQueueItems([]);
+    pushSizes.length = 0;
+    failMode = "413-single";
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "SingleBig",
+      payload: { title: "Big", url: "https://example.com/big", date: "2026-12-07" },
+    });
+    const resSingle = await flushOfflineQueue(client);
+    expect(resSingle.synced).toBe(0);
+    expect(resSingle.remaining).toBe(0);
+    expect(resSingle.deadLetterCount).toBe(1);
+    const singleStored = await loadOfflineQueueItems();
+    expect(singleStored).toHaveLength(1);
+    expect(singleStored[0]?.status).toBe("dead_letter");
+    expect(pushSizes).toEqual([1]);
+  });
+
+  test("resolves existing remote clips on highlight lookup and increments companion clientSeq only when creating new clip", async () => {
+    const pushedRequests: SyncPushRequest[] = [];
+    const sim = createStatefulSyncSimulator();
+    let remoteLookupFound = true;
+
+    const customFetch: FetchLike = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const pathname = new URL(url).pathname;
+      if (pathname === "/api/v1/clips/lookup") {
+        if (remoteLookupFound) {
+          return jsonResponse({
+            found: true,
+            normalizedUrl: "https://example.com/existing",
+            document: { id: "doc_existing_remote", version: 4 },
+            highlights: [],
+            threadBindings: [],
+          });
+        }
+        return jsonResponse({
+          found: false,
+          normalizedUrl: "",
+          document: null,
+          highlights: [],
+          threadBindings: [],
+        });
+      }
+      if (pathname === "/api/v1/sync/push") {
+        pushedRequests.push(
+          JSON.parse(typeof init?.body === "string" ? init.body : "{}") as SyncPushRequest,
+        );
+      }
+      return sim.fetch(input, init);
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+      fetch: customFetch,
+    });
+
+    const hlExisting = await enqueueOfflineAction({
+      kind: "save-highlight",
+      label: "Existing Doc HL",
+      syncMeta: { clientId: "cli_hl_1", clientSeq: 10 },
+      payload: {
+        url: "https://example.com/existing",
+        spaceId: asSpaceId("spc_inbox"),
+        anchor: { quote: "Existing quote", prefixContext: "", suffixContext: "" },
+      },
+    });
+    expect(hlExisting.kind).toBe("save-highlight");
+    expect(await flushOfflineQueue(client)).toEqual({ synced: 1, remaining: 0 });
+    expect(pushedRequests[0]?.mutations).toHaveLength(1);
+    expect(pushedRequests[0]?.mutations[0]?.clientSeq).toBe(10);
+    expect(pushedRequests[0]?.mutations[0]?.op.kind).toBe("highlight.create");
+
+    pushedRequests.length = 0;
+    remoteLookupFound = false;
+    await enqueueOfflineAction({
+      kind: "save-highlight",
+      label: "Fresh Doc HL",
+      syncMeta: { clientId: "cli_hl_2", clientSeq: 20 },
+      payload: {
+        url: "https://example.com/brand-new",
+        spaceId: asSpaceId("spc_inbox"),
+        anchor: { quote: "Brand new quote", prefixContext: "", suffixContext: "" },
+      },
+    });
+    expect(await flushOfflineQueue(client)).toEqual({ synced: 1, remaining: 0 });
+    expect(pushedRequests[0]?.mutations).toHaveLength(2);
+    expect(pushedRequests[0]?.mutations[0]?.clientSeq).toBe(20);
+    expect(pushedRequests[0]?.mutations[1]?.clientSeq).toBe(21);
+  });
+
+  test("enforces exact batch count/byte limits, respectBackoff boundaries, and dead_letter run splitting", async () => {
+    const pushSizes: number[] = [];
+    const sim = createStatefulSyncSimulator();
+    const customFetch: FetchLike = async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (new URL(url).pathname === "/api/v1/sync/push") {
+        const body = JSON.parse(
+          typeof init?.body === "string" ? init.body : "{}",
+        ) as SyncPushRequest;
+        pushSizes.push(body.mutations.length);
+      }
+      return sim.fetch(input, init);
+    };
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+      fetch: customFetch,
+    });
+
+    // 1. Cross SYNC_MAX_PUSH_BATCH_SIZE (100) using 51 items x 2 envelopes = 102 envelopes -> splits [100, 2]
+    const pairItemsCount = Math.floor(SYNC_MAX_PUSH_BATCH_SIZE / 2) + 1;
+    for (let i = 0; i < pairItemsCount; i += 1) {
+      await enqueueOfflineAction({
+        kind: "clip-page",
+        label: `BatchPair-${i}`,
+        syncMeta: { clientId: "cli_batch_102", clientSeq: i * 2 + 1 },
+        payload: {
+          extracted: makeSampleArticle({
+            url: `https://example.com/pair/${i}`,
+            title: `Pair ${i}`,
+            htmlSnapshot: "",
+            imageUrls: [],
+          }),
+          spaceId: asSpaceId("spc_inbox"),
+          mode: "client-dom",
+          mirrorImages: false,
+          saveHtmlSnapshot: false,
+          appendToDaily: true,
+        },
+      });
+    }
+    expect(await flushOfflineQueue(client)).toEqual({
+      synced: pairItemsCount,
+      remaining: 0,
+    });
+    expect(pushSizes).toEqual([SYNC_MAX_PUSH_BATCH_SIZE, 2]);
+
+    // 2. respectBackoff true vs false & exact retryAtMs === nowMs boundary & dead_letter run break
+    pushSizes.length = 0;
+    const nowMs = Date.parse("2026-12-07T12:00:00.000Z");
+    const p1 = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "P1",
+      syncMeta: { clientId: "cli_bo", clientSeq: 1 },
+      payload: { title: "P1", url: "https://example.com/p1", date: "2026-12-07" },
+    });
+    const dead = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Dead",
+      syncMeta: { clientId: "cli_bo", clientSeq: 2 },
+      payload: { title: "Dead", url: "https://example.com/dead", date: "2026-12-07" },
+    });
+    const rwExact = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "RetryExact",
+      syncMeta: { clientId: "cli_bo", clientSeq: 3 },
+      payload: { title: "RWExact", url: "https://example.com/rw-exact", date: "2026-12-07" },
+    });
+    const rwFuture = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "RetryFuture",
+      syncMeta: { clientId: "cli_bo", clientSeq: 4 },
+      payload: { title: "RWFuture", url: "https://example.com/rw-future", date: "2026-12-07" },
+    });
+    const loaded = await loadOfflineQueueItems();
+    await saveOfflineQueueItems(
+      loaded.map((item) => {
+        if (item.id === dead.id) return { ...item, status: "dead_letter" as const };
+        if (item.id === rwExact.id) {
+          return { ...item, status: "retry_wait" as const, nextRetryAt: new Date(nowMs).toISOString() };
+        }
+        if (item.id === rwFuture.id) {
+          return {
+            ...item,
+            status: "retry_wait" as const,
+            nextRetryAt: new Date(nowMs + 60_000).toISOString(),
+          };
+        }
+        return item;
+      }),
+    );
+    expect(p1.id).toBeTruthy();
+
+    // respectBackoff=true: syncs P1, skips Dead, syncs RetryExact (retryAtMs === nowMs), stops before RetryFuture
+    const resRespect = await flushOfflineQueue(client, { now: nowMs, respectBackoff: true });
+    expect(resRespect).toEqual({ synced: 2, remaining: 1, deadLetterCount: 1 });
+
+    // respectBackoff=false: syncs remaining RetryFuture while leaving Dead untouched
+    const resBypass = await flushOfflineQueue(client, { now: nowMs, respectBackoff: false });
+    expect(resBypass).toEqual({ synced: 1, remaining: 0, deadLetterCount: 1 });
+    const leftover = await loadOfflineQueueItems();
+    expect(leftover.map((x) => x.id)).toEqual([dead.id]);
+
+    // 3. Contiguous run lookahead: [p1, rwExact(nowMs), rwFuture(nowMs+60s)] coalesces p1+rwExact in 1 push and stops before rwFuture
+    await saveOfflineQueueItems([]);
+    pushSizes.length = 0;
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "RunHead",
+      syncMeta: { clientId: "cli_run", clientSeq: 1 },
+      payload: { title: "RH", url: "https://example.com/rh", date: "2026-12-07" },
+    });
+    const runExact = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "RunExact",
+      syncMeta: { clientId: "cli_run", clientSeq: 2 },
+      payload: { title: "RE", url: "https://example.com/re", date: "2026-12-07" },
+    });
+    const runFuture = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "RunFuture",
+      syncMeta: { clientId: "cli_run", clientSeq: 3 },
+      payload: { title: "RF", url: "https://example.com/rf", date: "2026-12-07" },
+    });
+    const runLoaded = await loadOfflineQueueItems();
+    await saveOfflineQueueItems(
+      runLoaded.map((item) => {
+        if (item.id === runExact.id) {
+          return { ...item, status: "retry_wait" as const, nextRetryAt: new Date(nowMs).toISOString() };
+        }
+        if (item.id === runFuture.id) {
+          return {
+            ...item,
+            status: "retry_wait" as const,
+            nextRetryAt: new Date(nowMs + 60_000).toISOString(),
+          };
+        }
+        return item;
+      }),
+    );
+    expect(await flushOfflineQueue(client, { now: nowMs, respectBackoff: true })).toEqual({
+      synced: 2,
+      remaining: 1,
+    });
+    expect(pushSizes).toEqual([2]);
+
+    // Contiguous bypass: [newHead, runFuture] coalesce into 1 push of 2 when respectBackoff=false
+    pushSizes.length = 0;
+    await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "RunHead2",
+      syncMeta: { clientId: "cli_run", clientSeq: 4 },
+      payload: { title: "RH2", url: "https://example.com/rh2", date: "2026-12-07" },
+    });
+    const bypassOrder = await loadOfflineQueueItems();
+    await saveOfflineQueueItems([bypassOrder[1]!, bypassOrder[0]!]);
+    expect(await flushOfflineQueue(client, { now: nowMs, respectBackoff: false })).toEqual({
+      synced: 2,
+      remaining: 0,
+    });
+    expect(pushSizes).toEqual([2]);
+  });
+
+  test("uploads mirrored images via queue replay and stops run on retry_wait preparation error", async () => {
+    const sim = createStatefulSyncSimulator();
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("cdn.example.com/queued-pic.png")) {
+        return new Response(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), {
+          status: 200,
+          headers: { "content-type": "image/png" },
+        });
+      }
+      return origFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      let failSpacesWith503 = false;
+      const wrappedFetch: FetchLike = async (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (failSpacesWith503 && new URL(url).pathname === "/api/v1/spaces") {
+          return jsonResponse({ error: { code: "UNAVAILABLE", message: "Service unavailable" } }, 503);
+        }
+        return sim.fetch(input, init);
+      };
+      const client = createInkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        token: "ink_test",
+        fetch: wrappedFetch,
+      });
+
+      await enqueueOfflineAction({
+        kind: "clip-page",
+        label: "Mirrored Queued Clip",
+        payload: {
+          extracted: makeSampleArticle({
+            url: "https://example.com/with-img",
+            title: "With Image",
+            markdown: "![pic](https://cdn.example.com/queued-pic.png)",
+            htmlSnapshot: "",
+            imageUrls: ["https://cdn.example.com/queued-pic.png"],
+          }),
+          spaceId: asSpaceId("spc_inbox"),
+          mode: "client-dom",
+          mirrorImages: true,
+          saveHtmlSnapshot: false,
+        },
+      });
+      expect(await flushOfflineQueue(client)).toEqual({ synced: 1, remaining: 0 });
+      expect(sim.attachments.size).toBe(1);
+
+      // Preparation 503 (retry_wait) on item 1 must halt the run before item 2
+      failSpacesWith503 = true;
+      await enqueueOfflineAction({
+        kind: "clip-page",
+        label: "Needs Space Lookup",
+        payload: {
+          extracted: makeSampleArticle({
+            url: "https://example.com/needs-space",
+            title: "Needs Space",
+            htmlSnapshot: "",
+            imageUrls: [],
+          }),
+          mode: "client-dom",
+          mirrorImages: false,
+          saveHtmlSnapshot: false,
+        },
+      });
+      await enqueueOfflineAction({
+        kind: "append-daily",
+        label: "Trailing Daily",
+        payload: { title: "Trailing", url: "https://example.com/trailing", date: "2026-12-07" },
+      });
+      const halted = await flushOfflineQueue(client);
+      expect(halted.synced).toBe(0);
+      expect(halted.remaining).toBe(2);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

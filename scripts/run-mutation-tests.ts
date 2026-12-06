@@ -100,7 +100,11 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   },
   {
     file: "apps/clipper/src/core/offline-queue.ts",
-    tests: ["apps/clipper/src/core/offline-queue.test.ts"],
+    tests: [
+      "apps/clipper/src/core/offline-queue.test.ts",
+      "apps/clipper/src/core/clip-sync-protocol.test.ts",
+      "apps/clipper/src/core/offline-fallback.test.ts",
+    ],
     minKillRatePct: 85,
     sampleLimit: 40,
   },

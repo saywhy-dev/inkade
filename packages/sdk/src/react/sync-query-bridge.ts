@@ -516,7 +516,7 @@ function isDocumentListFilterQueryKey(
   queryKey: readonly unknown[],
 ): queryKey is readonly ["inkade", "documents", ListDocumentsParams] {
   return (
-    queryKey.length >= 3 &&
+    queryKey.length === 3 &&
     queryKey[0] === "inkade" &&
     queryKey[1] === "documents" &&
     isPlainRecord(queryKey[2])
@@ -527,7 +527,7 @@ function isTemplateListQueryKey(
   queryKey: readonly unknown[],
 ): queryKey is readonly ["inkade", "templates", { readonly kind?: DocumentKind | undefined }] {
   return (
-    queryKey.length >= 3 &&
+    queryKey.length === 3 &&
     queryKey[0] === "inkade" &&
     queryKey[1] === "templates" &&
     isPlainRecord(queryKey[2])
@@ -556,6 +556,7 @@ export async function hydrateDocumentListsFromReplica(
     if (!isDocumentListFilterQueryKey(query.queryKey)) continue;
     const filter = query.queryKey[2];
     if (Object.keys(filter).length === 0) continue;
+    if (filter.trashedOnly === true) continue;
     const filtered = await readReplicaDocuments(replicaStore, filter);
     queryClient.setQueryData(query.queryKey, filtered, setDataOpts);
   }
@@ -654,7 +655,12 @@ export async function hydrateQueryClientFromReplica(
   for (const docId of targetDocIds) {
     const doc = await readReplicaDocument(replicaStore, docId);
     if (doc) {
-      queryClient.setQueryData(inkadeQueryKeys.document(docId), doc, setDataOpts);
+      const existingCached = queryClient.getQueryData<DocumentRecord>(
+        inkadeQueryKeys.document(docId),
+      );
+      if (!existingCached || doc.version >= existingCached.version) {
+        queryClient.setQueryData(inkadeQueryKeys.document(docId), doc, setDataOpts);
+      }
       if (doc.kind === "outline") {
         const nodes = await readReplicaOutlineNodes(replicaStore, docId);
         queryClient.setQueryData(inkadeQueryKeys.outlineNodes(docId), nodes, setDataOpts);

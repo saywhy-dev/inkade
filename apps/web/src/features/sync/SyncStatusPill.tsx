@@ -24,9 +24,9 @@ import type { SyncStatusPillProps, SyncStatusPillTone } from "./types.ts";
 
 const PILL_TONE_CLASS: Readonly<Record<SyncStatusPillTone, string>> = {
   quiet:
-    "border-transparent bg-transparent px-1.5 text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+    "size-7 justify-center border-transparent bg-transparent px-0 text-muted-foreground hover:bg-muted/70 hover:text-foreground",
   syncing:
-    "border-info/35 bg-info/10 px-2.5 text-info-text hover:bg-info/15",
+    "size-7 justify-center border-info/35 bg-info/10 px-0 text-info-text hover:bg-info/15",
   warning:
     "border-warning/40 bg-warning/10 px-2.5 text-warning-text hover:bg-warning/15",
   destructive:
@@ -107,7 +107,9 @@ export function SyncStatusPill({
       >
         {renderStatusIcon(presentation.tone, state.online, state.phase)}
         {presentation.quiet ? null : (
-          <span className="max-w-44 truncate">{presentation.label}</span>
+          <span className={presentation.tone === "syncing" ? "sr-only" : "max-w-44 truncate"}>
+            {presentation.label}
+          </span>
         )}
       </PopoverTrigger>
 

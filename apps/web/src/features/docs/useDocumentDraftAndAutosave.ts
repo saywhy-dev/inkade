@@ -172,6 +172,19 @@ export function useDocumentDraftAndAutosave({
   const hasConflict = Boolean(conflict);
   const conflictServerDoc = conflict?.serverDoc ?? null;
 
+  const canonicalEditorBody = useMemo(
+    () => (doc ? stripLeadingDuplicateTitle(doc.contentMarkdown, doc.title) : ""),
+    [doc],
+  );
+
+  const docRef = useRef(doc);
+  const documentIdRef = useRef(documentId);
+  const isDirtyRef = useRef(isDirty);
+  const conflictRef = useRef(conflict);
+  const lastCleanServerBodyRef = useRef<string | null>(
+    doc?.id === documentId ? canonicalEditorBody : null,
+  );
+
   useEffect(() => {
     setViewModeOverride(mode ?? null);
     setEditorMode("rich");
@@ -179,6 +192,7 @@ export function useDocumentDraftAndAutosave({
     setSelectedReaderQuote(null);
     setShowAgentDiff(false);
     setConflict(null);
+    lastCleanServerBodyRef.current = null;
     latestDraftRef.current = "";
     setDraftMarkdown("");
     setIsDirty(false);
@@ -203,19 +217,6 @@ export function useDocumentDraftAndAutosave({
     setViewModeOverride,
     tocJumpLockUntilRef,
   ]);
-
-  const canonicalEditorBody = useMemo(
-    () => (doc ? stripLeadingDuplicateTitle(doc.contentMarkdown, doc.title) : ""),
-    [doc],
-  );
-
-  const docRef = useRef(doc);
-  const documentIdRef = useRef(documentId);
-  const isDirtyRef = useRef(isDirty);
-  const conflictRef = useRef(conflict);
-  const lastCleanServerBodyRef = useRef<string | null>(
-    doc?.id === documentId ? canonicalEditorBody : null,
-  );
 
   const { mutateAsync: triggerSaveDocumentAsync } = saveMutation;
   const saveMutateAsyncRef = useRef(triggerSaveDocumentAsync);
