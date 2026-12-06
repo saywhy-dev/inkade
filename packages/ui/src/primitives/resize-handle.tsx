@@ -5,6 +5,7 @@ import { GripVerticalIcon } from "@solar-icons/react/linear/grip-vertical";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocalStorage } from "usehooks-ts";
+import { tryReleasePointerCapture, trySetPointerCapture } from "../lib/pointer-capture.ts";
 import { clamp, cn } from "../lib/utils.ts";
 
 export function clampPaneWidth(
@@ -137,13 +138,7 @@ export function ResizeHandle({
     const el = handleElRef.current;
     const pointerId = activePointerIdRef.current;
     if (el && pointerId !== null) {
-      try {
-        if (el.hasPointerCapture(pointerId)) {
-          el.releasePointerCapture(pointerId);
-        }
-      } catch {
-        // Ignore stale pointerId or detached DOM node
-      }
+      tryReleasePointerCapture(el, pointerId);
     }
 
     if (typeof document !== "undefined") {
@@ -174,11 +169,7 @@ export function ResizeHandle({
       lastCoordRef.current = isVertical ? event.clientX : event.clientY;
       setDragging(true);
 
-      try {
-        event.currentTarget.setPointerCapture(event.pointerId);
-      } catch {
-        // Synthetic events or browsers without capture support
-      }
+      trySetPointerCapture(event.currentTarget, event.pointerId);
 
       if (typeof document !== "undefined") {
         document.documentElement.dataset.inkadeResizing = isVertical ? "vertical" : "horizontal";

@@ -4,6 +4,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   AdePlatformBadge,
   DocumentKindIcon,
+} from "./domain-badges.tsx";
+import {
   getTagColor,
   getTagIconName,
   normalizeTagName,

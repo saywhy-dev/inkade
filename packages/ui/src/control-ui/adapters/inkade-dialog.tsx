@@ -15,6 +15,7 @@ import {
 import type React from "react";
 import { cn } from "../../lib/utils.ts";
 import { useControlUiLabels } from "../labels.ts";
+import { popupSurfaceClassName } from "../popup-surface.ts";
 
 export const Dialog = CuDialog;
 export const DialogTrigger = CuDialogTrigger;
@@ -56,12 +57,7 @@ export function DialogPopup({
   return (
     <CuDialogContent
       {...(props)}
-      className={cn(
-        "top-1/2 -translate-y-1/2 max-h-[calc(100dvh-3rem)]",
-        bottomStickOnMobile &&
-          "max-sm:top-auto max-sm:bottom-0 max-sm:translate-y-0 max-sm:w-full max-sm:max-w-none max-sm:max-h-[92dvh] max-sm:rounded-b-none",
-        className,
-      )}
+      className={popupSurfaceClassName({ bottomStickOnMobile, className })}
       closeLabel={closeLabel ?? labels.close}
       data-inkade-no-backdrop={hideBackdrop ? "true" : undefined}
     />

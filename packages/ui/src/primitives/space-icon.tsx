@@ -50,44 +50,21 @@ import SparklesDuotone from "kubai-icons-react/duotone/icons/sparkles";
 import StarDuotone from "kubai-icons-react/duotone/icons/star";
 import TagDuotone from "kubai-icons-react/duotone/icons/tag";
 import TerminalDuotone from "kubai-icons-react/duotone/icons/terminal";
-import React, { useEffect, useState } from "react";
+import React from "react";
+import { useReducedMotion } from "../lib/use-reduced-motion.ts";
 import { cn } from "../lib/utils.ts";
+import {
+  getSemanticHueEntry,
+  SEMANTIC_HUES,
+  SEMANTIC_PALETTE,
+  type SemanticHue,
+} from "../theme/semantic-palette.ts";
 
 export type SpaceIconComponent = KubaiIconComponent;
 
-function useInkadeReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(false);
+export const SPACE_COLOR_NAMES = SEMANTIC_HUES;
 
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const root = document.documentElement;
-    const sync = () => {
-      setReduced(root.dataset.motion === "reduced-pulse");
-    };
-    sync();
-    if (typeof MutationObserver === "undefined") return;
-    const observer = new MutationObserver(sync);
-    observer.observe(root, { attributes: true, attributeFilter: ["data-motion"] });
-    return () => observer.disconnect();
-  }, []);
-
-  return reduced;
-}
-
-export const SPACE_COLOR_NAMES = [
-  "indigo",
-  "blue",
-  "teal",
-  "emerald",
-  "amber",
-  "orange",
-  "rose",
-  "pink",
-  "violet",
-  "slate",
-] as const;
-
-export type SpaceColorName = (typeof SPACE_COLOR_NAMES)[number];
+export type SpaceColorName = SemanticHue;
 
 export interface SpaceColorToken {
   readonly id: SpaceColorName;
@@ -98,94 +75,11 @@ export interface SpaceColorToken {
   readonly oklchBase: string;
 }
 
-export const SPACE_COLOR_PALETTE: Readonly<Record<SpaceColorName, SpaceColorToken>> = {
-  indigo: {
-    id: "indigo",
-    iconText: "text-indigo-600 dark:text-indigo-400",
-    chipBg: "bg-indigo-500/10 dark:bg-indigo-400/14",
-    chipBorder: "border-indigo-500/20 dark:border-indigo-400/25",
-    dotBg: "bg-indigo-500 dark:bg-indigo-400",
-    oklchBase: "oklch(0.60 0.17 272)",
-  },
-  blue: {
-    id: "blue",
-    iconText: "text-blue-600 dark:text-blue-400",
-    chipBg: "bg-blue-500/10 dark:bg-blue-400/14",
-    chipBorder: "border-blue-500/20 dark:border-blue-400/25",
-    dotBg: "bg-blue-500 dark:bg-blue-400",
-    oklchBase: "oklch(0.62 0.16 250)",
-  },
-  teal: {
-    id: "teal",
-    iconText: "text-teal-600 dark:text-teal-400",
-    chipBg: "bg-teal-500/10 dark:bg-teal-400/14",
-    chipBorder: "border-teal-500/20 dark:border-teal-400/25",
-    dotBg: "bg-teal-500 dark:bg-teal-400",
-    oklchBase: "oklch(0.66 0.12 185)",
-  },
-  emerald: {
-    id: "emerald",
-    iconText: "text-emerald-600 dark:text-emerald-400",
-    chipBg: "bg-emerald-500/10 dark:bg-emerald-400/14",
-    chipBorder: "border-emerald-500/20 dark:border-emerald-400/25",
-    dotBg: "bg-emerald-500 dark:bg-emerald-400",
-    oklchBase: "oklch(0.67 0.15 156)",
-  },
-  amber: {
-    id: "amber",
-    iconText: "text-amber-600 dark:text-amber-400",
-    chipBg: "bg-amber-500/10 dark:bg-amber-400/14",
-    chipBorder: "border-amber-500/20 dark:border-amber-400/25",
-    dotBg: "bg-amber-500 dark:bg-amber-400",
-    oklchBase: "oklch(0.75 0.15 74)",
-  },
-  orange: {
-    id: "orange",
-    iconText: "text-orange-600 dark:text-orange-400",
-    chipBg: "bg-orange-500/10 dark:bg-orange-400/14",
-    chipBorder: "border-orange-500/20 dark:border-orange-400/25",
-    dotBg: "bg-orange-500 dark:bg-orange-400",
-    oklchBase: "oklch(0.70 0.16 48)",
-  },
-  rose: {
-    id: "rose",
-    iconText: "text-rose-600 dark:text-rose-400",
-    chipBg: "bg-rose-500/10 dark:bg-rose-400/14",
-    chipBorder: "border-rose-500/20 dark:border-rose-400/25",
-    dotBg: "bg-rose-500 dark:bg-rose-400",
-    oklchBase: "oklch(0.64 0.19 14)",
-  },
-  pink: {
-    id: "pink",
-    iconText: "text-pink-600 dark:text-pink-400",
-    chipBg: "bg-pink-500/10 dark:bg-pink-400/14",
-    chipBorder: "border-pink-500/20 dark:border-pink-400/25",
-    dotBg: "bg-pink-500 dark:bg-pink-400",
-    oklchBase: "oklch(0.66 0.18 350)",
-  },
-  violet: {
-    id: "violet",
-    iconText: "text-violet-600 dark:text-violet-400",
-    chipBg: "bg-violet-500/10 dark:bg-violet-400/14",
-    chipBorder: "border-violet-500/20 dark:border-violet-400/25",
-    dotBg: "bg-violet-500 dark:bg-violet-400",
-    oklchBase: "oklch(0.62 0.18 295)",
-  },
-  slate: {
-    id: "slate",
-    iconText: "text-slate-600 dark:text-slate-400",
-    chipBg: "bg-slate-500/10 dark:bg-slate-400/14",
-    chipBorder: "border-slate-500/20 dark:border-slate-400/25",
-    dotBg: "bg-slate-500 dark:bg-slate-400",
-    oklchBase: "oklch(0.60 0.02 255)",
-  },
-};
+export const SPACE_COLOR_PALETTE: Readonly<Record<SpaceColorName, SpaceColorToken>> =
+  SEMANTIC_PALETTE;
 
 export function getSpaceColorToken(color?: string | null): SpaceColorToken {
-  if (color && color in SPACE_COLOR_PALETTE) {
-    return SPACE_COLOR_PALETTE[color as SpaceColorName];
-  }
-  return SPACE_COLOR_PALETTE.slate;
+  return getSemanticHueEntry(color);
 }
 
 export const SPACE_ICON_REGISTRY = {
@@ -307,7 +201,7 @@ export function SpaceIcon({
   withChip = false,
   className,
 }: SpaceIconProps): React.ReactElement {
-  const reducedMotion = useInkadeReducedMotion();
+  const reducedMotion = useReducedMotion();
   const token = getSpaceColorToken(color);
   const emoji = isEmojiIcon(icon) ? icon!.trim() : null;
   const isMono = tone === "mono";
@@ -429,7 +323,7 @@ export function SpaceIconPicker({
   colorLabels,
   className,
 }: SpaceIconPickerProps): React.ReactElement {
-  const reducedMotion = useInkadeReducedMotion();
+  const reducedMotion = useReducedMotion();
   const activeColor = getSpaceColorToken(color);
   const activeIconName: string = icon && icon in SPACE_ICON_REGISTRY ? icon : "Folder";
 

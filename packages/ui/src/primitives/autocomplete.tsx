@@ -6,7 +6,7 @@ import { ChevronsUpDownIcon } from "@solar-icons/react/linear/chevrons-up-down";
 import { CloseIcon } from "@solar-icons/react/linear/close";
 import type React from "react";
 import { cn } from "../lib/utils.ts";
-import { GlideHighlight } from "./glide-highlight.tsx";
+import { GLIDE_HIGHLIGHT_SUPPRESS_CLASS, GlideHighlight } from "./glide-highlight.tsx";
 import { Input } from "../control-ui/adapters/inkade-input.tsx";
 import { ScrollArea } from "../control-ui/adapters/inkade-scroll-area.tsx";
 
@@ -147,7 +147,8 @@ export function AutocompleteItem({
   return (
     <AutocompletePrimitive.Item
       className={cn(
-        "relative z-10 flex min-h-8 cursor-default select-none items-center rounded-[var(--radius-menu-item)] px-2 py-1 text-base outline-none data-disabled:pointer-events-none data-highlighted:bg-accent in-data-[glide-visible=true]:data-highlighted:bg-transparent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm",
+        "relative z-10 flex min-h-8 cursor-default select-none items-center rounded-[var(--radius-menu-item)] px-2 py-1 text-base outline-none data-disabled:pointer-events-none data-highlighted:bg-accent data-highlighted:text-accent-foreground data-disabled:opacity-64 sm:min-h-7 sm:text-sm",
+        GLIDE_HIGHLIGHT_SUPPRESS_CLASS,
         className,
       )}
       data-slot="autocomplete-item"

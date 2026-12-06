@@ -2,6 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import * as React from "react";
+import { trySetPointerCapture } from "../lib/pointer-capture.ts";
 import { cn } from "../lib/utils.ts";
 
 export const DEFAULT_HOLD_DURATION_MS = 1500;
@@ -227,11 +228,7 @@ export function HoldConfirmButton({
       }}
       onPointerDown={(e) => {
         if (e.button === 0 && !disabled) {
-          try {
-            e.currentTarget.setPointerCapture?.(e.pointerId);
-          } catch {
-            // ignore synthetic events without active pointerId
-          }
+          trySetPointerCapture(e.currentTarget, e.pointerId);
           startHold();
         }
         onPointerDown?.(e);
