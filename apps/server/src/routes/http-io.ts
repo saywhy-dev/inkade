@@ -1,0 +1,224 @@
+import type { Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { InkadeError } from "@inkade/core";
+import type { InkadeAppEnv } from "../types.ts";
+
+/**
+ * Decodes a raw or `data:<mime>;base64,<payload>` string into a `Uint8Array`.
+ */
+export function decodeBase64Payload(raw: string): Uint8Array {
+  const commaIdx = raw.indexOf(",");
+  const cleanB64 = commaIdx >= 0 ? raw.slice(commaIdx + 1) : raw;
+  const buf = Buffer.from(cleanB64.trim(), "base64");
+  return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+}
+
+/**
+ * Parses a required JSON request body, throwing `400 VALIDATION_ERROR` on empty or malformed JSON.
+ */
+export async function parseJsonBodyOrThrow<T = unknown>(
+  req: { readonly text: () => Promise<string> },
+): Promise<T> {
+  const text = await req.text();
+  if (text.trim().length === 0) {
+    throw new InkadeError("VALIDATION_ERROR", "JSON request body is required");
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new InkadeError("VALIDATION_ERROR", "Malformed JSON request body");
+  }
+}
+
+/**
+ * Parses an optional JSON request body: returns `{}` when empty, and throws `400 VALIDATION_ERROR`
+ * when non-empty JSON is syntactically malformed.
+ */
+export async function parseOptionalJsonBody<T = Record<string, unknown>>(
+  req: { readonly text: () => Promise<string> },
+): Promise<T> {
+  const text = await req.text();
+  if (text.trim().length === 0) {
+    return {} as T;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new InkadeError("VALIDATION_ERROR", "Malformed JSON request body");
+  }
+}
+
+export interface MultipartFileResult {
+  readonly bytes: Uint8Array;
+  readonly filename: string;
+  readonly mimeType: string;
+}
+
+export async function readMultipartFile(
+  fd: FormData,
+  options: {
+    readonly defaultFilename: string;
+    readonly defaultMimeType: string;
+  },
+): Promise<MultipartFileResult> {
+  const fileEntry = fd.get("file");
+  if (!(fileEntry instanceof Blob)) {
+    throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" is required');
+  }
+  const bytes = new Uint8Array(await fileEntry.arrayBuffer());
+  const filenameRaw = fd.get("filename");
+  const mimeTypeRaw = fd.get("mimeType");
+  const filename =
+    (typeof filenameRaw === "string" && filenameRaw.trim()) ||
+    (fileEntry instanceof File && fileEntry.name ? fileEntry.name : options.defaultFilename);
+  const mimeType =
+    (typeof mimeTypeRaw === "string" && mimeTypeRaw.trim()) ||
+    fileEntry.type ||
+    options.defaultMimeType;
+  return { bytes, filename, mimeType };
+}
+
+export type MultipartOrBase64Result =
+  | {
+      readonly kind: "multipart";
+      readonly formData: FormData;
+      readonly file: MultipartFileResult;
+    }
+  | {
+      readonly kind: "json";
+      readonly json: Record<string, unknown>;
+      readonly bytes: Uint8Array;
+    };
+
+/**
+ * Reads either a `multipart/form-data` file upload or a JSON request containing a Base64 field.
+ */
+export async function readMultipartFileOrBase64(
+  c: {
+    readonly req: {
+      readonly header: (name: string) => string | undefined;
+      readonly formData: () => Promise<FormData>;
+      readonly text: () => Promise<string>;
+    };
+  },
+  options: {
+    readonly defaultFilename: string;
+    readonly defaultMimeType: string;
+    readonly base64FieldNames?: readonly string[] | undefined;
+    readonly missingBase64Message?: string | undefined;
+  },
+): Promise<MultipartOrBase64Result> {
+  const contentType = c.req.header("content-type") ?? "";
+  if (contentType.includes("multipart/form-data")) {
+    const formData = await c.req.formData();
+    const file = await readMultipartFile(formData, {
+      defaultFilename: options.defaultFilename,
+      defaultMimeType: options.defaultMimeType,
+    });
+    return { kind: "multipart", formData, file };
+  }
+
+  const rawJson = await parseJsonBodyOrThrow<unknown>(c.req);
+  if (!rawJson || typeof rawJson !== "object" || Array.isArray(rawJson)) {
+    throw new InkadeError("VALIDATION_ERROR", "JSON object body is required");
+  }
+  const json = rawJson as Record<string, unknown>;
+  const fields = options.base64FieldNames ?? ["contentBase64"];
+  let rawBase64 = "";
+  for (const field of fields) {
+    const candidate = json[field];
+    if (typeof candidate === "string" && candidate.trim()) {
+      rawBase64 = candidate;
+      break;
+    }
+  }
+  if (!rawBase64) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      options.missingBase64Message ?? `${fields.join(" or ")} or multipart file is required`,
+    );
+  }
+  return {
+    kind: "json",
+    json,
+    bytes: decodeBase64Payload(rawBase64),
+  };
+}
+
+/**
+ * Builds hardened download response headers: strips CR/LF/control chars and quotes to prevent
+ * header injection, provides an ASCII fallback, and encodes UTF-8 filenames per RFC 5987.
+ */
+export function buildDownloadHeaders(options: {
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly byteLength?: number | undefined;
+  readonly disposition?: "inline" | "attachment" | undefined;
+  readonly fallbackFilename?: string | undefined;
+  readonly extraHeaders?: Readonly<Record<string, string>> | undefined;
+}): Record<string, string> {
+  const fallback = options.fallbackFilename ?? "download";
+  const cleanName =
+    options.filename.replace(/[\r\n"\x00-\x1f\x7f]/g, "").trim() || fallback;
+  const asciiFallback =
+    cleanName.replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_") || fallback;
+  const cleanMimeType =
+    options.mimeType.replace(/[\r\n\x00-\x1f\x7f]/g, "").trim() || "application/octet-stream";
+  const disposition = options.disposition ?? "attachment";
+
+  return {
+    "content-type": cleanMimeType,
+    ...(options.byteLength !== undefined ? { "content-length": String(options.byteLength) } : {}),
+    "content-disposition": `${disposition}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(cleanName)}`,
+    ...(options.extraHeaders ?? {}),
+  };
+}
+
+/**
+ * Streams `{ type, ... }` events from an async iterable over SSE with abort propagation and
+ * closed-stream safety.
+ */
+export function streamJsonSseEvents<TEvent extends { readonly type: string }>(
+  c: Context<InkadeAppEnv>,
+  createStream: (signal: AbortSignal) => AsyncIterable<TEvent>,
+  fallbackErrorMessage: string,
+): Response {
+  return streamSSE(c, async (stream) => {
+    const controller = new AbortController();
+    const abortHandler = () => controller.abort();
+    c.req.raw.signal.addEventListener("abort", abortHandler, { once: true });
+    try {
+      for await (const event of createStream(controller.signal)) {
+        if (controller.signal.aborted) {
+          break;
+        }
+        await stream.writeSSE({
+          event: event.type,
+          data: JSON.stringify(event),
+        });
+      }
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        const message = err instanceof Error ? err.message : fallbackErrorMessage;
+        try {
+          await stream.writeSSE({
+            event: "error",
+            data: JSON.stringify({ type: "error", message }),
+          });
+        } catch {
+          // Ignore write failures if the client disconnected mid-error
+        }
+      }
+    } finally {
+      c.req.raw.signal.removeEventListener("abort", abortHandler);
+    }
+  });
+}
+
+export function normalizeTagValues(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const tags = raw
+    .map((v) => String(v).trim().replace(/^#+/, ""))
+    .filter(Boolean);
+  return tags.length > 0 ? tags : undefined;
+}

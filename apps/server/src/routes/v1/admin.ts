@@ -6,6 +6,7 @@ import {
   asProjectRuleId,
   batchRollbackInputSchema,
   createApiTokenInputSchema,
+  InkadeError,
   listAuditLogsQuerySchema,
   matchProjectScopeRulesInputSchema,
   projectScopeRuleInputSchema,
@@ -14,6 +15,7 @@ import {
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import { parseOptionalJsonBody } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 import { listAuditBatchesQuerySchema } from "./schemas.ts";
 
@@ -113,20 +115,17 @@ export function registerAdminRoutes(
   });
 
   router.post("/audit/batches/:batchId/rollback", async (c) => {
-    let rawBody: unknown = {};
-    try {
-      const text = await c.req.text();
-      if (text.trim().length > 0) {
-        rawBody = JSON.parse(text);
-      }
-    } catch {
-      rawBody = {};
+    const rawBody = await parseOptionalJsonBody<unknown>(c.req);
+    const parsed = batchRollbackInputSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      throw new InkadeError("VALIDATION_ERROR", "Invalid batch rollback payload", {
+        issues: parsed.error.issues,
+      });
     }
-    const parsed = batchRollbackInputSchema.parse(rawBody);
     const result = await services.auditRollback.rollbackBatch(
       c.get("principal"),
       asAuditBatchId(c.req.param("batchId")),
-      parsed,
+      parsed.data,
       c.get("execCtx"),
     );
     return c.json(result);

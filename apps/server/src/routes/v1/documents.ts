@@ -7,7 +7,6 @@ import {
   dailyDateSchema,
   DOCX_MIME_TYPE,
   importConflictPolicySchema,
-  InkadeError,
   linkDocumentTargetInputSchema,
   patchDocumentSectionInputSchema,
   scaffoldDocumentInputSchema,
@@ -16,6 +15,11 @@ import {
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
+import {
+  buildDownloadHeaders,
+  normalizeTagValues,
+  readMultipartFileOrBase64,
+} from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 import {
   deleteDocumentQuerySchema,
@@ -27,100 +31,31 @@ import {
   revisionDiffQuerySchema,
 } from "./schemas.ts";
 
-async function parseMultipartDocxImport(fd: FormData) {
-  const fileEntry = fd.get("file");
-  if (!(fileEntry instanceof Blob)) {
-    throw new InkadeError("VALIDATION_ERROR", 'Multipart field "file" is required');
-  }
-  const bytes = new Uint8Array(await fileEntry.arrayBuffer());
-  const filenameRaw = fd.get("filename");
-  const filename =
-    (typeof filenameRaw === "string" && filenameRaw.trim()) ||
-    (fileEntry instanceof File && fileEntry.name ? fileEntry.name : "document.docx");
-  const spaceIdRaw = fd.get("spaceId") ?? fd.get("targetSpaceId");
-  const titleRaw = fd.get("title");
-  const conflictRaw = fd.get("conflictPolicy");
-  const tags = multipartTagsFieldSchema.parse(fd.get("tags"));
+function buildDocxImportPayloadFromFields(params: {
+  readonly filename: string;
+  readonly bytes: Uint8Array;
+  readonly spaceIdRaw: unknown;
+  readonly titleRaw: unknown;
+  readonly tags: string[] | undefined;
+  readonly conflictRaw: unknown;
+}) {
   const conflictPolicy =
-    typeof conflictRaw === "string" && conflictRaw.trim()
-      ? importConflictPolicySchema.parse(conflictRaw.trim())
+    typeof params.conflictRaw === "string" && params.conflictRaw.trim()
+      ? importConflictPolicySchema.parse(params.conflictRaw.trim())
       : undefined;
 
   return {
-    filename,
-    bytes,
-    ...(typeof spaceIdRaw === "string" && spaceIdRaw.trim()
-      ? { spaceId: asSpaceId(spaceIdRaw.trim()) }
+    filename: params.filename,
+    bytes: params.bytes,
+    ...(typeof params.spaceIdRaw === "string" && params.spaceIdRaw.trim()
+      ? { spaceId: asSpaceId(params.spaceIdRaw.trim()) }
       : {}),
-    ...(typeof titleRaw === "string" && titleRaw.trim() ? { title: titleRaw.trim() } : {}),
-    ...(tags && tags.length > 0 ? { tags } : {}),
+    ...(typeof params.titleRaw === "string" && params.titleRaw.trim()
+      ? { title: params.titleRaw.trim() }
+      : {}),
+    ...(params.tags && params.tags.length > 0 ? { tags: params.tags } : {}),
     ...(conflictPolicy ? { conflictPolicy } : {}),
   };
-}
-
-function parseJsonDocxImport(
-  rawJson: {
-    filename?: unknown;
-    contentBase64?: unknown;
-    payloadBase64?: unknown;
-    spaceId?: unknown;
-    targetSpaceId?: unknown;
-    title?: unknown;
-    tags?: unknown;
-    conflictPolicy?: unknown;
-  } | null,
-) {
-  const rawB64 =
-    typeof rawJson?.contentBase64 === "string"
-      ? rawJson.contentBase64
-      : typeof rawJson?.payloadBase64 === "string"
-        ? rawJson.payloadBase64
-        : "";
-  if (!rawB64) {
-    throw new InkadeError(
-      "VALIDATION_ERROR",
-      "contentBase64, payloadBase64, or multipart file is required",
-    );
-  }
-  const cleanB64 = rawB64.includes(",") ? rawB64.slice(rawB64.indexOf(",") + 1) : rawB64;
-  const buf = Buffer.from(cleanB64, "base64");
-  const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-  const spaceRaw =
-    typeof rawJson?.spaceId === "string"
-      ? rawJson.spaceId
-      : typeof rawJson?.targetSpaceId === "string"
-        ? rawJson.targetSpaceId
-        : undefined;
-  const tags = Array.isArray(rawJson?.tags)
-    ? rawJson.tags.map((v) => String(v).trim()).filter(Boolean)
-    : undefined;
-  const conflictPolicy =
-    rawJson?.conflictPolicy !== undefined
-      ? importConflictPolicySchema.parse(rawJson.conflictPolicy)
-      : undefined;
-
-  return {
-    filename:
-      typeof rawJson?.filename === "string" && rawJson.filename.trim()
-        ? rawJson.filename.trim()
-        : "document.docx",
-    bytes,
-    ...(spaceRaw && spaceRaw.trim() ? { spaceId: asSpaceId(spaceRaw.trim()) } : {}),
-    ...(typeof rawJson?.title === "string" && rawJson.title.trim()
-      ? { title: rawJson.title.trim() }
-      : {}),
-    ...(tags && tags.length > 0 ? { tags } : {}),
-    ...(conflictPolicy ? { conflictPolicy } : {}),
-  };
-}
-
-function sanitizeExportFilename(filename: string, fallback: string): string {
-  return (
-    filename
-      .replace(/[^\x20-\x7E]/g, "_")
-      .replace(/["\\]/g, "_")
-      .trim() || fallback
-  );
 }
 
 function registerDocumentCrudRoutes(
@@ -390,14 +325,15 @@ function registerDocumentTransferRoutes(
         );
         const body = new Uint8Array(bytes.byteLength);
         body.set(bytes);
-        const asciiFallback = sanitizeExportFilename(filename, "document.docx");
         return new Response(body, {
           status: 200,
-          headers: {
-            "content-type": DOCX_MIME_TYPE,
-            "content-length": String(bytes.byteLength),
-            "content-disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
-          },
+          headers: buildDownloadHeaders({
+            filename,
+            mimeType: DOCX_MIME_TYPE,
+            byteLength: bytes.byteLength,
+            disposition: "attachment",
+            fallbackFilename: "document.docx",
+          }),
         });
       }
       const { filename, markdown } = await services.export.exportDocumentMarkdown(
@@ -405,23 +341,47 @@ function registerDocumentTransferRoutes(
         docId,
         c.get("execCtx"),
       );
-      const asciiFallback = sanitizeExportFilename(filename, "document.md");
       return new Response(markdown, {
         status: 200,
-        headers: {
-          "content-type": "text/markdown; charset=utf-8",
-          "content-disposition": `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
-        },
+        headers: buildDownloadHeaders({
+          filename,
+          mimeType: "text/markdown; charset=utf-8",
+          disposition: "attachment",
+          fallbackFilename: "document.md",
+        }),
       });
     },
   );
 
   router.post("/documents/import-docx", async (c) => {
     const principal = c.get("principal");
-    const contentType = c.req.header("content-type") ?? "";
-    const payload = contentType.includes("multipart/form-data")
-      ? await parseMultipartDocxImport(await c.req.formData())
-      : parseJsonDocxImport((await c.req.json().catch(() => null)) as Parameters<typeof parseJsonDocxImport>[0]);
+    const upload = await readMultipartFileOrBase64(c, {
+      defaultFilename: "document.docx",
+      defaultMimeType: DOCX_MIME_TYPE,
+      base64FieldNames: ["contentBase64", "payloadBase64"],
+      missingBase64Message: "contentBase64, payloadBase64, or multipart file is required",
+    });
+    const payload =
+      upload.kind === "multipart"
+        ? buildDocxImportPayloadFromFields({
+            filename: upload.file.filename,
+            bytes: upload.file.bytes,
+            spaceIdRaw: upload.formData.get("spaceId") ?? upload.formData.get("targetSpaceId"),
+            titleRaw: upload.formData.get("title"),
+            tags: multipartTagsFieldSchema.parse(upload.formData.get("tags")),
+            conflictRaw: upload.formData.get("conflictPolicy"),
+          })
+        : buildDocxImportPayloadFromFields({
+            filename:
+              typeof upload.json.filename === "string" && upload.json.filename.trim()
+                ? upload.json.filename.trim()
+                : "document.docx",
+            bytes: upload.bytes,
+            spaceIdRaw: upload.json.spaceId ?? upload.json.targetSpaceId,
+            titleRaw: upload.json.title,
+            tags: normalizeTagValues(upload.json.tags),
+            conflictRaw: upload.json.conflictPolicy,
+          });
     const result = await services.importHub.importSingleDocx(principal, payload, c.get("execCtx"));
     return c.json(result, 201);
   });
@@ -435,10 +395,13 @@ function registerDocumentTransferRoutes(
     body.set(bytes);
     return new Response(body, {
       status: 200,
-      headers: {
-        "content-type": "application/zip",
-        "content-disposition": `attachment; filename="${filename}"`,
-      },
+      headers: buildDownloadHeaders({
+        filename,
+        mimeType: "application/zip",
+        byteLength: bytes.byteLength,
+        disposition: "attachment",
+        fallbackFilename: "workspace-export.zip",
+      }),
     });
   });
 }
