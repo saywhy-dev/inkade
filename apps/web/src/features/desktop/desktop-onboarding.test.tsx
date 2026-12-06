@@ -1,0 +1,433 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { asWorkspaceId } from "@inkade/core";
+import {
+  LocalToRemoteMigrationError,
+  type LocalSidecarStatus,
+  type MarkdownMirrorRunResult,
+  type MigrateLocalToRemoteInput,
+  type MigrateLocalToRemoteResult,
+  type MigrationCheckpoint,
+  type MigrationClientLike,
+} from "@inkade/desktop/bridge";
+import { initInkadeI18n } from "@inkade/i18n";
+import { act } from "react";
+import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
+import {
+  DesktopModeOnboarding,
+  LocalToRemoteMigrationWizard,
+  MarkdownMirrorPanel,
+} from "./index.ts";
+
+async function flushUi(rounds = 6): Promise<void> {
+  for (let i = 0; i < rounds; i += 1) {
+    await act(async () => {
+      await Promise.resolve();
+    });
+  }
+}
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+  const proto = Object.getPrototypeOf(input) as HTMLInputElement;
+  const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+  descriptor?.set?.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+async function clickButton(element: HTMLElement): Promise<void> {
+  await act(async () => {
+    element.click();
+    await Promise.resolve();
+  });
+}
+
+function makeFakeMigrationClient(): MigrationClientLike {
+  return {
+    sync: {
+      pull() {
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 0,
+          scopeHash: "sc_1",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 0,
+        });
+      },
+      push() {
+        return Promise.resolve({
+          protocolVersion: 1,
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 0,
+          results: [],
+        });
+      },
+      uploadBlobChunk(sha256, chunkIndex, totalChunks, bytes) {
+        return Promise.resolve({
+          sha256,
+          chunkIndex,
+          totalChunks,
+          receivedChunks: chunkIndex + 1,
+          byteSize: bytes.byteLength,
+          complete: true,
+        });
+      },
+      getOversizeEntity(entityType, entityId) {
+        return Promise.resolve({
+          entityType,
+          entityId,
+          contentSha256: "sha",
+          data: {},
+        });
+      },
+    },
+    attachments: {
+      download() {
+        return Promise.resolve(new Uint8Array());
+      },
+      upload() {
+        return Promise.reject(new Error("Unexpected upload in UI stub"));
+      },
+    },
+  };
+}
+
+describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", () => {
+  let harness: WebDomHarness | null = null;
+  let mounted: RenderedAppHandle | null = null;
+
+  beforeEach(() => {
+    harness = installWebDomHarness({ locale: "en-US" });
+  });
+
+  afterEach(async () => {
+    if (mounted) {
+      await mounted.unmount();
+      mounted = null;
+    }
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("renders dual-mode onboarding, blocks cloud-synced folders with a danger callout, starts safe local sidecar, and connects remote servers", async () => {
+    let startCalls = 0;
+    const connectedUrls: string[] = [];
+    let currentStatus: LocalSidecarStatus = {
+      running: false,
+      url: null,
+      port: null,
+      pid: null,
+      secret: null,
+      dataDir: null,
+      serverInstanceId: null,
+      cloudSyncWarning: null,
+    };
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <DesktopModeOnboarding
+        checkCloudSync={(dir) => {
+          if (dir.includes("CloudDocs")) {
+            return Promise.resolve({
+              isCloudSynced: true,
+              provider: "iCloud Drive",
+              resolvedPath: "/Users/euanguo/Library/Mobile Documents/com~apple~CloudDocs/inkade",
+            });
+          }
+          return Promise.resolve({
+            isCloudSynced: false,
+            provider: null,
+            resolvedPath: dir,
+          });
+        }}
+        getSidecarStatus={() => Promise.resolve(currentStatus)}
+        onConnectedRemote={(url) => {
+          connectedUrls.push(url);
+        }}
+        startSidecar={(input) => {
+          startCalls += 1;
+          currentStatus = {
+            running: true,
+            url: "http://127.0.0.1:4319",
+            port: 4319,
+            pid: 12345,
+            secret: null,
+            dataDir: input.dataDir ?? "/Users/euanguo/.inkade/data",
+            serverInstanceId: "srv_local",
+            cloudSyncWarning: null,
+          };
+          return Promise.resolve(currentStatus);
+        }}
+        stopSidecar={() => {
+          currentStatus = { ...currentStatus, running: false, url: null, port: null, pid: null };
+          return Promise.resolve(currentStatus);
+        }}
+      />,
+      { container },
+    );
+    await flushUi();
+
+    expect(container.textContent).toContain("Local Standalone Mode (Zero Setup)");
+    expect(container.textContent).toContain("Connect Self-Hosted Server");
+    expect(container.querySelector('[data-testid="desktop-sidecar-status-badge"]')?.textContent).toContain(
+      "Sidecar stopped",
+    );
+
+    const dataDirInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Local Data Directory"]',
+    );
+    expect(dataDirInput).not.toBeNull();
+    await act(async () => {
+      setInputValue(dataDirInput!, "/Users/euanguo/Library/Mobile Documents/com~apple~CloudDocs/inkade");
+      await Promise.resolve();
+    });
+
+    const startBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="desktop-start-sidecar-btn"]',
+    );
+    expect(startBtn).not.toBeNull();
+    await clickButton(startBtn!);
+    await flushUi();
+
+    // Must block starting local sidecar and show red-card danger callout with provider & resolvedPath
+    expect(startCalls).toBe(0);
+    const blocker = container.querySelector('[data-testid="desktop-cloud-sync-blocker"]');
+    expect(blocker).not.toBeNull();
+    expect(blocker?.textContent).toContain("iCloud Drive");
+    expect(blocker?.textContent).toContain("com~apple~CloudDocs/inkade");
+
+    // Switching to clean local folder clears blocker and starts sidecar cleanly
+    await act(async () => {
+      setInputValue(dataDirInput!, "/Users/euanguo/inkade-local");
+      await Promise.resolve();
+    });
+    await clickButton(startBtn!);
+    await flushUi();
+
+    expect(startCalls).toBe(1);
+    expect(container.querySelector('[data-testid="desktop-sidecar-status-badge"]')?.textContent).toContain(
+      "4319",
+    );
+
+    // Switch to Self-Hosted Server tab and connect
+    const remoteTabBtn = container.querySelector<HTMLElement>(
+      '[data-testid="desktop-mode-remote-btn"]',
+    );
+    await clickButton(remoteTabBtn!);
+    await flushUi();
+
+    const remoteUrlInput = container.querySelector<HTMLInputElement>('input[aria-label="Server URL"]');
+    expect(remoteUrlInput).not.toBeNull();
+    await act(async () => {
+      setInputValue(remoteUrlInput!, "https://vault.example.com");
+      await Promise.resolve();
+    });
+    const connectBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="desktop-connect-remote-btn"]',
+    );
+    await clickButton(connectBtn!);
+    await flushUi();
+
+    expect(connectedUrls).toEqual(["https://vault.example.com"]);
+  });
+
+  it("supports Blank & Merge migration modes, reports progress, resumes failed migration from checkpoint, and shows completion summary", async () => {
+    const partialCheckpoint: MigrationCheckpoint = {
+      mode: "merge_existing",
+      clientId: "mig_resume_1",
+      targetWorkspaceId: asWorkspaceId("ws_remote"),
+      idMapEntries: [["doc_a", "doc_remapped_01abcdefghijklmn"]],
+      redirectedDocumentEntries: [],
+      completedBlobSha256s: [],
+      completedMutationIds: ["mig_spc_1", "mig_doc_1"],
+      completedAttachmentIds: ["att_already_done_1"],
+      skippedAttachmentIds: [],
+      nextClientSeq: 4,
+    };
+
+    const migrationInvocations: MigrateLocalToRemoteInput[] = [];
+    let attempt = 0;
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <LocalToRemoteMigrationWizard
+        createRemoteClient={() => makeFakeMigrationClient()}
+        localClient={makeFakeMigrationClient()}
+        runMigration={(input) => {
+          attempt += 1;
+          migrationInvocations.push(input);
+          input.onProgress?.({
+            phase: "pushing_entities",
+            done: 4,
+            total: 9,
+            currentItem: "document",
+          });
+          if (attempt === 1) {
+            return Promise.reject(
+              new LocalToRemoteMigrationError(
+                "MIGRATION_STEP_FAILED",
+                "Temporary network drop during attachments",
+                partialCheckpoint,
+              ),
+            );
+          }
+          input.onProgress?.({
+            phase: "complete",
+            done: 1,
+            total: 1,
+          });
+          const doneResult: MigrateLocalToRemoteResult = {
+            mode: input.mode,
+            targetWorkspaceId: asWorkspaceId("ws_remote"),
+            remappedIdsCount: 3,
+            migratedEntities: 12,
+            migratedEntitiesByType: {
+              spaces: 1,
+              propertySchemas: 0,
+              templates: 0,
+              documents: 4,
+              outlineNodes: 5,
+              highlights: 1,
+              highlightComments: 1,
+              savedViews: 0,
+              preferences: 0,
+            },
+            uploadedAttachments: 1,
+            skippedAttachments: 1,
+            warnings: [],
+            checkpoint: partialCheckpoint,
+            idMap: new Map(partialCheckpoint.idMapEntries),
+          };
+          return Promise.resolve(doneResult);
+        }}
+      />,
+      { container },
+    );
+    await flushUi();
+
+    // Select merge_existing strategy
+    const mergeBtn = container.querySelector<HTMLElement>(
+      '[data-testid="migration-mode-merge-btn"]',
+    );
+    await clickButton(mergeBtn!);
+    await flushUi();
+    expect(mergeBtn?.getAttribute("aria-pressed")).toBe("true");
+
+    const urlInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Target Server URL"]',
+    );
+    const tokenInput = container.querySelector<HTMLInputElement>(
+      'input[aria-label="API Access Token"]',
+    );
+    await act(async () => {
+      setInputValue(urlInput!, "https://inkade.example.com");
+      setInputValue(tokenInput!, "tok_secret_12345");
+      await Promise.resolve();
+    });
+
+    const startBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="migration-start-btn"]',
+    );
+    await clickButton(startBtn!);
+    await flushUi();
+
+    // Error callout + Resume from Checkpoint button appear with saved progressbar state
+    const errorCallout = container.querySelector('[data-testid="migration-error-callout"]');
+    expect(errorCallout?.textContent).toContain("Temporary network drop during attachments");
+    expect(errorCallout?.textContent).toContain("1 completed attachment(s)");
+    const progressBar = container.querySelector('[role="progressbar"]');
+    expect(progressBar?.getAttribute("aria-valuenow")).toBe("44");
+
+    const resumeBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="migration-resume-btn"]',
+    );
+    expect(resumeBtn).not.toBeNull();
+    await clickButton(resumeBtn!);
+    await flushUi();
+
+    expect(migrationInvocations).toHaveLength(2);
+    expect(migrationInvocations[1]?.mode).toBe("merge_existing");
+    expect(migrationInvocations[1]?.checkpoint).toEqual(partialCheckpoint);
+
+    const summary = container.querySelector('[data-testid="migration-complete-summary"]');
+    expect(summary?.textContent).toContain("Migrated entities: 12");
+    expect(summary?.textContent).toContain("Remapped IDs: 3");
+    expect(summary?.textContent).toContain("Uploaded attachments: 1");
+    expect(summary?.textContent).toContain("Skipped completed attachments: 1");
+  });
+
+  it("renders MarkdownMirrorPanel controls, runs mirror now, updates stats/timestamp, and renders cleanly in zh-CN", async () => {
+    const mirrorRuns: string[] = [];
+    const configChanges: Array<{ enabled: boolean; intervalMinutes: string; targetDir: string }> = [];
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(
+      <MarkdownMirrorPanel
+        initialTargetDir="/Users/euanguo/Documents/inkade-mirror"
+        onConfigChange={(cfg) => configChanges.push(cfg)}
+        onRunMirrorNow={({ targetDir }) => {
+          mirrorRuns.push(targetDir);
+          const run: MarkdownMirrorRunResult = {
+            mirroredAt: "2026-12-07T02:15:00.000Z",
+            targetDir,
+            documentCount: 7,
+            writtenFiles: ["notes/Spec-1.md", "notes/Spec-2.md"],
+            skippedFiles: ["notes/Unchanged-3.md"],
+            removedFiles: [],
+            manifest: {
+              mirroredAt: "2026-12-07T02:15:00.000Z",
+              documentCount: 7,
+              sha256ByDocId: {},
+              relativePathByDocId: {},
+            },
+          };
+          return Promise.resolve(run);
+        }}
+      />,
+      { container },
+    );
+    await flushUi();
+
+    expect(container.querySelector('[data-testid="mirror-last-run"]')?.textContent).toContain(
+      "Not mirrored yet",
+    );
+
+    const mirrorSwitch = container.querySelector<HTMLElement>(
+      '[data-testid="mirror-enable-switch"]',
+    );
+    await clickButton(mirrorSwitch!);
+    await flushUi();
+    expect(configChanges.at(-1)?.enabled).toBe(true);
+
+    const mirrorNowBtn = container.querySelector<HTMLButtonElement>(
+      '[data-testid="mirror-run-now-btn"]',
+    );
+    await clickButton(mirrorNowBtn!);
+    await flushUi();
+
+    expect(mirrorRuns).toEqual(["/Users/euanguo/Documents/inkade-mirror"]);
+    expect(container.querySelector('[data-testid="mirror-last-run"]')?.textContent).toContain(
+      "2026-12-07T02:15:00.000Z",
+    );
+    expect(container.querySelector('[data-testid="mirror-stats-summary"]')?.textContent).toContain(
+      "7 document(s)",
+    );
+
+    // Verify zh-CN i18n rendering works cleanly
+    await act(async () => {
+      initInkadeI18n("zh-CN");
+      await Promise.resolve();
+    });
+    await flushUi();
+    expect(container.textContent).toContain("定时纯 Markdown 逃生镜像");
+    expect(container.textContent).toContain("立即镜像");
+  });
+});

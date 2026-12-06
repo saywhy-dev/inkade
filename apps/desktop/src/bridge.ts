@@ -4,8 +4,85 @@ import {
   type DistributiveOmit,
   type InkadeDeepLinkRoute,
 } from "@inkade/core";
+import {
+  detectTauriRuntime,
+  resolveTauriRuntimeBridge,
+  getLocalSidecarStatus,
+  startLocalSidecar,
+  stopLocalSidecar,
+  checkDataDirCloudSync,
+  type TauriRuntimeBridge,
+  type LocalSidecarStatus,
+  type StartLocalSidecarInput,
+  type CloudSyncCheckResult,
+} from "./sidecar-bridge.ts";
+import {
+  migrateLocalToRemote,
+  LocalToRemoteMigrationError,
+  type LocalToRemoteMigrationMode,
+  type MigrationProgressPhase,
+  type MigrationProgressEvent,
+  type MigrationClientLike,
+  type MigrationCheckpoint,
+  type MigratedEntitiesBreakdown,
+  type MigrateLocalToRemoteInput,
+  type MigrateLocalToRemoteResult,
+  type MigrationErrorCode,
+} from "./migration-engine.ts";
+import {
+  createNodeMirrorFileSystem,
+  runMarkdownEscapeMirror,
+  createScheduledMarkdownMirror,
+  joinMirrorPath,
+  type MirrorFileSystem,
+  type MarkdownMirrorSpace,
+  type MarkdownMirrorDocument,
+  type MarkdownMirrorManifest,
+  type RunMarkdownEscapeMirrorInput,
+  type MarkdownMirrorRunResult,
+  type ScheduledMarkdownMirrorOptions,
+  type ScheduledMarkdownMirrorController,
+} from "./markdown-mirror.ts";
 
-export { formatInkadeDeepLink, parseInkadeDeepLink, type DistributiveOmit, type InkadeDeepLinkRoute };
+export {
+  formatInkadeDeepLink,
+  parseInkadeDeepLink,
+  detectTauriRuntime,
+  resolveTauriRuntimeBridge,
+  getLocalSidecarStatus,
+  startLocalSidecar,
+  stopLocalSidecar,
+  checkDataDirCloudSync,
+  migrateLocalToRemote,
+  LocalToRemoteMigrationError,
+  createNodeMirrorFileSystem,
+  runMarkdownEscapeMirror,
+  createScheduledMarkdownMirror,
+  joinMirrorPath,
+  type DistributiveOmit,
+  type InkadeDeepLinkRoute,
+  type TauriRuntimeBridge,
+  type LocalSidecarStatus,
+  type StartLocalSidecarInput,
+  type CloudSyncCheckResult,
+  type LocalToRemoteMigrationMode,
+  type MigrationProgressPhase,
+  type MigrationProgressEvent,
+  type MigrationClientLike,
+  type MigrationCheckpoint,
+  type MigratedEntitiesBreakdown,
+  type MigrateLocalToRemoteInput,
+  type MigrateLocalToRemoteResult,
+  type MigrationErrorCode,
+  type MirrorFileSystem,
+  type MarkdownMirrorSpace,
+  type MarkdownMirrorDocument,
+  type MarkdownMirrorManifest,
+  type RunMarkdownEscapeMirrorInput,
+  type MarkdownMirrorRunResult,
+  type ScheduledMarkdownMirrorOptions,
+  type ScheduledMarkdownMirrorController,
+};
 
 export const DEFAULT_QUICK_CAPTURE_SHORTCUT = "CommandOrControl+Shift+Space";
 
@@ -50,36 +127,6 @@ export interface DesktopNotificationPayload {
   readonly title: string;
   readonly body: string;
   readonly deepLink?: string | undefined;
-}
-
-export interface TauriRuntimeBridge {
-  invoke<T = unknown>(command: string, args?: Record<string, unknown>): Promise<T>;
-  listen?(
-    event: string,
-    handler: (payload: unknown) => void,
-  ): Promise<() => void> | (() => void);
-}
-
-type TauriInvokeFn = <T = unknown>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-type TauriListenFn = (
-  event: string,
-  handler: (event: { readonly payload: unknown }) => void,
-) => Promise<() => void>;
-
-function hasProp<K extends string>(target: unknown, key: K): target is Record<K, unknown> {
-  return typeof target === "object" && target !== null && key in target;
-}
-
-function readProp(target: unknown, key: string): unknown {
-  return hasProp(target, key) ? target[key] : undefined;
-}
-
-function isTauriInvokeFn(value: unknown): value is TauriInvokeFn {
-  return typeof value === "function";
-}
-
-function isTauriListenFn(value: unknown): value is TauriListenFn {
-  return typeof value === "function";
 }
 
 /**
@@ -142,37 +189,8 @@ export function createGlobalQuickCaptureShortcut(
 }
 
 /**
- * Detects an active Tauri v2 webview bridge, returning `null` safely in plain browser or test contexts.
+ * Registers the desktop quick-capture global shortcut when running under Tauri.
  */
-export function detectTauriRuntime(): TauriRuntimeBridge | null {
-  const tauriGlobal = readProp(globalThis, "__TAURI__");
-  const coreInvoke = readProp(readProp(tauriGlobal, "core"), "invoke");
-  const internalsInvoke = readProp(readProp(globalThis, "__TAURI_INTERNALS__"), "invoke");
-
-  let resolvedInvoke: TauriInvokeFn | null = null;
-  if (isTauriInvokeFn(coreInvoke)) {
-    resolvedInvoke = coreInvoke;
-  } else if (isTauriInvokeFn(internalsInvoke)) {
-    resolvedInvoke = internalsInvoke;
-  }
-  if (!resolvedInvoke) {
-    return null;
-  }
-
-  const rawListen = readProp(readProp(tauriGlobal, "event"), "listen");
-  const resolvedListen = isTauriListenFn(rawListen) ? rawListen : null;
-
-  return {
-    invoke: <T = unknown>(command: string, args?: Record<string, unknown>): Promise<T> =>
-      resolvedInvoke<T>(command, args),
-    ...(resolvedListen
-      ? {
-          listen: (event: string, handler: (payload: unknown) => void) =>
-            resolvedListen(event, (ev) => handler(ev.payload)),
-        }
-      : {}),
-  };
-}
 
 export async function registerGlobalQuickCaptureShortcut(
   accelerator: string = DEFAULT_QUICK_CAPTURE_SHORTCUT,
