@@ -2,11 +2,18 @@ import {
   todayLocalDateString,
   type ClipLookupResult,
   type OutlineNode,
+  type OutlineNodeId,
   type ScopeEffectiveSummary,
   type Space,
   type SpaceId,
 } from "@inkade/core";
 import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import {
+  createClipperOutlineNodeId,
+  hasSyncPushSupport,
+  pushSingleSyncMutation,
+  resolveDailyNodeFromSyncResult,
+} from "./sync-protocol.ts";
 
 export interface ClipperConnectionInfo {
   readonly tokenName: string;
@@ -70,7 +77,9 @@ export async function lookupClipState(
 }
 
 /**
- * Appends a clipped document reference to Today's Daily outline without overwriting existing nodes.
+ * Appends a clipped document reference to Today's Daily outline via `/api/v1/sync/push`
+ * (`daily.append` with deterministic `nod_<ulid>` IDs) so retries are 100% idempotent,
+ * falling back to legacy REST calls when `client.sync` isn't mocked.
  */
 export async function appendClipToDaily(
   client: InkadeClient,
@@ -79,14 +88,44 @@ export async function appendClipToDaily(
     readonly url: string;
     readonly customMarkdown?: string | undefined;
     readonly date?: string | undefined;
+    readonly nodeId?: OutlineNodeId | undefined;
+    readonly mutationId?: string | undefined;
+    readonly clientId?: string | undefined;
+    readonly clientSeq?: number | undefined;
   },
 ): Promise<OutlineNode> {
   const dateStr = input.date ?? todayLocalDateString();
-  const daily = await client.documents.getDaily(dateStr);
+  const nodeId = input.nodeId ?? createClipperOutlineNodeId();
   const contentMarkdown =
     input.customMarkdown?.trim() ||
     `- [[${input.title}]] ([source](${input.url})) #clip`;
 
+  if (hasSyncPushSupport(client)) {
+    const pushed = await pushSingleSyncMutation(client, {
+      mutationId: input.mutationId,
+      clientId: input.clientId,
+      clientSeq: input.clientSeq,
+      op: {
+        kind: "daily.append",
+        entityId: `daily:${dateStr}`,
+        date: dateStr,
+        nodeId,
+        input: { contentMarkdown },
+      },
+      metaForRetry: {
+        entityId: nodeId,
+        nodeId,
+        dailyDate: dateStr,
+      },
+    });
+    return resolveDailyNodeFromSyncResult(pushed.result, {
+      nodeId,
+      date: dateStr,
+      contentMarkdown,
+    });
+  }
+
+  const daily = await client.documents.getDaily(dateStr);
   return client.outlineNodes.create({
     documentId: daily.document.id,
     contentMarkdown,
@@ -104,6 +143,7 @@ export async function appendClipToDailySafely(
   try {
     return await appendClipToDaily(client, input);
   } catch {
+    /* Daily append is optional and may fail if Daily Space is out of token scope */
     return undefined;
   }
 }

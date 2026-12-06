@@ -1,9 +1,31 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import type { AttachmentId, DocumentId, DocumentRecord, OutlineNode, SpaceId } from "@inkade/core";
+import {
+  sha256Hex,
+  type AttachmentId,
+  type DocumentId,
+  type DocumentRecord,
+  type OutlineNode,
+  type OutlineNodeId,
+  type SpaceId,
+} from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import type { ClipExtractionMode } from "../shared/storage/types.ts";
 import { appendClipToDaily, appendClipToDailySafely, resolveTargetSpaceId } from "./connection.ts";
-import { mirrorImagesAndPatchDocument } from "./image-mirror.ts";
+import {
+  mirrorImagesAndPatchDocument,
+  prepareClipImages,
+  uploadPreparedClipImages,
+  type PreparedClipImage,
+} from "./image-mirror.ts";
+import {
+  createClipperAttachmentId,
+  createClipperDocumentId,
+  hasSyncPushSupport,
+  pushSingleSyncMutation,
+  recordAttemptedSyncMeta,
+  resolveDocumentFromSyncResult,
+} from "./sync-protocol.ts";
 
 export interface SyncClipPageInput {
   readonly extracted: ExtractedArticle;
@@ -13,6 +35,7 @@ export interface SyncClipPageInput {
   readonly tags?: readonly string[] | undefined;
   readonly properties?: Record<string, unknown> | null | undefined;
   readonly existingDocumentId?: DocumentId | undefined;
+  readonly baseVersion?: number | undefined;
   readonly updateMetadataOnly?: boolean | undefined;
   readonly mode?: ClipExtractionMode | undefined;
   readonly mirrorImages?: boolean | undefined;
@@ -23,6 +46,14 @@ export interface SyncClipPageInput {
   readonly dailyLineOverride?: string | undefined;
   readonly fetchFn?: FetchLike | typeof fetch | undefined;
   readonly onBackgroundTasks?: ((promise: Promise<void>) => void) | undefined;
+  readonly entityId?: DocumentId | undefined;
+  readonly mutationId?: string | undefined;
+  readonly clientId?: string | undefined;
+  readonly clientSeq?: number | undefined;
+  readonly snapshotAttachmentId?: AttachmentId | undefined;
+  readonly dailyNodeId?: OutlineNodeId | undefined;
+  readonly dailyMutationId?: string | undefined;
+  readonly preallocatedImageIds?: ReadonlyMap<string, AttachmentId> | undefined;
 }
 
 export interface SyncClipPageResult {
@@ -41,33 +72,66 @@ interface PostCreateAssets {
   readonly conflictSkipped: boolean;
 }
 
+interface PreparedHtmlSnapshot {
+  readonly attachmentId: AttachmentId;
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+}
+
+const textEncoder = new TextEncoder();
+
+function prepareHtmlSnapshot(
+  htmlSnapshot: string,
+  enabled: boolean,
+  preferredId?: AttachmentId,
+): PreparedHtmlSnapshot | undefined {
+  if (!enabled || htmlSnapshot.trim().length === 0) {
+    return undefined;
+  }
+  const bytes = textEncoder.encode(htmlSnapshot);
+  return {
+    attachmentId: preferredId ?? createClipperAttachmentId(),
+    bytes,
+    sha256: sha256Hex(bytes),
+  };
+}
+
+async function uploadPreparedHtmlSnapshot(
+  client: InkadeClient,
+  documentId: DocumentId,
+  snapshot: PreparedHtmlSnapshot,
+): Promise<AttachmentId | undefined> {
+  try {
+    const uploaded = await client.attachments.upload({
+      id: snapshot.attachmentId,
+      sha256: snapshot.sha256,
+      documentId,
+      filename: "snapshot.html",
+      mimeType: "text/html; charset=utf-8",
+      data: snapshot.bytes,
+    });
+    return uploaded.attachment.id;
+  } catch {
+    /* Non-fatal: half-state uploading semantics or subsequent retry handles snapshot */
+    return undefined;
+  }
+}
+
 /**
- * Uploads the HTML snapshot and mirrors remote images after the clip document exists.
- * Failures here never fail the clip; conflicts are reported for the caller to decide.
+ * Uploads the HTML snapshot and mirrors remote images in the background after async clip creation.
  */
-async function runPostCreateAssets(
+async function runAsyncPostCreateAssets(
   client: InkadeClient,
   doc: DocumentRecord,
   input: SyncClipPageInput,
   contentMarkdown: string,
   baseSourceMeta: Record<string, unknown>,
   mirrorImages: boolean,
-  saveHtmlSnapshot: boolean,
+  preparedSnapshot: PreparedHtmlSnapshot | undefined,
 ): Promise<PostCreateAssets> {
-  let snapshotAttachmentId: AttachmentId | undefined;
-  if (saveHtmlSnapshot && input.extracted.htmlSnapshot.trim().length > 0) {
-    try {
-      const snap = await client.attachments.upload({
-        documentId: doc.id,
-        filename: "snapshot.html",
-        mimeType: "text/html; charset=utf-8",
-        data: new TextEncoder().encode(input.extracted.htmlSnapshot),
-      });
-      snapshotAttachmentId = snap.attachment.id;
-    } catch {
-      // Non-fatal
-    }
-  }
+  const snapshotAttachmentId = preparedSnapshot
+    ? await uploadPreparedHtmlSnapshot(client, doc.id, preparedSnapshot)
+    : undefined;
 
   if (mirrorImages && input.extracted.imageUrls.length > 0) {
     const mirrorResult = await mirrorImagesAndPatchDocument(client, {
@@ -80,6 +144,7 @@ async function runPostCreateAssets(
       snapshotAttachmentId,
       compressWebp: input.compressWebp,
       fetchFn: input.fetchFn,
+      preallocatedAttachmentIds: input.preallocatedImageIds,
     });
     return {
       mirroredImages: mirrorResult.mirroredImages,
@@ -88,7 +153,7 @@ async function runPostCreateAssets(
     };
   }
 
-  if (snapshotAttachmentId) {
+  if (snapshotAttachmentId && !hasSyncPushSupport(client)) {
     try {
       await client.documents.update(doc.id, {
         expectedVersion: doc.version,
@@ -99,7 +164,7 @@ async function runPostCreateAssets(
         },
       });
     } catch {
-      // Ignore version conflict when patching snapshot metadata
+      /* Ignore version conflict when patching snapshot metadata */
     }
   }
 
@@ -111,40 +176,106 @@ async function runPostCreateAssets(
 }
 
 /**
- * Clip create/update for `client-dom` mode: reuses an existing document or creates a new clip
- * in the resolved target Space.
+ * Clip create/update for `client-dom` mode via `/api/v1/sync/push` with deterministic IDs,
+ * `>400KB` chunking, and graceful fallback when `client.sync` isn't mocked in legacy tests.
  */
 async function upsertClipDocument(
   client: InkadeClient,
   input: SyncClipPageInput,
   finalTitle: string,
   contentMarkdown: string,
-  baseSourceMeta: Record<string, unknown>,
+  sourceMeta: Record<string, unknown>,
   tags: readonly string[],
+  referencedAttachmentIds: readonly AttachmentId[],
+  deterministicDocId: DocumentId,
 ): Promise<DocumentRecord> {
   if (input.existingDocumentId) {
+    if (hasSyncPushSupport(client) && input.baseVersion !== undefined) {
+      const pushed = await pushSingleSyncMutation(client, {
+        mutationId: input.mutationId,
+        clientId: input.clientId,
+        clientSeq: input.clientSeq,
+        op: {
+          kind: "document.update_content",
+          entityId: input.existingDocumentId,
+          baseVersion: input.baseVersion,
+          contentMarkdown,
+          contentSha256: sha256Hex(contentMarkdown),
+          ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
+        },
+        metaForRetry: {
+          entityId: input.existingDocumentId,
+          documentId: input.existingDocumentId,
+          baseVersion: input.baseVersion,
+          snapshotAttachmentId: input.snapshotAttachmentId,
+        },
+      });
+      return resolveDocumentFromSyncResult(client, pushed.result, input.existingDocumentId);
+    }
+
     return client.documents.update(input.existingDocumentId, {
       ...(input.spaceId ? { spaceId: input.spaceId } : {}),
       title: finalTitle,
       contentMarkdown,
       tags: [...tags],
-      sourceMeta: baseSourceMeta,
+      sourceMeta,
       ...(input.properties !== undefined ? { properties: input.properties } : {}),
       changeSummary: "Updated web clip from extension",
     });
   }
-  const spaceId = await resolveTargetSpaceId(client, input.spaceId);
-  return client.documents.create({
+
+  let spaceId: SpaceId;
+  try {
+    spaceId = await resolveTargetSpaceId(client, input.spaceId);
+  } catch (err) {
+    recordAttemptedSyncMeta(err, {
+      entityId: deterministicDocId,
+      documentId: deterministicDocId,
+      ...(input.mutationId ? { mutationId: input.mutationId } : {}),
+      ...(input.clientId ? { clientId: input.clientId } : {}),
+      ...(input.clientSeq !== undefined ? { clientSeq: input.clientSeq } : {}),
+      ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
+      ...(input.dailyNodeId ? { nodeId: input.dailyNodeId } : {}),
+      ...(input.dailyMutationId ? { dailyNodeMutationId: input.dailyMutationId } : {}),
+    });
+    throw err;
+  }
+
+  const docInput = {
     spaceId,
-    kind: "clip",
+    kind: "clip" as const,
     title: finalTitle,
     contentMarkdown,
     tags: [...tags],
     sourceUrl: input.extracted.url,
-    sourceMeta: baseSourceMeta,
+    sourceMeta,
     ...(input.properties !== undefined ? { properties: input.properties } : {}),
     pinned: false,
-  });
+  };
+
+  if (hasSyncPushSupport(client)) {
+    const pushed = await pushSingleSyncMutation(client, {
+      mutationId: input.mutationId,
+      clientId: input.clientId,
+      clientSeq: input.clientSeq,
+      op: {
+        kind: "document.create",
+        entityId: deterministicDocId,
+        ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
+        input: docInput,
+      },
+      metaForRetry: {
+        entityId: deterministicDocId,
+        documentId: deterministicDocId,
+        ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
+        ...(input.dailyNodeId ? { nodeId: input.dailyNodeId } : {}),
+        ...(input.dailyMutationId ? { dailyNodeMutationId: input.dailyMutationId } : {}),
+      },
+    });
+    return resolveDocumentFromSyncResult(client, pushed.result, deterministicDocId);
+  }
+
+  return client.documents.create(docInput);
 }
 
 async function ingestClipViaServer(
@@ -168,6 +299,9 @@ async function ingestClipViaServer(
         title: ingested.document.title,
         url: input.extracted.url,
         customMarkdown: input.dailyLineOverride,
+        nodeId: input.dailyNodeId,
+        mutationId: input.dailyMutationId,
+        clientId: input.clientId,
       })
     : undefined;
   return {
@@ -181,9 +315,9 @@ async function ingestClipViaServer(
 }
 
 /**
- * Clips a web page to Inkade either via browser DOM extraction (supporting logged-in pages)
- * or via server `/api/v1/clips/ingest-url`, with optional asynchronous optimistic image mirroring
- * and Daily outline appending.
+ * Clips a web page to Inkade either via browser DOM extraction (supporting logged-in pages
+ * with deterministic IDs & `/api/v1/sync/push`) or via server `/api/v1/clips/ingest-url`,
+ * with document-first -> attachment-second ordering and optional Daily outline appending.
  */
 export async function syncClipPage(
   client: InkadeClient,
@@ -194,7 +328,7 @@ export async function syncClipPage(
   const saveHtmlSnapshot = input.saveHtmlSnapshot ?? true;
   const tags = input.tags ?? [];
   const finalTitle = input.title?.trim() || input.extracted.title;
-  const contentMarkdown = input.markdownOverride ?? input.extracted.markdown;
+  const rawContentMarkdown = input.markdownOverride ?? input.extracted.markdown;
 
   if (mode === "server-ingest") {
     return ingestClipViaServer(client, input, finalTitle, tags, mirrorImages, saveHtmlSnapshot);
@@ -218,6 +352,9 @@ export async function syncClipPage(
           title: doc.title,
           url: input.extracted.url,
           customMarkdown: input.dailyLineOverride,
+          nodeId: input.dailyNodeId,
+          mutationId: input.dailyMutationId,
+          clientId: input.clientId,
         })
       : undefined;
     return {
@@ -230,13 +367,56 @@ export async function syncClipPage(
     };
   }
 
+  const isAsyncMirror = Boolean(input.asyncMirror && input.onBackgroundTasks);
+  const deterministicDocId = input.existingDocumentId ?? input.entityId ?? createClipperDocumentId();
+  const preparedSnapshot = prepareHtmlSnapshot(
+    input.extracted.htmlSnapshot,
+    saveHtmlSnapshot,
+    input.snapshotAttachmentId,
+  );
+
+  let effectiveMarkdown = rawContentMarkdown;
+  let preparedImages: readonly PreparedClipImage[] = [];
+
+  if (!isAsyncMirror && mirrorImages && input.extracted.imageUrls.length > 0) {
+    const prepared = await prepareClipImages({
+      originalMarkdown: rawContentMarkdown,
+      imageUrls: input.extracted.imageUrls,
+      sourcePageUrl: input.extracted.url,
+      compressWebp: input.compressWebp,
+      fetchFn: input.fetchFn,
+      preallocatedAttachmentIds: input.preallocatedImageIds,
+    });
+    effectiveMarkdown = prepared.updatedMarkdown;
+    preparedImages = prepared.preparedImages;
+  }
+
+  const referencedAttachmentIds = [
+    ...new Set([
+      ...extractReferencedAttachmentIds(effectiveMarkdown),
+      ...preparedImages.map((img) => img.attachmentId),
+      ...(preparedSnapshot ? [preparedSnapshot.attachmentId] : []),
+    ]),
+  ];
+
+  const initialSourceMeta: Record<string, unknown> = {
+    ...baseSourceMeta,
+    ...(preparedSnapshot ? { snapshotAttachmentId: preparedSnapshot.attachmentId } : {}),
+    ...(!isAsyncMirror ? { mirroredImages: preparedImages.length } : {}),
+  };
+
   const doc = await upsertClipDocument(
     client,
-    input,
+    {
+      ...input,
+      ...(preparedSnapshot ? { snapshotAttachmentId: preparedSnapshot.attachmentId } : {}),
+    },
     finalTitle,
-    contentMarkdown,
-    baseSourceMeta,
+    effectiveMarkdown,
+    initialSourceMeta,
     tags,
+    referencedAttachmentIds,
+    deterministicDocId,
   );
 
   const dailyNode = input.appendToDaily
@@ -244,52 +424,68 @@ export async function syncClipPage(
         title: doc.title,
         url: input.extracted.url,
         customMarkdown: input.dailyLineOverride,
+        nodeId: input.dailyNodeId,
+        mutationId: input.dailyMutationId,
+        clientId: input.clientId,
       })
     : undefined;
 
-  const runAssets = (): Promise<PostCreateAssets> =>
-    runPostCreateAssets(
-      client,
-      doc,
-      input,
-      contentMarkdown,
-      baseSourceMeta,
-      mirrorImages,
-      saveHtmlSnapshot,
-    );
-
-  if (input.asyncMirror && input.onBackgroundTasks) {
+  if (isAsyncMirror && input.onBackgroundTasks) {
     input.onBackgroundTasks(
-      runAssets()
+      runAsyncPostCreateAssets(
+        client,
+        doc,
+        input,
+        rawContentMarkdown,
+        baseSourceMeta,
+        mirrorImages,
+        preparedSnapshot,
+      )
         .then(() => undefined)
-        .catch(() => undefined),
+        .catch(() => {
+          /* Background asset mirroring failures are non-fatal to the saved clip */
+        }),
     );
     return {
       document: doc,
       mirroredImages: 0,
       mirrorPending: mirrorImages && input.extracted.imageUrls.length > 0,
       conflictSkipped: false,
+      ...(preparedSnapshot ? { snapshotAttachmentId: preparedSnapshot.attachmentId } : {}),
       ...(dailyNode ? { dailyNode } : {}),
       mode: "client-dom",
     };
   }
 
-  const post = await runAssets();
-  let refreshedDoc = doc;
-  if (post.mirroredImages > 0 && !post.conflictSkipped) {
+  const snapshotAttachmentId = preparedSnapshot
+    ? await uploadPreparedHtmlSnapshot(client, doc.id, preparedSnapshot)
+    : undefined;
+
+  if (preparedImages.length > 0) {
+    await uploadPreparedClipImages(client, doc.id, preparedImages);
+  }
+
+  if (snapshotAttachmentId && !hasSyncPushSupport(client)) {
     try {
-      refreshedDoc = await client.documents.get(doc.id);
+      await client.documents.update(doc.id, {
+        expectedVersion: doc.version,
+        sourceMeta: {
+          ...baseSourceMeta,
+          snapshotAttachmentId,
+          mirroredImages: preparedImages.length,
+        },
+      });
     } catch {
-      // Keep original doc snapshot if reload fails
+      /* Ignore version conflict when patching snapshot metadata */
     }
   }
 
   return {
-    document: refreshedDoc,
-    mirroredImages: post.mirroredImages,
+    document: doc,
+    mirroredImages: preparedImages.length,
     mirrorPending: false,
-    conflictSkipped: post.conflictSkipped,
-    ...(post.snapshotAttachmentId ? { snapshotAttachmentId: post.snapshotAttachmentId } : {}),
+    conflictSkipped: false,
+    ...(snapshotAttachmentId ? { snapshotAttachmentId } : {}),
     ...(dailyNode ? { dailyNode } : {}),
     mode: "client-dom",
   };

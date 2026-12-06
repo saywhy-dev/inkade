@@ -1,12 +1,45 @@
 import { inferClipImageFilename } from "@inkade/clipper-core";
-import type { AttachmentId, DocumentId } from "@inkade/core";
+import { sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
+import {
+  buildDeterministicAttachmentDownloadUrl,
+  createClipperAttachmentId,
+  hasSyncPushSupport,
+  pushSingleSyncMutation,
+} from "./sync-protocol.ts";
 
 export const MAX_MIRRORED_IMAGES = 30;
 export const MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_TOTAL_MIRROR_BYTES = 60 * 1024 * 1024;
 export const IMAGE_MIRROR_CONCURRENCY = 4;
+
+export interface PreparedClipImage {
+  readonly originalUrl: string;
+  readonly attachmentId: AttachmentId;
+  readonly downloadUrl: string;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+}
+
+export interface PrepareClipImagesInput {
+  readonly originalMarkdown: string;
+  readonly imageUrls: readonly string[];
+  readonly sourcePageUrl?: string | undefined;
+  readonly compressWebp?: boolean | undefined;
+  readonly fetchFn?: FetchLike | typeof fetch | undefined;
+  readonly preallocatedAttachmentIds?: ReadonlyMap<string, AttachmentId> | undefined;
+}
+
+export interface PrepareClipImagesResult {
+  readonly preparedImages: readonly PreparedClipImage[];
+  readonly failedImages: number;
+  readonly totalBytes: number;
+  readonly updatedMarkdown: string;
+}
 
 export interface MirrorImagesInput {
   readonly documentId: DocumentId;
@@ -18,6 +51,7 @@ export interface MirrorImagesInput {
   readonly snapshotAttachmentId?: AttachmentId | undefined;
   readonly compressWebp?: boolean | undefined;
   readonly fetchFn?: FetchLike | typeof fetch | undefined;
+  readonly preallocatedAttachmentIds?: ReadonlyMap<string, AttachmentId> | undefined;
 }
 
 export interface MirrorImagesResult {
@@ -63,35 +97,33 @@ async function tryCompressToWebp(
       };
     }
   } catch {
-    // Graceful fallback to original image bytes
+    /* Graceful fallback to original image bytes */
   }
   return { bytes, mimeType };
 }
 
 /**
- * Concurrently downloads up to 30 external images, uploads them as document attachments,
- * and patches Markdown links using optimistic locking (`expectedVersion`) so concurrent user edits
- * are never overwritten on 409 conflict.
+ * Concurrently downloads up to 30 remote images, assigns deterministic `att_<ulid>` IDs and
+ * SHA-256 digests, and rewrites Markdown links to `/api/v1/attachments/<id>/download` before
+ * document creation/update so document-first -> attachment-second semantics hold cleanly.
  */
-export async function mirrorImagesAndPatchDocument(
-  client: InkadeClient,
-  input: MirrorImagesInput,
-): Promise<MirrorImagesResult> {
+export async function prepareClipImages(
+  input: PrepareClipImagesInput,
+): Promise<PrepareClipImagesResult> {
   const uniqueUrls = [...new Set(input.imageUrls)].slice(0, MAX_MIRRORED_IMAGES);
   const fetchImpl =
     input.fetchFn ?? ((u: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(u, init));
 
   if (uniqueUrls.length === 0) {
     return {
-      mirroredImages: 0,
+      preparedImages: [],
       failedImages: 0,
       totalBytes: 0,
-      conflictSkipped: false,
       updatedMarkdown: input.originalMarkdown,
     };
   }
 
-  const replacements = new Map<string, string>();
+  const preparedByUrl = new Map<string, PreparedClipImage>();
   let totalBytes = 0;
   let failedImages = 0;
   let nextIdx = 0;
@@ -129,15 +161,21 @@ export async function mirrorImagesAndPatchDocument(
           continue;
         }
 
+        totalBytes += processed.bytes.byteLength;
         const seq = uploadCounter++;
-        const uploaded = await client.attachments.upload({
-          documentId: input.documentId,
+        const attachmentId =
+          input.preallocatedAttachmentIds?.get(imgUrl) ?? createClipperAttachmentId();
+        const sha256 = sha256Hex(processed.bytes);
+        const downloadUrl = buildDeterministicAttachmentDownloadUrl(attachmentId);
+        preparedByUrl.set(imgUrl, {
+          originalUrl: imgUrl,
+          attachmentId,
+          downloadUrl,
           filename: inferClipImageFilename(imgUrl, processed.mimeType, seq),
           mimeType: processed.mimeType,
-          data: processed.bytes,
+          bytes: processed.bytes,
+          sha256,
         });
-        totalBytes += processed.bytes.byteLength;
-        replacements.set(imgUrl, uploaded.downloadUrl);
       } catch {
         failedImages++;
       }
@@ -150,51 +188,198 @@ export async function mirrorImagesAndPatchDocument(
   });
 
   let updatedMarkdown = input.originalMarkdown;
-  for (const [originalUrl, localUrl] of replacements.entries()) {
-    updatedMarkdown = updatedMarkdown.split(originalUrl).join(localUrl);
+  const preparedImages: PreparedClipImage[] = [];
+  for (const imgUrl of uniqueUrls) {
+    const item = preparedByUrl.get(imgUrl);
+    if (!item) continue;
+    preparedImages.push(item);
+    updatedMarkdown = updatedMarkdown.split(item.originalUrl).join(item.downloadUrl);
   }
 
-  const mirroredImages = replacements.size;
+  return {
+    preparedImages,
+    failedImages,
+    totalBytes,
+    updatedMarkdown,
+  };
+}
+
+/**
+ * Uploads prepared images with deterministic `{ id, sha256, documentId }` so retries
+ * resolve via server HTTP 200 idempotent replay with zero duplicate attachments.
+ */
+export async function uploadPreparedClipImages(
+  client: InkadeClient,
+  documentId: DocumentId,
+  images: readonly PreparedClipImage[],
+): Promise<{ readonly uploadedCount: number; readonly failedCount: number }> {
+  let uploadedCount = 0;
+  let failedCount = 0;
+  let nextIdx = 0;
+
+  const worker = async () => {
+    while (true) {
+      const idx = nextIdx++;
+      if (idx >= images.length) return;
+      const img = images[idx]!;
+      try {
+        await client.attachments.upload({
+          id: img.attachmentId,
+          sha256: img.sha256,
+          documentId,
+          filename: img.filename,
+          mimeType: img.mimeType,
+          data: img.bytes,
+        });
+        uploadedCount++;
+      } catch {
+        failedCount++;
+      }
+    }
+  };
+
+  const workerCount = Math.min(IMAGE_MIRROR_CONCURRENCY, Math.max(1, images.length));
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+  return { uploadedCount, failedCount };
+}
+
+/**
+ * Concurrently downloads up to 30 external images, patches Markdown links first via
+ * `/api/v1/sync/push` (`document.update_content` with `referencedAttachmentIds`, or REST fallback),
+ * and then uploads attachments with deterministic `att_<ulid>` + `sha256` digests.
+ */
+export async function mirrorImagesAndPatchDocument(
+  client: InkadeClient,
+  input: MirrorImagesInput,
+): Promise<MirrorImagesResult> {
+  const prepared = await prepareClipImages({
+    originalMarkdown: input.originalMarkdown,
+    imageUrls: input.imageUrls,
+    sourcePageUrl: input.sourcePageUrl,
+    compressWebp: input.compressWebp,
+    fetchFn: input.fetchFn,
+    preallocatedAttachmentIds: input.preallocatedAttachmentIds,
+  });
+
+  const mirroredImages = prepared.preparedImages.length;
   if (mirroredImages === 0 && !input.snapshotAttachmentId) {
     return {
       mirroredImages: 0,
-      failedImages,
-      totalBytes,
+      failedImages: prepared.failedImages,
+      totalBytes: prepared.totalBytes,
       conflictSkipped: false,
-      updatedMarkdown,
+      updatedMarkdown: prepared.updatedMarkdown,
     };
   }
 
-  const hasMarkdownChanges = updatedMarkdown !== input.originalMarkdown;
-  try {
-    await client.documents.update(input.documentId, {
-      ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
-      ...(hasMarkdownChanges
-        ? { contentMarkdown: updatedMarkdown, changeSummary: "Mirrored clip images" }
-        : {}),
-      sourceMeta: {
-        ...(input.baseSourceMeta ?? {}),
-        ...(input.snapshotAttachmentId ? { snapshotAttachmentId: input.snapshotAttachmentId } : {}),
-        mirroredImages,
-      },
-    });
-    return {
-      mirroredImages,
-      failedImages,
-      totalBytes,
-      conflictSkipped: false,
-      updatedMarkdown,
-    };
-  } catch (error) {
-    if (isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT")) {
-      return {
-        mirroredImages,
-        failedImages,
-        totalBytes,
-        conflictSkipped: true,
-        updatedMarkdown: input.originalMarkdown,
-      };
+  const hasMarkdownChanges = prepared.updatedMarkdown !== input.originalMarkdown;
+  const referencedAttachmentIds = [
+    ...new Set([
+      ...extractReferencedAttachmentIds(prepared.updatedMarkdown),
+      ...prepared.preparedImages.map((img) => img.attachmentId),
+      ...(input.snapshotAttachmentId ? [input.snapshotAttachmentId] : []),
+    ]),
+  ];
+
+  let nextVersion = input.expectedVersion;
+  let finalMarkdown = prepared.updatedMarkdown;
+
+  if (hasMarkdownChanges && hasSyncPushSupport(client) && input.expectedVersion !== undefined) {
+    try {
+      const pushed = await pushSingleSyncMutation(client, {
+        op: {
+          kind: "document.update_content",
+          entityId: input.documentId,
+          baseVersion: input.expectedVersion,
+          contentMarkdown: prepared.updatedMarkdown,
+          contentSha256: sha256Hex(prepared.updatedMarkdown),
+          ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
+        },
+        metaForRetry: {
+          entityId: input.documentId,
+          documentId: input.documentId,
+          baseVersion: input.expectedVersion,
+        },
+      });
+      nextVersion = pushed.result.newVersion ?? nextVersion;
+      if (
+        pushed.result.entity &&
+        typeof pushed.result.entity === "object" &&
+        "contentMarkdown" in pushed.result.entity &&
+        typeof pushed.result.entity.contentMarkdown === "string"
+      ) {
+        finalMarkdown = pushed.result.entity.contentMarkdown;
+      }
+    } catch (error) {
+      if (isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT")) {
+        return {
+          mirroredImages: 0,
+          failedImages: prepared.failedImages,
+          totalBytes: prepared.totalBytes,
+          conflictSkipped: true,
+          updatedMarkdown: input.originalMarkdown,
+        };
+      }
+      throw error;
     }
-    throw error;
+
+    if (
+      typeof client.documents?.update === "function" &&
+      (input.baseSourceMeta !== undefined || input.snapshotAttachmentId !== undefined)
+    ) {
+      try {
+        await client.documents.update(input.documentId, {
+          ...(nextVersion !== undefined ? { expectedVersion: nextVersion } : {}),
+          sourceMeta: {
+            ...(input.baseSourceMeta ?? {}),
+            ...(input.snapshotAttachmentId
+              ? { snapshotAttachmentId: input.snapshotAttachmentId }
+              : {}),
+            mirroredImages,
+          },
+        });
+      } catch {
+        /* Best-effort sourceMeta update; content & referencedAttachmentIds already committed via sync.push */
+      }
+    }
+  } else {
+    try {
+      await client.documents.update(input.documentId, {
+        ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
+        ...(hasMarkdownChanges
+          ? { contentMarkdown: prepared.updatedMarkdown, changeSummary: "Mirrored clip images" }
+          : {}),
+        sourceMeta: {
+          ...(input.baseSourceMeta ?? {}),
+          ...(input.snapshotAttachmentId
+            ? { snapshotAttachmentId: input.snapshotAttachmentId }
+            : {}),
+          mirroredImages,
+        },
+      });
+    } catch (error) {
+      if (isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT")) {
+        return {
+          mirroredImages: 0,
+          failedImages: prepared.failedImages,
+          totalBytes: prepared.totalBytes,
+          conflictSkipped: true,
+          updatedMarkdown: input.originalMarkdown,
+        };
+      }
+      throw error;
+    }
   }
+
+  if (prepared.preparedImages.length > 0) {
+    await uploadPreparedClipImages(client, input.documentId, prepared.preparedImages);
+  }
+
+  return {
+    mirroredImages,
+    failedImages: prepared.failedImages,
+    totalBytes: prepared.totalBytes,
+    conflictSkipped: false,
+    updatedMarkdown: finalMarkdown,
+  };
 }
