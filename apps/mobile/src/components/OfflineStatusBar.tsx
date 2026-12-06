@@ -4,12 +4,28 @@ import { DangerTriangleIcon } from "@solar-icons/react-native/linear/danger-tria
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  resolveOfflineBannerState,
+  type OfflineBannerViewModel,
+} from "../lib/view-models.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../theme/tokens.ts";
 
 export interface OfflineStatusBarProps {
   readonly onSyncNow?: (() => void) | undefined;
   readonly onManageDeadLetter?: (() => void) | undefined;
+}
+
+function renderBannerIcon(icon: OfflineBannerViewModel["icon"], theme: MobileTheme): React.ReactElement {
+  switch (icon) {
+    case "danger":
+      return <DangerTriangleIcon size={14} color={theme.colors.destructive} />;
+    case "sync":
+      return <RefreshIcon size={14} color={theme.colors.warning} />;
+    case "offline":
+      return <CloudOffIcon size={14} color={theme.colors.warning} />;
+  }
 }
 
 export function OfflineStatusBar({
@@ -19,53 +35,36 @@ export function OfflineStatusBar({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const isOnline = useAppStore((s) => s.isOnline);
-  const isSyncing = useAppStore((s) => s.isSyncingQueue);
-  const pendingCount = useAppStore((s) => s.pendingMutationCount);
-  const deadLetterCount = useAppStore((s) => s.deadLetterMutationCount);
+  const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
+  const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
+  const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
 
-  if (isOnline && !isSyncing && pendingCount === 0 && deadLetterCount === 0) {
-    return null;
-  }
+  const banner = resolveOfflineBannerState({
+    isOnline,
+    isSyncingQueue,
+    pendingMutationCount,
+    deadLetterMutationCount,
+  });
+  if (!banner) return null;
 
-  const hasDeadLetterOnly = deadLetterCount > 0 && !isSyncing && isOnline && pendingCount === 0;
-  const message = isSyncing
-    ? t("mobile.offline.bannerSyncing")
-    : deadLetterCount > 0 && isOnline
-      ? t("mobile.offline.bannerDeadLetter", { count: deadLetterCount })
-      : !isOnline
-        ? pendingCount > 0
-          ? t("mobile.offline.bannerOfflineQueued", { count: pendingCount })
-          : deadLetterCount > 0
-            ? t("mobile.offline.bannerDeadLetter", { count: deadLetterCount })
-            : t("mobile.offline.bannerOffline")
-        : t("mobile.offline.bannerQueued", { count: pendingCount });
+  const message = banner.messageParams
+    ? t(banner.messageKey, banner.messageParams)
+    : t(banner.messageKey);
+  const barBg =
+    banner.tone === "destructive"
+      ? theme.colors.destructiveSubtle
+      : theme.colors.warningSubtle;
 
   return (
-    <View
-      style={[
-        styles.bar,
-        {
-          backgroundColor: hasDeadLetterOnly
-            ? theme.colors.destructiveSubtle
-            : theme.colors.warningSubtle,
-          borderBottomColor: theme.colors.border,
-        },
-      ]}
-    >
+    <View style={[styles.bar, { backgroundColor: barBg, borderBottomColor: theme.colors.border }]}>
       <View style={styles.left}>
-        {hasDeadLetterOnly ? (
-          <DangerTriangleIcon size={14} color={theme.colors.destructive} />
-        ) : isOnline ? (
-          <RefreshIcon size={14} color={theme.colors.warning} />
-        ) : (
-          <CloudOffIcon size={14} color={theme.colors.warning} />
-        )}
+        {renderBannerIcon(banner.icon, theme)}
         <Text numberOfLines={1} style={[styles.text, { color: theme.colors.foreground }]}>
           {message}
         </Text>
       </View>
       <View style={styles.actions}>
-        {deadLetterCount > 0 && onManageDeadLetter ? (
+        {banner.showManageDeadLetter && onManageDeadLetter ? (
           <Pressable
             accessibilityRole="button"
             onPress={onManageDeadLetter}
@@ -76,7 +75,7 @@ export function OfflineStatusBar({
             </Text>
           </Pressable>
         ) : null}
-        {isOnline && pendingCount > 0 && !isSyncing && onSyncNow ? (
+        {banner.showSyncNow && onSyncNow ? (
           <Pressable
             accessibilityRole="button"
             onPress={onSyncNow}

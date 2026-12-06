@@ -5,6 +5,7 @@ import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { formatDeadLetterItemViewModel } from "../lib/view-models.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { HoldConfirmButton } from "./HoldConfirmButton.tsx";
 
@@ -14,19 +15,6 @@ export interface DeadLetterQueueSectionProps {
   readonly onRetry: (id: string) => void;
   readonly onCopyMarkdown: (item: OfflineQueuedMutation) => void;
   readonly onDiscard: (id: string) => void;
-}
-
-function summarizeMutationTitle(mutation: OfflineQueuedMutation): string {
-  switch (mutation.kind) {
-    case "create_document":
-      return mutation.input.title?.trim() || mutation.id;
-    case "update_document":
-      return mutation.input.title ?? mutation.documentId;
-    case "daily_append":
-      return `Daily · ${mutation.date}`;
-    case "batch_outline":
-      return mutation.documentId;
-  }
 }
 
 export function DeadLetterQueueSection({
@@ -46,14 +34,12 @@ export function DeadLetterQueueSection({
   return (
     <View style={[styles.wrapper, { borderTopColor: theme.colors.border }]}>
       {items.map((item) => {
-        const statusPrefix =
-          item.lastError?.status !== undefined ? `HTTP ${item.lastError.status} · ` : "";
-        const errorText = `${statusPrefix}${item.lastError?.message ?? t("common.unknownError")}`;
-        const isBusy = busyId === item.id;
+        const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"));
+        const isBusy = busyId === vm.id;
 
         return (
           <View
-            key={item.id}
+            key={vm.id}
             style={[
               styles.itemCard,
               {
@@ -64,20 +50,20 @@ export function DeadLetterQueueSection({
           >
             <View style={styles.itemHeader}>
               <Text numberOfLines={1} style={[styles.itemTitle, { color: theme.colors.foreground }]}>
-                {summarizeMutationTitle(item)}
+                {vm.title}
               </Text>
               <Text style={[styles.itemKind, { color: theme.colors.mutedForeground }]}>
-                {item.kind}
+                {vm.kind}
               </Text>
             </View>
             <Text numberOfLines={2} style={[styles.itemError, { color: theme.colors.destructive }]}>
-              {errorText}
+              {vm.errorText}
             </Text>
             <View style={styles.actionsRow}>
               <Pressable
                 accessibilityRole="button"
                 disabled={isBusy}
-                onPress={() => onRetry(item.id)}
+                onPress={() => onRetry(vm.id)}
                 style={[
                   styles.smallBtn,
                   {
@@ -116,7 +102,7 @@ export function DeadLetterQueueSection({
               holdingLabel={t("mobile.common.keepHolding")}
               icon={<TrashBinMinimalisticIcon size={14} color={theme.colors.destructive} />}
               label={t("mobile.offline.holdDiscardBtn")}
-              onConfirm={() => onDiscard(item.id)}
+              onConfirm={() => onDiscard(vm.id)}
             />
           </View>
         );
