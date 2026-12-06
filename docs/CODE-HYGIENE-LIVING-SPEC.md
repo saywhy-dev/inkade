@@ -70,17 +70,17 @@ Before any slice merges into `refactor/full-repo-hygiene` (and after every merge
 
 | Batch / Slice | Branch | Exclusive Write Scope | Status | Verification |
 | :--- | :--- | :--- | :---: | :--- |
-| Setup | `refactor/full-repo-hygiene` | `docs/CODE-HYGIENE-LIVING-SPEC.md` | `in_progress` | Base `556d97c` `check:static` PASS |
-| Batch 1 · `W0A` | `refactor/hyg-w0a-core` | `packages/core/**` | `pending` | — |
-| Batch 1 · `W0B` | `refactor/hyg-w0b-server-p0` | `apps/server/**` (P0 security/realtime/io/scope) | `pending` | — |
-| Batch 1 · `W0C` | `refactor/hyg-w0c-ui-i18n` | `packages/ui/**`, `packages/i18n/**` | `pending` | — |
-| Batch 1 · `W0D` | `refactor/hyg-w0d-editor-or` | `packages/editor/src/{outline,reader}/**`, `DiffViewer`/`ReviewHeaderBar` | `pending` | — |
-| Batch 2 · `W1-DB-SDK-CLI` | `refactor/hyg-w1-db-sdk-cli` | `packages/{db,sdk,cli,ade-kit}/**` | `pending` | — |
-| Batch 2 · `W1-Editor-CA` | `refactor/hyg-w1-editor-ca` | `packages/editor/src/{markdown,core,render,composer,article}/**` | `pending` | — |
-| Batch 2 · `W2-Server` | `refactor/hyg-w2-server` | `apps/server/**` (MCP/routes/4×1000L services) | `pending` | — |
-| Batch 2 · `W2-Clipper` | `refactor/hyg-w2-clipper` | `apps/clipper/**`, `packages/clipper-core/**` | `pending` | — |
-| Batch 2 · `W2-Mobile-Desktop` | `refactor/hyg-w2-mobile-desktop` | `apps/mobile/**`, `apps/desktop/**` | `pending` | — |
-| Batch 3A · `W3-Web-Shell-Settings` | `refactor/hyg-w3-web-shell-settings` | `apps/web/src/{features/shell,lib,pages/settings,router.tsx,routes}/**` | `pending` | — |
+| Setup | `refactor/full-repo-hygiene` | `docs/CODE-HYGIENE-LIVING-SPEC.md` | `done` | Rebased on `main@366cab1` + synced `ec99ff6`; `check:static` PASS |
+| Batch 1 · `W0A` | `refactor/hyg-w0a-core` (merged `bf55929`) | `packages/core/**` | `done` | `bd1fafa`: core `111 pass`, static/typecheck/lint PASS |
+| Batch 1 · `W0B` | `refactor/hyg-w0b-server-p0` (merged `7272876`) | `apps/server/**` (P0 security/realtime/io/scope) | `done` | `9713d52..546f4e0`: server `232 pass`, static/typecheck/lint PASS |
+| Batch 1 · `W0C` | `refactor/hyg-w0c-ui-i18n` (merged `dbe5ede`) | `packages/ui/**`, `packages/i18n/**` | `done` | `ace16ee..4e69fdb`: ui/i18n `82 pass`, clipper `436.5KB<=480KB` PASS |
+| Batch 1 · `W0D` | `refactor/hyg-w0d-editor-or` (merged `ef8e667`) | `packages/editor/src/{outline,reader}/**`, `DiffViewer`/`ReviewHeaderBar` | `done` | `882a823..b5a814b`: editor `157 pass`; integrated gate `check:static` 6/6 + `typecheck` 3/3 + `lint` + `test` 987/987 PASS |
+| Batch 2A · `W1-DB-SDK-CLI` | `refactor/hyg-w1-db-sdk-cli` | `packages/{db,sdk,cli,ade-kit}/**` | `in_progress` | — |
+| Batch 2A · `W1-Editor-CA` | `refactor/hyg-w1-editor-ca` | `packages/editor/src/{markdown,core,render,composer,article}/**`, `packages/editor/src/index.ts` | `in_progress` | — |
+| Batch 2A · `W2-Server` | `refactor/hyg-w2-server` | `apps/server/**`, `packages/core/src/types/{route-queries,index}.ts`, `packages/core/src/template-vars.ts` | `in_progress` | — |
+| Batch 2B/3A · `W2-Clipper` | `refactor/hyg-w2-clipper` | `apps/clipper/**`, `packages/clipper-core/**` | `pending` | — |
+| Batch 2B/3A · `W2-Mobile-Desktop` | `refactor/hyg-w2-mobile-desktop` | `apps/mobile/**`, `apps/desktop/**` | `pending` | — |
+| Batch 2B/3A · `W3-Web-Shell-Settings` | `refactor/hyg-w3-web-shell-settings` | `apps/web/src/{features/shell,lib,pages/settings,router.tsx,routes}/**`, `ProseMirrorOutlineEditor.tsx` (clipboard) | `pending` | — |
 | Batch 3B · `W3-Web-DDI` | `refactor/hyg-w3-web-ddi` | `apps/web/src/features/{docs,daily,inbox}/**` | `pending` | — |
 | Batch 3B · `W3-Web-TLAK` | `refactor/hyg-w3-web-tlak` | `apps/web/src/features/{tasks,library,agents,threads,kanban,shared}/**` | `pending` | — |
 | Batch 3B · `W3-Web-CP` | `refactor/hyg-w3-web-cp` | `apps/web/src/{components,pages}/**` (excl. `pages/settings`) | `pending` | — |
