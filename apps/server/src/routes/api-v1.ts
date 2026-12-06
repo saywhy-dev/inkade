@@ -41,6 +41,7 @@ import { registerRealtimeRoutes } from "./v1/realtime.ts";
 import { registerSearchRoutes } from "./v1/search.ts";
 import { registerShareLinkRoutes } from "./v1/share-links.ts";
 import { registerSpaceRoutes } from "./v1/spaces.ts";
+import { registerSyncRoutes } from "./v1/sync.ts";
 import { registerTaskRoutes } from "./v1/tasks.ts";
 import { registerThreadRoutes } from "./v1/threads.ts";
 
@@ -145,6 +146,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerIngestFeedsAndWebhooksRoutes(router, services);
   registerAudioIngestRoutes(router, services);
   registerMaintenanceRoutes(router, services);
+  registerSyncRoutes(router, services);
   registerRealtimeRoutes(router, {
     sseHub: deps.sseHub,
     tokenRuleRepo: deps.tokenRuleRepo,

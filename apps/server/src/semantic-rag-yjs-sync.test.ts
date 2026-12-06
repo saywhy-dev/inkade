@@ -253,13 +253,18 @@ describe("Hybrid Semantic RAG & Yjs Real-Time Sync", () => {
     });
 
     // 1. Direct ?token= on WS upgrade rejected 401
-    expect((await fetch(`${baseUrl}/api/v1/sync/${article.id}?token=ink_invalid_xyz`)).status).toBe(
-      401,
-    );
+    expect(
+      (
+        await fetch(`${baseUrl}/api/v1/sync/${article.id}?token=ink_invalid_xyz`, {
+          headers: { upgrade: "websocket" },
+        })
+      ).status,
+    ).toBe(401);
     expect(
       (
         await fetch(
           `${baseUrl}/api/v1/sync/${article.id}?token=${encodeURIComponent(writeToken)}`,
+          { headers: { upgrade: "websocket" } },
         )
       ).status,
     ).toBe(401);
@@ -276,7 +281,7 @@ describe("Hybrid Semantic RAG & Yjs Real-Time Sync", () => {
     expect(
       (
         await fetch(`${baseUrl}/api/v1/sync/${secretDoc.id}`, {
-          headers: { authorization: `Bearer ${writeToken}` },
+          headers: { authorization: `Bearer ${writeToken}`, upgrade: "websocket" },
         })
       ).status,
     ).toBe(403);

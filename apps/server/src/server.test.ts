@@ -327,11 +327,11 @@ describe("Inkade Server & SDK Integration", () => {
       code: "FORBIDDEN",
     });
 
-    // Revoking token immediately blocks next request.
+    // Revoking token immediately blocks next request with explicit TOKEN_REVOKED 401 code.
     await adminSdk.tokens.revoke(tokenRecord.id);
     await expectRejectsMatch(agentSdk.documents.get(secretDoc.id), {
       status: 401,
-      code: "UNAUTHORIZED",
+      code: "TOKEN_REVOKED",
     });
   });
 

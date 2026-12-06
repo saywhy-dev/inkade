@@ -202,7 +202,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     for (const origin of badOrigins) {
       const res = await svc.handleHttpUpgrade(
         new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${ticket}`, {
-          headers: { origin },
+          headers: { origin, upgrade: "websocket" },
         }),
       );
       expect(res?.status).toBe(403);
@@ -211,7 +211,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     // Valid exact HTTP and HTTPS origins both pass origin guard (reach 426 without Bun server)
     const okOriginRes = await svc.handleHttpUpgrade(
       new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${ticket}`, {
-        headers: { origin: "HTTP://127.0.0.1:3456", "x-request-id": "req-custom-1" },
+        headers: { origin: "HTTP://127.0.0.1:3456", "x-request-id": "req-custom-1", upgrade: "websocket" },
       }),
     );
     expect(okOriginRes?.status).toBe(426);
@@ -220,7 +220,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     const httpsTicket = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     const okHttpsOriginRes = await svc.handleHttpUpgrade(
       new Request(`https://inkade.example.com/api/v1/sync/${DOC_ID}?ticket=${httpsTicket}`, {
-        headers: { origin: "https://inkade.example.com" },
+        headers: { origin: "https://inkade.example.com", upgrade: "websocket" },
       }),
     );
     expect(okHttpsOriginRes?.status).toBe(426);
@@ -236,38 +236,45 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     });
     const principal = makeTokenPrincipal();
 
+    const wsHeaders = { upgrade: "websocket" };
+
     // Non-sync route returns undefined
-    expect(await svc.handleHttpUpgrade(new Request("http://127.0.0.1:3456/api/v1/health"))).toBeUndefined();
+    expect(await svc.handleHttpUpgrade(new Request("http://127.0.0.1:3456/api/v1/health", { headers: wsHeaders }))).toBeUndefined();
+    // Non-GET or missing upgrade header returns undefined (prevents hijacking /api/v1/sync/push etc.)
+    expect(await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}`))).toBeUndefined();
+    expect(
+      await svc.handleHttpUpgrade(new Request("http://127.0.0.1:3456/api/v1/sync/push", { method: "POST", headers: wsHeaders })),
+    ).toBeUndefined();
 
     // ?token= query param always 401
     const qTokRes = await svc.handleHttpUpgrade(
-      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?token=secret`),
+      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?token=secret`, { headers: wsHeaders }),
     );
     expect(qTokRes?.status).toBe(401);
 
     // Empty / invalid / mismatched ticket -> 401
     expect(
-      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=`)))?.status,
+      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=`, { headers: wsHeaders })))?.status,
     ).toBe(401);
     expect(
-      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=unknown`)))?.status,
+      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=unknown`, { headers: wsHeaders })))?.status,
     ).toBe(401);
 
     const mismatchTicket = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     expect(
-      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${OTHER_DOC_ID}?ticket=${mismatchTicket}`)))
+      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${OTHER_DOC_ID}?ticket=${mismatchTicket}`, { headers: wsHeaders })))
         ?.status,
     ).toBe(401);
 
     // Missing auth header without ticket -> 401
     expect(
-      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}`)))?.status,
+      (await svc.handleHttpUpgrade(new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}`, { headers: wsHeaders })))?.status,
     ).toBe(401);
 
     // server.upgrade returns false -> 400 (must log warn, not info)
     const tFailUpgrade = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     const failedUpgradeRes = await svc.handleHttpUpgrade(
-      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tFailUpgrade}`),
+      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tFailUpgrade}`, { headers: wsHeaders }),
       { upgrade: () => false },
     );
     expect(failedUpgradeRes?.status).toBe(400);
@@ -277,7 +284,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     expect(userSessionTicket.startsWith("ytk_")).toBe(true);
     const tOk = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     const upgraded = await svc.handleHttpUpgrade(
-      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tOk}`),
+      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tOk}`, { headers: wsHeaders }),
       { upgrade: () => true },
     );
     expect(upgraded).toBeUndefined();
@@ -287,7 +294,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     const tForbid = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     setTokenScope({ ...FULL_SCOPE, spaceIds: [SPC_INBOX] });
     const forbidRes = await svc.handleHttpUpgrade(
-      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tForbid}`),
+      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tForbid}`, { headers: wsHeaders }),
     );
     expect(forbidRes?.status).toBe(403);
     expect(audits.some((a) => (a as { decision?: string }).decision === "denied")).toBe(true);
@@ -297,7 +304,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     const tTrash = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     setDoc(makeDoc({ trashedAt: "2026-12-06T01:00:00.000Z" }));
     const trashRes = await svc.handleHttpUpgrade(
-      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tTrash}`),
+      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tTrash}`, { headers: wsHeaders }),
     );
     expect(trashRes?.status).toBe(404);
     setDoc(makeDoc());
@@ -306,7 +313,7 @@ describe("YjsAuthzService unit & boundary coverage", () => {
     const tRevoke = (await svc.issueSyncTicket(principal, DOC_ID)).ticket;
     setTokenActive(false);
     const revRes = await svc.handleHttpUpgrade(
-      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tRevoke}`),
+      new Request(`http://127.0.0.1:3456/api/v1/sync/${DOC_ID}?ticket=${tRevoke}`, { headers: wsHeaders }),
     );
     expect(revRes?.status).toBe(401);
   });

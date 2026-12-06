@@ -362,5 +362,10 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/embed/command": { status: "exposed", mcpTool: SHOW_INKADE_VIEW_TOOL_NAME, note: "ADE host-to-WebView navigation command relay" },
   "POST /api/v1/embed/shell-event": { status: "rest_only", reason: "Embedded WebView-to-host shell event relay" },
   "POST /api/v1/sync/:docId/ticket": { status: "rest_only", reason: "Yjs CRDT WebSocket synchronization ticket" },
+  "POST /api/v1/sync/push": { status: "rest_only", reason: "Client offline sync engine batched mutation push transport" },
+  "POST /api/v1/sync/pull": { status: "rest_only", reason: "Client offline sync engine bootstrap, delta, and CVR pull transport" },
+  "POST /api/v1/sync/checksums": { status: "rest_only", reason: "Client offline sync engine bucket checksum reconciliation" },
+  "POST /api/v1/sync/blobs/:sha256/chunks/:index": { status: "rest_only", reason: "Client offline sync engine chunked upload for >400KB markdown payloads" },
+  "GET /api/v1/sync/entities/:entityType/:entityId": { status: "rest_only", reason: "Client offline sync engine streaming download for >400KB oversize entities" },
   "GET /api/v1/events": { status: "rest_only", reason: "Realtime Server-Sent Events subscription stream" },
 } as const satisfies Record<string, RestRouteMcpCoverageEntry>;

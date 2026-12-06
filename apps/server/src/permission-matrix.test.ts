@@ -2072,6 +2072,116 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
           assertNoSecretLeak(raw);
         },
       },
+      {
+        name: "POST /sync/pull isolates scope and leaks zero secret entities",
+        method: "POST",
+        path: "/api/v1/sync/pull",
+        body: {
+          clientId: "cli_matrix_pull",
+          minProtocolVersion: 1,
+          maxProtocolVersion: 1,
+          mode: "bootstrap_full",
+          lastSeq: 0,
+          maxBytes: 524288,
+        },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw, actor) => {
+          const parsed = JSON.parse(raw) as {
+            entries: Array<{ entityType: string; entityId: string; data?: unknown }>;
+          };
+          // Workspace-global templates have no spaceId column (same as GET /templates),
+          // but must still obey allowedKinds; every other entity must leak zero secrets.
+          const nonTemplateRaw = JSON.stringify(
+            parsed.entries.filter((e) => e.entityType !== "document_template"),
+          );
+          assertNoSecretLeak(nonTemplateRaw);
+          expect(raw).not.toContain(secretClip.id);
+          expect(raw).not.toContain(secretSavedView.id);
+          expect(raw).not.toContain(secretArticle.id);
+          if (actor === "wrongKind") {
+            expect(raw).not.toContain(allowedArticle.id);
+            expect(raw).not.toContain(allowedOutline.id);
+            expect(raw).not.toContain(secretTemplate.id);
+          }
+        },
+      },
+      {
+        name: "POST /sync/checksums isolates scope and leaks zero secret entities",
+        method: "POST",
+        path: "/api/v1/sync/checksums",
+        body: {
+          clientId: "cli_matrix_checksums",
+          clientSyncSeq: 0,
+          syncEpoch: "ep_matrix",
+          entityTypes: ["document", "space", "outline_node"],
+        },
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+        },
+      },
+      {
+        name: "POST /sync/push rejects unauthorized mutations against secret article",
+        method: "POST",
+        path: "/api/v1/sync/push",
+        buildBody: (actor) => ({
+          clientId: `cli_matrix_push_${actor}`,
+          minProtocolVersion: 1,
+          maxProtocolVersion: 1,
+          mutations: [
+            {
+              mutationId: `mut_matrix_${actor}_1`,
+              clientId: `cli_matrix_push_${actor}`,
+              clientSeq: 1,
+              partitionKey: `doc:${secretArticle.id}`,
+              createdAt: new Date().toISOString(),
+              op: {
+                kind: "document.patch_meta",
+                entityId: secretArticle.id,
+                patch: { title: "Tampered via Sync Push" },
+              },
+            },
+          ],
+        }),
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          const parsed = JSON.parse(raw) as {
+            results: Array<{ status: string; errorCode?: string }>;
+          };
+          expect(parsed.results).toHaveLength(1);
+          expect(parsed.results[0]?.status).toBe("rejected");
+          expect(["FORBIDDEN", "NOT_FOUND"]).toContain(parsed.results[0]?.errorCode ?? "");
+        },
+      },
+      {
+        name: "POST /sync/blobs/:sha256/chunks/:index blocks readOnly and leaks zero secrets",
+        method: "POST",
+        path: `/api/v1/sync/blobs/${new Bun.CryptoHasher("sha256").update(JSON.stringify("matrix-blob")).digest("hex")}/chunks/0?totalChunks=1`,
+        body: "matrix-blob",
+        actors: ACTIVE_RESTRICTED,
+        expectedStatuses: [200, 201, 403],
+        assertClean: (raw, actor, status) => {
+          assertNoSecretLeak(raw);
+          if (actor === "readOnly") {
+            expect(status).toBe(403);
+          } else {
+            expect([200, 201]).toContain(status);
+          }
+        },
+      },
+      {
+        name: "GET /sync/entities/:entityType/:entityId blocks secret article read",
+        method: "GET",
+        path: `/api/v1/sync/entities/document/${secretArticle.id}`,
+        actors: ACTIVE_RESTRICTED,
+        expectedStatuses: [403, 404],
+        assertClean: (raw, _actor, status) => {
+          expect([403, 404]).toContain(status);
+          expect(raw).not.toContain(SECRET_CANARY);
+          expect(raw).not.toContain("sk-matrix-secret-9911");
+        },
+      },
     ];
 
     for (const testCase of restIsolatedCases) {

@@ -510,19 +510,20 @@ describe("Security: Realtime SSE & Yjs isolation, revocation, origin/ticket guar
     // 1. Cross-origin CSWSH & null origin rejected 403
     const evilOriginRes = await fetch(
       `${baseUrl}/api/v1/sync/${docA.id}?ticket=${encodeURIComponent(issued.ticket)}`,
-      { headers: { origin: "https://evil.example" } },
+      { headers: { origin: "https://evil.example", upgrade: "websocket" } },
     );
     expect(evilOriginRes.status).toBe(403);
 
     const nullOriginRes = await fetch(
       `${baseUrl}/api/v1/sync/${docA.id}?ticket=${encodeURIComponent(issued.ticket)}`,
-      { headers: { origin: "null" } },
+      { headers: { origin: "null", upgrade: "websocket" } },
     );
     expect(nullOriginRes.status).toBe(403);
 
     // 2. Direct ?token= rejected 401
     const legacyTokenRes = await fetch(
       `${baseUrl}/api/v1/sync/${docA.id}?token=${encodeURIComponent(writeToken)}`,
+      { headers: { upgrade: "websocket" } },
     );
     expect(legacyTokenRes.status).toBe(401);
 
@@ -536,6 +537,7 @@ describe("Security: Realtime SSE & Yjs isolation, revocation, origin/ticket guar
     // 4. Replaying the same ticket returns 401
     const replayRes = await fetch(
       `${baseUrl}/api/v1/sync/${docA.id}?ticket=${encodeURIComponent(issued.ticket)}`,
+      { headers: { upgrade: "websocket" } },
     );
     expect(replayRes.status).toBe(401);
 
@@ -543,6 +545,7 @@ describe("Security: Realtime SSE & Yjs isolation, revocation, origin/ticket guar
     const mismatchIssued = await sdk.realtime.requestSyncTicket(docA.id);
     const mismatchRes = await fetch(
       `${baseUrl}/api/v1/sync/${docB.id}?ticket=${encodeURIComponent(mismatchIssued.ticket)}`,
+      { headers: { upgrade: "websocket" } },
     );
     expect(mismatchRes.status).toBe(401);
 
@@ -590,6 +593,7 @@ describe("Security: Realtime SSE & Yjs isolation, revocation, origin/ticket guar
         const expiredRes = await hub.handleHttpUpgrade(
           new Request(
             `http://127.0.0.1/api/v1/sync/${spaceDoc.id}?ticket=${encodeURIComponent(shortTicket)}`,
+            { headers: { upgrade: "websocket" } },
           ),
         );
         expect(expiredRes?.status).toBe(401);

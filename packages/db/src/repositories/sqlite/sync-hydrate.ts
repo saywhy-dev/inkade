@@ -316,6 +316,9 @@ export function hydrateEntitiesForSyncSync(
         .all(),
     );
     for (const row of rows) {
+      if (scope.allowedKinds !== undefined && !scope.allowedKinds.includes(row.kind)) {
+        continue;
+      }
       results.push({
         entityType: "document_template",
         entityId: row.id,
@@ -327,7 +330,7 @@ export function hydrateEntitiesForSyncSync(
     }
   }
 
-  // 8. saved_view
+  // 8. saved_view (hide views pinned to unauthorized spaceId or disallowed kind)
   const viewMap = byType.get("saved_view");
   if (viewMap && viewMap.size > 0) {
     const rows = chunkIdsForInArray([...viewMap.keys()]).flatMap((chunk) =>
@@ -338,13 +341,30 @@ export function hydrateEntitiesForSyncSync(
         .all(),
     );
     for (const row of rows) {
+      const mapped = mapSavedViewRow(row);
+      const filterSpaceId = mapped.filter.spaceId;
+      if (
+        filterSpaceId &&
+        scope.allowedSpaceIds !== "*" &&
+        !scope.allowedSpaceIds.includes(asSpaceId(filterSpaceId))
+      ) {
+        continue;
+      }
+      const filterKind = mapped.filter.kind;
+      if (
+        filterKind &&
+        scope.allowedKinds !== undefined &&
+        !scope.allowedKinds.includes(filterKind)
+      ) {
+        continue;
+      }
       results.push({
         entityType: "saved_view",
         entityId: row.id,
         syncSeq: viewMap.get(row.id)!,
-        spaceId: null,
+        spaceId: filterSpaceId ? asSpaceId(filterSpaceId) : null,
         documentId: null,
-        data: mapSavedViewRow(row),
+        data: mapped,
       });
     }
   }
@@ -589,7 +609,7 @@ export function hydrateEntitiesForSyncSync(
     }
   }
 
-  // 16. context_pack
+  // 16. context_pack (scrub unauthorized pinnedDocIds / spaceIds from rules under restricted scopes)
   const packMap = byType.get("context_pack");
   if (packMap && packMap.size > 0) {
     const rows = chunkIdsForInArray([...packMap.keys()]).flatMap((chunk) =>
@@ -599,14 +619,50 @@ export function hydrateEntitiesForSyncSync(
         .where(and(eq(contextPacks.workspaceId, workspaceId), inArray(contextPacks.id, chunk)))
         .all(),
     );
-    for (const row of rows) {
+    const mappedPacks = rows.map((row) => ({ row, mapped: mapContextPackRow(row) }));
+    const isRestricted =
+      scope.allowedSpaceIds !== "*" ||
+      scope.allowedKinds !== undefined ||
+      scope.tagAllowlist !== undefined;
+    const allPinnedIds = isRestricted
+      ? mappedPacks.flatMap(({ mapped }) => mapped.rules.pinnedDocIds ?? [])
+      : [];
+    const allowedPinned =
+      allPinnedIds.length > 0 ? loadAllowedDocMetaMap(ctx, workspaceId, allPinnedIds, scope) : null;
+
+    for (const { row, mapped } of mappedPacks) {
+      const sanitized = isRestricted
+        ? {
+            ...mapped,
+            rules: {
+              ...mapped.rules,
+              ...(mapped.rules.spaceIds
+                ? {
+                    spaceIds:
+                      scope.allowedSpaceIds === "*"
+                        ? mapped.rules.spaceIds
+                        : mapped.rules.spaceIds.filter((sid) =>
+                            scope.allowedSpaceIds.includes(sid),
+                          ),
+                  }
+                : {}),
+              ...(mapped.rules.pinnedDocIds
+                ? {
+                    pinnedDocIds: mapped.rules.pinnedDocIds.filter(
+                      (did) => allowedPinned?.has(did) ?? false,
+                    ),
+                  }
+                : {}),
+            },
+          }
+        : mapped;
       results.push({
         entityType: "context_pack",
         entityId: row.id,
         syncSeq: packMap.get(row.id)!,
         spaceId: null,
         documentId: null,
-        data: mapContextPackRow(row),
+        data: sanitized,
       });
     }
   }

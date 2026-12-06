@@ -10,5 +10,6 @@ gates:
     status: in_progress
     completed_slices:
       - m1-foundation-core-db-yjs-tighten
+      - m1-server-sync-engine-complete
   G5_verify_compound:
     status: pending
