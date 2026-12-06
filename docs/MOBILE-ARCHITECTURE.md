@@ -1,6 +1,6 @@
-# Inkade Mobile 架构设计（薄原生外壳 + 内嵌 Web 工作区）
+# Inkade Mobile 架构设计（离线外壳 + 本地 Bundled Web 工作区 + Native Bridge）
 
-> 当前分支（`feat/mobile-thin-shell-webview`）采用 **Thin Native Shell + Embedded `@inkade/web`** 架构；完整原生对照版本保留于 `feat/mobile-expo-rn` 分支。
+> 移动端（`apps/mobile`）采用 **Local-First Native Shell + Bundled `@inkade/web` + Native HTTP/SQLite Bridge** 架构，严格遵守 App Store 2.5.2 / 4.7.2 合规底线（仅离线加载随二进制构建打包的静态前端资源，零远程 HTML/JS 热更新）。
 
 ---
 
@@ -13,13 +13,23 @@
 
 ## 2. 原生层 vs WebView 职责边界
 
-| 模块 | 运行层 | 说明 |
+| 模块 | 运行层 | 核心架构约束与交互说明 |
 | :--- | :--- | :--- |
-| 连接向导与凭证存储 | 原生（`app/connect.tsx`, `storage/credentials.ts`） | 校验 `/api/v1/health` 与 `whoamiScope`，Scoped Token 存入 Keychain / Keystore |
-| 主工作区（Daily / Inbox / Library / Tasks / Threads / Docs / Settings） | 内嵌 WebView（`app/web.tsx` -> `@inkade/web`） | 启动前通过 `buildWebShellBootstrapScript` 注入 Bearer Token 与语言，免二次登录；同步顶部状态栏深浅主题 |
-| 极速快记与系统分享 | 原生（`app/capture.tsx` + `with-android-share-intent.js`） | 点击 Web 内 `+ Quick Capture`、系统分享文本或 `inkade://capture` 直接弹出原生快记页，断网自动写入 SQLite 队列 |
-| 离线状态栏与后台补发 | 原生（`OfflineStatusBar.tsx`, `api/client.ts`, `sqlite-offline-backend.ts`） | 监测网络切换与回前台事件，单飞重放离线队列并通知 WebView `inkade:mobile-shell-refresh` |
-| 外壳设置与安全清理 | 原生（`app/shell.tsx`, `HoldConfirmButton.tsx`） | 从 Web 侧栏进入「移动外壳与连接」，切换服务器、查看队列与长按 `1.5s` 清空缓存 |
+| 连接向导与凭证存储 | 原生（`app/connect.tsx`, `storage/credentials.ts`） | 校验 `/api/v1/health` 与 `whoamiScope`，Scoped Token 仅存于 Keychain / Keystore（WebView 零持明文私钥） |
+| 离线内置 Web 壳与同源协议 | 原生模块 + 构建期产物同步（`modules/inkade-offline-shell/*`, `scripts/sync-web-dist.ts`） | 构建期将 `apps/web/dist` 同步打包进原生包体；iOS 通过 `WKURLSchemeHandler` 提供 `inkade-app://localhost`，Android 通过 `WebViewAssetLoader` 提供 `https://appassets.androidplatform.net`，**严格仅允许 `GET`/`HEAD` 本地静态读取** |
+| 原生认证 HTTP 桥 | 原生网络层（`src/api/native-http-bridge.ts`） | 拦截 WebView `/api/v1/*` 请求，在原生层附加 Keychain Bearer Token 转发并与 Server Sync Engine 通信；驱动 6 态 `MobileFetchStatus`（`idle \| fetching \| retrying \| offline_paused \| session_expired \| revoked`） |
+| 双区 `expo-sqlite` 与本地 FTS5 | 原生存储与共享适配器（`src/storage/sync-sqlite-store.ts`, `@inkade/sync-engine/sqlite-adapter`） | 基于 `expo-sqlite` 实现与浏览器对称的双物理隔离区（`replica_*` 镜像区 + `outbox_*` 待推区），并在移动端内置 SQLite FTS5 全文检索索引；`SyncEngine` 实例由 `src/api/offline-sync-controller.ts` 统一托管 |
+| 主工作区（Daily / Inbox / Library / Tasks / Threads / Docs / Settings） | 内嵌 WebView（`app/web.tsx` -> Bundled `@inkade/web`） | 从本地只读静态资源加载完整工作区并消费 Native Bridge 数据与状态；同步顶部状态栏深浅主题 |
+| 极速快记与系统分享 | 原生（`app/capture.tsx` + `with-android-share-intent.js`） | 点击 Web 内 `+ Quick Capture`、系统分享文本或 `inkade://capture` 直接弹出原生快记页，断网自动写入 SQLite Outbox |
+| 外壳设置与安全清理 | 原生（`app/shell.tsx`, `HoldConfirmButton.tsx`） | 切换服务器、查看队列/诊断与长按 `1.5s` 清理本地镜像缓存（保留未推送 `outbox` 变更） |
+
+---
+
+## 2.5 离线同步与 App Store 合规补充设计
+
+1. **零远程热更新合规**：`apps/mobile/scripts/sync-web-dist.ts` 在原生打包阶段将 `apps/web/dist` 复制进 App 包内资源目录，WebView 运行时仅通过本地只读协议加载（无远程 CDN Bundle 下载）。
+2. **原生 HTTP Bridge 安全隔离**：WebView 侧请求通过原生桥转交 `native-http-bridge.ts`，敏感 Scoped Token 仅保存在原生 Keychain / Keystore；遇到 `401 TOKEN_REVOKED` 时立即清理 `replica_*` 并冻结自动拉取，遇到 `401 SESSION_EXPIRED` 则保持 `outbox` 与镜像等待重新认证恢复。
+3. **跨端同核持久化与检索**：`@inkade/sync-engine/sqlite-adapter` 为移动端复用与 Web 端一致的 Pull-Push-Rebase、3-Way Merge 及自然键重定向语义，而 `sync-sqlite-store.ts` 直接以 `expo-sqlite` + 原生 FTS5 承载本地全文检索，断网即可即时检索与读写本地文档。
 
 ---
 

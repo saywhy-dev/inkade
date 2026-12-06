@@ -27,9 +27,10 @@
 6. **编译期穷尽注册表扩展（开闭原则）**：
    - 扩展文档引擎能力、收件箱分类、离线队列动作或 ADE 插件格式时，统一添加到类型收窄的策略字典（`DOCUMENT_KIND_CAPABILITIES`、`OFFLINE_ACTION_REGISTRY`、`inbox-kind-registry.ts`、`MCP_FORMAT_BUILDERS` / `HOOK_FORMAT_BUILDERS`），避免跨文件散布重复的 `kind === ...` `if/else` 链。
 7. **严格单向依赖 DAG 与 Repository Ports**：
-   - `@inkade/core` / `@inkade/i18n`（零内依）→ `@inkade/db` / `@inkade/sdk` / `@inkade/ui` → `@inkade/editor` 内部 5 层严格单向 DAG（`markdown -> core -> render -> composer -> article`）→ `apps/*`。
-   - `apps/server` 保持 Transport → Auth/Scope → Service → `@inkade/db` 23 个 Port 窄接口（Route 与 Service 禁止直导 `drizzle-orm`）；纯编解码库归属 `apps/server/src/lib/`，Service 层不得直接依赖重型解析包（`.dependency-cruiser.cjs`）。
-   - `@inkade/sdk/offline*` 必须保持零 `yjs`、`idb`、`lib0` 等重依赖（`sdk-offline-zero-heavy-deps`）。
+   - `@inkade/core` / `@inkade/i18n`（零内依）→ `@inkade/db` / `@inkade/sdk` / `@inkade/sync-engine` / `@inkade/ui` → `@inkade/editor` 内部 5 层严格单向 DAG（`markdown -> core -> render -> composer -> article`）→ `apps/*`。
+   - `apps/server` 保持 Transport → Auth/Scope → Service → `@inkade/db` 窄接口 Ports（含 `SyncRepo` 同事务写入 `sync_changelog` / `sync_entity_checksums`；Route 与 Service 禁止直导 `drizzle-orm`）；纯编解码库归属 `apps/server/src/lib/`，Service 层不得直接依赖重型解析包（`.dependency-cruiser.cjs`）。
+   - `@inkade/sdk/offline*` 与 `@inkade/sync-engine` 保持严格分层：`@inkade/sdk/offline*` 零 `yjs`/`idb`/`lib0` 依赖（`sdk-offline-zero-heavy-deps`）；`@inkade/sync-engine` 根入口 `./` 与 `./sqlite-adapter` 严禁依赖浏览器 `dexie` 或 `minisearch`（`sync-engine-layer-purity`、`sync-engine-root-and-sqlite-no-dexie-or-minisearch`），且遵循 ADR-SYNC-002 零 Shim 彻底退役 Yjs，严禁残留 `inkade-yjs:` 等旧键。
+   - **离线引擎与 PWA 双防线不变量**：客户端必须物理隔离 `inkade_replica_<namespaceHash>`（可重建缓存）与 `inkade_outbox_<namespaceHash>`（受保护待推送账本，自愈重置只可删 `inkade_replica_*`），写入副本强制执行单调版本守护（`incomingVersion >= current.version`）；Web PWA 强制使用 `strategies: "injectManifest"` + `registerType: "prompt"`（禁止 `autoUpdate` 破坏编辑流），由 `scripts/check-web-bundle-budget.ts` 校验。
 8. **判别联合建模与禁止魔法哨兵**：
    - 优先以判别联合（如 `ConnectionState`、`OfflineQueuedMutation`、`WidthScope`）表达状态机，让非法状态在编译期不可表示。
    - 禁止在业务组件/Hook 中散落 `"__none__"` / `"__all__"` / `"__unassigned__"` / `"__unspecified__"` 字符串字面量（统一使用 `@inkade/ui/composites` 中的 `OptionalSelect`，由 `inkade-arch/no-raw-sentinel-literals` 守护）。
@@ -49,13 +50,14 @@
 
 | 守护域 | 关键不变量 | 强制门禁（CI Blocking） | 正确替代模式 |
 | :--- | :--- | :--- | :--- |
-| **边界与 DAG** | 无环依赖、纯 Core/UI、Editor 5 层 DAG、`sdk/offline` 无重依赖、Web feature 不跨 import `kanban`/`.tsx` helpers | `bun run check:deps`（`.dependency-cruiser.cjs` 19 条）+ ESLint `boundaries/*` | 共享模型放 `@inkade/core`，共享 UI helpers 归 `features/shared/` 或 `features/shell/` |
+| **边界与 DAG** | 无环依赖、纯 Core/UI、Editor 5 层 DAG、`sync-engine` `./`/`./sqlite-adapter` 与 `sdk/offline` 无重依赖、Web feature 不跨 import `kanban`/`.tsx` helpers | `bun run check:deps`（`.dependency-cruiser.cjs` 含 `sync-engine-*` 规则）+ ESLint `boundaries/*` | 共享模型放 `@inkade/core`，浏览器 IDB 逻辑放 `@inkade/sync-engine/idb` |
 | **类型与职责纯洁度** | `types/` 无运行时函数、`db/` 无 `/api/v1/`、REST 参数必经 Zod 校验、无模块环 | `inkade-arch/no-runtime-in-types-file`、`no-http-path-in-db`、`require-zod-route-params`、`no-service-cycle`、`no-feature-cycle`、`no-reexport-shim` | helper 放 `normalizers.ts` / `ids.ts`；路由加 `zValidate("param", ...)` |
 | **React 与样式工艺** | Split 视图禁套画布限宽、`SegmentedControlItem` 用 `pressed`、渲染期不写 ref、`useReactTable` 稳态、无 JSX IIFE/原生表单 | `inkade-arch/no-canvas-width-on-split`、`no-segmented-data-checked`、`no-render-ref-write`、`no-unstable-react-table-data`、`no-jsx-iife`、`no-native-form-controls` | `WidthScope` + `resolveWidthContainerClass`；`useLayoutEffect` 同步 ref；抽子组件/render helper |
 | **状态、存储与控制流** | 无魔法哨兵、无裸 `localStorage`/`clipper` 键、无 `.slice(0, 10)` 切日期、无未处理异步/静默 `catch`、无深层三元 | `inkade-arch/no-raw-sentinel-literals`、`no-raw-storage-or-undo`、`no-raw-clipper-keys`、`no-inline-iso-slice`、`no-unhandled-mutate-async`、`no-silent-catch`、`no-deep-ternary` + 局部 `no-nested-ternary` | `OptionalSelect`；`lib/storage.ts` & `area.ts`；`formatLocalIsoDate`；显式处理或在 `catch` 内加简明 `/* 原因 */` |
 | **MCP 与协议 SSOT** | 36 工具 100% 键对称、全参数 `.describe()`、`ID_PREFIXES` 唯一且 `*Id` 描述无漂移、`manifest`/`SKILL.template` 对齐 | `bun run check:mcp-ssot`（含于 `check:static`）+ `apps/server/src/mcp/drift-guard.test.ts` | 修改工具先改 `packages/core/src/mcp/tools/*` 与 `ID_PREFIXES` 单一真源 |
 | **i18n / Token / 动效 / 依赖** | 双语 key/插值 100% 对称 + `JSXText`/RN 无障碍/Toast 无裸文案；Skin 不覆盖 L1 `--inkade-*`；动效令牌化；100% 宽松协议；无未解析/失联依赖 | `check:i18n` + `inkade-i18n/no-hardcoded-ui-string`、`check:css-tokens`、`check:motion`、`check:licenses`、`check:knip`、`check:test-hygiene` | `t("...")`；`packages/ui/src/theme/tokens.css` 语义令牌；`OptionalSelect` |
-| **核心与 UI 回归防线** | 7 核心目录 LCOV 覆盖率达标；11 个安全/核心引擎 AST 变异击杀率 `>= 85%`；WCAG 2.1 AA 对比度与 ARIA 无违规 | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e:a11y` | 在对应领域 `*.test.ts` 与 `*.property.test.ts` 补充边界与反向契约测试 |
+| **构建产物与同步真相门禁** | PWA 强制 `injectManifest` + `registerType: "prompt"`；重引擎按需懒加载防泄漏；设置页零 `inkade-yjs:` 残留 | `scripts/check-web-bundle-budget.ts` + `OfflineSyncSettings` 静态/DOM 回归 | 更新 SW 用 `INKADE_SKIP_WAITING` 提示横幅；重建副本只清 `inkade_replica_*` |
+| **核心与 UI 回归防线** | 核心目录 LCOV 覆盖率达标；安全/核心引擎 AST 变异击杀率 `>= 85%`；WCAG 2.1 AA 与离线混沌门禁全绿 | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e:a11y`、`e2e/offline-sync-chaos.spec.ts` | 在对应领域 `*.test.ts` 与 `*.property.test.ts` 补充边界与反向契约测试 |
 
 ---
 

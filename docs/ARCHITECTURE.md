@@ -203,4 +203,4 @@ Inkade 主仓不内置特定第三方 ADE 代码。所有外部 Agent 开发者�
 
 技术选型与决策细节见 [`docs/TECH-STACK.md`](./TECH-STACK.md)，代码洁癖与自动化防回潮标准见 [`docs/DEVELOPMENT-STANDARDS.md`](./DEVELOPMENT-STANDARDS.md)，自托管与云端部署指南见 [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md)，开放宿主集成规范见 [`docs/INTEGRATION-GUIDE.md`](./INTEGRATION-GUIDE.md)。
 
-单仓原生涵盖 `apps/server`（SQLite WAL + FTS5 + Yjs WebSocket，默认端口 `3456`）、`apps/web`（React 19 PWA + `/quick-capture`）、`apps/clipper`（Chrome/Firefox MV3）、`apps/desktop`（Tauri v2 轻壳与全局快记，嵌入式 Sidecar 暂缓）与 `apps/mobile`（Expo React Native 轻壳 + SQLite 变更队列），同时保持清晰仓储 Port 与存储抽象以支持向 PostgreSQL + S3/R2 多租户云托管平滑扩展。
+单仓原生涵盖 `apps/server`（SQLite WAL + FTS5 + Inkade Sync Engine `/api/v1/sync/*`，默认端口 `3456`）、`apps/web`（React 19 `injectManifest` PWA + `@inkade/sync-engine/idb` + `/quick-capture`）、`apps/clipper`（Chrome/Firefox MV3）、`apps/desktop`（Tauri v2 全局快记 + 可选 Local Standalone Sidecar 模式 `127.0.0.1:3456` 与 MCP 自动发现 `~/.config/inkade/local-server.json`）与 `apps/mobile`（Expo 离线外壳：`web-dist` + `inkade-offline-shell` + `expo-sqlite` `@inkade/sync-engine/sqlite-adapter`），同时保持清晰仓储 Port 与存储抽象以支持向 PostgreSQL + S3/R2 多租户云托管平滑扩展。
