@@ -1,44 +1,32 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
-import { JSDOM } from "jsdom";
-import { flushSync } from "react-dom";
-import { createRoot } from "react-dom/client";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import { InkadeI18nProvider } from "@inkade/i18n";
+import { act } from "react";
+import {
+  createRoot,
+  installWebDomHarness,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
 import { InlineDocumentTitle } from "./InlineDocumentTitle.tsx";
 
-beforeAll(() => {
-  initInkadeI18n("en-US");
-});
-
-afterAll(() => {
-  initInkadeI18n("zh-CN");
-});
-
 describe("InlineDocumentTitle unmount & document-switch flush integrity", () => {
-  it("flushes pending debounced title edits on unmount and attributes them to the original documentId on switch", async () => {
-    const dom = new JSDOM("<!doctype html><body><div id='root'></div></body>");
-    const prevGlobals = {
-      window: globalThis.window,
-      document: globalThis.document,
-      Node: globalThis.Node,
-      Element: globalThis.Element,
-      HTMLElement: globalThis.HTMLElement,
-      Event: globalThis.Event,
-    };
-    Object.assign(globalThis, {
-      window: dom.window,
-      document: dom.window.document,
-      Node: dom.window.Node,
-      Element: dom.window.Element,
-      HTMLElement: dom.window.HTMLElement,
-      Event: dom.window.Event,
-    });
+  let harness: WebDomHarness | null = null;
 
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("flushes pending debounced title edits on unmount and attributes them to the original documentId on switch", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
     const commits: Array<{ title: string; docId: string | undefined; keepalive?: boolean }> = [];
-    const container = dom.window.document.getElementById("root")!;
+    const container = harness.container;
+    const win = harness.window;
     const root = createRoot(container);
+    let unmounted = false;
 
     try {
-      flushSync(() => {
+      act(() => {
         root.render(
           <InkadeI18nProvider>
             <InlineDocumentTitle
@@ -60,10 +48,12 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
       expect(h1?.textContent).toBe("Original A");
 
       // Edit without blur and immediately switch documentId (well inside 750ms debounce)
-      h1!.textContent = "Edited A Before Switch";
-      h1!.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      act(() => {
+        h1!.textContent = "Edited A Before Switch";
+        h1!.dispatchEvent(new win.Event("input", { bubbles: true }));
+      });
 
-      flushSync(() => {
+      act(() => {
         root.render(
           <InkadeI18nProvider>
             <InlineDocumentTitle
@@ -85,10 +75,12 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
       expect(h1?.textContent).toBe("Original B");
 
       // Edit B without blur and trigger beforeunload + pagehide (idempotent unload flush)
-      h1!.textContent = "Edited B Before PageHide";
-      h1!.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
-      dom.window.dispatchEvent(new dom.window.Event("beforeunload"));
-      dom.window.dispatchEvent(new dom.window.Event("pagehide"));
+      act(() => {
+        h1!.textContent = "Edited B Before PageHide";
+        h1!.dispatchEvent(new win.Event("input", { bubbles: true }));
+        win.dispatchEvent(new win.Event("beforeunload"));
+        win.dispatchEvent(new win.Event("pagehide"));
+      });
 
       expect(commits).toEqual([
         { title: "Edited A Before Switch", docId: "doc_A" },
@@ -96,11 +88,14 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
       ]);
 
       // Edit B again without blur and unmount (simulating SPA navigation)
-      h1!.textContent = "Edited B Before Unmount";
-      h1!.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      act(() => {
+        h1!.textContent = "Edited B Before Unmount";
+        h1!.dispatchEvent(new win.Event("input", { bubbles: true }));
+      });
 
-      flushSync(() => {
+      act(() => {
         root.unmount();
+        unmounted = true;
       });
 
       expect(commits).toEqual([
@@ -108,10 +103,12 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
         { title: "Edited B Before PageHide", docId: "doc_B", keepalive: true },
         { title: "Edited B Before Unmount", docId: "doc_B" },
       ]);
-      await new Promise((resolve) => setTimeout(resolve, 10));
     } finally {
-      Object.assign(globalThis, prevGlobals);
-      dom.window.close();
+      if (!unmounted) {
+        act(() => {
+          root.unmount();
+        });
+      }
     }
   });
 });

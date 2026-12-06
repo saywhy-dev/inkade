@@ -1,24 +1,26 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { installWebExtMock, type InstalledWebExtMock } from "../../test-helpers/mock-webext.ts";
 import { submitClipViaBackground } from "./submitClipViaBackground.ts";
 
-function installMockRuntime(
-  sendMessage: (message: unknown) => Promise<unknown>,
-): unknown[] {
-  const sent: unknown[] = [];
-  (globalThis as unknown as { chrome: unknown }).chrome = {
-    runtime: {
-      sendMessage: (message: unknown) => {
-        sent.push(message);
-        return sendMessage(message);
-      },
-    },
-  };
-  return sent;
-}
-
 describe("apps/clipper submitClipViaBackground", () => {
+  let prevChromeDesc: PropertyDescriptor | undefined;
+  let prevBrowserDesc: PropertyDescriptor | undefined;
+  let webExt: InstalledWebExtMock | null = null;
+
+  beforeEach(() => {
+    prevChromeDesc = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+    prevBrowserDesc = Object.getOwnPropertyDescriptor(globalThis, "browser");
+    delete (globalThis as Record<string, unknown>)["chrome"];
+    delete (globalThis as Record<string, unknown>)["browser"];
+  });
+
   afterEach(() => {
-    delete (globalThis as unknown as { chrome?: unknown }).chrome;
+    webExt?.restore();
+    webExt = null;
+    if (prevChromeDesc) Object.defineProperty(globalThis, "chrome", prevChromeDesc);
+    else delete (globalThis as Record<string, unknown>)["chrome"];
+    if (prevBrowserDesc) Object.defineProperty(globalThis, "browser", prevBrowserDesc);
+    else delete (globalThis as Record<string, unknown>)["browser"];
   });
 
   test("resolves null when no background runtime is reachable", async () => {
@@ -27,7 +29,9 @@ describe("apps/clipper submitClipViaBackground", () => {
 
   test("returns the acknowledgement and forwards the message verbatim", async () => {
     const message = { type: "INKADE_BG_CLIP_PAGE", title: "Example" };
-    const sent = installMockRuntime(() => Promise.resolve({ ok: true, queued: true, message: "ok" }));
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: true, queued: true, message: "ok" }),
+    });
 
     const res = await submitClipViaBackground<{ readonly ok: boolean; readonly queued?: boolean }>(
       message,
@@ -36,18 +40,23 @@ describe("apps/clipper submitClipViaBackground", () => {
 
     expect(res?.ok).toBe(true);
     expect(res?.queued).toBe(true);
-    expect(sent).toEqual([message]);
+    expect(webExt.sentMessages).toEqual([message]);
   });
 
   test("throws the background error, falling back when it reports none", async () => {
-    installMockRuntime(() => Promise.resolve({ ok: false, error: "scope denied" }));
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: false, error: "scope denied" }),
+    });
     const failure = await submitClipViaBackground({ type: "x" }, "fallback").catch(
       (caught: unknown) => caught,
     );
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe("scope denied");
 
-    installMockRuntime(() => Promise.resolve({ ok: false }));
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve({ ok: false }),
+    });
     const silent = await submitClipViaBackground({ type: "x" }, "fallback").catch(
       (caught: unknown) => caught,
     );

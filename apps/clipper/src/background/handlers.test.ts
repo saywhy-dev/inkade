@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { saveClipperSettings } from "../shared/storage/settings.ts";
+import { initInkadeI18n, t } from "@inkade/i18n";
+import {
+  DEFAULT_CLIPPER_SETTINGS,
+  loadClipperSettings,
+  normalizeServerUrl,
+  saveClipperSettings,
+} from "../shared/storage/settings.ts";
 import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { loadPendingPairingSession, savePendingPairingSession } from "../shared/storage/pairing.ts";
+import {
+  createDeferredResponse,
+  jsonResponse,
+  makeSampleArticle,
+} from "../test-helpers/fixtures.ts";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { handleAdeAndOfflineMessage } from "./handlers/ade-and-offline.ts";
 import {
   handleBgClipPageMessage,
@@ -12,125 +23,44 @@ import {
 import { handleHighlightMessage } from "./handlers/highlight-actions.ts";
 import {
   handlePageAndPairingMessage,
+  handlePageReady,
   isSafeProxyFetchTarget,
 } from "./handlers/page-and-pairing.ts";
 
-function createMemoryStorageArea() {
-  const store: Record<string, unknown> = {};
-  return {
-    store,
-    get(keys?: string | readonly string[] | null) {
-      if (!keys) return Promise.resolve({ ...store });
-      const list: readonly string[] = typeof keys === "string" ? [keys] : keys;
-      const out: Record<string, unknown> = {};
-      for (const k of list) {
-        if (k in store) out[k] = store[k];
-      }
-      return Promise.resolve(out);
-    },
-    set(items: Record<string, unknown>) {
-      Object.assign(store, items);
-      return Promise.resolve();
-    },
-    remove(keys: string | readonly string[]) {
-      const list: readonly string[] = typeof keys === "string" ? [keys] : keys;
-      for (const k of list) delete store[k];
-      return Promise.resolve();
-    },
-  };
-}
-
-const SAMPLE_ARTICLE: ExtractedArticle = {
-  url: "https://example.com/post",
+const SAMPLE_ARTICLE = makeSampleArticle({
   title: "Handler Dispatch Spec",
   markdown: "# Handler Dispatch Spec\n\nBody",
   excerpt: "Body",
   htmlSnapshot: "<article><h1>Handler Dispatch Spec</h1></article>",
   cleanHtml: "<article><h1>Handler Dispatch Spec</h1></article>",
-  imageUrls: [],
-  meta: { domain: "example.com" },
-  variables: {},
-  extractor: "defuddle-full",
-};
-
-function createDeferredResponse(): {
-  readonly sendResponse: (res: unknown) => void;
-  readonly promise: Promise<unknown>;
-} {
-  let resolveFn!: (value: unknown) => void;
-  const promise = new Promise<unknown>((resolve) => {
-    resolveFn = resolve;
-  });
-  return {
-    sendResponse: (res: unknown) => resolveFn(res),
-    promise,
-  };
-}
+});
 
 describe("@inkade/clipper background message handlers", () => {
-  let prevChrome: unknown;
-  let prevBrowser: unknown;
+  let webExt: InstalledWebExtMock;
   let prevFetch: typeof globalThis.fetch;
   let prevLocalStorage: PropertyDescriptor | undefined;
-  let runtimeMessages: unknown[];
-  let openedTabs: Array<{ readonly url: string }>;
 
   beforeEach(() => {
-    const g = globalThis as unknown as {
-      chrome?: unknown;
-      browser?: unknown;
-      localStorage?: Storage;
-    };
-    prevChrome = g.chrome;
-    prevBrowser = g.browser;
+    initInkadeI18n("zh-CN");
     prevFetch = globalThis.fetch;
     prevLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    delete g.browser;
-    delete (g as { localStorage?: Storage }).localStorage;
+    delete (globalThis as { localStorage?: Storage }).localStorage;
 
-    runtimeMessages = [];
-    openedTabs = [];
-
-    const localArea = createMemoryStorageArea();
-    const syncArea = createMemoryStorageArea();
-    g.chrome = {
-      storage: { local: localArea, sync: syncArea },
-      runtime: {
-        sendMessage(msg: unknown) {
-          runtimeMessages.push(msg);
-          return Promise.resolve(undefined);
-        },
-      },
-      tabs: {
-        create(opts: { readonly url: string }) {
-          openedTabs.push(opts);
-          return Promise.resolve({ id: 99, url: opts.url });
-        },
-        sendMessage() {
-          return Promise.resolve(undefined);
-        },
-      },
-      action: {
-        setBadgeText() {
-          return Promise.resolve();
-        },
-        setBadgeBackgroundColor() {
-          return Promise.resolve();
-        },
-      },
-    };
+    webExt = installWebExtMock({
+      runtimeSendMessage: () => Promise.resolve(undefined),
+      tabsSendMessage: () => Promise.resolve(undefined),
+    });
   });
 
   afterEach(() => {
-    const g = globalThis as unknown as { chrome?: unknown; browser?: unknown };
-    if (prevChrome !== undefined) g.chrome = prevChrome;
-    else delete g.chrome;
-    if (prevBrowser !== undefined) g.browser = prevBrowser;
-    else delete g.browser;
+    webExt.restore();
     globalThis.fetch = prevFetch;
     if (prevLocalStorage) {
       Object.defineProperty(globalThis, "localStorage", prevLocalStorage);
+    } else {
+      delete (globalThis as { localStorage?: Storage }).localStorage;
     }
+    initInkadeI18n("zh-CN");
   });
 
   test("returns false for unmatched message types or missing required payloads", () => {
@@ -159,7 +89,7 @@ describe("@inkade/clipper background message handlers", () => {
       ),
     ).toBe(true);
     expect(await selDeferred.promise).toEqual({ ok: true });
-    expect(runtimeMessages).toContainEqual({
+    expect(webExt.sentMessages).toContainEqual({
       type: "INKADE_SELECTION_CHANGED",
       tabId: 7,
       selection: { url: "https://example.com", title: "Ex", quote: "hello", prefixContext: "", suffixContext: "" },
@@ -181,7 +111,7 @@ describe("@inkade/clipper background message handlers", () => {
       ),
     ).toBe(true);
     expect(await openDeferred.promise).toEqual({ ok: true });
-    expect(openedTabs).toEqual([{ url: "https://app.inkade.test/docs/doc_123" }]);
+    expect(webExt.openedTabs).toEqual([{ url: "https://app.inkade.test/docs/doc_123" }]);
 
     globalThis.fetch = (() =>
       Promise.resolve(
@@ -309,7 +239,10 @@ describe("@inkade/clipper background message handlers", () => {
         deferred.sendResponse,
       ),
     ).toBe(true);
-    expect(await deferred.promise).toMatchObject({ ok: false });
+    expect(await deferred.promise).toEqual({
+      ok: false,
+      error: t("clipper.pairingOriginMismatch"),
+    });
     expect(await loadPendingPairingSession()).not.toBeNull();
   });
 
@@ -334,7 +267,10 @@ describe("@inkade/clipper background message handlers", () => {
         badNonce.sendResponse,
       ),
     ).toBe(true);
-    expect(await badNonce.promise).toMatchObject({ ok: false });
+    expect(await badNonce.promise).toEqual({
+      ok: false,
+      error: t("clipper.pairingSessionInvalid"),
+    });
 
     const badOrigin = createDeferredResponse();
     expect(
@@ -350,7 +286,10 @@ describe("@inkade/clipper background message handlers", () => {
         badOrigin.sendResponse,
       ),
     ).toBe(true);
-    expect(await badOrigin.promise).toMatchObject({ ok: false });
+    expect(await badOrigin.promise).toEqual({
+      ok: false,
+      error: t("clipper.pairingOriginMismatch"),
+    });
 
     globalThis.fetch = ((input: RequestInfo | URL) => {
       const url =
@@ -361,17 +300,14 @@ describe("@inkade/clipper background message handlers", () => {
             : input.url;
       if (url.endsWith("/api/v1/whoami")) {
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              tokenName: "Browser Clipper",
-              principalKind: "api_token",
-              effectiveSummary: "write:*",
-              visibleSpaces: [
-                { id: "spc_inbox", slug: "inbox", name: "Inbox", archivedAt: null },
-              ],
-            }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
+          jsonResponse({
+            tokenName: "Browser Clipper",
+            principalKind: "api_token",
+            effectiveSummary: "write:*",
+            visibleSpaces: [
+              { id: "spc_inbox", slug: "inbox", name: "Inbox", archivedAt: null },
+            ],
+          }),
         );
       }
       return Promise.resolve(new Response("Not found", { status: 404 }));
@@ -409,7 +345,10 @@ describe("@inkade/clipper background message handlers", () => {
         unconfiguredClip.sendResponse,
       ),
     ).toBe(true);
-    expect(await unconfiguredClip.promise).toMatchObject({ ok: false });
+    expect(await unconfiguredClip.promise).toEqual({
+      ok: false,
+      error: t("clipper.setupPromptTitle"),
+    });
 
     await saveClipperSettings({
       serverUrl: "https://api.inkade.test",
@@ -432,18 +371,8 @@ describe("@inkade/clipper background message handlers", () => {
     expect(await loadOfflineQueueItems()).toHaveLength(1);
 
     // Simulate quota failure on local.set when enqueueing offline action
-    const g = globalThis as unknown as {
-      chrome: {
-        storage: {
-          local: {
-            get: (keys?: string | readonly string[] | null) => Promise<Record<string, unknown>>;
-            set: (items: Record<string, unknown>) => Promise<void>;
-          };
-        };
-      };
-    };
-    const origSet = g.chrome.storage.local.set;
-    g.chrome.storage.local.set = () =>
+    const origSet = webExt.local.set.bind(webExt.local);
+    webExt.local.set = () =>
       Promise.reject(new DOMException("Quota exceeded", "QuotaExceededError"));
 
     const quotaFailedAde = createDeferredResponse();
@@ -458,12 +387,12 @@ describe("@inkade/clipper background message handlers", () => {
         quotaFailedAde.sendResponse,
       ),
     ).toBe(true);
-    expect(await quotaFailedAde.promise).toMatchObject({
+    expect(await quotaFailedAde.promise).toEqual({
       ok: false,
       error: "Offline queue storage quota exceeded",
     });
 
-    g.chrome.storage.local.set = origSet;
+    webExt.local.set = origSet;
   });
 
   test("routes highlight delete and offline queue flush cleanly", async () => {
@@ -471,7 +400,10 @@ describe("@inkade/clipper background message handlers", () => {
     expect(
       handleAdeAndOfflineMessage({ type: "INKADE_FLUSH_OFFLINE_QUEUE" }, undefined, unconfiguredFlush.sendResponse),
     ).toBe(true);
-    expect(await unconfiguredFlush.promise).toMatchObject({ ok: false });
+    expect(await unconfiguredFlush.promise).toEqual({
+      ok: false,
+      error: t("clipper.setupPromptTitle"),
+    });
 
     await saveClipperSettings({
       serverUrl: "https://api.inkade.test",
@@ -488,19 +420,9 @@ describe("@inkade/clipper background message handlers", () => {
             : input.url;
       if (init?.method === "DELETE") {
         deletedUrls.push(url);
-        return Promise.resolve(
-          new Response(JSON.stringify({ ok: true }), {
-            status: 200,
-            headers: { "content-type": "application/json" },
-          }),
-        );
+        return Promise.resolve(jsonResponse({ ok: true }));
       }
-      return Promise.resolve(
-        new Response(JSON.stringify({ highlights: [] }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      return Promise.resolve(jsonResponse({ highlights: [] }));
     }) as unknown as typeof globalThis.fetch;
 
     const deleteHl = createDeferredResponse();
@@ -527,15 +449,294 @@ describe("@inkade/clipper background message handlers", () => {
     expect(await flushRes.promise).toEqual({ ok: true, synced: 0, remaining: 0 });
   });
 
-  test("isSafeProxyFetchTarget fails closed on empty-host, NAT64, expanded loopback, and malformed IPv6 URLs", () => {
-    expect(isSafeProxyFetchTarget("http://.:80/")).toBe(false);
-    expect(isSafeProxyFetchTarget("https://user:pass@example.com/")).toBe(false);
-    expect(isSafeProxyFetchTarget("http://[0:0:0:0:0:0:0:1]/")).toBe(false);
-    expect(isSafeProxyFetchTarget("http://[0:0:0:0:0:ffff:127.0.0.1]/")).toBe(false);
-    expect(isSafeProxyFetchTarget("http://[64:ff9b::127.0.0.1]/")).toBe(false);
-    expect(isSafeProxyFetchTarget("http://[2002:7f00:0001::]/")).toBe(false);
-    expect(isSafeProxyFetchTarget("http://[fe80::1%25eth0]/")).toBe(false);
+  test("isSafeProxyFetchTarget fails closed on full IPv4/IPv6 CIDR matrix, trailing-dot localhost, NAT64, Teredo, and malformed URLs", () => {
+    const blocked = [
+      "http://.:80/",
+      "https://user:pass@example.com/",
+      "http://0.0.0.0/",
+      "http://0.1.2.3/",
+      "http://10.0.0.1/",
+      "http://100.64.0.1/",
+      "http://100.127.255.254/",
+      "http://127.0.0.1/",
+      "http://169.254.169.254/latest/meta-data",
+      "http://172.16.0.1/",
+      "http://172.31.255.254/",
+      "http://192.0.0.1/",
+      "http://192.0.2.1/",
+      "http://192.168.1.1/",
+      "http://198.18.0.1/",
+      "http://198.19.255.254/",
+      "http://224.0.0.1/",
+      "http://240.0.0.1/",
+      "http://localhost./",
+      "http://sub.localhost./",
+      "http://nas.local/",
+      "http://db.internal/",
+      "http://router.home.arpa/",
+      "http://[::]/",
+      "http://[::1]/",
+      "http://[0:0:0:0:0:0:0:1]/",
+      "http://[0:0:0:0:0:ffff:127.0.0.1]/",
+      "http://[64:ff9b::127.0.0.1]/",
+      "http://[64:ff9b:1::1]/",
+      "http://[100::1]/",
+      "http://[2001::1]/",
+      "http://[2001:2::1]/",
+      "http://[2002:7f00:0001::]/",
+      "http://[fc00::1]/",
+      "http://[fd12:3456::1]/",
+      "http://[fe80::1]/",
+      "http://[fe80::1%25eth0]/",
+      "http://[ff02::1]/",
+    ];
+    for (const url of blocked) {
+      expect(isSafeProxyFetchTarget(url), `expected blocked: ${url}`).toBe(false);
+    }
+
     expect(isSafeProxyFetchTarget("https://example.com/article")).toBe(true);
+    expect(isSafeProxyFetchTarget("https://1.1.1.1/")).toBe(true);
     expect(isSafeProxyFetchTarget("https://[2606:4700:4700::1111]/")).toBe(true);
+  });
+
+  test("INKADE_PROXY_FETCH blocks opaqueredirect responses and reports FETCH_TIMEOUT when aborted", async () => {
+    globalThis.fetch = (() =>
+      Promise.resolve({
+        ok: false,
+        status: 0,
+        statusText: "",
+        type: "opaqueredirect",
+        headers: new Headers(),
+        body: null,
+      } as unknown as Response)) as unknown as typeof globalThis.fetch;
+
+    const opaqueDeferred = createDeferredResponse();
+    expect(
+      handlePageAndPairingMessage(
+        { type: "INKADE_PROXY_FETCH", url: "https://example.com/opaque-redirect" },
+        7,
+        undefined,
+        opaqueDeferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await opaqueDeferred.promise).toMatchObject({
+      ok: false,
+      status: 403,
+      statusText: "REDIRECT_BLOCKED",
+      blocked: true,
+    });
+
+    // Deterministically trigger the 10s AbortController timeout without waiting wall-clock time
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      if (delay === 10_000) {
+        queueMicrotask(() => fn(...args));
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      }
+      return origSetTimeout(fn, delay, ...args);
+    }) as typeof setTimeout;
+
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal?.aborted) {
+          reject(new DOMException("Aborted", "AbortError"));
+          return;
+        }
+        signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      })) as unknown as typeof globalThis.fetch;
+
+    try {
+      const timeoutDeferred = createDeferredResponse();
+      expect(
+        handlePageAndPairingMessage(
+          { type: "INKADE_PROXY_FETCH", url: "https://example.com/slow" },
+          7,
+          undefined,
+          timeoutDeferred.sendResponse,
+        ),
+      ).toBe(true);
+      expect(await timeoutDeferred.promise).toEqual({
+        ok: false,
+        status: 0,
+        statusText: "FETCH_TIMEOUT",
+        contentType: "",
+        bodyText: "",
+      });
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
+  });
+
+  test("handlePageReady covers restricted URLs, highlight auto-restore, floating toolbar injection, and offline silence", async () => {
+    let fetchCalls = 0;
+    globalThis.fetch = (() => {
+      fetchCalls += 1;
+      return Promise.resolve(jsonResponse({ found: false, document: null, highlights: [] }));
+    }) as unknown as typeof globalThis.fetch;
+
+    // Restricted URL & unconfigured settings exit early without fetching
+    await handlePageReady(1, "chrome://extensions");
+    await handlePageReady(1, "https://example.com/unconfigured");
+    expect(fetchCalls).toBe(0);
+
+    // Configured with highlights + autoRestoreHighlights: true -> badge count & render highlights
+    await saveClipperSettings({
+      serverUrl: "https://api.inkade.test",
+      token: "tok_ready",
+      autoRestoreHighlights: true,
+      showFloatingToolbar: true,
+    });
+    const highlight = {
+      id: "hl_ready_1",
+      workspaceId: "ws_1",
+      documentId: "doc_ready_1",
+      quote: "Important quote",
+      prefixContext: "",
+      suffixContext: "",
+      color: "amber",
+      noteMarkdown: "",
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        jsonResponse({
+          found: true,
+          document: { id: "doc_ready_1" },
+          highlights: [highlight],
+        }),
+      )) as unknown as typeof globalThis.fetch;
+
+    await handlePageReady(21, "https://example.com/with-hl");
+    expect(webExt.badgeTexts).toContainEqual({ text: "1", tabId: 21 });
+    expect(
+      webExt.sentMessages.some(
+        (m) =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { tabId?: number; msg?: { type?: string } }).tabId === 21 &&
+          (m as { msg?: { type?: string } }).msg?.type === "INKADE_RENDER_HIGHLIGHTS",
+      ),
+    ).toBe(true);
+
+    // Found clip with zero highlights + showFloatingToolbar: true -> clears highlights and injects page UI
+    webExt.executedScripts.length = 0;
+    globalThis.fetch = (() =>
+      Promise.resolve(
+        jsonResponse({ found: true, document: { id: "doc_ready_2" }, highlights: [] }),
+      )) as unknown as typeof globalThis.fetch;
+
+    await handlePageReady(22, "https://example.com/no-hl");
+    expect(webExt.badgeTexts).toContainEqual({ text: "✓", tabId: 22 });
+    expect(webExt.executedScripts).toContainEqual({
+      target: { tabId: 22 },
+      files: ["content-page-ui.js"],
+    });
+
+    // autoRestoreHighlights: false + showFloatingToolbar: true -> injects page UI without rendering highlights
+    await saveClipperSettings({ autoRestoreHighlights: false, showFloatingToolbar: true });
+    webExt.executedScripts.length = 0;
+    webExt.sentMessages.length = 0;
+    await handlePageReady(23, "https://example.com/toolbar-only");
+    expect(webExt.executedScripts).toContainEqual({
+      target: { tabId: 23 },
+      files: ["content-page-ui.js"],
+    });
+    expect(
+      webExt.sentMessages.some(
+        (m) =>
+          typeof m === "object" &&
+          m !== null &&
+          (m as { msg?: { type?: string } }).msg?.type === "INKADE_RENDER_HIGHLIGHTS",
+      ),
+    ).toBe(false);
+
+    // Offline server error is swallowed cleanly
+    globalThis.fetch = (() =>
+      Promise.reject(new TypeError("Network offline"))) as unknown as typeof globalThis.fetch;
+    const offlineOutcome = await handlePageReady(24, "https://example.com/offline");
+    expect(offlineOutcome).toBeUndefined();
+  });
+
+  test("normalizeServerUrl and INKADE_COMPLETE_PAIRING reject non-http(s) schemes without polluting storage", async () => {
+    const dangerousUrls = [
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "file:///etc/passwd",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "ftp://files.example.com",
+      "//evil.example.com",
+    ];
+    for (const bad of dangerousUrls) {
+      expect(normalizeServerUrl(bad), `expected empty for ${bad}`).toBe("");
+    }
+    expect(normalizeServerUrl("  https://api.inkade.test/sub/// ")).toBe("https://api.inkade.test/sub");
+
+    await savePendingPairingSession({
+      nonce: "nonce_proto_guard",
+      expectedOrigin: "https://app.inkade.test",
+      createdAt: Date.now(),
+    });
+
+    let fetchCalls = 0;
+    globalThis.fetch = (() => {
+      fetchCalls += 1;
+      return Promise.resolve(jsonResponse({}));
+    }) as unknown as typeof globalThis.fetch;
+
+    // Dangerous serverUrl rejected before any network call or storage mutation
+    for (const badServer of ["javascript:alert(1)", "file:///etc/passwd", "data:text/html,hi"]) {
+      const deferred = createDeferredResponse();
+      expect(
+        handlePageAndPairingMessage(
+          {
+            type: "INKADE_COMPLETE_PAIRING",
+            nonce: "nonce_proto_guard",
+            serverUrl: badServer,
+            token: "tok_abc",
+          },
+          1,
+          "https://app.inkade.test/clipper/pair",
+          deferred.sendResponse,
+        ),
+      ).toBe(true);
+      expect(await deferred.promise).toEqual({
+        ok: false,
+        error: t("clipper.setupPromptTitle"),
+      });
+    }
+
+    // Valid serverUrl paired with dangerous webAppUrl is also rejected cleanly
+    const badWebDeferred = createDeferredResponse();
+    expect(
+      handlePageAndPairingMessage(
+        {
+          type: "INKADE_COMPLETE_PAIRING",
+          nonce: "nonce_proto_guard",
+          serverUrl: "https://api.inkade.test",
+          webAppUrl: "javascript:alert(1)",
+          token: "tok_abc",
+        },
+        1,
+        "https://app.inkade.test/clipper/pair",
+        badWebDeferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await badWebDeferred.promise).toEqual({
+      ok: false,
+      error: t("clipper.setupPromptTitle"),
+    });
+
+    expect(fetchCalls).toBe(0);
+    // Pending pairing session & settings remain untouched (no storage pollution)
+    expect(await loadPendingPairingSession()).not.toBeNull();
+    const stored = await loadClipperSettings();
+    expect(stored.serverUrl).toBe(DEFAULT_CLIPPER_SETTINGS.serverUrl);
+    expect(stored.webAppUrl).toBe("");
+    expect(stored.token).toBe("");
   });
 });

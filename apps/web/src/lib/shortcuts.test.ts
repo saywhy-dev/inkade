@@ -1,5 +1,9 @@
-import { describe, expect, it } from "bun:test";
-import { JSDOM } from "jsdom";
+import "../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+  installWebDomHarness,
+  type WebDomHarness,
+} from "../test-utils/dom-harness.ts";
 import {
   hasActiveModalDialogInDom,
   hasActiveOverlayInDom,
@@ -7,40 +11,16 @@ import {
   isEditableEventTarget,
 } from "./shortcuts.ts";
 
+let activeHarness: WebDomHarness | null = null;
+
+afterEach(() => {
+  activeHarness?.cleanup();
+  activeHarness = null;
+});
+
 function withDom(run: (doc: Document) => void): void {
-  const dom = new JSDOM("<!doctype html><html><body></body></html>");
-  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-  const prevElement = globalThis.Element;
-  const prevHTMLElement = globalThis.HTMLElement;
-  const prevHTMLInputElement = globalThis.HTMLInputElement;
-  const prevHTMLTextAreaElement = globalThis.HTMLTextAreaElement;
-  const prevHTMLSelectElement = globalThis.HTMLSelectElement;
-
-  Object.assign(globalThis, {
-    document: dom.window.document,
-    Element: dom.window.Element,
-    HTMLElement: dom.window.HTMLElement,
-    HTMLInputElement: dom.window.HTMLInputElement,
-    HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
-    HTMLSelectElement: dom.window.HTMLSelectElement,
-  });
-
-  try {
-    run(dom.window.document);
-  } finally {
-    if (prevDocument) {
-      Object.defineProperty(globalThis, "document", prevDocument);
-    } else {
-      Reflect.deleteProperty(globalThis, "document");
-    }
-    Object.assign(globalThis, {
-      Element: prevElement,
-      HTMLElement: prevHTMLElement,
-      HTMLInputElement: prevHTMLInputElement,
-      HTMLTextAreaElement: prevHTMLTextAreaElement,
-      HTMLSelectElement: prevHTMLSelectElement,
-    });
-  }
+  activeHarness = installWebDomHarness({ locale: "en-US" });
+  run(activeHarness.document);
 }
 
 describe("shortcuts isEditableEventTarget", () => {

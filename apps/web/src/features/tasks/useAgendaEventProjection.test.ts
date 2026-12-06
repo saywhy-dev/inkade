@@ -1,3 +1,4 @@
+import "../../test-utils/bootstrap-dom.ts";
 import { describe, expect, it } from "bun:test";
 import {
   asCalendarEventId,
@@ -141,7 +142,11 @@ describe("useAgendaEventProjection pure helpers", () => {
 
     const allDayEv = events.find((e) => e.id === "task:n_allday");
     expect(allDayEv?.allDay).toBe(true);
-    expect(allDayEv?.className).toContain("line-through");
+    expect(allDayEv?.durationEditable).toBe(false);
+    expect((allDayEv?.extendedProps as { kind?: string; item?: WorkspaceTaskItem } | undefined)?.kind).toBe("task");
+    expect(
+      (allDayEv?.extendedProps as { item?: WorkspaceTaskItem } | undefined)?.item?.node.checked,
+    ).toBe(true);
 
     const extEv = events.find((e) => e.id === "ext:inst_1");
     expect(extEv?.editable).toBe(false);

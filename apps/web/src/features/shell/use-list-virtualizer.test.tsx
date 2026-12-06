@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterAll, afterEach, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
@@ -184,6 +185,10 @@ function make150Documents(kind: "article" | "clip", prefix: string): readonly Do
 
 describe("useListVirtualizer and virtualized views", () => {
   const originalWindowDescriptor = Object.getOwnPropertyDescriptor(globalThis, "window");
+
+  afterAll(() => {
+    initInkadeI18n("zh-CN");
+  });
 
   afterEach(() => {
     if (originalWindowDescriptor) {

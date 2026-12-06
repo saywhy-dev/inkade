@@ -1,5 +1,6 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
+import { runInNewContext } from "node:vm";
 import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import {
   InkadeApiError,
@@ -28,6 +29,8 @@ import {
   mapDeepLinkToShellAction,
   resolveShellRouteUrl,
 } from "../shell/web-shell-bridge.ts";
+import { redirectSystemPath } from "../../app/+native-intent.tsx";
+import { useAppStore } from "../store/app-store.ts";
 import { normalizeServerBaseUrl } from "../storage/credentials.ts";
 import {
   SqliteOfflineCacheBackend,
@@ -59,29 +62,100 @@ function createBunSqliteDriver(): SqliteDbDriver {
   };
 }
 
+function executeBootstrapInSandbox(
+  script: string,
+  initialStorage: Record<string, string> = {},
+): {
+  readonly returnValue: unknown;
+  readonly shellPayload: unknown;
+  readonly storage: Map<string, string>;
+  readonly dataset: Record<string, string>;
+} {
+  const storage = new Map<string, string>(Object.entries(initialStorage));
+  const dataset: Record<string, string> = {};
+  const localStorage = {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      storage.set(key, String(value));
+    },
+    removeItem: (key: string) => {
+      storage.delete(key);
+    },
+  };
+  const win: Record<string, unknown> = { localStorage };
+  const doc = { documentElement: { dataset } };
+  const returnValue: unknown = runInNewContext(script, {
+    window: win,
+    document: doc,
+    localStorage,
+  });
+  return {
+    returnValue,
+    shellPayload: win["__INKADE_MOBILE_SHELL__"],
+    storage,
+    dataset,
+  };
+}
+
+function hexLuminance(hex: string): number {
+  const match = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
+  if (!match) return Number.NaN;
+  const r = Number.parseInt(match[1]!, 16) / 255;
+  const g = Number.parseInt(match[2]!, 16) / 255;
+  const b = Number.parseInt(match[3]!, 16) / 255;
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 describe("apps/mobile thin-shell core logic", () => {
-  test("builds XSS-safe WebView bootstrap script for token and local-auto modes", () => {
+  test("executes XSS-safe WebView bootstrap script in VM sandbox for token and local-auto modes", () => {
+    const tokenWithScriptTag = "ink_live_123</script><img onerror=alert(1)>";
     const tokenScript = buildWebShellBootstrapScript({
       authMode: "token",
-      token: "ink_live_123</script>",
+      token: tokenWithScriptTag,
       platform: "android",
       locale: "zh-CN",
     });
-    expect(tokenScript).toContain("window.__INKADE_MOBILE_SHELL__");
-    expect(tokenScript).toContain('localStorage.setItem("inkade:auth-token"');
-    expect(tokenScript).toContain('localStorage.setItem("inkade:locale"');
-    expect(tokenScript).toContain('dataset.mobileShell = "native"');
+    // Raw script text must escape HTML closing tags so inline injection cannot break out of <script>.
     expect(tokenScript).not.toContain("</script>");
-    expect(tokenScript).toContain("\\u003c/script\\u003e");
-    expect(tokenScript.trim().endsWith("true;")).toBe(true);
+    expect(tokenScript).not.toContain("<img");
+
+    const tokenRun = executeBootstrapInSandbox(tokenScript);
+    expect(tokenRun.returnValue).toBe(true);
+    expect(tokenRun.shellPayload).toEqual({
+      version: 1,
+      platform: "android",
+      authMode: "token",
+      token: tokenWithScriptTag,
+      locale: "zh-CN",
+    });
+    expect(tokenRun.storage.get("inkade:auth-token")).toBe(tokenWithScriptTag);
+    expect(tokenRun.storage.get("inkade:locale")).toBe("zh-CN");
+    expect(tokenRun.dataset).toEqual({
+      mobileShell: "native",
+      mobilePlatform: "android",
+    });
 
     const localAutoScript = buildWebShellBootstrapScript({
       authMode: "local-auto",
       token: "ignored_token",
       platform: "ios",
     });
-    expect(localAutoScript).toContain('localStorage.removeItem("inkade:auth-token")');
     expect(localAutoScript).not.toContain("ignored_token");
+
+    const localAutoRun = executeBootstrapInSandbox(localAutoScript, {
+      "inkade:auth-token": "stale_previous_token",
+    });
+    expect(localAutoRun.returnValue).toBe(true);
+    expect(localAutoRun.shellPayload).toEqual({
+      version: 1,
+      platform: "ios",
+      authMode: "local-auto",
+    });
+    expect(localAutoRun.storage.has("inkade:auth-token")).toBe(false);
+    expect(localAutoRun.dataset).toEqual({
+      mobileShell: "native",
+      mobilePlatform: "ios",
+    });
   });
 
   test("resolves safe same-origin workspace URLs and rejects open redirects", () => {
@@ -130,6 +204,60 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(mapDeepLinkToShellAction("inkade://shell")).toEqual({ kind: "shell" });
     expect(mapDeepLinkToShellAction("inkade://connect")).toEqual({ kind: "connect" });
     expect(mapDeepLinkToShellAction("https://example.com")).toBeNull();
+
+    // Explicit paths must NOT be hijacked into capture by a stray ?url= or ?text= query param
+    expect(mapDeepLinkToShellAction("inkade://settings?url=https://x.example")).toEqual({
+      kind: "web_path",
+      path: "/settings",
+    });
+    expect(mapDeepLinkToShellAction("inkade://doc/doc_123?url=https://x.example&text=hi")).toEqual({
+      kind: "web_path",
+      path: "/docs/doc_123",
+    });
+    expect(mapDeepLinkToShellAction("inkade://daily/2026-12-01?url=https://x.example")).toEqual({
+      kind: "web_path",
+      path: "/daily/2026-12-01",
+    });
+    expect(mapDeepLinkToShellAction("inkade://shell?url=https://x.example")).toEqual({
+      kind: "shell",
+    });
+    expect(mapDeepLinkToShellAction("inkade://connect?url=https://x.example")).toEqual({
+      kind: "connect",
+    });
+
+    // Only capture, share, or root paths enter capture via url/text query params
+    expect(mapDeepLinkToShellAction("inkade://share?url=https://inkade.app&title=Shared")).toEqual({
+      kind: "capture",
+      params: { url: "https://inkade.app", title: "Shared" },
+    });
+    expect(mapDeepLinkToShellAction("inkade://?url=https://inkade.app")).toEqual({
+      kind: "capture",
+      params: { url: "https://inkade.app" },
+    });
+    expect(mapDeepLinkToShellAction("/?text=QuickNote")).toEqual({
+      kind: "capture",
+      params: { text: "QuickNote" },
+    });
+
+    // redirectSystemPath preserves route equivalence with mapDeepLinkToShellAction
+    useAppStore.getState().consumePendingWebPath();
+    expect(
+      redirectSystemPath({ path: "inkade://settings?url=https://x.example", initial: true }),
+    ).toBe("/web");
+    expect(useAppStore.getState().pendingWebPath).toBe("/settings");
+
+    expect(
+      redirectSystemPath({ path: "inkade://doc/doc_99?url=https://x.example", initial: false }),
+    ).toBe("/web");
+    expect(useAppStore.getState().pendingWebPath).toBe("/docs/doc_99");
+
+    expect(
+      redirectSystemPath({ path: "inkade://share?url=https://inkade.app&title=Clip", initial: true }),
+    ).toBe("/capture?url=https%3A%2F%2Finkade.app&title=Clip");
+    expect(redirectSystemPath({ path: "inkade://shell", initial: false })).toBe("/shell");
+    expect(redirectSystemPath({ path: "inkade://connect", initial: false })).toBe("/connect");
+    expect(redirectSystemPath({ path: "inkade://unknown-route", initial: false })).toBe("/web");
+    expect(redirectSystemPath({ path: "/custom-local", initial: false })).toBe("/custom-local");
   });
 
   test("classifies WebView navigation URLs strictly by origin and scheme safety", () => {
@@ -143,6 +271,12 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(classifyWebViewNavigation("paseo://workspace/main", base)).toBe("open_external");
     expect(classifyWebViewNavigation("cursor://thread/cur_1", base)).toBe("open_external");
     expect(classifyWebViewNavigation("javascript:alert(1)", base)).toBe("block");
+    expect(classifyWebViewNavigation("JaVaScRiPt:alert(1)", base)).toBe("block");
+    expect(classifyWebViewNavigation("DATA:text/html,<script>alert(1)</script>", base)).toBe("block");
+    expect(classifyWebViewNavigation("FiLe:///etc/passwd", base)).toBe("block");
+    expect(classifyWebViewNavigation("VbScRiPt:msgbox(1)", base)).toBe("block");
+    expect(classifyWebViewNavigation("BlOb:https://inkade.app/1", base)).toBe("block");
+    expect(classifyWebViewNavigation("about:srcdoc", base)).toBe("block");
     expect(classifyWebViewNavigation("file:///etc/passwd", base)).toBe("block");
   });
 
@@ -230,22 +364,71 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(isLikelyNetworkError(new InkadeApiError(409, "CONFLICT", "Version conflict"))).toBe(false);
   });
 
-  test("resolves shell theme tokens and V3.5 hold-to-confirm math", () => {
-    expect(MOTION_DURATIONS.fast).toBe(220);
-    expect(TYPESET_SPECS.standard.fontSizePx).toBe(15.5);
+  test("enforces theme token invariants, touch-target minimums, and monotonic clamped hold progress", () => {
+    const hexPattern = /^#[0-9a-f]{6}$/i;
 
-    const v4Default = buildMobileTheme({ preference: "system", systemScheme: "light" });
-    expect(v4Default.surface).toBe("light");
-    expect(v4Default.accentPreset).toBe("mono");
-    expect(v4Default.colors.primary).toBe("#171717");
-    expect(v4Default.colors.ground).toBe("#f5f5f5");
-    expect(getMinTouchTarget("ios")).toBe(44);
-    expect(getMinTouchTarget("android")).toBe(48);
+    // Motion durations are strictly increasing positive values.
+    expect(MOTION_DURATIONS.stagger).toBeGreaterThan(0);
+    expect(MOTION_DURATIONS.stagger).toBeLessThan(MOTION_DURATIONS.micro);
+    expect(MOTION_DURATIONS.micro).toBeLessThan(MOTION_DURATIONS.quick);
+    expect(MOTION_DURATIONS.quick).toBeLessThan(MOTION_DURATIONS.fast);
+    expect(MOTION_DURATIONS.fast).toBeLessThan(MOTION_DURATIONS.medium);
+    expect(MOTION_DURATIONS.medium).toBeLessThan(MOTION_DURATIONS.slow);
 
-    expect(DEFAULT_HOLD_DURATION_MS).toBe(1500);
-    expect(ALMOST_READY_THRESHOLD).toBe(0.85);
-    expect(advanceMobileHoldProgress(0.5, 750, 1500, "fill")).toBeCloseTo(1, 5);
-    expect(advanceMobileHoldProgress(0.5, 150, 1500, "drain")).toBeCloseTo(0.24, 5);
+    // Typeset presets progress monotonically from compact -> standard -> relaxed.
+    expect(TYPESET_SPECS.compact.fontSizePx).toBeLessThan(TYPESET_SPECS.standard.fontSizePx);
+    expect(TYPESET_SPECS.standard.fontSizePx).toBeLessThan(TYPESET_SPECS.relaxed.fontSizePx);
+    expect(TYPESET_SPECS.compact.lineHeight).toBeLessThan(TYPESET_SPECS.relaxed.lineHeight);
+
+    // Platform minimum touch targets satisfy iOS HIG (>= 44pt) and Material Design (>= 48dp).
+    expect(getMinTouchTarget("ios")).toBeGreaterThanOrEqual(44);
+    expect(getMinTouchTarget("android")).toBeGreaterThanOrEqual(48);
+
+    // Light and dark themes resolve valid hex tokens with clear luminance separation.
+    const lightTheme = buildMobileTheme({ preference: "system", systemScheme: "light" });
+    const darkTheme = buildMobileTheme({ preference: "system", systemScheme: "dark" });
+    expect(lightTheme.isDark).toBe(false);
+    expect(darkTheme.isDark).toBe(true);
+    for (const theme of [lightTheme, darkTheme]) {
+      expect(theme.colors.ground).toMatch(hexPattern);
+      expect(theme.colors.background).toMatch(hexPattern);
+      expect(theme.colors.foreground).toMatch(hexPattern);
+      expect(theme.colors.primary).toMatch(hexPattern);
+    }
+    expect(hexLuminance(lightTheme.colors.ground)).toBeGreaterThan(
+      hexLuminance(darkTheme.colors.ground),
+    );
+    expect(
+      Math.abs(hexLuminance(lightTheme.colors.foreground) - hexLuminance(lightTheme.colors.background)),
+    ).toBeGreaterThan(0.5);
+    expect(
+      Math.abs(hexLuminance(darkTheme.colors.foreground) - hexLuminance(darkTheme.colors.background)),
+    ).toBeGreaterThan(0.5);
+
+    // Hold-to-confirm math: monotonic fill/drain and clamped strictly inside [0, 1].
+    expect(DEFAULT_HOLD_DURATION_MS).toBeGreaterThan(0);
+    expect(ALMOST_READY_THRESHOLD).toBeGreaterThan(0);
+    expect(ALMOST_READY_THRESHOLD).toBeLessThan(1);
+
+    let filled = 0;
+    for (let step = 0; step < 5; step++) {
+      const next = advanceMobileHoldProgress(filled, 300, DEFAULT_HOLD_DURATION_MS, "fill");
+      expect(next).toBeGreaterThanOrEqual(filled);
+      expect(next).toBeLessThanOrEqual(1);
+      filled = next;
+    }
+    expect(filled).toBe(1);
+    expect(advanceMobileHoldProgress(0.9, 5000, DEFAULT_HOLD_DURATION_MS, "fill")).toBe(1);
+
+    let drained = 1;
+    for (let step = 0; step < 5; step++) {
+      const next = advanceMobileHoldProgress(drained, 150, DEFAULT_HOLD_DURATION_MS, "drain");
+      expect(next).toBeLessThanOrEqual(drained);
+      expect(next).toBeGreaterThanOrEqual(0);
+      drained = next;
+    }
+    expect(drained).toBe(0);
+    expect(advanceMobileHoldProgress(0.1, 5000, DEFAULT_HOLD_DURATION_MS, "drain")).toBe(0);
   });
 
   test("preserves 401/429 and 409/403 dead-letter mutations in real SQLite backend with explicit recovery", async () => {

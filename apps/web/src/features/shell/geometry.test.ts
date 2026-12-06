@@ -23,18 +23,16 @@ describe("shell geometry WidthScope & reader measure", () => {
     );
   });
 
-  it("delegates reader scope to resolveReaderMeasureClass", () => {
+  it("resolves reader scope widths to canonical measure classes", () => {
     expect(resolveWidthContainerClass({ kind: "reader", measure: "65ch" })).toBe(
-      resolveReaderMeasureClass("65ch"),
+      "mx-auto max-w-[var(--inkade-measure-narrow)]",
     );
     expect(resolveWidthContainerClass({ kind: "reader", measure: "72ch" })).toBe(
-      resolveReaderMeasureClass("72ch"),
+      "mx-auto max-w-[var(--inkade-measure-default)]",
     );
     expect(resolveWidthContainerClass({ kind: "reader", measure: "88ch" })).toBe(
-      resolveReaderMeasureClass("88ch"),
+      "mx-auto max-w-[var(--inkade-measure-wide)]",
     );
-    expect(resolveWidthContainerClass({ kind: "reader", measure: "full" })).toBe(
-      resolveReaderMeasureClass("full"),
-    );
+    expect(resolveWidthContainerClass({ kind: "reader", measure: "full" })).toBe("max-w-none");
   });
 });

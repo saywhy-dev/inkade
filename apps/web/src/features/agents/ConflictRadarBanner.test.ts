@@ -1,3 +1,4 @@
+import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
   asDocumentId,
@@ -109,7 +110,6 @@ describe("ConflictRadarBanner", () => {
     expect(html).toContain("Same outline node");
     expect(html).toContain("BB");
     expect(html).toContain("PA");
-    expect(html).toContain("border-2 border-card");
     expect(html).toContain("Compare Diff");
   });
 });

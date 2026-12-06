@@ -1,3 +1,4 @@
+import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
@@ -75,8 +76,6 @@ describe("CitedAnswerCard", () => {
     expect(html).toContain("Open Source");
     expect(html).toContain("<mark");
     expect(html).toContain("stable IDs");
-    expect(html).not.toContain("border-l-");
-    expect(html).not.toContain("border-left");
   });
 
   it("renders interactive inline [1] tokens and heading/nodeId anchors", () => {

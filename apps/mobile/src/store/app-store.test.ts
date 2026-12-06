@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import type { WhoAmIScopeResponse } from "@inkade/sdk";
+import { loadCachedWhoami, useAppStore } from "./app-store.ts";
+
+const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
+  workspaceId: asWorkspaceId("ws_mobile_store"),
+  principalKind: "token",
+  tokenId: asApiTokenId("tok_ios_1"),
+  tokenName: "iOS Thin Shell",
+  userId: null,
+  scope: {
+    permission: "write",
+    spaceIds: "*",
+    includeDescendants: true,
+    denyHardDelete: true,
+  },
+  effectiveSummary: {
+    permission: "write",
+    allowedSpaceIds: "*",
+    includeDescendants: true,
+    tagAllowlist: null,
+    allowedKinds: null,
+    denyHardDelete: true,
+  },
+  visibleSpaces: [
+    {
+      id: asSpaceId("spc_daily"),
+      workspaceId: asWorkspaceId("ws_mobile_store"),
+      parentId: null,
+      slug: "daily",
+      name: "Daily",
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    },
+  ],
+};
+
+describe("@inkade/mobile app-store state machine & whoami cache", () => {
+  beforeEach(() => {
+    useAppStore.getState().clearConnection();
+    useAppStore.setState({ toasts: [], webRefreshNonce: 0, isOnline: true, isSyncingQueue: false });
+  });
+
+  test("persists whoami cache on setConnectionReady and clears it on clearConnection/setConnectionUnconfigured", () => {
+    useAppStore.getState().setConnectionConnecting("https://inkade.app", "token", "tok_1");
+    expect(useAppStore.getState().connectionStatus).toBe("connecting");
+
+    useAppStore.getState().setConnectionReady({
+      baseUrl: "https://inkade.app",
+      authMode: "token",
+      token: "tok_1",
+      whoami: SAMPLE_WHOAMI,
+    });
+    expect(useAppStore.getState().connectionStatus).toBe("connected");
+    expect(loadCachedWhoami()).toEqual(SAMPLE_WHOAMI);
+
+    useAppStore.getState().clearConnection();
+    expect(useAppStore.getState().connectionStatus).toBe("unconfigured");
+    expect(useAppStore.getState().baseUrl).toBeNull();
+    expect(useAppStore.getState().token).toBeNull();
+    expect(loadCachedWhoami()).toBeNull();
+  });
+
+  test("tracks pendingWebPath consumption, sync state, and caps toast stack to 3 items", () => {
+    useAppStore.getState().requestWebNavigation("/docs/doc_99");
+    expect(useAppStore.getState().pendingWebPath).toBe("/docs/doc_99");
+    useAppStore.getState().consumePendingWebPath();
+    expect(useAppStore.getState().pendingWebPath).toBeNull();
+
+    useAppStore.getState().setSyncState(true, 4, 1);
+    expect(useAppStore.getState().isSyncingQueue).toBe(true);
+    expect(useAppStore.getState().pendingMutationCount).toBe(4);
+    expect(useAppStore.getState().deadLetterMutationCount).toBe(1);
+
+    const ids = [1, 2, 3, 4].map((n) =>
+      useAppStore.getState().showToast({ message: `Toast ${n}`, tone: "default" }, 60_000),
+    );
+    expect(useAppStore.getState().toasts).toHaveLength(3);
+    expect(useAppStore.getState().toasts.map((t) => t.message)).toEqual([
+      "Toast 2",
+      "Toast 3",
+      "Toast 4",
+    ]);
+    for (const id of ids) {
+      useAppStore.getState().dismissToast(id);
+    }
+    expect(useAppStore.getState().toasts).toHaveLength(0);
+  });
+});

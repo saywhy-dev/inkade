@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
-import { CLIPPER_OFFLINE_QUEUE_KEY } from "../shared/storage/area.ts";
-import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { clipperTemplateSchema } from "@inkade/core";
+import { renderClipTemplate } from "@inkade/clipper-core/templates";
+import type { FetchLike, InkadeClient } from "@inkade/sdk";
+import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import {
   generateAiSummaryAndTags,
   isAiInterpreterReady,
@@ -9,56 +11,19 @@ import {
   resolveTemplateAiPrompts,
   runAiPrompt,
 } from "./interpreter.ts";
-import {
-  clearOfflineQueue,
-  enqueueOfflineAction,
-  flushOfflineQueue,
-  isRetryableNetworkError,
-  removeOfflineQueueItem,
-} from "./offline-queue.ts";
-import type { ExtractedArticle } from "@inkade/clipper-core/extractor";
-import { renderClipTemplate } from "@inkade/clipper-core/templates";
-import { clipperTemplateSchema } from "@inkade/core";
 
-const SAMPLE_ARTICLE: ExtractedArticle = {
-  url: "https://example.com/post",
+const SAMPLE_ARTICLE = makeSampleArticle({
   title: "Designing Local-First Knowledge Tools",
-  markdown: "# Designing Local-First Knowledge Tools\n\nCRDTs enable offline-first sync with predictable merges.",
+  markdown:
+    "# Designing Local-First Knowledge Tools\n\nCRDTs enable offline-first sync with predictable merges.",
   excerpt: "CRDTs enable offline-first sync",
   htmlSnapshot: "<article><h1>Designing Local-First Knowledge Tools</h1></article>",
   cleanHtml: "<article><h1>Designing Local-First Knowledge Tools</h1></article>",
-  imageUrls: [],
   meta: {
     domain: "example.com",
     author: "Inkade Lab",
   },
-  variables: {},
-  extractor: "defuddle-full",
-};
-
-function createMemoryStorageArea() {
-  const store: Record<string, unknown> = {};
-  return {
-    get(keys?: string | readonly string[] | null) {
-      if (!keys) return Promise.resolve({ ...store });
-      const list: readonly string[] = typeof keys === "string" ? [keys] : keys;
-      const out: Record<string, unknown> = {};
-      for (const k of list) {
-        if (k in store) out[k] = store[k];
-      }
-      return Promise.resolve(out);
-    },
-    set(items: Record<string, unknown>) {
-      Object.assign(store, items);
-      return Promise.resolve();
-    },
-    remove(keys: string | readonly string[]) {
-      const list: readonly string[] = typeof keys === "string" ? [keys] : keys;
-      for (const k of list) delete store[k];
-      return Promise.resolve();
-    },
-  };
-}
+});
 
 function readFetchUrl(input: RequestInfo | URL): string {
   if (typeof input === "string") return input;
@@ -70,38 +35,15 @@ function readFetchBody(init?: RequestInit): string {
   return typeof init?.body === "string" ? init.body : "{}";
 }
 
-describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
-  let prevChrome: unknown;
-  let badgeState: { text: string; color: string };
+describe("@inkade/clipper AI interpreter", () => {
+  let webExt: InstalledWebExtMock;
 
   beforeEach(() => {
-    const g = globalThis as unknown as { chrome?: unknown; browser?: unknown };
-    prevChrome = g.chrome;
-    badgeState = { text: "", color: "" };
-    const localArea = createMemoryStorageArea();
-    const syncArea = createMemoryStorageArea();
-    g.chrome = {
-      storage: { local: localArea, sync: syncArea },
-      action: {
-        setBadgeText(details: { text: string }) {
-          badgeState.text = details.text;
-          return Promise.resolve();
-        },
-        setBadgeBackgroundColor(details: { color: string }) {
-          badgeState.color = details.color;
-          return Promise.resolve();
-        },
-      },
-    };
+    webExt = installWebExtMock();
   });
 
   afterEach(() => {
-    const g = globalThis as unknown as { chrome?: unknown };
-    if (prevChrome === undefined) {
-      delete g.chrome;
-    } else {
-      g.chrome = prevChrome;
-    }
+    webExt.restore();
   });
 
   test("runAiPrompt supports OpenAI-compatible, Anthropic, and Gemini BYOK endpoints", async () => {
@@ -114,10 +56,7 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
         body: JSON.parse(readFetchBody(init)),
       });
       return Promise.resolve(
-        new Response(
-          JSON.stringify({ choices: [{ message: { content: "- Point A\n- Point B" } }] }),
-          { status: 200 },
-        ),
+        jsonResponse({ choices: [{ message: { content: "- Point A\n- Point B" } }] }),
       );
     };
     const openaiOut = await runAiPrompt(
@@ -140,12 +79,7 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
         headers: (init?.headers ?? {}) as Record<string, string>,
         body: JSON.parse(readFetchBody(init)),
       });
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({ content: [{ type: "text", text: "Claude summary" }] }),
-          { status: 200 },
-        ),
-      );
+      return Promise.resolve(jsonResponse({ content: [{ type: "text", text: "Claude summary" }] }));
     };
     const claudeOut = await runAiPrompt(
       {
@@ -168,10 +102,7 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
         body: JSON.parse(readFetchBody(init)),
       });
       return Promise.resolve(
-        new Response(
-          JSON.stringify({ candidates: [{ content: { parts: [{ text: "Gemini insights" }] } }] }),
-          { status: 200 },
-        ),
+        jsonResponse({ candidates: [{ content: { parts: [{ text: "Gemini insights" }] } }] }),
       );
     };
     const geminiOut = await runAiPrompt(
@@ -222,10 +153,7 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
       plan,
       () =>
         Promise.resolve(
-          new Response(
-            JSON.stringify({ choices: [{ message: { content: "- Insight 1\n- Insight 2" } }] }),
-            { status: 200 },
-          ),
+          jsonResponse({ choices: [{ message: { content: "- Insight 1\n- Insight 2" } }] }),
         ),
     );
     expect(resolved.contentMarkdown).toContain("- Insight 1\n- Insight 2");
@@ -252,18 +180,16 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
       SAMPLE_ARTICLE,
       () =>
         Promise.resolve(
-          new Response(
-            JSON.stringify({
-              choices: [
-                {
-                  message: {
-                    content: '```json\n{"summary":"- CRDT summary","tags":["#local-first","crdt"]}\n```',
-                  },
+          jsonResponse({
+            choices: [
+              {
+                message: {
+                  content:
+                    '```json\n{"summary":"- CRDT summary","tags":["#local-first","crdt"]}\n```',
                 },
-              ],
-            }),
-            { status: 200 },
-          ),
+              },
+            ],
+          }),
         ),
     );
     expect(enriched.summary).toBe("- CRDT summary");
@@ -279,9 +205,9 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
       apiKey: "",
     };
     const rewriteCalls: Array<{
-      action?: string | undefined;
-      prompt?: string | undefined;
-      docTitle?: string | undefined;
+      readonly action?: string | undefined;
+      readonly prompt?: string | undefined;
+      readonly docTitle?: string | undefined;
     }> = [];
     const mockAiClient: Pick<InkadeClient, "ai"> = {
       ai: {
@@ -296,7 +222,9 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
             docTitle: input.docTitle,
           });
           if (input.prompt?.includes("Summarize the article")) {
-            return Promise.resolve('{"summary":"- Server gateway summary","tags":["server-ai","crdt"]}');
+            return Promise.resolve(
+              '{"summary":"- Server gateway summary","tags":["server-ai","crdt"]}',
+            );
           }
           return Promise.resolve("- Server gateway answer");
         },
@@ -340,88 +268,22 @@ describe("@inkade/clipper Phase C4 interpreter & offline queue", () => {
     );
     expect(enriched.summary).toBe("- Server gateway summary");
     expect(enriched.tags).toEqual(["server-ai", "crdt"]);
-    expect(rewriteCalls.length).toBe(3);
-  });
 
-  test("offline queue classifies retryable errors, enqueues FIFO items, updates badge, and flushes cleanly", async () => {
-    expect(isRetryableNetworkError(new TypeError("Failed to fetch"))).toBe(true);
-    expect(isRetryableNetworkError(new InkadeApiError(503, "SERVICE_UNAVAILABLE", "down"))).toBe(true);
-    expect(isRetryableNetworkError(new InkadeApiError(403, "SCOPE_FORBIDDEN", "denied"))).toBe(false);
-
-    const item1 = await enqueueOfflineAction({
-      kind: "ingest-url",
-      label: "First offline URL",
-      payload: { url: "https://example.com/1", tags: [] },
-      error: new TypeError("Failed to fetch"),
+    expect(rewriteCalls).toHaveLength(3);
+    expect(rewriteCalls[0]).toMatchObject({
+      action: "custom",
+      docTitle: SAMPLE_ARTICLE.title,
     });
-    const item2 = await enqueueOfflineAction({
-      kind: "append-daily",
-      label: "Second daily link",
-      payload: {
-        title: "Doc Two",
-        url: "https://example.com/2",
-        documentId: "doc_2",
-        date: "2026-11-24",
-      },
+    expect(rewriteCalls[0]?.prompt).toContain("Extract thesis");
+    expect(rewriteCalls[1]).toMatchObject({
+      action: "custom",
+      docTitle: SAMPLE_ARTICLE.title,
     });
-    expect(badgeState.text).toBe("2");
-    expect(await loadOfflineQueueItems()).toHaveLength(2);
-    expect(CLIPPER_OFFLINE_QUEUE_KEY).toBe("inkade:clipper:offline-queue");
-
-    let dailyFailOnce = true;
-    const called: string[] = [];
-    const mockClient = {
-      clips: {
-        ingestUrl(input: { url: string }) {
-          called.push(`ingest:${input.url}`);
-          return Promise.resolve({ document: { id: "doc_1" } });
-        },
-      },
-      documents: {
-        getDaily(date: string) {
-          called.push(`daily:${date}`);
-          if (dailyFailOnce) {
-            dailyFailOnce = false;
-            return Promise.reject(new TypeError("Failed to fetch"));
-          }
-          return Promise.resolve({ document: { id: "doc_daily" } });
-        },
-      },
-      outlineNodes: {
-        create(input: { documentId: string; contentMarkdown: string }) {
-          called.push(`outline:${input.documentId}`);
-          return Promise.resolve({ id: "node_1", ...input });
-        },
-      },
-    } as unknown as InkadeClient;
-
-    const firstFlush = await flushOfflineQueue(mockClient);
-    expect(firstFlush.synced).toBe(1);
-    expect(firstFlush.remaining).toBe(1);
-    expect(badgeState.text).toBe("1");
-
-    const remainingBeforeRetry = await loadOfflineQueueItems();
-    expect(remainingBeforeRetry[0]?.id).toBe(item2.id);
-    expect(remainingBeforeRetry[0]?.attempts).toBe(1);
-
-    // Backoff is respected by default: the retry happens only after nextRetryAt passes.
-    const secondFlush = await flushOfflineQueue(mockClient, { now: Date.now() + 120_000 });
-    expect(secondFlush.synced).toBe(1);
-    expect(secondFlush.remaining).toBe(0);
-    expect(badgeState.text).toBe("");
-    expect(called).toContain("outline:doc_daily");
-
-    const item3 = await enqueueOfflineAction({
-      kind: "ingest-url",
-      label: "Remove me",
-      payload: { url: "https://example.com/3" },
+    expect(rewriteCalls[1]?.prompt).toContain("Write a one-sentence takeaway");
+    expect(rewriteCalls[2]).toMatchObject({
+      action: "custom",
+      docTitle: SAMPLE_ARTICLE.title,
     });
-    expect(item1.id).not.toBe(item3.id);
-    await removeOfflineQueueItem(item3.id);
-    expect(await loadOfflineQueueItems()).toHaveLength(0);
-
-    await enqueueOfflineAction({ kind: "ingest-url", label: "Clear me", payload: { url: "https://a.com" } });
-    await clearOfflineQueue();
-    expect(await loadOfflineQueueItems()).toHaveLength(0);
+    expect(rewriteCalls[2]?.prompt).toContain("Summarize the article");
   });
 });

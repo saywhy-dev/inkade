@@ -1,187 +1,201 @@
-import { describe, expect, it } from "bun:test";
-import { resolve } from "node:path";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, it } from "bun:test";
+import {
+  asDocumentId,
+  asSpaceId,
+  formatRelativeTime,
+  type DocumentSummary,
+} from "@inkade/core";
+import { setInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { act, useRef } from "react";
+import {
+  installWebDomHarness,
+  waitForCondition,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
+import { makeTestDoc } from "../../test-utils/factories.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { LibraryPowerTable } from "./LibraryPowerTable.tsx";
+import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
+
+const FIXED_NOW_MS = Date.parse("2026-12-01T12:00:00.000Z");
+
+function makeLibraryDocSummary(
+  idx: number,
+  overrides: Partial<DocumentSummary> = {},
+): DocumentSummary {
+  const base = makeTestDoc({
+    id: asDocumentId(`doc_${idx}`),
+    spaceId: asSpaceId("spc_1"),
+    title: `Doc ${idx}`,
+    slug: `doc-${idx}`,
+    excerpt: `Excerpt ${idx}`,
+    tags: ["alpha"],
+    createdAt: "2026-12-01T00:00:00.000Z",
+    updatedAt: "2026-12-01T00:00:00.000Z",
+  });
+  return {
+    ...base,
+    properties: null,
+    ...overrides,
+  };
+}
+
+function makeWorkspaceStateBase(
+  t: LibraryWorkspaceState["t"],
+  docs: readonly DocumentSummary[],
+  overrides: Partial<LibraryWorkspaceState> = {},
+): LibraryWorkspaceState {
+  const noopMutation = { mutate: () => {}, isPending: false } as unknown as LibraryWorkspaceState["togglePinMutation"];
+  return {
+    t,
+    isReadOnly: false,
+    isLgUp: true,
+    isCompact: false,
+    displayOptions: {
+      showProperties: true,
+      showTags: true,
+      showAdeBadge: false,
+      showEmptyDailies: false,
+      showExcerpt: false,
+    },
+    filteredDocs: docs,
+    activeSpaces: [],
+    activeSchemaFields: [],
+    allSchemaFields: [],
+    tableVisibleColumns: null,
+    setTableVisibleColumns: () => {},
+    tableColumnWidths: null,
+    setTableColumnWidths: () => {},
+    tableSortRules: null,
+    setTableSortRules: () => {},
+    sortBy: "updatedAt",
+    sortDir: "desc",
+    applyLibrarySort: () => {},
+    spaceById: new Map(),
+    bindingsByDocId: new Map(),
+    allWorkspaceTags: ["alpha", "beta", "gamma"],
+    selectedDocIds: new Set(),
+    activeCursorDocId: null,
+    openPriorityEditorDocId: null,
+    setOpenPriorityEditorDocId: () => {},
+    kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
+    itemRefs: { current: new Map() },
+    toggleDocSelection: () => {},
+    toggleSelectAllVisible: () => {},
+    handleOpenStudioDoc: () => {},
+    handleSplitFromStudio: () => {},
+    togglePinMutation: noopMutation,
+    quickMoveSpaceMutation: noopMutation as unknown as LibraryWorkspaceState["quickMoveSpaceMutation"],
+    quickUpdatePriorityMutation: noopMutation as unknown as LibraryWorkspaceState["quickUpdatePriorityMutation"],
+    quickUpdateTagsMutation: noopMutation as unknown as LibraryWorkspaceState["quickUpdateTagsMutation"],
+    quickUpdatePropertiesMutation: noopMutation as unknown as LibraryWorkspaceState["quickUpdatePropertiesMutation"],
+    ...overrides,
+  } as LibraryWorkspaceState;
+}
 
 describe("LibraryPowerTable inline tag isolation & grouped row measurement", () => {
-  it("never rebuilds columns on inline tag typing and attaches data-index + measureElement on grouped rows", () => {
-    const webPkgDir = resolve(import.meta.dir, "../../..");
-    const script = `
-      import { JSDOM } from "jsdom";
-      const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-        url: "http://localhost/",
-        pretendToBeVisual: true,
-      });
-      const win = dom.window;
-      const observedElements = [];
-      class TrackingResizeObserver {
-        observe(el) { observedElements.push(el); }
-        unobserve() {}
-        disconnect() {}
+  let harness: WebDomHarness | null = null;
+
+  afterEach(() => {
+    harness?.cleanup();
+    harness = null;
+  });
+
+  it("never rebuilds columns on inline tag typing and attaches data-index + measureElement on grouped rows", async () => {
+    const observedElements: Element[] = [];
+    class TrackingResizeObserver {
+      observe(el: Element) {
+        observedElements.push(el);
       }
-      Object.assign(globalThis, {
-        IS_REACT_ACT_ENVIRONMENT: true,
-        window: win,
-        document: win.document,
-        navigator: win.navigator,
-        Node: win.Node,
-        Element: win.Element,
-        HTMLElement: win.HTMLElement,
-        HTMLInputElement: win.HTMLInputElement,
-        Event: win.Event,
-        MouseEvent: win.MouseEvent,
-        KeyboardEvent: win.KeyboardEvent,
-        ResizeObserver: TrackingResizeObserver,
-        MutationObserver: win.MutationObserver,
-        getComputedStyle: win.getComputedStyle.bind(win),
-        requestAnimationFrame: win.requestAnimationFrame.bind(win),
-        cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
-      });
-      win.ResizeObserver = TrackingResizeObserver;
-      if (!win.Element.prototype.getAnimations) {
-        win.Element.prototype.getAnimations = () => [];
-      }
+      unobserve() {}
+      disconnect() {}
+    }
 
-      const React = await import("react");
-      const { act, useRef } = React;
-      const { createRoot } = await import("react-dom/client");
-      const { asDocumentId, asSpaceId, asWorkspaceId } = await import("@inkade/core");
-      const { initInkadeI18n, InkadeI18nProvider } = await import("@inkade/i18n");
-      initInkadeI18n("en-US");
-      const { LibraryPowerTable } = await import("./src/features/library/LibraryPowerTable.tsx");
+    harness = installWebDomHarness({
+      locale: "en-US",
+      pretendToBeVisual: true,
+      resizeObserver: TrackingResizeObserver,
+    });
+    Date.now = () => FIXED_NOW_MS;
 
-      const makeDoc = (idx, priority) => ({
-        id: asDocumentId("doc_" + idx),
-        workspaceId: asWorkspaceId("ws_default"),
-        spaceId: asSpaceId("spc_1"),
-        kind: "article",
-        title: "Doc " + idx,
-        slug: "doc-" + idx,
-        dailyDate: null,
-        excerpt: "Excerpt " + idx,
-        tags: ["alpha"],
-        properties: { priority },
-        version: 1,
-        pinned: false,
-        unreadAgentUpdate: false,
-        lastEditedByType: "human",
-        trashedAt: null,
-        createdAt: "2026-12-01T00:00:00.000Z",
-        updatedAt: "2026-12-01T00:00:00.000Z",
-      });
+    const docs = [
+      makeLibraryDocSummary(1, { properties: { priority: "p1" } }),
+      makeLibraryDocSummary(2, { properties: { priority: "p1" } }),
+      makeLibraryDocSummary(3, { properties: { priority: "p3" } }),
+    ];
 
-      let setInlineTagDraftCalls = 0;
-      let setOpenTagEditorDocIdCalls = 0;
-      const workspaceState = {
-        t: (k) => k,
-        isReadOnly: false,
-        isLgUp: true,
-        isCompact: false,
-        displayOptions: {
-          showProperties: true,
-          showTags: true,
-          showAdeBadge: false,
-          showEmptyDailies: false,
-          showExcerpt: false,
-        },
-        filteredDocs: [makeDoc(1, "high"), makeDoc(2, "high"), makeDoc(3, "low")],
-        activeSpaces: [],
-        activeSchemaFields: [],
-        allSchemaFields: [],
-        tableVisibleColumns: null,
-        setTableVisibleColumns: () => {},
-        tableColumnWidths: null,
-        setTableColumnWidths: () => {},
-        tableSortRules: null,
-        setTableSortRules: () => {},
-        sortBy: "updatedAt",
-        sortDir: "desc",
-        applyLibrarySort: () => {},
-        spaceById: new Map(),
-        bindingsByDocId: new Map(),
-        allWorkspaceTags: ["alpha", "beta", "gamma"],
-        selectedDocIds: new Set(),
-        activeCursorDocId: null,
-        openPriorityEditorDocId: null,
-        setOpenPriorityEditorDocId: () => {},
-        openTagEditorDocId: null,
-        setOpenTagEditorDocId: () => { setOpenTagEditorDocIdCalls += 1; },
-        inlineTagDraft: "",
-        setInlineTagDraft: () => { setInlineTagDraftCalls += 1; },
-        kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
-        itemRefs: { current: new Map() },
-        toggleDocSelection: () => {},
-        toggleSelectAllVisible: () => {},
-        handleOpenStudioDoc: () => {},
-        handleSplitFromStudio: () => {},
-        togglePinMutation: { mutate: () => {}, isPending: false },
-        quickMoveSpaceMutation: { mutate: () => {}, isPending: false },
-        quickUpdatePriorityMutation: { mutate: () => {}, isPending: false },
-        quickUpdateTagsMutation: { mutate: () => {}, isPending: false },
-        quickUpdatePropertiesMutation: { mutate: () => {}, isPending: false },
-      };
+    let hostRenderCount = 0;
 
-      let hostRenderCount = 0;
-      function Host({ state }) {
-        hostRenderCount += 1;
-        const scrollViewportRef = useRef(null);
-        const scrollToDocIdRef = useRef(null);
-        return React.createElement(
-          InkadeI18nProvider,
-          { locale: "en-US" },
-          React.createElement(
-            "div",
-            { ref: scrollViewportRef, style: { height: "400px", overflow: "auto" } },
-            React.createElement(LibraryPowerTable, {
-              scrollToDocIdRef,
-              scrollViewportRef,
-              state,
-            }),
-          ),
-        );
-      }
+    function Host() {
+      hostRenderCount += 1;
+      const { t } = useInkadeTranslation();
+      const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+      const scrollToDocIdRef = useRef<((docId: DocumentSummary["id"]) => void) | null>(null);
+      const state = makeWorkspaceStateBase(t, docs);
+      return (
+        <div ref={scrollViewportRef} style={{ height: "400px", overflow: "auto" }}>
+          <LibraryPowerTable
+            scrollToDocIdRef={scrollToDocIdRef}
+            scrollViewportRef={scrollViewportRef}
+            state={state}
+          />
+        </div>
+      );
+    }
 
-      const container = win.document.getElementById("root");
-      const root = createRoot(container);
-      act(() => {
-        root.render(React.createElement(Host, { state: workspaceState }));
-      });
+    const handle = await renderWithApp(<Host />, { container: harness.container });
+
+    try {
+      const container = harness.container;
+      const win = harness.window;
       const rendersAfterMount = hostRenderCount;
 
-      const tagBtn = container.querySelector('[data-testid="library-inline-tags-doc_1"]');
-      if (!tagBtn) throw new Error("Missing inline tag button");
+      const tagBtn = container.querySelector<HTMLElement>('[data-testid="library-inline-tags-doc_1"]');
+      expect(tagBtn).not.toBeNull();
       await act(async () => {
-        tagBtn.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 20));
+        tagBtn!.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
       });
-      if (setOpenTagEditorDocIdCalls !== 0) {
-        throw new Error("Expected 0 setOpenTagEditorDocIdCalls, got " + setOpenTagEditorDocIdCalls);
-      }
 
-      const tagInput = win.document.body.querySelector('[data-control-ui="popover"][data-slot="content"] input, [data-slot="popover-popup"] input');
-      if (!tagInput) throw new Error("Missing popover tag input");
+      const tagInput = await waitForCondition(
+        () =>
+          harness!.document.body.querySelector<HTMLInputElement>(
+            '[data-control-ui="popover"][data-slot="content"] input, [data-slot="popover-popup"] input',
+          ),
+        { label: "inline tag popover input" },
+      );
 
-      const desc = Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value");
+      const valueDesc = Object.getOwnPropertyDescriptor(
+        win.HTMLInputElement.prototype,
+        "value",
+      );
       for (const ch of "new-tag-01") {
         act(() => {
-          desc.set.call(tagInput, tagInput.value + ch);
+          valueDesc?.set?.call(tagInput, tagInput.value + ch);
           tagInput.dispatchEvent(new win.Event("input", { bubbles: true }));
         });
       }
-      if (setInlineTagDraftCalls !== 0) {
-        throw new Error("Expected 0 setInlineTagDraftCalls, got " + setInlineTagDraftCalls);
-      }
-      if (hostRenderCount !== rendersAfterMount) {
-        throw new Error("Expected 0 host/table re-renders during inline typing, delta=" + (hostRenderCount - rendersAfterMount));
-      }
+      expect(tagInput.value).toBe("new-tag-01");
+      expect(hostRenderCount).toBe(rendersAfterMount);
 
-      const groupSelectTrigger = container.querySelector('[data-control-ui="select"][data-slot="trigger"], [data-slot="select-trigger"]');
-      if (!groupSelectTrigger) throw new Error("Missing group select trigger");
+      const groupSelectTrigger = container.querySelector<HTMLElement>(
+        '[data-control-ui="select"][data-slot="trigger"], [data-slot="select-trigger"]',
+      );
+      expect(groupSelectTrigger).not.toBeNull();
       await act(async () => {
-        groupSelectTrigger.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
-        await new Promise((r) => setTimeout(r, 20));
+        groupSelectTrigger!.dispatchEvent(new win.MouseEvent("click", { bubbles: true }));
+        await Promise.resolve();
       });
-      const priorityOpt = Array.from(win.document.body.querySelectorAll('[role="option"]'))
-        .find((el) => (el.textContent || "").toLowerCase().includes("priority"));
-      if (!priorityOpt) throw new Error("Missing priority group option");
+
+      const priorityOpt = await waitForCondition(
+        () =>
+          Array.from(harness!.document.body.querySelectorAll<HTMLElement>('[role="option"]')).find(
+            (el) => (el.textContent ?? "").toLowerCase().includes("priority"),
+          ),
+        { label: "priority group option" },
+      );
+
       await act(async () => {
         priorityOpt.dispatchEvent(new win.MouseEvent("pointerdown", { bubbles: true, button: 0 }));
         priorityOpt.dispatchEvent(new win.MouseEvent("mousedown", { bubbles: true, button: 0 }));
@@ -189,196 +203,98 @@ describe("LibraryPowerTable inline tag isolation & grouped row measurement", () 
         priorityOpt.dispatchEvent(new win.MouseEvent("mouseup", { bubbles: true, button: 0 }));
         priorityOpt.dispatchEvent(new win.MouseEvent("click", { bubbles: true, button: 0 }));
         priorityOpt.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-        await new Promise((r) => setTimeout(r, 40));
+        await Promise.resolve();
       });
 
-      const groupedRows = Array.from(container.querySelectorAll("tbody tr"))
-        .filter((tr) => tr.className.includes("bg-muted/40"));
-      if (groupedRows.length === 0) throw new Error("Expected grouped rows");
-      for (const gr of groupedRows) {
-        if (gr.getAttribute("data-index") === null) throw new Error("Grouped row missing data-index");
-        if (!observedElements.includes(gr)) throw new Error("Grouped row missing measureElement observation");
-      }
-
-      act(() => { root.unmount(); });
-      console.log("LIBRARY_POWER_TABLE_PERF_OK groupedRows=" + groupedRows.length);
-    `;
-
-    const res = Bun.spawnSync(["bun", "-e", script], {
-      cwd: webPkgDir,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (res.exitCode !== 0) {
-      throw new Error(
-        `Subprocess failed (${res.exitCode}):\nSTDOUT:\n${res.stdout.toString()}\nSTDERR:\n${res.stderr.toString()}`,
+      // Identify grouped header rows structurally (single spanning cell, excluding virtual spacer rows)
+      const groupedRows = await waitForCondition(
+        () => {
+          const matches = Array.from(container.querySelectorAll("tbody tr")).filter((tr) => {
+            if (tr.getAttribute("aria-hidden") === "true") return false;
+            const cells = tr.querySelectorAll("td");
+            return cells.length === 1 && cells[0]?.hasAttribute("colspan");
+          });
+          return matches.length >= 2 ? matches : null;
+        },
+        { label: "grouped table rows" },
       );
+
+      expect(groupedRows.length).toBeGreaterThanOrEqual(2);
+      const groupedText = groupedRows.map((tr) => tr.textContent ?? "").join(" ");
+      expect(groupedText.toLowerCase()).toContain("p1");
+      expect(groupedText.toLowerCase()).toContain("p3");
+      for (const gr of groupedRows) {
+        expect(gr.getAttribute("data-index")).not.toBeNull();
+        expect(observedElements.includes(gr)).toBe(true);
+      }
+    } finally {
+      await handle.unmount();
     }
-    expect(res.stdout.toString()).toContain("LIBRARY_POWER_TABLE_PERF_OK");
   });
 
-  it("refreshes relative time column cells when locale switches between en-US and zh-CN", () => {
-    const webPkgDir = resolve(import.meta.dir, "../../..");
-    const script = `
-      import { JSDOM } from "jsdom";
-      const dom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
-        url: "http://localhost/",
-        pretendToBeVisual: true,
-      });
-      const win = dom.window;
-      class NoopResizeObserver {
-        observe() {}
-        unobserve() {}
-        disconnect() {}
-      }
-      Object.assign(globalThis, {
-        IS_REACT_ACT_ENVIRONMENT: true,
-        window: win,
-        document: win.document,
-        navigator: win.navigator,
-        Node: win.Node,
-        Element: win.Element,
-        HTMLElement: win.HTMLElement,
-        Event: win.Event,
-        ResizeObserver: NoopResizeObserver,
-        getComputedStyle: win.getComputedStyle.bind(win),
-        requestAnimationFrame: win.requestAnimationFrame.bind(win),
-        cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
-      });
-      win.ResizeObserver = NoopResizeObserver;
-      if (!win.Element.prototype.getAnimations) {
-        win.Element.prototype.getAnimations = () => [];
-      }
+  it("refreshes relative time column cells when locale switches between en-US and zh-CN", async () => {
+    harness = installWebDomHarness({
+      locale: "en-US",
+      pretendToBeVisual: true,
+    });
+    Date.now = () => FIXED_NOW_MS;
 
-      const React = await import("react");
-      const { act, useRef } = React;
-      const { createRoot } = await import("react-dom/client");
-      const { asDocumentId, asSpaceId, asWorkspaceId, formatRelativeTime } = await import("@inkade/core");
-      const { initInkadeI18n, setInkadeLocale, InkadeI18nProvider } = await import("@inkade/i18n");
-      initInkadeI18n("en-US");
-      const { LibraryPowerTable } = await import("./src/features/library/LibraryPowerTable.tsx");
+    const twoHoursAgoIso = new Date(FIXED_NOW_MS - 2 * 3600 * 1000).toISOString();
+    const expectedEn = formatRelativeTime(twoHoursAgoIso, { locale: "en-US" });
+    const expectedZh = formatRelativeTime(twoHoursAgoIso, { locale: "zh-CN" });
+    expect(expectedEn).not.toBe(expectedZh);
 
-      const twoHoursAgoIso = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
-      const expectedEn = formatRelativeTime(twoHoursAgoIso, { locale: "en-US" });
-      const expectedZh = formatRelativeTime(twoHoursAgoIso, { locale: "zh-CN" });
-      if (expectedEn === expectedZh) {
-        throw new Error("Expected distinct en-US and zh-CN relative time strings");
-      }
+    const localeDoc = makeLibraryDocSummary(1, {
+      id: asDocumentId("doc_locale_1"),
+      title: "Locale Doc",
+      slug: "locale-doc",
+      tags: [],
+      properties: null,
+      updatedAt: twoHoursAgoIso,
+    });
 
-      const workspaceState = {
-        t: (k) => k,
-        isReadOnly: false,
-        isLgUp: true,
-        isCompact: false,
+    function Host() {
+      const { t } = useInkadeTranslation();
+      const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+      const scrollToDocIdRef = useRef<((docId: DocumentSummary["id"]) => void) | null>(null);
+      const state = makeWorkspaceStateBase(t, [localeDoc], {
         displayOptions: {
           showProperties: false,
           showTags: false,
           showAdeBadge: false,
           showEmptyDailies: false,
           showExcerpt: false,
+          density: "comfortable",
         },
-        filteredDocs: [{
-          id: asDocumentId("doc_locale_1"),
-          workspaceId: asWorkspaceId("ws_default"),
-          spaceId: asSpaceId("spc_1"),
-          kind: "article",
-          title: "Locale Doc",
-          slug: "locale-doc",
-          dailyDate: null,
-          excerpt: "Excerpt",
-          tags: [],
-          properties: null,
-          version: 1,
-          pinned: false,
-          unreadAgentUpdate: false,
-          lastEditedByType: "human",
-          trashedAt: null,
-          createdAt: "2026-12-01T00:00:00.000Z",
-          updatedAt: twoHoursAgoIso,
-        }],
-        activeSpaces: [],
-        activeSchemaFields: [],
-        allSchemaFields: [],
-        tableVisibleColumns: null,
-        setTableVisibleColumns: () => {},
-        tableColumnWidths: null,
-        setTableColumnWidths: () => {},
-        tableSortRules: null,
-        setTableSortRules: () => {},
-        sortBy: "updatedAt",
-        sortDir: "desc",
-        applyLibrarySort: () => {},
-        spaceById: new Map(),
-        bindingsByDocId: new Map(),
         allWorkspaceTags: [],
-        selectedDocIds: new Set(),
-        activeCursorDocId: null,
-        openPriorityEditorDocId: null,
-        setOpenPriorityEditorDocId: () => {},
-        kindLabels: { article: "Article", outline: "Outline", clip: "Clip" },
-        itemRefs: { current: new Map() },
-        toggleDocSelection: () => {},
-        toggleSelectAllVisible: () => {},
-        handleOpenStudioDoc: () => {},
-        handleSplitFromStudio: () => {},
-        togglePinMutation: { mutate: () => {}, isPending: false },
-        quickMoveSpaceMutation: { mutate: () => {}, isPending: false },
-        quickUpdatePriorityMutation: { mutate: () => {}, isPending: false },
-        quickUpdateTagsMutation: { mutate: () => {}, isPending: false },
-        quickUpdatePropertiesMutation: { mutate: () => {}, isPending: false },
-      };
-
-      function Host() {
-        const scrollViewportRef = useRef(null);
-        const scrollToDocIdRef = useRef(null);
-        return React.createElement(
-          InkadeI18nProvider,
-          null,
-          React.createElement(
-            "div",
-            { ref: scrollViewportRef, style: { height: "400px", overflow: "auto" } },
-            React.createElement(LibraryPowerTable, {
-              scrollToDocIdRef,
-              scrollViewportRef,
-              state: workspaceState,
-            }),
-          ),
-        );
-      }
-
-      const container = win.document.getElementById("root");
-      const root = createRoot(container);
-      act(() => {
-        root.render(React.createElement(Host));
       });
-      const textEn = container.textContent || "";
-      if (!textEn.includes(expectedEn)) {
-        throw new Error("Expected English relative time '" + expectedEn + "', got: " + textEn);
-      }
+      return (
+        <div ref={scrollViewportRef} style={{ height: "400px", overflow: "auto" }}>
+          <LibraryPowerTable
+            scrollToDocIdRef={scrollToDocIdRef}
+            scrollViewportRef={scrollViewportRef}
+            state={state}
+          />
+        </div>
+      );
+    }
+
+    const handle = await renderWithApp(<Host />, { container: harness.container });
+
+    try {
+      expect(harness.container.textContent).toContain(expectedEn);
 
       await act(async () => {
         setInkadeLocale("zh-CN");
-        await new Promise((r) => setTimeout(r, 20));
+        await Promise.resolve();
       });
-      const textZh = container.textContent || "";
-      if (!textZh.includes(expectedZh)) {
-        throw new Error("Expected Chinese relative time '" + expectedZh + "', got: " + textZh);
-      }
 
-      act(() => { root.unmount(); });
-      console.log("LIBRARY_POWER_TABLE_LOCALE_OK en=" + expectedEn + " zh=" + expectedZh);
-    `;
-
-    const res = Bun.spawnSync(["bun", "-e", script], {
-      cwd: webPkgDir,
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    if (res.exitCode !== 0) {
-      throw new Error(
-        `Subprocess failed (${res.exitCode}):\nSTDOUT:\n${res.stdout.toString()}\nSTDERR:\n${res.stderr.toString()}`,
-      );
+      await waitForCondition(() => (harness!.container.textContent ?? "").includes(expectedZh), {
+        label: "zh-CN relative time cell update",
+      });
+      expect(harness.container.textContent).toContain(expectedZh);
+    } finally {
+      await handle.unmount();
     }
-    expect(res.stdout.toString()).toContain("LIBRARY_POWER_TABLE_LOCALE_OK");
   });
 });

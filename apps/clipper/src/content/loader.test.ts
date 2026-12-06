@@ -1,4 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 
 type Listener = (event: unknown) => void;
 
@@ -8,19 +9,14 @@ interface Harness {
   readonly postedAcks: Array<{ readonly targetOrigin: string; readonly message: unknown }>;
   readonly dispatch: (data: unknown) => void;
   readonly setLocation: (origin: string, protocol: string, href: string) => void;
+  readonly restore: () => void;
 }
 
 const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
 const prevDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
-const prevChrome = (globalThis as { chrome?: unknown }).chrome;
 
 function installHarness(origin: string): Harness {
   const windowListeners = new Map<string, Listener>();
-  const sentMessages: unknown[] = [];
-  const sentPairingMessages = (): unknown[] =>
-    sentMessages.filter(
-      (message) => (message as { readonly type?: string }).type === "INKADE_COMPLETE_PAIRING",
-    );
   const postedAcks: Array<{ readonly targetOrigin: string; readonly message: unknown }> = [];
 
   const fakeWindow: Record<string, unknown> = {
@@ -43,18 +39,19 @@ function installHarness(origin: string): Harness {
     configurable: true,
     writable: true,
   });
-  (globalThis as { chrome?: unknown }).chrome = {
-    runtime: {
-      onMessage: { addListener: () => {} },
-      sendMessage(message: unknown) {
-        sentMessages.push(message);
-        return Promise.resolve({ ok: true, tokenName: "Browser Clipper", spacesCount: 2 });
-      },
-    },
-  };
+
+  const webExt: InstalledWebExtMock = installWebExtMock({
+    runtimeSendMessage: () =>
+      Promise.resolve({ ok: true, tokenName: "Browser Clipper", spacesCount: 2 }),
+  });
+
+  const sentPairingMessages = (): unknown[] =>
+    webExt.sentMessages.filter(
+      (message) => (message as { readonly type?: string }).type === "INKADE_COMPLETE_PAIRING",
+    );
 
   return {
-    sentMessages,
+    sentMessages: webExt.sentMessages,
     sentPairingMessages,
     postedAcks,
     dispatch(data: unknown) {
@@ -67,22 +64,31 @@ function installHarness(origin: string): Harness {
         writable: true,
       });
     },
+    restore() {
+      webExt.restore();
+    },
   };
 }
 
-const flushPromises = () => new Promise((resolve) => setTimeout(resolve, 0));
+async function flushMicrotasks(): Promise<void> {
+  for (let i = 0; i < 4; i++) {
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+  }
+}
 
 describe("@inkade/clipper content loader pairing bridge", () => {
+  let harness: Harness | null = null;
+
   afterAll(() => {
+    harness?.restore();
     if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
     else Reflect.deleteProperty(globalThis, "window");
     if (prevDocument) Object.defineProperty(globalThis, "document", prevDocument);
     else Reflect.deleteProperty(globalThis, "document");
-    (globalThis as { chrome?: unknown }).chrome = prevChrome;
   });
 
   test("rejects short nonces, fails closed on a null origin, and ACKs only to the page origin", async () => {
-    const harness = installHarness("https://inkade.app");
+    harness = installHarness("https://inkade.app");
     await import("./loader.ts");
 
     const pairingResponse = {
@@ -92,19 +98,19 @@ describe("@inkade/clipper content loader pairing bridge", () => {
     };
 
     harness.dispatch({ ...pairingResponse, nonce: "short" });
-    await flushPromises();
+    await flushMicrotasks();
     expect(harness.sentPairingMessages()).toHaveLength(0);
 
     // A null-origin page (sandboxed or data: document) must never receive the pairing ACK.
     harness.setLocation("null", "about:", "about:blank");
     harness.dispatch({ ...pairingResponse, nonce: "nonce_0123456789abcdef" });
-    await flushPromises();
+    await flushMicrotasks();
     expect(harness.sentPairingMessages()).toHaveLength(0);
     expect(harness.postedAcks).toHaveLength(0);
 
     harness.setLocation("https://inkade.app", "https:", "https://inkade.app/clipper/pair");
     harness.dispatch({ ...pairingResponse, nonce: "nonce_0123456789abcdef" });
-    await flushPromises();
+    await flushMicrotasks();
     expect(harness.sentPairingMessages()).toHaveLength(1);
     expect(harness.postedAcks).toHaveLength(1);
     expect(harness.postedAcks[0]?.targetOrigin).toBe("https://inkade.app");

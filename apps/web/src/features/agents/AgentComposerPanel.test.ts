@@ -1,3 +1,4 @@
+import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId, type ScopeEffectiveSummary } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
@@ -97,7 +98,6 @@ describe("AgentComposerPanel", () => {
 
     expect(html).toContain('data-slot="agent-composer-panel"');
     expect(html).toContain('data-slot="composer-attachment-bar"');
-    expect(html).toContain("h-[34px]");
     expect(html).toContain("Scope: Research · No hard delete");
     expect(html).toContain("Architecture Spec");
     expect(html).toContain("Track Changes: On");

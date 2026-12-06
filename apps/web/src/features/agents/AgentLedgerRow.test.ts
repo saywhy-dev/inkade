@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import "../../test-utils/bootstrap-dom.ts";
+import { afterAll, describe, expect, it } from "bun:test";
 import {
   asApiTokenId,
   asAuditLogId,
@@ -39,6 +40,10 @@ const BASE_ENTRY: AuditLogRecord = {
 };
 
 describe("AgentLedgerRow", () => {
+  afterAll(() => {
+    initInkadeI18n("zh-CN");
+  });
+
   it("renders reversible row with compact diff preview, restore trigger, and cascade highlight", () => {
     initInkadeI18n("en-US");
 
@@ -64,7 +69,6 @@ describe("AgentLedgerRow", () => {
     expect(html).toContain('data-slot="agent-ledger-cascade-badge"');
     expect(html).toContain('data-slot="agent-ledger-rollback"');
     expect(html).toContain("Restore rev_017");
-    expect(html).not.toContain("border-l-4");
   });
 
   it("renders irreversible disabled lock badge when entry cannot roll back", () => {

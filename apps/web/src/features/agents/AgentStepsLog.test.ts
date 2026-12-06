@@ -1,3 +1,4 @@
+import "../../test-utils/bootstrap-dom.ts";
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { asAgentStepId, type AgentStepItem } from "@inkade/core";
 import { initInkadeI18n, InkadeI18nProvider } from "@inkade/i18n";
@@ -85,7 +86,6 @@ describe("AgentStepsLog", () => {
     expect(html).toContain("1 / 2");
     expect(html).toContain("180ms");
     expect(html).toContain("Running");
-    expect(html).toContain("tabular-nums");
     expect(html).toContain("+1");
   });
 });

@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { asSpaceId, clipperTemplateSchema } from "@inkade/core";
+import {
+  installWebExtMock,
+  type InstalledWebExtMock,
+} from "../test-helpers/mock-webext.ts";
 import type { ClipperOfflineQueueItem } from "./storage/types.ts";
 import {
   CLIPPER_LOCAL_SECRETS_KEY,
@@ -28,30 +32,7 @@ import {
 } from "./storage/pairing.ts";
 import { clearPopupDraft, loadPopupDraft, savePopupDraft } from "./storage/popup-draft.ts";
 
-function createMemoryStorageArea() {
-  const store: Record<string, unknown> = {};
-  return {
-    store,
-    get(keys?: string | readonly string[] | null) {
-      if (!keys) return Promise.resolve({ ...store });
-      const list: readonly string[] = typeof keys === "string" ? [keys] : keys;
-      const out: Record<string, unknown> = {};
-      for (const k of list) {
-        if (k in store) out[k] = store[k];
-      }
-      return Promise.resolve(out);
-    },
-    set(items: Record<string, unknown>) {
-      Object.assign(store, items);
-      return Promise.resolve();
-    },
-    remove(keys: string | readonly string[]) {
-      const list: readonly string[] = typeof keys === "string" ? [keys] : keys;
-      for (const k of list) delete store[k];
-      return Promise.resolve();
-    },
-  };
-}
+const FIXED_NOW_MS = 1_800_000_000_000;
 
 function createMemoryLocalStorage(): Storage {
   const map = new Map<string, string>();
@@ -90,21 +71,17 @@ const SAMPLE_QUEUE_ITEM: ClipperOfflineQueueItem = {
 };
 
 describe("@inkade/clipper shared storage", () => {
-  let prevChrome: unknown;
-  let prevBrowser: unknown;
+  let prevChromeDesc: PropertyDescriptor | undefined;
+  let prevBrowserDesc: PropertyDescriptor | undefined;
   let prevLocalStorage: PropertyDescriptor | undefined;
+  let activeWebExt: InstalledWebExtMock | null = null;
 
   beforeEach(() => {
-    const g = globalThis as unknown as {
-      chrome?: unknown;
-      browser?: unknown;
-      localStorage?: Storage;
-    };
-    prevChrome = g.chrome;
-    prevBrowser = g.browser;
+    prevChromeDesc = Object.getOwnPropertyDescriptor(globalThis, "chrome");
+    prevBrowserDesc = Object.getOwnPropertyDescriptor(globalThis, "browser");
     prevLocalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-    delete g.chrome;
-    delete g.browser;
+    delete (globalThis as Record<string, unknown>)["chrome"];
+    delete (globalThis as Record<string, unknown>)["browser"];
     Object.defineProperty(globalThis, "localStorage", {
       value: createMemoryLocalStorage(),
       configurable: true,
@@ -113,14 +90,12 @@ describe("@inkade/clipper shared storage", () => {
   });
 
   afterEach(() => {
-    const g = globalThis as unknown as {
-      chrome?: unknown;
-      browser?: unknown;
-    };
-    if (prevChrome !== undefined) g.chrome = prevChrome;
-    else delete g.chrome;
-    if (prevBrowser !== undefined) g.browser = prevBrowser;
-    else delete g.browser;
+    activeWebExt?.restore();
+    activeWebExt = null;
+    if (prevChromeDesc) Object.defineProperty(globalThis, "chrome", prevChromeDesc);
+    else delete (globalThis as Record<string, unknown>)["chrome"];
+    if (prevBrowserDesc) Object.defineProperty(globalThis, "browser", prevBrowserDesc);
+    else delete (globalThis as Record<string, unknown>)["browser"];
     if (prevLocalStorage) {
       Object.defineProperty(globalThis, "localStorage", prevLocalStorage);
     } else {
@@ -157,11 +132,7 @@ describe("@inkade/clipper shared storage", () => {
   });
 
   test("loadClipperSettings and saveClipperSettings separate sync settings from local secrets", async () => {
-    const syncArea = createMemoryStorageArea();
-    const localArea = createMemoryStorageArea();
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: { sync: syncArea, local: localArea },
-    };
+    activeWebExt = installWebExtMock();
 
     const initial = await loadClipperSettings();
     expect(initial.serverUrl).toBe(DEFAULT_CLIPPER_SETTINGS.serverUrl);
@@ -188,13 +159,14 @@ describe("@inkade/clipper shared storage", () => {
     expect(saved.readerFontSize).toBe(24);
     expect(saved.aiProvider.apiKey).toBe("sk-ant-secret");
 
-    const syncedPayload = syncArea.store[CLIPPER_STORAGE_KEY] as {
+    // Security invariant: secrets must never enter chrome.storage.sync.
+    const syncedPayload = activeWebExt.sync.store[CLIPPER_STORAGE_KEY] as {
       token: string;
       aiProvider: { apiKey: string };
     };
     expect(syncedPayload.aiProvider.apiKey).toBe("");
     expect(syncedPayload.token).toBe("");
-    expect(localArea.store[CLIPPER_LOCAL_SECRETS_KEY]).toEqual({
+    expect(activeWebExt.local.store[CLIPPER_LOCAL_SECRETS_KEY]).toEqual({
       token: "tok_secret_123",
       aiApiKey: "sk-ant-secret",
     });
@@ -205,11 +177,7 @@ describe("@inkade/clipper shared storage", () => {
   });
 
   test("hosted webpages never read or write clipper settings/secrets through window.localStorage", async () => {
-    const syncArea = createMemoryStorageArea();
-    const localArea = createMemoryStorageArea();
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: { sync: syncArea, local: localArea },
-    };
+    activeWebExt = installWebExtMock();
     // A page-owned localStorage holding attacker-controlled values for the clipper keys.
     const pageStorage = createMemoryLocalStorage();
     pageStorage.setItem(
@@ -227,7 +195,13 @@ describe("@inkade/clipper shared storage", () => {
     });
     const prevWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
     Object.defineProperty(globalThis, "window", {
-      value: { location: { protocol: "https:", origin: "https://evil.example", href: "https://evil.example/" } },
+      value: {
+        location: {
+          protocol: "https:",
+          origin: "https://evil.example",
+          href: "https://evil.example/",
+        },
+      },
       configurable: true,
       writable: true,
     });
@@ -258,23 +232,19 @@ describe("@inkade/clipper shared storage", () => {
       expect(pageStorage.length).toBe(2);
 
       // Secrets and settings live in extension storage only.
-      expect(localArea.store[CLIPPER_LOCAL_SECRETS_KEY]).toEqual({
+      expect(activeWebExt.local.store[CLIPPER_LOCAL_SECRETS_KEY]).toEqual({
         token: "tok_live",
         aiApiKey: "sk-live",
       });
-      expect((syncArea.store[CLIPPER_STORAGE_KEY] as { token: string }).token).toBe("");
+      expect((activeWebExt.sync.store[CLIPPER_STORAGE_KEY] as { token: string }).token).toBe("");
     } finally {
       if (prevWindow) Object.defineProperty(globalThis, "window", prevWindow);
       else Reflect.deleteProperty(globalThis, "window");
     }
   });
 
-  test("templates, pairing session, and popup draft round-trip and respect TTL", async () => {
-    const localArea = createMemoryStorageArea();
-    const sessionArea = createMemoryStorageArea();
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: { local: localArea, session: sessionArea },
-    };
+  test("templates, pairing session, and popup draft round-trip and respect deterministic TTL boundaries", async () => {
+    activeWebExt = installWebExtMock();
 
     const template = clipperTemplateSchema.parse({
       id: "tpl_1",
@@ -294,64 +264,62 @@ describe("@inkade/clipper shared storage", () => {
     await savePendingPairingSession({
       nonce: "nonce_1",
       expectedOrigin: "https://inkade.app",
-      createdAt: Date.now(),
+      createdAt: FIXED_NOW_MS,
     });
-    expect((await loadPendingPairingSession())?.nonce).toBe("nonce_1");
+    expect((await loadPendingPairingSession(FIXED_NOW_MS + 5 * 60 * 1000 - 1))?.nonce).toBe(
+      "nonce_1",
+    );
+    expect(await loadPendingPairingSession(FIXED_NOW_MS + 5 * 60 * 1000 + 1)).toBeNull();
     await clearPendingPairingSession();
-    expect(await loadPendingPairingSession()).toBeNull();
+    expect(await loadPendingPairingSession(FIXED_NOW_MS)).toBeNull();
 
-    localArea.store[CLIPPER_PENDING_PAIRING_KEY] = {
-      nonce: "expired",
-      expectedOrigin: "https://inkade.app",
-      createdAt: Date.now() - 10 * 60 * 1000,
-    };
-    expect(await loadPendingPairingSession()).toBeNull();
-
-    localArea.store[CLIPPER_PENDING_PAIRING_KEY] = {
+    activeWebExt.local.store[CLIPPER_PENDING_PAIRING_KEY] = {
       nonce: "future",
       expectedOrigin: "https://inkade.app",
-      createdAt: Date.now() + 60 * 60 * 1000,
+      createdAt: FIXED_NOW_MS + 60 * 60 * 1000,
     };
-    expect(await loadPendingPairingSession()).toBeNull();
+    expect(await loadPendingPairingSession(FIXED_NOW_MS)).toBeNull();
 
-    localArea.store[CLIPPER_PENDING_PAIRING_KEY] = {
+    activeWebExt.local.store[CLIPPER_PENDING_PAIRING_KEY] = {
       nonce: "bad_origin",
       expectedOrigin: "https://inkade.app/extra-path",
-      createdAt: Date.now(),
+      createdAt: FIXED_NOW_MS,
     };
-    expect(await loadPendingPairingSession()).toBeNull();
+    expect(await loadPendingPairingSession(FIXED_NOW_MS)).toBeNull();
 
-    await savePopupDraft({
-      url: "https://example.com/a",
-      title: "Draft Title",
-      tagsCsv: "a, b",
-      spaceId: asSpaceId("spc_1"),
-      highlightNote: "note",
-      aiSummary: "summary",
-    });
-    expect((await loadPopupDraft("https://example.com/a"))?.title).toBe("Draft Title");
-    expect(await loadPopupDraft("https://example.com/other")).toBeNull();
+    await savePopupDraft(
+      {
+        url: "https://example.com/a",
+        title: "Draft Title",
+        tagsCsv: "a, b",
+        spaceId: asSpaceId("spc_1"),
+        highlightNote: "note",
+        aiSummary: "summary",
+      },
+      FIXED_NOW_MS,
+    );
+    expect((await loadPopupDraft("https://example.com/a", FIXED_NOW_MS + 10 * 60 * 1000 - 1))?.title).toBe(
+      "Draft Title",
+    );
+    expect(await loadPopupDraft("https://example.com/other", FIXED_NOW_MS)).toBeNull();
+    expect(await loadPopupDraft("https://example.com/a", FIXED_NOW_MS + 10 * 60 * 1000 + 1)).toBeNull();
     await clearPopupDraft();
-    expect(await loadPopupDraft("https://example.com/a")).toBeNull();
+    expect(await loadPopupDraft("https://example.com/a", FIXED_NOW_MS)).toBeNull();
 
-    sessionArea.store[CLIPPER_POPUP_DRAFT_KEY] = {
+    activeWebExt.session.store[CLIPPER_POPUP_DRAFT_KEY] = {
       url: "https://example.com/a",
       title: "Stale",
       tagsCsv: "",
       spaceId: "",
       highlightNote: "",
       aiSummary: "",
-      savedAt: Date.now() - 11 * 60 * 1000,
+      savedAt: FIXED_NOW_MS - 11 * 60 * 1000,
     };
-    expect(await loadPopupDraft("https://example.com/a")).toBeNull();
+    expect(await loadPopupDraft("https://example.com/a", FIXED_NOW_MS)).toBeNull();
   });
 
   test("large template sets stay local instead of silently overflowing the 8 KB sync item quota", async () => {
-    const syncArea = createMemoryStorageArea();
-    const localArea = createMemoryStorageArea();
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: { sync: syncArea, local: localArea },
-    };
+    activeWebExt = installWebExtMock();
 
     const small = clipperTemplateSchema.parse({
       id: "tpl_small",
@@ -359,8 +327,7 @@ describe("@inkade/clipper shared storage", () => {
       contentTemplate: "{{content}}",
     });
     await saveStoredClipperTemplates([small]);
-    expect(syncArea.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
-    expect(localArea.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
+    expect(activeWebExt.sync.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
     expect(await loadStoredClipperTemplates()).toHaveLength(1);
 
     const large = clipperTemplateSchema.parse({
@@ -370,23 +337,19 @@ describe("@inkade/clipper shared storage", () => {
     });
     await saveStoredClipperTemplates([large]);
     // The stale small sync copy is removed so it cannot shadow the oversized local set.
-    expect(syncArea.store[CLIPPER_TEMPLATES_KEY]).toBeUndefined();
-    expect(localArea.store[CLIPPER_TEMPLATES_KEY]).toHaveLength(1);
+    expect(activeWebExt.sync.store[CLIPPER_TEMPLATES_KEY]).toBeUndefined();
     const loaded = await loadStoredClipperTemplates();
     expect(loaded).toHaveLength(1);
     expect(loaded?.[0]?.id).toBe("tpl_large");
   });
 
   test("loadOfflineQueueItems filters corrupt entries and saveOfflineQueueItems returns ok on success", async () => {
-    const localArea = createMemoryStorageArea();
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: { local: localArea },
-    };
+    activeWebExt = installWebExtMock();
 
     const res = await saveOfflineQueueItems([SAMPLE_QUEUE_ITEM]);
     expect(res).toEqual({ ok: true });
 
-    localArea.store[CLIPPER_OFFLINE_QUEUE_KEY] = [
+    activeWebExt.local.store[CLIPPER_OFFLINE_QUEUE_KEY] = [
       SAMPLE_QUEUE_ITEM,
       { id: "bad", kind: "unknown-kind", payload: {} },
       null,
@@ -396,42 +359,23 @@ describe("@inkade/clipper shared storage", () => {
   });
 
   test("saveOfflineQueueItems returns quota_exceeded when extension area.set hits quota", async () => {
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: {
-        local: {
-          get: () => Promise.resolve({}),
-          set: () =>
-            Promise.reject(new DOMException("Quota exceeded", "QuotaExceededError")),
-        },
-      },
-    };
+    activeWebExt = installWebExtMock();
+    activeWebExt.local.set = () =>
+      Promise.reject(new DOMException("Quota exceeded", "QuotaExceededError"));
 
     const res = await saveOfflineQueueItems([SAMPLE_QUEUE_ITEM]);
     expect(res).toEqual({ ok: false, error: "quota_exceeded" });
   });
 
   test("saveOfflineQueueItems returns quota_exceeded for Chrome QUOTA_BYTES Error and storage_error for generic errors", async () => {
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: {
-        local: {
-          get: () => Promise.resolve({}),
-          set: () => Promise.reject(new Error("QUOTA_BYTES quota exceeded")),
-        },
-      },
-    };
+    activeWebExt = installWebExtMock();
+    activeWebExt.local.set = () => Promise.reject(new Error("QUOTA_BYTES quota exceeded"));
     expect(await saveOfflineQueueItems([SAMPLE_QUEUE_ITEM])).toEqual({
       ok: false,
       error: "quota_exceeded",
     });
 
-    (globalThis as unknown as { chrome: unknown }).chrome = {
-      storage: {
-        local: {
-          get: () => Promise.resolve({}),
-          set: () => Promise.reject(new Error("IndexedDB transaction aborted")),
-        },
-      },
-    };
+    activeWebExt.local.set = () => Promise.reject(new Error("IndexedDB transaction aborted"));
     expect(await saveOfflineQueueItems([SAMPLE_QUEUE_ITEM])).toEqual({
       ok: false,
       error: "storage_error",

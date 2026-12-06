@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { buildDispatchPrompt } from "@inkade/ade-kit";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import { setInkadeLocale } from "@inkade/i18n";
@@ -15,6 +15,10 @@ import { buildMcpConfigSnippet } from "../features/connect/mcp-snippet.ts";
 import { isImeEvent } from "./shortcuts.ts";
 
 describe("apps/web helpers", () => {
+  afterAll(() => {
+    setInkadeLocale("zh-CN");
+  });
+
   test("buildMcpConfigSnippet produces valid Streamable HTTP config JSON", () => {
     const raw = buildMcpConfigSnippet({
       baseUrl: "http://localhost:3456/",
@@ -86,9 +90,13 @@ describe("apps/web helpers", () => {
 
   test("formatTimestamp handles iso, compact, short, locale, and invalid inputs", () => {
     const sampleIso = "2026-11-24T09:05:30.000Z";
+    const sampleDate = new Date(sampleIso);
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const expectedLocalCompact = `${pad2(sampleDate.getMonth() + 1)}-${pad2(sampleDate.getDate())} ${pad2(sampleDate.getHours())}:${pad2(sampleDate.getMinutes())}`;
+
     expect(formatTimestamp(sampleIso, { variant: "iso-full" })).toBe("2026-11-24 09:05");
     expect(formatTimestamp(sampleIso, { variant: "iso-short" })).toBe("11-24 09:05");
-    expect(formatTimestamp(sampleIso, { variant: "compact" })).toMatch(/^\d{2}-\d{2} \d{2}:\d{2}$/);
+    expect(formatTimestamp(sampleIso, { variant: "compact" })).toBe(expectedLocalCompact);
     expect(formatTimestamp(sampleIso, { variant: "short", locale: "en-US" }).length).toBeGreaterThan(0);
     expect(formatTimestamp(sampleIso, { variant: "locale", locale: "zh-CN" })).toContain("2026");
     expect(formatTimestamp("", { variant: "iso-full" })).toBe("");

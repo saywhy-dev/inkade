@@ -1,26 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asOutlineNodeId, asSpaceId } from "@inkade/core";
-import { parseHTML } from "linkedom";
-import { createInkadeClient, InkadeApiError, type FetchLike } from "@inkade/sdk";
+import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   DEFAULT_CLIPPER_SETTINGS,
   loadClipperSettings,
-  parseTagsCsv,
-  resolveWebAppDocUrl,
   saveClipperSettings,
 } from "../shared/storage/settings.ts";
+import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import { mirrorImagesAndPatchDocument } from "./image-mirror.ts";
-import {
-  buildHighlightContextFromText,
-  collectImageUrlsFromDocument,
-  extractArticleFromDocument,
-  extractArticleFromDocumentAsync,
-  extractRegionFromElement,
-  extractSelectionHighlightAnchor,
-} from "@inkade/clipper-core/extractor";
-import { htmlToInkadeMarkdown } from "@inkade/clipper-core/markdown";
-import { cloneDocumentWithFlattenedShadowDom } from "@inkade/clipper-core/shadow-dom";
 import { syncClipPage } from "./clip-sync.ts";
 import { appendClipToDaily } from "./connection.ts";
 import {
@@ -31,149 +19,11 @@ import {
   syncSelectionClipToInkade,
 } from "./sync.ts";
 
-function jsonResponse(payload: unknown, status = 200): Response {
-  return new Response(JSON.stringify(payload), {
-    status,
-    headers: { "content-type": "application/json" },
-  });
-}
-
-describe("@inkade/clipper Phase C1 engine", () => {
-  test("extracts clean Markdown, GFM tables, task lists, code languages, and metadata with defuddle/full", async () => {
-    const html = `<!doctype html>
-<html lang="en">
-  <head>
-    <title>Local-First Architecture Notes | TechBlog</title>
-    <meta name="author" content="Alice Zhang" />
-    <meta name="description" content="How CRDTs and SQLite power fast note sync." />
-    <script type="application/ld+json">{"@type": "TechArticle", "headline": "Local-First Architecture Notes"}</script>
-  </head>
-  <body>
-    <header><nav><a href="/home">Home</a><a href="/pricing">Pricing</a></nav></header>
-    <main>
-      <article>
-        <h1>Local-First Architecture Notes</h1>
-        <p>Local-first apps keep <strong>responsive UI</strong> and <del>lag</del> sync cleanly across devices.</p>
-        <h2>Comparison Matrix</h2>
-        <table>
-          <thead><tr><th>Engine</th><th>License</th></tr></thead>
-          <tbody><tr><td>Defuddle</td><td>MIT</td></tr></tbody>
-        </table>
-        <pre><code class="language-ts">export const sync = () => true;</code></pre>
-        <img src="/assets/diagram.png" alt="Architecture" />
-        <img src="https://cdn.example.com/photo.webp" alt="Diagram" />
-        <img src="data:image/png;base64,AAAA" alt="Inline pixel" />
-      </article>
-    </main>
-    <script>console.log("tracking");</script>
-  </body>
-</html>`;
-
-    const { document } = parseHTML(html);
-    const extracted = await extractArticleFromDocumentAsync(
-      document,
-      "https://blog.example.com/posts/local-first",
-    );
-
-    expect(extracted.title).toContain("Local-First Architecture Notes");
-    expect(extracted.meta.domain).toBe("blog.example.com");
-    expect(extracted.meta.schemaTypes).toContain("TechArticle");
-    expect(extracted.markdown).toContain("Local-first apps keep **responsive UI**");
-    expect(extracted.markdown).toContain("| Engine | License |");
-    expect(extracted.markdown).toContain("```ts");
-    expect(extracted.markdown).toContain("export const sync = () => true;");
-    expect(extracted.markdown).not.toContain('console.log("tracking")');
-    expect(extracted.imageUrls).toContain("https://blog.example.com/assets/diagram.png");
-    expect(extracted.imageUrls).toContain("https://cdn.example.com/photo.webp");
-    expect(extracted.imageUrls.some((u) => u.startsWith("data:"))).toBe(false);
-
-    const gfm = htmlToInkadeMarkdown(
-      `<ul><li><input type="checkbox" checked /> Done task</li><li><del>old</del></li></ul>`,
-    );
-    expect(gfm).toContain("[x]");
-    expect(gfm).toContain("~~old~~");
-
-    // Shadow DOM flattening test (non-invasive to original DOM)
-    const { document: shadowHostDoc } = parseHTML(
-      `<html><body><my-article id="host"></my-article><div id="inkade-clipper-root">shadow ui</div></body></html>`,
-    );
-    const { document: shadowContentDoc } = parseHTML(
-      `<article><h2>Inside Shadow Root</h2><p>Flattened shadow paragraph.</p></article>`,
-    );
-    const hostEl = shadowHostDoc.getElementById("host");
-    expect(hostEl).not.toBeNull();
-    if (hostEl) {
-      Object.defineProperty(hostEl, "shadowRoot", {
-        value: { childNodes: Array.from(shadowContentDoc.childNodes) },
-        configurable: true,
-      });
-    }
-    const flattened = cloneDocumentWithFlattenedShadowDom(shadowHostDoc);
-    expect(flattened.body?.textContent).toContain("Inside Shadow Root");
-    expect(flattened.body?.textContent).toContain("Flattened shadow paragraph.");
-    expect(flattened.getElementById("inkade-clipper-root")).toBeNull();
-  });
-
-  test("extractRegionFromElement and W3C selection anchor work cleanly", () => {
-    const { document } = parseHTML(`
-      <html><head><title>Region Doc</title></head>
-      <body>
-        <aside>Sidebar Noise</aside>
-        <section id="target">
-          <h2>Core Protocol</h2>
-          <p>Alpha beta gamma delta epsilon.</p>
-          <img src="/diagram.png" />
-        </section>
-      </body></html>
-    `);
-    const target = document.getElementById("target") as unknown as Element;
-    const region = extractRegionFromElement(target, "https://docs.example.com/spec");
-    expect(region.title).toBe("Core Protocol");
-    expect(region.markdown).toContain("Alpha beta gamma delta epsilon.");
-    expect(region.markdown).not.toContain("Sidebar Noise");
-    expect(region.imageUrls).toEqual(["https://docs.example.com/diagram.png"]);
-
-    const anchor = buildHighlightContextFromText(
-      "Before reading further, note that stable nodeId operations protect bindings.",
-      "stable nodeId operations",
-      undefined,
-      16,
-    );
-    expect(anchor?.prefixContext).toBe("ther, note that ");
-
-    const sel = extractSelectionHighlightAnchor(document, {
-      pageUrl: "https://docs.example.com/spec",
-      selection: { toString: () => "gamma", rangeCount: 0 } as unknown as Selection,
-      contextLength: 10,
-    });
-    expect(sel?.quote).toBe("gamma");
-    expect(sel?.prefixContext).toBe("lpha beta ");
-  });
-
-  test("collects lazy-loaded & srcset images and builds anti-hotlink DNR rules", () => {
-    const { document } = parseHTML(`
-      <div>
-        <img data-original="https://img.example.com/hi.jpg" src="/thumb.jpg" />
-        <img srcset="/small.png 320w, https://cdn.example.com/large.png 1280w" />
-        <img src="javascript:void(0)" />
-      </div>
-    `);
-    const urls = collectImageUrlsFromDocument(
-      document,
-      "https://docs.example.com/guide/",
-    );
-    expect(urls).toEqual([
-      "https://img.example.com/hi.jpg",
-      "https://cdn.example.com/large.png",
-    ]);
-
+describe("@inkade/clipper sync, mirroring & DNR rules", () => {
+  test("builds anti-hotlink DNR rules covering major image CDNs", () => {
     const rules = buildAntiHotlinkDnrRules();
     expect(rules.length).toBeGreaterThanOrEqual(6);
     expect(rules.some((r) => r.condition.requestDomains?.includes("qpic.cn"))).toBe(true);
-    expect(parseTagsCsv(" #ai, reading，#ai ")).toEqual(["ai", "reading"]);
-    expect(
-      resolveWebAppDocUrl({ serverUrl: "http://127.0.0.1:3456", webAppUrl: "http://localhost:5173/" }, "doc_1"),
-    ).toBe("http://localhost:5173/docs/doc_1");
   });
 
   test("mirrorImagesAndPatchDocument handles 409 VERSION_CONFLICT without overwriting user edits", async () => {
@@ -268,7 +118,11 @@ describe("@inkade/clipper Phase C1 engine", () => {
 
     let dailyNodeCreated = false;
     let bindingCreated = false;
+    let attachmentCounter = 0;
     const backgroundPromises: Promise<void>[] = [];
+    const patchPayloads: Array<Record<string, unknown>> = [];
+    const highlightPayloads: Array<Record<string, unknown>> = [];
+    const createDocPayloads: Array<Record<string, unknown>> = [];
 
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -321,33 +175,41 @@ describe("@inkade/clipper Phase C1 engine", () => {
         );
       }
       if (url.endsWith("/api/v1/documents") && method === "POST") {
+        const bodyStr = typeof init?.body === "string" ? init.body : "{}";
+        createDocPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
         return Promise.resolve(jsonResponse({ document: createdDoc }, 201));
       }
       if (url.endsWith("/api/v1/attachments") && method === "POST") {
+        attachmentCounter += 1;
+        const attId = attachmentCounter === 1 ? "att_snap1" : "att_img1";
         return Promise.resolve(
           jsonResponse(
             {
               attachment: {
-                id: "att_img1",
+                id: attId,
                 workspaceId: "ws_1",
                 documentId: "doc_clip123",
-                mimeType: "image/png",
+                mimeType: attachmentCounter === 1 ? "text/html" : "image/png",
                 byteSize: 4,
                 sha256: "def",
-                storageKey: "img",
-                filename: "fig.png",
+                storageKey: attId,
+                filename: attachmentCounter === 1 ? "snapshot.html" : "fig.png",
                 createdAt: "2026-11-24T00:00:00.000Z",
               },
-              downloadUrl: "/api/v1/attachments/att_img1/download",
+              downloadUrl: `/api/v1/attachments/${attId}/download`,
             },
             201,
           ),
         );
       }
       if (url.endsWith("/api/v1/documents/doc_clip123") && method === "PATCH") {
+        const bodyStr = typeof init?.body === "string" ? init.body : "{}";
+        patchPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
         return Promise.resolve(jsonResponse({ document: { ...createdDoc, version: 2 } }));
       }
       if (url.endsWith("/api/v1/documents/doc_clip123/highlights") && method === "POST") {
+        const bodyStr = typeof init?.body === "string" ? init.body : "{}";
+        highlightPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
         return Promise.resolve(
           jsonResponse(
             {
@@ -424,7 +286,7 @@ describe("@inkade/clipper Phase C1 engine", () => {
       saveHtmlSnapshot: true,
       fetchFn: imageFetch,
       onBackgroundTasks: (p) => backgroundPromises.push(p),
-      extracted: {
+      extracted: makeSampleArticle({
         url: "https://example.com/post",
         title: "Clipped Post",
         markdown: "Intro ![fig](https://cdn.example.com/fig.png)",
@@ -432,13 +294,17 @@ describe("@inkade/clipper Phase C1 engine", () => {
         htmlSnapshot: "<html><body>hi</body></html>",
         cleanHtml: "<p>hi</p>",
         imageUrls: ["https://cdn.example.com/fig.png"],
-        meta: { domain: "example.com" },
-        variables: {},
-        extractor: "defuddle-full",
-      },
+      }),
     });
     expect(asyncClip.mirrorPending).toBe(true);
+    expect(backgroundPromises).toHaveLength(1);
     await Promise.all(backgroundPromises);
+    expect(patchPayloads).toHaveLength(1);
+    expect(patchPayloads[0]?.contentMarkdown).toContain("/api/v1/attachments/att_img1/download");
+    expect(patchPayloads[0]?.sourceMeta).toMatchObject({
+      snapshotAttachmentId: "att_snap1",
+      mirroredImages: 1,
+    });
 
     const dailyNode = await appendClipToDaily(client, {
       title: "Clipped Post",
@@ -456,6 +322,11 @@ describe("@inkade/clipper Phase C1 engine", () => {
       noteMarkdown: "Investigate",
     });
     expect(hlRes.createdClip).toBe(false);
+    expect(highlightPayloads[0]).toMatchObject({
+      quote: "Important quote",
+      color: "blue",
+      noteMarkdown: "Investigate",
+    });
 
     const imgRes = await saveImageClipToInkade(client, {
       imageUrl: "https://cdn.example.com/fig.png",
@@ -465,6 +336,7 @@ describe("@inkade/clipper Phase C1 engine", () => {
     });
     expect(imgRes.uploaded).toBe(true);
 
+    const createCountBeforeSel = createDocPayloads.length;
     const selDoc = await syncSelectionClipToInkade(client, {
       url: "https://example.com/post",
       title: "Selection Note",
@@ -472,6 +344,17 @@ describe("@inkade/clipper Phase C1 engine", () => {
       spaceId: asSpaceId("spc_inbox"),
     });
     expect(selDoc.id).toBe(asDocumentId("doc_clip123"));
+    expect(createDocPayloads[createCountBeforeSel]).toMatchObject({
+      title: "Selection Note",
+      sourceUrl: "https://example.com/post",
+      kind: "clip",
+      sourceMeta: { extractor: "extension-selection" },
+    });
+    const selMarkdown = createDocPayloads[createCountBeforeSel]?.contentMarkdown;
+    expect(typeof selMarkdown === "string" ? selMarkdown : "").toContain("Highlighted insight");
+    expect(typeof selMarkdown === "string" ? selMarkdown : "").toContain(
+      "https://example.com/post",
+    );
 
     const dispatchRes = await dispatchClipToAde(client, {
       url: "https://example.com/post",
@@ -487,11 +370,9 @@ describe("@inkade/clipper Phase C1 engine", () => {
     expect(inferClipImageFilename("https://cdn.example.com/hero.webp", "image/webp", 0)).toBe(
       "hero.webp",
     );
-    expect(extractArticleFromDocument).toBeFunction();
-    expect(InkadeApiError).toBeDefined();
   });
 
-  test("clipper settings default to open host 'any' and sanitize V4 surfaceTheme/accentPreset cleanly", async () => {
+  test("clipper settings default to open host 'any' and sanitize surfaceTheme/accentPreset cleanly", async () => {
     expect(DEFAULT_CLIPPER_SETTINGS.defaultAdeKind).toBe("any");
     expect(DEFAULT_CLIPPER_SETTINGS.surfaceTheme).toBe("system");
     expect(DEFAULT_CLIPPER_SETTINGS.accentPreset).toBe("mono");
