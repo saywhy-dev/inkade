@@ -1,35 +1,22 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { asUserId, extractMarkdownTasks } from "@inkade/core";
-import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { Database } from "bun:sqlite";
+import { describe, expect, test } from "bun:test";
+import { extractMarkdownTasks } from "@inkade/core";
+import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { createInkadeApp } from "./app.ts";
-import { OutlineService } from "./services/outline-service.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
-import type { Principal } from "./types.ts";
+import { OutlineService } from "./services/outline-service.ts";
+import {
+  createTestApp,
+  makeOwnerPrincipal,
+  registerAutoCleanup,
+  startTestServer,
+} from "./test/harness.ts";
 
-afterEach(cleanupAllTestServers);
+registerAutoCleanup();
 
-function buildOwnerPrincipal(): Principal {
-  const userId = asUserId("usr_local_owner");
-  return {
-    kind: "user",
-    userId,
-    workspaceId: DEFAULT_WORKSPACE_ID,
-    scope: {
-      permission: "admin",
-      spaceIds: "*",
-      includeDescendants: true,
-      denyHardDelete: false,
-    },
-    actorType: "human",
-    actorId: userId,
-  };
-}
-
-describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and ICS RECURRENCE-ID overrides", () => {
+describe("Tasks recurrence reversibility, fence-safe creation & ICS RECURRENCE-ID overrides", () => {
   test("outline recurring task keeps edited spawned occurrence on uncheck and avoids duplicate spawn on re-check", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-pr07-outline-edit-" });
+    const { baseUrl, dbPath } = await startTestServer({ prefix: "inkade-recur-outline-edit-" });
     const sdk = createInkadeClient({ baseUrl });
 
     const doc = await sdk.documents.create({
@@ -50,10 +37,19 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
 
     const completed = await sdk.tasks.update(source.id, { checked: true });
     const firstSpawnedId = completed.spawnedNextNode?.id;
-    expect(firstSpawnedId).toBeTruthy();
+    expect(firstSpawnedId).toMatch(/^nod_/);
 
-    // Slightly edit the spawned next occurrence (updates updatedAt > createdAt)
-    await new Promise((r) => setTimeout(r, 5));
+    // Deterministically backdate spawned node's created_at so the subsequent edit guarantees updatedAt > createdAt (0ms sleep)
+    const db = new Database(dbPath);
+    try {
+      db.query("UPDATE outline_nodes SET created_at = ? WHERE id = ?").run(
+        "2026-01-01T00:00:00.000Z",
+        firstSpawnedId!,
+      );
+    } finally {
+      db.close();
+    }
+
     await sdk.outlineNodes.update(firstSpawnedId!, {
       contentMarkdown: "Weekly planning (with agenda)",
     });
@@ -80,7 +76,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
   });
 
   test("outline recurring task serializes concurrent completion toggles in tx without duplicate spawns", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-pr07-outline-conc-" });
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-outline-conc-" });
     const sdk = createInkadeClient({ baseUrl });
 
     const doc = await sdk.documents.create({
@@ -113,8 +109,8 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
   });
 
   test("outline recurring undo propagates unexpected repository errors instead of swallowing them", async () => {
-    const { instance } = await startTestServer({ prefix: "inkade-pr07-outline-err-" });
-    const principal = buildOwnerPrincipal();
+    const { instance } = await createTestApp({ inMemory: true, prefix: "inkade-recur-outline-err-" });
+    const principal = makeOwnerPrincipal({ userId: "usr_local_owner" });
 
     const doc = await instance.services.document.createDocument(principal, {
       spaceId: DEFAULT_SPACE_IDS.inbox,
@@ -132,7 +128,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
     const completed = await instance.services.outline.updateNodeWithResult(principal, source.id, {
       checked: true,
     });
-    expect(completed.spawnedNextNode).toBeTruthy();
+    expect(completed.spawnedNextNode?.id).toMatch(/^nod_/);
 
     const failingOutlineRepo = new Proxy(instance.repos.outline, {
       get(target, prop, receiver): unknown {
@@ -158,14 +154,14 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       new SseHub({ spaceRepo: instance.repos.space }),
     );
 
-    let caughtError: unknown;
+    let caughtErr: unknown;
     try {
       await faultyService.updateNodeWithResult(principal, source.id, { checked: false });
     } catch (err) {
-      caughtError = err;
+      caughtErr = err;
     }
-    expect(caughtError).toBeInstanceOf(Error);
-    expect((caughtError as Error).message).toContain("simulated sqlite disk I/O error");
+    expect(caughtErr).toBeInstanceOf(Error);
+    expect((caughtErr as Error).message).toContain("simulated sqlite disk I/O error");
 
     // Transaction rolled back: source node stays checked and linked to untouched spawned node
     const afterRollback = await instance.repos.outline.getOutlineNodeById(doc.id, source.id);
@@ -174,7 +170,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
   });
 
   test("markdown recurring task removes unedited spawned line on uncheck and avoids duplicate append on re-check", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-pr07-md-recur-" });
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-md-" });
     const sdk = createInkadeClient({ baseUrl });
 
     const doc = await sdk.documents.create({
@@ -191,7 +187,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
 
     const initialTasks = await sdk.tasks.list({ sourceEngine: "markdown" });
     const mdTask = initialTasks.find((t) => t.document.id === doc.id);
-    expect(mdTask?.taskId).toBeTruthy();
+    expect(mdTask?.taskId).toBeDefined();
     const mdTaskId = mdTask!.taskId!;
 
     // 1. Complete -> spawns 2026-12-02 line
@@ -203,7 +199,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
     // 2. Uncheck -> removes unedited spawned line cleanly
     const unchecked = await sdk.tasks.update(mdTaskId, { checked: false });
     expect(unchecked.node.checked).toBe(false);
-    expect(unchecked.deletedSpawnedNodeId).toBeTruthy();
+    expect(unchecked.deletedSpawnedNodeId).toBeDefined();
     const docAfterUncheck = await sdk.documents.get(doc.id);
     const tasksAfterUncheck = extractMarkdownTasks(docAfterUncheck.contentMarkdown);
     expect(tasksAfterUncheck).toHaveLength(1);
@@ -216,7 +212,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
     expect(tasksAfterRecheck).toHaveLength(2);
     expect(tasksAfterRecheck.filter((t) => t.scheduledDate === "2026-12-02")).toHaveLength(1);
 
-    // 4. Edit spawned line (change priority/time), uncheck source, re-check source -> still NO duplicate!
+    // 4. Edit spawned line (change priority/time), uncheck source, re-check source -> still NO duplicate
     const editedMarkdown = docAfterRecheck.contentMarkdown.replace(
       "📅2026-12-02 ⏰10:00-10:30 !p2",
       "📅2026-12-02 ⏰14:00-14:30 !p1",
@@ -241,7 +237,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
   });
 
   test("markdown recurring task serializes concurrent completion toggles without duplicate appends", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-pr07-md-conc-" });
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-md-conc-" });
     const sdk = createInkadeClient({ baseUrl });
 
     const doc = await sdk.documents.create({
@@ -269,10 +265,9 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
   });
 
   test("unclosed fenced code block in Markdown auto-closes cleanly on task creation without 500 or dirty version bump", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-pr07-fence-" });
+    const { baseUrl } = await startTestServer({ prefix: "inkade-recur-fence-" });
     const sdk = createInkadeClient({ baseUrl });
 
-    // Empty-task document ending inside an unclosed ```ts fence
     const fencedDoc = await sdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
@@ -298,7 +293,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       listed.some((t) => t.document.id === fencedDoc.id && t.node.contentMarkdown === "Add unit test"),
     ).toBe(true);
 
-    // If a task line cannot be extracted (e.g., blank/newline control input), DB version must NOT bump
+    // Invalid multi-line task title fails cleanly (400) before DB write so version stays 1
     const docBeforeBadCreate = await sdk.documents.create({
       spaceId: DEFAULT_SPACE_IDS.research,
       kind: "article",
@@ -314,7 +309,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
         parseQuickSyntax: false,
       }),
     });
-    // Multi-line title fails extraction check cleanly before DB write (400), version stays 1
     expect(badRes.status).toBe(400);
     const afterBadDoc = await sdk.documents.get(docBeforeBadCreate.id);
     expect(afterBadDoc.version).toBe(1);
@@ -334,7 +328,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "TZOFFSETTO:-0500",
       "END:STANDARD",
       "END:VTIMEZONE",
-      // Master daily standup Nov 24..27 at 09:00 NY (14:00Z)
       "BEGIN:VEVENT",
       "UID:standup-uid@example.com",
       "DTSTAMP:20261124T000000Z",
@@ -343,7 +336,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "SUMMARY:Daily Standup",
       "RRULE:FREQ=DAILY;COUNT=4",
       "END:VEVENT",
-      // Rescheduled override for Nov 25 -> moved to 11:00 NY (16:00Z), lower SEQUENCE
       "BEGIN:VEVENT",
       "UID:standup-uid@example.com",
       "SEQUENCE:1",
@@ -353,7 +345,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "DURATION:PT45M",
       "SUMMARY:Daily Standup (Old Move)",
       "END:VEVENT",
-      // Higher SEQUENCE override for Nov 25 -> moved to 13:00 NY (18:00Z)
       "BEGIN:VEVENT",
       "UID:standup-uid@example.com",
       "SEQUENCE:2",
@@ -363,7 +354,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "DURATION:PT45M",
       "SUMMARY:Daily Standup (Moved to 1pm)",
       "END:VEVENT",
-      // Cancelled override for Nov 26 (without DTSTART, per RFC 5545)
       "BEGIN:VEVENT",
       "UID:standup-uid@example.com",
       "DTSTAMP:20261124T030000Z",
@@ -371,7 +361,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "STATUS:CANCELLED",
       "SUMMARY:Daily Standup",
       "END:VEVENT",
-      // All-day recurring event with rescheduled all-day override
       "BEGIN:VEVENT",
       "UID:allday-uid@example.com",
       "DTSTAMP:20261124T000000Z",
@@ -386,7 +375,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "DTSTART;VALUE=DATE:20261128",
       "SUMMARY:Release Window (Moved)",
       "END:VEVENT",
-      // Normal non-recurring event stays intact
       "BEGIN:VEVENT",
       "UID:oneoff@example.com",
       "DTSTAMP:20261124T000000Z",
@@ -394,7 +382,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "DURATION:PT1H",
       "SUMMARY:Design Review",
       "END:VEVENT",
-      // Cancelled standalone event is omitted
       "BEGIN:VEVENT",
       "UID:cancelled-oneoff@example.com",
       "DTSTAMP:20261124T000000Z",
@@ -406,9 +393,9 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "END:VCALENDAR",
     ].join("\r\n");
 
-    const { app, ready } = createInkadeApp({
-      dbPath: ":memory:",
-      localAutoAuth: true,
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-recur-ics-override-",
       calendarResolveDns: () => Promise.resolve(["93.184.216.34"]),
       calendarFetch: () =>
         Promise.resolve(
@@ -418,9 +405,8 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
           }),
         ),
     });
-    await ready;
 
-    const createSubRes = await app.request("/api/v1/calendar-subscriptions", {
+    const createSubRes = await instance.app.request("/api/v1/calendar-subscriptions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -431,7 +417,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
     });
     expect(createSubRes.status).toBe(201);
 
-    const eventsRes = await app.request(
+    const eventsRes = await instance.app.request(
       "/api/v1/calendar-events?start=2026-11-24&end=2026-11-28",
     );
     expect(eventsRes.status).toBe(200);
@@ -447,7 +433,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       }>;
     };
 
-    // Unique instance IDs across all returned events
     const ids = events.map((e) => e.id);
     expect(new Set(ids).size).toBe(ids.length);
 
@@ -457,7 +442,6 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       { title: "Daily Standup (Moved to 1pm)", startAt: "2026-11-25T18:00:00.000Z" },
       { title: "Daily Standup", startAt: "2026-11-27T14:00:00Z" },
     ]);
-    // No phantom occurrence at 2026-11-25T14:00:00Z and no cancelled occurrence at 2026-11-26T14:00:00Z
     expect(standupEvents.some((e) => e.startAt.startsWith("2026-11-25T14:00:00"))).toBe(false);
     expect(standupEvents.some((e) => e.startAt.startsWith("2026-11-26"))).toBe(false);
 
@@ -498,9 +482,9 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
       "END:VCALENDAR",
     ].join("\r\n");
 
-    const { app, ready } = createInkadeApp({
-      dbPath: ":memory:",
-      localAutoAuth: true,
+    const { instance } = await createTestApp({
+      inMemory: true,
+      prefix: "inkade-recur-ics-future-",
       calendarResolveDns: () => Promise.resolve(["93.184.216.34"]),
       calendarFetch: () =>
         Promise.resolve(
@@ -510,9 +494,8 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
           }),
         ),
     });
-    await ready;
 
-    const createSubRes = await app.request("/api/v1/calendar-subscriptions", {
+    const createSubRes = await instance.app.request("/api/v1/calendar-subscriptions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -522,7 +505,7 @@ describe("PR-07: Cross-engine recurring reversibility, fence-safe creation, and 
     });
     expect(createSubRes.status).toBe(201);
 
-    const eventsRes = await app.request(
+    const eventsRes = await instance.app.request(
       "/api/v1/calendar-events?start=2026-11-24&end=2026-11-28",
     );
     expect(eventsRes.status).toBe(200);

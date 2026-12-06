@@ -1,5 +1,6 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { strFromU8, unzipSync, zipSync } from "fflate";
+import { parseHTML } from "linkedom";
 import {
   asDocumentId,
   asPublicSiteId,
@@ -20,9 +21,13 @@ import { parseImportBundle } from "./services/import/bundle.ts";
 import { parseHtmlBundle } from "./services/import/parsers/html.ts";
 import { parseNotionBundle } from "./services/import/parsers/notion.ts";
 import { extractZipEntries } from "./services/import/payload.ts";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  registerAutoCleanup,
+  startTestServer,
+  TINY_PNG_BYTES,
+} from "./test/harness.ts";
 
-afterAll(cleanupAllTestServers);
+registerAutoCleanup();
 
 function makeGardenDoc(input: {
   readonly id: string;
@@ -48,9 +53,9 @@ function makeGardenDoc(input: {
 }
 
 const TEST_SITE_META: PublicSiteMeta = {
-  id: asPublicSiteId("site_pr09_test"),
-  slug: "pr09-garden",
-  title: "PR09 Test Garden",
+  id: asPublicSiteId("site_export_hardening_test"),
+  slug: "hardening-garden",
+  title: "Hardening Test Garden",
   subtitle: "CJK slugs, toggles, columns & wikilinks",
   sourceType: "space",
   sourceId: DEFAULT_SPACE_IDS.research,
@@ -71,9 +76,9 @@ function concatBytes(...chunks: Uint8Array[]): Uint8Array {
   return out;
 }
 
-describe("PR-09 Defect 1: Lossless leading --- thematic break in Markdown and DOCX exports", () => {
+describe("Export & Import Hardening: Lossless --- dividers, CJK garden slugs, nested Notion ZIPs & HTML charsets", () => {
   test("preserves leading --- dividers and paragraphs in both Markdown and DOCX exports", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-pr09-export-" });
+    const { baseUrl } = await startTestServer({ prefix: "inkade-export-dividers-" });
     const sdk = createInkadeClient({ baseUrl });
 
     const cases = [
@@ -123,7 +128,6 @@ describe("PR-09 Defect 1: Lossless leading --- thematic break in Markdown and DO
       for (const expected of c.expectedTexts) {
         expect(docXml).toContain(expected);
       }
-      // Each thematicBreak paragraph adds one <w:pBdr>...</w:pBdr> block
       const pBdrMatches = docXml.match(/<w:pBdr>/g) ?? [];
       expect(pBdrMatches.length).toBeGreaterThanOrEqual(c.minDividers);
       expect(docXml).not.toContain("keep-me");
@@ -139,9 +143,7 @@ describe("PR-09 Defect 1: Lossless leading --- thematic break in Markdown and DO
     const brokenExportMd = await sdk.documents.exportMarkdown(brokenFmDoc.id);
     expect(brokenExportMd).toContain("Surviving body text.");
   });
-});
 
-describe("PR-09 Defect 2: Digital Garden CJK slug dedupe, <details>/columns rendering & code-block wikilink immunity", () => {
   test("deduplicates CJK & colliding slugs deterministically and resolves every wikilink/nav/backlink to exact filenames", async () => {
     const docApiDocs = makeGardenDoc({
       id: "doc_cjk_api_docs_1",
@@ -202,7 +204,7 @@ describe("PR-09 Defect 2: Digital Garden CJK slug dedupe, <details>/columns rend
     }
 
     const indexHtml = strFromU8(archive["index.html"]!);
-    expect(indexHtml).toContain("PR09 Test Garden");
+    expect(indexHtml).toContain("Hardening Test Garden");
     expect(indexHtml).toContain("API 文档");
     expect(indexHtml).toContain("API 指南");
 
@@ -237,11 +239,11 @@ describe("PR-09 Defect 2: Digital Garden CJK slug dedupe, <details>/columns rend
       "</details>",
       "",
       '<details data-open="false" onclick="alert(1)">',
-      '<summary><img src=x onerror=alert(2)>Safe Summary</summary>',
+      "<summary><img src=x onerror=alert(2)>Safe Summary</summary>",
       "",
-      '<script>alert(3)</script>',
+      "<script>alert(3)</script>",
       "",
-      '[bad](javascript:alert(4)) Safe body.',
+      "[bad](javascript:alert(4)) [blob](blob:https://evil.example/uuid) Safe body.",
       "",
       "</details>",
       "",
@@ -263,7 +265,7 @@ describe("PR-09 Defect 2: Digital Garden CJK slug dedupe, <details>/columns rend
     ].join("\n");
 
     const html = await renderGardenMarkdownToHtml(md, { allDocs: [targetDoc] });
-    const lower = html.toLowerCase();
+    const { document } = parseHTML(`<!doctype html><html><body>${html}</body></html>`);
 
     expect(html).toContain('<details class="garden-details">');
     expect(html).toContain('<details class="garden-details" open>');
@@ -278,10 +280,18 @@ describe("PR-09 Defect 2: Digital Garden CJK slug dedupe, <details>/columns rend
     expect(html).toContain("colReady");
     expect(html).toContain('href="./target-note.html"');
 
-    // XSS vectors inside <details>, <summary>, and columns remain stripped
-    expect(lower).not.toContain("<script");
-    expect(lower).not.toContain("javascript:");
-    expect(html).not.toMatch(/<[a-z][^>]*\son[a-z]+\s*=/i);
+    // DOM-level XSS verification: zero <script>, zero on* handlers, and safe href/src allowlist
+    expect(document.querySelectorAll("script")).toHaveLength(0);
+    for (const el of Array.from(document.querySelectorAll("*"))) {
+      for (const attr of Array.from(el.attributes)) {
+        expect(attr.name.toLowerCase().startsWith("on")).toBe(false);
+        if (attr.name.toLowerCase() === "href" || attr.name.toLowerCase() === "src") {
+          const normalized = attr.value.trim().toLowerCase();
+          expect(normalized.startsWith("javascript:")).toBe(false);
+          expect(normalized.startsWith("blob:")).toBe(false);
+        }
+      }
+    }
   });
 
   test("never rewrites [[wikilinks]] inside ~~~, ````, 4-space indented, tab-indented, or multi-line inline code", async () => {
@@ -322,18 +332,13 @@ describe("PR-09 Defect 2: Digital Garden CJK slug dedupe, <details>/columns rend
 
     const html = await renderGardenMarkdownToHtml(md, { allDocs: [apiDoc] });
 
-    // Only the single prose occurrence became an <a> tag
     const anchorMatches = html.match(/href="\.\/api\.html"/g) ?? [];
     expect(anchorMatches).toHaveLength(1);
-    // All code occurrences kept literal [[API 文档]]
     const literalMatches = html.match(/\[\[API 文档\]\]/g) ?? [];
     expect(literalMatches.length).toBeGreaterThanOrEqual(7);
   });
-});
 
-describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () => {
   test("extracts nested Notion ZIP archives cleanly while enforcing depth, cumulative limits, and path safety", () => {
-    const pngStub = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const deepZip = zipSync({
       "Runbook abcdef0123456789abcdef0123456789.md": new TextEncoder().encode(
         "# Runbook\n\nNested level 2 content.",
@@ -346,7 +351,7 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
       "API Spec fedcba9876543210fedcba9876543210.md": new TextEncoder().encode(
         "# API Spec\n\nFrom nested archive.",
       ),
-      "assets/arch.png": pngStub,
+      "assets/arch.png": TINY_PNG_BYTES,
       "Ops a1b2c3d4e5f6789012345678901234ef.zip": deepZip,
     });
     const outerNotionZip = zipSync({
@@ -375,7 +380,6 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
     const runbookDoc = bundle.docs.find((d) => d.title === "Runbook");
     expect(runbookDoc?.folderSegments).toEqual(["Specs", "Ops"]);
 
-    // Direct parseNotionBundle invocation also expands nested .zip entries
     const directBundle = parseNotionBundle(
       [{ path: "Specs 99887766554433221100ffeeddccbbaa.zip", bytes: subWorkspaceZip }],
       [],
@@ -396,7 +400,6 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
       }),
     ).toThrow(/nesting depth/i);
 
-    // Cumulative entry & byte limits apply across sibling nested archives
     const siblingA = zipSync({
       "a1.md": new TextEncoder().encode("A".repeat(400)),
       "a2.md": new TextEncoder().encode("A".repeat(400)),
@@ -414,7 +417,6 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
       extractZipEntries(combinedZip, { expandNestedZips: true, maxTotalBytes: 1500 }),
     ).toThrow(InkadeError);
 
-    // Path traversal inside a nested ZIP is rejected by safe-unzip
     const evilInner = zipSync({ "../../etc/passwd": new TextEncoder().encode("root:x:0:0") });
     const evilOuter = zipSync({ "evil.zip": evilInner });
     expect(() =>
@@ -424,9 +426,8 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
 
   test("sniffs <meta charset>, http-equiv Content-Type, BOM, and decodes GBK/Big5/Shift_JIS without mojibake", () => {
     const enc = new TextEncoder();
-    // "中文文档" and "测试内容" in GBK
-    const gbkTitle = new Uint8Array([0xd6, 0xd0, 0xce, 0xc4, 0xce, 0xc4, 0xb5, 0xb5]);
-    const gbkBody = new Uint8Array([0xb2, 0xe2, 0xca, 0xd4, 0xc4, 0xda, 0xc8, 0xdd]);
+    const gbkTitle = new Uint8Array([0xd6, 0xd0, 0xce, 0xc4, 0xce, 0xc4, 0xb5, 0xb5]); // 中文文档
+    const gbkBody = new Uint8Array([0xb2, 0xe2, 0xca, 0xd4, 0xc4, 0xda, 0xc8, 0xdd]); // 测试内容
     const gbkHtmlBytes = concatBytes(
       enc.encode('<!doctype html><html><head><!-- <meta charset="windows-1252"> --><meta charset="gbk"><title>'),
       gbkTitle,
@@ -448,7 +449,6 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
     expect(gbkBundle.docs[0]?.markdownBody).toContain("测试内容");
     expect(gbkBundle.docs[0]?.markdownBody).not.toContain("\uFFFD");
 
-    // <meta http-equiv="Content-Type" content="text/html; charset=gbk"> with attributes reversed
     const httpEquivGbkBytes = concatBytes(
       enc.encode('<html><head><meta content="text/html; charset=gbk" http-equiv="Content-Type"><title>'),
       gbkTitle,
@@ -460,9 +460,8 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
     expect(httpEquivRes.docs[0]?.title).toBe("中文文档");
     expect(httpEquivRes.docs[0]?.markdownBody).toContain("测试内容");
 
-    // Big5 & Shift_JIS HTML inside a ZIP bundle
     const big5Bytes = concatBytes(
-      enc.encode('<html><head><meta charset=big5><title>'),
+      enc.encode("<html><head><meta charset=big5><title>"),
       new Uint8Array([0xa4, 0xa4, 0xa4, 0xe5, 0xb4, 0xfa, 0xb8, 0xd5]), // 中文測試
       enc.encode("</title></head><body><p>"),
       new Uint8Array([0xa4, 0xa4, 0xa4, 0xe5, 0xb4, 0xfa, 0xb8, 0xd5]),
@@ -486,7 +485,6 @@ describe("PR-09 Defect 3: Notion nested ZIP import & HTML charset sniffing", () 
     });
     expect(zipHtmlBundle.docs.map((d) => d.title)).toEqual(["日本語", "中文測試"]);
 
-    // Unrecognized charset throws RangeError internally and falls back safely to UTF-8
     const unknownCharsetBytes = enc.encode(
       '<html><head><meta charset="not-a-valid-encoding-xyz"><title>Fallback Title</title></head><body><p>UTF-8 文本</p></body></html>',
     );

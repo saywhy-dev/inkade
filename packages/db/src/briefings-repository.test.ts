@@ -5,19 +5,12 @@ import {
   ID_PREFIXES,
   isPrefixedId,
 } from "@inkade/core";
-import {
-  createSqliteDatabase,
-  createSqliteRepositories,
-  DEFAULT_SPACE_IDS,
-  seedDefaultWorkspace,
-} from "./index.ts";
+import { DEFAULT_SPACE_IDS } from "./index.ts";
+import { withTestDb } from "./test-helpers/sqlite-harness.ts";
 
-describe("Phase 46 Agent Briefings schema & BriefingRepo methods", () => {
+describe("Agent Briefings schema & BriefingRepo methods", () => {
   test("creates, lists, updates, runs, dismisses, and deletes agent_briefing_jobs & agent_briefing_runs", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-26" });
+    await withTestDb(async ({ repos, workspace }) => {
 
       const token = await repos.tokenRule.createApiToken(workspace.id, {
         name: "briefing-scoped-token",
@@ -76,8 +69,6 @@ describe("Phase 46 Agent Briefings schema & BriefingRepo methods", () => {
 
       await repos.briefing.deleteBriefingJob(workspace.id, job.id);
       expect(await repos.briefing.getBriefingJobById(workspace.id, job.id)).toBeNull();
-    } finally {
-      sqlite.close();
-    }
+    });
   });
 });

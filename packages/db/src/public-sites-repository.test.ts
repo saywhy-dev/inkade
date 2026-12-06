@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { asOutlineNodeId } from "@inkade/core";
-import {
-  createSqliteDatabase,
-  createSqliteRepositories,
-  DEFAULT_SPACE_IDS,
-  seedDefaultWorkspace,
-} from "./index.ts";
+import { DEFAULT_SPACE_IDS } from "./index.ts";
+import { withTestDb } from "./test-helpers/sqlite-harness.ts";
 
-describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", () => {
-  test("runs 0007_v6_phase45_garden migration and supports public_sites CRUD with unique slug enforcement", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-25" });
+describe("Digital Garden public_sites and Workspace Graph DB queries", () => {
+  test("supports public_sites CRUD with unique slug enforcement", async () => {
+    await withTestDb(
+      async ({ repos, workspace }) => {
 
       const created = await repos.publicSite.createPublicSite(workspace.id, {
         slug: "research-garden",
@@ -63,16 +57,14 @@ describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", 
 
       await repos.publicSite.deletePublicSite(workspace.id, created.id);
       expect(await repos.publicSite.getPublicSiteById(workspace.id, created.id)).toBeNull();
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-25" },
+    );
   });
 
   test("lists resolved explicit document links and cross-document mirror node pairs", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-25" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
 
       const docA = await repos.document.createDocument(workspace.id, {
         spaceId: DEFAULT_SPACE_IDS.research,
@@ -127,8 +119,8 @@ describe("Phase 45 Digital Garden public_sites and Workspace Graph DB queries", 
           mirrorOfNodeId: sourceNode.id,
         },
       ]);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-25" },
+    );
   });
 });

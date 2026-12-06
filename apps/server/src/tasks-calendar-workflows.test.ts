@@ -1,17 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import {
+  callMcpToolJson,
+  cleanupAllTestServers,
+  connectMcpClient,
+  expectInkadeError,
+  startTestServer,
+} from "./test/harness.ts";
 
 afterEach(cleanupAllTestServers);
-
-function readToolJson<T>(result: Record<string, unknown>): T {
-  const items = Array.isArray(result.content) ? result.content : [];
-  const first = items[0] as { text?: string } | undefined;
-  return JSON.parse(first?.text ?? "{}") as T;
-}
 
 describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", () => {
   test("creates Anytime & scheduled tasks with quick syntax, projects subtasks, and reschedules non-destructively while preserving bindings", async () => {
@@ -92,9 +90,11 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
 
     const anytimeList = await sdk.tasks.list({ bucket: "anytime" });
     const foundAnytime = anytimeList.find((t) => t.node.id === anytimeCreated.node.id);
-    expect(foundAnytime).toBeTruthy();
-    expect(foundAnytime?.subtasks?.length).toBe(1);
-    expect(foundAnytime?.bindings.length).toBe(1);
+    expect(foundAnytime).toBeDefined();
+    expect(foundAnytime!.node.id).toBe(anytimeCreated.node.id);
+    expect(foundAnytime!.node.scheduledDate).toBeUndefined();
+    expect(foundAnytime!.subtasks?.length).toBe(1);
+    expect(foundAnytime!.bindings.length).toBe(1);
 
     const finishedBinding = await sdk.threadBindings.update(binding.id, { status: "completed" });
     expect(finishedBinding.runningSince).toBeUndefined();
@@ -114,11 +114,15 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
 
     const completedRes = await sdk.tasks.update(created.node.id, { checked: true });
     expect(completedRes.node.checked).toBe(true);
-    expect(completedRes.node.completedAt).toBeTruthy();
-    expect(completedRes.spawnedNextNode).toBeTruthy();
-    expect(completedRes.spawnedNextNode?.scheduledDate).toBe("2026-12-02");
-    expect(completedRes.spawnedNextNode?.recurrenceRule).toBe("weekly");
-    expect(completedRes.spawnedNextNode?.priority).toBe("p2");
+    expect(typeof completedRes.node.completedAt).toBe("string");
+    expect(Number.isFinite(Date.parse(completedRes.node.completedAt!))).toBe(true);
+    expect(completedRes.spawnedNextNode).toBeDefined();
+    expect(completedRes.spawnedNextNode!.id).not.toBe(created.node.id);
+    expect(completedRes.spawnedNextNode!.checked).toBe(false);
+    expect(completedRes.spawnedNextNode!.contentMarkdown).toBe("Weekly engineering sync");
+    expect(completedRes.spawnedNextNode!.scheduledDate).toBe("2026-12-02");
+    expect(completedRes.spawnedNextNode!.recurrenceRule).toBe("weekly");
+    expect(completedRes.spawnedNextNode!.priority).toBe("p2");
 
     // Unchecking the parent task while the spawned instance is untouched softly removes the spawned child
     const undoneRes = await sdk.tasks.update(created.node.id, { checked: false });
@@ -171,19 +175,13 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
     const scopedSdk = createInkadeClient({ baseUrl, token: issued.rawToken });
 
     // Batch update touching an unauthorized inbox task must fail atomically with 403 before mutating researchTask
-    let batchRejected = false;
-    let batchErr: unknown;
-    try {
-      await scopedSdk.tasks.batchUpdate({
+    await expectInkadeError(
+      scopedSdk.tasks.batchUpdate({
         nodeIds: [researchTask.node.id, inboxTask.node.id],
         priority: "p1",
-      });
-    } catch (err) {
-      batchRejected = true;
-      batchErr = err;
-    }
-    expect(batchRejected).toBe(true);
-    expect(batchErr).toMatchObject({ status: 403 });
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
 
     const afterRejectedBatch = await adminSdk.outlineNodes.list(researchDoc.id);
     expect(afterRejectedBatch.find((n) => n.id === researchTask.node.id)?.priority).toBeUndefined();
@@ -198,34 +196,30 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
     expect(batchOk.updated[0]?.priority).toBe("p1");
 
     // Verify MCP reschedule_task enforces scope too
-    const transport = new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
-      requestInit: { headers: { Authorization: `Bearer ${issued.rawToken}` } },
+    const mcpConn = await connectMcpClient(baseUrl, {
+      name: "phase31-test",
+      token: issued.rawToken,
     });
-    const mcpClient = new Client({ name: "phase31-test", version: "1.0.0" });
-    await mcpClient.connect(transport);
 
     try {
-      const okMcp = await mcpClient.callTool({
-        name: "upsert_task",
-        arguments: {
+      const okMcp = await callMcpToolJson<{ node: { scheduledDate?: string } }>(
+        mcpConn.client,
+        "upsert_task",
+        {
           taskId: researchTask.node.id,
           scheduledDate: "2026-11-30",
         },
-      });
-      expect(okMcp.isError).not.toBe(true);
-      const parsedOk = readToolJson<{ node: { scheduledDate?: string } }>(okMcp);
-      expect(parsedOk.node.scheduledDate).toBe("2026-11-30");
+      );
+      expect(okMcp.isError).toBe(false);
+      expect(okMcp.json.node.scheduledDate).toBe("2026-11-30");
 
-      const deniedMcp = await mcpClient.callTool({
-        name: "upsert_task",
-        arguments: {
-          taskId: inboxTask.node.id,
-          scheduledDate: "2026-11-30",
-        },
+      const deniedMcp = await callMcpToolJson(mcpConn.client, "upsert_task", {
+        taskId: inboxTask.node.id,
+        scheduledDate: "2026-11-30",
       });
       expect(deniedMcp.isError).toBe(true);
     } finally {
-      await mcpClient.close();
+      await mcpConn.close();
     }
   });
 
@@ -261,14 +255,17 @@ describe("Phase 31 Enterprise Todo Domain, Non-Destructive Scheduling & Scope", 
 
     const completedParent = completeBatch.nodes.find((n) => n.id === node.id);
     expect(completedParent?.checked).toBe(true);
-    expect(completedParent?.spawnedNextNodeId).toBeTruthy();
+    expect(typeof completedParent?.spawnedNextNodeId).toBe("string");
+    expect(completedParent!.spawnedNextNodeId).not.toBe(node.id);
 
     const spawnedId = completedParent!.spawnedNextNodeId!;
     const spawnedInNodes = completeBatch.nodes.find((n) => n.id === spawnedId);
-    expect(spawnedInNodes).toBeTruthy();
-    expect(spawnedInNodes?.checked).toBe(false);
-    expect(spawnedInNodes?.scheduledDate).toBe("2026-12-02");
-    expect(spawnedInNodes?.recurrenceRule).toBe("weekly");
+    expect(spawnedInNodes).toBeDefined();
+    expect(spawnedInNodes!.parentNodeId).toBe(node.parentNodeId);
+    expect(spawnedInNodes!.contentMarkdown).toBe("Weekly status check");
+    expect(spawnedInNodes!.checked).toBe(false);
+    expect(spawnedInNodes!.scheduledDate).toBe("2026-12-02");
+    expect(spawnedInNodes!.recurrenceRule).toBe("weekly");
     expect(completeBatch.created.some((n) => n.id === spawnedId)).toBe(true);
 
     const undoBatch = await sdk.outlineNodes.batch({

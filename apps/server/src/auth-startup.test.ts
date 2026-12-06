@@ -107,7 +107,11 @@ describe("production auth secret startup guard", () => {
   test("starts in production with a strong 32+ char secret", async () => {
     const instance = withEnv({ NODE_ENV: "production", INKADE_AUTH_SECRET: STRONG_SECRET }, () => startApp());
     await instance.ready;
-    expect(instance.app).toBeDefined();
+
+    const healthRes = await instance.app.request("http://localhost/api/v1/health");
+    expect(healthRes.status).toBe(200);
+    const unauthRes = await instance.app.request("http://localhost/api/v1/documents");
+    expect(unauthRes.status).toBe(401);
   });
 
   test("keeps local test and development runs working with placeholder secrets", async () => {
@@ -116,7 +120,11 @@ describe("production auth secret startup guard", () => {
         startApp({ authSecret: "change-me-in-production-min-32-chars" }),
       );
       await instance.ready;
-      expect(instance.app).toBeDefined();
+
+      const healthRes = await instance.app.request("http://localhost/api/v1/health");
+      expect(healthRes.status).toBe(200);
+      const unauthRes = await instance.app.request("http://localhost/api/v1/documents");
+      expect(unauthRes.status).toBe(401);
     }
   });
 });

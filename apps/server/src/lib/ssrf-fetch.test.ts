@@ -1,0 +1,486 @@
+import { EventEmitter } from "node:events";
+import http from "node:http";
+import https from "node:https";
+import { describe, expect, test } from "bun:test";
+import {
+  applySafeFetchTransport,
+  createPinnedFetchForTransport,
+  createSafeFetchTransport,
+  hasCustomFetchTransport,
+  pinnedNodeFetch,
+  readBytesWithLimit,
+  safeFetchExternal,
+} from "./ssrf-fetch.ts";
+import { expectInkadeError } from "../test/harness.ts";
+
+describe("ssrf-fetch: safeFetchExternal redirect guards & readBytesWithLimit streaming cap", () => {
+  const publicDns = (hostname: string): Promise<readonly string[]> => {
+    if (hostname === "public.example" || hostname === "cdn.example") {
+      return Promise.resolve(["93.184.216.34"]);
+    }
+    if (hostname === "rebind-loopback.example") {
+      return Promise.resolve(["127.0.0.1"]);
+    }
+    if (hostname === "rebind-metadata.example") {
+      return Promise.resolve(["169.254.169.254"]);
+    }
+    return Promise.resolve(["93.184.216.34"]);
+  };
+
+  test("blocks 302 redirect from public URL to http://127.0.0.1/ and cloud metadata targets", async () => {
+    const fetchCalls: string[] = [];
+    const fakeFetch = (url: string | URL): Promise<Response> => {
+      const urlStr = typeof url === "string" ? url : url.toString();
+      fetchCalls.push(urlStr);
+      return Promise.resolve(
+        new Response(null, {
+          status: 302,
+          headers: { location: "http://127.0.0.1/admin" },
+        }),
+      );
+    };
+
+    await expectInkadeError(
+      safeFetchExternal("https://public.example/start", {
+        resolveDns: publicDns,
+        fetchFn: fakeFetch,
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    expect(fetchCalls).toEqual(["https://public.example/start"]);
+
+    // Redirect to DNS hostname resolving to cloud metadata 169.254.169.254 is also blocked before fetch
+    const metaCalls: string[] = [];
+    await expectInkadeError(
+      safeFetchExternal("https://public.example/meta", {
+        resolveDns: publicDns,
+        fetchFn: (url) => {
+          metaCalls.push(String(url));
+          return Promise.resolve(
+            new Response(null, {
+              status: 302,
+              headers: { location: "http://rebind-metadata.example/latest/meta-data" },
+            }),
+          );
+        },
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
+    expect(metaCalls).toEqual(["https://public.example/meta"]);
+  });
+
+  test("rejects redirect missing Location header and redirect loops exceeding maxRedirects", async () => {
+    // Missing Location header
+    await expectInkadeError(
+      safeFetchExternal("https://public.example/no-loc", {
+        resolveDns: publicDns,
+        fetchFn: () => Promise.resolve(new Response(null, { status: 302 })),
+      }),
+      { status: 400, code: "VALIDATION_ERROR", messageIncludes: "Location" },
+    );
+
+    // Exceeding maxRedirects
+    let hops = 0;
+    await expectInkadeError(
+      safeFetchExternal("https://public.example/hop-0", {
+        resolveDns: publicDns,
+        maxRedirects: 2,
+        fetchFn: () => {
+          hops += 1;
+          return Promise.resolve(
+            new Response(null, {
+              status: 302,
+              headers: { location: `https://cdn.example/hop-${hops}` },
+            }),
+          );
+        },
+      }),
+      { status: 400, code: "VALIDATION_ERROR", messageIncludes: "Too many redirects" },
+    );
+    expect(hops).toBe(3);
+
+    // Valid public redirect within maxRedirects resolves to finalUrl
+    const ok = await safeFetchExternal("https://public.example/go", {
+      resolveDns: publicDns,
+      maxRedirects: 3,
+      fetchFn: (url) => {
+        if (String(url) === "https://public.example/go") {
+          return Promise.resolve(
+            new Response(null, {
+              status: 302,
+              headers: { location: "https://cdn.example/final.txt" },
+            }),
+          );
+        }
+        return Promise.resolve(new Response("ok-body", { status: 200 }));
+      },
+    });
+    expect(ok.finalUrl).toBe("https://cdn.example/final.txt");
+    expect(await ok.response.text()).toBe("ok-body");
+  });
+
+  test("readBytesWithLimit aborts chunked streams exceeding maxBytes and rejects oversized Content-Length", async () => {
+    // 1. Declared Content-Length exceeding maxBytes fails immediately
+    const oversizedHeaderRes = new Response("small", {
+      status: 200,
+      headers: { "content-length": "2048" },
+    });
+    await expectInkadeError(readBytesWithLimit(oversizedHeaderRes, 1024), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+      messageIncludes: "1024",
+    });
+
+    // 2. Chunked stream (no Content-Length) exceeding maxBytes cancels the reader and throws VALIDATION_ERROR
+    let streamCancelled = false;
+    let pulledChunks = 0;
+    const chunkedStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulledChunks += 1;
+        if (pulledChunks <= 10) {
+          controller.enqueue(new Uint8Array(64).fill(65));
+        } else {
+          controller.close();
+        }
+      },
+      cancel() {
+        streamCancelled = true;
+      },
+    });
+    const chunkedRes = new Response(chunkedStream, { status: 200 });
+    await expectInkadeError(readBytesWithLimit(chunkedRes, 150), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+      messageIncludes: "150",
+    });
+    expect(streamCancelled).toBe(true);
+    expect(pulledChunks).toBeLessThan(10);
+
+    // 3. Multi-chunk stream within exact limit concatenates cleanly
+    const exactStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("hello "));
+        controller.enqueue(new TextEncoder().encode("world"));
+        controller.close();
+      },
+    });
+    const bytes = await readBytesWithLimit(new Response(exactStream), 11);
+    expect(new TextDecoder().decode(bytes)).toBe("hello world");
+
+    // 4. Exact Content-Length === maxBytes succeeds (boundary > vs >=)
+    const exactHeaderRes = new Response("12345", {
+      status: 200,
+      headers: { "content-length": "5" },
+    });
+    expect(new TextDecoder().decode(await readBytesWithLimit(exactHeaderRes, 5))).toBe("12345");
+
+    // 5. Fallback arrayBuffer() path (body === null) enforces exact maxBytes boundary
+    const makeNullBodyResponse = (size: number): Response =>
+      ({
+        headers: new Headers(),
+        body: null,
+        arrayBuffer: () => Promise.resolve(new Uint8Array(size).fill(0x41).buffer),
+      }) as unknown as Response;
+
+    expect((await readBytesWithLimit(makeNullBodyResponse(5), 5)).byteLength).toBe(5);
+    await expectInkadeError(readBytesWithLimit(makeNullBodyResponse(6), 5), {
+      status: 400,
+      code: "VALIDATION_ERROR",
+    });
+  });
+
+  test("SafeFetchTransport overrides preserve unset fields and createPinnedFetchForTransport enforces allowPrivateLoopback SSRF invariants", async () => {
+    // 1. Transport creation & selective override semantics
+    const defaultTransport = createSafeFetchTransport();
+    expect(hasCustomFetchTransport(defaultTransport)).toBe(false);
+    expect(defaultTransport.allowLocalForTest).toBe(false);
+
+    applySafeFetchTransport(defaultTransport, { allowLocalForTest: true });
+    expect(defaultTransport.allowLocalForTest).toBe(true);
+    expect(hasCustomFetchTransport(defaultTransport)).toBe(false);
+
+    // Omitting allowLocalForTest keeps the existing flag intact
+    applySafeFetchTransport(defaultTransport, {});
+    expect(defaultTransport.allowLocalForTest).toBe(true);
+
+    // When allowLocalForTest is true (without custom fetchFn), createPinnedFetchForTransport returns transport.fetchFn directly
+    expect(createPinnedFetchForTransport(defaultTransport)).toBe(defaultTransport.fetchFn);
+
+    // When custom fetchFn is supplied (with allowLocalForTest: false), returns transport.fetchFn directly
+    const customFetch = () => Promise.resolve(new Response("custom"));
+    const customTransport = createSafeFetchTransport({ fetchFn: customFetch });
+    expect(hasCustomFetchTransport(customTransport)).toBe(true);
+    expect(createPinnedFetchForTransport(customTransport)).toBe(customFetch);
+
+    // 2. Live local server verifying allowPrivateLoopback allows loopback while blocking metadata/NAT64/internal & redirects
+    let lastContentType = "";
+    let lastMethod = "";
+    const binaryPayload = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0xff, 0xfe, 0x00, 0xab]);
+    const srv = http.createServer((req, res) => {
+      lastMethod = req.method ?? "";
+      lastContentType = String(req.headers["content-type"] ?? "");
+      if (req.url === "/redirect") {
+        res.writeHead(302, { location: "http://127.0.0.1/next" });
+        res.end();
+        return;
+      }
+      if (req.url === "/no-content") {
+        res.writeHead(204);
+        res.end();
+        return;
+      }
+      if (req.url === "/binary") {
+        res.writeHead(200, { "content-type": "application/octet-stream" });
+        res.end(Buffer.from(binaryPayload));
+        return;
+      }
+      if (req.method === "HEAD") {
+        res.writeHead(200, { "x-head": "1" });
+        res.end();
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/plain" });
+      res.end("loopback-ok");
+    });
+    await new Promise<void>((resolve) => srv.listen(0, "127.0.0.1", resolve));
+
+    try {
+      const port = (srv.address() as { port: number }).port;
+      const dnsMap: Record<string, readonly string[]> = {
+        localhost: ["127.0.0.1"],
+        "localhost.localdomain": ["127.0.0.1"],
+        "empty.example": [],
+        "meta-dns.example": ["169.254.169.254"],
+        "nat64-local.example": ["64:ff9b:1::1"],
+        "nat64-wellknown.example": ["64:ff9b::169.254.169.254"],
+        "mapped-meta.example": ["::ffff:169.254.169.254"],
+      };
+      const liveTransport = createSafeFetchTransport({
+        resolveDns: (host) => Promise.resolve(dnsMap[host] ?? ["127.0.0.1"]),
+      });
+      const pinnedLoopback = createPinnedFetchForTransport(liveTransport, {
+        allowPrivateLoopback: true,
+      });
+
+      // Loopback IP, localhost, and localhost.localdomain succeed on 200
+      const okIp = await pinnedLoopback(`http://127.0.0.1:${port}/ok`);
+      expect(okIp.status).toBe(200);
+      expect(await okIp.text()).toBe("loopback-ok");
+
+      const okLocalhost = await pinnedLoopback(`http://localhost:${port}/ok`);
+      expect(okLocalhost.status).toBe(200);
+
+      const okLocaldomain = await pinnedLoopback(`http://localhost.localdomain:${port}/ok`);
+      expect(okLocaldomain.status).toBe(200);
+
+      // Default rejectRedirects=true rejects 302 with FORBIDDEN
+      await expectInkadeError(pinnedLoopback(`http://127.0.0.1:${port}/redirect`), {
+        status: 403,
+        code: "FORBIDDEN",
+        messageIncludes: "Redirect",
+      });
+
+      // Explicit rejectRedirects=false returns the 302 response
+      const pinnedAllowRedirect = createPinnedFetchForTransport(liveTransport, {
+        allowPrivateLoopback: true,
+        rejectRedirects: false,
+      });
+      const redirRes = await pinnedAllowRedirect(`http://127.0.0.1:${port}/redirect`);
+      expect(redirRes.status).toBe(302);
+
+      // Cloud metadata hostnames, .internal, link-local, mapped metadata, and NAT64 stay blocked
+      for (const blockedUrl of [
+        `http://metadata:${port}/`,
+        `http://instance-data:${port}/`,
+        `http://0.0.0.0:${port}/`,
+        `http://service.internal:${port}/`,
+        `http://169.254.169.254:${port}/latest/meta-data`,
+        `http://[::ffff:169.254.169.254]:${port}/`,
+        `http://[64:ff9b::169.254.169.254]:${port}/`,
+        `http://[64:ff9b:1::1]:${port}/`,
+        `http://meta-dns.example:${port}/`,
+        `http://nat64-local.example:${port}/`,
+        `http://nat64-wellknown.example:${port}/`,
+        `http://mapped-meta.example:${port}/`,
+      ]) {
+        await expectInkadeError(pinnedLoopback(blockedUrl), {
+          status: 403,
+          code: "FORBIDDEN",
+        });
+      }
+
+      // Non-mapped IPv6 loopback (::1) is NOT classified as cloud metadata
+      const ipv6Srv = http.createServer((_req, res) => {
+        res.writeHead(200);
+        res.end("v6-ok");
+      });
+      await new Promise<void>((resolve) => ipv6Srv.listen(0, "::1", resolve));
+      try {
+        const v6Port = (ipv6Srv.address() as { port: number }).port;
+        const v6Res = await pinnedLoopback(`http://[::1]:${v6Port}/`);
+        expect(v6Res.status).toBe(200);
+        expect(await v6Res.text()).toBe("v6-ok");
+      } finally {
+        ipv6Srv.close();
+      }
+
+      // Empty DNS response throws VALIDATION_ERROR
+      await expectInkadeError(pinnedLoopback(`http://empty.example:${port}/`), {
+        status: 400,
+        code: "VALIDATION_ERROR",
+        messageIncludes: "no addresses",
+      });
+
+      // pinnedNodeFetch: invalid pinned IP throws VALIDATION_ERROR
+      await expectInkadeError(
+        pinnedNodeFetch(new URL(`http://example.com:${port}/`), ["not-an-ip"]),
+        { status: 400, code: "VALIDATION_ERROR" },
+      );
+
+      // pinnedNodeFetch: preserves explicit Content-Type and infers Content-Type when absent
+      await pinnedNodeFetch(new URL(`http://127.0.0.1:${port}/post`), ["127.0.0.1"], {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: new Blob(['{"ok":true}'], { type: "text/plain" }),
+      });
+      expect(lastContentType).toBe("application/json");
+
+      await pinnedNodeFetch(new URL(`http://127.0.0.1:${port}/post`), ["127.0.0.1"], {
+        method: "POST",
+        body: new URLSearchParams({ ping: "1" }),
+      });
+      expect(lastContentType.toLowerCase()).toContain("application/x-www-form-urlencoded");
+
+      // pinnedNodeFetch: handles 204 null-body GET and HEAD 200 cleanly
+      const res204 = await pinnedNodeFetch(
+        new URL(`http://127.0.0.1:${port}/no-content`),
+        ["127.0.0.1"],
+      );
+      expect(res204.status).toBe(204);
+      expect(res204.body).toBeNull();
+
+      const resHead = await pinnedNodeFetch(
+        new URL(`http://127.0.0.1:${port}/ok`),
+        ["127.0.0.1"],
+        { method: "HEAD" },
+      );
+      expect(resHead.status).toBe(200);
+      expect(lastMethod).toBe("HEAD");
+      expect(resHead.body).toBeNull();
+
+      // pinnedNodeFetch: preserves exact non-UTF8 binary bytes without text encoding corruption
+      const binRes = await pinnedNodeFetch(
+        new URL(`http://127.0.0.1:${port}/binary`),
+        ["127.0.0.1"],
+      );
+      expect(new Uint8Array(await binRes.arrayBuffer())).toEqual(binaryPayload);
+    } finally {
+      srv.close();
+    }
+
+    // 3. Transport-boundary contract for pinnedNodeFetch & safeFetchExternal:
+    //    default ports (80/443), RFC 6066 SNI (domains only, never IP literals),
+    //    dual-stack family filtering in pinned lookup, and safeFetchExternal pinning without custom fetchFn.
+    interface CapturedNodeRequest {
+      readonly protocol: "http" | "https";
+      readonly options: http.RequestOptions & { readonly servername?: string };
+    }
+    const captured: CapturedNodeRequest[] = [];
+
+    const makeFakeRequest =
+      (protocol: "http" | "https") =>
+      (
+        options: http.RequestOptions & { readonly servername?: string },
+        cb?: (res: http.IncomingMessage) => void,
+      ): http.ClientRequest => {
+        captured.push({ protocol, options });
+        const req = new EventEmitter() as unknown as http.ClientRequest;
+        req.write = () => true;
+        req.destroy = () => req;
+        req.end = () => {
+          queueMicrotask(() => {
+            const res = new EventEmitter() as unknown as http.IncomingMessage;
+            res.statusCode = 200;
+            res.statusMessage = "OK";
+            res.headers = { "content-type": "text/plain" };
+            res.resume = () => res;
+            res.destroy = () => res;
+            cb?.(res);
+            queueMicrotask(() => {
+              res.emit("data", Buffer.from("pinned-transport-ok"));
+              res.emit("end");
+            });
+          });
+          return req;
+        };
+        return req;
+      };
+
+    const origHttpRequest = http.request;
+    const origHttpsRequest = https.request;
+    (http as { request: unknown }).request = makeFakeRequest("http");
+    (https as { request: unknown }).request = makeFakeRequest("https");
+
+    try {
+      // 3a. HTTPS domain name with dual-stack pinned IPs: port 443, SNI set, family 4/6 lookup filtering
+      const dualRes = await pinnedNodeFetch(
+        new URL("https://dual-stack.example/feed"),
+        ["93.184.216.34", "2606:4700:4700::1111"],
+      );
+      expect(await dualRes.text()).toBe("pinned-transport-ok");
+      const dualCap = captured.at(-1)!;
+      expect(dualCap.protocol).toBe("https");
+      expect(dualCap.options.port).toBe(443);
+      expect(dualCap.options.servername).toBe("dual-stack.example");
+      expect(dualCap.options.agent).toBe(false);
+
+      const lookupFn = dualCap.options.lookup as unknown as (
+        host: string,
+        opts: { readonly family?: number; readonly all?: boolean },
+        cb: (err: Error | null, addr: unknown, family?: number) => void,
+      ) => void;
+
+      const invokeLookup = (opts: { readonly family?: number; readonly all?: boolean }) => {
+        let out: { readonly addr: unknown; readonly family: number | undefined } | null = null;
+        lookupFn("dual-stack.example", opts, (_err, addr, family) => {
+          out = { addr, family };
+        });
+        return out as { readonly addr: unknown; readonly family: number | undefined } | null;
+      };
+
+      expect(invokeLookup({ family: 4 })).toEqual({ addr: "93.184.216.34", family: 4 });
+      expect(invokeLookup({ family: 6 })).toEqual({ addr: "2606:4700:4700::1111", family: 6 });
+      expect(invokeLookup({ family: 6, all: true })?.addr).toEqual([
+        { address: "2606:4700:4700::1111", family: 6 },
+      ]);
+
+      // 3b. HTTPS IP literal: port 443, NO servername (RFC 6066)
+      await pinnedNodeFetch(new URL("https://93.184.216.34/ip"), ["93.184.216.34"]);
+      const ipCap = captured.at(-1)!;
+      expect(ipCap.protocol).toBe("https");
+      expect(ipCap.options.port).toBe(443);
+      expect("servername" in ipCap.options).toBe(false);
+
+      // 3c. HTTP domain name: default port 80, NO servername
+      await pinnedNodeFetch(new URL("http://plain.example/page"), ["93.184.216.34"]);
+      const httpCap = captured.at(-1)!;
+      expect(httpCap.protocol).toBe("http");
+      expect(httpCap.options.port).toBe(80);
+      expect("servername" in httpCap.options).toBe(false);
+
+      // 3d. safeFetchExternal with default SafeFetchTransport (no custom fetchFn) MUST route through pinnedNodeFetch
+      const countBefore = captured.length;
+      const pinnedTransport = createSafeFetchTransport({
+        resolveDns: () => Promise.resolve(["93.184.216.34"]),
+      });
+      const safeRes = await safeFetchExternal("https://pinned-via-transport.example/rss", {
+        transport: pinnedTransport,
+      });
+      expect(captured.length).toBe(countBefore + 1);
+      expect(await safeRes.response.text()).toBe("pinned-transport-ok");
+    } finally {
+      (http as { request: unknown }).request = origHttpRequest;
+      (https as { request: unknown }).request = origHttpsRequest;
+    }
+  });
+});

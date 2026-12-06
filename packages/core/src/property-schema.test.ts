@@ -338,4 +338,101 @@ limit: 12
     expect(parsedEmpty.hasFrontmatter).toBe(false);
     expect(parsedEmpty.bodyMarkdown).toBe(emptyRules);
   });
+
+  test("validatePropertiesAgainstSchema rejects overflow calendar dates while allowing leap day and ISO datetimes", () => {
+    const invalidDates = [
+      "2026-02-31",
+      "2026-02-29",
+      "2026-13-01",
+      "2026-04-31",
+      "2026-02-31T10:00:00Z",
+      "2026-11-25T25:00:00Z",
+    ];
+    for (const badDate of invalidDates) {
+      const res = validatePropertiesAgainstSchema(
+        { status: "done", finishedAt: badDate },
+        BOOK_FIELDS,
+      );
+      expect(res.valid).toBe(false);
+      expect(res.errors.some((e) => e.key === "finishedAt" && e.code === "invalid_date")).toBe(
+        true,
+      );
+    }
+
+    for (const validDate of ["2024-02-29", "2026-11-25", "2026-11-25T14:30:00Z"]) {
+      const res = validatePropertiesAgainstSchema(
+        { status: "done", finishedAt: validDate },
+        BOOK_FIELDS,
+      );
+      expect(res.valid).toBe(true);
+      expect(res.normalizedProperties.finishedAt).toBe(validDate);
+    }
+  });
+
+  test("evaluateViewQueryOnDocuments applies relatedDocIdFilter strictly against relation_doc fields", () => {
+    const targetDocId = asDocumentId("doc_project_alpha");
+    const otherDocId = asDocumentId("doc_project_beta");
+    const baseDoc = {
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: asSpaceId("spc_reading"),
+      kind: "article" as const,
+      dailyDate: null,
+      excerpt: "Note",
+      tags: [],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human" as const,
+      trashedAt: null,
+      createdAt: "2026-11-20T00:00:00.000Z",
+      updatedAt: "2026-11-22T00:00:00.000Z",
+    };
+
+    const docs: DocumentSummary[] = [
+      {
+        ...baseDoc,
+        id: asDocumentId("doc_rel_single"),
+        title: "Single Relation Hit",
+        slug: "single-rel",
+        properties: { status: "reading", relatedDoc: targetDocId },
+      },
+      {
+        ...baseDoc,
+        id: asDocumentId("doc_rel_array"),
+        title: "Array Relation Hit",
+        slug: "array-rel",
+        properties: { status: "reading", relatedDoc: [otherDocId, targetDocId] },
+      },
+      {
+        ...baseDoc,
+        id: asDocumentId("doc_rel_text_decoy"),
+        title: "Text Decoy Only",
+        slug: "text-decoy",
+        properties: { status: "reading", notes: targetDocId, relatedDoc: otherDocId },
+      },
+    ];
+
+    const matched = evaluateViewQueryOnDocuments(
+      docs,
+      BOOK_FIELDS,
+      viewQueryRequestSchema.parse({}),
+      { relatedDocIdFilter: targetDocId },
+    );
+    expect(matched.totalCount).toBe(2);
+    expect(matched.documents.map((d) => d.id).sort()).toEqual([
+      asDocumentId("doc_rel_array"),
+      asDocumentId("doc_rel_single"),
+    ]);
+
+    // When schema declares no relation_doc fields, relatedDocIdFilter must not leak text decoys
+    const noRelationSchema = BOOK_FIELDS.filter((f) => f.type !== "relation_doc");
+    const emptyRes = evaluateViewQueryOnDocuments(
+      docs,
+      noRelationSchema,
+      viewQueryRequestSchema.parse({}),
+      { relatedDocIdFilter: targetDocId },
+    );
+    expect(emptyRes.totalCount).toBe(0);
+    expect(emptyRes.documents).toEqual([]);
+  });
 });

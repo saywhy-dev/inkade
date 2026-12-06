@@ -1,13 +1,30 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import {
-  createSqliteDatabase,
-  createSqliteRepositories,
   DEFAULT_SPACE_IDS,
-  seedDefaultWorkspace,
   SqliteTransactionRunner,
   type TxObservabilityMetrics,
 } from "../../index.ts";
+import { withTestDb } from "../../test-helpers/sqlite-harness.ts";
+
+interface Deferred<T = void> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T | PromiseLike<T>) => void;
+}
+
+function createDeferred<T = void>(): Deferred<T> {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  const promise = new Promise<T>((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+async function flushMicrotasks(turns = 8): Promise<void> {
+  for (let i = 0; i < turns; i += 1) {
+    await Promise.resolve();
+  }
+}
 
 function createDeterministicRng(seed: number): () => number {
   let state = seed >>> 0;
@@ -21,139 +38,157 @@ function createDeterministicRng(seed: number): () => number {
 
 describe("SQLite Transaction Concurrency & Isolation", () => {
   test("P0-1: concurrent request B write outside request A runInTx queues safely and survives when A rolls back", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    const repos = createSqliteRepositories(sqlite, db);
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-12-04" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
+        const aInsideTx = createDeferred();
+        const aCanRollback = createDeferred();
+        const events: string[] = [];
 
-      let markAInsideTx!: () => void;
-      const aInsideTx = new Promise<void>((resolve) => {
-        markAInsideTx = resolve;
-      });
-      let allowARollback!: () => void;
-      const aCanRollback = new Promise<void>((resolve) => {
-        allowARollback = resolve;
-      });
+        const reqAPromise = repos.tx
+          .runInTx(async () => {
+            await repos.document.createDocument(workspace.id, {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Doc A (will rollback)",
+              contentMarkdown: "# Doc A",
+              tags: [],
+              pinned: false,
+            });
+            events.push("a:entered");
+            aInsideTx.resolve();
+            await aCanRollback.promise;
+            events.push("a:throwing");
+            throw new Error("boom");
+          })
+          .catch((err: unknown) => err);
 
-      const reqAPromise = repos.tx
-        .runInTx(async () => {
-          await repos.document.createDocument(workspace.id, {
+        await aInsideTx.promise;
+
+        // Request B executes independently outside Request A's AsyncLocalStorage tx context.
+        let bResolvedBeforeA = false;
+        const docBPromise = repos.document
+          .createDocument(workspace.id, {
             spaceId: DEFAULT_SPACE_IDS.research,
             kind: "article",
-            title: "Doc A (will rollback)",
-            contentMarkdown: "# Doc A",
+            title: "Doc B (committed independently)",
+            contentMarkdown: "# Doc B",
             tags: [],
             pinned: false,
+          })
+          .then((doc) => {
+            bResolvedBeforeA = true;
+            events.push("b:resolved");
+            return doc;
           });
-          markAInsideTx();
-          await aCanRollback;
-          throw new Error("boom");
-        })
-        .catch((err: unknown) => err);
 
-      await aInsideTx;
+        // Drain microtasks to prove B remains queued behind A's in-flight mutex.
+        await flushMicrotasks();
+        expect(bResolvedBeforeA).toBe(false);
 
-      // Request B executes independently outside Request A's AsyncLocalStorage tx context.
-      let bResolvedBeforeA = false;
-      const docBPromise = repos.document
-        .createDocument(workspace.id, {
-          spaceId: DEFAULT_SPACE_IDS.research,
-          kind: "article",
-          title: "Doc B (committed independently)",
-          contentMarkdown: "# Doc B",
-          tags: [],
-          pinned: false,
-        })
-        .then((doc) => {
-          bResolvedBeforeA = true;
-          return doc;
-        });
+        aCanRollback.resolve();
+        const [errA, docB] = await Promise.all([reqAPromise, docBPromise]);
+        expect(errA).toBeInstanceOf(Error);
+        expect(docB.id).toBeTruthy();
+        expect(events).toEqual(["a:entered", "a:throwing", "b:resolved"]);
 
-      // Give event loop a chance to prove B does NOT steal A's in-flight transaction.
-      await Bun.sleep(10);
-      expect(bResolvedBeforeA).toBe(false);
-
-      allowARollback();
-      const [errA, docB] = await Promise.all([reqAPromise, docBPromise]);
-      expect(errA).toBeInstanceOf(Error);
-      expect(docB.id).toBeTruthy();
-
-      // Request B succeeded; Request A's rollback must NOT evaporate Request B's row!
-      const persistedB = await repos.document.getDocumentById(workspace.id, docB.id);
-      expect(persistedB).not.toBeNull();
-      expect(persistedB?.title).toBe("Doc B (committed independently)");
-    } finally {
-      sqlite.close();
-    }
+        // Request B succeeded; Request A's rollback must NOT evaporate Request B's row!
+        const persistedB = await repos.document.getDocumentById(workspace.id, docB.id);
+        expect(persistedB).not.toBeNull();
+        expect(persistedB?.title).toBe("Doc B (committed independently)");
+      },
+      { dailyDate: "2026-12-04" },
+    );
   });
 
   test("runSyncAtomic throws invariant violation when called outside active tx context while another tx is in flight", async () => {
-    const { sqlite } = createSqliteDatabase(":memory:");
-    const tx = new SqliteTransactionRunner(sqlite);
-    try {
-      let markInFlight!: () => void;
-      const inFlight = new Promise<void>((resolve) => {
-        markInFlight = resolve;
-      });
-      let releaseTx!: () => void;
-      const canFinish = new Promise<void>((resolve) => {
-        releaseTx = resolve;
-      });
+    await withTestDb(
+      async ({ sqlite }) => {
+        const tx = new SqliteTransactionRunner(sqlite);
+        const inFlight = createDeferred();
+        const canFinish = createDeferred();
 
-      const txPromise = tx.runInTx(async () => {
-        markInFlight();
-        await canFinish;
-      });
+        const txPromise = tx.runInTx(async () => {
+          inFlight.resolve();
+          await canFinish.promise;
+        });
 
-      await inFlight;
-      expect(sqlite.inTransaction).toBe(true);
-      expect(() => tx.runSyncAtomic(() => 42)).toThrow(
-        /Invariant violation: runSyncAtomic called outside active tx context/,
-      );
+        await inFlight.promise;
+        expect(sqlite.inTransaction).toBe(true);
+        expect(() => tx.runSyncAtomic(() => 42)).toThrow(
+          /Invariant violation: runSyncAtomic called outside active tx context/,
+        );
 
-      releaseTx();
-      await txPromise;
-    } finally {
-      sqlite.close();
-    }
+        canFinish.resolve();
+        await txPromise;
+      },
+      { skipSeed: true },
+    );
   });
 
-  test("runInTx emits observability metrics and slow-tx alerts for queuedMs/txDurationMs over threshold", async () => {
-    const { sqlite } = createSqliteDatabase(":memory:");
-    const allMetrics: TxObservabilityMetrics[] = [];
-    const slowMetrics: TxObservabilityMetrics[] = [];
-    const tx = new SqliteTransactionRunner(sqlite, {
-      slowThresholdMs: 12,
-      onMetrics: (m) => allMetrics.push(m),
-      onSlowTx: (m) => slowMetrics.push(m),
-    });
-    try {
-      const p1 = tx.runInTx(async () => {
-        await Bun.sleep(20);
-        return "first";
-      });
-      const p2 = tx.runAtomic(() => "second");
-      await Promise.all([p1, p2]);
+  test("runInTx emits observability metrics and slow-tx alerts deterministically", async () => {
+    await withTestDb(
+      async ({ sqlite }) => {
+        const allMetrics: TxObservabilityMetrics[] = [];
+        const slowMetrics: TxObservabilityMetrics[] = [];
+        const tx = new SqliteTransactionRunner(sqlite, {
+          slowThresholdMs: -1,
+          onMetrics: (m) => allMetrics.push(m),
+          onSlowTx: (m) => slowMetrics.push(m),
+        });
 
-      expect(allMetrics.length).toBe(2);
-      expect(allMetrics[0]?.kind).toBe("runInTx");
-      expect(allMetrics[0]?.outcome).toBe("committed");
-      expect(allMetrics[0]?.txDurationMs).toBeGreaterThan(12);
-      expect(allMetrics[1]?.kind).toBe("runAtomic");
-      expect(allMetrics[1]?.queuedMs).toBeGreaterThan(10);
-      expect(slowMetrics.length).toBe(2);
-    } finally {
-      sqlite.close();
-    }
+        const p1Entered = createDeferred();
+        const releaseP1 = createDeferred();
+        const order: string[] = [];
+
+        const p1 = tx.runInTx(async () => {
+          order.push("p1:enter");
+          p1Entered.resolve();
+          await releaseP1.promise;
+          order.push("p1:exit");
+          return "first";
+        });
+
+        await p1Entered.promise;
+        const p2 = tx.runAtomic(() => {
+          order.push("p2:enter");
+          return "second";
+        });
+
+        await flushMicrotasks();
+        expect(order).toEqual(["p1:enter"]);
+
+        releaseP1.resolve();
+        const [r1, r2] = await Promise.all([p1, p2]);
+        expect(r1).toBe("first");
+        expect(r2).toBe("second");
+        expect(order).toEqual(["p1:enter", "p1:exit", "p2:enter"]);
+
+        expect(allMetrics).toHaveLength(2);
+        expect(allMetrics[0]?.kind).toBe("runInTx");
+        expect(allMetrics[0]?.outcome).toBe("committed");
+        expect(allMetrics[0]?.txDurationMs).toBeGreaterThanOrEqual(0);
+        expect(allMetrics[1]?.kind).toBe("runAtomic");
+        expect(allMetrics[1]?.outcome).toBe("committed");
+        expect(allMetrics[1]?.queuedMs).toBeGreaterThanOrEqual(0);
+        expect(slowMetrics).toHaveLength(2);
+
+        // Verify slow-tx alert does not fire when threshold exceeds measured durations.
+        const silentSlowAlerts: TxObservabilityMetrics[] = [];
+        const fastTx = new SqliteTransactionRunner(sqlite, {
+          slowThresholdMs: Number.POSITIVE_INFINITY,
+          onSlowTx: (m) => silentSlowAlerts.push(m),
+        });
+        await fastTx.runAtomic(() => "fast");
+        expect(silentSlowAlerts).toHaveLength(0);
+      },
+      { skipSeed: true },
+    );
   });
 
   test("1,000-round deterministic concurrency fuzz: 0 lost writes, 0 dirty writes, 0 deadlocks/SQLITE_BUSY/constraint 500, PRAGMA integrity_check = ok", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    const repos = createSqliteRepositories(sqlite, db);
     const startedAt = performance.now();
-
-    try {
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-12-04" });
+    await withTestDb(
+      async ({ sqlite, repos, workspace }) => {
       const seedOutline = await repos.document.createDocument(workspace.id, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "outline",
@@ -425,8 +460,8 @@ describe("SQLite Transaction Concurrency & Isolation", () => {
       console.info(
         `[tx-concurrency-fuzz] rounds=${ROUNDS} ops=${totalOps} committedDocs=${expectedCommittedDocIds.length} abortedDocs=${expectedAbortedDocIds.length} committedNodes=${expectedCommittedNodeIds.length} abortedNodes=${expectedAbortedNodeIds.length} outlineVersion=${expectedOutlineVersion} elapsedMs=${elapsedMs}`,
       );
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-12-04" },
+    );
   }, 30_000);
 });

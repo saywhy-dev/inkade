@@ -1,12 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { createSqliteDatabase, createSqliteRepositories, DEFAULT_SPACE_IDS, seedDefaultWorkspace } from "./index.ts";
+import { DEFAULT_SPACE_IDS } from "./index.ts";
+import { withTestDb } from "./test-helpers/sqlite-harness.ts";
 
-describe("Phase 41 SQLite document_tasks sync and ICS calendar repositories", () => {
+describe("SQLite document_tasks sync and ICS calendar repositories", () => {
   test("indexes outline nodes and Markdown article/clip tasks atomically and respects scope pushdown", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-25" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
       const { document: dailyDoc } = await repos.document.getOrCreateDailyOutline(
         workspace.id,
         DEFAULT_SPACE_IDS.daily,
@@ -73,16 +72,14 @@ describe("Phase 41 SQLite document_tasks sync and ICS calendar repositories", ()
       expect(await repos.outline.listDocumentTasks(workspace.id, { sourceEngine: "markdown" })).toHaveLength(0);
       await repos.document.restoreDocument(workspace.id, articleDoc.id);
       expect(await repos.outline.listDocumentTasks(workspace.id, { sourceEngine: "markdown" })).toHaveLength(2);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-25" },
+    );
   });
 
   test("manages calendar subscriptions and read-only events cache", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-11-25" });
+    await withTestDb(
+      async ({ repos, workspace }) => {
 
       const sub = await repos.calendar.createCalendarSubscription(workspace.id, {
         name: "Team Calendar",
@@ -113,8 +110,8 @@ describe("Phase 41 SQLite document_tasks sync and ICS calendar repositories", ()
 
       await repos.calendar.updateCalendarSubscription(workspace.id, sub.id, { enabled: false });
       expect(await repos.calendar.listCalendarEventsCache(workspace.id)).toHaveLength(0);
-    } finally {
-      sqlite.close();
-    }
+      },
+      { dailyDate: "2026-11-25" },
+    );
   });
 });

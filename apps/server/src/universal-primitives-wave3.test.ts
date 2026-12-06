@@ -1,10 +1,15 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
-import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import { createInkadeClient } from "@inkade/sdk";
+import {
+  cleanupAllTestServers,
+  expectInkadeError,
+  startTestServer,
+  TINY_PNG_BYTES,
+} from "./test/harness.ts";
 
-afterAll(cleanupAllTestServers);
+afterEach(cleanupAllTestServers);
 
 describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachment FTS)", () => {
   test("G3 merge_notes preserves user shorthand skeleton, folds raw transcript in <details>, extracts action items, and rolls back via batchId", async () => {
@@ -65,7 +70,14 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
 
     expect(res.mode).toBe("merge_notes");
     expect(res.document?.id).toBe(targetDoc.id);
-    expect(res.batchId).toBeDefined();
+    expect(res.batchId).toMatch(/^bat_/);
+    const mergeBatchLogs = await instance.repos.audit.listAuditLogsByBatch(
+      DEFAULT_WORKSPACE_ID,
+      res.batchId!,
+    );
+    expect(mergeBatchLogs.some((log) => log.documentId === targetDoc.id && log.reversible)).toBe(
+      true,
+    );
     expect(res.suggestedActionItems?.length).toBeGreaterThanOrEqual(2);
     expect(
       res.suggestedActionItems?.some((item) => item.includes("完成语音融合测试验证")),
@@ -97,12 +109,11 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
       contentMarkdown: "# 白板架构草图\n\n这里只有一句话说明。",
     });
 
-    const pngStub = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const uploaded = await sdk.attachments.upload({
       documentId: doc.id,
       filename: "whiteboard.png",
       mimeType: "image/png",
-      data: pngStub,
+      data: TINY_PNG_BYTES,
       extractedText: "QuantumCacheRouter sharding protocol v7",
     });
 
@@ -140,14 +151,9 @@ describe("Universal Primitives Wave 3 (G3 transparent voice merge & G6A attachme
       token: readTokenRes.rawToken,
     });
 
-    let deniedStatus = 0;
-    try {
-      await readSdk.attachments.setExtractedText(uploaded.attachment.id, "Unauthorized write");
-    } catch (err) {
-      if (err instanceof InkadeApiError) {
-        deniedStatus = err.status;
-      }
-    }
-    expect(deniedStatus).toBe(403);
+    await expectInkadeError(
+      readSdk.attachments.setExtractedText(uploaded.attachment.id, "Unauthorized write"),
+      { status: 403, code: "FORBIDDEN" },
+    );
   });
 });

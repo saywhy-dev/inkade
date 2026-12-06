@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 import {
-  asThreadBindingId,
   asWakeEventId,
   formatHookDialectResponse,
   HOOK_DIALECTS,
@@ -109,8 +108,5 @@ describe("Phase 48 — @inkade/core wake contracts, formatting, and hook dialect
       decision: "continue",
       reason: "From: Euan (owner)\nAdjust section 2",
     });
-
-    // Keep unused import check satisfied cleanly
-    expect(asThreadBindingId("bnd_1")).toBe(asThreadBindingId("bnd_1"));
   });
 });

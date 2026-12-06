@@ -1,14 +1,14 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { asSpaceId } from "@inkade/core";
-import { DEFAULT_SPACE_IDS } from "@inkade/db";
-import { createInkadeClient, InkadeApiError } from "@inkade/sdk";
-import { cleanupAllTestServers, startTestServer } from "./test/harness.ts";
+import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
+import { createInkadeClient } from "@inkade/sdk";
+import { cleanupAllTestServers, expectInkadeError, startTestServer } from "./test/harness.ts";
 
-afterAll(cleanupAllTestServers);
+afterEach(cleanupAllTestServers);
 
 describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health audit)", () => {
   test("scans duplicates, broken wikilinks, and >=5-doc topic clusters, applies fixes with unified batchId, and rolls back cleanly", async () => {
-    const { baseUrl } = await startTestServer({ prefix: "inkade-wave4-g5b-" });
+    const { baseUrl, instance } = await startTestServer({ prefix: "inkade-wave4-g5b-" });
     const sdk = createInkadeClient({ baseUrl });
     const spaceId = asSpaceId(DEFAULT_SPACE_IDS.research);
 
@@ -61,6 +61,9 @@ describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health
       (f) => f.kind === "duplicate_docs" && f.documents.some((d) => d.id === dupA.id),
     );
     expect(dupFinding).toBeDefined();
+    const dupDocIds = dupFinding!.documents.map((d) => d.id);
+    expect(dupDocIds).toContain(dupA.id);
+    expect(dupDocIds).toContain(dupB.id);
 
     // Apply merge_duplicates and verify atomic rollback restores both docs
     const mergeRes = await sdk.maintenance.applyHealthAction({
@@ -69,9 +72,14 @@ describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health
       documentIds: [dupA.id, dupB.id],
       primaryDocumentId: dupA.id,
     });
-    expect(mergeRes.batchId).toBeDefined();
+    expect(mergeRes.batchId).toMatch(/^bat_/);
     expect(mergeRes.affectedDocumentIds).toContain(dupA.id);
     expect(mergeRes.affectedDocumentIds).toContain(dupB.id);
+    const mergeAuditLogs = await instance.repos.audit.listAuditLogsByBatch(
+      DEFAULT_WORKSPACE_ID,
+      mergeRes.batchId,
+    );
+    expect(mergeAuditLogs.length).toBeGreaterThanOrEqual(2);
 
     const mergedPrimary = await sdk.documents.get(dupA.id);
     expect(mergedPrimary.contentMarkdown).toContain("CRDT convergence");
@@ -96,7 +104,8 @@ describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health
       tocTitle: "sqlite TOC",
       tag: "sqlite",
     });
-    expect(tocRes.createdDocumentId).toBeDefined();
+    expect(tocRes.batchId).toMatch(/^bat_/);
+    expect(tocRes.createdDocumentId).toMatch(/^doc_/);
     const tocDoc = await sdk.documents.get(tocRes.createdDocumentId!);
     expect(tocDoc.contentMarkdown).toContain("[[SQLite Deep Dive Part 1]]");
 
@@ -104,15 +113,10 @@ describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health
     expect(rollbackToc.rolledBackCount).toBe(1);
     expect(rollbackToc.deletedDocumentIds).toContain(tocRes.createdDocumentId);
 
-    let tocNotFound = 0;
-    try {
-      await sdk.documents.get(tocRes.createdDocumentId!);
-    } catch (err) {
-      if (err instanceof InkadeApiError) {
-        tocNotFound = err.status;
-      }
-    }
-    expect(tocNotFound).toBe(404);
+    await expectInkadeError(sdk.documents.get(tocRes.createdDocumentId!), {
+      status: 404,
+      code: "NOT_FOUND",
+    });
 
     // Apply archive_stale on broken-link doc and roll back
     const archiveRes = await sdk.maintenance.applyHealthAction({
@@ -142,18 +146,13 @@ describe("Universal Primitives Wave 4 (G5B on-demand rollbackable library health
     expect(readScan.scannedDocumentCount).toBeGreaterThan(0);
 
     // But cannot mutate via applyHealthAction
-    let deniedStatus = 0;
-    try {
-      await readSdk.maintenance.applyHealthAction({
+    await expectInkadeError(
+      readSdk.maintenance.applyHealthAction({
         action: "archive_stale",
         spaceId,
         documentIds: [brokenDoc.id],
-      });
-    } catch (err) {
-      if (err instanceof InkadeApiError) {
-        deniedStatus = err.status;
-      }
-    }
-    expect(deniedStatus).toBe(403);
+      }),
+      { status: 403, code: "FORBIDDEN" },
+    );
   });
 });

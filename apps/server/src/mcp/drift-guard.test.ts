@@ -18,6 +18,7 @@ import {
   type DocumentSummary,
   type OutlineNode,
   type Space,
+  type WorkspaceTaskItem,
 } from "@inkade/core";
 import { REST_OP_MCP_COVERAGE, type RestOpMcpCoverageEntry } from "./coverage.ts";
 import {
@@ -29,10 +30,12 @@ import {
   OUTLINE_NODE_MCP_FIELD_POLICY,
   projectArtifactForMcp,
   projectDocumentReadForMcp,
+  projectDocumentReceiptForMcp,
   projectDocumentSummaryForMcp,
   projectHighlightForMcp,
   projectOutlineNodeForMcp,
   projectSpaceForMcp,
+  projectTaskItemForMcp,
   projectThreadBindingForMcp,
   SPACE_MCP_FIELD_POLICY,
   THREAD_BINDING_MCP_FIELD_POLICY,
@@ -44,8 +47,11 @@ function assertProjectionMatchesPolicy(
   policy: Readonly<Record<string, McpFieldProjectionPolicy>>,
   conciseObj: Record<string, unknown>,
   detailedObj: Record<string, unknown>,
+  allowedExtraKeys: readonly string[] = [],
 ): void {
   const errors: string[] = [];
+  const extraSet = new Set(allowedExtraKeys);
+
   for (const [key, rule] of Object.entries(policy)) {
     const inConcise = Object.prototype.hasOwnProperty.call(conciseObj, key);
     const inDetailed = Object.prototype.hasOwnProperty.call(detailedObj, key);
@@ -61,6 +67,18 @@ function assertProjectionMatchesPolicy(
       if (inDetailed) errors.push(`${entityName}.${key} policy="${rule}" leaked into detailed projection`);
     }
   }
+
+  for (const key of Object.keys(conciseObj)) {
+    if (!Object.prototype.hasOwnProperty.call(policy, key) && !extraSet.has(key)) {
+      errors.push(`${entityName}.${key} undeclared extra key leaked into concise projection`);
+    }
+  }
+  for (const key of Object.keys(detailedObj)) {
+    if (!Object.prototype.hasOwnProperty.call(policy, key) && !extraSet.has(key)) {
+      errors.push(`${entityName}.${key} undeclared extra key leaked into detailed projection`);
+    }
+  }
+
   expect(errors).toEqual([]);
 }
 
@@ -107,6 +125,7 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       SPACE_MCP_FIELD_POLICY,
       projectSpaceForMcp(space, pathIndex, "concise"),
       projectSpaceForMcp(space, pathIndex, "detailed"),
+      ["path"],
     );
 
     const docSummary: DocumentSummary = {
@@ -138,6 +157,7 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       DOCUMENT_SUMMARY_MCP_FIELD_POLICY,
       projectDocumentSummaryForMcp(docSummary, "concise"),
       projectDocumentSummaryForMcp(docSummary, "detailed"),
+      ["uri"],
     );
 
     const docRecord: DocumentRecord = {
@@ -150,7 +170,19 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       DOCUMENT_READ_MCP_FIELD_POLICY,
       projectDocumentReadForMcp(docRecord, { format: "concise", maxChars: 20_000 }),
       projectDocumentReadForMcp(docRecord, { format: "detailed", maxChars: 20_000 }),
+      ["uri", "headings", "truncated", "totalChars", "returnedChars", "truncationHint"],
     );
+
+    // Receipt projection: strips workspaceId & contentText, omits contentMarkdown unless requested
+    const receiptCompact = projectDocumentReceiptForMcp(docRecord);
+    expect(receiptCompact.uri).toBe(`inkade://doc/${docId}`);
+    expect("workspaceId" in receiptCompact).toBe(false);
+    expect("contentText" in receiptCompact).toBe(false);
+    expect("contentMarkdown" in receiptCompact).toBe(false);
+    const receiptWithContent = projectDocumentReceiptForMcp(docRecord, { returnContent: true });
+    expect(receiptWithContent.contentMarkdown).toBe(docRecord.contentMarkdown);
+    expect("workspaceId" in receiptWithContent).toBe(false);
+    expect("contentText" in receiptWithContent).toBe(false);
 
     const outlineNode: OutlineNode = {
       id: nodeId,
@@ -274,6 +306,63 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       DOCUMENT_ARTIFACT_MCP_FIELD_POLICY,
       projectedArtifact,
       projectedArtifact,
+      ["sourcesCount"],
     );
+
+    // Task item projection: concise omits nested node/bindings/tags; detailed projects them via child policies
+    const taskItem: WorkspaceTaskItem = {
+      sourceEngine: "outline",
+      node: outlineNode,
+      document: {
+        id: docId,
+        spaceId,
+        kind: "outline",
+        title: "Fixture Doc",
+        dailyDate: "2026-12-06",
+        tags: ["research"],
+      },
+      bindings: [binding],
+      subtasks: [{ ...outlineNode, id: asOutlineNodeId("nod_sub_1"), checked: true }],
+    };
+    const conciseTask = projectTaskItemForMcp(taskItem, "concise");
+    const detailedTask = projectTaskItemForMcp(taskItem, "detailed");
+    const allowedTaskConciseKeys = new Set([
+      "id",
+      "sourceEngine",
+      "documentId",
+      "documentTitle",
+      "spaceId",
+      "title",
+      "checked",
+      "priority",
+      "scheduledDate",
+      "scheduledStartMin",
+      "dueDate",
+      "durationMin",
+      "recurrenceRule",
+      "noteMarkdown",
+      "bindingIds",
+    ]);
+    const allowedTaskDetailedOnlyKeys = new Set([
+      "documentKind",
+      "tags",
+      "subtaskTotal",
+      "subtaskCompleted",
+      "node",
+      "bindings",
+    ]);
+    for (const key of Object.keys(conciseTask)) {
+      expect(allowedTaskConciseKeys.has(key)).toBe(true);
+    }
+    for (const key of allowedTaskDetailedOnlyKeys) {
+      expect(key in conciseTask).toBe(false);
+      expect(key in detailedTask).toBe(true);
+    }
+    for (const key of Object.keys(detailedTask)) {
+      expect(allowedTaskConciseKeys.has(key) || allowedTaskDetailedOnlyKeys.has(key)).toBe(true);
+    }
+    expect(detailedTask.subtaskTotal).toBe(1);
+    expect(detailedTask.subtaskCompleted).toBe(1);
+    expect("workspaceId" in detailedTask).toBe(false);
   });
 });

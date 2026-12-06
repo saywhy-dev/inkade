@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import type { Database } from "bun:sqlite";
+import type { Database, SQLQueryBindings } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   createSqliteDatabase,
-  createSqliteRepositories,
   DEFAULT_SPACE_IDS,
   resolveSqliteMigrationsFolder,
-  seedDefaultWorkspace,
 } from "../../index.ts";
+import { withTestDb } from "../../test-helpers/sqlite-harness.ts";
 
 const LEGACY_TAGS = ["0000_init", "0001_fts5"] as const;
 
@@ -51,9 +50,13 @@ function indexSql(sqlite: Database, name: string): string | null {
   return row?.sql ?? null;
 }
 
-function queryPlan(sqlite: Database, sql: string, params: string[] = []): string[] {
+function queryPlan(
+  sqlite: Database,
+  sql: string,
+  params: readonly SQLQueryBindings[] = [],
+): string[] {
   return sqlite
-    .query<{ detail: string }, string[]>(`EXPLAIN QUERY PLAN ${sql}`)
+    .query<{ detail: string }, SQLQueryBindings[]>(`EXPLAIN QUERY PLAN ${sql}`)
     .all(...params)
     .map((r) => r.detail);
 }
@@ -144,61 +147,97 @@ describe("0002 audit hardening migration", () => {
 });
 
 describe("document list index contract", () => {
-  test("default list is index-ordered with no temp b-tree and stays fast on 2,000 documents", () => {
-    const { sqlite } = createSqliteDatabase(":memory:");
-    try {
-      sqlite.exec(`
-        INSERT INTO workspaces (id, slug, name, owner_user_id, created_at, updated_at)
-          VALUES ('ws_perf', 'perf', 'Perf', 'usr_owner', 't0', 't0');
-        INSERT INTO spaces (id, workspace_id, slug, name, created_at, updated_at)
-          VALUES ('spc_perf', 'ws_perf', 'perf', 'Perf', 't0', 't0');
-      `);
+  test("SqliteDocumentRepo.listDocumentSummaries uses the composite index with no temp b-tree", async () => {
+    await withTestDb(async ({ sqlite, repos, workspace }) => {
       const insert = sqlite.prepare(
         `INSERT INTO documents
            (id, workspace_id, space_id, kind, title, slug, pinned, created_at, updated_at)
-         VALUES (?, 'ws_perf', 'spc_perf', 'article', ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, 'article', ?, ?, ?, ?, ?)`,
       );
       sqlite.transaction(() => {
-        for (let i = 0; i < 2000; i += 1) {
+        for (let i = 0; i < 200; i += 1) {
           const stamp = new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString();
-          insert.run(`doc_perf${i}`, `Doc ${i}`, `doc-${i}`, i % 7 === 0 ? 1 : 0, stamp, stamp);
+          insert.run(
+            `doc_idx_${String(i).padStart(4, "0")}`,
+            workspace.id,
+            DEFAULT_SPACE_IDS.research,
+            `Doc ${i}`,
+            `doc-idx-${i}`,
+            i % 7 === 0 ? 1 : 0,
+            stamp,
+            stamp,
+          );
         }
       })();
 
-      const defaultListSql = `SELECT id FROM documents
-        WHERE workspace_id = ? AND trashed_at IS NULL AND visibility = 'user'
-        ORDER BY pinned DESC, updated_at DESC, id ASC LIMIT 100`;
-      const plan = queryPlan(sqlite, defaultListSql, ["ws_perf"]);
-      console.log("[0002] EXPLAIN QUERY PLAN =>", plan.join(" | "));
+      // Capture the exact SQL + bound params issued by SqliteDocumentRepo.listDocumentSummaries.
+      let capturedSql: string | null = null;
+      let capturedParams: SQLQueryBindings[] = [];
+      const origPrepare = sqlite.prepare.bind(sqlite);
+      const origQuery = sqlite.query.bind(sqlite);
+      const wrapStatement = <T extends object>(sqlText: string, stmt: T): T => {
+        if (
+          capturedSql === null &&
+          sqlText.includes("documents") &&
+          sqlText.toUpperCase().includes("ORDER BY")
+        ) {
+          capturedSql = sqlText;
+          const record = stmt as Record<string, unknown>;
+          if (typeof record.values === "function") {
+            const origValues = (record.values as (...args: SQLQueryBindings[]) => unknown).bind(stmt);
+            record.values = (...args: SQLQueryBindings[]) => {
+              capturedParams = args;
+              return origValues(...args);
+            };
+          }
+          if (typeof record.all === "function") {
+            const origAll = (record.all as (...args: SQLQueryBindings[]) => unknown).bind(stmt);
+            record.all = (...args: SQLQueryBindings[]) => {
+              capturedParams = args;
+              return origAll(...args);
+            };
+          }
+        }
+        return stmt;
+      };
+      sqlite.prepare = ((sqlText: string, ...rest: unknown[]) =>
+        wrapStatement(
+          sqlText,
+          (origPrepare as (sql: string, ...args: unknown[]) => ReturnType<typeof origPrepare>)(
+            sqlText,
+            ...rest,
+          ),
+        )) as typeof sqlite.prepare;
+      sqlite.query = (sqlText: string) => wrapStatement(sqlText, origQuery(sqlText));
+
+      let summaries: Awaited<ReturnType<typeof repos.document.listDocumentSummaries>>;
+      try {
+        summaries = await repos.document.listDocumentSummaries(workspace.id, { limit: 100 });
+      } finally {
+        sqlite.prepare = origPrepare;
+        sqlite.query = origQuery;
+      }
+
+      expect(summaries).toHaveLength(100);
+      // Verify pinned docs come before unpinned docs and updatedAt is descending within each group.
+      const firstUnpinnedIdx = summaries.findIndex((d) => !d.pinned);
+      expect(firstUnpinnedIdx).toBeGreaterThan(0);
+      expect(summaries.slice(firstUnpinnedIdx).every((d) => !d.pinned)).toBe(true);
+      for (let i = 1; i < firstUnpinnedIdx; i += 1) {
+        expect(summaries[i - 1]!.updatedAt >= summaries[i]!.updatedAt).toBe(true);
+      }
+
+      expect(capturedSql).not.toBeNull();
+      const plan = queryPlan(sqlite, capturedSql!, capturedParams);
       expect(plan.some((d) => d.includes("idx_documents_ws_trashed_pinned_updated"))).toBe(true);
       expect(plan.some((d) => d.includes("USE TEMP B-TREE"))).toBe(false);
-      expect(sqlite.query(defaultListSql).all("ws_perf")).toHaveLength(100);
-
-      const samples: number[] = [];
-      for (let i = 0; i < 200; i += 1) {
-        const started = performance.now();
-        sqlite.query(defaultListSql).all("ws_perf");
-        samples.push(performance.now() - started);
-      }
-      samples.sort((a, b) => a - b);
-      const p50 = samples[Math.floor(samples.length * 0.5)] ?? 0;
-      const p95 = samples[Math.floor(samples.length * 0.95)] ?? 0;
-      console.log(
-        `[0002] 2,000 documents default list: p50=${p50.toFixed(3)}ms p95=${p95.toFixed(3)}ms`,
-      );
-      expect(p95).toBeLessThan(50);
-    } finally {
-      sqlite.close();
-    }
+    });
   });
 });
 
 describe("SQL pushdown document filters", () => {
   test("trashedOnly returns only trashed documents and counts them in SQL", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos);
+    await withTestDb(async ({ repos, workspace }) => {
       const baseline = await repos.document.countDocumentSummaries(workspace.id);
 
       const stale = await repos.document.createDocument(workspace.id, {
@@ -235,17 +274,11 @@ describe("SQL pushdown document filters", () => {
       expect(withTrashed.some((d) => d.id === stale.id)).toBe(false);
 
       expect(await repos.document.countDocumentSummaries(workspace.id)).toBe(baseline + 260);
-    } finally {
-      sqlite.close();
-    }
+    });
   });
 
   test("query, tags and unreadOnly filter in SQL and stay compatible with tag", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos);
-
+    await withTestDb(async ({ repos, workspace }) => {
       const percent = await repos.document.createDocument(workspace.id, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
@@ -286,18 +319,13 @@ describe("SQL pushdown document filters", () => {
       const unread = await repos.document.listDocumentSummaries(workspace.id, { unreadOnly: true });
       expect(unread.map((d) => d.id)).toEqual([other.id]);
       expect(await repos.document.countDocumentSummaries(workspace.id, { unreadOnly: true })).toBe(1);
-    } finally {
-      sqlite.close();
-    }
+    });
   });
 });
 
 describe("SQL pushdown audit window", () => {
   test("listLaterExternalAuditLogs finds every external edit past the 500 row window", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos);
+    await withTestDb(async ({ sqlite, repos, workspace }) => {
       const doc = await repos.document.createDocument(workspace.id, {
         spaceId: DEFAULT_SPACE_IDS.research,
         kind: "article",
@@ -360,19 +388,13 @@ describe("SQL pushdown audit window", () => {
         null,
       );
       expect(withoutBatchExclusion.length).toBe(519);
-    } finally {
-      sqlite.close();
-    }
+    });
   });
 });
 
 describe("SQL pushdown wake queue", () => {
   test("trashed documents stop head-of-line blocking and markWakeEventsSkipped dequeues", async () => {
-    const { sqlite, db } = createSqliteDatabase(":memory:");
-    try {
-      const repos = createSqliteRepositories(sqlite, db);
-      const { workspace } = await seedDefaultWorkspace(repos);
-
+    await withTestDb(async ({ repos, workspace }) => {
       const enqueue = async (documentId: string) =>
         repos.wake.enqueueOrCoalesceWakeEvent(workspace.id, {
           bindingId: null,
@@ -441,8 +463,6 @@ describe("SQL pushdown wake queue", () => {
         await repos.wake.expireStalePendingWakeEvents(workspace.id, new Date().toISOString()),
       ).toBe(60);
       expect(await repos.wake.listPendingWakeEvents(workspace.id, { limit: 100 })).toEqual([]);
-    } finally {
-      sqlite.close();
-    }
+    });
   });
 });

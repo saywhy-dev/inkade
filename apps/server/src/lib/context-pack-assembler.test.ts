@@ -4,6 +4,7 @@ import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  countBpeTokens,
   truncateToTokenBudget,
   type ContextPack,
   type DocumentRecord,
@@ -93,7 +94,47 @@ describe("apps/server context-pack-assembler", () => {
     expect(rendered.items[0]?.pinned).toBe(true);
     expect(rendered.truncated).toBe(true);
     expect(rendered.renderedMarkdown).toContain("Pinned Constitution");
-    expect(truncateToTokenBudget("one two three four five six seven eight", 4).length).toBeGreaterThan(0);
+
+    const sampleText = "one two three four five six seven eight";
+    const truncated = truncateToTokenBudget(sampleText, 4);
+    expect(truncated.length).toBeGreaterThan(0);
+    expect(truncated.length).toBeLessThan(sampleText.length);
+    expect(countBpeTokens(truncated)).toBeLessThanOrEqual(4);
+    expect(truncated.startsWith("one two")).toBe(true);
+    expect(truncateToTokenBudget(sampleText, 0)).toBe("");
+  });
+
+  test("assembleContextPack enforces budget when a single candidate exceeds maxTokens", () => {
+    const hugeDoc = makeDoc({
+      id: asDocumentId("doc_huge"),
+      title: "Oversized Spec",
+      updatedAt: "2026-11-26T00:00:00.000Z",
+    });
+    const pack: ContextPack = {
+      id: asContextPackId("pack_tight"),
+      workspaceId: asWorkspaceId("ws_default"),
+      slug: "tight-budget",
+      name: "Tight Budget",
+      description: "",
+      rules: { excludeSystem: true },
+      maxTokens: 120,
+      createdAt: "2026-11-26T00:00:00.000Z",
+      updatedAt: "2026-11-26T00:00:00.000Z",
+    };
+    const hugeBody = Array.from(
+      { length: 80 },
+      (_, idx) => `Paragraph ${idx}: Detailed architectural specification for deterministic packing.`,
+    ).join("\n");
+
+    const rendered = assembleContextPack({
+      pack,
+      candidates: [{ doc: hugeDoc, bodyText: hugeBody }],
+    });
+
+    expect(rendered.budgetTokens).toBe(120);
+    expect(rendered.totalTokens).toBeLessThanOrEqual(120);
+    expect(rendered.truncated).toBe(true);
+    expect(rendered.items.length).toBeLessThanOrEqual(1);
   });
 
   test("assembleContextPack injects Trust tier & isolation header for non-owner docs without altering body", () => {

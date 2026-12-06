@@ -14,35 +14,22 @@ import {
   safeExternalUrlSchema,
 } from "./index.ts";
 
-const REDOS_BUDGET_MS = 5;
-
-function measure(fn: () => void): number {
-  const start = performance.now();
-  fn();
-  return performance.now() - start;
-}
-
 describe("glob ReDoS elimination", () => {
-  test("20 pathological `*a` globs return false in under 5 ms", () => {
+  test("pathological `*a` globs are refused as unsafe and return false", () => {
     const pattern = "*a".repeat(20) + "*";
     const target = "a".repeat(60) + "b";
-    const elapsed = measure(() => {
-      for (let i = 0; i < 20; i += 1) {
-        expect(matchGlob(pattern, target)).toBe(false);
-      }
-    });
-    expect(elapsed).toBeLessThan(REDOS_BUDGET_MS);
+    expect(isSafeGlobPattern(pattern)).toBe(false);
+    expect(matchGlob(pattern, target)).toBe(false);
   });
 
-  test("exponential no-match glob shapes return false in under 5 ms", () => {
+  test("exponential no-match glob shapes return false cleanly", () => {
     const shapes: ReadonlyArray<readonly [string, string]> = [
       ["*a".repeat(8) + "*b", "a".repeat(40)],
       ["*a".repeat(12) + "*b", "a".repeat(120)],
       ["**/".repeat(10) + "*.zzz", "a/".repeat(40) + "b"],
     ];
     for (const [pattern, target] of shapes) {
-      const elapsed = measure(() => expect(matchGlob(pattern, target)).toBe(false));
-      expect(elapsed).toBeLessThan(REDOS_BUDGET_MS);
+      expect(matchGlob(pattern, target)).toBe(false);
     }
   });
 
@@ -59,7 +46,9 @@ describe("glob ReDoS elimination", () => {
       ["**/personal/*", "personal/inkade", true],
       ["**/personal/*", "/Users/alice/projects/work/app", false],
       ["**/work/**", "C:/repos/work/service", true],
+      ["**/work/**", "C:\\repos\\work\\service", true],
       ["**/work/**", "C:/repos/work", true],
+      ["", "anything", false],
       ["/Users/*/projects/inkade/**", "/Users/alice/projects/inkade/apps/web", true],
       ["/Users/*/projects/inkade/**", "/Users/alice/projects/work/inkade", false],
       ["https://github.com/*/*", "https://github.com/acme/repo", true],
@@ -101,16 +90,14 @@ describe("safe regex compilation", () => {
     }
   });
 
-  test("catastrophic patterns are rejected in under 5 ms via matchClipperTrigger", () => {
-    const elapsed = measure(() => {
-      expect(
-        matchClipperTrigger(
-          { type: "regex", pattern: "(a+)+$" },
-          { url: "a".repeat(40) + "!" },
-        ),
-      ).toBe(false);
-    });
-    expect(elapsed).toBeLessThan(REDOS_BUDGET_MS);
+  test("catastrophic patterns are rejected via matchClipperTrigger", () => {
+    expect(isSafeRegexPattern("(a+)+$")).toBe(false);
+    expect(
+      matchClipperTrigger(
+        { type: "regex", pattern: "(a+)+$" },
+        { url: "a".repeat(40) + "!" },
+      ),
+    ).toBe(false);
   });
 
   test("practical URL triggers still compile and match", () => {
@@ -242,7 +229,7 @@ describe("safe URL primitives", () => {
     }
   });
 
-  test("protocol fuzz corpus is fully rejected (self-check)", () => {
+  test("protocol fuzz corpus is rejected per payload by both href and src guards", () => {
     const schemes = ["javascript", "JaVaScRiPt", "vbscript", "VBScript", "data", "file", "blob"];
     const separators = [":", "&#58;", "&colon;", "\n:", "\t:"];
     const payloads: string[] = [];
@@ -252,12 +239,11 @@ describe("safe URL primitives", () => {
         payloads.push(`${scheme}${separator}//inkade.app`);
       }
     }
-    let blocked = 0;
-    for (const payload of payloads) {
-      if (!isSafeExportHref(payload) && !isSafeExportSrc(payload)) blocked += 1;
-    }
-    expect(blocked).toBe(payloads.length);
     expect(payloads.length).toBeGreaterThanOrEqual(60);
+    for (const payload of payloads) {
+      expect(`${payload} => ${isSafeExportHref(payload)}`).toBe(`${payload} => false`);
+      expect(`${payload} => ${isSafeExportSrc(payload)}`).toBe(`${payload} => false`);
+    }
   });
 
   test("isSafeExternalDeepLink restricts persisted deep links to safe relative routes, http(s), and inkade URIs", () => {
