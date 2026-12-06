@@ -348,6 +348,11 @@ describe("apps/mobile thin-shell core logic", () => {
       ...retried!,
       id: "m_sql_discard",
       status: "dead_letter",
+      nextRetryAt: null,
+      lastError: {
+        message: "Simulated discard dead-letter",
+        at: new Date().toISOString(),
+      },
     });
     expect(await discardDeadLetterMutation(backend, "m_sql_discard")).toBe(true);
     expect(await listDeadLetterMutations(backend)).toHaveLength(0);

@@ -132,29 +132,50 @@ function buildDailyAppendMarkdown(payload: AppendDailyOfflinePayload): string {
 function toSdkDailyAppendMutation(
   item: Extract<ClipperOfflineQueueItem, { readonly kind: "append-daily" }>,
 ): OfflineQueuedMutation {
-  return {
+  const base = {
     id: item.id,
-    kind: "daily_append",
+    kind: "daily_append" as const,
     workspaceId: CLIPPER_OFFLINE_WORKSPACE_ID,
     date: item.payload.date ?? todayLocalDateString(),
     input: {
       contentMarkdown: buildDailyAppendMarkdown(item.payload),
-      authorType: "human",
+      authorType: "human" as const,
     },
     queuedAt: item.createdAt,
     attempts: item.attempts,
-    ...(item.status !== undefined ? { status: item.status } : {}),
-    ...(item.nextRetryAt !== undefined ? { nextRetryAt: item.nextRetryAt } : {}),
-    ...(item.lastErrorDetail !== undefined
-      ? { lastError: item.lastErrorDetail }
-      : item.lastError
-        ? {
-            lastError: {
-              message: item.lastError,
-              at: item.createdAt,
-            },
-          }
-        : {}),
+  };
+  const resolvedError =
+    item.lastErrorDetail ??
+    (item.lastError ? { message: item.lastError, at: item.createdAt } : undefined);
+
+  if (item.status === "retry_wait" && item.nextRetryAt) {
+    return {
+      ...base,
+      status: "retry_wait",
+      nextRetryAt: item.nextRetryAt,
+      lastError: resolvedError ?? { message: "Retry scheduled", at: item.createdAt },
+    };
+  }
+  if (item.status === "dead_letter") {
+    return {
+      ...base,
+      status: "dead_letter",
+      nextRetryAt: null,
+      lastError: resolvedError ?? { message: "Dead letter", at: item.createdAt },
+    };
+  }
+  if (item.status === "evicted") {
+    return {
+      ...base,
+      status: "evicted",
+      nextRetryAt: null,
+      ...(resolvedError ? { lastError: resolvedError } : {}),
+    };
+  }
+  return {
+    ...base,
+    status: "pending",
+    nextRetryAt: null,
   };
 }
 
