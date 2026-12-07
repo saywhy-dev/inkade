@@ -276,6 +276,10 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
 /**
  * Resolves a safe same-origin workspace URL for the embedded WebView, defaulting to `/daily`.
  */
+export function buildMobileDocumentWebPath(documentId: string): string {
+  return `/docs/${encodeURIComponent(documentId)}`;
+}
+
 export function resolveShellRouteUrl(baseUrl: string, path?: string | null): string {
   const normalizedBase = normalizeBaseUrl(baseUrl);
   const safePath = sanitizeRelativeWebPath(path, "/daily");

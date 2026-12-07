@@ -41,6 +41,7 @@ import {
 } from "../src/lib/view-models.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
+import { buildMobileDocumentWebPath } from "../src/shell/web-shell-bridge.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
@@ -350,7 +351,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
                   onPress={() => {
                     useAppStore
                       .getState()
-                      .requestWebNavigation(`/docs/${encodeURIComponent(hit.id)}`);
+                      .requestWebNavigation(buildMobileDocumentWebPath(hit.id));
                     dismissToWeb();
                   }}
                   style={[

@@ -2,7 +2,7 @@ import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { InkadeApiError } from "@inkade/sdk";
 import { InkadeSdkProvider, useInkadeWhoami } from "@inkade/sdk/react";
-import { act, useSyncExternalStore } from "react";
+import { act, useEffect, useState, useSyncExternalStore } from "react";
 import {
   EMBED_SESSION_ID_KEY,
   EMBED_SESSION_TOKEN_KEY,
@@ -832,6 +832,123 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
           harness!.container.querySelector('[data-testid="desktop-mode-onboarding"]') !== null &&
           (harness!.container.textContent?.includes("Unable to connect") ?? false),
         { label: "remote unreachable shows onboarding recovery alongside error" },
+      );
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("never unmounts child providers or active editor state across online -> offline -> online round-trip", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/docs/doc_1", locale: "en-US" });
+    let phase: "online" | "offline" = "online";
+    let mountCount = 0;
+    let unmountCount = 0;
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+    };
+    client.auth.whoami = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      return Promise.resolve({
+        workspaceId: "ws_default",
+        principalKind: "user",
+        tokenId: null,
+        tokenName: "Alice",
+        userId: "usr_alice",
+        scope: {} as never,
+        visibleSpaces: [],
+        effectiveSummary: {} as never,
+      } as never);
+    };
+
+    function StatefulWorkspaceChild() {
+      const [draftToken, setDraftToken] = useState("initial");
+      useEffect(() => {
+        mountCount += 1;
+        return () => {
+          unmountCount += 1;
+        };
+      }, []);
+      return (
+        <div data-testid="stateful-child">
+          <span data-testid="draft-token">{draftToken}</span>
+          <button
+            data-testid="mutate-draft-token"
+            onClick={() => setDraftToken("edited-in-memory")}
+            type="button"
+          >
+            Mutate
+          </button>
+        </div>
+      );
+    }
+
+    const queryClient = createTestQueryClient();
+    const handle = await renderWithApp(
+      <AuthGate>
+        <StatefulWorkspaceChild />
+      </AuthGate>,
+      { container: harness.container, client, queryClient },
+    );
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="stateful-child"]') !== null,
+        { label: "initial online mount renders child" },
+      );
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+
+      // Mutate in-memory child state (simulating active WebSyncProvider / editor state)
+      await act(async () => {
+        (
+          harness!.container.querySelector('[data-testid="mutate-draft-token"]') as HTMLButtonElement
+        ).click();
+        await Promise.resolve();
+      });
+      expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
+        "edited-in-memory",
+      );
+
+      // Transition online -> offline -> trigger re-query failure
+      phase = "offline";
+      await act(async () => {
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="auth-offline-banner"]') !== null,
+        { label: "entered offline fallback banner" },
+      );
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+      expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
+        "edited-in-memory",
+      );
+
+      // Transition offline -> online recovery
+      phase = "online";
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("online"));
+        await queryClient.invalidateQueries();
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="auth-offline-banner"]') === null,
+        { label: "recovered back online and dismissed offline banner" },
+      );
+
+      // Behavior lock: child must NEVER have unmounted or lost state across the entire round-trip
+      expect(mountCount).toBe(1);
+      expect(unmountCount).toBe(0);
+      expect(harness.container.querySelector('[data-testid="draft-token"]')?.textContent).toBe(
+        "edited-in-memory",
       );
     } finally {
       await handle.unmount();

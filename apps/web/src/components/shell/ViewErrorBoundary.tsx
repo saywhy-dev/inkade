@@ -12,7 +12,7 @@ interface ViewErrorFallbackProps {
   readonly onReloadApp?: (() => void | Promise<void>) | undefined;
 }
 
-function ViewErrorFallback({
+export function ViewErrorFallback({
   error,
   onReset,
   onGoToday,

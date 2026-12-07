@@ -20,7 +20,12 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
   }) => {
     const suffix = uniqueSuffix("boundary");
     const xssTitle = `Boundary-<img src=x onerror="window.__inkadeXssFired=1">-${suffix}`;
+    const tailSentinel = `LARGE_DOC_TAIL_SENTINEL_${suffix}`;
     const manyTags = Array.from({ length: 60 }, (_, idx) => `tag-${String(idx + 1).padStart(2, "0")}`);
+    const largeParagraphs = Array.from(
+      { length: 140 },
+      (_, idx) => `第 ${idx + 1} 段长文档前端渲染压力测试文本：验证大文档加载零冻结、滚动完整与零水平溢出。`,
+    );
     const doc = await seeder.createDocument({
       spaceId: "spc_research",
       kind: "article",
@@ -36,6 +41,10 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
         "  Client[Local Replica] --> Push[Outbox Push]",
         "  Push --> Server[SQLite WAL]",
         "```",
+        "",
+        ...largeParagraphs,
+        "",
+        tailSentinel,
       ].join("\n"),
     });
 
@@ -52,13 +61,45 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
     // Inline $$...$$ KaTeX renders cleanly
     await expect(page.locator(".katex").first()).toBeVisible({ timeout: 15_000 });
 
-    // Mermaid diagram SVG renders with non-collapsed readable dimensions
+    // Mermaid diagram SVG renders with zero <foreignObject> (prevents Android WebView dot-collapse)
+    // and every diagram node stays inside SVG bounds with readable dimensions
     const mermaidSvg = page.locator('[data-language="mermaid"] svg[id*="mermaid"]').first();
     await expect(mermaidSvg).toBeVisible({ timeout: 15_000 });
-    const svgBox = await mermaidSvg.boundingBox();
-    expect(svgBox).not.toBeNull();
-    expect(svgBox!.width).toBeGreaterThanOrEqual(100);
-    expect(svgBox!.height).toBeGreaterThanOrEqual(80);
+    await expect(mermaidSvg.locator("foreignObject")).toHaveCount(0);
+    const mermaidMetrics = await mermaidSvg.evaluate((svg) => {
+      const s = svg.getBoundingClientRect();
+      const nodes = [...svg.querySelectorAll(".node")].map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          width: r.width,
+          height: r.height,
+          clipped:
+            r.left < s.left - 4 ||
+            r.top < s.top - 4 ||
+            r.right > s.right + 4 ||
+            r.bottom > s.bottom + 4,
+        };
+      });
+      return { width: s.width, height: s.height, nodes };
+    });
+    expect(mermaidMetrics.width).toBeGreaterThanOrEqual(100);
+    expect(mermaidMetrics.height).toBeGreaterThanOrEqual(80);
+    expect(mermaidMetrics.nodes.length).toBeGreaterThanOrEqual(3);
+    for (const node of mermaidMetrics.nodes) {
+      expect(node.width).toBeGreaterThan(10);
+      expect(node.height).toBeGreaterThan(10);
+      expect(node.clipped).toBe(false);
+    }
+
+    // Large document tail renders cleanly without main-thread freeze or horizontal overflow
+    const tailEl = page.getByText(tailSentinel).first();
+    await tailEl.scrollIntoViewIfNeeded();
+    await expect(tailEl).toBeVisible({ timeout: 10_000 });
+    const overflowMetrics = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflowMetrics.scrollWidth).toBeLessThanOrEqual(overflowMetrics.innerWidth + 2);
 
     // Tag strip collapses 60 tags behind a +N overflow toggle so "+ 添加标签" stays cleanly inside viewport
     const addTagBtn = page.getByRole("button", { name: /添加标签|Add tag/i }).first();
@@ -106,6 +147,7 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
       viewport: { width: 1440, height: 900 },
       locale: "zh-CN",
       timezoneId: "Asia/Shanghai",
+      serviceWorkers: "block",
     });
 
     try {
@@ -243,6 +285,7 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
       viewport: { width: 1440, height: 900 },
       locale: "zh-CN",
       timezoneId: "Asia/Shanghai",
+      serviceWorkers: "block",
     });
 
     try {
@@ -348,10 +391,11 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
       await expect(page.locator('[role="dialog"]').last()).toBeVisible({ timeout: 8_000 });
       await page.keyboard.press("Escape");
 
-      // Document detail: crisp Mermaid SVG + KaTeX + zero horizontal overflow
+      // Document detail: crisp Mermaid SVG (0 <foreignObject>, non-clipped nodes) + KaTeX + zero horizontal overflow
       await page.goto(`/docs/${doc.id}`, { waitUntil: "domcontentloaded" });
       const mermaidSvg = page.locator('[data-language="mermaid"] svg[id*="mermaid"]').first();
       await expect(mermaidSvg).toBeVisible({ timeout: 15_000 });
+      await expect(mermaidSvg.locator("foreignObject")).toHaveCount(0);
       const svgBox = await mermaidSvg.boundingBox();
       expect(svgBox).not.toBeNull();
       expect(svgBox!.width).toBeGreaterThanOrEqual(100);
@@ -390,6 +434,94 @@ test.describe("Pre-Release Boundary, Fault Injection, Scope Lockdown & Mobile Cr
       await page.goto("/library", { waitUntil: "domcontentloaded" });
       await expect(page.getByText(docTitle).first()).toBeVisible({ timeout: 15_000 });
       await assertNoHorizontalOverflow();
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("5. Real wiring locks: AttachmentResolver renders uploaded PNG in /docs/:id, /settings?section=sync mounts M6 controls, and stale lazy chunk 404 shows recovery without hiding global sync overlays", async ({
+    browser,
+    request,
+    seeder,
+    baseURL,
+  }) => {
+    const appOrigin = baseURL ?? "http://127.0.0.1:3457";
+    const suffix = uniqueSuffix("wiring-chunk");
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    const uploadRes = await apiJson<{ attachment?: { id: string }; downloadUrl?: string }>(
+      request,
+      "POST",
+      "/api/v1/attachments",
+      {
+        data: {
+          filename: `verify-${suffix}.png`,
+          mimeType: "image/png",
+          contentBase64: pngBase64,
+        },
+      },
+    );
+    expect([200, 201]).toContain(uploadRes.status);
+    const downloadUrl = uploadRes.body.downloadUrl ?? "";
+    expect(downloadUrl).toContain("/api/v1/attachments/");
+
+    const attachDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `附件真实接线验证-${suffix}`,
+      contentMarkdown: `# 附件真实接线验证\n\n![verified-attachment-${suffix}](${downloadUrl})`,
+    });
+
+    const context = await browser.newContext({
+      baseURL: appOrigin,
+      viewport: { width: 1440, height: 900 },
+      locale: "zh-CN",
+      timezoneId: "Asia/Shanghai",
+      serviceWorkers: "block",
+    });
+
+    try {
+      const page = await context.newPage();
+      await resetClientAppearanceAndLocale(page);
+
+      // 1. Real DocumentDetailStage -> AttachmentResolver wiring renders uploaded PNG cleanly
+      await page.goto(`/docs/${attachDoc.id}`, { waitUntil: "domcontentloaded" });
+      const renderedImg = page.locator(`img[alt="verified-attachment-${suffix}"]`).first();
+      await expect(renderedImg).toBeVisible({ timeout: 15_000 });
+      await expect
+        .poll(
+          () =>
+            renderedImg.evaluate((el) => {
+              const img = el as HTMLImageElement;
+              return img.complete && img.naturalWidth > 0;
+            }),
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+
+      // 2. Real /settings?section=sync route mounts M6 offline sync & escape-hatch controls
+      await page.goto("/settings?section=sync", { waitUntil: "domcontentloaded" });
+      await expect(
+        page.getByRole("button", { name: /导出离线逃生包|Export Escape Hatch|导出.*ZIP/i }).first(),
+      ).toBeVisible({ timeout: 15_000 });
+
+      // 3. Stale lazy route chunk returning HTTP 404 shows ViewErrorBoundary recovery while keeping global sync pill outside the boundary
+      let chunk404Intercepted = false;
+      await page.route("**/assets/*Graph*.js", async (route) => {
+        chunk404Intercepted = true;
+        await route.fulfill({ status: 404, contentType: "text/plain", body: "Not Found" });
+      });
+
+      const cdp = await context.newCDPSession(page);
+      await cdp.send("Network.clearBrowserCache");
+      await page.goto("/graph", { waitUntil: "domcontentloaded" });
+
+      await expect.poll(() => chunk404Intercepted, { timeout: 10_000 }).toBe(true);
+      const staleFallback = page.locator('[data-testid="view-error-boundary-fallback"][data-stale-chunk="true"]');
+      await expect(staleFallback).toBeVisible({ timeout: 10_000 });
+      await expect(staleFallback.getByText(/Failed to load lazy view/i)).toHaveCount(0);
+      await expect(page.locator('[data-testid="sync-status-pill"]')).toBeVisible();
     } finally {
       await context.close();
     }

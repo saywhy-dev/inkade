@@ -1,5 +1,5 @@
 import { Database } from "bun:sqlite";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +33,7 @@ import {
 import { parseCaptureIncomingParams } from "../lib/capture-intent.ts";
 import { resolveFetchStatusTranslationKey } from "../lib/view-models.ts";
 import {
+  buildMobileDocumentWebPath,
   buildWebShellBootstrapScript,
   classifyWebViewNavigation,
   resolveWebViewShellEntry,
@@ -42,6 +43,8 @@ import {
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
   formatSyncDeadLetterAsMarkdown,
+  getSharedMobileSyncStores,
+  purgeAllMobileSyncStores,
   queryMobileOfflineSearch,
   resolveMobileSyncDbName,
   type ExpoSqliteBindValue,
@@ -799,5 +802,246 @@ class MainApplication : Application(), ReactApplication {
     });
     expect(hugeMarkdown.length).toBeLessThan(70_000);
     expect(hugeMarkdown).toContain("truncated");
+  });
+
+  test("bootstrap fetch interceptor serializes real FormData into multipart/form-data (never [object FormData]) and offline search builds valid /docs/:id route", async () => {
+    const script = buildWebShellBootstrapScript({
+      authMode: "token",
+      token: "tok_mobile_multipart",
+      platform: "android",
+      enableNativeRpcBridge: true,
+      offlineShellOrigin: OFFLINE_SHELL_ANDROID_ORIGIN,
+      serverOrigin: "http://192.168.1.50:3456",
+    });
+
+    const postedMessages: Array<Record<string, unknown>> = [];
+    const storageMap = new Map<string, string>();
+    const listeners = new Map<string, Array<(evt: { detail?: Record<string, unknown> }) => void>>();
+    const sandboxWindow: Record<string, unknown> = {
+      location: {
+        href: `${OFFLINE_SHELL_ANDROID_ORIGIN}/docs/doc_1`,
+        protocol: "https:",
+        host: "appassets.androidplatform.net",
+      },
+      addEventListener: (
+        type: string,
+        cb: (evt: { detail?: Record<string, unknown> }) => void,
+      ) => {
+        const list = listeners.get(type) ?? [];
+        list.push(cb);
+        listeners.set(type, list);
+      },
+      localStorage: {
+        getItem: (k: string) => storageMap.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          storageMap.set(k, v);
+        },
+        removeItem: (k: string) => {
+          storageMap.delete(k);
+        },
+      },
+      fetch: () => Promise.reject(new Error("Original fetch must not be called for /api/v1/*")),
+      ReactNativeWebView: {
+        postMessage: (raw: string) => {
+          const parsed = JSON.parse(raw) as Record<string, unknown>;
+          postedMessages.push(parsed);
+          const requestId = typeof parsed.requestId === "string" ? parsed.requestId : "";
+          for (const cb of listeners.get("inkade:mobile-bridge-response") ?? []) {
+            cb({
+              detail: {
+                kind: "http_response",
+                requestId,
+                status: 201,
+                headers: { "content-type": "application/json" },
+                bodyText: JSON.stringify({ ok: true }),
+              },
+            });
+          }
+        },
+      },
+    };
+    sandboxWindow.window = sandboxWindow;
+    sandboxWindow.globalThis = sandboxWindow;
+
+    runInNewContext(script, {
+      ...sandboxWindow,
+      Map,
+      URL,
+      Headers,
+      Response,
+      Request,
+      FormData,
+      Blob,
+      File,
+      URLSearchParams,
+      TextEncoder,
+      TextDecoder,
+      Uint8Array,
+      ArrayBuffer,
+      btoa,
+      atob,
+      Promise,
+      Date,
+      Math,
+      JSON,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      Error,
+      setTimeout,
+      clearTimeout,
+    });
+
+    const fd = new FormData();
+    fd.append("documentId", "doc_attach_1");
+    fd.append("file", new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "photo.png", { type: "image/png" }));
+
+    const fetchFn = sandboxWindow.fetch as (input: string, init?: RequestInit) => Promise<Response>;
+    const resp = await fetchFn("/api/v1/attachments", { method: "POST", body: fd });
+    expect(resp.status).toBe(201);
+
+    const rpc = postedMessages.find((m) => m.kind === "http_request");
+    expect(rpc).toBeDefined();
+    const rpcHeaders = rpc!.headers as Record<string, string>;
+    const contentType = rpcHeaders["content-type"] ?? rpcHeaders["Content-Type"] ?? "";
+    const boundaryMatch = /^multipart\/form-data;\s*boundary=([^\s;]+)/i.exec(contentType);
+    expect(boundaryMatch).not.toBeNull();
+    expect(rpc!.bodyText).toBeUndefined();
+    expect(typeof rpc!.bodyBase64).toBe("string");
+    const decodedText = new TextDecoder().decode(
+      decodeBase64ToUint8Array(rpc!.bodyBase64 as string),
+    );
+    expect(decodedText).toContain(`--${boundaryMatch![1]}`);
+    expect(decodedText).toContain(`--${boundaryMatch![1]}--`);
+    expect(decodedText).not.toContain("[object FormData]");
+    expect(decodedText).toContain('name="documentId"');
+    expect(decodedText).toContain("doc_attach_1");
+    expect(decodedText).toContain('filename="photo.png"');
+    expect(decodedText).toContain("Content-Type: image/png");
+
+    // Offline search navigation path must route to /docs/:id (never 404 /documents/:id) and stay in WebView
+    const docRoute = buildMobileDocumentWebPath("doc_offline_01");
+    expect(docRoute).toBe("/docs/doc_offline_01");
+    expect(docRoute.startsWith("/documents/")).toBe(false);
+    expect(
+      classifyWebViewNavigation(
+        `${OFFLINE_SHELL_ANDROID_ORIGIN}${docRoute}`,
+        "http://192.168.1.50:3456",
+        { bundledOrigin: OFFLINE_SHELL_ANDROID_ORIGIN },
+      ),
+    ).toBe("allow_in_webview");
+  });
+
+  test("Android Release config plugin injects usesCleartextTraffic=true and MainApplication registers InkadeOfflineWebViewPackage", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const plugin = require("../../plugins/with-android-offline-webview.js") as ((
+      cfg: Record<string, unknown>,
+    ) => {
+      mods?: {
+        android?: {
+          manifest?: (
+            mod: Record<string, unknown>,
+          ) =>
+            | Promise<{ modResults: { manifest: { application: Array<{ $: Record<string, string> }> } } }>
+            | { modResults: { manifest: { application: Array<{ $: Record<string, string> }> } } };
+        };
+      };
+    }) & {
+      applyOfflineWebViewMainApplication: (contents: string, pkg: string) => string;
+    };
+
+    const configured = plugin({ name: "Inkade", slug: "inkade", android: { package: "app.inkade.mobile" } });
+    const manifestMod = configured.mods?.android?.manifest;
+    expect(typeof manifestMod).toBe("function");
+    const modInput = {
+      modResults: { manifest: { application: [{ $: {} as Record<string, string> }] } },
+      modRequest: { platformProjectRoot: "/tmp/unused" },
+    };
+    const updated = await manifestMod!(modInput);
+    expect(updated.modResults.manifest.application[0]?.$["android:usesCleartextTraffic"]).toBe("true");
+
+    const sampleMainApp = [
+      "package app.inkade.mobile",
+      "class MainApplication : Application() {",
+      "  override fun getPackages() = PackageList(this).packages.apply {",
+      "  }",
+      "}",
+    ].join("\n");
+    const patched = plugin.applyOfflineWebViewMainApplication(sampleMainApp, "app.inkade.mobile");
+    expect(patched).toContain("add(InkadeOfflineWebViewPackage())");
+  });
+
+  test("purgeAllMobileSyncStores wipes Account A replica, outbox, and FTS5 hits so switching to Account B has zero cross-account bleed", async () => {
+    const dbs = new Map<string, ExpoSqliteDatabaseLike>();
+    const openMemoryExpoDb = (dbName: string): ExpoSqliteDatabaseLike => {
+      const existing = dbs.get(dbName);
+      if (existing) return existing;
+      const db = new Database(":memory:");
+      let txDepth = 0;
+      const target: ExpoSqliteStatementTarget = {
+        execAsync: (source) => {
+          db.exec(source);
+          return Promise.resolve();
+        },
+        runAsync: (source, params) => {
+          const res = db.query(source).run(...params);
+          return Promise.resolve({ changes: res.changes, lastInsertRowId: Number(res.lastInsertRowid) });
+        },
+        getFirstAsync: <T,>(source: string, params: ExpoSqliteBindValue[]) =>
+          Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null),
+        getAllAsync: <T,>(source: string, params: ExpoSqliteBindValue[]) =>
+          Promise.resolve(db.query(source).all(...params) as T[]),
+      };
+      const wrapped: ExpoSqliteDatabaseLike = {
+        ...target,
+        async withExclusiveTransactionAsync(task) {
+          if (txDepth > 0) {
+            await task(target);
+            return;
+          }
+          txDepth += 1;
+          db.exec("BEGIN IMMEDIATE");
+          try {
+            await task(target);
+            db.exec("COMMIT");
+          } catch (err) {
+            db.exec("ROLLBACK");
+            throw err;
+          } finally {
+            txDepth -= 1;
+          }
+        },
+      };
+      dbs.set(dbName, wrapped);
+      return wrapped;
+    };
+
+    void mock.module("expo-sqlite", () => ({
+      openDatabaseAsync: (dbName: string) => Promise.resolve(openMemoryExpoDb(dbName)),
+    }));
+
+    const nsA = "ns_purge_account_a";
+    const storesA = await getSharedMobileSyncStores(nsA);
+    const captured = await captureOfflineNoteToSharedOutbox(storesA, {
+      target: "inbox",
+      clientId: "cli_mobile_a",
+      workspaceId: asWorkspaceId("ws_a"),
+      spaceId: asSpaceId("spc_a"),
+      title: "Account A Confidential Outbox",
+      contentMarkdown: "Confidential payload AlphaSecret99",
+      tags: ["secret"],
+    });
+    expect((await storesA.outboxStore.listMutations()).length).toBeGreaterThanOrEqual(1);
+    expect(await storesA.replicaStore.getEntity("document", captured.documentId)).not.toBeNull();
+    expect((await queryMobileOfflineSearch(storesA, "AlphaSecret99")).length).toBeGreaterThanOrEqual(1);
+
+    // Purge all mobile sync stores as invoked on signOutMobileSession / server switch
+    await purgeAllMobileSyncStores([nsA]);
+
+    expect(await storesA.outboxStore.listMutations()).toEqual([]);
+    expect(await storesA.replicaStore.getEntity("document", captured.documentId)).toBeNull();
+    expect(await queryMobileOfflineSearch(storesA, "AlphaSecret99")).toEqual([]);
   });
 });

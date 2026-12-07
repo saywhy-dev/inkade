@@ -44,6 +44,14 @@ async function waitForSwPrewarmAndControl(page: import("@playwright/test").Page)
   }
 }
 
+function createDeferredGate(): { promise: Promise<void>; release: () => void } {
+  let release = () => {};
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release };
+}
+
 test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Flapping Convergence & 413 DLQ", () => {
   test("1. SW transitive prewarm serves cold-reloaded unvisited routes offline and supports offline Cmd+K CJK search", async ({
     browser,
@@ -415,6 +423,364 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
           { timeout: 20_000 },
         )
         .toBe(dlqTitle);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("4. Slow in-flight /docs/new materialization preserves body typed while POST /documents is pending", async ({
+    browser,
+    request,
+    seeder,
+    baseURL,
+  }) => {
+    const appOrigin = baseURL ?? "http://127.0.0.1:3457";
+    const suffix = uniqueSuffix("inflight-new");
+    const docTitle = `慢建档飞行防丢标题-${suffix}`;
+    const inFlightBody = `飞行途中连续输入的真实正文-${suffix}`;
+
+    const context = await browser.newContext({
+      baseURL: appOrigin,
+      viewport: { width: 1440, height: 900 },
+      locale: "zh-CN",
+      timezoneId: "Asia/Shanghai",
+    });
+
+    try {
+      const page = await context.newPage();
+      await resetClientAppearanceAndLocale(page);
+
+      let createInFlight = false;
+      const createGate = createDeferredGate();
+      let interceptedCreate = false;
+
+      await page.route("**/api/v1/documents", async (route) => {
+        if (!interceptedCreate && route.request().method() === "POST") {
+          interceptedCreate = true;
+          createInFlight = true;
+          await createGate.promise;
+        }
+        await route.continue();
+      });
+
+      await page.goto("/docs/new", { waitUntil: "domcontentloaded" });
+      const titleEl = page.locator('[data-testid="document-inline-title"]').first();
+      await expect(titleEl).toBeVisible({ timeout: 15_000 });
+      await titleEl.click();
+      await page.keyboard.type(docTitle, { delay: 10 });
+      await page.keyboard.press("Enter");
+
+      // Wait deterministically until POST /api/v1/documents is genuinely in-flight
+      await expect.poll(() => createInFlight, { timeout: 10_000 }).toBe(true);
+
+      // Type body text while document creation is STILL in-flight
+      const editorArea = page.locator(".ProseMirror").first();
+      await expect(editorArea).toBeVisible({ timeout: 10_000 });
+      await editorArea.click();
+      await page.keyboard.type(inFlightBody, { delay: 12 });
+      await expect(editorArea).toContainText(inFlightBody);
+
+      // Release slow POST /api/v1/documents and verify typed body survives materialization + reload
+      createGate.release();
+      await expect.poll(() => page.url(), { timeout: 15_000 }).toContain("/docs/doc_");
+      const createdId = new URL(page.url()).pathname.split("/").pop() ?? "";
+      expect(createdId).toMatch(/^doc_/);
+      seeder.trackDocument(createdId);
+
+      await expect
+        .poll(
+          async () => {
+            const res = await apiJson<{ document?: { contentMarkdown?: string } }>(
+              request,
+              "GET",
+              `/api/v1/documents/${createdId}`,
+            );
+            return res.status === 200
+              ? (res.body.document?.contentMarkdown ?? "").includes(inFlightBody)
+              : false;
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(true);
+
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await expect(page.locator(".ProseMirror").first()).toContainText(inFlightBody, {
+        timeout: 15_000,
+      });
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("5. Late online sync/pull never resurrects deleted SavedView, and untouched article pagehide emits zero PATCH", async ({
+    browser,
+    request,
+    seeder,
+    baseURL,
+  }) => {
+    const appOrigin = baseURL ?? "http://127.0.0.1:3457";
+    const suffix = uniqueSuffix("late-pull");
+    const savedViewName = `防回滚视图-${suffix}`;
+    const untouchedTitle = `未编辑零误发文档-${suffix}`;
+
+    const viewRes = await apiJson<{ savedView?: { id: string } }>(
+      request,
+      "POST",
+      "/api/v1/saved-views",
+      {
+        data: {
+          name: savedViewName,
+          scope: "library",
+          query: { kind: "article" },
+        },
+      },
+    );
+    expect(viewRes.status).toBe(201);
+    const savedViewId = viewRes.body.savedView?.id ?? "";
+    expect(savedViewId).toBeTruthy();
+    seeder.trackSavedView(savedViewId);
+
+    const untouchedDoc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: untouchedTitle,
+      contentMarkdown: `# ${untouchedTitle}\n\n原始正文内容（带尾部换行）。\n\n`,
+    });
+
+    const context = await browser.newContext({
+      baseURL: appOrigin,
+      viewport: { width: 1440, height: 900 },
+      locale: "zh-CN",
+      timezoneId: "Asia/Shanghai",
+    });
+
+    try {
+      const page = await context.newPage();
+      await resetClientAppearanceAndLocale(page);
+
+      let holdNextPull = false;
+      let heldPullIntercepted = false;
+      const heldPullGate = createDeferredGate();
+
+      await page.route("**/api/v1/sync/pull", async (route) => {
+        if (holdNextPull && !heldPullIntercepted && route.request().method() === "POST") {
+          heldPullIntercepted = true;
+          const upstream = await route.fetch();
+          const body = await upstream.body();
+          const headers = upstream.headers();
+          const status = upstream.status();
+          // Hold the pre-deletion pull snapshot until after the SavedView is deleted
+          await heldPullGate.promise;
+          await route.fulfill({ status, headers, body });
+          return;
+        }
+        await route.continue();
+      });
+
+      await page.goto("/library", { waitUntil: "domcontentloaded" });
+      await waitForSyncQuiet(page);
+      await expect(page.getByText(savedViewName).first()).toBeVisible({ timeout: 15_000 });
+
+      // Trigger a real sync/pull while SavedView still exists and hold its response in-flight on the live page
+      holdNextPull = true;
+      await context.setOffline(true);
+      await waitForTwoFrames(page);
+      await context.setOffline(false);
+      await expect.poll(() => heldPullIntercepted, { timeout: 15_000 }).toBe(true);
+
+      // Delete the SavedView on the server and re-enter /library via SPA navigation (keeping the held pull alive!)
+      const delRes = await apiJson(request, "DELETE", `/api/v1/saved-views/${savedViewId}`);
+      expect([200, 204]).toContain(delRes.status);
+      const tasksNav = page.locator('a[href="/tasks"]').first();
+      const libraryNav = page.locator('a[href="/library"]').first();
+      await expect(tasksNav).toBeVisible({ timeout: 10_000 });
+      await tasksNav.click();
+      await expect(page).toHaveURL(/\/tasks/);
+      await libraryNav.click();
+      await expect(page).toHaveURL(/\/library/);
+      await expect(page.getByText(savedViewName)).toHaveCount(0, { timeout: 10_000 });
+
+      // Now let the stale pre-deletion pull response land on the active online page -> MUST NOT resurrect
+      heldPullGate.release();
+      await waitForSyncQuiet(page);
+      await waitForTwoFrames(page);
+      await expect(page.getByText(savedViewName)).toHaveCount(0);
+
+      // Part B: Untouched article opened -> pagehide + navigate away must emit ZERO PATCH requests
+      let untouchedPatchCount = 0;
+      page.on("request", (req) => {
+        if (
+          req.method() === "PATCH" &&
+          req.url().includes(`/api/v1/documents/${untouchedDoc.id}`)
+        ) {
+          untouchedPatchCount += 1;
+        }
+      });
+
+      await page.goto(`/docs/${untouchedDoc.id}`, { waitUntil: "domcontentloaded" });
+      await expect(page.getByText("原始正文内容（带尾部换行）")).toBeVisible({ timeout: 15_000 });
+      await waitForTwoFrames(page);
+
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("pagehide"));
+      });
+      await page.goto("/daily", { waitUntil: "domcontentloaded" });
+      await waitForTwoFrames(page);
+      expect(untouchedPatchCount).toBe(0);
+    } finally {
+      await context.close();
+    }
+  });
+
+  test("6. Web sign-out purges active IndexedDB replica and offline outbox with zero cross-account bleed", async ({
+    browser,
+    seeder,
+    baseURL,
+  }) => {
+    const appOrigin = baseURL ?? "http://127.0.0.1:3457";
+    const suffix = uniqueSuffix("signout-purge");
+    const secretTitle = `账号A机密离线草稿-${suffix}`;
+
+    const tokenA = await seeder.createToken({
+      name: `AccountA-${suffix}`,
+      scope: {
+        permission: "write",
+        spaceIds: "*",
+        includeDescendants: true,
+        denyHardDelete: false,
+      },
+    });
+
+    const context = await browser.newContext({
+      baseURL: appOrigin,
+      viewport: { width: 1440, height: 900 },
+      locale: "zh-CN",
+      timezoneId: "Asia/Shanghai",
+    });
+
+    try {
+      const page = await context.newPage();
+      await resetClientAppearanceAndLocale(page);
+      await page.addInitScript((tok) => {
+        if (!window.sessionStorage.getItem("__inkade_token_a_seeded__")) {
+          window.sessionStorage.setItem("__inkade_token_a_seeded__", "1");
+          window.localStorage.setItem("inkade:auth-token", tok);
+        }
+      }, tokenA.rawToken);
+
+      await page.goto("/daily", { waitUntil: "domcontentloaded" });
+      await waitForSyncQuiet(page);
+      await waitForSwPrewarmAndControl(page);
+
+      // Go offline and create a draft so Account A has live rows in IndexedDB outbox + replica
+      await context.setOffline(true);
+      await page.goto("/docs/new", { waitUntil: "domcontentloaded" });
+      const titleEl = page.locator('[data-testid="document-inline-title"]').first();
+      await expect(titleEl).toBeVisible({ timeout: 15_000 });
+      await titleEl.click();
+      await page.keyboard.type(secretTitle, { delay: 10 });
+      await page.keyboard.press("Enter");
+      await expect.poll(() => page.url(), { timeout: 12_000 }).toContain("/docs/doc_");
+      const docId = new URL(page.url()).pathname.split("/").pop() ?? "";
+      seeder.trackDocument(docId);
+
+      const countSyncIdbRows = async (): Promise<{ replicaRows: number; outboxRows: number }> =>
+        page.evaluate(async () => {
+          const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
+          let replicaRows = 0;
+          let outboxRows = 0;
+          for (const entry of dbs) {
+            const dbName = entry.name;
+            if (!dbName) continue;
+            if (dbName.startsWith("inkade_replica_") || dbName.startsWith("inkade_outbox_")) {
+              const count = await new Promise<number>((resolve) => {
+                const req = indexedDB.open(dbName);
+                req.onerror = () => resolve(0);
+                req.onsuccess = () => {
+                  const db = req.result;
+                  const targetStore = dbName.startsWith("inkade_replica_")
+                    ? "entities"
+                    : "outbox_mutations";
+                  if (!db.objectStoreNames.contains(targetStore)) {
+                    db.close();
+                    resolve(0);
+                    return;
+                  }
+                  const tx = db.transaction(targetStore, "readonly");
+                  const cReq = tx.objectStore(targetStore).count();
+                  cReq.onsuccess = () => {
+                    const n = typeof cReq.result === "number" ? cReq.result : 0;
+                    db.close();
+                    resolve(n);
+                  };
+                  cReq.onerror = () => {
+                    db.close();
+                    resolve(0);
+                  };
+                };
+              });
+              if (dbName.startsWith("inkade_replica_")) replicaRows += count;
+              else outboxRows += count;
+            }
+          }
+          return { replicaRows, outboxRows };
+        });
+
+      await expect
+        .poll(async () => (await countSyncIdbRows()).outboxRows, { timeout: 10_000 })
+        .toBeGreaterThanOrEqual(1);
+
+      // Navigate to Account settings and click the real Sign Out button while still holding pending outbox.
+      // Simulate production authenticated server behavior after sign-out (401 unauthenticated instead of
+      // local-auto immediately re-logging in a fresh default user).
+      let signedOut = false;
+      await page.route("**/api/v1/whoami", async (route) => {
+        if (signedOut) {
+          await route.fulfill({
+            status: 401,
+            contentType: "application/json",
+            body: JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Signed out" } }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+      await page.route("**/api/v1/bootstrap", async (route) => {
+        if (signedOut) {
+          await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+              initialized: true,
+              authMode: "better-auth",
+              allowSignup: false,
+            }),
+          });
+          return;
+        }
+        await route.continue();
+      });
+
+      await context.setOffline(false);
+      await page.goto("/settings/account", { waitUntil: "domcontentloaded" });
+      const signOutBtn = page.getByRole("button", { name: /退出登录|Sign out/i }).first();
+      await expect(signOutBtn).toBeVisible({ timeout: 15_000 });
+      signedOut = true;
+      await signOutBtn.click();
+
+      // Behavior lock: signing out MUST clear auth token AND wipe every replica + outbox IDB row
+      await expect
+        .poll(
+          async () => {
+            const rows = await countSyncIdbRows();
+            const remainingToken = await page.evaluate(() =>
+              window.localStorage.getItem("inkade:auth-token"),
+            );
+            return { ...rows, remainingToken };
+          },
+          { timeout: 15_000 },
+        )
+        .toEqual({ replicaRows: 0, outboxRows: 0, remainingToken: null });
     } finally {
       await context.close();
     }
