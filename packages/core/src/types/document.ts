@@ -17,6 +17,7 @@ import {
   type UserId,
   type WorkspaceId,
 } from "../ids.ts";
+import { isSafeExternalUrl } from "../url.ts";
 import {
   dailyDateSchema,
   documentKindSchema,
@@ -244,6 +245,10 @@ export interface DocumentGraph {
   readonly edges: readonly DocumentGraphEdge[];
 }
 
+const safeSourceUrlSchema = z.string().url().refine(isSafeExternalUrl, {
+  message: "sourceUrl must use http:// or https://",
+});
+
 export const createDocumentInputSchema = z.object({
   spaceId: spaceIdSchema,
   kind: documentKindSchema,
@@ -252,7 +257,7 @@ export const createDocumentInputSchema = z.object({
   dailyDate: dailyDateSchema.nullable().optional(),
   contentMarkdown: z.string().default(""),
   tags: z.array(z.string().trim().min(1)).default([]),
-  sourceUrl: z.string().url().optional(),
+  sourceUrl: safeSourceUrlSchema.optional(),
   sourceMeta: z.record(z.string(), z.unknown()).nullable().optional(),
   properties: z.record(z.string(), z.unknown()).nullable().optional(),
   pinned: z.boolean().default(false),
@@ -266,7 +271,7 @@ export const updateDocumentInputSchema = z.object({
   slug: z.string().trim().min(1).max(160).optional(),
   contentMarkdown: z.string().optional(),
   tags: z.array(z.string().trim().min(1)).optional(),
-  sourceUrl: z.string().url().nullable().optional(),
+  sourceUrl: safeSourceUrlSchema.nullable().optional(),
   sourceMeta: z.record(z.string(), z.unknown()).nullable().optional(),
   properties: z.record(z.string(), z.unknown()).nullable().optional(),
   triage: documentTriagePatchSchema.optional(),

@@ -2,10 +2,13 @@ import type { DocumentId, DocumentSummary, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { isInkadeApiError } from "@inkade/sdk";
 import {
+  executeQueryWithReplicaFallback,
+  readReplicaDocuments,
   useDeleteDocumentMutation,
   useInkadeClient,
   useInkadeSpaces,
   useInkadeWhoami,
+  useOptionalSyncEngine,
   useRestoreDocumentMutation,
 } from "@inkade/sdk/react";
 import { type InfiniteData, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +18,7 @@ import {
   cn,
   DocumentKindIcon,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -25,7 +29,7 @@ import {
   SpaceIcon,
   TagPill,
 } from "@inkade/ui";
-import { LockIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, LockIcon, RotateCcwIcon, TrashIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useMemo } from "react";
 import { WorkspaceLayout } from "../components/shell/WorkspaceLayout.tsx";
@@ -33,6 +37,7 @@ import { ViewDisplayPopover } from "../features/shell/ViewDisplayPopover.tsx";
 import { ViewHeaderBar } from "../features/shell/ViewHeaderBar.tsx";
 import { formatTimestamp } from "../features/shell/dates.ts";
 import { getDocumentKindLabels } from "../features/shell/document-kind-ui-registry.ts";
+import { useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import { resolveWidthContainerClass } from "../features/shell/geometry.ts";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
 import { useUserPreferences } from "../features/shell/preferences-store.ts";
@@ -78,6 +83,7 @@ function TrashDocumentRow({
   doc,
   space,
   kindLabel,
+  isReadOnly,
   canHardDelete,
   isRestoring,
   isDeleting,
@@ -87,6 +93,7 @@ function TrashDocumentRow({
   readonly doc: DocumentSummary;
   readonly space: Space | undefined;
   readonly kindLabel: string;
+  readonly isReadOnly: boolean;
   readonly canHardDelete: boolean;
   readonly isRestoring: boolean;
   readonly isDeleting: boolean;
@@ -124,18 +131,20 @@ function TrashDocumentRow({
       </div>
 
       <div className="flex items-center gap-2">
-        <Button
-          className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
-          disabled={isDeleting}
-          loading={isRestoring}
-          onClick={() => onRestore(doc.id)}
-          size="xs"
-          variant="outline"
-        >
-          <RotateCcwIcon />
-          {t("common.restore")}
-        </Button>
-        {canHardDelete ? (
+        {!isReadOnly ? (
+          <Button
+            className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
+            disabled={isDeleting}
+            loading={isRestoring}
+            onClick={() => onRestore(doc.id)}
+            size="xs"
+            variant="outline"
+          >
+            <RotateCcwIcon />
+            {t("common.restore")}
+          </Button>
+        ) : null}
+        {!isReadOnly && canHardDelete ? (
           <HoldConfirmButton
             disabled={isDeleting || isRestoring}
             holdDurationMs={1200}
@@ -160,7 +169,9 @@ function TrashDocumentRow({
 export function TrashPage(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
   const queryClient = useQueryClient();
+  const isReadOnly = useReadOnlyMode();
   const kindLabels = getDocumentKindLabels(t);
 
   const whoamiQuery = useInkadeWhoami();
@@ -175,10 +186,33 @@ export function TrashPage(): React.ReactElement {
     queryKey: TRASH_QUERY_KEY,
     initialPageParam: 0,
     queryFn: ({ pageParam }) =>
-      fetchOverlapVerifiedTrashPage({
-        listPage: (input) => client.documents.listPage(input),
-        pageParam,
-        cached: queryClient.getQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY),
+      executeQueryWithReplicaFallback<TrashPageChunk>({
+        syncCtx,
+        fetchRemote: () =>
+          fetchOverlapVerifiedTrashPage({
+            listPage: (input) => client.documents.listPage(input),
+            pageParam,
+            cached: queryClient.getQueryData<InfiniteData<TrashPageChunk, number>>(TRASH_QUERY_KEY),
+          }),
+        readReplica: async (replicaStore) => {
+          const [meta, trashed] = await Promise.all([
+            replicaStore.getMeta(),
+            readReplicaDocuments(replicaStore, { trashedOnly: true }),
+          ]);
+          const hasBootstrap =
+            meta?.bootstrapComplete === true ||
+            meta?.bootstrapPhase === "hot" ||
+            meta?.bootstrapPhase === "full";
+          if (!hasBootstrap && trashed.length === 0) return null;
+          return {
+            documents: trashed,
+            total: trashed.length,
+            hasMore: false,
+            nextOffset: trashed.length,
+            rewoundToZero: false,
+          };
+        },
+        emptyErrorMessage: "Trash is not available offline yet",
       }),
     getNextPageParam: (lastPage) => (lastPage.hasMore ? lastPage.nextOffset : undefined),
   });
@@ -229,7 +263,7 @@ export function TrashPage(): React.ReactElement {
     },
   });
 
-  const canHardDelete = !(whoamiQuery.data?.effectiveSummary.denyHardDelete ?? true);
+  const canHardDelete = !isReadOnly && !(whoamiQuery.data?.effectiveSummary.denyHardDelete ?? true);
   const { preferences, updatePreferences } = useUserPreferences();
   const canvasWidth = preferences.layout.workspaceCanvasWidth;
 
@@ -269,6 +303,28 @@ export function TrashPage(): React.ReactElement {
 
   const renderBody = (): React.ReactElement => {
     if (docsQuery.isPending) return <TrashLoadingList />;
+    if (docsQuery.isError && trashedDocs.length === 0) {
+      return (
+        <Empty
+          className="rounded-xl border border-destructive/30 py-14"
+          data-testid="trash-error-state"
+          role="alert"
+        >
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <AlertTriangleIcon className="text-destructive-text" />
+            </EmptyMedia>
+            <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
+            <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => void docsQuery.refetch()} size="sm" variant="outline">
+              {t("common.retry")}
+            </Button>
+          </EmptyContent>
+        </Empty>
+      );
+    }
     if (trashedDocs.length === 0) {
       return (
         <Empty className="rounded-xl border border-dashed py-14">
@@ -287,6 +343,7 @@ export function TrashPage(): React.ReactElement {
             canHardDelete={canHardDelete}
             doc={doc}
             isDeleting={deleteMutation.isPending && deleteMutation.variables?.documentId === doc.id}
+            isReadOnly={isReadOnly}
             isRestoring={restoreMutation.isPending && restoreMutation.variables === doc.id}
             key={doc.id}
             kindLabel={kindLabels[doc.kind]}

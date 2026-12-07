@@ -27,6 +27,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { HighlightFeedCard } from "./components/HighlightFeedCard.tsx";
 import { HighlightsToolbar } from "./components/HighlightsToolbar.tsx";
+import { LibraryErrorState } from "./components/LibraryStatusWidgets.tsx";
 import { useQuoteHighlightToDailyMutation } from "./hooks/useLibraryExtrasMutations.ts";
 import { useLibraryHighlightsFeed } from "./hooks/useLibraryHighlightsFeed.ts";
 
@@ -55,7 +56,7 @@ export function LibraryHighlightsMode({
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<HighlightId>>(() => new Set());
 
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  const { items, total, isPending, resolveHighlight, reopenHighlight } =
+  const { items, total, isPending, isError, refetch, resolveHighlight, reopenHighlight } =
     useLibraryHighlightsFeed({
       activeSpaceId,
       tagFilter,
@@ -144,6 +145,8 @@ export function LibraryHighlightsMode({
                 </div>
               ))}
             </div>
+          ) : isError && items.length === 0 ? (
+            <LibraryErrorState onRetry={refetch} />
           ) : items.length === 0 ? (
             <Empty className="rounded-xl border border-dashed py-14">
               <EmptyHeader>

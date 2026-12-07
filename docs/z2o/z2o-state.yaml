@@ -19,6 +19,7 @@ gates:
       - m5-chaos-e2e-zero-shim-yjs-cleanup-complete
       - desktop-cold-start-pure-offline-closure
       - mobile-android-15-full-ux-remediation
+      - pre-release-exhaustive-online-offline-boundary-audit
   G5_verify_compound:
     status: passed
     verification_report: docs/z2o/VERIFICATION.md
@@ -29,7 +30,9 @@ gates:
         build_mode: production-dist
         gui_launched: true
         cold_start_offline_verified: true
-        screen_coverage: "100% (all core routes x light/dark x 10 skins + WCAG 2.1 AA)"
+        screen_coverage: "100% (all core routes x light/dark x 10 skins + WCAG 2.1 AA + 390x844 mobile + offline chaos & boundary security)"
+        visual_qa: "Round 4 live human-like audit 31/31 PASS + delegated Visual QA PASS (0 P0 / 0 P1 / 0 P2)"
+        e2e_gate: "99/99 Playwright E2E PASS (incl. pre-release-offline-chaos.spec.ts & pre-release-boundary-security-mobile.spec.ts)"
       desktop_macos:
         status: passed
         build_mode: custom-protocol-bundled-sidecar
@@ -52,7 +55,11 @@ gates:
           - offline-fts5-search
           - offline-outbox-capture
           - touch-targets-44dp
-        visual_qa: "Run 1 (22 screens) -> Run 2 (22 screens) -> Run 3 (6 screens) PASS (0 P0 / 0 P1)"
+          - airplane-mode-cold-relaunch
+          - mermaid-katex-autofit-webview
+          - oversize-share-intent
+          - multi-server-zero-leak-isolation
+        visual_qa: "Round 6 human-like live audit 16/16 PASS + 13/13 screenshots PASS (0 P0 / 0 P1 / 0 P2)"
       mobile_ios:
         status: blocked
         build_mode: static-and-unit-only

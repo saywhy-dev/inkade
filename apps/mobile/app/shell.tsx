@@ -21,6 +21,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   flushOfflineQueueNow,
+  getActiveMobileSyncStores,
   mobileQueryClient,
   signOutMobileSession,
 } from "../src/api/client.ts";
@@ -228,8 +229,25 @@ export default function NativeShellModalScreen(): React.ReactElement {
     t,
   );
 
+  const dismissToWeb = (): void => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/web");
+    }
+  };
+
   const handleClearCache = (): void => {
     mobileQueryClient.clear();
+    void getActiveMobileSyncStores()
+      .then(async (stores) => {
+        await Promise.all([
+          stores.replicaStore.selfHealReset().catch(() => undefined),
+          stores.searchIndex.clear().catch(() => undefined),
+        ]);
+        useAppStore.getState().bumpWebRefresh();
+      })
+      .catch(() => undefined);
     void triggerOutcomeHaptic(hapticsEnabled, "success");
     showToast({ message: t("mobile.settings.cacheClearedToast"), tone: "success" });
   };
@@ -245,7 +263,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
       <MobileModalHeader
         title={t("mobile.shell.title")}
         subtitle={t("mobile.shell.subtitle")}
-        onClose={() => router.back()}
+        onClose={dismissToWeb}
       />
 
       <ScrollView
@@ -330,8 +348,10 @@ export default function NativeShellModalScreen(): React.ReactElement {
                   key={hit.id}
                   accessibilityRole="button"
                   onPress={() => {
-                    useAppStore.getState().requestWebNavigation(`/documents/${hit.id}`);
-                    router.replace("/web");
+                    useAppStore
+                      .getState()
+                      .requestWebNavigation(`/docs/${encodeURIComponent(hit.id)}`);
+                    dismissToWeb();
                   }}
                   style={[
                     styles.searchHitRow,
@@ -368,7 +388,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
 
         <InfoCard title={t("mobile.settings.syncSection")} rows={syncRows}>
           <DeadLetterQueueSection
-            busyId={deadLetters.busyId}
+            busyIds={deadLetters.busyIds}
             items={deadLetters.items}
             onCopyMarkdown={(item) => void deadLetters.copyMarkdown(item)}
             onDiscard={(id) => void deadLetters.discard(id)}

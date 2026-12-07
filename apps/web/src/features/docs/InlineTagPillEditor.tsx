@@ -29,6 +29,7 @@ export function InlineTagPillEditor({
   const { t } = useInkadeTranslation();
   const [tagInputOpen, setTagInputOpen] = useState(false);
   const [tagInput, setTagInput] = useState("");
+  const [stripExpanded, setStripExpanded] = useState(false);
   const tagInputRef = useRef<HTMLInputElement>(null);
   const tagCommittedRef = useRef(false);
   const tagComposingRef = useRef(false);
@@ -50,6 +51,13 @@ export function InlineTagPillEditor({
 
   const isStrip = variant === "strip";
   const canEdit = !isReadOnly && Boolean(onUpdateTags);
+  const STRIP_COLLAPSED_TAG_LIMIT = 5;
+  const hiddenStripTagCount =
+    isStrip && !stripExpanded && tags.length > STRIP_COLLAPSED_TAG_LIMIT
+      ? tags.length - STRIP_COLLAPSED_TAG_LIMIT
+      : 0;
+  const visibleTags =
+    hiddenStripTagCount > 0 ? tags.slice(0, STRIP_COLLAPSED_TAG_LIMIT) : tags;
 
   return (
     <div
@@ -60,7 +68,7 @@ export function InlineTagPillEditor({
       }
       data-testid={listTestId}
     >
-      {tags.map((tag) => (
+      {visibleTags.map((tag) => (
         <span
           className={
             isStrip
@@ -93,6 +101,16 @@ export function InlineTagPillEditor({
           )}
         </span>
       ))}
+
+      {hiddenStripTagCount > 0 ? (
+        <button
+          className="inline-flex h-6 shrink-0 cursor-pointer items-center rounded-sm bg-muted/65 px-1.5 font-mono text-[11px] font-medium text-muted-foreground tabular-nums transition-colors hover:bg-muted hover:text-foreground"
+          onClick={() => setStripExpanded(true)}
+          type="button"
+        >
+          +{hiddenStripTagCount}
+        </button>
+      ) : null}
 
       {canEdit &&
         (tagInputOpen ? (

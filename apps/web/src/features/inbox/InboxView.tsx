@@ -36,25 +36,27 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
   const header = (
     <ViewHeaderBar
       actions={
-        <div className="flex items-center gap-1.5">
-          <Button
-            disabled={triage.isEmptyInboxZero || hasEmptyQueueError || triage.clearReadMutation.isPending}
-            onClick={() => triage.clearReadMutation.mutate()}
-            size="xs"
-            title={t("inbox.clearReadConfirmAria")}
-            variant="ghost"
-          >
-            <span className="hidden sm:inline">{t("inbox.clearRead")}</span>
-          </Button>
-          <Button
-            onClick={() => openQuickCapture({ target: "inbox" })}
-            size="xs"
-            variant="outline"
-          >
-            <PlusIcon />
-            {t("inbox.addQuickCapture")}
-          </Button>
-        </div>
+        !triage.isReadOnly ? (
+          <div className="flex items-center gap-1.5">
+            <Button
+              disabled={triage.isEmptyInboxZero || hasEmptyQueueError || triage.clearReadMutation.isPending}
+              onClick={() => triage.clearReadMutation.mutate()}
+              size="xs"
+              title={t("inbox.clearReadConfirmAria")}
+              variant="ghost"
+            >
+              <span className="hidden sm:inline">{t("inbox.clearRead")}</span>
+            </Button>
+            <Button
+              onClick={() => openQuickCapture({ target: "inbox" })}
+              size="xs"
+              variant="outline"
+            >
+              <PlusIcon />
+              {t("inbox.addQuickCapture")}
+            </Button>
+          </div>
+        ) : null
       }
       testId="inbox-header"
       title={
@@ -89,11 +91,13 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
               <EmptyDescription>{t("inbox.inboxZeroDesc")}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-              <Button onClick={() => openQuickCapture({ target: "inbox" })} size="sm">
-                <PlusIcon />
-                {t("inbox.recordOne")}
-                <Kbd className="ml-1 hidden sm:inline-flex">C</Kbd>
-              </Button>
+              {!triage.isReadOnly ? (
+                <Button onClick={() => openQuickCapture({ target: "inbox" })} size="sm">
+                  <PlusIcon />
+                  {t("inbox.recordOne")}
+                  <Kbd className="ml-1 hidden sm:inline-flex">C</Kbd>
+                </Button>
+              ) : null}
               <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
                 <CalendarIcon />
                 {t("nav.dailyToday")}

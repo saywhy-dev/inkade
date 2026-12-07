@@ -62,17 +62,21 @@ function createServerSyncWorker(useStore: PreferencesStoreHook): React.Component
     const flushPendingPatch = useCallback(async () => {
       const patch = useStore.getState().pendingServerPatch;
       if (!patch || !sdkCtx) return;
-      useStore.getState().clearPendingServerPatch();
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
       try {
         setSyncing(true);
         const saved = await sdkCtx.client.preferences.update(patch);
+        // Only clear once persisted on the server and only if no newer local edits superseded `patch`.
+        if (useStore.getState().pendingServerPatch === patch) {
+          useStore.getState().clearPendingServerPatch();
+        }
         queryClient?.setQueryData(inkadeQueryKeys.preferences(), saved);
         if (!useStore.getState().pendingServerPatch && saved.updatedAt) {
           applyServerRecord(saved);
         }
       } catch {
-        // Preserve optimistic local state on offline or restricted token
+        // Keep `pendingServerPatch` queued so it flushes automatically once back online.
       } finally {
         setSyncing(false);
       }
@@ -97,6 +101,7 @@ function createServerSyncWorker(useStore: PreferencesStoreHook): React.Component
     }, [debouncedFlush, flushPendingPatch, sdkCtx]);
 
     useEventListener("pagehide", handlePageHide);
+    useEventListener("online", triggerFlushPendingPatch);
 
     return null;
   };

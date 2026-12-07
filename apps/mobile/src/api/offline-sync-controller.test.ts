@@ -505,12 +505,31 @@ describe("@inkade/mobile offline-sync-controller", () => {
         createdAt: "2026-12-01T00:00:00.000Z",
         updatedAt: "2026-12-01T00:00:00.000Z",
       },
+      {
+        mutationId: "1b",
+        clientId: "cli_1",
+        clientSeq: 2,
+        partitionKey: "daily:2026-12-01",
+        dependsOn: ["2"],
+        op: {
+          kind: "daily.append",
+          entityId: "daily:2026-12-01",
+          date: "2026-12-01",
+          nodeId: "nod_1b" as never,
+          input: { contentMarkdown: "blocked child" },
+        },
+        status: "blocked_by_dependency",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: "2026-12-01T00:00:00.500Z",
+        updatedAt: "2026-12-01T00:00:00.500Z",
+      },
     ];
     const deadLetters: DeadLetterRecord[] = [
       {
         mutationId: "2",
         clientId: "cli_1",
-        clientSeq: 2,
+        clientSeq: 3,
         partitionKey: "daily:2026-12-01",
         dependsOn: [],
         op: {
@@ -526,6 +545,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
         retryable: false,
       },
     ];
+    // blocked_by_dependency is excluded from actionable pendingCount
     expect(countOfflineMutationBuckets(mutations, deadLetters)).toEqual({
       pendingCount: 1,
       deadLetterCount: 1,

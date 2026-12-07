@@ -1,5 +1,5 @@
 import type { OutlineNodeId, WorkspaceTaskItem } from "@inkade/core";
-import { cn } from "@inkade/ui";
+import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import {
   AlertTriangleIcon,
   CalendarIcon,
@@ -11,6 +11,7 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
+import { useMediaQuery } from "usehooks-ts";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { useAncestorScrollMetrics, useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { TaskItemCard } from "./TaskItemCard.tsx";
@@ -66,6 +67,8 @@ export function TasksVirtualList({
     markBindingReadMutation,
     setDispatchTarget,
   } = state;
+
+  const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
 
   const virtualRows = useMemo<readonly TasksFlatVirtualRow[]>(
     () =>
@@ -153,6 +156,13 @@ export function TasksVirtualList({
       onSelectCard={(e) => {
         e.currentTarget.focus({ preventScroll: true });
         setSelectedNodeId(item.node.id);
+        if (
+          !isMdUp &&
+          !e.defaultPrevented &&
+          !(e.target instanceof Element && e.target.closest("button, a, input, [role='checkbox']"))
+        ) {
+          setDetailNodeId(item.node.id);
+        }
       }}
       onToggleBatchSelect={handleToggleBatchSelect}
       onToggleComplete={(targetItem, nextChecked) =>

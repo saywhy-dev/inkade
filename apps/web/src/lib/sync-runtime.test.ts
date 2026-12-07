@@ -693,7 +693,7 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    expect(swMock.registeredCalls).toEqual([{ url: "./sw.js", scope: "./" }]);
+    expect(swMock.registeredCalls).toEqual([{ url: "/inkade/sw.js", scope: "/inkade/" }]);
     swMock.emitControllerChange();
     expect(getPwaUpdateSnapshot().preloadErrorDetected).toBe(false);
 

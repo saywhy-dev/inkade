@@ -1,5 +1,6 @@
 import type { SavedView } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import { cn, GlideHighlight, GridDisclosure, SpaceIcon } from "@inkade/ui";
 import type { NestedTagTreeNode } from "../../features/shell/super-command-parser.ts";
 import {
@@ -48,6 +49,7 @@ export function SidebarViewsAndTagsSection({
   onSelectTag,
 }: SidebarViewsAndTagsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isReadOnly = useReadOnlyMode();
 
   const renderTagTree = (nodes: readonly NestedTagTreeNode[], depth = 0): React.ReactNode =>
     nodes.map((node) => {
@@ -122,14 +124,16 @@ export function SidebarViewsAndTagsSection({
             />
             <span className="truncate">{t("nav.savedViews")}</span>
           </button>
-          <button
-            aria-label={t("nav.newSavedView")}
-            className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={onOpenSavedViewDialog}
-            type="button"
-          >
-            <PlusIcon className="size-3.5" />
-          </button>
+          {!isReadOnly ? (
+            <button
+              aria-label={t("nav.newSavedView")}
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={onOpenSavedViewDialog}
+              type="button"
+            >
+              <PlusIcon className="size-3.5" />
+            </button>
+          ) : null}
         </div>
         {savedViews.length > 0 ? (
           <GridDisclosure open={viewsExpanded}>

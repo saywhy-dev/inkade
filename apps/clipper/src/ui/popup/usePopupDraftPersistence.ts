@@ -41,10 +41,11 @@ export function usePopupDraftPersistence({
   const urlRef = useRef<string | undefined>(url);
   const saveDraftRef = useRef(saveDraft);
 
-  const debouncedSaveDraft = useDebounceCallback((payload: Omit<PopupDraft, "savedAt">) => {
+  const runSaveDraft = useCallback((payload: Omit<PopupDraft, "savedAt">) => {
     if (draftClearedRef.current) return;
     void saveDraftRef.current(payload);
-  }, 350);
+  }, []);
+  const debouncedSaveDraft = useDebounceCallback(runSaveDraft, 350);
 
   useEffect(() => {
     urlRef.current = url;

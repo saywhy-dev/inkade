@@ -56,14 +56,30 @@ export function SpaceMenuCell({
   doc,
   space,
   activeSpaces,
+  isReadOnly = false,
   onMoveSpace,
 }: {
   readonly doc: DocumentSummary;
   readonly space: Space | undefined;
   readonly activeSpaces: readonly Space[];
+  readonly isReadOnly?: boolean | undefined;
   readonly onMoveSpace: (docId: DocumentSummary["id"], spaceId: SpaceId) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
+  if (isReadOnly) {
+    return (
+      <span className="inline-flex max-w-32 items-center gap-1.5 px-1.5 py-0.5 text-xs text-foreground/85">
+        <SpaceColorBadge color={space?.color} size="sm" />
+        {space?.name ? (
+          <span className="truncate">{space.name}</span>
+        ) : (
+          <span aria-hidden="true" className="truncate">
+            —
+          </span>
+        )}
+      </span>
+    );
+  }
   return (
     <div onClick={(e) => e.stopPropagation()}>
       <Menu>
@@ -219,12 +235,14 @@ export function PropertiesBadgeCell({ doc }: { readonly doc: DocumentSummary }):
 export function RowActionsCell({
   doc,
   isLgUp,
+  isReadOnly = false,
   onTogglePin,
   onSplit,
   onOpen,
 }: {
   readonly doc: DocumentSummary;
   readonly isLgUp: boolean;
+  readonly isReadOnly?: boolean | undefined;
   readonly onTogglePin: (doc: DocumentSummary) => void;
   readonly onSplit: (doc: DocumentSummary) => void;
   readonly onOpen: (doc: DocumentSummary) => void;
@@ -232,19 +250,21 @@ export function RowActionsCell({
   const { t } = useInkadeTranslation();
   return (
     <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-      <Button
-        aria-label={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
-        onClick={() => onTogglePin(doc)}
-        size="icon-xs"
-        title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
-        variant="ghost"
-      >
-        {doc.pinned ? (
-          <PinOffIcon className="text-muted-foreground" />
-        ) : (
-          <PinIcon className="text-muted-foreground/70" />
-        )}
-      </Button>
+      {!isReadOnly && (
+        <Button
+          aria-label={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
+          onClick={() => onTogglePin(doc)}
+          size="icon-xs"
+          title={doc.pinned ? t("library.unpinAction") : t("library.pinAction")}
+          variant="ghost"
+        >
+          {doc.pinned ? (
+            <PinOffIcon className="text-muted-foreground" />
+          ) : (
+            <PinIcon className="text-muted-foreground/70" />
+          )}
+        </Button>
+      )}
       {isLgUp && (
         <Button
           aria-label={t("library.openInSplitPane")}

@@ -217,12 +217,18 @@ function isAbortOrTimeoutError(error: unknown): boolean {
 }
 
 /**
- * Validates that a WebView-requested API path is strictly a normalized `/api/v1/...` relative path.
+ * Validates that a WebView-requested API path is strictly a normalized `/api/v1/...` or
+ * `/api/auth/...` relative path.
  */
 export function isAllowedBridgeApiPath(rawPath: string): boolean {
   if (typeof rawPath !== "string" || rawPath.length === 0) return false;
   if (/[\0\r\n\\]/.test(rawPath)) return false;
-  if (!rawPath.startsWith("/api/v1/") || rawPath.startsWith("//")) return false;
+  if (
+    (!rawPath.startsWith("/api/v1/") && !rawPath.startsWith("/api/auth/")) ||
+    rawPath.startsWith("//")
+  ) {
+    return false;
+  }
 
   const pathOnly = rawPath.split(/[?#]/, 1)[0] ?? "";
   if (/%00|%5c/i.test(pathOnly)) return false;
@@ -243,7 +249,7 @@ export function isAllowedBridgeApiPath(rawPath: string): boolean {
       return false;
     }
   }
-  return decoded.startsWith("/api/v1/");
+  return decoded.startsWith("/api/v1/") || decoded.startsWith("/api/auth/");
 }
 
 /**
@@ -641,6 +647,7 @@ export type WebViewBridgeResponse =
       readonly pendingCount: number;
       readonly deadLetterCount: number;
       readonly fetchStatus: MobileFetchStatus;
+      readonly errorMessage?: string | undefined;
     };
 
 export interface WebViewBridgeContext {
@@ -923,78 +930,129 @@ export async function handleWebViewBridgeRequest(
     }
 
     case "sqlite_fts_search": {
-      const stores = await context.getStores();
-      const hits = await queryMobileOfflineSearch(stores, req.query, {
-        ...(req.limit !== undefined ? { limit: req.limit } : {}),
-        ...(req.spaceIds !== undefined ? { spaceIds: req.spaceIds } : {}),
-      });
-      return {
-        kind: "sqlite_fts_result",
-        requestId: req.requestId,
-        ok: true,
-        hits,
-      };
+      try {
+        const stores = await context.getStores();
+        const hits = await queryMobileOfflineSearch(stores, req.query, {
+          ...(req.limit !== undefined ? { limit: req.limit } : {}),
+          ...(req.spaceIds !== undefined ? { spaceIds: req.spaceIds } : {}),
+        });
+        return {
+          kind: "sqlite_fts_result",
+          requestId: req.requestId,
+          ok: true,
+          hits,
+        };
+      } catch (error) {
+        return {
+          kind: "sqlite_fts_result",
+          requestId: req.requestId,
+          ok: false,
+          hits: [],
+          errorMessage: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
 
     case "sqlite_replica_get": {
-      const stores = await context.getStores();
-      const entity = await stores.replicaStore.getEntity(req.entityType, req.entityId);
-      return {
-        kind: "sqlite_replica_result",
-        requestId: req.requestId,
-        ok: true,
-        entity,
-      };
+      try {
+        const stores = await context.getStores();
+        const entity = await stores.replicaStore.getEntity(req.entityType, req.entityId);
+        return {
+          kind: "sqlite_replica_result",
+          requestId: req.requestId,
+          ok: true,
+          entity,
+        };
+      } catch (error) {
+        return {
+          kind: "sqlite_replica_result",
+          requestId: req.requestId,
+          ok: false,
+          entity: null,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
 
     case "sqlite_replica_list": {
-      const stores = await context.getStores();
-      const entities = await stores.replicaStore.listEntities(req.entityType, {
-        ...(req.spaceId !== undefined ? { spaceId: req.spaceId } : {}),
-        ...(req.documentId !== undefined ? { documentId: req.documentId } : {}),
-      });
-      return {
-        kind: "sqlite_replica_result",
-        requestId: req.requestId,
-        ok: true,
-        entities,
-      };
+      try {
+        const stores = await context.getStores();
+        const entities = await stores.replicaStore.listEntities(req.entityType, {
+          ...(req.spaceId !== undefined ? { spaceId: req.spaceId } : {}),
+          ...(req.documentId !== undefined ? { documentId: req.documentId } : {}),
+        });
+        return {
+          kind: "sqlite_replica_result",
+          requestId: req.requestId,
+          ok: true,
+          entities,
+        };
+      } catch (error) {
+        return {
+          kind: "sqlite_replica_result",
+          requestId: req.requestId,
+          ok: false,
+          entities: [],
+          errorMessage: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
 
     case "sqlite_outbox_enqueue": {
-      const stores = await context.getStores();
-      const nowMs = Date.now();
-      const nowIso = new Date(nowMs).toISOString();
-      const mutation = await enqueueWithCompaction(stores.outboxStore, {
-        clientId: req.clientId ?? context.defaultClientId ?? "cli_mobile_webview",
-        op: req.op,
-        nowIso,
-        nowMs,
-      });
-      await applyOptimisticOutboxMutationToReplica(stores, req.op, nowIso);
-      await context.onOutboxChanged?.();
-      return {
-        kind: "sqlite_outbox_result",
-        requestId: req.requestId,
-        ok: true,
-        mutation,
-      };
+      try {
+        const stores = await context.getStores();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
+        const mutation = await enqueueWithCompaction(stores.outboxStore, {
+          clientId: req.clientId ?? context.defaultClientId ?? "cli_mobile_webview",
+          op: req.op,
+          nowIso,
+          nowMs,
+        });
+        await applyOptimisticOutboxMutationToReplica(stores, req.op, nowIso);
+        await context.onOutboxChanged?.();
+        return {
+          kind: "sqlite_outbox_result",
+          requestId: req.requestId,
+          ok: true,
+          mutation,
+        };
+      } catch (error) {
+        return {
+          kind: "sqlite_outbox_result",
+          requestId: req.requestId,
+          ok: false,
+          errorMessage: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
 
     case "sqlite_outbox_stats": {
-      const stores = await context.getStores();
-      const [pendingCount, deadLetters] = await Promise.all([
-        stores.outboxStore.getPendingCount(),
-        stores.outboxStore.listDeadLetters(),
-      ]);
-      return {
-        kind: "sqlite_outbox_stats_result",
-        requestId: req.requestId,
-        ok: true,
-        pendingCount,
-        deadLetterCount: deadLetters.length,
-        fetchStatus: context.transport.getFetchStatus(),
-      };
+      try {
+        const stores = await context.getStores();
+        const [pendingCount, deadLetters] = await Promise.all([
+          stores.outboxStore.getPendingCount(),
+          stores.outboxStore.listDeadLetters(),
+        ]);
+        return {
+          kind: "sqlite_outbox_stats_result",
+          requestId: req.requestId,
+          ok: true,
+          pendingCount,
+          deadLetterCount: deadLetters.length,
+          fetchStatus: context.transport.getFetchStatus(),
+        };
+      } catch (error) {
+        return {
+          kind: "sqlite_outbox_stats_result",
+          requestId: req.requestId,
+          ok: false,
+          pendingCount: 0,
+          deadLetterCount: 0,
+          fetchStatus: context.transport.getFetchStatus(),
+          errorMessage: error instanceof Error ? error.message : String(error),
+        };
+      }
     }
   }
 }

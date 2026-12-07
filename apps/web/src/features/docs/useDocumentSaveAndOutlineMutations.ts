@@ -15,6 +15,8 @@ import {
   isOfflineOrNetworkFailure,
   useInkadeClient,
   useLocalFirstOutlineBatch,
+  useLocalFirstPatchDocumentMeta,
+  useLocalFirstTrashRestoreDocument,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
@@ -97,6 +99,8 @@ export function useDocumentSaveAndOutlineMutations({
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
   const localOutlineBatch = useLocalFirstOutlineBatch();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const localTrashRestore = useLocalFirstTrashRestoreDocument();
   const navigation = useAppNavigation();
   const queryClient = useQueryClient();
   const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
@@ -315,15 +319,40 @@ export function useDocumentSaveAndOutlineMutations({
   });
 
   const updateTitleMutation = useMutation({
-    mutationFn: (payload: { readonly targetDocId?: DocumentId | undefined; readonly title: string; readonly syncBacklinks: boolean }) => {
+    networkMode: "always",
+    mutationFn: async (payload: { readonly targetDocId?: DocumentId | undefined; readonly title: string; readonly syncBacklinks: boolean }) => {
       const targetId = payload.targetDocId ?? documentId;
       if (!targetId) throw new Error("Missing targetDocId");
-      return client.documents.update(targetId, { title: payload.title, syncBacklinks: payload.syncBacklinks });
+      const queueOfflineTitleUpdate = async (): Promise<DocumentRecord | null> => {
+        if (!syncCtx?.engine) return null;
+        const result = await localPatchMeta.mutateAsync({
+          documentId: targetId,
+          title: payload.title,
+          syncBacklinks: payload.syncBacklinks,
+        });
+        return result.document;
+      };
+      const isOffline =
+        Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false) ||
+        (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (isOffline && syncCtx?.engine) {
+        return queueOfflineTitleUpdate();
+      }
+      try {
+        return await client.documents.update(targetId, { title: payload.title, syncBacklinks: payload.syncBacklinks });
+      } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          return queueOfflineTitleUpdate();
+        }
+        throw err;
+      }
     },
     onSuccess: (updated, vars) => {
       const targetId = vars.targetDocId ?? documentId;
       if (!targetId) return;
-      queryClient.setQueryData(inkadeQueryKeys.document(targetId), updated);
+      if (updated) {
+        queryClient.setQueryData(inkadeQueryKeys.document(targetId), updated);
+      }
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(targetId) });
       if (targetId === documentId) setAutosaveStatus("saved");
@@ -342,18 +371,65 @@ export function useDocumentSaveAndOutlineMutations({
         return;
       }
       if (payload.keepalive) {
-        void client.documents.update(targetId, { title: payload.title, syncBacklinks: payload.syncBacklinks }, { keepalive: true }).catch(() => undefined);
+        const isOffline =
+          Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false) ||
+          (typeof navigator !== "undefined" && navigator.onLine === false);
+        if (isOffline && syncCtx?.engine) {
+          void localPatchMeta
+            .mutateAsync({
+              documentId: targetId,
+              title: payload.title,
+              syncBacklinks: payload.syncBacklinks,
+            })
+            .catch(() => undefined);
+          return;
+        }
+        void client.documents
+          .update(targetId, { title: payload.title, syncBacklinks: payload.syncBacklinks }, { keepalive: true })
+          .catch((err) => {
+            if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+              return localPatchMeta
+                .mutateAsync({
+                  documentId: targetId,
+                  title: payload.title,
+                  syncBacklinks: payload.syncBacklinks,
+                })
+                .catch(() => undefined);
+            }
+            return undefined;
+          });
         return;
       }
       updateTitleMutation.mutate({ targetDocId: targetId, title: payload.title, syncBacklinks: payload.syncBacklinks });
     },
-    [client.documents, documentId, ensureMaterializedDoc, onKeepaliveCreateDraft, onUpdateDraftMeta, updateTitleMutation],
+    [client.documents, documentId, ensureMaterializedDoc, localPatchMeta, onKeepaliveCreateDraft, onUpdateDraftMeta, syncCtx?.engine, updateTitleMutation],
   );
 
   const trashMutation = useMutation({
-    mutationFn: () => {
-      if (!documentId) return Promise.reject(new Error("Missing documentId"));
-      return client.documents.trash(documentId);
+    networkMode: "always",
+    mutationFn: async (): Promise<DocumentRecord> => {
+      if (!documentId) throw new Error("Missing documentId");
+      const queueOfflineTrash = async (): Promise<DocumentRecord | null> => {
+        if (!syncCtx?.engine) return null;
+        const result = await localTrashRestore.mutateAsync({ documentId, action: "trash" });
+        return result.document;
+      };
+      const isOffline =
+        Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false) ||
+        (typeof navigator !== "undefined" && navigator.onLine === false);
+      if (isOffline && syncCtx?.engine) {
+        const queued = await queueOfflineTrash();
+        if (queued) return queued;
+      }
+      try {
+        return await client.documents.trash(documentId);
+      } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          const queued = await queueOfflineTrash();
+          if (queued) return queued;
+        }
+        throw err;
+      }
     },
     onSuccess: (trashed) => {
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
@@ -361,7 +437,22 @@ export function useDocumentSaveAndOutlineMutations({
       inkadeNotifier.withUndo?.({
         title: t("document.trashedToast", { title: displayTitle }),
         onUndo: async () => {
-          await client.documents.restore(trashed.id);
+          const isOffline =
+            Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false) ||
+            (typeof navigator !== "undefined" && navigator.onLine === false);
+          if (isOffline && syncCtx?.engine) {
+            await localTrashRestore.mutateAsync({ documentId: trashed.id, action: "restore" });
+          } else {
+            try {
+              await client.documents.restore(trashed.id);
+            } catch (err) {
+              if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+                await localTrashRestore.mutateAsync({ documentId: trashed.id, action: "restore" });
+              } else {
+                throw err;
+              }
+            }
+          }
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
           void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(trashed.id) });
           inkadeNotifier.success(t("document.restoredToast"), displayTitle);

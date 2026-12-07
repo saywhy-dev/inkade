@@ -11,6 +11,7 @@ import { getTodayDailyDate } from "../../features/shell/dates.ts";
 import { useExportWorkspaceZip } from "../../features/shell/export-workspace.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { parseSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
+import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { aggregateTagCounts, useActiveWorkspaceDocuments } from "../shell/workspace-documents.ts";
 import {
@@ -37,6 +38,7 @@ export interface UseCommandPaletteStateOptions {
 export function useCommandPaletteState({ open, onOpenChange }: UseCommandPaletteStateOptions) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
+  const webSync = useOptionalWebSyncContext();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isDesktopViewport = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
@@ -133,6 +135,9 @@ export function useCommandPaletteState({ open, onOpenChange }: UseCommandPalette
         spaceId: effectiveDebouncedSpace?.id,
         kind: parsedDebounced.kind ?? undefined,
         tag: parsedDebounced.tags[0] ?? quickTagFilter ?? undefined,
+        isOffline: webSync?.snapshot.syncState.online === false,
+        localSearchIndex: webSync?.runtime.searchIndex ?? null,
+        replicaStore: webSync?.runtime.replicaStore ?? null,
         onSemanticSuccess: () => {
           setSemanticFallbackError(null);
           notifiedSemanticFailureRef.current = false;

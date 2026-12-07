@@ -16,7 +16,8 @@ import {
   postToNativeShell,
 } from "./mobile-shell.ts";
 import { readStorageString, removeStorageKey, writeStorageString } from "./storage.ts";
-import { clearCachedSessionSnapshot } from "./session-snapshot.ts";
+import { clearAllCachedSessionSnapshots, clearCachedSessionSnapshot } from "./session-snapshot.ts";
+import { invokeRegisteredWebSyncSessionPurge } from "./sync-session-purge.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
 export const DESKTOP_TOKEN_STORAGE_KEY = "inkade:desktop:token";
@@ -465,7 +466,9 @@ export async function signOutSession(queryClient?: QueryClient): Promise<void> {
       body: JSON.stringify({}),
     }).catch(() => undefined);
   } finally {
+    await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
     clearAllAuthStorage();
+    clearAllCachedSessionSnapshots();
     clearMobileShellInjectedToken();
     resetInkadeClient();
     clearQueryClientCache(queryClient);

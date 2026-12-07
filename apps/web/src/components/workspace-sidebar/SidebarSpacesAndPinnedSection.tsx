@@ -4,6 +4,7 @@ import { cn, GlideHighlight, GridDisclosure } from "@inkade/ui";
 import { ChevronRightIcon, PinIcon, PlusIcon } from "@inkade/ui/icons";
 import { Link } from "@tanstack/react-router";
 import type React from "react";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import type { NewDocumentNavigationOptions } from "../../features/shell/navigation.ts";
 import { SpaceTreeView } from "../../features/shell/SpaceTreeView.tsx";
 
@@ -42,6 +43,7 @@ export function SidebarSpacesAndPinnedSection({
   onCloseDrawers,
 }: SidebarSpacesAndPinnedSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isReadOnly = useReadOnlyMode();
 
   return (
     <>
@@ -111,14 +113,16 @@ export function SidebarSpacesAndPinnedSection({
             />
             <span className="truncate">{t("nav.spaces")}</span>
           </button>
-          <button
-            aria-label={t("nav.newSpace")}
-            className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
-            onClick={() => onOpenSpaceDialog({})}
-            type="button"
-          >
-            <PlusIcon className="size-3.5" />
-          </button>
+          {!isReadOnly ? (
+            <button
+              aria-label={t("nav.newSpace")}
+              className="inline-flex size-5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              onClick={() => onOpenSpaceDialog({})}
+              type="button"
+            >
+              <PlusIcon className="size-3.5" />
+            </button>
+          ) : null}
         </div>
         <GridDisclosure open={spacesExpanded}>
           <SpaceTreeView

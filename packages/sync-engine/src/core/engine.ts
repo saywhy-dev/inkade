@@ -2,12 +2,15 @@ import {
   asAttachmentId,
   asDocumentId,
   asSpaceId,
+  asWorkspaceId,
   computeSyncEntityChecksum,
   createClientDeterministicId,
+  extractExcerpt,
   ID_PREFIXES,
   isPlainRecord,
   markdownToPlainText,
   sha256Hex,
+  slugifyTitle,
   SYNC_BLOB_CHUNK_MAX_BYTES,
   SYNC_ENTITY_TYPES,
   SYNC_MAX_PROTOCOL_VERSION,
@@ -387,8 +390,10 @@ export class SyncEngine {
   };
 
   private stopController = new AbortController();
+  private onlineController = new AbortController();
   private draftDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private pushScheduleTimer: ReturnType<typeof setTimeout> | null = null;
+  private retryBackoffTimer: ReturnType<typeof setTimeout> | null = null;
   private fallbackPullTimer: ReturnType<typeof setInterval> | null = null;
 
   private activeSyncPromise: Promise<void> | null = null;
@@ -418,6 +423,9 @@ export class SyncEngine {
 
     this.online = resolveInitialOnline(options.initialOnline);
     this.phase = this.online ? "idle" : "offline";
+    if (!this.online) {
+      this.onlineController.abort(new Error("SyncEngine started offline"));
+    }
     this.isLeader = this.leaderElector.isLeader;
 
     this.attachmentManager = new AttachmentSyncManager({
@@ -436,6 +444,11 @@ export class SyncEngine {
     this.started = true;
     if (this.stopController.signal.aborted) {
       this.stopController = new AbortController();
+    }
+    if (this.online && this.onlineController.signal.aborted) {
+      this.onlineController = new AbortController();
+    } else if (!this.online && !this.onlineController.signal.aborted) {
+      this.onlineController.abort(new Error("SyncEngine started offline"));
     }
 
     await this.recoverOrphanedInFlightMutations();
@@ -768,6 +781,17 @@ export class SyncEngine {
     const wasOnline = this.online;
     this.online = online;
     if (!online) {
+      if (this.pushScheduleTimer !== null) {
+        clearTimeout(this.pushScheduleTimer);
+        this.pushScheduleTimer = null;
+      }
+      if (this.retryBackoffTimer !== null) {
+        clearTimeout(this.retryBackoffTimer);
+        this.retryBackoffTimer = null;
+      }
+      if (!this.onlineController.signal.aborted) {
+        this.onlineController.abort(new Error("SyncEngine went offline"));
+      }
       if (this.phase !== "paused_session_expired" && this.phase !== "revoked") {
         this.phase = "offline";
       }
@@ -775,19 +799,29 @@ export class SyncEngine {
       return;
     }
 
+    if (this.onlineController.signal.aborted) {
+      this.onlineController = new AbortController();
+    }
     if (this.phase === "offline") {
       this.phase = "idle";
     }
     void this.refreshState();
 
-    if (!wasOnline && this.started && this.isLeader && this.canHitNetwork()) {
-      void this.syncNow().catch((err) => {
-        void this.recordDiagnostic(
-          "warn",
-          "push",
-          `Reconnect sync failed: ${extractErrorMessage(err)}`,
-        );
-      });
+    if (!wasOnline && this.started) {
+      void this.clearPendingRetryBackoff()
+        .then(() => {
+          if (!this.started || !this.online || !this.isLeader || !this.canHitNetwork()) {
+            return;
+          }
+          return this.syncNow();
+        })
+        .catch((err) => {
+          void this.recordDiagnostic(
+            "warn",
+            "push",
+            `Reconnect sync failed: ${extractErrorMessage(err)}`,
+          );
+        });
     }
   }
 
@@ -1088,21 +1122,21 @@ export class SyncEngine {
   }
 
   async resolveConflictManualMerge(mutationId: string, mergedMarkdown: string): Promise<void> {
-    await this.serializeOutboxOp(async () => {
+    const resolved = await this.serializeOutboxOp(async () => {
       const nowIso = this.nowIso();
-      await this.outboxStore.runAtomicOutboxTx(async (tx) => {
+      const detail = await this.outboxStore.runAtomicOutboxTx(async (tx) => {
         const all = await tx.getAllMutations();
         const target = all.find((m) => m.mutationId === mutationId);
         if (!target || target.status !== "conflict" || !target.conflictDetail) {
           throw new Error(`Conflict mutation ${mutationId} not found`);
         }
-        const detail = target.conflictDetail;
+        const conflictDetail = target.conflictDetail;
         const followup = all.find(
           (m) =>
             m.mutationId !== target.mutationId &&
             m.status === "pending" &&
             m.op.kind === "document.update_content" &&
-            m.op.entityId === detail.entityId,
+            m.op.entityId === conflictDetail.entityId,
         );
         if (followup) {
           await tx.deleteMutation(followup.mutationId);
@@ -1114,7 +1148,7 @@ export class SyncEngine {
             ? {
                 kind: "document.update_content",
                 entityId: target.op.entityId,
-                baseVersion: detail.serverVersion,
+                baseVersion: conflictDetail.serverVersion,
                 contentMarkdown: mergedMarkdown,
                 contentSha256: sha256Hex(mergedMarkdown),
                 ...(refs.length > 0 ? { referencedAttachmentIds: refs } : {}),
@@ -1133,8 +1167,47 @@ export class SyncEngine {
           lastErrorMessage: null,
           updatedAt: nowIso,
         });
+        return conflictDetail;
       });
+      return { detail, nowIso };
     });
+
+    if (resolved.detail) {
+      const detail = resolved.detail;
+      const existing = await this.replicaStore.getEntity<Record<string, unknown>>(
+        "document",
+        detail.entityId,
+      );
+      const baseData = isPlainRecord(existing?.data)
+        ? existing.data
+        : { id: detail.entityId, kind: "article", title: "", tags: [] };
+      const nextData: Record<string, unknown> = {
+        ...baseData,
+        contentMarkdown: mergedMarkdown,
+        contentText: markdownToPlainText(mergedMarkdown),
+        excerpt: extractExcerpt(mergedMarkdown),
+        version: detail.serverVersion,
+        updatedAt: resolved.nowIso,
+      };
+      await this.replicaStore.applyEntriesMonotonic([
+        {
+          key: `document:${detail.entityId}`,
+          entityType: "document",
+          entityId: detail.entityId,
+          spaceId: existing?.spaceId ?? null,
+          documentId: detail.entityId,
+          syncSeq: existing?.syncSeq ?? 0,
+          version: detail.serverVersion,
+          updatedAt: resolved.nowIso,
+          data: nextData,
+        },
+      ]);
+      const searchDoc = buildSearchDocInputFromRecord(nextData);
+      if (searchDoc && this.searchIndex) {
+        await this.searchIndex.upsertDocuments([searchDoc]);
+      }
+    }
+
     await this.refreshState();
     this.schedulePushOrPoke();
   }
@@ -1162,11 +1235,22 @@ export class SyncEngine {
         ? (followup.op.contentMarkdown ?? conflict.conflictDetail.localContentMarkdown)
         : conflict.conflictDetail.localContentMarkdown;
 
+    const existingOriginal = await this.replicaStore.getEntity<Record<string, unknown>>(
+      "document",
+      originalId,
+    );
+    const originalData = isPlainRecord(existingOriginal?.data) ? existingOriginal.data : null;
+    const workspaceId =
+      originalData && typeof originalData.workspaceId === "string"
+        ? asWorkspaceId(originalData.workspaceId)
+        : asWorkspaceId("ws_local");
+
     await this.resolveConflictAcceptServer(mutationId);
 
     const newDocId = createClientDeterministicId(ID_PREFIXES.document);
     const referencedAttachmentIds = extractReferencedAttachmentIds(localContent);
-    return this.enqueueMutation({
+    const nowIso = this.nowIso();
+    const record = await this.enqueueMutation({
       kind: "document.create",
       entityId: newDocId,
       ...(referencedAttachmentIds.length > 0 ? { referencedAttachmentIds } : {}),
@@ -1180,6 +1264,49 @@ export class SyncEngine {
         },
       },
     });
+
+    const optimisticDoc: Record<string, unknown> = {
+      id: newDocId,
+      workspaceId,
+      spaceId: input.spaceId,
+      kind: input.kind,
+      title: input.title,
+      slug: slugifyTitle(input.title) || newDocId,
+      dailyDate: null,
+      contentMarkdown: localContent,
+      contentText: markdownToPlainText(localContent),
+      excerpt: extractExcerpt(localContent),
+      tags: [],
+      sourceMeta: {
+        duplicateOf: originalId,
+      },
+      properties: null,
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    await this.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${newDocId}`,
+        entityType: "document",
+        entityId: newDocId,
+        spaceId: input.spaceId,
+        documentId: newDocId,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: nowIso,
+        data: optimisticDoc,
+      },
+    ]);
+    const searchDoc = buildSearchDocInputFromRecord(optimisticDoc);
+    if (searchDoc && this.searchIndex) {
+      await this.searchIndex.upsertDocuments([searchDoc]);
+    }
+    return record;
   }
 
   async retryDeadLetter(mutationId: string): Promise<void> {
@@ -1192,10 +1319,10 @@ export class SyncEngine {
       const remainingDeadIds = new Set(
         deadLetters.filter((d) => d.mutationId !== mutationId).map((d) => d.mutationId),
       );
-      await this.outboxStore.deleteDeadLetter(mutationId);
       const nowIso = this.nowIso();
 
       await this.outboxStore.runAtomicOutboxTx(async (tx) => {
+        await tx.deleteDeadLetter(mutationId);
         const retriedRecord: OutboxMutationRecord = {
           mutationId: target.mutationId,
           clientId: target.clientId,
@@ -1253,16 +1380,16 @@ export class SyncEngine {
     options?: DiscardDeadLetterOptions,
   ): Promise<void> {
     const dependentAction = options?.dependentAction ?? "drop";
-    await this.serializeOutboxOp(async () => {
+    const discardedTarget = await this.serializeOutboxOp(async () => {
       const deadLetters = await this.outboxStore.listDeadLetters();
       const target = deadLetters.find((d) => d.mutationId === mutationId);
       if (!target) {
-        return;
+        return null;
       }
-      await this.outboxStore.deleteDeadLetter(mutationId);
       const nowIso = this.nowIso();
 
       await this.outboxStore.runAtomicOutboxTx(async (tx) => {
+        await tx.deleteDeadLetter(mutationId);
         const all = await tx.getAllMutations();
         const affectedIds = new Set<string>([mutationId]);
         let expanded = true;
@@ -1296,7 +1423,12 @@ export class SyncEngine {
           }
         }
       });
+      return target;
     });
+
+    if (discardedTarget) {
+      await this.pruneDiscardedOptimisticEntity(discardedTarget.op);
+    }
     await this.refreshState();
   }
 
@@ -1370,6 +1502,105 @@ export class SyncEngine {
     return next;
   }
 
+  private async pruneDiscardedOptimisticEntity(op: SyncMutationOp): Promise<void> {
+    if (op.kind === "document.create") {
+      const existing = await this.replicaStore.getEntity("document", op.entityId);
+      if (existing && existing.syncSeq === 0) {
+        await this.replicaStore.deleteByRoot("document", op.entityId);
+        if (this.searchIndex) {
+          await this.searchIndex.removeDocuments([op.entityId]);
+        }
+      }
+      return;
+    }
+    if (op.kind === "space.upsert") {
+      const existing = await this.replicaStore.getEntity("space", op.entityId);
+      if (existing && existing.syncSeq === 0) {
+        await this.replicaStore.deleteByRoot("space", op.entityId);
+      }
+      return;
+    }
+    if (op.kind === "highlight.create") {
+      const existing = await this.replicaStore.getEntity("document_highlight", op.entityId);
+      if (existing && existing.syncSeq === 0) {
+        await this.replicaStore.deleteEntity("document_highlight", op.entityId);
+      }
+      return;
+    }
+    if (op.kind === "highlight_comment.create") {
+      const existing = await this.replicaStore.getEntity("highlight_comment", op.entityId);
+      if (existing && existing.syncSeq === 0) {
+        await this.replicaStore.deleteEntity("highlight_comment", op.entityId);
+      }
+      return;
+    }
+    if (op.kind === "daily.append") {
+      const existing = await this.replicaStore.getEntity("outline_node", op.nodeId);
+      if (existing && existing.syncSeq === 0) {
+        await this.replicaStore.deleteEntity("outline_node", op.nodeId);
+      }
+    }
+  }
+
+  private async clearPendingRetryBackoff(): Promise<void> {
+    if (this.retryBackoffTimer !== null) {
+      clearTimeout(this.retryBackoffTimer);
+      this.retryBackoffTimer = null;
+    }
+    await this.serializeOutboxOp(async () => {
+      await this.outboxStore.runAtomicOutboxTx(async (tx) => {
+        const all = await tx.getAllMutations();
+        const nowIso = this.nowIso();
+        for (const m of all) {
+          if (m.status === "pending" && m.nextRetryAt > 0) {
+            await tx.putMutation({
+              ...m,
+              nextRetryAt: 0,
+              updatedAt: nowIso,
+            });
+          }
+        }
+      });
+    });
+  }
+
+  private async scheduleRetryBackoffTimerIfNeeded(): Promise<void> {
+    if (this.retryBackoffTimer !== null) {
+      clearTimeout(this.retryBackoffTimer);
+      this.retryBackoffTimer = null;
+    }
+    if (!this.started || !this.online || !this.isLeader || !this.canHitNetwork()) {
+      return;
+    }
+    const all = await this.outboxStore.listMutations({ status: "pending" });
+    const nowMs = this.now();
+    let earliestRetryAt: number | null = null;
+    for (const m of all) {
+      if (m.nextRetryAt > nowMs) {
+        if (earliestRetryAt === null || m.nextRetryAt < earliestRetryAt) {
+          earliestRetryAt = m.nextRetryAt;
+        }
+      }
+    }
+    if (earliestRetryAt === null) {
+      return;
+    }
+    const delayMs = Math.max(50, earliestRetryAt - nowMs);
+    this.retryBackoffTimer = setTimeout(() => {
+      this.retryBackoffTimer = null;
+      if (!this.started || !this.online || !this.isLeader || !this.canHitNetwork()) {
+        return;
+      }
+      void this.syncNow().catch((err) => {
+        void this.recordDiagnostic(
+          "warn",
+          "push",
+          `Deferred backoff retry sync failed: ${extractErrorMessage(err)}`,
+        );
+      });
+    }, delayMs);
+  }
+
   private clearTimers(): void {
     if (this.draftDebounceTimer !== null) {
       clearTimeout(this.draftDebounceTimer);
@@ -1378,6 +1609,10 @@ export class SyncEngine {
     if (this.pushScheduleTimer !== null) {
       clearTimeout(this.pushScheduleTimer);
       this.pushScheduleTimer = null;
+    }
+    if (this.retryBackoffTimer !== null) {
+      clearTimeout(this.retryBackoffTimer);
+      this.retryBackoffTimer = null;
     }
     this.stopFallbackPullTimer();
   }
@@ -1519,10 +1754,18 @@ export class SyncEngine {
         ? this.stopController.signal.reason
         : new Error("SyncEngine stopped");
     }
+    const onlineSignal = this.onlineController.signal;
+    if (onlineSignal.aborted) {
+      throw onlineSignal.reason instanceof Error
+        ? onlineSignal.reason
+        : new Error("SyncEngine went offline");
+    }
 
     const timeoutController = new AbortController();
     let timer: ReturnType<typeof setTimeout> | null = null;
     let signal: AbortSignal = timeoutController.signal;
+    let onStopAbort: (() => void) | undefined;
+    let onOfflineAbort: (() => void) | undefined;
 
     const nativeTimeout =
       typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
@@ -1530,10 +1773,12 @@ export class SyncEngine {
         : null;
 
     if (nativeTimeout && typeof AbortSignal.any === "function") {
-      signal = AbortSignal.any([nativeTimeout, this.stopController.signal]);
+      signal = AbortSignal.any([nativeTimeout, this.stopController.signal, onlineSignal]);
     } else {
-      const onStopAbort = () => timeoutController.abort(this.stopController.signal.reason);
+      onStopAbort = () => timeoutController.abort(this.stopController.signal.reason);
+      onOfflineAbort = () => timeoutController.abort(onlineSignal.reason);
       this.stopController.signal.addEventListener("abort", onStopAbort, { once: true });
+      onlineSignal.addEventListener("abort", onOfflineAbort, { once: true });
       timer = setTimeout(() => {
         timeoutController.abort(
           new Error(`Sync request timed out after ${this.requestTimeoutMs}ms`),
@@ -1564,6 +1809,12 @@ export class SyncEngine {
     } finally {
       if (timer !== null) {
         clearTimeout(timer);
+      }
+      if (onStopAbort) {
+        this.stopController.signal.removeEventListener("abort", onStopAbort);
+      }
+      if (onOfflineAbort) {
+        onlineSignal.removeEventListener("abort", onOfflineAbort);
       }
       if (onRaceAbort) {
         signal.removeEventListener("abort", onRaceAbort);
@@ -1722,6 +1973,7 @@ export class SyncEngine {
         `Sync cycle interrupted: ${message}`,
       );
     }
+    await this.scheduleRetryBackoffTimerIfNeeded();
     await this.refreshState();
   }
 
@@ -2165,6 +2417,7 @@ export class SyncEngine {
       }
 
       const frozenBatch = await this.markBatchInFlight(batch);
+      const cycleOnlineSignal = this.onlineController.signal;
       let pushRes: SyncPushResponse;
       try {
         const envelopes = await this.prepareWireEnvelopes(frozenBatch, uploadedBlobShas);
@@ -2183,10 +2436,14 @@ export class SyncEngine {
           await this.revertInFlightBatch(frozenBatch, { incrementRetry: false });
           throw err;
         }
-        if (isPayloadTooLargeError(err)) {
+        if (cycleOnlineSignal.aborted || !this.online || this.stopController.signal.aborted) {
           await this.revertInFlightBatch(frozenBatch, { incrementRetry: false });
+          throw err;
+        }
+        if (isPayloadTooLargeError(err)) {
           const effectiveBatchSize = Math.min(this.currentPushBatchSize, frozenBatch.length);
           if (effectiveBatchSize > 1) {
+            await this.revertInFlightBatch(frozenBatch, { incrementRetry: false });
             this.currentPushBatchSize = Math.max(1, Math.floor(effectiveBatchSize / 2));
             await this.recordDiagnostic(
               "warn",
@@ -2195,13 +2452,32 @@ export class SyncEngine {
             );
             continue;
           }
-          await this.revertInFlightBatch(frozenBatch, { incrementRetry: true, error: err });
+          const nowIso = this.nowIso();
+          const errorMessage = extractErrorMessage(err);
+          for (const oversized of frozenBatch) {
+            await this.serializeOutboxOp(() =>
+              settlePushResult({
+                replicaStore: this.replicaStore,
+                outboxStore: this.outboxStore,
+                mutation: oversized,
+                result: {
+                  mutationId: oversized.mutationId,
+                  status: "rejected",
+                  errorCode: "PAYLOAD_TOO_LARGE",
+                  errorMessage,
+                },
+                nowIso,
+              }),
+            );
+          }
+          this.lastError = errorMessage;
           await this.recordDiagnostic(
             "error",
             "push",
-            `HTTP 413 Payload Too Large even at batch size 1: ${extractErrorMessage(err)}`,
+            `HTTP 413 Payload Too Large at batch size 1; moved ${frozenBatch.length} mutation(s) to dead-letter queue: ${errorMessage}`,
           );
-          break;
+          await this.refreshState();
+          continue;
         }
 
         await this.revertInFlightBatch(frozenBatch, { incrementRetry: true, error: err });

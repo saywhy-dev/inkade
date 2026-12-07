@@ -20,7 +20,25 @@ export function useDeadLetterController(
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const [items, setItems] = useState<readonly DeadLetterRecord[]>([]);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
+
+  const markBusy = useCallback((id: string) => {
+    setBusyIds((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const clearBusy = useCallback((id: string) => {
+    setBusyIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
 
   const load = useCallback(async () => {
     const next = await getActiveMobileSyncStores()
@@ -34,7 +52,7 @@ export function useDeadLetterController(
   }, [deadLetterMutationCount, pendingMutationCount, load]);
 
   const retry = async (id: string): Promise<void> => {
-    setBusyId(id);
+    markBusy(id);
     try {
       const ok = await retryMobileDeadLetterMutation(id);
       await load();
@@ -42,7 +60,7 @@ export function useDeadLetterController(
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     } finally {
-      setBusyId(null);
+      clearBusy(id);
     }
   };
 
@@ -57,7 +75,7 @@ export function useDeadLetterController(
   };
 
   const discard = async (id: string): Promise<void> => {
-    setBusyId(id);
+    markBusy(id);
     try {
       const removed = await discardMobileDeadLetterMutation(id);
       await load();
@@ -65,9 +83,9 @@ export function useDeadLetterController(
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     } finally {
-      setBusyId(null);
+      clearBusy(id);
     }
   };
 
-  return { items, busyId, retry, copyMarkdown, discard };
+  return { items, busyIds, retry, copyMarkdown, discard };
 }

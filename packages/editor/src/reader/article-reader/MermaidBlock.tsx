@@ -3,11 +3,12 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button } from "@inkade/ui";
 import { DownloadIcon, MaximizeIcon } from "@inkade/ui/icons";
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   exportMermaidSvg,
   MermaidZoomDialog,
   useMermaidDiagramSvg,
+  useMermaidSvgAutoFit,
 } from "../../core/MermaidZoomView.tsx";
 
 export interface MermaidBlockProps {
@@ -26,6 +27,8 @@ export const MermaidBlock = React.memo(function MermaidBlock({
     errorFallback: t("reader.mermaidRenderFailed"),
   });
   const [zoomOpen, setZoomOpen] = useState(false);
+  const svgContainerRef = useRef<HTMLDivElement>(null);
+  useMermaidSvgAutoFit(svgContainerRef, safeSvg, !error && Boolean(safeSvg));
 
   if (error || !safeSvg) {
     return (
@@ -62,8 +65,9 @@ export const MermaidBlock = React.memo(function MermaidBlock({
           </div>
         </div>
         <div
-          className="flex justify-start overflow-x-auto p-4 sm:justify-center [&_svg]:h-auto [&_svg]:max-h-[480px] [&_svg]:min-w-[520px] sm:[&_svg]:min-w-0 sm:[&_svg]:max-w-full"
+          className="w-full overflow-x-auto p-4 [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-h-[480px] [&_svg]:max-w-full"
           dangerouslySetInnerHTML={{ __html: safeSvg }}
+          ref={svgContainerRef}
         />
       </div>
 

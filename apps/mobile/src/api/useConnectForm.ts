@@ -11,7 +11,11 @@ import {
   type MobileAuthMode,
 } from "../storage/credentials.ts";
 import { useAppStore } from "../store/app-store.ts";
-import { createConfiguredInkadeClient, mobileQueryClient } from "./client.ts";
+import {
+  createConfiguredInkadeClient,
+  mobileQueryClient,
+  purgeMobileLocalSessionData,
+} from "./client.ts";
 
 export const AUTH_MODE_OPTIONS: ReadonlyArray<{
   readonly mode: MobileAuthMode;
@@ -84,6 +88,16 @@ export function useConnectForm() {
       const client = createConfiguredInkadeClient(normalized, form.authMode, tokenOpt);
       await client.bootstrap.health();
       const whoami = await client.auth.whoami();
+
+      const prevConn = useAppStore.getState().connection;
+      const prevIdentity =
+        prevConn.status === "connected"
+          ? `${prevConn.baseUrl}|${prevConn.whoami.workspaceId}|${prevConn.whoami.userId ?? prevConn.whoami.tokenId ?? ""}`
+          : null;
+      const nextIdentity = `${normalized}|${whoami.workspaceId}|${whoami.userId ?? whoami.tokenId ?? ""}`;
+      if (prevIdentity !== null && prevIdentity !== nextIdentity) {
+        await purgeMobileLocalSessionData();
+      }
 
       await saveCredentials({
         baseUrl: normalized,

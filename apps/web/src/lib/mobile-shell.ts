@@ -15,15 +15,32 @@ export interface InkadeMobileShellBootstrap {
   readonly locale?: string | undefined;
   readonly nativeBridge?: boolean | undefined;
   readonly offlineShellOrigin?: string | undefined;
+  readonly serverOrigin?: string | undefined;
+  readonly cachedWhoami?: unknown;
+  readonly cachedBootstrap?: unknown;
+}
+
+export interface InkadeMobileNativeBridge {
+  readonly version: 1;
+  readonly listReplicaEntities?: (
+    entityType: "space" | "document" | "outline_node",
+    opts?: { readonly spaceId?: string | undefined; readonly documentId?: string | undefined },
+  ) => Promise<{ readonly ok?: boolean; readonly entities?: readonly unknown[] }>;
 }
 
 declare global {
   interface Window {
     __INKADE_MOBILE_SHELL__?: InkadeMobileShellBootstrap;
+    __INKADE_MOBILE_BRIDGE__?: InkadeMobileNativeBridge;
     ReactNativeWebView?: {
       postMessage?: (data: string) => void;
     };
   }
+}
+
+export function getMobileNativeBridge(): InkadeMobileNativeBridge | null {
+  if (typeof window === "undefined") return null;
+  return window.__INKADE_MOBILE_BRIDGE__ ?? null;
 }
 
 export function isNativeMobileShell(): boolean {
@@ -51,11 +68,22 @@ export function getMobileShellInjectedToken(): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
+export function getMobileShellServerOrigin(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  const raw = window.__INKADE_MOBILE_SHELL__?.serverOrigin?.trim();
+  return raw && /^https?:\/\//i.test(raw) ? raw.replace(/\/+$/, "") : undefined;
+}
+
 export function clearMobileShellInjectedToken(): void {
   if (typeof window === "undefined") return;
   const boot = window.__INKADE_MOBILE_SHELL__;
-  if (boot && boot.token !== undefined) {
-    window.__INKADE_MOBILE_SHELL__ = { ...boot, token: undefined };
+  if (boot) {
+    window.__INKADE_MOBILE_SHELL__ = {
+      ...boot,
+      token: undefined,
+      cachedWhoami: undefined,
+      cachedBootstrap: undefined,
+    };
   }
 }
 

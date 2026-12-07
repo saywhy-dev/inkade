@@ -15,6 +15,7 @@ import {
   executeQueryWithReplicaFallback,
   readReplicaDailyOutline,
   readReplicaOutlineNodes,
+  readReplicaTasks,
   requireInkadeClient,
   usePrimeQueryFromReplica,
 } from "../sync-query-bridge.ts";
@@ -137,9 +138,34 @@ export function useInkadeTasks(
   params: ListTasksParams = {},
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly WorkspaceTaskItem[]> {
-  const client = useInkadeClient();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const filter = pickDefinedTaskFilter(params);
+  const queryKey = inkadeQueryKeys.tasks(filter);
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaTasks(replicaStore, params),
+    shouldSeed: (tasks, hasBootstrap) => hasBootstrap || tasks.length > 0,
+  });
+
   return useQuery({
-    ...outlineTaskQueryOptions.tasks(client, params),
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<readonly WorkspaceTaskItem[]>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).tasks.list(params),
+        readReplica: (replicaStore) => readReplicaTasks(replicaStore, params),
+        emptyErrorMessage: "Tasks are not yet available in the offline replica",
+      }),
     placeholderData: keepPreviousData,
     ...applyBaseOptions(options),
   });

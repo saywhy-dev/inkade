@@ -111,4 +111,61 @@ describe("InlineDocumentTitle unmount & document-switch flush integrity", () => 
       }
     }
   });
+
+  it("does not prematurely commit or reset DOM text when parent re-renders on every keystroke during draft typing", () => {
+    harness = installWebDomHarness({ locale: "zh-CN" });
+    const commits: Array<{ title: string; docId: string | undefined }> = [];
+    const container = harness.container;
+    const win = harness.window;
+    const root = createRoot(container);
+    let unmounted = false;
+
+    const renderDraft = (draftTitle: string, docId = "doc_draft_default", sessionKey = "default") => {
+      act(() => {
+        root.render(
+          <InkadeI18nProvider>
+            <InlineDocumentTitle
+              allowEmpty
+              documentId={docId}
+              onCommitTitle={(title, targetId) => commits.push({ title, docId: targetId })}
+              onDraftChange={(next) => renderDraft(next, docId, sessionKey)}
+              sessionKey={sessionKey}
+              title={draftTitle}
+            />
+          </InkadeI18nProvider>,
+        );
+      });
+    };
+
+    try {
+      renderDraft("");
+      const h1 = container.querySelector<HTMLElement>('[data-testid="document-inline-title"]');
+      expect(h1).toBeTruthy();
+      h1!.focus();
+
+      for (const partial of ["纯", "纯离", "纯离线", "纯离线新建长文"]) {
+        act(() => {
+          h1!.textContent = partial;
+          h1!.dispatchEvent(new win.Event("input", { bubbles: true }));
+        });
+      }
+
+      // Within the 750ms debounce window, re-renders triggered by onDraftChange must NOT flush or clobber DOM text
+      expect(commits).toEqual([]);
+      expect(h1?.textContent).toBe("纯离线新建长文");
+
+      // Pressing Enter flushes the complete title cleanly
+      act(() => {
+        h1!.dispatchEvent(new win.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+      });
+      expect(commits).toEqual([{ title: "纯离线新建长文", docId: "doc_draft_default" }]);
+    } finally {
+      if (!unmounted) {
+        act(() => {
+          root.unmount();
+          unmounted = true;
+        });
+      }
+    }
+  });
 });

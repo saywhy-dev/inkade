@@ -6,9 +6,10 @@ import {
   useInkadeTranslation,
 } from "@inkade/i18n";
 import { QueryClientProvider } from "@tanstack/react-query";
+import * as Network from "expo-network";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
-import React, { useEffect } from "react";
+import React, { useEffect, useLayoutEffect, useRef } from "react";
 import {
   hasBundledWebDist,
   resolveOfflineShellOrigin,
@@ -19,6 +20,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
   createConfiguredInkadeClient,
   mobileQueryClient,
+  purgeMobileLocalSessionData,
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
@@ -35,6 +37,28 @@ import { InkadeMobileThemeProvider, useMobileTheme } from "../src/theme/ThemePro
 
 void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
 
+const BOOTSTRAP_WHOAMI_TIMEOUT_MS = 4_000;
+
+function withBootstrapTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const err = new Error("Bootstrap whoami request timed out");
+      err.name = "TimeoutError";
+      reject(err);
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
+}
+
 function readStoredLocale(): InkadeLocale | undefined {
   const raw = readKvString(MOBILE_KV_KEYS.locale);
   if (raw === "zh-CN" || raw === "en-US") return raw;
@@ -44,6 +68,10 @@ function readStoredLocale(): InkadeLocale | undefined {
 function AppRuntimeBootstrap(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const fallbackErrorRef = useRef(t("common.unknownError"));
+  useLayoutEffect(() => {
+    fallbackErrorRef.current = t("common.unknownError");
+  });
 
   useOfflineSyncController();
 
@@ -70,9 +98,18 @@ function AppRuntimeBootstrap(): React.ReactElement {
       try {
         await runMobileAppBootstrap({
           loadCredentials,
-          loadCachedWhoami,
-          fetchWhoami: (creds) =>
-            createConfiguredInkadeClient(creds.baseUrl, creds.authMode, creds.token).auth.whoami(),
+          loadCachedWhoami: (creds) =>
+            loadCachedWhoami({ baseUrl: creds.baseUrl, authMode: creds.authMode }),
+          fetchWhoami: async (creds) => {
+            const net = await Network.getNetworkStateAsync().catch(() => null);
+            if (net && net.isConnected === false) {
+              throw new TypeError("Device is offline");
+            }
+            return withBootstrapTimeout(
+              createConfiguredInkadeClient(creds.baseUrl, creds.authMode, creds.token).auth.whoami(),
+              BOOTSTRAP_WHOAMI_TIMEOUT_MS,
+            );
+          },
           onUnconfigured: () => {
             useAppStore.getState().setConnectionUnconfigured();
           },
@@ -90,6 +127,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
             });
           },
           onAuthError: (message) => {
+            void purgeMobileLocalSessionData();
             useAppStore.getState().setConnectionError(message);
           },
           onOfflineFallback: (cachedWhoami, creds) => {
@@ -101,7 +139,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
               whoami: offlineWhoami,
             });
           },
-          fallbackErrorMessage: t("common.unknownError"),
+          fallbackErrorMessage: fallbackErrorRef.current,
           isActive: () => active,
         });
       } finally {
@@ -113,7 +151,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
     return () => {
       active = false;
     };
-  }, [t]);
+  }, []);
 
   return (
     <>

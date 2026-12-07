@@ -91,6 +91,7 @@ export function buildBaseColumns({
         <SpaceMenuCell
           activeSpaces={state.activeSpaces}
           doc={row.original}
+          isReadOnly={state.isReadOnly}
           onMoveSpace={(docId, spaceId) => state.quickMoveSpaceMutation.mutate({ docId, spaceId })}
           space={state.spaceById.get(row.original.spaceId)}
         />
@@ -228,6 +229,7 @@ export function buildTrailingColumns({
         <RowActionsCell
           doc={row.original}
           isLgUp={state.isLgUp}
+          isReadOnly={state.isReadOnly}
           onOpen={(doc) => state.handleOpenStudioDoc(doc)}
           onSplit={state.handleSplitFromStudio}
           onTogglePin={(doc) =>

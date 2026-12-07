@@ -2,12 +2,14 @@ import { extractToc, stripLeadingDuplicateTitle, TYPESET_PRESETS } from "@inkade
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { isInkadeApiError } from "@inkade/sdk";
 import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -19,7 +21,7 @@ import {
   PopoverTrigger,
   Skeleton,
 } from "@inkade/ui";
-import { DocumentTextIcon, MoonIcon, SunIcon, UnlinkIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, DocumentTextIcon, MoonIcon, SunIcon, UnlinkIcon } from "@inkade/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
@@ -268,6 +270,32 @@ export function PublicSharePage({ token }: { readonly token: string }): React.Re
   if (shareQuery.isPending) return <PublicShareLoadingSkeleton />;
 
   if (shareQuery.isError || !shared) {
+    const err = shareQuery.error;
+    const isGoneOrNotFound = isInkadeApiError(err) && (err.status === 404 || err.status === 410);
+    if (shareQuery.isError && !isGoneOrNotFound) {
+      return (
+        <div className="flex min-h-svh items-center justify-center bg-background p-6">
+          <Empty
+            className="max-w-md rounded-lg border border-destructive/30 bg-card py-12"
+            data-testid="public-share-error-state"
+            role="alert"
+          >
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <AlertTriangleIcon className="text-destructive-text" />
+              </EmptyMedia>
+              <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
+              <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button onClick={() => void shareQuery.refetch()} size="sm" variant="outline">
+                {t("common.retry")}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-svh items-center justify-center bg-background p-6">
         <Empty className="max-w-md rounded-lg border bg-card py-12">

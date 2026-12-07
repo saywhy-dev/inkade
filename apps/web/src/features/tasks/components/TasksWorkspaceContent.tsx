@@ -1,14 +1,16 @@
 import type { OutlineNodeId } from "@inkade/core";
 import {
+  Button,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
   EmptyTitle,
   Skeleton,
 } from "@inkade/ui";
-import { CheckSquareIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, CheckSquareIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../../shell/embed-host-bridge.ts";
@@ -85,6 +87,31 @@ export function TasksWorkspaceContent({
             </div>
           ))}
         </div>
+      </div>
+    );
+  }
+
+  if (tasksQuery.isError && allTasksCount === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+        <Empty
+          className="w-full max-w-md rounded-xl border border-destructive/30 bg-card py-12"
+          data-testid="tasks-error-state"
+          role="alert"
+        >
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <AlertTriangleIcon className="text-destructive-text" />
+            </EmptyMedia>
+            <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
+            <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button onClick={() => void tasksQuery.refetch()} size="sm" variant="outline">
+              {t("common.retry")}
+            </Button>
+          </EmptyContent>
+        </Empty>
       </div>
     );
   }

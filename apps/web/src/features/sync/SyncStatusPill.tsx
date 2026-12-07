@@ -97,6 +97,7 @@ export function SyncStatusPill({
               PILL_TONE_CLASS[presentation.tone],
               className,
             )}
+            data-sync-bootstrapped={state.bootstrapComplete ? "true" : "false"}
             data-sync-quiet={presentation.quiet ? "true" : "false"}
             data-sync-tone={presentation.tone}
             data-testid="sync-status-pill"

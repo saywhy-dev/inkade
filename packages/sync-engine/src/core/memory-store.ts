@@ -482,6 +482,10 @@ export class MemoryOutboxStore implements LocalOutboxStore {
           this.deadLetters.set(record.mutationId, { ...record });
           return Promise.resolve();
         },
+        deleteDeadLetter: (mutationId) => {
+          this.deadLetters.delete(mutationId);
+          return Promise.resolve();
+        },
         putAlias: (entityType, clientEntityId, canonicalEntityId) => {
           this.aliases.set(`${entityType}:${clientEntityId}`, {
             entityType,

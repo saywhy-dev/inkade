@@ -16,6 +16,7 @@ import type React from "react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   buildMermaidCacheKey,
+  fitMountedMermaidSvgViewBox,
   getCachedMermaidSvg,
   renderMermaidDiagram,
   sanitizeMermaidSvg,
@@ -127,6 +128,28 @@ export function useMermaidDiagramSvg({
   return { safeSvg, error };
 }
 
+/**
+ * Fits a mounted Mermaid SVG's `viewBox` to actual rendered bounds after DOM commit and
+ * after the next animation frame (covering mobile WebView async font/SVG layout passes).
+ */
+export function useMermaidSvgAutoFit(
+  containerRef: React.RefObject<HTMLElement | null>,
+  safeSvg: string | null,
+  active = true,
+): void {
+  useLayoutEffect(() => {
+    if (!active || !safeSvg) return;
+    fitMountedMermaidSvgViewBox(containerRef.current);
+    if (typeof requestAnimationFrame === "undefined") return;
+    const rafId = requestAnimationFrame(() => {
+      fitMountedMermaidSvgViewBox(containerRef.current);
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+    };
+  }, [active, containerRef, safeSvg]);
+}
+
 export function exportMermaidSvg(safeSvg: string | null): void {
   if (!safeSvg) return;
   const blob = new Blob([safeSvg], { type: "image/svg+xml;charset=utf-8" });
@@ -191,6 +214,8 @@ export function MermaidZoomDialog({
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const dragRef = useRef<{ x: number; y: number; origX: number; origY: number } | null>(null);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const zoomSvgRef = useRef<HTMLDivElement>(null);
+  useMermaidSvgAutoFit(zoomSvgRef, safeSvg, open);
 
   useEffect(() => {
     if (!open) return;
@@ -308,6 +333,7 @@ export function MermaidZoomDialog({
             <div
               className="select-none transition-transform duration-75 [&_svg]:h-auto [&_svg]:max-w-full"
               dangerouslySetInnerHTML={{ __html: safeSvg }}
+              ref={zoomSvgRef}
               style={{
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})`,
               }}

@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { Redirect } from "expo-router";
 import { EyeIcon } from "@solar-icons/react-native/linear/eye";
 import { EyeClosedIcon } from "@solar-icons/react-native/linear/eye-closed";
 import { KeyMinimalisticIcon } from "@solar-icons/react-native/linear/key-minimalistic";
@@ -18,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AUTH_MODE_OPTIONS, useConnectForm } from "../src/api/useConnectForm.ts";
 import { MobileActionButton } from "../src/components/MobileShellPrimitives.tsx";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
+import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 export default function ConnectScreen(): React.ReactElement {
@@ -25,6 +27,7 @@ export default function ConnectScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
+  const connectionStatus = useAppStore((s) => s.connection.status);
   const { form, setField, displayedError, handleConnect } = useConnectForm();
   const [focusedField, setFocusedField] = useState<"serverUrl" | "token" | null>(null);
   const [showToken, setShowToken] = useState(false);
@@ -36,6 +39,10 @@ export default function ConnectScreen(): React.ReactElement {
       scrollViewRef.current?.scrollToEnd({ animated: true });
     }
   }, [displayedError]);
+
+  if (connectionStatus === "connected") {
+    return <Redirect href="/web" />;
+  }
 
   const activeSegmentBg = theme.isDark ? theme.colors.popover : theme.colors.card;
   const serverInputBorder =

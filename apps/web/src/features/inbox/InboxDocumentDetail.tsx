@@ -14,8 +14,16 @@ import type {
 } from "@inkade/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { Button } from "@inkade/ui";
-import { ArrowLeftIcon, DocumentTextIcon } from "@inkade/ui/icons";
+import {
+  Button,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@inkade/ui";
+import { AlertTriangleIcon, ArrowLeftIcon, DocumentTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 import { useKatexStylesheet } from "../../lib/katex-css.ts";
@@ -33,6 +41,9 @@ export interface InboxDocumentDetailProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "digest" | "clip" }>;
   readonly fullDoc: DocumentRecord | null;
   readonly detailPending: boolean;
+  readonly detailError?: boolean | undefined;
+  readonly isReadOnly?: boolean | undefined;
+  readonly onRetryDetail?: (() => void) | undefined;
   readonly reviewRevisionsPending: boolean;
   readonly latestReviewRevision: DocumentRevision | null;
   readonly previousReviewRevision: DocumentRevision | null;
@@ -97,8 +108,12 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
   const closeInlineEditing = () => setInlineEditState({ docId: doc.id, open: false });
 
   const isDigest = props.item.kind === "digest";
-  const canEditInline = Boolean(props.fullDoc && props.fullDoc.kind !== "outline" && props.onSaveQuickEdit);
-  const canArchiveClip = !isInboxArchivedDoc(doc) && (doc.spaceId === props.inboxSpaceId || doc.kind === "clip");
+  const isReadOnly = props.isReadOnly === true;
+  const canEditInline = Boolean(
+    !isReadOnly && props.fullDoc && props.fullDoc.kind !== "outline" && props.onSaveQuickEdit,
+  );
+  const canArchiveClip =
+    !isReadOnly && !isInboxArchivedDoc(doc) && (doc.spaceId === props.inboxSpaceId || doc.kind === "clip");
   const activeBatchConflict =
     isDigest &&
     props.item.batchId &&
@@ -139,7 +154,7 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
       <span className="hidden 2xl:inline">{t("inbox.quickEdit")}</span>
     </Button>
   ) : null;
-  const moveToSpaceMenu = (
+  const moveToSpaceMenu = !isReadOnly ? (
     <InboxMoveToSpaceMenu
       doc={doc}
       moveMenuOpen={props.moveMenuOpen}
@@ -147,8 +162,8 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
       onMoveToSpace={props.onMoveToSpace}
       targetSpaces={props.targetSpaces}
     />
-  );
-  const quickNoteSection = (
+  ) : null;
+  const quickNoteSection = !isReadOnly ? (
     <InboxTriageQuickNoteSection
       allDocs={props.allDocs}
       doc={doc}
@@ -158,7 +173,7 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
       pending={props.triageNotePending ?? false}
       spaces={props.spaces}
     />
-  );
+  ) : null;
   const bodySection =
     inlineEditing && props.fullDoc && canEditInline ? (
       <InboxInlineQuickEditPanel
@@ -204,6 +219,27 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
         theme={props.effectiveTheme}
         workspaceDocs={props.allDocs}
       />
+    ) : props.detailError && !props.fullDoc ? (
+      <Empty
+        className="rounded-xl border border-destructive/30 py-12"
+        data-testid="inbox-detail-error-state"
+        role="alert"
+      >
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <AlertTriangleIcon className="text-destructive-text" />
+          </EmptyMedia>
+          <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
+          <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
+        </EmptyHeader>
+        {props.onRetryDetail ? (
+          <EmptyContent>
+            <Button onClick={props.onRetryDetail} size="sm" variant="outline">
+              {t("common.retry")}
+            </Button>
+          </EmptyContent>
+        ) : null}
+      </Empty>
     ) : (
       <TrackChangesSkeleton />
     );

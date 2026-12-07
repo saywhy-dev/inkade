@@ -197,6 +197,8 @@ export class DexieOutboxStore implements LocalOutboxStore {
             this.db.outboxMutations.delete(mutationId),
           putDeadLetter: (record) =>
             this.db.deadLetters.put(record).then(() => undefined),
+          deleteDeadLetter: (mutationId) =>
+            this.db.deadLetters.delete(mutationId),
           putAlias: (entityType, clientEntityId, canonicalEntityId) =>
             this.db.clientAliases
               .put({ entityType, clientEntityId, canonicalEntityId })

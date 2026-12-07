@@ -26,6 +26,7 @@ export function isStaleChunkError(error: unknown): boolean {
   if (error instanceof StaleChunkLoadError) return true;
   if (!(error instanceof Error)) return false;
   if (error.name === "StaleChunkLoadError") return true;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
   return STALE_CHUNK_MESSAGE_RE.test(error.message);
 }
 
@@ -48,6 +49,9 @@ export function lazyNamed<TModule extends Record<string, unknown>, TKey extends 
       throw error;
     }
     if (!mod || typeof mod !== "object" || !(exportName in mod) || mod[exportName] === undefined) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        throw new Error(`Lazy view "${String(exportName)}" is unavailable while offline.`);
+      }
       throw new StaleChunkLoadError(String(exportName));
     }
     return {

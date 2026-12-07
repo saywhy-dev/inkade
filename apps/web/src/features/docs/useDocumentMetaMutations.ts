@@ -1,14 +1,18 @@
-import type {
-  DocumentId,
-  DocumentRecord,
-  ShareLinkId,
-  SpaceId,
+import {
+  normalizeTagKey,
+  type DocumentId,
+  type DocumentRecord,
+  type ShareLinkId,
+  type SpaceId,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
+  isOfflineOrNetworkFailure,
   useCreateShareLinkMutation,
   useInkadeClient,
+  useLocalFirstPatchDocumentMeta,
+  useOptionalSyncEngine,
   useRevokeShareLinkMutation,
 } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -35,7 +39,13 @@ export function useDocumentMetaMutations({
   shareExpiry,
 }: UseDocumentMetaMutationsOptions) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
+
+  const isOfflineNow = (): boolean =>
+    Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false) ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
 
   const applyDocUpdateToCache = (updated: DocumentRecord, includeSummary: boolean): void => {
     queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
@@ -53,13 +63,42 @@ export function useDocumentMetaMutations({
   };
 
   const updatePropsMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (properties: Record<string, unknown> | null) => {
       if (!documentId) {
         if (!onUpdateDraftMeta) throw new Error("Missing documentId");
         onUpdateDraftMeta({ properties });
         return null;
       }
-      return client.documents.update(documentId, { properties });
+      const queueOfflineProps = async (): Promise<DocumentRecord | null> => {
+        if (!syncCtx?.engine) return null;
+        const existingDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
+        const prevProps = existingDoc?.properties ?? {};
+        const propertiesPatch: Record<string, unknown> = {};
+        for (const key of Object.keys(prevProps)) {
+          if (!properties || !(key in properties) || properties[key] === null || properties[key] === undefined) {
+            propertiesPatch[key] = null;
+          }
+        }
+        if (properties) {
+          for (const [key, value] of Object.entries(properties)) {
+            propertiesPatch[key] = value;
+          }
+        }
+        const res = await localPatchMeta.mutateAsync({ documentId, propertiesPatch });
+        return res.document;
+      };
+      if (isOfflineNow() && syncCtx?.engine) {
+        return queueOfflineProps();
+      }
+      try {
+        return await client.documents.update(documentId, { properties });
+      } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          return queueOfflineProps();
+        }
+        throw err;
+      }
     },
     onSuccess: (updated) => {
       if (!updated) return;
@@ -69,13 +108,39 @@ export function useDocumentMetaMutations({
   });
 
   const updateTagsMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (tags: readonly string[]) => {
       if (!documentId) {
         if (!onUpdateDraftMeta) throw new Error("Missing documentId");
         onUpdateDraftMeta({ tags: [...tags] });
         return null;
       }
-      return client.documents.update(documentId, { tags: [...tags] });
+      const queueOfflineTags = async (): Promise<DocumentRecord | null> => {
+        if (!syncCtx?.engine) return null;
+        const existingDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(documentId));
+        const prevTags = existingDoc?.tags ?? [];
+        const prevKeys = new Set(prevTags.map(normalizeTagKey));
+        const nextKeys = new Set(tags.map(normalizeTagKey));
+        const addTags = tags.filter((tag) => !prevKeys.has(normalizeTagKey(tag)));
+        const removeTags = prevTags.filter((tag) => !nextKeys.has(normalizeTagKey(tag)));
+        const res = await localPatchMeta.mutateAsync({
+          documentId,
+          ...(addTags.length > 0 ? { addTags } : {}),
+          ...(removeTags.length > 0 ? { removeTags } : {}),
+        });
+        return res.document;
+      };
+      if (isOfflineNow() && syncCtx?.engine) {
+        return queueOfflineTags();
+      }
+      try {
+        return await client.documents.update(documentId, { tags: [...tags] });
+      } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          return queueOfflineTags();
+        }
+        throw err;
+      }
     },
     onSuccess: (updated) => {
       if (!updated) return;
@@ -86,13 +151,29 @@ export function useDocumentMetaMutations({
   });
 
   const moveSpaceMutation = useMutation({
+    networkMode: "always",
     mutationFn: async (spaceId: SpaceId) => {
       if (!documentId) {
         if (!onUpdateDraftMeta) throw new Error("Missing documentId");
         onUpdateDraftMeta({ spaceId });
         return null;
       }
-      return client.documents.update(documentId, { spaceId });
+      const queueOfflineMove = async (): Promise<DocumentRecord | null> => {
+        if (!syncCtx?.engine) return null;
+        const res = await localPatchMeta.mutateAsync({ documentId, spaceId });
+        return res.document;
+      };
+      if (isOfflineNow() && syncCtx?.engine) {
+        return queueOfflineMove();
+      }
+      try {
+        return await client.documents.update(documentId, { spaceId });
+      } catch (err) {
+        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+          return queueOfflineMove();
+        }
+        throw err;
+      }
     },
     onSuccess: (updated) => {
       if (!updated) return;

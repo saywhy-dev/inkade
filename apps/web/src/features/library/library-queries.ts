@@ -12,10 +12,13 @@ import type {
 } from "@inkade/core";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import {
+  executeQueryWithReplicaFallback,
+  readReplicaDocuments,
   useInkadeClient,
   useInkadeSpaces,
   useInkadeSpaceSchemas,
   useInkadeWorkspaceSummary,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -181,6 +184,7 @@ export function useLibraryDocsQuery(
   hasServerFilterActive: boolean,
 ) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
   const summaryQuery = useInkadeWorkspaceSummary({ enabled: hasServerFilterActive });
   const docsQuery = useInfiniteQuery<
     PaginatedDocumentListResponse | readonly DocumentSummary[],
@@ -189,12 +193,36 @@ export function useLibraryDocsQuery(
     queryKey: [...inkadeQueryKeys.documents(serverFilter), "infinite"] as const,
     initialPageParam: 0,
     placeholderData: keepPreviousData,
-    queryFn: ({ pageParam }) =>
-      client.documents.listPage({
-        ...serverFilter,
-        limit: LIBRARY_PAGE_SIZE,
-        offset: Number(pageParam ?? 0),
-      }),
+    queryFn: ({ pageParam }) => {
+      const offset = Number(pageParam ?? 0);
+      return executeQueryWithReplicaFallback<PaginatedDocumentListResponse>({
+        syncCtx,
+        fetchRemote: () =>
+          client.documents.listPage({
+            ...serverFilter,
+            limit: LIBRARY_PAGE_SIZE,
+            offset,
+          }),
+        readReplica: async (replicaStore) => {
+          const [meta, allMatched] = await Promise.all([
+            replicaStore.getMeta(),
+            readReplicaDocuments(replicaStore, serverFilter),
+          ]);
+          const hasBootstrap =
+            meta?.bootstrapComplete === true ||
+            meta?.bootstrapPhase === "hot" ||
+            meta?.bootstrapPhase === "full";
+          if (!hasBootstrap && allMatched.length === 0) return null;
+          const pageSlice = allMatched.slice(offset, offset + LIBRARY_PAGE_SIZE);
+          return {
+            documents: pageSlice,
+            total: allMatched.length,
+            hasMore: offset + pageSlice.length < allMatched.length,
+          };
+        },
+        emptyErrorMessage: "Library documents are not available offline yet",
+      });
+    },
     getNextPageParam: (lastPage, allPages) => {
       const items = isDocSummaryArray(lastPage) ? lastPage : lastPage.documents;
       const hasMore = isDocSummaryArray(lastPage)

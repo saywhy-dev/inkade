@@ -11,8 +11,12 @@ import type {
   WorkspaceTaskItem,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { inkadeQueryKeys, isLikelyNetworkError } from "@inkade/sdk";
+import {
+  useInkadeClient,
+  useLocalFirstOutlineBatch,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useState } from "react";
 import { isMarkdownTaskItem, resolveTaskDisplayTitle } from "../shared/task-presenters.ts";
@@ -59,6 +63,8 @@ export function useTasksMutations({
   onClearBatchSelection,
 }: UseTasksMutationsOptions) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
   const notifier = inkadeNotifier;
   const queryClient = useQueryClient();
   const quickAddState = useTasksQuickAddState({ t, todayStr });
@@ -73,8 +79,31 @@ export function useTasksMutations({
   }, [queryClient]);
 
   const toggleTodoMutation = useMutation({
-    mutationFn: (vars: { readonly node: OutlineNode; readonly nextChecked: boolean; readonly skipUndo?: boolean }) =>
-      client.tasks.update(vars.node.id, { checked: vars.nextChecked }),
+    mutationFn: async (vars: { readonly node: OutlineNode; readonly nextChecked: boolean; readonly skipUndo?: boolean }) => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      const isOffline =
+        syncCtx?.engine?.getState().online === false ||
+        (typeof navigator !== "undefined" && navigator.onLine === false);
+      const isOutlineNodeId = vars.node.id.startsWith("nod_");
+      const toggleOfflineOutline = async () => {
+        await localOutlineBatch.mutateAsync({
+          documentId: vars.node.documentId,
+          operations: [{ op: "update", nodeId: vars.node.id, checked: vars.nextChecked }],
+        });
+        return { node: { ...vars.node, checked: vars.nextChecked }, spawnedNextNode: null };
+      };
+      if (isOffline && syncCtx?.engine && isOutlineNodeId) {
+        return toggleOfflineOutline();
+      }
+      try {
+        return await client.tasks.update(vars.node.id, { checked: vars.nextChecked });
+      } catch (err) {
+        if (syncCtx?.engine && isOutlineNodeId && isLikelyNetworkError(err)) {
+          return toggleOfflineOutline();
+        }
+        throw err;
+      }
+    },
     onSuccess: (res, vars) => {
       markRecentlyCompleted(vars.node.id, vars.nextChecked);
       if (vars.nextChecked && !vars.skipUndo) {
@@ -93,8 +122,10 @@ export function useTasksMutations({
   });
 
   const toggleSubtaskMutation = useMutation({
-    mutationFn: (vars: { readonly subtaskId: OutlineNodeId; readonly nextChecked: boolean }) =>
-      client.tasks.update(vars.subtaskId, { checked: vars.nextChecked }),
+    mutationFn: async (vars: { readonly subtaskId: OutlineNodeId; readonly nextChecked: boolean }) => {
+      if (isReadOnly) throw new Error("Read-only mode");
+      return client.tasks.update(vars.subtaskId, { checked: vars.nextChecked });
+    },
     onSuccess: () => invalidateTasksQueries(),
     onError: (err) => notifier.error(t("tasks.toggleFailed"), err),
   });

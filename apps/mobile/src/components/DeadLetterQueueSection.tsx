@@ -11,7 +11,7 @@ import { HoldConfirmButton } from "./HoldConfirmButton.tsx";
 
 export interface DeadLetterQueueSectionProps {
   readonly items: readonly DeadLetterRecord[];
-  readonly busyId: string | null;
+  readonly busyIds: ReadonlySet<string>;
   readonly onRetry: (id: string) => void;
   readonly onCopyMarkdown: (item: DeadLetterRecord) => void;
   readonly onDiscard: (id: string) => void;
@@ -19,7 +19,7 @@ export interface DeadLetterQueueSectionProps {
 
 export function DeadLetterQueueSection({
   items,
-  busyId,
+  busyIds,
   onRetry,
   onCopyMarkdown,
   onDiscard,
@@ -35,7 +35,7 @@ export function DeadLetterQueueSection({
     <View style={[styles.wrapper, { borderTopColor: theme.colors.border }]}>
       {items.map((item) => {
         const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"));
-        const isBusy = busyId === vm.id;
+        const isBusy = busyIds.has(vm.id);
 
         return (
           <View

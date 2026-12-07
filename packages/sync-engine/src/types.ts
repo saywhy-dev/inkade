@@ -245,6 +245,7 @@ export interface OutboxTxContext {
   putMutation(record: OutboxMutationRecord): Promise<void>;
   deleteMutation(mutationId: string): Promise<void>;
   putDeadLetter(record: DeadLetterRecord): Promise<void>;
+  deleteDeadLetter(mutationId: string): Promise<void>;
   putAlias(entityType: SyncEntityType, clientEntityId: string, canonicalEntityId: string): Promise<void>;
   putMergeReview(review: AutoMergeReviewRecord): Promise<void>;
 }

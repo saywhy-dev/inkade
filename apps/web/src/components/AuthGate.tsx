@@ -13,7 +13,7 @@ import {
 } from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { DesktopModeOnboarding } from "../features/desktop/DesktopModeOnboarding.tsx";
 import {
   getEffectiveServerBaseUrl,
@@ -29,13 +29,19 @@ import {
   type DesktopWorkspaceMode,
 } from "../lib/desktop-runtime.ts";
 import { consumeEmbedTicketFromUrl, useEmbedConfig } from "../lib/embed-config.ts";
-import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
+import {
+  getMobileShellServerOrigin,
+  isNativeMobileShell,
+  postToNativeShell,
+} from "../lib/mobile-shell.ts";
 import {
   clearCachedSessionSnapshot,
   readCachedSessionSnapshot,
   writeCachedSessionSnapshot,
   type CachedSessionSnapshot,
 } from "../lib/session-snapshot.ts";
+import { setAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
+import { purgeActiveWebSyncSessions } from "../lib/sync-runtime.ts";
 import { AuthLoadingSkeleton } from "./auth/AuthLoadingSkeleton.tsx";
 import { FirstRunSetupView } from "./auth/FirstRunSetupView.tsx";
 import { SignInView } from "./auth/SignInView.tsx";
@@ -53,6 +59,29 @@ function isUnreachableServerError(error: unknown): boolean {
 
 function isAuthRejection(error: unknown): boolean {
   return error instanceof InkadeApiError && (error.status === 401 || error.status === 403);
+}
+
+function readNativeBootstrapOfflineSnapshot(origin?: string): CachedSessionSnapshot | null {
+  if (typeof window === "undefined") return null;
+  const boot = window.__INKADE_MOBILE_SHELL__;
+  if (!boot?.cachedWhoami || typeof boot.cachedWhoami !== "object") return null;
+  const whoami = boot.cachedWhoami as CachedSessionSnapshot["whoami"];
+  if (typeof whoami.workspaceId !== "string") return null;
+  const rawBootstrap =
+    boot.cachedBootstrap && typeof boot.cachedBootstrap === "object"
+      ? (boot.cachedBootstrap as CachedSessionSnapshot["bootstrap"])
+      : ({
+          initialized: true,
+          authMode: boot.authMode === "token" ? "better-auth" : "local-auto",
+        } as CachedSessionSnapshot["bootstrap"]);
+  if (rawBootstrap.initialized !== true) return null;
+  return {
+    version: 1,
+    identity: origin ?? window.location.origin ?? "http://localhost",
+    savedAt: new Date().toISOString(),
+    bootstrap: rawBootstrap,
+    whoami,
+  };
 }
 
 type DesktopGateState =
@@ -81,6 +110,7 @@ export function AuthGate({
   );
   const [ticketError, setTicketError] = useState<string | null>(null);
   const [offlineSnapshot, setOfflineSnapshot] = useState<CachedSessionSnapshot | null>(null);
+  const [, setOfflineCacheSeededTick] = useState(0);
   const consumedTicketRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const seededOfflineRef = useRef(false);
@@ -152,6 +182,10 @@ export function AuthGate({
   }, [embedConfig.embedTicket, queryClient, t]);
 
   const client = useInkadeClient();
+  const configuredBaseUrl = client.getConnectionConfig().baseUrl.trim();
+  const snapshotOrigin =
+    getMobileShellServerOrigin() ||
+    (isTauriDesktop && configuredBaseUrl.length > 0 ? configuredBaseUrl : undefined);
   const isNavigatorOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
   const bootstrapQuery = useQuery({
@@ -183,30 +217,63 @@ export function AuthGate({
   // Worker serving the shell from cache) can still open the local replica instead of dead-ending.
   useEffect(() => {
     if (seededOfflineRef.current || !bootstrapQuery.data || !whoamiQuery.data) return;
-    writeCachedSessionSnapshot(bootstrapQuery.data, whoamiQuery.data);
+    writeCachedSessionSnapshot(bootstrapQuery.data, whoamiQuery.data, snapshotOrigin);
     setOfflineSnapshot(null);
-  }, [bootstrapQuery.data, whoamiQuery.data]);
+  }, [bootstrapQuery.data, snapshotOrigin, whoamiQuery.data]);
 
   useEffect(() => {
     if (bootstrapQuery.isError && bootstrapQuery.error && !isUnreachableServerError(bootstrapQuery.error)) {
       seededOfflineRef.current = false;
-      clearCachedSessionSnapshot();
+      clearCachedSessionSnapshot(snapshotOrigin);
       setOfflineSnapshot(null);
     }
-  }, [bootstrapQuery.error, bootstrapQuery.isError]);
+  }, [bootstrapQuery.error, bootstrapQuery.isError, snapshotOrigin]);
 
   useEffect(() => {
     if (whoamiQuery.isError && whoamiQuery.error && isAuthRejection(whoamiQuery.error)) {
       seededOfflineRef.current = false;
-      clearCachedSessionSnapshot();
+      clearCachedSessionSnapshot(snapshotOrigin);
       setOfflineSnapshot(null);
+      void purgeActiveWebSyncSessions();
     }
-  }, [whoamiQuery.error, whoamiQuery.isError]);
+  }, [snapshotOrigin, whoamiQuery.error, whoamiQuery.isError]);
 
   const bootstrapUnreachable =
     bootstrapQuery.isError && isUnreachableServerError(bootstrapQuery.error);
   const whoamiUnreachable = whoamiQuery.isError && isUnreachableServerError(whoamiQuery.error);
   const shouldTryOfflineCache = bootstrapUnreachable || whoamiUnreachable;
+
+  // Resolve cached offline snapshot synchronously during render so transitioning offline never
+  // causes a 1-frame unmount of the authenticated workspace shell or a false native error overlay.
+  const synchronousOfflineSnapshot: CachedSessionSnapshot | null =
+    !embedConfig.embed && shouldTryOfflineCache
+      ? (offlineSnapshot ??
+          readCachedSessionSnapshot(snapshotOrigin) ??
+          readNativeBootstrapOfflineSnapshot(snapshotOrigin))
+      : null;
+  const effectiveOfflineSnapshot =
+    offlineSnapshot ?? (synchronousOfflineSnapshot?.bootstrap.initialized ? synchronousOfflineSnapshot : null);
+
+  useLayoutEffect(() => {
+    if (effectiveOfflineSnapshot) {
+      let seeded = false;
+      if (queryClient.getQueryData(inkadeQueryKeys.bootstrap()) === undefined) {
+        queryClient.setQueryData(inkadeQueryKeys.bootstrap(), effectiveOfflineSnapshot.bootstrap);
+        seeded = true;
+      }
+      if (queryClient.getQueryData(inkadeQueryKeys.whoami()) === undefined) {
+        queryClient.setQueryData(inkadeQueryKeys.whoami(), effectiveOfflineSnapshot.whoami);
+        seeded = true;
+      }
+      if (seeded) {
+        setOfflineCacheSeededTick((n) => n + 1);
+      }
+    }
+    setAuthOfflineFallbackActive(Boolean(effectiveOfflineSnapshot));
+    return () => {
+      setAuthOfflineFallbackActive(false);
+    };
+  }, [effectiveOfflineSnapshot, queryClient]);
 
   useEffect(() => {
     if (embedConfig.embed) {
@@ -215,7 +282,9 @@ export function AuthGate({
       return;
     }
     if (!shouldTryOfflineCache) return;
-    const snapshot = readCachedSessionSnapshot();
+    const snapshot =
+      readCachedSessionSnapshot(snapshotOrigin) ??
+      readNativeBootstrapOfflineSnapshot(snapshotOrigin);
     if (snapshot && snapshot.bootstrap.initialized) {
       seededOfflineRef.current = true;
       setOfflineSnapshot(snapshot);
@@ -229,7 +298,7 @@ export function AuthGate({
       seededOfflineRef.current = false;
       setOfflineSnapshot(null);
     }
-  }, [embedConfig.embed, queryClient, shouldTryOfflineCache]);
+  }, [embedConfig.embed, queryClient, shouldTryOfflineCache, snapshotOrigin]);
 
   const reverifyOnlineSession = useCallback(async (): Promise<void> => {
     if (reverifyingRef.current || embedConfig.embed) return;
@@ -239,7 +308,7 @@ export function AuthGate({
       if (!mountedRef.current) return;
       if (!freshBootstrap.initialized) {
         seededOfflineRef.current = false;
-        clearCachedSessionSnapshot();
+        clearCachedSessionSnapshot(snapshotOrigin);
         queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
         queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
         setOfflineSnapshot(null);
@@ -248,7 +317,7 @@ export function AuthGate({
       const freshWhoami = await client.auth.whoami();
       if (!mountedRef.current) return;
       seededOfflineRef.current = false;
-      writeCachedSessionSnapshot(freshBootstrap, freshWhoami);
+      writeCachedSessionSnapshot(freshBootstrap, freshWhoami, snapshotOrigin);
       queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
       queryClient.setQueryData(inkadeQueryKeys.whoami(), freshWhoami);
       setOfflineSnapshot(null);
@@ -256,7 +325,10 @@ export function AuthGate({
       if (!mountedRef.current) return;
       if (isAuthRejection(err) || !isUnreachableServerError(err)) {
         seededOfflineRef.current = false;
-        clearCachedSessionSnapshot();
+        clearCachedSessionSnapshot(snapshotOrigin);
+        if (isAuthRejection(err)) {
+          void purgeActiveWebSyncSessions();
+        }
         queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
         queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
         setOfflineSnapshot(null);
@@ -265,35 +337,49 @@ export function AuthGate({
     } finally {
       reverifyingRef.current = false;
     }
-  }, [client, embedConfig.embed, queryClient]);
+  }, [client, embedConfig.embed, queryClient, snapshotOrigin]);
 
-  // Re-verify in the background once the network returns, without tearing down the offline shell.
+  // Re-verify in the background once the network or self-hosted server returns (including Lie-Fi
+  // recovery where navigator.onLine never transitioned false -> true), without tearing down the shell.
   useEffect(() => {
-    if (!offlineSnapshot || typeof window === "undefined") return;
+    if (!effectiveOfflineSnapshot || typeof window === "undefined") return;
+    const probeIfVisible = (): void => {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      void reverifyOnlineSession();
+    };
     const onOnline = (): void => {
       void reverifyOnlineSession();
     };
     window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [offlineSnapshot, reverifyOnlineSession]);
+    window.addEventListener("focus", probeIfVisible);
+    document.addEventListener("visibilitychange", probeIfVisible);
+    const intervalId = window.setInterval(probeIfVisible, 3_000);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", probeIfVisible);
+      document.removeEventListener("visibilitychange", probeIfVisible);
+      window.clearInterval(intervalId);
+    };
+  }, [effectiveOfflineSnapshot, reverifyOnlineSession]);
 
   useEffect(() => {
     if (!isNativeMobileShell()) return;
+    if (effectiveOfflineSnapshot || bootstrapQuery.isSuccess) {
+      postToNativeShell({
+        kind: "ready",
+        path: window.location.pathname || "/daily",
+      });
+      return;
+    }
     if (bootstrapQuery.isError) {
       postToNativeShell({
         kind: "server_unreachable",
         message:
           bootstrapQuery.error instanceof Error ? bootstrapQuery.error.message : undefined,
       });
-      return;
     }
-    if (bootstrapQuery.isSuccess) {
-      postToNativeShell({
-        kind: "ready",
-        path: window.location.pathname || "/daily",
-      });
-    }
-  }, [bootstrapQuery.isError, bootstrapQuery.isSuccess, bootstrapQuery.error]);
+  }, [bootstrapQuery.error, bootstrapQuery.isError, bootstrapQuery.isSuccess, effectiveOfflineSnapshot]);
 
   if (desktopGate.kind === "checking") {
     return <AuthLoadingSkeleton />;
@@ -328,33 +414,45 @@ export function AuthGate({
     );
   }
 
-  if ((bootstrapQuery.isPending || exchangingTicket) && !offlineSnapshot) {
+  if ((bootstrapQuery.isPending || exchangingTicket) && !effectiveOfflineSnapshot) {
     return <AuthLoadingSkeleton />;
   }
 
-  if (offlineSnapshot) {
+  const renderAuthenticatedWorkspace = (showOfflineBanner: boolean): React.ReactElement => {
+    if (embedConfig.embed) {
+      return <>{children}</>;
+    }
     return (
       <div className="flex h-svh flex-col overflow-hidden bg-background">
-        <div
-          className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-border/70 bg-warning/10 px-4 py-1.5 text-xs text-warning-text"
-          data-testid="auth-offline-banner"
-          role="status"
-        >
-          <Badge size="sm" variant="warning">
-            {t("auth.offlineModeBadge")}
-          </Badge>
-          <span>{t("auth.offlineModeDescription")}</span>
-          <Button
-            onClick={() => void reverifyOnlineSession()}
-            size="xs"
-            variant="ghost"
+        {showOfflineBanner ? (
+          <div
+            className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-border/70 bg-warning/10 px-4 py-1.5 text-xs text-warning-text"
+            data-testid="auth-offline-banner"
+            role="status"
           >
-            {t("auth.retryConnect")}
-          </Button>
-        </div>
+            <Badge size="sm" variant="warning">
+              {t("auth.offlineModeBadge")}
+            </Badge>
+            <span>{t("auth.offlineModeDescription")}</span>
+            <Button
+              onClick={() => void reverifyOnlineSession()}
+              size="xs"
+              variant="ghost"
+            >
+              {t("auth.retryConnect")}
+            </Button>
+          </div>
+        ) : null}
         <div className="min-h-0 flex-1 overflow-hidden [&>*]:h-full">{children}</div>
       </div>
     );
+  };
+
+  if (effectiveOfflineSnapshot) {
+    if (queryClient.getQueryData(inkadeQueryKeys.whoami()) === undefined) {
+      return <AuthLoadingSkeleton />;
+    }
+    return renderAuthenticatedWorkspace(!isNativeMobileShell());
   }
 
   if (bootstrapQuery.isError || !bootstrapQuery.data) {
@@ -446,5 +544,5 @@ export function AuthGate({
     );
   }
 
-  return <>{children}</>;
+  return renderAuthenticatedWorkspace(false);
 }

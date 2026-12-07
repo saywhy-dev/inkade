@@ -156,8 +156,14 @@ export function validateWhoAmIScopeResponse(raw: unknown): WhoAmIScopeResponse |
   const effectiveSummary = parseEffectiveSummary(raw.effectiveSummary);
   if (!effectiveSummary) return null;
 
+  const serverInstanceId =
+    typeof raw.serverInstanceId === "string" && raw.serverInstanceId.trim().length > 0
+      ? raw.serverInstanceId.trim()
+      : undefined;
+
   return {
     workspaceId: asWorkspaceId(raw.workspaceId),
+    ...(serverInstanceId !== undefined ? { serverInstanceId } : {}),
     principalKind: raw.principalKind,
     tokenId: raw.tokenId ? asApiTokenId(raw.tokenId) : null,
     tokenName: raw.tokenName,
@@ -193,23 +199,58 @@ export function createOfflineFallbackWhoami(authMode: MobileAuthMode): WhoAmISco
   };
 }
 
+export interface WhoamiCacheBinding {
+  readonly baseUrl: string;
+  readonly authMode: MobileAuthMode;
+}
+
 /**
  * Loads and runtime-validates the last known `whoami` scope metadata from local SQLite KV so
- * offline cold starts still have valid `workspaceId` and `visibleSpaces` IDs.
+ * offline cold starts still have valid `workspaceId`, `serverInstanceId`, and `visibleSpaces` IDs.
+ * When `expectedBinding` is supplied and the cache was saved with binding metadata, mismatched
+ * server origins or auth modes are rejected cleanly.
  */
-export function loadCachedWhoami(): WhoAmIScopeResponse | null {
+export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmIScopeResponse | null {
   const raw = readKvString(MOBILE_KV_KEYS.whoamiCache);
   if (!raw) return null;
   try {
-    return validateWhoAmIScopeResponse(JSON.parse(raw) as unknown);
+    const parsed: unknown = JSON.parse(raw);
+    if (isPlainRecord(parsed) && "whoami" in parsed) {
+      if (expectedBinding) {
+        const storedBaseUrl =
+          typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim().replace(/\/+$/, "") : null;
+        const expectedBaseUrl = expectedBinding.baseUrl.trim().replace(/\/+$/, "");
+        if (storedBaseUrl !== null && storedBaseUrl !== expectedBaseUrl) {
+          return null;
+        }
+        if (
+          typeof parsed.authMode === "string" &&
+          parsed.authMode !== expectedBinding.authMode
+        ) {
+          return null;
+        }
+      }
+      return validateWhoAmIScopeResponse(parsed.whoami);
+    }
+    return validateWhoAmIScopeResponse(parsed);
   } catch {
     return null;
   }
 }
 
-export function saveCachedWhoami(whoami: WhoAmIScopeResponse): void {
+export function saveCachedWhoami(
+  whoami: WhoAmIScopeResponse,
+  binding?: WhoamiCacheBinding,
+): void {
   try {
-    writeKvString(MOBILE_KV_KEYS.whoamiCache, JSON.stringify(whoami));
+    const payload = binding
+      ? {
+          baseUrl: binding.baseUrl.trim().replace(/\/+$/, ""),
+          authMode: binding.authMode,
+          whoami,
+        }
+      : whoami;
+    writeKvString(MOBILE_KV_KEYS.whoamiCache, JSON.stringify(payload));
   } catch {
     // Ignore KV persistence failures; in-memory state still works for the session.
   }

@@ -1,6 +1,7 @@
 import { resolveDocumentDisplayTitle, type ThreadBindingId } from "@inkade/core";
 import { findWorkspaceDocByTarget } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useOptionalSyncEngine } from "@inkade/sdk/react";
 import { INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -38,6 +39,7 @@ export function useInboxTriage({
   readonly snoozeCheckIntervalMs?: number | undefined;
 }) {
   const { t } = useInkadeTranslation();
+  const syncCtx = useOptionalSyncEngine();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
   const isReadOnly = useReadOnlyMode(readonlyProp);
@@ -122,8 +124,12 @@ export function useInboxTriage({
   );
   const review = useInboxSelectedDocReview(selectedItem);
 
-  const isQueueSourcesLoading =
-    sources.docsQuery.isPending || sources.bindingsQuery.isPending || sources.briefingRunsQuery.isPending;
+  const isOffline =
+    syncCtx?.engine?.getState().online === false ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isQueueSourcesLoading = isOffline
+    ? sources.docsQuery.isPending && sources.clipDocsQuery.isPending
+    : sources.docsQuery.isPending || sources.bindingsQuery.isPending || sources.briefingRunsQuery.isPending;
   const { setSelectedItemId, setLocalSelectedItemId } = url;
   useEffect(() => {
     if (isQueueSourcesLoading && !url.effectiveUrlItemId) return;
@@ -212,11 +218,17 @@ export function useInboxTriage({
     [navigation, sources.allDocs],
   );
 
-  const queueQueries = useMemo(
-    () => [sources.spacesQuery, sources.docsQuery, sources.clipDocsQuery, sources.unreadDocsQuery, sources.inboxSpaceDocsQuery, sources.bindingsQuery, sources.briefingRunsQuery],
-    [sources.bindingsQuery, sources.briefingRunsQuery, sources.clipDocsQuery, sources.docsQuery, sources.inboxSpaceDocsQuery, sources.spacesQuery, sources.unreadDocsQuery],
+  const coreQueueQueries = useMemo(
+    () => [sources.spacesQuery, sources.docsQuery, sources.clipDocsQuery, sources.unreadDocsQuery, sources.inboxSpaceDocsQuery],
+    [sources.clipDocsQuery, sources.docsQuery, sources.inboxSpaceDocsQuery, sources.spacesQuery, sources.unreadDocsQuery],
   );
-  const isQueueSourcesError = queueQueries.some((q) => q.isError);
+  const queueQueries = useMemo(
+    () => [...coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
+    [coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
+  );
+  // While offline, non-replicated agent/briefing feeds are unavailable by design; do not turn
+  // an empty offline Inbox Zero into a red error screen when core replicated document feeds succeed.
+  const isQueueSourcesError = (isOffline ? coreQueueQueries : queueQueries).some((q) => q.isError);
   const retryQueueSources = useCallback(() => {
     for (const q of [...queueQueries, sources.summaryQuery]) {
       if (q.isError) void q.refetch();

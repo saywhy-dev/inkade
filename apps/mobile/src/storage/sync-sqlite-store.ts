@@ -242,13 +242,47 @@ export function createMobileSharedSyncStores(
   };
 }
 
+export function resolveMobileSyncDbName(namespace = "default"): string {
+  const clean = namespace.trim().replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 64);
+  if (!clean || clean === "default") {
+    return "inkade-mobile-sync.db";
+  }
+  return `inkade-sync-${clean}.db`;
+}
+
 export async function getSharedMobileSyncStores(
   namespace = "default",
-  dbName = "inkade-mobile-sync.db",
+  dbName?: string,
 ): Promise<MobileSharedSyncStores> {
-  const executor = await openDefaultMobileSqliteExecutor(dbName);
+  const resolvedDbName = dbName ?? resolveMobileSyncDbName(namespace);
+  const executor = await openDefaultMobileSqliteExecutor(resolvedDbName);
   await ensureSqliteSyncSchema(executor);
   return createMobileSharedSyncStores(executor, namespace);
+}
+
+/**
+ * Purges every opened mobile SQLite sync database (replica entities, outbox mutations,
+ * dead letters, pending blobs, and FTS5 index) on sign-out, account switch, or token revocation.
+ */
+export async function purgeAllMobileSyncStores(extraNamespaces: readonly string[] = []): Promise<void> {
+  const targetDbNames = new Set<string>(openedExecutors.keys());
+  targetDbNames.add("inkade-mobile-sync.db");
+  for (const ns of extraNamespaces) {
+    targetDbNames.add(resolveMobileSyncDbName(ns));
+  }
+  for (const dbName of targetDbNames) {
+    try {
+      const executor = await openDefaultMobileSqliteExecutor(dbName);
+      const stores = createMobileSharedSyncStores(executor, dbName);
+      await Promise.all([
+        stores.replicaStore.clearAll().catch(() => undefined),
+        stores.outboxStore.clearAll().catch(() => undefined),
+        stores.searchIndex.clear().catch(() => undefined),
+      ]);
+    } catch {
+      // Best-effort purge; do not block sign-out when SQLite is unavailable in tests.
+    }
+  }
 }
 
 function buildDeterministicDailyDocId(date: string): DocumentId {
@@ -507,6 +541,8 @@ export async function queryMobileOfflineSearch(
   return enriched;
 }
 
+const MAX_DEAD_LETTER_MARKDOWN_CHARS = 64_000;
+
 /**
  * Formats a dead-letter sync mutation record into portable Markdown for user export or rescue.
  */
@@ -540,6 +576,8 @@ export function formatSyncDeadLetterAsMarkdown(record: DeadLetterRecord): string
       lines.push(`- Failed: ${record.failedAt}`, `- Error: ${errHeader}`, "");
       if (op.contentMarkdown !== undefined) {
         lines.push(op.contentMarkdown);
+      } else if ("contentBlobSha256" in op && typeof op.contentBlobSha256 === "string") {
+        lines.push(`> Oversize body stored in local blob (sha256: ${op.contentBlobSha256}).`);
       }
       break;
     }
@@ -573,5 +611,14 @@ export function formatSyncDeadLetterAsMarkdown(record: DeadLetterRecord): string
     }
   }
 
-  return lines.join("\n").trimEnd();
+  const rendered = lines.join("\n").trimEnd();
+  if (rendered.length <= MAX_DEAD_LETTER_MARKDOWN_CHARS) {
+    return rendered;
+  }
+  let cut = MAX_DEAD_LETTER_MARKDOWN_CHARS;
+  const lastCode = rendered.charCodeAt(cut - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    cut -= 1;
+  }
+  return `${rendered.slice(0, cut)}\n\n> [truncated at ${cut} chars for mobile clipboard safety]`;
 }

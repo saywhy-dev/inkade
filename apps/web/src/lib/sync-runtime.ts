@@ -21,6 +21,7 @@ import {
   type LocalOutboxStore,
   type LocalReplicaStore,
   type OutboxEscapeBundle,
+  type StoredSyncEntity,
   type SyncAuthAction,
   type SyncEngineState,
   type SyncNamespaceMeta,
@@ -47,8 +48,78 @@ import {
 } from "@inkade/sync-engine/worker";
 import { notifyAttachmentMetaReady } from "./attachment-resolver.ts";
 import { buildEscapeMarkdownText, buildEscapeZipBytes, triggerBrowserDownload } from "./escape-export.ts";
+import { getMobileNativeBridge, getMobileShellServerOrigin } from "./mobile-shell.ts";
 import { postSwNamespace, purgeSwAttachmentCache } from "./pwa-update.ts";
 import { readStorageRaw, removeStorageKey, writeStorageString } from "./storage.ts";
+import { registerWebSyncSessionPurger } from "./sync-session-purge.ts";
+
+const activeWebSyncRuntimes = new Set<{
+  readonly namespace: string;
+  readonly embed: boolean;
+  readonly purgeAndDispose: () => Promise<void>;
+}>();
+
+/**
+ * Stops and wipes every active web sync runtime (IndexedDB replica, outbox, search index,
+ * SW attachment cache, and namespace registry) on explicit sign-out so a subsequent account
+ * on the same browser never inherits prior data or pending mutations.
+ */
+export async function purgeActiveWebSyncSessions(): Promise<void> {
+  const runtimes = [...activeWebSyncRuntimes];
+  activeWebSyncRuntimes.clear();
+  const purgedNamespaces = new Set<string>();
+
+  for (const handle of runtimes) {
+    purgedNamespaces.add(handle.namespace);
+    try {
+      await handle.purgeAndDispose();
+    } catch {
+      // Best-effort local store wipe during sign-out.
+    }
+  }
+
+  try {
+    const storage = createWebNamespaceStorage();
+    const registry = new SyncNamespaceRegistry({ storage });
+    for (const meta of registry.listKnownNamespaces()) {
+      purgedNamespaces.add(meta.namespace);
+      registry.removeNamespace(meta.namespace);
+    }
+    const lastActive = registry.getLastActiveNamespace();
+    if (lastActive) {
+      purgedNamespaces.add(lastActive.namespace);
+      registry.removeNamespace(lastActive.namespace);
+    }
+  } catch {
+    // Ignore storage access errors in restricted contexts.
+  }
+
+  for (const ns of purgedNamespaces) {
+    try {
+      await purgeSwAttachmentCache(ns);
+    } catch {
+      // Best-effort SW attachment cache purge.
+    }
+    if (typeof globalThis.indexedDB !== "undefined") {
+      try {
+        const replica = new DexieReplicaStore(ns);
+        await replica.clearAll();
+        await replica.close();
+      } catch {
+        // Best-effort replica IDB wipe.
+      }
+      try {
+        const outbox = new DexieOutboxStore(ns);
+        await outbox.clearAll();
+        await outbox.close();
+      } catch {
+        // Best-effort outbox IDB wipe.
+      }
+    }
+  }
+}
+
+registerWebSyncSessionPurger(purgeActiveWebSyncSessions);
 
 export interface DomainMigrationCandidate {
   readonly previousNamespace: string;
@@ -116,6 +187,7 @@ export interface WebSyncRuntime {
   readonly domainMigrationCandidate: DomainMigrationCandidate | null;
   start(): Promise<void>;
   dispose(): Promise<void>;
+  mirrorFromNativeBridge(): Promise<number>;
   getSnapshot(): WebSyncRuntimeSnapshot;
   subscribe(listener: (snapshot: WebSyncRuntimeSnapshot) => void): () => void;
   clearAuthAction(): void;
@@ -145,7 +217,10 @@ function createWebNamespaceStorage(): KeyValueStorageLike {
 }
 
 function resolveServerOrigin(explicitOrigin: string | undefined, client: InkadeClient): string {
-  const candidate = explicitOrigin?.trim() || client.getConnectionConfig().baseUrl;
+  const candidate =
+    explicitOrigin?.trim() ||
+    getMobileShellServerOrigin() ||
+    client.getConnectionConfig().baseUrl;
   if (candidate && /^https?:\/\//i.test(candidate)) {
     try {
       return new URL(candidate).origin;
@@ -341,6 +416,70 @@ function createRuntimeStores(
   };
 }
 
+function isMirrorableStoredEntity(raw: unknown): raw is StoredSyncEntity {
+  if (!isPlainRecord(raw)) return false;
+  return (
+    typeof raw.key === "string" &&
+    typeof raw.entityType === "string" &&
+    typeof raw.entityId === "string" &&
+    typeof raw.syncSeq === "number" &&
+    typeof raw.updatedAt === "string" &&
+    "data" in raw
+  );
+}
+
+async function mirrorNativeMobileBridgeReplica(
+  replicaStore: LocalReplicaStore,
+  searchIndex: SyncSearchIndex,
+): Promise<number> {
+  const bridge = getMobileNativeBridge();
+  if (!bridge || typeof bridge.listReplicaEntities !== "function") {
+    return 0;
+  }
+  const entityTypes = ["space", "document", "outline_node"] as const;
+  const collected: StoredSyncEntity[] = [];
+  for (const entityType of entityTypes) {
+    try {
+      const res = await bridge.listReplicaEntities(entityType);
+      if (!res?.ok || !Array.isArray(res.entities)) continue;
+      for (const entry of res.entities) {
+        if (isMirrorableStoredEntity(entry)) {
+          collected.push(entry);
+        }
+      }
+    } catch {
+      // Best-effort bridge mirroring; never block WebView offline startup.
+    }
+  }
+  if (collected.length === 0) return 0;
+  await replicaStore.applyEntriesMonotonic(collected);
+  const searchDocs: SyncSearchDocInput[] = [];
+  for (const entry of collected) {
+    if (entry.entityType !== "document" || !isPlainRecord(entry.data)) continue;
+    const d = entry.data;
+    if (typeof d.id !== "string" || typeof d.spaceId !== "string") continue;
+    if (d.visibility === "system_hidden" || d.visibility === "tasks_inbox") continue;
+    if (typeof d.trashedAt === "string" && d.trashedAt.length > 0) continue;
+    const md = typeof d.contentMarkdown === "string" ? d.contentMarkdown : "";
+    searchDocs.push({
+      id: asDocumentId(d.id),
+      spaceId: asSpaceId(d.spaceId),
+      title: typeof d.title === "string" ? d.title : "",
+      contentText: typeof d.contentText === "string" ? d.contentText : markdownToPlainText(md),
+      tags: Array.isArray(d.tags) ? d.tags.filter((t): t is string => typeof t === "string") : [],
+      updatedAt: typeof d.updatedAt === "string" ? d.updatedAt : new Date().toISOString(),
+    });
+  }
+  if (searchDocs.length > 0) {
+    try {
+      await searchIndex.upsertDocuments(searchDocs);
+    } catch {
+      // Best-effort search index update.
+    }
+  }
+  return collected.length;
+}
+
 async function hydrateInitialSearchIndex(
   replicaStore: LocalReplicaStore,
   searchIndex: SyncSearchIndex,
@@ -533,6 +672,47 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
     disposeSearch();
   };
 
+  const disposeInternal = async (): Promise<void> => {
+    if (disposed) return;
+    disposed = true;
+    activeWebSyncRuntimes.delete(runtimeRegistration);
+    removeListeners();
+    unsubscribeEngine();
+    await flushAndCloseForUpdate();
+    runtimeListeners.clear();
+  };
+
+  const runtimeRegistration = {
+    namespace,
+    embed: options.embed,
+    purgeAndDispose: async (): Promise<void> => {
+      if (!disposed) {
+        disposed = true;
+        removeListeners();
+        unsubscribeEngine();
+        if (started) {
+          await engine.stop();
+        } else {
+          await leaderElector.release();
+        }
+        runtimeListeners.clear();
+      }
+      await Promise.all([
+        replicaStore.clearAll().catch(() => undefined),
+        outboxStore.clearAll().catch(() => undefined),
+        searchIndex.clear().catch(() => undefined),
+      ]);
+      await closeStores().catch(() => undefined);
+      disposeSearch();
+      if (!options.embed) {
+        await purgeSwAttachmentCache(namespace);
+      }
+    },
+  };
+  if (!options.embed) {
+    activeWebSyncRuntimes.add(runtimeRegistration);
+  }
+
   return {
     namespace,
     embed: options.embed,
@@ -549,6 +729,7 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
       if (!options.embed) {
         postSwNamespace(namespace);
         await reopenStores();
+        await mirrorNativeMobileBridgeReplica(replicaStore, searchIndex);
       }
       await engine.start();
       if (!options.embed) {
@@ -557,14 +738,11 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
       }
       emitSnapshot();
     },
-    async dispose(): Promise<void> {
-      if (disposed) return;
-      disposed = true;
-      removeListeners();
-      unsubscribeEngine();
-      await flushAndCloseForUpdate();
-      runtimeListeners.clear();
-    },
+    dispose: disposeInternal,
+    mirrorFromNativeBridge: () =>
+      options.embed
+        ? Promise.resolve(0)
+        : mirrorNativeMobileBridgeReplica(replicaStore, searchIndex),
     getSnapshot,
     subscribe(listener): () => void {
       runtimeListeners.add(listener);

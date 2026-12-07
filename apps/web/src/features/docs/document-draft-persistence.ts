@@ -188,8 +188,9 @@ export function promoteAndSyncCreatedDraft(options: {
   readonly onSaveSuccessRef: React.MutableRefObject<((updated: DocumentRecord) => void) | null>;
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
+  readonly skipRemoteUpdate?: boolean | undefined;
 }): void {
-  const { created, liveMd, client, queryClient, workspaceScope, activeDraftKey, t, materializedDocRef, latestDraftRef, onSaveSuccessRef, setIsDirty, setAutosaveStatus } = options;
+  const { created, liveMd, client, queryClient, workspaceScope, activeDraftKey, t, materializedDocRef, latestDraftRef, onSaveSuccessRef, setIsDirty, setAutosaveStatus, skipRemoteUpdate = false } = options;
   const currentPath = typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : `/docs/new?draftKey=${activeDraftKey}`;
   useWorkspaceTabsStore.getState().promoteDraftTabToDoc(currentPath, {
     path: `/docs/${created.id}`, routeKind: "doc", docId: created.id, kind: created.kind,
@@ -197,6 +198,12 @@ export function promoteAndSyncCreatedDraft(options: {
   });
   const createdBody = stripLeadingDuplicateTitle(created.contentMarkdown, created.title);
   if (created.kind === "article" && liveMd !== createdBody) {
+    if (skipRemoteUpdate) {
+      clearStoredNewDocDraft(workspaceScope, activeDraftKey);
+      setIsDirty(true);
+      setAutosaveStatus("unsaved");
+      return;
+    }
     setIsDirty(true);
     setAutosaveStatus("saving");
     void client.documents.update(created.id, { contentMarkdown: liveMd, expectedVersion: created.version }).then((updated) => {

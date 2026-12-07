@@ -20,25 +20,51 @@ function devCspRelaxPlugin(): PluginOption {
   };
 }
 
+const CORE_PREWARM_CHUNK_RE =
+  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured)-|(?:DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
+const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
+  /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker)/;
+
 function prewarmManifestPlugin(): PluginOption {
   return {
     name: "inkade-prewarm-manifest",
     apply: "build",
     generateBundle(_outputOptions, bundle) {
-      const urls: string[] = [];
+      const urls = new Set<string>();
+      const visited = new Set<string>();
+      const addChunkClosure = (fileName: string): void => {
+        if (visited.has(fileName) || HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(fileName)) {
+          return;
+        }
+        visited.add(fileName);
+        const asset = bundle[fileName];
+        if (!asset || asset.type !== "chunk") return;
+        urls.add(`./${fileName.replace(/^\.?\//, "")}`);
+        for (const dep of asset.imports) {
+          addChunkClosure(dep);
+        }
+        const meta = (asset as { readonly viteMetadata?: { readonly importedCss?: ReadonlySet<string> } })
+          .viteMetadata;
+        if (meta?.importedCss) {
+          for (const cssFile of meta.importedCss) {
+            if (!HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE.test(cssFile)) {
+              urls.add(`./${cssFile.replace(/^\.?\//, "")}`);
+            }
+          }
+        }
+      };
+
       for (const [fileName, asset] of Object.entries(bundle)) {
-        if (
-          asset.type === "chunk" &&
-          /(?:^|\/)assets\/vendor-(?:tiptap|markdown)-[^/]+\.js$/.test(fileName)
-        ) {
-          urls.push(`./${fileName.replace(/^\.?\//, "")}`);
+        if (asset.type === "chunk" && CORE_PREWARM_CHUNK_RE.test(fileName)) {
+          addChunkClosure(fileName);
         }
       }
-      urls.sort();
+
+      const sortedUrls = [...urls].sort();
       this.emitFile({
         type: "asset",
         fileName: "prewarm-manifest.json",
-        source: JSON.stringify({ urls }),
+        source: JSON.stringify({ urls: sortedUrls }),
       });
     },
   };
@@ -120,6 +146,9 @@ const plugins: PluginOption[] = [
         "assets/vendor-icons-*.js",
         "assets/vendor-i18n-*.js",
         "assets/vendor-forms-*.js",
+        "assets/vendor-structured-*.js",
+        "assets/vendor-markdown-*.js",
+        "assets/vendor-tiptap-*.js",
         "assets/preload-helper-*.js",
       ],
       globIgnores: [
@@ -129,10 +158,7 @@ const plugins: PluginOption[] = [
         "**/vendor-graph*",
         "**/vendor-calendar*",
         "**/vendor-temporal*",
-        "**/vendor-tiptap*",
         "**/vendor-katex*",
-        "**/vendor-markdown*",
-        "**/vendor-structured*",
         "**/vendor-shiki-*",
         "**/icon-pack-*",
         "**/pdf.worker*",

@@ -1,13 +1,14 @@
-import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import { inkadeQueryKeys, type InkadeClient, type WhoAmIScopeResponse } from "@inkade/sdk";
 import {
   createActiveEditorRebaseRegistry,
+  hydrateQueryClientFromReplica,
   SyncEngineProvider,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncDiagnostics,
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
-import type { QueryClient } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import {
   createContext,
@@ -18,6 +19,10 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import {
+  isAuthOfflineFallbackActive,
+  subscribeAuthOfflineFallback,
+} from "../../lib/auth-reachability.ts";
 import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import {
@@ -74,11 +79,33 @@ export function WebSyncProvider({
     [],
   );
 
+  // Subscribe reactively to the verified `whoami` query populated by AuthGate without
+  // issuing any extra network request when mounted standalone in unit tests.
+  const cachedWhoamiQuery = useQuery<WhoAmIScopeResponse>({
+    queryKey: inkadeQueryKeys.whoami(),
+    queryFn: () => client.auth.whoami(),
+    enabled: false,
+  });
+  const whoami = cachedWhoamiQuery.data;
+  const workspaceId = whoami?.workspaceId;
+  const principalId = whoami
+    ? whoami.principalKind === "user"
+      ? `user:${whoami.userId ?? whoami.tokenName}`
+      : `token:${whoami.tokenId ?? whoami.tokenName}`
+    : undefined;
+  const serverInstanceId = whoami?.serverInstanceId ?? null;
+
   const runtime = useMemo(
     () =>
       createWebSyncRuntime({
         client,
         embed: embedConfig.embed,
+        initialOnline:
+          (typeof navigator === "undefined" || navigator.onLine !== false) &&
+          !isAuthOfflineFallbackActive(),
+        ...(workspaceId !== undefined ? { workspaceId } : {}),
+        ...(principalId !== undefined ? { principalId } : {}),
+        ...(serverInstanceId !== null ? { serverInstanceId } : {}),
         rebaseBridge: rebaseRegistry.bridge,
         onAuthAction: (action) => {
           if (action.kind === "token_revoked") {
@@ -86,7 +113,15 @@ export function WebSyncProvider({
           }
         },
       }),
-    [client, embedConfig.embed, queryClient, rebaseRegistry.bridge],
+    [
+      client,
+      embedConfig.embed,
+      principalId,
+      queryClient,
+      rebaseRegistry.bridge,
+      serverInstanceId,
+      workspaceId,
+    ],
   );
 
   const deferSyncStart = shouldDeferTauriSyncStart(client);
@@ -97,13 +132,48 @@ export function WebSyncProvider({
         void runtime.dispose();
       };
     }
-    void runtime.start().catch(() => {
-      // Sync runtime records diagnostics and degrades safely offline or when unauthenticated.
-    });
+    void runtime
+      .start()
+      .then(() => {
+        if (!runtime.engine.getState().online) {
+          return hydrateQueryClientFromReplica(queryClient, runtime.replicaStore, {
+            online: false,
+          });
+        }
+        return undefined;
+      })
+      .catch(() => {
+        // Sync runtime records diagnostics and degrades safely offline or when unauthenticated.
+      });
+    const onNativeBridgeRefresh = (): void => {
+      void runtime
+        .mirrorFromNativeBridge()
+        .then(async (count) => {
+          if (count > 0) {
+            await hydrateQueryClientFromReplica(queryClient, runtime.replicaStore, {
+              online: runtime.engine.getState().online,
+            });
+          }
+        })
+        .catch(() => undefined);
+    };
+    const syncEffectiveOnline = (): void => {
+      const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
+      runtime.engine.setOnline(!isAuthOfflineFallbackActive() && browserOnline);
+    };
+    const unsubscribeAuthOffline = subscribeAuthOfflineFallback(syncEffectiveOnline);
+    syncEffectiveOnline();
+    if (typeof window !== "undefined") {
+      window.addEventListener("inkade:mobile-shell-refresh", onNativeBridgeRefresh);
+    }
     return () => {
+      unsubscribeAuthOffline();
+      if (typeof window !== "undefined") {
+        window.removeEventListener("inkade:mobile-shell-refresh", onNativeBridgeRefresh);
+      }
       void runtime.dispose();
     };
-  }, [deferSyncStart, runtime]);
+  }, [deferSyncStart, queryClient, runtime]);
 
   // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
   const attachmentResolver = useMemo(

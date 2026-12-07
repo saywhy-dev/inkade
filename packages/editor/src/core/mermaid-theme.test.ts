@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { installEditorDomEnv } from "../test-utils/dom-env.ts";
 import {
   buildMermaidCacheKey,
+  fitMountedMermaidSvgViewBox,
   getCachedMermaidSvg,
   sanitizeMermaidSvg,
   setCachedMermaidSvg,
@@ -75,5 +76,62 @@ describe("mermaid SVG LRU cache", () => {
     expect(getCachedMermaidSvg(firstKey)).toBeUndefined();
     const lastKey = buildMermaidCacheKey("graph TD\nLRU_200-->B", "light");
     expect(getCachedMermaidSvg(lastKey)).toBe("<svg>200</svg>");
+  });
+});
+
+describe("fitMountedMermaidSvgViewBox", () => {
+  test("recovers shifted/clipped Mermaid viewBox from mounted screen geometry and leaves healthy SVGs untouched", () => {
+    const env = installEditorDomEnv();
+    const prevDOMPoint = (globalThis as { DOMPoint?: unknown }).DOMPoint;
+    class FakeDOMPoint {
+      readonly x: number;
+      readonly y: number;
+      constructor(x = 0, y = 0) {
+        this.x = x;
+        this.y = y;
+      }
+      matrixTransform(m: { a: number; d: number; e: number; f: number }): FakeDOMPoint {
+        return new FakeDOMPoint(this.x * m.a + m.e, this.y * m.d + m.f);
+      }
+    }
+    (globalThis as { DOMPoint?: unknown }).DOMPoint = FakeDOMPoint;
+    try {
+      const container = env.document.createElement("div");
+      container.innerHTML =
+        '<svg viewBox="-83.3 -34 172.375 194" width="173" height="194"><defs><marker><path d="M0 0 L10 5"/></marker></defs><rect width="150" height="52"/><rect width="156" height="52"/></svg>';
+      env.document.body.appendChild(container);
+      const svg = container.querySelector("svg") as unknown as SVGSVGElement;
+      const rects = Array.from(svg.querySelectorAll("rect"));
+      svg.getBoundingClientRect = () =>
+        ({ left: 100, top: 200, right: 273, bottom: 394, width: 173, height: 194 }) as DOMRect;
+      // Screen coordinates correspond to user-space SVG coords shifted by (100 - (-83.3), 200 - (-34))
+      svg.getScreenCTM = () =>
+        ({
+          inverse: () => ({ a: 1, d: 1, e: -183.3, f: -234 }),
+        }) as unknown as DOMMatrix;
+      rects[0]!.getBoundingClientRect = () =>
+        ({ left: 194, top: 242, right: 344, bottom: 294, width: 150, height: 52 }) as DOMRect;
+      rects[1]!.getBoundingClientRect = () =>
+        ({ left: 191, top: 446, right: 347, bottom: 498, width: 156, height: 52 }) as DOMRect;
+
+      fitMountedMermaidSvgViewBox(container);
+
+      const repairedVb = (svg.getAttribute("viewBox") ?? "").split(/\s+/).map(Number);
+      expect(repairedVb.length).toBe(4);
+      expect(repairedVb[0]).toBeCloseTo(-4.3, 1);
+      expect(repairedVb[1]).toBeCloseTo(-4, 1);
+      expect(repairedVb[2]).toBe(180);
+      expect(repairedVb[3]).toBe(280);
+      expect(svg.getAttribute("width")).toBe("180");
+      expect(svg.getAttribute("height")).toBe("280");
+
+      // Re-running on an already well-fitted SVG should be an exact no-op
+      const before = svg.getAttribute("viewBox");
+      fitMountedMermaidSvgViewBox(container);
+      expect(svg.getAttribute("viewBox")).toBe(before);
+    } finally {
+      (globalThis as { DOMPoint?: unknown }).DOMPoint = prevDOMPoint;
+      env.cleanup();
+    }
   });
 });

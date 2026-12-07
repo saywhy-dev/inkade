@@ -70,7 +70,7 @@ export function parseCaptureIncomingParams(params: CaptureIncomingParams): Parse
     return {
       target: explicitTarget,
       content: explicitTarget === "clip" && isPureUrlText ? "" : rawText,
-      url: hasEffectiveUrl ? inlineUrl : rawUrl,
+      url: hasEffectiveUrl ? inlineUrl : "",
       title: rawTitle,
       ...(rawSpaceId ? { spaceId: rawSpaceId } : {}),
       detectedUrl: hasEffectiveUrl ? inlineUrl : null,

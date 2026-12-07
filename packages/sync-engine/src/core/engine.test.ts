@@ -2696,4 +2696,290 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
       expect(item.retryable).toBe(false);
     }
   });
+
+  test("rapid online/offline flapping aborts in-flight push without backoff penalty and converges immediately on reconnect", async () => {
+    const replica = new MemoryReplicaStore("ns_flap");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox = new MemoryOutboxStore("ns_flap");
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+
+    let pushAttempts = 0;
+    let firstAttemptAborted = false;
+    let resolveFirstPushStarted!: () => void;
+    const firstPushStarted = new Promise<void>((r) => {
+      resolveFirstPushStarted = r;
+    });
+
+    const transport = createMockTransport({
+      push: async (req, signal) => {
+        pushAttempts += 1;
+        if (pushAttempts === 1) {
+          resolveFirstPushStarted();
+          return new Promise<SyncPushResponse>((_resolve, reject) => {
+            signal?.addEventListener("abort", () => {
+              firstAttemptAborted = true;
+              reject(new Error("aborted by offline flap"));
+            });
+          });
+        }
+        return {
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          results: req.mutations.map((m) => ({
+            mutationId: m.mutationId,
+            status: "applied",
+            canonicalEntityId: m.op.entityId,
+            newVersion: 2,
+            syncSeq: 12,
+          })),
+        };
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_flap",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      fallbackPullIntervalMs: 60_000,
+      now: () => 50_000,
+    });
+    await engine.start();
+
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docId,
+      patch: { title: "Flap Test" },
+    });
+    await firstPushStarted;
+
+    // Rapid offline -> online flap while push #1 is still in flight
+    engine.setOnline(false);
+    engine.setOnline(true);
+
+    // Must converge promptly without waiting for 60s fallback timer
+    const deadline = Date.now() + 2000;
+    while (Date.now() < deadline) {
+      if (engine.getState().pendingCount === 0 && engine.getState().inFlightCount === 0) break;
+      await Bun.sleep(20);
+    }
+
+    expect(firstAttemptAborted).toBe(true);
+    expect(pushAttempts).toBe(2);
+    expect(engine.getState().pendingCount).toBe(0);
+    expect(engine.getState().inFlightCount).toBe(0);
+    await engine.stop();
+  });
+
+  test("single-mutation HTTP 413 dead-letters cleanly as PAYLOAD_TOO_LARGE instead of looping silently", async () => {
+    const replica = new MemoryReplicaStore("ns_413_single");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox = new MemoryOutboxStore("ns_413_single");
+    const docA = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA2");
+    const docB = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA3");
+
+    const transport = createMockTransport({
+      push: (req) => {
+        if (req.mutations.some((m) => m.op.entityId === docA)) {
+          return Promise.reject(Object.assign(new Error("Payload Too Large"), { status: 413 }));
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 20,
+          results: req.mutations.map((m) => ({
+            mutationId: m.mutationId,
+            status: "applied",
+            canonicalEntityId: m.op.entityId,
+            newVersion: 2,
+            syncSeq: 20,
+          })),
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_413_single",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 50_000,
+    });
+    await engine.start();
+
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docA,
+      patch: { title: "Huge Doc" },
+    });
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docB,
+      patch: { title: "Normal Doc" },
+    });
+    await engine.syncNow();
+
+    const dead = await outbox.listDeadLetters();
+    expect(dead).toHaveLength(1);
+    expect(dead[0]?.errorCode).toBe("PAYLOAD_TOO_LARGE");
+    expect(dead[0]?.op.entityId).toBe(docA);
+    // Independent mutation docB still applied cleanly!
+    expect(engine.getState().pendingCount).toBe(0);
+    expect(engine.getState().deadLetterCount).toBe(1);
+    await engine.stop();
+  });
+
+  test("discardDeadLetter prunes local-only optimistic replica doc, and offline conflict resolutions persist to replicaStore", async () => {
+    const replica = new MemoryReplicaStore("ns_dlq_conflict");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox = new MemoryOutboxStore("ns_dlq_conflict");
+
+    // 1. Local-only optimistic doc discarded from DLQ must be removed from replicaStore
+    const ghostDocId = createClientDeterministicId(ID_PREFIXES.document);
+    await replica.applyEntriesMonotonic([
+      {
+        key: `document:${ghostDocId}`,
+        entityType: "document",
+        entityId: ghostDocId,
+        spaceId: SPC_A,
+        documentId: ghostDocId,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: "2026-12-07T00:00:00.000Z",
+        data: makeDocRecord(ghostDocId, { title: "Ghost Optimistic Doc" }),
+      },
+    ]);
+    await outbox.putDeadLetter({
+      mutationId: "mut_ghost_1",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: `doc:${ghostDocId}`,
+      dependsOn: [],
+      op: {
+        kind: "document.create",
+        entityId: ghostDocId,
+        input: { spaceId: SPC_A, kind: "article", title: "Ghost Optimistic Doc", contentMarkdown: "" },
+      },
+      errorCode: "FORBIDDEN",
+      errorMessage: "Denied",
+      failedAt: "2026-12-07T00:00:01.000Z",
+      retryable: false,
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_dlq_conflict",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: createMockTransport({}),
+      initialOnline: false,
+      now: () => 50_000,
+    });
+    await engine.start();
+
+    await engine.discardDeadLetter("mut_ghost_1");
+    expect(await replica.getEntity("document", ghostDocId)).toBeNull();
+
+    // 2. Offline resolveConflictManualMerge & resolveConflictDuplicateAsNew update replicaStore immediately
+    const doc1 = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA4");
+    const doc2 = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA5");
+    await replica.applyEntriesMonotonic([
+      {
+        key: `document:${doc1}`,
+        entityType: "document",
+        entityId: doc1,
+        spaceId: SPC_A,
+        documentId: doc1,
+        syncSeq: 5,
+        version: 2,
+        updatedAt: "2026-12-07T00:00:00.000Z",
+        data: makeDocRecord(doc1, { title: "Doc 1", contentMarkdown: "Server v2", version: 2 }),
+      },
+      {
+        key: `document:${doc2}`,
+        entityType: "document",
+        entityId: doc2,
+        spaceId: SPC_A,
+        documentId: doc2,
+        syncSeq: 6,
+        version: 3,
+        updatedAt: "2026-12-07T00:00:00.000Z",
+        data: makeDocRecord(doc2, { title: "Doc 2", contentMarkdown: "Server v3", version: 3 }),
+      },
+    ]);
+
+    await outbox.enqueue({
+      mutationId: "mut_conf_merge",
+      clientId: "cli_1",
+      clientSeq: 2,
+      partitionKey: `doc:${doc1}`,
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: doc1,
+        baseVersion: 1,
+        contentMarkdown: "Local v1",
+        contentSha256: sha256Hex("Local v1"),
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+      conflictDetail: {
+        entityId: doc1,
+        serverVersion: 2,
+        serverContentMarkdown: "Server v2",
+        localContentMarkdown: "Local v1",
+        baseVersion: 1,
+        reason: "overlap",
+        detectedAt: "2026-12-07T00:00:00.000Z",
+      },
+    });
+    await outbox.enqueue({
+      mutationId: "mut_conf_dup",
+      clientId: "cli_1",
+      clientSeq: 3,
+      partitionKey: `doc:${doc2}`,
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: doc2,
+        baseVersion: 2,
+        contentMarkdown: "Local Fork Content",
+        contentSha256: sha256Hex("Local Fork Content"),
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+      conflictDetail: {
+        entityId: doc2,
+        serverVersion: 3,
+        serverContentMarkdown: "Server v3",
+        localContentMarkdown: "Local Fork Content",
+        baseVersion: 2,
+        reason: "overlap",
+        detectedAt: "2026-12-07T00:00:00.000Z",
+      },
+    });
+
+    await engine.resolveConflictManualMerge("mut_conf_merge", "Merged Offline Body");
+    const mergedReplica = await replica.getEntity<{ contentMarkdown: string }>("document", doc1);
+    expect(mergedReplica?.data.contentMarkdown).toBe("Merged Offline Body");
+
+    const dupMut = await engine.resolveConflictDuplicateAsNew("mut_conf_dup", {
+      spaceId: SPC_A,
+      kind: "article",
+      title: "Doc 2 (Local Copy)",
+    });
+    const dupReplica = await replica.getEntity<{ title: string; contentMarkdown: string }>(
+      "document",
+      dupMut.op.entityId,
+    );
+    expect(dupReplica?.data.title).toBe("Doc 2 (Local Copy)");
+    expect(dupReplica?.data.contentMarkdown).toBe("Local Fork Content");
+    await engine.stop();
+  });
 });

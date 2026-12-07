@@ -7,7 +7,13 @@ import type {
   WorkspaceTaskItem,
 } from "@inkade/core";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
-import { useInkadeClient, useInkadeDocuments } from "@inkade/sdk/react";
+import {
+  executeQueryWithReplicaFallback,
+  readReplicaTasks,
+  useInkadeClient,
+  useInkadeDocuments,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import type { SharedI18nTranslateFn } from "../../shared/formatters.ts";
@@ -59,6 +65,7 @@ export function useTasksListModel({
   recentlyCompletedIds,
 }: UseTasksListModelOptions) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
 
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
   const docsQuery = useInkadeDocuments({ limit: 150 });
@@ -80,8 +87,25 @@ export function useTasksListModel({
     queryKey: [...inkadeQueryKeys.tasks(taskFilter), "infinite"] as const,
     initialPageParam: 0,
     placeholderData: keepPreviousData,
-    queryFn: ({ pageParam }) =>
-      client.tasks.listPage({ ...taskFilter, limit: TASKS_PAGE_SIZE, offset: pageParam }),
+    queryFn: ({ pageParam }) => {
+      const offset = Number(pageParam ?? 0);
+      return executeQueryWithReplicaFallback({
+        syncCtx,
+        fetchRemote: () =>
+          client.tasks.listPage({ ...taskFilter, limit: TASKS_PAGE_SIZE, offset }),
+        readReplica: async (replicaStore) => {
+          const allLocal = await readReplicaTasks(replicaStore, taskFilter);
+          if (allLocal === null) return null;
+          const slice = allLocal.slice(offset, offset + TASKS_PAGE_SIZE);
+          return {
+            tasks: slice,
+            total: allLocal.length,
+            hasMore: offset + slice.length < allLocal.length,
+          };
+        },
+        emptyErrorMessage: "Tasks are not yet available offline",
+      });
+    },
     getNextPageParam: (lastPage, allPages) =>
       lastPage.hasMore ? allPages.reduce((sum, page) => sum + page.tasks.length, 0) : undefined,
   });

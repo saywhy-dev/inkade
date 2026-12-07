@@ -43,7 +43,7 @@ const ATTACHMENT_DOWNLOAD_RE = /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/do
 const LAZY_ASSET_PATH_RE = /\/assets\/.*\.(?:js|css|woff2)$/;
 const NAV_FEED_PATH_RE = /^\/site\/[^/]+\/feed\.xml$/;
 const SAFE_NAMESPACE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const MAX_PREWARM_URLS = 32;
+const MAX_PREWARM_URLS = 128;
 
 let inMemoryNamespace: string | null | undefined = undefined;
 

@@ -12,7 +12,7 @@ import {
   EmptyTitle,
   TagPill,
 } from "@inkade/ui";
-import { BookmarkIcon, FilePlusIcon, LibraryIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, BookmarkIcon, FilePlusIcon, LibraryIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { WorkspacePaginationFooter } from "../../shared/WorkspacePaginationFooter.tsx";
 
@@ -49,10 +49,36 @@ export function LibraryPaginationBar({
     />
   );
 }
+export function LibraryErrorState({
+  onRetry,
+}: {
+  readonly onRetry: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Empty className="py-12" data-testid="library-error-state" role="alert">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <AlertTriangleIcon className="text-destructive-text" />
+        </EmptyMedia>
+        <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
+        <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={onRetry} size="sm" variant="outline">
+          {t("common.retry")}
+        </Button>
+      </EmptyContent>
+    </Empty>
+  );
+}
+
 export function LibraryEmptyState({
   onCreateArticle,
+  isReadOnly = false,
 }: {
   readonly onCreateArticle: () => void;
+  readonly isReadOnly?: boolean | undefined;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   return (
@@ -64,17 +90,19 @@ export function LibraryEmptyState({
         <EmptyTitle>{t("library.emptyTitle")}</EmptyTitle>
         <EmptyDescription>{t("library.emptyDesc")}</EmptyDescription>
       </EmptyHeader>
-      <EmptyContent>
-        <Button
-          className="active:scale-[0.985] transition-[transform,colors]"
-          onClick={onCreateArticle}
-          size="sm"
-          variant="outline"
-        >
-          <FilePlusIcon />
-          {t("library.createArticle")}
-        </Button>
-      </EmptyContent>
+      {!isReadOnly ? (
+        <EmptyContent>
+          <Button
+            className="active:scale-[0.985] transition-[transform,colors]"
+            onClick={onCreateArticle}
+            size="sm"
+            variant="outline"
+          >
+            <FilePlusIcon />
+            {t("library.createArticle")}
+          </Button>
+        </EmptyContent>
+      ) : null}
     </Empty>
   );
 }

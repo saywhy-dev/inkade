@@ -3,19 +3,27 @@ package app.inkade.mobile
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
+import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebStorage
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.net.URLDecoder
 import java.security.SecureRandom
@@ -278,6 +286,21 @@ class InkadeOfflineShellModule : Module() {
       )
     }
 
+    AsyncFunction("clearWebViewStorage") { promise: Promise ->
+      Handler(Looper.getMainLooper()).post {
+        try {
+          WebStorage.getInstance().deleteAllData()
+          val cookieManager = CookieManager.getInstance()
+          cookieManager.removeAllCookies {
+            runCatching { cookieManager.flush() }
+            promise.resolve(null)
+          }
+        } catch (err: Throwable) {
+          promise.resolve(null)
+        }
+      }
+    }
+
     AsyncFunction("performHttpRequest") { input: Map<String, Any?>, promise: Promise ->
       val url = input["url"] as? String
       if (url.isNullOrBlank() || (!url.startsWith("http://") && !url.startsWith("https://"))) {
@@ -324,27 +347,33 @@ class InkadeOfflineShellModule : Module() {
         .method(method, requestBody)
         .build()
 
-      Thread {
-        try {
-          client.newCall(req).execute().use { resp ->
-            val respBytes = resp.body?.bytes() ?: ByteArray(0)
-            val respHeaders = buildMap<String, String> {
-              for (i in 0 until resp.headers.size) {
-                put(resp.headers.name(i).lowercase(), resp.headers.value(i))
-              }
-            }
-            promise.resolve(
-              mapOf(
-                "status" to resp.code,
-                "headers" to respHeaders,
-                "bodyBase64" to Base64.encodeToString(respBytes, Base64.NO_WRAP)
-              )
-            )
-          }
-        } catch (err: Throwable) {
-          promise.reject("ERR_NETWORK", err.message ?: "Native HTTP request failed", err)
+      client.newCall(req).enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+          promise.reject("ERR_NETWORK", e.message ?: "Native HTTP request failed", e)
         }
-      }.start()
+
+        override fun onResponse(call: Call, response: Response) {
+          try {
+            response.use { resp ->
+              val respBytes = resp.body?.bytes() ?: ByteArray(0)
+              val respHeaders = buildMap<String, String> {
+                for (i in 0 until resp.headers.size) {
+                  put(resp.headers.name(i).lowercase(), resp.headers.value(i))
+                }
+              }
+              promise.resolve(
+                mapOf(
+                  "status" to resp.code,
+                  "headers" to respHeaders,
+                  "bodyBase64" to Base64.encodeToString(respBytes, Base64.NO_WRAP)
+                )
+              )
+            }
+          } catch (err: Throwable) {
+            promise.reject("ERR_NETWORK", err.message ?: "Native HTTP response read failed", err)
+          }
+        }
+      })
     }
   }
 }

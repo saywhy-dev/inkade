@@ -6,10 +6,10 @@ import { BackHandler, Keyboard, Linking, Platform } from "react-native";
 import type { WebView, WebViewMessageEvent } from "react-native-webview";
 import {
   createConfiguredInkadeClient,
-  createActiveMobileNativeTransport,
   flushOfflineQueueNow,
   getActiveMobileSyncStores,
-  mobileQueryClient,
+  getSharedMobileNativeTransport,
+  purgeMobileLocalSessionData,
   refreshPendingMutationCount,
 } from "../api/client.ts";
 import {
@@ -128,7 +128,7 @@ export function useWebShellController() {
   }, [bundledShellResolved, setBundledShellOrigin]);
 
   useEffect(() => {
-    if (connection.status !== "booting" && connection.status !== "connected") {
+    if (connection.status === "unconfigured" || connection.status === "error") {
       router.replace("/connect");
     }
   }, [connection.status]);
@@ -160,6 +160,7 @@ export function useWebShellController() {
   const connectedAuthMode = connected?.authMode;
   const connectedToken = connected?.token;
   const connectedBaseUrl = connected?.baseUrl;
+  const connectedWhoami = connected?.whoami;
 
   const shellEntry = useMemo(
     () =>
@@ -183,10 +184,14 @@ export function useWebShellController() {
       locale,
       enableNativeRpcBridge: shellEntry?.isBundledOffline ?? false,
       offlineShellOrigin: shellEntry?.bundledOrigin ?? null,
+      serverOrigin: connectedBaseUrl ?? null,
+      cachedWhoami: connectedWhoami,
     });
   }, [
     connectedAuthMode,
+    connectedBaseUrl,
     connectedToken,
+    connectedWhoami,
     locale,
     shellEntry?.isBundledOffline,
     shellEntry?.bundledOrigin,
@@ -199,7 +204,7 @@ export function useWebShellController() {
       try {
         if (isWebViewBridgeRequest(event.nativeEvent.data)) {
           const bridgeResponse = await handleWebViewBridgeRequest(event.nativeEvent.data, {
-            transport: createActiveMobileNativeTransport(),
+            transport: getSharedMobileNativeTransport(),
             getStores: getActiveMobileSyncStores,
             onOutboxChanged: async () => {
               await refreshPendingMutationCount();
@@ -218,7 +223,6 @@ export function useWebShellController() {
         await handleMobileWebShellMessage(event.nativeEvent.data, {
           onReady: () => {
             setLoadState((prev) => ({ ...prev, webReady: true, webError: null }));
-            useAppStore.getState().setIsOnline(true);
           },
           onServerUnreachable: (message) => {
             setLoadState((prev) => ({ ...prev, webReady: false, webError: { message } }));
@@ -248,9 +252,10 @@ export function useWebShellController() {
           },
           clearCredentials,
           onSignOutComplete: () => {
-            mobileQueryClient.clear();
-            useAppStore.getState().clearConnection();
-            router.replace("/connect");
+            void purgeMobileLocalSessionData().finally(() => {
+              useAppStore.getState().clearConnection();
+              router.replace("/connect");
+            });
           },
           openExternalUrl: async (url) => {
             await Linking.openURL(url);

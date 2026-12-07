@@ -136,8 +136,14 @@ export const InkadeInlineMathExtension = Node.create({
       while (idx !== -1) {
         const prev = idx > 0 ? src[idx - 1] : "";
         const next = src[idx + 1] ?? "";
-        if (prev !== "\\" && next !== "$" && next !== "" && !/\s/.test(next)) {
-          return idx;
+        const next2 = src[idx + 2] ?? "";
+        if (prev !== "\\") {
+          if (next === "$" && next2 !== "" && next2 !== "$" && !/\s/.test(next2)) {
+            return idx;
+          }
+          if (next !== "$" && next !== "" && !/\s/.test(next)) {
+            return idx;
+          }
         }
         idx = src.indexOf("$", idx + 1);
       }
@@ -145,6 +151,7 @@ export const InkadeInlineMathExtension = Node.create({
     },
     tokenize(src: string) {
       const match =
+        /^\$\$(?!\$)(?!\s)([^\n]+?[^\s\\$])\$\$(?!\$)/.exec(src) ??
         /^\$(?!\$)(?!\s)([^$\n]*?[^\s\\$])\$(?!\$)(?!\d)/.exec(src) ??
         /^\$([^\s$\\])\$(?!\$)(?!\d)/.exec(src);
       if (!match || !match[1]) return undefined;

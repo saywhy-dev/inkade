@@ -135,7 +135,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     }),
 
   setConnectionReady: (input) => {
-    saveCachedWhoami(input.whoami);
+    saveCachedWhoami(input.whoami, { baseUrl: input.baseUrl, authMode: input.authMode });
     set({
       connection: {
         status: "connected",
@@ -175,6 +175,9 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       webSurfaceBg: null,
       webSurfaceIsDark: null,
       pendingWebPath: null,
+      pendingMutationCount: 0,
+      deadLetterMutationCount: 0,
+      isSyncingQueue: false,
       fetchStatus: "idle",
       toasts: [],
     });

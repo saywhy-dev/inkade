@@ -67,3 +67,19 @@ export function writeCachedSessionSnapshot(
 export function clearCachedSessionSnapshot(origin?: string): void {
   removeStorageKey(snapshotStorage(), snapshotKey(origin));
 }
+
+/** Drops every persisted session snapshot across origins on explicit sign-out. */
+export function clearAllCachedSessionSnapshots(): void {
+  const storage = snapshotStorage();
+  if (!storage) return;
+  const keysToRemove: string[] = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (key?.startsWith(SESSION_SNAPSHOT_KEY_PREFIX)) {
+      keysToRemove.push(key);
+    }
+  }
+  for (const key of keysToRemove) {
+    removeStorageKey(storage, key);
+  }
+}

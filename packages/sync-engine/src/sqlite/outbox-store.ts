@@ -486,6 +486,12 @@ export class SqliteOutboxStore implements LocalOutboxStore {
           );
         },
         putDeadLetter: (record) => upsertDeadLetterSql(this.executor, record),
+        deleteDeadLetter: async (mutationId) => {
+          await this.executor.run(
+            "DELETE FROM local_dead_letters WHERE mutation_id = ?",
+            [mutationId],
+          );
+        },
         putAlias: (entityType, clientEntityId, canonicalEntityId) =>
           upsertAliasSql(this.executor, entityType, clientEntityId, canonicalEntityId),
         putMergeReview: (review) => upsertMergeReviewSql(this.executor, review),

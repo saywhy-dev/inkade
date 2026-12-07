@@ -6,8 +6,10 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
+  Button,
   cn,
   Empty,
+  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -155,12 +157,13 @@ function GraphCanvasController({
 export interface GraphCanvasProps extends GraphCanvasControllerProps {
   readonly isPending: boolean;
   readonly isError: boolean;
+  readonly onRetry?: (() => void) | undefined;
   readonly hasSelectedNode: boolean;
 }
 
 export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { isPending, isError, nodes, palette, hasSelectedNode } = props;
+  const { isPending, isError, onRetry, nodes, palette, hasSelectedNode } = props;
   const paletteRef = useRef(palette);
   useLayoutEffect(() => {
     paletteRef.current = palette;
@@ -179,7 +182,21 @@ export function GraphCanvas(props: GraphCanvasProps): React.ReactElement {
     if (isError) {
       return (
         <div className="flex h-full items-center justify-center p-6">
-          <Empty><EmptyHeader><EmptyMedia variant="icon"><StructureIcon /></EmptyMedia><EmptyTitle>{t("graph.errorLoad")}</EmptyTitle></EmptyHeader></Empty>
+          <Empty data-testid="graph-error-state" role="alert">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <StructureIcon />
+              </EmptyMedia>
+              <EmptyTitle>{t("graph.errorLoad")}</EmptyTitle>
+            </EmptyHeader>
+            {onRetry ? (
+              <EmptyContent>
+                <Button onClick={onRetry} size="sm" variant="outline">
+                  {t("common.retry")}
+                </Button>
+              </EmptyContent>
+            ) : null}
+          </Empty>
         </div>
       );
     }

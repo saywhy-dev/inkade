@@ -1,5 +1,14 @@
-import type { DocumentId, DocumentKind, DocumentSummary, Space, SpaceId } from "@inkade/core";
-import type { InkadeClient } from "@inkade/sdk";
+import {
+  normalizeTagKey,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentSummary,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
+import { isLikelyNetworkError, type InkadeClient } from "@inkade/sdk";
+import { readReplicaDocuments } from "@inkade/sdk/react";
+import type { LocalReplicaStore, SyncSearchIndex } from "@inkade/sync-engine";
 import {
   matchesDocumentSuperFilters,
   tagMatchesFilter,
@@ -24,6 +33,89 @@ export function detectClipUrlFromQuery(rawQuery: string): string | null {
   }
 }
 
+async function runOfflineLocalPaletteSearch(params: {
+  readonly q: string;
+  readonly spaceId: SpaceId | undefined;
+  readonly kind: DocumentKind | undefined;
+  readonly tag: string | undefined;
+  readonly localSearchIndex?: SyncSearchIndex | null | undefined;
+  readonly replicaStore?: LocalReplicaStore | null | undefined;
+}): Promise<readonly CommandPaletteSearchHit[]> {
+  const hitsById = new Map<DocumentId, CommandPaletteSearchHit>();
+  const normalizedTag = params.tag ? normalizeTagKey(params.tag) : null;
+
+  if (params.localSearchIndex) {
+    try {
+      const localHits = await params.localSearchIndex.search(params.q, {
+        ...(params.spaceId !== undefined ? { spaceIds: [params.spaceId] } : {}),
+        limit: 30,
+      });
+      for (const hit of localHits) {
+        let docSummary: DocumentSummary | null = null;
+        if (params.replicaStore) {
+          const entity = await params.replicaStore.getEntity<DocumentSummary>("document", hit.id);
+          if (entity?.data && typeof entity.data.kind === "string") {
+            docSummary = entity.data;
+          }
+        }
+        const kind = docSummary?.kind ?? "article";
+        const tags = docSummary?.tags ?? [];
+        if (docSummary?.trashedAt) continue;
+        if (params.kind !== undefined && kind !== params.kind) continue;
+        if (
+          normalizedTag !== null &&
+          !tags.some((t) => normalizeTagKey(t) === normalizedTag)
+        ) {
+          continue;
+        }
+        hitsById.set(hit.id, {
+          entityType: "document",
+          documentId: hit.id,
+          nodeId: null,
+          spaceId: hit.spaceId,
+          kind,
+          title: docSummary?.title ?? "",
+          snippet: docSummary?.excerpt ?? "",
+          tags,
+          score: hit.score,
+          updatedAt: docSummary?.updatedAt ?? hit.updatedAt,
+          matchSource: "keyword",
+        });
+      }
+    } catch {
+      // Fall through to replica substring scan below.
+    }
+  }
+
+  if (params.replicaStore && hitsById.size < 20) {
+    const replicaMatches = await readReplicaDocuments(params.replicaStore, {
+      q: params.q,
+      ...(params.spaceId !== undefined ? { spaceId: params.spaceId } : {}),
+      ...(params.kind !== undefined ? { kind: params.kind } : {}),
+      ...(params.tag !== undefined ? { tag: params.tag } : {}),
+      limit: 20,
+    });
+    for (const doc of replicaMatches) {
+      if (hitsById.has(doc.id)) continue;
+      hitsById.set(doc.id, {
+        entityType: "document",
+        documentId: doc.id,
+        nodeId: null,
+        spaceId: doc.spaceId,
+        kind: doc.kind,
+        title: doc.title,
+        snippet: doc.excerpt,
+        tags: doc.tags,
+        score: 0.5,
+        updatedAt: doc.updatedAt,
+        matchSource: "keyword",
+      });
+    }
+  }
+
+  return [...hitsById.values()].slice(0, 20);
+}
+
 export async function runCommandPaletteSearch(params: {
   readonly client: InkadeClient;
   readonly searchMode: CommandSearchMode;
@@ -31,9 +123,22 @@ export async function runCommandPaletteSearch(params: {
   readonly spaceId: SpaceId | undefined;
   readonly kind: DocumentKind | undefined;
   readonly tag: string | undefined;
+  readonly isOffline?: boolean | undefined;
+  readonly localSearchIndex?: SyncSearchIndex | null | undefined;
+  readonly replicaStore?: LocalReplicaStore | null | undefined;
   readonly onSemanticSuccess: () => void;
   readonly onSemanticFallback: (error: unknown) => void;
 }): Promise<readonly CommandPaletteSearchHit[]> {
+  const hasLocalFallback = Boolean(params.localSearchIndex || params.replicaStore);
+  const offlineNow =
+    params.isOffline === true ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
+
+  if (offlineNow && hasLocalFallback) {
+    params.onSemanticSuccess();
+    return runOfflineLocalPaletteSearch(params);
+  }
+
   const commonInput = {
     q: params.q,
     spaceId: params.spaceId,
@@ -59,13 +164,24 @@ export async function runCommandPaletteSearch(params: {
         matchSource: hit.matchSource,
       }));
     } catch (semanticErr) {
+      if (hasLocalFallback && isLikelyNetworkError(semanticErr)) {
+        params.onSemanticSuccess();
+        return runOfflineLocalPaletteSearch(params);
+      }
       params.onSemanticFallback(semanticErr);
     }
   } else {
     params.onSemanticSuccess();
   }
-  const hits = await params.client.search.query(commonInput);
-  return hits.map((hit) => ({ ...hit, matchSource: "keyword" as const }));
+  try {
+    const hits = await params.client.search.query(commonInput);
+    return hits.map((hit) => ({ ...hit, matchSource: "keyword" as const }));
+  } catch (keywordErr) {
+    if (hasLocalFallback && isLikelyNetworkError(keywordErr)) {
+      return runOfflineLocalPaletteSearch(params);
+    }
+    throw keywordErr;
+  }
 }
 
 export function filterCommandRecentDocs(params: {

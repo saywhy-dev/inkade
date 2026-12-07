@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
   ListTreeIcon,
 } from "@inkade/ui";
+import { useReadOnlyMode } from "../features/shell/embed-host-bridge.ts";
 import type { WorkspaceRightRailKind } from "../features/shell/route-meta.ts";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
 import { ConnectedSyncStatusPill } from "../features/sync/index.ts";
@@ -95,10 +96,12 @@ export function TopHeaderBar({
   onOpenSyncSettings,
 }: TopHeaderBarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const isReadOnly = useReadOnlyMode();
   const headerTooltipHandle = useMemo(() => TooltipCreateHandle<string>(), []);
   const [mobileSwitcherOpen, setMobileSwitcherOpen] = useState(false);
   const effectiveHideQuickCapture =
     hideQuickCapture ||
+    isReadOnly ||
     pathname === "/inbox" ||
     pathname.startsWith("/inbox/") ||
     pathname.startsWith("/docs/");

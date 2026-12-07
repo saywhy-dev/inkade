@@ -6,10 +6,9 @@ let renderChain: Promise<void> = Promise.resolve();
 const svgPurifyByWindow = new WeakMap<object, DOMPurify>();
 const MAX_MERMAID_SVG_CACHE = 200;
 const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACHE);
-let offscreenMermaidHost: HTMLDivElement | null = null;
 
 export function buildMermaidCacheKey(chart: string, theme: "light" | "dark"): string {
-  return `v2:${theme}\0${chart.trim()}`;
+  return `v3:${theme}\0${chart.trim()}`;
 }
 
 export function getCachedMermaidSvg(key: string): string | undefined {
@@ -19,21 +18,6 @@ export function getCachedMermaidSvg(key: string): string | undefined {
 export function setCachedMermaidSvg(key: string, svg: string): void {
   if (!svg) return;
   mermaidSvgCache.set(key, svg);
-}
-
-function getOffscreenMermaidHost(): HTMLDivElement | undefined {
-  if (typeof document === "undefined" || !document.body) return undefined;
-  if (offscreenMermaidHost && document.body.contains(offscreenMermaidHost)) {
-    return offscreenMermaidHost;
-  }
-  const host = document.createElement("div");
-  host.setAttribute("aria-hidden", "true");
-  host.dataset.slot = "mermaid-offscreen-host";
-  host.style.cssText =
-    "position:fixed;left:-100000px;top:0;width:4096px;min-height:1px;visibility:hidden;pointer-events:none;z-index:-1;";
-  document.body.appendChild(host);
-  offscreenMermaidHost = host;
-  return host;
 }
 
 const MERMAID_FORBIDDEN_TAGS = [
@@ -86,6 +70,11 @@ export function sanitizeMermaidSvg(rawSvg: string, win?: WindowLike): string {
 const LIGHT_MERMAID_CONFIG: MermaidConfig = {
   startOnLoad: false,
   securityLevel: "strict",
+  htmlLabels: false,
+  flowchart: {
+    htmlLabels: false,
+    useMaxWidth: true,
+  },
   theme: "base",
   themeVariables: {
     darkMode: false,
@@ -130,6 +119,11 @@ const LIGHT_MERMAID_CONFIG: MermaidConfig = {
 const DARK_MERMAID_CONFIG: MermaidConfig = {
   startOnLoad: false,
   securityLevel: "strict",
+  htmlLabels: false,
+  flowchart: {
+    htmlLabels: false,
+    useMaxWidth: true,
+  },
   theme: "base",
   themeVariables: {
     darkMode: true,
@@ -175,6 +169,132 @@ const DARK_MERMAID_CONFIG: MermaidConfig = {
   ].join(" "),
 };
 
+function normalizeMermaidSvgIntrinsicSize(svgMarkup: string): string {
+  if (!svgMarkup || typeof DOMParser === "undefined") return svgMarkup;
+  try {
+    const parsed = new DOMParser().parseFromString(svgMarkup, "image/svg+xml");
+    const svgEl = parsed.documentElement;
+    if (!svgEl || svgEl.tagName.toLowerCase() !== "svg") return svgMarkup;
+    const viewBoxParts = (svgEl.getAttribute("viewBox") ?? "")
+      .trim()
+      .split(/[\s,]+/)
+      .map(Number);
+    if (
+      viewBoxParts.length === 4 &&
+      Number.isFinite(viewBoxParts[2]) &&
+      Number.isFinite(viewBoxParts[3]) &&
+      viewBoxParts[2]! > 0 &&
+      viewBoxParts[3]! > 0
+    ) {
+      const vbW = Math.ceil(viewBoxParts[2]!);
+      const vbH = Math.ceil(viewBoxParts[3]!);
+      svgEl.setAttribute("width", String(vbW));
+      svgEl.setAttribute("height", String(vbH));
+      svgEl.setAttribute("style", `max-width: min(100%, ${vbW}px); height: auto;`);
+      return svgEl.outerHTML;
+    }
+  } catch {
+    // Fall back to sanitized raw SVG if DOMParser is unavailable or rejects markup.
+  }
+  return svgMarkup;
+}
+
+const MERMAID_VISUAL_SELECTOR =
+  "path, rect, circle, ellipse, line, polyline, polygon, text, foreignObject, image";
+const MERMAID_NON_VISUAL_ANCESTORS = "defs, marker, clipPath, mask, pattern, symbol";
+const MERMAID_AUTOFIT_PADDING = 12;
+
+/**
+ * Self-heals Mermaid SVG `viewBox` and intrinsic dimensions directly from mounted
+ * screen geometry (`getBoundingClientRect()` mapped through `getScreenCTM().inverse()`).
+ * Guards against Chromium/Android WebView `svg.getBBox()` bugs that ignore ancestor
+ * `<g transform="...">` during off-DOM/initial render and shift or clip nodes.
+ */
+export function fitMountedMermaidSvgViewBox(container: HTMLElement | null): void {
+  if (!container || typeof DOMPoint === "undefined" || typeof getComputedStyle === "undefined") {
+    return;
+  }
+  const svg = container.querySelector("svg");
+  if (!svg || typeof svg.getScreenCTM !== "function") return;
+  const svgRect = svg.getBoundingClientRect();
+  if (svgRect.width <= 0 || svgRect.height <= 0) return;
+
+  const ctm = svg.getScreenCTM();
+  if (!ctm) return;
+  let inv: DOMMatrix;
+  try {
+    inv = ctm.inverse();
+  } catch {
+    return;
+  }
+
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let measuredCount = 0;
+
+  for (const el of svg.querySelectorAll(MERMAID_VISUAL_SELECTOR)) {
+    if (el.closest(MERMAID_NON_VISUAL_ANCESTORS)) continue;
+    const style = getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 && r.height <= 0) continue;
+    const tl = new DOMPoint(r.left, r.top).matrixTransform(inv);
+    const br = new DOMPoint(r.right, r.bottom).matrixTransform(inv);
+    if (
+      !Number.isFinite(tl.x) ||
+      !Number.isFinite(tl.y) ||
+      !Number.isFinite(br.x) ||
+      !Number.isFinite(br.y)
+    ) {
+      continue;
+    }
+    minX = Math.min(minX, tl.x, br.x);
+    minY = Math.min(minY, tl.y, br.y);
+    maxX = Math.max(maxX, tl.x, br.x);
+    maxY = Math.max(maxY, tl.y, br.y);
+    measuredCount += 1;
+  }
+
+  if (measuredCount === 0 || maxX <= minX || maxY <= minY) return;
+
+  const vb = (svg.getAttribute("viewBox") ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const hasValidVb =
+    vb.length === 4 &&
+    vb.every((n) => Number.isFinite(n)) &&
+    (vb[2] ?? 0) > 0 &&
+    (vb[3] ?? 0) > 0;
+
+  if (hasValidVb) {
+    const vx = vb[0]!;
+    const vy = vb[1]!;
+    const vw = vb[2]!;
+    const vh = vb[3]!;
+    const clipped =
+      minX < vx - 2 || minY < vy - 2 || maxX > vx + vw + 2 || maxY > vy + vh + 2;
+    const shifted =
+      minX - vx > 24 || minY - vy > 24 || vx + vw - maxX > 32 || vy + vh - maxY > 32;
+    if (!clipped && !shifted) return;
+  }
+
+  const nx = Number((minX - MERMAID_AUTOFIT_PADDING).toFixed(2));
+  const ny = Number((minY - MERMAID_AUTOFIT_PADDING).toFixed(2));
+  const nw = Math.ceil(maxX - minX + MERMAID_AUTOFIT_PADDING * 2);
+  const nh = Math.ceil(maxY - minY + MERMAID_AUTOFIT_PADDING * 2);
+  if (nw <= 0 || nh <= 0) return;
+
+  svg.setAttribute("viewBox", `${nx} ${ny} ${nw} ${nh}`);
+  svg.setAttribute("width", String(nw));
+  svg.setAttribute("height", String(nh));
+  svg.setAttribute("style", `max-width: min(100%, ${nw}px); height: auto;`);
+}
+
 /**
  * Serializes Mermaid initialization and SVG rendering through a FIFO queue so
  * concurrent light/dark diagram renders never race on Mermaid's global config.
@@ -186,16 +306,9 @@ export function renderMermaidDiagram(
 ): Promise<string> {
   const task = renderChain.then(async () => {
     const baseConfig = theme === "dark" ? DARK_MERMAID_CONFIG : LIGHT_MERMAID_CONFIG;
-    mermaid.initialize({ ...baseConfig, securityLevel: "strict" });
-    const host = getOffscreenMermaidHost();
-    try {
-      const result = host
-        ? await mermaid.render(renderId, chart, host)
-        : await mermaid.render(renderId, chart);
-      return sanitizeMermaidSvg(result.svg);
-    } finally {
-      host?.replaceChildren();
-    }
+    mermaid.initialize({ ...baseConfig, securityLevel: "strict", htmlLabels: false });
+    const result = await mermaid.render(renderId, chart);
+    return normalizeMermaidSvgIntrinsicSize(sanitizeMermaidSvg(result.svg));
   });
   renderChain = task.then(
     () => undefined,

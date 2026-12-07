@@ -15,6 +15,7 @@ import { fetch as expoFetch } from "expo/fetch";
 import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
+import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
 import {
   clearCredentials,
@@ -24,6 +25,7 @@ import {
 import {
   captureOfflineNoteToSharedOutbox,
   getSharedMobileSyncStores,
+  purgeAllMobileSyncStores,
   type CaptureOfflineNoteInput,
   type CaptureOfflineNoteResult,
   type MobileSharedSyncStores,
@@ -107,6 +109,44 @@ export function getActiveMobileSyncStores(): Promise<MobileSharedSyncStores> {
   return getSharedMobileSyncStores(resolveMobileSyncNamespace());
 }
 
+let cachedSharedTransportKey: string | null = null;
+let cachedSharedTransport: MobileNativeSyncTransport | null = null;
+
+/**
+ * Returns a long-lived Native HTTP `SyncTransport` per active connection key so the Lie-Fi
+ * circuit breaker state persists across WebView bridge calls instead of resetting per message.
+ */
+export function getSharedMobileNativeTransport(): MobileNativeSyncTransport {
+  const conn = useAppStore.getState().connection;
+  const key =
+    conn.status === "connected" || conn.status === "connecting"
+      ? `${conn.baseUrl}|${conn.authMode}|${conn.token ?? ""}`
+      : "unconfigured";
+  if (cachedSharedTransport && cachedSharedTransportKey === key) {
+    return cachedSharedTransport;
+  }
+  cachedSharedTransportKey = key;
+  cachedSharedTransport = createActiveMobileNativeTransport();
+  return cachedSharedTransport;
+}
+
+/**
+ * Wipes every local user-scoped persistence layer (SQLite replica/outbox/FTS5, WebView
+ * WebStorage/cookies, React Query cache, and cached transport) on sign-out, account/server switch,
+ * or 401/403 token revocation.
+ */
+export async function purgeMobileLocalSessionData(): Promise<void> {
+  const activeNamespace = resolveMobileSyncNamespace();
+  cachedSharedTransport = null;
+  cachedSharedTransportKey = null;
+  mobileQueryClient.clear();
+  mobileQueryClient.getMutationCache().clear();
+  await Promise.all([
+    purgeAllMobileSyncStores([activeNamespace]).catch(() => undefined),
+    clearOfflineShellWebViewStorage().catch(() => undefined),
+  ]);
+}
+
 /**
  * Creates a Native HTTP `SyncTransport` reading Bearer tokens directly from Keychain/SecureStore
  * (`loadCredentials`) rather than JS `localStorage` and syncing `fetchStatus` into `useAppStore`.
@@ -147,6 +187,9 @@ export function createActiveMobileNativeTransport(
       useAppStore.getState().setFetchStatus(status);
     },
     onAuthError: (authErr) => {
+      if (authErr.kind === "token_revoked") {
+        void purgeMobileLocalSessionData();
+      }
       useAppStore.getState().showToast({
         message:
           authErr.kind === "token_revoked"
@@ -246,13 +289,13 @@ const defaultOfflineSyncController = createOfflineSyncController({
   setSyncState: (syncing, pendingCount, deadLetterCount) => {
     useAppStore.getState().setSyncState(syncing, pendingCount, deadLetterCount);
   },
-  onApplied: async (_state, { silent }) => {
+  onApplied: async (_state, { silent, appliedCount }) => {
     await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.all });
     useAppStore.getState().bumpWebRefresh();
     if (!silent) {
       void triggerOutcomeHaptic(useAppStore.getState().hapticsEnabled, "success");
       useAppStore.getState().showToast({
-        message: inkadeT("mobile.offline.flushedToast", { applied: 1 }),
+        message: inkadeT("mobile.offline.flushedToast", { applied: appliedCount }),
         tone: "success",
       });
     }
@@ -271,6 +314,9 @@ const defaultOfflineSyncController = createOfflineSyncController({
     });
   },
   onAuthAction: (action) => {
+    if (action.kind === "token_revoked") {
+      void purgeMobileLocalSessionData();
+    }
     useAppStore.getState().showToast({
       message:
         action.kind === "token_revoked"
@@ -299,7 +345,7 @@ export async function signOutMobileSession(
   } catch {
     // Proceed clearing session even if credential cleanup fails.
   }
-  mobileQueryClient.clear();
+  await purgeMobileLocalSessionData();
   useAppStore.getState().clearConnection();
   onSignedOut();
 }

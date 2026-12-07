@@ -2,7 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -38,10 +38,25 @@ export default function CaptureModalScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const keyboardInset = useKeyboardInset();
+  const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
   const [focusedField, setFocusedField] = useState<"url" | "content" | "title" | "tags" | null>(
     null,
   );
+
+  useEffect(() => {
+    if (connection.status === "unconfigured" || connection.status === "error") {
+      router.replace("/connect");
+    }
+  }, [connection.status]);
+
+  const dismissCapture = (): void => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/web");
+    }
+  };
   const params = useLocalSearchParams<{
     target?: string;
     url?: string;
@@ -89,14 +104,14 @@ export default function CaptureModalScreen(): React.ReactElement {
       <MobileModalHeader
         title={t("mobile.capture.title")}
         subtitle={t("mobile.capture.subtitle")}
-        onClose={() => router.back()}
+        onClose={dismissCapture}
       />
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 20) + 24 },
+          { paddingBottom: 20 },
         ]}
       >
         {!isOnline ? (
@@ -261,16 +276,27 @@ export default function CaptureModalScreen(): React.ReactElement {
             style={[styles.input, resolveInputStyle("tags")]}
           />
         </View>
+      </ScrollView>
 
+      <View
+        style={[
+          styles.stickyFooter,
+          {
+            backgroundColor: theme.colors.ground,
+            borderTopColor: theme.colors.border,
+            paddingBottom: keyboardInset > 0 ? 12 : Math.max(insets.bottom, 16),
+          },
+        ]}
+      >
         <MobileActionButton
           variant="primary"
           minHeight={48}
-          disabled={submitting}
+          disabled={submitting || connection.status !== "connected"}
           loading={submitting}
           label={submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")}
           onPress={() => void handleSubmit()}
         />
-      </ScrollView>
+      </View>
     </KeyboardAvoidingView>
   );
 }
@@ -278,6 +304,11 @@ export default function CaptureModalScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: { padding: 16, gap: 16 },
+  stickyFooter: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+  },
   offlineBanner: {
     flexDirection: "row",
     alignItems: "center",
@@ -332,6 +363,7 @@ const styles = StyleSheet.create({
   },
   textarea: {
     minHeight: 130,
+    maxHeight: 240,
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: 13,

@@ -85,6 +85,14 @@ async function submitClipCapture(ctx: {
   return true;
 }
 
+function dismissCaptureScreen(): void {
+  if (router.canGoBack()) {
+    router.back();
+  } else {
+    router.replace("/web");
+  }
+}
+
 async function submitDailyCapture(ctx: {
   readonly cleanContent: string;
   readonly tags: readonly string[];
@@ -106,6 +114,7 @@ async function submitDailyCapture(ctx: {
       contentMarkdown: body,
       checked: null,
     });
+    useAppStore.getState().bumpWebRefresh();
     ctx.showToast({ message: ctx.t("mobile.offline.queuedWriteToast"), tone: "warning" });
   };
 
@@ -153,6 +162,7 @@ async function submitInboxCapture(ctx: {
     targetSpace = resolveDefaultCaptureSpaceId(undefined, selectActiveSpaces(freshSpaces));
   }
 
+  const safeUrl = isStrictHttpUrl(ctx.cleanUrl) ? ctx.cleanUrl : "";
   const computedTitle = deriveCaptureTitle(
     ctx.rawTitle,
     ctx.cleanContent,
@@ -168,8 +178,9 @@ async function submitInboxCapture(ctx: {
       title: computedTitle,
       contentMarkdown: ctx.cleanContent,
       tags: [...ctx.tags],
-      ...(ctx.cleanUrl ? { sourceUrl: ctx.cleanUrl } : {}),
+      ...(safeUrl ? { sourceUrl: safeUrl } : {}),
     });
+    useAppStore.getState().bumpWebRefresh();
     ctx.showToast({ message: ctx.t("mobile.offline.queuedWriteToast"), tone: "warning" });
   };
 
@@ -181,7 +192,7 @@ async function submitInboxCapture(ctx: {
         title: computedTitle,
         contentMarkdown: ctx.cleanContent,
         tags: [...ctx.tags],
-        ...(ctx.cleanUrl ? { sourceUrl: ctx.cleanUrl } : {}),
+        ...(safeUrl ? { sourceUrl: safeUrl } : {}),
       });
       await mobileQueryClient.invalidateQueries({ queryKey: ["inkade", "documents"] });
       await mobileQueryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
@@ -307,7 +318,7 @@ export function useCaptureSubmission(params: CaptureIncomingParams) {
   }, [clipboardUrl]);
 
   const handleSubmit = useCallback(async () => {
-    if (submitting) return;
+    if (submitting || connection.status !== "connected") return;
     const cleanContent = form.content.trim();
     const cleanUrl = form.url.trim();
     const tags = parseTagListInput(form.tagsRaw);
@@ -332,7 +343,7 @@ export function useCaptureSubmission(params: CaptureIncomingParams) {
           showToast,
           t,
         });
-        if (done) router.back();
+        if (done) dismissCaptureScreen();
         return;
       }
 
@@ -362,13 +373,13 @@ export function useCaptureSubmission(params: CaptureIncomingParams) {
         if (!ok) return;
       }
       void triggerOutcomeHaptic(hapticsEnabled, "success");
-      router.back();
+      dismissCaptureScreen();
     } catch (error) {
       showToast({ message: formatErrorMessage(error, t), tone: "error" });
     } finally {
       setSubmitting(false);
     }
-  }, [client, defaultSpaceId, form, hapticsEnabled, isOnline, showToast, submitting, t, whoami?.workspaceId]);
+  }, [client, connection.status, defaultSpaceId, form, hapticsEnabled, isOnline, showToast, submitting, t, whoami?.workspaceId]);
 
   return {
     form,

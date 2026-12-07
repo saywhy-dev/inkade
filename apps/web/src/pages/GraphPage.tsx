@@ -147,7 +147,7 @@ export function GraphPage(): React.ReactElement {
           edges={edges} fitSignal={interaction.fitSignal} focusedNodeId={interaction.selectedNodeId}
           hasSelectedNode={Boolean(selectedNode)} hoveredNodeId={interaction.hoveredNodeId}
           isError={graphQuery.isError} isPending={graphQuery.isPending} layoutVersion={interaction.layoutVersion}
-          nodes={nodes} onHoverNode={handleHoverNode} onSelectNode={handleSelectNode}
+          nodes={nodes} onHoverNode={handleHoverNode} onRetry={() => void graphQuery.refetch()} onSelectNode={handleSelectNode}
           palette={palette} searchMatchedIds={searchMatchedIds} spaceColorMap={spaceColorMap}
         />
         {selectedNode ? (

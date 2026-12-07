@@ -201,7 +201,13 @@ export function TaskItemCard({
           </div>
         )}
         <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
-          <Checkbox aria-label={t("tasks.toggleTaskAria", { title: cleanTitle })} checked={isCompleted} disabled={readonly} onCheckedChange={(checked) => onToggleComplete(item, Boolean(checked))} />
+          <Checkbox
+            aria-label={t("tasks.toggleTaskAria", { title: cleanTitle })}
+            checked={isCompleted}
+            {...(readonly ? { className: "cursor-not-allowed opacity-45" } : {})}
+            disabled={readonly}
+            onCheckedChange={(checked) => onToggleComplete(item, Boolean(checked))}
+          />
         </div>
         <div className={cn("flex min-w-0 flex-1", compact ? "items-start justify-between gap-1.5" : "flex-col gap-2 sm:flex-row sm:items-start sm:justify-between")}>
           <div className="min-w-0 flex-1">

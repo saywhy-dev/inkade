@@ -26,6 +26,7 @@ import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-widt
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { useOptionalWebSyncContext, WorkspaceSyncOverlays } from "../features/sync/index.ts";
+import { isAuthOfflineFallbackActive } from "../lib/auth-reachability.ts";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
 import { navigateWorkspacePath } from "./shell/route-meta-resolver.ts";
@@ -285,7 +286,10 @@ function AppShellInner(): React.ReactElement {
               <span>{t("nav.realtimeFatalBanner")}</span>
             </div>
           ) : null}
-          {realtime.state === "reconnecting" ? (
+          {realtime.state === "reconnecting" &&
+          webSync?.snapshot.syncState.online !== false &&
+          !isAuthOfflineFallbackActive() &&
+          (typeof navigator === "undefined" || navigator.onLine !== false) ? (
             <div
               className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
               role="status"

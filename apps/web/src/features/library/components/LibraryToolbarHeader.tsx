@@ -129,11 +129,8 @@ export function LibraryToolbarHeader({
             ? activeSpace.name
             : t("library.title")}
       </h1>
-      <span className="hidden shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums md:inline">
+      <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
         {filteredDocs.length}
-      </span>
-      <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums md:hidden">
-        {t("library.colCountStat", { count: filteredDocs.length })}
       </span>
       <SegmentedControl
         aria-label={t("library.surfaceSwitchAria")}

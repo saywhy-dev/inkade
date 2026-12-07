@@ -14,6 +14,8 @@ export interface WebShellBootstrapInput {
   readonly locale?: string | null | undefined;
   readonly enableNativeRpcBridge?: boolean | undefined;
   readonly offlineShellOrigin?: string | null | undefined;
+  readonly serverOrigin?: string | null | undefined;
+  readonly cachedWhoami?: unknown;
 }
 
 export interface ResolveWebViewShellEntryInput {
@@ -120,33 +122,83 @@ function buildNativeRpcBridgeSnippet(): string {
           return rpcCall({ kind: "sqlite_outbox_stats" });
         }
       };
+      var serializeFormData = function (fd) {
+        var boundary = "----InkadeMobileBoundary" + Date.now().toString(36) + Math.random().toString(36).slice(2);
+        var enc = new TextEncoder();
+        var parts = [];
+        var chain = Promise.resolve();
+        fd.forEach(function (val, key) {
+          chain = chain.then(function () {
+            var safeName = String(key).replace(/"/g, "%22");
+            if (typeof Blob !== "undefined" && val instanceof Blob) {
+              var fname = (typeof val.name === "string" && val.name) ? val.name.replace(/"/g, "%22") : "blob";
+              var mime = val.type || "application/octet-stream";
+              parts.push(enc.encode("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"" + safeName + "\\"; filename=\\"" + fname + "\\"\\r\\nContent-Type: " + mime + "\\r\\n\\r\\n"));
+              return val.arrayBuffer().then(function (ab) {
+                parts.push(new Uint8Array(ab));
+                parts.push(enc.encode("\\r\\n"));
+              });
+            }
+            parts.push(enc.encode("--" + boundary + "\\r\\nContent-Disposition: form-data; name=\\"" + safeName + "\\"\\r\\n\\r\\n" + String(val) + "\\r\\n"));
+          });
+        });
+        return chain.then(function () {
+          parts.push(enc.encode("--" + boundary + "--\\r\\n"));
+          var total = 0;
+          for (var i = 0; i < parts.length; i += 1) { total += parts[i].byteLength; }
+          var merged = new Uint8Array(total);
+          var offset = 0;
+          for (var j = 0; j < parts.length; j += 1) { merged.set(parts[j], offset); offset += parts[j].byteLength; }
+          return { boundary: boundary, bodyBase64: bufferToBase64(merged.buffer) };
+        });
+      };
       if (origFetch) {
         window.fetch = function (reqInput, reqInit) {
           try {
+            var isRequestObj = typeof Request !== "undefined" && reqInput instanceof Request;
             var rawUrl = typeof reqInput === "string" ? reqInput : (reqInput && reqInput.url) || "";
             var parsed = new URL(rawUrl, window.location.href);
-            var reqMethod = ((reqInit && reqInit.method) || (typeof reqInput !== "string" && reqInput && reqInput.method) || "GET").toUpperCase();
+            var reqMethod = ((reqInit && reqInit.method) || (isRequestObj && reqInput.method) || "GET").toUpperCase();
             var isAttachDownload = (reqMethod === "GET" || reqMethod === "HEAD") && /^\\/api\\/v1\\/attachments\\/[A-Za-z0-9_-]+\\/download$/.test(parsed.pathname);
+            var isApiPath = parsed.pathname.indexOf("/api/v1/") === 0 || parsed.pathname.indexOf("/api/auth/") === 0;
             var sameShell = rawUrl.startsWith("/") || (parsed.protocol === window.location.protocol && parsed.host === window.location.host);
-            if (sameShell && parsed.pathname.indexOf("/api/v1/") === 0 && !isAttachDownload) {
+            if (sameShell && isApiPath && !isAttachDownload) {
               var headers = {};
+              if (isRequestObj && reqInput.headers) {
+                reqInput.headers.forEach(function (v, k) { headers[k] = v; });
+              }
               if (reqInit && reqInit.headers) {
                 new Headers(reqInit.headers).forEach(function (v, k) { headers[k] = v; });
               }
+              var rawBody = (reqInit && reqInit.body !== undefined) ? reqInit.body : undefined;
               var bodyPromise;
-              if (!reqInit || reqInit.body === undefined || reqInit.body === null) {
+              if (rawBody === undefined && isRequestObj && reqMethod !== "GET" && reqMethod !== "HEAD") {
+                bodyPromise = reqInput.clone().arrayBuffer().then(function (ab) {
+                  return ab.byteLength > 0 ? { bodyBase64: bufferToBase64(ab) } : {};
+                });
+              } else if (rawBody === undefined || rawBody === null) {
                 bodyPromise = Promise.resolve({});
-              } else if (typeof reqInit.body === "string") {
-                bodyPromise = Promise.resolve({ bodyText: reqInit.body });
-              } else if (reqInit.body instanceof ArrayBuffer) {
-                bodyPromise = Promise.resolve({ bodyBase64: bufferToBase64(reqInit.body) });
-              } else if (ArrayBuffer.isView(reqInit.body)) {
-                var sliced = reqInit.body.buffer.slice(reqInit.body.byteOffset, reqInit.body.byteOffset + reqInit.body.byteLength);
+              } else if (typeof FormData !== "undefined" && rawBody instanceof FormData) {
+                bodyPromise = serializeFormData(rawBody).then(function (mp) {
+                  headers["content-type"] = "multipart/form-data; boundary=" + mp.boundary;
+                  return { bodyBase64: mp.bodyBase64 };
+                });
+              } else if (typeof rawBody === "string") {
+                bodyPromise = Promise.resolve({ bodyText: rawBody });
+              } else if (rawBody instanceof ArrayBuffer) {
+                bodyPromise = Promise.resolve({ bodyBase64: bufferToBase64(rawBody) });
+              } else if (ArrayBuffer.isView(rawBody)) {
+                var sliced = rawBody.buffer.slice(rawBody.byteOffset, rawBody.byteOffset + rawBody.byteLength);
                 bodyPromise = Promise.resolve({ bodyBase64: bufferToBase64(sliced) });
-              } else if (typeof Blob !== "undefined" && reqInit.body instanceof Blob) {
-                bodyPromise = reqInit.body.arrayBuffer().then(function (ab) { return { bodyBase64: bufferToBase64(ab) }; });
+              } else if (typeof Blob !== "undefined" && rawBody instanceof Blob) {
+                bodyPromise = rawBody.arrayBuffer().then(function (ab) { return { bodyBase64: bufferToBase64(ab) }; });
+              } else if (typeof URLSearchParams !== "undefined" && rawBody instanceof URLSearchParams) {
+                if (!headers["content-type"] && !headers["Content-Type"]) {
+                  headers["content-type"] = "application/x-www-form-urlencoded;charset=UTF-8";
+                }
+                bodyPromise = Promise.resolve({ bodyText: rawBody.toString() });
               } else {
-                bodyPromise = Promise.resolve({ bodyText: String(reqInit.body) });
+                bodyPromise = Promise.resolve({ bodyText: String(rawBody) });
               }
               return bodyPromise.then(function (bp) {
                 return rpcCall(Object.assign({ kind: "http_request", path: parsed.pathname + parsed.search, method: reqMethod, headers: headers }, bp));
@@ -190,6 +242,8 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
     ...(input.locale ? { locale: input.locale } : {}),
     ...(input.enableNativeRpcBridge ? { nativeBridge: true } : {}),
     ...(input.offlineShellOrigin ? { offlineShellOrigin: input.offlineShellOrigin } : {}),
+    ...(input.serverOrigin ? { serverOrigin: input.serverOrigin } : {}),
+    ...(input.cachedWhoami ? { cachedWhoami: input.cachedWhoami } : {}),
   };
 
   const authKey = safeInlineJson(WEB_SHELL_STORAGE_KEYS.authToken);

@@ -155,7 +155,11 @@ export async function purgeSwAttachmentCache(
 }
 
 function isEditorChunkUrl(href: string): boolean {
-  return /\/assets\/vendor-(?:tiptap|markdown)-[^/]+\.(?:js|css)$/i.test(href);
+  return /\/assets\/vendor-(?:tiptap|markdown|structured)-[^/]+\.(?:js|css)$/i.test(href);
+}
+
+function isPrewarmManifestAssetUrl(href: string): boolean {
+  return /\/assets\/[^/]+\.(?:js|css)$/i.test(href);
 }
 
 /**
@@ -175,10 +179,13 @@ export function resolveAppRootAssetUrl(raw: string): URL {
 export async function discoverEditorPrewarmUrls(): Promise<string[]> {
   if (typeof window === "undefined") return [];
   const urls = new Set<string>();
-  const addIfEditorUrl = (raw: string): void => {
+  const addIfPrewarmUrl = (raw: string, allowAnyAsset: boolean): void => {
     try {
       const resolved = resolveAppRootAssetUrl(raw);
-      if (resolved.origin === window.location.origin && isEditorChunkUrl(resolved.pathname)) {
+      if (
+        resolved.origin === window.location.origin &&
+        (allowAnyAsset ? isPrewarmManifestAssetUrl(resolved.pathname) : isEditorChunkUrl(resolved.pathname))
+      ) {
         urls.add(resolved.href);
       }
     } catch {
@@ -189,7 +196,7 @@ export async function discoverEditorPrewarmUrls(): Promise<string[]> {
   if (typeof document !== "undefined") {
     for (const el of document.querySelectorAll("script[src], link[href]")) {
       const raw = el.getAttribute("src") ?? el.getAttribute("href");
-      if (raw) addIfEditorUrl(raw);
+      if (raw) addIfPrewarmUrl(raw, false);
     }
   }
   if (typeof fetch === "function") {
@@ -200,7 +207,7 @@ export async function discoverEditorPrewarmUrls(): Promise<string[]> {
         const json = (await res.json()) as { readonly urls?: unknown } | null;
         if (json && Array.isArray(json.urls)) {
           for (const item of json.urls) {
-            if (typeof item === "string") addIfEditorUrl(item);
+            if (typeof item === "string") addIfPrewarmUrl(item, true);
           }
         }
       }
@@ -320,7 +327,7 @@ export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => voi
   const performRegistration = (): void => {
     if (disposed) return;
     void sw
-      .register("./sw.js", { scope: "./" })
+      .register(withBasePath("/sw.js"), { scope: withBasePath("/") })
       .then((reg) => {
         if (disposed) return;
         attachRegistrationListeners(reg, sw);
@@ -370,7 +377,7 @@ export async function applySafePwaUpdate(options: ApplySafePwaUpdateOptions): Pr
   const reg =
     activeRegistration ??
     (sw && typeof sw.getRegistration === "function"
-      ? ((await sw.getRegistration("./")) ?? null)
+      ? ((await sw.getRegistration(withBasePath("/"))) ?? null)
       : null);
 
   if (!sw || !reg?.waiting) {

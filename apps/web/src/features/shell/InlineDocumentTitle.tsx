@@ -3,7 +3,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 
 export interface InlineDocumentTitleHandle {
@@ -90,7 +90,7 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
       ) => void;
     }>({ sessionKey: effectiveSessionKey, documentId, readOnly, onCommitTitle });
 
-    const scheduleCommit = useDebounceCallback(() => {
+    const runDebouncedCommit = useCallback(() => {
       const el = headingRef.current;
       const cleaned = cleanTitleText(draftTextRef.current ?? el?.textContent ?? "");
       const canPersist = latestAllowEmptyRef.current ? true : cleaned.length > 0;
@@ -99,7 +99,8 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         draftTextRef.current = null;
         committedSessionRef.current.onCommitTitle(cleaned, committedSessionRef.current.documentId);
       }
-    }, 750);
+    }, []);
+    const scheduleCommit = useDebounceCallback(runDebouncedCommit, 750);
 
     useEffect(() => {
       if (committedSessionRef.current.sessionKey === effectiveSessionKey) {
@@ -116,6 +117,14 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
     useLayoutEffect(() => {
       const el = headingRef.current;
       const currentTitle = latestTitleRef.current;
+      const prevDocId = committedSessionRef.current.documentId;
+      const isFocused = typeof document !== "undefined" && Boolean(el) && document.activeElement === el;
+      const liveText = el?.textContent ?? "";
+      const preserveFocusedDraftPromotion =
+        isFocused &&
+        prevDocId.startsWith("doc_draft_") &&
+        !latestDocIdRef.current.startsWith("doc_draft_") &&
+        liveText.trim().length > 0;
       lastSessionKeyRef.current = effectiveSessionKey;
       committedSessionRef.current = {
         sessionKey: effectiveSessionKey,
@@ -124,9 +133,16 @@ export const InlineDocumentTitle = forwardRef<InlineDocumentTitleHandle, InlineD
         onCommitTitle: onCommitRef.current,
       };
       lastCommittedRef.current = currentTitle;
-      draftTextRef.current = null;
-      if (el && el.textContent !== currentTitle) {
-        el.textContent = currentTitle;
+      if (preserveFocusedDraftPromotion) {
+        draftTextRef.current = liveText;
+        if (cleanTitleText(liveText) !== currentTitle) {
+          scheduleCommit();
+        }
+      } else {
+        draftTextRef.current = null;
+        if (el && el.textContent !== currentTitle) {
+          el.textContent = currentTitle;
+        }
       }
 
       const flushSessionDraft = (keepalive: boolean): void => {

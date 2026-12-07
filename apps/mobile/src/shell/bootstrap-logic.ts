@@ -11,7 +11,7 @@ import type { StoredConnectionCredentials } from "../storage/credentials.ts";
 
 export interface MobileBootstrapDeps {
   readonly loadCredentials: () => Promise<StoredConnectionCredentials | null>;
-  readonly loadCachedWhoami: () => WhoAmIScopeResponse | null;
+  readonly loadCachedWhoami: (creds: StoredConnectionCredentials) => WhoAmIScopeResponse | null;
   readonly fetchWhoami: (creds: StoredConnectionCredentials) => Promise<WhoAmIScopeResponse>;
   readonly onUnconfigured: () => void;
   readonly onConnecting: (creds: StoredConnectionCredentials) => void;
@@ -73,7 +73,7 @@ export async function runMobileAppBootstrap(
       deps.onAuthError(message);
       return { kind: "auth_error", status, message };
     }
-    const cachedWhoami = deps.loadCachedWhoami();
+    const cachedWhoami = deps.loadCachedWhoami(creds);
     deps.onOfflineFallback(cachedWhoami, creds);
     return { kind: "offline_fallback", cachedWhoami };
   }

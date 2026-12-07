@@ -6,7 +6,11 @@ import { MasterListBody } from "../shell/MasterListPane.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { LibraryListRowItem } from "./components/LibraryListRowItem.tsx";
-import { LibraryEmptyState, LibraryPaginationBar } from "./components/LibraryStatusWidgets.tsx";
+import {
+  LibraryEmptyState,
+  LibraryErrorState,
+  LibraryPaginationBar,
+} from "./components/LibraryStatusWidgets.tsx";
 import { presentLibraryCard } from "./document-presenters.ts";
 import type { LibraryWorkspaceState } from "./useLibraryWorkspace.ts";
 
@@ -75,8 +79,11 @@ export function LibraryListMode({
     <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={viewportRef}>
       {docsQuery.isPending ? (
         <LibraryListSkeleton compact={isCompact} />
+      ) : docsQuery.isError && filteredDocs.length === 0 ? (
+        <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
       ) : filteredDocs.length === 0 ? (
         <LibraryEmptyState
+          isReadOnly={state.isReadOnly}
           onCreateArticle={() =>
             navigation.openNewDocument?.({
               spaceId: activeSpace?.id,

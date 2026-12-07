@@ -22,13 +22,14 @@ import {
   SearchIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useCopyFeedback } from "../../core/editor-formatters.ts";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 import {
   exportMermaidSvg,
   MermaidZoomDialog,
   useMermaidDiagramSvg,
+  useMermaidSvgAutoFit,
 } from "../../core/MermaidZoomView.tsx";
 import { SHIKI_SUPPORTED_LANGUAGES } from "../../core/shiki-highlighter.ts";
 
@@ -63,6 +64,7 @@ export function CodeBlockNodeView({
     !readOnly && rawLang === "mermaid" && node.textContent.trim() === "" ? "split" : "preview",
   );
   const [zoomOpen, setZoomOpen] = useState(false);
+  const mermaidPreviewRef = useRef<HTMLDivElement>(null);
 
   const filteredLanguages = useMemo(() => {
     const q = langQuery.trim().toLowerCase();
@@ -84,6 +86,7 @@ export function CodeBlockNodeView({
 
   const showSourceEditor = !isMermaid || mermaidMode === "source" || mermaidMode === "split";
   const showMermaidPreview = isMermaid && (mermaidMode === "preview" || mermaidMode === "split");
+  useMermaidSvgAutoFit(mermaidPreviewRef, safeMermaidSvg, showMermaidPreview);
 
   return (
     <>
@@ -235,8 +238,9 @@ export function CodeBlockNodeView({
             >
               {safeMermaidSvg ? (
                 <div
-                  className="flex w-full justify-start overflow-x-auto pb-1 sm:justify-center [&_svg]:h-auto [&_svg]:max-h-[420px] [&_svg]:min-w-[520px] sm:[&_svg]:min-w-0 sm:[&_svg]:max-w-full"
+                  className="w-full overflow-x-auto pb-1 [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-h-[420px] [&_svg]:max-w-full"
                   dangerouslySetInnerHTML={{ __html: safeMermaidSvg }}
+                  ref={mermaidPreviewRef}
                 />
               ) : mermaidError ? (
                 <div className="flex flex-col items-center gap-1.5 text-center text-xs text-destructive-text">

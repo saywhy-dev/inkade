@@ -31,7 +31,7 @@ export function AccountSettings(): React.ReactElement {
 
   const handleSignOut = async (): Promise<void> => {
     try {
-      await signOutSession();
+      await signOutSession(queryClient);
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
     } catch {

@@ -162,7 +162,7 @@ export function useTasksBatchAndKeyboard({
 
     if (!activeItem) return;
 
-    if (event.key === " ") {
+    if (event.key === " " && !isReadOnly) {
       event.preventDefault();
       onToggleTodo(activeItem.node, activeItem.node.checked !== true);
     } else if (lower === "x" && !isReadOnly) {

@@ -1,4 +1,5 @@
 import { InkadeI18nProvider, initInkadeI18n } from "@inkade/i18n";
+import { isInkadeApiError } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { createInkadeSkin, InkadeSkinBoundary, ToastProvider } from "@inkade/ui";
 import { IconPackProvider } from "@inkade/ui/icons/packs";
@@ -10,7 +11,6 @@ import { navigateWorkspacePath } from "./components/shell/route-meta-resolver.ts
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
 import { installMobileShellBridge } from "./lib/mobile-shell.ts";
 import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
-import { WebSyncProvider } from "./features/sync/index.ts";
 import { router } from "./router.tsx";
 
 initInkadeI18n();
@@ -21,6 +21,12 @@ const queryClient = new QueryClient({
       staleTime: 15_000,
       refetchOnWindowFocus: false,
       networkMode: "always",
+      retry: (failureCount, error) => {
+        if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+        if (isInkadeApiError(error) && error.status >= 400 && error.status < 500) return false;
+        return failureCount < 1;
+      },
+      retryDelay: 350,
     },
     mutations: {
       networkMode: "always",
@@ -59,11 +65,9 @@ export function App(): React.ReactElement {
         <InkadeSkinBoundary skin={inkadeSkin}>
           <QueryClientProvider client={queryClient}>
             <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
-              <WebSyncProvider client={inkadeClient} queryClient={queryClient}>
-                <ToastProvider>
-                  <RouterProvider router={router} />
-                </ToastProvider>
-              </WebSyncProvider>
+              <ToastProvider>
+                <RouterProvider router={router} />
+              </ToastProvider>
             </InkadeSdkProvider>
           </QueryClientProvider>
         </InkadeSkinBoundary>

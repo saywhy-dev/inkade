@@ -27,7 +27,7 @@ export interface OfflineSyncControllerDeps {
   ) => void;
   readonly onApplied?: (
     state: SyncEngineState,
-    options: { readonly silent: boolean },
+    options: { readonly silent: boolean; readonly appliedCount: number },
   ) => Promise<void> | void;
   readonly onConflicts?: (
     conflictCount: number,
@@ -54,8 +54,9 @@ export function countOfflineMutationBuckets(
   mutations: readonly OutboxMutationRecord[],
   deadLetters: readonly DeadLetterRecord[],
 ): { readonly pendingCount: number; readonly deadLetterCount: number } {
+  const actionablePending = mutations.filter((m) => m.status !== "blocked_by_dependency").length;
   return {
-    pendingCount: mutations.length,
+    pendingCount: actionablePending,
     deadLetterCount: deadLetters.length,
   };
 }
@@ -128,10 +129,13 @@ export function createOfflineSyncController(
         const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
         deps.setSyncState(false, remainingActive, state.deadLetterCount);
 
-        const progressed =
-          remainingActive < initialCounts.pendingCount || state.lastSeq > beforeLastSeq;
+        const appliedCount = Math.max(0, initialCounts.pendingCount - remainingActive);
+        const progressed = appliedCount > 0 || state.lastSeq > beforeLastSeq;
         if (progressed && state.lastError === null) {
-          await deps.onApplied?.(state, { silent });
+          await deps.onApplied?.(state, {
+            silent,
+            appliedCount: Math.max(1, appliedCount),
+          });
         }
         if (state.conflictCount > beforeConflicts) {
           await deps.onConflicts?.(state.conflictCount, state);

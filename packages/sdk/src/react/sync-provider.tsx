@@ -299,7 +299,9 @@ export function SyncEngineProvider({
       })();
     };
 
-    triggerHydration(pendingOnline);
+    if (!engine || !pendingOnline) {
+      triggerHydration(pendingOnline);
+    }
 
     if (!engine) {
       return () => {

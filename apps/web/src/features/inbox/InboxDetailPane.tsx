@@ -76,7 +76,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
     );
   }
 
-  const metaControls = (
+  const metaControls = !triage.isReadOnly ? (
     <InboxTriageMetaControls
       customSnoozeDate={triage.customSnoozeDate}
       item={selectedItem}
@@ -90,7 +90,7 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       todayStr={triage.todayStr}
       unreadPending={triage.toggleUnreadMutation.isPending}
     />
-  );
+  ) : null;
 
   if (isExceptionInboxItem(selectedItem)) {
     return (
@@ -137,11 +137,13 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       applyReviewPending={triage.applyReviewMutation.isPending}
       archiveOutPending={triage.archiveOutMutation.isPending}
       convertPending={triage.convertToArticleMutation.isPending}
+      detailError={triage.selectedDocDetailQuery.isError}
       detailPending={triage.selectedDocDetailQuery.isPending}
       effectiveTheme={triage.effectiveTheme}
       fullDoc={triage.selectedFullDoc}
       hasReviewDiff={triage.hasReviewDiff}
       inboxSpaceId={triage.inboxSpaceId}
+      isReadOnly={triage.isReadOnly}
       item={selectedItem}
       latestReviewRevision={triage.latestReviewRevision}
       markReadPending={triage.markReadMutation.isPending}
@@ -162,11 +164,18 @@ export function InboxDetailPane({ triage }: InboxDetailPaneProps): React.ReactEl
       onOpenDocument={(docId) => triage.navigation.openDocument(docId)}
       onOpenSecuritySettings={handleOpenSecuritySettings}
       onOpenWikilink={triage.handleOpenWikilink}
-      onSaveQuickEdit={(doc, patch) =>
-        triage.saveQuickEditMutation.mutateAsync({ doc, ...patch }).then(() => undefined)
+      onRetryDetail={() => void triage.selectedDocDetailQuery.refetch()}
+      onSaveQuickEdit={
+        triage.isReadOnly
+          ? undefined
+          : (doc, patch) =>
+              triage.saveQuickEditMutation.mutateAsync({ doc, ...patch }).then(() => undefined)
       }
-      onSaveTriageNote={(doc, noteMarkdown) =>
-        triage.saveTriageNoteMutation.mutateAsync({ docId: doc.id, noteMarkdown }).then(() => undefined)
+      onSaveTriageNote={
+        triage.isReadOnly
+          ? undefined
+          : (doc, noteMarkdown) =>
+              triage.saveTriageNoteMutation.mutateAsync({ docId: doc.id, noteMarkdown }).then(() => undefined)
       }
       onSubmitArtifactComment={handleSubmitArtifactComment}
       onTrash={(docId) => triage.trashMutation.mutate(docId)}

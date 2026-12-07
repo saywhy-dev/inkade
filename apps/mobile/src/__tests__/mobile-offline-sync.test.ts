@@ -30,6 +30,7 @@ import {
   type MobileBridgeAuthError,
   type MobileFetchStatus,
 } from "../api/native-http-bridge.ts";
+import { parseCaptureIncomingParams } from "../lib/capture-intent.ts";
 import { resolveFetchStatusTranslationKey } from "../lib/view-models.ts";
 import {
   buildWebShellBootstrapScript,
@@ -40,12 +41,20 @@ import {
   captureOfflineNoteToSharedOutbox,
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
+  formatSyncDeadLetterAsMarkdown,
   queryMobileOfflineSearch,
+  resolveMobileSyncDbName,
   type ExpoSqliteBindValue,
   type ExpoSqliteDatabaseLike,
   type ExpoSqliteStatementTarget,
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
+import {
+  clearCachedWhoami,
+  loadCachedWhoami,
+  saveCachedWhoami,
+  validateWhoAmIScopeResponse,
+} from "../store/whoami-cache.ts";
 
 async function createSharedBunStores(
   namespace = "ns_mobile_offline_shell",
@@ -688,5 +697,107 @@ class MainApplication : Application(), ReactApplication {
     expect(iosScript).toContain("assets/web-dist");
     expect(iosScript).toContain("${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/web-dist");
     expect(iosScript).not.toContain("\n");
+  });
+
+  test("pre-release mobile isolation, bridge error safety, share-intent sanitization, and whoami binding", async () => {
+    // 1. Bridge allows /api/auth/* alongside /api/v1/* while blocking path traversal
+    expect(isAllowedBridgeApiPath("/api/auth/logout")).toBe(true);
+    expect(isAllowedBridgeApiPath("/api/auth/login")).toBe(true);
+    expect(isAllowedBridgeApiPath("/api/auth/../v1/documents")).toBe(false);
+    expect(isAllowedBridgeApiPath("/api/auth/%2e%2e/secret")).toBe(false);
+
+    // 2. SQLite bridge failures return structured { ok: false, errorMessage } instead of rejecting/hanging
+    const failingTransport = createMobileNativeSyncTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => "tok_err",
+      fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 })),
+    });
+    const bridgeErr = await handleWebViewBridgeRequest(
+      { kind: "sqlite_replica_list", requestId: "req_sqlite_boom", entityType: "document" },
+      {
+        transport: failingTransport,
+        getStores: () => Promise.reject(new Error("SQLITE_BUSY")),
+      },
+    );
+    expect(bridgeErr?.kind).toBe("sqlite_replica_result");
+    expect(bridgeErr?.ok).toBe(false);
+    if (bridgeErr?.kind === "sqlite_replica_result") {
+      expect(bridgeErr.errorMessage).toContain("SQLITE_BUSY");
+      expect(bridgeErr.entities).toEqual([]);
+    }
+
+    // 3. Namespace-scoped SQLite filenames isolate accounts/servers cleanly
+    expect(resolveMobileSyncDbName("default")).toBe("inkade-mobile-sync.db");
+    expect(resolveMobileSyncDbName("ns_user_a")).not.toBe(resolveMobileSyncDbName("ns_user_b"));
+
+    // 4. capture-intent strips javascript:/data: URLs even when target is explicit
+    const dangerousIntent = parseCaptureIncomingParams({
+      target: "clip",
+      url: "javascript:alert(1)",
+      text: "body note",
+    });
+    expect(dangerousIntent.url).toBe("");
+    expect(dangerousIntent.detectedUrl).toBeNull();
+
+    // 5. whoami cache preserves serverInstanceId and rejects mismatched server/authMode bindings
+    const sampleWhoami = validateWhoAmIScopeResponse({
+      workspaceId: "ws_1",
+      serverInstanceId: "srv_prod_01",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "Alice",
+      userId: "usr_alice",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "write",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedKinds: null,
+        denyHardDelete: false,
+      },
+    });
+    expect(sampleWhoami?.serverInstanceId).toBe("srv_prod_01");
+    if (sampleWhoami) {
+      saveCachedWhoami(sampleWhoami, { baseUrl: "https://server-a.example.com", authMode: "token" });
+      expect(
+        loadCachedWhoami({ baseUrl: "https://server-a.example.com", authMode: "token" })
+          ?.serverInstanceId,
+      ).toBe("srv_prod_01");
+      expect(
+        loadCachedWhoami({ baseUrl: "https://server-b.example.com", authMode: "token" }),
+      ).toBeNull();
+      expect(
+        loadCachedWhoami({ baseUrl: "https://server-a.example.com", authMode: "local-auto" }),
+      ).toBeNull();
+      clearCachedWhoami();
+    }
+
+    // 6. Oversize dead-letter markdown formatting adds truncation notice without blowing clipboard
+    const hugeMarkdown = formatSyncDeadLetterAsMarkdown({
+      mutationId: "mut_huge",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: "doc:doc_huge",
+      dependsOn: [],
+      op: {
+        kind: "document.create",
+        entityId: asDocumentId("doc_huge"),
+        input: {
+          spaceId: asSpaceId("spc_1"),
+          kind: "article",
+          title: "Huge",
+          contentMarkdown: "x".repeat(70_000),
+          tags: [],
+        },
+      },
+      errorCode: "PAYLOAD_TOO_LARGE",
+      errorMessage: "Too big",
+      failedAt: "2026-12-01T00:00:00.000Z",
+      retryable: false,
+    });
+    expect(hugeMarkdown.length).toBeLessThan(70_000);
+    expect(hugeMarkdown).toContain("truncated");
   });
 });

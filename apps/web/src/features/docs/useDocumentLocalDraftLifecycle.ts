@@ -10,6 +10,11 @@ import {
 import type { ArticleEditorHandle } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
+import {
+  isOfflineOrNetworkFailure,
+  useLocalFirstCreateDocument,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
@@ -65,6 +70,8 @@ export interface UseDocumentLocalDraftLifecycleOptions {
 export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLifecycleOptions) {
   const { t, client, navigation, queryClient, isDraftRoute, isReadOnly, documentIdProp, activeDraftKey, workspaceScope, currentWorkspaceId, principalSpaceIds, seedSpaceId, seedKind, initialSpacesProp, materializedDoc, setMaterializedDoc, localDraft, setLocalDraft, spaces, doc, onDraftMaterialized, editorRef, latestDraftRef, onSaveSuccessRef, setDraftMarkdown, setIsDirty, setAutosaveStatus } = options;
 
+  const syncCtx = useOptionalSyncEngine();
+  const localFirstCreateDoc = useLocalFirstCreateDocument();
   const materializedDocRef = useRef<DocumentRecord | null>(null);
   const materializePromiseRef = useRef<Promise<DocumentRecord | null> | null>(null);
   const localDraftRef = useRef(localDraft);
@@ -133,7 +140,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
   );
 
   const finalizeCreatedDocument = useCallback(
-    (created: DocumentRecord, currentLiveMarkdown?: string) => {
+    (created: DocumentRecord, currentLiveMarkdown?: string, skipRemoteUpdate = false) => {
       materializedDocRef.current = created;
       setMaterializedDoc(created);
       queryClient.setQueryData(inkadeQueryKeys.document(created.id), created);
@@ -143,6 +150,7 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       promoteAndSyncCreatedDraft({
         created, liveMd, client, queryClient, workspaceScope, activeDraftKey, t,
         materializedDocRef, latestDraftRef, onSaveSuccessRef, setIsDirty, setAutosaveStatus,
+        skipRemoteUpdate,
       });
       onDraftMaterialized?.(activeDraftKey, created);
       allowNextDraftMaterializationNavigation(created.id);
@@ -167,15 +175,61 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       });
       const persistedContent = targetKind === "outline" ? outlineDraftMarkdownRef.current : targetMarkdown;
       const createInput = targetKind === "outline" ? { ...rawInput, contentMarkdown: outlineDraftMarkdownRef.current } : rawInput;
-      const runPromise = createOrQueueMaterializedDraft({
-        client, workspaceScope, activeDraftKey, currentWorkspaceId, createInput, t,
-        persistSnapshot: () => persistCurrentDraftSnapshot({ kind: targetKind, title: targetTitle, contentMarkdown: persistedContent }),
-        onCreated: (created) => finalizeCreatedDocument(created),
-      });
+      const materializeLocally = async (): Promise<DocumentRecord | null> => {
+        try {
+          const result = await localFirstCreateDoc.mutateAsync({
+            spaceId: createInput.spaceId,
+            kind: createInput.kind,
+            title: createInput.title ?? "",
+            ...(createInput.contentMarkdown !== undefined
+              ? { contentMarkdown: createInput.contentMarkdown }
+              : {}),
+            ...(createInput.tags ? { tags: createInput.tags } : {}),
+            ...(createInput.properties !== undefined ? { properties: createInput.properties } : {}),
+            ...(createInput.pinned !== undefined ? { pinned: createInput.pinned } : {}),
+          });
+          finalizeCreatedDocument(result.document, undefined, true);
+          return result.document;
+        } catch (err) {
+          inkadeNotifier.error(t("document.createDocFailed"), err);
+          return null;
+        }
+      };
+
+      const runPromise = (async (): Promise<DocumentRecord | null> => {
+        // When offline or on Lie-Fi network failure with SyncEngine mounted, materialize
+        // deterministically into LocalReplicaStore + SyncEngine outbox so `/docs/new` immediately
+        // promotes to `/docs/<id>` and survives flapping without stalling on a blank draft page.
+        const hasSyncEngine = Boolean(syncCtx?.engine && syncCtx.replicaStore);
+        const isOffline =
+          syncCtx?.engine?.getState().online === false ||
+          (typeof navigator !== "undefined" && navigator.onLine === false);
+        if (isOffline && hasSyncEngine) {
+          return materializeLocally();
+        }
+        if (hasSyncEngine) {
+          try {
+            const created = await client.documents.create(createInput);
+            finalizeCreatedDocument(created);
+            return created;
+          } catch (err) {
+            if (isOfflineOrNetworkFailure(err, syncCtx?.engine ?? null)) {
+              return materializeLocally();
+            }
+            inkadeNotifier.error(t("document.createDocFailed"), err);
+            return null;
+          }
+        }
+        return createOrQueueMaterializedDraft({
+          client, workspaceScope, activeDraftKey, currentWorkspaceId, createInput, t,
+          persistSnapshot: () => persistCurrentDraftSnapshot({ kind: targetKind, title: targetTitle, contentMarkdown: persistedContent }),
+          onCreated: (created) => finalizeCreatedDocument(created),
+        });
+      })();
       materializePromiseRef.current = runPromise.finally(() => { materializePromiseRef.current = null; });
       return materializePromiseRef.current;
     },
-    [activeDraftKey, client, currentWorkspaceId, documentIdProp, finalizeCreatedDocument, isReadOnly, latestDraftRef, persistCurrentDraftSnapshot, principalSpaceIds, t, workspaceScope],
+    [activeDraftKey, client, currentWorkspaceId, documentIdProp, finalizeCreatedDocument, isReadOnly, latestDraftRef, localFirstCreateDoc, persistCurrentDraftSnapshot, principalSpaceIds, syncCtx, t, workspaceScope],
   );
 
   useEffect(() => {

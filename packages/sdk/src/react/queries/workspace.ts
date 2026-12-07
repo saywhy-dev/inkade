@@ -20,6 +20,7 @@ import {
   readReplicaSavedViews,
   readReplicaSpaces,
   readReplicaTemplates,
+  readReplicaWorkspaceSummary,
   requireInkadeClient,
   usePrimeQueryFromReplica,
 } from "../sync-query-bridge.ts";
@@ -165,9 +166,32 @@ export function useInkadeSpaceSchema(
 export function useInkadeWorkspaceSummary(
   options?: BaseQueryOptions,
 ): UseQueryResult<WorkspaceSummary> {
-  const client = useInkadeClient();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    requireInkadeClient(client);
+  }
+
+  const queryKey = inkadeQueryKeys.workspaceSummary();
+  const enabled = options?.enabled ?? true;
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) => readReplicaWorkspaceSummary(replicaStore),
+  });
+
   return useQuery({
-    ...workspaceQueryOptions.workspaceSummary(client),
+    queryKey,
+    queryFn: () =>
+      executeQueryWithReplicaFallback<WorkspaceSummary>({
+        syncCtx,
+        fetchRemote: () => requireInkadeClient(client).workspace.summary(),
+        readReplica: (replicaStore) => readReplicaWorkspaceSummary(replicaStore),
+        emptyErrorMessage: "Workspace summary is not yet available offline",
+      }),
     ...applyBaseOptions(options),
   });
 }

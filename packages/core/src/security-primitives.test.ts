@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  asSpaceId,
   clipperTemplateTriggerSchema,
   compileSafeRegex,
+  createDocumentInputSchema,
   isSafeExportHref,
   isSafeExportSrc,
   isSafeExternalDeepLink,
@@ -12,6 +14,7 @@ import {
   matchGlob,
   safeDecodeUriComponent,
   safeExternalUrlSchema,
+  updateDocumentInputSchema,
 } from "./index.ts";
 
 describe("glob ReDoS elimination", () => {
@@ -273,6 +276,39 @@ describe("safe URL primitives", () => {
     ];
     for (const uri of blocked) {
       expect(`${uri} => ${isSafeExternalDeepLink(uri)}`).toBe(`${uri} => false`);
+    }
+  });
+
+  test("document sourceUrl schemas accept only http(s) URLs and reject javascript:/data:/file:", () => {
+    const spaceId = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FAV");
+    for (const valid of ["https://inkade.app/clip?a=1", "http://127.0.0.1:3456/doc"]) {
+      expect(
+        createDocumentInputSchema.safeParse({
+          spaceId,
+          kind: "clip",
+          title: "Clip",
+          sourceUrl: valid,
+        }).success,
+      ).toBe(true);
+      expect(updateDocumentInputSchema.safeParse({ sourceUrl: valid }).success).toBe(true);
+    }
+    expect(updateDocumentInputSchema.safeParse({ sourceUrl: null }).success).toBe(true);
+
+    for (const invalid of [
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "file:///etc/passwd",
+      "vbscript:msgbox(1)",
+    ]) {
+      expect(
+        createDocumentInputSchema.safeParse({
+          spaceId,
+          kind: "clip",
+          title: "Bad Clip",
+          sourceUrl: invalid,
+        }).success,
+      ).toBe(false);
+      expect(updateDocumentInputSchema.safeParse({ sourceUrl: invalid }).success).toBe(false);
     }
   });
 });

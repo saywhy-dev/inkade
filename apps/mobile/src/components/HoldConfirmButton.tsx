@@ -2,6 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
+  AppState,
   Easing,
   Pressable,
   StyleSheet,
@@ -90,7 +91,7 @@ export function HoldConfirmButton({
     (now: number) => {
       const prevTime = lastFrameRef.current ?? now;
       lastFrameRef.current = now;
-      const deltaMs = now - prevTime;
+      const deltaMs = Math.min(Math.max(0, now - prevTime), 100);
       const mode = modeRef.current;
 
       if (mode === "fill") {
@@ -185,6 +186,17 @@ export function HoldConfirmButton({
       releaseHold();
     }
   }, [disabled, releaseHold]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active" && modeRef.current === "fill") {
+        releaseHold();
+      }
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [releaseHold]);
 
   useEffect(() => {
     if (!almostReady || theme.effectiveReducedMotion) {

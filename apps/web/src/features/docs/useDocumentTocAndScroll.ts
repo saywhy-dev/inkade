@@ -199,9 +199,13 @@ export function useDocumentTocAndScroll({
   }, [activeHeadingSlug, activeHighlightId, doc, highlightedNodeId]);
 
   const viewerContextWasSharedRef = useRef(false);
-  const sendViewerContext = useDebounceCallback((payload: UpdateViewerContextInput) => {
-    void client.documents.updateViewerContext(payload).catch(() => { /* best-effort viewer telemetry */ });
-  }, 500);
+  const dispatchViewerContext = useCallback(
+    (payload: UpdateViewerContextInput) => {
+      void client.documents.updateViewerContext(payload).catch(() => { /* best-effort viewer telemetry */ });
+    },
+    [client.documents],
+  );
+  const sendViewerContext = useDebounceCallback(dispatchViewerContext, 500);
 
   useEffect(() => {
     if (!shareViewerContext || !doc) {

@@ -1,5 +1,8 @@
 import { buildDispatchPrompt } from "@inkade/ade-kit";
 import { isSafeExternalDeepLink, type AdeThreadBinding, type SelectionAnchor } from "@inkade/core";
+import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useCallback, useContext, useSyncExternalStore } from "react";
 import { create } from "zustand";
 import { getApiBaseUrl } from "../../lib/api.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
@@ -75,13 +78,31 @@ export function useShellEnvironment(): ShellEnvironmentSnapshot {
   };
 }
 
+function useOptionalWhoamiReadOnly(): boolean {
+  const queryClient = useContext(QueryClientContext);
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (!queryClient) return () => {};
+      return queryClient.getQueryCache().subscribe(onStoreChange);
+    },
+    [queryClient],
+  );
+  const getSnapshot = useCallback(() => {
+    if (!queryClient) return false;
+    const whoami = queryClient.getQueryData<WhoAmIScopeResponse>(inkadeQueryKeys.whoami());
+    return whoami?.scope?.permission === "read";
+  }, [queryClient]);
+  return useSyncExternalStore(subscribe, getSnapshot, () => false);
+}
+
 export function resolveReadOnlyMode(override?: boolean, envReadOnly?: boolean): boolean {
   return Boolean(override ?? envReadOnly);
 }
 
 export function useReadOnlyMode(override?: boolean): boolean {
   const environment = useShellEnvironment();
-  return resolveReadOnlyMode(override, environment.readonly);
+  const isReadOnlyScope = useOptionalWhoamiReadOnly();
+  return resolveReadOnlyMode(override, environment.readonly || isReadOnlyScope);
 }
 
 export function resolveThreadDispatchDefaultTitle(target: DispatchThreadTarget): string {

@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaces, useSyncConflicts } from "@inkade/sdk/react";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
+import { isAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ConflictResolutionDrawer } from "./ConflictResolutionDrawer.tsx";
 import {
@@ -22,15 +23,22 @@ export interface ConnectedSyncStatusPillProps {
 export function ConnectedSyncStatusPill({
   onOpenSyncSettings,
 }: ConnectedSyncStatusPillProps): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
   const webSync = useOptionalWebSyncContext();
   if (!webSync) return null;
 
+  const runSafe = (action: () => Promise<void>): void => {
+    void action().catch((err) => {
+      inkadeNotifier.error(t("common.unknownError"), err);
+    });
+  };
+
   return (
     <SyncStatusPill
-      onExportEscapeZip={() => void webSync.exportEscapeZip()}
+      onExportEscapeZip={() => runSafe(() => webSync.exportEscapeZip())}
       onOpenConflicts={() => webSync.setConflictDrawerOpen(true)}
       onOpenSyncSettings={onOpenSyncSettings}
-      onSyncNow={() => void webSync.triggerSyncNow()}
+      onSyncNow={() => runSafe(() => webSync.triggerSyncNow())}
       state={webSync.snapshot.syncState}
     />
   );
@@ -65,6 +73,8 @@ export function WorkspaceSyncOverlays({
       try {
         await webSync.runtime.engine.resolveConflictKeepLocal(mutationId);
         inkadeNotifier.success(t("document.saved"));
+      } catch (err) {
+        inkadeNotifier.error(t("common.unknownError"), err);
       } finally {
         setBusyMutationId(null);
       }
@@ -79,6 +89,8 @@ export function WorkspaceSyncOverlays({
       try {
         await webSync.runtime.engine.resolveConflictAcceptServer(mutationId);
         inkadeNotifier.success(t("document.saved"));
+      } catch (err) {
+        inkadeNotifier.error(t("common.unknownError"), err);
       } finally {
         setBusyMutationId(null);
       }
@@ -93,6 +105,8 @@ export function WorkspaceSyncOverlays({
       try {
         await webSync.runtime.engine.resolveConflictManualMerge(mutationId, mergedMarkdown);
         inkadeNotifier.success(t("document.saved"));
+      } catch (err) {
+        inkadeNotifier.error(t("common.unknownError"), err);
       } finally {
         setBusyMutationId(null);
       }
@@ -103,27 +117,29 @@ export function WorkspaceSyncOverlays({
   const handleDuplicateAsNew = useCallback(
     async (mutationId: string) => {
       if (!webSync) return;
-      const target = conflicts.find((item) => item.mutationId === mutationId);
-      const entityId = target?.conflictDetail?.entityId;
-      const existing = entityId
-        ? await webSync.runtime.replicaStore.getEntity<{
-            readonly spaceId?: SpaceId;
-            readonly title?: string;
-            readonly kind?: DocumentKind;
-          }>("document", entityId)
-        : null;
-      const spaceId = existing?.data?.spaceId ?? existing?.spaceId ?? defaultSpaceId;
-      const baseTitle = existing?.data?.title ?? entityId ?? t("common.untitled");
-      const kind: DocumentKind = existing?.data?.kind ?? "article";
-
       setBusyMutationId(mutationId);
       try {
+        const target = conflicts.find((item) => item.mutationId === mutationId);
+        const entityId = target?.conflictDetail?.entityId;
+        const existing = entityId
+          ? await webSync.runtime.replicaStore.getEntity<{
+              readonly spaceId?: SpaceId;
+              readonly title?: string;
+              readonly kind?: DocumentKind;
+            }>("document", entityId)
+          : null;
+        const spaceId = existing?.data?.spaceId ?? existing?.spaceId ?? defaultSpaceId;
+        const baseTitle = existing?.data?.title ?? entityId ?? t("common.untitled");
+        const kind: DocumentKind = existing?.data?.kind ?? "article";
+
         await webSync.runtime.engine.resolveConflictDuplicateAsNew(mutationId, {
           spaceId,
           title: `${baseTitle} — ${t("sync.conflictYourDraft")}`,
           kind,
         });
         inkadeNotifier.success(t("document.saved"));
+      } catch (err) {
+        inkadeNotifier.error(t("common.unknownError"), err);
       } finally {
         setBusyMutationId(null);
       }
@@ -133,11 +149,21 @@ export function WorkspaceSyncOverlays({
 
   if (!webSync) return null;
 
+  const runOverlayAction = (action: () => Promise<unknown>): void => {
+    void action().catch((err) => {
+      inkadeNotifier.error(t("common.unknownError"), err);
+    });
+  };
+
   const { snapshot, pwaUpdate } = webSync;
   const hasPendingOrDirty =
     snapshot.syncState.pendingCount > 0 || snapshot.syncState.inFlightCount > 0;
   const showSafariNotice = snapshot.safariItpRisk && !webSync.safariItpDismissed && !webSync.runtime.embed;
-  const showPwaUpdate = (pwaUpdate.updateAvailable || pwaUpdate.preloadErrorDetected) && !pwaDismissed;
+  const showPwaUpdate =
+    snapshot.syncState.online &&
+    !isAuthOfflineFallbackActive() &&
+    (pwaUpdate.updateAvailable || pwaUpdate.preloadErrorDetected) &&
+    !pwaDismissed;
   const domainMigrationResult =
     snapshot.domainMigration !== null && !domainMigrationIgnored
       ? {
@@ -159,37 +185,37 @@ export function WorkspaceSyncOverlays({
         <div className="flex shrink-0 flex-col gap-1.5 border-b border-border/60 bg-background/95 px-3 py-2">
           <AuthSyncBanner
             action={snapshot.authAction}
-            onExportEscapeZip={() => void webSync.exportEscapeZip()}
+            onExportEscapeZip={() => runOverlayAction(() => webSync.exportEscapeZip())}
             onSignInToResume={() => {
               if (onOpenRelogin) {
                 onOpenRelogin();
               } else {
-                void webSync.runtime.resumeAfterRelogin();
+                runOverlayAction(() => webSync.runtime.resumeAfterRelogin());
               }
             }}
           />
           <QuotaDegradedBanner
-            onExportEscapeZip={() => void webSync.exportEscapeZip()}
+            onExportEscapeZip={() => runOverlayAction(() => webSync.exportEscapeZip())}
             onOpenSyncSettings={onOpenSyncSettings}
             quotaDegradedLevel={snapshot.quotaDegradedLevel}
           />
           <PwaUpdatePromptBanner
             hasPendingOrDirty={hasPendingOrDirty}
             onDismissLater={() => setPwaDismissed(true)}
-            onUpdateSafely={() => void webSync.applyPwaUpdateSafely()}
+            onUpdateSafely={() => runOverlayAction(() => webSync.applyPwaUpdateSafely())}
             updateAvailable={showPwaUpdate}
             updating={pwaUpdate.updating}
           />
           <SafariItpNoticeBanner
             hasPendingOutbox={hasPendingOrDirty}
             onDismiss={webSync.dismissSafariItp}
-            onExportEscapeZip={() => void webSync.exportEscapeZip()}
+            onExportEscapeZip={() => runOverlayAction(() => webSync.exportEscapeZip())}
             showSafariItpNotice={showSafariNotice}
           />
           <DomainMigrationBanner
             domainMigration={domainMigrationResult}
             onIgnore={() => setDomainMigrationIgnored(true)}
-            onMigrateQueue={() => void webSync.runtime.migrateFromPreviousNamespace()}
+            onMigrateQueue={() => runOverlayAction(() => webSync.runtime.migrateFromPreviousNamespace())}
           />
         </div>
       ) : null}
