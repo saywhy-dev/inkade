@@ -72,12 +72,22 @@ const SHORT_PRIORITY_LABEL_KEYS: Readonly<Record<TaskPriority, TaskPriorityLabel
   none: "tasks.priorityNone",
 };
 
+export function getTaskPriorityStyle(
+  priority: TaskPriority | null | undefined,
+): TaskPriorityStyleSpec {
+  const key = priority ?? "none";
+  return Object.prototype.hasOwnProperty.call(TASK_PRIORITY_STYLES, key)
+    ? TASK_PRIORITY_STYLES[key]
+    : TASK_PRIORITY_STYLES.none;
+}
+
 export function getTaskPriorityLabelKey(
   priority: TaskPriority | null | undefined,
   short = false,
 ): TaskPriorityLabelKey {
   const key = priority ?? "none";
-  return short ? SHORT_PRIORITY_LABEL_KEYS[key] : FULL_PRIORITY_LABEL_KEYS[key];
+  const table = short ? SHORT_PRIORITY_LABEL_KEYS : FULL_PRIORITY_LABEL_KEYS;
+  return Object.prototype.hasOwnProperty.call(table, key) ? table[key] : "tasks.priorityNone";
 }
 
 export type TaskSlotLabelKey =

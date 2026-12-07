@@ -27,7 +27,7 @@ import {
   formatDocumentPriorityLabel,
   extractDocPriority,
 } from "../document-presenters.ts";
-import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../../shared/task-presenters.ts";
+import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
 import { ClipFavicon } from "../../shared/clip-media.tsx";
 import { extractDisplayProperties } from "../../shell/typed-properties.ts";
 
@@ -120,7 +120,7 @@ export function PriorityCellEditor({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const docPriority = extractDocPriority(doc);
-  const priorityStyle = TASK_PRIORITY_STYLES[docPriority];
+  const priorityStyle = getTaskPriorityStyle(docPriority);
 
   return (
     <div onClick={(e) => e.stopPropagation()}>
@@ -150,7 +150,7 @@ export function PriorityCellEditor({
           <div className="flex flex-col gap-0.5">
             {TASK_PRIORITIES.map((p) => {
               const active = docPriority === p;
-              const pStyle = TASK_PRIORITY_STYLES[p];
+              const pStyle = getTaskPriorityStyle(p);
               return (
                 <button
                   className={cn(

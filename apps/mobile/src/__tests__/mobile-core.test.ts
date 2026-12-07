@@ -761,6 +761,15 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(deriveCaptureTitle("", "First line\nSecond line", "Fallback")).toBe("First line");
     expect(formatErrorMessage(new Error("Boom"), () => "Unknown error")).toBe("Boom");
     expect(formatErrorMessage({ weird: true }, () => "Unknown error")).toBe("Unknown error");
+    expect(
+      formatErrorMessage(
+        new Error("CLEARTEXT communication to 127.0.0.1 not permitted by network security policy"),
+        (k) => `tr:${k}`,
+      ),
+    ).toBe("tr:mobile.connect.cleartextBlockedHint");
+    expect(
+      formatErrorMessage(new TypeError("Network request failed"), (k) => `tr:${k}`),
+    ).toBe("tr:mobile.connect.networkUnreachableHint");
 
     writeKvString(THEME_PREF_SPECS.surface.key, "invalid-surface");
     writeKvString(THEME_PREF_SPECS.accent.key, "sage");

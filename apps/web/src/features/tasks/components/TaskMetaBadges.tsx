@@ -22,10 +22,10 @@ import type React from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
 import {
   getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
   getTaskSlotLabelKey,
   getTaskSourceEngineBadgeKey,
-  TASK_PRIORITY_STYLES,
 } from "../../shared/task-presenters.ts";
 import { TaskSlotIcon } from "../../shared/TaskSlotIcon.tsx";
 
@@ -135,7 +135,7 @@ export function TaskMetaBadges({
     <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground", compact ? "mt-0.5" : "mt-1")}>
       {effectivePriority !== "none" && (
         <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
-          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", TASK_PRIORITY_STYLES[effectivePriority].dotClass)} />
+          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", getTaskPriorityStyle(effectivePriority).dotClass)} />
           <span>{t(getTaskPriorityLabelKey(effectivePriority, true))}</span>
         </span>
       )}

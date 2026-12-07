@@ -75,8 +75,11 @@ export function useWebShellController() {
     retrying: false,
   });
 
-  const effectiveIsDark = webSurfaceIsDark ?? theme.isDark;
-  const effectiveBg = webSurfaceBg ?? theme.colors.background;
+  const effectiveIsDark =
+    theme.preference === "system" ? theme.isDark : (webSurfaceIsDark ?? theme.isDark);
+  const effectiveBg =
+    (webSurfaceBg && webSurfaceIsDark === effectiveIsDark ? webSurfaceBg : null) ??
+    theme.colors.background;
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(effectiveBg).catch(() => { /* native root background sync is best-effort */ });
@@ -223,7 +226,8 @@ export function useWebShellController() {
           },
           onThemeSync: (payload) => {
             setWebSurfaceTheme(payload.isDark, payload.backgroundColor);
-            if (payload.surface) setSurfacePreference(payload.surface);
+            const nextSurfacePreference = payload.preference ?? payload.surface;
+            if (nextSurfacePreference) setSurfacePreference(nextSurfacePreference);
             if (payload.accent) setAccentPreset(payload.accent);
           },
           onOpenNativeCapture: (params) => {

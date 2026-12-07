@@ -191,7 +191,7 @@ function ConnectedWorkspaceLayout({
   if (hideMobileNav) {
     nonManagedPaddingClass = "pb-4";
   } else if (isSettingsRoute) {
-    nonManagedPaddingClass = "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-0";
+    nonManagedPaddingClass = "pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:pb-0";
   }
 
   const mainElement = paneManaged ? (

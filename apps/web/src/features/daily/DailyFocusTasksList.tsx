@@ -15,8 +15,8 @@ import {
 import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import {
   getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
-  TASK_PRIORITY_STYLES,
 } from "../shared/task-presenters.ts";
 import { getDailyScheduleSlotLabelKey } from "./selectors.ts";
 import {
@@ -94,7 +94,7 @@ export function DailyFocusTasksList({
         })),
       ].map(({ taskNode, nodeBindings, isExternal, sourceDocTitle }) => {
         const priority: TaskPriority = taskNode.priority ?? "none";
-        const priorityStyle = TASK_PRIORITY_STYLES[priority];
+        const priorityStyle = getTaskPriorityStyle(priority);
         const effectiveSlot = taskNode.scheduledSlot ?? null;
         const effectiveDuration = taskNode.durationMin ?? null;
         const effectiveDate = taskNode.scheduledDate ?? activeDate;

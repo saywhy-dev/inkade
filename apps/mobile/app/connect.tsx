@@ -1,7 +1,9 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { EyeIcon } from "@solar-icons/react-native/linear/eye";
+import { EyeClosedIcon } from "@solar-icons/react-native/linear/eye-closed";
 import { KeyMinimalisticIcon } from "@solar-icons/react-native/linear/key-minimalistic";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
-import React from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -15,32 +17,52 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AUTH_MODE_OPTIONS, useConnectForm } from "../src/api/useConnectForm.ts";
 import { MobileActionButton } from "../src/components/MobileShellPrimitives.tsx";
+import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 export default function ConnectScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const keyboardInset = useKeyboardInset();
   const { form, setField, displayedError, handleConnect } = useConnectForm();
+  const [focusedField, setFocusedField] = useState<"serverUrl" | "token" | null>(null);
+  const [showToken, setShowToken] = useState(false);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const tokenInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
-  const inputThemeStyle = {
-    color: theme.colors.foreground,
-    borderColor: theme.colors.input,
-    backgroundColor: theme.colors.background,
-  };
+  useEffect(() => {
+    if (displayedError) {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }
+  }, [displayedError]);
+
+  const activeSegmentBg = theme.isDark ? theme.colors.popover : theme.colors.card;
+  const serverInputBorder =
+    focusedField === "serverUrl" ? theme.colors.primary : theme.colors.input;
+  const tokenInputBorder =
+    focusedField === "token" ? theme.colors.primary : theme.colors.input;
 
   return (
     <KeyboardAvoidingView
-      style={[styles.flex, { backgroundColor: theme.colors.ground }]}
+      style={[
+        styles.flex,
+        {
+          backgroundColor: theme.colors.ground,
+          paddingTop: insets.top,
+          paddingBottom: keyboardInset,
+        },
+      ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ScrollView
+        ref={scrollViewRef}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: Math.max(insets.top, 24) + 20,
-            paddingBottom: Math.max(insets.bottom, 24) + 24,
+            paddingTop: 20,
+            paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 24) + 24,
           },
         ]}
       >
@@ -76,13 +98,31 @@ export default function ConnectScreen(): React.ReactElement {
               onChangeText={(next) => setField("serverUrl", next)}
               placeholder={t("mobile.connect.serverUrlPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
+              cursorColor={theme.colors.primary}
               autoCapitalize="none"
               autoCorrect={false}
               autoComplete="off"
-              importantForAutofill="noExcludeDescendants"
+              importantForAutofill="no"
               textContentType="none"
               keyboardType="url"
-              style={[styles.input, inputThemeStyle]}
+              returnKeyType={form.authMode === "token" ? "next" : "go"}
+              onFocus={() => setFocusedField("serverUrl")}
+              onBlur={() => setFocusedField((prev) => (prev === "serverUrl" ? null : prev))}
+              onSubmitEditing={() => {
+                if (form.authMode === "token") {
+                  tokenInputRef.current?.focus();
+                } else {
+                  void handleConnect();
+                }
+              }}
+              style={[
+                styles.input,
+                {
+                  color: theme.colors.foreground,
+                  borderColor: serverInputBorder,
+                  backgroundColor: theme.colors.background,
+                },
+              ]}
             />
             <Text style={[styles.hint, { color: theme.colors.mutedForeground }]}>
               {t("mobile.connect.serverUrlHint")}
@@ -93,18 +133,22 @@ export default function ConnectScreen(): React.ReactElement {
             <Text style={[styles.label, { color: theme.colors.foreground }]}>
               {t("mobile.connect.authModeLabel")}
             </Text>
-            <View style={[styles.segmentWrap, { backgroundColor: theme.colors.muted }]}>
+            <View
+              accessibilityRole="tablist"
+              style={[styles.segmentWrap, { backgroundColor: theme.colors.muted }]}
+            >
               {AUTH_MODE_OPTIONS.map((opt) => {
                 const active = form.authMode === opt.mode;
                 return (
                   <Pressable
                     key={opt.mode}
-                    accessibilityRole="button"
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
                     onPress={() => setField("authMode", opt.mode)}
                     style={[
                       styles.segmentBtn,
                       active
-                        ? { backgroundColor: theme.colors.card, borderColor: theme.colors.border }
+                        ? { backgroundColor: activeSegmentBg, borderColor: theme.colors.input }
                         : { borderColor: "transparent" },
                     ]}
                   >
@@ -130,19 +174,48 @@ export default function ConnectScreen(): React.ReactElement {
                   {t("mobile.connect.tokenLabel")}
                 </Text>
               </View>
-              <TextInput
-                value={form.token}
-                onChangeText={(next) => setField("token", next)}
-                placeholder={t("mobile.connect.tokenPlaceholder")}
-                placeholderTextColor={theme.colors.mutedForeground}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="off"
-                importantForAutofill="noExcludeDescendants"
-                textContentType="none"
-                secureTextEntry={Platform.OS === "ios"}
-                style={[styles.input, inputThemeStyle]}
-              />
+              <View
+                style={[
+                  styles.tokenInputWrap,
+                  {
+                    borderColor: tokenInputBorder,
+                    backgroundColor: theme.colors.background,
+                  },
+                ]}
+              >
+                <TextInput
+                  ref={tokenInputRef}
+                  value={form.token}
+                  onChangeText={(next) => setField("token", next)}
+                  placeholder={t("mobile.connect.tokenPlaceholder")}
+                  placeholderTextColor={theme.colors.mutedForeground}
+                  cursorColor={theme.colors.primary}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="off"
+                  importantForAutofill="no"
+                  textContentType="none"
+                  secureTextEntry={!showToken}
+                  returnKeyType="go"
+                  onFocus={() => setFocusedField("token")}
+                  onBlur={() => setFocusedField((prev) => (prev === "token" ? null : prev))}
+                  onSubmitEditing={() => void handleConnect()}
+                  style={[styles.tokenInput, { color: theme.colors.foreground }]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("mobile.connect.toggleTokenVisibilityAria")}
+                  accessibilityState={{ checked: showToken }}
+                  onPress={() => setShowToken((prev) => !prev)}
+                  style={styles.tokenToggleBtn}
+                >
+                  {showToken ? (
+                    <EyeClosedIcon size={18} color={theme.colors.mutedForeground} />
+                  ) : (
+                    <EyeIcon size={18} color={theme.colors.mutedForeground} />
+                  )}
+                </Pressable>
+              </View>
               <Text style={[styles.hint, { color: theme.colors.mutedForeground }]}>
                 {t("mobile.connect.tokenHint")}
               </Text>
@@ -150,7 +223,16 @@ export default function ConnectScreen(): React.ReactElement {
           ) : null}
 
           {displayedError ? (
-            <View style={[styles.errorBox, { backgroundColor: theme.colors.destructiveSubtle }]}>
+            <View
+              accessibilityRole="alert"
+              style={[
+                styles.errorBox,
+                {
+                  backgroundColor: theme.colors.destructiveSubtle,
+                  borderColor: theme.colors.destructive,
+                },
+              ]}
+            >
               <Text style={[styles.errorText, { color: theme.colors.destructive }]}>
                 {displayedError}
               </Text>
@@ -204,11 +286,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,
+    minHeight: 48,
+  },
+  tokenInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderWidth: 1,
+    borderRadius: 8,
+    minHeight: 48,
+    paddingLeft: 14,
+    paddingRight: 2,
+  },
+  tokenInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 15,
+  },
+  tokenToggleBtn: {
+    minWidth: 46,
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 6,
   },
   hint: { fontSize: 12.5, lineHeight: 18 },
   segmentWrap: { flexDirection: "row", borderRadius: 8, padding: 3, gap: 4 },
   segmentBtn: {
     flex: 1,
+    minHeight: 46,
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 9,
@@ -216,6 +321,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   segmentText: { fontSize: 13, fontWeight: "600" },
-  errorBox: { borderRadius: 6, padding: 12 },
+  errorBox: { borderRadius: 6, borderWidth: StyleSheet.hairlineWidth, padding: 12 },
   errorText: { fontSize: 13, lineHeight: 18, fontWeight: "500" },
 });

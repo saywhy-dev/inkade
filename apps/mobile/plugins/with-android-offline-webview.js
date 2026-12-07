@@ -1,6 +1,10 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const { withDangerousMod, withMainApplication } = require("expo/config-plugins");
+const {
+  withAndroidManifest,
+  withDangerousMod,
+  withMainApplication,
+} = require("expo/config-plugins");
 
 const OFFLINE_WEBVIEW_MARKER = "// @generated inkade-offline-webview";
 
@@ -110,6 +114,16 @@ function withAndroidOfflineWebView(config) {
       return mod;
     },
   ]);
+
+  config = withAndroidManifest(config, (mod) => {
+    const application = mod.modResults.manifest.application?.[0];
+    if (application) {
+      application.$ = application.$ || {};
+      // Self-hosted Inkade servers frequently run over HTTP on LAN, Tailscale, or loopback.
+      application.$["android:usesCleartextTraffic"] = "true";
+    }
+    return mod;
+  });
 
   return withMainApplication(config, (mod) => {
     if (mod.modResults.language !== "kt") {

@@ -12,35 +12,49 @@ import {
 export function useOfflineSearch(query: string, limit = 15): {
   readonly results: readonly MobileOfflineSearchResult[];
   readonly searching: boolean;
+  readonly hasSyncedDocs: boolean;
+  readonly error: string | null;
 } {
   const [state, setState] = useState<{
     readonly results: readonly MobileOfflineSearchResult[];
     readonly searching: boolean;
+    readonly hasSyncedDocs: boolean;
+    readonly error: string | null;
   }>({
     results: [],
     searching: false,
+    hasSyncedDocs: true,
+    error: null,
   });
 
   useEffect(() => {
     const trimmed = query.trim();
     if (!trimmed) {
-      setState({ results: [], searching: false });
+      setState({ results: [], searching: false, hasSyncedDocs: true, error: null });
       return;
     }
 
     let cancelled = false;
-    setState((prev) => ({ ...prev, searching: true }));
+    setState((prev) => ({ ...prev, searching: true, error: null }));
 
     void getActiveMobileSyncStores()
-      .then((stores) => queryMobileOfflineSearch(stores, trimmed, { limit }))
-      .then((hits) => {
+      .then(async (stores) => {
+        const hits = await queryMobileOfflineSearch(stores, trimmed, { limit });
+        if (hits.length > 0) {
+          return { hits, hasSyncedDocs: true };
+        }
+        const docs = await stores.replicaStore.listEntities("document");
+        return { hits, hasSyncedDocs: docs.length > 0 };
+      })
+      .then(({ hits, hasSyncedDocs }) => {
         if (!cancelled) {
-          setState({ results: hits, searching: false });
+          setState({ results: hits, searching: false, hasSyncedDocs, error: null });
         }
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!cancelled) {
-          setState({ results: [], searching: false });
+          const message = err instanceof Error && err.message.trim() ? err.message.trim() : "SQLite FTS";
+          setState({ results: [], searching: false, hasSyncedDocs: true, error: message });
         }
       });
 

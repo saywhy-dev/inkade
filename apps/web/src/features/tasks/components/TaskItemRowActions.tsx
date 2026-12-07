@@ -94,7 +94,7 @@ export function TaskItemRowActions({
         />
       )}
       {onOpenDetail && !compact && (
-        <Button aria-label={t("tasks.openDetailAria")} className="hidden sm:inline-flex" onClick={() => onOpenDetail(item)} size="xs" title={t("tasks.openDetailAria")} variant="ghost">
+        <Button aria-label={t("tasks.openDetailAria")} onClick={() => onOpenDetail(item)} size="xs" title={t("tasks.openDetailAria")} variant="ghost">
           <PanelRightOpenIcon className="size-3.5" />
         </Button>
       )}

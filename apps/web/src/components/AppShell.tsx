@@ -277,8 +277,10 @@ function AppShellInner(): React.ReactElement {
               className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
               role="status"
             >
-              <WifiOffIcon className="size-3.5" />
-              <span>{t("nav.realtimeBanner", { attempt: realtime.reconnectAttempt })}</span>
+              <WifiOffIcon className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">
+                {t("nav.realtimeBanner", { attempt: realtime.reconnectAttempt })}
+              </span>
             </div>
           ) : null}
 
@@ -300,7 +302,7 @@ function AppShellInner(): React.ReactElement {
           )}
         </div>
 
-        {!hideMobileNav ? (
+        {!hideMobileNav && !isSettingsRoute ? (
           <MobileNavChrome
             hideQuickCapture={hideQuickCapture}
             onOpenQuickCapture={() => openQuickCapture()}

@@ -19,6 +19,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
+import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
 import {
   applySafePwaUpdate,
   getPwaUpdateSnapshot,
@@ -88,14 +89,21 @@ export function WebSyncProvider({
     [client, embedConfig.embed, queryClient, rebaseRegistry.bridge],
   );
 
+  const deferSyncStart = shouldDeferTauriSyncStart(client);
+
   useEffect(() => {
+    if (deferSyncStart) {
+      return () => {
+        void runtime.dispose();
+      };
+    }
     void runtime.start().catch(() => {
       // Sync runtime records diagnostics and degrades safely offline or when unauthenticated.
     });
     return () => {
       void runtime.dispose();
     };
-  }, [runtime]);
+  }, [deferSyncStart, runtime]);
 
   // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
   const attachmentResolver = useMemo(

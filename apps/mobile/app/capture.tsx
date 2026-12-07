@@ -1,7 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { router, useLocalSearchParams } from "expo-router";
-import React from "react";
+import React, { useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -17,6 +18,8 @@ import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
 import { MobileActionButton, MobileModalHeader } from "../src/components/MobileShellPrimitives.tsx";
 import { SpacePickerChips } from "../src/components/SpacePickerChips.tsx";
 import { CAPTURE_TARGETS, type CaptureTarget } from "../src/lib/capture-intent.ts";
+import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
+import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
 const TARGET_LABEL_KEYS: Readonly<
@@ -34,6 +37,11 @@ export default function CaptureModalScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const keyboardInset = useKeyboardInset();
+  const isOnline = useAppStore((s) => s.isOnline);
+  const [focusedField, setFocusedField] = useState<"url" | "content" | "title" | "tags" | null>(
+    null,
+  );
   const params = useLocalSearchParams<{
     target?: string;
     url?: string;
@@ -53,6 +61,7 @@ export default function CaptureModalScreen(): React.ReactElement {
     setSelectedSpaceId,
     submitting,
     hasIncomingUrl,
+    hasIncomingText,
     handleSubmit,
   } = useCaptureSubmission({
     target: typeof params.target === "string" ? params.target : undefined,
@@ -62,15 +71,19 @@ export default function CaptureModalScreen(): React.ReactElement {
     spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
   });
 
-  const inputThemeStyle = {
+  const activeSegmentBg = theme.isDark ? theme.colors.popover : theme.colors.card;
+  const resolveInputStyle = (field: "url" | "content" | "title" | "tags") => ({
     color: theme.colors.foreground,
     backgroundColor: theme.colors.card,
-    borderColor: theme.colors.input,
-  };
+    borderColor: focusedField === field ? theme.colors.primary : theme.colors.input,
+  });
 
   return (
     <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: theme.colors.ground }]}
+      style={[
+        styles.container,
+        { backgroundColor: theme.colors.ground, paddingBottom: keyboardInset },
+      ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <MobileModalHeader
@@ -83,11 +96,30 @@ export default function CaptureModalScreen(): React.ReactElement {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+          { paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 20) + 24 },
         ]}
       >
+        {!isOnline ? (
+          <View
+            accessibilityRole="alert"
+            style={[
+              styles.offlineBanner,
+              {
+                backgroundColor: theme.colors.warningSubtle,
+                borderColor: theme.colors.border,
+              },
+            ]}
+          >
+            <CloudOffIcon size={15} color={theme.colors.warning} />
+            <Text style={[styles.offlineBannerText, { color: theme.colors.warning }]}>
+              {t("mobile.capture.offlineBadge")}
+            </Text>
+          </View>
+        ) : null}
+
         {clipboardUrl && form.target !== "clip" ? (
           <Pressable
+            accessibilityRole="button"
             onPress={applyClipboardUrl}
             style={[
               styles.clipDetectCard,
@@ -113,17 +145,22 @@ export default function CaptureModalScreen(): React.ReactElement {
           <Text style={[styles.label, { color: theme.colors.foreground }]}>
             {t("mobile.capture.targetLabel")}
           </Text>
-          <View style={[styles.segmentRow, { backgroundColor: theme.colors.muted }]}>
+          <View
+            accessibilityRole="tablist"
+            style={[styles.segmentRow, { backgroundColor: theme.colors.muted }]}
+          >
             {CAPTURE_TARGETS.map((key) => {
               const active = form.target === key;
               return (
                 <Pressable
                   key={key}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
                   onPress={() => selectTarget(key)}
                   style={[
                     styles.targetBtn,
                     active
-                      ? { backgroundColor: theme.colors.card, borderColor: theme.colors.border }
+                      ? { backgroundColor: activeSegmentBg, borderColor: theme.colors.input }
                       : { backgroundColor: "transparent", borderColor: "transparent" },
                   ]}
                 >
@@ -159,10 +196,13 @@ export default function CaptureModalScreen(): React.ReactElement {
               onChangeText={(next) => setField("url", next)}
               placeholder={t("mobile.capture.urlPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
+              cursorColor={theme.colors.primary}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
-              style={[styles.input, inputThemeStyle]}
+              onFocus={() => setFocusedField("url")}
+              onBlur={() => setFocusedField((prev) => (prev === "url" ? null : prev))}
+              style={[styles.input, resolveInputStyle("url")]}
             />
           </View>
         ) : (
@@ -175,9 +215,12 @@ export default function CaptureModalScreen(): React.ReactElement {
               onChangeText={(next) => setField("content", next)}
               placeholder={t("mobile.capture.contentPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
+              cursorColor={theme.colors.primary}
               multiline
-              autoFocus={!hasIncomingUrl}
-              style={[styles.textarea, inputThemeStyle]}
+              autoFocus={!hasIncomingUrl && !hasIncomingText}
+              onFocus={() => setFocusedField("content")}
+              onBlur={() => setFocusedField((prev) => (prev === "content" ? null : prev))}
+              style={[styles.textarea, resolveInputStyle("content")]}
             />
           </View>
         )}
@@ -192,7 +235,10 @@ export default function CaptureModalScreen(): React.ReactElement {
               onChangeText={(next) => setField("title", next)}
               placeholder={t("mobile.capture.titlePlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
-              style={[styles.input, inputThemeStyle]}
+              cursorColor={theme.colors.primary}
+              onFocus={() => setFocusedField("title")}
+              onBlur={() => setFocusedField((prev) => (prev === "title" ? null : prev))}
+              style={[styles.input, resolveInputStyle("title")]}
             />
           </View>
         ) : null}
@@ -206,8 +252,13 @@ export default function CaptureModalScreen(): React.ReactElement {
             onChangeText={(next) => setField("tagsRaw", next)}
             placeholder={t("mobile.capture.tagsPlaceholder")}
             placeholderTextColor={theme.colors.mutedForeground}
+            cursorColor={theme.colors.primary}
             autoCapitalize="none"
-            style={[styles.input, inputThemeStyle]}
+            returnKeyType="done"
+            onFocus={() => setFocusedField("tags")}
+            onBlur={() => setFocusedField((prev) => (prev === "tags" ? null : prev))}
+            onSubmitEditing={() => void handleSubmit()}
+            style={[styles.input, resolveInputStyle("tags")]}
           />
         </View>
 
@@ -227,6 +278,20 @@ export default function CaptureModalScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: { padding: 16, gap: 16 },
+  offlineBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  offlineBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "600",
+  },
   clipDetectCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -248,7 +313,9 @@ const styles = StyleSheet.create({
   },
   targetBtn: {
     flex: 1,
+    minHeight: 46,
     alignItems: "center",
+    justifyContent: "center",
     paddingVertical: 9,
     paddingHorizontal: 8,
     borderRadius: 6,
@@ -261,6 +328,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 11,
     fontSize: 15,
+    minHeight: 46,
   },
   textarea: {
     minHeight: 130,

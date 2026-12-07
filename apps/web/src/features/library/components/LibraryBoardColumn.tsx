@@ -22,7 +22,7 @@ import { PinIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { bindPragmaticDraggable, bindPragmaticDropTarget } from "../../shared/pragmatic-dnd.ts";
-import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../../shared/task-presenters.ts";
+import { getTaskPriorityLabelKey, getTaskPriorityStyle } from "../../shared/task-presenters.ts";
 import { getDocumentExcerpt } from "../../shell/typed-properties.ts";
 import { extractDocPriority } from "../document-presenters.ts";
 
@@ -75,7 +75,7 @@ function DraggableBoardCard({
   const cardRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState(false);
   const docPriority = extractDocPriority(doc);
-  const priorityStyle = TASK_PRIORITY_STYLES[docPriority];
+  const priorityStyle = getTaskPriorityStyle(docPriority);
   const cleanExcerpt = getDocumentExcerpt(doc, 140);
   const hasSchemaPriority =
     cardSchemaFields.some((f) => f.key === "priority") &&

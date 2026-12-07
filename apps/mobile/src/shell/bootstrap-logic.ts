@@ -89,6 +89,7 @@ export interface MobileWebShellMessageHandlers {
   readonly onThemeSync: (payload: {
     readonly isDark: boolean;
     readonly backgroundColor: string;
+    readonly preference?: "system" | MobileSurfaceTheme | undefined;
     readonly surface?: MobileSurfaceTheme | undefined;
     readonly accent?: MobileAccentPreset | undefined;
   }) => void;
@@ -129,6 +130,7 @@ export async function handleMobileWebShellMessage(
       handlers.onThemeSync({
         isDark: msg.isDark,
         backgroundColor: msg.backgroundColor,
+        preference: msg.preference,
         surface: msg.surface,
         accent: msg.accent,
       });

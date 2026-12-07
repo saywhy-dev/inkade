@@ -1,7 +1,7 @@
-version: 1
+version: 2
 feature: offline-sync-engine
 base_commit: 93ab09420c79cc2528321037c18005159f476515
-integration_branch: feat/offline-sync-engine
+integration_branch: main
 gates:
   G1_constitution: passed
   G2_design_lock: passed
@@ -17,30 +17,57 @@ gates:
       - m4-cross-platform-attachments-mobile-clipper-complete
       - m6-desktop-sidecar-migration-ux-complete
       - m5-chaos-e2e-zero-shim-yjs-cleanup-complete
+      - desktop-cold-start-pure-offline-closure
+      - mobile-android-15-full-ux-remediation
   G5_verify_compound:
     status: passed
     verification_report: docs/z2o/VERIFICATION.md
     verified_date: "2026-12-07"
-    live_bug_hunt_remediation:
-      round1_repros_verified: "21/22 exit=1 (+1 confirmed deterministically in R2)"
-      round2_diffusion_repros_verified: "15/15 exit=1"
-      post_fix_runtime_repros_flipped: "36/36 fixed (35/37 direct exit=0 + outline-node /nodes 200 confirmed; 1 intentional SDK export inventory)"
-      android_real_emulator_bugs_fixed: 5
-      mobile_viewport_visual_bugs_fixed: 1
-    verified_gates:
-      check_static: "9/9 PASS (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps)"
-      typecheck: "3/3 PASS (workspaces, scripts, e2e)"
-      lint: "0 errors, 0 warnings (full uncached ESLint)"
-      unit_and_perf_tests: "1559 pass / 0 fail across 346 files (including 4 isolated perf suites)"
-      coverage_ratchet: "8/8 PASS (core 90.54%, db/repos 92.21%, auth 88.99%, mcp 87.24%, realtime 98.47%, clipper-core 85.08%, mobile 82.36%, sync-engine/core 76.80%)"
-      mutation_tests: "16/16 PASS (91.08% overall kill rate, 531/583; deterministic-ids.ts 9/9 = 100%)"
-      playwright_e2e: "92/92 PASS (including 10 offline-sync-chaos + 4 realtime-offline-auth + WCAG 2.1 AA contrast/ARIA across 10 skins + real Chromium Clipper MV3)"
-      web_bundle_budget: "PASS (0 hard guardrail violations; sync-search.worker bundled)"
-      clipper_build_verify: "PASS (chrome/firefox/root; content-loader.js 2.7KB)"
-      ade_plugins_build: "PASS (7 ADE plugin bundles)"
-      sidecar_smoke: "PASS (83.89 MiB $bunfs binary verified from cwd=/, synced to apps/desktop/src-tauri/binaries/)"
-      desktop_tauri_native_build: "PASS (rustc 1.100.1, cargo test 6/6, cargo build inkade-desktop clean)"
-      android_15_emulator_e2e: "PASS (Pixel 7 ARM64 g1scan, ./gradlew assembleDebug APK, bundled appassets WebView 0 SSL errors, offline ACTION_SEND share -> SQLite outbox -> reconnect auto-sync verified)"
+    carriers:
+      web:
+        status: passed
+        build_mode: production-dist
+        gui_launched: true
+        cold_start_offline_verified: true
+        screen_coverage: "100% (all core routes x light/dark x 10 skins + WCAG 2.1 AA)"
+      desktop_macos:
+        status: passed
+        build_mode: custom-protocol-bundled-sidecar
+        gui_launched: true
+        cold_start_offline_verified: true
+        cross_origin_write_and_realtime_verified: true
+        zero_orphan_on_exit: true
+        visual_qa: "4/4 screenshots PASS (0 P0 / 0 P1) via read-only subagent"
+      mobile_android:
+        status: passed
+        build_mode: release-apk-arm64
+        gpu_mode: host
+        gui_launched: true
+        screen_coverage: "4/4 native screens + 6/6 populated WebView routes"
+        matrix_verified:
+          - light
+          - dark-os-toggle
+          - ime-open
+          - share-intent
+          - offline-fts5-search
+          - offline-outbox-capture
+          - touch-targets-44dp
+        visual_qa: "Run 1 (22 screens) -> Run 2 (22 screens) -> Run 3 (6 screens) PASS (0 P0 / 0 P1)"
+      mobile_ios:
+        status: blocked
+        build_mode: static-and-unit-only
+        gui_launched: false
+        reason: "Requires signed Xcode release host & physical/simulator WKWebView run"
+      clipper_mv3:
+        status: passed
+        build_mode: chrome-firefox-root-dist
+        gui_launched: true
+        screen_coverage: "Real Chromium MV3 extension E2E + content-loader <= 15KB"
+      cli_and_ade_bridges:
+        status: passed
+        build_mode: local-sidecar-discovery-and-7-ade-bundles
+        gui_launched: false
+        reason: "Headless CLI/MCP transport verified against live Sidecar"
     host_deferred_release_steps:
       - "Physical iOS Xcode .ipa archive & WKWebView device run (requires Apple signing identity & Xcode release host)"
       - "Signed macOS .dmg notarization & Windows .msi/.nsis Authenticode installers (CI release pipeline)"

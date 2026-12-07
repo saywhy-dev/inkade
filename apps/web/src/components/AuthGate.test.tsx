@@ -1,16 +1,29 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { InkadeApiError } from "@inkade/sdk";
-import { useInkadeWhoami } from "@inkade/sdk/react";
-import { act } from "react";
+import { InkadeSdkProvider, useInkadeWhoami } from "@inkade/sdk/react";
+import { act, useSyncExternalStore } from "react";
 import {
   EMBED_SESSION_ID_KEY,
   EMBED_SESSION_TOKEN_KEY,
+  getEffectiveServerBaseUrl,
+  getInkadeClient,
+  getSidecarSecret,
   getStoredBearerToken,
   resetInkadeClient,
+  setRemoteServerBaseUrl,
+  setSidecarSecret,
   setStoredBearerToken,
+  subscribeInkadeClient,
   TOKEN_STORAGE_KEY,
 } from "../lib/api.ts";
+import {
+  clearDesktopRuntimePreferences,
+  readDesktopDataDirPreference,
+  readDesktopModePreference,
+  writeDesktopDataDirPreference,
+  writeDesktopModePreference,
+} from "../lib/desktop-runtime.ts";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -41,7 +54,11 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
 
   afterEach(() => {
     globalThis.fetch = origFetch;
+    delete (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     setStoredBearerToken(null);
+    setSidecarSecret(null);
+    setRemoteServerBaseUrl(null);
+    clearDesktopRuntimePreferences();
     clearCachedSessionSnapshot();
     resetInkadeClient();
     harness?.cleanup();
@@ -437,6 +454,385 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
         await handle2.unmount();
         container2.remove();
       }
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("shows DesktopModeOnboarding on Tauri first-run without probing /bootstrap, then binds sidecar url + secret and enters workspace", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    let sidecarRunning = false;
+    let bootstrapRequests = 0;
+    const seenSecrets: Array<string | null> = [];
+
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string, args?: Record<string, unknown>) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: sidecarRunning,
+            url: sidecarRunning ? "http://127.0.0.1:43210" : null,
+            port: sidecarRunning ? 43210 : null,
+            pid: sidecarRunning ? 7788 : null,
+            secret: sidecarRunning ? "sec_first_run_123" : null,
+            dataDir: sidecarRunning ? "/tmp/inkade-first-run" : null,
+            serverInstanceId: sidecarRunning ? "srv_local_1" : null,
+            cloudSyncWarning: null,
+          });
+        }
+        if (command === "start_local_sidecar") {
+          sidecarRunning = true;
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:43210",
+            port: 43210,
+            pid: 7788,
+            secret: "sec_first_run_123",
+            dataDir: typeof args?.dataDir === "string" ? args.dataDir : "/tmp/inkade-first-run",
+            serverInstanceId: "srv_local_1",
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      seenSecrets.push(headers.get("x-inkade-sidecar-secret"));
+      if (url === "http://127.0.0.1:43210/api/v1/bootstrap") {
+        bootstrapRequests += 1;
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ initialized: true, hasUsers: false, allowSignup: false, authMode: "local-auto", workspace: null }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "http://127.0.0.1:43210/api/v1/whoami") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: "ws_default",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "",
+              userId: "usr_local",
+              scope: {},
+              visibleSpaces: [],
+              effectiveSummary: {},
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.reject(new TypeError(`Unexpected fetch: ${url}`));
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const queryClient = createTestQueryClient();
+    function DynamicDesktopShell() {
+      const liveClient = useSyncExternalStore(
+        subscribeInkadeClient,
+        getInkadeClient,
+        getInkadeClient,
+      );
+      return (
+        <InkadeSdkProvider client={liveClient} queryClient={queryClient}>
+          <AuthGate>
+            <div data-testid="app-body">Desktop Standalone Ready</div>
+          </AuthGate>
+        </InkadeSdkProvider>
+      );
+    }
+
+    const handle = await renderWithApp(<DynamicDesktopShell />, {
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="desktop-auth-onboarding-shell"]') !== null,
+        { label: "desktop onboarding shell rendered on cold start" },
+      );
+      expect(bootstrapRequests).toBe(0);
+      expect(harness.container.querySelector('[data-testid="app-body"]')).toBeNull();
+
+      const startBtn = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="desktop-start-sidecar-btn"]',
+      );
+      expect(startBtn).not.toBeNull();
+      await act(async () => {
+        startBtn!.click();
+        await Promise.resolve();
+      });
+
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "workspace entered after starting local sidecar" },
+      );
+      expect(getSidecarSecret()).toBe("sec_first_run_123");
+      expect(getEffectiveServerBaseUrl()).toBe("http://127.0.0.1:43210");
+      expect(readDesktopModePreference()).toBe("local");
+      expect(readDesktopDataDirPreference()).toBe("/tmp/inkade-first-run");
+      expect(seenSecrets.every((s) => s === "sec_first_run_123")).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("auto-starts local sidecar on Tauri relaunch when local mode was previously saved", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    writeDesktopModePreference("local");
+    writeDesktopDataDirPreference("/tmp/persisted-vault");
+    setRemoteServerBaseUrl("http://127.0.0.1:11111"); // stale port from previous launch
+
+    const startedArgs: Array<Record<string, unknown> | undefined> = [];
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string, args?: Record<string, unknown>) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: false,
+            url: null,
+            port: null,
+            pid: null,
+            secret: null,
+            dataDir: null,
+            serverInstanceId: null,
+            cloudSyncWarning: null,
+          });
+        }
+        if (command === "start_local_sidecar") {
+          startedArgs.push(args);
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:44556",
+            port: 44556,
+            pid: 8899,
+            secret: "sec_relaunch_456",
+            dataDir: "/tmp/persisted-vault",
+            serverInstanceId: "srv_local_1",
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (headers.get("x-inkade-sidecar-secret") !== "sec_relaunch_456") {
+        return Promise.resolve(new Response(JSON.stringify({ error: { code: "FORBIDDEN" } }), { status: 403 }));
+      }
+      if (url === "http://127.0.0.1:44556/api/v1/bootstrap") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ initialized: true, hasUsers: false, allowSignup: false, authMode: "local-auto", workspace: null }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url === "http://127.0.0.1:44556/api/v1/whoami") {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: "ws_default",
+              principalKind: "user",
+              tokenId: null,
+              tokenName: "",
+              userId: "usr_local",
+              scope: {},
+              visibleSpaces: [],
+              effectiveSummary: {},
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.reject(new TypeError(`Unexpected fetch: ${url}`));
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const queryClient = createTestQueryClient();
+    function DynamicDesktopShell() {
+      const liveClient = useSyncExternalStore(
+        subscribeInkadeClient,
+        getInkadeClient,
+        getInkadeClient,
+      );
+      return (
+        <InkadeSdkProvider client={liveClient} queryClient={queryClient}>
+          <AuthGate>
+            <div data-testid="app-body">Relaunched Offline Workspace</div>
+          </AuthGate>
+        </InkadeSdkProvider>
+      );
+    }
+
+    const handle = await renderWithApp(<DynamicDesktopShell />, {
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "workspace auto-entered on relaunch" },
+      );
+      expect(startedArgs).toEqual([{ dataDir: "/tmp/persisted-vault", allowCloudSync: false }]);
+      expect(getEffectiveServerBaseUrl()).toBe("http://127.0.0.1:44556");
+      expect(getSidecarSecret()).toBe("sec_relaunch_456");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("re-hydrates in-memory sidecar secret via get_sidecar_status on Tauri reload with zero 403", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    setSidecarSecret(null); // simulates fresh JS context after Cmd+R reload
+
+    let startCalls = 0;
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: true,
+            url: "http://127.0.0.1:45678",
+            port: 45678,
+            pid: 9900,
+            secret: "sec_reload_789",
+            dataDir: "/tmp/reload-vault",
+            serverInstanceId: "srv_local_1",
+            cloudSyncWarning: null,
+          });
+        }
+        if (command === "start_local_sidecar") {
+          startCalls += 1;
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    const statuses: number[] = [];
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url =
+        typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (headers.get("x-inkade-sidecar-secret") !== "sec_reload_789") {
+        statuses.push(403);
+        return Promise.resolve(new Response(JSON.stringify({ error: { code: "FORBIDDEN" } }), { status: 403 }));
+      }
+      statuses.push(200);
+      if (url.endsWith("/api/v1/bootstrap")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({ initialized: true, hasUsers: false, allowSignup: false, authMode: "local-auto", workspace: null }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            workspaceId: "ws_default",
+            principalKind: "user",
+            tokenId: null,
+            tokenName: "",
+            userId: "usr_local",
+            scope: {},
+            visibleSpaces: [],
+            effectiveSummary: {},
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }) as typeof fetch;
+    resetInkadeClient();
+
+    const queryClient = createTestQueryClient();
+    function DynamicDesktopShell() {
+      const liveClient = useSyncExternalStore(
+        subscribeInkadeClient,
+        getInkadeClient,
+        getInkadeClient,
+      );
+      return (
+        <InkadeSdkProvider client={liveClient} queryClient={queryClient}>
+          <AuthGate>
+            <div data-testid="app-body">Reloaded With Secret</div>
+          </AuthGate>
+        </InkadeSdkProvider>
+      );
+    }
+
+    const handle = await renderWithApp(<DynamicDesktopShell />, {
+      container: harness.container,
+      queryClient,
+    });
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "reloaded page hydrated sidecar secret" },
+      );
+      expect(startCalls).toBe(0);
+      expect(statuses.length).toBeGreaterThanOrEqual(2);
+      expect(statuses.every((s) => s === 200)).toBe(true);
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("offers DesktopModeOnboarding recovery escape when configured Tauri remote server is unreachable", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    writeDesktopModePreference("remote");
+    setRemoteServerBaseUrl("https://down.example.com");
+
+    (globalThis as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {
+      invoke: (command: string) => {
+        if (command === "get_sidecar_status") {
+          return Promise.resolve({
+            running: false,
+            url: null,
+            port: null,
+            pid: null,
+            secret: null,
+            dataDir: null,
+            serverInstanceId: null,
+            cloudSyncWarning: null,
+          });
+        }
+        return Promise.reject(new Error(`Unexpected Tauri command: ${command}`));
+      },
+    };
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Should Not Render</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="desktop-mode-onboarding"]') !== null &&
+          (harness!.container.textContent?.includes("Unable to connect") ?? false),
+        { label: "remote unreachable shows onboarding recovery alongside error" },
+      );
     } finally {
       await handle.unmount();
     }

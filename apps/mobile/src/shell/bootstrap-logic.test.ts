@@ -126,7 +126,8 @@ describe("@inkade/mobile bootstrap & web shell message logic", () => {
     const handlers: MobileWebShellMessageHandlers = {
       onReady: (path) => actions.push(`ready:${path}`),
       onServerUnreachable: (msg) => actions.push(`unreachable:${msg}`),
-      onThemeSync: (p) => actions.push(`theme:${String(p.isDark)}:${p.backgroundColor}`),
+      onThemeSync: (p) =>
+        actions.push(`theme:${String(p.isDark)}:${p.backgroundColor}:${p.preference ?? ""}`),
       onOpenNativeCapture: (p) => actions.push(`capture:${p.target ?? ""}:${p.url ?? ""}`),
       onOpenShellSettings: () => actions.push("shell"),
       clearCredentials: () => {
@@ -190,7 +191,13 @@ describe("@inkade/mobile bootstrap & web shell message logic", () => {
     await handleMobileWebShellMessage(JSON.stringify({ kind: "ready", path: "/daily" }), handlers);
     await handleMobileWebShellMessage(JSON.stringify({ kind: "server_unreachable" }), handlers);
     await handleMobileWebShellMessage(
-      JSON.stringify({ kind: "theme_sync", isDark: true, backgroundColor: "#111111" }),
+      JSON.stringify({
+        kind: "theme_sync",
+        isDark: true,
+        backgroundColor: "#111111",
+        preference: "system",
+        surface: "dark",
+      }),
       handlers,
     );
     await handleMobileWebShellMessage(
@@ -203,7 +210,7 @@ describe("@inkade/mobile bootstrap & web shell message logic", () => {
       "sign_out_complete",
       "ready:/daily",
       "unreachable:Offline",
-      "theme:true:#111111",
+      "theme:true:#111111:system",
       "capture:clip:https://example.com",
       "haptic:success",
     ]);

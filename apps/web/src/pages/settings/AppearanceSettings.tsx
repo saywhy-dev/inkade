@@ -2,6 +2,7 @@ import { MOTION_PROFILES, TYPESET_PRESETS } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
+  INKADE_MEDIA_QUERIES,
   SegmentedControl,
   SegmentedControlItem,
   SettingRow,
@@ -10,6 +11,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { useState } from "react";
+import { useMediaQuery } from "usehooks-ts";
 import { useMotionProfile, useTypesetPreset } from "../../features/shell/preferences-store.ts";
 import { IconPackSelectRow } from "./appearance/IconPackSelectRow.tsx";
 import { OpenSourceAttributions } from "./appearance/OpenSourceAttributions.tsx";
@@ -27,6 +29,7 @@ export function AppearanceSettings(): React.ReactElement {
   const highlightedSettingId = useHighlightedSettingId();
   const [skinMenuOpen, setSkinMenuOpen] = useState(false);
   const [iconPackMenuOpen, setIconPackMenuOpen] = useState(false);
+  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const { typesetPreset, setTypesetPreset } = useTypesetPreset();
   const { motionProfile, setMotionProfile } = useMotionProfile();
 
@@ -46,7 +49,7 @@ export function AppearanceSettings(): React.ReactElement {
         description={t("settings.appearanceDeviceGroupDesc")}
         title={t("settings.appearanceDeviceGroupTitle")}
       >
-        <ShellStyleSettingCard />
+        {isDesktop ? <ShellStyleSettingCard /> : null}
         <SurfaceThemeSettingCard />
         <DescriptorSettingRows group="appearance-device" />
         <AccentPresetSettingCard />

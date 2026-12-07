@@ -246,16 +246,26 @@ function attachRegistrationListeners(
   });
 }
 
-function isBundledMobileOfflineShell(): boolean {
+function isBundledNativeOfflineShell(): boolean {
   if (typeof window === "undefined") return false;
   const loc = window.location;
-  if (loc?.hostname === "appassets.androidplatform.net" || loc?.protocol === "inkade-app:") {
+  if (
+    loc?.hostname === "appassets.androidplatform.net" ||
+    loc?.protocol === "inkade-app:" ||
+    loc?.protocol === "tauri:" ||
+    loc?.hostname === "tauri.localhost"
+  ) {
     return true;
   }
   const win = window as {
     readonly __INKADE_MOBILE_SHELL__?: { readonly nativeBridge?: boolean | undefined } | undefined;
+    readonly __TAURI__?: unknown;
+    readonly __TAURI_INTERNALS__?: unknown;
   };
-  return win.__INKADE_MOBILE_SHELL__?.nativeBridge === true;
+  return (
+    win.__INKADE_MOBILE_SHELL__?.nativeBridge === true ||
+    Boolean(win.__TAURI__ || win.__TAURI_INTERNALS__)
+  );
 }
 
 export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => void {
@@ -264,7 +274,13 @@ export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => voi
 
   const isProd = options.isProd ?? Boolean(import.meta.env?.PROD);
   const sw = options.serviceWorker ?? getDefaultServiceWorkerContainer();
-  if (!isProd || options.embed || typeof window === "undefined" || !sw || isBundledMobileOfflineShell()) {
+  if (
+    !isProd ||
+    options.embed ||
+    typeof window === "undefined" ||
+    !sw ||
+    isBundledNativeOfflineShell()
+  ) {
     return () => {
       // PWA registration is disabled outside production, inside ?embed=1, or inside native offline shells.
     };

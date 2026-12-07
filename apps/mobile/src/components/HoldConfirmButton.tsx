@@ -226,10 +226,10 @@ export function HoldConfirmButton({
     () =>
       progressAnim.interpolate({
         inputRange: [0, 1],
-        outputRange: [0, 0.14],
+        outputRange: [0, theme.isDark ? 0.24 : 0.16],
         extrapolate: "clamp",
       }),
-    [progressAnim],
+    [progressAnim, theme.isDark],
   );
 
   const fillWidth = useMemo(
@@ -258,7 +258,7 @@ export function HoldConfirmButton({
           styles.button,
           {
             backgroundColor: theme.colors.card,
-            borderColor: holding ? theme.colors.destructive : theme.colors.border,
+            borderColor: holding ? theme.colors.destructive : theme.colors.input,
             opacity: disabled ? 0.55 : 1,
           },
           style,
@@ -280,7 +280,13 @@ export function HoldConfirmButton({
             {visibleLabel}
           </Text>
         </View>
-        <View pointerEvents="none" style={[styles.railTrack, { backgroundColor: theme.colors.border }]}>
+        <View
+          pointerEvents="none"
+          style={[
+            styles.railTrack,
+            { backgroundColor: theme.colors.border, opacity: holding ? 1 : 0 },
+          ]}
+        >
           <Animated.View
             style={[
               styles.railFill,
@@ -300,7 +306,7 @@ const styles = StyleSheet.create({
   button: {
     position: "relative",
     overflow: "hidden",
-    minHeight: 42,
+    minHeight: 46,
     borderRadius: 8,
     borderWidth: 1,
     paddingHorizontal: 14,

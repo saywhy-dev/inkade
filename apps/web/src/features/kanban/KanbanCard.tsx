@@ -26,10 +26,10 @@ import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import { bindPragmaticDraggable } from "../shared/pragmatic-dnd.ts";
 import {
   getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
   getTaskSlotLabelKey,
   resolveTaskDisplayTitle,
-  TASK_PRIORITY_STYLES,
 } from "../shared/task-presenters.ts";
 import { TaskSlotIcon } from "../shared/TaskSlotIcon.tsx";
 
@@ -83,7 +83,7 @@ export function KanbanCard({
   }, [node.id, readOnly]);
 
   const effectivePriority: TaskPriority = node.priority ?? "none";
-  const priorityStyle = TASK_PRIORITY_STYLES[effectivePriority];
+  const priorityStyle = getTaskPriorityStyle(effectivePriority);
   const effectiveSlot = node.scheduledSlot ?? null;
   const effectiveDuration = node.durationMin ?? null;
   const hasScheduleDateBadge =

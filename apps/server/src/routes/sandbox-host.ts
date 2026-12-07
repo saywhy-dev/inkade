@@ -9,6 +9,7 @@ import {
 import type { SandboxRuntimeConfig } from "../services/artifact-service.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
+import { constantTimeSecretMatch } from "./internal-shutdown.ts";
 import { injectInkadeSandboxRuntime } from "./sandbox-runtime-template.ts";
 
 function extractRequestHostname(req: Request): string {
@@ -37,9 +38,15 @@ function applySameSiteSecurityHeaders(c: Parameters<MiddlewareHandler<InkadeAppE
   c.header("Origin-Agent-Cluster", "?1");
 }
 
+export interface SandboxIsolationMiddlewareOptions {
+  readonly sidecarSecret?: string | null | undefined;
+}
+
 export function createSandboxIsolationMiddleware(
   runtimeConfig: SandboxRuntimeConfig,
+  options: SandboxIsolationMiddlewareOptions = {},
 ): MiddlewareHandler<InkadeAppEnv> {
+  const configuredSidecarSecret = options.sidecarSecret?.trim() || null;
   return async (c, next) => {
     const reqHostname = extractRequestHostname(c.req.raw);
     const pathname = c.req.path;
@@ -133,12 +140,19 @@ export function createSandboxIsolationMiddleware(
           hasBearerAuthorization &&
           ((reqOrigin !== undefined && isTrustedNativeShellOrigin(reqOrigin)) ||
             (reqOrigin === undefined && secFetchSite === undefined));
+        const providedSidecarSecret = c.req.header("x-inkade-sidecar-secret")?.trim() ?? "";
+        const isTrustedNativeSidecarRequest =
+          configuredSidecarSecret !== null &&
+          providedSidecarSecret.length > 0 &&
+          constantTimeSecretMatch(providedSidecarSecret, configuredSidecarSecret) &&
+          ((reqOrigin !== undefined && isTrustedNativeShellOrigin(reqOrigin)) ||
+            (reqOrigin === undefined && secFetchSite === undefined));
 
         const expectedOrigin = runtimeConfig.hasExplicitAppOrigin
           ? runtimeConfig.appOrigin
           : resolveForwardedOrigin(c.req.raw);
 
-        if (!isTrustedNativeBearerRequest) {
+        if (!isTrustedNativeBearerRequest && !isTrustedNativeSidecarRequest) {
           if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
             return c.json(
               {

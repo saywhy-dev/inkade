@@ -34,8 +34,14 @@ import {
   StopIcon,
 } from "@inkade/ui/icons";
 import { useEffect, useState } from "react";
+import { setSidecarSecret } from "../../lib/api.ts";
+import {
+  applyLocalSidecarConnection,
+  applyRemoteDesktopConnection,
+  type DesktopWorkspaceMode,
+} from "../../lib/desktop-runtime.ts";
 
-export type DesktopWorkspaceMode = "local" | "remote";
+export type { DesktopWorkspaceMode };
 
 export interface DesktopModeOnboardingProps {
   readonly initialMode?: DesktopWorkspaceMode | undefined;
@@ -43,10 +49,13 @@ export interface DesktopModeOnboardingProps {
   readonly initialRemoteUrl?: string | undefined;
   readonly initialStatus?: LocalSidecarStatus | undefined;
   readonly initialCloudSyncResult?: CloudSyncCheckResult | null | undefined;
+  readonly initialError?: string | null | undefined;
   readonly getSidecarStatus?: (() => Promise<LocalSidecarStatus>) | undefined;
   readonly startSidecar?: ((input: StartLocalSidecarInput) => Promise<LocalSidecarStatus>) | undefined;
   readonly stopSidecar?: (() => Promise<LocalSidecarStatus>) | undefined;
   readonly checkCloudSync?: ((dataDir: string) => Promise<CloudSyncCheckResult>) | undefined;
+  readonly onLocalStarted?: ((status: LocalSidecarStatus) => void | Promise<void>) | undefined;
+  readonly onLocalStopped?: ((status: LocalSidecarStatus) => void | Promise<void>) | undefined;
   readonly onConnectedRemote?: ((remoteUrl: string) => void | Promise<void>) | undefined;
   readonly onModeSelected?: ((mode: DesktopWorkspaceMode) => void) | undefined;
 }
@@ -89,7 +98,7 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps) {
     props.initialCloudSyncResult ?? null,
   );
   const [busy, setBusy] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(props.initialError ?? null);
 
   const loadStatusFn = props.getSidecarStatus ?? getLocalSidecarStatus;
   const startSidecarFn = props.startSidecar ?? ((input: StartLocalSidecarInput) => startLocalSidecar(input));
@@ -157,6 +166,10 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps) {
         allowCloudSync: false,
       });
       setStatus(started);
+      if (started.running && started.url) {
+        applyLocalSidecarConnection(started);
+        await props.onLocalStarted?.(started);
+      }
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error));
     } finally {
@@ -170,6 +183,8 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps) {
     try {
       const stopped = await stopSidecarFn();
       setStatus(stopped);
+      setSidecarSecret(null);
+      await props.onLocalStopped?.(stopped);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error));
     } finally {
@@ -183,7 +198,11 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps) {
     setErrorMessage(null);
     setBusy(true);
     try {
-      await props.onConnectedRemote?.(trimmedUrl);
+      if (props.onConnectedRemote) {
+        await props.onConnectedRemote(trimmedUrl);
+      } else {
+        applyRemoteDesktopConnection(trimmedUrl);
+      }
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error));
     } finally {
@@ -285,16 +304,18 @@ export function DesktopModeOnboarding(props: DesktopModeOnboardingProps) {
                 <PlayIcon className="size-3.5" />
                 <span>{t("desktop.sidecarStartAction")}</span>
               </Button>
-              <Button
-                data-testid="desktop-stop-sidecar-btn"
-                disabled={busy || !status.running}
-                onClick={() => void handleStopLocal()}
-                size="sm"
-                variant="outline"
-              >
-                <StopIcon className="size-3.5" />
-                <span>{t("desktop.sidecarStopAction")}</span>
-              </Button>
+              {status.running ? (
+                <Button
+                  data-testid="desktop-stop-sidecar-btn"
+                  disabled={busy}
+                  onClick={() => void handleStopLocal()}
+                  size="sm"
+                  variant="outline"
+                >
+                  <StopIcon className="size-3.5" />
+                  <span>{t("desktop.sidecarStopAction")}</span>
+                </Button>
+              ) : null}
             </div>
           </div>
         ) : (

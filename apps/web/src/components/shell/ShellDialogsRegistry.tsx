@@ -24,7 +24,12 @@ import { useMediaQuery } from "usehooks-ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
-import { getEffectiveServerBaseUrl, resetInkadeClient, setRemoteServerBaseUrl } from "../../lib/api.ts";
+import { getEffectiveServerBaseUrl } from "../../lib/api.ts";
+import {
+  applyRemoteDesktopConnection,
+  readDesktopDataDirPreference,
+  readDesktopModePreference,
+} from "../../lib/desktop-runtime.ts";
 import { SettingsModal } from "../SettingsModal.tsx";
 
 const LazyGlobalCommandPalette = lazy(() =>
@@ -235,14 +240,19 @@ export function ShellDialogsRegistry({
             {isTauriDesktop ? (
               <div className="border-t border-border/70 p-4">
                 <LazyDesktopModeOnboarding
+                  initialDataDir={readDesktopDataDirPreference() ?? ""}
+                  initialMode={readDesktopModePreference() ?? "local"}
                   initialRemoteUrl={
                     /^https?:\/\//i.test(getEffectiveServerBaseUrl())
                       ? getEffectiveServerBaseUrl()
                       : ""
                   }
                   onConnectedRemote={async (remoteUrl) => {
-                    setRemoteServerBaseUrl(remoteUrl);
-                    resetInkadeClient();
+                    applyRemoteDesktopConnection(remoteUrl);
+                    await queryClient.invalidateQueries();
+                    setOnboardingOpen(false);
+                  }}
+                  onLocalStarted={async () => {
                     await queryClient.invalidateQueries();
                     setOnboardingOpen(false);
                   }}

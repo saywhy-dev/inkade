@@ -10,7 +10,11 @@ import {
 } from "@inkade/core";
 import { ADE_STATUS_META } from "@inkade/editor/core";
 import { t as translateInkade } from "@inkade/i18n";
-import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../shared/task-presenters.ts";
+import {
+  getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
+  type TaskPriorityStyleSpec,
+} from "../shared/task-presenters.ts";
 import {
   extractDisplayProperties,
   getDocumentExcerpt,
@@ -135,7 +139,7 @@ export interface LibraryCardViewModel {
   readonly doc: DocumentSummary;
   readonly space: Space | undefined;
   readonly priority: TaskPriority;
-  readonly priorityStyle: (typeof TASK_PRIORITY_STYLES)[TaskPriority];
+  readonly priorityStyle: TaskPriorityStyleSpec;
   readonly priorityLabel: string;
   readonly adeSummary: AdeSummary | null;
   readonly propsInfo: ExtractedDocumentProperties;
@@ -179,7 +183,7 @@ export function presentLibraryCard({
     doc,
     space,
     priority,
-    priorityStyle: TASK_PRIORITY_STYLES[priority],
+    priorityStyle: getTaskPriorityStyle(priority),
     priorityLabel: formatDocumentPriorityLabel(doc, priorityField, t),
     adeSummary: ade !== undefined ? ade : summarizeDocAde(bindings),
     propsInfo,

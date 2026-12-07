@@ -25,7 +25,7 @@ export function MobileModalHeader({
       style={[
         styles.header,
         {
-          paddingTop: Math.max(insets.top, 14),
+          paddingTop: Math.max(insets.top + 10, 18),
           backgroundColor: theme.colors.card,
           borderBottomColor: theme.colors.border,
         },
@@ -95,13 +95,19 @@ export interface MobileActionButtonProps {
   readonly onPress: () => void;
 }
 
+function resolveActionButtonOpacity(disabled: boolean, pressed: boolean): number {
+  if (disabled) return 0.5;
+  if (pressed) return 0.8;
+  return 1;
+}
+
 export function MobileActionButton({
   label,
   variant = "secondary",
   icon,
   disabled = false,
   loading = false,
-  minHeight = 42,
+  minHeight = 46,
   onPress,
 }: MobileActionButtonProps): React.ReactElement {
   const { theme } = useMobileTheme();
@@ -111,16 +117,17 @@ export function MobileActionButton({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
       style={({ pressed }) => [
         styles.actionBtn,
         {
           minHeight,
-          backgroundColor: isPrimary ? theme.colors.primary : theme.colors.background,
-          borderColor: theme.colors.border,
+          backgroundColor: isPrimary ? theme.colors.primary : theme.colors.ground,
+          borderColor: theme.colors.input,
           borderWidth: isPrimary ? 0 : 1,
-          opacity: disabled || pressed ? 0.8 : 1,
+          opacity: resolveActionButtonOpacity(disabled, pressed),
         },
       ]}
     >
@@ -142,7 +149,14 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, gap: 2 },
   headerTitle: { fontSize: 18, fontWeight: "700" },
   headerSubtitle: { fontSize: 12.5 },
-  closeBtn: { padding: 8 },
+  closeBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: -12,
+    borderRadius: 24,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",

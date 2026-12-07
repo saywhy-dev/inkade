@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { InkadeApiError, inkadeQueryKeys, isLikelyNetworkError } from "@inkade/sdk";
 import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import {
@@ -13,7 +14,20 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getInkadeClient, setEmbedAccessToken, setEmbedSessionId } from "../lib/api.ts";
+import { DesktopModeOnboarding } from "../features/desktop/DesktopModeOnboarding.tsx";
+import {
+  getEffectiveServerBaseUrl,
+  getInkadeClient,
+  setEmbedAccessToken,
+  setEmbedSessionId,
+} from "../lib/api.ts";
+import {
+  applyRemoteDesktopConnection,
+  bootstrapDesktopSidecarIfNeeded,
+  readDesktopDataDirPreference,
+  readDesktopModePreference,
+  type DesktopWorkspaceMode,
+} from "../lib/desktop-runtime.ts";
 import { consumeEmbedTicketFromUrl, useEmbedConfig } from "../lib/embed-config.ts";
 import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
 import {
@@ -41,6 +55,15 @@ function isAuthRejection(error: unknown): boolean {
   return error instanceof InkadeApiError && (error.status === 401 || error.status === 403);
 }
 
+type DesktopGateState =
+  | { readonly kind: "checking" }
+  | { readonly kind: "ready" }
+  | {
+      readonly kind: "needs_onboarding";
+      readonly initialMode: DesktopWorkspaceMode;
+      readonly error?: string | undefined;
+    };
+
 export function AuthGate({
   children,
 }: {
@@ -49,6 +72,10 @@ export function AuthGate({
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const embedConfig = useEmbedConfig();
+  const [isTauriDesktop] = useState(() => detectTauriRuntime() !== null);
+  const [desktopGate, setDesktopGate] = useState<DesktopGateState>(() =>
+    detectTauriRuntime() !== null ? { kind: "checking" } : { kind: "ready" },
+  );
   const [exchangingTicket, setExchangingTicket] = useState(() =>
     Boolean(embedConfig.embedTicket),
   );
@@ -66,6 +93,35 @@ export function AuthGate({
       mountedRef.current = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (desktopGate.kind !== "checking") return;
+    let cancelled = false;
+    void bootstrapDesktopSidecarIfNeeded()
+      .then((result) => {
+        if (cancelled || !mountedRef.current) return;
+        if (result.kind === "needs_onboarding") {
+          setDesktopGate({
+            kind: "needs_onboarding",
+            initialMode: result.initialMode,
+            ...(result.error ? { error: result.error } : {}),
+          });
+          return;
+        }
+        setDesktopGate({ kind: "ready" });
+      })
+      .catch((error: unknown) => {
+        if (cancelled || !mountedRef.current) return;
+        setDesktopGate({
+          kind: "needs_onboarding",
+          initialMode: readDesktopModePreference() ?? "local",
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [desktopGate.kind]);
 
   useEffect(() => {
     const ticket = embedConfig.embedTicket;
@@ -100,6 +156,7 @@ export function AuthGate({
 
   const bootstrapQuery = useQuery({
     ...inkadeQueries.bootstrap(client),
+    enabled: desktopGate.kind === "ready",
     retry: isNavigatorOffline ? 0 : 1,
   });
 
@@ -107,7 +164,11 @@ export function AuthGate({
 
   const whoamiQuery = useQuery({
     ...inkadeQueries.whoami(client),
-    enabled: isInitialized && !exchangingTicket && offlineSnapshot === null,
+    enabled:
+      desktopGate.kind === "ready" &&
+      isInitialized &&
+      !exchangingTicket &&
+      offlineSnapshot === null,
     retry: false,
   });
 
@@ -234,6 +295,39 @@ export function AuthGate({
     }
   }, [bootstrapQuery.isError, bootstrapQuery.isSuccess, bootstrapQuery.error]);
 
+  if (desktopGate.kind === "checking") {
+    return <AuthLoadingSkeleton />;
+  }
+
+  if (desktopGate.kind === "needs_onboarding") {
+    const existingBaseUrl = getEffectiveServerBaseUrl();
+    const initialRemoteUrl = /^https?:\/\//i.test(existingBaseUrl) ? existingBaseUrl : "";
+    return (
+      <div
+        className="flex min-h-svh items-center justify-center bg-background p-4"
+        data-testid="desktop-auth-onboarding-shell"
+      >
+        <div className="w-full max-w-xl">
+          <DesktopModeOnboarding
+            initialDataDir={readDesktopDataDirPreference() ?? ""}
+            initialError={desktopGate.error}
+            initialMode={desktopGate.initialMode}
+            initialRemoteUrl={initialRemoteUrl}
+            onConnectedRemote={async (remoteUrl) => {
+              applyRemoteDesktopConnection(remoteUrl);
+              setDesktopGate({ kind: "ready" });
+              await queryClient.invalidateQueries();
+            }}
+            onLocalStarted={async () => {
+              setDesktopGate({ kind: "ready" });
+              await queryClient.invalidateQueries();
+            }}
+          />
+        </div>
+      </div>
+    );
+  }
+
   if ((bootstrapQuery.isPending || exchangingTicket) && !offlineSnapshot) {
     return <AuthLoadingSkeleton />;
   }
@@ -264,23 +358,41 @@ export function AuthGate({
   }
 
   if (bootstrapQuery.isError || !bootstrapQuery.data) {
+    const existingBaseUrl = getEffectiveServerBaseUrl();
+    const initialRemoteUrl = /^https?:\/\//i.test(existingBaseUrl) ? existingBaseUrl : "";
     return (
       <div className="flex min-h-svh items-center justify-center bg-background p-4">
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle>{t("auth.cannotConnectTitle")}</CardTitle>
-            <CardDescription>
-              {bootstrapQuery.error instanceof Error
-                ? bootstrapQuery.error.message
-                : t("auth.cannotConnectFallback")}
-            </CardDescription>
-          </CardHeader>
-          <CardPanel>
-            <Button onClick={() => void bootstrapQuery.refetch()}>
-              {t("auth.retryConnect")}
-            </Button>
-          </CardPanel>
-        </Card>
+        <div className="w-full max-w-xl space-y-4">
+          <Card className="mx-auto w-full max-w-md">
+            <CardHeader>
+              <CardTitle>{t("auth.cannotConnectTitle")}</CardTitle>
+              <CardDescription>
+                {bootstrapQuery.error instanceof Error
+                  ? bootstrapQuery.error.message
+                  : t("auth.cannotConnectFallback")}
+              </CardDescription>
+            </CardHeader>
+            <CardPanel>
+              <Button onClick={() => void bootstrapQuery.refetch()}>
+                {t("auth.retryConnect")}
+              </Button>
+            </CardPanel>
+          </Card>
+          {isTauriDesktop ? (
+            <DesktopModeOnboarding
+              initialDataDir={readDesktopDataDirPreference() ?? ""}
+              initialMode={readDesktopModePreference() ?? "local"}
+              initialRemoteUrl={initialRemoteUrl}
+              onConnectedRemote={async (remoteUrl) => {
+                applyRemoteDesktopConnection(remoteUrl);
+                await queryClient.invalidateQueries();
+              }}
+              onLocalStarted={async () => {
+                await queryClient.invalidateQueries();
+              }}
+            />
+          ) : null}
+        </div>
       </div>
     );
   }

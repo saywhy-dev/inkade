@@ -671,7 +671,9 @@ test.describe("Control UI real-browser acceptance", () => {
     expect(desktopSettings.skinTriggerHeight).toBeLessThanOrEqual(36);
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator('nav[aria-label="移动端底部导航"]')).toBeVisible();
+    // Settings hides the bottom MobileNavChrome (mirroring hidden desktop sidebar/topbar)
+    await expect(page.locator('nav[aria-label="移动端底部导航"]')).toBeHidden();
+    await expect(page.getByRole("button", { name: "打开导航菜单" })).toBeVisible();
     await waitForTwoFrames(page);
     const mobileSettings = await page.evaluate(() => {
       const items = [...document.querySelectorAll<HTMLElement>('[data-control-ui="item"][data-slot="root"]')];

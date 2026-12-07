@@ -54,6 +54,7 @@ export function syncAppearanceSnapshotToDocument(
     }
     root.classList?.toggle?.("dark", effective === "dark");
     if (root.dataset) {
+      root.dataset.themePreference = snapshot.themePreference;
       root.dataset.surface = syncedSurface;
       root.dataset.accent = snapshot.accentPreset;
       root.dataset.shell = snapshot.shellStyle;

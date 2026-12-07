@@ -1,6 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
-import { StatusBar } from "expo-status-bar";
 import React from "react";
 import { ActivityIndicator, Linking, Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -23,7 +22,6 @@ export default function WebWorkspaceScreen(): React.ReactElement {
     isBundledOffline,
     bundledOrigin,
     bootstrapScript,
-    effectiveIsDark,
     effectiveBg,
     reloadNonce,
     keyboardVisible,
@@ -52,7 +50,6 @@ export default function WebWorkspaceScreen(): React.ReactElement {
         },
       ]}
     >
-      <StatusBar style={effectiveIsDark ? "light" : "dark"} />
       <OfflineStatusBar
         onManageDeadLetter={() => router.push("/shell")}
         onSyncNow={() => void flushOfflineQueueNow(false)}

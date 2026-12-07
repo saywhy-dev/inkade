@@ -338,19 +338,57 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     const okBody = (await okWhoami.json()) as { serverInstanceId?: string };
     expect(okBody.serverInstanceId).toBe(instance.services.serverInstanceId);
 
-    // 4. CORS preflight advertises X-Inkade-Sidecar-Secret
+    // 4. CORS preflight advertises X-Inkade-Sidecar-Secret and X-Inkade-Total-Chunks
     const corsRes = await fetch(`${baseUrl}/api/v1/whoami`, {
       method: "OPTIONS",
       headers: {
         origin: "tauri://localhost",
-        "access-control-request-method": "GET",
-        "access-control-request-headers": "x-inkade-sidecar-secret",
+        "access-control-request-method": "POST",
+        "access-control-request-headers": "content-type,x-inkade-sidecar-secret,x-inkade-total-chunks",
       },
     });
     expect(corsRes.status).toBe(204);
-    expect(corsRes.headers.get("access-control-allow-headers")?.toLowerCase()).toContain(
-      "x-inkade-sidecar-secret",
-    );
+    const allowedHeadersLower = corsRes.headers.get("access-control-allow-headers")?.toLowerCase() ?? "";
+    expect(allowedHeadersLower).toContain("x-inkade-sidecar-secret");
+    expect(allowedHeadersLower).toContain("x-inkade-total-chunks");
+
+    // 4b. Tauri WebView cross-origin POST mutations (e.g. /sync/pull, /documents) with valid secret
+    // pass sandboxSameSite CSRF guard, while evil origins or missing secrets stay blocked 403.
+    const tauriPostOk = await fetch(`${baseUrl}/api/v1/sync/pull`, {
+      method: "POST",
+      headers: {
+        origin: "tauri://localhost",
+        "sec-fetch-site": "cross-site",
+        "content-type": "application/json",
+        "x-inkade-sidecar-secret": secret,
+      },
+      body: JSON.stringify({ clientId: "tauri-test-client", mode: "delta" }),
+    });
+    expect(tauriPostOk.status).toBe(200);
+    expect(tauriPostOk.headers.get("access-control-allow-origin")).toBe("tauri://localhost");
+
+    const tauriPostMissingSecret = await fetch(`${baseUrl}/api/v1/sync/pull`, {
+      method: "POST",
+      headers: {
+        origin: "tauri://localhost",
+        "sec-fetch-site": "cross-site",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ clientId: "tauri-test-client", mode: "delta" }),
+    });
+    expect(tauriPostMissingSecret.status).toBe(403);
+
+    const evilOriginWithSecret = await fetch(`${baseUrl}/api/v1/sync/pull`, {
+      method: "POST",
+      headers: {
+        origin: "https://evil.example",
+        "sec-fetch-site": "cross-site",
+        "content-type": "application/json",
+        "x-inkade-sidecar-secret": secret,
+      },
+      body: JSON.stringify({ clientId: "tauri-test-client", mode: "delta" }),
+    });
+    expect(evilOriginWithSecret.status).toBe(403);
 
     // 5. Scoped Bearer token passes through WITHOUT X-Inkade-Sidecar-Secret and enforces TokenScope
     const bearerWhoami = await fetch(`${baseUrl}/api/v1/whoami`, {

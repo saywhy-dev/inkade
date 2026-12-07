@@ -17,6 +17,9 @@ export function ToastHost(): React.ReactElement | null {
   if (!latest) return null;
 
   const accentColor = resolveToastAccentColor(theme)[latest.tone];
+  const toastSurfaceBg = theme.isDark ? "#27272a" : "#18181b";
+  const toastBorderColor = theme.isDark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.12)";
+  const toastTextColor = "#fafafa";
 
   return (
     <View
@@ -30,13 +33,13 @@ export function ToastHost(): React.ReactElement | null {
         style={[
           styles.toast,
           {
-            backgroundColor: theme.colors.popover,
-            borderColor: theme.colors.border,
+            backgroundColor: toastSurfaceBg,
+            borderColor: toastBorderColor,
           },
         ]}
       >
         <View style={[styles.statusDot, { backgroundColor: accentColor }]} />
-        <Text style={[styles.message, { color: theme.colors.foreground }]}>
+        <Text style={[styles.message, { color: toastTextColor }]}>
           {latest.message}
         </Text>
         {latest.actionLabel && latest.onAction ? (
@@ -47,9 +50,9 @@ export function ToastHost(): React.ReactElement | null {
               dismissToast(latest.id);
               void fn?.();
             }}
-            style={[styles.actionBtn, { backgroundColor: theme.colors.subtle }]}
+            style={styles.actionBtn}
           >
-            <Text style={[styles.actionText, { color: theme.colors.primary }]}>
+            <Text style={[styles.actionText, { color: toastTextColor }]}>
               {latest.actionLabel}
             </Text>
           </Pressable>
@@ -75,19 +78,19 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 8,
+    paddingVertical: 12,
+    borderRadius: 10,
     borderWidth: 1,
     shadowColor: "#000000",
-    shadowOpacity: 0.08,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
+    shadowOpacity: 0.22,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
     flexShrink: 0,
   },
   message: {
@@ -99,6 +102,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 6,
+    backgroundColor: "rgba(255,255,255,0.14)",
   },
   actionText: {
     fontSize: 13,

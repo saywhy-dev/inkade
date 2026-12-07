@@ -92,12 +92,33 @@ export function TasksFilterBar({
   const { t } = useInkadeTranslation();
   const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
 
+  const formatGroupChipLabel = (group: TaskGroupFilter): string => {
+    switch (group) {
+      case "today":
+        return t("tasks.groupToday");
+      case "overdue":
+        return t("tasks.groupOverdue");
+      case "anytime":
+        return t("tasks.groupAnytime");
+      case "ade":
+        return t("tasks.groupAde");
+      default:
+        return t("tasks.groupAll");
+    }
+  };
+
+  const formatStatusChipLabel = (status: TaskStatusFilter): string => {
+    if (status === "open") return t("tasks.statusOpen");
+    if (status === "completed") return t("tasks.statusCompleted");
+    return t("tasks.statusAll");
+  };
+
   const filterChips: readonly ActiveFilterChipDescriptor[] = [
     ...(groupFilter !== "all" && onGroupFilterChange
-      ? [{ id: "group", label: t("tasks.filterChipGroup", { group: groupFilter }), onClear: () => onGroupFilterChange("all") }]
+      ? [{ id: "group", label: t("tasks.filterChipGroup", { group: formatGroupChipLabel(groupFilter) }), onClear: () => onGroupFilterChange("all") }]
       : []),
     ...(statusFilter !== "all"
-      ? [{ id: "status", label: t("tasks.filterChipStatus", { status: statusFilter }), onClear: () => onStatusFilterChange("all") }]
+      ? [{ id: "status", label: t("tasks.filterChipStatus", { status: formatStatusChipLabel(statusFilter) }), onClear: () => onStatusFilterChange("all") }]
       : []),
     ...(priorityFilter !== null
       ? [{ id: "priority", label: t("tasks.filterChipPriority", { priority: t(getTaskPriorityLabelKey(priorityFilter, true)) }), onClear: () => onPriorityFilterChange(null) }]

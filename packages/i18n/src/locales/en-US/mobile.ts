@@ -10,6 +10,13 @@ export const mobileEnUS = {
     retryWeb: "Retry Loading",
     archTitle: "Thin Native Shell + Web Workspace",
     archDesc: "Native shell handles secure credentials, instant capture, share intents, and offline queue while embedding the single unified web workspace.",
+    offlineSearchTitle: "Local Offline Search",
+    offlineSearchPlaceholder: "Search synced documents and outline nodes…",
+    offlineSearchSearching: "Searching local index…",
+    offlineSearchNoHits: "No matching local documents found",
+    offlineSearchNoSyncedDocs: "No synced documents indexed yet; connect to build local index",
+    offlineSearchError: "Local search failed: {{error}}",
+    clearSearchAria: "Clear search query",
   },
   common: {
     keepHolding: "Keep holding to confirm…",
@@ -32,6 +39,9 @@ export const mobileEnUS = {
     missingToken: "Enter an API token when using Scoped Token mode",
     connectionSuccess: "Connected ({{principal}} · {{spaces}} visible spaces)",
     connectionFailed: "Connection failed: {{error}}",
+    toggleTokenVisibilityAria: "Toggle API token visibility",
+    networkUnreachableHint: "Unable to reach the server; verify address, port, and network connectivity",
+    cleartextBlockedHint: "Cleartext HTTP was blocked by the OS policy; use HTTPS or an updated build",
   },
   offline: {
     bannerOffline: "Offline mode · viewing local SQLite cache",
@@ -75,6 +85,7 @@ export const mobileEnUS = {
     savedInboxToast: "Saved to Inbox",
     clippedUrlToast: "Clipped \"{{title}}\" ({{images}} mirrored image(s))",
     emptyError: "Please enter content or a valid URL",
+    offlineBadge: "Offline · Will save to local SQLite queue",
   },
   settings: {
     connectionSection: "Server & Scope",

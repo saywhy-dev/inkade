@@ -92,7 +92,7 @@ export function InboxView(props: InboxViewProps = {}): React.ReactElement {
               <Button onClick={() => openQuickCapture({ target: "inbox" })} size="sm">
                 <PlusIcon />
                 {t("inbox.recordOne")}
-                <Kbd className="ml-1">C</Kbd>
+                <Kbd className="ml-1 hidden sm:inline-flex">C</Kbd>
               </Button>
               <Button onClick={() => navigation.openDaily()} size="sm" variant="outline">
                 <CalendarIcon />

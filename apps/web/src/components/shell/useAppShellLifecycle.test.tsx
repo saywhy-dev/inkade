@@ -124,10 +124,17 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
     });
 
     const createdTitles: string[] = [];
-    const client = createTestInkadeClient((input) => {
+    const seenEventUrls: string[] = [];
+    const seenEventSecrets: Array<string | null> = [];
+    const client = createTestInkadeClient((input, init) => {
       const url =
         typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
       if (url.includes("/api/v1/events")) {
+        seenEventUrls.push(url);
+        const headers = new Headers(
+          init?.headers ?? (input instanceof Request ? input.headers : undefined),
+        );
+        seenEventSecrets.push(headers.get("x-inkade-sidecar-secret"));
         return Promise.resolve(
           new Response(new ReadableStream(), {
             status: 200,
@@ -191,6 +198,13 @@ describe("useAppShellLifecycle navigation guard, online offline-queue flush & Ta
       await waitForCondition(() => Boolean(lifecycleApi) && tauriListeners.has("inkade://navigate"), {
         label: "shell lifecycle and Tauri listeners mounted",
       });
+
+      // 0. SSE realtime stream must inherit client.getConnectionConfig().baseUrl (not hardcoded relative base path)
+      await waitForCondition(() => seenEventUrls.length > 0, {
+        label: "SSE subscription connected via SDK client baseUrl",
+      });
+      expect(seenEventUrls[0]).toBe(`${client.getConnectionConfig().baseUrl}/api/v1/events`);
+      expect(seenEventSecrets.length).toBeGreaterThan(0);
 
       // A. Unsaved blocker: onSaveAndLeave returning false keeps user on /docs
       let saveAndLeaveCalls = 0;

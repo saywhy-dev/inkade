@@ -1,11 +1,23 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
+import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
+import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React, { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import React, { useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   flushOfflineQueueNow,
@@ -26,6 +38,7 @@ import {
   formatPrincipalDisplayName,
   resolveFetchStatusTranslationKey,
 } from "../src/lib/view-models.ts";
+import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
@@ -34,14 +47,25 @@ function InfoCard({
   title,
   rows,
   children,
+  onLayoutY,
 }: {
   readonly title: string;
   readonly rows: readonly InfoRowItem[];
   readonly children: React.ReactNode;
+  readonly onLayoutY?: ((y: number) => void) | undefined;
 }): React.ReactElement {
   const { theme } = useMobileTheme();
   return (
-    <View style={styles.section}>
+    <View
+      style={styles.section}
+      onLayout={
+        onLayoutY
+          ? (event) => {
+              onLayoutY(event.nativeEvent.layout.y);
+            }
+          : undefined
+      }
+    >
       <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>{title}</Text>
       <View
         style={[
@@ -65,10 +89,44 @@ function InfoCard({
   );
 }
 
+function resolveSwitchThumbColor(enabled: boolean, isDark: boolean): string {
+  if (enabled) return "#ffffff";
+  if (isDark) return "#a1a1aa";
+  return "#ffffff";
+}
+
+function resolveSwitchTrackOnColor(
+  isDark: boolean,
+  accentPreset: string,
+  primary: string,
+): string {
+  if (isDark && accentPreset === "mono") return "#52525b";
+  return primary;
+}
+
+function resolveSwitchTrackOffColor(isDark: boolean): string {
+  return isDark ? "#27272a" : "#d4d4d8";
+}
+
+function resolveSearchStatusMessage(
+  searching: boolean,
+  error: string | null,
+  resultCount: number,
+  hasSyncedDocs: boolean,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (searching) return t("mobile.shell.offlineSearchSearching");
+  if (error) return t("mobile.shell.offlineSearchError", { error });
+  if (resultCount > 0) return t("command.groupSearchResults");
+  if (!hasSyncedDocs) return t("mobile.shell.offlineSearchNoSyncedDocs");
+  return t("mobile.shell.offlineSearchNoHits");
+}
+
 export default function NativeShellModalScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const keyboardInset = useKeyboardInset();
 
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
@@ -80,7 +138,15 @@ export default function NativeShellModalScreen(): React.ReactElement {
   const showToast = useAppStore((s) => s.showToast);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const { results: offlineSearchResults } = useOfflineSearch(searchQuery);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const searchCardYRef = useRef(0);
+  const {
+    results: offlineSearchResults,
+    searching: offlineSearching,
+    hasSyncedDocs,
+    error: offlineSearchError,
+  } = useOfflineSearch(searchQuery);
   const deadLetters = useDeadLetterController(pendingMutationCount, deadLetterMutationCount);
   const connected = connection.status === "connected" ? connection : null;
   const whoami = connected?.whoami;
@@ -110,12 +176,16 @@ export default function NativeShellModalScreen(): React.ReactElement {
     },
   ];
 
+  const effectiveFetchStatus =
+    !isOnline && (fetchStatus === "fetching" || fetchStatus === "retrying" || fetchStatus === "idle")
+      ? "offline_paused"
+      : fetchStatus;
   const fetchStatusColors: Readonly<Record<string, string>> = {
     session_expired: theme.colors.destructive,
     revoked: theme.colors.destructive,
     offline_paused: theme.colors.warning,
   };
-  const fetchStatusColor = fetchStatusColors[fetchStatus] ?? theme.colors.foreground;
+  const fetchStatusColor = fetchStatusColors[effectiveFetchStatus] ?? theme.colors.foreground;
   const syncRows: readonly InfoRowItem[] = [
     {
       key: "network",
@@ -126,7 +196,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
     {
       key: "fetchStatus",
       label: t("sync.popoverTitle"),
-      value: t(resolveFetchStatusTranslationKey(fetchStatus)),
+      value: t(resolveFetchStatusTranslationKey(effectiveFetchStatus)),
       valueColor: fetchStatusColor,
     },
     {
@@ -143,6 +213,21 @@ export default function NativeShellModalScreen(): React.ReactElement {
     },
   ];
 
+  const switchThumbColor = resolveSwitchThumbColor(hapticsEnabled, theme.isDark);
+  const switchTrackOnColor = resolveSwitchTrackOnColor(
+    theme.isDark,
+    theme.accentPreset,
+    theme.colors.primary,
+  );
+  const switchTrackOffColor = resolveSwitchTrackOffColor(theme.isDark);
+  const searchStatusText = resolveSearchStatusMessage(
+    offlineSearching,
+    offlineSearchError,
+    offlineSearchResults.length,
+    hasSyncedDocs,
+    t,
+  );
+
   const handleClearCache = (): void => {
     mobileQueryClient.clear();
     void triggerOutcomeHaptic(hapticsEnabled, "success");
@@ -150,7 +235,13 @@ export default function NativeShellModalScreen(): React.ReactElement {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <KeyboardAvoidingView
+      style={[
+        styles.container,
+        { backgroundColor: theme.colors.ground, paddingBottom: keyboardInset },
+      ]}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+    >
       <MobileModalHeader
         title={t("mobile.shell.title")}
         subtitle={t("mobile.shell.subtitle")}
@@ -158,9 +249,11 @@ export default function NativeShellModalScreen(): React.ReactElement {
       />
 
       <ScrollView
+        ref={scrollViewRef}
+        keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: Math.max(insets.bottom, 20) + 24 },
+          { paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 20) + 24 },
         ]}
       >
         <InfoCard title={t("mobile.settings.connectionSection")} rows={connectionRows}>
@@ -171,29 +264,66 @@ export default function NativeShellModalScreen(): React.ReactElement {
           />
         </InfoCard>
 
-        <InfoCard title={t("command.footerTitle")} rows={[]}>
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder={t("command.placeholder")}
-            placeholderTextColor={theme.colors.mutedForeground}
-            autoCapitalize="none"
-            autoCorrect={false}
+        <InfoCard
+          title={t("mobile.shell.offlineSearchTitle")}
+          rows={[]}
+          onLayoutY={(y) => {
+            searchCardYRef.current = y;
+          }}
+        >
+          <View
             style={[
-              styles.searchInput,
+              styles.searchInputRow,
               {
-                color: theme.colors.foreground,
                 backgroundColor: theme.colors.background,
-                borderColor: theme.colors.border,
+                borderColor: searchFocused ? theme.colors.primary : theme.colors.input,
               },
             ]}
-          />
+          >
+            <MagnifierIcon size={16} color={theme.colors.mutedForeground} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={t("mobile.shell.offlineSearchPlaceholder")}
+              placeholderTextColor={theme.colors.mutedForeground}
+              cursorColor={theme.colors.primary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              returnKeyType="search"
+              onFocus={() => {
+                setSearchFocused(true);
+                scrollViewRef.current?.scrollTo({
+                  y: Math.max(0, searchCardYRef.current - 12),
+                  animated: true,
+                });
+              }}
+              onBlur={() => setSearchFocused(false)}
+              style={[styles.searchInput, { color: theme.colors.foreground }]}
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("mobile.shell.clearSearchAria")}
+                onPress={() => setSearchQuery("")}
+                style={styles.searchClearBtn}
+              >
+                <CloseCircleIcon size={18} color={theme.colors.mutedForeground} />
+              </Pressable>
+            ) : null}
+          </View>
           {trimmedSearch.length > 0 ? (
             <View style={styles.searchResultsWrap}>
-              <Text style={[styles.searchGroupLabel, { color: theme.colors.mutedForeground }]}>
-                {offlineSearchResults.length > 0
-                  ? t("command.groupSearchResults")
-                  : t("command.noResultsTitle")}
+              <Text
+                style={[
+                  styles.searchGroupLabel,
+                  {
+                    color: offlineSearchError
+                      ? theme.colors.destructive
+                      : theme.colors.mutedForeground,
+                  },
+                ]}
+              >
+                {searchStatusText}
               </Text>
               {offlineSearchResults.map((hit) => (
                 <Pressable
@@ -207,7 +337,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
                     styles.searchHitRow,
                     {
                       backgroundColor: theme.colors.background,
-                      borderColor: theme.colors.border,
+                      borderColor: theme.colors.input,
                     },
                   ]}
                 >
@@ -252,6 +382,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
               onPress={() => router.replace({ pathname: "/capture", params: { target: "daily" } })}
             />
             <MobileActionButton
+              disabled={!isOnline}
               icon={<RefreshIcon size={15} color={theme.colors.foreground} />}
               label={t("mobile.settings.flushQueueBtn")}
               onPress={() => void flushOfflineQueueNow(false)}
@@ -287,7 +418,9 @@ export default function NativeShellModalScreen(): React.ReactElement {
               <Switch
                 value={hapticsEnabled}
                 onValueChange={setHapticsEnabled}
-                trackColor={{ true: theme.colors.primary, false: theme.colors.input }}
+                trackColor={{ true: switchTrackOnColor, false: switchTrackOffColor }}
+                thumbColor={switchThumbColor}
+                ios_backgroundColor={switchTrackOffColor}
               />
             </View>
             <View style={[styles.archDivider, { borderTopColor: theme.colors.border }]}>
@@ -301,7 +434,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
           </View>
         </View>
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -329,19 +462,34 @@ const styles = StyleSheet.create({
   archDivider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 4 },
   archTitle: { fontSize: 13, fontWeight: "600" },
   archDesc: { fontSize: 12.5, lineHeight: 18 },
-  searchInput: {
+  searchInputRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 14,
+    borderRadius: 8,
+    minHeight: 48,
+    paddingLeft: 12,
+    paddingRight: 2,
+  },
+  searchInput: {
+    flex: 1,
+    paddingVertical: 12,
+    fontSize: 14.5,
+  },
+  searchClearBtn: {
+    minWidth: 46,
+    minHeight: 46,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 23,
   },
   searchResultsWrap: { gap: 8 },
   searchGroupLabel: { fontSize: 12, fontWeight: "600" },
   searchHitRow: {
     borderWidth: 1,
     borderRadius: 6,
-    padding: 10,
+    padding: 11,
     gap: 4,
   },
   searchHitHeader: {

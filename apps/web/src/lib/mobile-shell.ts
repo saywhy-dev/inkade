@@ -13,6 +13,8 @@ export interface InkadeMobileShellBootstrap {
   readonly authMode: "token" | "local-auto";
   readonly token?: string | undefined;
   readonly locale?: string | undefined;
+  readonly nativeBridge?: boolean | undefined;
+  readonly offlineShellOrigin?: string | undefined;
 }
 
 declare global {
@@ -30,6 +32,15 @@ export function isNativeMobileShell(): boolean {
     Boolean(window.__INKADE_MOBILE_SHELL__) ||
     typeof window.ReactNativeWebView?.postMessage === "function"
   );
+}
+
+/**
+ * Returns true when running inside the bundled native offline shell where `/api/v1/*`
+ * travels over the request-response Keychain RPC bridge rather than direct streaming HTTP.
+ */
+export function isBundledMobileRpcBridge(): boolean {
+  if (typeof window === "undefined") return false;
+  return window.__INKADE_MOBILE_SHELL__?.nativeBridge === true;
 }
 
 export function getMobileShellInjectedToken(): string | undefined {
@@ -78,10 +89,14 @@ export function notifyNativeShellTheme(): void {
   const backgroundColor = computedBg || (isDark ? "#141517" : "#ffffff");
   const surface = parseDatasetEnum<MobileSurfaceTheme>(root.dataset.surface, MOBILE_SURFACE_THEMES);
   const accent = parseDatasetEnum<MobileAccentPreset>(root.dataset.accent, MOBILE_ACCENT_PRESETS);
+  const rawThemePref = root.dataset.themePreference;
+  const preference: "system" | MobileSurfaceTheme | undefined =
+    rawThemePref === "system" ? "system" : surface;
   postToNativeShell({
     kind: "theme_sync",
     isDark,
     backgroundColor,
+    ...(preference ? { preference } : {}),
     ...(surface ? { surface } : {}),
     ...(accent ? { accent } : {}),
   });
@@ -106,7 +121,7 @@ export function installMobileShellBridge(options: {
       : null;
   observer?.observe(document.documentElement, {
     attributes: true,
-    attributeFilter: ["class", "data-surface", "data-accent", "data-paper"],
+    attributeFilter: ["class", "data-theme-preference", "data-surface", "data-accent", "data-paper"],
   });
 
   const onRefresh = (): void => {

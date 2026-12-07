@@ -12,6 +12,14 @@ import {
 } from "@inkade/desktop/bridge";
 import { initInkadeI18n } from "@inkade/i18n";
 import { act } from "react";
+import {
+  getEffectiveServerBaseUrl,
+  getSidecarSecret,
+  resetInkadeClient,
+  setRemoteServerBaseUrl,
+  setSidecarSecret,
+} from "../../lib/api.ts";
+import { clearDesktopRuntimePreferences } from "../../lib/desktop-runtime.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import {
@@ -110,6 +118,10 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
       await mounted.unmount();
       mounted = null;
     }
+    setSidecarSecret(null);
+    setRemoteServerBaseUrl(null);
+    clearDesktopRuntimePreferences();
+    resetInkadeClient();
     harness?.cleanup();
     harness = null;
   });
@@ -157,7 +169,7 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
             url: "http://127.0.0.1:4319",
             port: 4319,
             pid: 12345,
-            secret: null,
+            secret: "sec_onboarding_test",
             dataDir: input.dataDir ?? "/Users/euanguo/.inkade/data",
             serverInstanceId: "srv_local",
             cloudSyncWarning: null,
@@ -211,6 +223,8 @@ describe("Wave 4D Desktop Onboarding, Migration Wizard & Markdown Mirror UI", ()
     await flushUi();
 
     expect(startCalls).toBe(1);
+    expect(getEffectiveServerBaseUrl()).toBe("http://127.0.0.1:4319");
+    expect(getSidecarSecret()).toBe("sec_onboarding_test");
     expect(container.querySelector('[data-testid="desktop-sidecar-status-badge"]')?.textContent).toContain(
       "4319",
     );

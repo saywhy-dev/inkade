@@ -19,8 +19,8 @@ import { useState } from "react";
 import { formatTaskDurationLabel } from "../../shared/formatters.ts";
 import {
   getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
-  TASK_PRIORITY_STYLES,
 } from "../../shared/task-presenters.ts";
 import { findPresetRecurrenceRule } from "../task-filters.ts";
 import { TaskPriorityButtonsList, TaskRecurrenceSelector } from "./TaskAttributeFields.tsx";
@@ -79,7 +79,7 @@ export function TaskDetailPropertyStrip({
     },
     todayDate,
   );
-  const priorityStyle = TASK_PRIORITY_STYLES[priorityDraft];
+  const priorityStyle = getTaskPriorityStyle(priorityDraft);
   const scheduleSummary = [
     scheduledDateDraft,
     startTimeDraft,

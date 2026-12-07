@@ -185,7 +185,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
 
   const app = new Hono<InkadeAppEnv>();
   app.use("*", createRequestLoggerMiddleware(logger));
-  app.use("*", createSandboxIsolationMiddleware(runtimeConfig));
+  app.use("*", createSandboxIsolationMiddleware(runtimeConfig, { sidecarSecret }));
   app.use("*", async (c, next) => {
     await next();
     if (c.req.path !== "/sandbox" && !c.req.path.startsWith("/sandbox/")) {
@@ -221,9 +221,10 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       "X-Inkade-Mcp-Ui",
       "X-Inkade-Session-Id",
       "X-Inkade-Sidecar-Secret",
+      "X-Inkade-Total-Chunks",
       "X-Inkade-Workspace",
     ],
-    exposeHeaders: ["Mcp-Session-Id"],
+    exposeHeaders: ["Mcp-Session-Id", "X-Inkade-Content-Sha256"],
     credentials: true,
   });
 

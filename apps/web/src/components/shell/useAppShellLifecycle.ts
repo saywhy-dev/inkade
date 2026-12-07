@@ -11,9 +11,8 @@ import {
   getUnsavedNavigationBlocker,
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
-import { getStoredBearerToken } from "../../lib/api.ts";
-import { getAppBasePath } from "../../lib/base-path.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
+import { isBundledMobileRpcBridge } from "../../lib/mobile-shell.ts";
 import { useAppShellEmbedSync } from "./useAppShellEmbedSync.ts";
 import { useAppShellPlatformSync } from "./useAppShellPlatformSync.ts";
 
@@ -87,16 +86,13 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     if (embedConfig.themeOverride) setThemePreference(embedConfig.themeOverride);
   }, [embedConfig.themeOverride, setThemePreference]);
 
-  const realtimeToken = getStoredBearerToken();
   const shellEventHandlerRef = useRef<
     ((payload: InkadeEventPayloadMap["embed.shell_event"]) => void) | null
   >(null);
 
+  const bundledMobileRpc = isBundledMobileRpcBridge();
   const realtime = useInkadeRealtimeSync(queryClient, {
-    enabled: true,
-    baseUrl: getAppBasePath(),
-    credentials: "include",
-    ...(realtimeToken ? { token: realtimeToken } : {}),
+    enabled: !bundledMobileRpc,
     onEvent: (event) => {
       if (event.type === "embed.shell_event") shellEventHandlerRef.current?.(event.payload);
     },

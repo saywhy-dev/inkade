@@ -213,6 +213,7 @@ export const mobileShellWebToHostMessageSchema = z.discriminatedUnion("kind", [
     kind: z.literal("theme_sync"),
     isDark: z.boolean(),
     backgroundColor: z.string().min(1),
+    preference: z.union([z.literal("system"), mobileSurfaceThemeSchema]).optional(),
     surface: mobileSurfaceThemeSchema.optional(),
     accent: mobileAccentPresetSchema.optional(),
   }),

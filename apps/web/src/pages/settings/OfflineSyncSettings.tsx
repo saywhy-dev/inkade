@@ -35,7 +35,12 @@ import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { DesktopModeOnboarding } from "../../features/desktop/index.ts";
-import { getEffectiveServerBaseUrl, resetInkadeClient, setRemoteServerBaseUrl } from "../../lib/api.ts";
+import { getEffectiveServerBaseUrl } from "../../lib/api.ts";
+import {
+  applyRemoteDesktopConnection,
+  readDesktopDataDirPreference,
+  readDesktopModePreference,
+} from "../../lib/desktop-runtime.ts";
 import {
   type BrowserStorageHealthSnapshot,
   EMPTY_BROWSER_STORAGE_HEALTH,
@@ -587,12 +592,16 @@ export function OfflineSyncSettings({
       </DangerZone>
 
       <DesktopModeOnboarding
+        initialDataDir={readDesktopDataDirPreference() ?? ""}
+        initialMode={readDesktopModePreference() ?? "local"}
         initialRemoteUrl={
           /^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""
         }
         onConnectedRemote={async (remoteUrl) => {
-          setRemoteServerBaseUrl(remoteUrl);
-          resetInkadeClient();
+          applyRemoteDesktopConnection(remoteUrl);
+          await queryClient.invalidateQueries();
+        }}
+        onLocalStarted={async () => {
           await queryClient.invalidateQueries();
         }}
       />

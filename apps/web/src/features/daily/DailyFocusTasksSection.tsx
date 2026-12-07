@@ -14,8 +14,8 @@ import type React from "react";
 import { useMemo } from "react";
 import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import {
+  getTaskPriorityStyle,
   getTaskRecurrenceLabelKey,
-  TASK_PRIORITY_STYLES,
 } from "../shared/task-presenters.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
 import { buildVisibleScheduleGroups, getDailyScheduleSlotLabelKey } from "./selectors.ts";
@@ -113,7 +113,7 @@ export function DailyFocusTasksSection({
                     const activeSlot: TaskScheduleSlot | null = task.scheduledSlot ?? null;
                     const activeDuration = task.durationMin ?? null;
                     const priority: TaskPriority = task.priority ?? "none";
-                    const priorityStyle = TASK_PRIORITY_STYLES[priority];
+                    const priorityStyle = getTaskPriorityStyle(priority);
                     const hasExplicitSchedule = activeSlot !== null || activeDuration !== null;
 
                     return (

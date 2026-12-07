@@ -381,6 +381,7 @@ export function useCaptureSubmission(params: CaptureIncomingParams) {
     setSelectedSpaceId,
     submitting,
     hasIncomingUrl: Boolean(parsedIncoming.url),
+    hasIncomingText: Boolean(parsedIncoming.content),
     handleSubmit,
   };
 }

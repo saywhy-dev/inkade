@@ -8,9 +8,9 @@ import { formatTaskDurationLabel } from "../shared/formatters.ts";
 import {
   AGENDA_CONFIG,
   getTaskPriorityLabelKey,
+  getTaskPriorityStyle,
   getTaskSourceEngineBadgeKey,
   resolveTaskDisplayTitle,
-  TASK_PRIORITY_STYLES,
 } from "../shared/task-presenters.ts";
 import type { TaskSchedulePatch } from "./schedule-presets.ts";
 import { TaskSchedulePopover } from "./TaskSchedulePopover.tsx";
@@ -41,7 +41,7 @@ function AnytimeTaskRow({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const priority = item.node.priority ?? null;
-  const priorityStyle = priority ? TASK_PRIORITY_STYLES[priority] : null;
+  const priorityStyle = priority ? getTaskPriorityStyle(priority) : null;
   const displayTitle = resolveTaskDisplayTitle(item.node, t("common.untitled"));
   const taskTargetId = item.taskId ?? item.node.id;
   const engineKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
