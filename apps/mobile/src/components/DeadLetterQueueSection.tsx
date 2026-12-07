@@ -131,16 +131,18 @@ const styles = StyleSheet.create({
   },
   itemTitle: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 15.5,
+    lineHeight: 21,
     fontWeight: "600",
   },
   itemKind: {
-    fontSize: 11.5,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: "500",
   },
   itemError: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 14,
+    lineHeight: 20,
   },
   actionsRow: {
     flexDirection: "row",
@@ -151,14 +153,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    gap: 6,
+    minHeight: 44,
     borderWidth: 1,
-    borderRadius: 6,
-    paddingVertical: 7,
+    borderRadius: 8,
+    paddingVertical: 8,
     paddingHorizontal: 10,
   },
   smallBtnText: {
-    fontSize: 12.5,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: "600",
   },
 });

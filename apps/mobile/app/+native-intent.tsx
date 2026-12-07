@@ -1,7 +1,8 @@
 import "../src/storage/runtime-polyfills.ts";
 import { formatCaptureRoutePath } from "../src/lib/capture-intent.ts";
 import { mapDeepLinkToShellAction } from "../src/shell/web-shell-bridge.ts";
-import { useAppStore } from "../src/store/app-store.ts";
+
+const DEFAULT_NATIVE_FALLBACK_ROUTE = "/(tabs)/daily";
 
 /**
  * Normalizes incoming `inkade://` deep links and Android `ACTION_SEND` share intents at the
@@ -16,7 +17,7 @@ export function redirectSystemPath({
   const action = mapDeepLinkToShellAction(path);
   if (!action) {
     if (path.trim().toLowerCase().startsWith("inkade://")) {
-      return "/web";
+      return DEFAULT_NATIVE_FALLBACK_ROUTE;
     }
     return path;
   }
@@ -28,8 +29,7 @@ export function redirectSystemPath({
       return "/shell";
     case "connect":
       return "/connect";
-    case "web_path":
-      useAppStore.getState().requestWebNavigation(action.path);
-      return "/web";
+    case "native_route":
+      return action.path;
   }
 }

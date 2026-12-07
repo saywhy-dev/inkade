@@ -89,7 +89,7 @@ function dismissCaptureScreen(): void {
   if (router.canGoBack()) {
     router.back();
   } else {
-    router.replace("/web");
+    router.replace("/(tabs)/daily");
   }
 }
 

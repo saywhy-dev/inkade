@@ -11,7 +11,7 @@ export default function IndexGateScreen(): React.ReactElement {
   const status = useAppStore((s) => s.connection.status);
 
   if (status === "connected") {
-    return <Redirect href="/web" />;
+    return <Redirect href="/(tabs)/daily" />;
   }
 
   if (status === "unconfigured" || status === "error") {
@@ -21,7 +21,17 @@ export default function IndexGateScreen(): React.ReactElement {
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
       <ActivityIndicator size="large" color={theme.colors.primary} />
-      <Text style={[styles.label, { color: theme.colors.mutedForeground }]}>
+      <Text
+        maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+        style={[
+          styles.label,
+          {
+            color: theme.colors.mutedForeground,
+            fontSize: theme.typography.bodySecondary.fontSize,
+            lineHeight: theme.typography.bodySecondary.lineHeight,
+          },
+        ]}
+      >
         {t("mobile.connect.connectingButton")}
       </Text>
     </View>
@@ -36,6 +46,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   label: {
-    fontSize: 14,
+    fontSize: 14.5,
+    lineHeight: 20,
   },
 });

@@ -260,7 +260,7 @@ describe("apps/mobile thin-shell core logic", () => {
     );
   });
 
-  test("maps inkade:// deep links and Android share links into shell or web routes", () => {
+  test("maps inkade:// deep links and Android share links into native routes", () => {
     expect(
       mapDeepLinkToShellAction("inkade://capture?target=inbox&text=hello&title=Greeting"),
     ).toEqual({
@@ -268,28 +268,72 @@ describe("apps/mobile thin-shell core logic", () => {
       params: { target: "inbox", text: "hello", title: "Greeting" },
     });
     expect(mapDeepLinkToShellAction("inkade://doc/doc_42")).toEqual({
-      kind: "web_path",
-      path: "/docs/doc_42",
+      kind: "native_route",
+      path: "/doc/doc_42",
+    });
+    expect(mapDeepLinkToShellAction("inkade://docs/doc_42")).toEqual({
+      kind: "native_route",
+      path: "/doc/doc_42",
+    });
+    expect(mapDeepLinkToShellAction("/docs/doc_42")).toEqual({
+      kind: "native_route",
+      path: "/doc/doc_42",
+    });
+    expect(mapDeepLinkToShellAction("inkade://docs/new")).toEqual({
+      kind: "capture",
+      params: {},
+    });
+    expect(mapDeepLinkToShellAction("/docs/new")).toEqual({
+      kind: "capture",
+      params: {},
+    });
+    expect(mapDeepLinkToShellAction("inkade://daily")).toEqual({
+      kind: "native_route",
+      path: "/(tabs)/daily",
     });
     expect(mapDeepLinkToShellAction("inkade://daily/2026-11-24")).toEqual({
-      kind: "web_path",
-      path: "/daily/2026-11-24",
+      kind: "native_route",
+      path: "/(tabs)/daily?date=2026-11-24",
+    });
+    expect(mapDeepLinkToShellAction("inkade://inbox")).toEqual({
+      kind: "native_route",
+      path: "/(tabs)/inbox",
+    });
+    expect(mapDeepLinkToShellAction("inkade://library")).toEqual({
+      kind: "native_route",
+      path: "/(tabs)/library",
+    });
+    expect(mapDeepLinkToShellAction("inkade://tasks")).toEqual({
+      kind: "native_route",
+      path: "/tasks",
     });
     expect(mapDeepLinkToShellAction("inkade://threads")).toEqual({
-      kind: "web_path",
-      path: "/threads",
+      kind: "native_route",
+      path: "/(tabs)/threads",
+    });
+    expect(mapDeepLinkToShellAction("inkade://settings")).toEqual({
+      kind: "native_route",
+      path: "/settings",
+    });
+    expect(mapDeepLinkToShellAction("inkade://search")).toEqual({
+      kind: "native_route",
+      path: "/search",
+    });
+    expect(mapDeepLinkToShellAction("inkade://search?q=offline")).toEqual({
+      kind: "native_route",
+      path: "/search?q=offline",
     });
     expect(mapDeepLinkToShellAction("inkade://web?path=%2Flibrary")).toEqual({
-      kind: "web_path",
-      path: "/library",
+      kind: "native_route",
+      path: "/(tabs)/library",
     });
     expect(mapDeepLinkToShellAction("/library")).toEqual({
-      kind: "web_path",
-      path: "/library",
+      kind: "native_route",
+      path: "/(tabs)/library",
     });
     expect(mapDeepLinkToShellAction("inkade://web?path=%2F%2Fevil.com")).toEqual({
-      kind: "web_path",
-      path: "/daily",
+      kind: "native_route",
+      path: "/(tabs)/daily",
     });
     expect(mapDeepLinkToShellAction("inkade://shell")).toEqual({ kind: "shell" });
     expect(mapDeepLinkToShellAction("inkade://connect")).toEqual({ kind: "connect" });
@@ -297,16 +341,16 @@ describe("apps/mobile thin-shell core logic", () => {
 
     // Explicit paths must NOT be hijacked into capture by a stray ?url= or ?text= query param
     expect(mapDeepLinkToShellAction("inkade://settings?url=https://x.example")).toEqual({
-      kind: "web_path",
+      kind: "native_route",
       path: "/settings",
     });
     expect(mapDeepLinkToShellAction("inkade://doc/doc_123?url=https://x.example&text=hi")).toEqual({
-      kind: "web_path",
-      path: "/docs/doc_123",
+      kind: "native_route",
+      path: "/doc/doc_123",
     });
     expect(mapDeepLinkToShellAction("inkade://daily/2026-12-01?url=https://x.example")).toEqual({
-      kind: "web_path",
-      path: "/daily/2026-12-01",
+      kind: "native_route",
+      path: "/(tabs)/daily?date=2026-12-01",
     });
     expect(mapDeepLinkToShellAction("inkade://shell?url=https://x.example")).toEqual({
       kind: "shell",
@@ -329,54 +373,61 @@ describe("apps/mobile thin-shell core logic", () => {
       params: { text: "QuickNote" },
     });
 
-    // redirectSystemPath preserves route equivalence with mapDeepLinkToShellAction
-    useAppStore.getState().consumePendingWebPath();
+    // redirectSystemPath routes directly to native Expo Router screens
     expect(
       redirectSystemPath({ path: "inkade://settings?url=https://x.example", initial: true }),
-    ).toBe("/web");
-    expect(useAppStore.getState().pendingWebPath).toBe("/settings");
-
+    ).toBe("/settings");
     expect(
       redirectSystemPath({ path: "inkade://doc/doc_99?url=https://x.example", initial: false }),
-    ).toBe("/web");
-    expect(useAppStore.getState().pendingWebPath).toBe("/docs/doc_99");
-
+    ).toBe("/doc/doc_99");
+    expect(redirectSystemPath({ path: "inkade://docs/doc_99", initial: false })).toBe("/doc/doc_99");
+    expect(redirectSystemPath({ path: "/docs/doc_99", initial: false })).toBe("/doc/doc_99");
+    expect(redirectSystemPath({ path: "inkade://docs/new", initial: false })).toBe("/capture");
+    expect(redirectSystemPath({ path: "/docs/new", initial: false })).toBe("/capture");
+    expect(redirectSystemPath({ path: "inkade://daily", initial: true })).toBe("/(tabs)/daily");
+    expect(redirectSystemPath({ path: "inkade://inbox", initial: false })).toBe("/(tabs)/inbox");
+    expect(redirectSystemPath({ path: "inkade://library", initial: false })).toBe("/(tabs)/library");
+    expect(redirectSystemPath({ path: "inkade://tasks", initial: false })).toBe("/tasks");
+    expect(redirectSystemPath({ path: "inkade://threads", initial: false })).toBe("/(tabs)/threads");
+    expect(redirectSystemPath({ path: "inkade://search", initial: false })).toBe("/search");
     expect(
       redirectSystemPath({ path: "inkade://share?url=https://inkade.app&title=Clip", initial: true }),
     ).toBe("/capture?url=https%3A%2F%2Finkade.app&title=Clip");
     expect(redirectSystemPath({ path: "inkade://shell", initial: false })).toBe("/shell");
     expect(redirectSystemPath({ path: "inkade://connect", initial: false })).toBe("/connect");
-    expect(redirectSystemPath({ path: "inkade://unknown-route", initial: false })).toBe("/web");
+    expect(redirectSystemPath({ path: "inkade://unknown-route", initial: false })).toBe(
+      "/(tabs)/daily",
+    );
     expect(redirectSystemPath({ path: "/custom-local", initial: false })).toBe("/custom-local");
   });
 
   test("unifies inkade:// deep-link routes without %2520 double-encoding and rejects open redirects", () => {
     expect(mapDeepLinkToShellAction("inkade://doc/doc%2042")).toEqual({
-      kind: "web_path",
-      path: "/docs/doc%2042",
+      kind: "native_route",
+      path: "/doc/doc%2042",
     });
     expect(mapDeepLinkToShellAction("inkade://docs/doc_99#node=nod_3")).toEqual({
-      kind: "web_path",
-      path: "/docs/doc_99?nodeId=nod_3",
+      kind: "native_route",
+      path: "/doc/doc_99?nodeId=nod_3",
     });
     expect(mapDeepLinkToShellAction("inkade://thread/bb/thr_123")).toEqual({
-      kind: "web_path",
-      path: "/threads?ade=bb&threadId=thr_123",
+      kind: "native_route",
+      path: "/(tabs)/threads?ade=bb&threadId=thr_123",
     });
     expect(mapDeepLinkToShellAction("inkade://settings/tokens")).toEqual({
-      kind: "web_path",
-      path: "/settings/tokens",
+      kind: "native_route",
+      path: "/settings?section=tokens",
     });
     expect(mapDeepLinkToShellAction("inkade://daily/2026-11-24?nodeId=nod_42")).toEqual({
-      kind: "web_path",
-      path: "/daily/2026-11-24?nodeId=nod_42",
+      kind: "native_route",
+      path: "/(tabs)/daily?date=2026-11-24&nodeId=nod_42",
     });
     expect(mapDeepLinkToShellAction("inkade://daily/2026-02-31")).toBeNull();
     expect(mapDeepLinkToShellAction("//evil.com")).toBeNull();
     expect(mapDeepLinkToShellAction("/\\evil.com")).toBeNull();
     expect(mapDeepLinkToShellAction("inkade://web?path=%2F%2Fevil.com")).toEqual({
-      kind: "web_path",
-      path: "/daily",
+      kind: "native_route",
+      path: "/(tabs)/daily",
     });
   });
 

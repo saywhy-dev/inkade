@@ -1,12 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import { InkadeApiError, type WhoAmIScopeResponse } from "@inkade/sdk";
-import {
-  handleMobileWebShellMessage,
-  isSafeMobileExternalUrl,
-  runMobileAppBootstrap,
-  type MobileWebShellMessageHandlers,
-} from "./bootstrap-logic.ts";
+import { runMobileAppBootstrap } from "./bootstrap-logic.ts";
 
 const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
   workspaceId: asWorkspaceId("ws_1"),
@@ -43,7 +38,7 @@ const SAMPLE_WHOAMI: WhoAmIScopeResponse = {
   ],
 };
 
-describe("@inkade/mobile bootstrap & web shell message logic", () => {
+describe("@inkade/mobile cold-start bootstrap logic", () => {
   test("runMobileAppBootstrap transitions 401/403 to error and degrades network TypeError to offline-connected with cachedWhoami", async () => {
     const events: string[] = [];
 
@@ -115,104 +110,5 @@ describe("@inkade/mobile bootstrap & web shell message logic", () => {
     });
     expect(offlineRes).toEqual({ kind: "offline_fallback", cachedWhoami: SAMPLE_WHOAMI });
     expect(preservedWhoamis).toEqual([SAMPLE_WHOAMI]);
-  });
-
-  test("handleMobileWebShellMessage executes sign_out credential cleanup and blocks javascript:/file: external URLs", async () => {
-    const openedUrls: string[] = [];
-    const actions: string[] = [];
-    let clearedCreds = false;
-    let clearShouldFail = false;
-
-    const handlers: MobileWebShellMessageHandlers = {
-      onReady: (path) => actions.push(`ready:${path}`),
-      onServerUnreachable: (msg) => actions.push(`unreachable:${msg}`),
-      onThemeSync: (p) =>
-        actions.push(`theme:${String(p.isDark)}:${p.backgroundColor}:${p.preference ?? ""}`),
-      onOpenNativeCapture: (p) => actions.push(`capture:${p.target ?? ""}:${p.url ?? ""}`),
-      onOpenShellSettings: () => actions.push("shell"),
-      clearCredentials: () => {
-        clearedCreds = true;
-        if (clearShouldFail) {
-          return Promise.reject(new Error("Keychain delete failed"));
-        }
-        return Promise.resolve();
-      },
-      onSignOutComplete: () => actions.push("sign_out_complete"),
-      openExternalUrl: (url) => {
-        openedUrls.push(url);
-      },
-      onHaptic: (style) => actions.push(`haptic:${style}`),
-      offlineFallbackMessage: "Offline",
-    };
-
-    // sign_out clears credentials and completes sign-out even if SecureStore delete rejects
-    clearShouldFail = true;
-    expect(
-      await handleMobileWebShellMessage(JSON.stringify({ kind: "sign_out" }), handlers),
-    ).toBe(true);
-    expect(clearedCreds).toBe(true);
-    expect(actions).toContain("sign_out_complete");
-
-    // open_external_url blocks javascript:, file:, data: (including mixed case) and allows https:
-    expect(
-      await handleMobileWebShellMessage(
-        JSON.stringify({ kind: "open_external_url", url: "javascript:alert(1)" }),
-        handlers,
-      ),
-    ).toBe(false);
-    expect(
-      await handleMobileWebShellMessage(
-        JSON.stringify({ kind: "open_external_url", url: "JaVaScRiPt:alert(1)" }),
-        handlers,
-      ),
-    ).toBe(false);
-    expect(
-      await handleMobileWebShellMessage(
-        JSON.stringify({ kind: "open_external_url", url: "file:///etc/passwd" }),
-        handlers,
-      ),
-    ).toBe(false);
-    expect(
-      await handleMobileWebShellMessage(
-        JSON.stringify({ kind: "open_external_url", url: "https://inkade.app/docs" }),
-        handlers,
-      ),
-    ).toBe(true);
-    expect(openedUrls).toEqual(["https://inkade.app/docs"]);
-
-    // Direct helper check for dangerous protocols
-    expect(isSafeMobileExternalUrl("https://inkade.app")).toBe(true);
-    expect(isSafeMobileExternalUrl("HTTP://127.0.0.1:3456")).toBe(true);
-    expect(isSafeMobileExternalUrl("javascript:alert(1)")).toBe(false);
-    expect(isSafeMobileExternalUrl("file:///etc/passwd")).toBe(false);
-    expect(isSafeMobileExternalUrl("data:text/html,hi")).toBe(false);
-
-    // ready, server_unreachable fallback message, theme_sync, capture, haptic
-    await handleMobileWebShellMessage(JSON.stringify({ kind: "ready", path: "/daily" }), handlers);
-    await handleMobileWebShellMessage(JSON.stringify({ kind: "server_unreachable" }), handlers);
-    await handleMobileWebShellMessage(
-      JSON.stringify({
-        kind: "theme_sync",
-        isDark: true,
-        backgroundColor: "#111111",
-        preference: "system",
-        surface: "dark",
-      }),
-      handlers,
-    );
-    await handleMobileWebShellMessage(
-      JSON.stringify({ kind: "open_native_capture", target: "clip", url: "https://example.com" }),
-      handlers,
-    );
-    await handleMobileWebShellMessage(JSON.stringify({ kind: "haptic", style: "success" }), handlers);
-
-    expect(actions).toEqual([
-      "sign_out_complete",
-      "ready:/daily",
-      "unreachable:Offline",
-      "theme:true:#111111:system",
-      "capture:clip:https://example.com",
-      "haptic:success",
-    ]);
   });
 });

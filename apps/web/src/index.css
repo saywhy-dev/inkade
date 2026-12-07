@@ -146,3 +146,17 @@ html[data-mobile-editor="true"] [data-slot="mobile-outline-stage"] > div > div:h
 html[data-mobile-editor="true"] [data-slot="mobile-article-read-stage"] article > div > section:has([data-testid="marginalia-status-filter"]) {
   display: none !important;
 }
+
+/* Mobile-browser PWA prose comfort: raise document prose/editor body only on <768px without altering toolbars or headers */
+@media (max-width: 767px) {
+  html:not([data-embed="true"]):not([data-mobile-editor="true"]) :is(
+    .inkade-prose-host .ProseMirror,
+    .ProseMirror.inkade-prose,
+    article .inkade-prose
+  ) {
+    --prose-size: 16px;
+    --prose-leading: 1.65;
+    font-size: 16px;
+    line-height: 1.65;
+  }
+}

@@ -119,7 +119,7 @@ export function useConnectForm() {
         }),
         tone: "success",
       });
-      router.replace("/web");
+      router.replace("/(tabs)/daily");
     } catch (error) {
       void triggerOutcomeHaptic(hapticsEnabled, "error");
       const msg = formatErrorMessage(error, t);

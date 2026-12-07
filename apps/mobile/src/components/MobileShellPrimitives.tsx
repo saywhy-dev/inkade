@@ -32,8 +32,30 @@ export function MobileModalHeader({
       ]}
     >
       <View style={styles.headerText}>
-        <Text style={[styles.headerTitle, { color: theme.colors.foreground }]}>{title}</Text>
-        <Text style={[styles.headerSubtitle, { color: theme.colors.mutedForeground }]}>
+        <Text
+          maxFontSizeMultiplier={theme.typography.sectionTitle.maxFontSizeMultiplier}
+          style={[
+            styles.headerTitle,
+            {
+              color: theme.colors.foreground,
+              fontSize: theme.typography.sectionTitle.fontSize,
+              lineHeight: theme.typography.sectionTitle.lineHeight,
+            },
+          ]}
+        >
+          {title}
+        </Text>
+        <Text
+          maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+          style={[
+            styles.headerSubtitle,
+            {
+              color: theme.colors.mutedForeground,
+              fontSize: theme.typography.bodySecondary.fontSize,
+              lineHeight: theme.typography.bodySecondary.lineHeight,
+            },
+          ]}
+        >
           {subtitle}
         </Text>
       </View>
@@ -107,7 +129,7 @@ export function MobileActionButton({
   icon,
   disabled = false,
   loading = false,
-  minHeight = 46,
+  minHeight = 48,
   onPress,
 }: MobileActionButtonProps): React.ReactElement {
   const { theme } = useMobileTheme();
@@ -126,13 +148,26 @@ export function MobileActionButton({
           minHeight,
           backgroundColor: isPrimary ? theme.colors.primary : theme.colors.ground,
           borderColor: theme.colors.input,
+          borderRadius: theme.radii.control,
           borderWidth: isPrimary ? 0 : 1,
           opacity: resolveActionButtonOpacity(disabled, pressed),
         },
       ]}
     >
       {loading ? <ActivityIndicator color={textColor} /> : icon}
-      <Text style={[styles.actionBtnText, { color: textColor }]}>{label}</Text>
+      <Text
+        maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+        style={[
+          styles.actionBtnText,
+          {
+            color: textColor,
+            fontSize: theme.typography.rowTitle.fontSize,
+            lineHeight: theme.typography.rowTitle.lineHeight,
+          },
+        ]}
+      >
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -147,8 +182,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerText: { flex: 1, gap: 2 },
-  headerTitle: { fontSize: 18, fontWeight: "700" },
-  headerSubtitle: { fontSize: 12.5 },
+  headerTitle: { fontSize: 20, lineHeight: 26, fontWeight: "700" },
+  headerSubtitle: { fontSize: 14.5, lineHeight: 20 },
   closeBtn: {
     minWidth: 48,
     minHeight: 48,
@@ -162,21 +197,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+    minHeight: 36,
   },
   rowBorder: {
     paddingBottom: 10,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  rowLabel: { fontSize: 13.5 },
-  rowValue: { fontSize: 13.5, fontWeight: "600", flexShrink: 1, textAlign: "right" },
+  rowLabel: { fontSize: 14.5, lineHeight: 20 },
+  rowValue: { fontSize: 14.5, lineHeight: 20, fontWeight: "600", flexShrink: 1, textAlign: "right" },
   actionBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 16,
+    borderRadius: 10,
   },
-  actionBtnText: { fontSize: 13.5, fontWeight: "600" },
+  actionBtnText: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
 });

@@ -41,7 +41,7 @@ export default function ConnectScreen(): React.ReactElement {
   }, [displayedError]);
 
   if (connectionStatus === "connected") {
-    return <Redirect href="/web" />;
+    return <Redirect href="/(tabs)/daily" />;
   }
 
   const activeSegmentBg = theme.isDark ? theme.colors.popover : theme.colors.card;
@@ -49,6 +49,24 @@ export default function ConnectScreen(): React.ReactElement {
     focusedField === "serverUrl" ? theme.colors.primary : theme.colors.input;
   const tokenInputBorder =
     focusedField === "token" ? theme.colors.primary : theme.colors.input;
+  const { pageTitle, rowTitle, bodySecondary, caption } = theme.typography;
+  const labelStyle = [
+    styles.label,
+    {
+      color: theme.colors.foreground,
+      fontSize: bodySecondary.fontSize,
+      lineHeight: bodySecondary.lineHeight,
+    },
+  ];
+  const hintStyle = [
+    styles.hint,
+    {
+      color: theme.colors.mutedForeground,
+      fontSize: caption.fontSize,
+      lineHeight: caption.lineHeight,
+    },
+  ];
+  const inputFont = { fontSize: rowTitle.fontSize, lineHeight: rowTitle.lineHeight };
 
   return (
     <KeyboardAvoidingView
@@ -74,15 +92,47 @@ export default function ConnectScreen(): React.ReactElement {
         ]}
       >
         <View style={styles.hero}>
-          <View style={[styles.brandBadge, { backgroundColor: theme.colors.primary }]}>
-            <Text style={[styles.brandBadgeText, { color: theme.colors.onPrimary }]}>
+          <View
+            style={[
+              styles.brandBadge,
+              { backgroundColor: theme.colors.primary, borderRadius: theme.radii.control },
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={caption.maxFontSizeMultiplier}
+              style={[
+                styles.brandBadgeText,
+                { color: theme.colors.onPrimary, fontSize: caption.fontSize, lineHeight: caption.lineHeight },
+              ]}
+            >
               {t("common.appName")}
             </Text>
           </View>
-          <Text style={[styles.title, { color: theme.colors.foreground }]}>
+          <Text
+            maxFontSizeMultiplier={pageTitle.maxFontSizeMultiplier}
+            style={[
+              styles.title,
+              {
+                color: theme.colors.foreground,
+                fontSize: pageTitle.fontSize,
+                lineHeight: pageTitle.lineHeight,
+                fontWeight: pageTitle.fontWeight,
+              },
+            ]}
+          >
             {t("mobile.connect.title")}
           </Text>
-          <Text style={[styles.subtitle, { color: theme.colors.mutedForeground }]}>
+          <Text
+            maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier}
+            style={[
+              styles.subtitle,
+              {
+                color: theme.colors.mutedForeground,
+                fontSize: bodySecondary.fontSize,
+                lineHeight: bodySecondary.lineHeight,
+              },
+            ]}
+          >
             {t("mobile.connect.subtitle")}
           </Text>
         </View>
@@ -90,13 +140,18 @@ export default function ConnectScreen(): React.ReactElement {
         <View
           style={[
             styles.card,
-            { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+            {
+              backgroundColor: theme.colors.card,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.card,
+              borderWidth: theme.borderWidth,
+            },
           ]}
         >
           <View style={styles.field}>
             <View style={styles.labelRow}>
-              <ServerIcon size={15} color={theme.colors.mutedForeground} />
-              <Text style={[styles.label, { color: theme.colors.foreground }]}>
+              <ServerIcon size={16} color={theme.colors.mutedForeground} />
+              <Text maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier} style={labelStyle}>
                 {t("mobile.connect.serverUrlLabel")}
               </Text>
             </View>
@@ -124,25 +179,30 @@ export default function ConnectScreen(): React.ReactElement {
               }}
               style={[
                 styles.input,
+                inputFont,
                 {
                   color: theme.colors.foreground,
                   borderColor: serverInputBorder,
                   backgroundColor: theme.colors.background,
+                  borderRadius: theme.radii.control,
                 },
               ]}
             />
-            <Text style={[styles.hint, { color: theme.colors.mutedForeground }]}>
+            <Text maxFontSizeMultiplier={caption.maxFontSizeMultiplier} style={hintStyle}>
               {t("mobile.connect.serverUrlHint")}
             </Text>
           </View>
 
           <View style={styles.field}>
-            <Text style={[styles.label, { color: theme.colors.foreground }]}>
+            <Text maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier} style={labelStyle}>
               {t("mobile.connect.authModeLabel")}
             </Text>
             <View
               accessibilityRole="tablist"
-              style={[styles.segmentWrap, { backgroundColor: theme.colors.muted }]}
+              style={[
+                styles.segmentWrap,
+                { backgroundColor: theme.colors.muted, borderRadius: theme.radii.control },
+              ]}
             >
               {AUTH_MODE_OPTIONS.map((opt) => {
                 const active = form.authMode === opt.mode;
@@ -154,15 +214,21 @@ export default function ConnectScreen(): React.ReactElement {
                     onPress={() => setField("authMode", opt.mode)}
                     style={[
                       styles.segmentBtn,
+                      { borderRadius: Math.max(0, theme.radii.control - 2) },
                       active
                         ? { backgroundColor: activeSegmentBg, borderColor: theme.colors.input }
                         : { borderColor: "transparent" },
                     ]}
                   >
                     <Text
+                      maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier}
                       style={[
                         styles.segmentText,
-                        { color: active ? theme.colors.foreground : theme.colors.mutedForeground },
+                        {
+                          color: active ? theme.colors.foreground : theme.colors.mutedForeground,
+                          fontSize: bodySecondary.fontSize,
+                          lineHeight: bodySecondary.lineHeight,
+                        },
                       ]}
                     >
                       {t(opt.labelKey)}
@@ -176,8 +242,8 @@ export default function ConnectScreen(): React.ReactElement {
           {form.authMode === "token" ? (
             <View style={styles.field}>
               <View style={styles.labelRow}>
-                <KeyMinimalisticIcon size={15} color={theme.colors.mutedForeground} />
-                <Text style={[styles.label, { color: theme.colors.foreground }]}>
+                <KeyMinimalisticIcon size={16} color={theme.colors.mutedForeground} />
+                <Text maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier} style={labelStyle}>
                   {t("mobile.connect.tokenLabel")}
                 </Text>
               </View>
@@ -187,6 +253,7 @@ export default function ConnectScreen(): React.ReactElement {
                   {
                     borderColor: tokenInputBorder,
                     backgroundColor: theme.colors.background,
+                    borderRadius: theme.radii.control,
                   },
                 ]}
               >
@@ -207,7 +274,7 @@ export default function ConnectScreen(): React.ReactElement {
                   onFocus={() => setFocusedField("token")}
                   onBlur={() => setFocusedField((prev) => (prev === "token" ? null : prev))}
                   onSubmitEditing={() => void handleConnect()}
-                  style={[styles.tokenInput, { color: theme.colors.foreground }]}
+                  style={[styles.tokenInput, inputFont, { color: theme.colors.foreground }]}
                 />
                 <Pressable
                   accessibilityRole="button"
@@ -217,13 +284,13 @@ export default function ConnectScreen(): React.ReactElement {
                   style={styles.tokenToggleBtn}
                 >
                   {showToken ? (
-                    <EyeClosedIcon size={18} color={theme.colors.mutedForeground} />
+                    <EyeClosedIcon size={20} color={theme.colors.mutedForeground} />
                   ) : (
-                    <EyeIcon size={18} color={theme.colors.mutedForeground} />
+                    <EyeIcon size={20} color={theme.colors.mutedForeground} />
                   )}
                 </Pressable>
               </View>
-              <Text style={[styles.hint, { color: theme.colors.mutedForeground }]}>
+              <Text maxFontSizeMultiplier={caption.maxFontSizeMultiplier} style={hintStyle}>
                 {t("mobile.connect.tokenHint")}
               </Text>
             </View>
@@ -237,10 +304,21 @@ export default function ConnectScreen(): React.ReactElement {
                 {
                   backgroundColor: theme.colors.destructiveSubtle,
                   borderColor: theme.colors.destructive,
+                  borderRadius: theme.radii.control,
                 },
               ]}
             >
-              <Text style={[styles.errorText, { color: theme.colors.destructive }]}>
+              <Text
+                maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier}
+                style={[
+                  styles.errorText,
+                  {
+                    color: theme.colors.destructive,
+                    fontSize: bodySecondary.fontSize,
+                    lineHeight: bodySecondary.lineHeight,
+                  },
+                ]}
+              >
                 {displayedError}
               </Text>
             </View>
@@ -280,26 +358,27 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 6,
   },
-  brandBadgeText: { fontSize: 12.5, fontWeight: "700", letterSpacing: 0.3 },
-  title: { fontSize: 25, fontWeight: "700", letterSpacing: -0.4 },
-  subtitle: { fontSize: 14, lineHeight: 20 },
-  card: { borderRadius: 8, borderWidth: 1, padding: 18, gap: 18 },
+  brandBadgeText: { fontSize: 13, lineHeight: 18, fontWeight: "700", letterSpacing: 0.3 },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: -0.4 },
+  subtitle: { fontSize: 14.5, lineHeight: 20 },
+  card: { borderRadius: 14, borderWidth: 1, padding: 18, gap: 18 },
   field: { gap: 8 },
   labelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
-  label: { fontSize: 14, fontWeight: "600" },
+  label: { fontSize: 14.5, lineHeight: 20, fontWeight: "600" },
   input: {
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    fontSize: 15,
+    fontSize: 16,
+    lineHeight: 22,
     minHeight: 48,
   },
   tokenInputWrap: {
     flexDirection: "row",
     alignItems: "center",
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     minHeight: 48,
     paddingLeft: 14,
     paddingRight: 2,
@@ -307,27 +386,28 @@ const styles = StyleSheet.create({
   tokenInput: {
     flex: 1,
     paddingVertical: 12,
-    fontSize: 15,
+    fontSize: 16,
+    lineHeight: 22,
   },
   tokenToggleBtn: {
-    minWidth: 46,
-    minHeight: 46,
+    minWidth: 48,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 6,
+    borderRadius: 8,
   },
-  hint: { fontSize: 12.5, lineHeight: 18 },
-  segmentWrap: { flexDirection: "row", borderRadius: 8, padding: 3, gap: 4 },
+  hint: { fontSize: 13, lineHeight: 18 },
+  segmentWrap: { flexDirection: "row", borderRadius: 10, padding: 3, gap: 4 },
   segmentBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 9,
-    borderRadius: 6,
+    paddingVertical: 10,
+    borderRadius: 8,
     borderWidth: 1,
   },
-  segmentText: { fontSize: 13, fontWeight: "600" },
-  errorBox: { borderRadius: 6, borderWidth: StyleSheet.hairlineWidth, padding: 12 },
-  errorText: { fontSize: 13, lineHeight: 18, fontWeight: "500" },
+  segmentText: { fontSize: 14.5, lineHeight: 20, fontWeight: "600" },
+  errorBox: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, padding: 12 },
+  errorText: { fontSize: 14.5, lineHeight: 20, fontWeight: "500" },
 });

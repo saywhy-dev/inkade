@@ -41,7 +41,7 @@ import {
 } from "../src/lib/view-models.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
-import { buildMobileDocumentWebPath } from "../src/shell/web-shell-bridge.ts";
+import { buildMobileDocumentRoutePath } from "../src/shell/web-shell-bridge.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
@@ -72,7 +72,12 @@ function InfoCard({
       <View
         style={[
           styles.card,
-          { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+          {
+            backgroundColor: theme.colors.card,
+            borderColor: theme.colors.border,
+            borderRadius: theme.radii.card,
+            borderWidth: theme.borderWidth,
+          },
         ]}
       >
         {rows.map((row, index) => (
@@ -239,11 +244,11 @@ export default function NativeShellModalScreen(): React.ReactElement {
     t,
   );
 
-  const dismissToWeb = (): void => {
+  const dismissShell = (): void => {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace("/web");
+      router.replace("/(tabs)/daily");
     }
   };
 
@@ -273,7 +278,7 @@ export default function NativeShellModalScreen(): React.ReactElement {
       <MobileModalHeader
         title={t("mobile.shell.title")}
         subtitle={t("mobile.shell.subtitle")}
-        onClose={dismissToWeb}
+        onClose={dismissShell}
       />
 
       <ScrollView
@@ -305,10 +310,11 @@ export default function NativeShellModalScreen(): React.ReactElement {
               {
                 backgroundColor: theme.colors.background,
                 borderColor: searchFocused ? theme.colors.primary : theme.colors.input,
+                borderRadius: theme.radii.control,
               },
             ]}
           >
-            <MagnifierIcon size={16} color={theme.colors.mutedForeground} />
+            <MagnifierIcon size={18} color={theme.colors.mutedForeground} />
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
@@ -326,7 +332,14 @@ export default function NativeShellModalScreen(): React.ReactElement {
                 });
               }}
               onBlur={() => setSearchFocused(false)}
-              style={[styles.searchInput, { color: theme.colors.foreground }]}
+              style={[
+                styles.searchInput,
+                {
+                  color: theme.colors.foreground,
+                  fontSize: theme.typography.rowTitle.fontSize,
+                  lineHeight: theme.typography.rowTitle.lineHeight,
+                },
+              ]}
             />
             {searchQuery.length > 0 ? (
               <Pressable
@@ -358,16 +371,14 @@ export default function NativeShellModalScreen(): React.ReactElement {
                   key={hit.id}
                   accessibilityRole="button"
                   onPress={() => {
-                    useAppStore
-                      .getState()
-                      .requestWebNavigation(buildMobileDocumentWebPath(hit.id));
-                    dismissToWeb();
+                    router.push(buildMobileDocumentRoutePath(hit.id));
                   }}
                   style={[
                     styles.searchHitRow,
                     {
                       backgroundColor: theme.colors.background,
                       borderColor: theme.colors.input,
+                      borderRadius: theme.radii.control,
                     },
                   ]}
                 >
@@ -433,7 +444,12 @@ export default function NativeShellModalScreen(): React.ReactElement {
           <View
             style={[
               styles.card,
-              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.card,
+                borderWidth: theme.borderWidth,
+              },
             ]}
           >
             <View style={styles.switchRow}>
@@ -472,32 +488,32 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { padding: 16, gap: 20 },
   section: { gap: 8 },
-  sectionTitle: { fontSize: 12.5, fontWeight: "600", paddingHorizontal: 4 },
+  sectionTitle: { fontSize: 14, lineHeight: 20, fontWeight: "600", paddingHorizontal: 4 },
   card: {
-    borderRadius: 8,
+    borderRadius: 14,
     borderWidth: 1,
-    padding: 14,
+    padding: 16,
     gap: 12,
   },
-  actionsCol: { gap: 8 },
+  actionsCol: { gap: 10 },
   switchRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
   },
-  switchInfo: { flex: 1, gap: 3 },
-  switchLabel: { fontSize: 14, fontWeight: "600" },
-  switchDesc: { fontSize: 12.5, lineHeight: 17 },
+  switchInfo: { flex: 1, gap: 4 },
+  switchLabel: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  switchDesc: { fontSize: 14.5, lineHeight: 20 },
   archDivider: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 12, gap: 4 },
-  archTitle: { fontSize: 13, fontWeight: "600" },
-  archDesc: { fontSize: 12.5, lineHeight: 18 },
+  archTitle: { fontSize: 15, lineHeight: 21, fontWeight: "600" },
+  archDesc: { fontSize: 14.5, lineHeight: 21 },
   searchInputRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     minHeight: 48,
     paddingLeft: 12,
     paddingRight: 2,
@@ -505,21 +521,23 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     paddingVertical: 12,
-    fontSize: 14.5,
+    fontSize: 16,
+    lineHeight: 22,
   },
   searchClearBtn: {
-    minWidth: 46,
-    minHeight: 46,
+    minWidth: 48,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 23,
+    borderRadius: 24,
   },
   searchResultsWrap: { gap: 8 },
-  searchGroupLabel: { fontSize: 12, fontWeight: "600" },
+  searchGroupLabel: { fontSize: 14, lineHeight: 20, fontWeight: "600" },
   searchHitRow: {
     borderWidth: 1,
-    borderRadius: 6,
-    padding: 11,
+    borderRadius: 10,
+    minHeight: 56,
+    padding: 12,
     gap: 4,
   },
   searchHitHeader: {
@@ -528,7 +546,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  searchHitTitle: { flex: 1, fontSize: 13.5, fontWeight: "600" },
-  searchHitKind: { fontSize: 11.5 },
-  searchHitExcerpt: { fontSize: 12, lineHeight: 16 },
+  searchHitTitle: { flex: 1, fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  searchHitKind: { fontSize: 14, lineHeight: 20 },
+  searchHitExcerpt: { fontSize: 14.5, lineHeight: 20 },
 });

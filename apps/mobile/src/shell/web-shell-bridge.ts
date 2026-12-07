@@ -48,7 +48,7 @@ export type DeepLinkShellAction =
     }
   | { readonly kind: "shell" }
   | { readonly kind: "connect" }
-  | { readonly kind: "web_path"; readonly path: string };
+  | { readonly kind: "native_route"; readonly path: string };
 
 export type WebViewNavigationPolicy = "allow_in_webview" | "open_external" | "block";
 
@@ -274,10 +274,10 @@ export function buildWebShellBootstrapScript(input: WebShellBootstrapInput): str
 }
 
 /**
- * Resolves a safe same-origin workspace URL for the embedded WebView, defaulting to `/daily`.
+ * Builds the canonical native Expo Router path for a Document Detail screen.
  */
-export function buildMobileDocumentWebPath(documentId: string): string {
-  return `/docs/${encodeURIComponent(documentId)}`;
+export function buildMobileDocumentRoutePath(documentId: string): string {
+  return `/doc/${encodeURIComponent(documentId)}`;
 }
 
 export function resolveShellRouteUrl(baseUrl: string, path?: string | null): string {
@@ -326,8 +326,16 @@ function normalizeMobileDeepLinkCandidate(rawUrl: string): string | null {
   return trimmed;
 }
 
+function mapSanitizedWebPathToNativeAction(safePath: string): DeepLinkShellAction {
+  if (/^\/web(?:$|[/?])/i.test(safePath)) {
+    return { kind: "native_route", path: "/(tabs)/daily" };
+  }
+  const nested = mapDeepLinkToShellAction(safePath);
+  return nested ?? { kind: "native_route", path: "/(tabs)/daily" };
+}
+
 /**
- * Maps `inkade://` deep links & Android Share routes into thin-shell destinations using
+ * Maps `inkade://` deep links & Android Share routes into native Expo Router destinations using
  * `@inkade/core` `parseInkadeDeepLink` and `sanitizeRelativeWebPath` as the protocol SSOT.
  */
 export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | null {
@@ -350,11 +358,17 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     return staticAction;
   }
 
-  if (host === "web") {
+  if (host === "search") {
+    const q = parsed.searchParams.get("q")?.trim();
     return {
-      kind: "web_path",
-      path: sanitizeRelativeWebPath(parsed.searchParams.get("path"), "/daily"),
+      kind: "native_route",
+      path: q ? `/search?q=${encodeURIComponent(q)}` : "/search",
     };
+  }
+
+  if (host === "web") {
+    const safePath = sanitizeRelativeWebPath(parsed.searchParams.get("path"), "/daily");
+    return mapSanitizedWebPathToNativeAction(safePath);
   }
 
   // Handle bare share intents (`/?text=...`, `inkade://?url=...`) and explicit `inkade://share?...`.
@@ -380,34 +394,90 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     return null;
   }
 
-  if (route.kind === "capture") {
-    return {
-      kind: "capture",
-      params: {
-        ...(route.target ? { target: route.target } : {}),
-        ...(route.url ? { url: route.url } : {}),
-        ...(route.text ? { text: route.text } : {}),
-        ...(route.title ? { title: route.title } : {}),
-        ...(route.spaceId ? { spaceId: route.spaceId } : {}),
-      },
-    };
+  switch (route.kind) {
+    case "capture":
+      return {
+        kind: "capture",
+        params: {
+          ...(route.target ? { target: route.target } : {}),
+          ...(route.url ? { url: route.url } : {}),
+          ...(route.text ? { text: route.text } : {}),
+          ...(route.title ? { title: route.title } : {}),
+          ...(route.spaceId ? { spaceId: route.spaceId } : {}),
+        },
+      };
+    case "inbox":
+      if (route.text || route.url) {
+        return {
+          kind: "capture",
+          params: {
+            ...(route.url ? { url: route.url } : {}),
+            ...(route.text ? { text: route.text } : {}),
+            ...(route.title ? { title: route.title } : {}),
+          },
+        };
+      }
+      return { kind: "native_route", path: "/(tabs)/inbox" };
+    case "document": {
+      if (route.documentId.toLowerCase() === "new") {
+        return { kind: "capture", params: {} };
+      }
+      const docBase = buildMobileDocumentRoutePath(route.documentId);
+      const qs = new URLSearchParams();
+      if (route.nodeId) qs.set("nodeId", route.nodeId);
+      if (parsed.searchParams.get("mode") === "edit") qs.set("mode", "edit");
+      const query = qs.toString();
+      return {
+        kind: "native_route",
+        path: query ? `${docBase}?${query}` : docBase,
+      };
+    }
+    case "pdf": {
+      const pdfBase = buildMobileDocumentRoutePath(route.documentId);
+      return {
+        kind: "native_route",
+        path: route.page !== undefined ? `${pdfBase}?page=${route.page}` : pdfBase,
+      };
+    }
+    case "daily": {
+      const qs = new URLSearchParams();
+      if (route.date) qs.set("date", route.date);
+      if (route.nodeId) qs.set("nodeId", route.nodeId);
+      const query = qs.toString();
+      return {
+        kind: "native_route",
+        path: query ? `/(tabs)/daily?${query}` : "/(tabs)/daily",
+      };
+    }
+    case "library":
+      return { kind: "native_route", path: "/(tabs)/library" };
+    case "trash":
+      return { kind: "native_route", path: "/(tabs)/library?view=trash" };
+    case "tasks":
+      return { kind: "native_route", path: "/tasks" };
+    case "threads":
+      return { kind: "native_route", path: "/(tabs)/threads" };
+    case "thread": {
+      const qs = new URLSearchParams({
+        ade: route.adeKind,
+        threadId: route.externalThreadId,
+      });
+      return { kind: "native_route", path: `/(tabs)/threads?${qs.toString()}` };
+    }
+    case "settings":
+      return {
+        kind: "native_route",
+        path: route.section
+          ? `/settings?section=${encodeURIComponent(route.section)}`
+          : "/settings",
+      };
+    case "ask":
+      return { kind: "native_route", path: "/search" };
+    case "graph":
+      return { kind: "native_route", path: "/(tabs)/library" };
+    case "connect":
+      return { kind: "connect" };
   }
-
-  if (route.kind === "inbox" && (route.text || route.url)) {
-    return {
-      kind: "capture",
-      params: {
-        ...(route.url ? { url: route.url } : {}),
-        ...(route.text ? { text: route.text } : {}),
-        ...(route.title ? { title: route.title } : {}),
-      },
-    };
-  }
-
-  return {
-    kind: "web_path",
-    path: sanitizeRelativeWebPath(route.webPath, "/daily"),
-  };
 }
 
 function canonicalUrlOriginKey(parsed: URL): string {

@@ -35,7 +35,7 @@ import { parseCaptureIncomingParams } from "../lib/capture-intent.ts";
 import { resolveFetchStatusTranslationKey } from "../lib/view-models.ts";
 import { resolveAndroidKeyboardInset } from "../shell/keyboard-inset.ts";
 import {
-  buildMobileDocumentWebPath,
+  buildMobileDocumentRoutePath,
   buildWebShellBootstrapScript,
   classifyWebViewNavigation,
   resolveWebViewShellEntry,
@@ -925,13 +925,13 @@ class MainApplication : Application(), ReactApplication {
     expect(decodedText).toContain('filename="photo.png"');
     expect(decodedText).toContain("Content-Type: image/png");
 
-    // Offline search navigation path must route to /docs/:id (never 404 /documents/:id) and stay in WebView
-    const docRoute = buildMobileDocumentWebPath("doc_offline_01");
-    expect(docRoute).toBe("/docs/doc_offline_01");
+    // Offline search navigation path must route to native /doc/:id and bundled mobile-editor stays in WebView
+    const docRoute = buildMobileDocumentRoutePath("doc_offline_01");
+    expect(docRoute).toBe("/doc/doc_offline_01");
     expect(docRoute.startsWith("/documents/")).toBe(false);
     expect(
       classifyWebViewNavigation(
-        `${OFFLINE_SHELL_ANDROID_ORIGIN}${docRoute}`,
+        `${OFFLINE_SHELL_ANDROID_ORIGIN}/mobile-editor/doc_offline_01`,
         "http://192.168.1.50:3456",
         { bundledOrigin: OFFLINE_SHELL_ANDROID_ORIGIN },
       ),

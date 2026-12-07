@@ -1,12 +1,4 @@
-import {
-  parseMobileShellWebMessage,
-  type MobileAccentPreset,
-  type MobileCaptureTarget,
-  type MobileShellHapticStyle,
-  type MobileSurfaceTheme,
-} from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
-import { isStrictHttpUrl } from "../lib/url.ts";
 import type { StoredConnectionCredentials } from "../storage/credentials.ts";
 
 export interface MobileBootstrapDeps {
@@ -76,95 +68,5 @@ export async function runMobileAppBootstrap(
     const cachedWhoami = deps.loadCachedWhoami(creds);
     deps.onOfflineFallback(cachedWhoami, creds);
     return { kind: "offline_fallback", cachedWhoami };
-  }
-}
-
-export function isSafeMobileExternalUrl(rawUrl: string): boolean {
-  return isStrictHttpUrl(rawUrl);
-}
-
-export interface MobileWebShellMessageHandlers {
-  readonly onReady: (path: string) => void;
-  readonly onServerUnreachable: (message: string) => void;
-  readonly onThemeSync: (payload: {
-    readonly isDark: boolean;
-    readonly backgroundColor: string;
-    readonly preference?: "system" | MobileSurfaceTheme | undefined;
-    readonly surface?: MobileSurfaceTheme | undefined;
-    readonly accent?: MobileAccentPreset | undefined;
-  }) => void;
-  readonly onOpenNativeCapture: (params: {
-    readonly target?: MobileCaptureTarget | undefined;
-    readonly text?: string | undefined;
-    readonly url?: string | undefined;
-    readonly title?: string | undefined;
-  }) => void;
-  readonly onOpenShellSettings: () => void;
-  readonly clearCredentials: () => Promise<void>;
-  readonly onSignOutComplete: () => void;
-  readonly openExternalUrl: (url: string) => Promise<void> | void;
-  readonly onHaptic: (style: MobileShellHapticStyle) => void;
-  readonly offlineFallbackMessage: string;
-}
-
-/**
- * Pure WebView postMessage dispatcher extracted from `app/web.tsx`.
- * Validates payloads through `@inkade/core`'s `parseMobileShellWebMessage` and enforces
- * strict `http:`/`https:` protocol gating on `open_external_url`.
- */
-export async function handleMobileWebShellMessage(
-  rawData: unknown,
-  handlers: MobileWebShellMessageHandlers,
-): Promise<boolean> {
-  const msg = parseMobileShellWebMessage(rawData);
-  if (!msg) return false;
-
-  switch (msg.kind) {
-    case "ready":
-      handlers.onReady(msg.path);
-      return true;
-    case "server_unreachable":
-      handlers.onServerUnreachable(msg.message || handlers.offlineFallbackMessage);
-      return true;
-    case "theme_sync":
-      handlers.onThemeSync({
-        isDark: msg.isDark,
-        backgroundColor: msg.backgroundColor,
-        preference: msg.preference,
-        surface: msg.surface,
-        accent: msg.accent,
-      });
-      return true;
-    case "open_native_capture":
-      handlers.onOpenNativeCapture({
-        target: msg.target,
-        text: msg.text,
-        url: msg.url,
-        title: msg.title,
-      });
-      return true;
-    case "open_shell_settings":
-      handlers.onOpenShellSettings();
-      return true;
-    case "sign_out":
-      try {
-        await handlers.clearCredentials();
-      } catch {
-        // Proceed clearing session even if credential cleanup fails.
-      }
-      handlers.onSignOutComplete();
-      return true;
-    case "open_external_url":
-      if (isSafeMobileExternalUrl(msg.url)) {
-        try {
-          await handlers.openExternalUrl(msg.url);
-        } catch {
-          // Ignore blocked or unsupported external URLs.
-        }
-      }
-      return true;
-    case "haptic":
-      handlers.onHaptic(msg.style);
-      return true;
   }
 }

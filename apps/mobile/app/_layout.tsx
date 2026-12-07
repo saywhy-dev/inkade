@@ -24,6 +24,7 @@ import {
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
+import { EditorCanvasPreloadProvider } from "../src/editor/index.ts";
 import { KeyboardHost, MobileSdkSyncProvider } from "../src/providers/index.ts";
 import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
@@ -163,11 +164,15 @@ function AppRuntimeBootstrap(): React.ReactElement {
           animation: "default",
         }}
       >
-        <Stack.Screen name="index" />
-        <Stack.Screen name="connect" />
-        <Stack.Screen name="web" />
-        <Stack.Screen name="capture" options={{ presentation: "modal" }} />
-        <Stack.Screen name="shell" options={{ presentation: "modal" }} />
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "fade" }} />
+        <Stack.Screen name="doc/[docId]" options={{ headerShown: false }} />
+        <Stack.Screen name="capture" options={{ presentation: "modal", headerShown: false }} />
+        <Stack.Screen name="search" options={{ presentation: "modal", headerShown: false }} />
+        <Stack.Screen name="tasks" options={{ headerShown: false }} />
+        <Stack.Screen name="settings" options={{ headerShown: false }} />
+        <Stack.Screen name="shell" options={{ headerShown: false }} />
+        <Stack.Screen name="connect" options={{ headerShown: false }} />
       </Stack>
       <ToastHost />
     </>
@@ -183,7 +188,9 @@ export default function RootLayout(): React.ReactElement {
             <InkadeMobileThemeProvider>
               <QueryClientProvider client={mobileQueryClient}>
                 <MobileSdkSyncProvider>
-                  <AppRuntimeBootstrap />
+                  <EditorCanvasPreloadProvider>
+                    <AppRuntimeBootstrap />
+                  </EditorCanvasPreloadProvider>
                 </MobileSdkSyncProvider>
               </QueryClientProvider>
             </InkadeMobileThemeProvider>
