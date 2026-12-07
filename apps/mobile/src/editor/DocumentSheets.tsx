@@ -1,0 +1,217 @@
+import type {
+  DocumentRecord,
+  MobileCanvasTocHeading,
+  Space,
+  SpaceId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { CopyIcon } from "@solar-icons/react-native/linear/copy";
+import { PinIcon } from "@solar-icons/react-native/linear/pin";
+import { PinOffIcon } from "@solar-icons/react-native/linear/pin-off";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
+import React, { useMemo } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  MOBILE_NATIVE_I18N_KEYS,
+  MobileBottomSheet,
+  MobileChip,
+  MobileEmptyState,
+  MobileRow,
+} from "../components/native/index.ts";
+import { triggerSelectionHaptic } from "../lib/haptics.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import { resolveSpaceColor } from "../theme/tokens.ts";
+
+export {
+  DocumentRelationsSheet,
+  MAX_RELATED_RESURFACING_ITEMS,
+  type DocumentRelationsSheetProps,
+  type DocumentRelationsTab,
+} from "./DocumentRelationsSheet.tsx";
+export { DocumentTriggerSheet, type DocumentTriggerSheetProps } from "./DocumentTriggerSheet.tsx";
+export {
+  DocumentTypographySheet,
+  type DocumentTypographySheetProps,
+} from "./DocumentTypographySheet.tsx";
+
+export interface DocumentTocSheetProps {
+  readonly visible: boolean;
+  readonly headings: readonly MobileCanvasTocHeading[];
+  readonly onSelectHeading: (headingId: string) => void;
+  readonly onClose: () => void;
+}
+
+export function DocumentTocSheet({
+  visible,
+  headings,
+  onSelectHeading,
+  onClose,
+}: DocumentTocSheetProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  return (
+    <MobileBottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
+      detent="half"
+      testID="doc-toc-sheet"
+    >
+      {headings.length === 0 ? (
+        <MobileEmptyState compact title={t(MOBILE_NATIVE_I18N_KEYS.doc.tocEmpty)} />
+      ) : (
+        <View style={styles.edgeToEdge}>
+          {headings.map((heading, idx) => {
+            const indent = Math.max(0, Math.min(heading.level - 1, 4)) * 14;
+            return (
+              <MobileRow
+                key={`${heading.id}-${idx}`}
+                title={heading.text}
+                showDivider={idx < headings.length - 1}
+                style={{ paddingLeft: theme.spacing.screenX + indent }}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  onSelectHeading(heading.id);
+                  onClose();
+                }}
+              />
+            );
+          })}
+        </View>
+      )}
+    </MobileBottomSheet>
+  );
+}
+
+export interface DocumentMoreSheetProps {
+  readonly visible: boolean;
+  readonly document: DocumentRecord;
+  readonly spaces: readonly Space[];
+  readonly onChangeSpace: (spaceId: SpaceId) => void;
+  readonly onCopyMarkdown: () => void;
+  readonly onTogglePin: () => void;
+  readonly onTrashDocument: () => void;
+  readonly onClose: () => void;
+}
+
+export function DocumentMoreSheet({
+  visible,
+  document,
+  spaces,
+  onChangeSpace,
+  onCopyMarkdown,
+  onTogglePin,
+  onTrashDocument,
+  onClose,
+}: DocumentMoreSheetProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  const activeSpaces = useMemo(
+    () => spaces.filter((sp) => sp.archivedAt === null),
+    [spaces],
+  );
+
+  return (
+    <MobileBottomSheet
+      visible={visible}
+      onClose={onClose}
+      title={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
+      detent="half"
+      testID="doc-more-sheet"
+    >
+      <View style={styles.moreBody}>
+        {activeSpaces.length > 0 ? (
+          <View style={styles.spaceSection}>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.sectionLabel, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.capture.spaceLabel")}
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.spaceRow}
+            >
+              {activeSpaces.map((sp) => (
+                <MobileChip
+                  key={sp.id}
+                  label={sp.name}
+                  dotColor={resolveSpaceColor(sp.color)}
+                  selected={sp.id === document.spaceId}
+                  onPress={() => {
+                    if (sp.id !== document.spaceId) {
+                      onChangeSpace(sp.id);
+                    }
+                    onClose();
+                  }}
+                />
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
+        <View style={styles.edgeToEdge}>
+          <MobileRow
+            title={t("mobile.offline.copyMarkdownBtn")}
+            leading={<CopyIcon size={20} color={theme.colors.foreground} />}
+            onPress={() => {
+              onCopyMarkdown();
+              onClose();
+            }}
+          />
+
+          <MobileRow
+            title={document.pinned ? t("document.unpin") : t("document.pin")}
+            leading={
+              document.pinned ? (
+                <PinOffIcon size={20} color={theme.colors.foreground} />
+              ) : (
+                <PinIcon size={20} color={theme.colors.foreground} />
+              )
+            }
+            onPress={() => {
+              onTogglePin();
+              onClose();
+            }}
+          />
+
+          <MobileRow
+            title={
+              <Text
+                maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+                style={{
+                  fontSize: theme.typography.rowTitle.fontSize,
+                  lineHeight: theme.typography.rowTitle.lineHeight,
+                  fontWeight: theme.typography.rowTitle.fontWeight,
+                  color: theme.colors.destructive,
+                }}
+              >
+                {t("document.trashAria")}
+              </Text>
+            }
+            accessibilityLabel={t("document.trashAria")}
+            leading={<TrashBinMinimalisticIcon size={20} color={theme.colors.destructive} />}
+            showDivider={false}
+            onPress={() => {
+              onClose();
+              onTrashDocument();
+            }}
+          />
+        </View>
+      </View>
+    </MobileBottomSheet>
+  );
+}
+
+const styles = StyleSheet.create({
+  edgeToEdge: { marginHorizontal: -16 },
+  moreBody: { gap: 12 },
+  spaceSection: { gap: 8 },
+  sectionLabel: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
+  spaceRow: { gap: 8, paddingRight: 16 },
+});

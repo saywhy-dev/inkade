@@ -1,0 +1,365 @@
+import {
+  resolveDocumentDisplayTitle,
+  type DocumentKind,
+  type DocumentSummary,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
+import { LegendList } from "@legendapp/list/react-native";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
+import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
+import { SquareArrowRightUpIcon } from "@solar-icons/react-native/linear/square-arrow-right-up";
+import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
+import { router } from "expo-router";
+import React, { useCallback, useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  MobileChip,
+  MobileEmptyState,
+  MobileHeader,
+  MobileRow,
+  type MobileHeaderAction,
+  type MobileRowMetaItem,
+} from "../../src/components/native/index.ts";
+import {
+  buildDocumentMetaSignals,
+  filterAndSortLibraryDocuments,
+  type LibraryKindFilter,
+  type LibrarySortMode,
+  type LibraryViewMode,
+} from "../../src/features/library/library-helpers.ts";
+import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlightsFeed.tsx";
+import { LibraryTrashList } from "../../src/features/library/LibraryTrashList.tsx";
+import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.tsx";
+import { NativeTasksList } from "../../src/features/tasks/NativeTasksList.tsx";
+import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
+import { selectActiveSpaces } from "../../src/lib/view-models.ts";
+import { useAppStore } from "../../src/store/app-store.ts";
+import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
+import { resolveSpaceColor } from "../../src/theme/tokens.ts";
+
+function resolveViewSubtitleKey(viewMode: LibraryViewMode):
+  | "mobile.library.viewDocuments"
+  | "mobile.library.viewHighlights"
+  | "mobile.library.viewTasks"
+  | "mobile.library.viewTrash" {
+  switch (viewMode) {
+    case "highlights":
+      return "mobile.library.viewHighlights";
+    case "tasks":
+      return "mobile.library.viewTasks";
+    case "trash":
+      return "mobile.library.viewTrash";
+    default:
+      return "mobile.library.viewDocuments";
+  }
+}
+
+export default function LibraryTabScreen(): React.ReactElement {
+  const { t, i18n } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  const [viewMode, setViewMode] = useState<LibraryViewMode>("documents");
+  const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | null>(null);
+  const [sortMode, setSortMode] = useState<LibrarySortMode>("updated");
+  const [kindFilter, setKindFilter] = useState<LibraryKindFilter>("all");
+  const [viewSheetOpen, setViewSheetOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const docsQuery = useInkadeDocuments(
+    {
+      ...(selectedSpaceId ? { spaceId: selectedSpaceId } : {}),
+      ...(kindFilter !== "all" ? { kind: kindFilter } : {}),
+      limit: 300,
+    },
+    { enabled: isConnected && viewMode === "documents" },
+  );
+
+  const activeSpaces = useMemo(
+    () => selectActiveSpaces(spacesQuery.data ?? []),
+    [spacesQuery.data],
+  );
+  const spaceById = useMemo(
+    () => new Map<SpaceId, Space>(activeSpaces.map((sp) => [sp.id, sp])),
+    [activeSpaces],
+  );
+
+  const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
+    () => ({
+      article: t("mobile.library.kindArticle"),
+      outline: t("mobile.library.kindOutline"),
+      clip: t("mobile.library.kindClip"),
+    }),
+    [t],
+  );
+
+  const documents = useMemo(
+    () =>
+      filterAndSortLibraryDocuments(docsQuery.data ?? [], {
+        spaceId: selectedSpaceId,
+        kind: kindFilter,
+        sort: sortMode,
+        trashed: false,
+        untitledFallback: t("document.untitledPlaceholder"),
+      }),
+    [docsQuery.data, kindFilter, selectedSpaceId, sortMode, t],
+  );
+
+  const hasActiveFilter =
+    viewMode !== "documents" || kindFilter !== "all" || sortMode !== "updated";
+
+  const headerActions = useMemo<readonly MobileHeaderAction[]>(
+    () => [
+      {
+        key: "view-filter",
+        icon: <Tuning2Icon size={22} color={theme.colors.foreground} />,
+        accessibilityLabel: t("mobile.common.viewMode"),
+        badgeDot: hasActiveFilter,
+        testID: "library-view-filter-btn",
+        onPress: () => setViewSheetOpen(true),
+      },
+      {
+        key: "settings",
+        icon: <SettingsIcon size={22} color={theme.colors.foreground} />,
+        accessibilityLabel: t("mobile.settings.title"),
+        testID: "library-settings-btn",
+        onPress: () => router.push("/settings"),
+      },
+    ],
+    [hasActiveFilter, t, theme.colors.foreground],
+  );
+
+  const handleRefreshDocs = useCallback(() => {
+    setRefreshing(true);
+    void docsQuery.refetch().finally(() => {
+      setRefreshing(false);
+    });
+  }, [docsQuery]);
+
+  const renderDocRow = useCallback(
+    ({ item: doc }: { readonly item: DocumentSummary }) => {
+      const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+      const signals = buildDocumentMetaSignals(doc, {
+        spaceById,
+        resolveColor: resolveSpaceColor,
+        kindLabels,
+        locale: i18n.language,
+      });
+
+      const meta: MobileRowMetaItem[] = signals.map((sig) => ({
+        key: sig.key,
+        label: sig.label,
+        icon: sig.dotColor ? (
+          <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
+        ) : undefined,
+      }));
+
+      return (
+        <MobileRow
+          testID={`library-doc-row-${doc.id}`}
+          density="card"
+          title={title}
+          subtitle={doc.excerpt || undefined}
+          meta={meta}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            router.push(`/doc/${doc.id}`);
+          }}
+        />
+      );
+    },
+    [hapticsEnabled, i18n.language, kindLabels, spaceById, t],
+  );
+
+  const renderDocumentsSurface = (): React.ReactElement => {
+    if (docsQuery.isPending && documents.length === 0) {
+      return <MobileEmptyState variant="loading" />;
+    }
+    if (docsQuery.isError && documents.length === 0) {
+      return <MobileEmptyState variant="error" onAction={() => void docsQuery.refetch()} />;
+    }
+    return (
+      <LegendList
+        data={documents}
+        keyExtractor={(item) => item.id}
+        estimatedItemSize={88}
+        recycleItems
+        refreshing={refreshing}
+        onRefresh={handleRefreshDocs}
+        renderItem={renderDocRow}
+        contentContainerStyle={styles.listContent}
+        ListEmptyComponent={
+          <MobileEmptyState
+            title={t("mobile.common.empty")}
+            icon={<DocumentTextIcon size={24} color={theme.colors.mutedForeground} />}
+          />
+        }
+      />
+    );
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+      <MobileHeader
+        variant="root"
+        title={t("mobile.tabs.library")}
+        subtitle={viewMode !== "documents" ? t(resolveViewSubtitleKey(viewMode)) : undefined}
+        actions={headerActions}
+        testID="library-header"
+      />
+
+      <View
+        style={[
+          styles.searchBarWrap,
+          { paddingHorizontal: theme.spacing.screenX },
+        ]}
+      >
+        <Pressable
+          testID="library-search-trigger"
+          accessibilityRole="search"
+          accessibilityLabel={t("mobile.search.title")}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            router.push("/search");
+          }}
+          style={({ pressed }) => [
+            styles.searchPill,
+            {
+              backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.card,
+              borderColor: theme.colors.border,
+              borderWidth: theme.borderWidth,
+              borderRadius: theme.radii.pill === 0 ? 0 : 12,
+            },
+          ]}
+        >
+          <MagnifierIcon size={18} color={theme.colors.mutedForeground} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+            style={{
+              flex: 1,
+              fontSize: 15,
+              lineHeight: 20,
+              color: theme.colors.mutedForeground,
+            }}
+          >
+            {t("mobile.common.searchPlaceholder")}
+          </Text>
+        </Pressable>
+      </View>
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.chipsScroll}
+        contentContainerStyle={[
+          styles.chipsContent,
+          { paddingHorizontal: theme.spacing.screenX },
+        ]}
+      >
+        <MobileChip
+          testID="library-space-all"
+          label={t("mobile.library.allSpaces")}
+          selected={selectedSpaceId === null}
+          onPress={() => setSelectedSpaceId(null)}
+        />
+        {activeSpaces.map((space) => (
+          <MobileChip
+            key={space.id}
+            testID={`library-space-${space.id}`}
+            label={space.name}
+            dotColor={resolveSpaceColor(space.color)}
+            selected={selectedSpaceId === space.id}
+            onPress={() => setSelectedSpaceId(space.id)}
+          />
+        ))}
+      </ScrollView>
+
+      {viewMode === "tasks" ? (
+        <View
+          style={[
+            styles.tasksJumpStrip,
+            { paddingHorizontal: theme.spacing.screenX },
+          ]}
+        >
+          <MobileChip
+            testID="library-open-full-tasks"
+            label={t("mobile.library.viewTasks")}
+            tone="accent"
+            icon={<SquareArrowRightUpIcon size={15} color={theme.colors.subtleText} />}
+            onPress={() => router.push("/tasks")}
+          />
+        </View>
+      ) : null}
+
+      <View style={styles.content}>
+        {viewMode === "documents" ? renderDocumentsSurface() : null}
+        {viewMode === "highlights" ? (
+          <LibraryHighlightsFeed spaceId={selectedSpaceId} spaceById={spaceById} />
+        ) : null}
+        {viewMode === "tasks" ? <NativeTasksList spaceId={selectedSpaceId} /> : null}
+        {viewMode === "trash" ? (
+          <LibraryTrashList spaceId={selectedSpaceId} spaceById={spaceById} />
+        ) : null}
+      </View>
+
+      <LibraryViewSheet
+        visible={viewSheetOpen}
+        onClose={() => setViewSheetOpen(false)}
+        viewMode={viewMode}
+        onSelectViewMode={setViewMode}
+        sortMode={sortMode}
+        onSelectSortMode={setSortMode}
+        kindFilter={kindFilter}
+        onSelectKindFilter={setKindFilter}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  searchBarWrap: {
+    paddingBottom: 10,
+  },
+  searchPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minHeight: 48,
+    paddingHorizontal: 14,
+  },
+  chipsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
+  chipsContent: {
+    gap: 8,
+    paddingBottom: 12,
+    alignItems: "center",
+  },
+  tasksJumpStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingBottom: 8,
+  },
+  content: {
+    flex: 1,
+  },
+  listContent: {
+    paddingBottom: 96,
+  },
+  spaceDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+});

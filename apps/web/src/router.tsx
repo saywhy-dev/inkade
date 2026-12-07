@@ -27,6 +27,7 @@ import {
 import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-store.ts";
 import { getAppBasePath } from "./lib/base-path.ts";
 import { resolveSettingsSection } from "./pages/settings/types.ts";
+import { lazyNamed } from "./router/lazy-named.ts";
 import { publicRoutes } from "./router/public-routes.tsx";
 import { rootRoute } from "./router/root-route.tsx";
 import { InkadeRouteErrorFallback } from "./router/RouteErrorFallback.tsx";
@@ -52,6 +53,18 @@ const SETTINGS_ROUTE_STATIC_DATA: StaticDataRouteOption = {
   tabKind: "settings",
   tabTitleKey: "tabs.settings",
 };
+
+const MOBILE_EDITOR_ROUTE_STATIC_DATA: StaticDataRouteOption = {
+  hasViewHeader: false,
+  paneManaged: false,
+  isPublic: true,
+  rightRailCapabilities: [],
+};
+
+const LazyMobileEditorCanvasPage = lazyNamed(
+  () => import("./features/mobile-editor/MobileEditorCanvasPage.tsx"),
+  "MobileEditorCanvasPage",
+);
 
 function workspaceStaticData(
   tabKind: WorkspaceTabRouteKind,
@@ -309,6 +322,25 @@ const settingsSectionRoute = createRoute({
   },
 });
 
+const mobileEditorPreloadRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/mobile-editor/preload",
+  staticData: MOBILE_EDITOR_ROUTE_STATIC_DATA,
+  component: function MobileEditorPreloadRouteComponent() {
+    return <LazyMobileEditorCanvasPage docId="__preload__" />;
+  },
+});
+
+const mobileEditorDocRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/mobile-editor/$docId",
+  staticData: MOBILE_EDITOR_ROUTE_STATIC_DATA,
+  component: function MobileEditorDocRouteComponent() {
+    const { docId } = mobileEditorDocRoute.useParams();
+    return <LazyMobileEditorCanvasPage docId={docId} />;
+  },
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   dailyIndexRoute,
@@ -325,6 +357,8 @@ const routeTree = rootRoute.addChildren([
   trashRoute,
   settingsRoute,
   settingsSectionRoute,
+  mobileEditorPreloadRoute,
+  mobileEditorDocRoute,
   ...publicRoutes,
 ]);
 

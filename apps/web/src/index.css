@@ -46,3 +46,103 @@ html[data-embed="true"][data-density="compact"] {
 html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
   min-height: 2.35rem;
 }
+
+/* Bare /mobile-editor/* canvas: RN host owns navigation, headers, sheets, and toolbars */
+html[data-mobile-editor="true"],
+html[data-mobile-editor="true"] body {
+  height: auto;
+  min-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-text-size-adjust: 100%;
+}
+
+html[data-mobile-editor="true"] {
+  --inkade-mobile-font-scale: 1;
+}
+
+html[data-mobile-editor="true"] .inkade-mobile-canvas {
+  min-height: 100svh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding: 14px 18px 96px;
+}
+
+html[data-mobile-editor="true"] .inkade-prose,
+html[data-mobile-editor="true"] .inkade-prose-host {
+  --prose-max-width: none;
+  --prose-size: calc(16.5px * var(--inkade-mobile-font-scale, 1));
+  --prose-leading: 1.65;
+}
+
+html[data-mobile-editor="true"] :is(.inkade-prose, .inkade-prose-host)[data-size="sm"] {
+  --prose-size: calc(15.5px * var(--inkade-mobile-font-scale, 1));
+  --prose-leading: 1.62;
+}
+
+html[data-mobile-editor="true"] :is(.inkade-prose, .inkade-prose-host)[data-size="base"] {
+  --prose-size: calc(16.5px * var(--inkade-mobile-font-scale, 1));
+  --prose-leading: 1.65;
+}
+
+html[data-mobile-editor="true"] :is(.inkade-prose, .inkade-prose-host)[data-size="lg"] {
+  --prose-size: calc(18px * var(--inkade-mobile-font-scale, 1));
+  --prose-leading: 1.72;
+}
+
+html[data-mobile-editor="true"] .inkade-prose-host .ProseMirror[contenteditable="true"].inkade-prose {
+  margin-left: 0;
+  padding-left: 0;
+  max-width: none;
+}
+
+html[data-mobile-editor="true"] .inkade-prose pre:not(.not-typeset, .not-typeset *),
+html[data-mobile-editor="true"] .inkade-prose .inkade-table-wrap:not(.not-typeset, .not-typeset *),
+html[data-mobile-editor="true"] .inkade-prose .tableWrapper:not(.not-typeset, .not-typeset *) {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-paragraph] {
+  font-size: calc(16.5px * var(--inkade-mobile-font-scale, 1));
+  line-height: 1.65;
+  padding-block: 0.25rem;
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-note] {
+  font-size: calc(14px * var(--inkade-mobile-font-scale, 1));
+  line-height: 1.55;
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner .inkade-bullet-halo {
+  position: relative;
+  z-index: 1;
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-touch-expand="true"]:not(.inkade-bullet-halo) {
+  position: relative;
+  z-index: 2;
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner .inkade-bullet-halo::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  min-width: 44px;
+  min-height: 44px;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
+}
+
+html[data-mobile-editor="true"] .inkade-drag-handle,
+html[data-mobile-editor="true"] [data-testid="editor-bubble-menu"],
+html[data-mobile-editor="true"] [data-slot="trigger-command-menu"],
+html[data-mobile-editor="true"] [data-slot="outline-trigger-menu"],
+html[data-mobile-editor="true"] [data-slot="mobile-outline-stage"] > div > div:has(> nav),
+html[data-mobile-editor="true"] [data-slot="mobile-article-read-stage"] article > div > section:has([data-testid="marginalia-status-filter"]) {
+  display: none !important;
+}

@@ -1,0 +1,199 @@
+import type { DocumentKind, MobileCanvasMode, MobileCanvasTocHeading } from "@inkade/core";
+import type React from "react";
+import { useEffect } from "react";
+import {
+  findArticleTipTapEditor,
+  type TipTapEditorLike,
+} from "./mobile-editor-article-commands.ts";
+import {
+  isPreloadDocId,
+  postMobileCanvasMessage,
+  type ScrollDirectionTracker,
+} from "./mobile-editor-protocol.ts";
+
+const SCROLL_EMIT_THROTTLE_MS = 100;
+
+export interface UseMobileEditorListenersOptions {
+  readonly documentId: string;
+  readonly documentKind: DocumentKind;
+  readonly mode: MobileCanvasMode;
+  readonly hasReceivedDocument: boolean;
+  readonly tocHeadings: readonly MobileCanvasTocHeading[];
+  readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
+  readonly scrollTrackerRef: React.RefObject<ScrollDirectionTracker>;
+  readonly lastTocJsonRef: React.RefObject<string>;
+  readonly lastProgressEmittedRef: React.RefObject<number>;
+  readonly onFlushBeforeBackground: () => void;
+  readonly onSelectionActivity: () => void;
+  readonly onClearActiveTrigger: () => void;
+}
+
+/**
+ * Manages DOM & editor lifecycle listeners for the bare mobile canvas:
+ * pagehide/visibilitychange flush, TOC emission, throttled read-mode scroll reporting,
+ * and TipTap/ProseMirror selection + trigger observers.
+ */
+export function useMobileEditorListeners({
+  documentId,
+  documentKind,
+  mode,
+  hasReceivedDocument,
+  tocHeadings,
+  canvasRootRef,
+  scrollTrackerRef,
+  lastTocJsonRef,
+  lastProgressEmittedRef,
+  onFlushBeforeBackground,
+  onSelectionActivity,
+  onClearActiveTrigger,
+}: UseMobileEditorListenersOptions): void {
+  // Flush dirty edits on pagehide or background visibility transition.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const handleVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") {
+        onFlushBeforeBackground();
+      }
+    };
+    window.addEventListener("pagehide", onFlushBeforeBackground);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", onFlushBeforeBackground);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [onFlushBeforeBackground]);
+
+  // Emit TOC updates whenever article headings change.
+  useEffect(() => {
+    if (!hasReceivedDocument || isPreloadDocId(documentId) || documentKind === "outline") return;
+    const serialized = JSON.stringify({ documentId, headings: tocHeadings });
+    if (serialized === lastTocJsonRef.current) return;
+    lastTocJsonRef.current = serialized;
+    postMobileCanvasMessage({
+      kind: "toc_updated",
+      documentId,
+      headings: [...tocHeadings],
+    });
+  }, [documentId, documentKind, hasReceivedDocument, lastTocJsonRef, tocHeadings]);
+
+  // Throttled Read-Mode scroll direction & reading progress reporting.
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    if (!hasReceivedDocument || mode !== "read") return;
+
+    let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+    let pendingTrailing = false;
+
+    const emitScrollSample = (): void => {
+      const scrollY = window.scrollY;
+      const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const sample = scrollTrackerRef.current.update(scrollY, maxScroll);
+      if (
+        lastProgressEmittedRef.current < 0 ||
+        Math.abs(sample.progress - lastProgressEmittedRef.current) >= 0.01 ||
+        sample.progress === 0 ||
+        sample.progress === 1
+      ) {
+        lastProgressEmittedRef.current = sample.progress;
+        postMobileCanvasMessage({ kind: "scroll_progress", progress: sample.progress });
+      }
+      if (sample.direction !== null) {
+        postMobileCanvasMessage({
+          kind: "scroll_direction",
+          direction: sample.direction,
+          scrollY: sample.scrollY,
+        });
+      }
+    };
+
+    const handleScroll = (): void => {
+      if (throttleTimer !== null) {
+        pendingTrailing = true;
+        return;
+      }
+      emitScrollSample();
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        if (pendingTrailing) {
+          pendingTrailing = false;
+          emitScrollSample();
+        }
+      }, SCROLL_EMIT_THROTTLE_MS);
+    };
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (throttleTimer !== null) {
+        clearTimeout(throttleTimer);
+      }
+    };
+  }, [documentId, hasReceivedDocument, lastProgressEmittedRef, mode, scrollTrackerRef]);
+
+  // Subscribe to TipTap / ProseMirror selection updates in Edit Mode.
+  useEffect(() => {
+    if (!hasReceivedDocument || mode !== "edit") {
+      onClearActiveTrigger();
+      return;
+    }
+
+    if (documentKind === "outline") {
+      const rootEl = canvasRootRef.current;
+      if (typeof document !== "undefined") {
+        document.addEventListener("selectionchange", onSelectionActivity);
+      }
+      rootEl?.addEventListener("keyup", onSelectionActivity);
+      rootEl?.addEventListener("input", onSelectionActivity);
+      rootEl?.addEventListener("click", onSelectionActivity);
+      onSelectionActivity();
+      return () => {
+        if (typeof document !== "undefined") {
+          document.removeEventListener("selectionchange", onSelectionActivity);
+        }
+        rootEl?.removeEventListener("keyup", onSelectionActivity);
+        rootEl?.removeEventListener("input", onSelectionActivity);
+        rootEl?.removeEventListener("click", onSelectionActivity);
+      };
+    }
+
+    let boundEditor: TipTapEditorLike | null = null;
+    let rafId: number | null = null;
+    let cancelled = false;
+
+    const tryBindEditor = (attemptsRemaining: number): void => {
+      if (cancelled) return;
+      const found = findArticleTipTapEditor(canvasRootRef.current);
+      if (found) {
+        boundEditor = found;
+        found.on("selectionUpdate", onSelectionActivity);
+        found.on("transaction", onSelectionActivity);
+        onSelectionActivity();
+        return;
+      }
+      if (attemptsRemaining > 0 && typeof requestAnimationFrame === "function") {
+        rafId = requestAnimationFrame(() => tryBindEditor(attemptsRemaining - 1));
+      }
+    };
+
+    tryBindEditor(10);
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(rafId);
+      }
+      if (boundEditor && !boundEditor.isDestroyed) {
+        boundEditor.off("selectionUpdate", onSelectionActivity);
+        boundEditor.off("transaction", onSelectionActivity);
+      }
+    };
+  }, [
+    canvasRootRef,
+    documentId,
+    documentKind,
+    hasReceivedDocument,
+    mode,
+    onClearActiveTrigger,
+    onSelectionActivity,
+  ]);
+}

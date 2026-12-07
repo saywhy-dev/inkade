@@ -1,0 +1,473 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  parseMobileCanvasMessage,
+  type MobileCanvasToHostMessage,
+  type MobileHostToCanvasMessage,
+} from "@inkade/core";
+import { createInkadeClient } from "@inkade/sdk";
+import { InkadeSdkProvider } from "@inkade/sdk/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import React, { act } from "react";
+import {
+  createRoot,
+  installWebDomHarness,
+  type WebDomHarness,
+} from "../../test-utils/dom-harness.ts";
+import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
+import { scrollToHeadingInContainer } from "./mobile-editor-article-commands.ts";
+import {
+  applyOutlineBatchOpsLocally,
+  serializeOutlineNodesToMarkdown,
+  toMobileCanvasOutlineNodes,
+} from "./mobile-editor-mappers.ts";
+import {
+  applyMobileCanvasTheme,
+  createDirtySaveGuard,
+  createScrollDirectionTracker,
+  extractTocHeadings,
+  MOBILE_PRELOAD_DOC_ID,
+  registerMobileCanvasBridge,
+  resolveMobileCanvasSkinId,
+} from "./mobile-editor-protocol.ts";
+
+describe("extractTocHeadings", () => {
+  test("extracts deterministic heading slugs, levels, and text while ignoring code fences and duplicate title", () => {
+    const markdown = [
+      "# Project Spec",
+      "",
+      "Intro text.",
+      "",
+      "## Architecture",
+      "",
+      "```md",
+      "# Not A Real Heading",
+      "```",
+      "",
+      "### Bridge v2",
+      "",
+      "## Architecture",
+    ].join("\n");
+
+    const headings = extractTocHeadings(markdown, "Project Spec");
+    expect(headings).toEqual([
+      { id: "architecture", level: 2, text: "Architecture" },
+      { id: "bridge-v2", level: 3, text: "Bridge v2" },
+      { id: "architecture-1", level: 2, text: "Architecture" },
+    ]);
+  });
+
+  test("preserves H1 when title does not match leading heading", () => {
+    const headings = extractTocHeadings("# Overview\n\n## Details", "Different Title");
+    expect(headings).toEqual([
+      { id: "overview", level: 1, text: "Overview" },
+      { id: "details", level: 2, text: "Details" },
+    ]);
+  });
+});
+
+describe("createScrollDirectionTracker", () => {
+  test("suppresses jitter under 12px and emits direction only on deliberate scroll", () => {
+    const tracker = createScrollDirectionTracker(12);
+
+    expect(tracker.update(5, 1000).direction).toBeNull();
+    expect(tracker.update(11, 1000).direction).toBeNull();
+
+    const down = tracker.update(20, 1000);
+    expect(down.direction).toBe("down");
+    expect(down.scrollY).toBe(20);
+    expect(down.progress).toBeCloseTo(0.02, 4);
+
+    expect(tracker.update(60, 1000).direction).toBeNull();
+    expect(tracker.update(54, 1000).direction).toBeNull();
+    expect(tracker.update(49, 1000).direction).toBeNull();
+
+    const up = tracker.update(44, 1000);
+    expect(up.direction).toBe("up");
+    expect(up.scrollY).toBe(44);
+
+    expect(tracker.update(100, 1000).direction).toBe("down");
+    expect(tracker.update(2, 1000).direction).toBe("up");
+  });
+});
+
+describe("createDirtySaveGuard", () => {
+  test("never flushes unedited documents even if editor serializer differs, and flushes dirty edits once", () => {
+    const guard = createDirtySaveGuard();
+    guard.syncClean("doc_123", 4, "Hello world\n");
+
+    expect(guard.flushIfDirty(() => "Hello world", false)).toBeNull();
+    expect(guard.isDirty()).toBe(false);
+
+    guard.markDirty();
+    guard.recordDraft("Hello edited world");
+    expect(guard.isDirty()).toBe(true);
+
+    const flushed = guard.flushIfDirty(() => "Hello edited world", false);
+    expect(flushed).toEqual({
+      documentId: "doc_123",
+      markdown: "Hello edited world",
+      expectedVersion: 4,
+    });
+    expect(guard.isDirty()).toBe(false);
+    expect(guard.flushIfDirty(() => "Hello edited world", false)).toBeNull();
+  });
+
+  test("never flushes preload placeholder document", () => {
+    const guard = createDirtySaveGuard();
+    guard.syncClean(MOBILE_PRELOAD_DOC_ID, 1, "");
+    guard.markDirty();
+    expect(guard.flushIfDirty(() => "Draft", true)).toBeNull();
+  });
+});
+
+describe("applyOutlineBatchOpsLocally & serializeOutlineNodesToMarkdown", () => {
+  test("preserves existing nodeIds across update, move, create, and delete operations", () => {
+    const docId = asDocumentId("doc_outline_1");
+    const initial = toMobileCanvasOutlineNodes(docId, [
+      {
+        id: "nod_alpha",
+        documentId: "doc_outline_1",
+        parentNodeId: null,
+        orderKey: "a0",
+        contentMarkdown: "Root A",
+        checked: null,
+        collapsed: false,
+      },
+      {
+        id: "nod_beta",
+        documentId: "doc_outline_1",
+        parentNodeId: null,
+        orderKey: "a1",
+        contentMarkdown: "Root B",
+        checked: false,
+        collapsed: false,
+      },
+    ]);
+
+    const result = applyOutlineBatchOpsLocally(docId, initial, [
+      { op: "update", nodeId: asOutlineNodeId("nod_alpha"), contentMarkdown: "Root A updated" },
+      { op: "move", nodeId: asOutlineNodeId("nod_beta"), parentNodeId: "nod_alpha", orderKey: "a0" },
+      {
+        op: "create",
+        tempId: "temp_1",
+        parentNodeId: null,
+        orderKey: "a2",
+        contentMarkdown: "Root C",
+        checked: true,
+      },
+    ]);
+
+    expect(result.nodes.find((n) => n.id === asOutlineNodeId("nod_alpha"))?.contentMarkdown).toBe(
+      "Root A updated",
+    );
+    expect(result.nodes.find((n) => n.id === asOutlineNodeId("nod_beta"))?.parentNodeId).toBe(
+      asOutlineNodeId("nod_alpha"),
+    );
+    expect(result.tempIdMap["temp_1"]).toBeDefined();
+
+    const markdown = serializeOutlineNodesToMarkdown(result.nodes);
+    expect(markdown).toBe("- Root A updated\n  - [ ] Root B\n- [x] Root C");
+  });
+});
+
+describe("mobile canvas bridge dispatch, theme application & page integration", () => {
+  let harness: WebDomHarness | null = null;
+  let activeRoot: ReturnType<typeof createRoot> | null = null;
+  let prevNodeFilter: typeof globalThis.NodeFilter | undefined;
+
+  afterEach(async () => {
+    if (activeRoot) {
+      const toUnmount = activeRoot;
+      activeRoot = null;
+      await act(async () => {
+        toUnmount.unmount();
+        await Promise.resolve();
+      });
+    }
+    if (prevNodeFilter === undefined) {
+      Reflect.deleteProperty(globalThis, "NodeFilter");
+    } else {
+      globalThis.NodeFilter = prevNodeFilter;
+    }
+    prevNodeFilter = undefined;
+    harness?.cleanup();
+    harness = null;
+  });
+
+  test("applies uiSkinId, surface, accent, paperMode, and fontScale to document root", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const effective = applyMobileCanvasTheme({
+      surface: "dark-dimmed",
+      accent: "sage",
+      paperMode: "sepia",
+      readerFont: "serif",
+      fontSize: "lg",
+      typeset: "relaxed",
+      motionProfile: "reduced-pulse",
+      uiSkinId: "linear",
+      fontScale: 1.25,
+    });
+
+    expect(effective).toBe("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.dataset.surface).toBe("dark-dimmed");
+    expect(document.documentElement.dataset.accent).toBe("sage");
+    expect(document.documentElement.dataset.paper).toBe("sepia");
+    expect(document.documentElement.dataset.mobileEditor).toBe("true");
+    expect(document.documentElement.dataset.mobileFontSize).toBe("lg");
+    expect(document.documentElement.dataset.mobileSkin).toBe("linear");
+    expect(document.documentElement.style.getPropertyValue("--inkade-mobile-font-scale")).toBe("1.25");
+    expect(
+      resolveMobileCanvasSkinId({
+        surface: "light",
+        accent: "indigo",
+        paperMode: "default",
+        readerFont: "sans",
+        fontSize: "base",
+        uiSkinId: "windows-98",
+      }),
+    ).toBe("windows-98");
+  });
+
+  test("receives host messages via window message, document message (Android), and __INKADE_MOBILE_CANVAS_RECEIVE__", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const received: MobileHostToCanvasMessage[] = [];
+    const cleanup = registerMobileCanvasBridge((msg) => received.push(msg));
+
+    window.dispatchEvent(
+      new window.MessageEvent("message", {
+        data: JSON.stringify({ kind: "set_mode", mode: "edit" }),
+      }),
+    );
+    document.dispatchEvent(
+      new window.MessageEvent("message", {
+        data: JSON.stringify({ kind: "scroll_to_heading", headingId: "intro" }),
+      }),
+    );
+    expect(typeof window.__INKADE_MOBILE_CANVAS_RECEIVE__).toBe("function");
+    expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now", requestId: "req_1" })).toBe(true);
+    expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "unknown_noise" })).toBe(false);
+
+    expect(received).toEqual([
+      { kind: "set_mode", mode: "edit" },
+      { kind: "scroll_to_heading", headingId: "intro" },
+      { kind: "flush_now", requestId: "req_1" },
+    ]);
+
+    cleanup();
+    expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__).toBeUndefined();
+  });
+
+  test("mounts in prewarm mode, applies init theme/skin, guards unedited flush_now, executes commands, and saves edited markdown on flush_now", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    prevNodeFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = window.NodeFilter;
+    window.scrollTo = () => undefined;
+    const posted: MobileCanvasToHostMessage[] = [];
+    window.ReactNativeWebView = {
+      postMessage(raw: string) {
+        const parsed = parseMobileCanvasMessage(raw);
+        if (parsed) posted.push(parsed);
+      },
+    };
+
+    const queryClient = new QueryClient();
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:1" });
+    const root = createRoot(harness.container);
+    activeRoot = root;
+
+    await act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(InkadeSdkProvider, {
+            client,
+            queryClient,
+            children: React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    expect(posted.some((m) => m.kind === "ready" && m.documentId === "__preload__")).toBe(true);
+    expect(document.documentElement.dataset.mobileEditor).toBe("true");
+    expect(harness.container.querySelector('[data-slot="mobile-editor-canvas"]')).not.toBeNull();
+    expect(harness.container.querySelector(".inkade-shell-root")).toBeNull();
+
+    await act(async () => {
+      const accepted = window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "init",
+        documentId: "doc_mobile_42",
+        title: "Field Notes",
+        documentKind: "article",
+        markdown: "## Overview\n\nRead [Inkade](https://inkade.dev) carefully.\n\n### Next Steps",
+        version: 3,
+        theme: {
+          surface: "dark",
+          accent: "terracotta",
+          paperMode: "default",
+          readerFont: "serif",
+          fontSize: "base",
+          uiSkinId: "sketch",
+          fontScale: 1.15,
+        },
+        mode: "read",
+        bindings: [],
+        highlights: [
+          {
+            id: "hl_1",
+            quote: "carefully",
+            color: "amber",
+            noteMarkdown: "Important detail",
+          },
+        ],
+      });
+      expect(accepted).toBe(true);
+      await Promise.resolve();
+    });
+
+    expect(harness.container.querySelector('[data-skin="sketch"]')).not.toBeNull();
+    expect(document.documentElement.dataset.surface).toBe("dark");
+    expect(document.documentElement.style.getPropertyValue("--inkade-mobile-font-scale")).toBe("1.15");
+    expect(
+      posted.some(
+        (m) =>
+          m.kind === "toc_updated" &&
+          m.documentId === "doc_mobile_42" &&
+          m.headings.length === 2 &&
+          m.headings[0]?.id === "overview",
+      ),
+    ).toBe(true);
+
+    const hlMark = harness.container.querySelector<HTMLElement>('mark[data-highlight-id="hl_1"]');
+    expect(hlMark).not.toBeNull();
+    act(() => {
+      hlMark?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(
+      posted.some(
+        (m) =>
+          m.kind === "open_marginalia_sheet" &&
+          m.documentId === "doc_mobile_42" &&
+          m.highlightId === "hl_1",
+      ),
+    ).toBe(true);
+
+    const externalAnchor = harness.container.querySelector<HTMLAnchorElement>('a[href="https://inkade.dev"]');
+    expect(externalAnchor).not.toBeNull();
+    act(() => {
+      externalAnchor?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
+    });
+    expect(posted.some((m) => m.kind === "open_external_url" && m.url === "https://inkade.dev")).toBe(
+      true,
+    );
+
+    // Unedited flush_now MUST NOT emit spurious save_markdown
+    const saveCountBefore = posted.filter((m) => m.kind === "save_markdown").length;
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now", requestId: "unedited_check" });
+      await Promise.resolve();
+    });
+    expect(posted.filter((m) => m.kind === "save_markdown").length).toBe(saveCountBefore);
+
+    // Switch to Edit Mode, run exec_command + insert_at_trigger, then flush_now MUST emit save_markdown
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "edit" });
+      await Promise.resolve();
+    });
+    const pmEl = harness.container.querySelector<
+      HTMLElement & {
+        editor?: {
+          commands: { insertContent: (text: string) => boolean };
+        };
+      }
+    >(".ProseMirror");
+    expect(pmEl?.editor).toBeDefined();
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "bold" });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "insert_at_trigger",
+        text: "Edited mobile sentence.",
+      });
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now", requestId: "edited_check" });
+      await Promise.resolve();
+    });
+
+    const savedMessages = posted.filter((m) => m.kind === "save_markdown");
+    expect(savedMessages.length).toBe(1);
+    const saved = savedMessages[0];
+    expect(saved?.kind === "save_markdown" && saved.documentId).toBe("doc_mobile_42");
+    expect(saved?.kind === "save_markdown" && saved.expectedVersion).toBe(3);
+    expect(saved?.kind === "save_markdown" && saved.markdown).toContain("Edited mobile sentence.");
+
+    const scrolledTexts: string[] = [];
+    const headings = harness.container.querySelectorAll<HTMLElement>("h2, h3");
+    for (const h of headings) {
+      h.scrollIntoView = () => {
+        scrolledTexts.push(h.textContent?.trim() ?? "");
+      };
+    }
+    expect(scrollToHeadingInContainer(harness.container, "next-steps")).toBe(true);
+    expect(scrolledTexts).toEqual(["Next Steps"]);
+
+    await act(async () => {
+      const accepted = window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "document_update",
+        documentId: "doc_outline_99",
+        title: "Daily Plan",
+        documentKind: "outline",
+        markdown: "- Ship Wave 2",
+        version: 1,
+        outlineNodes: [
+          {
+            id: "nod_ship_1",
+            documentId: "doc_outline_99",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "Ship Wave 2",
+            checked: false,
+            collapsed: false,
+          },
+        ],
+      });
+      expect(accepted).toBe(true);
+      await Promise.resolve();
+    });
+
+    expect(harness.container.querySelector('[data-slot="mobile-outline-stage"]')).not.toBeNull();
+    expect(harness.container.querySelector('[data-node-id="nod_ship_1"]')).not.toBeNull();
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "zoomIn",
+        payload: { nodeId: "nod_ship_1" },
+      });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "zoomOut",
+      });
+      await Promise.resolve();
+    });
+
+    activeRoot = null;
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    expect(document.documentElement.dataset.mobileEditor).toBeUndefined();
+  });
+});

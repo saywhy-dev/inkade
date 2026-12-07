@@ -1,0 +1,488 @@
+import {
+  asDocumentId,
+  isSafeExternalUrl,
+  resolveDocumentDisplayTitle,
+  type DocumentHighlight,
+  type DocumentId,
+  type HighlightId,
+  type MobileCanvasBreadcrumbItem,
+  type MobileCanvasMode,
+  type MobileCanvasSelectionState,
+  type MobileCanvasTocHeading,
+  type MobileCanvasTrigger,
+  type MobileCanvasTriggerKind,
+  type SpaceId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeInvalidations } from "@inkade/sdk";
+import {
+  useInkadeBacklinks,
+  useInkadeDocument,
+  useInkadeDocuments,
+  useInkadeHighlights,
+  useInkadeOutlineNodes,
+  useInkadeRelatedDocuments,
+  useInkadeSpaces,
+  useInkadeThreadBindings,
+  useLocalFirstHighlightMutations,
+  useLocalFirstPatchDocumentMeta,
+  useLocalFirstSaveDocumentContent,
+  useLocalFirstTrashRestoreDocument,
+  useSyncEngineState,
+} from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
+import * as Clipboard from "expo-clipboard";
+import { router } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BackHandler, Keyboard, Linking, Platform } from "react-native";
+import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
+import { useAppStore } from "../store/app-store.ts";
+import {
+  MAX_RELATED_RESURFACING_ITEMS,
+  type DocumentRelationsTab,
+} from "./DocumentRelationsSheet.tsx";
+import {
+  extractDocumentQuickSummary,
+  findMobileWorkspaceDocByTarget,
+  resolveDocumentHeaderSyncStatus,
+  shouldHideReaderChrome,
+} from "./editor-canvas-mappers.ts";
+import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
+
+export type ActiveDocumentSheet =
+  | null
+  | { readonly kind: "toc" }
+  | {
+      readonly kind: "relations";
+      readonly tab: DocumentRelationsTab;
+      readonly highlightId?: string | undefined;
+    }
+  | { readonly kind: "typography" }
+  | { readonly kind: "more" }
+  | {
+      readonly kind: "trigger";
+      readonly triggerKind: MobileCanvasTriggerKind;
+      readonly trigger: MobileCanvasTrigger | null;
+    };
+
+export function useDocumentDetailController(
+  documentId: DocumentId | undefined,
+  initialMode: MobileCanvasMode,
+) {
+  const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
+
+  const connectionStatus = useAppStore((s) => s.connection.status);
+  const isOnline = useAppStore((s) => s.isOnline);
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const showToast = useAppStore((s) => s.showToast);
+  const isConnected = connectionStatus === "connected";
+
+  const canvasRef = useRef<EditorCanvasWebViewHandle | null>(null);
+  const zoomResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trashedPendingExitRef = useRef(false);
+
+  const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [quickViewExpanded, setQuickViewExpanded] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const [tocHeadings, setTocHeadings] = useState<readonly MobileCanvasTocHeading[]>([]);
+  const [selectionState, setSelectionState] = useState<MobileCanvasSelectionState | null>(null);
+  const [activeSheet, setActiveSheet] = useState<ActiveDocumentSheet>(null);
+  const [trashToastMessage, setTrashToastMessage] = useState<string | null>(null);
+  const [canvasError, setCanvasError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMode(initialMode);
+    setChromeHidden(false);
+    setQuickViewExpanded(false);
+    setIsDirty(false);
+    setTocHeadings([]);
+    setSelectionState(null);
+    setActiveSheet(null);
+    setCanvasError(null);
+  }, [documentId, initialMode]);
+
+  useEffect(
+    () => () => {
+      if (zoomResetTimerRef.current !== null) clearTimeout(zoomResetTimerRef.current);
+    },
+    [],
+  );
+
+  const docQuery = useInkadeDocument(documentId, { enabled: isConnected && Boolean(documentId) });
+  const document = docQuery.data;
+
+  const outlineQuery = useInkadeOutlineNodes(documentId, {
+    enabled: isConnected && Boolean(documentId) && document?.kind === "outline",
+  });
+  const highlightsQuery = useInkadeHighlights(documentId, {
+    enabled: isConnected && Boolean(documentId),
+  });
+  const backlinksQuery = useInkadeBacklinks(documentId, {
+    enabled: isConnected && isOnline && Boolean(documentId),
+  });
+  const relatedQuery = useInkadeRelatedDocuments(documentId, MAX_RELATED_RESURFACING_ITEMS, {
+    enabled: isConnected && isOnline && Boolean(documentId),
+  });
+  const bindingsQuery = useInkadeThreadBindings(documentId ? { documentId } : {}, {
+    enabled: isConnected && isOnline && Boolean(documentId),
+  });
+  const workspaceDocsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isConnected });
+  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const syncState = useSyncEngineState();
+
+  const saveContentMutation = useLocalFirstSaveDocumentContent({
+    onError: () => {
+      showToast({ message: t("document.saveFailed"), tone: "error" });
+    },
+  });
+  const patchMetaMutation = useLocalFirstPatchDocumentMeta();
+  const trashRestoreMutation = useLocalFirstTrashRestoreDocument();
+  const highlightMutations = useLocalFirstHighlightMutations();
+
+  const highlights = useMemo(() => highlightsQuery.data ?? [], [highlightsQuery.data]);
+  const backlinks = useMemo(() => backlinksQuery.data ?? [], [backlinksQuery.data]);
+  const relatedDocs = useMemo(
+    () => (relatedQuery.data ?? []).slice(0, MAX_RELATED_RESURFACING_ITEMS),
+    [relatedQuery.data],
+  );
+  const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
+  const workspaceDocs = useMemo(() => workspaceDocsQuery.data ?? [], [workspaceDocsQuery.data]);
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+
+  const displayTitle = useMemo(
+    () =>
+      document ? resolveDocumentDisplayTitle(document, t("common.untitled")) : t("common.untitled"),
+    [document, t],
+  );
+  const quickSummary = useMemo(
+    () => (document ? extractDocumentQuickSummary(document) : null),
+    [document],
+  );
+  const headerSync = useMemo(
+    () =>
+      resolveDocumentHeaderSyncStatus({
+        isDirty,
+        isSaving: saveContentMutation.isPending,
+        isOnline,
+        syncPhase: syncState?.phase,
+        conflictCount: syncState?.conflictCount,
+        pendingCount: syncState?.pendingCount,
+      }),
+    [
+      isDirty,
+      isOnline,
+      saveContentMutation.isPending,
+      syncState?.conflictCount,
+      syncState?.pendingCount,
+      syncState?.phase,
+    ],
+  );
+
+  const handleNavigateBack = useCallback((): void => {
+    if (isDirty) canvasRef.current?.flushNow("navigate_back");
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    router.replace("/");
+  }, [isDirty]);
+
+  const handleEnterEditMode = useCallback((): void => {
+    setChromeHidden(false);
+    setMode("edit");
+    canvasRef.current?.setMode("edit");
+    canvasRef.current?.execCommand("focus");
+  }, []);
+
+  const handleExitEditMode = useCallback((): void => {
+    canvasRef.current?.flushNow("done_edit");
+    canvasRef.current?.execCommand("blur");
+    Keyboard.dismiss();
+    setActiveSheet(null);
+    setMode("read");
+    setChromeHidden(false);
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (activeSheet !== null) {
+        setActiveSheet(null);
+        return true;
+      }
+      if (mode === "edit") {
+        handleExitEditMode();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeSheet, handleExitEditMode, mode]);
+
+  const handleSaveMarkdown = useCallback(
+    (payload: {
+      readonly documentId: string;
+      readonly markdown: string;
+      readonly expectedVersion: number;
+    }): void => {
+      saveContentMutation.mutate({
+        documentId: asDocumentId(payload.documentId),
+        contentMarkdown: payload.markdown,
+        baseVersion: payload.expectedVersion,
+        immediate: true,
+      });
+    },
+    [saveContentMutation],
+  );
+
+  const handleNavigateWikilink = useCallback(
+    (target: string): void => {
+      const matched = findMobileWorkspaceDocByTarget(workspaceDocs, target);
+      if (matched) {
+        void triggerSelectionHaptic(hapticsEnabled);
+        router.push(`/doc/${encodeURIComponent(matched.id)}`);
+        return;
+      }
+      showToast({ message: t("document.referencedDocNotFound", { target }), tone: "warning" });
+    },
+    [hapticsEnabled, showToast, t, workspaceDocs],
+  );
+
+  const handleOpenExternalUrl = useCallback((url: string): void => {
+    if (!isSafeExternalUrl(url)) return;
+    void Linking.openURL(url).catch(() => {
+      /* External URL handler unavailable on device. */
+    });
+  }, []);
+
+  const handleOpenAdeBinding = useCallback(
+    (payload: { readonly bindingId: string; readonly deepLink?: string | null | undefined }): void => {
+      if (payload.deepLink && isSafeExternalUrl(payload.deepLink)) {
+        void Linking.openURL(payload.deepLink).catch(() => {
+          /* Best-effort external ADE deep link open. */
+        });
+      }
+    },
+    [],
+  );
+
+  const handleDispatchSelection = useCallback(
+    (payload: { readonly documentId: string; readonly quote: string }): void => {
+      highlightMutations.create.mutate(
+        {
+          documentId: asDocumentId(payload.documentId),
+          input: { quote: payload.quote, color: "amber", noteMarkdown: "" },
+          baseDocVersion: document?.version,
+        },
+        {
+          onSuccess: () => {
+            void triggerOutcomeHaptic(hapticsEnabled, "success");
+            showToast({ message: t("document.highlightCreated"), tone: "success" });
+          },
+          onError: () => showToast({ message: t("document.highlightFailed"), tone: "error" }),
+        },
+      );
+    },
+    [document?.version, hapticsEnabled, highlightMutations.create, showToast, t],
+  );
+
+  const handleCopyText = useCallback(
+    (text: string): void => {
+      void Clipboard.setStringAsync(text)
+        .then(() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          showToast({ message: t("common.copied"), tone: "success" });
+        })
+        .catch(() => showToast({ message: t("document.actionFailed"), tone: "error" }));
+    },
+    [hapticsEnabled, showToast, t],
+  );
+
+  const handleOutlineMutated = useCallback(
+    (mutatedDocId: string): void => {
+      void Promise.all(inkadeInvalidations.outlineChanged(queryClient, asDocumentId(mutatedDocId)));
+    },
+    [queryClient],
+  );
+
+  const handleChangeSpace = useCallback(
+    async (spaceId: SpaceId): Promise<void> => {
+      if (!document) return;
+      try {
+        await patchMetaMutation.mutateAsync({ documentId: document.id, spaceId });
+        void triggerOutcomeHaptic(hapticsEnabled, "success");
+        showToast({ message: t("document.movedSpace"), tone: "success" });
+      } catch {
+        showToast({ message: t("document.moveSpaceFailed"), tone: "error" });
+      }
+    },
+    [document, hapticsEnabled, patchMetaMutation, showToast, t],
+  );
+
+  const handleTogglePin = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    const nextPinned = !document.pinned;
+    try {
+      await patchMetaMutation.mutateAsync({ documentId: document.id, pinned: nextPinned });
+      void triggerOutcomeHaptic(hapticsEnabled, "success");
+      showToast({
+        message: nextPinned ? t("document.pinnedToast") : t("document.unpinnedToast"),
+        tone: "success",
+      });
+    } catch {
+      showToast({ message: t("document.pinFailed"), tone: "error" });
+    }
+  }, [document, hapticsEnabled, patchMetaMutation, showToast, t]);
+
+  const handleTrashDocument = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    try {
+      await trashRestoreMutation.mutateAsync({ documentId: document.id, action: "trash" });
+      trashedPendingExitRef.current = true;
+      setTrashToastMessage(t("document.trashedToast", { title: displayTitle }));
+    } catch {
+      showToast({ message: t("document.trashFailed"), tone: "error" });
+    }
+  }, [displayTitle, document, showToast, t, trashRestoreMutation]);
+
+  const handleUndoTrash = useCallback(async (): Promise<void> => {
+    if (!document) return;
+    trashedPendingExitRef.current = false;
+    setTrashToastMessage(null);
+    try {
+      await trashRestoreMutation.mutateAsync({ documentId: document.id, action: "restore" });
+      showToast({ message: t("document.restoredToast"), tone: "success" });
+    } catch {
+      showToast({ message: t("common.undoFailed"), tone: "error" });
+    }
+  }, [document, showToast, t, trashRestoreMutation]);
+
+  const handleDismissTrashToast = useCallback((): void => {
+    setTrashToastMessage(null);
+    if (trashedPendingExitRef.current) {
+      trashedPendingExitRef.current = false;
+      handleNavigateBack();
+    }
+  }, [handleNavigateBack]);
+
+  const handleToggleResolveHighlight = useCallback(
+    (highlight: DocumentHighlight): void => {
+      if (!document) return;
+      const nextStatus = highlight.status === "resolved" ? "open" : "resolved";
+      highlightMutations.patch.mutate(
+        { highlightId: highlight.id, documentId: document.id, patch: { status: nextStatus } },
+        {
+          onSuccess: () =>
+            showToast({
+              message:
+                nextStatus === "resolved"
+                  ? t("document.threadResolved")
+                  : t("document.threadReopened"),
+              tone: "success",
+            }),
+          onError: () => showToast({ message: t("document.highlightFailed"), tone: "error" }),
+        },
+      );
+    },
+    [document, highlightMutations.patch, showToast, t],
+  );
+
+  const handleDeleteHighlight = useCallback(
+    (highlightId: HighlightId): void => {
+      if (!document) return;
+      highlightMutations.remove.mutate(
+        { highlightId, documentId: document.id },
+        {
+          onSuccess: () => showToast({ message: t("document.highlightDeleted"), tone: "success" }),
+          onError: () => showToast({ message: t("document.highlightFailed"), tone: "error" }),
+        },
+      );
+    },
+    [document, highlightMutations.remove, showToast, t],
+  );
+
+  const handleSelectBreadcrumb = useCallback(
+    (item: MobileCanvasBreadcrumbItem): void => {
+      if (item.id !== "__root__") {
+        canvasRef.current?.execCommand("zoomIn", { nodeId: item.id });
+        return;
+      }
+      const crumbs = selectionState?.zoomBreadcrumb ?? [];
+      if (crumbs.length <= 2) {
+        canvasRef.current?.execCommand("zoomOut");
+        return;
+      }
+      const firstChild = crumbs[1];
+      if (firstChild && firstChild.id !== "__root__") {
+        canvasRef.current?.execCommand("zoomIn", { nodeId: firstChild.id });
+        if (zoomResetTimerRef.current !== null) clearTimeout(zoomResetTimerRef.current);
+        zoomResetTimerRef.current = setTimeout(() => {
+          canvasRef.current?.execCommand("zoomOut");
+        }, 60);
+      } else {
+        canvasRef.current?.execCommand("zoomOut");
+      }
+    },
+    [selectionState?.zoomBreadcrumb],
+  );
+
+  const handleScrollDirection = useCallback(
+    (payload: { readonly direction: "up" | "down"; readonly scrollY: number }) => {
+      setChromeHidden(shouldHideReaderChrome(payload.direction, payload.scrollY, mode));
+    },
+    [mode],
+  );
+
+  return {
+    canvasRef,
+    docQuery,
+    document,
+    outlineNodes: document?.kind === "outline" ? outlineQuery.data : undefined,
+    highlights,
+    backlinks,
+    relatedDocs,
+    bindings,
+    workspaceDocs,
+    spaces,
+    displayTitle,
+    quickSummary,
+    headerSync,
+    mode,
+    chromeHidden,
+    setChromeHidden,
+    quickViewExpanded,
+    setQuickViewExpanded,
+    isDirty,
+    setIsDirty,
+    tocHeadings,
+    setTocHeadings,
+    selectionState,
+    setSelectionState,
+    activeSheet,
+    setActiveSheet,
+    trashToastMessage,
+    canvasError,
+    setCanvasError,
+    handleNavigateBack,
+    handleEnterEditMode,
+    handleExitEditMode,
+    handleSaveMarkdown,
+    handleNavigateWikilink,
+    handleOpenExternalUrl,
+    handleOpenAdeBinding,
+    handleDispatchSelection,
+    handleCopyText,
+    handleOutlineMutated,
+    handleChangeSpace,
+    handleTogglePin,
+    handleTrashDocument,
+    handleUndoTrash,
+    handleDismissTrashToast,
+    handleToggleResolveHighlight,
+    handleDeleteHighlight,
+    handleSelectBreadcrumb,
+    handleScrollDirection,
+  };
+}

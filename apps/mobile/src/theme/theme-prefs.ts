@@ -7,6 +7,7 @@ import {
   MOBILE_READER_FONTS,
   MOBILE_SURFACE_THEMES,
   MOBILE_TYPESET_PRESETS,
+  MOBILE_UI_SKIN_IDS,
   type MobileAccentPreset,
   type MobileMotionProfile,
   type MobilePaperMode,
@@ -16,7 +17,7 @@ import {
 } from "@inkade/core";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvString } from "../storage/kv.ts";
-import type { SurfacePreference } from "./tokens.ts";
+import type { SurfacePreference, UiSkinId } from "./tokens.ts";
 
 export interface ThemePrefSpec<T extends string> {
   readonly key: string;
@@ -35,6 +36,11 @@ export const THEME_PREF_SPECS = {
     allowed: MOBILE_ACCENT_PRESETS,
     fallback: "mono",
   } satisfies ThemePrefSpec<MobileAccentPreset>,
+  uiSkinId: {
+    key: MOBILE_KV_KEYS.uiSkin,
+    allowed: MOBILE_UI_SKIN_IDS,
+    fallback: "inkade",
+  } satisfies ThemePrefSpec<UiSkinId>,
   paper: {
     key: MOBILE_KV_KEYS.paper,
     allowed: MOBILE_PAPER_MODES,
@@ -67,6 +73,7 @@ export type ThemePrefKey = keyof typeof THEME_PREF_SPECS;
 export interface ThemePrefsState {
   readonly surface: SurfacePreference;
   readonly accent: MobileAccentPreset;
+  readonly uiSkinId: UiSkinId;
   readonly paper: MobilePaperMode;
   readonly readerFont: MobileReaderFont;
   readonly fontSize: MobileReaderFontSize;
@@ -83,6 +90,7 @@ export function readAllThemePrefs(): ThemePrefsState {
   return {
     surface: readValidatedPref(THEME_PREF_SPECS.surface),
     accent: readValidatedPref(THEME_PREF_SPECS.accent),
+    uiSkinId: readValidatedPref(THEME_PREF_SPECS.uiSkinId),
     paper: readValidatedPref(THEME_PREF_SPECS.paper),
     readerFont: readValidatedPref(THEME_PREF_SPECS.readerFont),
     fontSize: readValidatedPref(THEME_PREF_SPECS.fontSize),

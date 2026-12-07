@@ -1,0 +1,223 @@
+import {
+  extractExcerpt,
+  resolveDocumentDisplayTitle,
+  type AdeThreadBinding,
+  type DocumentHighlight,
+  type DocumentRecord,
+  type DocumentSummary,
+  type MobileCanvasHighlightSummary,
+  type MobileCanvasMode,
+  type MobileCanvasOutlineNodeSummary,
+  type MobileCanvasThemePayload,
+  type MobileCanvasThreadBindingSummary,
+  type MobileHostToCanvasMessage,
+  type OutlineNode,
+} from "@inkade/core";
+import type { SyncEnginePhase } from "@inkade/sync-engine";
+import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
+import type { MobileHeaderSyncStatus } from "../components/native/MobileHeader.tsx";
+
+export const READER_CHROME_HIDE_SCROLL_Y = 48 as const;
+
+export type DocumentSyncLabelKey =
+  | typeof MOBILE_NATIVE_I18N_KEYS.common.conflicts
+  | typeof MOBILE_NATIVE_I18N_KEYS.doc.saving
+  | typeof MOBILE_NATIVE_I18N_KEYS.common.offline
+  | typeof MOBILE_NATIVE_I18N_KEYS.common.syncing
+  | typeof MOBILE_NATIVE_I18N_KEYS.doc.saved;
+
+function mapBindingsToCanvasSummaries(
+  bindings: readonly AdeThreadBinding[] | undefined,
+): MobileCanvasThreadBindingSummary[] {
+  return (bindings ?? []).map((binding) => ({
+    id: binding.id,
+    title: binding.title,
+    adeKind: binding.adeKind,
+    status: binding.status,
+    deepLink: binding.deepLink,
+    lastSummary: binding.lastSummary,
+  }));
+}
+
+function mapHighlightsToCanvasSummaries(
+  highlights: readonly DocumentHighlight[] | undefined,
+): MobileCanvasHighlightSummary[] {
+  return (highlights ?? []).map((highlight) => ({
+    id: highlight.id,
+    quote: highlight.quote,
+    color: highlight.color,
+    noteMarkdown: highlight.noteMarkdown,
+  }));
+}
+
+function mapOutlineNodesToCanvasSummaries(
+  nodes: readonly OutlineNode[] | undefined,
+): MobileCanvasOutlineNodeSummary[] | undefined {
+  if (!nodes) return undefined;
+  return nodes.map((node) => ({
+    id: node.id,
+    documentId: node.documentId,
+    parentNodeId: node.parentNodeId,
+    orderKey: node.orderKey,
+    contentMarkdown: node.contentMarkdown,
+    contentText: node.contentText,
+    ...(node.noteMarkdown !== undefined ? { noteMarkdown: node.noteMarkdown } : {}),
+    checked: node.checked,
+    collapsed: node.collapsed,
+    authorType: node.authorType,
+    sourceBindingId: node.sourceBindingId,
+    ...(node.priority !== undefined ? { priority: node.priority } : {}),
+    ...(node.scheduledDate !== undefined ? { scheduledDate: node.scheduledDate } : {}),
+    ...(node.dueDate !== undefined ? { dueDate: node.dueDate } : {}),
+    createdAt: node.createdAt,
+    updatedAt: node.updatedAt,
+    deletedAt: node.deletedAt,
+  }));
+}
+
+export function toMobileCanvasInitMessage(input: {
+  readonly document: DocumentRecord;
+  readonly theme: MobileCanvasThemePayload;
+  readonly mode: MobileCanvasMode;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly outlineNodes?: readonly OutlineNode[] | undefined;
+}): Extract<MobileHostToCanvasMessage, { readonly kind: "init" }> {
+  const mappedOutlineNodes =
+    input.document.kind === "outline"
+      ? mapOutlineNodesToCanvasSummaries(input.outlineNodes)
+      : undefined;
+  return {
+    kind: "init",
+    documentId: input.document.id,
+    title: input.document.title,
+    documentKind: input.document.kind,
+    markdown: input.document.contentMarkdown,
+    version: Math.max(1, input.document.version),
+    sourceUrl: input.document.sourceUrl ?? null,
+    theme: input.theme,
+    mode: input.mode,
+    bindings: mapBindingsToCanvasSummaries(input.bindings),
+    highlights: mapHighlightsToCanvasSummaries(input.highlights),
+    ...(mappedOutlineNodes !== undefined ? { outlineNodes: mappedOutlineNodes } : {}),
+  };
+}
+
+export function toMobileCanvasDocumentUpdateMessage(input: {
+  readonly document: DocumentRecord;
+  readonly bindings?: readonly AdeThreadBinding[] | undefined;
+  readonly highlights?: readonly DocumentHighlight[] | undefined;
+  readonly outlineNodes?: readonly OutlineNode[] | undefined;
+}): Extract<MobileHostToCanvasMessage, { readonly kind: "document_update" }> {
+  const mappedOutlineNodes =
+    input.document.kind === "outline"
+      ? mapOutlineNodesToCanvasSummaries(input.outlineNodes)
+      : undefined;
+  return {
+    kind: "document_update",
+    documentId: input.document.id,
+    title: input.document.title,
+    documentKind: input.document.kind,
+    markdown: input.document.contentMarkdown,
+    version: Math.max(1, input.document.version),
+    bindings: mapBindingsToCanvasSummaries(input.bindings),
+    highlights: mapHighlightsToCanvasSummaries(input.highlights),
+    ...(mappedOutlineNodes !== undefined ? { outlineNodes: mappedOutlineNodes } : {}),
+  };
+}
+
+/**
+ * Resolves a wikilink target string against local workspace documents by exact ID, slug,
+ * or case-insensitive display title (zero dependency on `@inkade/editor`).
+ */
+export function findMobileWorkspaceDocByTarget<
+  T extends Pick<DocumentSummary, "id" | "slug" | "title"> & {
+    readonly excerpt?: string | null | undefined;
+  },
+>(workspaceDocs: readonly T[], targetOrId: string): T | undefined {
+  const cleanTarget = targetOrId.split("#", 1)[0]?.split("|", 1)[0]?.trim() ?? "";
+  const normalized = cleanTarget.toLowerCase();
+  if (!normalized) return undefined;
+
+  return workspaceDocs.find((doc) => {
+    const rawTitle = doc.title.trim().toLowerCase();
+    const displayTitle = resolveDocumentDisplayTitle(doc, "").trim().toLowerCase();
+    return (
+      doc.id.toLowerCase() === normalized ||
+      doc.slug.toLowerCase() === normalized ||
+      (rawTitle.length > 0 && rawTitle === normalized) ||
+      (displayTitle.length > 0 && displayTitle === normalized)
+    );
+  });
+}
+
+export function shouldHideReaderChrome(
+  direction: "up" | "down",
+  scrollY: number,
+  mode: MobileCanvasMode,
+): boolean {
+  if (mode !== "read") return false;
+  return direction === "down" && scrollY > READER_CHROME_HIDE_SCROLL_Y;
+}
+
+export function resolveDocumentHeaderSyncStatus(input: {
+  readonly isDirty: boolean;
+  readonly isSaving: boolean;
+  readonly isOnline: boolean;
+  readonly syncPhase?: SyncEnginePhase | null | undefined;
+  readonly conflictCount?: number | undefined;
+  readonly pendingCount?: number | undefined;
+}): {
+  readonly status: MobileHeaderSyncStatus;
+  readonly labelKey: DocumentSyncLabelKey;
+} {
+  if ((input.conflictCount ?? 0) > 0) {
+    return { status: "conflicts", labelKey: MOBILE_NATIVE_I18N_KEYS.common.conflicts };
+  }
+  if (input.isDirty || input.isSaving) {
+    return { status: "syncing", labelKey: MOBILE_NATIVE_I18N_KEYS.doc.saving };
+  }
+  if (!input.isOnline || input.syncPhase === "offline") {
+    return { status: "offline", labelKey: MOBILE_NATIVE_I18N_KEYS.common.offline };
+  }
+  if (
+    input.syncPhase === "syncing" ||
+    input.syncPhase === "bootstrapping" ||
+    (input.pendingCount ?? 0) > 0
+  ) {
+    return { status: "syncing", labelKey: MOBILE_NATIVE_I18N_KEYS.common.syncing };
+  }
+  return { status: "synced", labelKey: MOBILE_NATIVE_I18N_KEYS.doc.saved };
+}
+
+/**
+ * Extracts a concise quick-view summary from document metadata (`properties.summary`,
+ * `sourceMeta.summary`, or a meaningful non-duplicate excerpt) for the collapsible Read Mode card.
+ */
+export function extractDocumentQuickSummary(doc: DocumentRecord): string | null {
+  const propSummary =
+    doc.properties && typeof doc.properties.summary === "string"
+      ? doc.properties.summary.trim()
+      : "";
+  if (propSummary.length > 0) {
+    return propSummary;
+  }
+
+  const sourceSummary =
+    doc.sourceMeta && typeof doc.sourceMeta.summary === "string"
+      ? doc.sourceMeta.summary.trim()
+      : "";
+  if (sourceSummary.length > 0) {
+    return sourceSummary;
+  }
+
+  const fallbackExcerpt = (doc.excerpt || extractExcerpt(doc.contentMarkdown)).trim();
+  if (fallbackExcerpt.length < 24) {
+    return null;
+  }
+  const normalizedTitle = doc.title.trim().toLowerCase();
+  if (normalizedTitle && fallbackExcerpt.toLowerCase() === normalizedTitle) {
+    return null;
+  }
+  return fallbackExcerpt;
+}

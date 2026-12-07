@@ -1,0 +1,270 @@
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeDocuments, useInkadeWorkspaceSummary } from "@inkade/sdk/react";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
+import { LayersIcon } from "@solar-icons/react-native/linear/layers";
+import React, { useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  MobileBottomSheet,
+  MobileChip,
+  MobileEmptyState,
+  MobileRow,
+} from "../../components/native/index.ts";
+import { useOfflineSearch } from "../../shell/useOfflineSearch.ts";
+import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import {
+  filterDocSuggestions,
+  filterTagSuggestions,
+  type CaptureDocCandidate,
+  type CaptureTriggerMatch,
+} from "./capture-helpers.ts";
+
+export interface CaptureTriggerBarProps {
+  readonly trigger: CaptureTriggerMatch | null;
+  readonly onSelectValue: (value: string) => void;
+  readonly onDismiss: () => void;
+}
+
+/**
+ * Live `[[` wikilink & `#` tag suggestion strip backed by local SQLite FTS5 (`useOfflineSearch`)
+ * and cached workspace docs/tags, with an optional full-list `MobileBottomSheet` browser.
+ */
+export function CaptureTriggerBar({
+  trigger,
+  onSelectValue,
+  onDismiss,
+}: CaptureTriggerBarProps): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [sheetQuery, setSheetQuery] = useState("");
+
+  const isWikilink = trigger?.kind === "wikilink";
+  const isTag = trigger?.kind === "tag";
+  const effectiveQuery = sheetOpen && sheetQuery.trim() ? sheetQuery.trim() : (trigger?.query ?? "");
+
+  const offlineSearch = useOfflineSearch(isWikilink ? effectiveQuery : "", 12);
+  const docsQuery = useInkadeDocuments(
+    { limit: 40 },
+    { enabled: Boolean(isWikilink) },
+  );
+  const summaryQuery = useInkadeWorkspaceSummary({ enabled: Boolean(isTag) });
+
+  const docCandidates = useMemo<readonly CaptureDocCandidate[]>(() => {
+    if (!isWikilink) return [];
+    const merged: CaptureDocCandidate[] = [];
+    for (const hit of offlineSearch.results) {
+      if (hit.title) {
+        merged.push({ id: hit.id, title: hit.title });
+      }
+    }
+    for (const doc of docsQuery.data ?? []) {
+      merged.push({ id: doc.id, title: doc.title });
+    }
+    return filterDocSuggestions(merged, effectiveQuery, sheetOpen ? 25 : 8);
+  }, [docsQuery.data, effectiveQuery, isWikilink, offlineSearch.results, sheetOpen]);
+
+  const tagCandidates = useMemo<readonly string[]>(() => {
+    if (!isTag) return [];
+    const rawTags = (summaryQuery.data?.tags ?? []).map((item) => item.tag);
+    return filterTagSuggestions(rawTags, effectiveQuery, sheetOpen ? 30 : 10);
+  }, [effectiveQuery, isTag, sheetOpen, summaryQuery.data?.tags]);
+
+  if (!trigger) {
+    return null;
+  }
+
+  const handleChoose = (val: string): void => {
+    setSheetOpen(false);
+    setSheetQuery("");
+    onSelectValue(val);
+  };
+
+  const sheetTitle = isWikilink
+    ? t("mobile.doc.triggerLinkTitle")
+    : t("mobile.doc.triggerTagTitle");
+
+  const hasCustomTagOption =
+    isTag &&
+    effectiveQuery.trim().length > 0 &&
+    !tagCandidates.some((tag) => tag.toLowerCase() === effectiveQuery.trim().toLowerCase());
+
+  return (
+    <>
+      <View
+        style={[
+          styles.strip,
+          {
+            backgroundColor: theme.colors.card,
+            borderTopColor: theme.colors.border,
+          },
+        ]}
+      >
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="always"
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.stripContent}
+        >
+          {isWikilink
+            ? docCandidates.map((doc) => (
+                <MobileChip
+                  key={doc.id}
+                  icon={<DocumentTextIcon size={14} color={theme.colors.subtleText} />}
+                  label={doc.title}
+                  tone="accent"
+                  onPress={() => handleChoose(doc.title)}
+                />
+              ))
+            : null}
+
+          {isTag
+            ? tagCandidates.map((tag) => (
+                <MobileChip
+                  key={tag}
+                  icon={<HashtagIcon size={14} color={theme.colors.subtleText} />}
+                  label={tag}
+                  tone="accent"
+                  onPress={() => handleChoose(tag)}
+                />
+              ))
+            : null}
+
+          {hasCustomTagOption ? (
+            <MobileChip
+              icon={<HashtagIcon size={14} color={theme.colors.primary} />}
+              label={effectiveQuery.trim()}
+              selected
+              onPress={() => handleChoose(effectiveQuery.trim())}
+            />
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={sheetTitle}
+            onPress={() => {
+              setSheetQuery(trigger.query);
+              setSheetOpen(true);
+            }}
+            style={({ pressed }) => [
+              styles.browseBtn,
+              {
+                backgroundColor: theme.colors.muted,
+                borderRadius: theme.radii.pill,
+                opacity: pressed ? 0.75 : 1,
+              },
+            ]}
+          >
+            <LayersIcon size={15} color={theme.colors.foreground} />
+            <Text style={[styles.browseText, { color: theme.colors.foreground }]}>
+              {t("mobile.common.all")}
+            </Text>
+          </Pressable>
+        </ScrollView>
+      </View>
+
+      <MobileBottomSheet
+        visible={sheetOpen}
+        onClose={() => {
+          setSheetOpen(false);
+          setSheetQuery("");
+          onDismiss();
+        }}
+        detent="half"
+        title={sheetTitle}
+      >
+        <View style={styles.sheetBody}>
+          <TextInput
+            value={sheetQuery}
+            onChangeText={setSheetQuery}
+            placeholder={
+              isWikilink
+                ? t("editor.filterWorkspaceDocs")
+                : t("mobile.capture.tagsPlaceholder")
+            }
+            placeholderTextColor={theme.colors.mutedForeground}
+            cursorColor={theme.colors.primary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[
+              styles.sheetInput,
+              {
+                color: theme.colors.foreground,
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.input,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.control,
+              },
+            ]}
+          />
+
+          {isWikilink && docCandidates.length === 0 ? (
+            <MobileEmptyState compact title={t("editor.noMatchingDocs")} />
+          ) : null}
+
+          {isWikilink
+            ? docCandidates.map((doc, idx) => (
+                <MobileRow
+                  key={doc.id}
+                  title={doc.title}
+                  leading={<DocumentTextIcon size={18} color={theme.colors.mutedForeground} />}
+                  showDivider={idx < docCandidates.length - 1}
+                  onPress={() => handleChoose(doc.title)}
+                />
+              ))
+            : null}
+
+          {isTag && tagCandidates.length === 0 && !hasCustomTagOption ? (
+            <MobileEmptyState compact title={t("mobile.common.empty")} />
+          ) : null}
+
+          {isTag
+            ? tagCandidates.map((tag, idx) => (
+                <MobileRow
+                  key={tag}
+                  title={`#${tag}`}
+                  leading={<HashtagIcon size={18} color={theme.colors.mutedForeground} />}
+                  showDivider={idx < tagCandidates.length - 1}
+                  onPress={() => handleChoose(tag)}
+                />
+              ))
+            : null}
+        </View>
+      </MobileBottomSheet>
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  strip: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
+  },
+  stripContent: {
+    paddingHorizontal: 12,
+    alignItems: "center",
+    gap: 8,
+  },
+  browseBtn: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  browseText: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
+  sheetBody: {
+    gap: 10,
+    paddingBottom: 16,
+  },
+  sheetInput: {
+    minHeight: 46,
+    paddingHorizontal: 12,
+    fontSize: 15,
+  },
+});

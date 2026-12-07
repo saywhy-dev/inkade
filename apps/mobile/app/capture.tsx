@@ -1,9 +1,13 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { Microphone2Icon } from "@solar-icons/react-native/linear/microphone-2";
+import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -15,10 +19,26 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
-import { MobileActionButton, MobileModalHeader } from "../src/components/MobileShellPrimitives.tsx";
 import { SpacePickerChips } from "../src/components/SpacePickerChips.tsx";
+import { MobileChip, NativeRichText } from "../src/components/native/index.ts";
+import {
+  CaptureAccessoryToolbar,
+  type CaptureToolbarCommand,
+} from "../src/features/capture/CaptureAccessoryToolbar.tsx";
+import { CaptureTriggerBar } from "../src/features/capture/CaptureTriggerBar.tsx";
+import { KeyboardStickyAdapter } from "../src/features/capture/KeyboardStickyAdapter.tsx";
+import {
+  applyMarkdownInlineWrap,
+  applyTriggerSuggestion,
+  detectCaptureTrigger,
+  insertChecklistLine,
+  insertTriggerPrefix,
+  insertVoiceTranscriptToggle,
+  type CaptureEditResult,
+  type CaptureSelection,
+} from "../src/features/capture/capture-helpers.ts";
 import { CAPTURE_TARGETS, type CaptureTarget } from "../src/lib/capture-intent.ts";
-import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
+import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
 
@@ -37,12 +57,26 @@ export default function CaptureModalScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
-  const keyboardInset = useKeyboardInset();
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
-  const [focusedField, setFocusedField] = useState<"url" | "content" | "title" | "tags" | null>(
-    null,
-  );
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  const params = useLocalSearchParams<{
+    target?: string;
+    url?: string;
+    text?: string;
+    title?: string;
+    spaceId?: string;
+    voice?: string;
+  }>();
+
+  const isVoiceMode = params.voice === "1" || params.voice === "true";
+
+  const [isPreview, setIsPreview] = useState(false);
+  const [optionsExpanded, setOptionsExpanded] = useState(false);
+  const [selection, setSelection] = useState<CaptureSelection>({ start: 0, end: 0 });
+  const [triggerDismissedAt, setTriggerDismissedAt] = useState<number | null>(null);
+  const contentInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
   useEffect(() => {
     if (connection.status === "unconfigured" || connection.status === "error") {
@@ -50,20 +84,13 @@ export default function CaptureModalScreen(): React.ReactElement {
     }
   }, [connection.status]);
 
-  const dismissCapture = (): void => {
+  const dismissCapture = useCallback((): void => {
     if (router.canGoBack()) {
       router.back();
     } else {
-      router.replace("/web");
+      router.replace("/(tabs)/daily");
     }
-  };
-  const params = useLocalSearchParams<{
-    target?: string;
-    url?: string;
-    text?: string;
-    title?: string;
-    spaceId?: string;
-  }>();
+  }, []);
 
   const {
     form,
@@ -86,50 +113,236 @@ export default function CaptureModalScreen(): React.ReactElement {
     spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
   });
 
-  const activeSegmentBg = theme.isDark ? theme.colors.popover : theme.colors.card;
-  const resolveInputStyle = (field: "url" | "content" | "title" | "tags") => ({
-    color: theme.colors.foreground,
-    backgroundColor: theme.colors.card,
-    borderColor: focusedField === field ? theme.colors.primary : theme.colors.input,
-  });
+  const activeTrigger = useMemo(() => {
+    if (isPreview || form.target === "clip") return null;
+    const match = detectCaptureTrigger(form.content, selection.end);
+    if (!match) return null;
+    if (triggerDismissedAt !== null && match.rangeFrom === triggerDismissedAt) {
+      return null;
+    }
+    return match;
+  }, [form.content, form.target, isPreview, selection.end, triggerDismissedAt]);
+
+  const applyEditResult = useCallback(
+    (result: CaptureEditResult): void => {
+      setField("content", result.text);
+      setSelection(result.selection);
+      setTriggerDismissedAt(null);
+      contentInputRef.current?.focus();
+    },
+    [setField],
+  );
+
+  const handleToolbarCommand = useCallback(
+    (command: CaptureToolbarCommand): void => {
+      switch (command) {
+        case "bold":
+          applyEditResult(applyMarkdownInlineWrap(form.content, selection, "**"));
+          return;
+        case "italic":
+          applyEditResult(applyMarkdownInlineWrap(form.content, selection, "*"));
+          return;
+        case "checklist":
+          applyEditResult(insertChecklistLine(form.content, selection));
+          return;
+        case "wikilink":
+          applyEditResult(insertTriggerPrefix(form.content, selection, "[["));
+          return;
+        case "tag":
+          applyEditResult(insertTriggerPrefix(form.content, selection, "#"));
+          return;
+        case "voiceToggle":
+          applyEditResult(
+            insertVoiceTranscriptToggle(
+              form.content,
+              selection,
+              t("mobile.capture.voiceTranscript"),
+            ),
+          );
+          return;
+      }
+    },
+    [applyEditResult, form.content, selection, t],
+  );
+
+  const handleSelectTriggerSuggestion = useCallback(
+    (value: string): void => {
+      if (!activeTrigger) return;
+      applyEditResult(applyTriggerSuggestion(form.content, activeTrigger, value));
+    },
+    [activeTrigger, applyEditResult, form.content],
+  );
+
+  const canSave =
+    !submitting &&
+    connection.status === "connected" &&
+    (form.target === "clip" ? form.url.trim().length > 0 : form.content.trim().length > 0);
+
+  const selectedSpaceName = useMemo(() => {
+    const match = visibleSpaces.find((sp) => sp.id === defaultSpaceId);
+    return match?.name ?? null;
+  }, [defaultSpaceId, visibleSpaces]);
 
   return (
     <KeyboardAvoidingView
-      style={[
-        styles.container,
-        { backgroundColor: theme.colors.ground, paddingBottom: keyboardInset },
-      ]}
+      style={[styles.container, { backgroundColor: theme.colors.ground }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <MobileModalHeader
-        title={t("mobile.capture.title")}
-        subtitle={t("mobile.capture.subtitle")}
-        onClose={dismissCapture}
-      />
+      <View
+        style={[
+          styles.header,
+          {
+            paddingTop: Math.max(insets.top + 6, 14),
+            backgroundColor: theme.colors.background,
+            borderBottomColor: theme.colors.border,
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.common.close")}
+          onPress={dismissCapture}
+          style={({ pressed }) => [
+            styles.closeBtn,
+            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+          ]}
+        >
+          <CloseIcon size={21} color={theme.colors.foreground} />
+        </Pressable>
+
+        <View style={styles.headerCenter}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.25}
+            style={[styles.headerTitle, { color: theme.colors.foreground }]}
+          >
+            {t("mobile.capture.title")}
+          </Text>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.headerSubtitle, { color: theme.colors.mutedForeground }]}
+          >
+            {t("mobile.capture.subtitle")}
+          </Text>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
+          }
+          accessibilityState={{ disabled: !canSave }}
+          disabled={!canSave}
+          onPress={() => void handleSubmit()}
+          style={({ pressed }) => [
+            styles.saveBtn,
+            {
+              backgroundColor: canSave ? theme.colors.primary : theme.colors.muted,
+              borderRadius: theme.radii.pill,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          {submitting ? (
+            <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+          ) : (
+            <Text
+              style={[
+                styles.saveBtnText,
+                { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
+              ]}
+            >
+              {t("mobile.common.save")}
+            </Text>
+          )}
+        </Pressable>
+      </View>
+
+      <View
+        accessibilityLabel={t("mobile.capture.targetLabel")}
+        style={[
+          styles.chipsBar,
+          {
+            backgroundColor: theme.colors.ground,
+            borderBottomColor: theme.colors.border,
+          },
+        ]}
+      >
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="handled"
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsScroll}
+        >
+          {CAPTURE_TARGETS.map((key) => (
+            <MobileChip
+              key={key}
+              label={t(TARGET_LABEL_KEYS[key])}
+              selected={form.target === key}
+              onPress={() => {
+                setIsPreview(false);
+                selectTarget(key);
+              }}
+            />
+          ))}
+
+          <MobileChip
+            icon={<Tuning2Icon size={15} color={theme.colors.mutedForeground} />}
+            label={selectedSpaceName ?? t("mobile.common.moreActions")}
+            selected={optionsExpanded}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              setOptionsExpanded((prev) => !prev);
+            }}
+          />
+        </ScrollView>
+      </View>
 
       <ScrollView
+        style={styles.scroll}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: 20 },
-        ]}
+        contentContainerStyle={styles.scrollContent}
       >
         {!isOnline ? (
           <View
             accessibilityRole="alert"
             style={[
-              styles.offlineBanner,
+              styles.noticeBanner,
               {
                 backgroundColor: theme.colors.warningSubtle,
                 borderColor: theme.colors.border,
+                borderRadius: theme.radii.control,
               },
             ]}
           >
-            <CloudOffIcon size={15} color={theme.colors.warning} />
-            <Text style={[styles.offlineBannerText, { color: theme.colors.warning }]}>
+            <CloudOffIcon size={16} color={theme.colors.warning} />
+            <Text style={[styles.noticeText, { color: theme.colors.warning }]}>
               {t("mobile.capture.offlineBadge")}
             </Text>
           </View>
+        ) : null}
+
+        {isVoiceMode && form.target !== "clip" ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.capture.voiceTranscript")}
+            onPress={() => handleToolbarCommand("voiceToggle")}
+            style={({ pressed }) => [
+              styles.noticeBanner,
+              {
+                backgroundColor: theme.colors.subtle,
+                borderColor: theme.colors.primary,
+                borderRadius: theme.radii.control,
+                opacity: pressed ? 0.82 : 1,
+              },
+            ]}
+          >
+            <Microphone2Icon size={17} color={theme.colors.primary} />
+            <Text style={[styles.noticeText, { color: theme.colors.subtleText }]}>
+              {t("mobile.capture.voiceHint")}
+            </Text>
+          </Pressable>
         ) : null}
 
         {clipboardUrl && form.target !== "clip" ? (
@@ -138,10 +351,14 @@ export default function CaptureModalScreen(): React.ReactElement {
             onPress={applyClipboardUrl}
             style={[
               styles.clipDetectCard,
-              { backgroundColor: theme.colors.muted, borderColor: theme.colors.border },
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderRadius: theme.radii.control,
+              },
             ]}
           >
-            <LinkIcon size={16} color={theme.colors.mutedForeground} />
+            <LinkIcon size={16} color={theme.colors.primary} />
             <View style={styles.clipDetectBody}>
               <Text style={[styles.clipDetectTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.capture.clipUrlAction")}
@@ -156,54 +373,78 @@ export default function CaptureModalScreen(): React.ReactElement {
           </Pressable>
         ) : null}
 
-        <View style={styles.field}>
-          <Text style={[styles.label, { color: theme.colors.foreground }]}>
-            {t("mobile.capture.targetLabel")}
-          </Text>
+        {optionsExpanded ? (
           <View
-            accessibilityRole="tablist"
-            style={[styles.segmentRow, { backgroundColor: theme.colors.muted }]}
+            style={[
+              styles.optionsCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.card,
+              },
+            ]}
           >
-            {CAPTURE_TARGETS.map((key) => {
-              const active = form.target === key;
-              return (
-                <Pressable
-                  key={key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => selectTarget(key)}
-                  style={[
-                    styles.targetBtn,
-                    active
-                      ? { backgroundColor: activeSegmentBg, borderColor: theme.colors.input }
-                      : { backgroundColor: "transparent", borderColor: "transparent" },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.targetText,
-                      { color: active ? theme.colors.foreground : theme.colors.mutedForeground },
-                    ]}
-                  >
-                    {t(TARGET_LABEL_KEYS[key])}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+            {form.target !== "daily" ? (
+              <SpacePickerChips
+                spaces={visibleSpaces}
+                selectedSpaceId={defaultSpaceId}
+                onSelect={setSelectedSpaceId}
+              />
+            ) : null}
 
-        {form.target !== "daily" ? (
-          <SpacePickerChips
-            spaces={visibleSpaces}
-            selectedSpaceId={defaultSpaceId}
-            onSelect={setSelectedSpaceId}
-          />
+            {form.target !== "daily" ? (
+              <View style={styles.field}>
+                <Text style={[styles.fieldLabel, { color: theme.colors.mutedForeground }]}>
+                  {t("mobile.capture.titleLabel")}
+                </Text>
+                <TextInput
+                  value={form.title}
+                  onChangeText={(next) => setField("title", next)}
+                  placeholder={t("mobile.capture.titlePlaceholder")}
+                  placeholderTextColor={theme.colors.mutedForeground}
+                  cursorColor={theme.colors.primary}
+                  style={[
+                    styles.metaInput,
+                    {
+                      color: theme.colors.foreground,
+                      backgroundColor: theme.colors.background,
+                      borderColor: theme.colors.input,
+                      borderRadius: theme.radii.control,
+                    },
+                  ]}
+                />
+              </View>
+            ) : null}
+
+            <View style={styles.field}>
+              <Text style={[styles.fieldLabel, { color: theme.colors.mutedForeground }]}>
+                {t("mobile.capture.tagsLabel")}
+              </Text>
+              <TextInput
+                value={form.tagsRaw}
+                onChangeText={(next) => setField("tagsRaw", next)}
+                placeholder={t("mobile.capture.tagsPlaceholder")}
+                placeholderTextColor={theme.colors.mutedForeground}
+                cursorColor={theme.colors.primary}
+                autoCapitalize="none"
+                style={[
+                  styles.metaInput,
+                  {
+                    color: theme.colors.foreground,
+                    backgroundColor: theme.colors.background,
+                    borderColor: theme.colors.input,
+                    borderRadius: theme.radii.control,
+                  },
+                ]}
+              />
+            </View>
+          </View>
         ) : null}
 
         {form.target === "clip" ? (
           <View style={styles.field}>
-            <Text style={[styles.label, { color: theme.colors.foreground }]}>
+            <Text style={[styles.fieldLabel, { color: theme.colors.foreground }]}>
               {t("mobile.capture.urlLabel")}
             </Text>
             <TextInput
@@ -215,114 +456,178 @@ export default function CaptureModalScreen(): React.ReactElement {
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
-              onFocus={() => setFocusedField("url")}
-              onBlur={() => setFocusedField((prev) => (prev === "url" ? null : prev))}
-              style={[styles.input, resolveInputStyle("url")]}
-            />
-          </View>
-        ) : (
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: theme.colors.foreground }]}>
-              {t("mobile.capture.contentLabel")}
-            </Text>
-            <TextInput
-              value={form.content}
-              onChangeText={(next) => setField("content", next)}
-              placeholder={t("mobile.capture.contentPlaceholder")}
-              placeholderTextColor={theme.colors.mutedForeground}
-              cursorColor={theme.colors.primary}
-              multiline
-              autoFocus={!hasIncomingUrl && !hasIncomingText}
-              onFocus={() => setFocusedField("content")}
-              onBlur={() => setFocusedField((prev) => (prev === "content" ? null : prev))}
-              style={[styles.textarea, resolveInputStyle("content")]}
-            />
-          </View>
-        )}
-
-        {form.target !== "daily" ? (
-          <View style={styles.field}>
-            <Text style={[styles.label, { color: theme.colors.foreground }]}>
-              {t("mobile.capture.titleLabel")}
-            </Text>
-            <TextInput
-              value={form.title}
-              onChangeText={(next) => setField("title", next)}
-              placeholder={t("mobile.capture.titlePlaceholder")}
-              placeholderTextColor={theme.colors.mutedForeground}
-              cursorColor={theme.colors.primary}
-              onFocus={() => setFocusedField("title")}
-              onBlur={() => setFocusedField((prev) => (prev === "title" ? null : prev))}
-              style={[styles.input, resolveInputStyle("title")]}
+              autoFocus={!hasIncomingUrl}
+              style={[
+                styles.urlInput,
+                {
+                  color: theme.colors.foreground,
+                  backgroundColor: theme.colors.card,
+                  borderColor: theme.colors.input,
+                  borderWidth: theme.borderWidth,
+                  borderRadius: theme.radii.control,
+                },
+              ]}
             />
           </View>
         ) : null}
 
-        <View style={styles.field}>
-          <Text style={[styles.label, { color: theme.colors.foreground }]}>
-            {t("mobile.capture.tagsLabel")}
-          </Text>
+        {form.target !== "clip" && isPreview ? (
+          <View
+            style={[
+              styles.previewSurface,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.card,
+              },
+            ]}
+          >
+            {form.content.trim().length > 0 ? (
+              <NativeRichText markdown={form.content} usePaperPalette={false} />
+            ) : (
+              <Text style={[styles.previewEmpty, { color: theme.colors.mutedForeground }]}>
+                {t("mobile.capture.contentPlaceholder")}
+              </Text>
+            )}
+          </View>
+        ) : null}
+
+        {form.target !== "clip" && !isPreview ? (
           <TextInput
-            value={form.tagsRaw}
-            onChangeText={(next) => setField("tagsRaw", next)}
-            placeholder={t("mobile.capture.tagsPlaceholder")}
+            ref={contentInputRef}
+            accessibilityLabel={t("mobile.capture.contentLabel")}
+            value={form.content}
+            onChangeText={(next) => {
+              setField("content", next);
+              setTriggerDismissedAt(null);
+            }}
+            onSelectionChange={(event) => {
+              const nextSel = event.nativeEvent.selection;
+              setSelection({ start: nextSel.start, end: nextSel.end });
+            }}
+            placeholder={
+              isVoiceMode
+                ? t("mobile.capture.voiceHint")
+                : t("mobile.capture.contentPlaceholder")
+            }
             placeholderTextColor={theme.colors.mutedForeground}
             cursorColor={theme.colors.primary}
-            autoCapitalize="none"
-            returnKeyType="done"
-            onFocus={() => setFocusedField("tags")}
-            onBlur={() => setFocusedField((prev) => (prev === "tags" ? null : prev))}
-            onSubmitEditing={() => void handleSubmit()}
-            style={[styles.input, resolveInputStyle("tags")]}
+            multiline
+            autoFocus={!hasIncomingUrl && !hasIncomingText}
+            textAlignVertical="top"
+            style={[
+              styles.editorInput,
+              {
+                color: theme.colors.foreground,
+              },
+            ]}
           />
-        </View>
+        ) : null}
       </ScrollView>
 
-      <View
-        style={[
-          styles.stickyFooter,
-          {
-            backgroundColor: theme.colors.ground,
-            borderTopColor: theme.colors.border,
-            // shortcut: Android reports an IME height up to ~4dp shorter than the real frame;
-            // keep an extra 12dp below the CTA so edge-to-edge keyboards never cover it.
-            paddingBottom: keyboardInset > 0 ? 24 : Math.max(insets.bottom, 16),
-          },
-        ]}
-      >
-        <MobileActionButton
-          variant="primary"
-          minHeight={48}
-          disabled={submitting || connection.status !== "connected"}
-          loading={submitting}
-          label={submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")}
-          onPress={() => void handleSubmit()}
-        />
-      </View>
+      {form.target !== "clip" ? (
+        <KeyboardStickyAdapter offset={{ closed: -Math.max(insets.bottom, 0), opened: 0 }}>
+          <View style={{ paddingBottom: Math.max(insets.bottom, 4) }}>
+            <CaptureTriggerBar
+              trigger={activeTrigger}
+              onSelectValue={handleSelectTriggerSuggestion}
+              onDismiss={() => {
+                if (activeTrigger) {
+                  setTriggerDismissedAt(activeTrigger.rangeFrom);
+                }
+              }}
+            />
+            <CaptureAccessoryToolbar
+              isPreview={isPreview}
+              voiceActive={isVoiceMode}
+              onCommand={handleToolbarCommand}
+              onTogglePreview={() => setIsPreview((prev) => !prev)}
+            />
+          </View>
+        </KeyboardStickyAdapter>
+      ) : null}
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-  scrollContent: { padding: 16, gap: 16 },
-  stickyFooter: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 16,
-    paddingTop: 12,
+  container: {
+    flex: 1,
   },
-  offlineBanner: {
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 8,
+  },
+  closeBtn: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerCenter: {
+    flex: 1,
+    alignItems: "center",
+    gap: 1,
+  },
+  headerTitle: {
+    textAlign: "center",
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: "600",
+  },
+  headerSubtitle: {
+    textAlign: "center",
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  saveBtn: {
+    minWidth: 68,
+    minHeight: 44,
+    paddingHorizontal: 16,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  saveBtnText: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
+  },
+  chipsBar: {
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  chipsScroll: {
+    paddingHorizontal: 16,
+    alignItems: "center",
+    gap: 8,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 16,
+    gap: 14,
+    flexGrow: 1,
+  },
+  noticeBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderRadius: 8,
     borderWidth: 1,
   },
-  offlineBannerText: {
+  noticeText: {
     flex: 1,
-    fontSize: 13,
+    fontSize: 13.5,
+    lineHeight: 19,
     fontWeight: "600",
   },
   clipDetectCard: {
@@ -330,48 +635,59 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     padding: 12,
-    borderRadius: 8,
     borderWidth: 1,
   },
-  clipDetectBody: { flex: 1, gap: 2 },
-  clipDetectTitle: { fontSize: 13.5, fontWeight: "700" },
-  clipDetectUrl: { fontSize: 12 },
-  field: { gap: 8 },
-  label: { fontSize: 13.5, fontWeight: "600" },
-  segmentRow: {
-    flexDirection: "row",
-    borderRadius: 8,
-    padding: 3,
-    gap: 4,
-  },
-  targetBtn: {
+  clipDetectBody: {
     flex: 1,
-    minHeight: 46,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 9,
-    paddingHorizontal: 8,
-    borderRadius: 6,
-    borderWidth: 1,
+    gap: 2,
   },
-  targetText: { fontSize: 12.5, fontWeight: "600" },
-  input: {
+  clipDetectTitle: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: "600",
+  },
+  clipDetectUrl: {
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  optionsCard: {
+    padding: 14,
+    gap: 12,
+  },
+  field: {
+    gap: 6,
+  },
+  fieldLabel: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: "600",
+  },
+  metaInput: {
+    minHeight: 46,
     borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 13,
-    paddingVertical: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
     fontSize: 15,
-    minHeight: 46,
   },
-  textarea: {
-    minHeight: 130,
-    maxHeight: 240,
-    borderWidth: 1,
-    borderRadius: 8,
+  urlInput: {
+    minHeight: 48,
     paddingHorizontal: 13,
     paddingVertical: 12,
     fontSize: 15.5,
-    lineHeight: 22,
-    textAlignVertical: "top",
+  },
+  editorInput: {
+    flex: 1,
+    minHeight: 220,
+    fontSize: 16.5,
+    lineHeight: 26,
+    paddingVertical: 4,
+  },
+  previewSurface: {
+    minHeight: 220,
+    padding: 16,
+  },
+  previewEmpty: {
+    fontSize: 16.5,
+    lineHeight: 26,
   },
 });

@@ -1,16 +1,29 @@
-import type {
-  AdeThreadStatus,
-  HighlightColor,
-  MobileAccentPreset,
-  MobileMotionProfile,
-  MobilePaperMode,
-  MobileReaderFont,
-  MobileReaderFontSize,
-  MobileSurfaceTheme,
-  MobileTypesetPreset,
+import {
+  CANONICAL_ACCENT_PALETTES,
+  CANONICAL_PAPER_SEPIA,
+  CANONICAL_SKIN_TOKENS,
+  CANONICAL_SURFACE_PALETTES,
+  MOBILE_TYPOGRAPHY_SCALE,
+  resolveCanonicalSurfaceWithSkin,
+  type AdeThreadStatus,
+  type CanonicalAccentPalette,
+  type CanonicalPaperPalette,
+  type CanonicalSkinToken,
+  type CanonicalSurfacePalette,
+  type HighlightColor,
+  type MobileAccentPreset,
+  type MobileMotionProfile,
+  type MobilePaperMode,
+  type MobileReaderFont,
+  type MobileReaderFontSize,
+  type MobileSurfaceTheme,
+  type MobileTextRoleSpec,
+  type MobileTypesetPreset,
+  type MobileUiSkinId,
 } from "@inkade/core";
 
 export type SurfacePreference = "system" | MobileSurfaceTheme;
+export type UiSkinId = MobileUiSkinId;
 
 export interface TypesetSpec {
   readonly fontSizePx: number;
@@ -33,41 +46,52 @@ export const TYPESET_SPECS: Readonly<Record<MobileTypesetPreset, TypesetSpec>> =
   relaxed: { fontSizePx: 16.5, lineHeight: 1.65, flowPx: 18.4 },
 };
 
-export interface SurfacePalette {
-  readonly surface: MobileSurfaceTheme;
-  readonly isDark: boolean;
+export type SurfacePalette = CanonicalSurfacePalette;
+export type AccentPalette = CanonicalAccentPalette;
+
+export interface PaperPalette {
   readonly ground: string;
+  readonly sidebar: string;
   readonly background: string;
   readonly card: string;
   readonly popover: string;
   readonly foreground: string;
   readonly mutedForeground: string;
   readonly border: string;
-  readonly input: string;
-  readonly muted: string;
   readonly code: string;
-  readonly codeForeground: string;
 }
 
-export interface AccentPalette {
-  readonly primary: string;
-  readonly onPrimary: string;
-  readonly subtle: string;
-  readonly subtleText: string;
+export interface MobileTypographyTokens {
+  readonly pageTitle: MobileTextRoleSpec;
+  readonly sectionTitle: MobileTextRoleSpec;
+  readonly rowTitle: MobileTextRoleSpec;
+  readonly proseBody: MobileTextRoleSpec;
+  readonly bodySecondary: MobileTextRoleSpec;
+  readonly caption: MobileTextRoleSpec;
 }
 
-export interface PaperPalette {
-  readonly background: string;
-  readonly foreground: string;
-  readonly mutedForeground: string;
-  readonly border: string;
-  readonly code: string;
+export interface MobileRadiiTokens {
+  readonly card: number;
+  readonly control: number;
+  readonly pill: number;
+  readonly sheet: number;
+}
+
+export interface MobileSpacingTokens {
+  readonly screenX: number;
+  readonly sectionGap: number;
+  readonly rowMinHeight: number;
+  readonly cardRowMinHeight: number;
+  readonly touchTarget: number;
 }
 
 export interface MobileTheme {
   readonly preference: SurfacePreference;
   readonly surface: MobileSurfaceTheme;
   readonly accentPreset: MobileAccentPreset;
+  readonly uiSkinId: UiSkinId;
+  readonly skin: CanonicalSkinToken;
+  readonly borderWidth: number;
   readonly paperMode: MobilePaperMode;
   readonly readerFont: MobileReaderFont;
   readonly fontSize: MobileReaderFontSize;
@@ -76,6 +100,9 @@ export interface MobileTheme {
   readonly motionProfile: MobileMotionProfile;
   readonly effectiveReducedMotion: boolean;
   readonly motion: typeof MOTION_DURATIONS;
+  readonly typography: MobileTypographyTokens;
+  readonly radii: MobileRadiiTokens;
+  readonly spacing: MobileSpacingTokens;
   readonly isDark: boolean;
   readonly colors: SurfacePalette &
     AccentPalette & {
@@ -88,143 +115,35 @@ export interface MobileTheme {
       readonly warning: string;
       readonly warningSubtle: string;
       readonly paper: PaperPalette;
-      readonly ade: Readonly<Record<AdeThreadStatus, { readonly dot: string; readonly bg: string; readonly text: string }>>;
-      readonly highlights: Readonly<Record<HighlightColor, { readonly bg: string; readonly border: string }>>;
+      readonly ade: Readonly<
+        Record<AdeThreadStatus, { readonly dot: string; readonly bg: string; readonly text: string }>
+      >;
+      readonly highlights: Readonly<
+        Record<HighlightColor, { readonly bg: string; readonly border: string }>
+      >;
     };
 }
 
-export const SURFACE_PALETTES: Readonly<Record<MobileSurfaceTheme, SurfacePalette>> = {
-  light: {
-    surface: "light",
-    isDark: false,
-    ground: "#f5f5f5",
-    background: "#ffffff",
-    card: "#ffffff",
-    popover: "#ffffff",
-    foreground: "#171717",
-    mutedForeground: "#6b6f76",
-    border: "rgba(0, 0, 0, 0.08)",
-    input: "rgba(0, 0, 0, 0.22)",
-    muted: "rgba(0, 0, 0, 0.045)",
-    code: "#f8f8f9",
-    codeForeground: "#171717",
-  },
-  "light-dimmed": {
-    surface: "light-dimmed",
-    isDark: false,
-    ground: "#f4f3ef",
-    background: "#fbfaf7",
-    card: "#fbfaf7",
-    popover: "#ffffff",
-    foreground: "#1c1b18",
-    mutedForeground: "#6b6f76",
-    border: "rgba(45, 40, 30, 0.09)",
-    input: "rgba(45, 40, 30, 0.22)",
-    muted: "rgba(45, 40, 30, 0.048)",
-    code: "#f5f3ed",
-    codeForeground: "#1c1b18",
-  },
-  dark: {
-    surface: "dark",
-    isDark: true,
-    ground: "#0a0b0c",
-    background: "#141517",
-    card: "#18191c",
-    popover: "#26282e",
-    foreground: "#eeeeef",
-    mutedForeground: "#8a8f98",
-    border: "rgba(255, 255, 255, 0.09)",
-    input: "rgba(255, 255, 255, 0.24)",
-    muted: "rgba(255, 255, 255, 0.05)",
-    code: "#111214",
-    codeForeground: "#eeeeef",
-  },
-  "dark-dimmed": {
-    surface: "dark-dimmed",
-    isDark: true,
-    ground: "#141518",
-    background: "#191b1f",
-    card: "#1f2126",
-    popover: "#2b2f36",
-    foreground: "#eeeeef",
-    mutedForeground: "#8a8f98",
-    border: "rgba(255, 255, 255, 0.1)",
-    input: "rgba(255, 255, 255, 0.24)",
-    muted: "rgba(255, 255, 255, 0.06)",
-    code: "#15171b",
-    codeForeground: "#eeeeef",
-  },
-};
+export const SURFACE_PALETTES: Readonly<Record<MobileSurfaceTheme, SurfacePalette>> =
+  CANONICAL_SURFACE_PALETTES;
 
-const LIGHT_ACCENTS: Readonly<Record<MobileAccentPreset, AccentPalette>> = {
-  indigo: {
-    primary: "#4f46e5",
-    onPrimary: "#ffffff",
-    subtle: "rgba(79, 70, 229, 0.1)",
-    subtleText: "#4338ca",
-  },
-  sage: {
-    primary: "#15803d",
-    onPrimary: "#ffffff",
-    subtle: "rgba(21, 128, 61, 0.1)",
-    subtleText: "#166534",
-  },
-  terracotta: {
-    primary: "#c2410c",
-    onPrimary: "#ffffff",
-    subtle: "rgba(194, 65, 12, 0.1)",
-    subtleText: "#9a3412",
-  },
-  mono: {
-    primary: "#171717",
-    onPrimary: "#ffffff",
-    subtle: "rgba(0, 0, 0, 0.055)",
-    subtleText: "#171717",
-  },
-};
+export const LIGHT_ACCENTS: Readonly<Record<MobileAccentPreset, AccentPalette>> =
+  CANONICAL_ACCENT_PALETTES.light;
 
-const DARK_ACCENTS: Readonly<Record<MobileAccentPreset, AccentPalette>> = {
-  indigo: {
-    primary: "#818cf8",
-    onPrimary: "#0e1015",
-    subtle: "rgba(129, 140, 248, 0.14)",
-    subtleText: "#a5b4fc",
-  },
-  sage: {
-    primary: "#4ade80",
-    onPrimary: "#0e1015",
-    subtle: "rgba(74, 222, 128, 0.14)",
-    subtleText: "#86efac",
-  },
-  terracotta: {
-    primary: "#fb923c",
-    onPrimary: "#0e1015",
-    subtle: "rgba(251, 146, 60, 0.14)",
-    subtleText: "#fdba74",
-  },
-  mono: {
-    primary: "#ededee",
-    onPrimary: "#0f1011",
-    subtle: "rgba(255, 255, 255, 0.08)",
-    subtleText: "#f4f4f5",
-  },
-};
+export const DARK_ACCENTS: Readonly<Record<MobileAccentPreset, AccentPalette>> =
+  CANONICAL_ACCENT_PALETTES.dark;
 
-const PAPER_SEPIA_LIGHT: PaperPalette = {
-  background: "#fbf8f1",
-  foreground: "#2b251e",
-  mutedForeground: "#6e6254",
-  border: "rgba(120, 96, 62, 0.16)",
-  code: "#f4efe4",
-};
+export const PAPER_SEPIA_LIGHT: CanonicalPaperPalette = CANONICAL_PAPER_SEPIA.light;
+export const PAPER_SEPIA_DARK: CanonicalPaperPalette = CANONICAL_PAPER_SEPIA.dark;
 
-const PAPER_SEPIA_DARK: PaperPalette = {
-  background: "#161411",
-  foreground: "#e6dec8",
-  mutedForeground: "#a99e86",
-  border: "rgba(230, 222, 200, 0.12)",
-  code: "#1e1b16",
-};
+export const MOBILE_TYPOGRAPHY: MobileTypographyTokens = Object.freeze({
+  pageTitle: MOBILE_TYPOGRAPHY_SCALE.pageTitle,
+  sectionTitle: MOBILE_TYPOGRAPHY_SCALE.sectionTitle,
+  rowTitle: MOBILE_TYPOGRAPHY_SCALE.rowTitle,
+  proseBody: MOBILE_TYPOGRAPHY_SCALE.proseBody,
+  bodySecondary: MOBILE_TYPOGRAPHY_SCALE.bodySecondary,
+  caption: MOBILE_TYPOGRAPHY_SCALE.caption,
+});
 
 export const SPACE_COLOR_HEX: Readonly<Record<string, string>> = {
   indigo: "#4f46e5",
@@ -252,11 +171,25 @@ function resolvePaperPalette(paperMode: MobilePaperMode, palette: SurfacePalette
     return palette.isDark ? PAPER_SEPIA_DARK : PAPER_SEPIA_LIGHT;
   }
   return {
+    ground: palette.ground,
+    sidebar: palette.sidebar,
     background: palette.background,
+    card: palette.card,
+    popover: palette.popover,
     foreground: palette.foreground,
     mutedForeground: palette.mutedForeground,
     border: palette.border,
     code: palette.code,
+  };
+}
+
+function resolveSkinRadii(skin: CanonicalSkinToken): MobileRadiiTokens {
+  const scale = Math.max(0, skin.radiusScale);
+  return {
+    card: Math.round(14 * scale),
+    control: Math.round(10 * scale),
+    pill: scale === 0 ? 0 : 999,
+    sheet: Math.round(20 * scale),
   };
 }
 
@@ -275,10 +208,17 @@ export function resolveEffectiveSurface(
   return options?.preferredLight ?? "light";
 }
 
+export function getMinTouchTarget(os: string): number {
+  return os === "ios"
+    ? MOBILE_TYPOGRAPHY_SCALE.minTouchTargetIos
+    : MOBILE_TYPOGRAPHY_SCALE.minTouchTargetAndroid;
+}
+
 export function buildMobileTheme(input: {
   readonly preference: SurfacePreference;
   readonly systemScheme?: "light" | "dark" | null | undefined;
   readonly accentPreset?: MobileAccentPreset | undefined;
+  readonly uiSkinId?: UiSkinId | undefined;
   readonly paperMode?: MobilePaperMode | undefined;
   readonly readerFont?: MobileReaderFont | undefined;
   readonly fontSize?: MobileReaderFontSize | undefined;
@@ -287,12 +227,15 @@ export function buildMobileTheme(input: {
   readonly systemReduceMotion?: boolean | undefined;
   readonly preferredLight?: "light" | "light-dimmed" | undefined;
   readonly preferredDark?: "dark" | "dark-dimmed" | undefined;
+  readonly platformOs?: string | undefined;
 }): MobileTheme {
-  const surface = resolveEffectiveSurface(input.preference, input.systemScheme, {
+  const requestedSurface = resolveEffectiveSurface(input.preference, input.systemScheme, {
     preferredLight: input.preferredLight,
     preferredDark: input.preferredDark,
   });
-  const palette = SURFACE_PALETTES[surface];
+  const uiSkinId: UiSkinId = input.uiSkinId ?? "inkade";
+  const skin = CANONICAL_SKIN_TOKENS[uiSkinId];
+  const palette = resolveCanonicalSurfaceWithSkin(requestedSurface, uiSkinId);
   const accentPreset = input.accentPreset ?? "mono";
   const accent = palette.isDark ? DARK_ACCENTS[accentPreset] : LIGHT_ACCENTS[accentPreset];
   const paperMode = input.paperMode ?? "default";
@@ -301,11 +244,22 @@ export function buildMobileTheme(input: {
   const effectiveReducedMotion =
     motionProfile === "reduced-pulse" || Boolean(input.systemReduceMotion);
   const paper = resolvePaperPalette(paperMode, palette);
+  const radii = resolveSkinRadii(skin);
+  const spacing: MobileSpacingTokens = {
+    screenX: 16,
+    sectionGap: 20,
+    rowMinHeight: Math.max(56, MOBILE_TYPOGRAPHY_SCALE.minRowHeight),
+    cardRowMinHeight: Math.max(72, MOBILE_TYPOGRAPHY_SCALE.minCardRowHeight),
+    touchTarget: getMinTouchTarget(input.platformOs ?? "android"),
+  };
 
   return {
     preference: input.preference,
-    surface,
+    surface: palette.surface,
     accentPreset,
+    uiSkinId,
+    skin,
+    borderWidth: skin.borderWidth,
     paperMode,
     readerFont: input.readerFont ?? "sans",
     fontSize: input.fontSize ?? "base",
@@ -314,6 +268,9 @@ export function buildMobileTheme(input: {
     motionProfile,
     effectiveReducedMotion,
     motion: MOTION_DURATIONS,
+    typography: MOBILE_TYPOGRAPHY,
+    radii,
+    spacing,
     isDark: palette.isDark,
     colors: {
       ...palette,
@@ -379,8 +336,4 @@ export function buildMobileTheme(input: {
       },
     },
   };
-}
-
-export function getMinTouchTarget(os: string): number {
-  return os === "ios" ? 44 : 48;
 }

@@ -1,0 +1,220 @@
+import {
+  asDocumentId,
+  stripLeadingDuplicateTitle,
+  type MobileCanvasThemePayload,
+  type MobileCanvasTrigger,
+  type MobileHostToCanvasMessage,
+  type OutlineNode,
+  type OutlineNodeId,
+} from "@inkade/core";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
+import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
+import type React from "react";
+import {
+  executeArticleCommand,
+  findArticleTipTapEditor,
+  insertTextAtArticleTrigger,
+  scrollToHeadingInContainer,
+} from "./mobile-editor-article-commands.ts";
+import { toMobileCanvasOutlineNodes } from "./mobile-editor-mappers.ts";
+import {
+  executeOutlineCommand,
+  insertTextAtOutlineTrigger,
+} from "./mobile-editor-outline-commands.ts";
+import {
+  applyMobileCanvasTheme,
+  type DirtySaveGuard,
+  type MobileCanvasDocumentState,
+  type ScrollDirectionTracker,
+} from "./mobile-editor-protocol.ts";
+
+export interface HostMessageDispatchContext {
+  readonly state: MobileCanvasDocumentState;
+  readonly focusRootId: OutlineNodeId | null;
+  readonly undoAriaLabel: string;
+  readonly redoAriaLabel: string;
+  readonly canvasRoot: HTMLDivElement | null;
+  readonly articleHandle: ArticleEditorHandle | null;
+  readonly outlineHandle: ProseMirrorOutlineEditorHandle | null;
+  readonly dirtySaveGuard: DirtySaveGuard;
+  readonly scrollTracker: ScrollDirectionTracker;
+  readonly activeTrigger: MobileCanvasTrigger | null;
+  readonly localOutlineNodes: readonly OutlineNode[];
+  readonly setLocalOutlineNodes: (nodes: readonly OutlineNode[]) => void;
+  readonly setLatestMarkdown: (markdown: string) => void;
+  readonly setLastDirtyEmitted: (dirty: boolean) => void;
+  readonly setTheme: React.Dispatch<React.SetStateAction<MobileCanvasThemePayload>>;
+  readonly setFocusRootId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
+  readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setLiveMarkdown: React.Dispatch<React.SetStateAction<string>>;
+  readonly setState: React.Dispatch<React.SetStateAction<MobileCanvasDocumentState>>;
+  readonly cancelDebouncedSave: () => void;
+  readonly flushImmediately: () => void;
+  readonly resetTransientBridgeCursors: () => void;
+  readonly clearActiveTrigger: () => void;
+  readonly handleFocusRootChange: (nextRootId: OutlineNodeId | null) => void;
+  readonly scheduleSelectionAndTriggerEmit: () => void;
+}
+
+export function dispatchMobileHostMessage(
+  msg: MobileHostToCanvasMessage,
+  ctx: HostMessageDispatchContext,
+): void {
+  switch (msg.kind) {
+    case "init": {
+      ctx.cancelDebouncedSave();
+      const cleanBody =
+        msg.documentKind === "outline"
+          ? msg.markdown
+          : stripLeadingDuplicateTitle(msg.markdown, msg.title);
+      const nextOutlineNodes =
+        msg.documentKind === "outline"
+          ? toMobileCanvasOutlineNodes(asDocumentId(msg.documentId), msg.outlineNodes, msg.markdown)
+          : [];
+
+      ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
+      ctx.setLatestMarkdown(cleanBody);
+      ctx.setLocalOutlineNodes(nextOutlineNodes);
+      ctx.setLastDirtyEmitted(false);
+      ctx.resetTransientBridgeCursors();
+
+      ctx.setTheme(msg.theme);
+      ctx.setFocusRootId(null);
+      ctx.setIsDirty(false);
+      ctx.setLiveMarkdown(msg.markdown);
+      ctx.setState({
+        documentId: msg.documentId,
+        title: msg.title,
+        documentKind: msg.documentKind,
+        markdown: msg.markdown,
+        version: msg.version,
+        sourceUrl: msg.sourceUrl ?? null,
+        mode: msg.mode,
+        bindings: msg.bindings,
+        highlights: msg.highlights,
+        outlineNodes: msg.outlineNodes,
+        hasReceivedDocument: true,
+      });
+      return;
+    }
+
+    case "theme_change": {
+      ctx.setTheme(msg.theme);
+      applyMobileCanvasTheme(msg.theme, { freezeTransitions: true });
+      return;
+    }
+
+    case "document_update": {
+      const prev = ctx.state;
+      const switchedDoc = prev.documentId !== msg.documentId;
+      if (switchedDoc) ctx.flushImmediately();
+
+      const nextKind = msg.documentKind ?? prev.documentKind;
+      const cleanBody =
+        nextKind === "outline"
+          ? msg.markdown
+          : stripLeadingDuplicateTitle(msg.markdown, msg.title);
+      const nextOutlineNodes =
+        nextKind === "outline"
+          ? toMobileCanvasOutlineNodes(
+              asDocumentId(msg.documentId),
+              msg.outlineNodes ?? (switchedDoc ? undefined : prev.outlineNodes),
+              msg.markdown,
+            )
+          : [];
+
+      if (switchedDoc || !ctx.dirtySaveGuard.isDirty()) {
+        ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
+        ctx.setLatestMarkdown(cleanBody);
+        ctx.setIsDirty(false);
+        ctx.setLastDirtyEmitted(false);
+      }
+      if (switchedDoc) {
+        ctx.setFocusRootId(null);
+        ctx.resetTransientBridgeCursors();
+      }
+
+      ctx.setLocalOutlineNodes(nextOutlineNodes);
+      ctx.setLiveMarkdown(msg.markdown);
+      ctx.setState((current) => ({
+        ...current,
+        documentId: msg.documentId,
+        title: msg.title,
+        documentKind: nextKind,
+        markdown: msg.markdown,
+        version: msg.version,
+        bindings: msg.bindings ?? (switchedDoc ? [] : current.bindings),
+        highlights: msg.highlights ?? (switchedDoc ? [] : current.highlights),
+        outlineNodes: msg.outlineNodes ?? (switchedDoc ? undefined : current.outlineNodes),
+        hasReceivedDocument: true,
+      }));
+      return;
+    }
+
+    case "set_mode": {
+      if (ctx.state.mode === "edit" && msg.mode === "read") {
+        ctx.flushImmediately();
+      }
+      ctx.scrollTracker.reset(typeof window !== "undefined" ? window.scrollY : 0);
+      ctx.setState((prev) => (prev.mode === msg.mode ? prev : { ...prev, mode: msg.mode }));
+      return;
+    }
+
+    case "exec_command": {
+      if (!ctx.state.hasReceivedDocument) return;
+      if (ctx.state.documentKind === "outline") {
+        executeOutlineCommand({
+          container: ctx.canvasRoot,
+          command: msg.command,
+          payload: msg.payload,
+          outlineNodes: ctx.localOutlineNodes,
+          focusRootId: ctx.focusRootId,
+          onZoomToNode: ctx.handleFocusRootChange,
+          outlineHandle: ctx.outlineHandle,
+          undoAriaLabel: ctx.undoAriaLabel,
+          redoAriaLabel: ctx.redoAriaLabel,
+        });
+      } else {
+        executeArticleCommand(
+          findArticleTipTapEditor(ctx.canvasRoot),
+          msg.command,
+          ctx.articleHandle,
+        );
+      }
+      ctx.scheduleSelectionAndTriggerEmit();
+      return;
+    }
+
+    case "insert_at_trigger": {
+      if (!ctx.state.hasReceivedDocument) return;
+      if (ctx.state.documentKind === "outline") {
+        insertTextAtOutlineTrigger(ctx.canvasRoot, {
+          text: msg.text,
+          replaceFrom: msg.replaceFrom,
+          replaceTo: msg.replaceTo,
+          activeTrigger: ctx.activeTrigger,
+        });
+      } else {
+        insertTextAtArticleTrigger(findArticleTipTapEditor(ctx.canvasRoot), {
+          text: msg.text,
+          replaceFrom: msg.replaceFrom,
+          replaceTo: msg.replaceTo,
+          activeTrigger: ctx.activeTrigger,
+        });
+      }
+      ctx.clearActiveTrigger();
+      ctx.scheduleSelectionAndTriggerEmit();
+      return;
+    }
+
+    case "scroll_to_heading": {
+      scrollToHeadingInContainer(ctx.canvasRoot, msg.headingId);
+      return;
+    }
+
+    case "flush_now": {
+      ctx.flushImmediately();
+      return;
+    }
+  }
+}

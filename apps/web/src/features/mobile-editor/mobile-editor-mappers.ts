@@ -1,0 +1,319 @@
+import {
+  asDocumentId,
+  asHighlightId,
+  asOutlineNodeId,
+  asSpaceId,
+  asThreadBindingId,
+  asWorkspaceId,
+  buildOutlineChildrenMap,
+  createId,
+  createOrderKeysBetween,
+  ID_PREFIXES,
+  parseIndentedMarkdownToOutlineEntries,
+  slugifyTitle,
+  type AdeThreadBinding,
+  type BatchOutlineNodesResult,
+  type DocumentHighlight,
+  type DocumentId,
+  type DocumentRecord,
+  type MobileCanvasHighlightSummary,
+  type MobileCanvasOutlineNodeSummary,
+  type MobileCanvasThreadBindingSummary,
+  type OutlineBatchOperation,
+  type OutlineNode,
+  type OutlineNodeId,
+  type ParsedMarkdownOutlineEntry,
+} from "@inkade/core";
+import { MOBILE_PRELOAD_DOC_ID, type MobileCanvasDocumentState } from "./mobile-editor-protocol.ts";
+
+const CANVAS_SYNTHETIC_EPOCH = "1970-01-01T00:00:00.000Z";
+const CANVAS_WORKSPACE_ID = asWorkspaceId("ws_mobile_canvas");
+const CANVAS_SPACE_ID = asSpaceId("spc_mobile_canvas");
+
+export function toMobileCanvasDocumentRecord(state: MobileCanvasDocumentState): DocumentRecord {
+  const safeId = asDocumentId(state.documentId || MOBILE_PRELOAD_DOC_ID);
+  const slug = slugifyTitle(state.title || state.documentId || "document") || "document";
+  const base = {
+    id: safeId,
+    workspaceId: CANVAS_WORKSPACE_ID,
+    spaceId: CANVAS_SPACE_ID,
+    title: state.title,
+    slug,
+    dailyDate: null,
+    contentMarkdown: state.markdown,
+    contentText: state.markdown,
+    excerpt: "",
+    tags: [] as const,
+    ...(state.sourceUrl ? { sourceUrl: state.sourceUrl } : {}),
+    version: state.version,
+    pinned: false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human" as const,
+    trashedAt: null,
+    createdAt: CANVAS_SYNTHETIC_EPOCH,
+    updatedAt: `${CANVAS_SYNTHETIC_EPOCH}#v${state.version}`,
+  };
+  if (state.documentKind === "outline") return { ...base, kind: "outline" };
+  if (state.documentKind === "clip") return { ...base, kind: "clip" };
+  return { ...base, kind: "article" };
+}
+
+export function toMobileCanvasHighlights(
+  documentId: DocumentId,
+  summaries: readonly MobileCanvasHighlightSummary[],
+): readonly DocumentHighlight[] {
+  return summaries.map((item) => ({
+    id: asHighlightId(item.id),
+    workspaceId: CANVAS_WORKSPACE_ID,
+    documentId,
+    quote: item.quote,
+    prefixContext: "",
+    suffixContext: "",
+    color: item.color,
+    noteMarkdown: item.noteMarkdown,
+    bindingId: null,
+    status: "open",
+    resolvedAt: null,
+    resolvedByType: null,
+    createdAt: CANVAS_SYNTHETIC_EPOCH,
+    updatedAt: CANVAS_SYNTHETIC_EPOCH,
+  }));
+}
+
+export function toMobileCanvasBindings(
+  documentId: DocumentId,
+  summaries: readonly MobileCanvasThreadBindingSummary[],
+): readonly AdeThreadBinding[] {
+  return summaries.map((item) => ({
+    id: asThreadBindingId(item.id),
+    workspaceId: CANVAS_WORKSPACE_ID,
+    documentId,
+    nodeId: null,
+    selectionAnchor: null,
+    adeKind: item.adeKind,
+    externalWorkspaceId: null,
+    externalThreadId: item.id,
+    deepLink: item.deepLink ?? null,
+    title: item.title,
+    status: item.status,
+    lastSummary: item.lastSummary ?? null,
+    unreadResult: false,
+    lastSyncedAt: CANVAS_SYNTHETIC_EPOCH,
+    createdAt: CANVAS_SYNTHETIC_EPOCH,
+  }));
+}
+
+function buildFallbackOutlineNodesFromMarkdown(
+  documentId: DocumentId,
+  markdown: string,
+): OutlineNode[] {
+  const entries = parseIndentedMarkdownToOutlineEntries(markdown);
+  if (entries.length === 0) return [];
+  const out: OutlineNode[] = [];
+  let seq = 0;
+
+  const visit = (
+    items: readonly ParsedMarkdownOutlineEntry[],
+    parentNodeId: OutlineNodeId | null,
+  ): void => {
+    const keys = createOrderKeysBetween(null, null, items.length);
+    items.forEach((entry, index) => {
+      seq += 1;
+      const id = asOutlineNodeId(`nod_canvas_${seq}`);
+      out.push({
+        id,
+        documentId,
+        parentNodeId,
+        orderKey: keys[index] ?? `a${index}`,
+        contentMarkdown: entry.contentMarkdown,
+        contentText: entry.contentMarkdown,
+        checked: entry.checked,
+        collapsed: false,
+        authorType: "human",
+        authorId: null,
+        sourceBindingId: null,
+        createdAt: CANVAS_SYNTHETIC_EPOCH,
+        updatedAt: CANVAS_SYNTHETIC_EPOCH,
+        deletedAt: null,
+      });
+      if (entry.children.length > 0) {
+        visit(entry.children, id);
+      }
+    });
+  };
+
+  visit(entries, null);
+  return out;
+}
+
+export function toMobileCanvasOutlineNodes(
+  documentId: DocumentId,
+  summaries: readonly MobileCanvasOutlineNodeSummary[] | undefined,
+  fallbackMarkdown?: string,
+): readonly OutlineNode[] {
+  if (summaries === undefined) {
+    return fallbackMarkdown
+      ? buildFallbackOutlineNodesFromMarkdown(documentId, fallbackMarkdown)
+      : [];
+  }
+  return summaries.map((node) => ({
+    id: asOutlineNodeId(node.id),
+    documentId: asDocumentId(node.documentId || documentId),
+    parentNodeId: node.parentNodeId ? asOutlineNodeId(node.parentNodeId) : null,
+    orderKey: node.orderKey,
+    contentMarkdown: node.contentMarkdown,
+    contentText: node.contentText ?? node.contentMarkdown,
+    ...(node.noteMarkdown !== undefined ? { noteMarkdown: node.noteMarkdown } : {}),
+    checked: node.checked,
+    collapsed: node.collapsed,
+    authorType: node.authorType ?? "human",
+    authorId: null,
+    sourceBindingId: node.sourceBindingId ? asThreadBindingId(node.sourceBindingId) : null,
+    ...(node.priority !== undefined ? { priority: node.priority } : {}),
+    ...(node.scheduledDate !== undefined ? { scheduledDate: node.scheduledDate } : {}),
+    ...(node.dueDate !== undefined ? { dueDate: node.dueDate } : {}),
+    createdAt: node.createdAt ?? CANVAS_SYNTHETIC_EPOCH,
+    updatedAt: node.updatedAt ?? CANVAS_SYNTHETIC_EPOCH,
+    deletedAt: node.deletedAt ?? null,
+  }));
+}
+
+/**
+ * Applies `OutlineBatchOperation[]` optimistically in-memory while preserving every
+ * existing `nodeId`, used when the bare canvas runs offline without an RPC bridge.
+ */
+export function applyOutlineBatchOpsLocally(
+  documentId: DocumentId,
+  currentNodes: readonly OutlineNode[],
+  operations: readonly OutlineBatchOperation[],
+): BatchOutlineNodesResult {
+  const nowIso = new Date().toISOString();
+  const nodeMap = new Map<OutlineNodeId, OutlineNode>(currentNodes.map((n) => [n.id, n]));
+  const tempIdMap: Record<string, OutlineNodeId> = {};
+  const created: OutlineNode[] = [];
+  const updated: OutlineNode[] = [];
+  const moved: OutlineNode[] = [];
+  const deletedIds: OutlineNodeId[] = [];
+
+  const resolveRef = (ref: string | null | undefined): OutlineNodeId | null => {
+    if (!ref) return null;
+    return tempIdMap[ref] ?? asOutlineNodeId(ref);
+  };
+
+  for (const op of operations) {
+    if (op.op === "create") {
+      const id = createId(ID_PREFIXES.outlineNode);
+      if (op.tempId) tempIdMap[op.tempId] = id;
+      const parentNodeId = resolveRef(op.parentNodeId);
+      const siblings = [...nodeMap.values()].filter(
+        (n) => n.deletedAt === null && n.parentNodeId === parentNodeId,
+      );
+      const lastOrderKey = siblings.at(-1)?.orderKey ?? null;
+      const orderKey = op.orderKey ?? createOrderKeysBetween(lastOrderKey, null, 1)[0] ?? "a0";
+      const nextNode: OutlineNode = {
+        id,
+        documentId,
+        parentNodeId,
+        orderKey,
+        contentMarkdown: op.contentMarkdown,
+        contentText: op.contentMarkdown,
+        ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
+        checked: op.checked ?? null,
+        collapsed: op.collapsed ?? false,
+        authorType: op.authorType ?? "human",
+        authorId: null,
+        sourceBindingId: op.sourceBindingId ? asThreadBindingId(op.sourceBindingId) : null,
+        ...(op.mirrorOfNodeId !== undefined
+          ? { mirrorOfNodeId: resolveRef(op.mirrorOfNodeId) }
+          : {}),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+        deletedAt: null,
+      };
+      nodeMap.set(id, nextNode);
+      created.push(nextNode);
+      continue;
+    }
+
+    if (op.op === "move") {
+      const existing = nodeMap.get(op.nodeId);
+      if (!existing) continue;
+      const nextNode: OutlineNode = {
+        ...existing,
+        parentNodeId: resolveRef(op.parentNodeId),
+        orderKey: op.orderKey ?? existing.orderKey,
+        updatedAt: nowIso,
+      };
+      nodeMap.set(op.nodeId, nextNode);
+      moved.push(nextNode);
+      continue;
+    }
+
+    if (op.op === "update") {
+      const existing = nodeMap.get(op.nodeId);
+      if (!existing) continue;
+      const nextNode: OutlineNode = {
+        ...existing,
+        ...(op.contentMarkdown !== undefined
+          ? { contentMarkdown: op.contentMarkdown, contentText: op.contentMarkdown }
+          : {}),
+        ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
+        ...(op.checked !== undefined ? { checked: op.checked } : {}),
+        ...(op.collapsed !== undefined ? { collapsed: op.collapsed } : {}),
+        updatedAt: nowIso,
+      };
+      nodeMap.set(op.nodeId, nextNode);
+      updated.push(nextNode);
+      continue;
+    }
+
+    if (op.op === "delete") {
+      const existing = nodeMap.get(op.nodeId);
+      if (!existing) continue;
+      const markSubtreeDeleted = (rootId: OutlineNodeId): void => {
+        const target = nodeMap.get(rootId);
+        if (!target || target.deletedAt !== null) return;
+        nodeMap.set(rootId, { ...target, deletedAt: nowIso, updatedAt: nowIso });
+        deletedIds.push(rootId);
+        for (const candidate of nodeMap.values()) {
+          if (candidate.deletedAt === null && candidate.parentNodeId === rootId) {
+            markSubtreeDeleted(candidate.id);
+          }
+        }
+      };
+      markSubtreeDeleted(op.nodeId);
+    }
+  }
+
+  return {
+    documentId,
+    tempIdMap,
+    created,
+    updated,
+    moved,
+    deletedIds,
+    nodes: [...nodeMap.values()].filter((n) => n.deletedAt === null),
+  };
+}
+
+/**
+ * Serializes active `OutlineNode[]` into canonical indented Markdown lists.
+ */
+export function serializeOutlineNodesToMarkdown(nodes: readonly OutlineNode[]): string {
+  const childrenMap = buildOutlineChildrenMap(nodes);
+  const lines: string[] = [];
+
+  const visit = (parentId: OutlineNodeId | null, depth: number): void => {
+    const siblings = childrenMap.get(parentId) ?? [];
+    for (const node of siblings) {
+      const indent = "  ".repeat(depth);
+      const todoPrefix =
+        node.checked === true ? "[x] " : node.checked === false ? "[ ] " : "";
+      lines.push(`${indent}- ${todoPrefix}${node.contentMarkdown}`);
+      visit(node.id, depth + 1);
+    }
+  };
+
+  visit(null, 0);
+  return lines.join("\n");
+}

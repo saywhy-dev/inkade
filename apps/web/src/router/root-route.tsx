@@ -22,6 +22,13 @@ export const rootRoute = createRootRoute({
   errorComponent: InkadeRouteErrorFallback,
   component: function RootRouteComponent() {
     const pathname = useRouterState({ select: (s) => s.location.pathname });
+    if (pathname.startsWith("/mobile-editor")) {
+      return (
+        <Suspense fallback={<div className="min-h-svh w-full bg-background" />}>
+          <Outlet />
+        </Suspense>
+      );
+    }
     if (
       pathname.startsWith("/share/") ||
       pathname.startsWith("/site/") ||

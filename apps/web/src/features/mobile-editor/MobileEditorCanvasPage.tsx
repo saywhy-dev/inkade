@@ -1,0 +1,181 @@
+import { isSafeExternalUrl } from "@inkade/core";
+import { ArticleEditor } from "@inkade/editor/article";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { ArticleReader } from "@inkade/editor/reader";
+import { cn, createInkadeSkin, InkadeSkinBoundary } from "@inkade/ui";
+import type React from "react";
+import { useCallback, useMemo } from "react";
+import { useKatexStylesheet } from "../../lib/katex-css.ts";
+import {
+  isPreloadDocId,
+  resolveMobileCanvasSkinId,
+} from "./mobile-editor-protocol.ts";
+import { useMobileEditorBridge } from "./useMobileEditorBridge.ts";
+
+export interface MobileEditorCanvasPageProps {
+  readonly docId: string;
+}
+
+export function MobileEditorCanvasPage({
+  docId,
+}: MobileEditorCanvasPageProps): React.ReactElement {
+  useKatexStylesheet();
+  const bridge = useMobileEditorBridge(docId);
+  const {
+    state,
+    theme,
+    effectiveTheme,
+    docRecord,
+    highlights,
+    bindings,
+    outlineNodes,
+    focusRootId,
+    isDirty,
+  } = bridge;
+
+  const skinId = resolveMobileCanvasSkinId(theme);
+  const canvasSkin = useMemo(() => createInkadeSkin({ id: skinId }), [skinId]);
+
+  const readerTypographyPrefs = useMemo(
+    () => ({
+      fontFamily: theme.readerFont,
+      fontSize: theme.fontSize,
+      measure: "full" as const,
+      paper: theme.paperMode,
+    }),
+    [theme.fontSize, theme.paperMode, theme.readerFont],
+  );
+
+  const handleClickCapture = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>): void => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest<HTMLAnchorElement>("a[href]");
+      if (!anchor) return;
+      const href = anchor.getAttribute("href")?.trim();
+      if (!href || !/^https?:\/\//i.test(href) || !isSafeExternalUrl(href)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      bridge.handleOpenExternalUrl(href);
+    },
+    [bridge],
+  );
+
+  const isPrewarming = !state.hasReceivedDocument || isPreloadDocId(state.documentId);
+  const isSepia = theme.paperMode === "sepia";
+
+  const renderCanvasBody = (): React.ReactNode => {
+    if (isPrewarming) {
+      return null;
+    }
+
+    if (state.documentKind === "outline") {
+      return (
+        <div className="min-w-0 max-w-full" data-slot="mobile-outline-stage">
+          <ProseMirrorOutlineEditor
+            bindings={bindings}
+            documentId={docRecord.id}
+            editorSessionKey={docRecord.id}
+            hideRootBreadcrumbTitle
+            initialFocusRootId={focusRootId}
+            nodes={outlineNodes}
+            onBatchMutate={bridge.handleOutlineBatchMutate}
+            onCopyBlockLink={(_nodeId, uri) => bridge.handleCopyText(uri)}
+            onFocusRootChange={bridge.handleFocusRootChange}
+            onOpenBinding={bridge.handleOpenBinding}
+            onOpenDocument={bridge.handleNavigateWikilink}
+            readOnly={state.mode === "read"}
+            ref={bridge.outlineEditorRef}
+            rootTitle={docRecord.title}
+          />
+        </div>
+      );
+    }
+
+    if (state.mode === "edit") {
+      return (
+        <div className="min-w-0 max-w-full" data-slot="mobile-article-edit-stage">
+          <ArticleEditor
+            bindings={bindings}
+            borderless
+            defaultShowToolbar={false}
+            document={docRecord}
+            editorSessionKey={docRecord.id}
+            fontSize={theme.fontSize}
+            hideTopChrome
+            highlights={highlights}
+            isDirty={isDirty}
+            onAskAgent={(anchor) => bridge.handleDispatchSelection(anchor.quote)}
+            onChangeMarkdown={bridge.handleArticleChangeMarkdown}
+            onDirtyChange={bridge.handleArticleDirtyChange}
+            onHighlightSelection={(input) => bridge.handleDispatchSelection(input.quote)}
+            onOpenBinding={bridge.handleOpenBinding}
+            onOpenWikilink={(target) => bridge.handleNavigateWikilink(target)}
+            onSave={bridge.handleArticleSave}
+            onSelectHighlight={(hlId) => bridge.handleOpenMarginaliaSheet(hlId)}
+            paperMode={theme.paperMode}
+            readerFont={theme.readerFont}
+            readerMeasure="full"
+            ref={bridge.articleEditorRef}
+            serverSyncToken={docRecord.version}
+            showToolbar={false}
+            stripDuplicateTitle
+            suppressInnerSepiaBox
+            theme={effectiveTheme}
+          />
+        </div>
+      );
+    }
+
+    return (
+      <div className="min-w-0 max-w-full" data-slot="mobile-article-read-stage">
+        <ArticleReader
+          agentActions={{
+            onAskAgent: (anchor) => bridge.handleDispatchSelection(anchor.quote),
+            onOpenBinding: bridge.handleOpenBinding,
+          }}
+          bindings={bindings}
+          document={docRecord}
+          enableKeyboardNav={false}
+          hideTitleHeader
+          hideTypographyControl
+          highlightActions={{
+            onCreate: (input) => bridge.handleDispatchSelection(input.quote),
+            onSelect: (hlId) => bridge.handleOpenMarginaliaSheet(hlId),
+          }}
+          highlights={highlights}
+          navigationActions={{
+            onCopyQuoteLink: (anchor) => bridge.handleCopyText(anchor.quote),
+            onOpenWikilink: (target) => bridge.handleNavigateWikilink(target),
+          }}
+          showMarginaliaRail={false}
+          showToc={false}
+          suppressInnerSepiaBox
+          theme={effectiveTheme}
+          typographyPrefs={readerTypographyPrefs}
+        />
+      </div>
+    );
+  };
+
+  return (
+    <InkadeSkinBoundary skin={canvasSkin}>
+      <div
+        className={cn(
+          "inkade-mobile-canvas min-h-svh w-full max-w-full bg-background text-foreground",
+          isSepia && "inkade-paper-sepia",
+        )}
+        data-mobile-canvas-prewarm={isPrewarming ? "true" : "false"}
+        data-mobile-canvas-ready="true"
+        data-mobile-document-id={state.documentId}
+        data-mobile-kind={state.documentKind}
+        data-mobile-mode={state.mode}
+        data-slot="mobile-editor-canvas"
+        onClickCapture={handleClickCapture}
+        ref={bridge.canvasRootRef}
+      >
+        {renderCanvasBody()}
+      </div>
+    </InkadeSkinBoundary>
+  );
+}
