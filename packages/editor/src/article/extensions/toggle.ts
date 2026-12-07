@@ -1,3 +1,4 @@
+import { maskMarkdownCodeBlocksAndSpans } from "@inkade/core";
 import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
 import {
   readBooleanAttr,
@@ -5,7 +6,6 @@ import {
   readTokenBoolean,
   readTokenString,
 } from "../../core/extensions/markdown-node-helpers.ts";
-import { maskMarkdownCodeBlocksAndSpans } from "../../markdown/code-mask.ts";
 import { ToggleNodeView } from "../node-views/ToggleNodeView.tsx";
 
 function unescapeSummary(raw: string): string {

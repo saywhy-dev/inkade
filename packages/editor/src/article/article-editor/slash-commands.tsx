@@ -1,4 +1,12 @@
-import { extractToc, type AdeThreadBinding, type SelectionAnchor } from "@inkade/core";
+import {
+  extractToc,
+  GFM_CALLOUT_SPECS,
+  sanitizeSerializedMarkdown,
+  type AdeThreadBinding,
+  type CalloutIconId,
+  type GfmCalloutKind,
+  type SelectionAnchor,
+} from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import {
   AlertCircleIcon,
@@ -30,12 +38,6 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
-import {
-  GFM_CALLOUT_SPECS,
-  type CalloutIconId,
-  type GfmCalloutKind,
-} from "../../markdown/block-specs.ts";
-import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import type { SlashCommandItem } from "../types.ts";
 
 export { computeArticleTriggerItems } from "./article-trigger-candidates.ts";

@@ -1,4 +1,5 @@
 import {
+  HIGHLIGHT_COLOR_SPEC_MAP,
   matchHighlightAnchor,
   type AdeThreadBinding,
   type AnchorMatchResult,
@@ -9,7 +10,6 @@ import {
   type HighlightStatus,
   type HighlightWakeDeliveryTarget,
 } from "@inkade/core";
-import { HIGHLIGHT_COLOR_SPEC_MAP } from "../markdown/block-specs.ts";
 
 export { matchHighlightAnchor, type AnchorMatchResult, type AnchorSpec };
 

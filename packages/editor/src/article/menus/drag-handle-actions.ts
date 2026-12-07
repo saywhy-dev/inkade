@@ -1,7 +1,7 @@
+import { sanitizeSerializedMarkdown } from "@inkade/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Editor, JSONContent } from "@tiptap/react";
 import { deriveExtractedDocTitle } from "../../core/editor-formatters.ts";
-import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import type { BlockTurnIntoTarget } from "../types.ts";
 import { convertArticleBlockAtPos } from "./block-turn-into.ts";
 

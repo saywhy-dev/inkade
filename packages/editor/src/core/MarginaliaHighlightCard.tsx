@@ -1,14 +1,16 @@
 "use client";
 
-import type {
-  AdeThreadBinding,
-  BridgeSessionId,
-  BridgeSessionRecord,
-  DocumentHighlight,
-  HighlightColor,
-  HighlightComment,
-  HighlightId,
-  ThreadBindingId,
+import {
+  HIGHLIGHT_COLOR_SPEC_MAP,
+  HIGHLIGHT_COLOR_SPECS,
+  type AdeThreadBinding,
+  type BridgeSessionId,
+  type BridgeSessionRecord,
+  type DocumentHighlight,
+  type HighlightColor,
+  type HighlightComment,
+  type HighlightId,
+  type ThreadBindingId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Badge, Button, Checkbox, cn } from "@inkade/ui";
@@ -25,10 +27,6 @@ import {
   TrashIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import {
-  HIGHLIGHT_COLOR_SPEC_MAP,
-  HIGHLIGHT_COLOR_SPECS,
-} from "../markdown/block-specs.ts";
 import {
   formatThreadReceiptInfo,
   isLegacyArtifactBoilerplateNote,

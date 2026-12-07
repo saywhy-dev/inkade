@@ -1,5 +1,15 @@
 export {
+  buildOutlineChildrenMap,
+  compareOrderKeys,
+  cycleTodoState,
+  extractSlashTrigger,
+  extractWikilinkTrigger,
+  getOutlineBreadcrumbs,
+  isImeComposing,
   parseIndentedMarkdownToOutlineEntries,
+  toggleTodoCheckedState,
+  type KeyboardEventLike,
+  type OutlineBreadcrumbItem,
   type ParsedMarkdownOutlineEntry,
 } from "@inkade/core";
 export {
@@ -35,18 +45,6 @@ export type {
   SlashCommandOption,
   WorkspaceOutlineSearchMatch,
 } from "./outline-editor/types.ts";
-export {
-  buildOutlineChildrenMap,
-  compareOrderKeys,
-  cycleTodoState,
-  toggleTodoCheckedState,
-  extractSlashTrigger,
-  extractWikilinkTrigger,
-  getOutlineBreadcrumbs,
-  isImeComposing,
-  type KeyboardEventLike,
-  type OutlineBreadcrumbItem,
-} from "./outline-helpers.ts";
 export {
   getOutlineItemAttrs,
   outlineSchema,

@@ -1,5 +1,5 @@
+export { CALLOUT_KINDS } from "@inkade/core";
 export { InkadeCalloutExtension } from "./callout.ts";
-export { CALLOUT_KINDS } from "../../markdown/block-specs.ts";
 export { InkadeCodeBlockExtension } from "./code-block.ts";
 export { InkadeColumnExtension, InkadeColumnsExtension } from "./columns.ts";
 export {

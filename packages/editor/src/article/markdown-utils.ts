@@ -1,9 +1,12 @@
+import {
+  detectEditorTrigger,
+  sanitizeSerializedMarkdown,
+  unescapeTemplateMustaches,
+} from "@inkade/core";
 import { computeMentionDateCandidates } from "../core/triggers/trigger-date-items.ts";
-import { detectEditorTrigger } from "../core/triggers/trigger-detection.ts";
 import type { MentionDateCandidate, SlashCommandItem } from "./types.ts";
 
 import { normalizeExternalUrl, normalizeImageUrl } from "../core/url-utils.ts";
-import { sanitizeSerializedMarkdown, unescapeTemplateMustaches } from "../markdown/code-mask.ts";
 
 export {
   computeMentionDateCandidates,

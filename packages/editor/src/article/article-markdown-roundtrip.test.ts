@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { splitMarkdownIntoSlides, stripLeadingDuplicateTitle } from "@inkade/core";
+import {
+  sanitizeSerializedMarkdown,
+  splitMarkdownIntoSlides,
+  stripLeadingDuplicateTitle,
+} from "@inkade/core";
 import { TableKit } from "@tiptap/extension-table";
 import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
@@ -19,7 +23,6 @@ import { InkadeSpeakerNoteExtension } from "./extensions/speaker-note.ts";
 import { InkadeToggleExtension } from "./extensions/toggle.ts";
 import { InkadeWikilinkExtension } from "./extensions/wikilink.ts";
 import { computeMentionDateCandidates } from "../core/triggers/trigger-date-items.ts";
-import { sanitizeSerializedMarkdown } from "../markdown/code-mask.ts";
 import { scoreSlashCommand } from "./markdown-utils.ts";
 import { AdeThreadChipExtension } from "./extensions/ade-thread-chip-extension.tsx";
 import { remarkInkadeHighlights } from "../core/markdown-pipeline.ts";

@@ -1,4 +1,12 @@
-import type { TriggerMatch } from "./types.ts";
+export const TRIGGER_KINDS = ["slash", "wikilink", "blockref", "mention"] as const;
+export type TriggerKind = (typeof TRIGGER_KINDS)[number];
+
+export interface TriggerMatch {
+  readonly kind: TriggerKind;
+  readonly query: string;
+  readonly rangeFrom: number;
+  readonly rangeTo: number;
+}
 
 /**
  * Detects active inline trigger tokens (`/`, `[[`, `((`, `@`) immediately

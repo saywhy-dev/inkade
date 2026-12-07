@@ -1,10 +1,13 @@
 "use client";
 
 import {
+  GFM_CALLOUT_SPEC_MAP,
   isSafeExternalUrl,
   parseInternalDocumentHref,
   safeDecodeUriComponent,
+  type CalloutIconId,
   type DocumentId,
+  type GfmCalloutKind,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Checkbox, cn, TagPill } from "@inkade/ui";
@@ -18,11 +21,6 @@ import {
 } from "@inkade/ui/icons";
 import React, { createContext, Fragment, useContext } from "react";
 import type { Components, ExtraProps } from "react-markdown";
-import {
-  GFM_CALLOUT_SPEC_MAP,
-  type CalloutIconId,
-  type GfmCalloutKind,
-} from "../markdown/block-specs.ts";
 
 export interface RichTextContextValue {
   readonly compact: boolean;

@@ -1,8 +1,12 @@
+import {
+  maskMarkdownCodeBlocksAndSpans,
+  SKIPPED_INLINE_SYNTAX_NODES,
+  type MdastNode,
+  type MdastRoot,
+} from "@inkade/core";
 import remarkGfm from "remark-gfm";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
-import { maskMarkdownCodeBlocksAndSpans } from "./code-mask.ts";
-import { SKIPPED_INLINE_SYNTAX_NODES, type MdastNode, type MdastRoot } from "./syntax-wikilink.ts";
 
 const CONTAINER_INNER_PARSER = unified().use(remarkParse).use(remarkGfm);
 

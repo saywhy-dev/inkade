@@ -1,4 +1,4 @@
-import { GFM_CALLOUT_HEADER_ONLY_LINE_REGEX } from "../../markdown/block-specs.ts";
+import { GFM_CALLOUT_HEADER_ONLY_LINE_REGEX } from "../markdown/block-specs.ts";
 
 export interface InlineTokenDiff {
   readonly kind: "equal" | "insert" | "delete";
@@ -342,7 +342,7 @@ export function computeLineAwareDiffTokens(oldText: string, newText: string): In
 
 /**
  * Splits `oldMarkdown` vs `newMarkdown` into alternating unchanged Markdown segments
- * and interactive word-level `SuggestionHunk`s for Plate-style inline Track Changes review.
+ * and interactive word-level `SuggestionHunk`s for inline Track Changes review.
  */
 export function buildInlineReviewModel(
   oldMarkdown: string,

@@ -74,11 +74,67 @@ export {
 } from "./markdown/pending.ts";
 export { extractToc, patchMarkdownSection } from "./markdown/sections.ts";
 export {
+  CALLOUT_KINDS,
+  GFM_CALLOUT_BLOCK_REGEX,
+  GFM_CALLOUT_HEADER_ONLY_LINE_REGEX,
+  GFM_CALLOUT_HEADER_REGEX,
+  GFM_CALLOUT_LINE_START_REGEX,
+  GFM_CALLOUT_SPEC_MAP,
+  GFM_CALLOUT_SPECS,
+  HIGHLIGHT_COLOR_PATTERN,
+  HIGHLIGHT_COLOR_SPEC_MAP,
+  HIGHLIGHT_COLOR_SPECS,
+  normalizeCalloutKind,
+  normalizeHighlightColor,
+  type CalloutIconId,
+  type GfmCalloutKind,
+  type GfmCalloutSpec,
+  type HighlightColorSpec,
+} from "./markdown/block-specs.ts";
+export {
+  mapMarkdownOutsideCode,
+  maskMarkdownCodeBlocksAndSpans,
+  sanitizeSerializedMarkdown,
+  scanMarkdownCodeStructure,
+  stabilizeStreamingMarkdown,
+  unescapeTemplateMustaches,
+  type MarkdownCodeStructure,
+  type MarkdownFenceMatch,
+  type MarkdownProtectedRange,
+  type ScanMarkdownCodeOptions,
+} from "./markdown/code-mask.ts";
+export {
+  isSafeInlineMarkdownHref,
+  tokenizeInlineMarkdown,
+  type InlineToken,
+} from "./markdown/inline-tokenizer.ts";
+export {
+  INKADE_BLOCK_REF_REGEX,
+  INKADE_CITATION_REGEX,
+  INKADE_HIGHLIGHT_REGEX,
+  INKADE_WIKILINK_REGEX,
+  parseWikilinkInner,
+  remarkInkadeHighlights,
+  remarkInkadeWikilinks,
+  SKIPPED_INLINE_SYNTAX_NODES,
+  type MdastBlockquoteNode,
+  type MdastLinkNode,
+  type MdastNode,
+  type MdastParagraphNode,
+  type MdastRoot,
+  type MdastTextNode,
+  type ParsedWikilink,
+} from "./markdown/syntax-wikilink.ts";
+export {
   splitMarkdownIntoSlides,
   stripMarkdownSpeakerNotes,
   type MarkdownPresentationSlide,
   type SplitMarkdownSlidesResult,
 } from "./markdown/slides.ts";
+export * from "./triggers/trigger-detection.ts";
+export * from "./outline/outline-helpers.ts";
+export * from "./track-changes/diff-model.ts";
+export * from "./theme/appearance-tokens.ts";
 export * from "./markdown-tasks.ts";
 export * from "./frontmatter.ts";
 export * from "./cjk.ts";

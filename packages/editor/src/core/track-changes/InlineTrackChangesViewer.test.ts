@@ -3,7 +3,7 @@ import {
   buildInlineReviewModel,
   computeWordDiffTokens,
   reconstructMarkdownFromSuggestions,
-} from "./diff-model.ts";
+} from "@inkade/core";
 import {
   applyHunkDecisionWithHistory,
   findNextReviewHunkIndex,

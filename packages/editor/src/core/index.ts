@@ -142,7 +142,7 @@ export {
   type InlineTokenDiff,
   type SuggestionDecision,
   type SuggestionHunk,
-} from "./track-changes/diff-model.ts";
+} from "@inkade/core";
 export {
   applyHunkDecisionWithHistory,
   findNextReviewHunkIndex,

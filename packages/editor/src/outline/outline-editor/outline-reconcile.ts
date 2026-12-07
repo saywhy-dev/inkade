@@ -1,5 +1,6 @@
 import {
   asOutlineNodeId,
+  buildOutlineChildrenMap,
   collectSubtreeIds,
   type OutlineBatchOperation,
   type OutlineNode,
@@ -8,7 +9,6 @@ import {
 import type { Schema } from "@tiptap/pm/model";
 import type { EditorState, Transaction } from "@tiptap/pm/state";
 import { longestIncreasingSubsequenceIds } from "../outline-diff-ops.ts";
-import { buildOutlineChildrenMap } from "../outline-helpers.ts";
 import { applyReconcileDeltasToDoc } from "./outline-reconcile-apply.ts";
 import {
   areNodesFieldEquivalent,

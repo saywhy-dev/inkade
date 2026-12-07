@@ -1,6 +1,11 @@
 "use client";
 
-import type { DocumentId } from "@inkade/core";
+import {
+  GFM_CALLOUT_SPEC_MAP,
+  stabilizeStreamingMarkdown,
+  type DocumentId,
+  type GfmCalloutKind,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn } from "@inkade/ui";
 import type React from "react";
@@ -8,8 +13,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import type { PluggableList } from "unified";
 import { registerMarginaliaSlots } from "../core/marginalia-slots.tsx";
-import { GFM_CALLOUT_SPEC_MAP, type GfmCalloutKind } from "../markdown/block-specs.ts";
-import { stabilizeStreamingMarkdown } from "../markdown/code-mask.ts";
 import {
   createInkadeLightRemarkPlugins,
   createInkadeMarkdownUrlTransform,

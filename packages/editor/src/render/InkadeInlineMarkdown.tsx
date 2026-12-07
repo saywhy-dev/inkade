@@ -1,14 +1,14 @@
 "use client";
 
-import { isSafeExternalUrl } from "@inkade/core";
+import {
+  isSafeExternalUrl,
+  isSafeInlineMarkdownHref,
+  tokenizeInlineMarkdown,
+  type ParsedWikilink,
+} from "@inkade/core";
 import { cn, TagPill } from "@inkade/ui";
 import type React from "react";
 import { Fragment } from "react";
-import type { ParsedWikilink } from "../markdown/syntax.ts";
-import {
-  isSafeInlineMarkdownHref,
-  tokenizeInlineMarkdown,
-} from "./inline-tokenizer.ts";
 
 export { isSafeInlineMarkdownHref, tokenizeInlineMarkdown };
 

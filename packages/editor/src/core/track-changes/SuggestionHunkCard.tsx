@@ -1,5 +1,6 @@
 "use client";
 
+import type { SuggestionDecision, SuggestionHunk } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ChatPlusIcon, CheckIcon, CloseIcon, SendIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -10,7 +11,6 @@ import {
   GridDisclosure,
   Input,
 } from "@inkade/ui";
-import type { SuggestionDecision, SuggestionHunk } from "./diff-model.ts";
 
 export interface SuggestionHunkCardProps {
   readonly hunk: SuggestionHunk;

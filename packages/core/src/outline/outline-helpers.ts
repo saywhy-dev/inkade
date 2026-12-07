@@ -1,4 +1,5 @@
-import type { OutlineNode, OutlineNodeId } from "@inkade/core";
+import type { OutlineNodeId } from "../ids.ts";
+import type { OutlineNode } from "../types/index.ts";
 
 export interface OutlineBreadcrumbItem {
   readonly id: OutlineNodeId | "__root__";
@@ -20,7 +21,7 @@ export interface KeyboardEventLike {
 }
 
 /**
- * Checks IME composition on both React synthetic events and underlying DOM events.
+ * Checks IME composition on both React synthetic events and underlying DOM/native events.
  * Prevents Enter / Backspace / Tab from firing outline mutations during CJK input.
  */
 export function isImeComposing(event: KeyboardEventLike): boolean {

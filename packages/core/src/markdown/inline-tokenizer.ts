@@ -1,9 +1,9 @@
-import { isSafeExportHref, isSafeExternalDeepLink } from "@inkade/core";
+import { isSafeExportHref, isSafeExternalDeepLink } from "../url.ts";
 import {
   INKADE_CITATION_REGEX,
   parseWikilinkInner,
   type ParsedWikilink,
-} from "../markdown/syntax.ts";
+} from "./syntax-wikilink.ts";
 
 export type InlineToken =
   | { readonly kind: "text"; readonly value: string }

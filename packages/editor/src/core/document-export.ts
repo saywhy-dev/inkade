@@ -3,6 +3,7 @@ import {
   escapeHtml,
   INKADE_ARTIFACT_FENCE_LANG,
   INKADE_PENDING_FENCE_LANG,
+  normalizeCalloutKind,
   parseInkadeArtifactPayload,
   parseInkadePendingPayload,
   stripMarkdownSpeakerNotes,
@@ -16,7 +17,6 @@ import {
 import { getInkadeLocale, t as translate } from "@inkade/i18n";
 import { saveBlob } from "@inkade/ui";
 import type { Element, ElementContent, Root as HastRoot } from "hast";
-import { normalizeCalloutKind } from "../markdown/block-specs.ts";
 import {
   buildStandaloneExportStylesheet,
   resolveSurfacePalette,

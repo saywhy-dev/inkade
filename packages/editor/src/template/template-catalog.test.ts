@@ -1,6 +1,6 @@
+import { unescapeTemplateMustaches } from "@inkade/core";
 import { Schema } from "@tiptap/pm/model";
 import { describe, expect, test } from "bun:test";
-import { unescapeTemplateMustaches } from "../markdown/code-mask.ts";
 import { lineDocToText, textToLineDoc } from "./LiquidTemplateEditor.tsx";
 import {
   diagnoseTemplateSyntax,

@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  GFM_CALLOUT_SPEC_MAP,
+  GFM_CALLOUT_SPECS,
+  normalizeCalloutKind,
+  type CalloutIconId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
 import {
@@ -15,12 +21,6 @@ import type React from "react";
 import { useState } from "react";
 import { cn, GlideHighlight, Popover, PopoverPopup, PopoverTrigger } from "@inkade/ui";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
-import {
-  GFM_CALLOUT_SPEC_MAP,
-  GFM_CALLOUT_SPECS,
-  normalizeCalloutKind,
-  type CalloutIconId,
-} from "../../markdown/block-specs.ts";
 
 const CALLOUT_ICONS: Readonly<Record<CalloutIconId, React.ReactElement>> = {
   info: <InfoCircleIcon className="size-3.5 text-info-text" />,

@@ -1,6 +1,10 @@
 "use client";
 
-import type { DocumentId } from "@inkade/core";
+import {
+  sanitizeSerializedMarkdown,
+  unescapeTemplateMustaches,
+  type DocumentId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, toastManager } from "@inkade/ui";
 import {
@@ -14,10 +18,6 @@ import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState 
 import type { BareUrlPastePayload } from "../core/extensions/index.ts";
 import { createInkadeBaseExtensions } from "../core/extensions/create-base-extensions.ts";
 import { normalizeExternalUrl } from "../core/url-utils.ts";
-import {
-  sanitizeSerializedMarkdown,
-  unescapeTemplateMustaches,
-} from "../markdown/code-mask.ts";
 import {
   extractMentionedDocIds,
   InkadeDocMentionExtension,

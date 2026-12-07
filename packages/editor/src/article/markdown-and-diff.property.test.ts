@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
-import { computeRevisionDiff } from "@inkade/core";
-import fc from "fast-check";
 import {
   buildInlineReviewModel,
+  computeRevisionDiff,
   computeWordDiffTokens,
   reconstructMarkdownFromSuggestions,
   type SuggestionDecision,
-} from "../core/track-changes/diff-model.ts";
+} from "@inkade/core";
+import fc from "fast-check";
 import { maskMarkdownCodeBlocksAndSpans } from "../markdown/syntax.ts";
 import { tokenizeInlineMarkdown } from "../render/InkadeInlineMarkdown.tsx";
 import { stabilizeStreamingMarkdown } from "../render/InkadeRichText.tsx";

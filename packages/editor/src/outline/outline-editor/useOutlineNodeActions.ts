@@ -1,5 +1,7 @@
 import {
   asOutlineNodeId,
+  cycleTodoState,
+  toggleTodoCheckedState,
   type BatchOutlineNodesResult,
   type OutlineNode,
 } from "@inkade/core";
@@ -8,7 +10,6 @@ import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";
 import { useCallback, useState } from "react";
 import { createClientTempNodeId, isClientTempNodeId } from "../outline-diff-ops.ts";
-import { cycleTodoState, toggleTodoCheckedState } from "../outline-helpers.ts";
 import { createOutlineItemNode, getOutlineItemAttrs, outlineSchema } from "../outline-schema.ts";
 import { guardBindingProtectedAction } from "./outline-tree-commands.ts";
 import {

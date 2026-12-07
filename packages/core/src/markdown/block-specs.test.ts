@@ -1,5 +1,5 @@
-import { HIGHLIGHT_COLORS } from "@inkade/core";
 import { describe, expect, it } from "bun:test";
+import { HIGHLIGHT_COLORS } from "../types/index.ts";
 import {
   GFM_CALLOUT_HEADER_REGEX,
   GFM_CALLOUT_SPEC_MAP,
@@ -32,7 +32,7 @@ describe("markdown block-specs single source of truth", () => {
     expect(normalizeCalloutKind(null)).toBe("note");
   });
 
-  it("derives highlight specs strictly from @inkade/core HIGHLIGHT_COLORS", () => {
+  it("derives highlight specs strictly from HIGHLIGHT_COLORS", () => {
     expect(HIGHLIGHT_COLOR_SPECS.map((s) => s.color)).toEqual([...HIGHLIGHT_COLORS]);
     for (const color of HIGHLIGHT_COLORS) {
       expect(HIGHLIGHT_COLOR_SPEC_MAP[color].i18nKey).toMatch(/^reader\.highlight/);

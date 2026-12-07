@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  MOBILE_EDITOR_COMMANDS,
   parseMobileCanvasMessage,
   parseMobileHostMessage,
   parseMobileShellWebMessage,
@@ -9,12 +10,12 @@ import {
 } from "./mobile-bridge.ts";
 
 describe("packages/core mobile-bridge", () => {
-  test("parses valid host-to-canvas init and theme messages", () => {
+  test("parses valid host-to-canvas init, theme v2 (uiSkinId + fontScale), and outlineNodes", () => {
     const initMsg: MobileHostToCanvasMessage = {
       kind: "init",
       documentId: "doc_123",
       title: "Architecture",
-      documentKind: "article",
+      documentKind: "outline",
       markdown: "# Hello [[World]]",
       version: 4,
       sourceUrl: null,
@@ -24,6 +25,10 @@ describe("packages/core mobile-bridge", () => {
         paperMode: "default",
         readerFont: "sans",
         fontSize: "base",
+        typeset: "compact",
+        motionProfile: "reduced-pulse",
+        uiSkinId: "linear",
+        fontScale: 1.15,
       },
       mode: "read",
       bindings: [
@@ -44,44 +49,162 @@ describe("packages/core mobile-bridge", () => {
           noteMarkdown: "Important",
         },
       ],
+      outlineNodes: [
+        {
+          id: "nod_1",
+          documentId: "doc_123",
+          parentNodeId: null,
+          orderKey: "a0",
+          contentMarkdown: "Root bullet",
+          checked: false,
+          collapsed: false,
+        },
+      ],
     };
 
-    const parsed = parseMobileHostMessage(JSON.stringify(initMsg));
-    expect(parsed).toEqual(initMsg);
+    expect(parseMobileHostMessage(JSON.stringify(initMsg))).toEqual(initMsg);
 
-    const v35Init: MobileHostToCanvasMessage = {
-      ...initMsg,
-      theme: {
-        ...initMsg.theme,
-        typeset: "compact",
-        motionProfile: "reduced-pulse",
-      },
+    const docUpdate: MobileHostToCanvasMessage = {
+      kind: "document_update",
+      documentId: "doc_456",
+      title: "Daily",
+      documentKind: "outline",
+      markdown: "",
+      version: 2,
+      outlineNodes: [
+        {
+          id: "nod_2",
+          documentId: "doc_456",
+          parentNodeId: null,
+          orderKey: "a0",
+          contentMarkdown: "Item",
+          checked: null,
+          collapsed: true,
+        },
+      ],
     };
-    expect(parseMobileHostMessage(JSON.stringify(v35Init))).toEqual(v35Init);
+    expect(parseMobileHostMessage(docUpdate)).toEqual(docUpdate);
 
-    const invalid = parseMobileHostMessage({ kind: "init", version: -1 });
-    expect(invalid).toBeNull();
+    expect(parseMobileHostMessage({ kind: "init", version: -1 })).toBeNull();
+    expect(
+      parseMobileHostMessage({
+        kind: "theme_change",
+        theme: { ...initMsg.theme, fontScale: 2.5 },
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileHostMessage({
+        kind: "theme_change",
+        theme: { ...initMsg.theme, uiSkinId: "unknown-skin" },
+      }),
+    ).toBeNull();
   });
 
-  test("parses valid canvas-to-host messages and rejects malformed payloads", () => {
-    const nav: MobileCanvasToHostMessage = {
-      kind: "navigate_wikilink",
-      target: "Daily/2026-11-24",
-    };
-    expect(parseMobileCanvasMessage(JSON.stringify(nav))).toEqual(nav);
+  test("parses v2 host-to-canvas editor commands, trigger inserts, TOC scroll, and flush_now", () => {
+    for (const command of MOBILE_EDITOR_COMMANDS) {
+      const msg: MobileHostToCanvasMessage = { kind: "exec_command", command };
+      expect(parseMobileHostMessage(msg)).toEqual(msg);
+    }
 
-    const save: MobileCanvasToHostMessage = {
-      kind: "save_markdown",
-      documentId: "doc_1",
-      markdown: "# Updated",
-      expectedVersion: 2,
+    const withPayload: MobileHostToCanvasMessage = {
+      kind: "exec_command",
+      command: "zoomIn",
+      payload: { nodeId: "nod_1" },
     };
-    expect(parseMobileCanvasMessage(save)).toEqual(save);
+    expect(parseMobileHostMessage(withPayload)).toEqual(withPayload);
+    expect(parseMobileHostMessage({ kind: "exec_command", command: "not_a_cmd" })).toBeNull();
+
+    const insertTrigger: MobileHostToCanvasMessage = {
+      kind: "insert_at_trigger",
+      text: "[[Architecture]] ",
+      replaceFrom: 12,
+      replaceTo: 18,
+    };
+    expect(parseMobileHostMessage(insertTrigger)).toEqual(insertTrigger);
+
+    const scrollHeading: MobileHostToCanvasMessage = {
+      kind: "scroll_to_heading",
+      headingId: "architecture-overview",
+    };
+    expect(parseMobileHostMessage(scrollHeading)).toEqual(scrollHeading);
+    expect(parseMobileHostMessage({ kind: "scroll_to_heading", headingId: "" })).toBeNull();
+
+    const flush: MobileHostToCanvasMessage = { kind: "flush_now", requestId: "req_1" };
+    expect(parseMobileHostMessage(flush)).toEqual(flush);
+    expect(parseMobileHostMessage({ kind: "flush_now" })).toEqual({ kind: "flush_now" });
+  });
+
+  test("parses valid canvas-to-host v1 & v2 messages and rejects malformed payloads", () => {
+    const messages: MobileCanvasToHostMessage[] = [
+      { kind: "navigate_wikilink", target: "Daily/2026-11-24" },
+      { kind: "save_markdown", documentId: "doc_1", markdown: "# Updated", expectedVersion: 2 },
+      {
+        kind: "selection_state",
+        state: {
+          activeMarks: ["bold", "code"],
+          activeBlock: "heading2",
+          isOutline: true,
+          canIndent: true,
+          canOutdent: false,
+          canMoveUp: true,
+          canMoveDown: false,
+          canUndo: true,
+          canRedo: false,
+          zoomBreadcrumb: [
+            { id: "__root__", label: "Daily" },
+            { id: "nod_1", label: "Sprint" },
+          ],
+          isDirty: true,
+        },
+      },
+      {
+        kind: "trigger_open",
+        trigger: { kind: "wikilink", query: "Arch", from: 4, to: 10 },
+      },
+      { kind: "trigger_close" },
+      {
+        kind: "toc_updated",
+        documentId: "doc_1",
+        headings: [
+          { id: "intro", level: 1, text: "Intro" },
+          { id: "details", level: 2, text: "Details" },
+        ],
+      },
+      { kind: "scroll_direction", direction: "down", scrollY: 142.5 },
+      { kind: "dirty_state", documentId: "doc_1", dirty: true },
+      { kind: "open_marginalia_sheet", documentId: "doc_1", highlightId: "hl_1" },
+      { kind: "request_ai_quickview", documentId: "doc_1" },
+      { kind: "outline_mutated", documentId: "doc_1" },
+    ];
+
+    for (const msg of messages) {
+      expect(parseMobileCanvasMessage(JSON.stringify(msg))).toEqual(msg);
+    }
 
     expect(parseMobileCanvasMessage("{bad json")).toBeNull();
     expect(parseMobileCanvasMessage({ kind: "navigate_wikilink", target: "" })).toBeNull();
     expect(parseMobileCanvasMessage({ kind: "open_external_url", url: "not-a-url" })).toBeNull();
     expect(parseMobileCanvasMessage({ kind: "scroll_progress", progress: 1.5 })).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "toc_updated",
+        documentId: "doc_1",
+        headings: [{ id: "bad", level: 7, text: "Too deep" }],
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "scroll_direction",
+        direction: "down",
+        scrollY: -5,
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "trigger_open",
+        trigger: { kind: "unknown", query: "", from: 0, to: 1 },
+      }),
+    ).toBeNull();
   });
 
   test("parses thin mobile-shell Web-to-Host messages and rejects invalid payloads", () => {

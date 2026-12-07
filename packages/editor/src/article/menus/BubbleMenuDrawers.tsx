@@ -1,6 +1,6 @@
 "use client";
 
-import type { HighlightColor } from "@inkade/core";
+import { HIGHLIGHT_COLOR_SPECS, type HighlightColor } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, cn, EditorPopoverSurface, GlideHighlight, Input, Separator } from "@inkade/ui";
 import type { Editor } from "@tiptap/react";
@@ -9,7 +9,6 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ARTICLE_BLOCK_TYPES } from "../../core/editor-actions.ts";
 import { normalizeExternalUrl } from "../../core/url-utils.ts";
-import { HIGHLIGHT_COLOR_SPECS } from "../../markdown/block-specs.ts";
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,

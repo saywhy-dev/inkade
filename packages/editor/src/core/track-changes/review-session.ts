@@ -1,4 +1,4 @@
-import type { SuggestionDecision, SuggestionHunk } from "./diff-model.ts";
+import type { SuggestionDecision, SuggestionHunk } from "@inkade/core";
 
 export interface ReviewHistoryEntry {
   readonly hunkId: string;

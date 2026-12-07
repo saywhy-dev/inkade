@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { asDocumentId, asOutlineNodeId, type OutlineNode } from "@inkade/core";
+import { asDocumentId, asOutlineNodeId } from "../ids.ts";
+import type { OutlineNode } from "../types/index.ts";
 import {
   buildOutlineChildrenMap,
+  compareOrderKeys,
   cycleTodoState,
   extractSlashTrigger,
   extractWikilinkTrigger,
@@ -67,7 +69,14 @@ const sampleNodes: OutlineNode[] = [
   }),
 ];
 
-describe("outline-helpers", () => {
+describe("packages/core outline-helpers", () => {
+  it("compares orderKeys with strict ASCII code-unit ordering", () => {
+    expect(compareOrderKeys("a0", "a1")).toBe(-1);
+    expect(compareOrderKeys("a1", "a0")).toBe(1);
+    expect(compareOrderKeys("a0", "a0")).toBe(0);
+    expect(compareOrderKeys("Z9", "a0")).toBe(-1);
+  });
+
   it("groups active nodes by parent sorted by orderKey and excludes deleted nodes", () => {
     const childrenMap = buildOutlineChildrenMap(sampleNodes);
     expect((childrenMap.get(null) ?? []).map((n) => n.id)).toEqual([
@@ -109,10 +118,14 @@ describe("outline-helpers", () => {
     expect(isImeComposing({ key: "Enter", isComposing: false })).toBe(false);
   });
 
-  it("cycles todo state across null -> false -> true -> null", () => {
+  it("cycles todo state across null -> false -> true -> null and toggles checked state", () => {
     expect(cycleTodoState(null)).toBe(false);
     expect(cycleTodoState(false)).toBe(true);
     expect(cycleTodoState(true)).toBe(null);
+
+    expect(toggleTodoCheckedState(false)).toBe(true);
+    expect(toggleTodoCheckedState(true)).toBe(false);
+    expect(toggleTodoCheckedState(null)).toBeNull();
   });
 
   it("extracts [[wikilink]] and /slash triggers at cursor position", () => {
@@ -131,11 +144,5 @@ describe("outline-helpers", () => {
       startIndex: 5,
     });
     expect(extractSlashTrigger("https://example.com/path", 24)).toBeNull();
-  });
-
-  it("toggles todo checked state in 2-state checkbox mode while keeping null non-todos intact", () => {
-    expect(toggleTodoCheckedState(false)).toBe(true);
-    expect(toggleTodoCheckedState(true)).toBe(false);
-    expect(toggleTodoCheckedState(null)).toBeNull();
   });
 });

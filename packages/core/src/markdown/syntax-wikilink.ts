@@ -46,13 +46,13 @@ export interface ParsedWikilink {
   readonly adeKind?: string | undefined;
 }
 
-/** Canonical inline wikilink syntax shared across AST plugins, ProseMirror outliner live preview, and exporters. */
+/** Canonical inline wikilink syntax shared across AST plugins, ProseMirror outliner live preview, mobile renderers, and exporters. */
 export const INKADE_WIKILINK_REGEX: RegExp = /\[\[([^[\]]+?)\]\]/g;
 
 /** Canonical outline block reference syntax `((nodeId))`. */
 export const INKADE_BLOCK_REF_REGEX: RegExp = /\(\(([^()\n]+)\)\)/g;
 
-/** Canonical `==highlighted text==` syntax shared across TipTap extensions, Remark AST, and exporters. */
+/** Canonical `==highlighted text==` syntax shared across TipTap extensions, Remark AST, mobile renderers, and exporters. */
 export const INKADE_HIGHLIGHT_REGEX: RegExp = /==(?!=)(?!\s)([^\n=]|[^\n=][^\n]*?[^\s=])==/g;
 
 /** Canonical numeric citation pill `[1]`..`[999]` not followed by Markdown link parens. */

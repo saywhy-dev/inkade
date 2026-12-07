@@ -1,10 +1,9 @@
 "use client";
 
+import { detectEditorTrigger, triggersEqual, type TriggerMatch } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import { detectEditorTrigger, triggersEqual } from "./trigger-detection.ts";
-import type { TriggerMatch } from "./types.ts";
 
 export interface UseTriggerNavigationOptions {
   readonly menuSlotSelector?: string | undefined;

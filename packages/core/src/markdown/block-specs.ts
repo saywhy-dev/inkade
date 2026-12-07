@@ -1,4 +1,4 @@
-import { HIGHLIGHT_COLORS, type HighlightColor } from "@inkade/core";
+import { HIGHLIGHT_COLORS, type HighlightColor } from "../types/index.ts";
 
 export type GfmCalloutKind = "note" | "tip" | "important" | "warning" | "caution";
 export type CalloutIconId =
@@ -22,7 +22,7 @@ export interface GfmCalloutSpec {
 
 /**
  * Single source of truth for GFM callout variants across remark AST transforms,
- * TipTap callout extensions/node views, slash commands, diff grouping, and HTML export.
+ * TipTap callout extensions/node views, slash commands, diff grouping, mobile renderers, and HTML export.
  */
 export const GFM_CALLOUT_SPECS: readonly GfmCalloutSpec[] = [
   {
@@ -140,7 +140,7 @@ const HIGHLIGHT_SPEC_DETAILS: Readonly<
 };
 
 /**
- * Single source of truth for highlight colors derived dynamically from `@inkade/core:HIGHLIGHT_COLORS`.
+ * Single source of truth for highlight colors derived dynamically from `HIGHLIGHT_COLORS`.
  */
 export const HIGHLIGHT_COLOR_SPECS: readonly HighlightColorSpec[] = HIGHLIGHT_COLORS.map(
   (color) => ({

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asSpaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, unescapeTemplateMustaches } from "@inkade/core";
 import { Editor } from "@tiptap/react";
 import Link from "@tiptap/extension-link";
 import { Markdown } from "@tiptap/markdown";
@@ -10,7 +10,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { InkadeHighlightMark } from "../core/extensions/highlight.ts";
 import { InkadeWikilinkExtension } from "../core/extensions/wikilink.ts";
-import { unescapeTemplateMustaches } from "../markdown/code-mask.ts";
 import {
   flushEditorTasks,
   installEditorDomEnv,

@@ -1,6 +1,3 @@
-import { isSafeExportHref, isSafeExternalDeepLink } from "@inkade/core";
-import remarkGfm from "remark-gfm";
-import type { PluggableList } from "unified";
 import {
   CALLOUT_KINDS,
   GFM_CALLOUT_HEADER_REGEX,
@@ -8,30 +5,27 @@ import {
   GFM_CALLOUT_SPECS,
   HIGHLIGHT_COLOR_SPEC_MAP,
   HIGHLIGHT_COLOR_SPECS,
-  normalizeCalloutKind,
-  normalizeHighlightColor,
-  type CalloutIconId,
-  type GfmCalloutKind,
-  type GfmCalloutSpec,
-  type HighlightColorSpec,
-} from "./block-specs.ts";
-import {
-  mapMarkdownOutsideCode,
-  maskMarkdownCodeBlocksAndSpans,
-  sanitizeSerializedMarkdown,
-  scanMarkdownCodeStructure,
-  stabilizeStreamingMarkdown,
-  unescapeTemplateMustaches,
-} from "./code-mask.ts";
-import { remarkInkadeContainers } from "./syntax-containers.ts";
-import {
   INKADE_BLOCK_REF_REGEX,
   INKADE_CITATION_REGEX,
   INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
+  isSafeExportHref,
+  isSafeExternalDeepLink,
+  mapMarkdownOutsideCode,
+  maskMarkdownCodeBlocksAndSpans,
+  normalizeCalloutKind,
+  normalizeHighlightColor,
   parseWikilinkInner,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,
+  sanitizeSerializedMarkdown,
+  scanMarkdownCodeStructure,
+  stabilizeStreamingMarkdown,
+  unescapeTemplateMustaches,
+  type CalloutIconId,
+  type GfmCalloutKind,
+  type GfmCalloutSpec,
+  type HighlightColorSpec,
   type MdastBlockquoteNode,
   type MdastLinkNode,
   type MdastNode,
@@ -39,7 +33,10 @@ import {
   type MdastRoot,
   type MdastTextNode,
   type ParsedWikilink,
-} from "./syntax-wikilink.ts";
+} from "@inkade/core";
+import remarkGfm from "remark-gfm";
+import type { PluggableList } from "unified";
+import { remarkInkadeContainers } from "./syntax-containers.ts";
 
 export {
   CALLOUT_KINDS,

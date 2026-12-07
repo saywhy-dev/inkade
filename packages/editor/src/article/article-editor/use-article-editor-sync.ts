@@ -1,7 +1,7 @@
+import { sanitizeSerializedMarkdown } from "@inkade/core";
 import type { Editor } from "@tiptap/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback } from "usehooks-ts";
-import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
 import type { TriggerMatch } from "../types.ts";
 

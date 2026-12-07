@@ -1,12 +1,7 @@
-import type { DocumentKind } from "@inkade/core";
+import type { DocumentKind, TriggerKind, TriggerMatch } from "@inkade/core";
 import type React from "react";
 
-export interface TriggerMatch {
-  readonly kind: "slash" | "wikilink" | "blockref" | "mention";
-  readonly query: string;
-  readonly rangeFrom: number;
-  readonly rangeTo: number;
-}
+export type { TriggerKind, TriggerMatch };
 
 export interface MentionDocumentCandidate {
   readonly id: string;

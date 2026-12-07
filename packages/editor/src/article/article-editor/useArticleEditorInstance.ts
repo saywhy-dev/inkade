@@ -1,11 +1,15 @@
-import type { AdeThreadBinding, DocumentHighlight, HighlightId } from "@inkade/core";
+import {
+  sanitizeSerializedMarkdown,
+  type AdeThreadBinding,
+  type DocumentHighlight,
+  type HighlightId,
+} from "@inkade/core";
 import { Selection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts";
-import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import { inkadeHighlightsDecorationKey } from "../extensions/highlights-decoration.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";

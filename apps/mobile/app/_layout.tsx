@@ -24,6 +24,7 @@ import {
   useOfflineSyncController,
 } from "../src/api/client.ts";
 import { ToastHost } from "../src/components/ToastHost.tsx";
+import { KeyboardHost, MobileSdkSyncProvider } from "../src/providers/index.ts";
 import { runMobileAppBootstrap } from "../src/shell/bootstrap-logic.ts";
 import { loadCredentials } from "../src/storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../src/storage/keys.ts";
@@ -177,13 +178,17 @@ export default function RootLayout(): React.ReactElement {
   return (
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
-        <InkadeI18nProvider>
-          <InkadeMobileThemeProvider>
-            <QueryClientProvider client={mobileQueryClient}>
-              <AppRuntimeBootstrap />
-            </QueryClientProvider>
-          </InkadeMobileThemeProvider>
-        </InkadeI18nProvider>
+        <KeyboardHost>
+          <InkadeI18nProvider>
+            <InkadeMobileThemeProvider>
+              <QueryClientProvider client={mobileQueryClient}>
+                <MobileSdkSyncProvider>
+                  <AppRuntimeBootstrap />
+                </MobileSdkSyncProvider>
+              </QueryClientProvider>
+            </InkadeMobileThemeProvider>
+          </InkadeI18nProvider>
+        </KeyboardHost>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

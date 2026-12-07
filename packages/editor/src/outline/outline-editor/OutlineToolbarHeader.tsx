@@ -1,6 +1,6 @@
 "use client";
 
-import type { OutlineNodeId } from "@inkade/core";
+import type { OutlineBreadcrumbItem, OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   ChevronRightIcon,
@@ -14,7 +14,6 @@ import {
 } from "@inkade/ui/icons";
 import type React from "react";
 import { Button, cn } from "@inkade/ui";
-import type { OutlineBreadcrumbItem } from "../outline-helpers.ts";
 
 export interface OutlineToolbarHeaderProps {
   readonly breadcrumbs: readonly OutlineBreadcrumbItem[];

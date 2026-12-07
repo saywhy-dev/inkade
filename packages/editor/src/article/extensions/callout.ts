@@ -1,14 +1,14 @@
-import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
-import {
-  readStringAttr,
-  readTokenString,
-} from "../../core/extensions/markdown-node-helpers.ts";
 import {
   GFM_CALLOUT_BLOCK_REGEX,
   GFM_CALLOUT_LINE_START_REGEX,
   normalizeCalloutKind,
   type GfmCalloutKind,
-} from "../../markdown/block-specs.ts";
+} from "@inkade/core";
+import { mergeAttributes, Node, ReactNodeViewRenderer } from "@tiptap/react";
+import {
+  readStringAttr,
+  readTokenString,
+} from "../../core/extensions/markdown-node-helpers.ts";
 import { CalloutNodeView } from "../node-views/CalloutNodeView.tsx";
 
 export const InkadeCalloutExtension = Node.create({

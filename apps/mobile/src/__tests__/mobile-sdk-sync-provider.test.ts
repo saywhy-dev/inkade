@@ -1,0 +1,665 @@
+import { Database } from "bun:sqlite";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asApiTokenId,
+  asDocumentId,
+  asOutlineNodeId,
+  asSpaceId,
+  asUserId,
+  asWorkspaceId,
+  type DocumentRecord,
+  type OutlineNode,
+  type Space,
+  type SyncPullResponse,
+  type SyncPushResponse,
+} from "@inkade/core";
+import {
+  inkadeQueryKeys,
+  type DailyOutlineResponse,
+  type FetchLike,
+  type WhoAmIScopeResponse,
+} from "@inkade/sdk";
+import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
+import { QueryClient } from "@tanstack/react-query";
+import React from "react";
+import {
+  createConfiguredInkadeClient,
+  createDisconnectedInkadeClient,
+  DISCONNECTED_MOBILE_BASE_URL,
+  disposeMobileSyncSession,
+  purgeMobileLocalSessionData,
+} from "../api/mobile-sync-runtime.ts";
+import { createMobileNativeSyncTransport } from "../api/native-http-bridge.ts";
+import {
+  createOfflineSyncController,
+  getMobileConnectionSessionKey,
+} from "../api/offline-sync-controller.ts";
+import {
+  hydrateMobileQueryClientFromSession,
+  KeyboardHost,
+  MobileSdkSyncProvider,
+  resolveMobileSdkClient,
+  resolveNativeKeyboardProvider,
+  type KeyboardHostProps,
+} from "../providers/index.ts";
+import {
+  createExpoSqliteExecutor,
+  createMobileSharedSyncStores,
+  type ExpoSqliteBindValue,
+  type ExpoSqliteDatabaseLike,
+  type MobileSharedSyncStores,
+} from "../storage/sync-sqlite-store.ts";
+import { useAppStore, type ConnectionState } from "../store/app-store.ts";
+import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
+
+function makeTestWhoami(overrides?: Partial<WhoAmIScopeResponse>): WhoAmIScopeResponse {
+  return {
+    ...createOfflineFallbackWhoami("token"),
+    workspaceId: asWorkspaceId("ws_mobile_a"),
+    serverInstanceId: "srv_mobile_a",
+    principalKind: "token",
+    tokenId: asApiTokenId("tok_mobile_a"),
+    tokenName: "Mobile A",
+    ...overrides,
+  };
+}
+
+async function createInMemoryMobileStores(
+  namespace = "ns_mobile_provider_test",
+): Promise<MobileSharedSyncStores> {
+  const db = new Database(":memory:");
+  const expoDb: ExpoSqliteDatabaseLike = {
+    execAsync(source) {
+      db.exec(source);
+      return Promise.resolve();
+    },
+    runAsync(source, params) {
+      const res = db.query(source).run(...params);
+      return Promise.resolve({
+        changes: res.changes,
+        lastInsertRowId: Number(res.lastInsertRowid),
+      });
+    },
+    getFirstAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T | null> {
+      return Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null);
+    },
+    getAllAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T[]> {
+      return Promise.resolve(db.query(source).all(...params) as T[]);
+    },
+  };
+  const executor = createExpoSqliteExecutor(expoDb);
+  await ensureSqliteSyncSchema(executor);
+  return createMobileSharedSyncStores(executor, namespace);
+}
+
+function createTestQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: {
+        networkMode: "offlineFirst",
+        retry: false,
+      },
+    },
+  });
+}
+
+function buildPullResponse(seq: number): SyncPullResponse {
+  return {
+    protocolVersion: 1,
+    serverInstanceId: "srv_mobile_a",
+    syncEpoch: "ep_mobile_1",
+    serverCurrentSeq: seq,
+    scopeHash: "sc_mobile_1",
+    entries: [],
+    hasMore: false,
+    nextCursor: null,
+    appliedSeq: seq,
+  };
+}
+
+afterEach(async () => {
+  await disposeMobileSyncSession();
+  useAppStore.getState().clearConnection();
+  useAppStore.getState().setIsOnline(true);
+});
+
+describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () => {
+  test("resolves safe disconnected fallback client when unconfigured and configured client when connected", async () => {
+    const fallbackClient = createDisconnectedInkadeClient();
+
+    const nonConnectedStates: readonly ConnectionState[] = [
+      { status: "booting" },
+      { status: "unconfigured" },
+      {
+        status: "connecting",
+        baseUrl: "https://notes.example.com",
+        authMode: "token",
+        token: "tok_connecting",
+      },
+      { status: "error", message: "Auth failed" },
+    ];
+
+    for (const state of nonConnectedStates) {
+      const resolved = resolveMobileSdkClient(state, fallbackClient);
+      expect(resolved.isConnected).toBe(false);
+      expect(resolved.connectionKey).toBeNull();
+      expect(resolved.client).toBe(fallbackClient);
+      expect(resolved.client.getConnectionConfig().baseUrl).toBe(DISCONNECTED_MOBILE_BASE_URL);
+    }
+
+    const rejected = await fallbackClient.auth.whoami().catch((err: unknown) => err);
+    expect(rejected).toBeInstanceOf(TypeError);
+
+    const tokenConnected: ConnectionState = {
+      status: "connected",
+      baseUrl: "https://notes.example.com/",
+      authMode: "token",
+      token: "secret_token_1",
+      whoami: makeTestWhoami(),
+    };
+    const resolvedToken = resolveMobileSdkClient(
+      tokenConnected,
+      fallbackClient,
+      createConfiguredInkadeClient,
+    );
+    expect(resolvedToken.isConnected).toBe(true);
+    expect(resolvedToken.connectionKey).toBe(getMobileConnectionSessionKey(tokenConnected));
+    expect(resolvedToken.client.getConnectionConfig().baseUrl).toBe("https://notes.example.com");
+    expect(resolvedToken.client.getConnectionConfig().token).toBe("secret_token_1");
+
+    const localAutoConnected: ConnectionState = {
+      status: "connected",
+      baseUrl: "http://10.0.2.2:3456",
+      authMode: "local-auto",
+      token: "ignored_in_local_auto",
+      whoami: makeTestWhoami({ principalKind: "user", userId: asUserId("usr_1"), tokenId: null }),
+    };
+    const resolvedLocal = resolveMobileSdkClient(
+      localAutoConnected,
+      fallbackClient,
+      createConfiguredInkadeClient,
+    );
+    expect(resolvedLocal.isConnected).toBe(true);
+    expect(resolvedLocal.client.getConnectionConfig().baseUrl).toBe("http://10.0.2.2:3456");
+    expect(resolvedLocal.client.getConnectionConfig().token).toBeUndefined();
+  });
+
+  test("shares the exact single SyncEngine instance across concurrent ensureActiveSession and flushOfflineQueueNow", async () => {
+    const stores = await createInMemoryMobileStores("ns_shared_single");
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_mobile_1",
+      lastSeq: 1,
+      scopeHash: "sc_mobile_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_mobile_a",
+    });
+
+    await stores.outboxStore.enqueue({
+      mutationId: "mut_shared_1",
+      clientId: "cli_mobile_shared",
+      clientSeq: 1,
+      partitionKey: "doc:doc_shared_1",
+      dependsOn: [],
+      op: {
+        kind: "document.patch_meta",
+        entityId: asDocumentId("doc_shared_1"),
+        patch: { title: "Shared Engine Edit" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-08T00:00:00.000Z",
+      updatedAt: "2026-12-08T00:00:00.000Z",
+    });
+
+    let storesRequests = 0;
+    let pushCount = 0;
+    let online = false;
+
+    const mockFetch: FetchLike = (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/whoami")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              workspaceId: asWorkspaceId("ws_mobile_a"),
+              serverInstanceId: "srv_mobile_a",
+              principalKind: "token",
+              tokenId: "tok_mobile_a",
+              userId: null,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      if (url.endsWith("/api/v1/sync/push")) {
+        pushCount += 1;
+        const body: SyncPushResponse = {
+          protocolVersion: 1,
+          syncEpoch: "ep_mobile_1",
+          serverCurrentSeq: 2,
+          results: [
+            {
+              mutationId: "mut_shared_1",
+              status: "applied",
+              entityType: "document",
+              entityId: asDocumentId("doc_shared_1"),
+              newVersion: 2,
+              syncSeq: 2,
+            },
+          ],
+        };
+        return Promise.resolve(
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      if (url.endsWith("/api/v1/sync/pull")) {
+        return Promise.resolve(
+          new Response(JSON.stringify(buildPullResponse(2)), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ syncEpoch: "ep_mobile_1", serverCurrentSeq: 2, stale: false, buckets: [] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    };
+
+    const connection: ConnectionState = {
+      status: "connected",
+      baseUrl: "http://127.0.0.1:3456",
+      authMode: "token",
+      token: "tok_shared",
+      whoami: makeTestWhoami(),
+    };
+
+    const controller = createOfflineSyncController({
+      getStores: async () => {
+        storesRequests += 1;
+        await Promise.resolve();
+        return stores;
+      },
+      getConnection: () => connection,
+      getIsOnline: () => online,
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          fetchImpl: mockFetch,
+        }),
+      setSyncState: () => {
+        // Observed through SyncEngine state directly.
+      },
+    });
+
+    let notifications = 0;
+    const unsubscribe = controller.subscribeSession(() => {
+      notifications += 1;
+    });
+
+    const [s1, s2] = await Promise.all([
+      controller.ensureActiveSession(),
+      controller.ensureActiveSession(),
+    ]);
+
+    expect(s1).not.toBeNull();
+    expect(s1).toBe(s2);
+    expect(storesRequests).toBe(1);
+    expect(notifications).toBe(1);
+    expect(controller.getActiveSession()?.engine).toBe(s1?.engine);
+    expect(s1?.engine.getState().online).toBe(false);
+    expect(pushCount).toBe(0);
+
+    // Go online and flush queue: must reuse the exact same SyncEngine instance.
+    online = true;
+    await controller.flushOfflineQueueNow(true);
+
+    expect(controller.getActiveSession()?.engine).toBe(s1?.engine);
+    expect(storesRequests).toBe(1);
+    expect(pushCount).toBe(1);
+    expect(await stores.outboxStore.listMutations()).toHaveLength(0);
+
+    unsubscribe();
+    await controller.disposeSession();
+    expect(controller.getActiveSession()).toBeNull();
+  });
+
+  test("hydrates mobileQueryClient directly from SQLite replica offline for instant zero-flash rendering", async () => {
+    const stores = await createInMemoryMobileStores("ns_offline_hydrate");
+    const spaceId = asSpaceId("spc_inbox");
+    const articleId = asDocumentId("doc_offline_article");
+    const dailyId = asDocumentId("doc_daily_20261208");
+    const nodeId = asOutlineNodeId("nod_daily_1");
+    const nowIso = "2026-12-08T08:00:00.000Z";
+
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_offline_1",
+      lastSeq: 5,
+      scopeHash: "sc_offline_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: 1_765_180_800_000,
+      lastPushAt: null,
+      serverInstanceId: "srv_mobile_a",
+    });
+
+    const space: Space = {
+      id: spaceId,
+      workspaceId: asWorkspaceId("ws_mobile_a"),
+      parentId: null,
+      slug: "inbox",
+      name: "Inbox",
+      sortOrder: 0,
+      archivedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const article: DocumentRecord = {
+      id: articleId,
+      workspaceId: asWorkspaceId("ws_mobile_a"),
+      spaceId,
+      kind: "article",
+      visibility: "user",
+      title: "Offline Architecture Notes",
+      slug: "offline-architecture-notes",
+      dailyDate: null,
+      contentMarkdown: "# Offline First\n\nCached in SQLite.",
+      contentText: "Offline First Cached in SQLite.",
+      excerpt: "Offline First Cached in SQLite.",
+      tags: ["mobile"],
+      version: 3,
+      pinned: true,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const dailyDoc: DocumentRecord = {
+      id: dailyId,
+      workspaceId: asWorkspaceId("ws_mobile_a"),
+      spaceId,
+      kind: "outline",
+      visibility: "user",
+      title: "2026-12-08",
+      slug: "daily-2026-12-08",
+      dailyDate: "2026-12-08",
+      contentMarkdown: "- Ship Wave 0 Slice B",
+      contentText: "Ship Wave 0 Slice B",
+      excerpt: "Ship Wave 0 Slice B",
+      tags: [],
+      version: 2,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+
+    const dailyNode: OutlineNode = {
+      id: nodeId,
+      documentId: dailyId,
+      parentNodeId: null,
+      orderKey: "a0",
+      contentMarkdown: "Ship Wave 0 Slice B",
+      contentText: "Ship Wave 0 Slice B",
+      noteMarkdown: "",
+      noteText: "",
+      checked: false,
+      collapsed: false,
+      authorType: "human",
+      authorId: null,
+      sourceBindingId: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+      deletedAt: null,
+    };
+
+    await stores.replicaStore.applyEntriesMonotonic([
+      {
+        key: `space:${spaceId}`,
+        entityType: "space",
+        entityId: spaceId,
+        spaceId,
+        documentId: null,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: nowIso,
+        data: space,
+      },
+      {
+        key: `document:${articleId}`,
+        entityType: "document",
+        entityId: articleId,
+        spaceId,
+        documentId: articleId,
+        syncSeq: 2,
+        version: 3,
+        updatedAt: nowIso,
+        data: article,
+      },
+      {
+        key: `document:${dailyId}`,
+        entityType: "document",
+        entityId: dailyId,
+        spaceId,
+        documentId: dailyId,
+        syncSeq: 3,
+        version: 2,
+        updatedAt: nowIso,
+        data: dailyDoc,
+      },
+      {
+        key: `outline_node:${nodeId}`,
+        entityType: "outline_node",
+        entityId: nodeId,
+        spaceId,
+        documentId: dailyId,
+        syncSeq: 4,
+        version: 1,
+        updatedAt: nowIso,
+        data: dailyNode,
+      },
+    ]);
+
+    let networkCalls = 0;
+    const connection: ConnectionState = {
+      status: "connected",
+      baseUrl: "https://notes.example.com",
+      authMode: "token",
+      token: "tok_offline",
+      whoami: makeTestWhoami(),
+    };
+
+    const controller = createOfflineSyncController({
+      getStores: () => stores,
+      getConnection: () => connection,
+      getIsOnline: () => false,
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          isOnline: () => false,
+          fetchImpl: () => {
+            networkCalls += 1;
+            return Promise.reject(new TypeError("Offline"));
+          },
+        }),
+      setSyncState: () => {
+        // Not needed for hydration assertions.
+      },
+    });
+
+    const session = await controller.ensureActiveSession();
+    expect(session).not.toBeNull();
+    if (!session) throw new Error("Expected active session");
+
+    const queryClient = createTestQueryClient();
+    await hydrateMobileQueryClientFromSession(queryClient, session, false);
+
+    expect(networkCalls).toBe(0);
+
+    const spaces = queryClient.getQueryData<readonly Space[]>(inkadeQueryKeys.spaces(false));
+    expect(spaces?.map((s) => s.id)).toEqual([spaceId]);
+
+    const docs = queryClient.getQueryData<readonly { readonly id: string }[]>(
+      inkadeQueryKeys.documents({}),
+    );
+    expect(docs?.map((d) => d.id).sort()).toEqual([dailyId, articleId].sort());
+
+    const hydratedDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(articleId));
+    expect(hydratedDoc?.title).toBe("Offline Architecture Notes");
+    expect(hydratedDoc?.contentMarkdown).toContain("Cached in SQLite.");
+
+    const hydratedDaily = queryClient.getQueryData<DailyOutlineResponse>(
+      inkadeQueryKeys.dailyOutline("2026-12-08"),
+    );
+    expect(hydratedDaily?.document.id).toBe(dailyId);
+    expect(hydratedDaily?.nodes.map((n) => n.id)).toEqual([nodeId]);
+
+    await controller.disposeSession();
+  });
+
+  test("disposes previous SyncEngine on server/account switch, disconnect, and mid-startup cancellation", async () => {
+    const storesA = await createInMemoryMobileStores("ns_server_a");
+    const storesB = await createInMemoryMobileStores("ns_server_b");
+
+    let currentConnection: ConnectionState = {
+      status: "connected",
+      baseUrl: "https://server-a.example.com",
+      authMode: "token",
+      token: "tok_a",
+      whoami: makeTestWhoami({ workspaceId: asWorkspaceId("ws_a"), serverInstanceId: "srv_a" }),
+    };
+
+    const controller = createOfflineSyncController({
+      getStores: () =>
+        currentConnection.status === "connected" && currentConnection.baseUrl.includes("server-b")
+          ? storesB
+          : storesA,
+      getConnection: () => currentConnection,
+      getIsOnline: () => false,
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          isOnline: () => false,
+        }),
+      setSyncState: () => {
+        // Tracked via session lifecycle assertions.
+      },
+    });
+
+    const sessionA = await controller.ensureActiveSession();
+    expect(sessionA).not.toBeNull();
+    expect(sessionA?.namespace).toBe("ns_server_a");
+
+    // Switch to Server B -> must replace SyncEngine with a distinct instance for Server B.
+    currentConnection = {
+      status: "connected",
+      baseUrl: "https://server-b.example.com",
+      authMode: "token",
+      token: "tok_b",
+      whoami: makeTestWhoami({ workspaceId: asWorkspaceId("ws_b"), serverInstanceId: "srv_b" }),
+    };
+
+    const sessionB = await controller.ensureActiveSession();
+    expect(sessionB).not.toBeNull();
+    expect(sessionB?.namespace).toBe("ns_server_b");
+    expect(sessionB?.engine).not.toBe(sessionA?.engine);
+    expect(sessionB?.connectionKey).not.toBe(sessionA?.connectionKey);
+
+    // Disconnect -> must clear active session cleanly.
+    currentConnection = { status: "unconfigured" };
+    const afterDisconnect = await controller.ensureActiveSession();
+    expect(afterDisconnect).toBeNull();
+    expect(controller.getActiveSession()).toBeNull();
+
+    // Mid-startup cancellation race: disposeSession() while getStores() is pending never publishes zombie engine.
+    let releaseSlowStores!: () => void;
+    const slowGate = new Promise<void>((resolve) => {
+      releaseSlowStores = resolve;
+    });
+    const slowConnection: ConnectionState = {
+      status: "connected",
+      baseUrl: "https://server-c.example.com",
+      authMode: "token",
+      token: "tok_c",
+      whoami: makeTestWhoami({ workspaceId: asWorkspaceId("ws_c"), serverInstanceId: "srv_c" }),
+    };
+    const raceController = createOfflineSyncController({
+      getStores: async () => {
+        await slowGate;
+        return storesA;
+      },
+      getConnection: () => slowConnection,
+      getIsOnline: () => false,
+      createTransport: (baseUrl, _authMode, token) =>
+        createMobileNativeSyncTransport({
+          getServerBaseUrl: () => baseUrl,
+          getSecureToken: () => token ?? null,
+          isOnline: () => false,
+        }),
+      setSyncState: () => {
+        // Race verification only.
+      },
+    });
+
+    const pendingStartup = raceController.ensureActiveSession();
+    await raceController.disposeSession();
+    releaseSlowStores();
+    const raceResult = await pendingStartup;
+    expect(raceResult).toBeNull();
+    expect(raceController.getActiveSession()).toBeNull();
+  });
+
+  test("KeyboardHost and MobileSdkSyncProvider import and degrade cleanly in non-RN Bun environment", async () => {
+    expect(typeof MobileSdkSyncProvider).toBe("function");
+    expect(resolveNativeKeyboardProvider()).toBeNull();
+
+    const child = React.createElement("mock-child", null, "ready");
+    const passthrough = KeyboardHost({ children: child });
+    expect(passthrough.props).toEqual({ children: child });
+
+    const seenProps: KeyboardHostProps[] = [];
+    const FakeNativeKeyboardProvider = (props: KeyboardHostProps): React.ReactElement => {
+      seenProps.push(props);
+      return React.createElement(React.Fragment, null, props.children);
+    };
+
+    const wrapped = KeyboardHost({
+      children: child,
+      enabled: true,
+      preload: false,
+      providerComponent: FakeNativeKeyboardProvider,
+    });
+    expect(wrapped.type).toBe(FakeNativeKeyboardProvider);
+    expect(wrapped.props).toMatchObject({ enabled: true, preload: false, children: child });
+
+    // Verify purgeMobileLocalSessionData cleans up cleanly without throwing in Bun.
+    const purgeResult = await purgeMobileLocalSessionData();
+    expect(purgeResult).toBeUndefined();
+    expect(seenProps).toHaveLength(0);
+  });
+});

@@ -8,6 +8,7 @@ import {
   READER_PAPER_MODES,
   SURFACE_THEMES,
   TYPESET_PRESETS,
+  UI_SKIN_IDS,
   accentPresetSchema,
   motionProfileSchema,
   readerFontFamilySchema,
@@ -15,6 +16,7 @@ import {
   readerPaperModeSchema,
   surfaceThemeSchema,
   typesetPresetSchema,
+  uiSkinIdSchema,
   type AccentPreset,
   type MotionProfile,
   type ReaderFontFamilyPref,
@@ -22,7 +24,9 @@ import {
   type ReaderPaperModePref,
   type SurfaceTheme,
   type TypesetPreset,
+  type UiSkinIdPref,
 } from "./preferences.ts";
+import { taskPrioritySchema } from "./task-schemas.ts";
 import {
   adeKindSchema,
   adeThreadStatusSchema,
@@ -37,6 +41,10 @@ export const mobileSurfaceThemeSchema = surfaceThemeSchema;
 export const MOBILE_ACCENT_PRESETS = ACCENT_PRESETS;
 export type MobileAccentPreset = AccentPreset;
 export const mobileAccentPresetSchema = accentPresetSchema;
+
+export const MOBILE_UI_SKIN_IDS = UI_SKIN_IDS;
+export type MobileUiSkinId = UiSkinIdPref;
+export const mobileUiSkinIdSchema = uiSkinIdSchema;
 
 export const MOBILE_PAPER_MODES = READER_PAPER_MODES;
 export type MobilePaperMode = ReaderPaperModePref;
@@ -62,6 +70,34 @@ export const MOBILE_CANVAS_MODES = ["read", "edit"] as const;
 export type MobileCanvasMode = (typeof MOBILE_CANVAS_MODES)[number];
 export const mobileCanvasModeSchema = z.enum(MOBILE_CANVAS_MODES);
 
+export const MOBILE_EDITOR_COMMANDS = [
+  "bold",
+  "italic",
+  "strike",
+  "code",
+  "heading1",
+  "heading2",
+  "heading3",
+  "bulletList",
+  "orderedList",
+  "taskList",
+  "blockquote",
+  "codeBlock",
+  "horizontalRule",
+  "indent",
+  "outdent",
+  "moveUp",
+  "moveDown",
+  "zoomIn",
+  "zoomOut",
+  "undo",
+  "redo",
+  "blur",
+  "focus",
+] as const;
+export type MobileEditorCommand = (typeof MOBILE_EDITOR_COMMANDS)[number];
+export const mobileEditorCommandSchema = z.enum(MOBILE_EDITOR_COMMANDS);
+
 export const mobileCanvasThemePayloadSchema = z.object({
   surface: mobileSurfaceThemeSchema,
   accent: mobileAccentPresetSchema,
@@ -70,6 +106,8 @@ export const mobileCanvasThemePayloadSchema = z.object({
   fontSize: mobileReaderFontSizeSchema,
   typeset: mobileTypesetPresetSchema.optional(),
   motionProfile: mobileMotionProfileSchema.optional(),
+  uiSkinId: uiSkinIdSchema.optional(),
+  fontScale: z.number().min(0.8).max(1.6).optional(),
 });
 export type MobileCanvasThemePayload = z.infer<typeof mobileCanvasThemePayloadSchema>;
 
@@ -93,6 +131,75 @@ export const mobileCanvasHighlightSummarySchema = z.object({
 });
 export type MobileCanvasHighlightSummary = z.infer<typeof mobileCanvasHighlightSummarySchema>;
 
+export const mobileCanvasOutlineNodeSummarySchema = z.object({
+  id: z.string().min(1),
+  documentId: z.string().min(1),
+  parentNodeId: z.string().min(1).nullable(),
+  orderKey: z.string().min(1),
+  contentMarkdown: z.string(),
+  contentText: z.string().optional(),
+  noteMarkdown: z.string().optional(),
+  checked: z.boolean().nullable(),
+  collapsed: z.boolean().default(false),
+  authorType: z.enum(["human", "agent"]).optional(),
+  sourceBindingId: z.string().min(1).nullable().optional(),
+  priority: taskPrioritySchema.nullable().optional(),
+  scheduledDate: z.string().nullable().optional(),
+  dueDate: z.string().nullable().optional(),
+  createdAt: z.string().optional(),
+  updatedAt: z.string().optional(),
+  deletedAt: z.string().nullable().optional(),
+});
+export type MobileCanvasOutlineNodeSummary = z.infer<
+  typeof mobileCanvasOutlineNodeSummarySchema
+>;
+
+export const mobileCanvasBreadcrumbItemSchema = z.object({
+  id: z.string().min(1),
+  label: z.string(),
+});
+export type MobileCanvasBreadcrumbItem = z.infer<typeof mobileCanvasBreadcrumbItemSchema>;
+
+export const mobileCanvasSelectionStateSchema = z.object({
+  activeMarks: z.array(z.string()).default([]),
+  activeBlock: z.string().nullable(),
+  isOutline: z.boolean(),
+  canIndent: z.boolean(),
+  canOutdent: z.boolean(),
+  canMoveUp: z.boolean(),
+  canMoveDown: z.boolean(),
+  canUndo: z.boolean(),
+  canRedo: z.boolean(),
+  zoomBreadcrumb: z.array(mobileCanvasBreadcrumbItemSchema).default([]),
+  isDirty: z.boolean(),
+});
+export type MobileCanvasSelectionState = z.infer<typeof mobileCanvasSelectionStateSchema>;
+
+export const mobileCanvasTocHeadingSchema = z.object({
+  id: z.string().min(1),
+  level: z.number().int().min(1).max(6),
+  text: z.string(),
+});
+export type MobileCanvasTocHeading = z.infer<typeof mobileCanvasTocHeadingSchema>;
+
+export const MOBILE_CANVAS_TRIGGER_KINDS = [
+  "slash",
+  "wikilink",
+  "blockref",
+  "mention",
+  "tag",
+] as const;
+export type MobileCanvasTriggerKind = (typeof MOBILE_CANVAS_TRIGGER_KINDS)[number];
+export const mobileCanvasTriggerKindSchema = z.enum(MOBILE_CANVAS_TRIGGER_KINDS);
+
+export const mobileCanvasTriggerSchema = z.object({
+  kind: mobileCanvasTriggerKindSchema,
+  query: z.string(),
+  from: z.number().int().min(0),
+  to: z.number().int().min(0),
+});
+export type MobileCanvasTrigger = z.infer<typeof mobileCanvasTriggerSchema>;
+
 export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("init"),
@@ -106,6 +213,7 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     mode: mobileCanvasModeSchema,
     bindings: z.array(mobileCanvasThreadBindingSummarySchema).default([]),
     highlights: z.array(mobileCanvasHighlightSummarySchema).default([]),
+    outlineNodes: z.array(mobileCanvasOutlineNodeSummarySchema).optional(),
   }),
   z.object({
     kind: z.literal("theme_change"),
@@ -115,14 +223,35 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     kind: z.literal("document_update"),
     documentId: z.string().min(1),
     title: z.string(),
+    documentKind: documentKindSchema.optional(),
     markdown: z.string(),
     version: z.number().int().positive(),
     bindings: z.array(mobileCanvasThreadBindingSummarySchema).optional(),
     highlights: z.array(mobileCanvasHighlightSummarySchema).optional(),
+    outlineNodes: z.array(mobileCanvasOutlineNodeSummarySchema).optional(),
   }),
   z.object({
     kind: z.literal("set_mode"),
     mode: mobileCanvasModeSchema,
+  }),
+  z.object({
+    kind: z.literal("exec_command"),
+    command: mobileEditorCommandSchema,
+    payload: z.record(z.string(), z.unknown()).optional(),
+  }),
+  z.object({
+    kind: z.literal("insert_at_trigger"),
+    text: z.string(),
+    replaceFrom: z.number().int().min(0).optional(),
+    replaceTo: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    kind: z.literal("scroll_to_heading"),
+    headingId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("flush_now"),
+    requestId: z.string().min(1).optional(),
   }),
 ]);
 export type MobileHostToCanvasMessage = z.infer<typeof mobileHostToCanvasMessageSchema>;
@@ -163,6 +292,45 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("open_external_url"),
     url: safeExternalUrlSchema,
+  }),
+  z.object({
+    kind: z.literal("selection_state"),
+    state: mobileCanvasSelectionStateSchema,
+  }),
+  z.object({
+    kind: z.literal("trigger_open"),
+    trigger: mobileCanvasTriggerSchema,
+  }),
+  z.object({
+    kind: z.literal("trigger_close"),
+  }),
+  z.object({
+    kind: z.literal("toc_updated"),
+    documentId: z.string().min(1),
+    headings: z.array(mobileCanvasTocHeadingSchema),
+  }),
+  z.object({
+    kind: z.literal("scroll_direction"),
+    direction: z.enum(["up", "down"]),
+    scrollY: z.number().min(0),
+  }),
+  z.object({
+    kind: z.literal("dirty_state"),
+    documentId: z.string().min(1),
+    dirty: z.boolean(),
+  }),
+  z.object({
+    kind: z.literal("open_marginalia_sheet"),
+    documentId: z.string().min(1),
+    highlightId: z.string().min(1).optional(),
+  }),
+  z.object({
+    kind: z.literal("request_ai_quickview"),
+    documentId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("outline_mutated"),
+    documentId: z.string().min(1),
   }),
 ]);
 export type MobileCanvasToHostMessage = z.infer<typeof mobileCanvasToHostMessageSchema>;

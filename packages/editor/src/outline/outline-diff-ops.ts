@@ -1,5 +1,7 @@
 import {
+  buildOutlineChildrenMap,
   collectSubtreeIds,
+  compareOrderKeys,
   createOrderKeysBetween,
   type DocumentId,
   type OutlineBatchOperation,
@@ -9,7 +11,6 @@ import {
   type ThreadBindingId,
 } from "@inkade/core";
 import type { Node as PMNode, Schema } from "@tiptap/pm/model";
-import { buildOutlineChildrenMap, compareOrderKeys } from "./outline-helpers.ts";
 import { createOutlineItemNode, getOutlineItemAttrs, outlineSchema } from "./outline-schema.ts";
 
 function buildPMTextChildren(schema: Schema, text: string): PMNode[] {

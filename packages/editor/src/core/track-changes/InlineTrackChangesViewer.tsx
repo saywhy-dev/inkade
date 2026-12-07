@@ -1,5 +1,11 @@
 "use client";
 
+import {
+  buildInlineReviewModel,
+  reconstructMarkdownFromSuggestions,
+  type SuggestionDecision,
+  type SuggestionHunk,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { GitDiffIcon, SparklesIcon } from "@inkade/ui/icons";
 import { cn } from "@inkade/ui";
@@ -11,12 +17,6 @@ import {
   createInkadeRehypePlugins,
   createInkadeRemarkPlugins,
 } from "../markdown-pipeline.ts";
-import {
-  buildInlineReviewModel,
-  reconstructMarkdownFromSuggestions,
-  type SuggestionDecision,
-  type SuggestionHunk,
-} from "./diff-model.ts";
 import {
   applyHunkDecisionWithHistory,
   findNextReviewHunkIndex,

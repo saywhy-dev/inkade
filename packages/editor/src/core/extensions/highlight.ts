@@ -1,9 +1,9 @@
-import type { HighlightColor } from "@inkade/core";
-import { Mark, mergeAttributes } from "@tiptap/react";
 import {
   HIGHLIGHT_COLOR_PATTERN,
   normalizeHighlightColor,
-} from "../../markdown/block-specs.ts";
+  type HighlightColor,
+} from "@inkade/core";
+import { Mark, mergeAttributes } from "@tiptap/react";
 import { renderMarkdownChildren } from "./markdown-node-helpers.ts";
 
 const HTML_MARK_ATTR_FIRST_RE = new RegExp(

@@ -1,10 +1,15 @@
-import { asOutlineNodeId, type DocumentId, type OutlineNode } from "@inkade/core";
+import {
+  asOutlineNodeId,
+  extractSlashTrigger,
+  extractWikilinkTrigger,
+  type DocumentId,
+  type OutlineNode,
+} from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import type { EditorView } from "@tiptap/pm/view";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { computeMentionDateCandidates } from "../../article/markdown-utils.ts";
 import { extractBlockRefTrigger, extractTagTrigger } from "../outline-diff-ops.ts";
-import { extractSlashTrigger, extractWikilinkTrigger } from "../outline-helpers.ts";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
 import {
   buildOutlineSlashCommands,
