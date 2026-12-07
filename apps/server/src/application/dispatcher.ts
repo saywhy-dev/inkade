@@ -39,6 +39,7 @@ import {
 } from "../lib/trust.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { InkadeServices } from "../services/index.ts";
+import { resolveOrCreateServerInstanceId } from "../services/sync/server-instance-id.ts";
 import type { Principal } from "../types.ts";
 import {
   extractAuditTargetIds,
@@ -51,6 +52,8 @@ export interface UseCaseDispatcherDeps {
   readonly services: InkadeServices;
   readonly documentRepo: DocumentRepo;
   readonly logger?: ServerLogger | undefined;
+  readonly dataDir?: string | undefined;
+  readonly serverInstanceId?: string | undefined;
 }
 
 /**
@@ -198,10 +201,15 @@ export interface UseCaseDispatcher {
 
 export function createUseCaseDispatcher(deps: UseCaseDispatcherDeps): UseCaseDispatcher {
   const { services, documentRepo, logger } = deps;
+  const attachmentDataDir = (services.attachment as { readonly dataDir?: string } | undefined)?.dataDir;
+  const serverInstanceId =
+    deps.serverInstanceId ??
+    resolveOrCreateServerInstanceId(deps.dataDir ?? attachmentDataDir ?? ":memory:");
 
   const handlers: RestUseCaseHandlerMap = {
     whoami_scope: async (principal) => ({
       ...(await services.token.whoamiScope(principal)),
+      serverInstanceId,
     }),
     list_spaces: async (principal, args) => ({
       spaces: await services.space.listSpaces(principal, {

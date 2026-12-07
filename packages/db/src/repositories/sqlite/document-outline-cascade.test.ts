@@ -265,8 +265,12 @@ describe("Document lifecycle, 13-table FK cascades, 0001->0004 upgrade backfill,
           heightPx: 300,
           sha256: "sha_cas_art",
         });
-        // 8. document_yjs_states
-        await repos.yjsState.upsertDocumentYjsState(workspace.id, targetDoc.id, "AQID");
+        // 8. document_yjs_states (historical table FK cascade)
+        sqlite
+          .query(
+            "INSERT INTO document_yjs_states (document_id, workspace_id, state_base64, updated_at) VALUES (?, ?, ?, ?)",
+          )
+          .run(targetDoc.id, workspace.id, "AQID", "2026-12-06T08:00:00.000Z");
         // 9. SET NULL tables: attachments, document_assets, agent_briefing_runs, incoming document_links
         const att = await repos.attachment.createAttachment(workspace.id, {
           documentId: targetDoc.id,

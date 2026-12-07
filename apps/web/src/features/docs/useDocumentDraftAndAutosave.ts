@@ -1,5 +1,6 @@
 import {
   computeRevisionDiff,
+  sha256Hex,
   stripLeadingDuplicateTitle,
   type DocumentHighlight,
   type DocumentId,
@@ -8,10 +9,26 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { ArticleEditorHandle, MarginaliaAnchorPosition } from "@inkade/editor";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  isOfflineOrNetworkFailure,
+  useInkadeClient,
+  useOptionalSyncEngine,
+  useRegisterActiveEditorRebase,
+} from "@inkade/sdk/react";
+import type { ActiveEditorRebaseEvent } from "@inkade/sync-engine";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useDebounceCallback, useEventListener } from "usehooks-ts";
+import { dispatchKeepaliveDocumentUpdate } from "../../lib/api.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { useUnsavedChangesBlocker } from "../shell/navigation.ts";
+import {
+  clearStoredEmergencyArticleDraft,
+  readStoredEmergencyArticleDraft,
+  writeStoredEmergencyArticleDraft,
+} from "../shell/unload-draft-persistence.ts";
 import type { ActiveHeadingStore } from "./active-heading-store.ts";
 import type {
   DocumentConflictState,
@@ -92,6 +109,7 @@ export function useDocumentDraftAndAutosave({
   autosaveDebounceMs = 1500,
 }: UseDocumentDraftAndAutosaveOptions) {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
   const [editorAnchorPositions, setEditorAnchorPositions] = useState<MarginaliaAnchorPosition[]>(
     [],
   );
@@ -166,6 +184,19 @@ export function useDocumentDraftAndAutosave({
   const hasConflict = Boolean(conflict);
   const conflictServerDoc = conflict?.serverDoc ?? null;
 
+  const canonicalEditorBody = useMemo(
+    () => (doc ? stripLeadingDuplicateTitle(doc.contentMarkdown, doc.title) : ""),
+    [doc],
+  );
+
+  const docRef = useRef(doc);
+  const documentIdRef = useRef(documentId);
+  const isDirtyRef = useRef(isDirty);
+  const conflictRef = useRef(conflict);
+  const lastCleanServerBodyRef = useRef<string | null>(
+    doc?.id === documentId ? canonicalEditorBody : null,
+  );
+
   useEffect(() => {
     setViewModeOverride(mode ?? null);
     setEditorMode("rich");
@@ -173,6 +204,7 @@ export function useDocumentDraftAndAutosave({
     setSelectedReaderQuote(null);
     setShowAgentDiff(false);
     setConflict(null);
+    lastCleanServerBodyRef.current = null;
     latestDraftRef.current = "";
     setDraftMarkdown("");
     setIsDirty(false);
@@ -197,19 +229,6 @@ export function useDocumentDraftAndAutosave({
     setViewModeOverride,
     tocJumpLockUntilRef,
   ]);
-
-  const canonicalEditorBody = useMemo(
-    () => (doc ? stripLeadingDuplicateTitle(doc.contentMarkdown, doc.title) : ""),
-    [doc],
-  );
-
-  const docRef = useRef(doc);
-  const documentIdRef = useRef(documentId);
-  const isDirtyRef = useRef(isDirty);
-  const conflictRef = useRef(conflict);
-  const lastCleanServerBodyRef = useRef<string | null>(
-    doc?.id === documentId ? canonicalEditorBody : null,
-  );
 
   const { mutateAsync: triggerSaveDocumentAsync } = saveMutation;
   const saveMutateAsyncRef = useRef(triggerSaveDocumentAsync);
@@ -271,7 +290,64 @@ export function useDocumentDraftAndAutosave({
     }
   });
 
+  const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const unloadCtxRef = useRef({
+    doc,
+    isReadOnly,
+    hasConflict,
+    canonicalEditorBody,
+    isDirty,
+  });
+  useLayoutEffect(() => {
+    unloadCtxRef.current = { doc, isReadOnly, hasConflict, canonicalEditorBody, isDirty };
+  }, [canonicalEditorBody, doc, hasConflict, isDirty, isReadOnly]);
+  const lastUnloadFlushSignatureRef = useRef<string | null>(null);
+  const recoveredEmergencyKeyRef = useRef<string | null>(null);
+  const recoveredCommittedMarkdownRef = useRef<string | null>(null);
+  const wroteEmergencyThisMountRef = useRef(false);
+
   useEffect(() => {
+    lastUnloadFlushSignatureRef.current = null;
+    recoveredEmergencyKeyRef.current = null;
+    recoveredCommittedMarkdownRef.current = null;
+    wroteEmergencyThisMountRef.current = false;
+  }, [documentId]);
+
+  useEffect(() => {
+    if (
+      recoveredCommittedMarkdownRef.current !== null &&
+      canonicalEditorBody === recoveredCommittedMarkdownRef.current
+    ) {
+      recoveredCommittedMarkdownRef.current = null;
+    }
+    if (doc && documentIdRef.current && doc.kind !== "outline" && !wroteEmergencyThisMountRef.current) {
+      const emergency = readStoredEmergencyArticleDraft(workspaceScope, doc.id);
+      if (emergency && emergency.contentMarkdown === canonicalEditorBody) {
+        clearStoredEmergencyArticleDraft(workspaceScope, doc.id);
+        if (isDirty && latestDraftRef.current === canonicalEditorBody) {
+          lastCleanServerBodyRef.current = canonicalEditorBody;
+          setIsDirty(false);
+          setAutosaveStatus("saved");
+        }
+        return;
+      }
+      if (emergency && !isDirty && !hasConflict) {
+        lastCleanServerBodyRef.current = canonicalEditorBody;
+        latestDraftRef.current = emergency.contentMarkdown;
+        setDraftMarkdown(emergency.contentMarkdown);
+        setIsDirty(true);
+        setAutosaveStatus("unsaved");
+        return;
+      }
+    }
+    if (
+      recoveredCommittedMarkdownRef.current !== null &&
+      latestDraftRef.current === recoveredCommittedMarkdownRef.current
+    ) {
+      return;
+    }
     if (!doc || isDirty || hasConflict || (!documentIdRef.current && doc.version === 0)) return;
     const divergedBeforeDirtyFlag =
       lastCleanServerBodyRef.current !== null &&
@@ -281,7 +357,124 @@ export function useDocumentDraftAndAutosave({
     lastCleanServerBodyRef.current = canonicalEditorBody;
     latestDraftRef.current = canonicalEditorBody;
     setDraftMarkdown(canonicalEditorBody);
-  }, [canonicalEditorBody, doc, hasConflict, isDirty, latestDraftRef, setDraftMarkdown]);
+  }, [
+    canonicalEditorBody,
+    doc,
+    hasConflict,
+    isDirty,
+    latestDraftRef,
+    setAutosaveStatus,
+    setDraftMarkdown,
+    setIsDirty,
+    workspaceScope,
+  ]);
+
+  useEffect(() => {
+    if (
+      !doc ||
+      doc.kind === "outline" ||
+      !documentId ||
+      isReadOnly ||
+      hasConflict ||
+      wroteEmergencyThisMountRef.current
+    ) {
+      return;
+    }
+    const emergency = readStoredEmergencyArticleDraft(workspaceScope, documentId);
+    if (!emergency) return;
+    if (emergency.contentMarkdown === canonicalEditorBody) {
+      clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+      return;
+    }
+    const recoveryKey = `${documentId}:${emergency.updatedAt}:${doc.version}`;
+    if (recoveredEmergencyKeyRef.current === recoveryKey) return;
+
+    const isOffline =
+      (typeof navigator !== "undefined" && navigator.onLine === false) ||
+      syncCtx?.engine?.getState().online === false;
+
+    if (isOffline) {
+      const engine = syncCtx?.engine;
+      if (!engine) return;
+      recoveredEmergencyKeyRef.current = recoveryKey;
+      recoveredCommittedMarkdownRef.current = emergency.contentMarkdown;
+      void saveMutation
+        .mutateAsync({
+          targetDocId: documentId,
+          markdown: emergency.contentMarkdown,
+          expectedVersion: doc.version,
+          silent: true,
+        })
+        .then(async () => {
+          await engine.flushLocalDraftsNow();
+          clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+          if (latestDraftRef.current === emergency.contentMarkdown) {
+            lastCleanServerBodyRef.current = emergency.contentMarkdown;
+            setIsDirty(false);
+            setAutosaveStatus("saved");
+          }
+        })
+        .catch(() => {
+          recoveredEmergencyKeyRef.current = null;
+          recoveredCommittedMarkdownRef.current = null;
+        });
+      return;
+    }
+
+    recoveredEmergencyKeyRef.current = recoveryKey;
+    recoveredCommittedMarkdownRef.current = emergency.contentMarkdown;
+    void client.documents
+      .get(documentId)
+      .catch(() => doc)
+      .then((latest) => {
+        const latestBody = stripLeadingDuplicateTitle(latest.contentMarkdown, latest.title);
+        if (latestBody === emergency.contentMarkdown || latest.contentMarkdown === emergency.contentMarkdown) {
+          clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+          queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
+          if (latestDraftRef.current === emergency.contentMarkdown) {
+            lastCleanServerBodyRef.current = latestBody;
+            setIsDirty(false);
+            setAutosaveStatus("saved");
+          }
+          return;
+        }
+        const expectedVersion =
+          latestBody === emergency.cleanMarkdown ? latest.version : emergency.baseVersion;
+        return saveMutation
+          .mutateAsync({
+            targetDocId: documentId,
+            markdown: emergency.contentMarkdown,
+            expectedVersion,
+            silent: true,
+          })
+          .then(() => {
+            clearStoredEmergencyArticleDraft(workspaceScope, documentId);
+            if (latestDraftRef.current === emergency.contentMarkdown) {
+              lastCleanServerBodyRef.current = emergency.contentMarkdown;
+              setIsDirty(false);
+              setAutosaveStatus("saved");
+            }
+          });
+      })
+      .catch(() => {
+        recoveredEmergencyKeyRef.current = null;
+        recoveredCommittedMarkdownRef.current = null;
+      });
+  }, [
+    canonicalEditorBody,
+    client.documents,
+    doc,
+    documentId,
+    hasConflict,
+    isReadOnly,
+    latestDraftRef,
+    queryClient,
+    saveMutation,
+    setAutosaveStatus,
+    setIsDirty,
+    syncCtx?.engine,
+    workspaceScope,
+  ]);
 
   useEventListener("beforeunload", (event: BeforeUnloadEvent) => {
     if (!isDirty) return;
@@ -521,6 +714,53 @@ export function useDocumentDraftAndAutosave({
     };
   }, [debouncedAutosave, documentId]);
 
+  useRegisterActiveEditorRebase(
+    documentId,
+    useCallback(
+      (event: ActiveEditorRebaseEvent) => {
+        if (!documentId || event.documentId !== documentId) {
+          return { applied: false };
+        }
+        const currentMd = editorRef.current?.flushMarkdown() ?? latestDraftRef.current;
+        const currentSha = sha256Hex(currentMd);
+        if (currentSha !== event.expectedBaseSha256) {
+          return { applied: false, currentSha256: currentSha };
+        }
+        debouncedAutosave.cancel();
+        latestDraftRef.current = event.mergedContentMarkdown;
+        setDraftMarkdown(event.mergedContentMarkdown);
+        flightRef.current.state.latestAckVersion = Math.max(
+          flightRef.current.state.latestAckVersion,
+          event.mergedVersion,
+        );
+        setIsDirty(false);
+        setAutosaveStatus("saved");
+        queryClient.setQueryData<DocumentRecord | undefined>(
+          inkadeQueryKeys.document(documentId),
+          (prev) =>
+            prev
+              ? {
+                  ...prev,
+                  contentMarkdown: event.mergedContentMarkdown,
+                  version: event.mergedVersion,
+                }
+              : prev,
+        );
+        return { applied: true, currentSha256: sha256Hex(event.mergedContentMarkdown) };
+      },
+      [
+        debouncedAutosave,
+        documentId,
+        editorRef,
+        latestDraftRef,
+        queryClient,
+        setAutosaveStatus,
+        setDraftMarkdown,
+        setIsDirty,
+      ],
+    ),
+  );
+
   const handleImmediateSave = useCallback(
     (markdown: string, expectedVersion: number) => {
       if (!documentId) return;
@@ -578,6 +818,146 @@ export function useDocumentDraftAndAutosave({
     t("document.unsavedConfirmMessage"),
     navBlockerOptions,
   );
+
+  const flushArticleDraftOnUnload = useCallback((): void => {
+    const {
+      doc: currentDoc,
+      isReadOnly: currentReadOnly,
+      hasConflict: currentHasConflict,
+      canonicalEditorBody: currentCanonicalBody,
+      isDirty: currentDirty,
+    } = unloadCtxRef.current;
+    const currentDocId = documentIdRef.current;
+    if (
+      !currentDoc ||
+      !currentDocId ||
+      currentDoc.kind === "outline" ||
+      currentReadOnly ||
+      currentHasConflict
+    ) {
+      return;
+    }
+
+    const cleanBody = lastCleanServerBodyRef.current ?? currentCanonicalBody;
+    const hasPendingEditorChanges = editorRef.current?.hasPendingChanges?.() ?? false;
+    const hasSyncDraftDivergence =
+      lastCleanServerBodyRef.current !== null &&
+      latestDraftRef.current !== lastCleanServerBodyRef.current;
+    if (!currentDirty && !hasPendingEditorChanges && !hasSyncDraftDivergence) {
+      return;
+    }
+
+    const flushedMarkdown = editorRef.current
+      ? editorRef.current.flushMarkdown()
+      : latestDraftRef.current;
+    if (flushedMarkdown === cleanBody) {
+      return;
+    }
+    const signature = `${currentDocId}:${currentDoc.version}:${flushedMarkdown}`;
+    if (lastUnloadFlushSignatureRef.current === signature) {
+      return;
+    }
+    lastUnloadFlushSignatureRef.current = signature;
+
+    debouncedAutosave.cancel();
+    latestDraftRef.current = flushedMarkdown;
+    wroteEmergencyThisMountRef.current = true;
+
+    writeStoredEmergencyArticleDraft(workspaceScope, {
+      documentId: currentDocId,
+      baseVersion: currentDoc.version,
+      cleanMarkdown: cleanBody,
+      contentMarkdown: flushedMarkdown,
+      updatedAt: new Date().toISOString(),
+    });
+
+    const isOffline =
+      (typeof navigator !== "undefined" && navigator.onLine === false) ||
+      syncCtx?.engine?.getState().online === false;
+
+    const enqueueToSyncEngine = (): void => {
+      if (!syncCtx?.engine) return;
+      syncCtx.engine.enqueueDraftContent({
+        documentId: currentDocId,
+        baseVersion: currentDoc.version,
+        contentMarkdown: flushedMarkdown,
+      });
+      void syncCtx.engine.flushLocalDraftsNow().catch(() => undefined);
+    };
+
+    if (!isOffline) {
+      const keepaliveResult = dispatchKeepaliveDocumentUpdate(client, {
+        documentId: currentDocId,
+        contentMarkdown: flushedMarkdown,
+        expectedVersion: currentDoc.version,
+      });
+      if (keepaliveResult.dispatched) {
+        void keepaliveResult.promise
+          .then((updated) => {
+            clearStoredEmergencyArticleDraft(workspaceScope, currentDocId);
+            queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+            if (latestDraftRef.current === flushedMarkdown) {
+              lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(
+                updated.contentMarkdown,
+                updated.title,
+              );
+              setIsDirty(false);
+              setAutosaveStatus("saved");
+            }
+          })
+          .catch((err) => {
+            if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
+              enqueueToSyncEngine();
+            }
+          });
+        return;
+      }
+    }
+
+    enqueueToSyncEngine();
+  }, [
+    client,
+    debouncedAutosave,
+    editorRef,
+    latestDraftRef,
+    queryClient,
+    setAutosaveStatus,
+    setIsDirty,
+    syncCtx?.engine,
+    workspaceScope,
+  ]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUnloadFlush = (): void => {
+      flushArticleDraftOnUnload();
+    };
+    const handleVisibilityChange = (): void => {
+      if (typeof document === "undefined") return;
+      if (document.visibilityState === "hidden") {
+        flushArticleDraftOnUnload();
+      } else {
+        lastUnloadFlushSignatureRef.current = null;
+      }
+    };
+    const handlePageShow = (): void => {
+      lastUnloadFlushSignatureRef.current = null;
+    };
+    window.addEventListener("beforeunload", handleUnloadFlush);
+    window.addEventListener("pagehide", handleUnloadFlush);
+    window.addEventListener("pageshow", handlePageShow);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", handleVisibilityChange);
+    }
+    return () => {
+      window.removeEventListener("beforeunload", handleUnloadFlush);
+      window.removeEventListener("pagehide", handleUnloadFlush);
+      window.removeEventListener("pageshow", handlePageShow);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+      }
+    };
+  }, [flushArticleDraftOnUnload]);
 
   const conflictDiff = useMemo(() => {
     if (!conflictServerDoc) return null;

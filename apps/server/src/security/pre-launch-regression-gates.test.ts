@@ -2,40 +2,25 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as encoding from "lib0/encoding";
-import * as Y from "yjs";
 import {
   asDocumentId,
   asSpaceId,
   asWorkspaceId,
+  createId,
   INKADE_EMBED_PROTOCOL,
   idSchema,
   ID_PREFIXES,
   isPrefixedId,
+  sha256Hex,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
+import { SyncBlobStore } from "../services/sync/sync-blob-store.ts";
 import { createInkadeApp, type InkadeAppInstance } from "../app.ts";
 import {
   authorizeEmbedMessageTarget,
   extractEmbedMessageTarget,
 } from "../auth/embed-session-guard.ts";
-import {
-  dispatchYjsPeerMessage,
-  MAX_YJS_FRAME_BYTES,
-  MAX_YJS_JSON_MESSAGE_CHARS,
-  MAX_YJS_WS_PAYLOAD_BYTES,
-  YJS_MSG_ERROR,
-  YJS_MSG_UPDATE,
-  decodeYjsSyncMessage,
-} from "../realtime/yjs-protocol.ts";
-import { Awareness } from "y-protocols/awareness";
-
-function encodeBinaryMsg(msgType: number, payload: Uint8Array): Uint8Array {
-  const enc = encoding.createEncoder();
-  encoding.writeVarUint(enc, msgType);
-  encoding.writeVarUint8Array(enc, payload);
-  return encoding.toUint8Array(enc);
-}
+import { expectInkadeError } from "../test/harness.ts";
 
 async function mcpRpc(
   baseUrl: string,
@@ -94,8 +79,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      fetch: (req, srv) => inkade.fetch(req, srv),
-      websocket: inkade.websocket,
+      fetch: (req) => inkade.fetch(req),
     });
     baseUrl = `http://127.0.0.1:${server.port}`;
 
@@ -539,50 +523,6 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     }
   });
 
-  test("L5-06: Yjs protocol rejects oversized JSON and binary frames cleanly without mutating ydoc", async () => {
-    expect(inkade.websocket.maxPayloadLength).toBe(MAX_YJS_WS_PAYLOAD_BYTES);
-
-    const ydoc = new Y.Doc();
-    const awareness = new Awareness(ydoc);
-    const texts: string[] = [];
-    const binaries: Uint8Array[] = [];
-    const target = {
-      peerId: "peer_size_guard",
-      ydoc,
-      awareness,
-      ensureCanRead: () => Promise.resolve(true),
-      ensureCanWrite: () => Promise.resolve(true),
-      awaitBroadcast: () => Promise.resolve(),
-      sendText: (t: string) => { texts.push(t); },
-      sendBinary: (b: Uint8Array) => { binaries.push(b); },
-      markPrefersJson: () => {},
-    };
-
-    // 1) Oversized JSON envelope (> MAX_YJS_JSON_MESSAGE_CHARS)
-    await dispatchYjsPeerMessage(target, "x".repeat(MAX_YJS_JSON_MESSAGE_CHARS + 1));
-    expect(texts).toHaveLength(1);
-    expect(texts[0]).toContain("VALIDATION_ERROR");
-
-    // 2) Oversized JSON base64 update (> MAX_YJS_FRAME_BYTES decoded)
-    const oversizedBytes = new Uint8Array(MAX_YJS_FRAME_BYTES + 16);
-    const oversizedJson = JSON.stringify({
-      type: "update",
-      updateBase64: Buffer.from(oversizedBytes).toString("base64"),
-    });
-    await dispatchYjsPeerMessage(target, oversizedJson);
-    expect(texts).toHaveLength(2);
-    expect(texts[1]).toContain("VALIDATION_ERROR");
-
-    // 3) Oversized binary frame (> MAX_YJS_FRAME_BYTES)
-    const oversizedBinary = encodeBinaryMsg(YJS_MSG_UPDATE, oversizedBytes);
-    await dispatchYjsPeerMessage(target, oversizedBinary);
-    expect(binaries).toHaveLength(1);
-    const decodedErr = decodeYjsSyncMessage(binaries[0]!);
-    expect(decodedErr?.msgType).toBe(YJS_MSG_ERROR);
-    expect(ydoc.getText("markdown").toJSON()).toBe("");
-    ydoc.destroy();
-  });
-
   test("L5-07: idSchema enforces anchored safe charset & maxLength; multipart uploads reject invalid ID prefixes with 400", async () => {
     const docSchema = idSchema(ID_PREFIXES.document);
     expect(docSchema.safeParse("doc_valid-123_ABC").success).toBe(true);
@@ -672,5 +612,454 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       clipApp.close();
       rmSync(clipDir, { recursive: true, force: true });
     }
+  });
+
+  test("L5-SYNC-001..006 & L5-SYNC-R2-001..005 & Mode C REST IDs: server sync boundaries reject cross-doc IDOR, cache poison, zero-scope leaks, blob quota abuse, and lossy error mapping while accepting Mode C REST IDs", async () => {
+    const pushAs = async (
+      token: string | null,
+      clientId: string,
+      mutations: readonly Record<string, unknown>[],
+    ) => {
+      const res = await fetch(`${baseUrl}/api/v1/sync/push`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          clientId,
+          protocolVersion: 1,
+          mutations: mutations.map((m, idx) => ({
+            mutationId: `mut_gate_${clientId}_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+            clientId,
+            clientSeq: idx + 1,
+            createdAt: new Date().toISOString(),
+            ...m,
+          })),
+        }),
+      });
+      expect(res.status).toBe(200);
+      return (await res.json()) as {
+        results: Array<{ status: string; errorCode?: string; errorMessage?: string; entity?: unknown }>;
+      };
+    };
+
+    const createScopedToken = async (name: string, scope: Record<string, unknown>) => {
+      const res = await fetch(`${baseUrl}/api/v1/tokens`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name, scope }),
+      });
+      expect(res.status).toBe(201);
+      return ((await res.json()) as { rawToken: string }).rawToken;
+    };
+
+    // L5-SYNC-001: pdf_annotation.upsert & delete enforce asset.companionDocumentId === doc.id
+    const inboxPdfAtt = await inkade.repos.attachment.createAttachment("ws_default", {
+      id: createId(ID_PREFIXES.attachment),
+      documentId: asDocumentId(inboxDocId),
+      filename: "secret.pdf",
+      mimeType: "application/pdf",
+      byteSize: 4,
+      sha256: sha256Hex("pdf0"),
+      storageKey: "secret.pdf",
+    });
+    const inboxPdfAsset = await inkade.repos.attachment.createDocumentAsset("ws_default", {
+      id: createId(ID_PREFIXES.documentAsset),
+      attachmentId: inboxPdfAtt.id,
+      companionDocumentId: asDocumentId(inboxDocId),
+      assetKind: "pdf",
+      pageCount: 1,
+      annotations: [
+        {
+          id: createId(ID_PREFIXES.pdfAnnotation),
+          page: 1,
+          rects: [{ x: 0.1, y: 0.1, width: 0.2, height: 0.2 }],
+          quote: "Secret PDF quote",
+          color: "amber",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      ],
+    });
+    const existingAnnId = inboxPdfAsset.annotations[0]!.id;
+    const pdfAttack = await pushAs(researchToken, "cli_pdf_idor", [
+      {
+        partitionKey: `doc:${researchDocId}`,
+        op: {
+          kind: "pdf_annotation.upsert",
+          entityId: createId(ID_PREFIXES.pdfAnnotation),
+          assetId: inboxPdfAsset.id,
+          documentId: researchDocId,
+          input: { page: 1, rects: [{ x: 0, y: 0, width: 0.1, height: 0.1 }], quote: "Injected" },
+        },
+      },
+      {
+        partitionKey: `doc:${researchDocId}`,
+        op: {
+          kind: "pdf_annotation.delete",
+          entityId: existingAnnId,
+          assetId: inboxPdfAsset.id,
+          documentId: researchDocId,
+        },
+      },
+    ]);
+    expect(pdfAttack.results[0]?.status).toBe("rejected");
+    expect(pdfAttack.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(pdfAttack.results[1]?.status).toBe("rejected");
+    expect(pdfAttack.results[1]?.errorCode).toBe("FORBIDDEN");
+    const survivedAsset = await inkade.repos.attachment.getDocumentAssetById("ws_default", inboxPdfAsset.id);
+    expect(survivedAsset?.annotations.map((a) => a.id)).toEqual([existingAnnId]);
+
+    // L5-SYNC-002: bindReferencedAttachments refuses stealing an attachment already bound to inboxDocId
+    const hijackAtt = await inkade.repos.attachment.createAttachment("ws_default", {
+      id: createId(ID_PREFIXES.attachment),
+      documentId: asDocumentId(inboxDocId),
+      filename: "bound.png",
+      mimeType: "image/png",
+      byteSize: 8,
+      sha256: sha256Hex("img-bound"),
+      storageKey: "bound.png",
+    });
+    const hijackedDocId = createId(ID_PREFIXES.document);
+    const stealRes = await pushAs(researchToken, "cli_att_hijack", [
+      {
+        partitionKey: `doc:${hijackedDocId}`,
+        op: {
+          kind: "document.create",
+          entityId: hijackedDocId,
+          referencedAttachmentIds: [hijackAtt.id],
+          input: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            kind: "article",
+            title: "Hijacker Doc",
+            contentMarkdown: `![x](/api/v1/attachments/${hijackAtt.id}/file)`,
+          },
+        },
+      },
+    ]);
+    expect(stealRes.results[0]?.status).toBe("rejected");
+    expect(stealRes.results[0]?.errorCode).toBe("CONFLICT");
+    expect((await inkade.repos.attachment.getAttachmentById("ws_default", hijackAtt.id))?.documentId).toBe(
+      asDocumentId(inboxDocId),
+    );
+    expect(await inkade.repos.document.getDocumentById("ws_default", hijackedDocId)).toBeNull();
+
+    // L5-SYNC-003: document.create against out-of-scope existing ID fails with neutral CONFLICT (no space/policy disclosure)
+    const oracleRes = await pushAs(researchToken, "cli_oracle", [
+      {
+        partitionKey: `doc:${inboxDocId}`,
+        op: {
+          kind: "document.create",
+          entityId: inboxDocId,
+          input: {
+            spaceId: DEFAULT_SPACE_IDS.research,
+            kind: "article",
+            title: "Probe",
+            contentMarkdown: "",
+          },
+        },
+      },
+    ]);
+    expect(oracleRes.results[0]?.status).toBe("rejected");
+    expect(oracleRes.results[0]?.errorCode).toBe("CONFLICT");
+    expect(oracleRes.results[0]?.errorMessage).not.toContain(DEFAULT_SPACE_IDS.inbox);
+
+    // L5-SYNC-R2-001 & R2-002: highlight.create idempotency collision & highlight_comment.delete cross-doc IDOR
+    const inboxHl = await inkade.repos.revisionLink.createDocumentHighlight("ws_default", asDocumentId(inboxDocId), {
+      quote: "Secret Inbox Doc",
+      prefixContext: "",
+      suffixContext: "",
+      color: "amber",
+      noteMarkdown: "Secret note",
+    });
+    const inboxCmt = await inkade.repos.revisionLink.createHighlightComment("ws_default", {
+      highlightId: inboxHl.id,
+      documentId: asDocumentId(inboxDocId),
+      authorType: "human",
+      authorId: "usr_owner",
+      authorName: "Owner",
+      bodyMarkdown: "Victim comment",
+    });
+    const hlIdorRes = await pushAs(researchToken, "cli_hl_idor", [
+      {
+        partitionKey: `doc:${researchDocId}`,
+        op: {
+          kind: "highlight.create",
+          entityId: inboxHl.id,
+          documentId: researchDocId,
+          baseDocVersion: 1,
+          input: { quote: "Research content", color: "amber" },
+        },
+      },
+      {
+        partitionKey: `doc:${researchDocId}`,
+        op: {
+          kind: "highlight_comment.delete",
+          entityId: inboxCmt.id,
+          highlightId: inboxHl.id,
+          documentId: researchDocId,
+        },
+      },
+    ]);
+    expect(hlIdorRes.results[0]?.status).toBe("rejected");
+    expect(hlIdorRes.results[0]?.errorCode).toBe("CONFLICT");
+    expect(hlIdorRes.results[0]?.entity).toBeUndefined();
+    expect(hlIdorRes.results[1]?.status).toBe("rejected");
+    expect(hlIdorRes.results[1]?.errorCode).toBe("FORBIDDEN");
+    expect(
+      (await inkade.repos.revisionLink.listHighlightComments("ws_default", inboxHl.id)).some(
+        (c) => c.id === inboxCmt.id,
+      ),
+    ).toBe(true);
+
+    // L5-SYNC-005 & R2-005: preserve HARD_DELETE_BLOCKED and INVALID_PARENT_CYCLE instead of INTERNAL_ERROR
+    const denyHardAdminToken = await createScopedToken("deny-hard-admin", {
+      permission: "admin",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+    const errRes = await pushAs(denyHardAdminToken, "cli_err_codes", [
+      {
+        partitionKey: "topo:spaces",
+        op: { kind: "space.delete", entityId: DEFAULT_SPACE_IDS.research },
+      },
+      {
+        partitionKey: "topo:spaces",
+        op: {
+          kind: "space.upsert",
+          entityId: DEFAULT_SPACE_IDS.research,
+          input: { name: "Cycle", parentId: DEFAULT_SPACE_IDS.research },
+        },
+      },
+    ]);
+    expect(errRes.results[0]?.errorCode).toBe("HARD_DELETE_BLOCKED");
+    expect(errRes.results[1]?.errorCode).toBe("INVALID_PARENT_CYCLE");
+
+    // L5-SYNC-004 & L5-SYNC-006: zero-space token leaks 0 entities, 0 blobs, and per-principal blob quota enforced
+    const zeroSpaceToken = await createScopedToken("zero-space-gate", {
+      permission: "write",
+      spaceIds: [],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+    const zeroPull = await (
+      await fetch(`${baseUrl}/api/v1/sync/pull`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${zeroSpaceToken}`,
+        },
+        body: JSON.stringify({
+          clientId: "cli_zero_gate",
+          minProtocolVersion: 1,
+          maxProtocolVersion: 1,
+          mode: "bootstrap_full",
+          lastSyncSeq: 0,
+        }),
+      })
+    ).json() as { entries: unknown[] };
+    expect(zeroPull.entries).toEqual([]);
+
+    const blobSha = sha256Hex("zero-blob-attempt");
+    const zeroBlobRes = await fetch(`${baseUrl}/api/v1/sync/blobs/${blobSha}/chunks/0?totalChunks=1`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/octet-stream",
+        authorization: `Bearer ${zeroSpaceToken}`,
+      },
+      body: "zero-blob-attempt",
+    });
+    expect(zeroBlobRes.status).toBe(403);
+
+    const quotaDir = join(tmpDir, "blob-quota");
+    mkdirSync(quotaDir, { recursive: true });
+    const quotaStore = new SyncBlobStore(quotaDir, {
+      maxBlobsPerPrincipal: 1,
+      maxBytesPerPrincipal: 32,
+    });
+    await quotaStore.putChunk("ws_default", sha256Hex("b1"), 0, 1, new TextEncoder().encode("b1"), {
+      principalKey: "token:tok_a",
+    });
+    await expectInkadeError(
+      quotaStore.putChunk("ws_default", sha256Hex("b2"), 0, 1, new TextEncoder().encode("b2"), {
+        principalKey: "token:tok_a",
+      }),
+      { code: "RATE_LIMITED", status: 429 },
+    );
+    // Independent principal still has its own quota
+    const otherPrincipalBlob = await quotaStore.putChunk(
+      "ws_default",
+      sha256Hex("b3"),
+      0,
+      1,
+      new TextEncoder().encode("b3"),
+      { principalKey: "token:tok_b" },
+    );
+    expect(otherPrincipalBlob.complete).toBe(true);
+
+    // L5-SYNC-R2-003 & R2-004: CVR plan cache binds principal + kind/tag-restricted delta fails closed on deletes
+    const kindClipToken = await createScopedToken("kind-clip-gate", {
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      includeDescendants: true,
+      allowedKinds: ["clip"],
+      denyHardDelete: true,
+    });
+    const basePull = await (
+      await fetch(`${baseUrl}/api/v1/sync/pull`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${kindClipToken}`,
+        },
+        body: JSON.stringify({
+          clientId: "cli_kind_delta",
+          minProtocolVersion: 1,
+          maxProtocolVersion: 1,
+          mode: "delta",
+          lastSyncSeq: 0,
+        }),
+      })
+    ).json() as { serverCurrentSeq: number };
+    await inkade.repos.document.trashDocument("ws_default", asDocumentId(researchDocId));
+    const afterTrashDelta = await (
+      await fetch(`${baseUrl}/api/v1/sync/pull`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${kindClipToken}`,
+        },
+        body: JSON.stringify({
+          clientId: "cli_kind_delta",
+          minProtocolVersion: 1,
+          maxProtocolVersion: 1,
+          mode: "delta",
+          lastSyncSeq: basePull.serverCurrentSeq,
+        }),
+      })
+    ).json() as { entries: Array<{ op: string; entityId: string }> };
+    expect(
+      afterTrashDelta.entries.some((e) => e.op === "del" && e.entityId === researchDocId),
+    ).toBe(false);
+
+    // L5-SYNC-R2-003: paginated CVR cursor from wider principal is rejected/isolated for another principal
+    const widerDoc1 = await (
+      await fetch(`${baseUrl}/api/v1/documents`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          spaceId: DEFAULT_SPACE_IDS.inbox,
+          kind: "article",
+          title: "CVR Page Doc 1",
+          contentMarkdown: "P".repeat(12 * 1024),
+        }),
+      })
+    ).json() as { document: { id: string } };
+    const widerDoc2 = await (
+      await fetch(`${baseUrl}/api/v1/documents`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          spaceId: DEFAULT_SPACE_IDS.inbox,
+          kind: "article",
+          title: "CVR Page Doc 2",
+          contentMarkdown: "Q".repeat(12 * 1024),
+        }),
+      })
+    ).json() as { document: { id: string } };
+    expect(widerDoc1.document.id).toBeTruthy();
+    expect(widerDoc2.document.id).toBeTruthy();
+    const cvrPage1 = await (
+      await fetch(`${baseUrl}/api/v1/sync/pull`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          clientId: "cli_cvr_owner",
+          minProtocolVersion: 1,
+          maxProtocolVersion: 1,
+          mode: "cvr_reconcile",
+          lastSyncSeq: 0,
+          maxBytes: 16 * 1024,
+          cvrRoots: {
+            spaceIds: [],
+            documentIds: [],
+          },
+        }),
+      })
+    ).json() as { hasMore: boolean; nextCursor: string | null };
+    expect(cvrPage1.hasMore).toBe(true);
+    expect(cvrPage1.nextCursor).not.toBeNull();
+    const replayRes = await fetch(`${baseUrl}/api/v1/sync/pull`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${researchToken}`,
+      },
+      body: JSON.stringify({
+        clientId: "cli_cvr_attacker",
+        minProtocolVersion: 1,
+        maxProtocolVersion: 1,
+        mode: "cvr_reconcile",
+        lastSyncSeq: 0,
+        cursor: cvrPage1.nextCursor,
+      }),
+    });
+    expect(replayRes.status).toBe(400);
+
+    // Mode C 12-char REST IDs + builtin spc_research/spc_projects migrate cleanly
+    const modeCSpaceId = createId(ID_PREFIXES.space);
+    const modeCDocId = createId(ID_PREFIXES.document);
+    const modeCNodeId = createId(ID_PREFIXES.outlineNode);
+    const modeCTplId = createId(ID_PREFIXES.template);
+    const modeCRes = await pushAs(null, "cli_modec_gate", [
+      {
+        partitionKey: `space:${DEFAULT_SPACE_IDS.projects}`,
+        op: {
+          kind: "space.upsert",
+          entityId: DEFAULT_SPACE_IDS.projects,
+          input: { name: "Projects", parentId: null },
+        },
+      },
+      {
+        partitionKey: `space:${modeCSpaceId}`,
+        op: {
+          kind: "space.upsert",
+          entityId: modeCSpaceId,
+          input: { name: "ModeC Space", parentId: null },
+        },
+      },
+      {
+        partitionKey: `doc:${modeCDocId}`,
+        op: {
+          kind: "document.create",
+          entityId: modeCDocId,
+          input: {
+            spaceId: modeCSpaceId,
+            kind: "outline",
+            title: "ModeC Outline",
+            contentMarkdown: "",
+          },
+        },
+      },
+      {
+        partitionKey: `doc:${modeCDocId}`,
+        op: {
+          kind: "outline.batch",
+          entityId: modeCDocId,
+          operations: [{ op: "create", id: modeCNodeId, parentNodeId: null, contentMarkdown: "N1" }],
+        },
+      },
+      {
+        partitionKey: `tpl:${modeCTplId}`,
+        op: {
+          kind: "document_template.upsert",
+          entityId: modeCTplId,
+          input: { name: "ModeC Template", kind: "article", contentMarkdown: "Tpl" },
+        },
+      },
+    ]);
+    expect(modeCRes.results.every((r) => r.status === "applied")).toBe(true);
   });
 });

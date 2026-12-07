@@ -24,14 +24,12 @@ import {
   type RenderTask,
 } from "pdfjs-dist";
 import "pdfjs-dist/web/pdf_viewer.css";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, cn, Spinner } from "@inkade/ui";
 
-GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
 export type PdfHighlightColor = "amber" | "emerald" | "blue" | "rose";
 

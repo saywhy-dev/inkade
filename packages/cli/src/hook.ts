@@ -6,7 +6,8 @@ import {
   type HookDialectResponse,
   type WakeEnvelope,
 } from "@inkade/core";
-import { createInkadeClient, type InkadeClient } from "@inkade/sdk";
+import { createInkadeClient, type FetchLike, type InkadeClient } from "@inkade/sdk";
+import { buildSidecarSecretFetch } from "./local-discovery.ts";
 import { resolveSessionIdFromContext } from "./profiles.ts";
 
 export function parseHookStdinJson(rawStdin: string): Record<string, unknown> {
@@ -120,19 +121,28 @@ export interface RunHookCommandOptions {
   readonly profile: HarnessWakeProfile;
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly sidecarSecret?: string | undefined;
   readonly explicitSessionId?: string | undefined;
   readonly explicitWorkspacePath?: string | undefined;
   readonly input?: NodeJS.ReadableStream | undefined;
   readonly output?: NodeJS.WritableStream | undefined;
+  readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly fetchImpl?: FetchLike | undefined;
 }
 
 export async function runHookCommand(options: RunHookCommandOptions): Promise<ExecuteHookResult> {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
   const stdinRaw = await readAllStreamText(input);
+  const fetchFn = buildSidecarSecretFetch(
+    options.sidecarSecret,
+    options.baseUrl,
+    options.fetchImpl,
+  );
   const client = createInkadeClient({
     baseUrl: options.baseUrl,
     ...(options.token ? { token: options.token } : {}),
+    ...(fetchFn ? { fetch: fetchFn } : {}),
   });
 
   const result = await executeHook({
@@ -142,6 +152,7 @@ export async function runHookCommand(options: RunHookCommandOptions): Promise<Ex
     client,
     explicitSessionId: options.explicitSessionId,
     explicitWorkspacePath: options.explicitWorkspacePath,
+    env: options.env,
     cwd: process.cwd(),
   });
 

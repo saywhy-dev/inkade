@@ -1,6 +1,12 @@
 import { inferClipImageFilename } from "@inkade/clipper-core/extractor";
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asOutlineNodeId, asSpaceId } from "@inkade/core";
+import {
+  asDocumentId,
+  asSpaceId,
+  ID_PREFIXES,
+  isClientDeterministicId,
+  type SyncPushRequest,
+} from "@inkade/core";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import {
   DEFAULT_CLIPPER_SETTINGS,
@@ -19,6 +25,11 @@ import {
   syncSelectionClipToInkade,
 } from "./sync.ts";
 
+function readFormField(form: FormData, key: string, fallback = ""): string {
+  const value = form.get(key);
+  return typeof value === "string" ? value : fallback;
+}
+
 describe("@inkade/clipper sync, mirroring & DNR rules", () => {
   test("builds anti-hotlink DNR rules covering major image CDNs", () => {
     const rules = buildAntiHotlinkDnrRules();
@@ -26,39 +37,41 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
     expect(rules.some((r) => r.condition.requestDomains?.includes("qpic.cn"))).toBe(true);
   });
 
-  test("mirrorImagesAndPatchDocument handles 409 VERSION_CONFLICT without overwriting user edits", async () => {
+  test("mirrorImagesAndPatchDocument handles 409 VERSION_CONFLICT without overwriting user edits or uploading orphan blobs", async () => {
+    let attachmentUploads = 0;
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (url.endsWith("/api/v1/attachments")) {
-        return Promise.resolve(
-          jsonResponse(
-            {
-              attachment: {
-                id: "att_1",
-                workspaceId: "ws_1",
-                documentId: "doc_1",
-                mimeType: "image/png",
-                byteSize: 4,
-                sha256: "abc",
-                storageKey: "k",
-                filename: "fig.png",
-                createdAt: "2026-11-24T00:00:00.000Z",
-              },
-              downloadUrl: "/api/v1/attachments/att_1/download",
-            },
-            201,
-          ),
-        );
+        attachmentUploads += 1;
+        return Promise.resolve(jsonResponse({ error: { code: "UNEXPECTED" } }, 500));
       }
-      if (url.endsWith("/api/v1/documents/doc_1") && init?.method === "PATCH") {
-        const bodyStr = typeof init.body === "string" ? init.body : "{}";
-        const body = JSON.parse(bodyStr) as { expectedVersion?: number };
-        expect(body.expectedVersion).toBe(1);
+      if (url.endsWith("/api/v1/sync/push") && init?.method === "POST") {
+        const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as SyncPushRequest;
+        const mut = body.mutations[0]!;
+        expect(mut.op.kind).toBe("document.update_content");
+        if (mut.op.kind === "document.update_content") {
+          expect(mut.op.baseVersion).toBe(1);
+        }
         return Promise.resolve(
-          jsonResponse(
-            { error: { code: "VERSION_CONFLICT", message: "Document edited concurrently" } },
-            409,
-          ),
+          jsonResponse({
+            protocolVersion: 1,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 2,
+            results: [
+              {
+                mutationId: mut.mutationId,
+                status: "conflict",
+                conflict: {
+                  reason: "overlapping_changes",
+                  baseVersion: 1,
+                  serverVersion: 2,
+                  ancestorMarkdown: "![fig](https://cdn.example.com/fig.png)",
+                  serverMarkdown: "User edited",
+                  localMarkdown: "![fig](/api/v1/attachments/att_x/download)",
+                },
+              },
+            ],
+          }),
         );
       }
       return Promise.reject(new Error(`Unexpected API call: ${url}`));
@@ -86,13 +99,14 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
       fetchFn: imageFetch,
     });
 
-    expect(res.mirroredImages).toBe(1);
+    expect(res.mirroredImages).toBe(0);
     expect(res.conflictSkipped).toBe(true);
     expect(res.updatedMarkdown).toBe("![fig](https://cdn.example.com/fig.png)");
+    expect(attachmentUploads).toBe(0);
   });
 
   test("syncClipPage supports async mirror tracking, Daily append, lookup deduplication, image clip, selection clip, and ADE dispatch", async () => {
-    const createdDoc = {
+    const baseClipDoc = {
       id: "doc_clip123",
       workspaceId: "ws_1",
       spaceId: "spc_inbox",
@@ -118,11 +132,13 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
 
     let dailyNodeCreated = false;
     let bindingCreated = false;
-    let attachmentCounter = 0;
+    let latestClipDoc = baseClipDoc;
     const backgroundPromises: Promise<void>[] = [];
+    const syncPushOps: SyncPushRequest[] = [];
     const patchPayloads: Array<Record<string, unknown>> = [];
     const highlightPayloads: Array<Record<string, unknown>> = [];
     const createDocPayloads: Array<Record<string, unknown>> = [];
+    const uploadedAttachments: Array<{ readonly id: string; readonly sha256: string; readonly documentId: string; readonly filename: string }> = [];
 
     const apiFetch: FetchLike = (input, init) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -133,67 +149,108 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
           jsonResponse({
             found: true,
             normalizedUrl: "https://example.com/post",
-            document: createdDoc,
+            document: latestClipDoc,
             highlights: [],
             threadBindings: [],
           }),
         );
       }
-      if (url.endsWith("/api/v1/documents/daily/2026-11-24") && method === "GET") {
+      if (url.endsWith("/api/v1/sync/push") && method === "POST") {
+        const bodyStr = typeof init?.body === "string" ? init.body : "{}";
+        const req = JSON.parse(bodyStr) as SyncPushRequest;
+        syncPushOps.push(req);
+        const results = req.mutations.map((m) => {
+          if (m.op.kind === "document.create") {
+            latestClipDoc = {
+              ...baseClipDoc,
+              id: m.op.entityId,
+              title: m.op.input.title ?? baseClipDoc.title,
+              contentMarkdown: m.op.input.contentMarkdown ?? "",
+              sourceMeta: m.op.input.sourceMeta ?? {},
+              version: 1,
+            };
+            return {
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              canonicalEntityId: m.op.entityId,
+              canonicalDocumentId: m.op.entityId,
+              newVersion: 1,
+              syncSeq: 10,
+              entity: latestClipDoc,
+            };
+          }
+          if (m.op.kind === "document.update_content") {
+            latestClipDoc = {
+              ...latestClipDoc,
+              id: m.op.entityId,
+              contentMarkdown: m.op.contentMarkdown ?? latestClipDoc.contentMarkdown,
+              version: m.op.baseVersion + 1,
+            };
+            patchPayloads.push({
+              contentMarkdown: m.op.contentMarkdown,
+              referencedAttachmentIds: m.op.referencedAttachmentIds,
+            });
+            return {
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              canonicalEntityId: m.op.entityId,
+              canonicalDocumentId: m.op.entityId,
+              newVersion: latestClipDoc.version,
+              syncSeq: 11,
+              entity: latestClipDoc,
+            };
+          }
+          if (m.op.kind === "daily.append") {
+            dailyNodeCreated = true;
+            return {
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              canonicalEntityId: "doc_daily",
+              canonicalDocumentId: "doc_daily",
+              newVersion: 1,
+              syncSeq: 12,
+              entity: { ...baseClipDoc, id: "doc_daily", kind: "outline" },
+            };
+          }
+          return {
+            mutationId: m.mutationId,
+            status: "applied" as const,
+            canonicalEntityId: "doc_unknown",
+          };
+        });
         return Promise.resolve(
           jsonResponse({
-            document: { ...createdDoc, id: "doc_daily", kind: "outline" },
-            nodes: [],
-            created: false,
+            protocolVersion: 1,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 12,
+            results,
           }),
-        );
-      }
-      if (url.endsWith("/api/v1/outline-nodes") && method === "POST") {
-        dailyNodeCreated = true;
-        return Promise.resolve(
-          jsonResponse(
-            {
-              node: {
-                id: "nod_1",
-                documentId: "doc_daily",
-                parentNodeId: null,
-                orderKey: "a0",
-                contentMarkdown: "[[Clipped Post]]",
-                contentText: "Clipped Post",
-                checked: null,
-                collapsed: false,
-                authorType: "human",
-                authorId: null,
-                sourceBindingId: null,
-                createdAt: "2026-11-24T00:00:00.000Z",
-                updatedAt: "2026-11-24T00:00:00.000Z",
-                deletedAt: null,
-              },
-            },
-            201,
-          ),
         );
       }
       if (url.endsWith("/api/v1/documents") && method === "POST") {
         const bodyStr = typeof init?.body === "string" ? init.body : "{}";
         createDocPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
-        return Promise.resolve(jsonResponse({ document: createdDoc }, 201));
+        return Promise.resolve(jsonResponse({ document: baseClipDoc }, 201));
       }
       if (url.endsWith("/api/v1/attachments") && method === "POST") {
-        attachmentCounter += 1;
-        const attId = attachmentCounter === 1 ? "att_snap1" : "att_img1";
+        const form = init?.body as FormData;
+        const attId = readFormField(form, "id", `att_${uploadedAttachments.length + 1}`);
+        const sha256 = readFormField(form, "sha256");
+        const docId = readFormField(form, "documentId");
+        const filename = readFormField(form, "filename", "file");
+        uploadedAttachments.push({ id: attId, sha256, documentId: docId, filename });
         return Promise.resolve(
           jsonResponse(
             {
               attachment: {
                 id: attId,
                 workspaceId: "ws_1",
-                documentId: "doc_clip123",
-                mimeType: attachmentCounter === 1 ? "text/html" : "image/png",
+                documentId: docId,
+                mimeType: filename.endsWith(".html") ? "text/html" : "image/png",
                 byteSize: 4,
-                sha256: "def",
+                sha256,
                 storageKey: attId,
-                filename: attachmentCounter === 1 ? "snapshot.html" : "fig.png",
+                filename,
                 createdAt: "2026-11-24T00:00:00.000Z",
               },
               downloadUrl: `/api/v1/attachments/${attId}/download`,
@@ -202,12 +259,12 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
           ),
         );
       }
-      if (url.endsWith("/api/v1/documents/doc_clip123") && method === "PATCH") {
+      if (url.includes("/api/v1/documents/") && method === "PATCH") {
         const bodyStr = typeof init?.body === "string" ? init.body : "{}";
         patchPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
-        return Promise.resolve(jsonResponse({ document: { ...createdDoc, version: 2 } }));
+        return Promise.resolve(jsonResponse({ document: { ...latestClipDoc, version: latestClipDoc.version + 1 } }));
       }
-      if (url.endsWith("/api/v1/documents/doc_clip123/highlights") && method === "POST") {
+      if (url.includes("/highlights") && method === "POST") {
         const bodyStr = typeof init?.body === "string" ? init.body : "{}";
         highlightPayloads.push(JSON.parse(bodyStr) as Record<string, unknown>);
         return Promise.resolve(
@@ -216,7 +273,7 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
               highlight: {
                 id: "hl_1",
                 workspaceId: "ws_1",
-                documentId: "doc_clip123",
+                documentId: latestClipDoc.id,
                 quote: "Important quote",
                 prefixContext: "",
                 suffixContext: "",
@@ -243,7 +300,7 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
               binding: {
                 id: "bnd_1",
                 workspaceId: "ws_1",
-                documentId: "doc_clip123",
+                documentId: latestClipDoc.id,
                 nodeId: "nod_1",
                 selectionAnchor: { quote: "Important quote" },
                 adeKind: "bb",
@@ -296,22 +353,33 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
         imageUrls: ["https://cdn.example.com/fig.png"],
       }),
     });
+    expect(isClientDeterministicId(ID_PREFIXES.document, asyncClip.document.id)).toBe(true);
     expect(asyncClip.mirrorPending).toBe(true);
     expect(backgroundPromises).toHaveLength(1);
     await Promise.all(backgroundPromises);
-    expect(patchPayloads).toHaveLength(1);
-    expect(patchPayloads[0]?.contentMarkdown).toContain("/api/v1/attachments/att_img1/download");
-    expect(patchPayloads[0]?.sourceMeta).toMatchObject({
-      snapshotAttachmentId: "att_snap1",
-      mirroredImages: 1,
-    });
+    expect(uploadedAttachments).toHaveLength(2);
+    for (const att of uploadedAttachments) {
+      expect(isClientDeterministicId(ID_PREFIXES.attachment, att.id)).toBe(true);
+      expect(att.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(att.documentId).toBe(asyncClip.document.id);
+    }
+    const imgAtt = uploadedAttachments.find((a) => a.filename === "fig.png")!;
+    expect(patchPayloads.some((p) =>
+      typeof p.contentMarkdown === "string" &&
+      p.contentMarkdown.includes(`/api/v1/attachments/${imgAtt.id}/download`),
+    )).toBe(true);
+    expect(patchPayloads.some((p) =>
+      typeof p.sourceMeta === "object" &&
+      p.sourceMeta !== null &&
+      (p.sourceMeta as { mirroredImages?: number }).mirroredImages === 1,
+    )).toBe(true);
 
     const dailyNode = await appendClipToDaily(client, {
       title: "Clipped Post",
       url: "https://example.com/post",
       date: "2026-11-24",
     });
-    expect(dailyNode.id).toBe(asOutlineNodeId("nod_1"));
+    expect(isClientDeterministicId(ID_PREFIXES.outlineNode, dailyNode.id)).toBe(true);
     expect(dailyNodeCreated).toBe(true);
 
     const hlRes = await syncHighlightToInkade(client, {
@@ -334,6 +402,7 @@ describe("@inkade/clipper sync, mirroring & DNR rules", () => {
       fetchFn: imageFetch,
     });
     expect(imgRes.uploaded).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.document, imgRes.document.id)).toBe(true);
 
     const createCountBeforeSel = createDocPayloads.length;
     const selDoc = await syncSelectionClipToInkade(client, {

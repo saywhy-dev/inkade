@@ -1,3 +1,4 @@
+import type { Database } from "bun:sqlite";
 import { resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -21,19 +22,21 @@ import { EmbedTicketManager } from "./auth/embed-ticket.ts";
 import {
   buildCorsOriginAllowlist,
   isAllowedCorsOrigin,
-  isSameWebSocketOrigin,
 } from "./auth/origin-policy.ts";
-import { createPrincipalMiddleware } from "./auth/principal.ts";
+import {
+  createPrincipalMiddleware,
+  parseBearerHeader,
+  resolvePrincipalContextFromRequest,
+} from "./auth/principal.ts";
 import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
-import {
-  parseSyncRouteDocumentId,
-  YjsSyncHub,
-  type BunWebSocketUpgradeServer,
-} from "./realtime/yjs-sync.ts";
 import { createApiV1Router } from "./routes/api-v1.ts";
+import {
+  constantTimeSecretMatch,
+  registerInternalShutdownRoutes,
+} from "./routes/internal-shutdown.ts";
 import {
   createSandboxIsolationMiddleware,
   registerSandboxHostRoutes,
@@ -46,20 +49,19 @@ import type { CreateInkadeAppOptions, InkadeAppEnv } from "./types.ts";
 
 export interface InkadeAppFetch {
   (req: Request): Promise<Response>;
-  (req: Request, server?: BunWebSocketUpgradeServer): Promise<Response | undefined>;
+  (req: Request, _server?: unknown): Promise<Response>;
 }
 
 export interface InkadeAppInstance {
   readonly app: Hono<InkadeAppEnv>;
+  readonly sqlite: Database;
   readonly repos: InkadeRepositories;
   readonly auth: InkadeAuth;
   readonly sseHub: SseHub;
-  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly logger: ServerLogger;
   readonly ready: Promise<void>;
   readonly fetch: InkadeAppFetch;
-  readonly websocket: ReturnType<YjsSyncHub["createBunWebSocketHandlers"]>;
   close(): void;
 }
 
@@ -104,8 +106,19 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     );
   }
 
+  const sidecarSecret =
+    options.sidecarSecret === undefined ? undefined : options.sidecarSecret.trim();
+  if (sidecarSecret !== undefined && sidecarSecret.length === 0) {
+    throw new Error("sidecarSecret must be a non-empty string when configured");
+  }
+
   const ownsSqlite = options.dbBundle === undefined;
-  const bundle = options.dbBundle ?? createSqliteDatabase(dbPath);
+  const bundle =
+    options.dbBundle ??
+    createSqliteDatabase(dbPath, {
+      useInlineMigrations: options.useInlineMigrations,
+      backupBeforeMigration: options.backupBeforeMigration,
+    });
   const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
 
   const auth = createInkadeAuth({
@@ -169,40 +182,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     localAutoAuth,
   };
   const principalMiddleware = createPrincipalMiddleware(principalDeps);
-  const yjsHub = new YjsSyncHub({
-    documentRepo: repos.document,
-    yjsStateRepo: repos.yjsState,
-    spaceRepo: repos.space,
-    tokenRuleRepo: repos.tokenRule,
-    principalDeps,
-    logger,
-    now: options.now,
-    isAllowedOrigin: (origin, req) =>
-      isAllowedCorsOrigin(origin, corsAllowlist) || isSameWebSocketOrigin(origin, req),
-    onUpgradeAudit: (evt) => {
-      void services.audit
-        .recordPrincipalEvent(evt.principal, {
-          transport: "rest",
-          action: evt.action,
-          resource: evt.resource,
-          spaceId: evt.spaceId,
-          documentId: evt.documentId,
-          decision: evt.decision,
-          reason: evt.reason ?? null,
-          summary: evt.summary,
-          reversible: false,
-          irreversibleReason: evt.decision === "denied" ? "Access denied" : null,
-        })
-        .catch((err: unknown) => {
-          logger.warn({ err, action: evt.action }, "Failed to persist Yjs upgrade audit event");
-        });
-    },
-  });
-  const unsubscribeYjsSseRevalidation = yjsHub.observeSseEvents(sseHub);
-  const unsubscribeYjsTokenWatcher = services.token.onTokenChanged((tokenId) =>
-    yjsHub.revalidatePeers(tokenId),
-  );
-  const websocket = yjsHub.createBunWebSocketHandlers();
 
   const app = new Hono<InkadeAppEnv>();
   app.use("*", createRequestLoggerMiddleware(logger));
@@ -241,6 +220,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       "X-Inkade-Host",
       "X-Inkade-Mcp-Ui",
       "X-Inkade-Session-Id",
+      "X-Inkade-Sidecar-Secret",
       "X-Inkade-Workspace",
     ],
     exposeHeaders: ["Mcp-Session-Id"],
@@ -321,6 +301,66 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     await next();
   });
 
+  if (sidecarSecret) {
+    app.use("*", async (c, next) => {
+      if (c.req.method.toUpperCase() === "OPTIONS") {
+        await next();
+        return;
+      }
+
+      const rawPath = c.req.path;
+      const reqPath =
+        configuredBasePath &&
+        (rawPath === configuredBasePath || rawPath.startsWith(`${configuredBasePath}/`))
+          ? rawPath.slice(configuredBasePath.length) || "/"
+          : rawPath;
+
+      const isProtectedSidecarSurface =
+        reqPath === "/api/v1" ||
+        reqPath.startsWith("/api/v1/") ||
+        reqPath === "/mcp" ||
+        reqPath.startsWith("/mcp/");
+
+      if (!isProtectedSidecarSurface) {
+        await next();
+        return;
+      }
+
+      if (c.req.method.toUpperCase() === "GET" && reqPath === "/api/v1/health") {
+        await next();
+        return;
+      }
+
+      const providedSecret = c.req.header("x-inkade-sidecar-secret");
+      if (providedSecret && constantTimeSecretMatch(providedSecret, sidecarSecret)) {
+        await next();
+        return;
+      }
+
+      const bearerToken = parseBearerHeader(c.req.header("authorization"));
+      if (bearerToken !== null) {
+        await resolvePrincipalContextFromRequest(c.req.raw, principalDeps);
+        await next();
+        return;
+      }
+
+      return c.json(
+        {
+          error: {
+            code: "FORBIDDEN",
+            message: "Missing or invalid X-Inkade-Sidecar-Secret header for local sidecar access",
+          },
+        },
+        403,
+      );
+    });
+
+    registerInternalShutdownRoutes(app, {
+      sidecarSecret,
+      onShutdownRequest: options.onShutdownRequest,
+    });
+  }
+
   // Guard public sign-up once an owner exists unless INKADE_ALLOW_SIGNUP=true.
   app.post("/api/auth/sign-up/*", async (c, next) => {
     if (!allowSignup && (await repos.workspace.hasRegisteredUsers())) {
@@ -353,7 +393,6 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     tokenRuleRepo: repos.tokenRule,
     embedTickets,
     sseHub,
-    yjsHub,
     services,
     dispatcher,
     principalMiddleware,
@@ -390,46 +429,28 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   function fetchHandler(req: Request): Promise<Response>;
-  function fetchHandler(
-    req: Request,
-    server?: BunWebSocketUpgradeServer,
-  ): Promise<Response | undefined>;
-  async function fetchHandler(
-    req: Request,
-    server?: BunWebSocketUpgradeServer,
-  ): Promise<Response | undefined> {
+  function fetchHandler(req: Request, _server?: unknown): Promise<Response>;
+  async function fetchHandler(req: Request): Promise<Response> {
     await ready;
-    const upgradeResponse = await yjsHub.handleHttpUpgrade(req, server);
-    if (upgradeResponse) {
-      return upgradeResponse;
-    }
-    if (parseSyncRouteDocumentId(new URL(req.url).pathname) && server) {
-      // Upgraded successfully by Bun; return undefined so Bun completes the 101 handshake.
-      return undefined;
-    }
     return app.fetch(req);
   }
 
   return {
     app,
+    sqlite: bundle.sqlite,
     repos,
     auth,
     sseHub,
-    yjsHub,
     services,
     logger,
     ready,
     fetch: fetchHandler,
-    websocket,
     close: () => {
       closed = true;
-      unsubscribeYjsSseRevalidation();
-      unsubscribeYjsTokenWatcher();
       lastTouchedByTokenId.clear();
       services.briefing.stopScheduler();
       services.semanticSearch.dispose();
       services.wake.dispose();
-      void yjsHub.close();
       if (ownsSqlite) {
         try {
           bundle.sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE);");

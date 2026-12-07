@@ -32,6 +32,8 @@ export interface CreateTokenResponse {
 }
 
 export interface UploadAttachmentInput {
+  readonly id?: AttachmentId | undefined;
+  readonly sha256?: string | undefined;
   readonly documentId?: DocumentId | null | undefined;
   readonly filename: string;
   readonly mimeType?: string | undefined;
@@ -215,6 +217,8 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
           },
         },
         {
+          id: input.id,
+          sha256: input.sha256,
           filename: input.filename,
           mimeType: input.mimeType,
           documentId: input.documentId ?? undefined,

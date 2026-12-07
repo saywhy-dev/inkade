@@ -46,6 +46,14 @@ export const MCP_ERROR_POLICY: Readonly<Record<InkadeErrorCode, McpErrorPolicyEn
     executionStatus: "not_executed",
     fix: "Authentication failed or token revoked/expired. Verify Authorization Bearer token.",
   },
+  SESSION_EXPIRED: {
+    executionStatus: "not_executed",
+    fix: "User session expired. Re-authenticate to resume without losing local state.",
+  },
+  TOKEN_REVOKED: {
+    executionStatus: "not_executed",
+    fix: "API token has been revoked. Provision a new scoped Bearer token.",
+  },
   FORBIDDEN: {
     executionStatus: "not_executed",
     fix: "Current TokenScope denies this action. Call whoami_scope to inspect allowed permissions, spaces, kinds, and tags.",

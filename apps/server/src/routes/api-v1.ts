@@ -9,7 +9,6 @@ import {
 import type { EmbedTicketManager } from "../auth/embed-ticket.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
-import type { YjsSyncHub } from "../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
 import { zValidate } from "./validation.ts";
@@ -41,6 +40,7 @@ import { registerRealtimeRoutes } from "./v1/realtime.ts";
 import { registerSearchRoutes } from "./v1/search.ts";
 import { registerShareLinkRoutes } from "./v1/share-links.ts";
 import { registerSpaceRoutes } from "./v1/spaces.ts";
+import { registerSyncRoutes } from "./v1/sync.ts";
 import { registerTaskRoutes } from "./v1/tasks.ts";
 import { registerThreadRoutes } from "./v1/threads.ts";
 
@@ -49,7 +49,6 @@ export interface ApiV1RouterDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly embedTickets: EmbedTicketManager;
   readonly sseHub: SseHub;
-  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
   readonly principalMiddleware: MiddlewareHandler<InkadeAppEnv>;
@@ -145,11 +144,11 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerIngestFeedsAndWebhooksRoutes(router, services);
   registerAudioIngestRoutes(router, services);
   registerMaintenanceRoutes(router, services);
+  registerSyncRoutes(router, services);
   registerRealtimeRoutes(router, {
     sseHub: deps.sseHub,
     tokenRuleRepo: deps.tokenRuleRepo,
     embedTickets: deps.embedTickets,
-    yjsHub: deps.yjsHub,
     services,
     dispatcher,
   });

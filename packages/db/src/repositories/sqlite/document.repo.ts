@@ -36,6 +36,11 @@ import {
   syncDocumentOutgoingLinksSync,
 } from "./document-helpers.ts";
 import {
+  recordRestoredDocumentChildrenSync,
+  recordSyncChangeSync,
+  updateDocumentChildrenSpaceInChecksumsSync,
+} from "./sync-tracker.ts";
+import {
   addDocumentTagsSync,
   computeUniqueDocumentSlugSync,
   deleteDocumentFtsSync,
@@ -485,10 +490,16 @@ export class SqliteDocumentRepo implements DocumentRepo {
           entityKey: `doc:${documentId}`, workspaceId, entityType: "document",
           documentId, nodeId: null, spaceId: nextSpaceId, kind: current.kind, title: nextTitle, body: nextText,
         });
-        if (nextSpaceId !== current.spaceId) {
+          if (nextSpaceId !== current.spaceId) {
           this.ctx.sqlite
             .query("UPDATE search_fts SET space_id = ? WHERE document_id = ? AND entity_type = 'outline_node'")
             .run(nextSpaceId, documentId);
+          updateDocumentChildrenSpaceInChecksumsSync(
+            this.ctx.sqlite,
+            workspaceId,
+            documentId,
+            nextSpaceId,
+          );
         }
         if (mdChanged || input.tags !== undefined || input.spaceId !== undefined) {
           if (current.kind === "outline" && !mdChanged) {
@@ -500,6 +511,18 @@ export class SqliteDocumentRepo implements DocumentRepo {
             syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
           }
         }
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "document",
+            entityId: documentId,
+            op: "put",
+            documentId,
+            spaceId: nextSpaceId,
+            kind: current.kind,
+            visibility: current.visibility,
+            occurredAt: ts,
+          },
+        ]);
       }
       return this.hydrateDocumentRowSync(requireDocumentSync(this.ctx, workspaceId, documentId), savedTags);
     });
@@ -516,6 +539,18 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .run();
       deleteDocumentFtsSync(this.ctx.sqlite, documentId);
       deleteDocumentTasksSync(this.ctx, documentId);
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "document",
+          entityId: documentId,
+          op: "del",
+          documentId,
+          spaceId: current.spaceId,
+          kind: current.kind,
+          visibility: current.visibility,
+          occurredAt: ts,
+        },
+      ]);
       return this.hydrateDocumentRowSync({ ...current, trashedAt: ts, updatedAt: ts });
     });
   }
@@ -547,15 +582,39 @@ export class SqliteDocumentRepo implements DocumentRepo {
       });
       restoreActiveOutlineNodesFtsSync(this.ctx, workspaceId, current);
       syncDocumentTasksForDocumentSync(this.ctx, workspaceId, documentId);
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "document",
+          entityId: documentId,
+          op: "put",
+          documentId,
+          spaceId: current.spaceId,
+          kind: current.kind,
+          visibility: current.visibility,
+          occurredAt: ts,
+        },
+      ]);
+      recordRestoredDocumentChildrenSync(this.ctx.sqlite, workspaceId, current, ts);
       return this.hydrateDocumentRowSync({ ...current, trashedAt: null, updatedAt: ts });
     });
   }
 
   hardDeleteDocument(workspaceId: string, documentId: string): Promise<void> {
     return this.ctx.tx.runAtomic(() => {
-      requireDocumentSync(this.ctx, workspaceId, documentId);
+      const current = requireDocumentSync(this.ctx, workspaceId, documentId);
       deleteDocumentFtsSync(this.ctx.sqlite, documentId);
       this.ctx.db.delete(documents).where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId))).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "document",
+          entityId: documentId,
+          op: "del",
+          documentId,
+          spaceId: current.spaceId,
+          kind: current.kind,
+          visibility: current.visibility,
+        },
+      ]);
     });
   }
 
@@ -575,11 +634,51 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .set({ unreadAgentUpdate: unread })
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
         .run();
+      if (current.trashedAt === null) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "document",
+            entityId: documentId,
+            op: "put",
+            documentId,
+            spaceId: current.spaceId,
+            kind: current.kind,
+            visibility: current.visibility,
+          },
+        ]);
+      }
       return this.hydrateDocumentRowSync({ ...current, unreadAgentUpdate: unread });
     });
   }
 
   addDocumentTags(documentId: string, extraTags: readonly string[]): Promise<readonly string[]> {
-    return this.ctx.tx.runAtomic(() => addDocumentTagsSync(this.ctx.sqlite, this.ctx.db, documentId, extraTags));
+    return this.ctx.tx.runAtomic(() => {
+      const tags = addDocumentTagsSync(this.ctx.sqlite, this.ctx.db, documentId, extraTags);
+      const doc = this.ctx.db
+        .select({
+          workspaceId: documents.workspaceId,
+          spaceId: documents.spaceId,
+          kind: documents.kind,
+          visibility: documents.visibility,
+          trashedAt: documents.trashedAt,
+        })
+        .from(documents)
+        .where(eq(documents.id, documentId))
+        .get();
+      if (doc && doc.trashedAt === null) {
+        recordSyncChangeSync(this.ctx.sqlite, doc.workspaceId, [
+          {
+            entityType: "document",
+            entityId: documentId,
+            op: "put",
+            documentId,
+            spaceId: doc.spaceId,
+            kind: doc.kind,
+            visibility: doc.visibility,
+          },
+        ]);
+      }
+      return tags;
+    });
   }
 }

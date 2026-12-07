@@ -245,7 +245,7 @@ export function resolveOutlineOrderKeySync(
           : eq(outlineNodes.parentNodeId, parentNodeId),
       ),
     )
-    .orderBy(asc(outlineNodes.orderKey))
+    .orderBy(asc(outlineNodes.orderKey), asc(outlineNodes.id))
     .all()
     .filter((s) => s.id !== options?.excludeNodeId);
 

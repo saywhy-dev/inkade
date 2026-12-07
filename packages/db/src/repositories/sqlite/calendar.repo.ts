@@ -13,6 +13,7 @@ import { calendarEventsCache, calendarSubscriptions } from "../../schema/sqlite.
 import type { CalendarRepo } from "../ports/calendar.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapCalendarEventCacheRow, mapCalendarSubscriptionRow } from "./mappers/index.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteCalendarRepo implements CalendarRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -144,10 +145,26 @@ export class SqliteCalendarRepo implements CalendarRepo {
       if (!existing) {
         throw new InkadeError("NOT_FOUND", `Calendar subscription "${subscriptionId}" not found`);
       }
+      const previousEvents = this.ctx.db
+        .select({ id: calendarEventsCache.id })
+        .from(calendarEventsCache)
+        .where(eq(calendarEventsCache.subscriptionId, subscriptionId))
+        .all();
       this.ctx.db
         .delete(calendarSubscriptions)
         .where(eq(calendarSubscriptions.id, subscriptionId))
         .run();
+      if (previousEvents.length > 0) {
+        recordSyncChangeSync(
+          this.ctx.sqlite,
+          workspaceId,
+          previousEvents.map((ev) => ({
+            entityType: "calendar_event" as const,
+            entityId: ev.id,
+            op: "del" as const,
+          })),
+        );
+      }
     });
   }
 
@@ -173,6 +190,11 @@ export class SqliteCalendarRepo implements CalendarRepo {
       if (!sub) {
         throw new InkadeError("NOT_FOUND", `Calendar subscription "${subscriptionId}" not found`);
       }
+      const previousEvents = this.ctx.db
+        .select({ id: calendarEventsCache.id })
+        .from(calendarEventsCache)
+        .where(eq(calendarEventsCache.subscriptionId, subscriptionId))
+        .all();
       this.ctx.db
         .delete(calendarEventsCache)
         .where(eq(calendarEventsCache.subscriptionId, subscriptionId))
@@ -197,6 +219,23 @@ export class SqliteCalendarRepo implements CalendarRepo {
       }));
       if (inserted.length > 0) {
         this.ctx.db.insert(calendarEventsCache).values(inserted).run();
+      }
+      const syncEntries = [
+        ...previousEvents.map((ev) => ({
+          entityType: "calendar_event" as const,
+          entityId: ev.id,
+          op: "del" as const,
+          occurredAt: ts,
+        })),
+        ...inserted.map((ev) => ({
+          entityType: "calendar_event" as const,
+          entityId: ev.id,
+          op: "put" as const,
+          occurredAt: ts,
+        })),
+      ];
+      if (syncEntries.length > 0) {
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, syncEntries);
       }
       return inserted.map(mapCalendarEventCacheRow);
     });

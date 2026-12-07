@@ -4,7 +4,9 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
 import { runHookCommand } from "./hook.ts";
-import { runMcpBridge } from "./mcp-bridge.ts";
+import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
+import { runMcpBridge, type BridgeFetchLike } from "./mcp-bridge.ts";
+import type { IsPidAliveFn } from "./nudge.ts";
 import {
   loadAllHarnessProfiles,
   resolveHarnessProfile,
@@ -91,6 +93,28 @@ function readStringFlag(
   return typeof val === "string" && val.trim().length > 0 ? val.trim() : undefined;
 }
 
+function readProfileServerUrl(profile: unknown): string | undefined {
+  if (
+    typeof profile === "object" &&
+    profile !== null &&
+    "serverUrl" in profile &&
+    typeof (profile as { readonly serverUrl?: unknown }).serverUrl === "string"
+  ) {
+    return (profile as { readonly serverUrl: string }).serverUrl;
+  }
+  return undefined;
+}
+
+function readProfileServerUrlSafe(harnessName?: string): string | undefined {
+  if (!harnessName) return undefined;
+  try {
+    return readProfileServerUrl(resolveHarnessProfile(harnessName));
+  } catch {
+    /* invalid harness names are reported cleanly as doctor check failures */
+    return undefined;
+  }
+}
+
 export interface CliWritableLike {
   write(chunk: string): unknown;
 }
@@ -98,7 +122,12 @@ export interface CliWritableLike {
 export interface CliIo {
   readonly stdout?: CliWritableLike | undefined;
   readonly stderr?: CliWritableLike | undefined;
+  readonly stdin?: NodeJS.ReadableStream | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
+  readonly homeDir?: string | undefined;
+  readonly discoveryPath?: string | undefined;
+  readonly fetchImpl?: BridgeFetchLike | undefined;
+  readonly isPidAlive?: IsPidAliveFn | undefined;
 }
 
 export async function runCli(argv: readonly string[], io?: CliIo): Promise<number> {
@@ -120,13 +149,26 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         explicitSessionId: sessionFlag,
         env,
       });
+      const target = await resolveMcpTargetBaseUrlWithSecret({
+        explicitUrl: urlFlag,
+        profileServerUrl: readProfileServerUrl(profile),
+        env,
+        homeDir: io?.homeDir,
+        discoveryPath: io?.discoveryPath,
+        fetchImpl: io?.fetchImpl,
+        isPidAlive: io?.isPidAlive,
+      });
       await runMcpBridge({
-        baseUrl: conn.baseUrl,
+        baseUrl: target.baseUrl,
         token: conn.token,
+        sidecarSecret: target.sidecarSecret,
         profile,
         sessionId,
         workspacePath: workspaceFlag ?? process.cwd(),
         toolsets: toolsetsFlag,
+        input: io?.stdin,
+        output: stdout,
+        fetchImpl: io?.fetchImpl,
       });
       return 0;
     }
@@ -134,13 +176,27 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
     case "hook": {
       const eventName = parsed.positionals[0] ?? "SessionStart";
       const profile = resolveHarnessProfile(harnessName);
+      const target = await resolveMcpTargetBaseUrlWithSecret({
+        explicitUrl: urlFlag,
+        profileServerUrl: readProfileServerUrl(profile),
+        env,
+        homeDir: io?.homeDir,
+        discoveryPath: io?.discoveryPath,
+        fetchImpl: io?.fetchImpl,
+        isPidAlive: io?.isPidAlive,
+      });
       await runHookCommand({
         eventName,
         profile,
-        baseUrl: conn.baseUrl,
+        baseUrl: target.baseUrl,
         token: conn.token,
+        sidecarSecret: target.sidecarSecret,
         explicitSessionId: sessionFlag,
         explicitWorkspacePath: workspaceFlag,
+        input: io?.stdin,
+        output: stdout as NodeJS.WritableStream,
+        env,
+        fetchImpl: io?.fetchImpl,
       });
       return 0;
     }
@@ -151,19 +207,36 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         explicitSessionId: sessionFlag,
         env,
       });
+      const target = await resolveMcpTargetBaseUrlWithSecret({
+        explicitUrl: urlFlag,
+        profileServerUrl: readProfileServerUrl(profile),
+        env,
+        homeDir: io?.homeDir,
+        discoveryPath: io?.discoveryPath,
+        fetchImpl: io?.fetchImpl,
+        isPidAlive: io?.isPidAlive,
+      });
       const controller = new AbortController();
       const onSignal = () => controller.abort();
       process.once("SIGINT", onSignal);
       process.once("SIGTERM", onSignal);
-      const watcher = startWatchBridge({
-        baseUrl: conn.baseUrl,
-        token: conn.token,
-        profile,
-        sessionId,
-        workspacePath: workspaceFlag ?? process.cwd(),
-        signal: controller.signal,
-      });
-      await watcher.done;
+      try {
+        const watcher = startWatchBridge({
+          baseUrl: target.baseUrl,
+          token: conn.token,
+          sidecarSecret: target.sidecarSecret,
+          profile,
+          sessionId,
+          workspacePath: workspaceFlag ?? process.cwd(),
+          signal: controller.signal,
+          output: stdout as NodeJS.WritableStream,
+          fetchImpl: io?.fetchImpl,
+        });
+        await watcher.done;
+      } finally {
+        process.off("SIGINT", onSignal);
+        process.off("SIGTERM", onSignal);
+      }
       return 0;
     }
 
@@ -195,11 +268,26 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
     case "doctor": {
       const jsonOutput = parsed.flags.json === true || parsed.flags.json === "true";
-      const report = await runDoctor({
-        harness: readStringFlag(parsed.flags, "harness"),
-        url: urlFlag,
-        token: tokenFlag,
+      const targetHarness = readStringFlag(parsed.flags, "harness");
+      const target = await resolveMcpTargetBaseUrlWithSecret({
+        explicitUrl: urlFlag,
+        profileServerUrl: readProfileServerUrlSafe(targetHarness),
         env,
+        homeDir: io?.homeDir,
+        discoveryPath: io?.discoveryPath,
+        fetchImpl: io?.fetchImpl,
+        isPidAlive: io?.isPidAlive,
+      });
+      const report = await runDoctor({
+        harness: targetHarness,
+        url: target.baseUrl,
+        token: tokenFlag,
+        sidecarSecret: target.sidecarSecret,
+        homeDir: io?.homeDir,
+        discoveryPath: io?.discoveryPath,
+        env,
+        fetchImpl: io?.fetchImpl,
+        isPidAlive: io?.isPidAlive,
       });
       if (jsonOutput) {
         stdout.write(`${JSON.stringify(report, null, 2)}\n`);
@@ -220,6 +308,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
 export * from "./doctor.ts";
 export * from "./profiles.ts";
+export * from "./local-discovery.ts";
 export * from "./mcp-bridge.ts";
 export * from "./hook.ts";
 export * from "./nudge.ts";

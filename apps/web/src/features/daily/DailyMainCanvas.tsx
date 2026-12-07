@@ -1,8 +1,12 @@
+import type { OutlineNode } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
+import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import { cn, ScrollArea } from "@inkade/ui";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { OutlineKanbanBoard } from "../kanban/OutlineKanbanBoard.tsx";
 import { useOutlineMirrorActions } from "../shell/useOutlineMirrorActions.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
@@ -76,6 +80,29 @@ export function DailyMainCanvas({
     scope: "primary",
     enabled: !embedded,
     onOpen: () => setFindOpenState({ forDate: activeDate, open: true }),
+  });
+
+  const queryClient = useQueryClient();
+  const recoverableDate = dailyDoc?.dailyDate ?? activeDate;
+  const applyRecoveredDailyNodes = useCallback(
+    (nextNodes: readonly OutlineNode[]) => {
+      queryClient.setQueryData<DailyOutlineResponse>(
+        inkadeQueryKeys.dailyOutline(recoverableDate),
+        (prev) => (prev ? { ...prev, nodes: nextNodes } : prev),
+      );
+    },
+    [queryClient, recoverableDate],
+  );
+  const handleDailyRecoverySuccess = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+  }, [queryClient]);
+  useOutlineEmergencyRecovery({
+    documentId: !isReadOnly ? dailyDoc?.id : undefined,
+    loadedNodes: dailyDoc ? nodes : undefined,
+    isFetching: dailyQuery.isFetching,
+    applyNodesToCache: applyRecoveredDailyNodes,
+    onReplaySuccess: handleDailyRecoverySuccess,
   });
 
   if (!dailyDoc) return null;

@@ -43,6 +43,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-secure-store",
     "expo-sqlite",
     "./plugins/with-android-share-intent.js",
+    "./plugins/with-android-offline-webview.js",
+    "./plugins/with-ios-web-dist.js",
     [
       "expo-splash-screen",
       {

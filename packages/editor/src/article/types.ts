@@ -18,7 +18,6 @@ import type {
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
-import type * as Y from "yjs";
 
 export type {
   MentionDateCandidate,
@@ -49,6 +48,7 @@ export interface ArticleEditorHandle {
   readonly focusStart: () => void;
   readonly focusEnd: () => void;
   readonly flushMarkdown: () => string;
+  readonly hasPendingChanges?: () => boolean;
   readonly getMode: () => "rich" | "source";
   readonly setMode: (mode: "rich" | "source") => void;
   readonly toggleToolbar: () => void;
@@ -147,7 +147,5 @@ export interface ArticleEditorProps {
   readonly paperMode?: ReaderPaperModePref | undefined;
   readonly theme?: "light" | "dark" | undefined;
   readonly readOnly?: boolean | undefined;
-  readonly collaborativeDoc?: Y.Doc | undefined;
-  readonly syncFragmentName?: string | undefined;
   readonly className?: string | undefined;
 }

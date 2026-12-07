@@ -108,29 +108,84 @@ export function extractInitialAssetRefs(indexHtml: string): InitialAssetRefs {
   };
 }
 
-/**
- * Extracts precache manifest URLs from Workbox-generated `sw.js`.
- */
-export function extractSwPrecacheEntries(swJs: string): readonly string[] {
-  const blockMatch = /precacheAndRoute\s*\(\s*\[([\s\S]*?)\]/m.exec(swJs);
-  if (!blockMatch?.[1]) {
-    return [];
+function extractBalancedBracketBlock(src: string, openBracketIndex: number): string | null {
+  if (src[openBracketIndex] !== "[") {
+    return null;
   }
-  const block = blockMatch[1];
+  let depth = 0;
+  let quote: string | null = null;
+  let escaped = false;
+  for (let i = openBracketIndex; i < src.length; i += 1) {
+    const ch = src[i];
+    if (quote !== null) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "[") {
+      depth += 1;
+    } else if (ch === "]") {
+      depth -= 1;
+      if (depth === 0) {
+        return src.slice(openBracketIndex + 1, i);
+      }
+    }
+  }
+  return null;
+}
+
+function extractUrlsFromManifestArrayBlock(block: string): string[] {
   const urls: string[] = [];
-  for (const objMatch of block.matchAll(/url\s*:\s*["']([^"']+)["']/g)) {
+  for (const objMatch of block.matchAll(/(?:^|[,{\s])["']?url["']?\s*:\s*["']([^"']+)["']/g)) {
     if (objMatch[1]) {
       urls.push(normalizeDistRelativePath(objMatch[1]));
     }
   }
-  if (urls.length === 0) {
-    for (const strMatch of block.matchAll(/["']([^"']+\.[a-z0-9]+)["']/gi)) {
-      if (strMatch[1]) {
-        urls.push(normalizeDistRelativePath(strMatch[1]));
+  return urls;
+}
+
+/**
+ * Extracts precache manifest URLs from Workbox-generated or Rollup/Terser-bundled `injectManifest` `sw.js`.
+ */
+export function extractSwPrecacheEntries(swJs: string): readonly string[] {
+  const legacyCallMatch = /precacheAndRoute\s*\(\s*\[/m.exec(swJs);
+  if (legacyCallMatch) {
+    const bracketIndex = swJs.indexOf("[", legacyCallMatch.index);
+    const block = bracketIndex !== -1 ? extractBalancedBracketBlock(swJs, bracketIndex) : null;
+    if (block !== null) {
+      const urls = extractUrlsFromManifestArrayBlock(block);
+      if (urls.length === 0) {
+        for (const strMatch of block.matchAll(/["']([^"']+\.[a-z0-9]+)["']/gi)) {
+          if (strMatch[1]) {
+            urls.push(normalizeDistRelativePath(strMatch[1]));
+          }
+        }
       }
+      return urls;
     }
   }
-  return urls;
+
+  for (const arrayMatch of swJs.matchAll(/\[\s*\{\s*(?:["']?(?:url|revision|integrity)["']?\s*:)/g)) {
+    const bracketIndex = arrayMatch.index;
+    const block = extractBalancedBracketBlock(swJs, bracketIndex);
+    if (!block) continue;
+    const hasRevisionField = /(?:^|[,{\s])["']?revision["']?\s*:/.test(block);
+    const urls = extractUrlsFromManifestArrayBlock(block);
+    if (hasRevisionField && urls.length > 0) {
+      return urls;
+    }
+  }
+
+  return [];
 }
 
 function measureFile(distDir: string, relPath: string): MeasuredAssetEntry | null {

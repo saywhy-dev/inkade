@@ -12,6 +12,7 @@ import {
 } from "./outline-helpers.ts";
 import { ensureOutlineBaselineRevisionSync } from "./revision-helpers.ts";
 import { deleteOutlineNodeTasksSync, upsertOutlineNodeTaskSync } from "./task-sync-helpers.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 /**
  * Tracks mirror links unbound during soft-delete so revision restore within the
@@ -131,6 +132,20 @@ export function softDeleteOutlineNodeSync(
   for (const entry of pendingUnbinds) {
     mirrors.remember(entry.sourceNodeId, entry.mirrorNodeId);
   }
+  recordSyncChangeSync(
+    ctx.sqlite,
+    workspaceId,
+    subtreeIds.map((id) => ({
+      entityType: "outline_node" as const,
+      entityId: id,
+      op: "del" as const,
+      documentId: doc.id,
+      spaceId: doc.spaceId,
+      kind: doc.kind,
+      visibility: doc.visibility,
+      occurredAt: ts,
+    })),
+  );
   return subtreeIds
     .map((id) => nodeMap.get(id))
     .filter((n): n is typeof outlineNodes.$inferSelect => n !== undefined)
@@ -199,6 +214,7 @@ export function upsertOutlineNodeFromSnapshotSync(
       id: documents.id,
       workspaceId: documents.workspaceId,
       spaceId: documents.spaceId,
+      kind: documents.kind,
       visibility: documents.visibility,
       trashedAt: documents.trashedAt,
     })
@@ -208,6 +224,20 @@ export function upsertOutlineNodeFromSnapshotSync(
   if (docRow) {
     const nodeRow = requireActiveNodeSync(ctx, documentId, snap.id);
     upsertOutlineNodeTaskSync(ctx, docRow.workspaceId, docRow, nodeRow);
+    if (docRow.trashedAt === null) {
+      recordSyncChangeSync(ctx.sqlite, docRow.workspaceId, [
+        {
+          entityType: "outline_node",
+          entityId: snap.id,
+          op: "put",
+          documentId: docRow.id,
+          spaceId: docRow.spaceId,
+          kind: docRow.kind,
+          visibility: docRow.visibility,
+          occurredAt: computed.updatedAt,
+        },
+      ]);
+    }
   }
   clearReattachedMirrors?.();
 }

@@ -11,6 +11,7 @@ import { Badge, Button, cn, GlideHighlight } from "@inkade/ui";
 import type React from "react";
 import { memo, useSyncExternalStore } from "react";
 import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
+import { OrphanedHighlightBadge } from "../sync/index.ts";
 import type { ActiveHeadingStore } from "./active-heading-store.ts";
 
 export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarPanel({
@@ -105,8 +106,11 @@ export const DocumentOutlineSidebarPanel = memo(function DocumentOutlineSidebarP
                     <InkadeInlineMarkdown interactive={false} text={hl.noteMarkdown} />
                   </span>
                 )}
-                {(hl.status === "resolved" || (hl.commentCount ?? 0) > 0) && (
-                  <span className="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+                {(hl.status === "resolved" ||
+                  hl.anchorStatus === "orphaned" ||
+                  (hl.commentCount ?? 0) > 0) && (
+                  <span className="flex flex-wrap items-center gap-1.5 text-[10px] text-muted-foreground">
+                    {hl.anchorStatus === "orphaned" && <OrphanedHighlightBadge />}
                     {hl.status === "resolved" && (
                       <span>{t("reader.commentResolvedBadge")}</span>
                     )}

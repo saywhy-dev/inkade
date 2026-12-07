@@ -3,10 +3,8 @@ import { Selection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
-import type * as Y from "yjs";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts";
-import { prosemirrorToYXmlFragment } from "../../core/yjs-prosemirror.ts";
 import { sanitizeSerializedMarkdown } from "../../markdown/code-mask.ts";
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import { inkadeHighlightsDecorationKey } from "../extensions/highlights-decoration.ts";
@@ -41,7 +39,6 @@ export interface UseArticleEditorInstanceOptions {
   readonly readOnly: boolean;
   readonly mode: "rich" | "source";
   readonly sourceDraft: string;
-  readonly yjsFragment: Y.XmlFragment | null;
   readonly t: InkadeTranslate;
   readonly lastEmittedMarkdownRef: React.RefObject<string>;
   readonly markdownEmitterRef: React.RefObject<ArticleMarkdownEmitter | null>;
@@ -72,7 +69,6 @@ export function useArticleEditorInstance({
   hoveredHighlightId,
   readOnly,
   mode,
-  yjsFragment,
   t,
   lastEmittedMarkdownRef,
   markdownEmitterRef,
@@ -150,7 +146,6 @@ export function useArticleEditorInstance({
           focusedLinePlaceholder: latestPropsRef.current.focusedPlaceholder,
           getEmptyDocPlaceholder: () => latestPropsRef.current.emptyPlaceholder,
           getFocusedLinePlaceholder: () => latestPropsRef.current.focusedPlaceholder,
-          yjsFragment,
           getBindingById: (id) => latestPropsRef.current.bindingMap.get(id),
           getHighlights: () => latestPropsRef.current.highlights,
           getActiveHighlightId: () => latestPropsRef.current.activeHighlightId,
@@ -161,28 +156,10 @@ export function useArticleEditorInstance({
         }),
         InkadeSearchReplaceExtension,
       ],
-      ...(yjsFragment && yjsFragment.length > 0
-        ? {}
-        : { content: incomingMarkdown, contentType: "markdown" as const }),
+      content: incomingMarkdown,
+      contentType: "markdown" as const,
       onBeforeCreate({ editor: activeEditor }) {
         editorRef.current = activeEditor;
-        if (!yjsFragment || yjsFragment.length > 0 || incomingMarkdown.trim().length === 0) {
-          return;
-        }
-        const preParsed =
-          typeof activeEditor.options.content === "object" && activeEditor.options.content !== null
-            ? activeEditor.options.content
-            : activeEditor.markdown?.parse(incomingMarkdown);
-        if (
-          preParsed &&
-          typeof preParsed === "object" &&
-          "content" in preParsed &&
-          Array.isArray(preParsed.content) &&
-          preParsed.content.length > 0
-        ) {
-          const seedDoc = activeEditor.schema.nodeFromJSON(preParsed);
-          prosemirrorToYXmlFragment(seedDoc, yjsFragment);
-        }
       },
       editorProps: {
         attributes: {
@@ -268,7 +245,7 @@ export function useArticleEditorInstance({
         }
       },
     },
-    [yjsFragment],
+    [],
   );
 
   useEffect(() => {
@@ -330,6 +307,7 @@ export function useArticleEditorInstance({
         }
       },
       flushMarkdown: () => flushMarkdownRef.current(),
+      hasPendingChanges: () => markdownEmitterRef.current?.isPending() ?? false,
       getMode: () => mode,
       setMode: onSwitchMode,
       toggleToolbar: () => {
@@ -361,7 +339,7 @@ export function useArticleEditorInstance({
         }
       },
     }),
-    [editor, flushMarkdownRef, mode, onSwitchMode, setShowToolbar, sourceTextareaRef],
+    [editor, flushMarkdownRef, markdownEmitterRef, mode, onSwitchMode, setShowToolbar, sourceTextareaRef],
   );
 
   return {

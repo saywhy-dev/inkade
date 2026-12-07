@@ -165,6 +165,7 @@ export function mapHighlightRow(
     noteMarkdown: row.noteMarkdown,
     bindingId: row.bindingId ? asThreadBindingId(row.bindingId) : null,
     status: row.status,
+    anchorStatus: row.anchorStatus,
     resolvedAt: row.resolvedAt ?? null,
     resolvedByType: row.resolvedByType ?? null,
     ...(commentCount !== undefined ? { commentCount } : {}),

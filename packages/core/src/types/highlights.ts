@@ -29,6 +29,10 @@ export const HIGHLIGHT_STATUSES = ["open", "resolved"] as const;
 export type HighlightStatus = (typeof HIGHLIGHT_STATUSES)[number];
 export const highlightStatusSchema = z.enum(HIGHLIGHT_STATUSES);
 
+export const HIGHLIGHT_ANCHOR_STATUSES = ["anchored", "orphaned"] as const;
+export type HighlightAnchorStatus = (typeof HIGHLIGHT_ANCHOR_STATUSES)[number];
+export const highlightAnchorStatusSchema = z.enum(HIGHLIGHT_ANCHOR_STATUSES);
+
 export const HIGHLIGHT_COMMENT_AUTHOR_TYPES = ["human", "agent", "collaborator"] as const;
 export type HighlightCommentAuthorType = (typeof HIGHLIGHT_COMMENT_AUTHOR_TYPES)[number];
 export const highlightCommentAuthorTypeSchema = z.enum(HIGHLIGHT_COMMENT_AUTHOR_TYPES);
@@ -44,6 +48,7 @@ export interface DocumentHighlight {
   readonly noteMarkdown: string;
   readonly bindingId: ThreadBindingId | null;
   readonly status: HighlightStatus;
+  readonly anchorStatus?: HighlightAnchorStatus | undefined;
   readonly resolvedAt: string | null;
   readonly resolvedByType: ActorType | null;
   readonly commentCount?: number | undefined;
@@ -136,6 +141,7 @@ export const updateDocumentHighlightInputSchema = z.object({
   noteMarkdown: z.string().max(10000).optional(),
   bindingId: threadBindingIdSchema.nullable().optional(),
   status: highlightStatusSchema.optional(),
+  anchorStatus: highlightAnchorStatusSchema.optional(),
   resolvedAt: isoTimestampSchema.nullable().optional(),
   resolvedByType: actorTypeSchema.nullable().optional(),
 });

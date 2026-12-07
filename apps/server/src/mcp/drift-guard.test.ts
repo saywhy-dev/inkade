@@ -281,6 +281,7 @@ describe("Server MCP V2 Drift Guards (REST Coverage + Entity Projections)", () =
       noteMarkdown: "marginalia",
       bindingId,
       status: "open",
+      anchorStatus: "anchored",
       resolvedAt: null,
       resolvedByType: null,
       commentCount: 2,

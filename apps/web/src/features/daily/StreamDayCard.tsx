@@ -9,9 +9,12 @@ import type {
 import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
 import {
+  isOfflineOrNetworkFailure,
   useInkadeClient,
   useInkadeDailyOutline,
   useInkadeThreadBindings,
+  useLocalFirstOutlineBatch,
+  useOptionalSyncEngine,
 } from "@inkade/sdk/react";
 import {
   type OutlineDeferTarget,
@@ -22,6 +25,13 @@ import { Badge, Button } from "@inkade/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useCallback } from "react";
+import {
+  executeOutlineBatchWithUnloadSupport,
+  useOutlineEmergencyRecovery,
+  usePageUnloadingRef,
+} from "../shell/unload-draft-persistence.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 import type { PromoteOutlineNodeTarget } from "../shell/useDocumentSplitAndPromote.tsx";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
@@ -76,7 +86,11 @@ export function StreamDayCard({
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
   const queryClient = useQueryClient();
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const isUnloadingRef = usePageUnloadingRef();
 
   const dayQueryKey = inkadeQueryKeys.dailyOutline(dayDate);
   const dayQuery = useInkadeDailyOutline(dayDate);
@@ -84,6 +98,26 @@ export function StreamDayCard({
   const doc = dayQuery.data?.document ?? null;
   const nodes = dayQuery.data?.nodes ?? [];
   const mirrorActions = useOutlineMirrorActions({ documentId: doc?.id });
+
+  const applyStreamNodesToCache = useCallback(
+    (nextNodes: readonly OutlineNode[]) => {
+      queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(dayDate), (prev) =>
+        prev ? { ...prev, nodes: nextNodes } : prev,
+      );
+    },
+    [dayDate, queryClient],
+  );
+  const handleStreamRecoverySuccess = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+  }, [queryClient]);
+  useOutlineEmergencyRecovery({
+    documentId: !readOnly ? doc?.id : undefined,
+    loadedNodes: doc ? dayQuery.data?.nodes : undefined,
+    isFetching: dayQuery.isFetching,
+    applyNodesToCache: applyStreamNodesToCache,
+    onReplaySuccess: handleStreamRecoverySuccess,
+  });
 
   const bindingsQuery = useInkadeThreadBindings(
     doc?.id ? { documentId: doc.id } : {},
@@ -94,26 +128,54 @@ export function StreamDayCard({
     operations: readonly OutlineBatchOperation[],
   ): Promise<BatchOutlineNodesResult | void> => {
     if (!doc) return;
-    return runDailyOutlineBatchWithRecovery({
-      execute: () =>
-        client.outlineNodes.batch({
-          documentId: doc.id,
-          operations: [...operations],
+    const isOffline =
+      (typeof navigator !== "undefined" && navigator.onLine === false) ||
+      Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false);
+    const runOfflineBatch = async (): Promise<BatchOutlineNodesResult> => {
+      const res = await localOutlineBatch.mutateAsync({
+        documentId: doc.id,
+        operations,
+      });
+      applyStreamNodesToCache(res.nodes);
+      return {
+        documentId: doc.id,
+        tempIdMap: res.tempIdMap,
+        created: [],
+        updated: [],
+        moved: [],
+        deletedIds: [],
+        nodes: res.nodes,
+      };
+    };
+    return executeOutlineBatchWithUnloadSupport({
+      client,
+      documentId: doc.id,
+      operations,
+      isUnloading: isUnloadingRef.current,
+      isOffline,
+      workspaceScope,
+      currentNodes: nodes,
+      applyNodesToCache: applyStreamNodesToCache,
+      executeOnlineBatch: () =>
+        runDailyOutlineBatchWithRecovery({
+          execute: () =>
+            client.outlineNodes.batch({
+              documentId: doc.id,
+              operations: [...operations],
+            }),
+          applyNodesToCache: applyStreamNodesToCache,
+          onPartialOrSuccessInvalidate: handleStreamRecoverySuccess,
+          onFullFailureInvalidate: () => {
+            void queryClient.invalidateQueries({ queryKey: dayQueryKey });
+          },
+          onErrorToast: (message, err) => inkadeNotifier.error(message, err),
+          t,
         }),
-      applyNodesToCache: (nextNodes) => {
-        queryClient.setQueryData<DailyOutlineResponse>(dayQueryKey, (prev) =>
-          prev ? { ...prev, nodes: nextNodes } : prev,
-        );
-      },
-      onPartialOrSuccessInvalidate: () => {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
-      },
-      onFullFailureInvalidate: () => {
-        void queryClient.invalidateQueries({ queryKey: dayQueryKey });
-      },
-      onErrorToast: (message, err) => inkadeNotifier.error(message, err),
-      t,
+      runOfflineBatch: syncCtx?.engine ? runOfflineBatch : undefined,
+      flushLocalDrafts: syncCtx?.engine
+        ? () => syncCtx.engine!.flushLocalDraftsNow()
+        : undefined,
+      isNetworkFailure: (err) => Boolean(syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)),
     });
   };
 

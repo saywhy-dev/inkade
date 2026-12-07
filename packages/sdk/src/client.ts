@@ -126,6 +126,12 @@ import {
 import { type SearchResource, createSearchResource } from "./resources/search.ts";
 import { type SpacesResource, createSpacesResource } from "./resources/spaces.ts";
 import {
+  type SyncOversizeEntityResponse,
+  type SyncRequestOptions,
+  type SyncResource,
+  createSyncResource,
+} from "./resources/sync.ts";
+import {
   type BatchUpdateTasksResponse,
   type CreateTaskResponse,
   type ListTasksParams,
@@ -205,6 +211,9 @@ export type {
   ShareLinksResource,
   SpacesResource,
   SyncCalendarSubscriptionResponse,
+  SyncOversizeEntityResponse,
+  SyncRequestOptions,
+  SyncResource,
   SyncTicketResponse,
   TasksResource,
   TemplatesResource,
@@ -263,6 +272,7 @@ export class InkadeClient {
   readonly briefings: BriefingsResource;
   readonly maintenance: MaintenanceResource;
   readonly realtime: RealtimeResource;
+  readonly sync: SyncResource;
 
   constructor(config: InkadeClientConfig) {
     this.transport = new InkadeHttpTransport(config);
@@ -300,6 +310,7 @@ export class InkadeClient {
     this.briefings = createBriefingsResource(this.transport);
     this.maintenance = createMaintenanceResource(this.transport);
     this.realtime = createRealtimeResource(this.transport);
+    this.sync = createSyncResource(this.transport);
   }
 
   /**

@@ -12,6 +12,7 @@ import { documents, spaces } from "../../schema/sqlite.ts";
 import type { ListSpacesOptions, SpaceRepo } from "../ports/space.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapSpaceRow } from "./mappers/index.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqliteSpaceRepo implements SpaceRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -126,6 +127,9 @@ export class SqliteSpaceRepo implements SpaceRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(spaces).values(row).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "space", entityId: row.id, op: "put", spaceId: row.id, occurredAt: ts },
+      ]);
       return mapSpaceRow(row);
     });
   }
@@ -183,6 +187,16 @@ export class SqliteSpaceRepo implements SpaceRepo {
         .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
         .run();
 
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "space",
+          entityId: updated.id,
+          op: "put",
+          spaceId: updated.id,
+          occurredAt: updated.updatedAt,
+        },
+      ]);
+
       return mapSpaceRow(updated);
     });
   }
@@ -203,6 +217,9 @@ export class SqliteSpaceRepo implements SpaceRepo {
         .set({ archivedAt: ts, updatedAt: ts })
         .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
         .run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "space", entityId: spaceId, op: "put", spaceId, occurredAt: ts },
+      ]);
       return mapSpaceRow({ ...current, archivedAt: ts, updatedAt: ts });
     });
   }
@@ -231,6 +248,9 @@ export class SqliteSpaceRepo implements SpaceRepo {
         .delete(spaces)
         .where(and(eq(spaces.workspaceId, workspaceId), eq(spaces.id, spaceId)))
         .run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "space", entityId: spaceId, op: "del", spaceId },
+      ]);
       return true;
     });
   }

@@ -13,6 +13,7 @@ import type {
 } from "../ports/property-schema.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapSpacePropertySchemaRow } from "./mappers/index.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export class SqlitePropertySchemaRepo implements PropertySchemaRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
@@ -140,6 +141,15 @@ export class SqlitePropertySchemaRepo implements PropertySchemaRepo {
           .set({ fieldsJson, updatedAt: ts })
           .where(eq(spacePropertySchemas.id, existing.id))
           .run();
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          {
+            entityType: "space_property_schema",
+            entityId: existing.id,
+            op: "put",
+            spaceId: existing.spaceId,
+            occurredAt: ts,
+          },
+        ]);
         return mapSpacePropertySchemaRow({ ...existing, fieldsJson, updatedAt: ts });
       }
 
@@ -152,6 +162,15 @@ export class SqlitePropertySchemaRepo implements PropertySchemaRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(spacePropertySchemas).values(row).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "space_property_schema",
+          entityId: row.id,
+          op: "put",
+          spaceId: row.spaceId,
+          occurredAt: ts,
+        },
+      ]);
       return mapSpacePropertySchemaRow(row);
     });
   }

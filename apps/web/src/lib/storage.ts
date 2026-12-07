@@ -65,6 +65,14 @@ function defaultLocalStorage(): Storage | undefined {
   return typeof window !== "undefined" ? window.localStorage : undefined;
 }
 
+export function readLocalStorageJson<T>(key: string): T | null {
+  return readStorageJson<T>(defaultLocalStorage(), key);
+}
+
+export function writeLocalStorageJson(key: string, value: unknown): boolean {
+  return writeStorageJson(defaultLocalStorage(), key, value);
+}
+
 export function createSafeWebStorage(
   getStorage: () => Storage | undefined = defaultLocalStorage,
 ): StateStorage {
@@ -77,4 +85,9 @@ export function createSafeWebStorage(
       removeStorageKey(getStorage(), name);
     },
   };
+}
+
+export function removeLocalStorageKey(key: string): void {
+  if (typeof window === "undefined") return;
+  removeStorageKey(window.localStorage, key);
 }

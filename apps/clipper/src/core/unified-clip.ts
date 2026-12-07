@@ -137,6 +137,7 @@ export async function executeUnifiedClip(
 ): Promise<ExecuteUnifiedClipResult> {
   let existingLookup: ClipLookupResult | null = null;
   let existingDocId = input.existingDocumentId;
+  let existingDocVersion: number | undefined;
   let existingTags: readonly string[] = [];
 
   if (!existingDocId && (input.dedupeByUrl ?? false)) {
@@ -144,17 +145,19 @@ export async function executeUnifiedClip(
       existingLookup = await lookupClipState(client, input.extracted.url);
       if (existingLookup.found && existingLookup.document) {
         existingDocId = existingLookup.document.id;
+        existingDocVersion = existingLookup.document.version;
         existingTags = existingLookup.document.tags;
       }
     } catch {
-      // Proceed without dedupe metadata if lookup fails transiently
+      /* Proceed without dedupe metadata if lookup fails transiently */
     }
   } else if (existingDocId && input.preserveExistingTags) {
     try {
       const existingDoc = await client.documents.get(existingDocId);
+      existingDocVersion = existingDoc.version;
       existingTags = existingDoc.tags;
     } catch {
-      // ignore
+      /* Proceed with provided tags if document fetch fails */
     }
   }
 
@@ -241,6 +244,9 @@ export async function executeUnifiedClip(
     tags: finalTags,
     properties: effectiveProperties,
     existingDocumentId: shouldUseExisting ? existingDocId : undefined,
+    ...(shouldUseExisting && existingDocVersion !== undefined
+      ? { baseVersion: existingDocVersion }
+      : {}),
     updateMetadataOnly: input.updateMetadataOnly,
     mode: input.mode,
     mirrorImages: effectiveMirrorImages,

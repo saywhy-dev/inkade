@@ -1,0 +1,2699 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asHighlightCommentId,
+  asHighlightId,
+  asOutlineNodeId,
+  asSavedViewId,
+  asSpaceId,
+  asSpacePropertySchemaId,
+  asTemplateId,
+  asUserId,
+  asWorkspaceId,
+  computeSyncEntityChecksum,
+  createClientDeterministicId,
+  ID_PREFIXES,
+  sha256Hex,
+  SYNC_BLOB_CHUNK_MAX_BYTES,
+  SYNC_OVERSIZE_ENTITY_BYTES,
+  type AttachmentRecord,
+  type DocumentRecord,
+  type SpaceId,
+  type SyncChecksumsRequest,
+  type SyncChecksumsResponse,
+  type SyncEntityType,
+  type SyncPullRequest,
+  type SyncPullResponse,
+  type SyncPushMutationResult,
+  type SyncPushRequest,
+  type SyncPushResponse,
+} from "@inkade/core";
+import type {
+  ActiveEditorRebaseBridge,
+  ActiveEditorRebaseEvent,
+  LeaderElectionEvent,
+  LeaderElector,
+  OutboxMutationRecord,
+  SyncAuthAction,
+  SyncOversizeEntityPayload,
+  SyncSearchDocInput,
+  SyncSearchHit,
+  SyncSearchIndex,
+  SyncTransport,
+  SyncTransportUploadAttachmentInput,
+} from "../types.ts";
+import {
+  AttachmentSyncManager,
+  checkAccountSwitchGuard,
+  computeSyncNamespace,
+  createSdkSyncTransport,
+  DEFAULT_ORPHAN_BLOB_GRACE_MS,
+  derivePartitionKey,
+  detectDomainMigration,
+  enqueueWithCompaction,
+  getOpTier,
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  packPushBatch,
+  settlePushResult,
+  SingleTabLeaderElector,
+  SyncEngine,
+  SyncEngineOperationError,
+} from "../index.ts";
+
+const WS_ID = asWorkspaceId("ws_test01");
+const SPC_A = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+const SPC_B = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA2");
+
+function makeDocRecord(
+  id: string,
+  overrides?: Partial<DocumentRecord>,
+): DocumentRecord {
+  return {
+    id: asDocumentId(id),
+    workspaceId: WS_ID,
+    spaceId: SPC_A,
+    kind: "article",
+    visibility: "user",
+    title: "Test Doc",
+    slug: "test-doc",
+    dailyDate: null,
+    excerpt: "Hello",
+    tags: [],
+    version: 1,
+    pinned: false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
+    trashedAt: null,
+    createdAt: "2026-12-07T00:00:00.000Z",
+    updatedAt: "2026-12-07T00:00:00.000Z",
+    contentMarkdown: "Hello",
+    contentText: "Hello",
+    ...overrides,
+  };
+}
+
+class MemorySearchIndex implements SyncSearchIndex {
+  readonly docs = new Map<string, SyncSearchDocInput>();
+  clearedCount = 0;
+
+  upsertDocuments(docs: readonly SyncSearchDocInput[]): Promise<void> {
+    for (const d of docs) {
+      this.docs.set(d.id, d);
+    }
+    return Promise.resolve();
+  }
+
+  removeDocuments(docIds: readonly ReturnType<typeof asDocumentId>[]): Promise<void> {
+    for (const id of docIds) {
+      this.docs.delete(id);
+    }
+    return Promise.resolve();
+  }
+
+  replaceAll(docs: readonly SyncSearchDocInput[]): Promise<void> {
+    this.docs.clear();
+    return this.upsertDocuments(docs);
+  }
+
+  search(_query: string): Promise<SyncSearchHit[]> {
+    return Promise.resolve([]);
+  }
+
+  exportChunks(): Promise<readonly string[]> {
+    return Promise.resolve([JSON.stringify([...this.docs.values()])]);
+  }
+
+  importChunks(_chunks: readonly string[]): Promise<void> {
+    return Promise.resolve();
+  }
+
+  clear(): Promise<void> {
+    this.clearedCount += 1;
+    this.docs.clear();
+    return Promise.resolve();
+  }
+
+  getStats(): Promise<{ readonly docCount: number; readonly estimatedBytes: number }> {
+    return Promise.resolve({ docCount: this.docs.size, estimatedBytes: this.docs.size * 64 });
+  }
+}
+
+interface MockTransportHandlers {
+  push?: (req: SyncPushRequest, signal?: AbortSignal) => Promise<SyncPushResponse>;
+  pull?: (req: SyncPullRequest, signal?: AbortSignal) => Promise<SyncPullResponse>;
+  checksums?: (
+    req: SyncChecksumsRequest,
+    signal?: AbortSignal,
+  ) => Promise<SyncChecksumsResponse>;
+  uploadBlobChunk?: (
+    sha256: string,
+    index: number,
+    totalChunks: number,
+    bytes: Uint8Array,
+    signal?: AbortSignal,
+  ) => Promise<{
+    readonly sha256: string;
+    readonly chunkIndex: number;
+    readonly totalChunks: number;
+    readonly receivedChunks: number;
+    readonly complete: boolean;
+    readonly byteSize: number;
+  }>;
+  getOversizeEntity?: (
+    entityType: SyncEntityType,
+    entityId: string,
+    signal?: AbortSignal,
+  ) => Promise<SyncOversizeEntityPayload>;
+  uploadAttachment?: (
+    input: SyncTransportUploadAttachmentInput,
+    signal?: AbortSignal,
+  ) => Promise<{ readonly attachment: AttachmentRecord }>;
+}
+
+function createMockTransport(handlers: MockTransportHandlers): SyncTransport {
+  return {
+    push(req, options) {
+      if (handlers.push) return handlers.push(req, options?.signal);
+      return Promise.resolve({
+        protocolVersion: 1,
+        syncEpoch: "evt_epoch1",
+        serverCurrentSeq: 1,
+        results: req.mutations.map((m) => ({
+          mutationId: m.mutationId,
+          status: "applied" as const,
+          canonicalEntityId: m.op.entityId,
+          newVersion: 1,
+          syncSeq: 1,
+        })),
+      });
+    },
+    pull(req, options) {
+      if (handlers.pull) return handlers.pull(req, options?.signal);
+      return Promise.resolve({
+        protocolVersion: 1,
+        serverInstanceId: "srv_1",
+        syncEpoch: "evt_epoch1",
+        serverCurrentSeq: req.lastSyncSeq,
+        ...(req.mode === "bootstrap_hot" || req.mode === "bootstrap_full"
+          ? { bootstrapStartSeq: req.lastSyncSeq }
+          : {}),
+        scopeHash: "scope_1",
+        entries: [],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: req.lastSyncSeq,
+      });
+    },
+    checksums(req, options) {
+      if (handlers.checksums) return handlers.checksums(req, options?.signal);
+      return Promise.resolve({
+        syncEpoch: req.syncEpoch,
+        serverCurrentSeq: req.clientSyncSeq,
+        stale: false,
+        buckets: [],
+      });
+    },
+    uploadBlobChunk(sha256, index, totalChunks, bytes, options) {
+      if (handlers.uploadBlobChunk) {
+        return handlers.uploadBlobChunk(sha256, index, totalChunks, bytes, options?.signal);
+      }
+      return Promise.resolve({
+        sha256,
+        chunkIndex: index,
+        totalChunks,
+        receivedChunks: index + 1,
+        complete: index + 1 === totalChunks,
+        byteSize: bytes.byteLength,
+      });
+    },
+    getOversizeEntity(entityType, entityId, options) {
+      if (handlers.getOversizeEntity) {
+        return handlers.getOversizeEntity(entityType, entityId, options?.signal);
+      }
+      return Promise.reject(new Error(`Unexpected getOversizeEntity ${entityType}:${entityId}`));
+    },
+    uploadAttachment(input, options) {
+      if (handlers.uploadAttachment) return handlers.uploadAttachment(input, options?.signal);
+      return Promise.resolve({
+        attachment: {
+          id: input.id,
+          workspaceId: WS_ID,
+          documentId: input.documentId ?? null,
+          mimeType: input.mimeType,
+          byteSize: input.bytes.byteLength,
+          sha256: input.sha256,
+          storageKey: `att/${input.id}`,
+          filename: input.filename,
+          createdAt: "2026-12-07T00:00:00.000Z",
+        },
+      });
+    },
+  };
+}
+
+function makeReadyMeta(overrides?: Partial<{
+  lastSeq: number;
+  syncEpoch: string;
+  scopeHash: string;
+  lastChecksumAt: number | null;
+}>) {
+  return {
+    key: "primary" as const,
+    syncEpoch: overrides?.syncEpoch ?? "evt_epoch1",
+    lastSeq: overrides?.lastSeq ?? 10,
+    scopeHash: overrides?.scopeHash ?? "scope_1",
+    bootstrapComplete: true,
+    bootstrapPhase: "ready" as const,
+    bootstrapStartSeq: 10,
+    bootstrapCursor: null,
+    lastChecksumAt: overrides?.lastChecksumAt ?? null,
+    lastPullAt: 1000,
+    lastPushAt: 1000,
+    serverInstanceId: "srv_1",
+  };
+}
+
+describe("namespace, domain migration, and account switch guard", () => {
+  test("computeSyncNamespace uses serverInstanceId with serverOrigin fallback and 24-char slice", () => {
+    const withInstance = computeSyncNamespace({
+      serverInstanceId: "inst_abc",
+      serverOrigin: "https://a.example.com",
+      workspaceId: WS_ID,
+      principalId: "user:usr_1",
+    });
+    expect(withInstance).toBe(
+      sha256Hex(`inst_abc|${WS_ID}|user:usr_1`).slice(0, 24),
+    );
+    expect(withInstance.length).toBe(24);
+
+    const changedDomainSameInstance = computeSyncNamespace({
+      serverInstanceId: "inst_abc",
+      serverOrigin: "https://b.example.com",
+      workspaceId: WS_ID,
+      principalId: "user:usr_1",
+    });
+    expect(changedDomainSameInstance).toBe(withInstance);
+
+    const originFallback = computeSyncNamespace({
+      serverInstanceId: null,
+      serverOrigin: "https://a.example.com",
+      workspaceId: WS_ID,
+      principalId: "user:usr_1",
+    });
+    expect(originFallback).toBe(
+      sha256Hex(`https://a.example.com|${WS_ID}|user:usr_1`).slice(0, 24),
+    );
+  });
+
+  test("detectDomainMigration identifies origin migration on matching instance/workspace/principal", () => {
+    const stored = {
+      namespace: "ns_1",
+      serverInstanceId: "inst_1",
+      serverOrigin: "https://old.example.com",
+      workspaceId: WS_ID,
+      principalId: "user:usr_1",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+
+    expect(
+      detectDomainMigration(stored, {
+        serverOrigin: "https://new.example.com",
+        serverInstanceId: "inst_1",
+        workspaceId: WS_ID,
+        principalId: "user:usr_1",
+      }),
+    ).toEqual({
+      migrated: true,
+      previousOrigin: "https://old.example.com",
+      nextOrigin: "https://new.example.com",
+    });
+
+    expect(
+      detectDomainMigration(stored, {
+        serverOrigin: "https://new.example.com",
+        serverInstanceId: "inst_other",
+        workspaceId: WS_ID,
+        principalId: "user:usr_1",
+      }),
+    ).toEqual({ migrated: false });
+  });
+
+  test("checkAccountSwitchGuard blocks on pending mutations, dead letters, or un-uploaded blobs", async () => {
+    const outbox = new MemoryOutboxStore("ns_guard");
+    expect(await checkAccountSwitchGuard(outbox)).toEqual({
+      blocked: false,
+      pendingCount: 0,
+      deadLetterCount: 0,
+      pendingBlobCount: 0,
+    });
+
+    const attId = asAttachmentId("att_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    await outbox.putPendingBlob({
+      attachmentId: attId,
+      documentId: null,
+      filename: "a.png",
+      mimeType: "image/png",
+      byteSize: 3,
+      sha256: sha256Hex("abc"),
+      bytes: new Uint8Array([1, 2, 3]),
+      status: "uploaded",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      orphanedAt: null,
+    });
+    expect((await checkAccountSwitchGuard(outbox)).blocked).toBe(false);
+
+    await outbox.updatePendingBlob(attId, { status: "pending_upload" });
+    expect(await checkAccountSwitchGuard(outbox)).toEqual({
+      blocked: true,
+      pendingCount: 0,
+      deadLetterCount: 0,
+      pendingBlobCount: 1,
+    });
+
+    await outbox.putDeadLetter({
+      mutationId: "mut_dead",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: "topo:spaces",
+      dependsOn: [],
+      op: { kind: "space.delete", entityId: SPC_A },
+      errorCode: "FORBIDDEN",
+      errorMessage: "Denied",
+      failedAt: "2026-12-07T00:00:00.000Z",
+      retryable: false,
+    });
+    expect(await checkAccountSwitchGuard(outbox)).toEqual({
+      blocked: true,
+      pendingCount: 0,
+      deadLetterCount: 1,
+      pendingBlobCount: 1,
+    });
+  });
+});
+
+describe("partitioner, dependencies, tiered packing, and outbox compaction", () => {
+  test("derivePartitionKey and getOpTier classify all operation families accurately", () => {
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const hlId = asHighlightId("hl_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const cmtId = asHighlightCommentId("cmt_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const tplId = asTemplateId("tpl_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const viewId = asSavedViewId("view_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const nodId = asOutlineNodeId("nod_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+
+    expect(
+      derivePartitionKey({
+        kind: "document.create",
+        entityId: docId,
+        dailyDate: "2026-12-07",
+        input: { spaceId: SPC_A, kind: "outline", title: "Daily" },
+      }),
+    ).toBe("daily:2026-12-07");
+
+    expect(
+      derivePartitionKey({
+        kind: "document.create",
+        entityId: docId,
+        singletonKind: "tasks_inbox",
+        input: { spaceId: SPC_A, kind: "outline", title: "Inbox" },
+      }),
+    ).toBe("singleton:tasks_inbox");
+
+    expect(
+      derivePartitionKey({
+        kind: "daily.append",
+        entityId: "daily:2026-12-07",
+        date: "2026-12-07",
+        nodeId: nodId,
+        input: { contentMarkdown: "Task" },
+      }),
+    ).toBe("daily:2026-12-07");
+
+    expect(
+      derivePartitionKey({
+        kind: "highlight_comment.create",
+        entityId: cmtId,
+        highlightId: hlId,
+        documentId: docId,
+        bodyMarkdown: "Note",
+      }),
+    ).toBe(`doc:${docId}`);
+
+    expect(derivePartitionKey({ kind: "space.upsert", entityId: SPC_A, input: { name: "A" } })).toBe(
+      "topo:spaces",
+    );
+    expect(derivePartitionKey({ kind: "document_template.delete", entityId: tplId })).toBe(
+      `tpl:${tplId}`,
+    );
+    expect(derivePartitionKey({ kind: "saved_view.delete", entityId: viewId })).toBe(
+      `view:${viewId}`,
+    );
+    expect(derivePartitionKey({ kind: "preferences.patch", entityId: "user:1", patch: {} })).toBe(
+      "prefs:self",
+    );
+
+    expect(getOpTier({ kind: "space.upsert", entityId: SPC_A, input: { name: "A" } })).toBe(1);
+    expect(getOpTier({ kind: "document_template.delete", entityId: tplId })).toBe(2);
+    expect(
+      getOpTier({
+        kind: "document.create",
+        entityId: docId,
+        input: { spaceId: SPC_A, kind: "article", title: "T" },
+      }),
+    ).toBe(3);
+    expect(getOpTier({ kind: "document.trash", entityId: docId })).toBe(4);
+  });
+
+  test("deriveMutationDependencies and packPushBatch enforce causal tiers and isolate blocked partitions", async () => {
+    const outbox = new MemoryOutboxStore("ns_pack");
+    const doc1 = createClientDeterministicId(ID_PREFIXES.document);
+    const doc2 = createClientDeterministicId(ID_PREFIXES.document);
+    const blockedDoc = createClientDeterministicId(ID_PREFIXES.document);
+
+    // Enqueue child update BEFORE space create? Actually space create first, then doc1, then view, then mirror.
+    const mSpace = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: { kind: "space.upsert", entityId: SPC_B, input: { name: "Space B" } },
+      nowIso: "2026-12-07T00:00:00.000Z",
+      nowMs: 1000,
+    });
+    const mSchema = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "space_property_schema.upsert",
+        entityId: asSpacePropertySchemaId("sps_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
+        spaceId: SPC_B,
+        fields: [],
+      },
+      nowIso: "2026-12-07T00:00:01.000Z",
+      nowMs: 1001,
+    });
+    const mDoc1Create = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.create",
+        entityId: doc1,
+        input: { spaceId: SPC_B, kind: "outline", title: "Doc1" },
+      },
+      nowIso: "2026-12-07T00:00:02.000Z",
+      nowMs: 1002,
+    });
+    expect(mDoc1Create.dependsOn).toContain(mSpace.mutationId);
+    expect(mDoc1Create.dependsOn).toContain(mSchema.mutationId);
+
+    const mirrorNod = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const mOutlineDoc1 = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "outline.batch",
+        entityId: doc1,
+        operations: [{ op: "create", id: mirrorNod, parentNodeId: null, contentMarkdown: "Origin" }],
+      },
+      nowIso: "2026-12-07T00:00:03.000Z",
+      nowMs: 1003,
+    });
+    const mDoc2Create = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.create",
+        entityId: doc2,
+        input: { spaceId: SPC_B, kind: "outline", title: "Doc2" },
+      },
+      nowIso: "2026-12-07T00:00:04.000Z",
+      nowMs: 1004,
+    });
+    const mOutlineMirror = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "outline.batch",
+        entityId: doc2,
+        operations: [
+          {
+            op: "create",
+            id: createClientDeterministicId(ID_PREFIXES.outlineNode),
+            parentNodeId: null,
+            mirrorOfNodeId: mirrorNod,
+            contentMarkdown: "Mirror",
+          },
+        ],
+      },
+      nowIso: "2026-12-07T00:00:05.000Z",
+      nowMs: 1005,
+    });
+    expect(mOutlineMirror.dependsOn).toContain(mDoc2Create.mutationId);
+    expect(mOutlineMirror.dependsOn).toContain(mOutlineDoc1.mutationId);
+
+    // Add a conflicted partition that must NOT block healthy partitions.
+    await outbox.enqueue({
+      mutationId: "mut_conflict_head",
+      clientId: "cli_1",
+      clientSeq: 99,
+      partitionKey: `doc:${blockedDoc}`,
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: blockedDoc,
+        baseVersion: 1,
+        contentMarkdown: "conflict",
+        contentSha256: sha256Hex("conflict"),
+      },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:06.000Z",
+      updatedAt: "2026-12-07T00:00:06.000Z",
+    });
+
+    const all = await outbox.listMutations();
+    const packed = packPushBatch(all, { now: 2000, maxItems: 50, maxBytes: 512 * 1024 });
+    const packedIds = packed.map((m) => m.mutationId);
+    expect(packedIds).not.toContain("mut_conflict_head");
+    expect(packedIds.indexOf(mSpace.mutationId)).toBeLessThan(
+      packedIds.indexOf(mDoc1Create.mutationId),
+    );
+    expect(packedIds.indexOf(mSchema.mutationId)).toBeLessThan(
+      packedIds.indexOf(mDoc1Create.mutationId),
+    );
+    expect(packedIds.indexOf(mOutlineDoc1.mutationId)).toBeLessThan(
+      packedIds.indexOf(mOutlineMirror.mutationId),
+    );
+
+    // Large single item is never starved even if maxBytes is tiny.
+    const hugeDoc = createClientDeterministicId(ID_PREFIXES.document);
+    const largeMutation: OutboxMutationRecord = {
+      mutationId: "mut_huge",
+      clientId: "cli_1",
+      clientSeq: 1,
+      partitionKey: `doc:${hugeDoc}`,
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: hugeDoc,
+        baseVersion: 1,
+        contentMarkdown: "x".repeat(5000),
+        contentSha256: sha256Hex("x".repeat(5000)),
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+    const hugeBatch = packPushBatch([largeMutation], { now: 2000, maxItems: 10, maxBytes: 100 });
+    expect(hugeBatch.length).toBe(1);
+    expect(hugeBatch[0]?.mutationId).toBe("mut_huge");
+  });
+
+  test("OutboxCompactor preserves <=1 pending update_content across interleaved ops and respects trash/restore boundary", async () => {
+    const outbox = new MemoryOutboxStore("ns_compact");
+    const docNew = createClientDeterministicId(ID_PREFIXES.document);
+    const docExisting = createClientDeterministicId(ID_PREFIXES.document);
+    const att1 = createClientDeterministicId(ID_PREFIXES.attachment);
+    const att2 = createClientDeterministicId(ID_PREFIXES.attachment);
+
+    // 1. Fold update_content into pending document.create
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.create",
+        entityId: docNew,
+        dailyDate: "2026-12-07",
+        referencedAttachmentIds: [att1],
+        input: { spaceId: SPC_A, kind: "outline", title: "Daily", contentMarkdown: "v1" },
+      },
+      nowIso: "2026-12-07T00:00:00.000Z",
+      nowMs: 1000,
+    });
+    const foldedCreate = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.update_content",
+        entityId: docNew,
+        baseVersion: 1,
+        contentMarkdown: "v2",
+        contentSha256: sha256Hex("v2"),
+        referencedAttachmentIds: [att2],
+      },
+      nowIso: "2026-12-07T00:00:01.000Z",
+      nowMs: 1001,
+    });
+    expect(foldedCreate.op.kind).toBe("document.create");
+    if (foldedCreate.op.kind === "document.create") {
+      expect(foldedCreate.op.input.contentMarkdown).toBe("v2");
+      expect(foldedCreate.op.referencedAttachmentIds).toEqual([att1, att2]);
+    }
+    expect((await outbox.listMutations()).length).toBe(1);
+
+    // 2. Interleaved patch_meta + highlight.create + update_content keeps exactly 1 pending update_content
+    const u1 = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.update_content",
+        entityId: docExisting,
+        baseVersion: 4,
+        contentMarkdown: "body 1",
+        contentSha256: sha256Hex("body 1"),
+      },
+      nowIso: "2026-12-07T00:00:02.000Z",
+      nowMs: 1002,
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.patch_meta",
+        entityId: docExisting,
+        patch: { title: "First", addTags: ["a", "b"] },
+      },
+      nowIso: "2026-12-07T00:00:03.000Z",
+      nowMs: 1003,
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "highlight.create",
+        entityId: createClientDeterministicId(ID_PREFIXES.highlight),
+        documentId: docExisting,
+        baseDocVersion: 4,
+        input: { quote: "body" },
+      },
+      nowIso: "2026-12-07T00:00:04.000Z",
+      nowMs: 1004,
+    });
+    const u2 = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.update_content",
+        entityId: docExisting,
+        baseVersion: 5,
+        contentMarkdown: "body 2",
+        contentSha256: sha256Hex("body 2"),
+      },
+      nowIso: "2026-12-07T00:00:05.000Z",
+      nowMs: 1005,
+    });
+    expect(u2.mutationId).toBe(u1.mutationId);
+    if (u2.op.kind === "document.update_content") {
+      expect(u2.op.baseVersion).toBe(4);
+      expect(u2.op.contentMarkdown).toBe("body 2");
+    }
+
+    // 3. Coalesce patch_meta before trash, do NOT coalesce across trash
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.patch_meta",
+        entityId: docExisting,
+        patch: { title: "Second", addTags: ["c"], removeTags: ["a"] },
+      },
+      nowIso: "2026-12-07T00:00:06.000Z",
+      nowMs: 1006,
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: { kind: "document.trash", entityId: docExisting },
+      nowIso: "2026-12-07T00:00:07.000Z",
+      nowMs: 1007,
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: { kind: "document.patch_meta", entityId: docExisting, patch: { title: "AfterTrash" } },
+      nowIso: "2026-12-07T00:00:08.000Z",
+      nowMs: 1008,
+    });
+
+    const docExistingMuts = await outbox.listMutations({ partitionKey: `doc:${docExisting}` });
+    const patchMuts = docExistingMuts.filter((m) => m.op.kind === "document.patch_meta");
+    expect(patchMuts.length).toBe(2);
+    if (patchMuts[0]?.op.kind === "document.patch_meta") {
+      expect(patchMuts[0].op.patch.title).toBe("Second");
+      expect(patchMuts[0].op.patch.addTags).toEqual(["b", "c"]);
+      expect(patchMuts[0].op.patch.removeTags).toEqual(["a"]);
+    }
+
+    // 4. Preferences patch deep merge
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "preferences.patch",
+        entityId: "user:1",
+        patch: { layout: { sidebarMode: "doc" }, library: { sortBy: "title" } },
+      },
+      nowIso: "2026-12-07T00:00:09.000Z",
+      nowMs: 1009,
+    });
+    const pref2 = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "preferences.patch",
+        entityId: "user:1",
+        patch: { layout: { showFormatBar: true } },
+      },
+      nowIso: "2026-12-07T00:00:10.000Z",
+      nowMs: 1010,
+    });
+    if (pref2.op.kind === "preferences.patch") {
+      expect(pref2.op.patch.layout?.sidebarMode).toBe("doc");
+      expect(pref2.op.patch.layout?.showFormatBar).toBe(true);
+      expect(pref2.op.patch.library?.sortBy).toBe("title");
+    }
+  });
+});
+
+describe("SyncEngine lifecycle, bootstrap, delta, oversize, CVR, checksums, and auth", () => {
+  test("Two-stage bootstrap locks bootstrapStartSeq so concurrent writes are caught by trailing Mode B delta", async () => {
+    const replica = new MemoryReplicaStore("ns_boot");
+    const outbox = new MemoryOutboxStore("ns_boot");
+    const search = new MemorySearchIndex();
+    const docHot = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1", { title: "Hot" });
+    const docCold = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA2", { title: "Cold" });
+    const docConcurrent = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA3", {
+      title: "Concurrent During Bootstrap",
+    });
+
+    const pullModes: string[] = [];
+    const transport = createMockTransport({
+      pull: (req) => {
+        pullModes.push(`${req.mode}:${req.cursor ?? "start"}:${req.lastSyncSeq}`);
+        if (req.mode === "bootstrap_hot") {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_ep1",
+            serverCurrentSeq: 10,
+            bootstrapStartSeq: 10,
+            scopeHash: "sh_1",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docHot.id,
+                op: "put",
+                syncSeq: 5,
+                spaceId: SPC_A,
+                documentId: docHot.id,
+                data: docHot,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 10,
+          });
+        }
+        if (req.mode === "bootstrap_full" && !req.cursor) {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_ep1",
+            serverCurrentSeq: 10,
+            bootstrapStartSeq: 10,
+            scopeHash: "sh_1",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docHot.id,
+                op: "put",
+                syncSeq: 5,
+                spaceId: SPC_A,
+                documentId: docHot.id,
+                data: docHot,
+              },
+            ],
+            hasMore: true,
+            nextCursor: "cur_full_p2",
+            appliedSeq: 0,
+          });
+        }
+        if (req.mode === "bootstrap_full" && req.cursor === "cur_full_p2") {
+          // Concurrent write bumped server seq to 11 during pagination, while snapshotSeq stays 10!
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_ep1",
+            serverCurrentSeq: 11,
+            bootstrapStartSeq: 10,
+            scopeHash: "sh_1",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docCold.id,
+                op: "put",
+                syncSeq: 9,
+                spaceId: SPC_A,
+                documentId: docCold.id,
+                data: docCold,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 10,
+          });
+        }
+        // Trailing Mode B delta catches seq 11!
+        expect(req.mode).toBe("delta");
+        expect(req.lastSyncSeq).toBe(10);
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_ep1",
+          serverCurrentSeq: 11,
+          scopeHash: "sh_1",
+          entries: [
+            {
+              entityType: "document",
+              entityId: docConcurrent.id,
+              op: "put",
+              syncSeq: 11,
+              spaceId: SPC_A,
+              documentId: docConcurrent.id,
+              data: docConcurrent,
+            },
+          ],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 11,
+        });
+      },
+      checksums: (req) => {
+        expect(req.clientSyncSeq).toBe(11);
+        const entities = [
+          { id: docHot.id, seq: 5 },
+          { id: docCold.id, seq: 9 },
+          { id: docConcurrent.id, seq: 11 },
+        ];
+        const byBucket = new Map<number, { count: number; hi: number; lo: number }>();
+        for (const e of entities) {
+          const c = computeSyncEntityChecksum(e.id, e.seq);
+          const prev = byBucket.get(c.bucket) ?? { count: 0, hi: 0, lo: 0 };
+          byBucket.set(c.bucket, {
+            count: prev.count + 1,
+            hi: prev.hi + c.hashHi,
+            lo: prev.lo + c.hashLo,
+          });
+        }
+        return Promise.resolve({
+          syncEpoch: "evt_ep1",
+          serverCurrentSeq: 11,
+          stale: false,
+          buckets: [...byBucket.entries()].map(([bucket, v]) => ({
+            entityType: "document" as const,
+            bucket,
+            count: v.count,
+            hashHiSum: v.hi,
+            hashLoSum: v.lo,
+          })),
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_boot",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      searchIndex: search,
+      now: () => 50_000,
+    });
+    await engine.start();
+    await engine.syncNow();
+
+    expect(pullModes).toEqual([
+      "bootstrap_hot:start:0",
+      "bootstrap_full:start:0",
+      "bootstrap_full:cur_full_p2:0",
+      "delta:start:10",
+    ]);
+    expect(engine.getState().bootstrapComplete).toBe(true);
+    expect(engine.getState().lastSeq).toBe(11);
+    expect(await replica.getEntity("document", docHot.id)).not.toBeNull();
+    expect(await replica.getEntity("document", docCold.id)).not.toBeNull();
+    expect(await replica.getEntity("document", docConcurrent.id)).not.toBeNull();
+    expect(search.docs.size).toBe(3);
+    await engine.stop();
+  });
+
+  test(">400KB outbound chunk upload, >400KB pull streaming + SHA-256 verification, and 413 batch halving", async () => {
+    const replica = new MemoryReplicaStore("ns_big");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox = new MemoryOutboxStore("ns_big");
+
+    const hugeMarkdown = "A".repeat(SYNC_OVERSIZE_ENTITY_BYTES + 20_000);
+    const hugeSha = sha256Hex(hugeMarkdown);
+    const docHugeId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const docSmall1 = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA2");
+    const docSmall2 = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA3");
+    const docPullOversize = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA4", {
+      contentMarkdown: "B".repeat(SYNC_OVERSIZE_ENTITY_BYTES + 5_000),
+      version: 2,
+    });
+    const pullOversizeSha = sha256Hex(JSON.stringify(docPullOversize));
+
+    const uploadedChunks: Array<{ sha256: string; index: number; total: number; bytes: number }> = [];
+    const pushBatchSizes: number[] = [];
+    let pushedHugeEnvelopeBlobSha: string | undefined;
+    let pushedHugeInline: string | undefined;
+
+    const transport = createMockTransport({
+      uploadBlobChunk: (sha256, index, totalChunks, bytes) => {
+        uploadedChunks.push({ sha256, index, total: totalChunks, bytes: bytes.byteLength });
+        return Promise.resolve({
+          sha256,
+          chunkIndex: index,
+          totalChunks,
+          receivedChunks: index + 1,
+          complete: index + 1 === totalChunks,
+          byteSize: bytes.byteLength,
+        });
+      },
+      push: (req) => {
+        pushBatchSizes.push(req.mutations.length);
+        if (req.mutations.length > 1) {
+          const err = new Error("Payload Too Large") as Error & { status: number };
+          err.status = 413;
+          return Promise.reject(err);
+        }
+        const m = req.mutations[0]!;
+        if (m.op.kind === "document.update_content" && m.op.entityId === docHugeId) {
+          pushedHugeEnvelopeBlobSha = m.op.contentBlobSha256;
+          pushedHugeInline = m.op.contentMarkdown;
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          results: [
+            {
+              mutationId: m.mutationId,
+              status: "applied",
+              canonicalEntityId: m.op.entityId,
+              newVersion: 2,
+              syncSeq: 12,
+            },
+          ],
+        });
+      },
+      pull: (req) => {
+        if (req.mode === "delta" && req.lastSyncSeq === 10) {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_epoch1",
+            serverCurrentSeq: 13,
+            scopeHash: "scope_1",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docPullOversize.id,
+                op: "put",
+                syncSeq: 13,
+                spaceId: SPC_A,
+                documentId: docPullOversize.id,
+                oversize: true,
+                contentUrl: `/api/v1/sync/entities/document/${docPullOversize.id}`,
+                contentSha256: pullOversizeSha,
+                byteSize: JSON.stringify(docPullOversize).length,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 13,
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 13,
+          scopeHash: "scope_1",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 13,
+        });
+      },
+      getOversizeEntity: () =>
+        Promise.resolve({
+          entityType: "document",
+          entityId: docPullOversize.id,
+          contentSha256: pullOversizeSha,
+          data: docPullOversize,
+        }),
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_big",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      checksumCooldownMs: 10_000_000,
+      now: () => 100_000,
+    });
+    await engine.start();
+    await engine.enqueueMutation({
+      kind: "document.update_content",
+      entityId: docHugeId,
+      baseVersion: 1,
+      contentMarkdown: hugeMarkdown,
+      contentSha256: hugeSha,
+    });
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docSmall1,
+      patch: { title: "S1" },
+    });
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docSmall2,
+      patch: { title: "S2" },
+    });
+
+    await engine.syncNow();
+
+    expect(uploadedChunks.length).toBe(2);
+    expect(uploadedChunks[0]?.bytes).toBe(SYNC_BLOB_CHUNK_MAX_BYTES);
+    expect(uploadedChunks[0]?.sha256).toBe(hugeSha);
+    expect(pushedHugeEnvelopeBlobSha).toBe(hugeSha);
+    expect(pushedHugeInline).toBeUndefined();
+    expect(pushBatchSizes[0]).toBe(3);
+    expect(pushBatchSizes).toContain(1);
+    expect((await outbox.listMutations()).length).toBe(0);
+
+    const pulledStored = await replica.getEntity<DocumentRecord>("document", docPullOversize.id);
+    expect(pulledStored?.oversize).toBe(true);
+    expect(pulledStored?.data.contentMarkdown.length).toBe(SYNC_OVERSIZE_ENTITY_BYTES + 5_000);
+
+    // Verify SHA-256 mismatch on oversize pull fails cleanly without storing bad data
+    const badDocId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA5");
+    const badTransport = createMockTransport({
+      pull: () =>
+        Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 14,
+          scopeHash: "scope_1",
+          entries: [
+            {
+              entityType: "document",
+              entityId: badDocId,
+              op: "put",
+              syncSeq: 14,
+              oversize: true,
+              contentUrl: `/api/v1/sync/entities/document/${badDocId}`,
+              contentSha256: sha256Hex("expected"),
+              byteSize: 500_000,
+            },
+          ],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 14,
+        }),
+      getOversizeEntity: () =>
+        Promise.resolve({
+          entityType: "document",
+          entityId: badDocId,
+          contentSha256: sha256Hex("expected"),
+          data: makeDocRecord(badDocId, { contentMarkdown: "corrupted" }),
+        }),
+    });
+    const engineBad = new SyncEngine({
+      namespace: "ns_big",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: badTransport,
+    });
+    await engineBad.start();
+    await engineBad.syncNow();
+    expect(await replica.getEntity("document", badDocId)).toBeNull();
+    expect(engineBad.getState().lastError).toContain("SHA-256 mismatch");
+    await engine.stop();
+    await engineBad.stop();
+  });
+
+  test("Mode C root CVR cascades deletions on scope narrowing and rebootstrapRequired preserves outbox", async () => {
+    const replica = new MemoryReplicaStore("ns_cvr");
+    const outbox = new MemoryOutboxStore("ns_cvr");
+    const search = new MemorySearchIndex();
+
+    const docRevoked = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1", {
+      spaceId: SPC_B,
+      title: "Secret",
+    });
+    const docKept = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA2", {
+      spaceId: SPC_A,
+      title: "Allowed",
+    });
+    const docNew = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA3", {
+      spaceId: SPC_A,
+      title: "Newly Widened",
+    });
+
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `space:${SPC_A}`,
+          entityType: "space",
+          entityId: SPC_A,
+          spaceId: SPC_A,
+          documentId: null,
+          syncSeq: 1,
+          version: null,
+          updatedAt: "2026-12-07T00:00:00.000Z",
+          data: { id: SPC_A },
+        },
+        {
+          key: `space:${SPC_B}`,
+          entityType: "space",
+          entityId: SPC_B,
+          spaceId: SPC_B,
+          documentId: null,
+          syncSeq: 2,
+          version: null,
+          updatedAt: "2026-12-07T00:00:00.000Z",
+          data: { id: SPC_B },
+        },
+        {
+          key: `document:${docRevoked.id}`,
+          entityType: "document",
+          entityId: docRevoked.id,
+          spaceId: SPC_B,
+          documentId: docRevoked.id,
+          syncSeq: 3,
+          version: 1,
+          updatedAt: docRevoked.updatedAt,
+          data: docRevoked,
+        },
+        {
+          key: `outline_node:nod_child_revoked_123456`,
+          entityType: "outline_node",
+          entityId: "nod_child_revoked_123456",
+          spaceId: SPC_B,
+          documentId: docRevoked.id,
+          syncSeq: 4,
+          version: null,
+          updatedAt: docRevoked.updatedAt,
+          data: { id: "nod_child_revoked_123456", documentId: docRevoked.id },
+        },
+        {
+          key: `document:${docKept.id}`,
+          entityType: "document",
+          entityId: docKept.id,
+          spaceId: SPC_A,
+          documentId: docKept.id,
+          syncSeq: 5,
+          version: 1,
+          updatedAt: docKept.updatedAt,
+          data: docKept,
+        },
+      ],
+      [],
+      makeReadyMeta({ lastSeq: 10, scopeHash: "scope_old", lastChecksumAt: 99_999 }),
+    );
+    await search.upsertDocuments([
+      {
+        id: docRevoked.id,
+        spaceId: SPC_B,
+        title: "Secret",
+        contentText: "Secret",
+        tags: [],
+        updatedAt: docRevoked.updatedAt,
+      },
+      {
+        id: docKept.id,
+        spaceId: SPC_A,
+        title: "Allowed",
+        contentText: "Allowed",
+        tags: [],
+        updatedAt: docKept.updatedAt,
+      },
+    ]);
+
+    let cvrCalledWith: { spaceIds: readonly SpaceId[]; documentIds: readonly ReturnType<typeof asDocumentId>[] } | undefined;
+    let triggerRebootstrap = false;
+    const transport = createMockTransport({
+      pull: (req) => {
+        if (req.mode === "cvr_reconcile") {
+          cvrCalledWith = req.cvrRoots;
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_epoch1",
+            serverCurrentSeq: 10,
+            scopeHash: "scope_new",
+            entries: [
+              {
+                entityType: "space",
+                entityId: SPC_B,
+                op: "del",
+                syncSeq: 10,
+                spaceId: SPC_B,
+                documentId: null,
+              },
+              {
+                entityType: "document",
+                entityId: docNew.id,
+                op: "put",
+                syncSeq: 10,
+                spaceId: SPC_A,
+                documentId: docNew.id,
+                data: docNew,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: req.lastSyncSeq,
+          });
+        }
+        if (triggerRebootstrap && req.mode === "delta") {
+          triggerRebootstrap = false;
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_epoch_2",
+            serverCurrentSeq: 20,
+            scopeHash: "scope_new",
+            rebootstrapRequired: true,
+            rebootstrapReason: "epoch_mismatch",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 0,
+          });
+        }
+        if (req.mode === "bootstrap_hot" || req.mode === "bootstrap_full") {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_epoch_2",
+            serverCurrentSeq: 20,
+            bootstrapStartSeq: 20,
+            scopeHash: "scope_new",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docKept.id,
+                op: "put",
+                syncSeq: 20,
+                spaceId: SPC_A,
+                documentId: docKept.id,
+                data: docKept,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 20,
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 10,
+          scopeHash: "scope_new",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 10,
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_cvr",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      searchIndex: search,
+      now: () => 100_000,
+    });
+    await engine.start();
+    await engine.syncNow();
+
+    expect(cvrCalledWith?.spaceIds).toEqual([SPC_A, SPC_B]);
+    expect(cvrCalledWith?.documentIds).toEqual([docRevoked.id, docKept.id]);
+    expect(await replica.getEntity("space", SPC_B)).toBeNull();
+    expect(await replica.getEntity("document", docRevoked.id)).toBeNull();
+    expect(await replica.getEntity("outline_node", "nod_child_revoked_123456")).toBeNull();
+    expect(await replica.getEntity("document", docNew.id)).not.toBeNull();
+    expect(search.docs.has(docRevoked.id)).toBe(false);
+    expect(search.docs.has(docNew.id)).toBe(true);
+
+    // Now simulate rebootstrapRequired while outbox has an offline mutation:
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docKept.id,
+      patch: { title: "Local Pending" },
+    });
+    // Temporarily fail push so pull runs or set offline/re-check via direct pull phase with server rejecting or skipping push:
+    // Actually push runs before pull; let's test rebootstrap on an idle outbox + verify a blocked/conflict outbox record survives!
+    await outbox.enqueue({
+      mutationId: "mut_keep_across_rebootstrap",
+      clientId: "cli_1",
+      clientSeq: 500,
+      partitionKey: `doc:${docKept.id}`,
+      dependsOn: [],
+      op: { kind: "document.patch_meta", entityId: docKept.id, patch: { pinned: true } },
+      status: "conflict",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
+    // Clear pending one so push doesn't fail/consume, conflict one stays in outbox!
+    const allMuts = await outbox.listMutations({ status: "pending" });
+    await outbox.runAtomicOutboxTx(async (tx) => {
+      for (const m of allMuts) await tx.deleteMutation(m.mutationId);
+    });
+    triggerRebootstrap = true;
+    await engine.syncNow();
+
+    expect(engine.getState().syncEpoch).toBe("evt_epoch_2");
+    expect(await replica.getEntity("document", docNew.id)).toBeNull();
+    expect(await replica.getEntity("document", docKept.id)).not.toBeNull();
+    expect(await outbox.getMutation("mut_keep_across_rebootstrap")).not.toBeNull();
+    await engine.stop();
+  });
+
+  test("15-min checksum drift repair pulls only drifted bucket and removes phantom local entity", async () => {
+    const replica = new MemoryReplicaStore("ns_chk");
+    const outbox = new MemoryOutboxStore("ns_chk");
+    const docMissing = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1", { title: "Missing" });
+    const docPhantom = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA2", { title: "Phantom" });
+
+    // Local has phantom at seq 8, missing docMissing at seq 9
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${docPhantom.id}`,
+          entityType: "document",
+          entityId: docPhantom.id,
+          spaceId: SPC_A,
+          documentId: docPhantom.id,
+          syncSeq: 8,
+          version: 1,
+          updatedAt: docPhantom.updatedAt,
+          data: docPhantom,
+        },
+      ],
+      [],
+      makeReadyMeta({ lastSeq: 10, lastChecksumAt: 0 }),
+    );
+
+    const serverChk = computeSyncEntityChecksum(docMissing.id, 9);
+    let checksumCalls = 0;
+    const repairedBuckets: number[][] = [];
+    let currentTime = 20 * 60 * 1000;
+
+    const transport = createMockTransport({
+      checksums: () => {
+        checksumCalls += 1;
+        return Promise.resolve({
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 10,
+          stale: false,
+          buckets: [
+            {
+              entityType: "document",
+              bucket: serverChk.bucket,
+              count: 1,
+              hashHiSum: serverChk.hashHi,
+              hashLoSum: serverChk.hashLo,
+            },
+          ],
+        });
+      },
+      pull: (req) => {
+        if (req.bucketFilter) {
+          repairedBuckets.push([...req.bucketFilter.buckets]);
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "evt_epoch1",
+            serverCurrentSeq: 10,
+            scopeHash: "scope_1",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docMissing.id,
+                op: "put",
+                syncSeq: 9,
+                spaceId: SPC_A,
+                documentId: docMissing.id,
+                data: docMissing,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 10,
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 10,
+          scopeHash: "scope_1",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 10,
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_chk",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => currentTime,
+    });
+    await engine.start();
+    await engine.syncNow();
+
+    expect(checksumCalls).toBe(1);
+    expect(repairedBuckets.length).toBe(1);
+    expect(await replica.getEntity("document", docMissing.id)).not.toBeNull();
+    // If docPhantom happened to share the same bucket, phantom delete removed it; if different bucket, its bucket also drifted and repaired!
+    expect(await replica.getEntity("document", docPhantom.id)).toBeNull();
+
+    // Within 15-minute cooldown, checksums is skipped
+    currentTime += 5 * 60 * 1000;
+    await engine.syncNow();
+    expect(checksumCalls).toBe(1);
+
+    // Past 15-minute cooldown, checksums runs again
+    currentTime += 11 * 60 * 1000;
+    await engine.syncNow();
+    expect(checksumCalls).toBe(2);
+    await engine.stop();
+  });
+
+  test("401 SESSION_EXPIRED pauses while preserving stores and resumes on relogin; TOKEN_REVOKED wipes replica/search only", async () => {
+    const replica = new MemoryReplicaStore("ns_auth");
+    const outbox = new MemoryOutboxStore("ns_auth");
+    const search = new MemorySearchIndex();
+    const doc = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${doc.id}`,
+          entityType: "document",
+          entityId: doc.id,
+          spaceId: SPC_A,
+          documentId: doc.id,
+          syncSeq: 5,
+          version: 1,
+          updatedAt: doc.updatedAt,
+          data: doc,
+        },
+      ],
+      [],
+      makeReadyMeta({ lastSeq: 5 }),
+    );
+    await search.upsertDocuments([
+      {
+        id: doc.id,
+        spaceId: SPC_A,
+        title: doc.title,
+        contentText: doc.contentText,
+        tags: [],
+        updatedAt: doc.updatedAt,
+      },
+    ]);
+
+    let authMode: "expired" | "ok" | "revoked" = "expired";
+    const authActions: SyncAuthAction[] = [];
+    let revokedCleaned = false;
+
+    const transport = createMockTransport({
+      push: (req) => {
+        if (authMode === "expired") {
+          const err = new Error("Expired") as Error & { status: number; code: string };
+          err.status = 401;
+          err.code = "SESSION_EXPIRED";
+          return Promise.reject(err);
+        }
+        if (authMode === "revoked") {
+          const err = new Error("Revoked") as Error & { status: number; code: string };
+          err.status = 401;
+          err.code = "TOKEN_REVOKED";
+          return Promise.reject(err);
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 6,
+          results: req.mutations.map((m) => ({
+            mutationId: m.mutationId,
+            status: "applied" as const,
+            canonicalEntityId: m.op.entityId,
+            newVersion: 2,
+            syncSeq: 6,
+          })),
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_auth",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      searchIndex: search,
+      onAuthAction: (action) => {
+        authActions.push(action);
+      },
+      onRevokedCleanup: () => {
+        revokedCleaned = true;
+      },
+    });
+    await engine.start();
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: doc.id,
+      patch: { title: "Draft" },
+    });
+    await engine.syncNow();
+
+    expect(engine.getState().phase).toBe("paused_session_expired");
+    expect(authActions[0]?.kind).toBe("session_expired");
+    expect(await replica.getEntity("document", doc.id)).not.toBeNull();
+    expect((await outbox.listMutations()).length).toBe(1);
+    expect(search.docs.size).toBe(1);
+
+    // Relogin resumes cleanly
+    authMode = "ok";
+    await engine.resumeAfterRelogin();
+    expect(engine.getState().phase).toBe("idle");
+    expect((await outbox.listMutations()).length).toBe(0);
+
+    // Token revocation wipes replica & search while preserving outbox for escape export
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: doc.id,
+      patch: { title: "Escape Draft" },
+    });
+    authMode = "revoked";
+    await engine.syncNow();
+
+    expect(engine.getState().phase).toBe("revoked");
+    expect(authActions[1]?.kind).toBe("token_revoked");
+    expect(revokedCleaned).toBe(true);
+    expect(await replica.getEntity("document", doc.id)).toBeNull();
+    expect(search.docs.size).toBe(0);
+    const bundle = await engine.exportEscapeBundle();
+    expect(bundle.mutations.length).toBe(1);
+    await engine.stop();
+  });
+
+  test("8s Lie-Fi timeout circuit breaker applies exponential backoff (1s->2s->4s->8s->16s->30s) and logs diagnostic", async () => {
+    const replica = new MemoryReplicaStore("ns_liefi");
+    await replica.putMeta(makeReadyMeta());
+    const outbox = new MemoryOutboxStore("ns_liefi");
+    let nowMs = 1_000_000;
+
+    const transport = createMockTransport({
+      push: (_req, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener(
+            "abort",
+            () => {
+              reject(new DOMException("Aborted", "TimeoutError"));
+            },
+            { once: true },
+          );
+        }),
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_liefi",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      requestTimeoutMs: 25,
+      now: () => nowMs,
+    });
+    await engine.start();
+    const mut = await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
+      patch: { title: "Timeout" },
+    });
+
+    const expectedDelays = [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000];
+    for (let i = 0; i < expectedDelays.length; i += 1) {
+      await engine.syncNow();
+      const stored = await outbox.getMutation(mut.mutationId);
+      expect(stored?.status).toBe("pending");
+      expect(stored?.retryCount).toBe(i + 1);
+      expect(stored?.nextRetryAt).toBe(nowMs + expectedDelays[i]!);
+      nowMs = stored!.nextRetryAt;
+    }
+
+    const diags = await engine.listDiagnostics();
+    expect(diags.length).toBeGreaterThanOrEqual(expectedDelays.length);
+    await engine.stop();
+  });
+});
+
+describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, drafts, quota & diagnostics", () => {
+  test("A->B->C merged rebase updates B, invokes editorRebaseBridge, creates MergeReview, and supports rollbackMergeReview", async () => {
+    const replica = new MemoryReplicaStore("ns_rebase");
+    const outbox = new MemoryOutboxStore("ns_rebase");
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const baseMd = "# Title\n\n## Section A\nBase A\n\n## Section B\nBase B\n";
+    const localAMd = "# Title\n\n## Section A\nLocal A\n\n## Section B\nBase B\n";
+    const localBMd = "# Title\n\n## Section A\nLocal A + B\n\n## Section B\nBase B\n";
+    const serverMergedMd = "# Title\n\n## Section A\nLocal A\n\n## Section B\nServer B\n";
+
+    await replica.applyEntriesMonotonic(
+      [
+        {
+          key: `document:${docId}`,
+          entityType: "document",
+          entityId: docId,
+          spaceId: SPC_A,
+          documentId: docId,
+          syncSeq: 5,
+          version: 1,
+          updatedAt: "2026-12-07T00:00:00.000Z",
+          data: makeDocRecord(docId, { version: 1, contentMarkdown: baseMd }),
+        },
+      ],
+      [],
+      makeReadyMeta({ lastSeq: 5, lastChecksumAt: 99_999 }),
+    );
+
+    const editorEvents: ActiveEditorRebaseEvent[] = [];
+    const bridge: ActiveEditorRebaseBridge = {
+      applyNonDestructiveRebase: (ev) => {
+        editorEvents.push(ev);
+        return Promise.resolve({ applied: true, currentSha256: ev.expectedBaseSha256 });
+      },
+    };
+
+    let pushCount = 0;
+    const pushedOps: Array<{ baseVersion: number; contentMarkdown?: string | undefined }> = [];
+    const transport = createMockTransport({
+      push: (req) => {
+        pushCount += 1;
+        const m = req.mutations[0]!;
+        if (m.op.kind === "document.update_content") {
+          pushedOps.push({
+            baseVersion: m.op.baseVersion,
+            contentMarkdown: m.op.contentMarkdown,
+          });
+        }
+        if (pushCount === 1) {
+          // Concurrent user edit B arrives while A is in-flight!
+          return Promise.resolve().then(async () => {
+            await engine.enqueueMutation({
+              kind: "document.update_content",
+              entityId: docId,
+              baseVersion: 1,
+              contentMarkdown: localBMd,
+              contentSha256: sha256Hex(localBMd),
+            });
+            return {
+              protocolVersion: 1,
+              syncEpoch: "evt_epoch1",
+              serverCurrentSeq: 6,
+              results: [
+                {
+                  mutationId: m.mutationId,
+                  status: "merged" as const,
+                  canonicalEntityId: docId,
+                  canonicalDocumentId: docId,
+                  newVersion: 3,
+                  syncSeq: 6,
+                  entity: makeDocRecord(docId, {
+                    version: 3,
+                    contentMarkdown: serverMergedMd,
+                  }),
+                  mergeReview: {
+                    documentId: docId,
+                    baseVersion: 1,
+                    mergedVersion: 3,
+                    mergedByAgentOrMultiSection: true,
+                    autoMergedSections: 2,
+                    orphanedHighlightIds: [asHighlightId("hl_01ARZ3NDEKTSV4RRFFQ69G5FA1")],
+                    mergedAt: "2026-12-07T00:01:00.000Z",
+                  },
+                },
+              ],
+            };
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 7,
+          results: [
+            {
+              mutationId: m.mutationId,
+              status: "applied" as const,
+              canonicalEntityId: docId,
+              canonicalDocumentId: docId,
+              newVersion: 4,
+              syncSeq: 7,
+              entity: makeDocRecord(docId, {
+                version: 4,
+                contentMarkdown:
+                  m.op.kind === "document.update_content"
+                    ? (m.op.contentMarkdown ?? "")
+                    : "",
+              }),
+            },
+          ],
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_rebase",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      editorRebaseBridge: bridge,
+      now: () => 5_000,
+    });
+    await engine.start();
+    await engine.enqueueMutation({
+      kind: "document.update_content",
+      entityId: docId,
+      baseVersion: 1,
+      contentMarkdown: localAMd,
+      contentSha256: sha256Hex(localAMd),
+    });
+    await engine.syncNow();
+
+    // A merged at v3, B rebased cleanly onto v3 and pushed immediately in the same push loop!
+    expect(pushCount).toBe(2);
+    expect(pushedOps[0]?.baseVersion).toBe(1);
+    expect(pushedOps[1]?.baseVersion).toBe(3);
+    expect(pushedOps[1]?.contentMarkdown).toContain("Local A + B");
+    expect(pushedOps[1]?.contentMarkdown).toContain("Server B");
+    expect(editorEvents.length).toBe(1);
+    expect(editorEvents[0]?.expectedBaseSha256).toBe(sha256Hex(localAMd));
+    expect(editorEvents[0]?.mergedVersion).toBe(3);
+    expect(editorEvents[0]?.orphanedHighlightIds).toEqual([
+      asHighlightId("hl_01ARZ3NDEKTSV4RRFFQ69G5FA1"),
+    ]);
+
+    const reviews = await engine.listMergeReviews();
+    expect(reviews.length).toBe(1);
+    expect(reviews[0]?.baseContentMarkdown).toBe(localAMd);
+
+    const rollbackMut = await engine.rollbackMergeReview(reviews[0]!.id);
+    if (rollbackMut.op.kind === "document.update_content") {
+      expect(rollbackMut.op.baseVersion).toBe(4);
+      expect(rollbackMut.op.contentMarkdown).toBe(localAMd);
+    }
+    expect((await engine.listMergeReviews())[0]?.dismissed).toBe(true);
+    await engine.stop();
+  });
+
+  test("Conflict folds queued B into A, pauses only conflicted partition, and resolves via all 4 modes", async () => {
+    const replica = new MemoryReplicaStore("ns_conf");
+    const outbox = new MemoryOutboxStore("ns_conf");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+
+    const docConflict = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    const docOther = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA2");
+
+    const engineRef: { current: SyncEngine | undefined } = { current: undefined };
+    const pushedDocIds: string[] = [];
+    let simulateConflict = true;
+    let injectFollowupOnce = true;
+
+    const transport = createMockTransport({
+      push: async (req) => {
+        const results: SyncPushMutationResult[] = [];
+        for (const m of req.mutations) {
+          pushedDocIds.push(m.op.entityId);
+          if (m.op.entityId === docConflict && simulateConflict) {
+            if (injectFollowupOnce) {
+              injectFollowupOnce = false;
+              // Simulate user typing B while A is in-flight!
+              await engineRef.current?.enqueueMutation({
+                kind: "document.update_content",
+                entityId: docConflict,
+                baseVersion: 1,
+                contentMarkdown: "local A + B",
+                contentSha256: sha256Hex("local A + B"),
+              });
+            }
+            results.push({
+              mutationId: m.mutationId,
+              status: "conflict",
+              canonicalEntityId: docConflict,
+              conflict: {
+                reason: "overlapping_changes",
+                baseVersion: 1,
+                serverVersion: 3,
+                ancestorMarkdown: "base",
+                serverMarkdown: "server C",
+                localMarkdown:
+                  m.op.kind === "document.update_content"
+                    ? (m.op.contentMarkdown ?? "local A")
+                    : "local A",
+              },
+            });
+          } else {
+            results.push({
+              mutationId: m.mutationId,
+              status: "applied",
+              canonicalEntityId: m.op.entityId,
+              newVersion: 4,
+              syncSeq: 12,
+              entity: makeDocRecord(m.op.entityId, { version: 4 }),
+            });
+          }
+        }
+        return {
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 12,
+          results,
+        };
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_conf",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 50_000,
+    });
+    engineRef.current = engine;
+    await engine.start();
+
+    const mConflict = await engine.enqueueMutation({
+      kind: "document.update_content",
+      entityId: docConflict,
+      baseVersion: 1,
+      contentMarkdown: "local A",
+      contentSha256: sha256Hex("local A"),
+    });
+    await engine.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docOther,
+      patch: { title: "Healthy Partition" },
+    });
+    await engine.syncNow();
+
+    // Conflict folded B into A and left ONLY A in conflict, while docOther synced cleanly.
+    const conflicts = await outbox.listMutations({ status: "conflict" });
+    expect(conflicts.length).toBe(1);
+    expect(conflicts[0]?.mutationId).toBe(mConflict.mutationId);
+    expect(conflicts[0]?.conflictDetail?.localContentMarkdown).toBe("local A + B");
+    expect((await outbox.listMutations({ partitionKey: `doc:${docConflict}` })).length).toBe(1);
+    expect((await outbox.listMutations({ partitionKey: `doc:${docOther}` })).length).toBe(0);
+
+    // 1. KeepLocal
+    await engine.resolveConflictKeepLocal(mConflict.mutationId);
+    let kept = await outbox.getMutation(mConflict.mutationId);
+    expect(kept?.status).toBe("pending");
+    if (kept?.op.kind === "document.update_content") {
+      expect(kept.op.baseVersion).toBe(3);
+      expect(kept.op.contentMarkdown).toBe("local A + B");
+    }
+
+    // Re-trigger conflict to test ManualMerge
+    await engine.syncNow();
+    await engine.resolveConflictManualMerge(mConflict.mutationId, "manual merged");
+    kept = await outbox.getMutation(mConflict.mutationId);
+    expect(kept?.status).toBe("pending");
+    if (kept?.op.kind === "document.update_content") {
+      expect(kept.op.contentMarkdown).toBe("manual merged");
+      expect(kept.op.baseVersion).toBe(3);
+    }
+
+    // Re-trigger conflict to test DuplicateAsNew
+    await engine.syncNow();
+    const dupCreate = await engine.resolveConflictDuplicateAsNew(mConflict.mutationId, {
+      spaceId: SPC_A,
+      title: "Conflict Copy",
+      kind: "article",
+    });
+    expect(await outbox.getMutation(mConflict.mutationId)).toBeNull();
+    expect((await replica.getEntity<DocumentRecord>("document", docConflict))?.data.contentMarkdown).toBe(
+      "server C",
+    );
+    expect(dupCreate.op.kind).toBe("document.create");
+    if (dupCreate.op.kind === "document.create") {
+      expect(dupCreate.op.input.sourceMeta).toEqual({ duplicateOf: docConflict });
+      expect(dupCreate.op.input.contentMarkdown).toBe("manual merged");
+    }
+
+    // AcceptServer directly
+    simulateConflict = true;
+    const m2 = await engine.enqueueMutation({
+      kind: "document.update_content",
+      entityId: docConflict,
+      baseVersion: 3,
+      contentMarkdown: "discard me",
+      contentSha256: sha256Hex("discard me"),
+    });
+    // Clear dupCreate so push runs cleanly on m2
+    await outbox.runAtomicOutboxTx(async (tx) => tx.deleteMutation(dupCreate.mutationId));
+    await engine.syncNow();
+    await engine.resolveConflictAcceptServer(m2.mutationId);
+    expect(await outbox.getMutation(m2.mutationId)).toBeNull();
+    simulateConflict = false;
+    await engine.stop();
+  });
+
+  test("Daily redirect rewrites outbox aliases & blobs, and rejected mutation dead-letters & blocks transitive dependents", async () => {
+    const replica = new MemoryReplicaStore("ns_redir");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox = new MemoryOutboxStore("ns_redir");
+
+    const clientDailyDoc = createClientDeterministicId(ID_PREFIXES.document);
+    const canonicalDailyDoc = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA9");
+    const nodeId = createClientDeterministicId(ID_PREFIXES.outlineNode);
+    const badSpaceId = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA9");
+    const blockedDocId = createClientDeterministicId(ID_PREFIXES.document);
+
+    const staged = await (async () => {
+      const eng = new SyncEngine({
+        namespace: "ns_redir",
+        replicaStore: replica,
+        outboxStore: outbox,
+        transport: createMockTransport({}),
+      });
+      return eng.stageOfflineAttachment({
+        documentId: clientDailyDoc,
+        filename: "pic.png",
+        mimeType: "image/png",
+        bytes: new Uint8Array([1, 2, 3, 4]),
+      });
+    })();
+
+    const uploadedDocIds: Array<string | undefined> = [];
+    const pushedEntityIds: string[] = [];
+    const engineRef: { current: SyncEngine | undefined } = { current: undefined };
+    let queuedOutlineDuringInFlight = false;
+
+    const transport = createMockTransport({
+      push: async (req) => {
+        const results: SyncPushMutationResult[] = [];
+        for (const m of req.mutations) {
+          pushedEntityIds.push(m.op.entityId);
+          if (m.op.kind === "document.create" && m.op.entityId === clientDailyDoc) {
+            if (!queuedOutlineDuringInFlight) {
+              queuedOutlineDuringInFlight = true;
+              // Enqueue child outline.batch while document.create is in-flight so settlePushResult
+              // must rewrite the outbox op & partitionKey to canonicalDailyDoc before the next batch!
+              await engineRef.current?.enqueueMutation({
+                kind: "outline.batch",
+                entityId: clientDailyDoc,
+                operations: [{ op: "create", id: nodeId, parentNodeId: null, contentMarkdown: "Task" }],
+              });
+            }
+            results.push({
+              mutationId: m.mutationId,
+              status: "redirected",
+              entityType: "document",
+              entityId: clientDailyDoc,
+              canonicalEntityId: canonicalDailyDoc,
+              canonicalDocumentId: canonicalDailyDoc,
+              entity: makeDocRecord(canonicalDailyDoc, {
+                kind: "outline",
+                dailyDate: "2026-12-07",
+                contentMarkdown: `![pic](/api/v1/attachments/${staged.attachmentId}/download)`,
+              }),
+            });
+          } else if (m.op.kind === "space.upsert" && m.op.entityId === badSpaceId) {
+            results.push({
+              mutationId: m.mutationId,
+              status: "rejected",
+              errorCode: "FORBIDDEN",
+              errorMessage: "No permission to create space",
+            });
+          } else if (
+            m.op.kind === "document.create" &&
+            m.op.input.spaceId === badSpaceId
+          ) {
+            results.push({
+              mutationId: m.mutationId,
+              status: "rejected",
+              errorCode: "NOT_FOUND",
+              errorMessage: "Space not found",
+            });
+          } else {
+            results.push({
+              mutationId: m.mutationId,
+              status: "applied",
+              canonicalEntityId: m.op.entityId,
+              canonicalDocumentId:
+                m.op.kind === "outline.batch" ? m.op.entityId : undefined,
+              newVersion: 2,
+              syncSeq: 15,
+            });
+          }
+        }
+        return {
+          protocolVersion: 1,
+          syncEpoch: "evt_epoch1",
+          serverCurrentSeq: 15,
+          results,
+        };
+      },
+      uploadAttachment: (input) => {
+        uploadedDocIds.push(input.documentId);
+        return Promise.resolve({
+          attachment: {
+            id: input.id,
+            workspaceId: WS_ID,
+            documentId: input.documentId ?? null,
+            mimeType: input.mimeType,
+            byteSize: input.bytes.byteLength,
+            sha256: input.sha256,
+            storageKey: `att/${input.id}`,
+            filename: input.filename,
+            createdAt: "2026-12-07T00:00:00.000Z",
+          },
+        });
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_redir",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 50_000,
+    });
+    engineRef.current = engine;
+    await engine.start();
+
+    await engine.enqueueMutation({
+      kind: "document.create",
+      entityId: clientDailyDoc,
+      dailyDate: "2026-12-07",
+      referencedAttachmentIds: [staged.attachmentId],
+      input: {
+        spaceId: SPC_A,
+        kind: "outline",
+        title: "2026-12-07",
+        contentMarkdown: `![pic](${staged.downloadUrl})`,
+      },
+    });
+    const mBadSpace = await engine.enqueueMutation({
+      kind: "space.upsert",
+      entityId: badSpaceId,
+      input: { name: "Forbidden" },
+    });
+    const mBlockedDoc = await engine.enqueueMutation({
+      kind: "document.create",
+      entityId: blockedDocId,
+      input: { spaceId: badSpaceId, kind: "article", title: "Blocked" },
+    });
+
+    await engine.syncNow();
+
+    // Redirected outline.batch pushed to canonicalDailyDoc, blob uploaded with canonicalDailyDoc!
+    expect(pushedEntityIds).toContain(canonicalDailyDoc);
+    expect(uploadedDocIds).toEqual([canonicalDailyDoc]);
+
+    // Dead letter & blocked_by_dependency
+    const dls = await outbox.listDeadLetters();
+    expect(dls.length).toBe(1);
+    expect(dls[0]?.mutationId).toBe(mBadSpace.mutationId);
+    expect(dls[0]?.retryable).toBe(false);
+
+    const blockedMut = await outbox.getMutation(mBlockedDoc.mutationId);
+    expect(blockedMut?.status).toBe("blocked_by_dependency");
+    expect(blockedMut?.lastErrorCode).toBe("DEPENDENCY_DEAD_LETTERED");
+
+    // Retry dead letter unblocks dependent cleanly
+    await engine.retryDeadLetter(mBadSpace.mutationId);
+    expect((await outbox.listDeadLetters()).length).toBe(0);
+    expect((await outbox.getMutation(mBadSpace.mutationId))?.status).toBe("pending");
+    expect((await outbox.getMutation(mBlockedDoc.mutationId))?.status).toBe("pending");
+
+    // Re-reject and discard dead letter to drop dependent cleanly
+    await engine.syncNow();
+    await engine.discardDeadLetter(mBadSpace.mutationId);
+    expect((await outbox.listDeadLetters()).length).toBe(0);
+    expect(await outbox.getMutation(mBlockedDoc.mutationId)).toBeNull();
+    await engine.stop();
+  });
+
+  test("Attachment create-first ordering, orphan skipping, undo-stack revival, and 24h GC", async () => {
+    const replica = new MemoryReplicaStore("ns_att");
+    const outbox = new MemoryOutboxStore("ns_att");
+    const docId = createClientDeterministicId(ID_PREFIXES.document);
+    const attId = createClientDeterministicId(ID_PREFIXES.attachment);
+    const uploaded: string[] = [];
+    let inUndoStack = false;
+
+    const transport = createMockTransport({
+      uploadAttachment: (input) => {
+        uploaded.push(input.id);
+        return Promise.resolve({
+          attachment: {
+            id: input.id,
+            workspaceId: WS_ID,
+            documentId: input.documentId ?? null,
+            mimeType: input.mimeType,
+            byteSize: input.bytes.byteLength,
+            sha256: input.sha256,
+            storageKey: `att/${input.id}`,
+            filename: input.filename,
+            createdAt: "2026-12-07T00:00:00.000Z",
+          },
+        });
+      },
+    });
+
+    const mgr = new AttachmentSyncManager({
+      outboxStore: outbox,
+      replicaStore: replica,
+      transport,
+    });
+
+    await outbox.putPendingBlob({
+      attachmentId: attId,
+      documentId: docId,
+      filename: "img.png",
+      mimeType: "image/png",
+      byteSize: 2,
+      sha256: sha256Hex("hi"),
+      bytes: new Uint8Array([1, 2]),
+      status: "pending_upload",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      orphanedAt: null,
+    });
+
+    // Pending document.create blocks blob upload!
+    const mCreate = await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.create",
+        entityId: docId,
+        input: {
+          spaceId: SPC_A,
+          kind: "article",
+          title: "Img Doc",
+          contentMarkdown: `![img](/api/v1/attachments/${attId}/download)`,
+        },
+      },
+      nowIso: "2026-12-07T00:00:00.000Z",
+      nowMs: 1000,
+    });
+
+    const flush1 = await mgr.flushPendingBlobs({ nowMs: 1000 });
+    expect(flush1.deferredIds).toEqual([attId]);
+    expect(uploaded.length).toBe(0);
+
+    // Settle document.create -> doc in replica, BUT now user removed attachment in latest update!
+    await settlePushResult({
+      replicaStore: replica,
+      outboxStore: outbox,
+      mutation: mCreate,
+      result: {
+        mutationId: mCreate.mutationId,
+        status: "applied",
+        canonicalEntityId: docId,
+        newVersion: 1,
+        syncSeq: 1,
+        entity: makeDocRecord(docId, {
+          contentMarkdown: `![img](/api/v1/attachments/${attId}/download)`,
+        }),
+      },
+      nowIso: "2026-12-07T00:01:00.000Z",
+    });
+    await enqueueWithCompaction(outbox, {
+      clientId: "cli_1",
+      op: {
+        kind: "document.update_content",
+        entityId: docId,
+        baseVersion: 1,
+        contentMarkdown: "Deleted image",
+        contentSha256: sha256Hex("Deleted image"),
+      },
+      nowIso: "2026-12-07T00:02:00.000Z",
+      nowMs: 2000,
+    });
+
+    const flush2 = await mgr.flushPendingBlobs({ nowMs: 2000 });
+    expect(flush2.orphanedIds).toEqual([attId]);
+    expect(uploaded.length).toBe(0);
+    expect((await outbox.getPendingBlob(attId))?.orphanedAt).not.toBeNull();
+
+    // If present in undo stack, GC revives it and prevents deletion even past 24h!
+    inUndoStack = true;
+    const gcRevive = await mgr.runOrphanBlobGc({
+      nowMs: 2000 + DEFAULT_ORPHAN_BLOB_GRACE_MS + 1000,
+      isInUndoStack: () => inUndoStack,
+    });
+    expect(gcRevive.revivedCount).toBe(1);
+    expect((await outbox.getPendingBlob(attId))?.orphanedAt).toBeNull();
+
+    // Once out of undo stack, mark orphan then delete after 24h grace!
+    inUndoStack = false;
+    const tMark = 10_000_000;
+    const gcMark = await mgr.runOrphanBlobGc({ nowMs: tMark });
+    expect(gcMark.markedOrphanCount).toBe(1);
+    expect(await outbox.getPendingBlob(attId)).not.toBeNull();
+
+    const gcBefore24h = await mgr.runOrphanBlobGc({
+      nowMs: tMark + DEFAULT_ORPHAN_BLOB_GRACE_MS - 1,
+    });
+    expect(gcBefore24h.deletedCount).toBe(0);
+
+    const gcAfter24h = await mgr.runOrphanBlobGc({
+      nowMs: tMark + DEFAULT_ORPHAN_BLOB_GRACE_MS,
+    });
+    expect(gcAfter24h.deletedCount).toBe(1);
+    expect(await outbox.getPendingBlob(attId)).toBeNull();
+  });
+
+  test("Debounced drafts, follower isolation, quota degradation, 50-entry diagnostic ring, and SDK transport adapter", async () => {
+    const replica = new MemoryReplicaStore("ns_misc");
+    await replica.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox = new MemoryOutboxStore("ns_misc");
+
+    // Follower elector never triggers network transport
+    const leaderFlag = false;
+    const broadcasts: LeaderElectionEvent[] = [];
+    const followerElector: LeaderElector = {
+      get isLeader() {
+        return leaderFlag;
+      },
+      start(onChange) {
+        onChange(leaderFlag);
+        return Promise.resolve();
+      },
+      broadcast(ev) {
+        broadcasts.push(ev);
+      },
+      release() {
+        return Promise.resolve();
+      },
+    };
+
+    let pushCount = 0;
+    const followerEngine = new SyncEngine({
+      namespace: "ns_misc",
+      replicaStore: replica,
+      outboxStore: outbox,
+      leaderElector: followerElector,
+      transport: createMockTransport({
+        push: () => {
+          pushCount += 1;
+          return Promise.reject(new Error("Follower must never push"));
+        },
+      }),
+      localDebounceMs: 20,
+    });
+
+    await followerEngine.start();
+    const docId = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+    followerEngine.enqueueDraftContent({
+      documentId: docId,
+      baseVersion: 1,
+      contentMarkdown: "keystroke 1",
+    });
+    followerEngine.enqueueDraftContent({
+      documentId: docId,
+      baseVersion: 1,
+      contentMarkdown: "keystroke 12",
+    });
+    await followerEngine.flushLocalDraftsNow();
+    await followerEngine.syncNow();
+    expect(pushCount).toBe(0);
+    expect(broadcasts.some((b) => b.type === "sync_poke")).toBe(true);
+    expect((await outbox.listMutations()).length).toBe(1);
+
+    // 50-entry diagnostic ring buffer
+    for (let i = 0; i < 65; i += 1) {
+      await outbox.appendDiagnostic({
+        id: `d_${i}`,
+        timestamp: "2026-12-07T00:00:00.000Z",
+        level: "info",
+        phase: "pull",
+        message: `msg_${i}`,
+      });
+    }
+    const diags = await outbox.listDiagnostics();
+    expect(diags.length).toBe(50);
+    expect(diags[0]?.id).toBe("d_15");
+    expect(diags[49]?.id).toBe("d_64");
+
+    // QuotaExceededError degradation
+    const quotaReplica = new MemoryReplicaStore("ns_quota");
+    const quotaOutbox = new MemoryOutboxStore("ns_quota");
+    const quotaSearch = new MemorySearchIndex();
+    const origApply = quotaReplica.applyEntriesMonotonic.bind(quotaReplica);
+    let quotaCalls = 0;
+    quotaReplica.applyEntriesMonotonic = (entries, deletes, meta) => {
+      quotaCalls += 1;
+      if (quotaCalls <= 3) {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
+      return origApply(entries, deletes, meta);
+    };
+    const degradedLevels: number[] = [];
+    const quotaEngine = new SyncEngine({
+      namespace: "ns_quota",
+      replicaStore: quotaReplica,
+      outboxStore: quotaOutbox,
+      searchIndex: quotaSearch,
+      leaderElector: new SingleTabLeaderElector(),
+      transport: createMockTransport({}),
+      onQuotaDegraded: (level) => {
+        degradedLevels.push(level);
+      },
+    });
+    await quotaEngine.start();
+    await quotaEngine.syncNow();
+    expect(degradedLevels).toEqual([1, 2, 3]);
+    expect(quotaEngine.getState().phase).toBe("degraded_quota");
+    expect(quotaEngine.getState().quotaDegradedLevel).toBe(3);
+
+    // SDK transport structural adapter
+    const sdkTransport = createSdkSyncTransport({
+      auth: {
+        whoami: () =>
+          Promise.resolve({
+            workspaceId: WS_ID,
+            serverInstanceId: "srv_sdk",
+            principalKind: "user",
+            tokenId: null,
+            userId: asUserId("usr_1"),
+          }),
+      },
+      sync: {
+        push: (req) =>
+          Promise.resolve({
+            protocolVersion: 1,
+            syncEpoch: "ep",
+            serverCurrentSeq: 1,
+            results: req.mutations.map((m) => ({ mutationId: m.mutationId, status: "applied" })),
+          }),
+        pull: () =>
+          Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_sdk",
+            syncEpoch: "ep",
+            serverCurrentSeq: 0,
+            scopeHash: "s",
+            entries: [],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 0,
+          }),
+        checksums: () =>
+          Promise.resolve({ syncEpoch: "ep", serverCurrentSeq: 0, stale: false, buckets: [] }),
+        uploadBlobChunk: (sha256, chunkIndex, totalChunks, bytes) =>
+          Promise.resolve({
+            sha256,
+            chunkIndex,
+            totalChunks,
+            receivedChunks: 1,
+            complete: true,
+            byteSize: bytes.byteLength,
+          }),
+        getOversizeEntity: (entityType, entityId) =>
+          Promise.resolve({ entityType, entityId, contentSha256: "abc", data: {} }),
+      },
+      attachments: {
+        upload: (input) =>
+          Promise.resolve({
+            attachment: {
+              id: input.id ?? asAttachmentId("att_1"),
+              workspaceId: WS_ID,
+              documentId: input.documentId ?? null,
+              mimeType: input.mimeType ?? "application/octet-stream",
+              byteSize: 1,
+              sha256: input.sha256 ?? "abc",
+              storageKey: "k",
+              filename: input.filename,
+              createdAt: "2026-12-07T00:00:00.000Z",
+            },
+          }),
+      },
+    });
+    const whoami = await sdkTransport.whoami?.();
+    expect(whoami).toEqual({
+      workspaceId: WS_ID,
+      actorKey: "user:usr_1",
+      serverInstanceId: "srv_sdk",
+    });
+
+    await followerEngine.stop();
+    await quotaEngine.stop();
+  });
+
+  test("rebuildReplicaOnly skips /sync/checksums right after bootstrap and on immediate subsequent syncs, avoiding 429", async () => {
+    const replica = new MemoryReplicaStore("ns_rebuild_429");
+    const outbox = new MemoryOutboxStore("ns_rebuild_429");
+    const doc = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1", { title: "Safe Doc" });
+    let checksumCalls = 0;
+    const currentTime = 1_000_000;
+
+    const transport = createMockTransport({
+      pull: (req) =>
+        Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_rb",
+          serverCurrentSeq: 3,
+          bootstrapStartSeq: 3,
+          scopeHash: "sh_rb",
+          entries:
+            req.mode === "bootstrap_full"
+              ? [
+                  {
+                    entityType: "document",
+                    entityId: doc.id,
+                    op: "put",
+                    syncSeq: 3,
+                    spaceId: SPC_A,
+                    documentId: doc.id,
+                    data: doc,
+                  },
+                ]
+              : [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 3,
+        }),
+      checksums: () => {
+        checksumCalls += 1;
+        return Promise.reject(Object.assign(new Error("429 Too Many Requests"), { status: 429, code: "RATE_LIMITED" }));
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_rebuild_429",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => currentTime,
+    });
+    await engine.start();
+    await engine.rebuildReplicaOnly();
+    // Immediate subsequent sync within the 15-minute cooldown must still skip /sync/checksums.
+    await engine.syncNow();
+
+    expect(checksumCalls).toBe(0);
+    expect(engine.getState().lastError).toBeNull();
+    expect(await replica.getEntity("document", doc.id)).not.toBeNull();
+    await engine.stop();
+  });
+
+  test("verifyAndRepairReplica verifies drifted buckets and surfaces honest errors on 429/pending/offline", async () => {
+    const replica = new MemoryReplicaStore("ns_verify_honest");
+    const outbox = new MemoryOutboxStore("ns_verify_honest");
+    const docServer = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA8", { title: "Recovered" });
+    const chk = computeSyncEntityChecksum(docServer.id, 12);
+
+    let mode: "rate_limited" | "stale_then_ready" | "drift_repair" = "rate_limited";
+    let staleCount = 0;
+
+    const transport = createMockTransport({
+      pull: (req) => {
+        if (req.bucketFilter) {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "ep_v",
+            serverCurrentSeq: 12,
+            scopeHash: "sh_v",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docServer.id,
+                op: "put",
+                syncSeq: 12,
+                spaceId: SPC_A,
+                documentId: docServer.id,
+                data: docServer,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 12,
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_v",
+          serverCurrentSeq: 12,
+          scopeHash: "sh_v",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 12,
+        });
+      },
+      checksums: () => {
+        if (mode === "rate_limited") {
+          return Promise.reject(
+            Object.assign(new Error("Too Many Requests"), { status: 429, code: "RATE_LIMITED" }),
+          );
+        }
+        if (mode === "stale_then_ready") {
+          staleCount += 1;
+          if (staleCount === 1) {
+            return Promise.resolve({
+              syncEpoch: "ep_v",
+              serverCurrentSeq: 12,
+              stale: true,
+              buckets: [],
+            });
+          }
+          return Promise.resolve({
+            syncEpoch: "ep_v",
+            serverCurrentSeq: 12,
+            stale: true,
+            buckets: [],
+          });
+        }
+        return Promise.resolve({
+          syncEpoch: "ep_v",
+          serverCurrentSeq: 12,
+          stale: false,
+          buckets: [
+            {
+              entityType: "document",
+              bucket: chk.bucket,
+              count: 1,
+              hashHiSum: chk.hashHi,
+              hashLoSum: chk.hashLo,
+            },
+          ],
+        });
+      },
+    });
+
+    await replica.applyEntriesMonotonic(
+      [],
+      [],
+      makeReadyMeta({ syncEpoch: "ep_v", lastSeq: 12, lastChecksumAt: 0 }),
+    );
+    const engine = new SyncEngine({
+      namespace: "ns_verify_honest",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 1_500_000,
+    });
+    await engine.start();
+
+    let rateLimitedErr: unknown = null;
+    try {
+      await engine.verifyAndRepairReplica();
+    } catch (err) {
+      rateLimitedErr = err;
+    }
+    expect(rateLimitedErr).toMatchObject({
+      name: "SyncEngineOperationError",
+      code: "RATE_LIMITED",
+    });
+
+    mode = "stale_then_ready";
+    let staleErr: unknown = null;
+    try {
+      await engine.verifyAndRepairReplica();
+    } catch (err) {
+      staleErr = err;
+    }
+    expect(staleErr).toMatchObject({
+      name: "SyncEngineOperationError",
+      code: "REPLICA_STALE",
+    });
+
+    mode = "drift_repair";
+    const result = await engine.verifyAndRepairReplica();
+    expect(result.repaired).toBe(true);
+    expect(result.driftedBuckets).toBeGreaterThanOrEqual(1);
+    expect(await replica.getEntity("document", docServer.id)).not.toBeNull();
+
+    engine.setOnline(false);
+    let offlineErr: unknown = null;
+    try {
+      await engine.verifyAndRepairReplica();
+    } catch (err) {
+      offlineErr = err;
+    }
+    expect(offlineErr).toBeInstanceOf(SyncEngineOperationError);
+    await engine.stop();
+  });
+
+  test("settlePushResult classifies all permanent server rejection codes as non-retryable dead letters", async () => {
+    const permanentCodes = [
+      "UNAUTHORIZED",
+      "SESSION_EXPIRED",
+      "TOKEN_REVOKED",
+      "FORBIDDEN",
+      "NOT_FOUND",
+      "VALIDATION_ERROR",
+      "CONFLICT",
+      "VERSION_CONFLICT",
+      "INVALID_PARENT_CYCLE",
+      "SECTION_NOT_FOUND",
+      "HARD_DELETE_BLOCKED",
+    ] as const;
+
+    const replica = new MemoryReplicaStore("ns_perm_rej");
+    const outbox = new MemoryOutboxStore("ns_perm_rej");
+
+    for (let i = 0; i < permanentCodes.length; i += 1) {
+      const code = permanentCodes[i]!;
+      const suffix = String(i).padStart(2, "0");
+      const docId = asDocumentId(`doc_01ARZ3NDEKTSV4RRFFQ69G5F${suffix}`);
+      const rec = await enqueueWithCompaction(outbox, {
+        clientId: "cli_1",
+        op: { kind: "document.patch_meta", entityId: docId, patch: { title: "T" } },
+        nowIso: "2026-12-07T00:00:00.000Z",
+        nowMs: 1000 + i,
+      });
+      await settlePushResult({
+        replicaStore: replica,
+        outboxStore: outbox,
+        mutation: rec,
+        result: {
+          mutationId: rec.mutationId,
+          status: "rejected",
+          errorCode: code,
+          errorMessage: `Rejected with ${code}`,
+        },
+        nowIso: "2026-12-07T00:00:01.000Z",
+      });
+    }
+
+    const dead = await outbox.listDeadLetters();
+    expect(dead.length).toBe(permanentCodes.length);
+    for (const item of dead) {
+      expect(item.retryable).toBe(false);
+    }
+  });
+});

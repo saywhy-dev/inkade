@@ -158,6 +158,10 @@ export interface RevisionLinkRepo {
     workspaceId: string,
     input: CreateHighlightCommentRecordInput,
   ): Promise<HighlightComment>;
+  deleteHighlightComment(
+    workspaceId: string,
+    commentId: HighlightCommentId | string,
+  ): Promise<void>;
   markHighlightCommentsSentToAgent(
     workspaceId: string,
     commentIds: readonly (HighlightCommentId | string)[],

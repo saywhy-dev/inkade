@@ -19,6 +19,7 @@ import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.ts
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
+import { WorkspaceSyncOverlays } from "../../features/sync/index.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
 import { RouteContentFallback } from "../RouteContentFallback.tsx";
 import { TopHeaderBar } from "../TopHeaderBar.tsx";
@@ -303,6 +304,9 @@ function ConnectedWorkspaceLayout({
             onOpenCommandPalette={() => setCommandOpen(true)}
             onOpenMobileNav={() => setMobileNavOpen(true)}
             onOpenQuickCapture={() => openQuickCapture()}
+            onOpenSyncSettings={() =>
+              void router.navigate({ to: "/settings", search: { section: "sync" } })
+            }
             onToggleInspector={handleToggleInspector}
             onToggleRightRail={handleToggleRightRail}
             pathname={pathname}
@@ -322,6 +326,11 @@ function ConnectedWorkspaceLayout({
         {showInlineHeader ? (
           <ViewHeaderVariantProvider value="inline">{header}</ViewHeaderVariantProvider>
         ) : null}
+
+        <WorkspaceSyncOverlays
+          onOpenRelogin={() => void router.navigate({ to: "/settings", search: { section: "account" } })}
+          onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
+        />
 
         {workspaceBody}
       </div>

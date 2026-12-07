@@ -1,3 +1,4 @@
+import "../src/storage/runtime-polyfills.ts";
 import { formatCaptureRoutePath } from "../src/lib/capture-intent.ts";
 import { mapDeepLinkToShellAction } from "../src/shell/web-shell-bridge.ts";
 import { useAppStore } from "../src/store/app-store.ts";

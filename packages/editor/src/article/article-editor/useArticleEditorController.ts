@@ -75,8 +75,6 @@ export function useArticleEditorController(
     onFindOpenChange,
     theme: explicitTheme,
     readOnly = false,
-    collaborativeDoc,
-    syncFragmentName = "prosemirror",
   } = props;
 
   const { t } = useInkadeTranslation();
@@ -153,10 +151,6 @@ export function useArticleEditorController(
     onOpenBindingSurfaceRef.current = onOpenBinding;
   });
 
-  const yjsFragment = useMemo(
-    () => (collaborativeDoc ? collaborativeDoc.getXmlFragment(syncFragmentName) : null),
-    [collaborativeDoc, syncFragmentName],
-  );
   const resolvedTheme = useResolvedTheme(explicitTheme);
 
   const navigation = useTriggerNavigation({
@@ -196,7 +190,6 @@ export function useArticleEditorController(
       readOnly,
       mode,
       sourceDraft,
-      yjsFragment,
       t,
       lastEmittedMarkdownRef,
       markdownEmitterRef,
@@ -232,7 +225,6 @@ export function useArticleEditorController(
     mode,
     sourceDraft,
     setSourceDraft,
-    yjsFragment,
     editor,
     onChangeMarkdown,
     onUploadFile,

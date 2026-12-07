@@ -1,0 +1,780 @@
+import "../test-utils/bootstrap-dom.ts";
+import { afterEach, describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asSpaceId,
+  asWorkspaceId,
+  SYNC_MAX_PROTOCOL_VERSION,
+} from "@inkade/core";
+import { createInkadeClient } from "@inkade/sdk";
+import {
+  MemoryOutboxStore,
+  MemoryReplicaStore,
+  type OutboxEscapeBundle,
+} from "@inkade/sync-engine";
+import {
+  DexieOutboxStore,
+  DexieReplicaStore,
+  SyncNamespaceRegistry,
+} from "@inkade/sync-engine/idb";
+import { strToU8, unzipSync } from "fflate";
+import { installWebDomHarness } from "../test-utils/dom-harness.ts";
+import {
+  DESKTOP_SERVER_URL_KEY,
+  getEffectiveServerBaseUrl,
+  getInkadeClient,
+  getSidecarSecret,
+  resetInkadeClient,
+  setRemoteServerBaseUrl,
+  setSidecarSecret,
+  SIDECAR_SECRET_HEADER,
+} from "./api.ts";
+import { buildEscapeMarkdownText, buildEscapeZipBytes } from "./escape-export.ts";
+import {
+  applySafePwaUpdate,
+  discoverEditorPrewarmUrls,
+  getPwaUpdateSnapshot,
+  postSwNamespace,
+  purgeSwAttachmentCache,
+  registerSafePwa,
+  resetPwaUpdateStateForTesting,
+  resolveAppRootAssetUrl,
+  type ServiceWorkerContainerLike,
+  type ServiceWorkerRegistrationLike,
+} from "./pwa-update.ts";
+import { createWebSyncRuntime, detectSafariItpRisk } from "./sync-runtime.ts";
+
+function toUtf8Text(bytes: Uint8Array | undefined): string {
+  return bytes ? new TextDecoder().decode(bytes) : "";
+}
+
+function makeMockServiceWorkerContainer(): {
+  readonly sw: ServiceWorkerContainerLike;
+  readonly postedToWaiting: unknown[];
+  readonly postedToController: unknown[];
+  readonly registeredCalls: Array<{ readonly url: string; readonly scope?: string | undefined }>;
+  emitUpdateFound: () => void;
+  emitControllerChange: () => void;
+} {
+  const postedToWaiting: unknown[] = [];
+  const postedToController: unknown[] = [];
+  const registeredCalls: Array<{ readonly url: string; readonly scope?: string | undefined }> = [];
+  const controllerChangeListeners = new Set<() => void>();
+  const updateFoundListeners = new Set<() => void>();
+  const stateChangeListeners = new Set<() => void>();
+
+  let waitingWorker: { postMessage(message: unknown): void } | null = null;
+  let installingWorker: {
+    state: string;
+    addEventListener(type: "statechange", listener: () => void): void;
+  } | null = null;
+
+  const registration: ServiceWorkerRegistrationLike = {
+    get waiting() {
+      return waitingWorker;
+    },
+    get installing() {
+      return installingWorker;
+    },
+    active: {
+      postMessage(msg) {
+        postedToController.push(msg);
+      },
+    },
+    update() {
+      return Promise.resolve();
+    },
+    addEventListener(type, listener) {
+      if (type === "updatefound") {
+        updateFoundListeners.add(listener);
+      }
+    },
+  };
+
+  const sw: ServiceWorkerContainerLike = {
+    controller: {
+      postMessage(msg) {
+        postedToController.push(msg);
+      },
+    },
+    ready: Promise.resolve({
+      active: {
+        postMessage(msg) {
+          postedToController.push(msg);
+        },
+      },
+    }),
+    register(scriptURL, options) {
+      registeredCalls.push({ url: scriptURL, scope: options?.scope });
+      return Promise.resolve(registration);
+    },
+    getRegistration() {
+      return Promise.resolve(registration);
+    },
+    addEventListener(type, listener) {
+      if (type === "controllerchange") controllerChangeListeners.add(listener);
+    },
+    removeEventListener(type, listener) {
+      if (type === "controllerchange") controllerChangeListeners.delete(listener);
+    },
+  };
+
+  return {
+    sw,
+    postedToWaiting,
+    postedToController,
+    registeredCalls,
+    emitUpdateFound() {
+      installingWorker = {
+        state: "installing",
+        addEventListener(type, listener) {
+          if (type === "statechange") stateChangeListeners.add(listener);
+        },
+      };
+      for (const listener of updateFoundListeners) listener();
+      installingWorker.state = "installed";
+      waitingWorker = {
+        postMessage(msg) {
+          postedToWaiting.push(msg);
+        },
+      };
+      for (const listener of stateChangeListeners) listener();
+    },
+    emitControllerChange() {
+      for (const listener of controllerChangeListeners) listener();
+    },
+  };
+}
+
+describe("Wave 3B Web Runtime Infrastructure", () => {
+  const cleanups: Array<() => Promise<void> | void> = [];
+
+  afterEach(async () => {
+    resetPwaUpdateStateForTesting();
+    setSidecarSecret(null);
+    resetInkadeClient();
+    while (cleanups.length > 0) {
+      const fn = cleanups.pop();
+      if (fn) await fn();
+    }
+  });
+
+  test("buildEscapeZipBytes produces a valid unzippable archive with manifest, drafts, and attachments", () => {
+    const docCreateId = asDocumentId("doc_01JTESTESCAPE000001");
+    const docUpdateId = asDocumentId("doc_01JTESTESCAPE000002");
+    const docDeadId = asDocumentId("doc_01JTESTESCAPE000003");
+    const attId = asAttachmentId("att_01JTESTESCAPE000004");
+    const rawPng = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const base64Png = Buffer.from(rawPng).toString("base64");
+
+    const bundle: OutboxEscapeBundle = {
+      exportedAt: "2026-12-07T01:00:00.000Z",
+      namespace: "ns_escape_test",
+      mutations: [
+        {
+          mutationId: "mut_1",
+          clientId: "cli_1",
+          clientSeq: 1,
+          partitionKey: `doc:${docCreateId}`,
+          dependsOn: [],
+          op: {
+            kind: "document.create",
+            entityId: docCreateId,
+            input: {
+              spaceId: asSpaceId("spc_inbox"),
+              kind: "article",
+              title: "Flight Notes",
+              contentMarkdown: "Draft created on plane",
+            },
+          },
+          status: "pending",
+          retryCount: 0,
+          nextRetryAt: 0,
+          createdAt: "2026-12-07T00:10:00.000Z",
+          updatedAt: "2026-12-07T00:10:00.000Z",
+        },
+        {
+          mutationId: "mut_2",
+          clientId: "cli_1",
+          clientSeq: 2,
+          partitionKey: `doc:${docUpdateId}`,
+          dependsOn: [],
+          op: {
+            kind: "document.update_content",
+            entityId: docUpdateId,
+            baseVersion: 4,
+            contentMarkdown: "Local conflicted edit",
+            contentSha256: "sha_local",
+          },
+          status: "conflict",
+          retryCount: 1,
+          nextRetryAt: 0,
+          createdAt: "2026-12-07T00:20:00.000Z",
+          updatedAt: "2026-12-07T00:25:00.000Z",
+          conflictDetail: {
+            entityId: docUpdateId,
+            serverVersion: 5,
+            serverContentMarkdown: "Server edit",
+            localContentMarkdown: "Local conflicted edit",
+            baseVersion: 4,
+            reason: "overlapping_changes",
+            detectedAt: "2026-12-07T00:25:00.000Z",
+          },
+        },
+      ],
+      deadLetters: [
+        {
+          mutationId: "mut_dl_3",
+          clientId: "cli_1",
+          clientSeq: 3,
+          partitionKey: `doc:${docDeadId}`,
+          dependsOn: [],
+          op: {
+            kind: "document.update_content",
+            entityId: docDeadId,
+            baseVersion: 2,
+            contentMarkdown: "Dead-lettered draft body",
+            contentSha256: "sha_dead",
+          },
+          errorCode: "FORBIDDEN",
+          errorMessage: "Token scope removed",
+          failedAt: "2026-12-07T00:30:00.000Z",
+          retryable: false,
+        },
+      ],
+      pendingBlobs: [
+        {
+          attachmentId: attId,
+          documentId: docCreateId,
+          filename: "../../diagram?.png",
+          mimeType: "image/png",
+          byteSize: rawPng.byteLength,
+          sha256: "sha_png",
+          status: "pending_upload",
+          createdAt: "2026-12-07T00:15:00.000Z",
+          orphanedAt: null,
+          base64: base64Png,
+        },
+      ],
+    };
+
+    const zipBytes = buildEscapeZipBytes(bundle);
+    const unzipped = unzipSync(zipBytes);
+
+    expect(toUtf8Text(unzipped["README.txt"])).toContain("Inkade Offline Outbox Escape Export");
+    const manifest = JSON.parse(toUtf8Text(unzipped["outbox-manifest.json"])) as {
+      readonly namespace: string;
+      readonly mutations: readonly unknown[];
+      readonly deadLetters: readonly unknown[];
+    };
+    expect(manifest.namespace).toBe("ns_escape_test");
+    expect(manifest.mutations).toHaveLength(2);
+    expect(manifest.deadLetters).toHaveLength(1);
+
+    expect(toUtf8Text(unzipped[`drafts/1-${docCreateId}.md`])).toContain("# Flight Notes");
+    expect(toUtf8Text(unzipped[`drafts/1-${docCreateId}.md`])).toContain("Draft created on plane");
+    expect(toUtf8Text(unzipped[`drafts/2-${docUpdateId}.md`])).toContain("Local conflicted edit");
+    expect(toUtf8Text(unzipped[`drafts/2-${docUpdateId}.md`])).toContain("Server edit");
+    expect(toUtf8Text(unzipped[`drafts/3-${docDeadId}.md`])).toContain("Dead-lettered draft body");
+
+    const extractedPng = unzipped[`attachments/${attId}-____diagram_.png`];
+    expect(extractedPng).toEqual(rawPng);
+
+    const mdFallback = buildEscapeMarkdownText(bundle);
+    expect(mdFallback).toContain("Flight Notes");
+    expect(mdFallback).toContain("Dead-lettered draft body");
+  });
+
+  test("createWebSyncRuntime({ embed: true }) strictly uses MemoryLocalStore and never opens IndexedDB", async () => {
+    const harness = installWebDomHarness({ url: "http://localhost:3456/?embed=1" });
+    cleanups.push(() => harness.cleanup());
+
+    let indexedDbOpenCount = 0;
+    const prevIdb = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+    Object.defineProperty(globalThis, "indexedDB", {
+      configurable: true,
+      writable: true,
+      value: {
+        open() {
+          indexedDbOpenCount += 1;
+          throw new Error("IndexedDB must never be opened in ?embed=1 mode");
+        },
+      },
+    });
+    cleanups.push(() => {
+      if (prevIdb) Object.defineProperty(globalThis, "indexedDB", prevIdb);
+      else delete (globalThis as Record<string, unknown>)["indexedDB"];
+    });
+
+    const client = createInkadeClient({ baseUrl: "http://localhost:3456" });
+    const runtime = createWebSyncRuntime({
+      client,
+      embed: true,
+      initialOnline: false,
+      localDebounceMs: 10,
+    });
+    cleanups.push(() => runtime.dispose());
+
+    expect(runtime.embed).toBe(true);
+    expect(runtime.replicaStore).toBeInstanceOf(MemoryReplicaStore);
+    expect(runtime.outboxStore).toBeInstanceOf(MemoryOutboxStore);
+    await runtime.start();
+
+    const docId = asDocumentId("doc_01JEMBEDMEMORY000001");
+    runtime.engine.enqueueDraftContent({
+      documentId: docId,
+      baseVersion: 1,
+      contentMarkdown: "Embed memory-only draft",
+    });
+    const zipBytes = await runtime.exportEscapeZip({ download: false });
+    const unzipped = unzipSync(zipBytes);
+    expect(toUtf8Text(unzipped[`drafts/1-${docId}.md`])).toContain("Embed memory-only draft");
+    expect(indexedDbOpenCount).toBe(0);
+    expect(harness.window.localStorage.length).toBe(0);
+  });
+
+  test("createWebSyncRuntime({ embed: false }) uses 0ms cold boot, handles 401 layers, domain migration, and flushes before PWA update", async () => {
+    const harness = installWebDomHarness({ url: "https://new.inkade.test/" });
+    cleanups.push(() => harness.cleanup());
+
+    const wsId = asWorkspaceId("ws_default");
+    const registry = new SyncNamespaceRegistry({ storage: harness.window.localStorage });
+    registry.setActiveNamespace({
+      namespace: "ns_cold_boot_001",
+      serverInstanceId: "srv_prod_1",
+      serverOrigin: "https://old.inkade.test",
+      workspaceId: wsId,
+      principalId: "usr_alice",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
+
+    const client = createInkadeClient({ baseUrl: "https://new.inkade.test" });
+
+    // 1a. Graceful fallback when indexedDB is unavailable (e.g. private browsing / Bun)
+    const idbMissingRuntime = createWebSyncRuntime({
+      client,
+      embed: false,
+      initialOnline: false,
+      webLocks: null,
+    });
+    expect(idbMissingRuntime.namespace).toBe("ns_cold_boot_001");
+    expect(idbMissingRuntime.replicaStore).toBeInstanceOf(MemoryReplicaStore);
+    expect(idbMissingRuntime.outboxStore).toBeInstanceOf(MemoryOutboxStore);
+    await idbMissingRuntime.dispose();
+
+    // 1b. With indexedDB present, default embed: false uses Dexie stores & 0ms cold boot
+    const stubIdb = {
+      open: () => {
+        throw new Error("Unexpected IDB open before start()");
+      },
+    } as unknown as IDBFactory;
+    const coldRuntime = createWebSyncRuntime({
+      client,
+      embed: false,
+      initialOnline: false,
+      webLocks: null,
+      dexieOptions: { indexedDB: stubIdb },
+    });
+    expect(coldRuntime.namespace).toBe("ns_cold_boot_001");
+    expect(coldRuntime.replicaStore).toBeInstanceOf(DexieReplicaStore);
+    expect(coldRuntime.outboxStore).toBeInstanceOf(DexieOutboxStore);
+    await coldRuntime.dispose();
+
+    // 2. Domain migration + 401 SESSION_EXPIRED vs TOKEN_REVOKED + safe PWA flush ordering
+    const oldStore = new MemoryOutboxStore("ns_cold_boot_001");
+    await oldStore.enqueue({
+      mutationId: "mut_old_1",
+      clientId: "cli_old",
+      clientSeq: await oldStore.nextClientSeq(),
+      partitionKey: "doc:doc_01JOLDMIGRATION00001",
+      dependsOn: [],
+      op: {
+        kind: "document.update_content",
+        entityId: asDocumentId("doc_01JOLDMIGRATION00001"),
+        baseVersion: 1,
+        contentMarkdown: "Preserved across domain change",
+        contentSha256: "sha_old",
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-07T00:00:00.000Z",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    });
+
+    let authFailureCode: "SESSION_EXPIRED" | "TOKEN_REVOKED" | null = "SESSION_EXPIRED";
+    const deletedCacheNames: string[] = [];
+    const prevCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    Object.defineProperty(globalThis, "caches", {
+      configurable: true,
+      writable: true,
+      value: {
+        delete(name: string) {
+          deletedCacheNames.push(name);
+          return Promise.resolve(true);
+        },
+      },
+    });
+    cleanups.push(() => {
+      if (prevCaches) Object.defineProperty(globalThis, "caches", prevCaches);
+      else delete (globalThis as Record<string, unknown>)["caches"];
+    });
+
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/sync/pull")) {
+        if (authFailureCode !== null) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({ error: { code: authFailureCode, message: authFailureCode } }),
+              { status: 401, headers: { "content-type": "application/json" } },
+            ),
+          );
+        }
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              protocolVersion: SYNC_MAX_PROTOCOL_VERSION,
+              serverInstanceId: "srv_prod_1",
+              syncEpoch: "ep_1",
+              serverCurrentSeq: 1,
+              bootstrapStartSeq: 1,
+              scopeHash: "scope_1",
+              entries: [],
+              hasMore: false,
+              nextCursor: null,
+              appliedSeq: 1,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({ protocolVersion: 1, syncEpoch: "ep_1", serverCurrentSeq: 1, results: [] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+      );
+    }) as typeof fetch;
+    cleanups.push(() => {
+      globalThis.fetch = prevFetch;
+    });
+
+    const memoryOutboxes = new Map<string, MemoryOutboxStore>([["ns_cold_boot_001", oldStore]]);
+    const memoryReplicas = new Map<string, MemoryReplicaStore>();
+    let closeCount = 0;
+
+    const runtime = createWebSyncRuntime({
+      client,
+      embed: false,
+      workspaceId: wsId,
+      principalId: "usr_alice",
+      serverInstanceId: "srv_prod_1",
+      serverOrigin: "https://new.inkade.test",
+      webLocks: null,
+      localDebounceMs: 1_000,
+      storeFactory(ns) {
+        const replica = new MemoryReplicaStore(ns);
+        const outbox = new MemoryOutboxStore(ns);
+        const origClose = outbox.close.bind(outbox);
+        outbox.close = () => {
+          closeCount += 1;
+          return origClose();
+        };
+        memoryReplicas.set(ns, replica);
+        memoryOutboxes.set(ns, outbox);
+        return { replicaStore: replica, outboxStore: outbox };
+      },
+      outboxFactory(ns) {
+        return memoryOutboxes.get(ns) ?? new MemoryOutboxStore(ns);
+      },
+    });
+    cleanups.push(() => runtime.dispose());
+
+    expect(runtime.domainMigrationCandidate).not.toBeNull();
+    expect(runtime.domainMigrationCandidate?.previousOrigin).toBe("https://old.inkade.test");
+    const migrated = await runtime.migrateFromPreviousNamespace();
+    expect(migrated.movedMutations).toBe(1);
+    expect(runtime.domainMigrationCandidate).toBeNull();
+
+    await runtime.start();
+    const docKeepId = asDocumentId("doc_01JAUTHSURVIVE000001");
+    await runtime.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docKeepId}`,
+        entityType: "document",
+        entityId: docKeepId,
+        spaceId: asSpaceId("spc_inbox"),
+        documentId: docKeepId,
+        syncSeq: 1,
+        version: 1,
+        updatedAt: "2026-12-07T00:00:00.000Z",
+        data: { id: docKeepId, title: "Keep during expired session" },
+      },
+    ]);
+
+    // SESSION_EXPIRED pauses while preserving replica & outbox, then resumes on relogin
+    await runtime.engine.syncNow();
+    expect(runtime.getSnapshot().authAction?.kind).toBe("session_expired");
+    expect(runtime.getSnapshot().syncState.phase).toBe("paused_session_expired");
+    expect(await runtime.replicaStore.getEntity("document", docKeepId)).not.toBeNull();
+
+    authFailureCode = null;
+    await runtime.resumeAfterRelogin();
+    expect(runtime.getSnapshot().authAction).toBeNull();
+    expect(runtime.getSnapshot().syncState.phase).toBe("idle");
+
+    // TOKEN_REVOKED wipes replica + SW attachment cache while preserving outbox for escape export
+    authFailureCode = "TOKEN_REVOKED";
+    await runtime.engine.syncNow();
+    expect(runtime.getSnapshot().authAction?.kind).toBe("token_revoked");
+    expect(runtime.getSnapshot().syncState.phase).toBe("revoked");
+    expect(await runtime.replicaStore.getEntity("document", docKeepId)).toBeNull();
+    expect(deletedCacheNames).toContain(`inkade-att-${runtime.namespace}`);
+    expect((await runtime.outboxStore.listMutations()).length).toBeGreaterThanOrEqual(1);
+
+    // Unflushed 250ms draft is flushed & stores closed BEFORE INKADE_SKIP_WAITING
+    const draftDocId = asDocumentId("doc_01JPWAFLUSH000000001");
+    runtime.engine.enqueueDraftContent({
+      documentId: draftDocId,
+      baseVersion: 1,
+      contentMarkdown: "Tail keystroke before PWA update",
+    });
+
+    const swMock = makeMockServiceWorkerContainer();
+    registerSafePwa({ isProd: true, embed: false, serviceWorker: swMock.sw });
+    if (harness.document.readyState !== "complete") {
+      harness.window.dispatchEvent(new harness.window.Event("load"));
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+    swMock.emitUpdateFound();
+    expect(getPwaUpdateSnapshot().updateAvailable).toBe(true);
+
+    let reloaded = false;
+    const updatePromise = applySafePwaUpdate({
+      serviceWorker: swMock.sw,
+      locationReload: () => {
+        reloaded = true;
+      },
+      flushAndCloseStores: async () => {
+        await runtime.flushAndCloseForUpdate();
+        expect(swMock.postedToWaiting).toHaveLength(0);
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(closeCount).toBeGreaterThanOrEqual(1);
+    expect(swMock.postedToWaiting).toEqual([{ type: "INKADE_SKIP_WAITING" }]);
+    expect(reloaded).toBe(false);
+
+    const flushed = await runtime.outboxStore.listMutations();
+    expect(
+      flushed.some(
+        (m) =>
+          m.op.kind === "document.update_content" &&
+          m.op.entityId === draftDocId &&
+          m.op.contentMarkdown === "Tail keystroke before PWA update",
+      ),
+    ).toBe(true);
+
+    swMock.emitControllerChange();
+    await updatePromise;
+    expect(reloaded).toBe(true);
+  });
+
+  test("detectSafariItpRisk identifies non-standalone Safari/WebKit only", () => {
+    expect(
+      detectSafariItpRisk({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        navigatorStandalone: false,
+        displayModeStandalone: false,
+        isTauri: false,
+      }),
+    ).toBe(true);
+    expect(
+      detectSafariItpRisk({
+        userAgent:
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+        navigatorStandalone: false,
+        displayModeStandalone: false,
+        isTauri: false,
+      }),
+    ).toBe(true);
+    expect(
+      detectSafariItpRisk({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        navigatorStandalone: true,
+        isTauri: false,
+      }),
+    ).toBe(false);
+    expect(
+      detectSafariItpRisk({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        isTauri: false,
+      }),
+    ).toBe(false);
+    expect(
+      detectSafariItpRisk({
+        userAgent:
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        isTauri: true,
+      }),
+    ).toBe(false);
+  });
+
+  test("api.ts supports remote serverBaseUrl persistence and in-memory X-Inkade-Sidecar-Secret injection", async () => {
+    const harness = installWebDomHarness({ url: "http://tauri.localhost/" });
+    cleanups.push(() => harness.cleanup());
+
+    expect(getEffectiveServerBaseUrl()).toBe("");
+    setRemoteServerBaseUrl("https://remote.inkade.example///");
+    expect(harness.window.localStorage.getItem(DESKTOP_SERVER_URL_KEY)).toBe(
+      "https://remote.inkade.example",
+    );
+    expect(getEffectiveServerBaseUrl()).toBe("https://remote.inkade.example");
+    expect(() => setRemoteServerBaseUrl("javascript:alert(1)")).toThrow();
+
+    setSidecarSecret("  sec_256_secret_token  ");
+    expect(getSidecarSecret()).toBe("sec_256_secret_token");
+    expect(harness.window.localStorage.getItem("sec_256_secret_token")).toBeNull();
+    expect(harness.window.sessionStorage.length).toBe(0);
+
+    const capturedHeaders: Array<{ readonly url: string; readonly secret: string | null }> = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      const headers = new Headers(init?.headers);
+      capturedHeaders.push({ url, secret: headers.get(SIDECAR_SECRET_HEADER) });
+      return Promise.resolve(
+        new Response(JSON.stringify({ ok: true, service: "inkade", dialect: "sqlite", timestamp: "now" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    }) as typeof fetch;
+    cleanups.push(() => {
+      globalThis.fetch = prevFetch;
+    });
+
+    await getInkadeClient().bootstrap.health();
+    expect(capturedHeaders).toEqual([
+      {
+        url: "https://remote.inkade.example/api/v1/health",
+        secret: "sec_256_secret_token",
+      },
+    ]);
+
+    setRemoteServerBaseUrl(null);
+    expect(getEffectiveServerBaseUrl()).toBe("");
+    setSidecarSecret(null);
+    expect(getSidecarSecret()).toBeNull();
+  });
+
+  test("registerSafePwa works on sub-path deployments, avoids auto-reload, and handles vite:preloadError", async () => {
+    const harness = installWebDomHarness({ url: "https://host.example/inkade/spaces" });
+    cleanups.push(() => harness.cleanup());
+
+    harness.window.__INKADE_BASE_PATH__ = "/inkade";
+    cleanups.push(() => {
+      delete harness.window.__INKADE_BASE_PATH__;
+    });
+
+    const swMock = makeMockServiceWorkerContainer();
+    const dispose = registerSafePwa({ isProd: true, embed: false, serviceWorker: swMock.sw });
+    cleanups.push(dispose);
+    if (harness.document.readyState !== "complete") {
+      harness.window.dispatchEvent(new harness.window.Event("load"));
+    }
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(swMock.registeredCalls).toEqual([{ url: "./sw.js", scope: "./" }]);
+    swMock.emitControllerChange();
+    expect(getPwaUpdateSnapshot().preloadErrorDetected).toBe(false);
+
+    postSwNamespace("ns_subpath", swMock.sw);
+    expect(swMock.postedToController).toContainEqual({
+      type: "INKADE_SW_SET_NAMESPACE",
+      namespace: "ns_subpath",
+    });
+
+    await purgeSwAttachmentCache("ns_subpath", swMock.sw);
+    expect(swMock.postedToController).toContainEqual({
+      type: "INKADE_SW_PURGE_NAMESPACE",
+      namespace: "ns_subpath",
+    });
+
+    harness.window.dispatchEvent(new harness.window.Event("vite:preloadError"));
+    expect(getPwaUpdateSnapshot().preloadErrorDetected).toBe(true);
+    expect(getPwaUpdateSnapshot().updateAvailable).toBe(true);
+  });
+
+  test("createWebSyncRuntime attaches window online/offline listeners and cleans them up on dispose", async () => {
+    const harness = installWebDomHarness({ url: "http://localhost:3456/" });
+    cleanups.push(() => harness.cleanup());
+
+    const client = createInkadeClient({ baseUrl: "http://localhost:3456" });
+    const runtime = createWebSyncRuntime({
+      client,
+      embed: true,
+      initialOnline: true,
+    });
+    await runtime.start();
+
+    harness.window.dispatchEvent(new harness.window.Event("offline"));
+    expect(runtime.engine.getState().online).toBe(false);
+
+    harness.window.dispatchEvent(new harness.window.Event("online"));
+    expect(runtime.engine.getState().online).toBe(true);
+
+    await runtime.dispose();
+    harness.window.dispatchEvent(new harness.window.Event("offline"));
+    expect(runtime.engine.getState().online).toBe(true);
+  });
+
+  test("discoverEditorPrewarmUrls resolves ./assets/... from app root on nested /docs/* and /settings/* routes", async () => {
+    const prevFetch = globalThis.fetch;
+    cleanups.push(() => {
+      globalThis.fetch = prevFetch;
+    });
+
+    for (const routeUrl of [
+      "https://host.example/docs/doc_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+      "https://host.example/settings/sync",
+    ]) {
+      const harness = installWebDomHarness({ url: routeUrl });
+      globalThis.fetch = ((input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        expect(url).toBe("https://host.example/prewarm-manifest.json");
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              urls: ["./assets/vendor-tiptap-ABC123.js", "./assets/vendor-markdown-DEF456.js"],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }) as typeof fetch;
+
+      expect(resolveAppRootAssetUrl("./assets/vendor-tiptap-ABC123.js").href).toBe(
+        "https://host.example/assets/vendor-tiptap-ABC123.js",
+      );
+      const urls = await discoverEditorPrewarmUrls();
+      expect(urls).toEqual([
+        "https://host.example/assets/vendor-tiptap-ABC123.js",
+        "https://host.example/assets/vendor-markdown-DEF456.js",
+      ]);
+      harness.cleanup();
+    }
+  });
+
+  test("fflate roundtrip helper sanity for empty string", () => {
+    const u8 = strToU8("ok");
+    expect(u8.byteLength).toBe(2);
+  });
+});

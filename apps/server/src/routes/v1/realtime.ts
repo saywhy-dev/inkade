@@ -1,7 +1,6 @@
 import type { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import {
-  docIdParamSchema,
   embedShellEventInputSchema,
   InkadeError,
   updateViewerContextInputSchema,
@@ -15,7 +14,6 @@ import {
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
 import { resolveCurrentPrincipalScope } from "../../auth/principal.ts";
 import type { SseHub } from "../../realtime/sse-hub.ts";
-import type { YjsSyncHub } from "../../realtime/yjs-sync.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -24,7 +22,6 @@ export interface RealtimeRouteDeps {
   readonly sseHub: SseHub;
   readonly tokenRuleRepo: TokenRuleRepo;
   readonly embedTickets?: EmbedTicketManager | undefined;
-  readonly yjsHub: YjsSyncHub;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
 }
@@ -103,19 +100,6 @@ export function registerRealtimeRoutes(
       });
     },
   );
-
-  router.post("/sync/:docId/ticket", zValidate("param", docIdParamSchema), async (c) => {
-    const principal = c.get("principal");
-    const { docId: documentId } = c.req.valid("param");
-    const sink = c.get("execCtx").auditSink;
-    if (sink) {
-      sink.action = "POST /api/v1/sync/:docId/ticket";
-      sink.documentId = documentId;
-      sink.resource = `/api/v1/sync/${documentId}/ticket`;
-    }
-    const issued = await deps.yjsHub.issueSyncTicket(principal, documentId);
-    return c.json(issued, 201);
-  });
 
   router.get("/events", async (c) => {
     const principal = c.get("principal");

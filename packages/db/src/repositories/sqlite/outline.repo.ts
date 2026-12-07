@@ -23,6 +23,7 @@ import type {
 } from "../ports/outline.port.ts";
 import { chunkIdsForInArray, nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapOutlineNodeRow } from "./mappers/index.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 import {
   assertOutlineCycleSync,
   insertOutlineNodeRowSync,
@@ -158,6 +159,18 @@ export class SqliteOutlineRepo implements OutlineRepo {
           { batchId: options?.batchId, executionMode: options?.executionMode },
         );
       }
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "outline_node",
+          entityId: node.id,
+          op: "put",
+          documentId: doc.id,
+          spaceId: doc.spaceId,
+          kind: doc.kind,
+          visibility: doc.visibility,
+          occurredAt: ts,
+        },
+      ]);
       return node;
     });
   }
@@ -226,6 +239,18 @@ export class SqliteOutlineRepo implements OutlineRepo {
           { batchId: options?.batchId, executionMode: options?.executionMode },
         );
       }
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "outline_node",
+          entityId: updated.id,
+          op: "put",
+          documentId: doc.id,
+          spaceId: doc.spaceId,
+          kind: doc.kind,
+          visibility: doc.visibility,
+          occurredAt: ts,
+        },
+      ]);
       return updated;
     });
   }
@@ -259,6 +284,18 @@ export class SqliteOutlineRepo implements OutlineRepo {
           { batchId: options?.batchId, executionMode: options?.executionMode },
         );
       }
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        {
+          entityType: "outline_node",
+          entityId: nodeId,
+          op: "put",
+          documentId: doc.id,
+          spaceId: doc.spaceId,
+          kind: doc.kind,
+          visibility: doc.visibility,
+          occurredAt: ts,
+        },
+      ]);
       return mapOutlineNodeRow(requireActiveNodeSync(this.ctx, documentId, nodeId));
     });
   }
@@ -279,6 +316,30 @@ export class SqliteOutlineRepo implements OutlineRepo {
       if (nodeIds.length === 0) return;
       for (const chunk of chunkIdsForInArray([...nodeIds])) {
         this.ctx.db.update(outlineNodes).set({ rolledOverToDocId: toDocumentId, updatedAt }).where(inArray(outlineNodes.id, chunk)).run();
+        const rows = this.ctx.sqlite
+          .query<
+            { id: string; document_id: string; workspace_id: string; space_id: string; kind: string; visibility: string },
+            string[]
+          >(
+            `SELECT n.id, n.document_id, d.workspace_id, d.space_id, d.kind, d.visibility
+             FROM outline_nodes n INNER JOIN documents d ON d.id = n.document_id
+             WHERE n.id IN (${chunk.map(() => "?").join(", ")})`,
+          )
+          .all(...chunk);
+        for (const r of rows) {
+          recordSyncChangeSync(this.ctx.sqlite, r.workspace_id, [
+            {
+              entityType: "outline_node",
+              entityId: r.id,
+              op: "put",
+              documentId: r.document_id,
+              spaceId: r.space_id,
+              kind: r.kind,
+              visibility: r.visibility,
+              occurredAt: updatedAt,
+            },
+          ]);
+        }
       }
     });
   }

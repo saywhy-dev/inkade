@@ -6,7 +6,13 @@ import {
   type InkadeEvent,
   type WakeEnvelope,
 } from "@inkade/core";
-import { createInkadeClient, subscribeInkadeEvents, type InkadeClient } from "@inkade/sdk";
+import {
+  createInkadeClient,
+  subscribeInkadeEvents,
+  type FetchLike,
+  type InkadeClient,
+} from "@inkade/sdk";
+import { buildSidecarSecretFetch } from "./local-discovery.ts";
 import { executeNudge } from "./nudge.ts";
 
 export interface WatchSessionTarget {
@@ -116,6 +122,7 @@ export async function processWatchWakeEvent(options: {
 export interface RunWatchCommandOptions {
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly sidecarSecret?: string | undefined;
   readonly profile: HarnessWakeProfile;
   readonly sessionId?: string | undefined;
   readonly workspacePath?: string | undefined;
@@ -123,15 +130,22 @@ export interface RunWatchCommandOptions {
   readonly output?: NodeJS.WritableStream | undefined;
   readonly heartbeatIntervalMs?: number | undefined;
   readonly onNonFatalError?: ((error: unknown) => void) | undefined;
+  readonly fetchImpl?: FetchLike | undefined;
 }
 
 export function startWatchBridge(options: RunWatchCommandOptions): {
   readonly stop: () => void;
   readonly done: Promise<void>;
 } {
+  const fetchFn = buildSidecarSecretFetch(
+    options.sidecarSecret,
+    options.baseUrl,
+    options.fetchImpl,
+  );
   const client = createInkadeClient({
     baseUrl: options.baseUrl,
     ...(options.token ? { token: options.token } : {}),
+    ...(fetchFn ? { fetch: fetchFn } : {}),
   });
   const adeKind = normalizeHostKind(options.profile.name);
   const sendHeartbeat = () => {
@@ -162,6 +176,7 @@ export function startWatchBridge(options: RunWatchCommandOptions): {
     {
       baseUrl: options.baseUrl,
       ...(options.token ? { token: options.token } : {}),
+      ...(fetchFn ? { fetch: fetchFn } : {}),
     },
     {
       onEvent: (event: InkadeEvent) => {

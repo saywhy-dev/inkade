@@ -23,6 +23,7 @@ import { documentTemplates, savedViews, workspaces } from "../../schema/sqlite.t
 import type { CreateWorkspaceInput, WorkspaceRepo } from "../ports/workspace.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapSavedViewRow, mapTemplateRow, mapWorkspaceRow } from "./mappers/index.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 function encodeNullableJsonPatch<T>(patch: T | null | undefined, currentJson: string | null): string | null {
   if (patch === undefined) return currentJson;
@@ -64,6 +65,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(workspaces).values(row).run();
+      recordSyncChangeSync(this.ctx.sqlite, row.id, [
+        { entityType: "workspace", entityId: row.id, op: "put", occurredAt: ts },
+      ]);
       return mapWorkspaceRow(row);
     });
   }
@@ -98,6 +102,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
           .set({ ownerUserId, updatedAt: ts })
           .where(eq(workspaces.id, workspaceId))
           .run();
+        recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+          { entityType: "workspace", entityId: workspaceId, op: "put", occurredAt: ts },
+        ]);
         return mapWorkspaceRow({ ...current, ownerUserId, updatedAt: ts });
       }
       return mapWorkspaceRow(current);
@@ -186,6 +193,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(documentTemplates).values(row).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "document_template", entityId: row.id, op: "put", occurredAt: ts },
+      ]);
       return mapTemplateRow(row);
     });
   }
@@ -242,6 +252,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
       if (!updated) {
         throw new InkadeError("INTERNAL_ERROR", "Failed to read updated template");
       }
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "document_template", entityId: updated.id, op: "put", occurredAt: ts },
+      ]);
       return mapTemplateRow(updated);
     });
   }
@@ -262,6 +275,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
         throw new InkadeError("NOT_FOUND", `Document template "${templateId}" not found`);
       }
       this.ctx.db.delete(documentTemplates).where(eq(documentTemplates.id, templateId)).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "document_template", entityId: templateId, op: "del" },
+      ]);
     });
   }
 
@@ -330,6 +346,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
         updatedAt: ts,
       };
       this.ctx.db.insert(savedViews).values(row).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "saved_view", entityId: row.id, op: "put", occurredAt: ts },
+      ]);
       return mapSavedViewRow(row);
     });
   }
@@ -382,6 +401,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
       if (!updated) {
         throw new InkadeError("INTERNAL_ERROR", "Failed to read updated saved view");
       }
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "saved_view", entityId: updated.id, op: "put", occurredAt: ts },
+      ]);
       return mapSavedViewRow(updated);
     });
   }
@@ -397,6 +419,9 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
         throw new InkadeError("NOT_FOUND", `Saved view "${viewId}" not found`);
       }
       this.ctx.db.delete(savedViews).where(eq(savedViews.id, viewId)).run();
+      recordSyncChangeSync(this.ctx.sqlite, workspaceId, [
+        { entityType: "saved_view", entityId: viewId, op: "del" },
+      ]);
     });
   }
 }

@@ -50,6 +50,7 @@ export async function gotoAndWaitReady(
  * Toggles `html.dark` and `colorScheme`, then waits for the class change and two frames.
  */
 export async function setColorScheme(page: Page, dark: boolean): Promise<void> {
+  await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
   await page.evaluate((isDark) => {
     document.documentElement.classList.toggle("dark", isDark);
     document.documentElement.style.colorScheme = isDark ? "dark" : "light";
@@ -103,6 +104,10 @@ export async function selectTextRange(container: Locator, targetText: string): P
       const value = node.textContent ?? "";
       const idx = value.indexOf(needle);
       if (idx !== -1) {
+        const editable = rootEl.closest<HTMLElement>('[contenteditable="true"]');
+        if (editable && document.activeElement !== editable) {
+          editable.focus({ preventScroll: true });
+        }
         const range = document.createRange();
         range.setStart(node, idx);
         range.setEnd(node, idx + needle.length);

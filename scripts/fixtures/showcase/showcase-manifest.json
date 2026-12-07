@@ -42,7 +42,7 @@
         "> [!IMPORTANT]",
         "> System prompts guide agent behavior; SQLite query pushdown enforces security boundaries.",
         "",
-        "Every list query, FTS5 search, SSE subscription, and Yjs room upgrade compiles the caller's `TokenScope` directly into SQL predicates (`spaceIds`, `tagAllowlist`, `allowedKinds`, `denyHardDelete`).",
+        "Every list query, FTS5 search, and SSE subscription compiles the caller's `TokenScope` directly into SQL predicates (`spaceIds`, `tagAllowlist`, `allowedKinds`, `denyHardDelete`).",
         "",
         "## Cross-References",
         "",
@@ -66,7 +66,7 @@
         "- **Coalesced wake delivery**: `1.52 s` batch latency",
         "- **Token scope cache hit rate**: `99.4%`",
         "",
-        "Related: [[Dual-Origin Agent Workspace Architecture]], [[MCP Scoped Access Model]], [[Local-First Yjs Sync & OOXML Interop]]."
+        "Related: [[Dual-Origin Agent Workspace Architecture]], [[MCP Scoped Access Model]], [[Local-First Offline Sync & OOXML Interop]]."
       ]
     },
     {
@@ -92,10 +92,10 @@
       "key": "syncDoc",
       "spaceKey": "evals",
       "kind": "article",
-      "title": "Local-First Yjs Sync & OOXML Interop",
-      "tags": ["sync", "docx", "yjs"],
+      "title": "Local-First Offline Sync & OOXML Interop",
+      "tags": ["sync", "docx", "offline"],
       "contentLines": [
-        "Inkade stores live collaborative CRDT edits over WebSocket (`/sync/:docId`) and supports zero-dependency pure TypeScript `.docx` import/export plus 16:9 Presentation Mode.",
+        "Inkade synchronizes offline-first IndexedDB replicas over HTTP delta endpoints (`/api/v1/sync/*`) with SSE invalidation pokes and supports zero-dependency pure TypeScript `.docx` import/export plus 16:9 Presentation Mode.",
         "",
         "<!-- notes: Highlight pure-TS OOXML encoding (fflate + custom XML styles) and dual-origin Slide rendering. -->",
         "",
@@ -131,7 +131,7 @@
         "- **Done** · Force `Content-Disposition: attachment` + sandbox CSP on untrusted HTML/SVG uploads",
         "- **Next** · Publish Docker Compose & Cloudflare Tunnel production deployment guide",
         "",
-        "Architecture baseline: [[Dual-Origin Agent Workspace Architecture]] · [[MCP Scoped Access Model]] · [[Local-First Yjs Sync & OOXML Interop]]."
+        "Architecture baseline: [[Dual-Origin Agent Workspace Architecture]] · [[MCP Scoped Access Model]] · [[Local-First Offline Sync & OOXML Interop]]."
       ]
     },
     {
@@ -257,7 +257,7 @@
           "mirrorToRoadmap": true
         },
         {
-          "contentMarkdown": "Cross-checked [[Local-First Yjs Sync & OOXML Interop]] for DOCX roundtrip language fences."
+          "contentMarkdown": "Cross-checked [[Local-First Offline Sync & OOXML Interop]] for DOCX roundtrip language fences."
         }
       ]
     }

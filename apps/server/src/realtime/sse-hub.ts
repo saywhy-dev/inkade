@@ -43,6 +43,10 @@ export function isEventVisibleToScope(
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
   subscriberIdentity?: SseSubscriberIdentity,
 ): boolean {
+  if (envelope.type === "sync.poke") {
+    return true;
+  }
+
   if (envelope.type === "entity.changed" && envelope.payload.entity === "token") {
     return scope.permission === "admin" && scope.spaceIds === "*";
   }

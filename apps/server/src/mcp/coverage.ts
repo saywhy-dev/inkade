@@ -145,6 +145,7 @@ export const REST_OP_MCP_COVERAGE = {
 export const REST_ROUTE_MCP_COVERAGE = {
   // Public & bootstrap transport endpoints
   "GET /api/v1/health": { status: "rest_only", reason: "Infrastructure readiness probe" },
+  "POST /internal/shutdown": { status: "rest_only", reason: "Tauri desktop sidecar graceful shutdown endpoint" },
   "GET /api/v1/bootstrap": { status: "rest_only", reason: "Owner onboarding status for Web/Desktop UI" },
   "POST /api/v1/bootstrap/setup": { status: "rest_only", reason: "One-time owner registration endpoint" },
   "GET /api/v1/public/shares/:token": { status: "rest_only", reason: "Public unauthenticated share-link viewer" },
@@ -356,11 +357,15 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "DELETE /api/v1/ingest-webhooks/:id": { status: "rest_only", reason: "Owner inbound webhook credential console" },
   "POST /api/v1/ingest/audio": { status: "rest_only", reason: "Binary voice-memo audio upload & Whisper pipeline" },
 
-  // Realtime, Yjs & Embed v1 transports
+  // Realtime & Embed v1 transports
   "GET /api/v1/viewer-context": REST_OP_MCP_COVERAGE.get_viewer_context,
   "POST /api/v1/viewer-context": { status: "rest_only", reason: "Web/Desktop UI heartbeat reporting active document" },
   "POST /api/v1/embed/command": { status: "exposed", mcpTool: SHOW_INKADE_VIEW_TOOL_NAME, note: "ADE host-to-WebView navigation command relay" },
   "POST /api/v1/embed/shell-event": { status: "rest_only", reason: "Embedded WebView-to-host shell event relay" },
-  "POST /api/v1/sync/:docId/ticket": { status: "rest_only", reason: "Yjs CRDT WebSocket synchronization ticket" },
+  "POST /api/v1/sync/push": { status: "rest_only", reason: "Client offline sync engine batched mutation push transport" },
+  "POST /api/v1/sync/pull": { status: "rest_only", reason: "Client offline sync engine bootstrap, delta, and CVR pull transport" },
+  "POST /api/v1/sync/checksums": { status: "rest_only", reason: "Client offline sync engine bucket checksum reconciliation" },
+  "POST /api/v1/sync/blobs/:sha256/chunks/:index": { status: "rest_only", reason: "Client offline sync engine chunked upload for >400KB markdown payloads" },
+  "GET /api/v1/sync/entities/:entityType/:entityId": { status: "rest_only", reason: "Client offline sync engine streaming download for >400KB oversize entities" },
   "GET /api/v1/events": { status: "rest_only", reason: "Realtime Server-Sent Events subscription stream" },
 } as const satisfies Record<string, RestRouteMcpCoverageEntry>;

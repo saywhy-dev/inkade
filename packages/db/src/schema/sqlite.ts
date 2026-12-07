@@ -27,6 +27,7 @@ import {
   DOCUMENT_VISIBILITIES,
   EMBEDDING_PROVIDER_PRESETS,
   EXECUTION_MODES,
+  HIGHLIGHT_ANCHOR_STATUSES,
   HIGHLIGHT_COLORS,
   HIGHLIGHT_COMMENT_AUTHOR_TYPES,
   HIGHLIGHT_STATUSES,
@@ -37,6 +38,9 @@ import {
   TASK_PRIORITIES,
   TASK_SCHEDULE_SLOTS,
   TASK_SOURCE_ENGINES,
+  SYNC_CHANGELOG_OPS,
+  SYNC_ENTITY_TYPES,
+  SYNC_MUTATION_STATUSES,
   WAKE_DELIVERY_STATUSES,
   WAKE_REASONS,
   WAKE_SENDER_KINDS,
@@ -387,6 +391,9 @@ export const documentHighlights = sqliteTable(
       onDelete: "set null",
     }),
     status: text("status", { enum: HIGHLIGHT_STATUSES }).notNull().default("open"),
+    anchorStatus: text("anchor_status", { enum: HIGHLIGHT_ANCHOR_STATUSES })
+      .notNull()
+      .default("anchored"),
     resolvedAt: text("resolved_at"),
     resolvedByType: text("resolved_by_type", { enum: ACTOR_TYPES }),
     createdAt: text("created_at").notNull(),
@@ -1102,4 +1109,103 @@ export const mutationBatches = sqliteTable(
     updatedAt: text("updated_at").notNull(),
   },
   (table) => [index("idx_mutation_batches_workspace_created").on(table.workspaceId, table.createdAt)],
+);
+
+export const syncWorkspaceState = sqliteTable("sync_workspace_state", {
+  workspaceId: text("workspace_id")
+    .primaryKey()
+    .references(() => workspaces.id, { onDelete: "cascade" }),
+  syncEpoch: text("sync_epoch").notNull(),
+  currentSeq: integer("current_seq").notNull().default(0),
+  minRetainedSeq: integer("min_retained_seq").notNull().default(0),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const syncChangelog = sqliteTable(
+  "sync_changelog",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    entityType: text("entity_type", { enum: SYNC_ENTITY_TYPES }).notNull(),
+    entityId: text("entity_id").notNull(),
+    syncSeq: integer("sync_seq").notNull(),
+    spaceId: text("space_id"),
+    op: text("op", { enum: SYNC_CHANGELOG_OPS }).notNull(),
+    occurredAt: text("occurred_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.entityType, table.entityId] }),
+    uniqueIndex("idx_sync_changelog_ws_seq").on(table.workspaceId, table.syncSeq),
+    index("idx_sync_changelog_occurred").on(table.workspaceId, table.occurredAt),
+  ],
+);
+
+export const syncAppliedMutations = sqliteTable(
+  "sync_applied_mutations",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    mutationId: text("mutation_id").notNull(),
+    clientSeq: integer("client_seq").notNull(),
+    status: text("status", { enum: SYNC_MUTATION_STATUSES }).notNull(),
+    resultJson: text("result_json").notNull(),
+    appliedAt: text("applied_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.clientId, table.mutationId] }),
+    index("idx_sync_applied_mutations_at").on(table.workspaceId, table.appliedAt),
+  ],
+);
+
+export const syncClientIdAliases = sqliteTable(
+  "sync_client_id_aliases",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    entityType: text("entity_type", { enum: SYNC_ENTITY_TYPES }).notNull(),
+    clientEntityId: text("client_entity_id").notNull(),
+    canonicalEntityId: text("canonical_entity_id").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({
+      columns: [table.workspaceId, table.clientId, table.entityType, table.clientEntityId],
+    }),
+  ],
+);
+
+export const syncEntityChecksums = sqliteTable(
+  "sync_entity_checksums",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    entityType: text("entity_type", { enum: SYNC_ENTITY_TYPES }).notNull(),
+    entityId: text("entity_id").notNull(),
+    documentId: text("document_id"),
+    spaceId: text("space_id"),
+    kind: text("kind"),
+    visibility: text("visibility"),
+    bucket: integer("bucket").notNull(),
+    entitySeq: integer("entity_seq").notNull(),
+    hashHi: integer("hash_hi").notNull(),
+    hashLo: integer("hash_lo").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.entityType, table.entityId] }),
+    index("idx_sync_checksums_scope_bucket").on(
+      table.workspaceId,
+      table.entityType,
+      table.bucket,
+      table.spaceId,
+      table.kind,
+      table.visibility,
+    ),
+    index("idx_sync_checksums_doc").on(table.workspaceId, table.documentId),
+  ],
 );

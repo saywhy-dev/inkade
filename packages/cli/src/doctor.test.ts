@@ -34,6 +34,7 @@ afterEach(async () => {
 
 function startMockInkadeServer(options?: {
   readonly expectedToken?: string | undefined;
+  readonly requiredSidecarSecret?: string | undefined;
   readonly rejectToken?: boolean | undefined;
 }): { readonly baseUrl: string } {
   const expectedToken = options?.expectedToken ?? "ink_secret_test_token_987654321";
@@ -50,11 +51,25 @@ function startMockInkadeServer(options?: {
           timestamp: "2026-11-26T12:00:00.000Z",
         });
       }
+      if (options?.requiredSidecarSecret) {
+        const providedSecret = req.headers.get("x-inkade-sidecar-secret");
+        if (providedSecret !== options.requiredSidecarSecret) {
+          return Response.json(
+            {
+              error: {
+                code: "FORBIDDEN",
+                message: "Missing or invalid X-Inkade-Sidecar-Secret header",
+              },
+            },
+            { status: 403 },
+          );
+        }
+      }
       if (url.pathname === "/api/v1/bootstrap") {
         return Response.json({
           initialized: true,
           hasUsers: true,
-          authMode: "better-auth",
+          authMode: options?.requiredSidecarSecret ? "local-auto-auth" : "better-auth",
           workspace: {
             id: "ws_default",
             name: "Default Workspace",
@@ -74,7 +89,10 @@ function startMockInkadeServer(options?: {
       }
       if (url.pathname === "/api/v1/whoami") {
         const auth = req.headers.get("authorization");
-        if (options?.rejectToken || auth !== `Bearer ${expectedToken}`) {
+        const hasValidSecret =
+          options?.requiredSidecarSecret !== undefined &&
+          req.headers.get("x-inkade-sidecar-secret") === options.requiredSidecarSecret;
+        if (options?.rejectToken || (!hasValidSecret && auth !== `Bearer ${expectedToken}`)) {
           return Response.json(
             { error: { code: "UNAUTHORIZED", message: "Invalid API token" } },
             { status: 401 },
@@ -392,5 +410,48 @@ describe("Phase 53 — inkade doctor read-only diagnostics", () => {
     expect(whoamiFail.ok).toBe(false);
     expect(whoamiFail.status).toBe(401);
     expect(whoamiFail.error).toBe("Invalid API token");
+  });
+
+  test("runCli doctor --json auto-discovers secret-protected Sidecar without leaking secret in output", async () => {
+    const sidecarSecret = "s".repeat(64);
+    const { baseUrl } = startMockInkadeServer({ requiredSidecarSecret: sidecarSecret });
+    const parsedUrl = new URL(baseUrl);
+    const homeDir = makeTempDir("inkade-doctor-sidecar-");
+    const xdgDir = join(homeDir, "xdg");
+    const inkadeCfg = join(xdgDir, "inkade");
+    mkdirSync(inkadeCfg, { recursive: true });
+    writeFileSync(
+      join(inkadeCfg, "local-server.json"),
+      JSON.stringify({
+        url: baseUrl,
+        port: Number(parsedUrl.port),
+        pid: process.pid,
+        serverInstanceId: "srv_doctor_sidecar",
+        dataDir: join(homeDir, "data"),
+        updatedAt: "2026-12-07T02:00:00.000Z",
+        secret: sidecarSecret,
+      }),
+      { mode: 0o600 },
+    );
+
+    let output = "";
+    const code = await runCli(["doctor", "--harness", "claude-code", "--json"], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      homeDir,
+      isPidAlive: (pid) => pid === process.pid,
+      stdout: {
+        write: (chunk) => {
+          output += chunk;
+          return true;
+        },
+      },
+    });
+    expect(code).toBe(0);
+    expect(output).not.toContain(sidecarSecret);
+    const report = JSON.parse(output) as DoctorReport;
+    expect(report.baseUrl).toBe(baseUrl);
+    expect(report.ok).toBe(true);
+    expect(report.checks.find((c) => c.id === "server_connectivity")?.status).toBe("pass");
+    expect(report.checks.find((c) => c.id === "token_scope")?.status).toBe("pass");
   });
 });

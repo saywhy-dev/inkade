@@ -23,6 +23,7 @@ import {
   toSqlLikePattern,
 } from "./scope-pushdown.ts";
 import { syncDocumentTasksForDocumentSync } from "./task-sync-helpers.ts";
+import { recordSyncChangeSync } from "./sync-tracker.ts";
 
 export const DOCUMENT_SUMMARY_COLUMNS = {
   id: documents.id,
@@ -216,5 +217,17 @@ export function finalizeCreatedDocumentSync(
     body: row.contentText,
   });
   syncDocumentTasksForDocumentSync(ctx, workspaceId, row.id);
+  recordSyncChangeSync(ctx.sqlite, workspaceId, [
+    {
+      entityType: "document",
+      entityId: row.id,
+      op: "put",
+      documentId: row.id,
+      spaceId: row.spaceId,
+      kind: row.kind,
+      visibility: row.visibility,
+      occurredAt: row.createdAt,
+    },
+  ]);
   return mapDocumentRow(row, params.tags);
 }

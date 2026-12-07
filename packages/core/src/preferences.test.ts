@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  DEFAULT_APPEARANCE_PREFERENCES,
   DEFAULT_USER_PREFERENCES,
   mergeUserPreferences,
   parseUserPreferences,
@@ -7,7 +8,18 @@ import {
 } from "./preferences.ts";
 
 describe("UserPreferences domain schema & helpers", () => {
-  test("parses empty or malformed inputs into defaults and falls back to default inbox tab on unrecognized values", () => {
+  test("parses empty or malformed inputs into defaults and tolerates unknown legacy JSON keys cleanly", () => {
+    expect(Object.keys(DEFAULT_APPEARANCE_PREFERENCES).sort()).toEqual([
+      "accentPreset",
+      "hoverPeek",
+      "motionProfile",
+      "preferredDarkSurface",
+      "preferredLightSurface",
+      "shellStyle",
+      "surfaceTheme",
+      "themePreference",
+      "typesetPreset",
+    ]);
     expect(parseUserPreferences(null)).toEqual(DEFAULT_USER_PREFERENCES);
     expect(parseUserPreferences("not-an-object")).toEqual(DEFAULT_USER_PREFERENCES);
     expect(
@@ -15,6 +27,8 @@ describe("UserPreferences domain schema & helpers", () => {
         tasks: { viewMode: "bogus", boardGroupBy: "priority" },
         reader: { measure: "full", paper: "invalid" },
         library: { displayOptions: { density: "compact", showTags: "nope" } },
+        appearance: { themePreference: "dark", legacyDeprecatedFlag: false },
+        legacyUnknownSection: { staleKey: true },
       }),
     ).toEqual({
       ...DEFAULT_USER_PREFERENCES,
@@ -32,6 +46,10 @@ describe("UserPreferences domain schema & helpers", () => {
           ...DEFAULT_USER_PREFERENCES.library.displayOptions,
           density: "compact",
         },
+      },
+      appearance: {
+        ...DEFAULT_USER_PREFERENCES.appearance,
+        themePreference: "dark",
       },
     });
 

@@ -16,7 +16,8 @@ import {
   type ShareLink,
   type SpacePropertySchema,
 } from "@inkade/core";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { createSdkSyncTransport, MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -31,6 +32,9 @@ import {
   isSchemaFieldValueMissing,
 } from "./inspector/helpers.ts";
 import { useDocumentInspectorData } from "./inspector/useDocumentInspectorData.ts";
+import { InspectorAttachmentsAndShareSection } from "./inspector/InspectorAttachmentsAndShareSection.tsx";
+import { uploadDocumentAttachmentWithOfflineFallback } from "./DocumentDetailStage.tsx";
+import { notifyAttachmentMetaReady } from "../../lib/attachment-resolver.ts";
 import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
 import { useDocumentPdfStudy } from "./useDocumentPdfStudy.ts";
 
@@ -305,6 +309,127 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       await app.rerender(<PdfProbe documentId={docId} focusPage={5} focusAnnotationId="ann_2" />);
       expect(latestStudy!.activePdfPage).toBe(5);
       expect(latestStudy!.activePdfAnnotationId).toBe("ann_2");
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it("uploadDocumentAttachmentWithOfflineFallback works online without engine, stages blobs offline, and rethrows 413 errors", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const docId = asDocumentId("doc_att_upload_1");
+    let uploadOutcome: "ok" | "network_fail" | "too_large" = "ok";
+
+    const client = createTestInkadeClient();
+    client.attachments.upload = (input) => {
+      if (uploadOutcome === "network_fail") return Promise.reject(new TypeError("Failed to fetch"));
+      if (uploadOutcome === "too_large") {
+        return Promise.reject(new InkadeApiError(413, "PAYLOAD_TOO_LARGE", "Too big"));
+      }
+      return Promise.resolve({
+        attachment: {
+          id: asAttachmentId("att_01JONLINERESULT0001"),
+          workspaceId: asWorkspaceId("ws_default"),
+          documentId: input.documentId ?? asDocumentId("doc_att_upload_1"),
+          filename: input.filename,
+          mimeType: input.mimeType ?? "image/png",
+          byteSize: input.data instanceof Uint8Array ? input.data.byteLength : 1,
+          sha256: "abc",
+          storageKey: "att_01JONLINERESULT0001",
+          createdAt: WEB_TEST_ISO,
+        },
+        downloadUrl: "/api/v1/attachments/att_01JONLINERESULT0001/download",
+      });
+    };
+
+    const file = new File([new Uint8Array([1, 2, 3, 4])], "photo.png", { type: "image/png" });
+    const noEngineRes = await uploadDocumentAttachmentWithOfflineFallback({
+      file,
+      targetDocId: docId,
+      client,
+      offlineEngine: null,
+    });
+    expect(noEngineRes).toEqual({
+      url: "/api/v1/attachments/att_01JONLINERESULT0001/download",
+      filename: "photo.png",
+    });
+
+    const outbox = new MemoryOutboxStore("ns_att_upload");
+    const replica = new MemoryReplicaStore("ns_att_upload");
+    const engine = new SyncEngine({
+      namespace: "ns_att_upload",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport: createSdkSyncTransport(client),
+      initialOnline: true,
+    });
+
+    uploadOutcome = "network_fail";
+    const stagedRes = await uploadDocumentAttachmentWithOfflineFallback({
+      file,
+      targetDocId: docId,
+      client,
+      offlineEngine: engine,
+    });
+    expect(stagedRes?.filename).toBe("photo.png");
+    expect(stagedRes?.url).toMatch(/^\/api\/v1\/attachments\/att_[A-Za-z0-9_-]+\/download$/);
+    expect((await outbox.listPendingBlobs()).length).toBe(1);
+
+    uploadOutcome = "too_large";
+    let rejectedErr: unknown = null;
+    try {
+      await uploadDocumentAttachmentWithOfflineFallback({
+        file,
+        targetDocId: docId,
+        client,
+        offlineEngine: engine,
+      });
+    } catch (err) {
+      rejectedErr = err;
+    }
+    expect(rejectedErr).toMatchObject({ status: 413, code: "PAYLOAD_TOO_LARGE" });
+  });
+
+  it("InspectorAttachmentsAndShareSection renders attachment items and reacts to notifyAttachmentMetaReady", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const att = {
+      id: asAttachmentId("att_01JINSPECTORATT0001"),
+      workspaceId: asWorkspaceId("ws_default"),
+      documentId: asDocumentId("doc_insp_att"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      byteSize: 128,
+      sha256: "abc",
+      storageKey: "att_01JINSPECTORATT0001",
+      createdAt: WEB_TEST_ISO,
+    };
+
+    const app = await renderWithApp(
+      <InspectorAttachmentsAndShareSection
+        activeShareLinks={[]}
+        attachmentBaseUrl="http://localhost"
+        attachments={[att]}
+        attachmentsOpen
+        attachmentsPending={false}
+        buildShareUrl={(tok) => `http://localhost/share/${tok}`}
+        creatingShare={false}
+        isReadOnly={false}
+        onAttachmentsOpenChange={() => {}}
+        onCreateShare={() => {}}
+        onDownloadAttachment={() => {}}
+        onRevokeShare={() => {}}
+        onShareExpiryChange={() => {}}
+        onShareOpenChange={() => {}}
+        shareExpiry="7d"
+        shareOpen={false}
+      />,
+      { container: harness.container, client: createTestInkadeClient() },
+    );
+
+    try {
+      expect(harness.container.textContent).toContain("diagram.png");
+      expect(harness.container.textContent).toContain("image/png");
+      notifyAttachmentMetaReady(att.id);
+      await waitForCondition(() => harness!.container.querySelector("a[download='diagram.png']") !== null);
     } finally {
       await app.unmount();
     }

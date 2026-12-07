@@ -1,6 +1,7 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { InkadeApiError } from "@inkade/sdk";
+import { useInkadeWhoami } from "@inkade/sdk/react";
 import { act } from "react";
 import {
   EMBED_SESSION_ID_KEY,
@@ -18,6 +19,11 @@ import {
 import { createTestInkadeClient } from "../test-utils/factories.ts";
 import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-app.tsx";
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
+import {
+  clearCachedSessionSnapshot,
+  readCachedSessionSnapshot,
+  writeCachedSessionSnapshot,
+} from "../lib/session-snapshot.ts";
 import { AuthGate } from "./AuthGate.tsx";
 import { readAuthSkeletonChrome } from "./auth/AuthLoadingSkeleton.tsx";
 
@@ -36,6 +42,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
   afterEach(() => {
     globalThis.fetch = origFetch;
     setStoredBearerToken(null);
+    clearCachedSessionSnapshot();
     resetInkadeClient();
     harness?.cleanup();
     harness = null;
@@ -234,5 +241,204 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     const chrome = readAuthSkeletonChrome();
     expect(chrome.sidebarWidth).toBe(PANE_WIDTH_BOUNDS.sidebar.defaultWidth);
     expect(chrome.sidebarWidth).toBe(244);
+  });
+
+  it("enters offline workspace mode from the cached snapshot when the server is unreachable", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
+    client.auth.whoami = () => Promise.reject(new TypeError("Failed to fetch"));
+
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      {
+        workspaceId: "ws_default",
+        principalKind: "user",
+        tokenId: null,
+        tokenName: "",
+        userId: "usr_offline",
+        scope: {} as never,
+        visibleSpaces: [],
+        effectiveSummary: {} as never,
+      } as never,
+    );
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Offline App Ready</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') !== null,
+        { label: "offline workspace rendered from cached session snapshot" },
+      );
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).not.toBeNull();
+      expect(harness.container.textContent).not.toContain("Unable to connect to Inkade server");
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("never falls back to the cached snapshot on a real 401/403 and clears it", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      { workspaceId: "ws_default" } as never,
+    );
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "gone"));
+    client.auth.whoami = () => Promise.reject(new InkadeApiError(401, "UNAUTHORIZED", "gone"));
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <div data-testid="app-body">Should Not Render</div>
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="app-body"]') === null,
+        { label: "401 rejected into the auth gate" },
+      );
+      await waitForCondition(() => readCachedSessionSnapshot() === null, {
+        label: "cached snapshot cleared after 401",
+      });
+      expect(harness.container.querySelector('[data-testid="auth-offline-banner"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("hydrates queryClient whoami offline on cold reload and auto-reverifies or revokes cleanly on online", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/settings/sync", locale: "en-US" });
+    let phase: "offline" | "online_ok" | "revoked" = "offline";
+
+    const client = createTestInkadeClient();
+    client.bootstrap.status = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      if (phase === "revoked") {
+        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+      }
+      return Promise.resolve({
+        initialized: true,
+        authMode: "better-auth",
+        allowSignup: true,
+      } as never);
+    };
+    client.auth.whoami = () => {
+      if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
+      if (phase === "revoked") {
+        return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
+      }
+      return Promise.resolve({
+        workspaceId: "ws_default",
+        principalKind: "user",
+        tokenId: null,
+        tokenName: "",
+        userId: "usr_online",
+        scope: {} as never,
+        visibleSpaces: [],
+        effectiveSummary: {} as never,
+      } as never);
+    };
+
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      {
+        workspaceId: "ws_default",
+        principalKind: "user",
+        tokenId: null,
+        tokenName: "",
+        userId: "usr_cached",
+        scope: {} as never,
+        visibleSpaces: [],
+        effectiveSummary: {} as never,
+      } as never,
+    );
+
+    function ChildProbe() {
+      const whoami = useInkadeWhoami();
+      return (
+        <div data-testid="app-body">
+          {whoami.data ? `user:${whoami.data.userId}` : "no-whoami"}
+        </div>
+      );
+    }
+
+    const handle = await renderWithApp(
+      <AuthGate>
+        <ChildProbe />
+      </AuthGate>,
+      { container: harness.container, client, queryClient: createTestQueryClient() },
+    );
+
+    try {
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="auth-offline-banner"]') !== null &&
+          harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_cached",
+        { label: "offline snapshot hydrated whoami query data" },
+      );
+
+      // Flush passive effects so the online listener is registered before firing online event
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+
+      // Recover back online -> auto-reverifies and dismisses offline banner
+      phase = "online_ok";
+      await act(async () => {
+        harness!.window.dispatchEvent(new harness!.window.Event("online"));
+        await Promise.resolve();
+      });
+      await waitForCondition(
+        () =>
+          harness!.container.querySelector('[data-testid="auth-offline-banner"]') === null &&
+          harness!.container.querySelector('[data-testid="app-body"]')?.textContent === "user:usr_online",
+        { label: "reconnected online clears offline banner" },
+      );
+
+      // Simulate later offline fall-back followed by online 401 revocation in a fresh mount container
+      phase = "offline";
+      const container2 = harness.document.createElement("div");
+      harness.document.body.appendChild(container2);
+      const handle2 = await renderWithApp(
+        <AuthGate>
+          <ChildProbe />
+        </AuthGate>,
+        { container: container2, client, queryClient: createTestQueryClient() },
+      );
+      try {
+        await waitForCondition(
+          () => container2.querySelector('[data-testid="auth-offline-banner"]') !== null,
+          { label: "second mount enters offline snapshot mode" },
+        );
+        await act(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        });
+        phase = "revoked";
+        await act(async () => {
+          harness!.window.dispatchEvent(new harness!.window.Event("online"));
+          await Promise.resolve();
+        });
+        await waitForCondition(
+          () =>
+            container2.querySelector('[data-testid="app-body"]') === null &&
+            readCachedSessionSnapshot() === null,
+          { label: "online 401 TOKEN_REVOKED wipes cached snapshot and forces auth" },
+        );
+      } finally {
+        await handle2.unmount();
+        container2.remove();
+      }
+    } finally {
+      await handle.unmount();
+    }
   });
 });

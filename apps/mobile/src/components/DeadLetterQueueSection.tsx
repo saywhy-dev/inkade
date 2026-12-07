@@ -1,5 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import type { OfflineQueuedMutation } from "@inkade/sdk/offline";
+import type { DeadLetterRecord } from "@inkade/sync-engine";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
@@ -10,10 +10,10 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { HoldConfirmButton } from "./HoldConfirmButton.tsx";
 
 export interface DeadLetterQueueSectionProps {
-  readonly items: readonly OfflineQueuedMutation[];
+  readonly items: readonly DeadLetterRecord[];
   readonly busyId: string | null;
   readonly onRetry: (id: string) => void;
-  readonly onCopyMarkdown: (item: OfflineQueuedMutation) => void;
+  readonly onCopyMarkdown: (item: DeadLetterRecord) => void;
   readonly onDiscard: (id: string) => void;
 }
 

@@ -11,10 +11,20 @@ import type {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import {
+  isOfflineOrNetworkFailure,
+  useInkadeClient,
+  useLocalFirstOutlineBatch,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useLayoutEffect, useRef } from "react";
+import {
+  executeOutlineBatchWithUnloadSupport,
+  usePageUnloadingRef,
+} from "../shell/unload-draft-persistence.ts";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
 import {
@@ -43,7 +53,11 @@ export function useDailyOutlineCrudMutations({
   readonly dailyDoc: DocumentRecord | null;
 }) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
   const queryClient = useQueryClient();
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const isUnloadingRef = usePageUnloadingRef();
   const bound = { activeDate, dailyDocId: dailyDoc?.id ?? null };
   const activeContextRef = useRef(bound);
 
@@ -65,19 +79,69 @@ export function useDailyOutlineCrudMutations({
       if (!dailyDoc) return;
       const resolvedDate = dailyDoc.dailyDate ?? activeDate;
       const targetQueryKey = inkadeQueryKeys.dailyOutline(resolvedDate);
-      return runDailyOutlineBatchWithRecovery({
-        execute: () => client.outlineNodes.batch({ documentId: dailyDoc.id, operations: [...operations] }),
+      const isOffline =
+        (typeof navigator !== "undefined" && navigator.onLine === false) ||
+        Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false);
+      const currentNodes =
+        queryClient.getQueryData<DailyOutlineResponse>(targetQueryKey)?.nodes ?? [];
+      const runOfflineBatch = async (): Promise<BatchOutlineNodesResult> => {
+        const res = await localOutlineBatch.mutateAsync({
+          documentId: dailyDoc.id,
+          operations,
+        });
+        applyBatchToCache(resolvedDate, res.nodes);
+        return {
+          documentId: dailyDoc.id,
+          tempIdMap: res.tempIdMap,
+          created: [],
+          updated: [],
+          moved: [],
+          deletedIds: [],
+          nodes: res.nodes,
+        };
+      };
+      return executeOutlineBatchWithUnloadSupport({
+        client,
+        documentId: dailyDoc.id,
+        operations,
+        isUnloading: isUnloadingRef.current,
+        isOffline,
+        workspaceScope,
+        currentNodes,
         applyNodesToCache: (nodes) => applyBatchToCache(resolvedDate, nodes),
-        onPartialOrSuccessInvalidate: () => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
-        },
-        onFullFailureInvalidate: () => void queryClient.invalidateQueries({ queryKey: targetQueryKey }),
-        onErrorToast: (message, err) => inkadeNotifier.error(message, err),
-        t,
+        executeOnlineBatch: () =>
+          runDailyOutlineBatchWithRecovery({
+            execute: () =>
+              client.outlineNodes.batch({ documentId: dailyDoc.id, operations: [...operations] }),
+            applyNodesToCache: (nodes) => applyBatchToCache(resolvedDate, nodes),
+            onPartialOrSuccessInvalidate: () => {
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+              void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
+            },
+            onFullFailureInvalidate: () =>
+              void queryClient.invalidateQueries({ queryKey: targetQueryKey }),
+            onErrorToast: (message, err) => inkadeNotifier.error(message, err),
+            t,
+          }),
+        runOfflineBatch: syncCtx?.engine ? runOfflineBatch : undefined,
+        flushLocalDrafts: syncCtx?.engine
+          ? () => syncCtx.engine!.flushLocalDraftsNow()
+          : undefined,
+        isNetworkFailure: (err) => Boolean(syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)),
       });
     },
-    [activeDate, applyBatchToCache, client.outlineNodes, dailyDoc, queryClient, t],
+    [
+      activeDate,
+      applyBatchToCache,
+      client,
+      dailyDoc,
+      isUnloadingRef,
+      localOutlineBatch,
+      queryClient,
+      syncCtx?.engine,
+      t,
+      workspaceScope,
+    ],
   );
 
   const handleBatchCollapseChange = useCallback(

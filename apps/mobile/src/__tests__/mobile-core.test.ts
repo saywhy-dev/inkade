@@ -3,25 +3,27 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 import {
   asDocumentId,
+  asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
   PROPERTY_OPTION_COLORS,
   type Space,
+  type SyncPullResponse,
+  type SyncPushResponse,
 } from "@inkade/core";
 import {
   InkadeApiError,
-  InkadeClient,
   isLikelyNetworkError,
   type FetchLike,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
 import {
-  discardDeadLetterMutation,
-  flushOfflineMutationQueue,
-  formatDeadLetterAsMarkdown,
-  listDeadLetterMutations,
-  retryDeadLetterMutation,
-} from "@inkade/sdk/offline";
+  SingleTabLeaderElector,
+  SyncEngine,
+  type SyncAuthAction,
+} from "@inkade/sync-engine";
+import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
+import { createMobileNativeSyncTransport } from "../api/native-http-bridge.ts";
 import {
   CAPTURE_TARGETS,
   formatCaptureRoutePath,
@@ -56,10 +58,14 @@ import { isMobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { writeKvString } from "../storage/kv.ts";
 import {
-  SqliteOfflineCacheBackend,
-  type SqliteBindPrimitive,
-  type SqliteDbDriver,
-} from "../storage/sqlite-offline-backend.ts";
+  captureOfflineNoteToSharedOutbox,
+  createExpoSqliteExecutor,
+  createMobileSharedSyncStores,
+  formatSyncDeadLetterAsMarkdown,
+  type ExpoSqliteBindValue,
+  type ExpoSqliteDatabaseLike,
+  type MobileSharedSyncStores,
+} from "../storage/sync-sqlite-store.ts";
 import { loadCachedWhoami } from "../store/whoami-cache.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { readAllThemePrefs, THEME_PREF_SPECS } from "../theme/theme-prefs.ts";
@@ -72,24 +78,36 @@ import {
   TYPESET_SPECS,
 } from "../theme/tokens.ts";
 
-function createBunSqliteDriver(): { driver: SqliteDbDriver; db: Database } {
+async function createInMemoryMobileStores(namespace = "ns_mobile_core"): Promise<{
+  stores: MobileSharedSyncStores;
+  db: Database;
+}> {
   const db = new Database(":memory:");
-  const driver: SqliteDbDriver = {
+  const expoDb: ExpoSqliteDatabaseLike = {
     execAsync(source) {
       db.exec(source);
       return Promise.resolve();
     },
-    runAsync(source: string, params: readonly SqliteBindPrimitive[]) {
-      return Promise.resolve(db.query(source).run(...params));
+    runAsync(source, params) {
+      const res = db.query(source).run(...params);
+      return Promise.resolve({
+        changes: res.changes,
+        lastInsertRowId: Number(res.lastInsertRowid),
+      });
     },
-    getFirstAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T | null> {
+    getFirstAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T | null> {
       return Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null);
     },
-    getAllAsync<T>(source: string, params: readonly SqliteBindPrimitive[]): Promise<T[]> {
+    getAllAsync<T>(source: string, params: ExpoSqliteBindValue[]): Promise<T[]> {
       return Promise.resolve(db.query(source).all(...params) as T[]);
     },
   };
-  return { driver, db };
+  const executor = createExpoSqliteExecutor(expoDb);
+  await ensureSqliteSyncSchema(executor);
+  return {
+    stores: createMobileSharedSyncStores(executor, namespace),
+    db,
+  };
 }
 
 function makeTestWhoami(overrides?: Partial<WhoAmIScopeResponse>): WhoAmIScopeResponse {
@@ -382,81 +400,115 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(classifyWebViewNavigation("file:///etc/passwd", base)).toBe("block");
   });
 
-  test("persists and replays mutations via real SQLite OfflineMutationQueueBackend", async () => {
-    const { driver } = createBunSqliteDriver();
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(driver));
+  test("persists and replays mutations via shared Dual-Zone SqliteOutboxStore & SyncEngine", async () => {
+    const { stores } = await createInMemoryMobileStores();
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_sql",
+      lastSeq: 1,
+      scopeHash: "sc_sql",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_sql",
+    });
 
-    await backend.putMutation({
-      id: "m1",
-      kind: "update_document",
+    const captured = await captureOfflineNoteToSharedOutbox(stores, {
+      target: "inbox",
+      clientId: "cli_mobile_test",
       workspaceId: asWorkspaceId("ws_1"),
-      documentId: asDocumentId("doc_sql_1"),
-      queuedAt: "2026-11-24T01:00:00.000Z",
-      attempts: 0,
-      input: { title: "Updated Title", expectedVersion: 1 },
+      spaceId: asSpaceId("spc_inbox"),
+      title: "Updated Title",
+      contentMarkdown: "Captured offline note body",
     });
 
-    const client = new InkadeClient({
-      baseUrl: "http://127.0.0.1:3456",
-      fetch: () =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({
-              document: {
-                id: asDocumentId("doc_sql_1"),
-                title: "Updated Title",
-                version: 2,
+    const transport = createMobileNativeSyncTransport({
+      getServerBaseUrl: () => "http://127.0.0.1:3456",
+      getSecureToken: () => "tok_sql",
+      fetchImpl: (input) => {
+        const url =
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.endsWith("/api/v1/sync/push")) {
+          const pushRes: SyncPushResponse = {
+            protocolVersion: 1,
+            syncEpoch: "ep_sql",
+            serverCurrentSeq: 2,
+            results: [
+              {
+                mutationId: captured.mutation.mutationId,
+                status: "applied",
+                entityType: "document",
+                entityId: captured.documentId,
+                newVersion: 1,
+                syncSeq: 2,
               },
+            ],
+          };
+          return Promise.resolve(
+            new Response(JSON.stringify(pushRes), {
+              status: 200,
+              headers: { "content-type": "application/json" },
             }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
-        ),
+          );
+        }
+        const pullRes: SyncPullResponse = {
+          protocolVersion: 1,
+          serverInstanceId: "srv_sql",
+          syncEpoch: "ep_sql",
+          serverCurrentSeq: 2,
+          scopeHash: "sc_sql",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 2,
+        };
+        return Promise.resolve(
+          new Response(JSON.stringify(pullRes), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
     });
 
-    const result = await flushOfflineMutationQueue(backend, client);
-    expect(result.applied).toEqual(["m1"]);
-    expect(result.remaining).toBe(0);
-    expect(await backend.listMutations()).toEqual([]);
+    const engine = new SyncEngine({
+      namespace: stores.namespace,
+      replicaStore: stores.replicaStore,
+      outboxStore: stores.outboxStore,
+      searchIndex: stores.searchIndex,
+      transport,
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+    });
+    await engine.start();
+    await engine.syncNow();
+    await engine.stop();
+
+    expect(await stores.outboxStore.listMutations()).toEqual([]);
+    expect(await stores.replicaStore.getEntity("document", captured.documentId)).not.toBeNull();
     expect(normalizeServerBaseUrl("https://notes.example.com///")).toBe("https://notes.example.com");
     expect(normalizeServerBaseUrl("ftp://bad.host")).toBeNull();
   });
 
-  test("logs structured warnings and recovers valid rows when SQLite contains corrupted mutations", async () => {
-    const { driver, db } = createBunSqliteDriver();
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(driver));
-
-    await backend.putMutation({
-      id: "m_valid",
-      kind: "daily_append",
+  test("preserves outbox mutations across replica selfHealReset and isolates namespaces", async () => {
+    const { stores } = await createInMemoryMobileStores("ns_alpha");
+    await captureOfflineNoteToSharedOutbox(stores, {
+      target: "daily",
+      clientId: "cli_alpha",
       workspaceId: asWorkspaceId("ws_1"),
       date: "2026-12-06",
-      queuedAt: "2026-12-06T03:00:00.000Z",
-      attempts: 0,
-      input: { contentMarkdown: "Keep me" },
+      contentMarkdown: "Keep me across replica reset",
     });
-    db.query(
-      "INSERT INTO offline_mutations (id, queued_at, attempts, payload_json) VALUES (?, ?, ?, ?)",
-    ).run("m_bad_json", "2026-12-06T01:00:00.000Z", 0, "{not-valid-json");
-    db.query(
-      "INSERT INTO offline_mutations (id, queued_at, attempts, payload_json) VALUES (?, ?, ?, ?)",
-    ).run(
-      "m_bad_schema",
-      "2026-12-06T02:00:00.000Z",
-      0,
-      JSON.stringify({ id: "m_bad_schema", kind: "unknown_kind", queuedAt: "x", attempts: 0 }),
-    );
 
-    const warnSpy = spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      const recovered = await backend.listMutations();
-      expect(recovered).toHaveLength(1);
-      expect(recovered[0]?.id).toBe("m_valid");
-      expect(warnSpy).toHaveBeenCalledTimes(2);
-      expect(warnSpy.mock.calls[0]?.[1]).toMatchObject({ rowId: "m_bad_json" });
-      expect(warnSpy.mock.calls[1]?.[1]).toMatchObject({ rowId: "m_bad_schema" });
-    } finally {
-      warnSpy.mockRestore();
-    }
+    await stores.replicaStore.selfHealReset();
+    const outboxAfterReset = await stores.outboxStore.listMutations();
+    expect(outboxAfterReset).toHaveLength(1);
+    expect(outboxAfterReset[0]?.op.kind).toBe("daily.append");
   });
 
   test("normalizes capture intent, URLs, auth modes, and route paths consistently", () => {
@@ -654,24 +706,30 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(
       formatDeadLetterItemViewModel(
         {
-          id: "m_dl",
-          kind: "daily_append",
-          workspaceId: asWorkspaceId("ws_1"),
-          date: "2026-12-06",
-          queuedAt: "2026-12-06T00:00:00.000Z",
-          attempts: 1,
-          status: "dead_letter",
-          nextRetryAt: null,
-          lastError: { status: 403, message: "Forbidden", at: "2026-12-06T00:01:00.000Z" },
-          input: { contentMarkdown: "body" },
+          mutationId: "m_dl",
+          clientId: "cli_mobile",
+          clientSeq: 1,
+          partitionKey: "daily:2026-12-06",
+          dependsOn: [],
+          op: {
+            kind: "daily.append",
+            entityId: "daily:2026-12-06",
+            date: "2026-12-06",
+            nodeId: asOutlineNodeId("nod_dl"),
+            input: { contentMarkdown: "body" },
+          },
+          errorCode: "FORBIDDEN",
+          errorMessage: "Forbidden",
+          failedAt: "2026-12-06T00:01:00.000Z",
+          retryable: false,
         },
         "Unknown",
       ),
     ).toEqual({
       id: "m_dl",
       title: "Daily · 2026-12-06",
-      kind: "daily_append",
-      errorText: "HTTP 403 · Forbidden",
+      kind: "daily.append",
+      errorText: "FORBIDDEN · Forbidden",
     });
 
     expect(resolveWebFallbackViewState({ code: 502, message: "Bad Gateway" }, true, false, "Offline")).toEqual({
@@ -793,121 +851,215 @@ describe("apps/mobile thin-shell core logic", () => {
     expect(advanceMobileHoldProgress(0.1, 5000, DEFAULT_HOLD_DURATION_MS, "drain")).toBe(0);
   });
 
-  test("preserves 401/429 and 409/403 dead-letter mutations in real SQLite backend with explicit recovery", async () => {
-    const { driver } = createBunSqliteDriver();
-    const backend = new SqliteOfflineCacheBackend(() => Promise.resolve(driver));
+  test("preserves 401/403 dead-letter mutations in real SQLite Dual-Zone store with retry & discard", async () => {
+    const { stores } = await createInMemoryMobileStores("ns_dl_recovery");
+    await stores.replicaStore.putMeta({
+      key: "primary",
+      syncEpoch: "ep_1",
+      lastSeq: 1,
+      scopeHash: "sc_1",
+      bootstrapComplete: true,
+      bootstrapPhase: "ready",
+      bootstrapStartSeq: 1,
+      bootstrapCursor: null,
+      lastChecksumAt: null,
+      lastPullAt: null,
+      lastPushAt: null,
+      serverInstanceId: "srv_1",
+    });
 
-    await backend.putMutation({
-      id: "m_sql_dead",
-      kind: "create_document",
-      workspaceId: asWorkspaceId("ws_1"),
-      queuedAt: "2026-12-01T01:00:00.000Z",
-      attempts: 0,
-      input: {
-        spaceId: asSpaceId("spc_inbox"),
-        kind: "clip",
-        title: "Mobile Offline Note",
-        contentMarkdown: "Preserved mobile body",
+    await stores.outboxStore.enqueue({
+      mutationId: "m_sql_dead",
+      clientId: "cli_dl",
+      clientSeq: 1,
+      partitionKey: "doc:doc_sql_dead",
+      dependsOn: [],
+      op: {
+        kind: "document.create",
+        entityId: asDocumentId("doc_sql_dead"),
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Mobile Offline Note",
+          contentMarkdown: "Preserved mobile body",
+        },
       },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T01:00:00.000Z",
+      updatedAt: "2026-12-01T01:00:00.000Z",
     });
-    await backend.putMutation({
-      id: "m_sql_tail",
-      kind: "daily_append",
-      workspaceId: asWorkspaceId("ws_1"),
-      date: "2026-12-01",
-      queuedAt: "2026-12-01T02:00:00.000Z",
-      attempts: 0,
-      input: { contentMarkdown: "Second daily entry" },
+    await stores.outboxStore.enqueue({
+      mutationId: "m_sql_tail",
+      clientId: "cli_dl",
+      clientSeq: 2,
+      partitionKey: "daily:2026-12-01",
+      dependsOn: [],
+      op: {
+        kind: "daily.append",
+        entityId: "daily:2026-12-01",
+        date: "2026-12-01",
+        nodeId: asOutlineNodeId("nod_tail"),
+        input: { contentMarkdown: "Second daily entry" },
+      },
+      status: "pending",
+      retryCount: 0,
+      nextRetryAt: 0,
+      createdAt: "2026-12-01T02:00:00.000Z",
+      updatedAt: "2026-12-01T02:00:00.000Z",
     });
 
-    let phase: "401" | "403_first" | "201" = "401";
-    const fakeFetch: FetchLike = (input) => {
-      let url: string;
-      if (typeof input === "string") {
-        url = input;
-      } else if (input instanceof URL) {
-        url = input.toString();
-      } else {
-        url = input.url;
-      }
+    let phase: "401" | "403_first" | "200" = "401";
+    const authActions: SyncAuthAction[] = [];
+
+    const mockFetch: FetchLike = (input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       if (phase === "401") {
         return Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "UNAUTHORIZED", message: "Expired" } }), {
+          new Response(JSON.stringify({ error: { code: "SESSION_EXPIRED", message: "Expired" } }), {
             status: 401,
             headers: { "content-type": "application/json" },
           }),
         );
       }
-      if (phase === "403_first" && url.endsWith("/api/v1/documents")) {
+      if (url.endsWith("/api/v1/sync/push")) {
+        const pushRes: SyncPushResponse =
+          phase === "403_first"
+            ? {
+                protocolVersion: 1,
+                syncEpoch: "ep_1",
+                serverCurrentSeq: 2,
+                results: [
+                  {
+                    mutationId: "m_sql_dead",
+                    status: "rejected",
+                    entityType: "document",
+                    entityId: asDocumentId("doc_sql_dead"),
+                    errorCode: "FORBIDDEN",
+                    errorMessage: "Denied",
+                  },
+                  {
+                    mutationId: "m_sql_tail",
+                    status: "applied",
+                    entityType: "outline_node",
+                    entityId: "nod_tail",
+                    newVersion: 1,
+                    syncSeq: 2,
+                  },
+                ],
+              }
+            : {
+                protocolVersion: 1,
+                syncEpoch: "ep_1",
+                serverCurrentSeq: 3,
+                results: [
+                  {
+                    mutationId: "m_sql_dead",
+                    status: "applied",
+                    entityType: "document",
+                    entityId: asDocumentId("doc_sql_dead"),
+                    newVersion: 1,
+                    syncSeq: 3,
+                  },
+                ],
+              };
         return Promise.resolve(
-          new Response(JSON.stringify({ error: { code: "FORBIDDEN", message: "Denied" } }), {
-            status: 403,
+          new Response(JSON.stringify(pushRes), {
+            status: 200,
             headers: { "content-type": "application/json" },
           }),
         );
       }
-      if (url.endsWith("/api/v1/documents/daily/2026-12-01")) {
+      if (url.endsWith("/api/v1/sync/pull")) {
+        const pullRes: SyncPullResponse = {
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 3,
+          scopeHash: "sc_1",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 3,
+        };
         return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              document: { id: asDocumentId("doc_daily"), workspaceId: asWorkspaceId("ws_1") },
-              nodes: [],
-              bindings: [],
-            }),
-            { status: 200, headers: { "content-type": "application/json" } },
-          ),
+          new Response(JSON.stringify(pullRes), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
         );
       }
       return Promise.resolve(
         new Response(
-          JSON.stringify({
-            document: { id: asDocumentId("doc_new"), title: "Mobile Offline Note" },
-            node: { id: "nod_1" },
-          }),
-          { status: 201, headers: { "content-type": "application/json" } },
+          JSON.stringify({ syncEpoch: "ep_1", serverCurrentSeq: 3, stale: false, buckets: [] }),
+          { status: 200, headers: { "content-type": "application/json" } },
         ),
       );
     };
-    const client = new InkadeClient({
-      baseUrl: "http://127.0.0.1:3456",
-      fetch: fakeFetch,
+
+    const transport = createMobileNativeSyncTransport({
+      getServerBaseUrl: () => "http://127.0.0.1:3456",
+      getSecureToken: () => "tok_dl",
+      fetchImpl: mockFetch,
     });
 
-    const first = await flushOfflineMutationQueue(backend, client);
-    expect(first.remaining).toBe(2);
-    expect(first.deadLetterCount).toBe(0);
-
-    phase = "403_first";
-    // Tight-loop test: ignore the 1s backoff written by the 401 so the next FIFO item still runs.
-    const second = await flushOfflineMutationQueue(backend, client, { respectBackoff: false });
-    expect(second.applied).toEqual(["m_sql_tail"]);
-    expect(second.remaining).toBe(0);
-    expect(second.deadLetterCount).toBe(1);
-
-    const deadLetters = await listDeadLetterMutations(backend);
-    expect(deadLetters).toHaveLength(1);
-    expect(formatDeadLetterAsMarkdown(deadLetters[0]!)).toContain("Preserved mobile body");
-
-    phase = "201";
-    const retried = await retryDeadLetterMutation(backend, "m_sql_dead");
-    expect(retried?.status).toBe("pending");
-    expect(retried?.attempts).toBe(0);
-
-    const recovered = await flushOfflineMutationQueue(backend, client);
-    expect(recovered.applied).toEqual(["m_sql_dead"]);
-    expect(await backend.listMutations()).toHaveLength(0);
-
-    await backend.putMutation({
-      ...retried!,
-      id: "m_sql_discard",
-      status: "dead_letter",
-      nextRetryAt: null,
-      lastError: {
-        message: "Simulated discard dead-letter",
-        at: new Date().toISOString(),
+    const engine = new SyncEngine({
+      namespace: stores.namespace,
+      replicaStore: stores.replicaStore,
+      outboxStore: stores.outboxStore,
+      searchIndex: stores.searchIndex,
+      transport,
+      leaderElector: new SingleTabLeaderElector(),
+      initialOnline: true,
+      fallbackPullIntervalMs: 0,
+      onAuthAction: (action) => {
+        authActions.push(action);
       },
     });
-    expect(await discardDeadLetterMutation(backend, "m_sql_discard")).toBe(true);
-    expect(await listDeadLetterMutations(backend)).toHaveLength(0);
+    await engine.start();
+
+    await engine.syncNow();
+    expect(authActions.some((a) => a.kind === "session_expired")).toBe(true);
+    expect(transport.getFetchStatus()).toBe("session_expired");
+    expect(await stores.outboxStore.listMutations()).toHaveLength(2);
+    expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
+
+    phase = "403_first";
+    transport.resetFetchStatus("idle");
+    await engine.resumeAfterRelogin();
+    expect(await stores.outboxStore.listMutations()).toHaveLength(0);
+    const deadLetters = await stores.outboxStore.listDeadLetters();
+    expect(deadLetters).toHaveLength(1);
+    expect(formatSyncDeadLetterAsMarkdown(deadLetters[0]!)).toContain("Preserved mobile body");
+
+    phase = "200";
+    await engine.retryDeadLetter("m_sql_dead");
+    await engine.syncNow();
+    expect(await stores.outboxStore.listMutations()).toHaveLength(0);
+    expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
+
+    await stores.outboxStore.putDeadLetter({
+      mutationId: "m_sql_discard",
+      clientId: "cli_dl",
+      clientSeq: 3,
+      partitionKey: "daily:2026-12-01",
+      dependsOn: [],
+      op: {
+        kind: "daily.append",
+        entityId: "daily:2026-12-01",
+        date: "2026-12-01",
+        nodeId: asOutlineNodeId("nod_discard"),
+        input: { contentMarkdown: "Discard body" },
+      },
+      errorCode: "UNKNOWN",
+      errorMessage: "Simulated discard dead-letter",
+      failedAt: new Date().toISOString(),
+      retryable: false,
+    });
+    await engine.discardDeadLetter("m_sql_discard");
+    expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
+    await engine.stop();
   });
 });

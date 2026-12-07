@@ -35,6 +35,13 @@ import {
 } from "./semantic-search-service.ts";
 import { ShareService } from "./share-service.ts";
 import { SpaceService } from "./space-service.ts";
+import {
+  resolveOrCreateServerInstanceId,
+  SyncBlobStore,
+  SyncChecksumsService,
+  SyncPullService,
+  SyncPushService,
+} from "./sync/index.ts";
 import { TaskService } from "./task-service.ts";
 import { TemplateService } from "./template-service.ts";
 import { ThreadBindingService } from "./thread-binding-service.ts";
@@ -88,6 +95,11 @@ export interface InkadeServices {
   readonly briefing: BriefingService;
   readonly publicSite: PublicSiteService;
   readonly workspaceHealth: WorkspaceHealthService;
+  readonly serverInstanceId: string;
+  readonly syncBlobStore: SyncBlobStore;
+  readonly syncPush: SyncPushService;
+  readonly syncPull: SyncPullService;
+  readonly syncChecksums: SyncChecksumsService;
 }
 
 export interface CreateInkadeServicesDeps {
@@ -488,6 +500,34 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     auditService: audit,
   });
 
+  const serverInstanceId = resolveOrCreateServerInstanceId(deps.dataDir);
+  const syncBlobStore = new SyncBlobStore(deps.dataDir);
+  const syncPush = new SyncPushService({
+    tx: deps.repos.tx,
+    syncRepo: deps.repos.sync,
+    spaceRepo: deps.repos.space,
+    documentRepo: deps.repos.document,
+    outlineRepo: deps.repos.outline,
+    revisionLinkRepo: deps.repos.revisionLink,
+    propertySchemaRepo: deps.repos.propertySchema,
+    workspaceRepo: deps.repos.workspace,
+    preferencesRepo: deps.repos.preferences,
+    attachmentRepo: deps.repos.attachment,
+    sseHub: deps.sseHub,
+    documentService: document,
+    outlineService: outline,
+    blobReader: syncBlobStore,
+  });
+  const syncPull = new SyncPullService({
+    syncRepo: deps.repos.sync,
+    spaceRepo: deps.repos.space,
+    getServerInstanceId: () => serverInstanceId,
+  });
+  const syncChecksums = new SyncChecksumsService({
+    syncRepo: deps.repos.sync,
+    spaceRepo: deps.repos.space,
+  });
+
   return {
     artifact,
     space,
@@ -526,6 +566,11 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     briefing,
     publicSite,
     workspaceHealth,
+    serverInstanceId,
+    syncBlobStore,
+    syncPush,
+    syncPull,
+    syncChecksums,
   };
 }
 
@@ -559,6 +604,10 @@ export {
   SemanticSearchService,
   ShareService,
   SpaceService,
+  SyncBlobStore,
+  SyncChecksumsService,
+  SyncPullService,
+  SyncPushService,
   TaskService,
   TemplateService,
   ThreadBindingService,

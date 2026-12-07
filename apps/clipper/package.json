@@ -18,6 +18,7 @@
     "@inkade/editor": "workspace:*",
     "@inkade/i18n": "workspace:*",
     "@inkade/sdk": "workspace:*",
+    "@inkade/sync-engine": "workspace:*",
     "@inkade/ui": "workspace:*",
     "dompurify": "^3.5.0",
     "react": "^19.3.1",

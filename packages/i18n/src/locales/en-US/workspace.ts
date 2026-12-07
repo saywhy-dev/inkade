@@ -296,6 +296,7 @@ export const enUSWorkspace = {
     noAttachmentsDoc: "No attachments linked to this document yet.",
     downloadAttachment: "Download {{filename}}",
     downloadAttachmentFailed: "Failed to download attachment",
+    attachmentUploading: "Uploading…",
   },
   inbox: {
     title: "Inbox",

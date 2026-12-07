@@ -249,6 +249,7 @@ export const DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY = {
   noteMarkdown: "concise",
   bindingId: "concise",
   status: "concise",
+  anchorStatus: "concise",
   resolvedAt: "concise",
   resolvedByType: "detailed",
   commentCount: "concise",
@@ -512,7 +513,11 @@ export function projectHighlightForMcp(
   highlight: DocumentHighlight,
   format: McpResponseFormat = "concise",
 ): Record<string, unknown> {
-  return projectEntityByPolicy(highlight, DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY, format, {
+  const normalized: DocumentHighlight = {
+    ...highlight,
+    anchorStatus: highlight.anchorStatus ?? "anchored",
+  };
+  return projectEntityByPolicy(normalized, DOCUMENT_HIGHLIGHT_MCP_FIELD_POLICY, format, {
     shouldInclude: {
       bindingId: isTruthy,
       commentCount: (value) => value !== undefined,

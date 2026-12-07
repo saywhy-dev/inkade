@@ -1,7 +1,8 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeQueryKeys, isLikelyNetworkError } from "@inkade/sdk";
 import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
 import {
+  Badge,
   Button,
   Card,
   CardDescription,
@@ -11,13 +12,34 @@ import {
 } from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getInkadeClient, setEmbedAccessToken, setEmbedSessionId } from "../lib/api.ts";
 import { consumeEmbedTicketFromUrl, useEmbedConfig } from "../lib/embed-config.ts";
 import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
+import {
+  clearCachedSessionSnapshot,
+  readCachedSessionSnapshot,
+  writeCachedSessionSnapshot,
+  type CachedSessionSnapshot,
+} from "../lib/session-snapshot.ts";
 import { AuthLoadingSkeleton } from "./auth/AuthLoadingSkeleton.tsx";
 import { FirstRunSetupView } from "./auth/FirstRunSetupView.tsx";
 import { SignInView } from "./auth/SignInView.tsx";
+
+/**
+ * True only for a genuinely unreachable server (network error, offline, 5xx/0 status).
+ * A real `401`/`403` is an authoritative rejection and must never fall back to the cache.
+ */
+function isUnreachableServerError(error: unknown): boolean {
+  if (error instanceof InkadeApiError) {
+    return error.status === 0 || error.status >= 500;
+  }
+  return isLikelyNetworkError(error);
+}
+
+function isAuthRejection(error: unknown): boolean {
+  return error instanceof InkadeApiError && (error.status === 401 || error.status === 403);
+}
 
 export function AuthGate({
   children,
@@ -31,8 +53,12 @@ export function AuthGate({
     Boolean(embedConfig.embedTicket),
   );
   const [ticketError, setTicketError] = useState<string | null>(null);
+  const [offlineSnapshot, setOfflineSnapshot] = useState<CachedSessionSnapshot | null>(null);
   const consumedTicketRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+  const seededOfflineRef = useRef(false);
+  const reverifyingRef = useRef(false);
+  const refetchQueriesRef = useRef<() => void>(() => {});
 
   useEffect(() => {
     mountedRef.current = true;
@@ -70,19 +96,125 @@ export function AuthGate({
   }, [embedConfig.embedTicket, queryClient, t]);
 
   const client = useInkadeClient();
+  const isNavigatorOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
   const bootstrapQuery = useQuery({
     ...inkadeQueries.bootstrap(client),
-    retry: 1,
+    retry: isNavigatorOffline ? 0 : 1,
   });
 
   const isInitialized = bootstrapQuery.data?.initialized ?? false;
 
   const whoamiQuery = useQuery({
     ...inkadeQueries.whoami(client),
-    enabled: isInitialized && !exchangingTicket,
+    enabled: isInitialized && !exchangingTicket && offlineSnapshot === null,
     retry: false,
   });
+
+  useEffect(() => {
+    refetchQueriesRef.current = () => {
+      void bootstrapQuery.refetch();
+      void whoamiQuery.refetch();
+    };
+  }, [bootstrapQuery, whoamiQuery]);
+
+  // Persist the last verified session so an offline cold start (server unreachable, Service
+  // Worker serving the shell from cache) can still open the local replica instead of dead-ending.
+  useEffect(() => {
+    if (seededOfflineRef.current || !bootstrapQuery.data || !whoamiQuery.data) return;
+    writeCachedSessionSnapshot(bootstrapQuery.data, whoamiQuery.data);
+    setOfflineSnapshot(null);
+  }, [bootstrapQuery.data, whoamiQuery.data]);
+
+  useEffect(() => {
+    if (bootstrapQuery.isError && bootstrapQuery.error && !isUnreachableServerError(bootstrapQuery.error)) {
+      seededOfflineRef.current = false;
+      clearCachedSessionSnapshot();
+      setOfflineSnapshot(null);
+    }
+  }, [bootstrapQuery.error, bootstrapQuery.isError]);
+
+  useEffect(() => {
+    if (whoamiQuery.isError && whoamiQuery.error && isAuthRejection(whoamiQuery.error)) {
+      seededOfflineRef.current = false;
+      clearCachedSessionSnapshot();
+      setOfflineSnapshot(null);
+    }
+  }, [whoamiQuery.error, whoamiQuery.isError]);
+
+  const bootstrapUnreachable =
+    bootstrapQuery.isError && isUnreachableServerError(bootstrapQuery.error);
+  const whoamiUnreachable = whoamiQuery.isError && isUnreachableServerError(whoamiQuery.error);
+  const shouldTryOfflineCache = bootstrapUnreachable || whoamiUnreachable;
+
+  useEffect(() => {
+    if (embedConfig.embed) {
+      seededOfflineRef.current = false;
+      setOfflineSnapshot(null);
+      return;
+    }
+    if (!shouldTryOfflineCache) return;
+    const snapshot = readCachedSessionSnapshot();
+    if (snapshot && snapshot.bootstrap.initialized) {
+      seededOfflineRef.current = true;
+      setOfflineSnapshot(snapshot);
+      if (queryClient.getQueryData(inkadeQueryKeys.bootstrap()) === undefined) {
+        queryClient.setQueryData(inkadeQueryKeys.bootstrap(), snapshot.bootstrap);
+      }
+      if (queryClient.getQueryData(inkadeQueryKeys.whoami()) === undefined) {
+        queryClient.setQueryData(inkadeQueryKeys.whoami(), snapshot.whoami);
+      }
+    } else {
+      seededOfflineRef.current = false;
+      setOfflineSnapshot(null);
+    }
+  }, [embedConfig.embed, queryClient, shouldTryOfflineCache]);
+
+  const reverifyOnlineSession = useCallback(async (): Promise<void> => {
+    if (reverifyingRef.current || embedConfig.embed) return;
+    reverifyingRef.current = true;
+    try {
+      const freshBootstrap = await client.bootstrap.status();
+      if (!mountedRef.current) return;
+      if (!freshBootstrap.initialized) {
+        seededOfflineRef.current = false;
+        clearCachedSessionSnapshot();
+        queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
+        queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+        setOfflineSnapshot(null);
+        return;
+      }
+      const freshWhoami = await client.auth.whoami();
+      if (!mountedRef.current) return;
+      seededOfflineRef.current = false;
+      writeCachedSessionSnapshot(freshBootstrap, freshWhoami);
+      queryClient.setQueryData(inkadeQueryKeys.bootstrap(), freshBootstrap);
+      queryClient.setQueryData(inkadeQueryKeys.whoami(), freshWhoami);
+      setOfflineSnapshot(null);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (isAuthRejection(err) || !isUnreachableServerError(err)) {
+        seededOfflineRef.current = false;
+        clearCachedSessionSnapshot();
+        queryClient.removeQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+        queryClient.removeQueries({ queryKey: inkadeQueryKeys.whoami() });
+        setOfflineSnapshot(null);
+        refetchQueriesRef.current();
+      }
+    } finally {
+      reverifyingRef.current = false;
+    }
+  }, [client, embedConfig.embed, queryClient]);
+
+  // Re-verify in the background once the network returns, without tearing down the offline shell.
+  useEffect(() => {
+    if (!offlineSnapshot || typeof window === "undefined") return;
+    const onOnline = (): void => {
+      void reverifyOnlineSession();
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [offlineSnapshot, reverifyOnlineSession]);
 
   useEffect(() => {
     if (!isNativeMobileShell()) return;
@@ -102,11 +234,36 @@ export function AuthGate({
     }
   }, [bootstrapQuery.isError, bootstrapQuery.isSuccess, bootstrapQuery.error]);
 
-  if (bootstrapQuery.isPending || exchangingTicket) {
+  if ((bootstrapQuery.isPending || exchangingTicket) && !offlineSnapshot) {
     return <AuthLoadingSkeleton />;
   }
 
-  if (bootstrapQuery.isError) {
+  if (offlineSnapshot) {
+    return (
+      <div className="flex h-svh flex-col overflow-hidden bg-background">
+        <div
+          className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-border/70 bg-warning/10 px-4 py-1.5 text-xs text-warning-text"
+          data-testid="auth-offline-banner"
+          role="status"
+        >
+          <Badge size="sm" variant="warning">
+            {t("auth.offlineModeBadge")}
+          </Badge>
+          <span>{t("auth.offlineModeDescription")}</span>
+          <Button
+            onClick={() => void reverifyOnlineSession()}
+            size="xs"
+            variant="ghost"
+          >
+            {t("auth.retryConnect")}
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-hidden [&>*]:h-full">{children}</div>
+      </div>
+    );
+  }
+
+  if (bootstrapQuery.isError || !bootstrapQuery.data) {
     return (
       <div className="flex min-h-svh items-center justify-center bg-background p-4">
         <Card className="w-full max-w-md">

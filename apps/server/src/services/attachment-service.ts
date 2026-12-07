@@ -1,10 +1,11 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import {
   createId,
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
+  isClientDeterministicId,
   isInkadeError,
   type AttachmentId,
   type AttachmentRecord,
@@ -26,13 +27,20 @@ import {
 import type { Principal } from "../types.ts";
 import {
   assertAdminPrincipal,
+  buildScopeFilter,
   getAllWorkspaceSpaces,
   isUnrestrictedAdmin,
+  iterateDocumentSummaryBatches,
   loadAuthorizedActiveDocument,
   loadDocumentMapByIds,
 } from "./scope-guard.ts";
 
+const UPLOADING_HALF_STATE_WINDOW_MS = 24 * 60 * 60 * 1000;
+const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
+
 export interface UploadAttachmentInput {
+  readonly id?: AttachmentId | undefined;
+  readonly sha256?: string | undefined;
   readonly documentId?: DocumentId | null | undefined;
   readonly filename: string;
   readonly mimeType: string;
@@ -43,6 +51,7 @@ export interface UploadAttachmentInput {
 export interface UploadAttachmentResult {
   readonly attachment: AttachmentRecord;
   readonly downloadUrl: string;
+  readonly idempotentReplay?: boolean | undefined;
 }
 
 export interface AttachmentUploadSpec {
@@ -55,6 +64,7 @@ export interface AttachmentUploadSpec {
 }
 
 export class AttachmentService {
+  readonly dataDir: string;
   private readonly attachmentsRoot: string;
 
   constructor(
@@ -67,7 +77,8 @@ export class AttachmentService {
       readonly onDocumentChanged?: ((workspaceId: Principal["workspaceId"], docId: DocumentId) => void) | undefined;
     },
   ) {
-    this.attachmentsRoot = resolve(dataDir, "attachments");
+    this.dataDir = resolve(dataDir);
+    this.attachmentsRoot = resolve(this.dataDir, "attachments");
   }
 
   private async indexAttachmentExtractedText(
@@ -143,31 +154,139 @@ export class AttachmentService {
     };
   }
 
+  private async ensureBlobFileExists(storageKey: string, bytes: Uint8Array): Promise<void> {
+    const blobPath = this.resolveSafeBlobPath(storageKey);
+    try {
+      await access(blobPath);
+    } catch {
+      await mkdir(dirname(blobPath), { recursive: true });
+      await writeFile(blobPath, bytes);
+    }
+  }
+
+  private async reconcileExistingDeterministicUpload(
+    principal: Principal,
+    existing: AttachmentRecord,
+    input: UploadAttachmentInput,
+    actualSha256: string,
+  ): Promise<UploadAttachmentResult> {
+    if (existing.sha256 !== actualSha256) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${existing.id}" already exists with a different SHA-256`,
+      );
+    }
+    if (input.documentId && existing.documentId && existing.documentId !== input.documentId) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${existing.id}" is already bound to another document`,
+      );
+    }
+
+    let resolved = existing;
+    if (input.documentId && !existing.documentId) {
+      const bound = await this.attachmentRepo.bindDocumentId(
+        principal.workspaceId,
+        existing.id,
+        input.documentId,
+      );
+      if (bound) {
+        resolved = bound;
+      }
+    }
+
+    await this.ensureBlobFileExists(resolved.storageKey, input.bytes);
+
+    if (input.extractedText?.trim() && resolved.extractionStatus === "none") {
+      const updated = await this.attachmentRepo.updateAttachmentExtraction(
+        principal.workspaceId,
+        resolved.id,
+        input.extractedText.trim(),
+        "ready",
+      );
+      if (updated) {
+        resolved = updated;
+        await this.indexAttachmentExtractedText(principal, resolved, input.extractedText);
+      }
+    }
+
+    return {
+      attachment: resolved,
+      downloadUrl: buildAttachmentDownloadUrl(resolved.id),
+      idempotentReplay: true,
+    };
+  }
+
   async uploadAttachment(
     principal: Principal,
     input: UploadAttachmentInput,
   ): Promise<UploadAttachmentResult> {
     await this.assertUploadAuthorized(principal, input.documentId);
 
-    const attachmentId = createId(ID_PREFIXES.attachment);
+    if (input.id !== undefined && !isClientDeterministicId(ID_PREFIXES.attachment, input.id)) {
+      throw new InkadeError(
+        "VALIDATION_ERROR",
+        'Client-supplied attachment id must match deterministic "att_<16+ chars>" format',
+      );
+    }
+
+    const sha256 = await sha256Hex(input.bytes);
+    if (input.sha256 !== undefined) {
+      const expectedSha256 = input.sha256.trim().toLowerCase();
+      if (!SHA256_HEX_RE.test(expectedSha256) || expectedSha256 !== sha256) {
+        throw new InkadeError("VALIDATION_ERROR", "Attachment SHA-256 mismatch");
+      }
+    }
+
+    if (input.id !== undefined) {
+      const existing = await this.attachmentRepo.getAttachmentById(
+        principal.workspaceId,
+        input.id,
+      );
+      if (existing) {
+        return this.reconcileExistingDeterministicUpload(principal, existing, input, sha256);
+      }
+    }
+
+    const attachmentId = input.id ?? createId(ID_PREFIXES.attachment);
     const safeFilename = normalizeAttachmentFilename(input.filename);
     const mimeType = input.mimeType.trim() || "application/octet-stream";
-    const sha256 = await sha256Hex(input.bytes);
     const storageKey = `${principal.workspaceId}/${attachmentId}`;
     const blobPath = this.resolveSafeBlobPath(storageKey);
 
     await mkdir(dirname(blobPath), { recursive: true });
     await writeFile(blobPath, input.bytes);
 
-    let attachment = await this.attachmentRepo.createAttachment(principal.workspaceId, {
-      id: attachmentId,
-      documentId: input.documentId ?? null,
-      mimeType,
-      byteSize: input.bytes.byteLength,
-      sha256,
-      storageKey,
-      filename: safeFilename,
-    });
+    let attachment: AttachmentRecord;
+    try {
+      attachment = await this.attachmentRepo.createAttachment(principal.workspaceId, {
+        id: attachmentId,
+        documentId: input.documentId ?? null,
+        mimeType,
+        byteSize: input.bytes.byteLength,
+        sha256,
+        storageKey,
+        filename: safeFilename,
+      });
+    } catch (err) {
+      if (input.id !== undefined) {
+        const raced = await this.attachmentRepo.getAttachmentById(
+          principal.workspaceId,
+          input.id,
+        );
+        if (raced) {
+          return this.reconcileExistingDeterministicUpload(principal, raced, input, sha256);
+        }
+        await rm(blobPath, { force: true }).catch(() => {
+          // best-effort rollback of unreferenced file on cross-workspace ID collision
+        });
+        throw new InkadeError(
+          "FORBIDDEN",
+          `Attachment id "${input.id}" belongs to another workspace`,
+        );
+      }
+      throw err;
+    }
 
     if (input.extractedText?.trim()) {
       const updated = await this.attachmentRepo.updateAttachmentExtraction(
@@ -254,11 +373,82 @@ export class AttachmentService {
     return attachment;
   }
 
+  private async isReferencedByRecentReadableDocument(
+    principal: Principal,
+    attachmentId: AttachmentId,
+  ): Promise<boolean> {
+    const allSpaces = await getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId);
+    const scopeFilter = buildScopeFilter(principal, allSpaces);
+    if (scopeFilter.isEmpty) {
+      return false;
+    }
+
+    const cutoffMs = Date.now() - UPLOADING_HALF_STATE_WINDOW_MS;
+    const downloadUrl = buildAttachmentDownloadUrl(attachmentId);
+    const escapedId = attachmentId.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const idTokenRe = new RegExp(`(?:^|[^A-Za-z0-9_-])${escapedId}(?:$|[^A-Za-z0-9_-])`);
+
+    for await (const batch of iterateDocumentSummaryBatches(
+      this.documentRepo,
+      principal.workspaceId,
+      {
+        spaceIds: scopeFilter.spaceIds,
+        allowedKinds: scopeFilter.allowedKinds,
+        tagAllowlist: scopeFilter.tagAllowlist,
+        includeTrashed: false,
+        includeSystem: true,
+        maxDocuments: 50_000,
+      },
+    )) {
+      for (const summary of batch) {
+        if (summary.visibility === "system_hidden" || summary.trashedAt !== null) continue;
+        const createdMs = Date.parse(summary.createdAt);
+        if (!Number.isFinite(createdMs) || createdMs <= cutoffMs) continue;
+        if (
+          !evaluateScopeAccess(
+            principal.scope,
+            "read",
+            { spaceId: summary.spaceId, kind: summary.kind, tags: summary.tags },
+            allSpaces,
+          ).allowed
+        ) {
+          continue;
+        }
+
+        const fullDoc = await this.documentRepo.getDocumentById(principal.workspaceId, summary.id);
+        if (!fullDoc || fullDoc.trashedAt !== null) continue;
+        if (
+          fullDoc.contentMarkdown.includes(downloadUrl) ||
+          idTokenRe.test(fullDoc.contentMarkdown)
+        ) {
+          return true;
+        }
+      }
+    }
+
+    return false;
+  }
+
   async downloadAttachment(
     principal: Principal,
     attachmentId: AttachmentId,
   ): Promise<{ readonly attachment: AttachmentRecord; readonly bytes: Uint8Array }> {
-    const attachment = await this.getAttachment(principal, attachmentId);
+    let attachment: AttachmentRecord;
+    try {
+      attachment = await this.getAttachment(principal, attachmentId);
+    } catch (err) {
+      if (isInkadeError(err) && err.code === "NOT_FOUND") {
+        const uploading = await this.isReferencedByRecentReadableDocument(principal, attachmentId);
+        if (uploading) {
+          throw new InkadeError(
+            "NOT_FOUND",
+            `Attachment "${attachmentId}" is still uploading`,
+            { attachmentStatus: "uploading" },
+          );
+        }
+      }
+      throw err;
+    }
     const blobPath = this.resolveSafeBlobPath(attachment.storageKey);
 
     let data: Buffer;

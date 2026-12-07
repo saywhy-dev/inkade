@@ -163,7 +163,6 @@ function createSyncHarness(
       nodes: props.nodes,
       bindings: [],
       focusRootId: props.focusRootId,
-      syncFragmentName: "outline",
       syncDebounceMs,
       isComposingIme: props.isComposingIme ?? false,
       onCommitFocusRootId: (nextId) => {

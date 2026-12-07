@@ -7,16 +7,25 @@ import type { DocumentId } from "@inkade/core";
 import type { AttachmentDownload, ImportedDocument, ParsedImportDocCandidate } from "../types.ts";
 import type { ImportCommitContext } from "./context.ts";
 
+const IMPORT_REBIND_BATCH_SIZE = 50;
+
+function yieldEventLoop(): Promise<void> {
+  return new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+}
+
 /**
  * Pass 2 of the commit: rewrites links inside the freshly written documents now that every title
  * and attachment target exists — Obsidian `[[WikiLink]]`/`![[embed]]` and Notion's relative
- * `[Text](Page.md)` links — without creating a revision (imports stay one revision per document).
+ * `[Text](Page.md)` links — and records a matching revision so 3-Way Merge sees an exact ancestor.
  */
 export async function rebindImportedLinks(
   ctx: ImportCommitContext,
   importedDocMap: ReadonlyMap<DocumentId, ImportedDocument>,
 ): Promise<number> {
   let wikilinksReboundCount = 0;
+  let processed = 0;
 
   for (const { doc, candidate } of importedDocMap.values()) {
     let nextMarkdown = doc.contentMarkdown;
@@ -40,13 +49,26 @@ export async function rebindImportedLinks(
       await ctx.deps.documentRepo.updateDocument(
         ctx.principal.workspaceId,
         doc.id,
-        { contentMarkdown: nextMarkdown, unreadAgentUpdate: doc.unreadAgentUpdate },
-        { actorType: ctx.principal.actorType, actorId: ctx.principal.actorId, skipRevision: true },
+        {
+          contentMarkdown: nextMarkdown,
+          unreadAgentUpdate: doc.unreadAgentUpdate,
+          changeSummary: "Rebound imported links",
+        },
+        {
+          actorType: ctx.principal.actorType,
+          actorId: ctx.principal.actorId,
+          batchId: ctx.batchId,
+          executionMode: "autonomous",
+        },
       );
       wikilinksReboundCount += docRebound;
     }
 
     ctx.deps.onDocumentChanged?.(ctx.principal.workspaceId, doc.id);
+    processed += 1;
+    if (processed % IMPORT_REBIND_BATCH_SIZE === 0 && processed < importedDocMap.size) {
+      await yieldEventLoop();
+    }
   }
 
   return wikilinksReboundCount;

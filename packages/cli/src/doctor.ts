@@ -1,5 +1,9 @@
 import { homedir } from "node:os";
 import { ANY_HOST_KIND, normalizeHostKind } from "@inkade/core";
+import {
+  buildSidecarSecretFetch,
+  resolveMcpTargetBaseUrlWithSecret,
+} from "./local-discovery.ts";
 import { defaultIsPidAlive, type IsPidAliveFn } from "./nudge.ts";
 import { getDefaultHarnessesConfigDir, resolveInkadeConnectionOptions } from "./profiles.ts";
 import { buildHarnessProfileCheck } from "./checks/harness-profile.ts";
@@ -44,6 +48,8 @@ export interface RunDoctorOptions {
   readonly harness?: string | undefined;
   readonly url?: string | undefined;
   readonly token?: string | undefined;
+  readonly sidecarSecret?: string | undefined;
+  readonly discoveryPath?: string | undefined;
   readonly configDir?: string | undefined;
   readonly homeDir?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
@@ -54,7 +60,7 @@ export interface RunDoctorOptions {
   readonly darwinScutilOutput?: string | undefined;
 }
 
-function resolveDoctorContext(options: RunDoctorOptions): DoctorContext {
+async function resolveDoctorContext(options: RunDoctorOptions): Promise<DoctorContext> {
   const env = options.env ?? process.env;
   const conn = resolveInkadeConnectionOptions({
     url: options.url,
@@ -62,16 +68,39 @@ function resolveDoctorContext(options: RunDoctorOptions): DoctorContext {
     env,
   });
   const homeDir = options.homeDir ?? homedir();
+  const isPidAlive = options.isPidAlive ?? defaultIsPidAlive;
+  const rawFetchImpl: DoctorFetchFn =
+    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+
+  let baseUrl = conn.baseUrl;
+  let sidecarSecret = options.sidecarSecret;
+  const hasExplicitUrl = Boolean(
+    options.url?.trim() || env.INKADE_URL?.trim() || env.INKADE_BASE_URL?.trim(),
+  );
+  if (!hasExplicitUrl) {
+    const target = await resolveMcpTargetBaseUrlWithSecret({
+      env,
+      homeDir,
+      discoveryPath: options.discoveryPath,
+      fetchImpl: rawFetchImpl,
+      isPidAlive,
+    });
+    baseUrl = target.baseUrl;
+    sidecarSecret = sidecarSecret ?? target.sidecarSecret;
+  }
+
+  const fetchImpl: DoctorFetchFn =
+    buildSidecarSecretFetch(sidecarSecret, baseUrl, rawFetchImpl) ?? rawFetchImpl;
   const rawHarness = options.harness?.trim();
   return {
     env,
-    baseUrl: conn.baseUrl,
+    baseUrl,
     token: conn.token,
-    fetchImpl: options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init)),
+    fetchImpl,
     timeoutMs: options.timeoutMs ?? 5_000,
     homeDir,
     configDir: options.configDir ?? getDefaultHarnessesConfigDir(homeDir),
-    isPidAlive: options.isPidAlive ?? defaultIsPidAlive,
+    isPidAlive,
     targetHarness:
       rawHarness && rawHarness.toLowerCase() !== ANY_HOST_KIND
         ? normalizeHostKind(rawHarness)
@@ -86,7 +115,7 @@ function resolveDoctorContext(options: RunDoctorOptions): DoctorContext {
  * Never mutates user config files, harness profiles, or third-party ADE files.
  */
 export async function runDoctor(options: RunDoctorOptions = {}): Promise<DoctorReport> {
-  const ctx = resolveDoctorContext(options);
+  const ctx = await resolveDoctorContext(options);
 
   const server = await buildServerConnectivityCheck(ctx);
   const tokenScopeCheck = await buildTokenScopeCheck(ctx, server);

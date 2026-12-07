@@ -100,7 +100,11 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
   },
   {
     file: "apps/clipper/src/core/offline-queue.ts",
-    tests: ["apps/clipper/src/core/offline-queue.test.ts"],
+    tests: [
+      "apps/clipper/src/core/offline-queue.test.ts",
+      "apps/clipper/src/core/clip-sync-protocol.test.ts",
+      "apps/clipper/src/core/offline-fallback.test.ts",
+    ],
     minKillRatePct: 85,
     sampleLimit: 40,
   },
@@ -129,21 +133,18 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     sampleLimit: 50,
   },
   {
-    file: "apps/server/src/realtime/yjs-authz.ts",
+    file: "packages/core/src/sync/scope-hash.ts",
     tests: [
-      "apps/server/src/realtime/yjs-authz-and-protocol.test.ts",
-      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
-      "apps/server/src/security/egress-realtime-http-boundaries.test.ts",
+      "packages/core/src/sync/sync-core.test.ts",
+      "apps/server/src/routes/v1/sync.test.ts",
     ],
     minKillRatePct: 85,
-    sampleLimit: 50,
   },
   {
-    file: "apps/server/src/realtime/yjs-protocol.ts",
+    file: "packages/core/src/sync/deterministic-ids.ts",
     tests: [
-      "apps/server/src/realtime/yjs-authz-and-protocol.test.ts",
-      "apps/server/src/security/realtime-sse-yjs-security.test.ts",
-      "apps/server/src/security/pre-launch-regression-gates.test.ts",
+      "packages/core/src/sync/sync-core.test.ts",
+      "apps/server/src/routes/v1/sync.test.ts",
     ],
     minKillRatePct: 85,
     sampleLimit: 50,

@@ -1,5 +1,6 @@
 import { asDocumentId, type ViewQueryRequestInput } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
+import { useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/sdk/react";
 import { Button, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, ScrollArea } from "@inkade/ui";
 import { AlertTriangleIcon } from "@inkade/ui/icons";
 import type React from "react";
@@ -11,7 +12,9 @@ import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
 import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
+import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { AutoMergeReviewBanner } from "../sync/index.ts";
 import { ContextualRelatedBadge } from "./ContextualRelatedBadge.tsx";
 import { DocumentDetailStage } from "./DocumentDetailStage.tsx";
 import { DocumentHeaderBar, type DocumentHeaderBarProps } from "./DocumentHeaderBar.tsx";
@@ -135,6 +138,25 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
   useKatexStylesheet();
   const state = useDocumentDetailState(props);
   const { t, client, navigation, environment, docQuery, doc, draft, stage, review, dialogs } = state;
+  const syncCtx = useOptionalSyncEngine();
+  const mergeReviewsState = useSyncMergeReviews(state.documentId);
+
+  const handleRollbackMergeReview = useCallback(
+    async (reviewId: string) => {
+      if (!syncCtx?.engine) return;
+      await syncCtx.engine.rollbackMergeReview(reviewId);
+      inkadeNotifier.success(t("sync.mergeRollback"));
+    },
+    [syncCtx?.engine, t],
+  );
+
+  const handleDismissMergeReview = useCallback(
+    async (reviewId: string) => {
+      if (!syncCtx?.engine) return;
+      await syncCtx.engine.dismissMergeReview(reviewId);
+    },
+    [syncCtx?.engine],
+  );
 
   const handleQueryInkadeView = useCallback((spec: ViewQueryRequestInput) => client.views.query(spec), [client]);
   const handleIssueArtifactTicket = useCallback((id: Parameters<typeof client.artifacts.issueSandboxTicket>[0]) => client.artifacts.issueSandboxTicket(id), [client]);
@@ -196,6 +218,13 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                       spaceId={doc.spaceId} templates={dialogs.allTemplatesQuery.data ?? []} userNotesMarkdown={draft.markdown}
                     />
                   )}
+                  {mergeReviewsState.mergeReviews.length > 0 ? (
+                    <AutoMergeReviewBanner
+                      onDismiss={handleDismissMergeReview}
+                      onRollback={handleRollbackMergeReview}
+                      reviews={mergeReviewsState.mergeReviews}
+                    />
+                  ) : null}
                   <DocumentReviewPanels {...buildReviewProps(state)} />
                   <div className="relative flex min-w-0 max-w-full items-start gap-4">
                     <div className="min-w-0 max-w-full flex-1" data-reader-font={stage.typographyPrefs.fontFamily} data-reader-measure={stage.typographyPrefs.measure} ref={stage.primaryContentRef} style={{ fontFamily: stage.typographyPrefs.fontFamily === "serif" ? "var(--font-serif)" : stage.typographyPrefs.fontFamily === "mono" ? "var(--font-mono)" : undefined }}>

@@ -20,7 +20,13 @@ import type {
   ListThreadBindingsParams,
 } from "../../client.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { useInkadeClient } from "../provider.tsx";
+import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
+import { useOptionalSyncEngine } from "../sync-provider.tsx";
+import {
+  executeQueryWithReplicaFallback,
+  readReplicaHighlights,
+  usePrimeQueryFromReplica,
+} from "../sync-query-bridge.ts";
 import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const collaborationQueryOptions = {
@@ -135,16 +141,49 @@ export function useInkadeHighlights(
   documentId: DocumentId | undefined,
   options?: BaseQueryOptions,
 ): UseQueryResult<readonly DocumentHighlight[]> {
-  const client = useInkadeClient();
-  return useQuery<readonly DocumentHighlight[]>(
-    nullableIdQuery<readonly DocumentHighlight[], DocumentId>(
-      documentId,
-      inkadeQueryKeys.highlightsPrefix(),
-      "documentId is required",
-      (id) => collaborationQueryOptions.highlights(client, id),
-      options,
-    ),
-  );
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const syncCtx = useOptionalSyncEngine();
+  const client = sdkCtx?.client ?? null;
+  if (!client && !syncCtx?.replicaStore) {
+    throw new Error("useInkadeHighlights must be used inside <InkadeSdkProvider>");
+  }
+
+  const queryKey = documentId
+    ? inkadeQueryKeys.highlights(documentId)
+    : [...inkadeQueryKeys.highlightsPrefix(), null];
+  const enabled = Boolean(documentId) && (options?.enabled ?? true);
+
+  usePrimeQueryFromReplica({
+    queryKey,
+    enabled,
+    syncCtx,
+    readReplica: (replicaStore) =>
+      documentId ? readReplicaHighlights(replicaStore, documentId) : Promise.resolve([]),
+    shouldSeed: (items, hasBootstrap) => hasBootstrap || items.length > 0,
+  });
+
+  return useQuery<readonly DocumentHighlight[]>({
+    queryKey,
+    queryFn: () => {
+      if (!documentId) {
+        return Promise.reject(new Error("documentId is required"));
+      }
+      return executeQueryWithReplicaFallback<readonly DocumentHighlight[]>({
+        syncCtx,
+        fetchRemote: () => {
+          if (!client) {
+            return Promise.reject(new Error("InkadeClient is unavailable"));
+          }
+          return client.highlights.list(documentId);
+        },
+        readReplica: (replicaStore) => readReplicaHighlights(replicaStore, documentId),
+      });
+    },
+    ...applyBaseOptions({
+      ...options,
+      enabled,
+    }),
+  });
 }
 
 export function useInkadeCommentThreads(

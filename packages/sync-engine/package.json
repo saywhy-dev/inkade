@@ -1,0 +1,27 @@
+{
+  "name": "@inkade/sync-engine",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./idb": "./src/idb.ts",
+    "./worker": "./src/worker.ts",
+    "./sqlite-adapter": "./src/sqlite-adapter.ts"
+  },
+  "dependencies": {
+    "@inkade/core": "workspace:*",
+    "dexie": "^4.0.11",
+    "minisearch": "^7.1.2"
+  },
+  "devDependencies": {
+    "@inkade/sdk": "workspace:*",
+    "fake-indexeddb": "^6.0.0",
+    "fast-check": "^4.11.0"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json --noEmit"
+  }
+}

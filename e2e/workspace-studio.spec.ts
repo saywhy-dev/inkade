@@ -199,9 +199,9 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
 
     // Misleading Yjs offline sync switch & status indicator were removed in Phase 0
     await expect(modal.getByRole("switch", { name: "Yjs + IndexedDB 离线持久化" })).toHaveCount(0);
-    await expect(modal.getByRole("button", { name: "立即校验" })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "校验并修复副本" })).toBeVisible();
     await expect(modal.getByRole("button", { name: "复制同步状态" })).toBeVisible();
-    await expect(modal.getByRole("button", { name: "按住 1.5s 确认清理缓存" })).toBeVisible();
+    await expect(modal.getByRole("button", { name: "按住 1.5s 重建副本（保留 Outbox）" })).toBeVisible();
 
     // Esc closes SettingsModal cleanly
     await page.keyboard.press("Escape");

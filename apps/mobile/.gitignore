@@ -1,9 +1,12 @@
 .expo/
 .expo-export/
-android/
-ios/
-dist/
-web-build/
+/android/
+/ios/
+modules/*/android/build/
+modules/*/ios/build/
+/dist/
+/web-build/
+/assets/web-dist/
 *.jks
 *.p8
 *.p12

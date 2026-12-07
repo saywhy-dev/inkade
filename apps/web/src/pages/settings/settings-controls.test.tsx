@@ -27,6 +27,7 @@ import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-h
 import { createTestInkadeClient, makeTestSpace, WEB_TEST_ISO } from "../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../test-utils/render-with-app.tsx";
 import { BackupImportTab } from "./BackupImportTab.tsx";
+import { BackupSettings } from "./BackupSettings.tsx";
 import { OfflineSyncSettings } from "./OfflineSyncSettings.tsx";
 import { ScopeRulesSettings } from "./ScopeRulesSettings.tsx";
 import { TokensSettings } from "./TokensSettings.tsx";
@@ -542,11 +543,12 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     expect(deleteRuleCall).toBeDefined();
   });
 
-  it("OfflineSyncSettings deletes ONLY inkade-yjs:* IndexedDB stores and leaves unrelated databases untouched", async () => {
+  it("OfflineSyncSettings deletes ONLY inkade_replica_* IndexedDB stores and preserves inkade_outbox_* and unrelated databases", async () => {
     const deletedNames: string[] = [];
     let currentDbs = [
-      { name: "inkade-yjs:doc_alpha" },
-      { name: "inkade-yjs:doc_beta" },
+      { name: "inkade_replica_ns_alpha" },
+      { name: "inkade_replica_ns_beta" },
+      { name: "inkade_outbox_ns_alpha" },
       { name: "other-app-store" },
       { name: "auth-session-db" },
     ];
@@ -611,6 +613,8 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     mounted = await renderWithApp(<OfflineSyncSettings />, { container, client });
     await flushUi(8);
 
+    expect(container.textContent).not.toContain("inkade-yjs:");
+
     const holdClearBtn = container.querySelector<HTMLButtonElement>(
       'button[data-slot="hold-confirm-button"]',
     );
@@ -618,8 +622,12 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     await triggerHoldConfirm(holdClearBtn!);
     await flushUi(8);
 
-    expect(deletedNames).toEqual(["inkade-yjs:doc_alpha", "inkade-yjs:doc_beta"]);
-    expect(currentDbs.map((d) => d.name)).toEqual(["other-app-store", "auth-session-db"]);
+    expect(deletedNames).toEqual(["inkade_replica_ns_alpha", "inkade_replica_ns_beta"]);
+    expect(currentDbs.map((d) => d.name)).toEqual([
+      "inkade_outbox_ns_alpha",
+      "other-app-store",
+      "auth-session-db",
+    ]);
   });
 
   it("BackupImportTab auto-detects .docx uploads, commits import, and triggers forced batch rollback", async () => {
@@ -785,5 +793,88 @@ describe("Settings consoles (Tokens, ScopeRules, OfflineSync, BackupImport)", ()
     expect(rollbackReq!.method).toBe("POST");
     expect(rollbackReq!.jsonBody).toEqual({ force: true });
     expect(rollbackBtn!.disabled).toBe(true);
+  });
+
+  it("BackupSettings mounts MarkdownMirrorPanel and LocalToRemoteMigrationWizard and executes browser Markdown mirror", async () => {
+    const testSpace = makeTestSpace({ id: asSpaceId("spc_backup_1"), name: "Notes" });
+    const testDoc = {
+      id: asDocumentId("doc_backup_1"),
+      workspaceId: asWorkspaceId("ws_default"),
+      spaceId: testSpace.id,
+      kind: "article" as const,
+      visibility: "user" as const,
+      title: "Escaped Note",
+      slug: "escaped-note",
+      dailyDate: null,
+      contentMarkdown: "# Escaped Note\n\nBody text\n",
+      contentJson: null,
+      contentText: "Escaped Note Body text",
+      excerpt: "Body text",
+      tags: ["archive"],
+      properties: null,
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      trashedAt: null,
+      createdAt: WEB_TEST_ISO,
+      updatedAt: WEB_TEST_ISO,
+    };
+
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/spaces")) {
+        return Promise.resolve(jsonResponse({ spaces: [testSpace] }));
+      }
+      if (url.includes(`/api/v1/documents/${testDoc.id}`)) {
+        return Promise.resolve(jsonResponse({ document: testDoc }));
+      }
+      if (url.includes("/api/v1/documents")) {
+        return Promise.resolve(jsonResponse({ documents: [testDoc] }));
+      }
+      if (url.includes("/api/v1/rss") || url.includes("/api/v1/webhooks")) {
+        return Promise.resolve(jsonResponse({ feeds: [], webhooks: [], items: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(<BackupSettings />, { container, client });
+    await flushUi(8);
+
+    const wizard = container.querySelector('[data-testid="desktop-migration-wizard"]');
+    const startMigrationBtn = container.querySelector('[data-testid="migration-start-btn"]');
+    const mirrorPanel = container.querySelector('[data-testid="desktop-markdown-mirror-panel"]');
+    const runMirrorBtn = container.querySelector<HTMLButtonElement>('[data-testid="mirror-run-now-btn"]');
+    expect(wizard).not.toBeNull();
+    expect(startMigrationBtn).not.toBeNull();
+    expect(mirrorPanel).not.toBeNull();
+    expect(runMirrorBtn).not.toBeNull();
+
+    await act(async () => {
+      runMirrorBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(8);
+
+    const stats = container.querySelector('[data-testid="mirror-stats-summary"]');
+    expect(stats).not.toBeNull();
+    expect(stats!.textContent).toContain("1");
+  });
+
+  it("OfflineSyncSettings mounts DesktopModeOnboarding cleanly", async () => {
+    const client = createTestInkadeClient((input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(jsonResponse({ summary: { totalBytes: 0, totalObjects: 0 }, buckets: [] }));
+      }
+      return Promise.resolve(jsonResponse({}));
+    });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    mounted = await renderWithApp(<OfflineSyncSettings />, { container, client });
+    await flushUi(8);
+
+    expect(container.querySelector('[data-testid="desktop-mode-onboarding"]')).not.toBeNull();
   });
 });

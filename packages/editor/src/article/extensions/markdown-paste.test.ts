@@ -14,7 +14,6 @@ function createTestEditor(content = ""): Editor {
     extensions: createArticleEditorExtensions({
       emptyDocPlaceholder: "",
       focusedLinePlaceholder: "",
-      yjsFragment: null,
       getBindingById: () => undefined,
     }),
     content,

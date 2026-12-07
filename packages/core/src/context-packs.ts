@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { slugifyTitle } from "./markdown/ast.ts";
+import { encodeUtf8 } from "./sync/utf8.ts";
 import { normalizeBaseUrl } from "./url.ts";
 import {
   documentIdSchema,
@@ -124,7 +125,7 @@ export interface RenderedContextPack {
 }
 
 function fnv1a32Hex(input: string): string {
-  const bytes = new TextEncoder().encode(input);
+  const bytes = encodeUtf8(input);
   let hash = 0x811c9dc5;
   for (const byte of bytes) {
     hash ^= byte;

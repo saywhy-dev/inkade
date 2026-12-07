@@ -15,6 +15,8 @@ import {
 } from "@inkade/ui";
 import { ChevronDownIcon, DownloadIcon, PaperclipIcon, ShareIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useResolvedAttachmentUrl } from "../../../lib/attachment-resolver.ts";
+import { useOptionalWebSyncContext } from "../../sync/index.ts";
 import { ShareLinkRow } from "../share/ShareLinkRow.tsx";
 import {
   buildAttachmentDownloadUrl,
@@ -48,6 +50,84 @@ export interface InspectorAttachmentsAndShareSectionProps {
     event: React.MouseEvent<HTMLAnchorElement>,
     att: AttachmentRecord,
   ) => void;
+}
+
+function InspectorAttachmentItem({
+  att,
+  attachmentBaseUrl,
+  attachmentsOpen,
+  onDownloadAttachment,
+}: {
+  readonly att: AttachmentRecord;
+  readonly attachmentBaseUrl: string;
+  readonly attachmentsOpen: boolean;
+  readonly onDownloadAttachment: (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    att: AttachmentRecord,
+  ) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const webSync = useOptionalWebSyncContext();
+  const resolved = useResolvedAttachmentUrl(
+    attachmentsOpen ? webSync?.attachmentResolver : null,
+    att.id,
+  );
+  const href =
+    resolved.status === "ready"
+      ? resolved.url
+      : buildAttachmentDownloadUrl(attachmentBaseUrl, att.id);
+
+  return (
+    <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs">
+      {att.mimeType.startsWith("image/") && resolved.status === "ready" ? (
+        <img
+          alt={att.filename}
+          className="size-8 shrink-0 rounded border border-border/60 object-cover"
+          src={resolved.url}
+        />
+      ) : null}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium text-foreground" title={att.filename}>
+          {att.filename}
+        </p>
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+            {formatBytes(att.byteSize)}
+          </span>
+          <span className="max-w-32 truncate font-mono text-[11px] text-muted-foreground">
+            {att.mimeType}
+          </span>
+          {resolved.status === "uploading" ? (
+            <Badge size="sm" variant="warning">
+              {t("inspector.attachmentUploading")}
+            </Badge>
+          ) : null}
+        </div>
+      </div>
+      <Button
+        aria-label={t("inspector.downloadAttachment", {
+          filename: att.filename,
+        })}
+        nativeButton={false}
+        render={
+          <a
+            download={att.filename}
+            href={href}
+            onClick={(event) => onDownloadAttachment(event, att)}
+            rel="noreferrer noopener"
+            target="_blank"
+          />
+        }
+        size="icon-xs"
+        title={t("inspector.downloadAttachment", {
+          filename: att.filename,
+        })}
+        variant="ghost"
+      >
+        <DownloadIcon />
+      </Button>
+    </div>
+  );
 }
 
 export function InspectorAttachmentsAndShareSection({
@@ -181,45 +261,13 @@ export function InspectorAttachmentsAndShareSection({
               ) : (
                 <div className="flex flex-col gap-1.5">
                   {attachments.map((att) => (
-                    <div
-                      className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs"
+                    <InspectorAttachmentItem
+                      att={att}
+                      attachmentBaseUrl={attachmentBaseUrl}
+                      attachmentsOpen={attachmentsOpen}
                       key={att.id}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-foreground" title={att.filename}>
-                          {att.filename}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                            {formatBytes(att.byteSize)}
-                          </span>
-                          <span className="max-w-32 truncate font-mono text-[11px] text-muted-foreground">
-                            {att.mimeType}
-                          </span>
-                        </div>
-                      </div>
-                      <Button
-                        aria-label={t("inspector.downloadAttachment", {
-                          filename: att.filename,
-                        })}
-                        render={
-                          <a
-                            download={att.filename}
-                            href={buildAttachmentDownloadUrl(attachmentBaseUrl, att.id)}
-                            onClick={(event) => onDownloadAttachment(event, att)}
-                            rel="noreferrer noopener"
-                            target="_blank"
-                          />
-                        }
-                        size="icon-xs"
-                        title={t("inspector.downloadAttachment", {
-                          filename: att.filename,
-                        })}
-                        variant="ghost"
-                      >
-                        <DownloadIcon />
-                      </Button>
-                    </div>
+                      onDownloadAttachment={onDownloadAttachment}
+                    />
                   ))}
                 </div>
               )}

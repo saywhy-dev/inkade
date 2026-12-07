@@ -168,9 +168,12 @@ export function DangerZone({
       )}
     >
       <div className="flex items-start gap-2.5 border-b border-destructive/20 bg-destructive/[0.04] px-4 py-3 sm:px-5">
-        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive-text" />
+        <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-[color-mix(in_oklab,var(--destructive-text)_80%,var(--foreground))]" />
         <div className="min-w-0 space-y-0.5">
-          <h2 className="text-sm font-semibold text-destructive-text">
+          {/* Tinted header backgrounds (`bg-destructive/[0.025]` + `bg-destructive/[0.04]`) push
+              raw `--destructive-text` below WCAG AA in skins such as `linear` light and `xp` dark;
+              68% `--destructive-text` mixed toward `--foreground` exceeds 4.5:1 across all skins. */}
+          <h2 className="text-sm font-semibold text-[color-mix(in_oklab,var(--destructive-text)_68%,var(--foreground))]">
             {title ?? t("settings.dangerZoneTitle")}
           </h2>
           <p className="text-xs text-muted-foreground">

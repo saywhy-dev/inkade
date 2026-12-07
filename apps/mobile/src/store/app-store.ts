@@ -1,5 +1,6 @@
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { create } from "zustand";
+import type { MobileFetchStatus } from "../api/native-http-bridge.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvBoolean, writeKvBoolean } from "../storage/kv.ts";
@@ -55,6 +56,9 @@ function clearAllToastTimers(): void {
 export interface MobileAppState {
   readonly connection: ConnectionState;
   readonly isOnline: boolean;
+  readonly fetchStatus: MobileFetchStatus;
+  readonly bundledShellOrigin: string | null;
+  readonly bundledShellResolved: boolean;
   readonly isSyncingQueue: boolean;
   readonly pendingMutationCount: number;
   readonly deadLetterMutationCount: number;
@@ -83,6 +87,8 @@ export interface MobileAppState {
   setConnectionError: (message: string) => void;
   clearConnection: () => void;
   setIsOnline: (online: boolean) => void;
+  setFetchStatus: (status: MobileFetchStatus) => void;
+  setBundledShellOrigin: (origin: string | null) => void;
   setSyncState: (syncing: boolean, pendingCount?: number, deadLetterCount?: number) => void;
   setPendingMutationCount: (count: number) => void;
   setDeadLetterMutationCount: (count: number) => void;
@@ -98,6 +104,9 @@ export interface MobileAppState {
 export const useAppStore = create<MobileAppState>((set, get) => ({
   connection: { status: "booting" },
   isOnline: true,
+  fetchStatus: "idle",
+  bundledShellOrigin: null,
+  bundledShellResolved: false,
   isSyncingQueue: false,
   pendingMutationCount: 0,
   deadLetterMutationCount: 0,
@@ -166,11 +175,17 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       webSurfaceBg: null,
       webSurfaceIsDark: null,
       pendingWebPath: null,
+      fetchStatus: "idle",
       toasts: [],
     });
   },
 
   setIsOnline: (online) => set({ isOnline: online }),
+
+  setFetchStatus: (fetchStatus) => set({ fetchStatus }),
+
+  setBundledShellOrigin: (bundledShellOrigin) =>
+    set({ bundledShellOrigin, bundledShellResolved: true }),
 
   setSyncState: (syncing, pendingCount, deadLetterCount) =>
     set((prev) => ({

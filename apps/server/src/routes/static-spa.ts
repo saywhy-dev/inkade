@@ -35,6 +35,59 @@ function injectHtmlBaseAndPrefix(html: string, prefix: string): string {
   return `${html.slice(0, insertAt)}${injection}${html.slice(insertAt)}`;
 }
 
+const SIDECAR_FALLBACK_HTML = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inkade Sidecar</title>
+  <style>
+    :root { color-scheme: light dark; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    main { max-width: 520px; width: 100%; border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 12px; padding: 24px; }
+    h1 { margin: 0 0 8px; font-size: 1.25rem; }
+    p { margin: 0 0 16px; line-height: 1.5; opacity: 0.85; }
+    ul { margin: 0; padding-left: 18px; line-height: 1.8; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+  <div id="root">
+    <main>
+      <h1>Inkade Local Sidecar</h1>
+      <p>The local Inkade API and MCP sidecar is running. Open the Inkade Desktop app to access the full workspace UI.</p>
+      <ul>
+        <li>Health probe: <a href="./api/v1/health"><code>/api/v1/health</code></a></li>
+        <li>MCP endpoint: <code>/mcp</code></li>
+      </ul>
+    </main>
+  </div>
+</body>
+</html>
+`;
+
+function resolveRequestSubpath(rawPath: string, reqPrefix: string): string {
+  if (reqPrefix && (rawPath === reqPrefix || rawPath.startsWith(`${reqPrefix}/`))) {
+    return rawPath.slice(reqPrefix.length) || "/";
+  }
+  return rawPath;
+}
+
+function isNonSpaEndpoint(reqPath: string): boolean {
+  return (
+    reqPath === "/api" ||
+    reqPath.startsWith("/api/") ||
+    reqPath === "/mcp" ||
+    reqPath.startsWith("/mcp/") ||
+    reqPath === "/internal" ||
+    reqPath.startsWith("/internal/") ||
+    reqPath === "/sandbox" ||
+    reqPath.startsWith("/sandbox/") ||
+    reqPath === "/events" ||
+    reqPath.startsWith("/events/")
+  );
+}
+
 export interface RegisterStaticSpaOptions {
   readonly webDistDir?: string | undefined;
   readonly configuredBasePath: string;
@@ -42,7 +95,8 @@ export interface RegisterStaticSpaOptions {
 }
 
 /**
- * Registers optional static SPA asset serving with reverse-proxy prefix injection and traversal protection.
+ * Registers optional static SPA asset serving with reverse-proxy prefix injection, traversal protection,
+ * and a standalone status landing shell when compiled without an external `web/dist` directory.
  */
 export function registerStaticSpaRoutes(
   app: Hono<InkadeAppEnv>,
@@ -57,7 +111,26 @@ export function registerStaticSpaRoutes(
       ? defaultWebDist
       : undefined);
 
-  if (!webDistRaw || !existsSync(webDistRaw)) {
+  if (!webDistRaw || !existsSync(join(resolve(webDistRaw), "index.html"))) {
+    if (disableStatic && !options.webDistDir) {
+      return;
+    }
+    app.get("*", (c) => {
+      const reqPrefix = sanitizeForwardedPrefix(
+        c.req.header("x-forwarded-prefix") ?? options.configuredBasePath,
+      );
+      const reqPath = resolveRequestSubpath(c.req.path, reqPrefix);
+      if (isNonSpaEndpoint(reqPath) || extname(reqPath) !== "") {
+        return c.notFound();
+      }
+      return new Response(injectHtmlBaseAndPrefix(SIDECAR_FALLBACK_HTML, reqPrefix), {
+        status: 200,
+        headers: {
+          "content-type": "text/html; charset=utf-8",
+          "cache-control": "no-cache",
+        },
+      });
+    });
     return;
   }
 
@@ -66,17 +139,8 @@ export function registerStaticSpaRoutes(
     const reqPrefix = sanitizeForwardedPrefix(
       c.req.header("x-forwarded-prefix") ?? options.configuredBasePath,
     );
-    const rawPath = c.req.path;
-    const reqPath =
-      reqPrefix && (rawPath === reqPrefix || rawPath.startsWith(`${reqPrefix}/`))
-        ? rawPath.slice(reqPrefix.length) || "/"
-        : rawPath;
-    if (
-      reqPath.startsWith("/api/") ||
-      reqPath === "/mcp" ||
-      reqPath === "/sandbox" ||
-      reqPath.startsWith("/sandbox/")
-    ) {
+    const reqPath = resolveRequestSubpath(c.req.path, reqPrefix);
+    if (isNonSpaEndpoint(reqPath)) {
       return c.notFound();
     }
     const relative = reqPath === "/" ? "index.html" : reqPath.replace(/^\/+/, "");

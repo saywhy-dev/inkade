@@ -10,6 +10,7 @@ import { navigateWorkspacePath } from "./components/shell/route-meta-resolver.ts
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
 import { installMobileShellBridge } from "./lib/mobile-shell.ts";
 import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
+import { WebSyncProvider } from "./features/sync/index.ts";
 import { router } from "./router.tsx";
 
 initInkadeI18n();
@@ -19,6 +20,10 @@ const queryClient = new QueryClient({
     queries: {
       staleTime: 15_000,
       refetchOnWindowFocus: false,
+      networkMode: "always",
+    },
+    mutations: {
+      networkMode: "always",
     },
   },
 });
@@ -54,9 +59,11 @@ export function App(): React.ReactElement {
         <InkadeSkinBoundary skin={inkadeSkin}>
           <QueryClientProvider client={queryClient}>
             <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
-              <ToastProvider>
-                <RouterProvider router={router} />
-              </ToastProvider>
+              <WebSyncProvider client={inkadeClient} queryClient={queryClient}>
+                <ToastProvider>
+                  <RouterProvider router={router} />
+                </ToastProvider>
+              </WebSyncProvider>
             </InkadeSdkProvider>
           </QueryClientProvider>
         </InkadeSkinBoundary>

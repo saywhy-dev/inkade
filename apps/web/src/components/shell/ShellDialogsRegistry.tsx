@@ -1,6 +1,8 @@
 import { isDocumentSavedView } from "@inkade/core";
+import { detectTauriRuntime } from "@inkade/desktop/bridge";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSavedViews, useInkadeSpaces } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertDialog,
   AlertDialogDescription,
@@ -22,6 +24,7 @@ import { useMediaQuery } from "usehooks-ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
+import { getEffectiveServerBaseUrl, resetInkadeClient, setRemoteServerBaseUrl } from "../../lib/api.ts";
 import { SettingsModal } from "../SettingsModal.tsx";
 
 const LazyGlobalCommandPalette = lazy(() =>
@@ -44,6 +47,11 @@ const LazyGlobalShortcutsDialog = lazy(() =>
 );
 const LazyOnboardingGuideCard = lazy(() =>
   import("../OnboardingGuideCard.tsx").then((mod) => ({ default: mod.OnboardingGuideCard })),
+);
+const LazyDesktopModeOnboarding = lazy(() =>
+  import("../../features/desktop/DesktopModeOnboarding.tsx").then((mod) => ({
+    default: mod.DesktopModeOnboarding,
+  })),
 );
 const LazyDispatchAdeDialog = lazy(() =>
   import("../../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
@@ -88,6 +96,8 @@ export function ShellDialogsRegistry({
   unsavedBlocker,
 }: ShellDialogsRegistryProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const queryClient = useQueryClient();
+  const isTauriDesktop = useMemo(() => detectTauriRuntime() !== null, []);
   const navigate = useNavigate();
   const navigation = useAppNavigation();
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
@@ -222,6 +232,23 @@ export function ShellDialogsRegistry({
               }}
               variant="card"
             />
+            {isTauriDesktop ? (
+              <div className="border-t border-border/70 p-4">
+                <LazyDesktopModeOnboarding
+                  initialRemoteUrl={
+                    /^https?:\/\//i.test(getEffectiveServerBaseUrl())
+                      ? getEffectiveServerBaseUrl()
+                      : ""
+                  }
+                  onConnectedRemote={async (remoteUrl) => {
+                    setRemoteServerBaseUrl(remoteUrl);
+                    resetInkadeClient();
+                    await queryClient.invalidateQueries();
+                    setOnboardingOpen(false);
+                  }}
+                />
+              </div>
+            ) : null}
           </LazyDialogGate>
         </DialogPopup>
       </Dialog>

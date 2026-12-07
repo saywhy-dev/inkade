@@ -17,11 +17,11 @@ export * from "./search-fts.port.ts";
 export * from "./share.port.ts";
 export * from "./space.port.ts";
 export * from "./storage-stats.port.ts";
+export * from "./sync.port.ts";
 export * from "./thread-binding.port.ts";
 export * from "./token-rule.port.ts";
 export * from "./wake.port.ts";
 export * from "./workspace.port.ts";
-export * from "./yjs-state.port.ts";
 
 import type { AiConfigRepo } from "./ai-config.port.ts";
 import type { AttachmentRepo } from "./attachment.port.ts";
@@ -41,12 +41,12 @@ import type { SearchFtsRepo } from "./search-fts.port.ts";
 import type { ShareRepo } from "./share.port.ts";
 import type { SpaceRepo } from "./space.port.ts";
 import type { StorageStatsRepo } from "./storage-stats.port.ts";
+import type { SyncRepo } from "./sync.port.ts";
 import type { ThreadBindingRepo } from "./thread-binding.port.ts";
 import type { TokenRuleRepo } from "./token-rule.port.ts";
 import type { StorageDialect, TransactionRunner } from "./transaction.ts";
 import type { WakeRepo } from "./wake.port.ts";
 import type { WorkspaceRepo } from "./workspace.port.ts";
-import type { YjsStateRepo } from "./yjs-state.port.ts";
 
 /**
  * Typed collection of narrow domain repository ports + TransactionRunner.
@@ -69,10 +69,10 @@ export interface InkadeRepositories {
   readonly tokenRule: TokenRuleRepo;
   readonly audit: AuditRepo;
   readonly storageStats: StorageStatsRepo;
+  readonly sync: SyncRepo;
   readonly attachment: AttachmentRepo;
   readonly searchFts: SearchFtsRepo;
   readonly ragIndex: RagIndexRepo;
-  readonly yjsState: YjsStateRepo;
   readonly aiConfig: AiConfigRepo;
   readonly preferences: PreferencesRepo;
   readonly calendar: CalendarRepo;

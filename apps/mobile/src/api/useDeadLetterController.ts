@@ -1,17 +1,14 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  formatDeadLetterAsMarkdown,
-  listDeadLetterMutations,
-  type OfflineQueuedMutation,
-} from "@inkade/sdk/offline";
+import type { DeadLetterRecord } from "@inkade/sync-engine";
 import * as Clipboard from "expo-clipboard";
 import { useCallback, useEffect, useState } from "react";
 import { formatErrorMessage } from "../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
+import { formatSyncDeadLetterAsMarkdown } from "../storage/sync-sqlite-store.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   discardMobileDeadLetterMutation,
-  mobileOfflineBackend,
+  getActiveMobileSyncStores,
   retryMobileDeadLetterMutation,
 } from "./client.ts";
 
@@ -22,11 +19,13 @@ export function useDeadLetterController(
   const { t } = useInkadeTranslation();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
-  const [items, setItems] = useState<readonly OfflineQueuedMutation[]>([]);
+  const [items, setItems] = useState<readonly DeadLetterRecord[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const next = await listDeadLetterMutations(mobileOfflineBackend).catch(() => []);
+    const next = await getActiveMobileSyncStores()
+      .then((stores) => stores.outboxStore.listDeadLetters())
+      .catch(() => []);
     setItems(next);
   }, []);
 
@@ -47,9 +46,9 @@ export function useDeadLetterController(
     }
   };
 
-  const copyMarkdown = async (item: OfflineQueuedMutation): Promise<void> => {
+  const copyMarkdown = async (item: DeadLetterRecord): Promise<void> => {
     try {
-      await Clipboard.setStringAsync(formatDeadLetterAsMarkdown(item));
+      await Clipboard.setStringAsync(formatSyncDeadLetterAsMarkdown(item));
       void triggerOutcomeHaptic(hapticsEnabled, "success");
       showToast({ message: t("common.copied"), tone: "success" });
     } catch (error) {

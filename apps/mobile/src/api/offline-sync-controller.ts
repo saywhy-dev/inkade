@@ -1,40 +1,48 @@
-import type { InkadeClient } from "@inkade/sdk";
 import {
-  flushOfflineMutationQueue,
-  type FlushOfflineQueueResult,
-  type OfflineMutationQueueBackend,
-  type OfflineQueuedMutation,
-} from "@inkade/sdk/offline";
+  SingleTabLeaderElector,
+  SyncEngine,
+  type DeadLetterRecord,
+  type OutboxMutationRecord,
+  type SyncAuthAction,
+  type SyncEngineState,
+  type SyncTransport,
+} from "@inkade/sync-engine";
 import type { MobileAuthMode } from "../storage/credentials.ts";
+import type { MobileSharedSyncStores } from "../storage/sync-sqlite-store.ts";
 import type { ConnectionState } from "../store/app-store.ts";
 
 export interface OfflineSyncControllerDeps {
-  readonly backend: OfflineMutationQueueBackend;
+  readonly getStores: () => Promise<MobileSharedSyncStores> | MobileSharedSyncStores;
   readonly getConnection: () => ConnectionState;
-  readonly createClient: (
+  readonly getIsOnline?: (() => boolean) | undefined;
+  readonly createTransport: (
     baseUrl: string,
     authMode: MobileAuthMode,
     token?: string | null,
-  ) => InkadeClient;
+  ) => SyncTransport;
   readonly setSyncState: (
     syncing: boolean,
     pendingCount: number,
     deadLetterCount: number,
   ) => void;
   readonly onApplied?: (
-    res: FlushOfflineQueueResult,
+    state: SyncEngineState,
     options: { readonly silent: boolean },
   ) => Promise<void> | void;
-  readonly onConflicts?: (res: FlushOfflineQueueResult) => Promise<void> | void;
+  readonly onConflicts?: (
+    conflictCount: number,
+    state: SyncEngineState,
+  ) => Promise<void> | void;
   readonly onDeadLetters?: (
-    nonConflictDeadCount: number,
-    res: FlushOfflineQueueResult,
+    newDeadCount: number,
+    state: SyncEngineState,
   ) => Promise<void> | void;
+  readonly onAuthAction?: (action: SyncAuthAction) => Promise<void> | void;
   readonly onRetryableFailure?: (
-    res: FlushOfflineQueueResult,
+    errorMessage: string,
     options: { readonly silent: boolean },
   ) => Promise<void> | void;
-  readonly respectBackoff?: boolean | undefined;
+  readonly requestTimeoutMs?: number | undefined;
 }
 
 export interface OfflineSyncController {
@@ -43,19 +51,18 @@ export interface OfflineSyncController {
 }
 
 export function countOfflineMutationBuckets(
-  mutations: readonly OfflineQueuedMutation[],
+  mutations: readonly OutboxMutationRecord[],
+  deadLetters: readonly DeadLetterRecord[],
 ): { readonly pendingCount: number; readonly deadLetterCount: number } {
-  const deadLetterCount = mutations.filter((m) => m.status === "dead_letter").length;
-  const evictedCount = mutations.filter((m) => m.status === "evicted").length;
   return {
-    pendingCount: mutations.length - deadLetterCount - evictedCount,
-    deadLetterCount,
+    pendingCount: mutations.length,
+    deadLetterCount: deadLetters.length,
   };
 }
 
 /**
- * Creates a pure single-flight offline queue flush coordinator decoupled from React Native / Expo.
- * Concurrent calls share the active flush promise so reconnect and foreground resume never double-replay.
+ * Creates a single-flight SyncEngine coordinator backed by the shared Dual-Zone SQLite stores
+ * (`SqliteOutboxStore` + `SqliteReplicaStore` + `SqliteFtsSearchIndex`) and Native HTTP transport.
  */
 export function createOfflineSyncController(
   deps: OfflineSyncControllerDeps,
@@ -65,41 +72,93 @@ export function createOfflineSyncController(
   const flushOfflineQueueNow = async (silent = false): Promise<void> => {
     const connection = deps.getConnection();
     if (connection.status !== "connected") return;
-    const { baseUrl, authMode, token } = connection;
     if (activeFlushPromise) {
       return activeFlushPromise;
     }
 
     const run = async (): Promise<void> => {
-      const all = await deps.backend.listMutations();
-      const { pendingCount, deadLetterCount } = countOfflineMutationBuckets(all);
-      deps.setSyncState(false, pendingCount, deadLetterCount);
-      if (pendingCount === 0) return;
+      const stores = await deps.getStores();
+      const [beforeMutations, beforeDeadLetters, beforeMeta] = await Promise.all([
+        stores.outboxStore.listMutations(),
+        stores.outboxStore.listDeadLetters(),
+        stores.replicaStore.getMeta(),
+      ]);
+      const initialCounts = countOfflineMutationBuckets(beforeMutations, beforeDeadLetters);
+      const beforeConflicts = beforeMutations.filter((m) => m.status === "conflict").length;
+      const beforeLastSeq = beforeMeta?.lastSeq ?? 0;
 
-      const client = deps.createClient(baseUrl, authMode, token);
-      deps.setSyncState(true, pendingCount, deadLetterCount);
+      deps.setSyncState(false, initialCounts.pendingCount, initialCounts.deadLetterCount);
+
+      const online = deps.getIsOnline ? deps.getIsOnline() : true;
+      if (!online) {
+        return;
+      }
+
+      const transport = deps.createTransport(
+        connection.baseUrl,
+        connection.authMode,
+        connection.token,
+      );
+
+      let engineError: unknown = null;
+      const engine = new SyncEngine({
+        namespace: stores.namespace,
+        replicaStore: stores.replicaStore,
+        outboxStore: stores.outboxStore,
+        searchIndex: stores.searchIndex,
+        transport,
+        leaderElector: new SingleTabLeaderElector(),
+        initialOnline: online,
+        fallbackPullIntervalMs: 0,
+        ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
+        ...(deps.onAuthAction
+          ? {
+              onAuthAction: async (action) => {
+                await deps.onAuthAction?.(action);
+              },
+            }
+          : {}),
+      });
+
+      deps.setSyncState(true, initialCounts.pendingCount, initialCounts.deadLetterCount);
       try {
-        const res = await flushOfflineMutationQueue(deps.backend, client, {
-          respectBackoff: deps.respectBackoff ?? true,
-        });
-        deps.setSyncState(false, res.remaining, res.deadLetterCount);
+        await engine.start();
+        await engine.syncNow();
+        const state = engine.getState();
+        const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
+        deps.setSyncState(false, remainingActive, state.deadLetterCount);
 
-        if (res.applied.length > 0) {
-          await deps.onApplied?.(res, { silent });
+        const progressed =
+          remainingActive < initialCounts.pendingCount || state.lastSeq > beforeLastSeq;
+        if (progressed && state.lastError === null) {
+          await deps.onApplied?.(state, { silent });
         }
-        if (res.conflicts.length > 0) {
-          await deps.onConflicts?.(res);
+        if (state.conflictCount > beforeConflicts) {
+          await deps.onConflicts?.(state.conflictCount, state);
         }
-        const nonConflictDeadCount = res.deadLetters.length - res.conflicts.length;
-        if (nonConflictDeadCount > 0) {
-          await deps.onDeadLetters?.(nonConflictDeadCount, res);
+        const newDeadCount = state.deadLetterCount - initialCounts.deadLetterCount;
+        if (newDeadCount > 0) {
+          await deps.onDeadLetters?.(newDeadCount, state);
         }
-        if (res.failed.some((f) => f.retryable) && !silent && res.applied.length === 0) {
-          await deps.onRetryableFailure?.(res, { silent });
+        if (state.lastError !== null && !silent) {
+          await deps.onRetryableFailure?.(state.lastError, { silent });
         }
+      } catch (error) {
+        engineError = error;
+        throw error;
       } finally {
-        const after = await deps.backend.listMutations().catch(() => []);
-        const counts = countOfflineMutationBuckets(after);
+        try {
+          await engine.stop();
+        } catch (stopErr) {
+          if (!engineError) {
+            console.warn("[mobile-sync] failed to stop sync engine cleanly", stopErr);
+          }
+        }
+        const [afterMutations, afterDead] = await Promise.all([
+          stores.outboxStore.listMutations().catch(() => []),
+          stores.outboxStore.listDeadLetters().catch(() => []),
+        ]);
+        const counts = countOfflineMutationBuckets(afterMutations, afterDead);
         deps.setSyncState(false, counts.pendingCount, counts.deadLetterCount);
       }
     };

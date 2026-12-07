@@ -3,15 +3,18 @@ import {
   inferClipImageFilename,
   type ExtractedArticle,
 } from "@inkade/clipper-core/extractor";
-import type {
-  AdeKind,
-  AdeThreadBinding,
-  DocumentHighlight,
-  DocumentId,
-  DocumentRecord,
-  HighlightColor,
-  OutlineNode,
-  SpaceId,
+import {
+  sha256Hex,
+  type AdeKind,
+  type AdeThreadBinding,
+  type DocumentHighlight,
+  type DocumentId,
+  type DocumentRecord,
+  type HighlightColor,
+  type HighlightId,
+  type OutlineNode,
+  type OutlineNodeId,
+  type SpaceId,
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
 import { syncClipPage } from "./clip-sync.ts";
@@ -20,6 +23,15 @@ import {
   lookupClipState,
   resolveTargetSpaceId,
 } from "./connection.ts";
+import {
+  buildDeterministicAttachmentDownloadUrl,
+  createClipperAttachmentId,
+  createClipperDocumentId,
+  createClipperHighlightId,
+  hasSyncPushSupport,
+  pushSingleSyncMutation,
+  resolveDocumentFromSyncResult,
+} from "./sync-protocol.ts";
 
 export interface SyncHighlightInput {
   readonly url: string;
@@ -38,6 +50,12 @@ export interface SyncHighlightInput {
   };
   readonly color?: HighlightColor | undefined;
   readonly noteMarkdown?: string | undefined;
+  readonly documentId?: DocumentId | undefined;
+  readonly highlightId?: HighlightId | undefined;
+  readonly mutationId?: string | undefined;
+  readonly clientId?: string | undefined;
+  readonly clientSeq?: number | undefined;
+  readonly useSyncPush?: boolean | undefined;
 }
 
 export interface SyncHighlightResult {
@@ -63,6 +81,8 @@ export interface DispatchClipToAdeInput {
       }
     | undefined;
   readonly appendToDaily?: boolean | undefined;
+  readonly documentId?: DocumentId | undefined;
+  readonly dailyNodeId?: OutlineNodeId | undefined;
 }
 
 export interface DispatchClipToAdeResult {
@@ -74,7 +94,7 @@ export interface DispatchClipToAdeResult {
 
 /**
  * Syncs a W3C-anchored page highlight to Inkade, automatically creating the parent clip
- * document via `/api/v1/clips/lookup` deduplication if the URL has not been clipped yet.
+ * document via `/api/v1/clips/lookup` deduplication and deterministic IDs if not clipped yet.
  */
 export async function syncHighlightToInkade(
   client: InkadeClient,
@@ -101,14 +121,15 @@ export async function syncHighlightToInkade(
         mirrorImages: input.mirrorImages ?? false,
         saveHtmlSnapshot: input.saveHtmlSnapshot ?? false,
         compressWebp: input.compressWebp,
+        entityId: input.documentId,
       });
       targetDoc = clipped.document;
     } else {
       const spaceId = await resolveTargetSpaceId(client, input.spaceId);
       const fallbackTitle = input.title?.trim() || input.url;
-      targetDoc = await client.documents.create({
+      const docInput = {
         spaceId,
-        kind: "clip",
+        kind: "clip" as const,
         title: fallbackTitle,
         contentMarkdown: formatMarkdownBlockquote(input.anchor.quote),
         tags: [...(input.tags ?? [])],
@@ -117,18 +138,75 @@ export async function syncHighlightToInkade(
           extractor: "extension-highlight",
         },
         pinned: false,
-      });
+      };
+      if (hasSyncPushSupport(client)) {
+        const docId = input.documentId ?? createClipperDocumentId();
+        const pushed = await pushSingleSyncMutation(client, {
+          op: {
+            kind: "document.create",
+            entityId: docId,
+            input: docInput,
+          },
+          metaForRetry: { entityId: docId, documentId: docId },
+        });
+        targetDoc = await resolveDocumentFromSyncResult(client, pushed.result, docId);
+      } else {
+        targetDoc = await client.documents.create(docInput);
+      }
     }
     createdClip = true;
   }
 
-  const highlight = await client.highlights.create(targetDoc.id, {
+  const hlInput = {
     quote: input.anchor.quote,
     prefixContext: input.anchor.prefixContext ?? "",
     suffixContext: input.anchor.suffixContext ?? "",
-    color: input.color ?? "amber",
+    color: input.color ?? ("amber" as const),
     noteMarkdown: input.noteMarkdown ?? "",
-  });
+  };
+
+  if (input.useSyncPush && hasSyncPushSupport(client)) {
+    const highlightId = input.highlightId ?? createClipperHighlightId();
+    const pushed = await pushSingleSyncMutation(client, {
+      mutationId: input.mutationId,
+      clientId: input.clientId,
+      clientSeq: input.clientSeq,
+      op: {
+        kind: "highlight.create",
+        entityId: highlightId,
+        documentId: targetDoc.id,
+        baseDocVersion: targetDoc.version,
+        input: hlInput,
+      },
+      metaForRetry: { entityId: highlightId, documentId: targetDoc.id },
+    });
+    const entity = pushed.result.entity as DocumentHighlight | undefined;
+    const nowIso = new Date().toISOString();
+    const highlight: DocumentHighlight = entity ?? {
+      id: highlightId,
+      workspaceId: targetDoc.workspaceId,
+      documentId: targetDoc.id,
+      quote: hlInput.quote,
+      prefixContext: hlInput.prefixContext,
+      suffixContext: hlInput.suffixContext,
+      color: hlInput.color,
+      noteMarkdown: hlInput.noteMarkdown,
+      bindingId: null,
+      status: "open",
+      resolvedAt: null,
+      resolvedByType: null,
+      anchorStatus: "anchored",
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+    return {
+      document: targetDoc,
+      highlight,
+      createdClip,
+    };
+  }
+
+  const highlight = await client.highlights.create(targetDoc.id, hlInput);
 
   return {
     document: targetDoc,
@@ -138,7 +216,8 @@ export async function syncHighlightToInkade(
 }
 
 /**
- * Saves a single right-clicked image directly as an attachment-backed Clip document.
+ * Saves a single right-clicked image directly as an attachment-backed Clip document using
+ * deterministic `doc_<ulid>` + `att_<ulid>` IDs and document-first -> attachment-second ordering.
  */
 export async function saveImageClipToInkade(
   client: InkadeClient,
@@ -164,11 +243,48 @@ export async function saveImageClipToInkade(
     ? `${input.pageTitle.trim()} — Image`
     : `Image from ${domain}`;
 
-  const doc = await client.documents.create({
+  const fetchImpl =
+    input.fetchFn ?? ((u: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(u, init));
+
+  let fetchedImage: {
+    readonly bytes: Uint8Array;
+    readonly sha256: string;
+    readonly mimeType: string;
+    readonly filename: string;
+    readonly attachmentId: ReturnType<typeof createClipperAttachmentId>;
+    readonly downloadUrl: string;
+  } | null = null;
+
+  try {
+    const res = await fetchImpl(input.imageUrl, { method: "GET" });
+    if (res.ok) {
+      const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
+      if (mimeType.startsWith("image/")) {
+        const bytes = new Uint8Array(await res.arrayBuffer());
+        if (bytes.byteLength > 0) {
+          const attachmentId = createClipperAttachmentId();
+          fetchedImage = {
+            bytes,
+            sha256: sha256Hex(bytes),
+            mimeType,
+            filename: inferClipImageFilename(input.imageUrl, mimeType, 0),
+            attachmentId,
+            downloadUrl: buildDeterministicAttachmentDownloadUrl(attachmentId),
+          };
+        }
+      }
+    }
+  } catch {
+    /* Keep original image URL if fetch fails */
+  }
+
+  const imageMarkdownUrl = fetchedImage ? fetchedImage.downloadUrl : input.imageUrl;
+  const docId = createClipperDocumentId();
+  const docInput = {
     spaceId,
-    kind: "clip",
+    kind: "clip" as const,
     title,
-    contentMarkdown: `![Saved image](${input.imageUrl})\n\nSource: [${input.pageUrl}](${input.pageUrl})`,
+    contentMarkdown: `![Saved image](${imageMarkdownUrl})\n\nSource: [${input.pageUrl}](${input.pageUrl})`,
     tags: [...(input.tags ?? [])],
     sourceUrl: input.pageUrl,
     sourceMeta: {
@@ -177,34 +293,38 @@ export async function saveImageClipToInkade(
       imageUrl: input.imageUrl,
     },
     pinned: false,
-  });
+  };
 
-  const fetchImpl =
-    input.fetchFn ?? ((u: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(u, init));
-  try {
-    const res = await fetchImpl(input.imageUrl, { method: "GET" });
-    if (res.ok) {
-      const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
-      if (mimeType.startsWith("image/")) {
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (bytes.byteLength > 0) {
-          const uploaded = await client.attachments.upload({
-            documentId: doc.id,
-            filename: inferClipImageFilename(input.imageUrl, mimeType, 0),
-            mimeType,
-            data: bytes,
-          });
-          const updated = await client.documents.update(doc.id, {
-            expectedVersion: doc.version,
-            contentMarkdown: `![Saved image](${uploaded.downloadUrl})\n\nSource: [${input.pageUrl}](${input.pageUrl})`,
-            changeSummary: "Mirrored single clipped image",
-          });
-          return { document: updated, uploaded: true };
-        }
-      }
+  let doc: DocumentRecord;
+  if (hasSyncPushSupport(client)) {
+    const pushed = await pushSingleSyncMutation(client, {
+      op: {
+        kind: "document.create",
+        entityId: docId,
+        ...(fetchedImage ? { referencedAttachmentIds: [fetchedImage.attachmentId] } : {}),
+        input: docInput,
+      },
+      metaForRetry: { entityId: docId, documentId: docId },
+    });
+    doc = await resolveDocumentFromSyncResult(client, pushed.result, docId);
+  } else {
+    doc = await client.documents.create(docInput);
+  }
+
+  if (fetchedImage) {
+    try {
+      await client.attachments.upload({
+        id: fetchedImage.attachmentId,
+        sha256: fetchedImage.sha256,
+        documentId: doc.id,
+        filename: fetchedImage.filename,
+        mimeType: fetchedImage.mimeType,
+        data: fetchedImage.bytes,
+      });
+      return { document: doc, uploaded: true };
+    } catch {
+      /* Half-state uploading 404 semantics keep doc valid; report uploaded=false */
     }
-  } catch {
-    // Keep original image URL if fetch fails
   }
 
   return { document: doc, uploaded: false };
@@ -221,13 +341,14 @@ export async function syncSelectionClipToInkade(
     readonly selectionMarkdown: string;
     readonly spaceId?: SpaceId | undefined;
     readonly tags?: readonly string[] | undefined;
+    readonly useSyncPush?: boolean | undefined;
   },
 ): Promise<DocumentRecord> {
   const spaceId = await resolveTargetSpaceId(client, input.spaceId);
   const body = `${input.selectionMarkdown.trim()}\n\n---\nSource: [${input.url}](${input.url})`;
-  return client.documents.create({
+  const docInput = {
     spaceId,
-    kind: "clip",
+    kind: "clip" as const,
     title: input.title.trim() || input.url,
     contentMarkdown: body,
     tags: [...(input.tags ?? [])],
@@ -236,7 +357,20 @@ export async function syncSelectionClipToInkade(
       extractor: "extension-selection",
     },
     pinned: false,
-  });
+  };
+  if (input.useSyncPush && hasSyncPushSupport(client)) {
+    const docId = createClipperDocumentId();
+    const pushed = await pushSingleSyncMutation(client, {
+      op: {
+        kind: "document.create",
+        entityId: docId,
+        input: docInput,
+      },
+      metaForRetry: { entityId: docId, documentId: docId },
+    });
+    return resolveDocumentFromSyncResult(client, pushed.result, docId);
+  }
+  return client.documents.create(docInput);
 }
 
 let pendingThreadCounter = 0;
@@ -275,6 +409,7 @@ export async function dispatchClipToAde(
         mode: "client-dom",
         mirrorImages: false,
         saveHtmlSnapshot: false,
+        entityId: input.documentId,
       });
       doc = clipped.document;
     } else {
@@ -282,16 +417,30 @@ export async function dispatchClipToAde(
       const quoteBlock = input.selectionAnchor?.quote
         ? `\n\n${formatMarkdownBlockquote(input.selectionAnchor.quote)}`
         : "";
-      doc = await client.documents.create({
+      const docInput = {
         spaceId,
-        kind: "clip",
+        kind: "clip" as const,
         title: input.title?.trim() || input.url,
         contentMarkdown: `Source: [${input.url}](${input.url})${quoteBlock}`,
         tags: [...(input.tags ?? [])],
         sourceUrl: input.url,
         sourceMeta: { extractor: "extension-ade-dispatch" },
         pinned: false,
-      });
+      };
+      if (hasSyncPushSupport(client)) {
+        const docId = input.documentId ?? createClipperDocumentId();
+        const pushed = await pushSingleSyncMutation(client, {
+          op: {
+            kind: "document.create",
+            entityId: docId,
+            input: docInput,
+          },
+          metaForRetry: { entityId: docId, documentId: docId },
+        });
+        doc = await resolveDocumentFromSyncResult(client, pushed.result, docId);
+      } else {
+        doc = await client.documents.create(docInput);
+      }
     }
   }
 
@@ -311,6 +460,7 @@ export async function dispatchClipToAde(
         title: doc.title,
         url: input.url,
         customMarkdown: `[[${doc.title}]] — ${input.prompt.trim()}`,
+        nodeId: input.dailyNodeId,
       })
     : undefined;
 

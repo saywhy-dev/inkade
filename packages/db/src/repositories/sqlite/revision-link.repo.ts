@@ -33,6 +33,7 @@ import type {
 import { nowIso, syncOutgoingLinksSync, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import {
   createHighlightCommentSync,
+  deleteHighlightCommentSync,
   listDocumentHighlightCommentsSync,
   listHighlightCommentsSync,
   markHighlightCommentsSentToAgentSync,
@@ -287,6 +288,15 @@ export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
     input: CreateHighlightCommentRecordInput,
   ): Promise<HighlightComment> {
     return this.ctx.tx.runAtomic(() => createHighlightCommentSync(this.ctx, workspaceId, input));
+  }
+
+  deleteHighlightComment(
+    workspaceId: string,
+    commentId: HighlightCommentId | string,
+  ): Promise<void> {
+    return this.ctx.tx.runAtomic(() =>
+      deleteHighlightCommentSync(this.ctx, workspaceId, commentId),
+    );
   }
 
   markHighlightCommentsSentToAgent(

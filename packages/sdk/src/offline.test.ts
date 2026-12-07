@@ -1,11 +1,13 @@
 import { resolve } from "node:path";
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import { InkadeApiError, InkadeClient, inkadeQueryKeys } from "./index.ts";
 import {
-  InkadeOfflineSyncAdapter,
+  enqueueOfflineMutationWithCache,
+  flushOfflineMutationQueue,
   isLikelyNetworkError,
   MemoryOfflineCacheBackend,
+  type OfflineMutationGateway,
 } from "./offline.ts";
 import { jsonResponse, makeTestDocument } from "./test-helpers.ts";
 
@@ -59,7 +61,7 @@ describe("packages/sdk root & offline entrypoint isolation", () => {
     }
   });
 
-  test("@inkade/sdk/offline bundles cleanly with zero yjs/idb/lib0 imports and exposes InkadeOfflineSyncAdapter and isLikelyNetworkError", async () => {
+  test("@inkade/sdk/offline bundles cleanly with zero yjs/idb/lib0 imports and exposes queue helpers and isLikelyNetworkError", async () => {
     const built = await Bun.build({
       entrypoints: [resolve(import.meta.dir, "offline.ts")],
       target: "bun",
@@ -82,11 +84,44 @@ describe("packages/sdk root & offline entrypoint isolation", () => {
       expect(pattern.test(code)).toBe(false);
     }
 
-    const adapter = new InkadeOfflineSyncAdapter(new MemoryOfflineCacheBackend());
-    await adapter.connect(asWorkspaceId("ws_default"));
-    expect(adapter.connectedWorkspaceId).toBe(asWorkspaceId("ws_default"));
+    const backend = new MemoryOfflineCacheBackend();
+    const wsId = asWorkspaceId("ws_default");
+    const queued = await enqueueOfflineMutationWithCache(
+      backend,
+      {
+        kind: "create_document",
+        workspaceId: wsId,
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Offline Queue Clip",
+          contentMarkdown: "Hello",
+        },
+      },
+      "mut_offline_1",
+    );
+    expect(queued.id).toBeTruthy();
+    expect(await backend.listMutations()).toHaveLength(1);
+
+    const flushed = await flushOfflineMutationQueue(backend, clientStub(wsId));
+    expect(flushed.applied).toEqual([queued.id]);
+    expect(await backend.listMutations()).toHaveLength(0);
+
     expect(isLikelyNetworkError(new TypeError("Failed to fetch"))).toBe(true);
     expect(isLikelyNetworkError(new InkadeApiError(503, "UNAVAILABLE", "down"))).toBe(true);
     expect(isLikelyNetworkError(new InkadeApiError(400, "BAD_REQUEST", "bad"))).toBe(false);
   });
 });
+
+function clientStub(workspaceId: ReturnType<typeof asWorkspaceId>): OfflineMutationGateway {
+  return {
+    documents: {
+      create: () => Promise.resolve(makeTestDocument({ id: asDocumentId("doc_flushed"), workspaceId })),
+      update: () => Promise.resolve(makeTestDocument({ id: asDocumentId("doc_flushed"), workspaceId })),
+    } as unknown as OfflineMutationGateway["documents"],
+    outlineNodes: {
+      batch: () => Promise.reject(new Error("unexpected")),
+      dailyAppend: () => Promise.reject(new Error("unexpected")),
+    } as unknown as OfflineMutationGateway["outlineNodes"],
+  };
+}

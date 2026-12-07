@@ -163,15 +163,6 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     );
   }
 
-  function useYjsOfflineEnabled() {
-    return useStore(
-      useShallow((s) => ({
-        yjsOfflineEnabled: s.yjsOfflineEnabled,
-        setYjsOfflineEnabled: s.setYjsOfflineEnabled,
-      })),
-    );
-  }
-
   function useResolvedColorScheme(explicitTheme?: "light" | "dark"): "light" | "dark" {
     const { effectiveTheme } = useThemePreference();
     return explicitTheme ?? effectiveTheme;
@@ -196,7 +187,6 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     useReaderFont,
     useReaderMeasure,
     useReaderTypography,
-    useYjsOfflineEnabled,
     useResolvedColorScheme,
     useSidebarCollapsed,
   };

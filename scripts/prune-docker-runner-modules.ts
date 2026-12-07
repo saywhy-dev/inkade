@@ -34,6 +34,7 @@ const UNUSED_WORKSPACE_DIRS = [
   "packages/ui",
   "packages/editor",
   "packages/sdk",
+  "packages/sync-engine",
   "packages/i18n",
   "packages/cli",
   "packages/ade-kit",

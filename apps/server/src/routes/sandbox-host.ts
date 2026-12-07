@@ -1,4 +1,5 @@
 import type { Hono, MiddlewareHandler } from "hono";
+import { isTrustedNativeShellOrigin } from "../auth/origin-policy.ts";
 import { resolveForwardedHost, resolveForwardedOrigin } from "../lib/forwarded-origin.ts";
 import {
   isLoopbackHostname,
@@ -124,52 +125,60 @@ export function createSandboxIsolationMiddleware(
       if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
         const secFetchSite = c.req.header("sec-fetch-site")?.trim().toLowerCase();
         const reqOrigin = c.req.header("origin")?.trim();
-        const hasAuthorization = Boolean(c.req.header("authorization")?.trim());
+        const rawAuthorization = c.req.header("authorization")?.trim() ?? "";
+        const hasAuthorization = rawAuthorization.length > 0;
+        const hasBearerAuthorization = /^bearer\s+\S+/i.test(rawAuthorization);
         const hasCookie = Boolean(c.req.header("cookie")?.trim());
+        const isTrustedNativeBearerRequest =
+          hasBearerAuthorization &&
+          ((reqOrigin !== undefined && isTrustedNativeShellOrigin(reqOrigin)) ||
+            (reqOrigin === undefined && secFetchSite === undefined));
 
         const expectedOrigin = runtimeConfig.hasExplicitAppOrigin
           ? runtimeConfig.appOrigin
           : resolveForwardedOrigin(c.req.raw);
 
-        if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
-          return c.json(
-            {
-              error: {
-                code: "FORBIDDEN",
-                message: hasAuthorization
-                  ? "Cross-site browser mutations are blocked in same-site sandbox mode."
-                  : "Mutations require Sec-Fetch-Site: same-origin in same-site sandbox mode.",
+        if (!isTrustedNativeBearerRequest) {
+          if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
+            return c.json(
+              {
+                error: {
+                  code: "FORBIDDEN",
+                  message: hasAuthorization
+                    ? "Cross-site browser mutations are blocked in same-site sandbox mode."
+                    : "Mutations require Sec-Fetch-Site: same-origin in same-site sandbox mode.",
+                },
               },
-            },
-            403,
-          );
-        }
-        if (!hasAuthorization && secFetchSite === undefined && hasCookie) {
-          return c.json(
-            {
-              error: {
-                code: "FORBIDDEN",
-                message: "Cookie-authenticated mutations require Sec-Fetch-Site: same-origin.",
+              403,
+            );
+          }
+          if (!hasAuthorization && secFetchSite === undefined && hasCookie) {
+            return c.json(
+              {
+                error: {
+                  code: "FORBIDDEN",
+                  message: "Cookie-authenticated mutations require Sec-Fetch-Site: same-origin.",
+                },
               },
-            },
-            403,
-          );
-        }
-        if (
-          reqOrigin !== undefined &&
-          (reqOrigin.toLowerCase() === "null" || reqOrigin !== expectedOrigin)
-        ) {
-          return c.json(
-            {
-              error: {
-                code: "FORBIDDEN",
-                message: hasAuthorization
-                  ? "Origin mismatch blocked by same-site sandbox policy."
-                  : "Cross-origin mutation blocked in same-site sandbox mode.",
+              403,
+            );
+          }
+          if (
+            reqOrigin !== undefined &&
+            (reqOrigin.toLowerCase() === "null" || reqOrigin !== expectedOrigin)
+          ) {
+            return c.json(
+              {
+                error: {
+                  code: "FORBIDDEN",
+                  message: hasAuthorization
+                    ? "Origin mismatch blocked by same-site sandbox policy."
+                    : "Cross-origin mutation blocked in same-site sandbox mode.",
+                },
               },
-            },
-            403,
-          );
+              403,
+            );
+          }
         }
       }
     }

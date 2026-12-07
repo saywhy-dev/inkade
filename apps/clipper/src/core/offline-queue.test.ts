@@ -1,8 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { asSpaceId } from "@inkade/core";
-import { InkadeApiError, type InkadeClient } from "@inkade/sdk";
+import {
+  asDocumentId,
+  asSpaceId,
+  ID_PREFIXES,
+  isClientDeterministicId,
+  type SyncPushRequest,
+} from "@inkade/core";
+import { createInkadeClient, InkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import { DEFAULT_OFFLINE_MAX_RETRY_ATTEMPTS } from "@inkade/sdk/offline";
 import { buildManifestForTarget } from "../../scripts/manifests.ts";
+import { makeSampleArticle } from "../test-helpers/fixtures.ts";
+import { jsonResponse } from "../test-helpers/fixtures.ts";
 import {
   ACCENT_PRESETS,
   AI_PROVIDERS,
@@ -41,6 +49,7 @@ import {
   discardClipperDeadLetterItem,
   enqueueOfflineAction,
   flushOfflineQueue,
+  getOfflineQueueItemSyncMeta,
   listClipperDeadLetterItems,
   listClipperEvictedItems,
   removeOfflineQueueItem,
@@ -798,5 +807,189 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect(
       capClipperQueueItems([boundaryDead], 1).map((item) => item.status),
     ).toEqual(["dead_letter"]);
+  });
+
+  test("batches clip creations, clip updates, highlight creations, and daily appends through /api/v1/sync/push with deterministic IDs", async () => {
+    const sample = makeSampleArticle({
+      url: "https://example.com/offline-batch",
+      title: "Offline Batch Doc",
+      markdown: "# Offline Batch Doc\n\nBody",
+      htmlSnapshot: "",
+      imageUrls: [],
+    });
+
+    const queuedCreate = await enqueueOfflineAction({
+      kind: "clip-page",
+      label: "New Clip",
+      payload: {
+        extracted: sample,
+        spaceId: asSpaceId("spc_inbox"),
+        tags: ["offline"],
+        mode: "client-dom",
+        mirrorImages: false,
+        saveHtmlSnapshot: false,
+      },
+    });
+    const queuedUpdate = await enqueueOfflineAction({
+      kind: "clip-page",
+      label: "Update Clip",
+      payload: {
+        extracted: { ...sample, url: "https://example.com/existing-doc" },
+        existingDocumentId: asDocumentId("doc_existing_batch_1"),
+        markdownOverride: "Updated offline body",
+        mode: "client-dom",
+        mirrorImages: false,
+        saveHtmlSnapshot: false,
+      },
+    });
+    const queuedHl = await enqueueOfflineAction({
+      kind: "save-highlight",
+      label: "Queued Highlight",
+      payload: {
+        url: sample.url,
+        spaceId: asSpaceId("spc_inbox"),
+        anchor: { quote: "Body", prefixContext: "", suffixContext: "" },
+        color: "amber",
+        noteMarkdown: "Note",
+      },
+    });
+    const queuedDaily = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Queued Daily",
+      payload: {
+        title: "Offline Batch Doc",
+        url: sample.url,
+        date: "2026-12-07",
+      },
+    });
+
+    expect(queuedCreate.mutationId.startsWith("mut_")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.document, queuedCreate.entityId)).toBe(true);
+    expect(queuedCreate.partitionKey).toBe(`doc:${queuedCreate.entityId}`);
+    expect(queuedUpdate.entityId).toBe("doc_existing_batch_1");
+    expect(queuedUpdate.partitionKey).toBe("doc:doc_existing_batch_1");
+    expect(isClientDeterministicId(ID_PREFIXES.highlight, queuedHl.entityId)).toBe(true);
+    expect(queuedHl.partitionKey).toBe(`doc:${queuedCreate.entityId}`);
+    expect(isClientDeterministicId(ID_PREFIXES.outlineNode, queuedDaily.entityId)).toBe(true);
+    expect(queuedDaily.partitionKey).toBe("daily:2026-12-07");
+    expect(queuedDaily.clientId).toBe(queuedCreate.clientId);
+
+    const pushCalls: SyncPushRequest[] = [];
+    const apiFetch: FetchLike = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.endsWith("/api/v1/sync/push") && init?.method === "POST") {
+        const req = JSON.parse(typeof init.body === "string" ? init.body : "{}") as SyncPushRequest;
+        pushCalls.push(req);
+        return Promise.resolve(
+          jsonResponse({
+            protocolVersion: 1,
+            syncEpoch: "ep_1",
+            serverCurrentSeq: 20,
+            results: req.mutations.map((m, idx) => ({
+              mutationId: m.mutationId,
+              status: idx === 1 ? ("merged" as const) : ("applied" as const),
+              canonicalEntityId: m.op.entityId,
+              canonicalDocumentId:
+                m.op.kind === "highlight.create" ? m.op.documentId : asDocumentId("doc_daily"),
+              newVersion: idx === 1 ? 3 : 1,
+              syncSeq: 20 + idx,
+            })),
+          }),
+        );
+      }
+      return Promise.reject(new Error(`Unexpected API call: ${url}`));
+    };
+
+    const client = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "ink_test",
+      fetch: apiFetch,
+    });
+
+    const flushRes = await flushOfflineQueue(client, { now: FIXED_NOW_MS });
+    expect(flushRes).toEqual({ synced: 4, remaining: 0 });
+    expect(pushCalls).toHaveLength(1);
+    expect(pushCalls[0]?.clientId).toBe(queuedCreate.clientId);
+    expect(pushCalls[0]?.mutations.map((m) => m.op.kind)).toEqual([
+      "document.create",
+      "document.update_content",
+      "highlight.create",
+      "daily.append",
+    ]);
+    expect(pushCalls[0]?.mutations[2]?.dependsOn).toEqual([queuedCreate.mutationId]);
+
+    // Sync conflict / rejected handling inside a sync.push batch
+    const conflictItem = await enqueueOfflineAction({
+      kind: "clip-page",
+      label: "Conflict Update",
+      payload: {
+        extracted: sample,
+        existingDocumentId: asDocumentId("doc_conflict_1"),
+        markdownOverride: "Conflicting local edit",
+        mode: "client-dom",
+        mirrorImages: false,
+        saveHtmlSnapshot: false,
+      },
+    });
+    const retryableDaily = await enqueueOfflineAction({
+      kind: "append-daily",
+      label: "Unauthorized Daily",
+      payload: {
+        title: "Retry Daily",
+        url: "https://example.com/retry-daily",
+        date: "2026-12-07",
+      },
+    });
+    const conflictClientFetch: FetchLike = (_input, init) => {
+      const req = JSON.parse(typeof init?.body === "string" ? init.body : "{}") as SyncPushRequest;
+      return Promise.resolve(
+        jsonResponse({
+          protocolVersion: 1,
+          syncEpoch: "ep_1",
+          serverCurrentSeq: 25,
+          results: [
+            {
+              mutationId: req.mutations[0]!.mutationId,
+              status: "conflict",
+              conflict: {
+                reason: "overlapping_changes",
+                baseVersion: 1,
+                serverVersion: 2,
+                ancestorMarkdown: "base",
+                serverMarkdown: "server",
+                localMarkdown: "local",
+              },
+            },
+            {
+              mutationId: req.mutations[1]!.mutationId,
+              status: "rejected",
+              errorCode: "UNAUTHORIZED",
+              errorMessage: "Token expired",
+            },
+          ],
+        }),
+      );
+    };
+    const conflictRes = await flushOfflineQueue(
+      createInkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        token: "ink_test",
+        fetch: conflictClientFetch,
+      }),
+      { now: FIXED_NOW_MS },
+    );
+    expect(conflictRes.synced).toBe(0);
+    expect(conflictRes.deadLetterCount).toBe(1);
+    expect(conflictRes.remaining).toBe(1);
+
+    const remainingAfterConflict = await loadOfflineQueueItems();
+    const deadConflict = remainingAfterConflict.find((x) => x.id === conflictItem.id)!;
+    const waitingDaily = remainingAfterConflict.find((x) => x.id === retryableDaily.id)!;
+    expect(deadConflict.status).toBe("dead_letter");
+    expect(waitingDaily.status).toBe("retry_wait");
+    // Stable mutationId and deterministic nod_<ulid> survive failed sync/push for exact retry
+    const preservedDailyMeta = await getOfflineQueueItemSyncMeta(waitingDaily);
+    expect(preservedDailyMeta.mutationId).toBe(retryableDaily.mutationId);
+    expect(preservedDailyMeta.entityId).toBe(retryableDaily.entityId);
   });
 });
