@@ -203,10 +203,11 @@ export function AgentComposerPanel({
   return (
     <div
       className={cn(
-        "flex flex-col overflow-hidden rounded-lg border border-border bg-card shadow-[var(--shadow-card)] transition-[border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)] focus-within:border-foreground/35 focus-within:ring-2 focus-within:ring-ring/20",
+        "flex flex-col overflow-hidden rounded-lg shadow-[var(--shadow-card)]",
         className,
       )}
       data-collapsed="false"
+      data-inkade-field="surface"
       data-slot="agent-composer-panel"
     >
       <AgentComposerTopBar

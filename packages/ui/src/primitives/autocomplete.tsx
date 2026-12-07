@@ -55,6 +55,7 @@ export function AutocompleteInput({
             : "has-[+[data-slot=autocomplete-trigger],+[data-slot=autocomplete-clear]]:*:data-[slot=autocomplete-input]:pe-7",
           className,
         )}
+        data-inkade-field="surface"
         data-slot="autocomplete-input"
         render={<Input nativeInput size={sizeValue} />}
         {...props}

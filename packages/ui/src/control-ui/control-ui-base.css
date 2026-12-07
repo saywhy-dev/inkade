@@ -74,6 +74,131 @@
   :where([data-control-family="button"][data-control="true"][data-loading]) {
     --disabled-opacity: 0.85;
   }
+
+  /* Unified single-layer field surface contract shared by rich composers, tag chips, steppers, and custom pickers. */
+  :where([data-inkade-field="surface"]) {
+    --cui-field-radius: var(--nest-radius, var(--radius-control));
+    --cui-field-background: var(--card);
+    --cui-field-border-color: var(--input);
+    --cui-field-border-width: 1px;
+    --cui-field-focus-border-color: var(--border-focus);
+    border-width: var(--cui-field-border-width);
+    border-style: solid;
+    border-color: var(--cui-field-border-color);
+    border-radius: var(--cui-field-radius);
+    background-color: var(--cui-field-background);
+    transition-property: color, border-color, background-color, opacity;
+    transition-duration: var(--duration-fast);
+    transition-timing-function: var(--ease-standard);
+  }
+
+  [data-skin="minimal"] :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]) {
+    --cui-field-border-color: var(--input);
+    --cui-field-border-width: 1px;
+    --cui-field-shadow: none;
+    --cui-field-focus-border-color: color-mix(in oklab, var(--primary) 72%, var(--card) 28%);
+  }
+
+  @media (hover: hover) {
+    [data-skin]:not([data-skin="inkade"])
+      :where([data-inkade-field="surface"]):hover:not(
+        :disabled,
+        [data-disabled="true"],
+        [data-disabled],
+        [aria-disabled="true"],
+        [readonly],
+        [data-readonly="true"],
+        [data-readonly],
+        :focus-within,
+        [data-invalid="true"],
+        [data-invalid],
+        [aria-invalid="true"],
+        :has(:is([data-slot="input"], input, textarea):is(:disabled, [readonly], [data-invalid], [aria-invalid="true"]))
+      ) {
+      --cui-field-border-color: color-mix(in oklab, var(--input) 84%, var(--foreground) 16%);
+    }
+  }
+
+  [data-skin] :where([data-inkade-field="surface"]):is(:focus-within, :focus-visible, [data-popup-open]) {
+    border-color: var(--cui-field-focus-border-color);
+  }
+
+  [data-skin]
+    :where([data-inkade-field="surface"]):is(
+      :disabled,
+      [data-disabled="true"],
+      [data-disabled],
+      [aria-disabled="true"],
+      :has(:is([data-slot="input"], input, textarea):disabled)
+    ) {
+    cursor: not-allowed;
+    opacity: var(--disabled-opacity, 0.5);
+  }
+
+  /* Read-only fields keep a calm muted fill and static border so users can copy text without edit-focus illusions. */
+  [data-skin]
+    :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]):is(
+      [readonly],
+      [data-readonly="true"],
+      [data-readonly],
+      :has(:is([data-slot="input"], input, textarea)[readonly])
+    ),
+  [data-skin]
+    :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]):is(
+      [readonly],
+      [data-readonly="true"],
+      [data-readonly],
+      :has(:is([data-slot="input"], input, textarea)[readonly])
+    ):hover,
+  [data-skin]
+    :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]):is(
+      [readonly],
+      [data-readonly="true"],
+      [data-readonly],
+      :has(:is([data-slot="input"], input, textarea)[readonly])
+    ):focus-within {
+    background-color: color-mix(in oklab, var(--muted) 42%, var(--card));
+    border-color: var(--border);
+    box-shadow: none;
+  }
+
+  @media not (forced-colors: active) {
+    [data-skin]
+      :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]):is(
+        [readonly],
+        [data-readonly="true"],
+        [data-readonly],
+        :has(:is([data-slot="input"], input, textarea)[readonly])
+      ):focus-visible {
+      border-color: var(--border-focus);
+      outline-style: none;
+    }
+  }
+
+  /* Validation errors stay strictly single-layer destructive red (replacing upstream 2px outer ring). */
+  [data-skin]
+    :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]):is(
+      [data-invalid="true"],
+      [data-invalid],
+      [aria-invalid="true"],
+      :has(:is([data-slot="input"], input, textarea):is([data-invalid], [aria-invalid="true"]))
+    ) {
+    --_field-ring: 0 0 transparent;
+    --cui-field-border-color: var(--destructive);
+    --cui-field-focus-border-color: var(--destructive);
+    border-color: var(--destructive);
+  }
+
+  @media not (forced-colors: active) {
+    [data-skin="minimal"]
+      :where([data-control-family="field"][data-control="true"]):is(
+        [data-field-kind="select"],
+        [data-field-kind="native-select"],
+        [data-field-kind="combobox"]
+      ):focus-visible {
+      outline-style: none;
+    }
+  }
 }
 
 /* Restore Dialog/Drawer vertical gap when a <form> wraps Panel + Footer. */

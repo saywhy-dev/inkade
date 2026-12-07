@@ -246,11 +246,9 @@ export function TagChipsInput({
     <div className={cn("relative flex w-full flex-col gap-1", className)}>
       {/* Single-box chip flow container */}
       <div
-        className={cn(
-          "flex min-h-8 w-full flex-wrap items-center gap-1 rounded-[var(--radius-control)] border border-input bg-card px-2 py-1 text-xs transition-[border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-          "hover:border-[color-mix(in_oklab,var(--input)_72%,var(--foreground)_28%)] focus-within:border-[color-mix(in_oklab,var(--primary)_72%,var(--foreground)_28%)] focus-within:ring-1 focus-within:ring-[color-mix(in_oklab,var(--primary)_26%,transparent)]",
-          disabled && "cursor-not-allowed opacity-60",
-        )}
+        className="flex min-h-8 w-full flex-wrap items-center gap-1 px-2 py-1 text-xs"
+        data-disabled={disabled ? "true" : undefined}
+        data-inkade-field="surface"
         onClick={() => {
           if (!disabled) inputRef.current?.focus();
         }}

@@ -61,13 +61,15 @@ export function ScrubInput({
   return (
     <label
       className={cn(
-        "flex h-7 min-w-0 items-center gap-1 rounded-md border px-1.5 text-xs transition-[background-color,border-color,box-shadow] duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
+        "flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-xs",
         modified || scrubbing
-          ? "border-primary/45 bg-brand-subtle text-foreground"
-          : "border-border bg-muted/45 text-foreground focus-within:border-ring",
+          ? "border border-primary/45 bg-brand-subtle text-foreground"
+          : "bg-muted/45 text-foreground",
         disabled && "pointer-events-none opacity-60",
         className,
       )}
+      data-disabled={disabled ? "true" : undefined}
+      data-inkade-field={modified || scrubbing ? undefined : "surface"}
       data-modified={modified ? "true" : "false"}
       data-slot="scrub-input"
     >

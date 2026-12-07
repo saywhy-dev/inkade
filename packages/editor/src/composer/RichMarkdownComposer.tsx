@@ -185,22 +185,18 @@ export const RichMarkdownComposer = forwardRef<
       <EditorSurfaceContext.Provider value={stableSurfaceContext}>
         <div
           className={cn(
-            "min-w-0 w-full text-foreground transition-[border-color,box-shadow] duration-[var(--duration-quick)]",
+            "min-w-0 w-full text-foreground transition-colors duration-[var(--duration-quick)]",
             isCompact ? "text-[12.5px] leading-[1.55]" : "text-sm",
             variant === "bordered"
-              ? cn(
-                  "rounded-[var(--radius-control)] border border-input bg-card hover:border-[color-mix(in_oklab,var(--input)_72%,var(--foreground)_28%)] focus-within:border-[color-mix(in_oklab,var(--primary)_72%,var(--foreground)_28%)] focus-within:ring-1 focus-within:ring-[color-mix(in_oklab,var(--primary)_26%,transparent)]",
-                  isCompact ? "px-2.5 py-1.5" : "px-3 py-2",
-                )
-              : "border-0 bg-transparent p-0 focus-within:ring-0",
-            readOnly &&
-              (variant === "bordered"
-                ? "cursor-default bg-muted/35 opacity-85"
-                : "cursor-default opacity-85"),
+              ? cn(isCompact ? "px-2.5 py-1.5" : "px-3 py-2")
+              : "border-0 bg-transparent p-0",
+            readOnly && "cursor-default opacity-85",
             maxHeightClassName && cn(hasContent ? "overflow-y-auto" : "overflow-y-hidden", maxHeightClassName),
             surfaceClassName,
           )}
           data-composer-variant={variant}
+          data-inkade-field={variant === "bordered" ? "surface" : undefined}
+          data-readonly={readOnly ? "true" : undefined}
           data-slot="inkade-rich-composer-surface"
           onClick={() => {
             if (editor && !readOnly && !editor.isFocused) {

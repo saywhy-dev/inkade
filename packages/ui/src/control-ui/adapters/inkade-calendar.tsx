@@ -112,11 +112,13 @@ function PickerTriggerButton({
           <button
             aria-label={ariaLabel}
             className={cn(
-              "inline-flex w-full min-w-0 cursor-pointer items-center justify-between rounded-[var(--radius-control)] border border-input bg-background text-left font-normal text-foreground transition-colors hover:border-foreground/25 focus-visible:border-[var(--border-focus)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--border-focus)]/30 disabled:pointer-events-none disabled:opacity-50",
+              "inline-flex w-full min-w-0 cursor-pointer items-center justify-between text-left font-normal text-foreground focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
               TRIGGER_SIZE_CLASSES[size],
               showClear && "pr-7",
               triggerClassName,
             )}
+            data-disabled={disabled ? "true" : undefined}
+            data-inkade-field="surface"
             data-slot={dataSlot}
             data-testid={testId}
             disabled={disabled}

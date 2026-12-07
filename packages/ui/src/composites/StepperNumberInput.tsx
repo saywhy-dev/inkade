@@ -90,10 +90,11 @@ export function StepperNumberInput({
   return (
     <div
       className={cn(
-        "inline-flex h-8 sm:h-7 items-center overflow-hidden rounded-[var(--radius-control)] border border-input bg-background shadow-xs/5 transition-[border-color,box-shadow] duration-[var(--duration-quick)] focus-within:border-[var(--border-focus)] focus-within:ring-2 focus-within:ring-[var(--border-focus)]/20",
-        disabled && "opacity-60",
+        "inline-flex h-8 sm:h-7 items-center overflow-hidden bg-background",
         className,
       )}
+      data-disabled={disabled ? "true" : undefined}
+      data-inkade-field="surface"
     >
       <button
         aria-label={decrementLabel ?? "-"}

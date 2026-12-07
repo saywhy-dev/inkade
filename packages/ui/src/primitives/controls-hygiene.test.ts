@@ -30,6 +30,7 @@ import {
 } from "./index.ts";
 import { ResizeHandle } from "./resize-handle.tsx";
 import { SegmentedControl, SegmentedControlItem } from "./segmented-control.tsx";
+import { TagChipsInput } from "../composites/TagChipsInput.tsx";
 
 describe("controls semantic & ARIA contracts", () => {
   it("maps Button variants, tones, icon-only, and loading disabled/ARIA states", () => {
@@ -263,5 +264,13 @@ describe("controls semantic & ARIA contracts", () => {
       React.createElement(ScrubInput, { label: "W", max: 100, min: 0, onChange: () => {}, value: 50 }),
     );
     expect(scrubHtml).toContain('role="slider"');
+
+    const tagChipsHtml = renderToStaticMarkup(
+      React.createElement(TagChipsInput, { onChange: () => {}, tags: ["alpha"] }),
+    );
+    expect(tagChipsHtml).toContain('role="combobox"');
+    expect(tagChipsHtml).toContain('data-inkade-field="surface"');
+    expect(tagChipsHtml).not.toContain('data-control="true"');
+    expect(tagChipsHtml).not.toContain("focus-within:ring-");
   });
 });

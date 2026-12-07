@@ -132,6 +132,12 @@ describe("Control UI closed stylesheet", () => {
     expect(css).toContain("../vendor/skins/minimal/theme.css");
     expect(css).toContain('[data-skin="cuicui"][data-skin]');
     expect(css).toContain('[data-skin="modern-apple"][data-skin]');
+    expect(skinBlock).toContain("--cui-field-shadow: none;");
+    expect(skinBlock).not.toContain("--cui-field-shadow: 0 0 0 1px");
+    expect(skinBlock).toContain('[data-inkade-field="surface"]');
+    expect(skinBlock).toContain("--_field-ring: 0 0 transparent;");
+    expect(skinBlock).toContain('[data-field-kind="select"]');
+    expect(skinBlock).toContain("outline-style: none;");
   });
 });
 

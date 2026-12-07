@@ -296,20 +296,42 @@
     --cui-popup-shadow: var(--skin-surface-shadow), var(--shadow-overlay);
   }
 
-  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"]) {
+  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]) {
     --cui-field-border-color: var(--input);
     --cui-field-border-width: 1px;
     --cui-field-shadow: none;
-    --cui-field-focus-border-color: color-mix(in oklab, var(--primary) 72%, var(--foreground) 28%);
+    --cui-field-focus-border-color: color-mix(in oklab, var(--primary) 72%, var(--card) 28%);
   }
 
-  [data-skin="inkade"]
-    :where([data-control-family="field"][data-control="true"]:hover:not(:disabled, [data-disabled], [aria-disabled="true"], :focus-within)) {
-    --cui-field-border-color: color-mix(in oklab, var(--input) 72%, var(--foreground) 28%);
+  @media (hover: hover) {
+    [data-skin="inkade"]
+      :where([data-control-family="field"][data-control="true"], [data-inkade-field="surface"]):hover:not(
+        :disabled,
+        [data-disabled="true"],
+        [data-disabled],
+        [aria-disabled="true"],
+        [readonly],
+        [data-readonly="true"],
+        [data-readonly],
+        :focus-within,
+        [data-invalid="true"],
+        [data-invalid],
+        [aria-invalid="true"],
+        :has(:is([data-slot="input"], input, textarea):is(:disabled, [readonly], [data-invalid], [aria-invalid="true"]))
+      ) {
+      --cui-field-border-color: color-mix(in oklab, var(--input) 84%, var(--foreground) 16%);
+    }
   }
 
-  [data-skin="inkade"] :where([data-control-family="field"][data-control="true"]:focus-within) {
-    --cui-field-shadow: 0 0 0 1px color-mix(in oklab, var(--primary) 26%, transparent);
+  @media not (forced-colors: active) {
+    [data-skin="inkade"]
+      :where([data-control-family="field"][data-control="true"]):is(
+        [data-field-kind="select"],
+        [data-field-kind="native-select"],
+        [data-field-kind="combobox"]
+      ):focus-visible {
+      outline-style: none;
+    }
   }
 
   [data-skin="inkade"] :where([data-control-family="code"][data-slot="root"]) {

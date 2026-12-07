@@ -437,11 +437,11 @@ export function LiquidTemplateEditor({
   return (
     <div
       className={cn(
-        "relative flex w-full flex-col rounded-[var(--radius-control)] border border-input bg-card transition-[border-color,box-shadow] duration-[var(--duration-quick)]",
-        "hover:border-[color-mix(in_oklab,var(--input)_72%,var(--foreground)_28%)] focus-within:border-[color-mix(in_oklab,var(--primary)_72%,var(--foreground)_28%)] focus-within:ring-1 focus-within:ring-[color-mix(in_oklab,var(--primary)_26%,transparent)]",
-        disabled && "opacity-60",
+        "relative flex w-full flex-col",
         className,
       )}
+      data-disabled={disabled ? "true" : undefined}
+      data-inkade-field="surface"
       data-slot="liquid-template-editor"
       data-testid={testId}
     >
