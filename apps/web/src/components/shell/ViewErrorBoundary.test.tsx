@@ -1,7 +1,8 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import type React from "react";
-import { act, useState } from "react";
+import { act, Suspense, useState } from "react";
+import { isStaleChunkError, lazyNamed, StaleChunkLoadError } from "../../router/lazy-named.ts";
 import {
   installWebDomHarness,
   waitForCondition,
@@ -192,5 +193,66 @@ describe("ViewErrorBoundary & realtime status indicators", () => {
     } finally {
       await handle.unmount();
     }
+  });
+
+  it("converts undefined Vite preload results into StaleChunkLoadError and triggers safe reload in ViewErrorBoundary", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const prevError = console.error;
+    console.error = () => {};
+
+    // Simulate Vite __vitePreload resolving to `undefined` after a `vite:preloadError`
+    // listener calls `event.preventDefault()`.
+    const LazyStaleLibrary = lazyNamed(
+      () => Promise.resolve(undefined as unknown as { DocumentListView: React.ComponentType }),
+      "DocumentListView",
+    );
+
+    let reloadCalls = 0;
+    const handle = await renderWithApp(
+      <ViewErrorBoundary
+        onReloadApp={() => {
+          reloadCalls += 1;
+        }}
+        resetKey="/library"
+      >
+        <Suspense fallback={<div>Loading…</div>}>
+          <LazyStaleLibrary />
+        </Suspense>
+      </ViewErrorBoundary>,
+      { container: harness.container },
+    );
+
+    try {
+      const fallback = await waitForCondition(
+        () => harness!.container.querySelector('[data-testid="view-error-boundary-fallback"]'),
+        { label: "stale chunk fallback UI" },
+      );
+      expect(fallback.getAttribute("data-stale-chunk")).toBe("true");
+      expect(fallback.textContent).toContain("App update available");
+      expect(fallback.textContent).not.toContain("Cannot read properties of undefined");
+      expect(fallback.querySelector("pre")).toBeNull();
+
+      const reloadBtn = Array.from(fallback.querySelectorAll("button")).find((btn) =>
+        btn.textContent?.includes("Reload safely"),
+      );
+      expect(reloadBtn).not.toBeUndefined();
+      act(() => {
+        reloadBtn?.click();
+      });
+      expect(reloadCalls).toBe(1);
+    } finally {
+      console.error = prevError;
+      await handle.unmount();
+    }
+  });
+
+  it("classifies dynamic import fetch failures as stale chunk errors", () => {
+    expect(isStaleChunkError(new StaleChunkLoadError("DocumentListView"))).toBe(true);
+    expect(
+      isStaleChunkError(
+        new TypeError("Failed to fetch dynamically imported module: http://127.0.0.1/assets/DocumentListView-OLD.js"),
+      ),
+    ).toBe(true);
+    expect(isStaleChunkError(new Error("Unrelated runtime bug"))).toBe(false);
   });
 });

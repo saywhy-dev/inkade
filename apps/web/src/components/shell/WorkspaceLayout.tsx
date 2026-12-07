@@ -10,7 +10,7 @@ import {
 } from "@inkade/ui";
 import { type AnyRouter, useRouter, useRouterState } from "@tanstack/react-router";
 import type React from "react";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useSidebarCollapsed } from "../../features/shell/preferences-store.ts";
 import { resolveRouteStaticData, type WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
@@ -19,17 +19,16 @@ import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.ts
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
-import { WorkspaceSyncOverlays } from "../../features/sync/index.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
+import { lazyNamed } from "../../router/lazy-named.ts";
 import { RouteContentFallback } from "../RouteContentFallback.tsx";
 import { TopHeaderBar } from "../TopHeaderBar.tsx";
 import { RightRailManager } from "./RightRailManager.tsx";
 import { extractRouteEntityIds } from "./route-meta-resolver.ts";
 
-const LazyWorkspaceSplitPane = lazy(() =>
-  import("../../features/shell/WorkspaceSplitPane.tsx").then((mod) => ({
-    default: mod.WorkspaceSplitPane,
-  })),
+const LazyWorkspaceSplitPane = lazyNamed(
+  () => import("../../features/shell/WorkspaceSplitPane.tsx"),
+  "WorkspaceSplitPane",
 );
 
 export interface WorkspaceLayoutRightRail {
@@ -326,11 +325,6 @@ function ConnectedWorkspaceLayout({
         {showInlineHeader ? (
           <ViewHeaderVariantProvider value="inline">{header}</ViewHeaderVariantProvider>
         ) : null}
-
-        <WorkspaceSyncOverlays
-          onOpenRelogin={() => void router.navigate({ to: "/settings", search: { section: "account" } })}
-          onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
-        />
 
         {workspaceBody}
       </div>

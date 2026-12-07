@@ -19,7 +19,7 @@ import {
 } from "@inkade/ui";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import { useMediaQuery } from "usehooks-ts";
 import { useAppNavigation } from "../../features/shell/navigation.ts";
 import { useThemePreference } from "../../features/shell/preferences-store.ts";
@@ -30,38 +30,44 @@ import {
   readDesktopDataDirPreference,
   readDesktopModePreference,
 } from "../../lib/desktop-runtime.ts";
+import { lazyNamed } from "../../router/lazy-named.ts";
 import { SettingsModal } from "../SettingsModal.tsx";
 
-const LazyGlobalCommandPalette = lazy(() =>
-  import("../GlobalCommandPalette.tsx").then((mod) => ({ default: mod.GlobalCommandPalette })),
+const LazyGlobalCommandPalette = lazyNamed(
+  () => import("../GlobalCommandPalette.tsx"),
+  "GlobalCommandPalette",
 );
-const LazyQuickCaptureDrawer = lazy(() =>
-  import("../QuickCaptureDrawer.tsx").then((mod) => ({ default: mod.QuickCaptureDrawer })),
+const LazyQuickCaptureDrawer = lazyNamed(
+  () => import("../QuickCaptureDrawer.tsx"),
+  "QuickCaptureDrawer",
 );
-const LazyCreateSpaceDialog = lazy(() =>
-  import("../CreateSpaceDialog.tsx").then((mod) => ({ default: mod.CreateSpaceDialog })),
+const LazyCreateSpaceDialog = lazyNamed(
+  () => import("../CreateSpaceDialog.tsx"),
+  "CreateSpaceDialog",
 );
-const LazySavedViewCreateDialog = lazy(() =>
-  import("../SavedViewCreateDialog.tsx").then((mod) => ({ default: mod.SavedViewCreateDialog })),
+const LazySavedViewCreateDialog = lazyNamed(
+  () => import("../SavedViewCreateDialog.tsx"),
+  "SavedViewCreateDialog",
 );
-const LazyDigitalGardenDialog = lazy(() =>
-  import("../DigitalGardenDialog.tsx").then((mod) => ({ default: mod.DigitalGardenDialog })),
+const LazyDigitalGardenDialog = lazyNamed(
+  () => import("../DigitalGardenDialog.tsx"),
+  "DigitalGardenDialog",
 );
-const LazyGlobalShortcutsDialog = lazy(() =>
-  import("../GlobalShortcutsDialog.tsx").then((mod) => ({ default: mod.GlobalShortcutsDialog })),
+const LazyGlobalShortcutsDialog = lazyNamed(
+  () => import("../GlobalShortcutsDialog.tsx"),
+  "GlobalShortcutsDialog",
 );
-const LazyOnboardingGuideCard = lazy(() =>
-  import("../OnboardingGuideCard.tsx").then((mod) => ({ default: mod.OnboardingGuideCard })),
+const LazyOnboardingGuideCard = lazyNamed(
+  () => import("../OnboardingGuideCard.tsx"),
+  "OnboardingGuideCard",
 );
-const LazyDesktopModeOnboarding = lazy(() =>
-  import("../../features/desktop/DesktopModeOnboarding.tsx").then((mod) => ({
-    default: mod.DesktopModeOnboarding,
-  })),
+const LazyDesktopModeOnboarding = lazyNamed(
+  () => import("../../features/desktop/DesktopModeOnboarding.tsx"),
+  "DesktopModeOnboarding",
 );
-const LazyDispatchAdeDialog = lazy(() =>
-  import("../../features/shell/DispatchAdeDialog.tsx").then((mod) => ({
-    default: mod.DispatchAdeDialog,
-  })),
+const LazyDispatchAdeDialog = lazyNamed(
+  () => import("../../features/shell/DispatchAdeDialog.tsx"),
+  "DispatchAdeDialog",
 );
 
 function LazyDialogGate({

@@ -10,25 +10,24 @@ import {
   ScrollArea,
 } from "@inkade/ui";
 import type React from "react";
-import { lazy, Suspense, useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect } from "react";
 import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { getInkadeClient, getStoredBearerToken } from "../../lib/api.ts";
 import { downloadBinaryFile } from "../../lib/download.ts";
+import { lazyNamed } from "../../router/lazy-named.ts";
 import { RailHeader } from "./RailHeader.tsx";
 
-const LazyDocumentInspectorPanel = lazy(() =>
-  import("../../features/docs/DocumentInspectorPanel.tsx").then((mod) => ({
-    default: mod.DocumentInspectorPanel,
-  })),
+const LazyDocumentInspectorPanel = lazyNamed(
+  () => import("../../features/docs/DocumentInspectorPanel.tsx"),
+  "DocumentInspectorPanel",
 );
 
-const LazyAskInkadePanel = lazy(() =>
-  import("../ask/AskInkadePanel.tsx").then((mod) => ({
-    default: mod.AskInkadePanel,
-  })),
+const LazyAskInkadePanel = lazyNamed(
+  () => import("../ask/AskInkadePanel.tsx"),
+  "AskInkadePanel",
 );
 
 export interface RightRailManagerProps {

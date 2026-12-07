@@ -2,13 +2,12 @@ import type { DocumentRecord, DocumentSummary, OutlineNodeId, SelectionAnchor } 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ProseMirrorOutlineEditor, type ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
+import { lazyNamed } from "../../router/lazy-named.ts";
 import { OutlineTreeSkeleton } from "../shell/ViewSkeletons.tsx";
 import type { PdfStudyViewer } from "./PdfStudyViewer.tsx";
 
-const LazyPdfStudyViewer = lazy(() =>
-  import("./PdfStudyViewer.tsx").then((mod) => ({ default: mod.PdfStudyViewer })),
-);
+const LazyPdfStudyViewer = lazyNamed(() => import("./PdfStudyViewer.tsx"), "PdfStudyViewer");
 
 type OutlineEditorProps = React.ComponentProps<typeof ProseMirrorOutlineEditor>;
 type PdfViewerProps = React.ComponentProps<typeof PdfStudyViewer>;

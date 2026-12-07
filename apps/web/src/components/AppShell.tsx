@@ -25,6 +25,7 @@ import {
 import { usePersistedPaneWidth } from "../features/shell/use-persisted-pane-width.ts";
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
+import { useOptionalWebSyncContext, WorkspaceSyncOverlays } from "../features/sync/index.ts";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import { RouteContentFallback } from "./RouteContentFallback.tsx";
 import { navigateWorkspacePath } from "./shell/route-meta-resolver.ts";
@@ -54,6 +55,7 @@ function AppShellInner(): React.ReactElement {
   const { effectiveTheme, toggleLightDark } = useThemePreference();
   const { shellStyle } = useShellStyle();
   const embedConfig = useEmbedConfig();
+  const webSync = useOptionalWebSyncContext();
   const enableWorkspaceTabs = useUserPreferences().preferences.layout.enableWorkspaceTabs;
 
   const {
@@ -176,9 +178,20 @@ function AppShellInner(): React.ReactElement {
     />
   );
 
+  const handleReloadApp = useCallback((): void | Promise<void> => {
+    if (webSync) {
+      return webSync.applyPwaUpdateSafely();
+    }
+    if (typeof window !== "undefined") {
+      window.location.reload();
+    }
+    return undefined;
+  }, [webSync]);
+
   const outletContent = (
     <ViewErrorBoundary
       onGoToday={() => void navigate({ to: "/daily" })}
+      onReloadApp={handleReloadApp}
       resetKey={`${pathname}${searchStr}`}
     >
       <Suspense fallback={<RouteContentFallback />}>
@@ -294,6 +307,11 @@ function AppShellInner(): React.ReactElement {
               searchStr={searchStr}
             />
           ) : null}
+
+          <WorkspaceSyncOverlays
+            onOpenRelogin={() => void router.navigate({ to: "/settings", search: { section: "account" } })}
+            onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
+          />
 
           {routeMeta.hasViewHeader ? (
             outletContent
