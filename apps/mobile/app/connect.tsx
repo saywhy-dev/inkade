@@ -4,7 +4,7 @@ import { EyeIcon } from "@solar-icons/react-native/linear/eye";
 import { EyeClosedIcon } from "@solar-icons/react-native/linear/eye-closed";
 import { KeyMinimalisticIcon } from "@solar-icons/react-native/linear/key-minimalistic";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -18,6 +18,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AUTH_MODE_OPTIONS, useConnectForm } from "../src/api/useConnectForm.ts";
 import { MobileActionButton } from "../src/components/MobileShellPrimitives.tsx";
+import {
+  MobileSegmentedControl,
+  type MobileSegmentedOption,
+} from "../src/components/native/index.ts";
+import type { MobileAuthMode } from "../src/storage/credentials.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
@@ -34,6 +39,16 @@ export default function ConnectScreen(): React.ReactElement {
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const tokenInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
 
+  const authModeOptions = useMemo<readonly MobileSegmentedOption<MobileAuthMode>[]>(
+    () =>
+      AUTH_MODE_OPTIONS.map((opt) => ({
+        value: opt.mode,
+        label: t(opt.labelKey),
+        testID: `connect-auth-mode-${opt.mode}`,
+      })),
+    [t],
+  );
+
   useEffect(() => {
     if (displayedError) {
       scrollViewRef.current?.scrollToEnd({ animated: true });
@@ -44,7 +59,6 @@ export default function ConnectScreen(): React.ReactElement {
     return <Redirect href="/(tabs)/daily" />;
   }
 
-  const activeSegmentBg = theme.isDark ? theme.colors.popover : theme.colors.card;
   const serverInputBorder =
     focusedField === "serverUrl" ? theme.colors.primary : theme.colors.input;
   const tokenInputBorder =
@@ -197,46 +211,13 @@ export default function ConnectScreen(): React.ReactElement {
             <Text maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier} style={labelStyle}>
               {t("mobile.connect.authModeLabel")}
             </Text>
-            <View
-              accessibilityRole="tablist"
-              style={[
-                styles.segmentWrap,
-                { backgroundColor: theme.colors.muted, borderRadius: theme.radii.control },
-              ]}
-            >
-              {AUTH_MODE_OPTIONS.map((opt) => {
-                const active = form.authMode === opt.mode;
-                return (
-                  <Pressable
-                    key={opt.mode}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected: active }}
-                    onPress={() => setField("authMode", opt.mode)}
-                    style={[
-                      styles.segmentBtn,
-                      { borderRadius: Math.max(0, theme.radii.control - 2) },
-                      active
-                        ? { backgroundColor: activeSegmentBg, borderColor: theme.colors.input }
-                        : { borderColor: "transparent" },
-                    ]}
-                  >
-                    <Text
-                      maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier}
-                      style={[
-                        styles.segmentText,
-                        {
-                          color: active ? theme.colors.foreground : theme.colors.mutedForeground,
-                          fontSize: bodySecondary.fontSize,
-                          lineHeight: bodySecondary.lineHeight,
-                        },
-                      ]}
-                    >
-                      {t(opt.labelKey)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <MobileSegmentedControl
+              options={authModeOptions}
+              value={form.authMode}
+              onChange={(nextMode) => setField("authMode", nextMode)}
+              accessibilityLabel={t("mobile.connect.authModeLabel")}
+              testID="connect-auth-mode-segmented"
+            />
           </View>
 
           {form.authMode === "token" ? (
@@ -397,17 +378,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   hint: { fontSize: 13, lineHeight: 18 },
-  segmentWrap: { flexDirection: "row", borderRadius: 10, padding: 3, gap: 4 },
-  segmentBtn: {
-    flex: 1,
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: 1,
-  },
-  segmentText: { fontSize: 14.5, lineHeight: 20, fontWeight: "600" },
   errorBox: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, padding: 12 },
   errorText: { fontSize: 14.5, lineHeight: 20, fontWeight: "500" },
 });

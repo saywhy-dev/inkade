@@ -1,5 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { isSafeInlineMarkdownHref, tokenizeInlineMarkdown } from "./inline-tokenizer.ts";
+import {
+  isSafeInlineMarkdownHref,
+  stripLeadingDuplicateExcerptTitle,
+  tokenizeInlineMarkdown,
+} from "./inline-tokenizer.ts";
 import {
   parseWikilinkInner,
   remarkInkadeHighlights,
@@ -102,5 +106,55 @@ describe("packages/core inline-tokenizer & syntax-wikilink", () => {
     expect(paraChildren.some((n) => n.type === "link" && n.url === "wikilink:Roadmap%23Q1")).toBe(true);
     expect(paraChildren.some((n) => n.data?.hName === "mark")).toBe(true);
     expect(paraChildren.find((n) => n.type === "inlineCode")?.value).toBe("[[Ignored]] ==no==");
+  });
+
+  it("strips leading duplicate titles from excerpts while preserving highlights, list markers, and word boundaries", () => {
+    expect(
+      stripLeadingDuplicateExcerptTitle(
+        "Mobile Architecture This document explains local-first sync.",
+        "Mobile Architecture",
+      ),
+    ).toBe("This document explains local-first sync.");
+
+    expect(
+      stripLeadingDuplicateExcerptTitle("架构设计方案 本文介绍移动端原生优先架构", "架构设计方案"),
+    ).toBe("本文介绍移动端原生优先架构");
+
+    expect(
+      stripLeadingDuplicateExcerptTitle("# Field Notes\n\n- First bullet", "Field Notes"),
+    ).toBe("- First bullet");
+
+    expect(
+      stripLeadingDuplicateExcerptTitle("## Field Notes — Observed today", "Field Notes"),
+    ).toBe("Observed today");
+
+    expect(
+      stripLeadingDuplicateExcerptTitle(
+        "==Offline== ==Sync== Engine: Local SQLite ==Sync== queue",
+        "Offline Sync Engine",
+      ),
+    ).toBe("Local SQLite ==Sync== queue");
+
+    expect(
+      stripLeadingDuplicateExcerptTitle("==架构设计==：本文讨论 ==架构== 分层", "架构设计"),
+    ).toBe("本文讨论 ==架构== 分层");
+
+    expect(
+      stripLeadingDuplicateExcerptTitle("==Mobile Plan: Overview==", "Mobile Plan"),
+    ).toBe("==Overview==");
+
+    expect(stripLeadingDuplicateExcerptTitle("==Mobile Plan==", "Mobile Plan")).toBe("");
+    expect(stripLeadingDuplicateExcerptTitle("Mobile Plan", "Mobile Plan")).toBe("");
+
+    // Word boundaries and non-matching excerpts stay untouched
+    expect(
+      stripLeadingDuplicateExcerptTitle("Reactive Streams Guide", "React"),
+    ).toBe("Reactive Streams Guide");
+    expect(stripLeadingDuplicateExcerptTitle("架构师团队指南", "架构")).toBe("架构师团队指南");
+    expect(
+      stripLeadingDuplicateExcerptTitle("Unrelated intro mentioning Mobile Plan", "Mobile Plan"),
+    ).toBe("Unrelated intro mentioning Mobile Plan");
+    expect(stripLeadingDuplicateExcerptTitle("Some excerpt", "   ")).toBe("Some excerpt");
+    expect(stripLeadingDuplicateExcerptTitle("   ", "Title")).toBe("");
   });
 });

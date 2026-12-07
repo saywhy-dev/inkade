@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { asOutlineNodeId } from "./ids.ts";
 import {
   MOBILE_EDITOR_COMMANDS,
+  MOBILE_SELECTION_INTENTS,
   parseMobileCanvasMessage,
   parseMobileHostMessage,
   parseMobileShellWebMessage,
@@ -174,12 +176,64 @@ describe("packages/core mobile-bridge", () => {
       { kind: "dirty_state", documentId: "doc_1", dirty: true },
       { kind: "open_marginalia_sheet", documentId: "doc_1", highlightId: "hl_1" },
       { kind: "request_ai_quickview", documentId: "doc_1" },
+      { kind: "dispatch_selection", documentId: "doc_1", quote: "Key passage" },
+      { kind: "dispatch_selection", documentId: "doc_1", quote: "Highlight me", intent: "highlight" },
+      { kind: "dispatch_selection", documentId: "doc_1", quote: "Ask about this", intent: "ask_agent" },
+      {
+        kind: "outline_batch",
+        documentId: "doc_1",
+        operations: [
+          {
+            op: "create",
+            tempId: "tmp_1",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "New bullet",
+            checked: false,
+            collapsed: false,
+          },
+          {
+            op: "update",
+            nodeId: asOutlineNodeId("nod_existing_1"),
+            contentMarkdown: "Edited bullet",
+            checked: true,
+          },
+          {
+            op: "move",
+            nodeId: asOutlineNodeId("nod_existing_2"),
+            parentNodeId: "nod_existing_1",
+            orderKey: "a1",
+          },
+          {
+            op: "delete",
+            nodeId: asOutlineNodeId("nod_obsolete_3"),
+          },
+        ],
+      },
       { kind: "outline_mutated", documentId: "doc_1" },
     ];
+
+    expect(MOBILE_SELECTION_INTENTS).toEqual(["highlight", "ask_agent"]);
 
     for (const msg of messages) {
       expect(parseMobileCanvasMessage(JSON.stringify(msg))).toEqual(msg);
     }
+
+    expect(
+      parseMobileCanvasMessage({
+        kind: "dispatch_selection",
+        documentId: "doc_1",
+        quote: "Bad intent",
+        intent: "copy",
+      }),
+    ).toBeNull();
+    expect(
+      parseMobileCanvasMessage({
+        kind: "outline_batch",
+        documentId: "doc_1",
+        operations: [{ op: "update", nodeId: "invalid_unprefixed", contentMarkdown: "Nope" }],
+      }),
+    ).toBeNull();
 
     expect(parseMobileCanvasMessage("{bad json")).toBeNull();
     expect(parseMobileCanvasMessage({ kind: "navigate_wikilink", target: "" })).toBeNull();

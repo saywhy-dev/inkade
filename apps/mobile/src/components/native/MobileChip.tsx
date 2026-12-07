@@ -3,9 +3,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import type { MobileTheme } from "../../theme/tokens.ts";
+import { resolveChipColors, type MobileChipTone } from "./native-primitive-helpers.ts";
 
-export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
+export type { MobileChipTone };
 
 export interface MobileChipProps {
   readonly label: string;
@@ -18,68 +18,6 @@ export interface MobileChipProps {
   readonly disabled?: boolean | undefined;
   readonly accessibilityLabel?: string | undefined;
   readonly testID?: string | undefined;
-}
-
-interface ChipColors {
-  readonly backgroundColor: string;
-  readonly borderColor: string;
-  readonly textColor: string;
-}
-
-function resolveChipColors(
-  theme: MobileTheme,
-  selected: boolean,
-  tone: MobileChipTone,
-): ChipColors {
-  if (selected) {
-    if (tone === "warning") {
-      return {
-        backgroundColor: theme.colors.warningSubtle,
-        borderColor: theme.colors.warning,
-        textColor: theme.colors.warning,
-      };
-    }
-    if (tone === "destructive") {
-      return {
-        backgroundColor: theme.colors.destructiveSubtle,
-        borderColor: theme.colors.destructive,
-        textColor: theme.colors.destructive,
-      };
-    }
-    return {
-      backgroundColor: theme.colors.subtle,
-      borderColor: theme.colors.primary,
-      textColor: theme.colors.subtleText,
-    };
-  }
-
-  if (tone === "accent") {
-    return {
-      backgroundColor: theme.colors.subtle,
-      borderColor: theme.colors.border,
-      textColor: theme.colors.subtleText,
-    };
-  }
-  if (tone === "warning") {
-    return {
-      backgroundColor: theme.colors.warningSubtle,
-      borderColor: theme.colors.border,
-      textColor: theme.colors.warning,
-    };
-  }
-  if (tone === "destructive") {
-    return {
-      backgroundColor: theme.colors.destructiveSubtle,
-      borderColor: theme.colors.border,
-      textColor: theme.colors.destructive,
-    };
-  }
-
-  return {
-    backgroundColor: theme.colors.card,
-    borderColor: theme.colors.border,
-    textColor: theme.colors.foreground,
-  };
 }
 
 function resolveChipOpacity(disabled: boolean, pressed: boolean, interactive: boolean): number {
@@ -117,7 +55,7 @@ export function MobileChip({
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
       disabled={disabled || !onPress}
-      hitSlop={{ top: 5, bottom: 5, left: 4, right: 4 }}
+      hitSlop={6}
       onPress={onPress ? handlePress : undefined}
       style={({ pressed }) => [
         styles.chip,
@@ -130,7 +68,18 @@ export function MobileChip({
         },
       ]}
     >
-      {dotColor ? <View style={[styles.dot, { backgroundColor: dotColor }]} /> : null}
+      {dotColor ? (
+        <View
+          style={[
+            styles.dot,
+            {
+              backgroundColor: dotColor,
+              borderColor: selected ? "rgba(255, 255, 255, 0.45)" : "transparent",
+              borderWidth: selected ? 1 : 0,
+            },
+          ]}
+        />
+      ) : null}
       {icon}
       <Text
         numberOfLines={1}

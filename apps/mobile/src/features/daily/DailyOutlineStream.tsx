@@ -7,7 +7,7 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalFirstOutlineBatch } from "@inkade/sdk/react";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
-import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
+import { CheckIcon } from "@solar-icons/react-native/linear/check";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
 import React, { useMemo, useState } from "react";
@@ -252,19 +252,19 @@ export function DailyOutlineStream({
                       pressed ? { opacity: 0.7 } : undefined,
                     ]}
                   >
-                    {isChecked ? (
-                      <CheckSquareIcon size={20} color={theme.colors.primary} />
-                    ) : (
-                      <View
-                        style={[
-                          styles.todoBox,
-                          {
-                            borderColor: theme.colors.input,
-                            borderRadius: Math.min(5, Math.max(2, theme.radii.control / 2)),
-                          },
-                        ]}
-                      />
-                    )}
+                    <View
+                      style={[
+                        styles.todoCircle,
+                        {
+                          borderColor: isChecked
+                            ? theme.colors.primary
+                            : theme.colors.mutedForeground,
+                          backgroundColor: isChecked ? theme.colors.primary : "transparent",
+                        },
+                      ]}
+                    >
+                      {isChecked ? <CheckIcon size={14} color={theme.colors.onPrimary} /> : null}
+                    </View>
                   </Pressable>
                 ) : (
                   <Pressable
@@ -385,9 +385,9 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   bulletTouchTarget: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -404,10 +404,13 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
-  todoBox: {
-    width: 19,
-    height: 19,
-    borderWidth: 1.75,
+  todoCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
   },
   nodeContent: {
     flex: 1,

@@ -449,4 +449,112 @@ describe("Outline editor regression guards", () => {
       view.destroy();
     }
   });
+
+  it("toggling readOnly true -> false -> true updates ProseMirror contenteditable, item metadata, and checkbox interactivity", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const todoNode = makeOutlineNode({
+      id: "nod_ro_toggle_1",
+      contentMarkdown: "Switchable outline task",
+      checked: false,
+    });
+    const capturedBatches: Array<readonly OutlineBatchOperation[]> = [];
+    const onBatchMutate = async (ops: readonly OutlineBatchOperation[]) => {
+      capturedBatches.push(ops);
+      const nextChecked =
+        ops[0]?.op === "update" ? (ops[0].checked ?? todoNode.checked) : todoNode.checked;
+      const nextNode = { ...todoNode, checked: nextChecked };
+      return await Promise.resolve({
+        documentId: asDocumentId("doc_reg_1"),
+        tempIdMap: {},
+        created: [],
+        updated: [nextNode],
+        moved: [],
+        deletedIds: [],
+        nodes: [nextNode],
+      } satisfies BatchOutlineNodesResult);
+    };
+
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_reg_1")}
+            nodes={[todoNode]}
+            onBatchMutate={onBatchMutate}
+            readOnly
+            syncDebounceMs={0}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      const pmDom = container.querySelector<HTMLElement>(".ProseMirror");
+      const itemEl = container.querySelector<HTMLElement>('[data-node-id="nod_ro_toggle_1"]');
+      const checkbox = container.querySelector<HTMLButtonElement>('[role="checkbox"]');
+      expect(pmDom?.getAttribute("contenteditable")).toBe("false");
+      expect(itemEl?.getAttribute("data-readonly")).toBe("true");
+      expect(checkbox?.className).toContain("border-foreground/45");
+
+      // In readOnly mode, checkbox mousedown must not mutate
+      act(() => {
+        checkbox?.dispatchEvent(
+          new env.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(checkbox?.getAttribute("aria-checked")).toBe("false");
+      expect(capturedBatches.length).toBe(0);
+
+      // Flip readOnly: true -> false (without remounting)
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_reg_1")}
+            nodes={[todoNode]}
+            onBatchMutate={onBatchMutate}
+            readOnly={false}
+            syncDebounceMs={0}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      expect(pmDom?.getAttribute("contenteditable")).toBe("true");
+      expect(itemEl?.getAttribute("data-readonly")).toBe("false");
+      expect(checkbox?.isConnected).toBe(true);
+
+      // Checkbox now toggles and flushes batch without remounting the editor
+      act(() => {
+        checkbox?.dispatchEvent(
+          new env.window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+        );
+      });
+      expect(checkbox?.getAttribute("aria-checked")).toBe("true");
+      await waitForCondition(() => capturedBatches.length >= 1, {
+        label: "editable checkbox batch after readOnly flip",
+      });
+
+      // Flip readOnly: false -> true
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_reg_1")}
+            nodes={[todoNode]}
+            onBatchMutate={onBatchMutate}
+            readOnly
+            syncDebounceMs={0}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      expect(pmDom?.getAttribute("contenteditable")).toBe("false");
+      expect(itemEl?.getAttribute("data-readonly")).toBe("true");
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
 });

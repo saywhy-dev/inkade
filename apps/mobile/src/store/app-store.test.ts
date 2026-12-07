@@ -63,12 +63,7 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
     expect(loadCachedWhoami()).toBeNull();
   });
 
-  test("tracks pendingWebPath consumption, sync state, and caps toast stack to 3 items", () => {
-    useAppStore.getState().requestWebNavigation("/docs/doc_99");
-    expect(useAppStore.getState().pendingWebPath).toBe("/docs/doc_99");
-    useAppStore.getState().consumePendingWebPath();
-    expect(useAppStore.getState().pendingWebPath).toBeNull();
-
+  test("tracks sync state, bundled shell resolution, and caps toast stack to 3 items", () => {
     useAppStore.getState().setSyncState(true, 4, 1);
     expect(useAppStore.getState().isSyncingQueue).toBe(true);
     expect(useAppStore.getState().pendingMutationCount).toBe(4);

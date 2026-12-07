@@ -4,6 +4,7 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import { resolveRowBackground } from "./native-primitive-helpers.ts";
 import {
   resolveReanimatedSwipeable,
   type MobileSwipeAction,
@@ -118,12 +119,6 @@ function renderSwipeActionGroup(
   );
 }
 
-function resolveRowBackground(theme: MobileTheme, selected: boolean, pressed: boolean): string {
-  if (pressed) return theme.colors.surfaceActive;
-  if (selected) return theme.colors.subtle;
-  return "transparent";
-}
-
 function renderRowSubtitle(
   subtitle: string | React.ReactNode | undefined,
   theme: MobileTheme,
@@ -174,7 +169,7 @@ export function MobileRow({
   const interactive = Boolean(onPress || onLongPress) && !disabled;
 
   const rowBody = (
-    <View style={styles.wrapper}>
+    <View style={[styles.wrapper, { backgroundColor: theme.colors.card }]}>
       <Pressable
         testID={testID}
         accessibilityRole={interactive ? "button" : undefined}

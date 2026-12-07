@@ -15,6 +15,7 @@ import { FlagIcon } from "@solar-icons/react-native/linear/flag";
 import { router } from "expo-router";
 import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MobileEmptyState,
   MobileRow,
@@ -24,7 +25,9 @@ import {
 } from "../../components/native/index.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../../theme/tokens.ts";
 import {
+  classifyTaskDateTone,
   flattenTaskSections,
   getMobileTaskRowKey,
   getTaskEffectiveDate,
@@ -32,6 +35,7 @@ import {
   isTaskOverdue,
   resolveTaskPriorityLabelKey,
   type MobileTaskListRow,
+  type TaskDateVisualTone,
 } from "./task-helpers.ts";
 import { TaskDetailSheet } from "./TaskDetailSheet.tsx";
 import { useMobileTaskActions } from "./useMobileTaskActions.ts";
@@ -44,14 +48,22 @@ export interface NativeTasksListProps {
 
 const EMPTY_TASKS: readonly WorkspaceTaskItem[] = [];
 
+function resolveTaskDateIconColor(tone: TaskDateVisualTone, theme: MobileTheme): string {
+  if (tone === "overdue") return theme.colors.destructive;
+  if (tone === "today" || tone === "upcoming") return theme.colors.warning;
+  return theme.colors.mutedForeground;
+}
+
 export function NativeTasksList({
   spaceId = null,
-  bottomPadding = 96,
+  bottomPadding,
   toastBottomOffset = 84,
 }: NativeTasksListProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const resolvedBottomPadding = Math.max(bottomPadding ?? 96, Math.max(insets.bottom, 20) + 16);
 
   const tasksQuery = useInkadeTasks(
     {
@@ -144,10 +156,11 @@ export function NativeTasksList({
       // Strictly <= 2 metadata signals for Things 3 scannability
       const meta: MobileRowMetaItem[] = [];
       if (effectiveDate) {
+        const visualTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
         let dateTone: MobileRowMetaItem["tone"] = "default";
-        if (overdue) {
+        if (visualTone === "overdue") {
           dateTone = "destructive";
-        } else if (effectiveDate === todayIso) {
+        } else if (visualTone === "today") {
           dateTone = "warning";
         }
         meta.push({
@@ -157,7 +170,7 @@ export function NativeTasksList({
           icon: (
             <CalendarDateIcon
               size={13}
-              color={overdue ? theme.colors.destructive : theme.colors.mutedForeground}
+              color={resolveTaskDateIconColor(visualTone, theme)}
             />
           ),
         });
@@ -210,11 +223,12 @@ export function NativeTasksList({
               accessibilityRole="checkbox"
               accessibilityLabel={checkboxLabel}
               accessibilityState={{ checked: isCompleted }}
+              hitSlop={12}
               onPress={() => void actions.toggleTaskDone(task)}
               style={styles.checkboxHit}
             >
               {isCompleted ? (
-                <CheckCircleBoldIcon size={24} color={theme.colors.primary} />
+                <CheckCircleBoldIcon size={22} color={theme.colors.primary} />
               ) : (
                 <View
                   style={[
@@ -282,7 +296,7 @@ export function NativeTasksList({
         refreshing={refreshing}
         onRefresh={handleRefresh}
         renderItem={renderRow}
-        contentContainerStyle={{ paddingBottom: bottomPadding }}
+        contentContainerStyle={{ paddingBottom: resolvedBottomPadding }}
         ListEmptyComponent={
           <MobileEmptyState
             title={t("mobile.library.tasksEmpty")}

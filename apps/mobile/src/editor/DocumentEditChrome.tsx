@@ -14,6 +14,7 @@ import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 
 export interface DocumentEditHeaderProps {
+  readonly title: string;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly syncLabel: string;
@@ -24,6 +25,7 @@ export interface DocumentEditHeaderProps {
 }
 
 export function DocumentEditHeader({
+  title,
   canUndo,
   canRedo,
   syncLabel,
@@ -77,13 +79,22 @@ export function DocumentEditHeader({
         </Text>
       </Pressable>
 
-      <Text
-        numberOfLines={1}
-        maxFontSizeMultiplier={1.2}
-        style={[styles.editSyncLabel, { color: theme.colors.mutedForeground }]}
-      >
-        {syncLabel}
-      </Text>
+      <View style={styles.editTitleBlock}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.25}
+          style={[styles.editDocTitle, { color: theme.colors.foreground }]}
+        >
+          {title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.editSyncLabel, { color: theme.colors.mutedForeground }]}
+        >
+          {syncLabel}
+        </Text>
+      </View>
 
       <View style={styles.editActions}>
         <Pressable
@@ -228,7 +239,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   donePill: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
@@ -236,9 +247,11 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   doneLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
-  editSyncLabel: { flex: 1, fontSize: 13, lineHeight: 17, textAlign: "center" },
+  editTitleBlock: { flex: 1, minWidth: 0, gap: 1 },
+  editDocTitle: { fontSize: 15.5, lineHeight: 20, fontWeight: "600" },
+  editSyncLabel: { fontSize: 12.5, lineHeight: 16 },
   editActions: { flexDirection: "row", alignItems: "center", gap: 2, marginRight: -6 },
-  headerIconBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  headerIconBtn: { minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   breadcrumbBar: { borderBottomWidth: StyleSheet.hairlineWidth },
   breadcrumbScroll: { flexDirection: "row", alignItems: "center", paddingVertical: 6, gap: 2 },
   breadcrumbEntry: { flexDirection: "row", alignItems: "center", gap: 2 },

@@ -47,6 +47,12 @@ const MERMAID_VIEW_MODES: ReadonlyArray<{
   { mode: "source", labelKey: "editor.codeMermaidSource" },
 ];
 
+function isMobileEditorCanvas(): boolean {
+  return (
+    typeof document !== "undefined" && document.documentElement.dataset.mobileEditor === "true"
+  );
+}
+
 export function CodeBlockNodeView({
   node,
   updateAttributes,
@@ -60,9 +66,12 @@ export function CodeBlockNodeView({
   const { copied, copyText } = useCopyFeedback(1500);
   const [langOpen, setLangOpen] = useState(false);
   const [langQuery, setLangQuery] = useState("");
-  const [mermaidMode, setMermaidMode] = useState<MermaidViewMode>(() =>
-    !readOnly && rawLang === "mermaid" && node.textContent.trim() === "" ? "split" : "preview",
-  );
+  const [mermaidMode, setMermaidMode] = useState<MermaidViewMode>(() => {
+    if (!readOnly && rawLang === "mermaid" && node.textContent.trim() === "") {
+      return isMobileEditorCanvas() ? "source" : "split";
+    }
+    return "preview";
+  });
   const [zoomOpen, setZoomOpen] = useState(false);
   const mermaidPreviewRef = useRef<HTMLDivElement>(null);
 
@@ -93,6 +102,7 @@ export function CodeBlockNodeView({
       <NodeViewWrapper
         className="inkade-block-code my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground"
         data-language={rawLang}
+        data-mermaid-card={isMermaid ? "editor" : undefined}
         data-slot="code-block-card"
         data-type="inkade-code-block"
       >
@@ -100,6 +110,7 @@ export function CodeBlockNodeView({
         <div
           className="not-typeset flex flex-wrap items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
           contentEditable={false}
+          data-mermaid-header={isMermaid ? "true" : undefined}
         >
           <div className="flex items-center gap-2">
             {readOnly ? (
@@ -159,7 +170,7 @@ export function CodeBlockNodeView({
                             onClick={() => {
                               updateAttributes({ language: lang });
                               if (lang === "mermaid" && !readOnly && codeText.trim() === "") {
-                                setMermaidMode("split");
+                                setMermaidMode(isMobileEditorCanvas() ? "source" : "split");
                               }
                               setLangOpen(false);
                               setLangQuery("");
@@ -181,6 +192,7 @@ export function CodeBlockNodeView({
               <SegmentedControl size="sm">
                 {MERMAID_VIEW_MODES.map(({ mode, labelKey }) => (
                   <SegmentedControlItem
+                    data-mermaid-mode={mode}
                     key={mode}
                     onClick={() => setMermaidMode(mode)}
                     pressed={mermaidMode === mode}
@@ -195,12 +207,19 @@ export function CodeBlockNodeView({
           <div className="flex items-center gap-1">
             {isMermaid && safeMermaidSvg && (
               <>
-                <Button onClick={() => exportMermaidSvg(safeMermaidSvg)} size="xs" type="button" variant="ghost">
+                <Button
+                  data-mermaid-export="true"
+                  onClick={() => exportMermaidSvg(safeMermaidSvg)}
+                  size="xs"
+                  type="button"
+                  variant="ghost"
+                >
                   <DownloadIcon className="size-3.5" />
                   {t("reader.exportSvg")}
                 </Button>
                 <Button
                   aria-label={t("reader.zoomDiagram")}
+                  data-mermaid-zoom="true"
                   onClick={() => setZoomOpen(true)}
                   size="icon-xs"
                   type="button"
@@ -232,7 +251,7 @@ export function CodeBlockNodeView({
               contentEditable={false}
               onDoubleClick={() => {
                 if (!readOnly && mermaidMode === "preview") {
-                  setMermaidMode("split");
+                  setMermaidMode(isMobileEditorCanvas() ? "source" : "split");
                 }
               }}
             >

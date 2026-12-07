@@ -147,6 +147,23 @@ export function isTaskOverdue(task: WorkspaceTaskItem, todayIso: string): boolea
   return effectiveDate !== null && effectiveDate < todayIso;
 }
 
+export type TaskDateVisualTone = "overdue" | "today" | "upcoming" | "none";
+
+/**
+ * Classifies a task's effective calendar date into a consistent visual tone shared by
+ * list rows and the Task Detail sheet (`overdue` -> destructive, `today`/`upcoming` -> warning).
+ */
+export function classifyTaskDateTone(
+  effectiveDate: string | null,
+  todayIso: string,
+  isCompleted: boolean,
+): TaskDateVisualTone {
+  if (!effectiveDate) return "none";
+  if (!isCompleted && effectiveDate < todayIso) return "overdue";
+  if (effectiveDate === todayIso) return "today";
+  return "upcoming";
+}
+
 /**
  * Maps a task's optional priority to its symmetric `@inkade/i18n` short label key.
  */

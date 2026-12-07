@@ -1,6 +1,7 @@
 import {
   asDocumentId,
   isSystemInternalDocument,
+  stripLeadingDuplicateExcerptTitle,
   type DocumentId,
   type DocumentKind,
   type DocumentSummary,
@@ -46,6 +47,14 @@ function extractQueryTerms(query: string): readonly string[] {
     terms.push(clean);
   }
   return terms.sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Extracts and normalizes an incoming `?q=` search query route parameter from Expo Router.
+ */
+export function parseSearchQueryParam(raw: string | readonly string[] | undefined): string {
+  const first = typeof raw === "string" ? raw : raw?.[0];
+  return typeof first === "string" ? first.trim() : "";
 }
 
 /**
@@ -100,14 +109,15 @@ export function mergeSearchResults({
 
     const title = (remote?.title || hit.title).trim();
     const rawExcerpt = (hit.excerpt || remote?.excerpt || "").trim();
+    const cleanedExcerpt = stripLeadingDuplicateExcerptTitle(rawExcerpt, title);
     const tags = remote && remote.tags.length > 0 ? remote.tags : hit.tags;
 
     merged.push({
       id: docId,
       title,
       kind,
-      excerpt: rawExcerpt,
-      snippetMarkdown: highlightQueryInSnippet(rawExcerpt, query),
+      excerpt: cleanedExcerpt,
+      snippetMarkdown: highlightQueryInSnippet(cleanedExcerpt, query),
       spaceId: remote?.spaceId ?? hit.spaceId,
       tags,
       updatedAt: remote?.updatedAt ?? hit.updatedAt,
@@ -122,13 +132,15 @@ export function mergeSearchResults({
     if (kindFilter !== "all" && doc.kind !== kindFilter) {
       continue;
     }
+    const title = doc.title.trim();
     const rawExcerpt = (doc.excerpt || "").trim();
+    const cleanedExcerpt = stripLeadingDuplicateExcerptTitle(rawExcerpt, title);
     merged.push({
       id: doc.id,
-      title: doc.title.trim(),
+      title,
       kind: doc.kind,
-      excerpt: rawExcerpt,
-      snippetMarkdown: highlightQueryInSnippet(rawExcerpt, query),
+      excerpt: cleanedExcerpt,
+      snippetMarkdown: highlightQueryInSnippet(cleanedExcerpt, query),
       spaceId: doc.spaceId,
       tags: doc.tags,
       updatedAt: doc.updatedAt,

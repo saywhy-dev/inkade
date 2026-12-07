@@ -5,7 +5,6 @@ import {
   asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
-  buildOutlineChildrenMap,
   createId,
   createOrderKeysBetween,
   ID_PREFIXES,
@@ -294,26 +293,4 @@ export function applyOutlineBatchOpsLocally(
     deletedIds,
     nodes: [...nodeMap.values()].filter((n) => n.deletedAt === null),
   };
-}
-
-/**
- * Serializes active `OutlineNode[]` into canonical indented Markdown lists.
- */
-export function serializeOutlineNodesToMarkdown(nodes: readonly OutlineNode[]): string {
-  const childrenMap = buildOutlineChildrenMap(nodes);
-  const lines: string[] = [];
-
-  const visit = (parentId: OutlineNodeId | null, depth: number): void => {
-    const siblings = childrenMap.get(parentId) ?? [];
-    for (const node of siblings) {
-      const indent = "  ".repeat(depth);
-      const todoPrefix =
-        node.checked === true ? "[x] " : node.checked === false ? "[ ] " : "";
-      lines.push(`${indent}- ${todoPrefix}${node.contentMarkdown}`);
-      visit(node.id, depth + 1);
-    }
-  };
-
-  visit(null, 0);
-  return lines.join("\n");
 }

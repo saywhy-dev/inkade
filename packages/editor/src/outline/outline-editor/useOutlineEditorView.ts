@@ -16,6 +16,7 @@ import { createOutlineLivePreviewPlugin } from "./outline-live-preview.ts";
 import { resolveOutlineNodeMetaViewModel } from "./outline-meta-view-model.ts";
 import { moveOutlineItemOnDrop } from "./outline-tree-commands.ts";
 import { OutlineItemNodeView } from "./OutlineItemNodeView.ts";
+import { PM_TX_META } from "./pm-helpers.ts";
 import type {
   ActiveTrigger,
   NodeActionMenuState,
@@ -87,6 +88,8 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
 
   const committedSessionKeyRef = useRef<string>(effectiveEditorKey);
   const committedSessionRef = useRef<CommittedOutlineSession | null>(null);
+  const activeNodeViewsRef = useRef<Set<OutlineItemNodeView>>(new Set());
+  const prevReadOnlyRef = useRef<boolean>(readOnly);
   const rolloverDocDatesRef = useRef(rolloverDocDatesById);
   useLayoutEffect(() => {
     rolloverDocDatesRef.current = rolloverDocDatesById;
@@ -161,12 +164,22 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       ],
     });
 
+    const activeNodeViews = activeNodeViewsRef.current;
+    activeNodeViews.clear();
+    prevReadOnlyRef.current = latestRef.current.readOnly;
+
     const view = new EditorView(host, {
       state,
       attributes: () => ({ role: "tree", "aria-label": translate("outline.editorAria") }),
       editable: () => !latestRef.current.readOnly,
       nodeViews: {
-        outlineItem: (node, v, getPos) => new OutlineItemNodeView(node, v, getPos, nodeViewBridge),
+        outlineItem: (node, v, getPos) => {
+          const itemView = new OutlineItemNodeView(node, v, getPos, nodeViewBridge, () => {
+            activeNodeViews.delete(itemView);
+          });
+          activeNodeViews.add(itemView);
+          return itemView;
+        },
       },
       dispatchTransaction: (tr) => {
         const nextState = view.state.apply(tr);
@@ -229,6 +242,7 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       setSearchView((prev) => (prev === view ? null : prev));
       view.destroy();
       viewRef.current = null;
+      activeNodeViews.clear();
       metaSlotsMap.clear();
     };
   }, [
@@ -278,6 +292,25 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     readOnly,
     viewRef,
   ]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || view.isDestroyed) return;
+    const expectedEditable = readOnly ? "false" : "true";
+    view.setProps({ editable: () => !readOnly });
+    if (view.dom.getAttribute("contenteditable") !== expectedEditable) {
+      view.dom.contentEditable = expectedEditable;
+    }
+    if (prevReadOnlyRef.current !== readOnly) {
+      prevReadOnlyRef.current = readOnly;
+      for (const itemView of activeNodeViewsRef.current) {
+        itemView.syncReadOnly();
+      }
+      view.dispatch(
+        view.state.tr.setMeta(PM_TX_META.REFRESH_DECOS, true).setMeta("addToHistory", false),
+      );
+    }
+  }, [effectiveEditorKey, readOnly, viewRef]);
 
   return {
     canUndo,

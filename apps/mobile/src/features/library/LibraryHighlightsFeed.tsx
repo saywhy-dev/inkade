@@ -11,8 +11,9 @@ import { LegendList } from "@legendapp/list/react-native";
 import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { router } from "expo-router";
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
+  MobileChip,
   MobileEmptyState,
   NativeInlineMarkdown,
   NativeRichText,
@@ -21,6 +22,7 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
+import { resolveHighlightColorLabelKey } from "./library-helpers.ts";
 import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
 
 export interface LibraryHighlightsFeedProps {
@@ -114,6 +116,7 @@ export function LibraryHighlightsFeed({
                   <NativeRichText
                     markdown={item.noteMarkdown}
                     usePaperPalette={false}
+                    compact
                     selectable={false}
                   />
                 </View>
@@ -185,74 +188,41 @@ export function LibraryHighlightsFeed({
 
   return (
     <View style={styles.root}>
-      <View
-        style={[
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.colorFilterScroll}
+        contentContainerStyle={[
           styles.colorFilterRow,
           { paddingHorizontal: theme.spacing.screenX },
         ]}
       >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.common.all")}
-          accessibilityState={{ selected: selectedColor === null }}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            setSelectedColor(null);
-          }}
-          style={[
-            styles.colorResetBtn,
-            {
-              backgroundColor:
-                selectedColor === null ? theme.colors.subtle : theme.colors.card,
-              borderColor:
-                selectedColor === null ? theme.colors.primary : theme.colors.border,
-              borderWidth: theme.borderWidth,
-              borderRadius: theme.radii.pill,
-            },
-          ]}
-        >
-          <Text
-            maxFontSizeMultiplier={1.2}
-            style={{
-              fontSize: 13.5,
-              lineHeight: 18,
-              fontWeight: selectedColor === null ? "600" : "500",
-              color:
-                selectedColor === null
-                  ? theme.colors.subtleText
-                  : theme.colors.foreground,
-            }}
-          >
-            {t("mobile.common.all")}
-          </Text>
-        </Pressable>
+        <MobileChip
+          testID="highlight-color-all"
+          label={t("mobile.common.all")}
+          selected={selectedColor === null}
+          onPress={() => setSelectedColor(null)}
+        />
 
         {HIGHLIGHT_COLORS.map((color) => {
           const active = selectedColor === color;
           const swatch = theme.colors.highlights[color];
+          const colorLabel = t(resolveHighlightColorLabelKey(color));
           return (
-            <Pressable
+            <MobileChip
               key={color}
-              accessibilityRole="button"
-              accessibilityLabel={color}
-              accessibilityState={{ selected: active }}
+              testID={`highlight-color-${color}`}
+              label={colorLabel}
+              accessibilityLabel={colorLabel}
+              dotColor={swatch.border}
+              selected={active}
               onPress={() => {
-                void triggerSelectionHaptic(hapticsEnabled);
                 setSelectedColor((prev) => (prev === color ? null : color));
               }}
-              style={[
-                styles.colorDotHit,
-                {
-                  borderColor: active ? swatch.border : "transparent",
-                  backgroundColor: active ? swatch.bg : "transparent",
-                },
-              ]}
-            >
-              <View style={[styles.colorDot, { backgroundColor: swatch.border }]} />
-            </Pressable>
+            />
           );
         })}
-      </View>
+      </ScrollView>
 
       <LegendList
         data={feed.items}
@@ -278,30 +248,15 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
+  colorFilterScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
+  },
   colorFilterRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     paddingBottom: 10,
-  },
-  colorResetBtn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  colorDotHit: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    borderWidth: 2,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  colorDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
   },
   listContent: {
     gap: 10,

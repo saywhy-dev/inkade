@@ -29,10 +29,21 @@ export interface ThreadDiffPair {
   readonly newText: string;
 }
 
+export type ThreadDiffLineKind = "context" | "delete" | "insert";
+
+export interface ThreadDiffLine {
+  readonly kind: ThreadDiffLineKind;
+  readonly prefix: " " | "-" | "+";
+  readonly text: string;
+  readonly oldLineNumber: number | null;
+  readonly newLineNumber: number | null;
+}
+
 export interface ThreadDiffViewModel {
   readonly oldText: string;
   readonly newText: string;
   readonly tokens: readonly InlineTokenDiff[];
+  readonly lines: readonly ThreadDiffLine[];
   readonly hunks: readonly SuggestionHunk[];
   readonly additions: number;
   readonly deletions: number;
@@ -46,6 +57,8 @@ const STATUS_PRIORITY: Readonly<Record<AdeThreadStatus, number>> = {
   completed: 4,
   archived: 5,
 };
+
+const MAX_LCS_DIFF_LINES = 250;
 
 export function resolveThreadStatusLabelKey(status: AdeThreadStatus): ThreadStatusLabelKey {
   switch (status) {
@@ -75,6 +88,13 @@ export function resolveThreadFilterLabelKey(tab: ThreadFilterTab): ThreadFilterL
     case "all":
       return "mobile.threads.filterAll";
   }
+}
+
+/**
+ * Returns true when the binding has an active approval request that has not yet been decided.
+ */
+export function hasPendingActionableApproval(binding: AdeThreadBinding): boolean {
+  return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
 }
 
 /**
@@ -118,14 +138,22 @@ export function countThreadsByFilter(
 }
 
 /**
- * Filters and sorts ADE thread bindings: waiting/unread items surface first, then most recently synced.
+ * Filters and sorts ADE thread bindings: optional ADE host filter, waiting/unread items
+ * surface first, then most recently synced.
  */
 export function filterAndSortThreadBindings(
   bindings: readonly AdeThreadBinding[],
   filter: ThreadFilterTab,
+  adeKindFilter?: string | null,
 ): readonly AdeThreadBinding[] {
+  const normalizedAde = adeKindFilter?.trim().toLowerCase() ?? "";
   return bindings
-    .filter((item) => matchesThreadFilter(item.status, filter))
+    .filter((item) => {
+      if (normalizedAde && item.adeKind.toLowerCase() !== normalizedAde) {
+        return false;
+      }
+      return matchesThreadFilter(item.status, filter);
+    })
     .slice()
     .sort((a, b) => {
       const rankDiff = STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
@@ -135,6 +163,31 @@ export function filterAndSortThreadBindings(
       }
       return b.lastSyncedAt.localeCompare(a.lastSyncedAt);
     });
+}
+
+/**
+ * Resolves a deep-link `?threadId=` (matching either internal binding ID or external ADE thread ID)
+ * optionally narrowed by `?ade=`.
+ */
+export function findThreadBindingByDeepLink(
+  bindings: readonly AdeThreadBinding[],
+  threadId: string | undefined,
+  adeKind?: string,
+): AdeThreadBinding | undefined {
+  const cleanThreadId = threadId?.trim();
+  if (!cleanThreadId) return undefined;
+  const cleanAde = adeKind?.trim().toLowerCase() ?? "";
+
+  const exactWithAde = cleanAde
+    ? bindings.find(
+        (b) =>
+          b.adeKind.toLowerCase() === cleanAde &&
+          (b.id === cleanThreadId || b.externalThreadId === cleanThreadId),
+      )
+    : undefined;
+  if (exactWithAde) return exactWithAde;
+
+  return bindings.find((b) => b.id === cleanThreadId || b.externalThreadId === cleanThreadId);
 }
 
 /**
@@ -180,6 +233,155 @@ export function parseUnifiedDiffFence(summary: string): ThreadDiffPair | null {
 }
 
 /**
+ * Strips fenced `diff` / `patch` code blocks from a thread summary so `ThreadDetailSheet`
+ * never renders a duplicate raw diff block alongside `ThreadDiffPreview`.
+ */
+export function stripDiffCodeFences(summary: string): string {
+  return summary
+    .replace(/```(?:diff|patch)[ \t]*\r?\n[\s\S]*?```/gi, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function splitDiffTextLines(raw: string): readonly string[] {
+  if (raw.length === 0) return [];
+  const normalized = raw.replace(/\r\n/g, "\n");
+  return normalized.endsWith("\n") ? normalized.slice(0, -1).split("\n") : normalized.split("\n");
+}
+
+/**
+ * Computes clean line-by-line unified diff rows (`-`, `+`, ` `) using line-level LCS,
+ * ordering deletions before insertions within each changed block so words never glue inline.
+ */
+export function buildUnifiedDiffLines(
+  oldText: string,
+  newText: string,
+): readonly ThreadDiffLine[] {
+  const oldLines = splitDiffTextLines(oldText);
+  const newLines = splitDiffTextLines(newText);
+
+  if (oldLines.length === 0 && newLines.length === 0) {
+    return [];
+  }
+
+  // Bounded fallback for very large snippets: emit deletions then insertions cleanly.
+  if (oldLines.length > MAX_LCS_DIFF_LINES || newLines.length > MAX_LCS_DIFF_LINES) {
+    return [
+      ...oldLines.map((text, idx) => ({
+        kind: "delete" as const,
+        prefix: "-" as const,
+        text,
+        oldLineNumber: idx + 1,
+        newLineNumber: null,
+      })),
+      ...newLines.map((text, idx) => ({
+        kind: "insert" as const,
+        prefix: "+" as const,
+        text,
+        oldLineNumber: null,
+        newLineNumber: idx + 1,
+      })),
+    ];
+  }
+
+  const m = oldLines.length;
+  const n = newLines.length;
+  const dp: number[][] = Array.from({ length: m + 1 }, () => new Array<number>(n + 1).fill(0));
+
+  for (let i = m - 1; i >= 0; i -= 1) {
+    const row = dp[i]!;
+    const nextRow = dp[i + 1]!;
+    for (let j = n - 1; j >= 0; j -= 1) {
+      if (oldLines[i] === newLines[j]) {
+        row[j] = (nextRow[j + 1] ?? 0) + 1;
+      } else {
+        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
+      }
+    }
+  }
+
+  const result: ThreadDiffLine[] = [];
+  let i = 0;
+  let j = 0;
+  let oldNum = 1;
+  let newNum = 1;
+
+  while (i < m || j < n) {
+    if (i < m && j < n && oldLines[i] === newLines[j]) {
+      result.push({
+        kind: "context",
+        prefix: " ",
+        text: oldLines[i]!,
+        oldLineNumber: oldNum,
+        newLineNumber: newNum,
+      });
+      i += 1;
+      j += 1;
+      oldNum += 1;
+      newNum += 1;
+      continue;
+    }
+
+    // Collect contiguous changed block so deletions appear cleanly before insertions.
+    const pendingDeletes: ThreadDiffLine[] = [];
+    const pendingInserts: ThreadDiffLine[] = [];
+    while (i < m || j < n) {
+      if (i < m && j < n && oldLines[i] === newLines[j]) {
+        break;
+      }
+      const down = i < m ? (dp[i + 1]?.[j] ?? 0) : -1;
+      const right = j < n ? (dp[i]?.[j + 1] ?? 0) : -1;
+      if (i < m && (j >= n || down >= right)) {
+        pendingDeletes.push({
+          kind: "delete",
+          prefix: "-",
+          text: oldLines[i]!,
+          oldLineNumber: oldNum,
+          newLineNumber: null,
+        });
+        i += 1;
+        oldNum += 1;
+      } else if (j < n) {
+        pendingInserts.push({
+          kind: "insert",
+          prefix: "+",
+          text: newLines[j]!,
+          oldLineNumber: null,
+          newLineNumber: newNum,
+        });
+        j += 1;
+        newNum += 1;
+      }
+    }
+    result.push(...pendingDeletes, ...pendingInserts);
+  }
+
+  return result;
+}
+
+/**
+ * Reconstructs clean line-by-line unified diff rows from inline diff tokens when callers
+ * pass only `tokens` without precomputed `lines`.
+ */
+export function buildUnifiedDiffLinesFromTokens(
+  tokens: readonly InlineTokenDiff[],
+): readonly ThreadDiffLine[] {
+  let oldBuf = "";
+  let newBuf = "";
+  for (const tok of tokens) {
+    if (tok.kind === "delete") {
+      oldBuf += tok.text;
+    } else if (tok.kind === "insert") {
+      newBuf += tok.text;
+    } else {
+      oldBuf += tok.text;
+      newBuf += tok.text;
+    }
+  }
+  return buildUnifiedDiffLines(oldBuf, newBuf);
+}
+
+/**
  * Extracts a diff pair from either `binding.pendingApproval.diffPreview` or an embedded diff fence.
  */
 export function extractDiffPairFromBinding(binding: AdeThreadBinding): ThreadDiffPair | null {
@@ -197,7 +399,7 @@ export function extractDiffPairFromBinding(binding: AdeThreadBinding): ThreadDif
 }
 
 /**
- * Computes native diff tokens and inline review hunks via `@inkade/core`'s diff engine.
+ * Computes native line-based diff rows, tokens, and inline review hunks via `@inkade/core`'s diff engine.
  */
 export function buildThreadDiffViewModel(
   binding: AdeThreadBinding,
@@ -208,21 +410,21 @@ export function buildThreadDiffViewModel(
   }
 
   const tokens = computeLineAwareDiffTokens(pair.oldText, pair.newText);
+  const lines = buildUnifiedDiffLines(pair.oldText, pair.newText);
   const review = buildInlineReviewModel(pair.oldText, pair.newText);
 
   let additions = 0;
   let deletions = 0;
-  for (const token of tokens) {
-    const trimmed = token.text.trim();
-    if (!trimmed) continue;
-    if (token.kind === "insert") additions += 1;
-    if (token.kind === "delete") deletions += 1;
+  for (const line of lines) {
+    if (line.kind === "insert") additions += 1;
+    if (line.kind === "delete") deletions += 1;
   }
 
   return {
     oldText: pair.oldText,
     newText: pair.newText,
     tokens,
+    lines,
     hunks: review.hunks,
     additions,
     deletions,

@@ -8,6 +8,8 @@ import {
   type MobileCanvasTrigger,
   type MobileEditorCommand,
   type MobileHostToCanvasMessage,
+  type MobileSelectionIntent,
+  type ParsedOutlineBatchOperation,
 } from "@inkade/core";
 import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
 import type { MobileTheme } from "../theme/tokens.ts";
@@ -105,10 +107,20 @@ export interface MobileCanvasHostEventHandlers {
       }) => void)
     | undefined;
   readonly onDispatchSelection?:
-    | ((payload: { readonly documentId: string; readonly quote: string }) => void)
+    | ((payload: {
+        readonly documentId: string;
+        readonly quote: string;
+        readonly intent?: MobileSelectionIntent | undefined;
+      }) => void)
     | undefined;
   readonly onCopyText?: ((text: string) => void) | undefined;
   readonly onOpenExternalUrl?: ((url: string) => void) | undefined;
+  readonly onOutlineBatch?:
+    | ((payload: {
+        readonly documentId: string;
+        readonly operations: readonly ParsedOutlineBatchOperation[];
+      }) => void)
+    | undefined;
   readonly onOutlineMutated?: ((documentId: string) => void) | undefined;
   readonly onRequestAiQuickView?: ((documentId: string) => void) | undefined;
 }
@@ -332,6 +344,7 @@ export function dispatchMobileCanvasToHostMessage(
       handlers.onDispatchSelection?.({
         documentId: message.documentId,
         quote: message.quote,
+        ...(message.intent ? { intent: message.intent } : {}),
       });
       break;
     case "copy_text":
@@ -339,6 +352,12 @@ export function dispatchMobileCanvasToHostMessage(
       break;
     case "open_external_url":
       handlers.onOpenExternalUrl?.(message.url);
+      break;
+    case "outline_batch":
+      handlers.onOutlineBatch?.({
+        documentId: message.documentId,
+        operations: message.operations,
+      });
       break;
     case "outline_mutated":
       handlers.onOutlineMutated?.(message.documentId);

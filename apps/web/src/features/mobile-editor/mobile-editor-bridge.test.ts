@@ -20,7 +20,6 @@ import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
 import { scrollToHeadingInContainer } from "./mobile-editor-article-commands.ts";
 import {
   applyOutlineBatchOpsLocally,
-  serializeOutlineNodesToMarkdown,
   toMobileCanvasOutlineNodes,
 } from "./mobile-editor-mappers.ts";
 import {
@@ -123,7 +122,7 @@ describe("createDirtySaveGuard", () => {
   });
 });
 
-describe("applyOutlineBatchOpsLocally & serializeOutlineNodesToMarkdown", () => {
+describe("applyOutlineBatchOpsLocally", () => {
   test("preserves existing nodeIds across update, move, create, and delete operations", () => {
     const docId = asDocumentId("doc_outline_1");
     const initial = toMobileCanvasOutlineNodes(docId, [
@@ -167,9 +166,7 @@ describe("applyOutlineBatchOpsLocally & serializeOutlineNodesToMarkdown", () => 
       asOutlineNodeId("nod_alpha"),
     );
     expect(result.tempIdMap["temp_1"]).toBeDefined();
-
-    const markdown = serializeOutlineNodesToMarkdown(result.nodes);
-    expect(markdown).toBe("- Root A updated\n  - [ ] Root B\n- [x] Root C");
+    expect(result.nodes.length).toBe(3);
   });
 });
 
@@ -446,6 +443,46 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
 
     expect(harness.container.querySelector('[data-slot="mobile-outline-stage"]')).not.toBeNull();
     expect(harness.container.querySelector('[data-node-id="nod_ship_1"]')).not.toBeNull();
+
+    // Outline mutation emits nodeId-preserving outline_batch (never save_markdown)
+    const saveMarkdownCountBeforeOutline = posted.filter((m) => m.kind === "save_markdown").length;
+    const outlineCheckbox = harness.container.querySelector<HTMLButtonElement>('[role="checkbox"]');
+    expect(outlineCheckbox).not.toBeNull();
+    await act(async () => {
+      outlineCheckbox?.dispatchEvent(
+        new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 420));
+    });
+    const outlineBatches = posted.filter((m) => m.kind === "outline_batch");
+    expect(outlineBatches.length).toBeGreaterThanOrEqual(1);
+    const firstBatch = outlineBatches[0];
+    expect(firstBatch?.kind === "outline_batch" && firstBatch.documentId).toBe("doc_outline_99");
+    expect(
+      firstBatch?.kind === "outline_batch" &&
+        firstBatch.operations.some(
+          (op) => op.op === "update" && op.nodeId === "nod_ship_1" && op.checked === true,
+        ),
+    ).toBe(true);
+    expect(posted.filter((m) => m.kind === "save_markdown").length).toBe(
+      saveMarkdownCountBeforeOutline,
+    );
+
+    // Outline read -> edit transition updates ProseMirror contenteditable from false -> true
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "read" });
+      await Promise.resolve();
+    });
+    const outlinePm = harness.container.querySelector<HTMLElement>(
+      '[data-slot="mobile-outline-stage"] .ProseMirror',
+    );
+    expect(outlinePm?.getAttribute("contenteditable")).toBe("false");
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "edit" });
+      await Promise.resolve();
+    });
+    expect(outlinePm?.getAttribute("contenteditable")).toBe("true");
 
     await act(async () => {
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({

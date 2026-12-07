@@ -104,4 +104,58 @@ describe("dates: calendar formatting, strict ISO parsing, shifting, and relative
       "not-an-iso-timestamp",
     );
   });
+
+  test("formatRelativeTime falls back to localized zh-CN and en-US strings when Intl.RelativeTimeFormat is unavailable (Hermes)", () => {
+    const baseMs = Date.parse("2026-12-06T12:00:00.000Z");
+    const originalRtf = Intl.RelativeTimeFormat;
+
+    try {
+      Object.defineProperty(Intl, "RelativeTimeFormat", {
+        value: undefined,
+        configurable: true,
+        writable: true,
+      });
+
+      expect(
+        formatRelativeTime("2026-12-06T11:59:55.000Z", { nowMs: baseMs, locale: "zh-CN" }),
+      ).toBe("刚刚");
+      expect(
+        formatRelativeTime("2026-12-06T11:59:17.000Z", { nowMs: baseMs, locale: "zh-CN" }),
+      ).toBe("43秒前");
+      expect(
+        formatRelativeTime("2026-12-06T11:55:00.000Z", { nowMs: baseMs, locale: "zh-CN" }),
+      ).toBe("5分钟前");
+      expect(
+        formatRelativeTime("2026-12-06T10:00:00.000Z", { nowMs: baseMs, locale: "zh-CN" }),
+      ).toBe("2小时前");
+      expect(
+        formatRelativeTime("2026-12-03T12:00:00.000Z", { nowMs: baseMs, locale: "zh-CN" }),
+      ).toBe("3天前");
+      expect(
+        formatRelativeTime("2026-11-20T12:00:00.000Z", { nowMs: baseMs, locale: "zh-CN" }),
+      ).toBe("2026-11-20");
+
+      expect(
+        formatRelativeTime("2026-12-06T11:59:55.000Z", { nowMs: baseMs, locale: "en-US" }),
+      ).toBe("now");
+      expect(
+        formatRelativeTime("2026-12-06T11:59:17.000Z", { nowMs: baseMs, locale: "en-US" }),
+      ).toBe("43s");
+      expect(
+        formatRelativeTime("2026-12-06T11:55:00.000Z", { nowMs: baseMs, locale: "en-US" }),
+      ).toBe("5m");
+      expect(
+        formatRelativeTime("2026-12-06T10:00:00.000Z", { nowMs: baseMs, locale: "en-US" }),
+      ).toBe("2h");
+      expect(
+        formatRelativeTime("2026-12-03T12:00:00.000Z", { nowMs: baseMs, locale: "en-US" }),
+      ).toBe("3d");
+    } finally {
+      Object.defineProperty(Intl, "RelativeTimeFormat", {
+        value: originalRtf,
+        configurable: true,
+        writable: true,
+      });
+    }
+  });
 });

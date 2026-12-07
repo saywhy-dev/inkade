@@ -27,7 +27,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
-import { useKeyboardInset } from "../shell/useKeyboardInset.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import {
@@ -36,6 +35,7 @@ import {
   type EditorToolbarItemSpec,
 } from "./editor-canvas-protocol.ts";
 import { resolveKeyboardStickyView } from "./keyboard-sticky-adapter.ts";
+import { useActiveKeyboardHeight } from "./useActiveKeyboardHeight.ts";
 
 export {
   resolveKeyboardStickyView,
@@ -46,6 +46,7 @@ export {
 export interface MobileEditorKeyboardToolbarProps {
   readonly docKind: DocumentKind;
   readonly selection: MobileCanvasSelectionState | null;
+  readonly keyboardVisible?: boolean | undefined;
   readonly onExecCommand: (command: MobileEditorCommand) => void;
   readonly onOpenTrigger: (kind: "wikilink" | "tag" | "slash") => void;
   readonly onDismissKeyboard: () => void;
@@ -87,6 +88,7 @@ function renderToolbarIcon(id: EditorToolbarItemId, color: string): React.ReactE
 export function MobileEditorKeyboardToolbar({
   docKind,
   selection,
+  keyboardVisible,
   onExecCommand,
   onOpenTrigger,
   onDismissKeyboard,
@@ -95,9 +97,11 @@ export function MobileEditorKeyboardToolbar({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
-  const keyboardInset = useKeyboardInset();
+  const measuredKeyboardHeight = useActiveKeyboardHeight();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
+  const isKeyboardOpen = keyboardVisible ?? measuredKeyboardHeight > 0;
+  const touchSize = Math.max(44, theme.spacing.touchTarget);
   const spec = useMemo(() => resolveEditorToolbarSpec(docKind, selection), [docKind, selection]);
   const StickyView = resolveKeyboardStickyView();
 
@@ -127,7 +131,7 @@ export function MobileEditorKeyboardToolbar({
           backgroundColor: theme.colors.popover || theme.colors.card,
           borderTopColor: theme.colors.border,
           borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
-          paddingBottom: Math.max(insets.bottom, 6),
+          paddingBottom: insets.bottom + 4,
         },
       ]}
     >
@@ -154,6 +158,8 @@ export function MobileEditorKeyboardToolbar({
               style={({ pressed }) => [
                 styles.toolBtn,
                 {
+                  minWidth: touchSize,
+                  minHeight: touchSize,
                   borderRadius: theme.radii.control,
                   backgroundColor: pressed ? theme.colors.surfaceActive : activeBg,
                   borderColor: activeBorder,
@@ -168,23 +174,29 @@ export function MobileEditorKeyboardToolbar({
         })}
       </ScrollView>
 
-      <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+      {isKeyboardOpen ? (
+        <>
+          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
 
-      <Pressable
-        testID="editor-toolbar-dismissKeyboard"
-        accessibilityRole="button"
-        accessibilityLabel={t(spec.dismissItem.labelKey)}
-        onPress={() => handlePressItem(spec.dismissItem)}
-        style={({ pressed }) => [
-          styles.dismissBtn,
-          {
-            borderRadius: theme.radii.control,
-            backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
-          },
-        ]}
-      >
-        {renderToolbarIcon("dismissKeyboard", theme.colors.mutedForeground)}
-      </Pressable>
+          <Pressable
+            testID="editor-toolbar-dismissKeyboard"
+            accessibilityRole="button"
+            accessibilityLabel={t(spec.dismissItem.labelKey)}
+            onPress={() => handlePressItem(spec.dismissItem)}
+            style={({ pressed }) => [
+              styles.dismissBtn,
+              {
+                minWidth: touchSize,
+                minHeight: touchSize,
+                borderRadius: theme.radii.control,
+                backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+              },
+            ]}
+          >
+            {renderToolbarIcon("dismissKeyboard", theme.colors.mutedForeground)}
+          </Pressable>
+        </>
+      ) : null}
     </View>
   );
 
@@ -200,7 +212,12 @@ export function MobileEditorKeyboardToolbar({
   }
 
   return (
-    <View style={[styles.fallbackRoot, { marginBottom: keyboardInset }]}>
+    <View
+      style={[
+        styles.fallbackRoot,
+        { marginBottom: Math.max(0, measuredKeyboardHeight - insets.bottom) },
+      ]}
+    >
       {barContent}
     </View>
   );

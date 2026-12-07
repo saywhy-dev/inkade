@@ -46,6 +46,7 @@ export function useMobileInboxActions() {
           message: t("mobile.inbox.archivedUndo"),
           tone: "success",
           onUndo: () => {
+            setUndoToast(null);
             void patchDocMeta
               .mutateAsync({
                 documentId: doc.id,
@@ -81,6 +82,7 @@ export function useMobileInboxActions() {
           message: t("mobile.inbox.movedToSpace", { space: targetSpace.name }),
           tone: "success",
           onUndo: () => {
+            setUndoToast(null);
             void patchDocMeta
               .mutateAsync({
                 documentId: doc.id,
@@ -112,6 +114,7 @@ export function useMobileInboxActions() {
           message: t("document.trashedToast", { title }),
           tone: "warning",
           onUndo: () => {
+            setUndoToast(null);
             void trashRestore
               .mutateAsync({ documentId: doc.id, action: "restore" })
               .catch(() => {

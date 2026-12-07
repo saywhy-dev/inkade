@@ -40,10 +40,13 @@ export {
   type MobileEditorKeyboardToolbarProps,
 } from "./MobileEditorKeyboardToolbar.tsx";
 export {
+  isValidKeyboardStickyComponent,
   resolveKeyboardStickyView,
+  type KeyboardStickyOffset,
   type KeyboardStickyViewProps,
   type NativeKeyboardStickyViewComponent,
 } from "./keyboard-sticky-adapter.ts";
+export { useActiveKeyboardHeight } from "./useActiveKeyboardHeight.ts";
 export {
   DocumentEditHeader,
   OutlineZoomBreadcrumbStrip,

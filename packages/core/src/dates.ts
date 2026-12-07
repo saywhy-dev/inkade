@@ -200,6 +200,9 @@ function getRelativeTimeFormatter(locale: string): Intl.RelativeTimeFormat | nul
       style: "narrow",
     });
   } catch {
+    if (cacheKey.toLowerCase().startsWith("zh")) {
+      return null;
+    }
     const fallbackCached = rtfCache.get("en-US");
     if (fallbackCached) return fallbackCached;
     try {
@@ -222,9 +225,29 @@ function getRelativeTimeFormatter(locale: string): Intl.RelativeTimeFormat | nul
   return created;
 }
 
+function formatRelativeTimeFallback(
+  unit: "now" | "second" | "minute" | "hour" | "day",
+  amount: number,
+  isZh: boolean,
+): string {
+  switch (unit) {
+    case "now":
+      return isZh ? "刚刚" : "now";
+    case "second":
+      return isZh ? `${amount}秒前` : `${amount}s`;
+    case "minute":
+      return isZh ? `${amount}分钟前` : `${amount}m`;
+    case "hour":
+      return isZh ? `${amount}小时前` : `${amount}h`;
+    case "day":
+      return isZh ? `${amount}天前` : `${amount}d`;
+  }
+}
+
 /**
  * Formats an ISO timestamp as a concise localized relative string via `Intl.RelativeTimeFormat`,
- * falling back to `YYYY-MM-DD` beyond `maxRelativeDays` (default 14) or when parsing fails.
+ * falling back to localized strings (e.g. Android Hermes without `Intl.RelativeTimeFormat`)
+ * and `YYYY-MM-DD` beyond `maxRelativeDays` (default 14) or when parsing fails.
  */
 export function formatRelativeTime(
   isoDate: string,
@@ -237,26 +260,27 @@ export function formatRelativeTime(
   const nowMs = options?.nowMs ?? Date.now();
   const maxRelativeDays = options?.maxRelativeDays ?? 14;
   const locale = options?.locale ?? "en-US";
+  const isZh = locale.trim().toLowerCase().startsWith("zh");
   const diffSec = Math.max(0, Math.floor((nowMs - parsed) / 1000));
   const rtf = getRelativeTimeFormatter(locale);
 
   if (diffSec < 15) {
-    return rtf ? rtf.format(0, "second") : locale.startsWith("zh") ? "现在" : "now";
+    return rtf ? rtf.format(0, "second") : formatRelativeTimeFallback("now", 0, isZh);
   }
   if (diffSec < 60) {
-    return rtf ? rtf.format(-diffSec, "second") : `${diffSec}s`;
+    return rtf ? rtf.format(-diffSec, "second") : formatRelativeTimeFallback("second", diffSec, isZh);
   }
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) {
-    return rtf ? rtf.format(-diffMin, "minute") : `${diffMin}m`;
+    return rtf ? rtf.format(-diffMin, "minute") : formatRelativeTimeFallback("minute", diffMin, isZh);
   }
   const diffHour = Math.floor(diffMin / 60);
   if (diffHour < 24) {
-    return rtf ? rtf.format(-diffHour, "hour") : `${diffHour}h`;
+    return rtf ? rtf.format(-diffHour, "hour") : formatRelativeTimeFallback("hour", diffHour, isZh);
   }
   const diffDay = Math.floor(diffHour / 24);
   if (diffDay < maxRelativeDays) {
-    return rtf ? rtf.format(-diffDay, "day") : `${diffDay}d`;
+    return rtf ? rtf.format(-diffDay, "day") : formatRelativeTimeFallback("day", diffDay, isZh);
   }
   return /^\d{4}-\d{2}-\d{2}/.test(isoDate)
     ? isoDate.slice(0, 10)

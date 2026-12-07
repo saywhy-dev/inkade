@@ -102,6 +102,12 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     noThreads: "mobile.threads.noThreads",
     openLinkedDoc: "mobile.threads.openLinkedDoc",
   },
+  highlights: {
+    colorAmber: "mobile.highlights.colorAmber",
+    colorEmerald: "mobile.highlights.colorEmerald",
+    colorBlue: "mobile.highlights.colorBlue",
+    colorRose: "mobile.highlights.colorRose",
+  },
   doc: {
     readMode: "mobile.doc.readMode",
     editMode: "mobile.doc.editMode",

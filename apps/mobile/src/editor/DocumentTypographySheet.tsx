@@ -13,9 +13,13 @@ import { Pressable, StyleSheet, Text, View, useColorScheme } from "react-native"
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileBottomSheet,
-  MobileChip,
   MobileSegmentedControl,
+  resolveReaderProseMetrics,
 } from "../components/native/index.ts";
+import {
+  SkinSwatchGraphic,
+  SurfacePillSelector,
+} from "../features/settings/AppearanceSwatches.tsx";
 import {
   buildFontSizePreferencesPatch,
   buildPaperPreferencesPatch,
@@ -28,8 +32,6 @@ import {
   resolvePaperLabelKey,
   resolveSkinNameKey,
   resolveSkinTagKey,
-  resolveSurfaceLabelKey,
-  SURFACE_OPTIONS,
 } from "../features/settings/settings-helpers.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -87,6 +89,7 @@ export function DocumentTypographySheet({
 
   const currentCanvasPayload = useMemo(() => buildThemePayloadFromMobileTheme(theme), [theme]);
   const skinPreviews = useMemo(() => buildSkinSwatchPreviews(theme.isDark), [theme.isDark]);
+  const proseMetrics = useMemo(() => resolveReaderProseMetrics(theme), [theme]);
 
   const fontSizeOptions = useMemo(
     () =>
@@ -141,6 +144,53 @@ export function DocumentTypographySheet({
       testID="doc-typography-sheet"
     >
       <View style={styles.sections}>
+        <View
+          style={[
+            styles.sampleBanner,
+            {
+              backgroundColor: theme.colors.paper.background,
+              borderColor: theme.colors.paper.border,
+              borderWidth: theme.borderWidth,
+              borderRadius: theme.radii.card,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.glyphBadge,
+              {
+                backgroundColor: theme.colors.subtle,
+                borderRadius: theme.radii.control,
+              },
+            ]}
+          >
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[
+                styles.glyphSample,
+                {
+                  color: theme.colors.subtleText,
+                  fontSize: Math.round(proseMetrics.fontSize * 1.15),
+                },
+              ]}
+            >
+              {t("mobile.doc.typographyGlyph")}
+            </Text>
+          </View>
+          <Text
+            numberOfLines={2}
+            style={{
+              flex: 1,
+              fontSize: proseMetrics.fontSize,
+              lineHeight: proseMetrics.lineHeight,
+              color: theme.colors.paper.foreground,
+              ...(proseMetrics.fontFamily ? { fontFamily: proseMetrics.fontFamily } : {}),
+            }}
+          >
+            {t("settings.paperPreviewSample")}
+          </Text>
+        </View>
+
         <View style={styles.section}>
           <Text
             maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
@@ -178,16 +228,7 @@ export function DocumentTypographySheet({
           >
             {t(MOBILE_NATIVE_I18N_KEYS.settings.surface)}
           </Text>
-          <View style={styles.chipsWrap}>
-            {SURFACE_OPTIONS.map((surfaceOpt) => (
-              <MobileChip
-                key={surfaceOpt}
-                label={t(resolveSurfaceLabelKey(surfaceOpt))}
-                selected={prefs.surface === surfaceOpt}
-                onPress={() => handleSurfaceChange(surfaceOpt)}
-              />
-            ))}
-          </View>
+          <SurfacePillSelector value={prefs.surface} onChange={handleSurfaceChange} />
         </View>
 
         <View style={styles.section}>
@@ -218,34 +259,7 @@ export function DocumentTypographySheet({
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.swatchPreview,
-                      {
-                        backgroundColor: swatch.ground,
-                        borderColor: swatch.border,
-                        borderRadius: Math.round(6 * swatch.radiusScale),
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.swatchCardBar,
-                        {
-                          backgroundColor: swatch.card,
-                          borderColor: swatch.border,
-                          borderRadius: Math.round(4 * swatch.radiusScale),
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          styles.swatchInkLine,
-                          { backgroundColor: swatch.foreground },
-                        ]}
-                      />
-                    </View>
-                  </View>
+                  <SkinSwatchGraphic swatch={swatch} />
 
                   <Text
                     numberOfLines={1}
@@ -280,21 +294,32 @@ export function DocumentTypographySheet({
 const styles = StyleSheet.create({
   sections: {
     gap: 18,
-    paddingBottom: 12,
+    paddingBottom: 14,
+  },
+  sampleBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 12,
+    gap: 12,
+  },
+  glyphBadge: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  glyphSample: {
+    fontWeight: "700",
   },
   section: {
     gap: 8,
   },
   sectionLabel: {
-    fontSize: 13,
+    fontSize: 13.5,
     lineHeight: 18,
     fontWeight: "600",
     letterSpacing: 0.2,
-  },
-  chipsWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
   },
   skinGrid: {
     flexDirection: "row",
@@ -305,32 +330,14 @@ const styles = StyleSheet.create({
     width: "48%",
     padding: 10,
     gap: 6,
-    minHeight: 84,
-  },
-  swatchPreview: {
-    height: 30,
-    padding: 5,
-    borderWidth: StyleSheet.hairlineWidth,
-    justifyContent: "center",
-  },
-  swatchCardBar: {
-    height: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 6,
-    justifyContent: "center",
-  },
-  swatchInkLine: {
-    height: 4,
-    width: "58%",
-    borderRadius: 2,
-    opacity: 0.72,
+    minHeight: 104,
   },
   skinName: {
-    fontSize: 14,
-    lineHeight: 18,
+    fontSize: 14.5,
+    lineHeight: 19,
   },
   skinTag: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
   },
 });

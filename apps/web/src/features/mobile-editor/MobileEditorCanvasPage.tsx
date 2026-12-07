@@ -105,10 +105,10 @@ export function MobileEditorCanvasPage({
             hideTopChrome
             highlights={highlights}
             isDirty={isDirty}
-            onAskAgent={(anchor) => bridge.handleDispatchSelection(anchor.quote)}
+            onAskAgent={(anchor) => bridge.handleDispatchSelection(anchor.quote, "ask_agent")}
             onChangeMarkdown={bridge.handleArticleChangeMarkdown}
             onDirtyChange={bridge.handleArticleDirtyChange}
-            onHighlightSelection={(input) => bridge.handleDispatchSelection(input.quote)}
+            onHighlightSelection={(input) => bridge.handleDispatchSelection(input.quote, "highlight")}
             onOpenBinding={bridge.handleOpenBinding}
             onOpenWikilink={(target) => bridge.handleNavigateWikilink(target)}
             onSave={bridge.handleArticleSave}
@@ -131,7 +131,7 @@ export function MobileEditorCanvasPage({
       <div className="min-w-0 max-w-full" data-slot="mobile-article-read-stage">
         <ArticleReader
           agentActions={{
-            onAskAgent: (anchor) => bridge.handleDispatchSelection(anchor.quote),
+            onAskAgent: (anchor) => bridge.handleDispatchSelection(anchor.quote, "ask_agent"),
             onOpenBinding: bridge.handleOpenBinding,
           }}
           bindings={bindings}
@@ -140,7 +140,7 @@ export function MobileEditorCanvasPage({
           hideTitleHeader
           hideTypographyControl
           highlightActions={{
-            onCreate: (input) => bridge.handleDispatchSelection(input.quote),
+            onCreate: (input) => bridge.handleDispatchSelection(input.quote, "highlight"),
             onSelect: (hlId) => bridge.handleOpenMarginaliaSheet(hlId),
           }}
           highlights={highlights}

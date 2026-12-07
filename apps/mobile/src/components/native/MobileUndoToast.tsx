@@ -1,12 +1,13 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
-import React, { useEffect, useLayoutEffect, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import { createUndoToastTimerController } from "./native-primitive-helpers.ts";
 
 export type MobileUndoToastTone = "default" | "success" | "warning" | "error";
 
@@ -59,13 +60,17 @@ export function MobileUndoToast({
 
   const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
   const translateY = useRef(new Animated.Value(visible ? 0 : 18)).current;
+  const timerController = useMemo(() => createUndoToastTimerController(), []);
   const onDismissRef = useRef(onDismiss);
   useLayoutEffect(() => {
     onDismissRef.current = onDismiss;
   });
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible) {
+      timerController.cancel();
+      return;
+    }
     void triggerOutcomeHaptic(hapticsEnabled, resolveToneHapticOutcome(tone));
 
     if (theme.effectiveReducedMotion) {
@@ -89,12 +94,11 @@ export function MobileUndoToast({
       ]).start();
     }
 
-    if (durationMs <= 0) return;
-    const timer = setTimeout(() => {
+    timerController.schedule(durationMs, () => {
       onDismissRef.current();
-    }, durationMs);
+    });
     return () => {
-      clearTimeout(timer);
+      timerController.cancel();
     };
   }, [
     durationMs,
@@ -103,6 +107,7 @@ export function MobileUndoToast({
     opacity,
     theme.effectiveReducedMotion,
     theme.motion.quick,
+    timerController,
     tone,
     translateY,
     visible,
@@ -154,14 +159,16 @@ export function MobileUndoToast({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={resolvedUndoLabel}
+            hitSlop={4}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
-              onDismiss();
-              void onUndo();
+              timerController.handleUndo(onUndo);
             }}
             style={({ pressed }) => [
               styles.undoBtn,
               {
+                minHeight: Math.max(44, theme.spacing.touchTarget),
+                minWidth: Math.max(44, theme.spacing.touchTarget),
                 borderRadius: Math.max(0, theme.radii.control - 2),
                 opacity: pressed ? 0.78 : 1,
               },

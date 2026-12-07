@@ -20,11 +20,11 @@ export interface OfflineStatusBarProps {
 function renderBannerIcon(icon: OfflineBannerViewModel["icon"], theme: MobileTheme): React.ReactElement {
   switch (icon) {
     case "danger":
-      return <DangerTriangleIcon size={14} color={theme.colors.destructive} />;
+      return <DangerTriangleIcon size={16} color={theme.colors.destructive} />;
     case "sync":
-      return <RefreshIcon size={14} color={theme.colors.warning} />;
+      return <RefreshIcon size={16} color={theme.colors.warning} />;
     case "offline":
-      return <CloudOffIcon size={14} color={theme.colors.warning} />;
+      return <CloudOffIcon size={16} color={theme.colors.warning} />;
   }
 }
 
@@ -59,7 +59,11 @@ export function OfflineStatusBar({
     <View style={[styles.bar, { backgroundColor: barBg, borderBottomColor: theme.colors.border }]}>
       <View style={styles.left}>
         {renderBannerIcon(banner.icon, theme)}
-        <Text numberOfLines={1} style={[styles.text, { color: theme.colors.foreground }]}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.text, { color: theme.colors.foreground }]}
+        >
           {message}
         </Text>
       </View>
@@ -67,10 +71,22 @@ export function OfflineStatusBar({
         {banner.showManageDeadLetter && onManageDeadLetter ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={t("mobile.offline.manageDeadLetter")}
+            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
             onPress={onManageDeadLetter}
-            style={[styles.syncBtn, { backgroundColor: theme.colors.card }]}
+            style={({ pressed }) => [
+              styles.syncBtn,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
           >
-            <Text style={[styles.syncText, { color: theme.colors.destructive }]}>
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[styles.syncText, { color: theme.colors.destructive }]}
+            >
               {t("mobile.offline.manageDeadLetter")}
             </Text>
           </Pressable>
@@ -78,10 +94,22 @@ export function OfflineStatusBar({
         {banner.showSyncNow && onSyncNow ? (
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel={t("mobile.offline.syncNow")}
+            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
             onPress={onSyncNow}
-            style={[styles.syncBtn, { backgroundColor: theme.colors.card }]}
+            style={({ pressed }) => [
+              styles.syncBtn,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
           >
-            <Text style={[styles.syncText, { color: theme.colors.primary }]}>
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[styles.syncText, { color: theme.colors.primary }]}
+            >
               {t("mobile.offline.syncNow")}
             </Text>
           </Pressable>
@@ -97,7 +125,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
@@ -114,16 +142,22 @@ const styles = StyleSheet.create({
   },
   text: {
     flex: 1,
-    fontSize: 12.5,
-    fontWeight: "500",
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "600",
   },
   syncBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    minHeight: 30,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
     borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
   },
   syncText: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "600",
   },
 });

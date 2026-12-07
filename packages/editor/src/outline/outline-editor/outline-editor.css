@@ -86,7 +86,11 @@
   color: var(--muted-foreground);
 }
 
+.inkade-pm-outliner {
+  --inkade-outline-indent: 28px;
+}
+
 .inkade-pm-outliner .inkade-pm-content > [data-outline-item] {
   margin-top: 0.125rem;
-  margin-left: calc(28px - var(--inkade-content-pad, 62px));
+  margin-left: calc(var(--inkade-outline-indent, 28px) - var(--inkade-content-pad, 62px));
 }

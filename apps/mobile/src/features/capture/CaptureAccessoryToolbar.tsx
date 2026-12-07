@@ -25,6 +25,7 @@ export type CaptureToolbarCommand =
 export interface CaptureAccessoryToolbarProps {
   readonly isPreview: boolean;
   readonly voiceActive?: boolean | undefined;
+  readonly keyboardVisible?: boolean | undefined;
   readonly onCommand: (command: CaptureToolbarCommand) => void;
   readonly onTogglePreview: () => void;
 }
@@ -45,12 +46,14 @@ interface ToolbarItem {
 export function CaptureAccessoryToolbar({
   isPreview,
   voiceActive = false,
+  keyboardVisible = true,
   onCommand,
   onTogglePreview,
 }: CaptureAccessoryToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const touchSize = Math.max(44, theme.spacing.touchTarget);
 
   const iconColor = theme.colors.foreground;
   const mutedIconColor = theme.colors.mutedForeground;
@@ -162,6 +165,8 @@ export function CaptureAccessoryToolbar({
               return [
                 styles.toolBtn,
                 {
+                  width: touchSize,
+                  height: touchSize,
                   borderRadius: theme.radii.control,
                   backgroundColor: item.active ? theme.colors.subtle : "transparent",
                   opacity,
@@ -174,22 +179,28 @@ export function CaptureAccessoryToolbar({
         ))}
       </ScrollView>
 
-      <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+      {keyboardVisible ? (
+        <>
+          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
 
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.doc.toolbarDismissKeyboard")}
-        onPress={() => fire(() => Keyboard.dismiss())}
-        style={({ pressed }) => [
-          styles.toolBtn,
-          {
-            borderRadius: theme.radii.control,
-            opacity: pressed ? 0.72 : 1,
-          },
-        ]}
-      >
-        <KeyboardIcon size={20} color={theme.colors.mutedForeground} />
-      </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.doc.toolbarDismissKeyboard")}
+            onPress={() => fire(() => Keyboard.dismiss())}
+            style={({ pressed }) => [
+              styles.toolBtn,
+              {
+                width: touchSize,
+                height: touchSize,
+                borderRadius: theme.radii.control,
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <KeyboardIcon size={20} color={theme.colors.mutedForeground} />
+          </Pressable>
+        </>
+      ) : null}
     </View>
   );
 }

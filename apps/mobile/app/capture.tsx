@@ -1,5 +1,4 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { Microphone2Icon } from "@solar-icons/react-native/linear/microphone-2";
@@ -8,8 +7,6 @@ import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -21,6 +18,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
 import { SpacePickerChips } from "../src/components/SpacePickerChips.tsx";
 import { MobileChip, NativeRichText } from "../src/components/native/index.ts";
+import { useActiveKeyboardHeight } from "../src/editor/useActiveKeyboardHeight.ts";
 import {
   CaptureAccessoryToolbar,
   type CaptureToolbarCommand,
@@ -77,6 +75,7 @@ export default function CaptureModalScreen(): React.ReactElement {
   const [selection, setSelection] = useState<CaptureSelection>({ start: 0, end: 0 });
   const [triggerDismissedAt, setTriggerDismissedAt] = useState<number | null>(null);
   const contentInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const keyboardHeight = useActiveKeyboardHeight();
 
   useEffect(() => {
     if (connection.status === "unconfigured" || connection.status === "error") {
@@ -184,10 +183,7 @@ export default function CaptureModalScreen(): React.ReactElement {
   }, [defaultSpaceId, visibleSpaces]);
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.container, { backgroundColor: theme.colors.ground }]}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
+    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
       <View
         style={[
           styles.header,
@@ -199,15 +195,23 @@ export default function CaptureModalScreen(): React.ReactElement {
         ]}
       >
         <Pressable
+          testID="capture-cancel-btn"
           accessibilityRole="button"
-          accessibilityLabel={t("mobile.common.close")}
+          accessibilityLabel={t("mobile.common.cancel")}
           onPress={dismissCapture}
           style={({ pressed }) => [
-            styles.closeBtn,
+            styles.cancelBtn,
+            { borderRadius: theme.radii.control },
             pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
           ]}
         >
-          <CloseIcon size={21} color={theme.colors.foreground} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.cancelBtnText, { color: theme.colors.mutedForeground }]}
+          >
+            {t("mobile.common.cancel")}
+          </Text>
         </Pressable>
 
         <View style={styles.headerCenter}>
@@ -218,16 +222,10 @@ export default function CaptureModalScreen(): React.ReactElement {
           >
             {t("mobile.capture.title")}
           </Text>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={[styles.headerSubtitle, { color: theme.colors.mutedForeground }]}
-          >
-            {t("mobile.capture.subtitle")}
-          </Text>
         </View>
 
         <Pressable
+          testID="capture-save-btn"
           accessibilityRole="button"
           accessibilityLabel={
             submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
@@ -248,6 +246,7 @@ export default function CaptureModalScreen(): React.ReactElement {
             <ActivityIndicator size="small" color={theme.colors.onPrimary} />
           ) : (
             <Text
+              maxFontSizeMultiplier={1.2}
               style={[
                 styles.saveBtnText,
                 { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
@@ -302,7 +301,13 @@ export default function CaptureModalScreen(): React.ReactElement {
       <ScrollView
         style={styles.scroll}
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.scrollContent}
+        contentContainerStyle={[
+          styles.scrollContent,
+          {
+            paddingBottom:
+              keyboardHeight > 0 ? keyboardHeight + 96 : Math.max(insets.bottom, 16) + 24,
+          },
+        ]}
       >
         {!isOnline ? (
           <View
@@ -497,6 +502,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           <TextInput
             ref={contentInputRef}
             accessibilityLabel={t("mobile.capture.contentLabel")}
+            accessibilityHint={t("mobile.capture.subtitle")}
             value={form.content}
             onChangeText={(next) => {
               setField("content", next);
@@ -527,8 +533,13 @@ export default function CaptureModalScreen(): React.ReactElement {
       </ScrollView>
 
       {form.target !== "clip" ? (
-        <KeyboardStickyAdapter offset={{ closed: -Math.max(insets.bottom, 0), opened: 0 }}>
-          <View style={{ paddingBottom: Math.max(insets.bottom, 4) }}>
+        <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }}>
+          <View
+            style={{
+              paddingBottom: insets.bottom,
+              backgroundColor: theme.colors.background,
+            }}
+          >
             <CaptureTriggerBar
               trigger={activeTrigger}
               onSelectValue={handleSelectTriggerSuggestion}
@@ -541,13 +552,14 @@ export default function CaptureModalScreen(): React.ReactElement {
             <CaptureAccessoryToolbar
               isPreview={isPreview}
               voiceActive={isVoiceMode}
+              keyboardVisible={keyboardHeight > 0}
               onCommand={handleToolbarCommand}
               onTogglePreview={() => setIsPreview((prev) => !prev)}
             />
           </View>
         </KeyboardStickyAdapter>
       ) : null}
-    </KeyboardAvoidingView>
+    </View>
   );
 }
 
@@ -564,17 +576,21 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
-  closeBtn: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
+  cancelBtn: {
+    minWidth: 56,
+    minHeight: 48,
+    paddingHorizontal: 10,
     alignItems: "center",
     justifyContent: "center",
+  },
+  cancelBtnText: {
+    fontSize: 15.5,
+    lineHeight: 20,
+    fontWeight: "500",
   },
   headerCenter: {
     flex: 1,
     alignItems: "center",
-    gap: 1,
   },
   headerTitle: {
     textAlign: "center",
@@ -582,14 +598,9 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     fontWeight: "600",
   },
-  headerSubtitle: {
-    textAlign: "center",
-    fontSize: 13,
-    lineHeight: 17,
-  },
   saveBtn: {
     minWidth: 68,
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",

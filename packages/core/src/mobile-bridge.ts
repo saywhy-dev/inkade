@@ -32,6 +32,7 @@ import {
   adeThreadStatusSchema,
   documentKindSchema,
   highlightColorSchema,
+  outlineBatchOperationSchema,
 } from "./types/index.ts";
 
 export const MOBILE_SURFACE_THEMES = SURFACE_THEMES;
@@ -69,6 +70,10 @@ export const mobileMotionProfileSchema = motionProfileSchema;
 export const MOBILE_CANVAS_MODES = ["read", "edit"] as const;
 export type MobileCanvasMode = (typeof MOBILE_CANVAS_MODES)[number];
 export const mobileCanvasModeSchema = z.enum(MOBILE_CANVAS_MODES);
+
+export const MOBILE_SELECTION_INTENTS = ["highlight", "ask_agent"] as const;
+export type MobileSelectionIntent = (typeof MOBILE_SELECTION_INTENTS)[number];
+export const mobileSelectionIntentSchema = z.enum(MOBILE_SELECTION_INTENTS);
 
 export const MOBILE_EDITOR_COMMANDS = [
   "bold",
@@ -288,6 +293,7 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
     kind: z.literal("dispatch_selection"),
     quote: z.string().min(1),
     documentId: z.string().min(1),
+    intent: mobileSelectionIntentSchema.optional(),
   }),
   z.object({
     kind: z.literal("open_external_url"),
@@ -329,11 +335,17 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
     documentId: z.string().min(1),
   }),
   z.object({
+    kind: z.literal("outline_batch"),
+    documentId: z.string().min(1),
+    operations: z.array(outlineBatchOperationSchema),
+  }),
+  z.object({
     kind: z.literal("outline_mutated"),
     documentId: z.string().min(1),
   }),
 ]);
 export type MobileCanvasToHostMessage = z.infer<typeof mobileCanvasToHostMessageSchema>;
+export type MobileCanvasToHostMessageInput = z.input<typeof mobileCanvasToHostMessageSchema>;
 
 function unwrapBridgePayload(raw: unknown): unknown {
   if (typeof raw === "string") {

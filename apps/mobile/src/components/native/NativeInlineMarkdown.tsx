@@ -137,12 +137,12 @@ function renderInlineNodes(
             style={[
               styles.wikilink,
               {
-                color: ctx.theme.colors.subtleText,
-                backgroundColor: ctx.theme.colors.subtle,
+                color: ctx.theme.colors.primary,
+                backgroundColor: ctx.theme.colors.primarySubtle,
               },
             ]}
           >
-            {label}
+            {` ${label} `}
           </Text>
         );
       }
@@ -157,11 +157,11 @@ function renderInlineNodes(
               styles.tag,
               {
                 color: ctx.theme.colors.subtleText,
-                backgroundColor: ctx.theme.colors.subtle,
+                backgroundColor: ctx.theme.colors.muted,
               },
             ]}
           >
-            {`#${node.tag}`}
+            {` #${node.tag} `}
           </Text>
         );
 
@@ -297,8 +297,7 @@ const styles = StyleSheet.create({
     opacity: 0.72,
   },
   wikilink: {
-    fontWeight: "500",
-    textDecorationLine: "underline",
+    fontWeight: "600",
   },
   tag: {
     fontWeight: "500",

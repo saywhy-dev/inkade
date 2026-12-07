@@ -158,7 +158,7 @@ export function CaptureTriggerBar({
           >
             <LayersIcon size={15} color={theme.colors.foreground} />
             <Text style={[styles.browseText, { color: theme.colors.foreground }]}>
-              {t("mobile.common.all")}
+              {t("mobile.capture.browseTags")}
             </Text>
           </Pressable>
         </ScrollView>

@@ -20,6 +20,10 @@ export type NativeMarkdownLinkTarget =
       readonly refId: string;
     }
   | {
+      readonly kind: "tag";
+      readonly tag: string;
+    }
+  | {
       readonly kind: "external";
       readonly url: string;
     }
@@ -92,6 +96,14 @@ export function classifyNativeMarkdownLink(rawUrl: string): NativeMarkdownLinkTa
       return { kind: "unsafe", rawUrl };
     }
     return { kind: "blockref", refId };
+  }
+
+  if (trimmed.toLowerCase().startsWith("tag:")) {
+    const tag = safeDecodeUriComponent(trimmed.slice("tag:".length)).trim();
+    if (!tag) {
+      return { kind: "unsafe", rawUrl };
+    }
+    return { kind: "tag", tag };
   }
 
   if (isSafeInlineMarkdownHref(trimmed)) {

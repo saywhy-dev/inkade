@@ -3,6 +3,7 @@ import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-dow
 import { AltArrowUpIcon } from "@solar-icons/react-native/linear/alt-arrow-up";
 import { ChatRoundQuoteIcon } from "@solar-icons/react-native/linear/chat-round-quote";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
+import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import { PenIcon } from "@solar-icons/react-native/linear/pen";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
@@ -85,8 +86,13 @@ export interface DocumentReaderFloatingBarProps {
   readonly onOpenRelations: () => void;
   readonly onOpenTypography: () => void;
   readonly onEnterEdit: () => void;
+  readonly onOpenMore?: (() => void) | undefined;
 }
 
+/**
+ * Full-width docked auto-hiding bottom reader bar sitting cleanly below the document canvas
+ * (never floating over prose or colliding with the Android/iOS gesture bar).
+ */
 export function DocumentReaderFloatingBar({
   visible,
   relationsCount,
@@ -94,6 +100,7 @@ export function DocumentReaderFloatingBar({
   onOpenRelations,
   onOpenTypography,
   onEnterEdit,
+  onOpenMore,
 }: DocumentReaderFloatingBarProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -104,120 +111,158 @@ export function DocumentReaderFloatingBar({
 
   return (
     <View
-      pointerEvents="box-none"
+      testID="doc-reader-floating-bar"
       style={[
-        styles.floatingBarWrap,
+        styles.dockedBar,
         {
-          bottom: Math.max(insets.bottom, 12) + 8,
-          paddingHorizontal: theme.spacing.screenX,
+          backgroundColor: theme.colors.card,
+          borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
+          borderTopColor: theme.colors.border,
+          paddingTop: 8,
+          paddingBottom: Math.max(insets.bottom, 10),
         },
       ]}
     >
-      <View
-        testID="doc-reader-floating-bar"
-        style={[
-          styles.floatingBar,
+      <Pressable
+        testID="doc-reader-edit-btn"
+        accessibilityRole="button"
+        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          onEnterEdit();
+        }}
+        style={({ pressed }) => [
+          styles.dockBtn,
           {
-            backgroundColor: theme.colors.popover || theme.colors.card,
-            borderColor: theme.colors.borderOverlay,
-            borderWidth: theme.borderWidth,
-            borderRadius: theme.radii.pill === 0 ? 0 : 28,
+            backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.subtle,
+            borderRadius: theme.radii.control,
           },
         ]}
       >
-        <Pressable
-          testID="doc-reader-toc-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onOpenToc();
-          }}
-          style={({ pressed }) => [
-            styles.readerActionBtn,
-            { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
-          ]}
+        <PenIcon size={19} color={theme.colors.primary} />
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.dockLabel, { color: theme.colors.primary, fontWeight: "700" }]}
         >
-          <ListIcon size={20} color={theme.colors.foreground} />
-        </Pressable>
+          {t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
+        </Text>
+      </Pressable>
 
-        <Pressable
-          testID="doc-reader-relations-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab)}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onOpenRelations();
-          }}
-          style={({ pressed }) => [
-            styles.readerActionBtn,
-            styles.relationsBtn,
-            { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
-          ]}
+      <Pressable
+        testID="doc-reader-toc-btn"
+        accessibilityRole="button"
+        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          onOpenToc();
+        }}
+        style={({ pressed }) => [
+          styles.dockBtn,
+          { borderRadius: theme.radii.control },
+          pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+        ]}
+      >
+        <ListIcon size={19} color={theme.colors.foreground} />
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.dockLabel, { color: theme.colors.foreground }]}
         >
-          <ChatRoundQuoteIcon size={20} color={theme.colors.foreground} />
+          {t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        testID="doc-reader-typography-btn"
+        accessibilityRole="button"
+        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          onOpenTypography();
+        }}
+        style={({ pressed }) => [
+          styles.dockBtn,
+          { borderRadius: theme.radii.control },
+          pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+        ]}
+      >
+        <Text
+          maxFontSizeMultiplier={1.15}
+          style={[styles.aaGlyph, { color: theme.colors.foreground }]}
+        >
+          {t("mobile.doc.typographyGlyph")}
+        </Text>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.dockLabel, { color: theme.colors.foreground }]}
+        >
+          {t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
+        </Text>
+      </Pressable>
+
+      <Pressable
+        testID="doc-reader-relations-btn"
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.doc.relationsTitle")}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          onOpenRelations();
+        }}
+        style={({ pressed }) => [
+          styles.dockBtn,
+          { borderRadius: theme.radii.control },
+          pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+        ]}
+      >
+        <View style={styles.iconWithBadge}>
+          <ChatRoundQuoteIcon size={19} color={theme.colors.foreground} />
           {relationsCount > 0 ? (
-            <View style={[styles.countBadge, { backgroundColor: theme.colors.subtle }]}>
+            <View style={[styles.countBadge, { backgroundColor: theme.colors.primary }]}>
               <Text
-                maxFontSizeMultiplier={1.15}
-                style={[styles.countBadgeText, { color: theme.colors.subtleText }]}
+                maxFontSizeMultiplier={1.1}
+                style={[styles.countBadgeText, { color: theme.colors.onPrimary }]}
               >
                 {relationsCount > 99 ? "99+" : String(relationsCount)}
               </Text>
             </View>
           ) : null}
-        </Pressable>
+        </View>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.dockLabel, { color: theme.colors.foreground }]}
+        >
+          {t("mobile.doc.relationsTitle")}
+        </Text>
+      </Pressable>
 
+      {onOpenMore ? (
         <Pressable
-          testID="doc-reader-typography-btn"
+          testID="doc-reader-more-btn"
           accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
+          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
-            onOpenTypography();
+            onOpenMore();
           }}
           style={({ pressed }) => [
-            styles.readerActionBtn,
+            styles.dockBtn,
             { borderRadius: theme.radii.control },
             pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
           ]}
         >
+          <MenuDotsIcon size={19} color={theme.colors.foreground} />
           <Text
-            maxFontSizeMultiplier={1.2}
-            style={[styles.aaGlyph, { color: theme.colors.foreground }]}
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.dockLabel, { color: theme.colors.foreground }]}
           >
-            {t("reader.typographySampleGlyph")}
+            {t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
           </Text>
         </Pressable>
-
-        <Pressable
-          testID="doc-reader-edit-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onEnterEdit();
-          }}
-          style={({ pressed }) => [
-            styles.editPillBtn,
-            {
-              backgroundColor: theme.colors.primary,
-              borderRadius: theme.radii.pill,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <PenIcon size={17} color={theme.colors.onPrimary} />
-          <Text
-            maxFontSizeMultiplier={1.25}
-            style={[styles.editPillLabel, { color: theme.colors.onPrimary }]}
-          >
-            {t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
-          </Text>
-        </Pressable>
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -225,7 +270,7 @@ export function DocumentReaderFloatingBar({
 const styles = StyleSheet.create({
   quickViewCard: { marginTop: 8, marginBottom: 4, overflow: "hidden" },
   quickViewHeader: {
-    minHeight: 44,
+    minHeight: 48,
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
@@ -239,45 +284,47 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  floatingBarWrap: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    alignItems: "center",
-    zIndex: 60,
-  },
-  floatingBar: {
+  dockedBar: {
+    width: "100%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 8,
-    paddingVertical: 6,
-    gap: 6,
-    shadowColor: "#000000",
-    shadowOpacity: 0.16,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    gap: 4,
   },
-  readerActionBtn: {
+  dockBtn: {
+    flex: 1,
     minWidth: 48,
-    minHeight: 44,
-    paddingHorizontal: 10,
+    minHeight: 50,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
+    gap: 3,
   },
-  relationsBtn: { flexDirection: "row", gap: 5 },
-  countBadge: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
-  countBadgeText: { fontSize: 12, lineHeight: 15, fontWeight: "600" },
-  aaGlyph: { fontSize: 16, lineHeight: 20, fontWeight: "700" },
-  editPillBtn: {
-    minWidth: 86,
-    minHeight: 44,
-    paddingHorizontal: 16,
+  dockLabel: {
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: "500",
+    textAlign: "center",
+  },
+  iconWithBadge: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    position: "relative",
   },
-  editPillLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  countBadge: {
+    position: "absolute",
+    top: -6,
+    right: -12,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countBadgeText: { fontSize: 10.5, lineHeight: 13, fontWeight: "700" },
+  aaGlyph: { fontSize: 16, lineHeight: 19, fontWeight: "700" },
 });

@@ -16,7 +16,29 @@ export interface ReaderProseMetrics {
   readonly fontFamily?: string | undefined;
 }
 
-export function resolveReaderProseMetrics(theme: MobileTheme): ReaderProseMetrics {
+export interface ReaderProseMetricsOptions {
+  readonly compact?: boolean | undefined;
+  readonly platformOs?: string | undefined;
+}
+
+export interface BuildEnrichedMarkdownStyleOptions {
+  readonly usePaperPalette?: boolean | undefined;
+  readonly compact?: boolean | undefined;
+  readonly platformOs?: string | undefined;
+}
+
+function resolvePlatformMonoFont(platformOs?: string): string {
+  return platformOs === "android" ? "monospace" : "Menlo";
+}
+
+function resolvePlatformSerifFont(platformOs?: string): string {
+  return platformOs === "android" ? "serif" : "Georgia";
+}
+
+export function resolveReaderProseMetrics(
+  theme: MobileTheme,
+  options: ReaderProseMetricsOptions = {},
+): ReaderProseMetrics {
   let fontSize: number = theme.typography.proseBody.fontSize;
   if (theme.fontSize === "sm") {
     fontSize = 15.5;
@@ -24,12 +46,17 @@ export function resolveReaderProseMetrics(theme: MobileTheme): ReaderProseMetric
     fontSize = 18.5;
   }
 
-  const lineHeight = Math.round(fontSize * 1.65);
+  if (options.compact) {
+    fontSize = Math.max(15, fontSize - 1);
+  }
+
+  const lineHeightRatio = options.compact ? 1.52 : 1.65;
+  const lineHeight = Math.round(fontSize * lineHeightRatio);
   let fontFamily: string | undefined;
   if (theme.readerFont === "serif") {
-    fontFamily = "Georgia";
+    fontFamily = resolvePlatformSerifFont(options.platformOs);
   } else if (theme.readerFont === "mono") {
-    fontFamily = "Menlo";
+    fontFamily = resolvePlatformMonoFont(options.platformOs);
   }
 
   return {
@@ -39,13 +66,17 @@ export function resolveReaderProseMetrics(theme: MobileTheme): ReaderProseMetric
   };
 }
 
+// Skips existing markdown links `[label](url)` while matching Inkade `#tag` tokens outside links.
+const LINK_OR_INLINE_TAG_RE =
+  /\[[^\]\n]+\]\([^)\n]+\)|(^|[\s(（【「])#([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/gm;
+
 /**
- * Converts Inkade `[[Target|Alias]]` wikilinks and `((refId))` block references outside code spans
- * into markdown links (`wikilink:` / `blockref:` schemes) so `EnrichedMarkdownText` renders them
- * as interactive links routed through `onLinkPress`.
+ * Converts Inkade `[[Target|Alias]]` wikilinks, `((refId))` block references, and `#tag` tokens
+ * outside code spans into markdown links (`wikilink:` / `blockref:` / `tag:` schemes) so
+ * `EnrichedMarkdownText` renders them as interactive links routed through `onLinkPress`.
  */
 export function preprocessInkadeMarkdownForEnriched(markdown: string): string {
-  if (!markdown.includes("[[") && !markdown.includes("((")) {
+  if (!markdown.includes("[[") && !markdown.includes("((") && !markdown.includes("#")) {
     return markdown;
   }
   return mapMarkdownOutsideCode(markdown, (chunk) => {
@@ -55,11 +86,18 @@ export function preprocessInkadeMarkdownForEnriched(markdown: string): string {
       const label = (parsed.alias ?? parsed.target).replace(/[\[\]]/g, "\\$&");
       return `[${label}](wikilink:${encodeURIComponent(rawInner.trim())})`;
     });
-    return withWikilinks.replace(INKADE_BLOCK_REF_REGEX, (full, rawRef: string) => {
+    const withBlockRefs = withWikilinks.replace(INKADE_BLOCK_REF_REGEX, (full, rawRef: string) => {
       const refId = rawRef.trim();
       if (!refId) return full;
       return `[${refId}](blockref:${encodeURIComponent(refId)})`;
     });
+    return withBlockRefs.replace(
+      LINK_OR_INLINE_TAG_RE,
+      (full, prefix: string | undefined, tag: string | undefined) => {
+        if (!tag) return full;
+        return `${prefix ?? ""}[#${tag}](tag:${encodeURIComponent(tag)})`;
+      },
+    );
   });
 }
 
@@ -69,14 +107,19 @@ export function preprocessInkadeMarkdownForEnriched(markdown: string): string {
  */
 export function buildEnrichedMarkdownStyle(
   theme: MobileTheme,
-  options: { readonly usePaperPalette?: boolean | undefined } = {},
+  options: BuildEnrichedMarkdownStyleOptions = {},
 ): MarkdownStyle {
   const usePaper = options.usePaperPalette ?? true;
+  const compact = Boolean(options.compact);
   const textColor = usePaper ? theme.colors.paper.foreground : theme.colors.foreground;
   const mutedColor = usePaper ? theme.colors.paper.mutedForeground : theme.colors.mutedForeground;
-  const borderColor = usePaper ? theme.colors.paper.border : theme.colors.border;
+  const borderColor = usePaper ? theme.colors.paper.border : theme.colors.borderOverlay;
   const codeBg = usePaper ? theme.colors.paper.code : theme.colors.code;
-  const prose = resolveReaderProseMetrics(theme);
+  const prose = resolveReaderProseMetrics(theme, {
+    compact,
+    platformOs: options.platformOs,
+  });
+  const monoFont = resolvePlatformMonoFont(options.platformOs);
   const codeFontSize = Math.max(13.5, prose.fontSize - 1.5);
   const blockCodeFontSize = Math.max(13.5, prose.fontSize - 2);
   const familyPatch = prose.fontFamily ? { fontFamily: prose.fontFamily } : {};
@@ -87,34 +130,34 @@ export function buildEnrichedMarkdownStyle(
       lineHeight: prose.lineHeight,
       color: textColor,
       marginTop: 0,
-      marginBottom: 12,
+      marginBottom: compact ? 8 : 12,
       ...familyPatch,
     },
     h1: {
-      fontSize: Math.round(prose.fontSize * 1.58),
-      lineHeight: Math.round(prose.fontSize * 2.05),
+      fontSize: Math.round(prose.fontSize * (compact ? 1.4 : 1.58)),
+      lineHeight: Math.round(prose.fontSize * (compact ? 1.82 : 2.05)),
       fontWeight: "700",
       color: textColor,
-      marginTop: 22,
-      marginBottom: 10,
+      marginTop: compact ? 14 : 22,
+      marginBottom: compact ? 6 : 10,
       ...familyPatch,
     },
     h2: {
-      fontSize: Math.round(prose.fontSize * 1.34),
-      lineHeight: Math.round(prose.fontSize * 1.8),
+      fontSize: Math.round(prose.fontSize * (compact ? 1.24 : 1.34)),
+      lineHeight: Math.round(prose.fontSize * (compact ? 1.64 : 1.8)),
       fontWeight: "700",
       color: textColor,
-      marginTop: 20,
-      marginBottom: 8,
+      marginTop: compact ? 12 : 20,
+      marginBottom: compact ? 6 : 8,
       ...familyPatch,
     },
     h3: {
-      fontSize: Math.round(prose.fontSize * 1.16),
-      lineHeight: Math.round(prose.fontSize * 1.58),
+      fontSize: Math.round(prose.fontSize * (compact ? 1.12 : 1.16)),
+      lineHeight: Math.round(prose.fontSize * (compact ? 1.48 : 1.58)),
       fontWeight: "600",
       color: textColor,
-      marginTop: 16,
-      marginBottom: 6,
+      marginTop: compact ? 10 : 16,
+      marginBottom: compact ? 4 : 6,
       ...familyPatch,
     },
     h4: {
@@ -122,8 +165,8 @@ export function buildEnrichedMarkdownStyle(
       lineHeight: Math.round(prose.fontSize * 1.45),
       fontWeight: "600",
       color: textColor,
-      marginTop: 14,
-      marginBottom: 6,
+      marginTop: compact ? 8 : 14,
+      marginBottom: compact ? 4 : 6,
       ...familyPatch,
     },
     h5: {
@@ -131,8 +174,8 @@ export function buildEnrichedMarkdownStyle(
       lineHeight: prose.lineHeight,
       fontWeight: "600",
       color: mutedColor,
-      marginTop: 12,
-      marginBottom: 4,
+      marginTop: compact ? 8 : 12,
+      marginBottom: compact ? 3 : 4,
       ...familyPatch,
     },
     h6: {
@@ -140,8 +183,8 @@ export function buildEnrichedMarkdownStyle(
       lineHeight: Math.round(Math.max(14, prose.fontSize - 1) * 1.45),
       fontWeight: "600",
       color: mutedColor,
-      marginTop: 10,
-      marginBottom: 4,
+      marginTop: compact ? 6 : 10,
+      marginBottom: compact ? 3 : 4,
       ...familyPatch,
     },
     blockquote: {
@@ -153,9 +196,9 @@ export function buildEnrichedMarkdownStyle(
       gapWidth: 12,
       backgroundColor: theme.colors.muted,
       borderRadius: theme.radii.control,
-      padding: 12,
-      marginTop: 8,
-      marginBottom: 12,
+      padding: compact ? 10 : 12,
+      marginTop: compact ? 6 : 8,
+      marginBottom: compact ? 8 : 12,
       ...familyPatch,
     },
     list: {
@@ -164,18 +207,20 @@ export function buildEnrichedMarkdownStyle(
       color: textColor,
       bulletColor: mutedColor,
       markerColor: mutedColor,
-      itemSpacing: 6,
-      marginTop: 4,
-      marginBottom: 12,
+      itemSpacing: compact ? 4 : 6,
+      marginTop: compact ? 2 : 4,
+      marginBottom: compact ? 8 : 12,
       ...familyPatch,
     },
     code: {
+      fontFamily: monoFont,
       fontSize: codeFontSize,
       color: theme.colors.codeForeground,
       backgroundColor: codeBg,
       borderColor,
     },
     codeBlock: {
+      fontFamily: monoFont,
       fontSize: blockCodeFontSize,
       lineHeight: Math.round(blockCodeFontSize * 1.5),
       color: theme.colors.codeForeground,
@@ -183,9 +228,9 @@ export function buildEnrichedMarkdownStyle(
       borderColor,
       borderWidth: theme.borderWidth,
       borderRadius: theme.radii.control,
-      padding: 12,
-      marginTop: 8,
-      marginBottom: 14,
+      padding: compact ? 10 : 12,
+      marginTop: compact ? 6 : 8,
+      marginBottom: compact ? 10 : 14,
     },
     link: {
       color: theme.colors.primary,
@@ -193,13 +238,18 @@ export function buildEnrichedMarkdownStyle(
     },
     linkVariants: {
       "^wikilink:": {
-        color: theme.colors.subtleText,
-        backgroundColor: theme.colors.subtle,
+        color: theme.colors.primary,
+        backgroundColor: theme.colors.primarySubtle,
         underline: false,
       },
       "^blockref:": {
         color: theme.colors.info,
         backgroundColor: theme.colors.infoSubtle,
+        underline: false,
+      },
+      "^tag:": {
+        color: theme.colors.subtleText,
+        backgroundColor: theme.colors.muted,
         underline: false,
       },
     },
@@ -216,17 +266,17 @@ export function buildEnrichedMarkdownStyle(
     thematicBreak: {
       color: borderColor,
       height: Math.max(1, theme.borderWidth),
-      marginTop: 16,
-      marginBottom: 16,
+      marginTop: compact ? 10 : 16,
+      marginBottom: compact ? 10 : 16,
     },
     taskList: {
       checkedColor: theme.colors.primary,
-      borderColor: theme.colors.input,
+      borderColor: theme.colors.mutedForeground,
       checkmarkColor: theme.colors.onPrimary,
       checkedTextColor: mutedColor,
       checkedStrikethrough: true,
       checkboxSize: 18,
-      checkboxBorderRadius: Math.min(5, theme.radii.control),
+      checkboxBorderRadius: Math.min(9, theme.radii.control),
     },
     table: {
       fontSize: Math.max(14, prose.fontSize - 1.5),
@@ -239,8 +289,8 @@ export function buildEnrichedMarkdownStyle(
       borderRadius: theme.radii.control,
       cellPaddingHorizontal: 10,
       cellPaddingVertical: 8,
-      marginTop: 8,
-      marginBottom: 14,
+      marginTop: compact ? 6 : 8,
+      marginBottom: compact ? 10 : 14,
     },
   };
 }

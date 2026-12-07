@@ -21,10 +21,13 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../../theme/tokens.ts";
 import {
+  classifyTaskDateTone,
   getTaskEffectiveDate,
   isTaskOverdue,
   resolveTaskPriorityLabelKey,
+  type TaskDateVisualTone,
 } from "./task-helpers.ts";
 
 export interface TaskDetailSheetProps {
@@ -38,6 +41,26 @@ export interface TaskDetailSheetProps {
 }
 
 const PRIORITY_CHOICES: readonly (TaskPriority | null)[] = ["p1", "p2", "p3", "p4", null];
+
+function resolveDetailDateIconColor(tone: TaskDateVisualTone, theme: MobileTheme): string {
+  if (tone === "overdue") return theme.colors.destructive;
+  if (tone === "today" || tone === "upcoming") return theme.colors.warning;
+  return theme.colors.mutedForeground;
+}
+
+function resolvePriorityFlagColor(
+  priority: TaskPriority,
+  selected: boolean,
+  theme: MobileTheme,
+): string {
+  if (selected) {
+    if (priority === "p1") {
+      return theme.isDark ? "#18181b" : "#ffffff";
+    }
+    return theme.colors.onPrimary;
+  }
+  return priority === "p1" ? theme.colors.destructive : theme.colors.mutedForeground;
+}
 
 export function TaskDetailSheet({
   task,
@@ -76,11 +99,16 @@ export function TaskDetailSheet({
   const titleMarkdown = task.node.contentMarkdown || task.node.contentText;
   const noteMarkdown = task.node.noteMarkdown?.trim() ?? "";
 
+  const visualDateTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
   let dateTone: "default" | "warning" | "destructive" = "default";
-  if (overdue) {
+  if (visualDateTone === "overdue") {
     dateTone = "destructive";
-  } else if (effectiveDate === todayIso) {
+  } else if (visualDateTone === "today") {
     dateTone = "warning";
+  }
+  let dateLabel = t("mobile.library.tasksNoDate");
+  if (effectiveDate) {
+    dateLabel = effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
   }
 
   return (
@@ -99,11 +127,12 @@ export function TaskDetailSheet({
               title: task.node.contentText || task.node.contentMarkdown,
             })}
             accessibilityState={{ checked: isCompleted }}
+            hitSlop={12}
             onPress={() => onToggleDone(task)}
             style={styles.checkboxHit}
           >
             {isCompleted ? (
-              <CheckCircleIcon size={26} color={theme.colors.primary} />
+              <CheckCircleIcon size={22} color={theme.colors.primary} />
             ) : (
               <View
                 style={[
@@ -196,14 +225,12 @@ export function TaskDetailSheet({
           </Text>
           <View style={styles.chipsRow}>
             <MobileChip
-              label={effectiveDate ?? t("mobile.library.tasksNoDate")}
+              label={dateLabel}
               tone={dateTone}
               icon={
                 <CalendarDateIcon
                   size={15}
-                  color={
-                    overdue ? theme.colors.destructive : theme.colors.mutedForeground
-                  }
+                  color={resolveDetailDateIconColor(visualDateTone, theme)}
                 />
               }
             />
@@ -248,11 +275,7 @@ export function TaskDetailSheet({
                     priority ? (
                       <FlagIcon
                         size={14}
-                        color={
-                          priority === "p1"
-                            ? theme.colors.destructive
-                            : theme.colors.mutedForeground
-                        }
+                        color={resolvePriorityFlagColor(priority, selected, theme)}
                       />
                     ) : undefined
                   }
@@ -328,9 +351,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   uncheckedCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     borderWidth: 2,
   },
   titleWrap: {

@@ -23,6 +23,8 @@ import {
   EditorCanvasWebView,
   MobileEditorKeyboardToolbar,
   OutlineZoomBreadcrumbStrip,
+  resolveKeyboardStickyView,
+  useActiveKeyboardHeight,
   useDocumentDetailController,
 } from "../../src/editor/index.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
@@ -39,13 +41,17 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   const params = useLocalSearchParams<{
     readonly docId?: string | string[];
     readonly mode?: string | string[];
+    readonly nodeId?: string | string[];
   }>();
   const rawDocId = firstSearchParam(params.docId)?.trim();
   const initialMode = firstSearchParam(params.mode) === "edit" ? "edit" : "read";
+  const initialNodeId = firstSearchParam(params.nodeId)?.trim() || undefined;
   const documentId: DocumentId | undefined = rawDocId ? asDocumentId(rawDocId) : undefined;
 
-  const ctrl = useDocumentDetailController(documentId, initialMode);
+  const ctrl = useDocumentDetailController(documentId, initialMode, initialNodeId);
   const { document } = ctrl;
+  const keyboardHeight = useActiveKeyboardHeight();
+  const usesNativeSticky = resolveKeyboardStickyView() !== null;
 
   if (!documentId) {
     return (
@@ -107,12 +113,20 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   const relationsCount =
     ctrl.highlights.length + ctrl.backlinks.length + ctrl.relatedDocs.length;
   const surfaceBg = theme.colors.paper.background || theme.colors.background;
+  const showReadSyncPill = ctrl.headerSync.status !== "synced";
+  const editKeyboardMarginBottom =
+    ctrl.mode === "edit" && usesNativeSticky && keyboardHeight > 0
+      ? Math.max(0, keyboardHeight - insets.bottom)
+      : 0;
+  const readHiddenBottomClearance =
+    ctrl.mode === "read" && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
 
   const renderTopChrome = (): React.ReactElement => {
     if (ctrl.mode === "edit") {
       return (
         <>
           <DocumentEditHeader
+            title={ctrl.displayTitle}
             canUndo={Boolean(ctrl.selectionState?.canUndo)}
             canRedo={Boolean(ctrl.selectionState?.canRedo)}
             syncLabel={t(ctrl.headerSync.labelKey)}
@@ -152,8 +166,9 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       <MobileHeader
         variant="detail"
         title={ctrl.displayTitle}
-        syncStatus={ctrl.headerSync.status}
-        syncLabel={t(ctrl.headerSync.labelKey)}
+        {...(showReadSyncPill
+          ? { syncStatus: ctrl.headerSync.status, syncLabel: t(ctrl.headerSync.labelKey) }
+          : {})}
         onBack={ctrl.handleNavigateBack}
         actions={[
           {
@@ -183,7 +198,13 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         />
       ) : null}
 
-      <View style={styles.canvasWrap}>
+      <View
+        style={[
+          styles.canvasWrap,
+          editKeyboardMarginBottom > 0 ? { marginBottom: editKeyboardMarginBottom } : undefined,
+          readHiddenBottomClearance > 0 ? { paddingBottom: readHiddenBottomClearance } : undefined,
+        ]}
+      >
         {ctrl.canvasError ? (
           <MobileEmptyState
             variant="error"
@@ -205,7 +226,9 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
             bindings={ctrl.bindings}
             mode={ctrl.mode}
             isDirty={ctrl.isDirty}
+            onReady={ctrl.handleCanvasReady}
             onSaveMarkdown={ctrl.handleSaveMarkdown}
+            onOutlineBatch={ctrl.handleOutlineBatch}
             onSelectionState={ctrl.setSelectionState}
             onTriggerOpen={(trigger) => {
               ctrl.setActiveSheet({ kind: "trigger", triggerKind: trigger.kind, trigger });
@@ -242,12 +265,14 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
           onEnterEdit={ctrl.handleEnterEditMode}
+          onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
         />
       ) : (
         <MobileEditorKeyboardToolbar
           testID="doc-editor-keyboard-toolbar"
           docKind={document.kind}
           selection={ctrl.selectionState}
+          keyboardVisible={keyboardHeight > 0}
           onExecCommand={(cmd) => ctrl.canvasRef.current?.execCommand(cmd)}
           onOpenTrigger={(triggerKind) => {
             ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });

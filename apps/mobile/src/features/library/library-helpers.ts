@@ -1,4 +1,5 @@
 import {
+  asSpaceId,
   formatRelativeTime,
   isSystemInternalDocument,
   resolveDocumentDisplayTitle,
@@ -13,6 +14,47 @@ import {
 export type LibraryViewMode = "documents" | "highlights" | "tasks" | "trash";
 export type LibrarySortMode = "updated" | "created" | "title";
 export type LibraryKindFilter = "all" | DocumentKind;
+
+export type HighlightColorLabelKey =
+  | "mobile.highlights.colorAmber"
+  | "mobile.highlights.colorEmerald"
+  | "mobile.highlights.colorBlue"
+  | "mobile.highlights.colorRose";
+
+export const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<Record<HighlightColor, HighlightColorLabelKey>> = {
+  amber: "mobile.highlights.colorAmber",
+  emerald: "mobile.highlights.colorEmerald",
+  blue: "mobile.highlights.colorBlue",
+  rose: "mobile.highlights.colorRose",
+};
+
+export function resolveHighlightColorLabelKey(color: HighlightColor): HighlightColorLabelKey {
+  return HIGHLIGHT_COLOR_LABEL_KEYS[color];
+}
+
+export function parseLibraryViewParam(
+  raw: string | readonly string[] | undefined,
+): LibraryViewMode | null {
+  const first = typeof raw === "string" ? raw : raw?.[0];
+  const normalized = typeof first === "string" ? first.trim().toLowerCase() : "";
+  if (
+    normalized === "documents" ||
+    normalized === "highlights" ||
+    normalized === "tasks" ||
+    normalized === "trash"
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+export function parseLibrarySpaceIdParam(
+  raw: string | readonly string[] | undefined,
+): SpaceId | null {
+  const first = typeof raw === "string" ? raw : raw?.[0];
+  const trimmed = typeof first === "string" ? first.trim() : "";
+  return trimmed ? asSpaceId(trimmed) : null;
+}
 
 export interface LibraryDocumentsFilter {
   readonly spaceId?: SpaceId | null | undefined;

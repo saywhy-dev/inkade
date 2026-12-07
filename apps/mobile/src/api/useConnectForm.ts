@@ -89,15 +89,9 @@ export function useConnectForm() {
       await client.bootstrap.health();
       const whoami = await client.auth.whoami();
 
-      const prevConn = useAppStore.getState().connection;
-      const prevIdentity =
-        prevConn.status === "connected"
-          ? `${prevConn.baseUrl}|${prevConn.whoami.workspaceId}|${prevConn.whoami.userId ?? prevConn.whoami.tokenId ?? ""}`
-          : null;
-      const nextIdentity = `${normalized}|${whoami.workspaceId}|${whoami.userId ?? whoami.tokenId ?? ""}`;
-      if (prevIdentity !== null && prevIdentity !== nextIdentity) {
-        await purgeMobileLocalSessionData();
-      }
+      // Always purge local caches/replica/outbox session state before committing new credentials
+      // so switching tokens, auth modes, or servers never leaks cached data across principals.
+      await purgeMobileLocalSessionData();
 
       await saveCredentials({
         baseUrl: normalized,

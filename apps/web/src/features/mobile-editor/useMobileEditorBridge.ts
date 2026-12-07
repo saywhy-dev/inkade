@@ -11,6 +11,7 @@ import {
   type MobileCanvasTocHeading,
   type MobileCanvasTrigger,
   type MobileHostToCanvasMessage,
+  type MobileSelectionIntent,
   type OutlineBatchOperation,
   type OutlineNode,
   type OutlineNodeId,
@@ -18,7 +19,6 @@ import {
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient } from "@inkade/sdk/react";
 import {
   useCallback,
   useEffect,
@@ -28,8 +28,6 @@ import {
   useState,
 } from "react";
 import { useDebounceCallback } from "usehooks-ts";
-import { getStoredBearerToken } from "../../lib/api.ts";
-import { isBundledMobileRpcBridge } from "../../lib/mobile-shell.ts";
 import {
   detectArticleTriggerFromEditor,
   findArticleTipTapEditor,
@@ -38,7 +36,6 @@ import {
 import { dispatchMobileHostMessage } from "./mobile-editor-host-dispatch.ts";
 import {
   applyOutlineBatchOpsLocally,
-  serializeOutlineNodesToMarkdown,
   toMobileCanvasBindings,
   toMobileCanvasDocumentRecord,
   toMobileCanvasHighlights,
@@ -89,14 +86,13 @@ export interface MobileEditorBridgeController {
   readonly handleNavigateWikilink: (target: string) => void;
   readonly handleOpenBinding: (binding: AdeThreadBinding) => void;
   readonly handleOpenMarginaliaSheet: (highlightId?: HighlightId) => void;
-  readonly handleDispatchSelection: (quote: string) => void;
+  readonly handleDispatchSelection: (quote: string, intent?: MobileSelectionIntent) => void;
   readonly handleCopyText: (text: string) => void;
   readonly handleOpenExternalUrl: (url: string) => void;
 }
 
 export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeController {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
 
   const [state, setState] = useState<MobileCanvasDocumentState>(() =>
     createInitialCanvasDocumentState(initialDocId),
@@ -146,10 +142,10 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     [liveMarkdown, state.documentKind, state.hasReceivedDocument, state.markdown, state.title],
   );
 
-  const latestRef = useRef({ state, focusRootId, isDirty, t, client });
+  const latestRef = useRef({ state, focusRootId, isDirty, t });
 
   useLayoutEffect(() => {
-    latestRef.current = { state, focusRootId, isDirty, t, client };
+    latestRef.current = { state, focusRootId, isDirty, t };
     localOutlineNodesRef.current = localOutlineNodes;
   });
 
@@ -330,50 +326,29 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   );
 
   const handleOutlineBatchMutate = useCallback(
-    async (
+    (
       operations: readonly OutlineBatchOperation[],
     ): Promise<BatchOutlineNodesResult | void> => {
-      const { state: current, client: activeClient } = latestRef.current;
+      const { state: current } = latestRef.current;
       if (
         operations.length === 0 ||
         !current.hasReceivedDocument ||
         isPreloadDocId(current.documentId)
       ) {
-        return;
+        return Promise.resolve();
       }
       const docId: DocumentId = asDocumentId(current.documentId);
-      if (isBundledMobileRpcBridge() || Boolean(getStoredBearerToken())) {
-        try {
-          const result = await activeClient.outlineNodes.batch({
-            documentId: docId,
-            operations: [...operations],
-          });
-          localOutlineNodesRef.current = result.nodes;
-          setLocalOutlineNodes(result.nodes);
-          postMobileCanvasMessage({ kind: "outline_mutated", documentId: current.documentId });
-          emitDirtyState(current.documentId, false);
-          scheduleSelectionAndTriggerEmit();
-          return result;
-        } catch {
-          /* Offline or host-managed canvas falls back to local deterministic op application. */
-        }
-      }
-
       const localResult = applyOutlineBatchOpsLocally(docId, localOutlineNodesRef.current, operations);
       localOutlineNodesRef.current = localResult.nodes;
       setLocalOutlineNodes(localResult.nodes);
-      const serializedMarkdown = serializeOutlineNodesToMarkdown(localResult.nodes);
-      latestMarkdownRef.current = serializedMarkdown;
       postMobileCanvasMessage({
-        kind: "save_markdown",
+        kind: "outline_batch",
         documentId: current.documentId,
-        markdown: serializedMarkdown,
-        expectedVersion: current.version,
+        operations: [...operations],
       });
-      postMobileCanvasMessage({ kind: "outline_mutated", documentId: current.documentId });
       emitDirtyState(current.documentId, false);
       scheduleSelectionAndTriggerEmit();
-      return localResult;
+      return Promise.resolve(localResult);
     },
     [emitDirtyState, scheduleSelectionAndTriggerEmit],
   );
@@ -477,16 +452,20 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     });
   }, []);
 
-  const handleDispatchSelection = useCallback((quote: string): void => {
-    const trimmed = quote.trim();
-    const { state: current } = latestRef.current;
-    if (!trimmed || !current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
-    postMobileCanvasMessage({
-      kind: "dispatch_selection",
-      quote: trimmed,
-      documentId: current.documentId,
-    });
-  }, []);
+  const handleDispatchSelection = useCallback(
+    (quote: string, intent?: MobileSelectionIntent): void => {
+      const trimmed = quote.trim();
+      const { state: current } = latestRef.current;
+      if (!trimmed || !current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
+      postMobileCanvasMessage({
+        kind: "dispatch_selection",
+        quote: trimmed,
+        documentId: current.documentId,
+        ...(intent ? { intent } : {}),
+      });
+    },
+    [],
+  );
 
   const handleCopyText = useCallback((text: string): void => {
     postMobileCanvasMessage({ kind: "copy_text", text });

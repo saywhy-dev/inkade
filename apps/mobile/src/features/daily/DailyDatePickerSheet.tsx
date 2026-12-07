@@ -183,27 +183,34 @@ export function DailyDatePickerSheet({
                 onPress={() => handlePickDate(cell.isoDate)}
                 style={({ pressed }) => [
                   styles.dayCell,
-                  {
-                    borderRadius: theme.radii.pill === 0 ? 0 : 22,
-                    backgroundColor: cell.isSelected ? theme.colors.primary : "transparent",
-                    borderColor: cell.isToday && !cell.isSelected ? theme.colors.primary : "transparent",
-                    borderWidth: cell.isToday && !cell.isSelected ? 1 : 0,
-                    opacity: pressed ? 0.72 : cellOpacity,
-                  },
+                  { opacity: pressed ? 0.72 : cellOpacity },
                 ]}
               >
-                <Text
-                  maxFontSizeMultiplier={1.2}
+                <View
                   style={[
-                    styles.dayText,
+                    styles.dayCircle,
                     {
-                      color: textColor,
-                      fontWeight: cell.isSelected || cell.isToday ? "700" : "500",
+                      borderRadius: theme.radii.pill === 0 ? 0 : 20,
+                      backgroundColor: cell.isSelected ? theme.colors.primary : "transparent",
+                      borderColor:
+                        cell.isToday && !cell.isSelected ? theme.colors.primary : "transparent",
+                      borderWidth: cell.isToday && !cell.isSelected ? 1.5 : 0,
                     },
                   ]}
                 >
-                  {String(cell.dayOfMonth)}
-                </Text>
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[
+                      styles.dayText,
+                      {
+                        color: textColor,
+                        fontWeight: cell.isSelected || cell.isToday ? "700" : "500",
+                      },
+                    ]}
+                  >
+                    {String(cell.dayOfMonth)}
+                  </Text>
+                </View>
               </Pressable>
             );
           })}
@@ -260,12 +267,18 @@ const styles = StyleSheet.create({
   },
   dayCell: {
     width: "14.2857%",
-    minHeight: 44,
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dayCircle: {
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
   dayText: {
-    fontSize: 14.5,
+    fontSize: 15,
     lineHeight: 19,
   },
 });

@@ -9,9 +9,17 @@ import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
-import { router } from "expo-router";
-import React, { useCallback, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MobileChip,
@@ -22,12 +30,14 @@ import {
 } from "../src/components/native/index.ts";
 import {
   mergeSearchResults,
+  parseSearchQueryParam,
   type MobileSearchResultItem,
   type SearchKindFilter,
 } from "../src/features/search/search-helpers.ts";
 import { SearchBarHeader } from "../src/features/search/SearchBarHeader.tsx";
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../src/lib/view-models.ts";
+import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
@@ -51,13 +61,27 @@ export default function MobileSearchScreen(): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const keyboardInset = useKeyboardInset();
+  const params = useLocalSearchParams<{ q?: string | string[] }>();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
-  const [query, setQuery] = useState("");
+  const initialQuery = parseSearchQueryParam(params.q);
+  const [query, setQuery] = useState(initialQuery);
+  const lastParamQueryRef = useRef(initialQuery);
   const [kindFilter, setKindFilter] = useState<SearchKindFilter>("all");
   const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+
+  useEffect(() => {
+    const nextParamQuery = parseSearchQueryParam(params.q);
+    if (nextParamQuery !== lastParamQueryRef.current) {
+      lastParamQueryRef.current = nextParamQuery;
+      if (nextParamQuery) {
+        setQuery(nextParamQuery);
+      }
+    }
+  }, [params.q]);
 
   const trimmedQuery = query.trim();
 
@@ -188,12 +212,14 @@ export default function MobileSearchScreen(): React.ReactElement {
   }
 
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
       style={[
         styles.container,
         {
           backgroundColor: theme.colors.ground,
           paddingTop: Math.max(insets.top + 6, 12),
+          paddingBottom: keyboardInset,
         },
       ]}
     >
@@ -285,9 +311,13 @@ export default function MobileSearchScreen(): React.ReactElement {
             keyExtractor={(item) => item.id}
             estimatedItemSize={88}
             recycleItems
+            keyboardDismissMode="on-drag"
             keyboardShouldPersistTaps="handled"
             renderItem={renderResultRow}
-            contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 24) + 24 }}
+            contentContainerStyle={{
+              flexGrow: 1,
+              paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 24) + 24,
+            }}
             ListEmptyComponent={
               <MobileEmptyState
                 title={emptyTitle}
@@ -298,7 +328,7 @@ export default function MobileSearchScreen(): React.ReactElement {
           />
         )}
       </View>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

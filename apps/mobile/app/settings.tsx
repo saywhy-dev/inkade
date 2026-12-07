@@ -21,8 +21,8 @@ import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
 import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { useMutation } from "@tanstack/react-query";
-import { router } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -38,6 +38,10 @@ import {
   resolveReaderProseMetrics,
   type MobileSegmentedOption,
 } from "../src/components/native/index.ts";
+import {
+  SkinSwatchGraphic,
+  SurfacePillSelector,
+} from "../src/features/settings/AppearanceSwatches.tsx";
 import { ConflictResolutionSheet } from "../src/features/settings/ConflictResolutionSheet.tsx";
 import { SkinPickerSheet } from "../src/features/settings/SkinPickerSheet.tsx";
 import {
@@ -45,6 +49,7 @@ import {
   buildAccentPreferencesPatch,
   buildFontSizePreferencesPatch,
   buildPaperPreferencesPatch,
+  buildSkinSwatchPreviews,
   buildSurfacePreferencesPatch,
   buildUiSkinPreferencesPatch,
   FONT_SIZE_OPTIONS,
@@ -53,9 +58,7 @@ import {
   resolveFontSizeLabelKey,
   resolvePaperLabelKey,
   resolveSkinNameKey,
-  resolveSurfaceLabelKey,
   resolveSyncPhaseLabelKey,
-  SURFACE_OPTIONS,
 } from "../src/features/settings/settings-helpers.ts";
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { formatPrincipalDisplayName } from "../src/lib/view-models.ts";
@@ -68,9 +71,29 @@ import {
   type UiSkinId,
 } from "../src/theme/tokens.ts";
 
+function firstParam(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
 export default function NativeSettingsScreen(): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
+  const params = useLocalSearchParams<{
+    readonly section?: string | string[];
+    readonly page?: string | string[];
+  }>();
+  const targetSection = (
+    firstParam(params.section) ??
+    firstParam(params.page) ??
+    ""
+  )
+    .trim()
+    .toLowerCase();
+  const highlightConflicts = targetSection === "conflicts";
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const [sectionOffsets, setSectionOffsets] = useState<Readonly<Record<string, number>>>({});
+  const scrolledTargetRef = useRef<string | null>(null);
   const {
     theme,
     prefs,
@@ -173,6 +196,11 @@ export default function NativeSettingsScreen(): React.ReactElement {
   );
 
   const accentPaletteMap = theme.isDark ? DARK_ACCENTS : LIGHT_ACCENTS;
+  const skinPreviews = useMemo(() => buildSkinSwatchPreviews(theme.isDark), [theme.isDark]);
+  const activeSkinSwatch = useMemo(
+    () => skinPreviews.find((s) => s.id === prefs.uiSkinId) ?? skinPreviews[0],
+    [prefs.uiSkinId, skinPreviews],
+  );
   const proseMetrics = resolveReaderProseMetrics(theme);
   const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
   const conflictCount = conflicts.length;
@@ -181,6 +209,19 @@ export default function NativeSettingsScreen(): React.ReactElement {
   const lastSyncLabel = syncState?.lastSyncAt
     ? formatRelativeTime(syncState.lastSyncAt, { locale })
     : t("sync.neverSynced");
+
+  useEffect(() => {
+    if (!targetSection) return;
+    const anchorKey = targetSection === "conflicts" ? "sync" : targetSection;
+    const targetY = sectionOffsets[anchorKey];
+    if (targetY === undefined || scrolledTargetRef.current === targetSection) return;
+    scrolledTargetRef.current = targetSection;
+    scrollRef.current?.scrollTo({ y: Math.max(0, targetY - 10), animated: true });
+  }, [sectionOffsets, targetSection]);
+
+  const recordSectionY = useCallback((sectionKey: string, y: number): void => {
+    setSectionOffsets((prev) => (prev[sectionKey] === y ? prev : { ...prev, [sectionKey]: y }));
+  }, []);
 
   const handleBack = (): void => {
     if (router.canGoBack()) {
@@ -199,6 +240,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
       />
 
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -207,7 +249,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
           },
         ]}
       >
-        <View style={styles.section}>
+        <View
+          style={styles.section}
+          onLayout={(evt) => recordSectionY("appearance", evt.nativeEvent.layout.y)}
+        >
           <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
             {t("mobile.settings.appearance")}
           </Text>
@@ -227,16 +272,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.settings.surface")}
               </Text>
-              <View style={styles.chipWrap}>
-                {SURFACE_OPTIONS.map((surface) => (
-                  <MobileChip
-                    key={surface}
-                    label={t(resolveSurfaceLabelKey(surface))}
-                    selected={prefs.surface === surface}
-                    onPress={() => handleSelectSurface(surface)}
-                  />
-                ))}
-              </View>
+              <SurfacePillSelector value={prefs.surface} onChange={handleSelectSurface} />
             </View>
 
             <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
@@ -273,15 +309,21 @@ export default function NativeSettingsScreen(): React.ReactElement {
               ]}
             >
               <View style={styles.linkRowLeft}>
-                <PaletteIcon size={19} color={theme.colors.primary} />
-                <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
-                  {t("mobile.settings.skin")}
-                </Text>
+                {activeSkinSwatch ? (
+                  <SkinSwatchGraphic swatch={activeSkinSwatch} compact />
+                ) : (
+                  <PaletteIcon size={19} color={theme.colors.primary} />
+                )}
+                <View style={styles.skinLinkText}>
+                  <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
+                    {t("mobile.settings.skin")}
+                  </Text>
+                  <Text style={[styles.linkRowValue, { color: theme.colors.mutedForeground }]}>
+                    {t(resolveSkinNameKey(prefs.uiSkinId))}
+                  </Text>
+                </View>
               </View>
               <View style={styles.linkRowRight}>
-                <Text style={[styles.linkRowValue, { color: theme.colors.mutedForeground }]}>
-                  {t(resolveSkinNameKey(prefs.uiSkinId))}
-                </Text>
                 <AltArrowRightIcon size={18} color={theme.colors.mutedForeground} />
               </View>
             </Pressable>
@@ -339,7 +381,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
           </View>
         </View>
 
-        <View style={styles.section}>
+        <View
+          style={styles.section}
+          onLayout={(evt) => recordSectionY("sync", evt.nativeEvent.layout.y)}
+        >
           <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
             {t("mobile.settings.sync")}
           </Text>
@@ -349,8 +394,8 @@ export default function NativeSettingsScreen(): React.ReactElement {
               styles.card,
               {
                 backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
+                borderColor: highlightConflicts ? theme.colors.warning : theme.colors.border,
+                borderWidth: highlightConflicts ? Math.max(1.5, theme.borderWidth) : theme.borderWidth,
                 borderRadius: theme.radii.card,
               },
             ]}
@@ -384,9 +429,16 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 styles.conflictRow,
                 {
                   backgroundColor:
-                    conflictCount > 0 ? theme.colors.warningSubtle : theme.colors.background,
-                  borderColor: conflictCount > 0 ? theme.colors.warning : theme.colors.border,
-                  borderWidth: theme.borderWidth,
+                    conflictCount > 0 || highlightConflicts
+                      ? theme.colors.warningSubtle
+                      : theme.colors.background,
+                  borderColor:
+                    conflictCount > 0 || highlightConflicts
+                      ? theme.colors.warning
+                      : theme.colors.border,
+                  borderWidth: highlightConflicts
+                    ? Math.max(1.5, theme.borderWidth)
+                    : theme.borderWidth,
                   borderRadius: theme.radii.control,
                   opacity: pressed ? 0.8 : 1,
                 },
@@ -452,7 +504,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
           </View>
         </View>
 
-        <View style={styles.section}>
+        <View
+          style={styles.section}
+          onLayout={(evt) => recordSectionY("connection", evt.nativeEvent.layout.y)}
+        >
           <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
             {t("mobile.settings.connection")}
           </Text>
@@ -556,16 +611,21 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
   },
   linkRow: {
-    minHeight: 46,
+    minHeight: 54,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
   },
   linkRowLeft: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
+  },
+  skinLinkText: {
+    flex: 1,
+    gap: 2,
   },
   linkRowRight: {
     flexDirection: "row",

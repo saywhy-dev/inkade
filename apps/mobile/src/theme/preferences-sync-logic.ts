@@ -160,3 +160,47 @@ export function computeRemoteThemePrefPatch(
     shouldApply: hasChanges,
   };
 }
+
+export interface PreferencesSyncPrincipalInput {
+  readonly baseUrl: string;
+  readonly authMode: string;
+  readonly token: string | null;
+  readonly workspaceId?: string | null | undefined;
+  readonly principalId?: string | null | undefined;
+}
+
+/**
+ * Computes a stable identity key for the active connection principal so preferences sync
+ * resets local override tracking whenever the user switches servers, auth modes, or tokens.
+ */
+export function buildPreferencesSyncPrincipalKey(
+  input: PreferencesSyncPrincipalInput | null,
+): string | null {
+  if (!input) return null;
+  return [
+    input.baseUrl,
+    input.authMode,
+    input.token ?? "",
+    input.workspaceId ?? "",
+    input.principalId ?? "",
+  ].join("|");
+}
+
+/**
+ * Determines whether local preference override guards should be cleared — either because the
+ * connected principal changed or because a newer remote preferences revision reconciled cleanly.
+ */
+export function shouldResetLocalPrefOverrides(input: {
+  readonly prevPrincipalKey: string | null;
+  readonly nextPrincipalKey: string | null;
+  readonly prevAppliedUpdatedAt: string | null;
+  readonly nextAppliedUpdatedAt: string | null;
+}): boolean {
+  if (input.prevPrincipalKey !== input.nextPrincipalKey) {
+    return true;
+  }
+  return (
+    input.nextAppliedUpdatedAt !== null &&
+    input.nextAppliedUpdatedAt !== input.prevAppliedUpdatedAt
+  );
+}

@@ -1,13 +1,17 @@
 import React from "react";
 import { View, type StyleProp, type ViewStyle } from "react-native";
-import { useKeyboardInset } from "../../shell/useKeyboardInset.ts";
 import {
   resolveKeyboardStickyView,
   type KeyboardStickyOffset,
   type NativeKeyboardStickyViewComponent,
-} from "./keyboard-sticky-resolver.ts";
+} from "../../editor/keyboard-sticky-adapter.ts";
+import { useActiveKeyboardHeight } from "../../editor/useActiveKeyboardHeight.ts";
 
-export { resolveKeyboardStickyView, type KeyboardStickyOffset, type NativeKeyboardStickyViewComponent };
+export {
+  resolveKeyboardStickyView,
+  type KeyboardStickyOffset,
+  type NativeKeyboardStickyViewComponent,
+};
 
 export interface KeyboardStickyAdapterProps {
   readonly offset?: KeyboardStickyOffset | undefined;
@@ -19,7 +23,7 @@ export interface KeyboardStickyAdapterProps {
 
 /**
  * Cross-platform sticky keyboard accessory container backed by `KeyboardStickyView`
- * when available and falling back seamlessly to `useKeyboardInset()`.
+ * when available and falling back seamlessly to `useActiveKeyboardHeight()`.
  */
 export function KeyboardStickyAdapter({
   offset,
@@ -31,7 +35,7 @@ export function KeyboardStickyAdapter({
 }: KeyboardStickyAdapterProps & {
   readonly stickyComponent?: NativeKeyboardStickyViewComponent | null | undefined;
 }): React.ReactElement {
-  const keyboardInset = useKeyboardInset();
+  const keyboardHeight = useActiveKeyboardHeight();
   const NativeSticky =
     stickyComponent !== undefined ? stickyComponent : resolveKeyboardStickyView();
 
@@ -55,10 +59,12 @@ export function KeyboardStickyAdapter({
     );
   }
 
+  // Positive `offset.opened` moves the sticky bar DOWN toward the keyboard (reducing lift),
+  // matching KeyboardStickyView's `translateY = -keyboardHeight + offset.opened` sign convention.
   const fallbackBottom =
-    enabled && keyboardInset > 0
-      ? Math.max(0, keyboardInset + (offset?.opened ?? 0))
-      : Math.max(0, offset?.closed ?? 0);
+    enabled && keyboardHeight > 0
+      ? Math.max(0, keyboardHeight - (offset?.opened ?? 0))
+      : Math.max(0, -(offset?.closed ?? 0));
 
   return (
     <View

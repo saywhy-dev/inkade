@@ -1,5 +1,6 @@
 import {
   resolveDocumentDisplayTitle,
+  stripLeadingDuplicateExcerptTitle,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -13,8 +14,8 @@ import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { SquareArrowRightUpIcon } from "@solar-icons/react-native/linear/square-arrow-right-up";
 import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
-import { router } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   MobileChip,
@@ -27,6 +28,8 @@ import {
 import {
   buildDocumentMetaSignals,
   filterAndSortLibraryDocuments,
+  parseLibrarySpaceIdParam,
+  parseLibraryViewParam,
   type LibraryKindFilter,
   type LibrarySortMode,
   type LibraryViewMode,
@@ -63,13 +66,35 @@ export default function LibraryTabScreen(): React.ReactElement {
   const { theme } = useMobileTheme();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const params = useLocalSearchParams<{
+    view?: string | string[];
+    spaceId?: string | string[];
+  }>();
 
-  const [viewMode, setViewMode] = useState<LibraryViewMode>("documents");
-  const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | null>(null);
+  const [viewMode, setViewMode] = useState<LibraryViewMode>(
+    () => parseLibraryViewParam(params.view) ?? "documents",
+  );
+  const [selectedSpaceId, setSelectedSpaceId] = useState<SpaceId | null>(() =>
+    parseLibrarySpaceIdParam(params.spaceId),
+  );
   const [sortMode, setSortMode] = useState<LibrarySortMode>("updated");
   const [kindFilter, setKindFilter] = useState<LibraryKindFilter>("all");
   const [viewSheetOpen, setViewSheetOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    const nextView = parseLibraryViewParam(params.view);
+    if (nextView) {
+      setViewMode(nextView);
+    }
+  }, [params.view]);
+
+  useEffect(() => {
+    const nextSpaceId = parseLibrarySpaceIdParam(params.spaceId);
+    if (nextSpaceId) {
+      setSelectedSpaceId(nextSpaceId);
+    }
+  }, [params.spaceId]);
 
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const docsQuery = useInkadeDocuments(
@@ -145,6 +170,9 @@ export default function LibraryTabScreen(): React.ReactElement {
   const renderDocRow = useCallback(
     ({ item: doc }: { readonly item: DocumentSummary }) => {
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+      const cleanedSubtitle = doc.excerpt
+        ? stripLeadingDuplicateExcerptTitle(doc.excerpt, title) || undefined
+        : undefined;
       const signals = buildDocumentMetaSignals(doc, {
         spaceById,
         resolveColor: resolveSpaceColor,
@@ -165,7 +193,7 @@ export default function LibraryTabScreen(): React.ReactElement {
           testID={`library-doc-row-${doc.id}`}
           density="card"
           title={title}
-          subtitle={doc.excerpt || undefined}
+          subtitle={cleanedSubtitle}
           meta={meta}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);

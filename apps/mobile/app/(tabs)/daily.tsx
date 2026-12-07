@@ -1,15 +1,16 @@
-import { todayLocalDateString, type DocumentId } from "@inkade/core";
+import { isValidDailyDate, todayLocalDateString, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeDailyOutline,
   useLocalFirstDailyAppend,
   useSyncEngineState,
 } from "@inkade/sdk/react";
+import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { CalendarIcon } from "@solar-icons/react-native/linear/calendar";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
-import { router } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import { router, useLocalSearchParams } from "expo-router";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -25,6 +26,7 @@ import {
   MobileHeader,
   type MobileHeaderAction,
 } from "../../src/components/native/index.ts";
+import { useActiveKeyboardHeight } from "../../src/editor/useActiveKeyboardHeight.ts";
 import { KeyboardStickyAdapter } from "../../src/features/capture/KeyboardStickyAdapter.tsx";
 import { DailyDatePickerSheet } from "../../src/features/daily/DailyDatePickerSheet.tsx";
 import { DailyFocusTasksCard } from "../../src/features/daily/DailyFocusTasksCard.tsx";
@@ -41,6 +43,10 @@ import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../src/lib/hapt
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
+function firstParam(raw: string | string[] | undefined): string | undefined {
+  return Array.isArray(raw) ? raw[0] : raw;
+}
+
 export default function NativeDailyTabScreen(): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
@@ -50,12 +56,23 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
+  const params = useLocalSearchParams<{ readonly date?: string | string[] }>();
+  const paramDate = firstParam(params.date)?.trim();
+  const validParamDate = paramDate && isValidDailyDate(paramDate) ? paramDate : undefined;
+
   const todayIso = useMemo(() => todayLocalDateString(), []);
-  const [selectedDate, setSelectedDate] = useState<string>(todayIso);
+  const [selectedDate, setSelectedDate] = useState<string>(() => validParamDate ?? todayIso);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [draftText, setDraftText] = useState("");
   const [inputFocused, setInputFocused] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const keyboardHeight = useActiveKeyboardHeight();
+
+  useEffect(() => {
+    if (validParamDate) {
+      setSelectedDate(validParamDate);
+    }
+  }, [validParamDate]);
 
   const syncState = useSyncEngineState();
   const dailyQuery = useInkadeDailyOutline(selectedDate);
@@ -179,9 +196,8 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             } else if (day.isToday) {
               dayNumColor = theme.colors.primary;
             }
-            const weekdayColor = day.isSelected
-              ? theme.colors.onPrimary
-              : theme.colors.mutedForeground;
+            const weekdayColor =
+              day.isSelected || day.isToday ? theme.colors.primary : theme.colors.mutedForeground;
 
             return (
               <Pressable
@@ -195,34 +211,47 @@ export default function NativeDailyTabScreen(): React.ReactElement {
                 }}
                 style={({ pressed }) => [
                   styles.stripDayBtn,
-                  {
-                    backgroundColor: dayBg,
-                    borderRadius: theme.radii.control,
-                    borderColor:
-                      day.isToday && !day.isSelected ? theme.colors.primary : "transparent",
-                    borderWidth: day.isToday && !day.isSelected ? 1 : 0,
-                    opacity: pressed ? 0.78 : 1,
-                  },
+                  { opacity: pressed ? 0.78 : 1 },
                 ]}
               >
                 <Text
+                  numberOfLines={1}
                   maxFontSizeMultiplier={1.15}
-                  style={[styles.stripWeekday, { color: weekdayColor }]}
-                >
-                  {weekdayText}
-                </Text>
-                <Text
-                  maxFontSizeMultiplier={1.2}
                   style={[
-                    styles.stripDayNum,
+                    styles.stripWeekday,
                     {
-                      color: dayNumColor,
-                      fontWeight: day.isSelected || day.isToday ? "700" : "600",
+                      color: weekdayColor,
+                      fontWeight: day.isSelected || day.isToday ? "600" : "500",
                     },
                   ]}
                 >
-                  {String(day.dayOfMonth)}
+                  {weekdayText}
                 </Text>
+                <View
+                  style={[
+                    styles.stripDayPill,
+                    {
+                      backgroundColor: dayBg,
+                      borderRadius: theme.radii.pill === 0 ? 0 : 20,
+                      borderColor:
+                        day.isToday && !day.isSelected ? theme.colors.primary : "transparent",
+                      borderWidth: day.isToday && !day.isSelected ? 1.5 : 0,
+                    },
+                  ]}
+                >
+                  <Text
+                    maxFontSizeMultiplier={1.2}
+                    style={[
+                      styles.stripDayNum,
+                      {
+                        color: dayNumColor,
+                        fontWeight: day.isSelected || day.isToday ? "700" : "600",
+                      },
+                    ]}
+                  >
+                    {String(day.dayOfMonth)}
+                  </Text>
+                </View>
               </Pressable>
             );
           })}
@@ -244,7 +273,10 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingHorizontal: theme.spacing.screenX },
+          {
+            paddingHorizontal: theme.spacing.screenX,
+            paddingBottom: keyboardHeight > 0 ? keyboardHeight + 24 : 24,
+          },
         ]}
         refreshControl={
           <RefreshControl
@@ -276,7 +308,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         />
       </ScrollView>
 
-      <KeyboardStickyAdapter>
+      <KeyboardStickyAdapter offset={{ closed: 0, opened: 0 }}>
         <View
           style={[
             styles.appendBar,
@@ -287,6 +319,28 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             },
           ]}
         >
+          <Pressable
+            testID="daily-open-full-capture-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.capture.title")}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              router.push("/capture?target=daily");
+            }}
+            style={({ pressed }) => [
+              styles.fullCaptureBtn,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.input,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.pill === 0 ? 0 : 24,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <AddIcon size={22} color={theme.colors.foreground} />
+          </Pressable>
+
           <View
             style={[
               styles.appendInputWrap,
@@ -368,20 +422,26 @@ const styles = StyleSheet.create({
   },
   stripDayBtn: {
     flex: 1,
-    minHeight: 54,
+    minHeight: 62,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 6,
-    gap: 3,
+    paddingVertical: 2,
+    gap: 4,
   },
   stripWeekday: {
-    fontSize: 13,
+    fontSize: 12.5,
     lineHeight: 16,
-    fontWeight: "500",
+  },
+  stripDayPill: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
   stripDayNum: {
     fontSize: 15,
     lineHeight: 19,
+    textAlign: "center",
   },
   jumpTodayWrap: {
     alignItems: "flex-start",
@@ -397,9 +457,16 @@ const styles = StyleSheet.create({
   appendBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  fullCaptureBtn: {
+    width: 48,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   appendInputWrap: {
     flex: 1,

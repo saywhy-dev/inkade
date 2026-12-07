@@ -325,6 +325,8 @@ function MarkdownAnchor({
             render={
               <button
                 className="inline cursor-pointer rounded bg-brand-subtle/60 px-1 py-0.5 font-medium text-brand-subtle-foreground underline decoration-primary/40 underline-offset-3 [box-decoration-break:clone] hover:bg-brand-subtle hover:decoration-primary"
+                data-wikilink={fullTarget}
+                data-wikilink-state="resolved"
                 onClick={(e) => ctx.callbacksRef.current.onOpenWikilink?.(fullTarget, e)}
                 type="button"
               />
@@ -349,6 +351,8 @@ function MarkdownAnchor({
           render={
             <button
               className="inline cursor-pointer rounded border-b border-dashed border-muted-foreground/60 px-0.5 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+              data-wikilink={fullTarget}
+              data-wikilink-state="unresolved"
               onClick={(e) => {
                 if (ctx.callbacksRef.current.onCreateMissingDoc) {
                   ctx.callbacksRef.current.onCreateMissingDoc(targetTitle);

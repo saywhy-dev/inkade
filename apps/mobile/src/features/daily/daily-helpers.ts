@@ -117,53 +117,83 @@ export function buildMonthCalendarGrid(
   return cells;
 }
 
+const ZH_WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+const EN_WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+const EN_MONTHS_SHORT = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+const EN_MONTHS_LONG = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+function isZhLocale(locale: string): boolean {
+  return locale.trim().toLowerCase().startsWith("zh");
+}
+
 /**
  * Formats an ISO calendar date (`YYYY-MM-DD`) into a concise localized header title.
+ * Uses deterministic formatting for `zh*` locales (`12月8日 · 周二`) so Android Hermes
+ * builds without full ICU never fall back to English date strings.
  */
 export function formatDailyHeaderDate(isoDate: string, locale: string): string {
   const date = parseIsoToLocalCalendarDate(isoDate);
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      month: "short",
-      day: "numeric",
-      weekday: "short",
-    }).format(date);
-  } catch {
-    return isoDate;
+  if (isZhLocale(locale)) {
+    const weekday = ZH_WEEKDAYS[date.getDay()] ?? ZH_WEEKDAYS[0];
+    return `${date.getMonth() + 1}月${date.getDate()}日 · ${weekday}`;
   }
+  const fallbackMonth = EN_MONTHS_SHORT[date.getMonth()] ?? EN_MONTHS_SHORT[0];
+  const fallbackWeekday = EN_WEEKDAYS_SHORT[date.getDay()] ?? EN_WEEKDAYS_SHORT[0];
+  return `${fallbackMonth} ${date.getDate()} · ${fallbackWeekday}`;
 }
 
 /**
- * Formats a localized single/short weekday header using a fixed Sunday-anchored reference week.
+ * Formats a localized weekday header (`周日..周六` for `zh*`, `Sun..Sat` for `en*`)
+ * deterministically without depending on Hermes ICU weekday data.
  */
 export function formatWeekdayShort(weekdayIndex: number, locale: string): string {
   const safeIndex = ((weekdayIndex % 7) + 7) % 7;
-  // 2026-01-04 is a Sunday in local calendar math
-  const refDate = new Date(2026, 0, 4 + safeIndex);
-  try {
-    return new Intl.DateTimeFormat(locale, { weekday: "narrow" }).format(refDate);
-  } catch {
-    return String(safeIndex + 1);
+  if (isZhLocale(locale)) {
+    return ZH_WEEKDAYS[safeIndex] ?? ZH_WEEKDAYS[0];
   }
+  return EN_WEEKDAYS_SHORT[safeIndex] ?? EN_WEEKDAYS_SHORT[0];
 }
 
 /**
- * Formats `(year, monthIndex0)` for the month picker header.
+ * Formats `(year, monthIndex0)` for the month picker header deterministically
+ * (`2026年12月` for `zh*`, `December 2026` for `en*`).
  */
 export function formatMonthYearLabel(
   year: number,
   monthIndex0: number,
   locale: string,
 ): string {
-  const refDate = new Date(year, monthIndex0, 1);
-  try {
-    return new Intl.DateTimeFormat(locale, {
-      year: "numeric",
-      month: "long",
-    }).format(refDate);
-  } catch {
-    return `${year}-${String(monthIndex0 + 1).padStart(2, "0")}`;
+  const safeMonth0 = ((monthIndex0 % 12) + 12) % 12;
+  if (isZhLocale(locale)) {
+    return `${year}年${safeMonth0 + 1}月`;
   }
+  return `${EN_MONTHS_LONG[safeMonth0] ?? EN_MONTHS_LONG[0]} ${year}`;
 }
 
 function resolveTaskPriorityRank(priority: TaskPriority | null | undefined): number {
@@ -220,9 +250,18 @@ export function selectDailyFocusTasks(
   return pool.slice(0, limit).map((entry) => entry.item);
 }
 
+function isBlankOutlineNodeContent(node: OutlineNode): boolean {
+  return (
+    node.contentMarkdown.trim().length === 0 &&
+    node.contentText.trim().length === 0 &&
+    (!node.noteMarkdown || node.noteMarkdown.trim().length === 0)
+  );
+}
+
 /**
  * Flattens outline nodes into an ordered display list using `@inkade/core`'s `buildOutlineChildrenMap`,
- * capping visual indentation depth at `maxVisualDepth` (default 4) for readable mobile layouts.
+ * filtering phantom blank leaf nodes (`content.trim().length === 0 && no visible children`) so Daily
+ * never renders ghost empty bullet dots, and capping visual indentation depth at `maxVisualDepth` (default 4).
  */
 export function flattenDailyOutlineNodes(
   nodes: readonly OutlineNode[],
@@ -234,6 +273,21 @@ export function flattenDailyOutlineNodes(
   const focusRootId = options.focusRootId ?? null;
   const maxVisualDepth = Math.max(0, options.maxVisualDepth ?? 4);
   const childrenMap = buildOutlineChildrenMap(nodes);
+  const visibleCache = new Map<OutlineNodeId, boolean>();
+  const evaluating = new Set<OutlineNodeId>();
+
+  const hasVisibleSubtree = (node: OutlineNode): boolean => {
+    const cached = visibleCache.get(node.id);
+    if (cached !== undefined) return cached;
+    if (evaluating.has(node.id)) return false;
+    evaluating.add(node.id);
+    const subChildren = childrenMap.get(node.id) ?? [];
+    const visible = !isBlankOutlineNodeContent(node) || subChildren.some(hasVisibleSubtree);
+    evaluating.delete(node.id);
+    visibleCache.set(node.id, visible);
+    return visible;
+  };
+
   const rows: FlattenedDailyOutlineRow[] = [];
   const visited = new Set<OutlineNodeId>();
 
@@ -241,16 +295,17 @@ export function flattenDailyOutlineNodes(
     const children = childrenMap.get(parentId) ?? [];
     for (const node of children) {
       if (visited.has(node.id)) continue;
+      if (!hasVisibleSubtree(node)) continue;
       visited.add(node.id);
-      const subChildren = childrenMap.get(node.id) ?? [];
+      const visibleSubChildren = (childrenMap.get(node.id) ?? []).filter(hasVisibleSubtree);
       rows.push({
         node,
         depth,
         visualDepth: Math.min(depth, maxVisualDepth),
-        hasChildren: subChildren.length > 0,
-        childCount: subChildren.length,
+        hasChildren: visibleSubChildren.length > 0,
+        childCount: visibleSubChildren.length,
       });
-      if (!node.collapsed && subChildren.length > 0) {
+      if (!node.collapsed && visibleSubChildren.length > 0) {
         walk(node.id, depth + 1);
       }
     }

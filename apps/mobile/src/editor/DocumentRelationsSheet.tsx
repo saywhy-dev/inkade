@@ -134,12 +134,14 @@ export function DocumentRelationsSheet({
                   styles.quoteBox,
                   {
                     backgroundColor: swatch.bg,
-                    borderLeftColor: swatch.border,
                     borderRadius: theme.radii.control,
                   },
                 ]}
               >
-                <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
+                <View style={[styles.quoteAccentStrip, { backgroundColor: swatch.border }]} />
+                <View style={styles.quoteContent}>
+                  <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
+                </View>
               </View>
 
               {hl.noteMarkdown.trim().length > 0 ? (
@@ -292,7 +294,7 @@ export function DocumentRelationsSheet({
     <MobileBottomSheet
       visible={visible}
       onClose={onClose}
-      title={t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab)}
+      title={t("mobile.doc.relationsTitle")}
       detent="tall"
       testID="doc-relations-sheet"
     >
@@ -301,7 +303,7 @@ export function DocumentRelationsSheet({
           options={tabOptions}
           value={activeTab}
           onChange={setActiveTab}
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab)}
+          accessibilityLabel={t("mobile.doc.relationsTitle")}
         />
         {activeTab === "annotations" ? renderAnnotationsTab() : null}
         {activeTab === "backlinks" ? renderBacklinksTab() : null}
@@ -316,10 +318,24 @@ const styles = StyleSheet.create({
   relationsBody: { gap: 14 },
   cardsGap: { gap: 12, paddingBottom: 8 },
   highlightCard: { padding: 12, gap: 10 },
-  quoteBox: { borderLeftWidth: 3, paddingHorizontal: 10, paddingVertical: 8 },
+  quoteBox: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    paddingHorizontal: 10,
+    paddingVertical: 10,
+    gap: 10,
+  },
+  quoteAccentStrip: {
+    width: 4,
+    borderRadius: 2,
+    flexShrink: 0,
+  },
+  quoteContent: {
+    flex: 1,
+  },
   noteWrap: { paddingHorizontal: 2 },
   highlightFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
-  resolvedBadge: { fontSize: 12.5, lineHeight: 16, fontWeight: "600" },
+  resolvedBadge: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
   highlightActions: { flexDirection: "row", alignItems: "center", gap: 4 },
-  iconBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  iconBtn: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
 });

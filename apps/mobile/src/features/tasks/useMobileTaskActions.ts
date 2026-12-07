@@ -142,6 +142,7 @@ export function useMobileTaskActions() {
           : t("tasks.batchReopen"),
         tone: nextChecked ? "success" : "default",
         onUndo: () => {
+          setUndoToast(null);
           void applyTaskPatch(task, {
             checked: prevChecked,
             completed: prevChecked,
@@ -165,6 +166,7 @@ export function useMobileTaskActions() {
         message: t("tasks.whenRescheduledToast", { date: tomorrowIso }),
         tone: "default",
         onUndo: () => {
+          setUndoToast(null);
           void applyTaskPatch(task, { scheduledDate: prevScheduled });
         },
       });

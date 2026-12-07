@@ -1,12 +1,15 @@
 import type React from "react";
-import type { ViewProps } from "react-native";
+import type { StyleProp, ViewProps, ViewStyle } from "react-native";
 
-export interface KeyboardStickyViewProps extends ViewProps {
-  readonly offset?: {
-    readonly closed?: number | undefined;
-    readonly opened?: number | undefined;
-  } | undefined;
+export interface KeyboardStickyOffset {
+  readonly closed?: number | undefined;
+  readonly opened?: number | undefined;
+}
+
+export interface KeyboardStickyViewProps extends Omit<ViewProps, "style"> {
+  readonly offset?: KeyboardStickyOffset | undefined;
   readonly enabled?: boolean | undefined;
+  readonly style?: StyleProp<ViewStyle> | undefined;
   readonly children?: React.ReactNode | undefined;
 }
 
@@ -19,34 +22,54 @@ function isBunRuntime(): boolean {
 }
 
 /**
- * Lazily resolves `react-native-keyboard-controller`'s `KeyboardStickyView` so the edit toolbar
- * rides smoothly above the soft keyboard on Android 15 edge-to-edge & iOS while staying 100%
- * safe inside Bun unit tests.
+ * Accepts both function/class React components and `React.forwardRef` / `React.memo` exotic
+ * component objects (`typeof === "object" && "$$typeof" in candidate`), rejecting plain objects
+ * and non-component values.
  */
-export function resolveKeyboardStickyView(): NativeKeyboardStickyViewComponent | null {
-  if (cachedStickyView !== undefined) {
+export function isValidKeyboardStickyComponent(
+  candidate: unknown,
+): candidate is NativeKeyboardStickyViewComponent {
+  return (
+    typeof candidate === "function" ||
+    (typeof candidate === "object" && candidate !== null && "$$typeof" in candidate)
+  );
+}
+
+/**
+ * Lazily resolves `react-native-keyboard-controller`'s `KeyboardStickyView` (which is a
+ * `React.forwardRef` exotic object) so native builds ride smoothly above the soft keyboard on
+ * Android 15 edge-to-edge & iOS while staying 100% safe inside Bun unit tests.
+ */
+export function resolveKeyboardStickyView(
+  loader?: () => { readonly KeyboardStickyView?: unknown } | null | undefined,
+): NativeKeyboardStickyViewComponent | null {
+  if (!loader && cachedStickyView !== undefined) {
     return cachedStickyView;
   }
-  if (isBunRuntime()) {
+  if (!loader && isBunRuntime()) {
     cachedStickyView = null;
     return null;
   }
   try {
-    // Literal synchronous require() for Metro compatibility + safe Bun fallback.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("react-native-keyboard-controller") as {
-      readonly KeyboardStickyView?: NativeKeyboardStickyViewComponent;
-    };
-    if (
-      typeof mod?.KeyboardStickyView === "function" ||
-      typeof mod?.KeyboardStickyView === "object"
-    ) {
-      cachedStickyView = mod.KeyboardStickyView ?? null;
-      return cachedStickyView;
+    const mod = loader
+      ? loader()
+      : // Literal synchronous require() keeps Metro bundling compatible + safe Bun fallback.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        (require("react-native-keyboard-controller") as {
+          readonly KeyboardStickyView?: unknown;
+        });
+    const candidate = mod?.KeyboardStickyView;
+    if (isValidKeyboardStickyComponent(candidate)) {
+      if (!loader) {
+        cachedStickyView = candidate;
+      }
+      return candidate;
     }
   } catch {
-    /* Keyboard controller unavailable in non-RN runtime; fallback to useKeyboardInset. */
+    /* Keyboard controller unavailable in non-RN runtime; fallback to keyboard inset. */
   }
-  cachedStickyView = null;
+  if (!loader) {
+    cachedStickyView = null;
+  }
   return null;
 }

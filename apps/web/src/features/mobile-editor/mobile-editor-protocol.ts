@@ -17,7 +17,7 @@ import {
   type MobileCanvasOutlineNodeSummary,
   type MobileCanvasThemePayload,
   type MobileCanvasThreadBindingSummary,
-  type MobileCanvasToHostMessage,
+  type MobileCanvasToHostMessageInput,
   type MobileCanvasTocHeading,
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
@@ -86,7 +86,7 @@ export function createInitialCanvasDocumentState(
 }
 
 export function postMobileCanvasMessage(
-  message: MobileCanvasToHostMessage,
+  message: MobileCanvasToHostMessageInput,
   sink?: MobileCanvasBridgeSink | null,
 ): boolean {
   const serialized = JSON.stringify(message);

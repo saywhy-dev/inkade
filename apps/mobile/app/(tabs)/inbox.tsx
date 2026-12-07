@@ -1,6 +1,7 @@
 import {
   formatRelativeTime,
   resolveDocumentDisplayTitle,
+  stripLeadingDuplicateExcerptTitle,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -174,6 +175,9 @@ export default function InboxTabScreen(): React.ReactElement {
     ({ item }: { readonly item: MobileInboxItem }) => {
       const { doc, isClip, isUnread, sourceHost } = item;
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+      const cleanedSubtitle = doc.excerpt
+        ? stripLeadingDuplicateExcerptTitle(doc.excerpt, title) || undefined
+        : undefined;
       const space = spaceById.get(doc.spaceId);
       const meta: MobileRowMetaItem[] = [];
 
@@ -215,7 +219,7 @@ export default function InboxTabScreen(): React.ReactElement {
           testID={`inbox-row-${doc.id}`}
           density="card"
           title={title}
-          subtitle={doc.excerpt || undefined}
+          subtitle={cleanedSubtitle}
           meta={meta.slice(0, 3)}
           leading={
             isUnread ? (

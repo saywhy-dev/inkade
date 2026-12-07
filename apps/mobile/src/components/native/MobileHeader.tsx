@@ -5,6 +5,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import { resolveMobileHeaderTopPadding } from "./native-primitive-helpers.ts";
+import { useTopSafeAreaConsumed } from "./TopSafeAreaContext.tsx";
 
 export type MobileHeaderVariant = "root" | "detail";
 export type MobileHeaderSyncStatus = "synced" | "syncing" | "offline" | "conflicts";
@@ -77,10 +79,15 @@ export function MobileHeader({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const topSafeAreaConsumed = useTopSafeAreaConsumed();
 
   const isRoot = variant === "root";
   const showBorder = bordered ?? !isRoot;
-  const topPadding = includeTopInset ? Math.max(insets.top + 8, 14) : 10;
+  const topPadding = resolveMobileHeaderTopPadding({
+    includeTopInset,
+    topSafeAreaConsumed,
+    insetTop: insets.top,
+  });
   const visibleActions = (actions ?? []).slice(0, 2);
   const actionSize = Math.max(44, theme.spacing.touchTarget);
   const resolvedSyncText = syncStatus ? (syncLabel ?? t(resolveSyncDefaultKey(syncStatus))) : null;

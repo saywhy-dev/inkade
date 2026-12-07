@@ -11,6 +11,8 @@ import {
   type MobileCanvasTocHeading,
   type MobileCanvasTrigger,
   type MobileCanvasTriggerKind,
+  type MobileSelectionIntent,
+  type ParsedOutlineBatchOperation,
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -25,6 +27,7 @@ import {
   useInkadeSpaces,
   useInkadeThreadBindings,
   useLocalFirstHighlightMutations,
+  useLocalFirstOutlineBatch,
   useLocalFirstPatchDocumentMeta,
   useLocalFirstSaveDocumentContent,
   useLocalFirstTrashRestoreDocument,
@@ -68,6 +71,7 @@ export type ActiveDocumentSheet =
 export function useDocumentDetailController(
   documentId: DocumentId | undefined,
   initialMode: MobileCanvasMode,
+  initialNodeId?: string,
 ) {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
@@ -81,6 +85,8 @@ export function useDocumentDetailController(
   const canvasRef = useRef<EditorCanvasWebViewHandle | null>(null);
   const zoomResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const trashedPendingExitRef = useRef(false);
+  const appliedInitialNodeKeyRef = useRef<string | null>(null);
+  const [canvasReady, setCanvasReady] = useState(false);
 
   const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
   const [chromeHidden, setChromeHidden] = useState(false);
@@ -137,6 +143,11 @@ export function useDocumentDetailController(
       showToast({ message: t("document.saveFailed"), tone: "error" });
     },
   });
+  const outlineBatchMutation = useLocalFirstOutlineBatch({
+    onError: () => {
+      showToast({ message: t("document.saveFailed"), tone: "error" });
+    },
+  });
   const patchMetaMutation = useLocalFirstPatchDocumentMeta();
   const trashRestoreMutation = useLocalFirstTrashRestoreDocument();
   const highlightMutations = useLocalFirstHighlightMutations();
@@ -164,7 +175,7 @@ export function useDocumentDetailController(
     () =>
       resolveDocumentHeaderSyncStatus({
         isDirty,
-        isSaving: saveContentMutation.isPending,
+        isSaving: saveContentMutation.isPending || outlineBatchMutation.isPending,
         isOnline,
         syncPhase: syncState?.phase,
         conflictCount: syncState?.conflictCount,
@@ -173,12 +184,32 @@ export function useDocumentDetailController(
     [
       isDirty,
       isOnline,
+      outlineBatchMutation.isPending,
       saveContentMutation.isPending,
       syncState?.conflictCount,
       syncState?.pendingCount,
       syncState?.phase,
     ],
   );
+
+  const handleCanvasReady = useCallback((): void => {
+    setCanvasReady(true);
+  }, []);
+
+  useEffect(() => {
+    const cleanNodeId = initialNodeId?.trim();
+    if (!canvasReady || !document || !cleanNodeId) return;
+    const key = `${document.id}:${cleanNodeId}`;
+    if (appliedInitialNodeKeyRef.current === key) return;
+    if (document.kind === "outline" && outlineQuery.isLoading && !outlineQuery.data) return;
+
+    appliedInitialNodeKeyRef.current = key;
+    if (document.kind === "outline") {
+      canvasRef.current?.execCommand("zoomIn", { nodeId: cleanNodeId });
+    } else {
+      canvasRef.current?.scrollToHeading(cleanNodeId);
+    }
+  }, [canvasReady, document, initialNodeId, outlineQuery.data, outlineQuery.isLoading]);
 
   const handleNavigateBack = useCallback((): void => {
     if (isDirty) canvasRef.current?.flushNow("navigate_back");
@@ -269,23 +300,72 @@ export function useDocumentDetailController(
   );
 
   const handleDispatchSelection = useCallback(
-    (payload: { readonly documentId: string; readonly quote: string }): void => {
-      highlightMutations.create.mutate(
-        {
-          documentId: asDocumentId(payload.documentId),
-          input: { quote: payload.quote, color: "amber", noteMarkdown: "" },
-          baseDocVersion: document?.version,
-        },
-        {
-          onSuccess: () => {
-            void triggerOutcomeHaptic(hapticsEnabled, "success");
-            showToast({ message: t("document.highlightCreated"), tone: "success" });
+    (payload: {
+      readonly documentId: string;
+      readonly quote: string;
+      readonly intent?: MobileSelectionIntent | undefined;
+    }): void => {
+      const cleanQuote = payload.quote.trim();
+      if (!cleanQuote) return;
+
+      if (payload.intent === "highlight") {
+        const targetDocId = asDocumentId(payload.documentId);
+        highlightMutations.create.mutate(
+          {
+            documentId: targetDocId,
+            input: { quote: cleanQuote, color: "amber", noteMarkdown: "" },
+            baseDocVersion: document?.version,
           },
-          onError: () => showToast({ message: t("document.highlightFailed"), tone: "error" }),
+          {
+            onSuccess: () => {
+              void Promise.all(
+                inkadeInvalidations.highlightChanged(queryClient, {
+                  documentId: targetDocId,
+                }),
+              );
+              void triggerOutcomeHaptic(hapticsEnabled, "success");
+              showToast({ message: t("document.highlightCreated"), tone: "success" });
+            },
+            onError: () => showToast({ message: t("document.highlightFailed"), tone: "error" }),
+          },
+        );
+        return;
+      }
+
+      void triggerSelectionHaptic(hapticsEnabled);
+      router.push({
+        pathname: "/capture",
+        params: {
+          target: "inbox",
+          title: displayTitle,
+          text: `> ${cleanQuote}\n\n[[${displayTitle}]]`,
         },
-      );
+      });
     },
-    [document?.version, hapticsEnabled, highlightMutations.create, showToast, t],
+    [
+      displayTitle,
+      document?.version,
+      hapticsEnabled,
+      highlightMutations.create,
+      queryClient,
+      showToast,
+      t,
+    ],
+  );
+
+  const handleOutlineBatch = useCallback(
+    (payload: {
+      readonly documentId: string;
+      readonly operations: readonly ParsedOutlineBatchOperation[];
+    }): void => {
+      if (payload.operations.length === 0) return;
+      outlineBatchMutation.mutate({
+        documentId: asDocumentId(payload.documentId),
+        ...(document?.dailyDate ? { dailyDate: document.dailyDate } : {}),
+        operations: payload.operations,
+      });
+    },
+    [document?.dailyDate, outlineBatchMutation],
   );
 
   const handleCopyText = useCallback(
@@ -466,9 +546,11 @@ export function useDocumentDetailController(
     canvasError,
     setCanvasError,
     handleNavigateBack,
+    handleCanvasReady,
     handleEnterEditMode,
     handleExitEditMode,
     handleSaveMarkdown,
+    handleOutlineBatch,
     handleNavigateWikilink,
     handleOpenExternalUrl,
     handleOpenAdeBinding,

@@ -26,7 +26,7 @@ import {
   insertTriggerPrefix,
   insertVoiceTranscriptToggle,
 } from "../features/capture/capture-helpers.ts";
-import { resolveKeyboardStickyView } from "../features/capture/keyboard-sticky-resolver.ts";
+import { resolveKeyboardStickyView } from "../editor/keyboard-sticky-adapter.ts";
 import {
   buildMonthCalendarGrid,
   buildSevenDayStrip,

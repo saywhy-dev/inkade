@@ -65,13 +65,43 @@ export function DocumentTocSheet({
       ) : (
         <View style={styles.edgeToEdge}>
           {headings.map((heading, idx) => {
-            const indent = Math.max(0, Math.min(heading.level - 1, 4)) * 14;
+            const clampedLevel = Math.max(1, Math.min(heading.level, 4));
+            const indent = (clampedLevel - 1) * 16;
+            let fontWeight: "700" | "600" | "500" = "500";
+            let fontSize = 14.5;
+            if (clampedLevel === 1) {
+              fontWeight = "700";
+              fontSize = 16;
+            } else if (clampedLevel === 2) {
+              fontWeight = "600";
+              fontSize = 15.5;
+            } else if (clampedLevel === 3) {
+              fontWeight = "500";
+              fontSize = 15;
+            }
+            const textColor =
+              clampedLevel >= 4 ? theme.colors.mutedForeground : theme.colors.foreground;
+
             return (
               <MobileRow
                 key={`${heading.id}-${idx}`}
-                title={heading.text}
+                title={
+                  <Text
+                    numberOfLines={2}
+                    maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+                    style={{
+                      fontSize,
+                      lineHeight: Math.round(fontSize * 1.4),
+                      fontWeight,
+                      color: textColor,
+                    }}
+                  >
+                    {heading.text}
+                  </Text>
+                }
+                accessibilityLabel={heading.text}
                 showDivider={idx < headings.length - 1}
-                style={{ paddingLeft: theme.spacing.screenX + indent }}
+                style={{ paddingLeft: theme.spacing.screenX + indent, minHeight: 48 }}
                 onPress={() => {
                   void triggerSelectionHaptic(hapticsEnabled);
                   onSelectHeading(heading.id);

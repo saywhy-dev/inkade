@@ -29,6 +29,7 @@ import { NativeInlineMarkdown } from "./NativeInlineMarkdown.tsx";
 export interface NativeRichTextProps {
   readonly markdown: string;
   readonly usePaperPalette?: boolean | undefined;
+  readonly compact?: boolean | undefined;
   readonly selectable?: boolean | undefined;
   readonly flavor?: "github" | "commonmark" | undefined;
   readonly forceFallback?: boolean | undefined;
@@ -84,6 +85,7 @@ function renderFallbackBlock(
   index: number,
   theme: MobileTheme,
   usePaperPalette: boolean,
+  compact: boolean,
   selectable: boolean,
   callbacks: {
     readonly onOpenWikilink?: ((target: string, parsed?: ParsedWikilink) => void) | undefined;
@@ -97,9 +99,9 @@ function renderFallbackBlock(
   const mutedColor = usePaperPalette
     ? theme.colors.paper.mutedForeground
     : theme.colors.mutedForeground;
-  const borderColor = usePaperPalette ? theme.colors.paper.border : theme.colors.border;
+  const borderColor = usePaperPalette ? theme.colors.paper.border : theme.colors.borderOverlay;
   const codeBg = usePaperPalette ? theme.colors.paper.code : theme.colors.code;
-  const prose = resolveReaderProseMetrics(theme);
+  const prose = resolveReaderProseMetrics(theme, { compact, platformOs: Platform.OS });
   const monoFont = Platform.select({
     ios: "Menlo",
     android: "monospace",
@@ -110,7 +112,7 @@ function renderFallbackBlock(
     case "heading": {
       const spec = resolveHeadingTypography(block.level, prose.fontSize);
       return (
-        <View key={key} style={styles.headingBlock}>
+        <View key={key} style={compact ? styles.headingBlockCompact : styles.headingBlock}>
           <NativeInlineMarkdown
             text={block.text}
             color={textColor}
@@ -300,6 +302,7 @@ function renderFallbackBlock(
 export function NativeRichText({
   markdown,
   usePaperPalette = true,
+  compact = false,
   selectable = true,
   flavor = "github",
   forceFallback = false,
@@ -323,6 +326,9 @@ export function NativeRichText({
         case "blockref":
           onOpenBlockRef?.(target.refId);
           return;
+        case "tag":
+          onClickTag?.(target.tag);
+          return;
         case "external":
           if (onOpenLink) {
             onOpenLink(target.url);
@@ -336,13 +342,18 @@ export function NativeRichText({
           return;
       }
     },
-    [onOpenBlockRef, onOpenLink, onOpenWikilink],
+    [onClickTag, onOpenBlockRef, onOpenLink, onOpenWikilink],
   );
 
   const EnrichedComponent = forceFallback ? null : resolveEnrichedMarkdownText();
   const markdownStyle = useMemo(
-    () => buildEnrichedMarkdownStyle(theme, { usePaperPalette }),
-    [theme, usePaperPalette],
+    () =>
+      buildEnrichedMarkdownStyle(theme, {
+        usePaperPalette,
+        compact,
+        platformOs: Platform.OS,
+      }),
+    [compact, theme, usePaperPalette],
   );
   const processedMarkdown = useMemo(
     () => (EnrichedComponent ? preprocessInkadeMarkdownForEnriched(markdown) : ""),
@@ -376,9 +387,12 @@ export function NativeRichText({
   }
 
   return (
-    <View testID={testID} style={[styles.fallbackRoot, style]}>
+    <View
+      testID={testID}
+      style={[compact ? styles.fallbackRootCompact : styles.fallbackRoot, style]}
+    >
       {fallbackBlocks.map((block, idx) =>
-        renderFallbackBlock(block, idx, theme, usePaperPalette, selectable, {
+        renderFallbackBlock(block, idx, theme, usePaperPalette, compact, selectable, {
           onOpenWikilink,
           onClickTag,
           onOpenLink,
@@ -393,8 +407,14 @@ const styles = StyleSheet.create({
   fallbackRoot: {
     gap: 10,
   },
+  fallbackRootCompact: {
+    gap: 6,
+  },
   headingBlock: {
     marginTop: 8,
+  },
+  headingBlockCompact: {
+    marginTop: 4,
   },
   paragraphBlock: {},
   blockquote: {

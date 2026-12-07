@@ -106,6 +106,7 @@ export interface MobileTheme {
   readonly isDark: boolean;
   readonly colors: SurfacePalette &
     AccentPalette & {
+      readonly primarySubtle: string;
       readonly destructive: string;
       readonly destructiveSubtle: string;
       readonly info: string;
@@ -142,7 +143,11 @@ export const MOBILE_TYPOGRAPHY: MobileTypographyTokens = Object.freeze({
   rowTitle: MOBILE_TYPOGRAPHY_SCALE.rowTitle,
   proseBody: MOBILE_TYPOGRAPHY_SCALE.proseBody,
   bodySecondary: MOBILE_TYPOGRAPHY_SCALE.bodySecondary,
-  caption: MOBILE_TYPOGRAPHY_SCALE.caption,
+  caption: {
+    ...MOBILE_TYPOGRAPHY_SCALE.caption,
+    fontSize: Math.max(13, MOBILE_TYPOGRAPHY_SCALE.caption.fontSize),
+    lineHeight: Math.max(18, MOBILE_TYPOGRAPHY_SCALE.caption.lineHeight),
+  },
 });
 
 export const SPACE_COLOR_HEX: Readonly<Record<string, string>> = {
@@ -209,9 +214,9 @@ export function resolveEffectiveSurface(
 }
 
 export function getMinTouchTarget(os: string): number {
-  return os === "ios"
-    ? MOBILE_TYPOGRAPHY_SCALE.minTouchTargetIos
-    : MOBILE_TYPOGRAPHY_SCALE.minTouchTargetAndroid;
+  return os === "android"
+    ? Math.max(48, MOBILE_TYPOGRAPHY_SCALE.minTouchTargetAndroid)
+    : Math.max(44, MOBILE_TYPOGRAPHY_SCALE.minTouchTargetIos);
 }
 
 export function buildMobileTheme(input: {
@@ -275,6 +280,7 @@ export function buildMobileTheme(input: {
     colors: {
       ...palette,
       ...accent,
+      primarySubtle: accent.subtle,
       destructive: palette.isDark ? "#fca5a5" : "#b91c1c",
       destructiveSubtle: palette.isDark ? "rgba(248, 113, 113, 0.16)" : "rgba(185, 28, 28, 0.09)",
       info: palette.isDark ? "#60a5fa" : "#1d4ed8",

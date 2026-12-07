@@ -1,5 +1,6 @@
 import {
   CANONICAL_SKIN_TOKENS,
+  CANONICAL_SURFACE_PALETTES,
   computeLineAwareDiffTokens,
   isDarkSurfaceTheme,
   MOBILE_ACCENT_PRESETS,
@@ -53,7 +54,7 @@ export type FontSizeLabelKey =
   | "settings.readerFontSizeBase"
   | "settings.readerFontSizeLg";
 
-export type PaperLabelKey = "settings.paperDefaultLabel" | "settings.paperSepiaLabel";
+export type PaperLabelKey = "mobile.settings.paperDefault" | "mobile.settings.paperSepia";
 
 export type SkinNameKey =
   | "settings.uiSkinInkade"
@@ -88,6 +89,13 @@ export type SyncPhaseLabelKey =
   | "sync.phaseRevoked"
   | "sync.phaseDegradedQuota";
 
+export interface SurfaceSwatchDot {
+  readonly primary: string;
+  readonly secondary?: string | undefined;
+  readonly isSplit: boolean;
+  readonly border: string;
+}
+
 export interface SkinSwatchPreview {
   readonly id: UiSkinId;
   readonly nameKey: SkinNameKey;
@@ -96,8 +104,12 @@ export interface SkinSwatchPreview {
   readonly card: string;
   readonly foreground: string;
   readonly border: string;
+  readonly borderWidth: number;
   readonly radiusScale: number;
   readonly forceLightMode: boolean;
+  readonly accentBar: string;
+  readonly accentDot: string;
+  readonly chromeHeaderBg: string | null;
 }
 
 export interface ConflictDiffViewModel {
@@ -128,6 +140,42 @@ export function resolveSurfaceLabelKey(surface: SurfacePreference): SurfaceLabel
   }
 }
 
+export function resolveSurfaceSwatchDot(surface: SurfacePreference): SurfaceSwatchDot {
+  switch (surface) {
+    case "system":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES.light.background,
+        secondary: CANONICAL_SURFACE_PALETTES.dark.ground,
+        isSplit: true,
+        border: "rgba(128, 128, 128, 0.45)",
+      };
+    case "light":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES.light.background,
+        isSplit: false,
+        border: "rgba(0, 0, 0, 0.24)",
+      };
+    case "light-dimmed":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES["light-dimmed"].ground,
+        isSplit: false,
+        border: "rgba(45, 40, 30, 0.30)",
+      };
+    case "dark":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES.dark.ground,
+        isSplit: false,
+        border: "rgba(255, 255, 255, 0.32)",
+      };
+    case "dark-dimmed":
+      return {
+        primary: CANONICAL_SURFACE_PALETTES["dark-dimmed"].card,
+        isSplit: false,
+        border: "rgba(255, 255, 255, 0.30)",
+      };
+  }
+}
+
 export function resolveAccentLabelKey(accent: MobileAccentPreset): AccentLabelKey {
   switch (accent) {
     case "mono":
@@ -153,7 +201,7 @@ export function resolveFontSizeLabelKey(size: MobileReaderFontSize): FontSizeLab
 }
 
 export function resolvePaperLabelKey(paper: MobilePaperMode): PaperLabelKey {
-  return paper === "sepia" ? "settings.paperSepiaLabel" : "settings.paperDefaultLabel";
+  return paper === "sepia" ? "mobile.settings.paperSepia" : "mobile.settings.paperDefault";
 }
 
 const SKIN_LABEL_MAP: Readonly<
@@ -174,6 +222,98 @@ const SKIN_LABEL_MAP: Readonly<
   "windows-98": {
     nameKey: "settings.uiSkinWindows98",
     tagKey: "settings.uiSkinTagWindows98",
+  },
+};
+
+interface SkinVisualSignature {
+  readonly lightAccentBar: string;
+  readonly darkAccentBar: string;
+  readonly lightAccentDot: string;
+  readonly darkAccentDot: string;
+  readonly lightHeaderBg: string | null;
+  readonly darkHeaderBg: string | null;
+}
+
+const SKIN_VISUAL_SIGNATURES: Readonly<Record<UiSkinId, SkinVisualSignature>> = {
+  inkade: {
+    lightAccentBar: "#4f46e5",
+    darkAccentBar: "#818cf8",
+    lightAccentDot: "#4f46e5",
+    darkAccentDot: "#818cf8",
+    lightHeaderBg: null,
+    darkHeaderBg: null,
+  },
+  minimal: {
+    lightAccentBar: "#27272a",
+    darkAccentBar: "#e4e4e7",
+    lightAccentDot: "#71717a",
+    darkAccentDot: "#a1a1aa",
+    lightHeaderBg: null,
+    darkHeaderBg: null,
+  },
+  "modern-apple": {
+    lightAccentBar: "#007aff",
+    darkAccentBar: "#0a84ff",
+    lightAccentDot: "#34c759",
+    darkAccentDot: "#30d158",
+    lightHeaderBg: "rgba(0, 122, 255, 0.14)",
+    darkHeaderBg: "rgba(10, 132, 255, 0.22)",
+  },
+  linear: {
+    lightAccentBar: "#5e6ad2",
+    darkAccentBar: "#7c86ff",
+    lightAccentDot: "#5e6ad2",
+    darkAccentDot: "#7c86ff",
+    lightHeaderBg: "rgba(94, 106, 210, 0.12)",
+    darkHeaderBg: "rgba(124, 134, 255, 0.18)",
+  },
+  sketch: {
+    lightAccentBar: "#2b2b2b",
+    darkAccentBar: "#ebebeb",
+    lightAccentDot: "#d97706",
+    darkAccentDot: "#fbbf24",
+    lightHeaderBg: null,
+    darkHeaderBg: null,
+  },
+  cuicui: {
+    lightAccentBar: "#0d9488",
+    darkAccentBar: "#2dd4bf",
+    lightAccentDot: "#14b8a6",
+    darkAccentDot: "#5eead4",
+    lightHeaderBg: null,
+    darkHeaderBg: null,
+  },
+  mastra: {
+    lightAccentBar: "#171717",
+    darkAccentBar: "#fafafa",
+    lightAccentDot: "#ea580c",
+    darkAccentDot: "#fb923c",
+    lightHeaderBg: "#171717",
+    darkHeaderBg: "#262626",
+  },
+  rig: {
+    lightAccentBar: "#b45309",
+    darkAccentBar: "#f59e0b",
+    lightAccentDot: "#92400e",
+    darkAccentDot: "#fbbf24",
+    lightHeaderBg: "#e7dfd5",
+    darkHeaderBg: "#25201c",
+  },
+  xp: {
+    lightAccentBar: "#245edb",
+    darkAccentBar: "#3b82f6",
+    lightAccentDot: "#dc2626",
+    darkAccentDot: "#f87171",
+    lightHeaderBg: "#245edb",
+    darkHeaderBg: "#1d4ed8",
+  },
+  "windows-98": {
+    lightAccentBar: "#000080",
+    darkAccentBar: "#000080",
+    lightAccentDot: "#c0c0c0",
+    darkAccentDot: "#c0c0c0",
+    lightHeaderBg: "#000080",
+    darkHeaderBg: "#000080",
   },
 };
 
@@ -205,7 +345,8 @@ export function resolveSyncPhaseLabelKey(phase: SyncEnginePhase | null | undefin
 }
 
 /**
- * Builds semantic preview swatches for all 10 Control UI skins aligned to light/dark surface polarity.
+ * Builds distinctive multi-element preview swatches for all 10 Control UI skins aligned to
+ * light/dark surface polarity and each skin's signature border radius, thickness, and chrome bar.
  */
 export function buildSkinSwatchPreviews(isDark: boolean): readonly SkinSwatchPreview[] {
   const baseSurface = isDark ? "dark" : "light";
@@ -213,6 +354,8 @@ export function buildSkinSwatchPreviews(isDark: boolean): readonly SkinSwatchPre
     const token = CANONICAL_SKIN_TOKENS[id];
     const palette = resolveCanonicalSurfaceWithSkin(baseSurface, id);
     const labels = SKIN_LABEL_MAP[id];
+    const sig = SKIN_VISUAL_SIGNATURES[id];
+    const effectiveDark = palette.isDark;
     return {
       id,
       nameKey: labels.nameKey,
@@ -221,8 +364,12 @@ export function buildSkinSwatchPreviews(isDark: boolean): readonly SkinSwatchPre
       card: palette.card,
       foreground: palette.foreground,
       border: palette.border,
+      borderWidth: token.borderWidth,
       radiusScale: token.radiusScale,
       forceLightMode: Boolean(token.forceLightMode),
+      accentBar: effectiveDark ? sig.darkAccentBar : sig.lightAccentBar,
+      accentDot: effectiveDark ? sig.darkAccentDot : sig.lightAccentDot,
+      chromeHeaderBg: effectiveDark ? sig.darkHeaderBg : sig.lightHeaderBg,
     };
   });
 }

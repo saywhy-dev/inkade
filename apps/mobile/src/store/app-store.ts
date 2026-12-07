@@ -63,9 +63,6 @@ export interface MobileAppState {
   readonly pendingMutationCount: number;
   readonly deadLetterMutationCount: number;
   readonly hapticsEnabled: boolean;
-  readonly webSurfaceBg: string | null;
-  readonly webSurfaceIsDark: boolean | null;
-  readonly pendingWebPath: string | null;
   readonly webRefreshNonce: number;
   readonly toasts: readonly MobileToastItem[];
 
@@ -93,9 +90,6 @@ export interface MobileAppState {
   setPendingMutationCount: (count: number) => void;
   setDeadLetterMutationCount: (count: number) => void;
   setHapticsEnabled: (enabled: boolean) => void;
-  setWebSurfaceTheme: (isDark: boolean, backgroundColor: string) => void;
-  requestWebNavigation: (path: string) => void;
-  consumePendingWebPath: () => void;
   bumpWebRefresh: () => void;
   showToast: (input: Omit<MobileToastItem, "id">, durationMs?: number) => string;
   dismissToast: (id: string) => void;
@@ -111,9 +105,6 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   pendingMutationCount: 0,
   deadLetterMutationCount: 0,
   hapticsEnabled: readKvBoolean(MOBILE_KV_KEYS.haptics, true),
-  webSurfaceBg: null,
-  webSurfaceIsDark: null,
-  pendingWebPath: null,
   webRefreshNonce: 0,
   toasts: [],
 
@@ -174,9 +165,6 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     clearCachedWhoami();
     set({
       connection: { status: "unconfigured" },
-      webSurfaceBg: null,
-      webSurfaceIsDark: null,
-      pendingWebPath: null,
       pendingMutationCount: 0,
       deadLetterMutationCount: 0,
       isSyncingQueue: false,
@@ -207,13 +195,6 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     writeKvBoolean(MOBILE_KV_KEYS.haptics, enabled);
     set({ hapticsEnabled: enabled });
   },
-
-  setWebSurfaceTheme: (isDark, backgroundColor) =>
-    set({ webSurfaceIsDark: isDark, webSurfaceBg: backgroundColor }),
-
-  requestWebNavigation: (path) => set({ pendingWebPath: path }),
-
-  consumePendingWebPath: () => set({ pendingWebPath: null }),
 
   bumpWebRefresh: () => set((prev) => ({ webRefreshNonce: prev.webRefreshNonce + 1 })),
 

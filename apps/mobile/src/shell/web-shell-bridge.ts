@@ -1,4 +1,5 @@
 import {
+  isValidDailyDate,
   normalizeBaseUrl,
   parseInkadeDeepLink,
   sanitizeRelativeWebPath,
@@ -424,7 +425,8 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
       }
       const docBase = buildMobileDocumentRoutePath(route.documentId);
       const qs = new URLSearchParams();
-      if (route.nodeId) qs.set("nodeId", route.nodeId);
+      const nodeId = route.nodeId ?? (parsed.searchParams.get("nodeId")?.trim() || undefined);
+      if (nodeId) qs.set("nodeId", nodeId);
       if (parsed.searchParams.get("mode") === "edit") qs.set("mode", "edit");
       const query = qs.toString();
       return {
@@ -441,22 +443,46 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
     }
     case "daily": {
       const qs = new URLSearchParams();
-      if (route.date) qs.set("date", route.date);
-      if (route.nodeId) qs.set("nodeId", route.nodeId);
+      const rawQueryDate = parsed.searchParams.get("date")?.trim();
+      const date =
+        route.date ?? (rawQueryDate && isValidDailyDate(rawQueryDate) ? rawQueryDate : undefined);
+      const nodeId = route.nodeId ?? (parsed.searchParams.get("nodeId")?.trim() || undefined);
+      if (date) qs.set("date", date);
+      if (nodeId) qs.set("nodeId", nodeId);
       const query = qs.toString();
       return {
         kind: "native_route",
         path: query ? `/(tabs)/daily?${query}` : "/(tabs)/daily",
       };
     }
-    case "library":
-      return { kind: "native_route", path: "/(tabs)/library" };
+    case "library": {
+      const qs = new URLSearchParams();
+      const view = parsed.searchParams.get("view")?.trim();
+      const spaceId = parsed.searchParams.get("spaceId")?.trim();
+      if (view) qs.set("view", view);
+      if (spaceId) qs.set("spaceId", spaceId);
+      const query = qs.toString();
+      return {
+        kind: "native_route",
+        path: query ? `/(tabs)/library?${query}` : "/(tabs)/library",
+      };
+    }
     case "trash":
       return { kind: "native_route", path: "/(tabs)/library?view=trash" };
     case "tasks":
       return { kind: "native_route", path: "/tasks" };
-    case "threads":
-      return { kind: "native_route", path: "/(tabs)/threads" };
+    case "threads": {
+      const qs = new URLSearchParams();
+      const ade = parsed.searchParams.get("ade")?.trim();
+      const threadId = parsed.searchParams.get("threadId")?.trim();
+      if (ade) qs.set("ade", ade);
+      if (threadId) qs.set("threadId", threadId);
+      const query = qs.toString();
+      return {
+        kind: "native_route",
+        path: query ? `/(tabs)/threads?${query}` : "/(tabs)/threads",
+      };
+    }
     case "thread": {
       const qs = new URLSearchParams({
         ade: route.adeKind,
@@ -464,15 +490,22 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
       });
       return { kind: "native_route", path: `/(tabs)/threads?${qs.toString()}` };
     }
-    case "settings":
+    case "settings": {
+      const section = route.section ?? (parsed.searchParams.get("section")?.trim() || undefined);
       return {
         kind: "native_route",
-        path: route.section
-          ? `/settings?section=${encodeURIComponent(route.section)}`
+        path: section
+          ? `/settings?section=${encodeURIComponent(section)}`
           : "/settings",
       };
-    case "ask":
-      return { kind: "native_route", path: "/search" };
+    }
+    case "ask": {
+      const q = parsed.searchParams.get("q")?.trim();
+      return {
+        kind: "native_route",
+        path: q ? `/search?q=${encodeURIComponent(q)}` : "/search",
+      };
+    }
     case "graph":
       return { kind: "native_route", path: "/(tabs)/library" };
     case "connect":

@@ -14,10 +14,12 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { resolveBottomSheetScrollBottomPadding } from "./native-primitive-helpers.ts";
 
 export type MobileBottomSheetDetent = "compact" | "half" | "tall";
 
@@ -60,9 +62,14 @@ export function MobileBottomSheet({
   const { height: windowHeight } = useWindowDimensions();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
+  const maxSheetHeight = Math.max(240, Math.round(windowHeight * resolveDetentRatio(detent)));
+  const offscreenY = Math.min(maxSheetHeight, 360);
+
   const [mounted, setMounted] = useState(visible);
-  const backdropOpacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
-  const translateY = useRef(new Animated.Value(visible ? 0 : 320)).current;
+  const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(360)).current;
+  const isOpenAnimatedRef = useRef(false);
+  const activeAnimationRef = useRef<Animated.CompositeAnimation | null>(null);
   const onCloseRef = useRef(onClose);
   const hapticsRef = useRef(hapticsEnabled);
   const reducedMotionRef = useRef(theme.effectiveReducedMotion);
@@ -72,19 +79,34 @@ export function MobileBottomSheet({
     reducedMotionRef.current = theme.effectiveReducedMotion;
   });
 
-  const maxSheetHeight = Math.max(240, Math.round(windowHeight * resolveDetentRatio(detent)));
-
   useEffect(() => {
     if (visible) {
-      setMounted(true);
+      if (!mounted) {
+        activeAnimationRef.current?.stop();
+        activeAnimationRef.current = null;
+        isOpenAnimatedRef.current = false;
+        backdropOpacity.setValue(theme.effectiveReducedMotion ? 1 : 0);
+        translateY.setValue(theme.effectiveReducedMotion ? 0 : offscreenY);
+        setMounted(true);
+        return;
+      }
+
+      if (isOpenAnimatedRef.current) {
+        return;
+      }
+      isOpenAnimatedRef.current = true;
+
+      activeAnimationRef.current?.stop();
       if (theme.effectiveReducedMotion) {
         backdropOpacity.setValue(1);
         translateY.setValue(0);
+        activeAnimationRef.current = null;
         return;
       }
+
       backdropOpacity.setValue(0);
-      translateY.setValue(Math.min(maxSheetHeight, 360));
-      Animated.parallel([
+      translateY.setValue(offscreenY);
+      const anim = Animated.parallel([
         Animated.timing(backdropOpacity, {
           toValue: 1,
           duration: theme.motion.fast,
@@ -97,44 +119,65 @@ export function MobileBottomSheet({
           mass: 0.9,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
+      activeAnimationRef.current = anim;
+      anim.start(() => {
+        if (activeAnimationRef.current === anim) {
+          activeAnimationRef.current = null;
+        }
+      });
       return;
     }
 
+    isOpenAnimatedRef.current = false;
     if (!mounted) return;
+    activeAnimationRef.current?.stop();
     if (theme.effectiveReducedMotion) {
       backdropOpacity.setValue(0);
-      translateY.setValue(320);
+      translateY.setValue(offscreenY);
+      activeAnimationRef.current = null;
       setMounted(false);
       return;
     }
 
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 0,
         duration: theme.motion.quick,
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
-        toValue: Math.min(maxSheetHeight, 360),
+        toValue: offscreenY,
         duration: theme.motion.quick,
         useNativeDriver: true,
       }),
-    ]).start(({ finished }) => {
+    ]);
+    activeAnimationRef.current = anim;
+    anim.start(({ finished }) => {
+      if (activeAnimationRef.current === anim) {
+        activeAnimationRef.current = null;
+      }
       if (finished) {
         setMounted(false);
       }
     });
   }, [
     backdropOpacity,
-    maxSheetHeight,
     mounted,
+    offscreenY,
     theme.effectiveReducedMotion,
     theme.motion.fast,
     theme.motion.quick,
     translateY,
     visible,
   ]);
+
+  useEffect(() => {
+    return () => {
+      activeAnimationRef.current?.stop();
+      activeAnimationRef.current = null;
+    };
+  }, []);
 
   const panResponder = useMemo(
     () =>
@@ -173,7 +216,12 @@ export function MobileBottomSheet({
   if (!mounted) return null;
 
   const sheetBg = theme.colors.popover || theme.colors.card;
-  const bottomPadding = Math.max(insets.bottom, 16);
+  const bottomSafePadding = Math.max(insets.bottom, 16);
+  const closeButtonSize = Math.max(44, theme.spacing.touchTarget);
+  const scrollBottomPadding = resolveBottomSheetScrollBottomPadding({
+    insetBottom: insets.bottom,
+    hasFooter: Boolean(footer),
+  });
 
   return (
     <Modal
@@ -183,156 +231,170 @@ export function MobileBottomSheet({
       statusBarTranslucent
       onRequestClose={onClose}
     >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={styles.root}
-      >
-        <Animated.View
-          style={[
-            styles.backdrop,
-            {
-              opacity: backdropOpacity.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, 0.46],
-              }),
-            },
-          ]}
+      <GestureHandlerRootView style={styles.gestureRoot}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={styles.root}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.common.close")}
-            disabled={!dismissOnBackdropPress}
-            onPress={dismissOnBackdropPress ? onClose : undefined}
-            style={StyleSheet.absoluteFill}
-          />
-        </Animated.View>
-
-        <Animated.View
-          testID={testID}
-          style={[
-            styles.sheet,
-            {
-              maxHeight: maxSheetHeight,
-              backgroundColor: sheetBg,
-              borderColor: theme.colors.borderOverlay,
-              borderTopWidth: theme.borderWidth,
-              borderLeftWidth: theme.borderWidth,
-              borderRightWidth: theme.borderWidth,
-              borderTopLeftRadius: theme.radii.sheet,
-              borderTopRightRadius: theme.radii.sheet,
-              paddingBottom: bottomPadding,
-              transform: [{ translateY }],
-            },
-          ]}
-        >
-          <View {...panResponder.panHandlers} style={styles.dragZone}>
-            <View
-              style={[
-                styles.grabber,
-                { backgroundColor: theme.colors.mutedForeground },
-              ]}
+          <Animated.View
+            style={[
+              styles.backdrop,
+              {
+                opacity: backdropOpacity.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [0, 0.46],
+                }),
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("mobile.common.close")}
+              disabled={!dismissOnBackdropPress}
+              onPress={dismissOnBackdropPress ? onClose : undefined}
+              style={styles.backdropFill}
             />
-            {title || headerRight ? (
+          </Animated.View>
+
+          <Animated.View
+            testID={testID}
+            style={[
+              styles.sheet,
+              {
+                maxHeight: maxSheetHeight,
+                backgroundColor: sheetBg,
+                borderColor: theme.colors.borderOverlay,
+                borderTopWidth: theme.borderWidth,
+                borderLeftWidth: theme.borderWidth,
+                borderRightWidth: theme.borderWidth,
+                borderTopLeftRadius: theme.radii.sheet,
+                borderTopRightRadius: theme.radii.sheet,
+                paddingBottom: !scrollable && !footer ? bottomSafePadding : 0,
+                transform: [{ translateY }],
+              },
+            ]}
+          >
+            <View {...panResponder.panHandlers} style={styles.dragZone}>
               <View
                 style={[
-                  styles.header,
+                  styles.grabber,
+                  { backgroundColor: theme.colors.mutedForeground },
+                ]}
+              />
+              {title || headerRight ? (
+                <View
+                  style={[
+                    styles.header,
+                    {
+                      paddingHorizontal: theme.spacing.screenX,
+                      borderBottomColor: theme.colors.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.headerText}>
+                    {title ? (
+                      <Text
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={theme.typography.sectionTitle.maxFontSizeMultiplier}
+                        style={[
+                          styles.title,
+                          {
+                            fontSize: theme.typography.sectionTitle.fontSize,
+                            lineHeight: Math.max(theme.typography.sectionTitle.lineHeight, 26),
+                            fontWeight: theme.typography.sectionTitle.fontWeight,
+                            color: theme.colors.foreground,
+                          },
+                        ]}
+                      >
+                        {title}
+                      </Text>
+                    ) : null}
+                    {subtitle ? (
+                      <Text
+                        numberOfLines={2}
+                        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                        style={[
+                          styles.subtitle,
+                          {
+                            fontSize: theme.typography.caption.fontSize,
+                            lineHeight: theme.typography.caption.lineHeight,
+                            color: theme.colors.mutedForeground,
+                          },
+                        ]}
+                      >
+                        {subtitle}
+                      </Text>
+                    ) : null}
+                  </View>
+
+                  <View style={styles.headerActions}>
+                    {headerRight}
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={t("mobile.common.close")}
+                      onPress={onClose}
+                      style={({ pressed }) => [
+                        styles.closeBtn,
+                        {
+                          minWidth: closeButtonSize,
+                          minHeight: closeButtonSize,
+                          borderRadius: closeButtonSize / 2,
+                        },
+                        pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+                      ]}
+                    >
+                      <CloseIcon size={20} color={theme.colors.foreground} />
+                    </Pressable>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {scrollable ? (
+              <ScrollView
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.scrollBody,
                   {
                     paddingHorizontal: theme.spacing.screenX,
-                    borderBottomColor: theme.colors.border,
+                    paddingBottom: scrollBottomPadding,
                   },
                 ]}
               >
-                <View style={styles.headerText}>
-                  {title ? (
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={theme.typography.sectionTitle.maxFontSizeMultiplier}
-                      style={[
-                        styles.title,
-                        {
-                          fontSize: theme.typography.sectionTitle.fontSize,
-                          lineHeight: theme.typography.sectionTitle.lineHeight,
-                          fontWeight: theme.typography.sectionTitle.fontWeight,
-                          color: theme.colors.foreground,
-                        },
-                      ]}
-                    >
-                      {title}
-                    </Text>
-                  ) : null}
-                  {subtitle ? (
-                    <Text
-                      numberOfLines={2}
-                      maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                      style={[
-                        styles.subtitle,
-                        {
-                          fontSize: theme.typography.caption.fontSize,
-                          lineHeight: theme.typography.caption.lineHeight,
-                          color: theme.colors.mutedForeground,
-                        },
-                      ]}
-                    >
-                      {subtitle}
-                    </Text>
-                  ) : null}
-                </View>
+                {children}
+              </ScrollView>
+            ) : (
+              <View style={[styles.staticBody, { paddingHorizontal: theme.spacing.screenX }]}>
+                {children}
+              </View>
+            )}
 
-                <View style={styles.headerActions}>
-                  {headerRight}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={t("mobile.common.close")}
-                    onPress={onClose}
-                    style={({ pressed }) => [
-                      styles.closeBtn,
-                      pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
-                    ]}
-                  >
-                    <CloseIcon size={20} color={theme.colors.foreground} />
-                  </Pressable>
-                </View>
+            {footer ? (
+              <View
+                style={[
+                  styles.footer,
+                  {
+                    paddingHorizontal: theme.spacing.screenX,
+                    paddingBottom: bottomSafePadding,
+                    borderTopColor: theme.colors.border,
+                  },
+                ]}
+              >
+                {footer}
               </View>
             ) : null}
-          </View>
-
-          {scrollable ? (
-            <ScrollView
-              keyboardShouldPersistTaps="handled"
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={[
-                styles.scrollBody,
-                { paddingHorizontal: theme.spacing.screenX },
-              ]}
-            >
-              {children}
-            </ScrollView>
-          ) : (
-            <View style={[styles.staticBody, { paddingHorizontal: theme.spacing.screenX }]}>
-              {children}
-            </View>
-          )}
-
-          {footer ? (
-            <View
-              style={[
-                styles.footer,
-                {
-                  paddingHorizontal: theme.spacing.screenX,
-                  borderTopColor: theme.colors.border,
-                },
-              ]}
-            >
-              {footer}
-            </View>
-          ) : null}
-        </Animated.View>
-      </KeyboardAvoidingView>
+          </Animated.View>
+        </KeyboardAvoidingView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
+  gestureRoot: {
+    flex: 1,
+  },
   root: {
     flex: 1,
     justifyContent: "flex-end",
@@ -344,6 +406,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: "#000000",
+  },
+  backdropFill: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
   },
   sheet: {
     width: "100%",

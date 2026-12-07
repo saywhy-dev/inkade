@@ -1,5 +1,6 @@
 import {
   resolveDocumentDisplayTitle,
+  stripLeadingDuplicateExcerptTitle,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -99,6 +100,7 @@ export function LibraryTrashList({
           message: t("trash.restoredToast"),
           tone: "success",
           onUndo: () => {
+            setUndoToast(null);
             void trashRestore
               .mutateAsync({ documentId: doc.id, action: "trash" })
               .catch(() => {
@@ -120,6 +122,9 @@ export function LibraryTrashList({
   const renderTrashRow = useCallback(
     ({ item: doc }: { readonly item: DocumentSummary }) => {
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+      const cleanedSubtitle = doc.excerpt
+        ? stripLeadingDuplicateExcerptTitle(doc.excerpt, title) || undefined
+        : undefined;
       const signals = buildDocumentMetaSignals(doc, {
         spaceById,
         resolveColor: resolveSpaceColor,
@@ -141,18 +146,20 @@ export function LibraryTrashList({
           testID={`trash-row-${doc.id}`}
           density="card"
           title={title}
-          subtitle={doc.excerpt || undefined}
+          subtitle={cleanedSubtitle}
           meta={meta}
           trailing={
             <Pressable
               testID={`trash-restore-${doc.id}`}
               accessibilityRole="button"
               accessibilityLabel={t("mobile.library.restore")}
+              hitSlop={4}
               onPress={() => void handleRestore(doc)}
               style={({ pressed }) => [
                 styles.restoreBtn,
                 {
-                  backgroundColor: theme.colors.subtle,
+                  minHeight: Math.max(44, theme.spacing.touchTarget),
+                  backgroundColor: theme.colors.primarySubtle,
                   borderColor: theme.colors.border,
                   borderWidth: theme.borderWidth,
                   borderRadius: theme.radii.control,

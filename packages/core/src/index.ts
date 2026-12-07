@@ -105,6 +105,7 @@ export {
 } from "./markdown/code-mask.ts";
 export {
   isSafeInlineMarkdownHref,
+  stripLeadingDuplicateExcerptTitle,
   tokenizeInlineMarkdown,
   type InlineToken,
 } from "./markdown/inline-tokenizer.ts";

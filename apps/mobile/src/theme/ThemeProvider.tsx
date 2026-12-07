@@ -37,6 +37,7 @@ export interface MobileThemeContextValue {
   readonly prefs: ThemePrefsState;
   readonly systemReduceMotion: boolean;
   getLocallyOverriddenKeys: () => ReadonlySet<ThemePrefKey>;
+  clearLocallyOverriddenKeys: () => void;
   setSurfacePreference: (next: SurfacePreference) => void;
   setAccentPreset: (next: MobileAccentPreset) => void;
   setUiSkinId: (next: UiSkinId) => void;
@@ -140,6 +141,10 @@ export function InkadeMobileThemeProvider({
     [],
   );
 
+  const clearLocallyOverriddenKeys = useCallback((): void => {
+    locallyOverriddenRef.current.clear();
+  }, []);
+
   const setters = useMemo(
     () => ({
       setSurfacePreference: createPrefSetter("surface"),
@@ -152,8 +157,9 @@ export function InkadeMobileThemeProvider({
       setMotionProfile: createPrefSetter("motionProfile"),
       applyRemoteThemePrefs,
       getLocallyOverriddenKeys,
+      clearLocallyOverriddenKeys,
     }),
-    [applyRemoteThemePrefs, createPrefSetter, getLocallyOverriddenKeys],
+    [applyRemoteThemePrefs, clearLocallyOverriddenKeys, createPrefSetter, getLocallyOverriddenKeys],
   );
 
   const value = useMemo<MobileThemeContextValue>(

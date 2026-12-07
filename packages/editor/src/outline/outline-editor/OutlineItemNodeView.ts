@@ -14,6 +14,7 @@ export class OutlineItemNodeView implements NodeView {
   private node: PMNode;
   private readonly getPos: () => number | undefined;
   private readonly bridge: NodeViewActionBridge;
+  private readonly onDestroy: (() => void) | undefined;
 
   private readonly gripBtn: HTMLButtonElement;
   private readonly chevronBtn: HTMLButtonElement;
@@ -34,10 +35,12 @@ export class OutlineItemNodeView implements NodeView {
     _view: EditorView,
     getPos: () => number | undefined,
     bridge: NodeViewActionBridge,
+    onDestroy?: () => void,
   ) {
     this.node = node;
     this.getPos = getPos;
     this.bridge = bridge;
+    this.onDestroy = onDestroy;
 
     this.dom = document.createElement("div");
     this.dom.className = "inkade-pm-item relative rounded-lg transition-colors";
@@ -69,6 +72,7 @@ export class OutlineItemNodeView implements NodeView {
 
     const gutter = document.createElement("div");
     gutter.className = "absolute top-[5px] left-0 z-10 flex items-center gap-0.5 select-none";
+    gutter.setAttribute("data-outline-gutter", "true");
     gutter.contentEditable = "false";
 
     this.gripBtn = document.createElement("button");
@@ -137,7 +141,7 @@ export class OutlineItemNodeView implements NodeView {
     this.todoBtn.setAttribute("data-touch-expand", "true");
     this.todoBtn.setAttribute("role", "checkbox");
     this.todoBtn.className =
-      "ml-1 hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-background transition-colors hover:border-primary";
+      "ml-1 hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-foreground/45 bg-background transition-colors hover:border-primary";
     this.todoBtn.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -153,6 +157,7 @@ export class OutlineItemNodeView implements NodeView {
     this.guideBtn.type = "button";
     this.guideBtn.tabIndex = -1;
     this.guideBtn.contentEditable = "false";
+    this.guideBtn.setAttribute("data-outline-guide", "true");
     this.guideBtn.className =
       "group/guide absolute top-6 bottom-1 left-[38px] z-10 hidden w-3 cursor-pointer items-stretch justify-center select-none";
     const guideLine = document.createElement("span");
@@ -278,13 +283,14 @@ export class OutlineItemNodeView implements NodeView {
           '<svg class="size-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17.5 19 6.5"/></svg>';
       } else {
         this.todoBtn.className =
-          "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-background text-transparent transition-colors hover:border-primary";
+          "ml-1 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-foreground/45 bg-background text-transparent transition-colors hover:border-primary";
         this.todoBtn.innerHTML = "";
       }
     }
 
     this.guideBtn.setAttribute("aria-label", translate("outline.collapseGuideAria"));
     const isReadOnly = this.bridge.readOnly();
+    this.dom.setAttribute("data-readonly", String(isReadOnly));
     this.guideBtn.style.left = isReadOnly ? "20px" : "38px";
     if (hasChildren && !attrs.collapsed) {
       this.guideBtn.classList.remove("hidden");
@@ -340,11 +346,19 @@ export class OutlineItemNodeView implements NodeView {
     if (target instanceof Node && !this.contentDOM.contains(target)) {
       return true;
     }
+    if (mutation.type === "attributes" && target === this.contentDOM) {
+      return true;
+    }
     return false;
+  }
+
+  syncReadOnly(): void {
+    this.syncDomFromNode(this.node);
   }
 
   destroy(): void {
     this.cleanDnd?.();
     this.cleanDnd = null;
+    this.onDestroy?.();
   }
 }

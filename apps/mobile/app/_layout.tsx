@@ -36,6 +36,7 @@ import {
 } from "../src/store/whoami-cache.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { InkadeMobileThemeProvider, useMobileTheme } from "../src/theme/ThemeProvider.tsx";
+import { useMobilePreferencesSync } from "../src/theme/useMobilePreferencesSync.ts";
 
 void SplashScreen.preventAutoHideAsync().catch(() => { /* splash screen may already be hidden */ });
 
@@ -76,6 +77,7 @@ function AppRuntimeBootstrap(): React.ReactElement {
   });
 
   useOfflineSyncController();
+  useMobilePreferencesSync();
 
   useEffect(() => {
     const savedLocale = readStoredLocale();

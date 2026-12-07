@@ -7,6 +7,7 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { UiSkinId } from "../../theme/tokens.ts";
+import { SkinSwatchGraphic } from "./AppearanceSwatches.tsx";
 import { buildSkinSwatchPreviews } from "./settings-helpers.ts";
 
 export interface SkinPickerSheetProps {
@@ -17,7 +18,7 @@ export interface SkinPickerSheetProps {
 }
 
 /**
- * Bottom sheet listing all 10 Control UI skins with semantic surface/border/radius preview swatches.
+ * Bottom sheet listing all 10 Control UI skins with distinctive multi-element visual swatches.
  */
 export function SkinPickerSheet({
   visible,
@@ -42,8 +43,6 @@ export function SkinPickerSheet({
       <View style={styles.list}>
         {swatches.map((swatch) => {
           const isSelected = swatch.id === selectedSkinId;
-          const swatchRadius = Math.round(8 * Math.max(0, swatch.radiusScale));
-          const innerRadius = Math.round(4 * Math.max(0, swatch.radiusScale));
 
           return (
             <Pressable
@@ -61,56 +60,25 @@ export function SkinPickerSheet({
                 {
                   backgroundColor: isSelected ? theme.colors.subtle : theme.colors.card,
                   borderColor: isSelected ? theme.colors.primary : theme.colors.border,
-                  borderWidth: theme.borderWidth,
+                  borderWidth: isSelected ? Math.max(1.5, theme.borderWidth) : theme.borderWidth,
                   borderRadius: theme.radii.control,
                   opacity: pressed ? 0.82 : 1,
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.swatchOuter,
-                  {
-                    backgroundColor: swatch.ground,
-                    borderColor: swatch.border,
-                    borderRadius: swatchRadius,
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.swatchInner,
-                    {
-                      backgroundColor: swatch.card,
-                      borderColor: swatch.border,
-                      borderRadius: innerRadius,
-                    },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.swatchBar,
-                      { backgroundColor: swatch.foreground },
-                    ]}
-                  />
-                  <View
-                    style={[
-                      styles.swatchBarShort,
-                      { backgroundColor: swatch.foreground },
-                    ]}
-                  />
-                </View>
-              </View>
+              <SkinSwatchGraphic swatch={swatch} compact />
 
               <View style={styles.rowText}>
                 <Text
                   numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
                   style={[styles.skinName, { color: theme.colors.foreground }]}
                 >
                   {t(swatch.nameKey)}
                 </Text>
                 <Text
                   numberOfLines={1}
+                  maxFontSizeMultiplier={1.25}
                   style={[styles.skinTag, { color: theme.colors.mutedForeground }]}
                 >
                   {t(swatch.tagKey)}
@@ -132,37 +100,12 @@ const styles = StyleSheet.create({
     paddingBottom: 18,
   },
   row: {
-    minHeight: 62,
+    minHeight: 64,
     flexDirection: "row",
     alignItems: "center",
     paddingHorizontal: 12,
     paddingVertical: 10,
     gap: 12,
-  },
-  swatchOuter: {
-    width: 44,
-    height: 36,
-    padding: 4,
-    borderWidth: 1,
-    justifyContent: "center",
-  },
-  swatchInner: {
-    flex: 1,
-    borderWidth: 1,
-    padding: 4,
-    justifyContent: "center",
-    gap: 3,
-  },
-  swatchBar: {
-    height: 3,
-    width: "80%",
-    borderRadius: 1.5,
-  },
-  swatchBarShort: {
-    height: 3,
-    width: "52%",
-    borderRadius: 1.5,
-    opacity: 0.45,
   },
   rowText: {
     flex: 1,
@@ -175,6 +118,6 @@ const styles = StyleSheet.create({
   },
   skinTag: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 18,
   },
 });

@@ -1,3 +1,4 @@
+import { stripLeadingDuplicateExcerptTitle } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { router } from "expo-router";
 import { AddCircleIcon } from "@solar-icons/react-native/linear/add-circle";
@@ -366,7 +367,12 @@ export default function NativeShellModalScreen(): React.ReactElement {
               >
                 {searchStatusText}
               </Text>
-              {offlineSearchResults.map((hit) => (
+              {offlineSearchResults.map((hit) => {
+                const hitTitle = hit.title || t("document.untitledPlaceholder");
+                const hitExcerpt = hit.excerpt
+                  ? stripLeadingDuplicateExcerptTitle(hit.excerpt, hitTitle)
+                  : "";
+                return (
                 <Pressable
                   key={hit.id}
                   accessibilityRole="button"
@@ -387,22 +393,23 @@ export default function NativeShellModalScreen(): React.ReactElement {
                       numberOfLines={1}
                       style={[styles.searchHitTitle, { color: theme.colors.foreground }]}
                     >
-                      {hit.title || t("document.untitledPlaceholder")}
+                      {hitTitle}
                     </Text>
                     <Text style={[styles.searchHitKind, { color: theme.colors.mutedForeground }]}>
                       {hit.kind}
                     </Text>
                   </View>
-                  {hit.excerpt ? (
+                  {hitExcerpt ? (
                     <Text
                       numberOfLines={2}
                       style={[styles.searchHitExcerpt, { color: theme.colors.mutedForeground }]}
                     >
-                      {hit.excerpt}
+                      {hitExcerpt}
                     </Text>
                   ) : null}
                 </Pressable>
-              ))}
+                );
+              })}
             </View>
           ) : null}
         </InfoCard>

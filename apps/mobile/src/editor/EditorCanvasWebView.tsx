@@ -105,6 +105,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       onDispatchSelection,
       onCopyText,
       onOpenExternalUrl,
+      onOutlineBatch,
       onOutlineMutated,
       onRequestAiQuickView,
       onLoadError,
@@ -115,7 +116,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const { t } = useInkadeTranslation();
     const { theme } = useMobileTheme();
     const pool = useEditorCanvasPool();
-    const entry = useEditorCanvasEntry(document.id);
+    const [mountDocId] = useState(document.id);
+    const entry = useEditorCanvasEntry(mountDocId);
 
     const webViewRef = useRef<WebView<object> | null>(null);
     const canvasReadyRef = useRef(false);
@@ -168,6 +170,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         onDispatchSelection,
         onCopyText,
         onOpenExternalUrl,
+        onOutlineBatch,
         onOutlineMutated,
         onRequestAiQuickView,
       };
@@ -239,19 +242,26 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     useEffect(() => {
       if (!canvasReady) return;
       if (initializedDocIdRef.current !== document.id) {
+        const hadInitialized = initializedDocIdRef.current !== null;
         initializedDocIdRef.current = document.id;
         lastCanvasMarkdownRef.current = document.contentMarkdown;
         lastUpdateSigRef.current = updateSig;
-        injectMessageNow(
-          toMobileCanvasInitMessage({
-            document,
-            theme: latestPropsRef.current.themePayload,
-            mode: latestPropsRef.current.mode,
-            bindings,
-            highlights,
-            outlineNodes,
-          }),
-        );
+        if (hadInitialized) {
+          injectMessageNow(
+            toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes }),
+          );
+        } else {
+          injectMessageNow(
+            toMobileCanvasInitMessage({
+              document,
+              theme: latestPropsRef.current.themePayload,
+              mode: latestPropsRef.current.mode,
+              bindings,
+              highlights,
+              outlineNodes,
+            }),
+          );
+        }
         return;
       }
 
@@ -329,7 +339,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     return (
       <View testID={testID} style={[styles.container, { backgroundColor: canvasBg }]}>
         <WebView<object>
-          key={`${entry.activeOrigin ?? baseUrl}:${document.id}`}
+          key={entry.activeOrigin ?? baseUrl}
           ref={webViewRef}
           source={{
             uri: entry.entryUri,
@@ -386,7 +396,11 @@ const styles = StyleSheet.create({
   center: { alignItems: "center", justifyContent: "center" },
   webView: { flex: 1 },
   loadingOverlay: {
-    ...StyleSheet.absoluteFill,
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     alignItems: "center",
     justifyContent: "center",
   },

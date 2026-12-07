@@ -78,7 +78,7 @@ export function ClipReaderSheet({
       onClose={onClose}
       detent="tall"
       title={title}
-      subtitle={sourceDomain ?? t("mobile.inbox.readClip")}
+      subtitle={safeSourceUrl ? undefined : t("mobile.inbox.readClip")}
       testID="inbox-clip-reader-sheet"
       footer={
         <View style={styles.footerRow}>
@@ -164,18 +164,8 @@ export function ClipReaderSheet({
         ) : null}
 
         {bodyMarkdown.trim().length > 0 ? (
-          <View
-            style={[
-              styles.readerPaper,
-              {
-                backgroundColor: theme.colors.paper.background,
-                borderColor: theme.colors.paper.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
-            <NativeRichText markdown={bodyMarkdown} usePaperPalette selectable />
+          <View style={styles.readerBody}>
+            <NativeRichText markdown={bodyMarkdown} usePaperPalette={false} selectable />
           </View>
         ) : null}
       </View>
@@ -186,7 +176,7 @@ export function ClipReaderSheet({
 const styles = StyleSheet.create({
   body: {
     gap: 14,
-    paddingBottom: 18,
+    paddingBottom: 12,
   },
   chipsWrap: {
     flexDirection: "row",
@@ -198,8 +188,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  readerPaper: {
-    padding: 16,
+  readerBody: {
+    paddingTop: 2,
   },
   footerRow: {
     flexDirection: "row",

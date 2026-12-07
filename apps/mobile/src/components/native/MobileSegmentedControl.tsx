@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import {
+  Animated,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -93,9 +101,9 @@ export function MobileSegmentedControl<T extends string>({
             styles.activePill,
             {
               width: segmentWidth,
-              backgroundColor: theme.colors.background,
+              backgroundColor: theme.colors.card,
               borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
+              borderWidth: Math.max(1, theme.borderWidth),
               borderRadius: innerRadius,
               transform: [{ translateX: indicatorX }],
             },
@@ -113,7 +121,7 @@ export function MobileSegmentedControl<T extends string>({
             accessibilityRole="tab"
             accessibilityLabel={option.label}
             accessibilityState={{ selected: isSelected }}
-            hitSlop={{ top: 4, bottom: 4, left: 0, right: 0 }}
+            hitSlop={4}
             onPress={() => {
               if (option.value === value) return;
               void triggerSelectionHaptic(hapticsEnabled);
@@ -122,7 +130,13 @@ export function MobileSegmentedControl<T extends string>({
             style={[
               styles.segment,
               { borderRadius: innerRadius },
-              showFallbackBg ? { backgroundColor: theme.colors.background } : undefined,
+              showFallbackBg
+                ? {
+                    backgroundColor: theme.colors.card,
+                    borderColor: theme.colors.border,
+                    borderWidth: Math.max(1, theme.borderWidth),
+                  }
+                : undefined,
             ]}
           >
             <Text
@@ -171,11 +185,17 @@ const styles = StyleSheet.create({
     top: TRACK_PADDING,
     bottom: TRACK_PADDING,
     left: TRACK_PADDING,
-    shadowColor: "#000000",
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 2,
+    ...Platform.select({
+      ios: {
+        shadowColor: "#000000",
+        shadowOpacity: 0.08,
+        shadowRadius: 4,
+        shadowOffset: { width: 0, height: 1 },
+      },
+      default: {
+        elevation: 0,
+      },
+    }),
   },
   segment: {
     flex: 1,

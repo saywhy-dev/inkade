@@ -1,21 +1,27 @@
 import type { InlineTokenDiff } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import React from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import React, { useMemo } from "react";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import {
+  buildUnifiedDiffLinesFromTokens,
+  type ThreadDiffLine,
+} from "./threads-helpers.ts";
 
 export interface ThreadDiffPreviewProps {
-  readonly tokens: readonly InlineTokenDiff[];
+  readonly lines?: readonly ThreadDiffLine[] | undefined;
+  readonly tokens?: readonly InlineTokenDiff[] | undefined;
   readonly additions: number;
   readonly deletions: number;
   readonly title?: string | undefined;
 }
 
 /**
- * Native color-coded diff preview rendering `@inkade/core` `computeLineAwareDiffTokens`
- * with semantic green insertions and red strikethrough deletions.
+ * Native line-by-line unified diff preview inside a horizontally scrollable monospace code box
+ * with tinted `-` deletion, `+` addition, and ` ` context strips (never gluing inline words).
  */
 export function ThreadDiffPreview({
+  lines,
   tokens,
   additions,
   deletions,
@@ -24,7 +30,13 @@ export function ThreadDiffPreview({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
 
-  if (tokens.length === 0) {
+  const resolvedLines = useMemo(() => {
+    if (lines && lines.length > 0) return lines;
+    if (tokens && tokens.length > 0) return buildUnifiedDiffLinesFromTokens(tokens);
+    return [];
+  }, [lines, tokens]);
+
+  if (resolvedLines.length === 0) {
     return null;
   }
 
@@ -36,6 +48,7 @@ export function ThreadDiffPreview({
 
   return (
     <View
+      testID="thread-diff-preview"
       style={[
         styles.container,
         {
@@ -55,52 +68,60 @@ export function ThreadDiffPreview({
         </Text>
       </View>
 
-      <Text
-        selectable
-        maxFontSizeMultiplier={1.35}
-        style={[
-          styles.diffBody,
-          {
-            fontFamily: monoFont,
-            color: theme.colors.codeForeground,
-          },
-        ]}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.scrollContent}
       >
-        {tokens.map((tok, index) => {
-          const key = `dt-${index}`;
-          if (tok.kind === "insert") {
+        <View style={styles.linesColumn}>
+          {resolvedLines.map((line, index) => {
+            let rowBg = "transparent";
+            let prefixColor = theme.colors.mutedForeground;
+            let textColor = theme.colors.codeForeground;
+
+            if (line.kind === "delete") {
+              rowBg = theme.colors.destructiveSubtle;
+              prefixColor = theme.colors.destructive;
+              textColor = theme.colors.destructive;
+            } else if (line.kind === "insert") {
+              rowBg = theme.colors.successSubtle;
+              prefixColor = theme.colors.success;
+              textColor = theme.colors.success;
+            }
+
             return (
-              <Text
-                key={key}
-                style={{
-                  backgroundColor: theme.colors.successSubtle,
-                  color: theme.colors.success,
-                  fontWeight: "600",
-                }}
+              <View
+                key={`dl-${index}-${line.kind}`}
+                style={[styles.diffRow, { backgroundColor: rowBg }]}
               >
-                {tok.text}
-              </Text>
+                <Text
+                  selectable={false}
+                  style={[
+                    styles.prefixText,
+                    { fontFamily: monoFont, color: prefixColor },
+                  ]}
+                >
+                  {line.prefix}
+                </Text>
+                <Text
+                  selectable
+                  maxFontSizeMultiplier={1.3}
+                  style={[
+                    styles.lineText,
+                    {
+                      fontFamily: monoFont,
+                      color: textColor,
+                      fontWeight: line.kind === "context" ? "400" : "600",
+                    },
+                  ]}
+                >
+                  {line.text.length > 0 ? line.text : " "}
+                </Text>
+              </View>
             );
-          }
-          if (tok.kind === "delete") {
-            return (
-              <Text
-                key={key}
-                style={[
-                  styles.deletedToken,
-                  {
-                    backgroundColor: theme.colors.destructiveSubtle,
-                    color: theme.colors.destructive,
-                  },
-                ]}
-              >
-                {tok.text}
-              </Text>
-            );
-          }
-          return <React.Fragment key={key}>{tok.text}</React.Fragment>;
-        })}
-      </Text>
+          })}
+        </View>
+      </ScrollView>
     </View>
   );
 }
@@ -128,12 +149,29 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: "600",
   },
-  diffBody: {
-    padding: 12,
-    fontSize: 13.5,
-    lineHeight: 21,
+  scrollContent: {
+    minWidth: "100%",
+    paddingVertical: 6,
   },
-  deletedToken: {
-    textDecorationLine: "line-through",
+  linesColumn: {
+    minWidth: "100%",
+  },
+  diffRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    paddingHorizontal: 10,
+    paddingVertical: 2.5,
+    gap: 8,
+  },
+  prefixText: {
+    width: 12,
+    fontSize: 13,
+    lineHeight: 20,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  lineText: {
+    fontSize: 13,
+    lineHeight: 20,
   },
 });

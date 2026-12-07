@@ -3,7 +3,7 @@ import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-lef
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
 export interface SearchBarHeaderProps {
@@ -52,7 +52,7 @@ export function SearchBarHeader({
             backgroundColor: theme.colors.card,
             borderColor: inputFocused ? theme.colors.primary : theme.colors.border,
             borderWidth: theme.borderWidth,
-            borderRadius: theme.radii.control,
+            borderRadius: theme.radii.pill === 0 ? 0 : 14,
           },
         ]}
       >
@@ -90,24 +90,6 @@ export function SearchBarHeader({
           </Pressable>
         ) : null}
       </View>
-
-      <Pressable
-        testID="search-cancel-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.common.cancel")}
-        onPress={onClose}
-        style={({ pressed }) => [
-          styles.cancelBtn,
-          { opacity: pressed ? 0.65 : 1 },
-        ]}
-      >
-        <Text
-          maxFontSizeMultiplier={1.25}
-          style={[styles.cancelLabel, { color: theme.colors.primary }]}
-        >
-          {t("mobile.common.cancel")}
-        </Text>
-      </Pressable>
     </View>
   );
 }
@@ -116,7 +98,7 @@ const styles = StyleSheet.create({
   searchHeader: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 6,
     paddingBottom: 10,
   },
   backBtn: {
@@ -133,7 +115,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingLeft: 12,
+    paddingLeft: 14,
     paddingRight: 2,
   },
   textInput: {
@@ -147,16 +129,5 @@ const styles = StyleSheet.create({
     minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
-  },
-  cancelBtn: {
-    minHeight: 48,
-    paddingHorizontal: 6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  cancelLabel: {
-    fontSize: 15.5,
-    lineHeight: 20,
-    fontWeight: "600",
   },
 });

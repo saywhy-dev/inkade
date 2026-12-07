@@ -7,7 +7,7 @@ import {
 } from "@inkade/sdk/react";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
-import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
+import { CheckIcon } from "@solar-icons/react-native/linear/check";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -187,7 +187,14 @@ export function DailyFocusTasksCard({
               const taskKey = item.taskId ?? item.node.id;
               const isChecked = item.node.checked === true || optimisticDoneIds.has(taskKey);
               const dueLabel = item.node.dueDate ?? item.node.scheduledDate ?? null;
+              const showDueLabel = dueLabel !== null && dueLabel !== selectedDate;
               const isOverdue = dueLabel !== null && dueLabel < selectedDate && !isChecked;
+              let checkBorderColor = theme.colors.mutedForeground;
+              if (isChecked) {
+                checkBorderColor = theme.colors.primary;
+              } else if (isOverdue) {
+                checkBorderColor = theme.colors.destructive;
+              }
 
               return (
                 <View
@@ -214,47 +221,51 @@ export function DailyFocusTasksCard({
                       pressed ? { opacity: 0.7 } : undefined,
                     ]}
                   >
-                    {isChecked ? (
-                      <CheckSquareIcon size={22} color={theme.colors.primary} />
-                    ) : (
-                      <View
-                        style={[
-                          styles.uncheckedBox,
-                          {
-                            borderColor: isOverdue ? theme.colors.destructive : theme.colors.input,
-                            borderRadius: Math.min(6, Math.max(2, theme.radii.control / 2)),
-                          },
-                        ]}
-                      />
-                    )}
+                    <View
+                      style={[
+                        styles.checkCircle,
+                        {
+                          borderColor: checkBorderColor,
+                          backgroundColor: isChecked ? theme.colors.primary : "transparent",
+                        },
+                      ]}
+                    >
+                      {isChecked ? <CheckIcon size={14} color={theme.colors.onPrimary} /> : null}
+                    </View>
                   </Pressable>
 
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => onOpenDocument(item.document.id)}
-                    style={styles.taskBody}
+                    style={({ pressed }) => [
+                      styles.taskBody,
+                      pressed ? { opacity: 0.75 } : undefined,
+                    ]}
                   >
-                    <NativeInlineMarkdown
-                      text={item.node.contentMarkdown || item.node.contentText}
-                      variant="row"
-                      numberOfLines={2}
-                      color={isChecked ? theme.colors.mutedForeground : theme.colors.foreground}
-                      style={isChecked ? styles.checkedTitle : undefined}
-                    />
-                    {dueLabel ? (
-                      <Text
-                        style={[
-                          styles.taskMeta,
-                          {
-                            color: isOverdue
-                              ? theme.colors.destructive
-                              : theme.colors.mutedForeground,
-                          },
-                        ]}
-                      >
-                        {dueLabel}
-                      </Text>
-                    ) : null}
+                    <View style={styles.taskBodyContent}>
+                      <NativeInlineMarkdown
+                        text={item.node.contentMarkdown || item.node.contentText}
+                        variant="row"
+                        numberOfLines={2}
+                        color={isChecked ? theme.colors.mutedForeground : theme.colors.foreground}
+                        style={isChecked ? styles.checkedTitle : undefined}
+                      />
+                      {showDueLabel ? (
+                        <Text
+                          style={[
+                            styles.taskMeta,
+                            {
+                              color: isOverdue
+                                ? theme.colors.destructive
+                                : theme.colors.mutedForeground,
+                            },
+                          ]}
+                        >
+                          {dueLabel}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <AltArrowRightIcon size={16} color={theme.colors.mutedForeground} />
                   </Pressable>
                 </View>
               );
@@ -328,20 +339,30 @@ const styles = StyleSheet.create({
     minHeight: 52,
   },
   checkboxBtn: {
-    width: 44,
-    height: 44,
+    width: 48,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
-  uncheckedBox: {
-    width: 20,
-    height: 20,
-    borderWidth: 1.75,
+  checkCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: "center",
+    justifyContent: "center",
   },
   taskBody: {
     flex: 1,
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     paddingVertical: 6,
+  },
+  taskBodyContent: {
+    flex: 1,
     gap: 2,
   },
   checkedTitle: {
