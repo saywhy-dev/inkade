@@ -177,9 +177,22 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
       targetURL = rootURL.appendingPathComponent("index.html").standardizedFileURL
     }
 
-    guard let data = try? Data(contentsOf: targetURL) else {
+    guard let rawData = try? Data(contentsOf: targetURL) else {
       finishWithErrorResponse(task: task, url: url, status: 404, message: "Failed to read bundled asset")
       return
+    }
+
+    var data = rawData
+    let isIndexHtml = targetURL.lastPathComponent == "index.html"
+    if isIndexHtml, let html = String(data: rawData, encoding: .utf8),
+       html.range(of: "<base\\b", options: [.regularExpression, .caseInsensitive]) == nil {
+      if let headRange = html.range(of: "<head[^>]*>", options: [.regularExpression, .caseInsensitive]) {
+        var patched = html
+        patched.insert(contentsOf: "<base href=\"/\" />", at: headRange.upperBound)
+        data = Data(patched.utf8)
+      } else {
+        data = Data(("<base href=\"/\" />" + html).utf8)
+      }
     }
 
     let mimeType = mimeTypeForPath(targetURL.path)
@@ -187,7 +200,7 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
       "Content-Type": mimeType,
       "Content-Length": "\(data.count)",
       "X-Content-Type-Options": "nosniff",
-      "Cache-Control": targetURL.lastPathComponent == "index.html" ? "no-cache" : "public, max-age=31536000, immutable"
+      "Cache-Control": isIndexHtml ? "no-cache" : "public, max-age=31536000, immutable"
     ]
     finishWithDataResponse(task: task, url: url, status: 200, headers: headers, data: headOnly ? Data() : data)
   }
@@ -355,6 +368,21 @@ public class InkadeOfflineShellModule: Module {
         attachmentsDirPath: attachmentsDir,
         sqliteDbPath: sqliteDbPath
       )
+    }
+
+    AsyncFunction("clearWebViewStorage") { (promise: Promise) in
+      DispatchQueue.main.async {
+        let dataStore = WKWebsiteDataStore.default()
+        let allTypes = WKWebsiteDataStore.allWebsiteDataTypes()
+        dataStore.removeData(ofTypes: allTypes, modifiedSince: .distantPast) {
+          if let cookies = HTTPCookieStorage.shared.cookies {
+            for cookie in cookies {
+              HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+          }
+          promise.resolve(true)
+        }
+      }
     }
 
     AsyncFunction("performHttpRequest") { (input: [String: Any], promise: Promise) in

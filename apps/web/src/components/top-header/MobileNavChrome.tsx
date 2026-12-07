@@ -93,7 +93,7 @@ export function MobileNavChrome({
           <div className="flex items-center justify-center py-1.5">
             <Button
               aria-label={t("nav.quickCaptureAria")}
-              className="size-10 rounded-full p-0 ring-1 ring-border/40 transition-transform duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)] active:scale-95"
+              className="size-12 rounded-full p-0 ring-1 ring-border/40 transition-transform duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)] active:scale-95"
               onClick={onOpenQuickCapture}
               size="icon"
               title={t("nav.quickCapture")}

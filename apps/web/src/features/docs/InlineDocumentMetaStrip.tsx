@@ -138,7 +138,7 @@ export function InlineDocumentMetaStrip({
               <Button
                 className={cn(
                   "h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
-                  schemaOpen && "bg-accent text-foreground",
+                  schemaOpen && "bg-accent text-accent-foreground",
                 )}
                 data-testid="doc-meta-props-toggle"
                 size="xs"

@@ -217,23 +217,24 @@ function isAbortOrTimeoutError(error: unknown): boolean {
 }
 
 /**
- * Validates that a WebView-requested API path is strictly a normalized `/api/v1/...` or
- * `/api/auth/...` relative path.
+ * Validates that a WebView-requested API path is a normalized `/api/v1/...` path or the single
+ * `/api/auth/sign-out` route. Other auth endpoints must never inherit the native bridge's
+ * locally-attached session credential.
  */
 export function isAllowedBridgeApiPath(rawPath: string): boolean {
   if (typeof rawPath !== "string" || rawPath.length === 0) return false;
   if (/[\0\r\n\\]/.test(rawPath)) return false;
   if (
-    (!rawPath.startsWith("/api/v1/") && !rawPath.startsWith("/api/auth/")) ||
+    (!rawPath.startsWith("/api/v1/") && rawPath !== "/api/auth/sign-out") ||
     rawPath.startsWith("//")
   ) {
     return false;
   }
 
   const pathOnly = rawPath.split(/[?#]/, 1)[0] ?? "";
-  if (/%00|%5c/i.test(pathOnly)) return false;
+  if (pathOnly.includes("//") || /%00|%5c/i.test(pathOnly)) return false;
   const decoded = safeDecodeUriComponent(pathOnly);
-  if (decoded === null || /[\0\r\n\\]/.test(decoded)) return false;
+  if (decoded === null || decoded.includes("//") || /[\0\r\n\\]/.test(decoded)) return false;
 
   for (const segment of pathOnly.split("/")) {
     const decodedSeg = safeDecodeUriComponent(segment);
@@ -249,7 +250,7 @@ export function isAllowedBridgeApiPath(rawPath: string): boolean {
       return false;
     }
   }
-  return decoded.startsWith("/api/v1/") || decoded.startsWith("/api/auth/");
+  return decoded.startsWith("/api/v1/") || decoded === "/api/auth/sign-out";
 }
 
 /**

@@ -1912,20 +1912,29 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     expect((await outbox.listMutations({ partitionKey: `doc:${docConflict}` })).length).toBe(1);
     expect((await outbox.listMutations({ partitionKey: `doc:${docOther}` })).length).toBe(0);
 
-    // 1. KeepLocal
+    // 1. KeepLocal mints a fresh mutationId (never reuses conflicted mutationId) and updates baseVersion
     await engine.resolveConflictKeepLocal(mConflict.mutationId);
-    let kept = await outbox.getMutation(mConflict.mutationId);
-    expect(kept?.status).toBe("pending");
+    expect(await outbox.getMutation(mConflict.mutationId)).toBeNull();
+    let pendingList = await outbox.listMutations({ partitionKey: `doc:${docConflict}`, status: "pending" });
+    expect(pendingList).toHaveLength(1);
+    let kept = pendingList[0];
+    expect(kept?.mutationId).not.toBe(mConflict.mutationId);
+    expect(kept?.derivedFromMutationId).toBe(mConflict.mutationId);
     if (kept?.op.kind === "document.update_content") {
       expect(kept.op.baseVersion).toBe(3);
       expect(kept.op.contentMarkdown).toBe("local A + B");
     }
 
-    // Re-trigger conflict to test ManualMerge
+    // Re-trigger conflict to test ManualMerge (also mints a fresh mutationId)
     await engine.syncNow();
-    await engine.resolveConflictManualMerge(mConflict.mutationId, "manual merged");
-    kept = await outbox.getMutation(mConflict.mutationId);
-    expect(kept?.status).toBe("pending");
+    const keptIdAfterKeepLocal = kept!.mutationId;
+    await engine.resolveConflictManualMerge(keptIdAfterKeepLocal, "manual merged");
+    expect(await outbox.getMutation(keptIdAfterKeepLocal)).toBeNull();
+    pendingList = await outbox.listMutations({ partitionKey: `doc:${docConflict}`, status: "pending" });
+    expect(pendingList).toHaveLength(1);
+    kept = pendingList[0];
+    expect(kept?.mutationId).not.toBe(keptIdAfterKeepLocal);
+    expect(kept?.derivedFromMutationId).toBe(keptIdAfterKeepLocal);
     if (kept?.op.kind === "document.update_content") {
       expect(kept.op.contentMarkdown).toBe("manual merged");
       expect(kept.op.baseVersion).toBe(3);
@@ -1933,12 +1942,13 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
 
     // Re-trigger conflict to test DuplicateAsNew
     await engine.syncNow();
-    const dupCreate = await engine.resolveConflictDuplicateAsNew(mConflict.mutationId, {
+    const keptIdAfterManualMerge = kept!.mutationId;
+    const dupCreate = await engine.resolveConflictDuplicateAsNew(keptIdAfterManualMerge, {
       spaceId: SPC_A,
       title: "Conflict Copy",
       kind: "article",
     });
-    expect(await outbox.getMutation(mConflict.mutationId)).toBeNull();
+    expect(await outbox.getMutation(keptIdAfterManualMerge)).toBeNull();
     expect((await replica.getEntity<DocumentRecord>("document", docConflict))?.data.contentMarkdown).toBe(
       "server C",
     );
@@ -2808,10 +2818,13 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     });
     await engine.start();
 
+    const hugeMarkdown = `# Oversized Body\n\n${"X".repeat(20 * 1024)}`;
     await engine.enqueueMutation({
-      kind: "document.patch_meta",
+      kind: "document.update_content",
       entityId: docA,
-      patch: { title: "Huge Doc" },
+      baseVersion: 1,
+      contentMarkdown: hugeMarkdown,
+      contentSha256: sha256Hex(hugeMarkdown),
     });
     await engine.enqueueMutation({
       kind: "document.patch_meta",
@@ -2828,6 +2841,85 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
     expect(engine.getState().pendingCount).toBe(0);
     expect(engine.getState().deadLetterCount).toBe(1);
     await engine.stop();
+  });
+
+  test("proxy-level HTTP 413 on tiny healthy mutations retains them pending instead of dead-lettering, and HTTP 400 bisects and dead-letters only the poison mutation", async () => {
+    const replica413 = new MemoryReplicaStore("ns_413_proxy_tiny");
+    await replica413.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox413 = new MemoryOutboxStore("ns_413_proxy_tiny");
+    const spTiny = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA9");
+
+    const engine413 = new SyncEngine({
+      namespace: "ns_413_proxy_tiny",
+      replicaStore: replica413,
+      outboxStore: outbox413,
+      transport: createMockTransport({
+        push: () => Promise.reject(Object.assign(new Error("Proxy 413"), { status: 413 })),
+      }),
+      now: () => 50_000,
+    });
+    await engine413.start();
+    await engine413.enqueueMutation({ kind: "space.upsert", entityId: spTiny, input: { name: "Tiny" } });
+    await engine413.syncNow().catch(() => undefined);
+    expect(await outbox413.listDeadLetters()).toHaveLength(0);
+    expect(engine413.getState().pendingCount).toBe(1);
+    await engine413.stop();
+
+    // Batch-level HTTP 400 validation poison: bisect to isolate poison op into DLQ while healthy sibling syncs
+    const replica400 = new MemoryReplicaStore("ns_400_poison");
+    await replica400.putMeta(makeReadyMeta({ lastChecksumAt: 99_999 }));
+    const outbox400 = new MemoryOutboxStore("ns_400_poison");
+    const docBad = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FB1");
+    const docGood = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FB2");
+
+    const engine400 = new SyncEngine({
+      namespace: "ns_400_poison",
+      replicaStore: replica400,
+      outboxStore: outbox400,
+      transport: createMockTransport({
+        push: (req) => {
+          if (req.mutations.some((m) => m.op.entityId === docBad)) {
+            return Promise.reject(
+              Object.assign(new Error("Request validation failed"), {
+                status: 400,
+                code: "VALIDATION_ERROR",
+              }),
+            );
+          }
+          return Promise.resolve({
+            protocolVersion: 1,
+            syncEpoch: "evt_epoch1",
+            serverCurrentSeq: 30,
+            results: req.mutations.map((m) => ({
+              mutationId: m.mutationId,
+              status: "applied",
+              canonicalEntityId: m.op.entityId,
+              newVersion: 2,
+              syncSeq: 30,
+            })),
+          });
+        },
+      }),
+      now: () => 50_000,
+    });
+    await engine400.start();
+    await engine400.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docBad,
+      patch: { title: "X".repeat(350) },
+    });
+    await engine400.enqueueMutation({
+      kind: "document.patch_meta",
+      entityId: docGood,
+      patch: { title: "Healthy Sibling" },
+    });
+    await engine400.syncNow();
+    const dead400 = await outbox400.listDeadLetters();
+    expect(dead400).toHaveLength(1);
+    expect(dead400[0]?.errorCode).toBe("VALIDATION_ERROR");
+    expect(dead400[0]?.op.entityId).toBe(docBad);
+    expect(engine400.getState().pendingCount).toBe(0);
+    await engine400.stop();
   });
 
   test("discardDeadLetter prunes local-only optimistic replica doc, and offline conflict resolutions persist to replicaStore", async () => {

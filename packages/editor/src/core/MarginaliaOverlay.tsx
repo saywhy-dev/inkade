@@ -121,7 +121,7 @@ function MarginaliaFilterBar({
     <div className="flex flex-wrap items-center gap-1" data-testid="marginalia-status-filter">
       {filterItems.map((item) => (
         <button
-          className={cn("cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors", statusFilter === item.key ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
+          className={cn("cursor-pointer rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors", statusFilter === item.key ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")}
           key={item.key}
           onClick={() => onChange(item.key)}
           type="button"

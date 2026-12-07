@@ -24,6 +24,7 @@ import {
 import { SlidingWindowRateLimiter } from "../lib/rate-limiter.ts";
 import {
   assertAdminPrincipal,
+  assertNonEmptyWritePrincipal,
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
   resolvePrincipalActorKey,
@@ -228,9 +229,7 @@ export class AiRewriteService {
     principal: Principal,
     input: AiRewriteStreamInput,
   ): Promise<AiRewritePreparedContext> {
-    if (principal.scope.permission === "read") {
-      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot execute AI rewrite');
-    }
+    assertNonEmptyWritePrincipal(principal, "execute AI rewrite");
 
     if (input.documentId) {
       await loadAuthorizedActiveDocument(

@@ -26,13 +26,14 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 function injectHtmlBaseAndPrefix(html: string, prefix: string): string {
   const baseHref = prefix ? `${prefix}/` : "/";
+  const stripped = html.replace(/<base\b[^>]*>\s*/gi, "");
   const injection = `<base href="${baseHref}" /><script>window.__INKADE_BASE_PATH__=${safeJsonForInlineScript(prefix)};</script>`;
-  const headMatch = /<head[^>]*>/i.exec(html);
+  const headMatch = /<head[^>]*>/i.exec(stripped);
   if (!headMatch) {
-    return `${injection}${html}`;
+    return `${injection}${stripped}`;
   }
   const insertAt = headMatch.index + headMatch[0].length;
-  return `${html.slice(0, insertAt)}${injection}${html.slice(insertAt)}`;
+  return `${stripped.slice(0, insertAt)}${injection}${stripped.slice(insertAt)}`;
 }
 
 const SIDECAR_FALLBACK_HTML = `<!doctype html>

@@ -1061,5 +1061,63 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       },
     ]);
     expect(modeCRes.results.every((r) => r.status === "applied")).toBe(true);
+
+    // #19: Zero-scope write tokens (spaceIds: [] or allowedKinds: []) must fail-closed on non-document uploads & write entrypoints
+    const zeroScopeToken = await createScopedToken("Zero Scope Writer", {
+      permission: "write",
+      spaceIds: [],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+    const zeroKindsToken = await createScopedToken("Zero Kinds Writer", {
+      permission: "write",
+      spaceIds: [DEFAULT_SPACE_IDS.research],
+      allowedKinds: [],
+      includeDescendants: true,
+      denyHardDelete: true,
+    });
+
+    for (const rawTok of [zeroScopeToken, zeroKindsToken]) {
+      const uploadRes = await fetch(`${baseUrl}/api/v1/attachments`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${rawTok}`,
+        },
+        body: JSON.stringify({
+          filename: "zero-scope.txt",
+          mimeType: "text/plain",
+          contentBase64: Buffer.from("should-not-upload").toString("base64"),
+        }),
+      });
+      expect(uploadRes.status).toBe(403);
+
+      const rewriteRes = await fetch(`${baseUrl}/api/v1/ai/rewrite/stream`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${rawTok}`,
+        },
+        body: JSON.stringify({
+          action: "polish",
+          selectedText: "zero-scope rewrite probe",
+        }),
+      });
+      expect(rewriteRes.status).toBe(403);
+
+      const healthApplyRes = await fetch(`${baseUrl}/api/v1/maintenance/health-apply`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${rawTok}`,
+        },
+        body: JSON.stringify({
+          action: "archive_stale",
+          spaceId: DEFAULT_SPACE_IDS.research,
+          documentIds: [researchDocId],
+        }),
+      });
+      expect(healthApplyRes.status).toBe(403);
+    }
   });
 });

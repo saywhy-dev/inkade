@@ -160,7 +160,7 @@ function buildNativeRpcBridgeSnippet(): string {
             var parsed = new URL(rawUrl, window.location.href);
             var reqMethod = ((reqInit && reqInit.method) || (isRequestObj && reqInput.method) || "GET").toUpperCase();
             var isAttachDownload = (reqMethod === "GET" || reqMethod === "HEAD") && /^\\/api\\/v1\\/attachments\\/[A-Za-z0-9_-]+\\/download$/.test(parsed.pathname);
-            var isApiPath = parsed.pathname.indexOf("/api/v1/") === 0 || parsed.pathname.indexOf("/api/auth/") === 0;
+            var isApiPath = parsed.pathname.indexOf("/api/v1/") === 0 || parsed.pathname === "/api/auth/sign-out";
             var sameShell = rawUrl.startsWith("/") || (parsed.protocol === window.location.protocol && parsed.host === window.location.host);
             if (sameShell && isApiPath && !isAttachDownload) {
               var headers = {};

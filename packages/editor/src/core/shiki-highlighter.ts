@@ -3,6 +3,7 @@ import {
   type HighlighterCore,
   type LanguageRegistration,
   type ThemedToken,
+  type ThemeRegistrationRaw,
 } from "shiki/core";
 import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
 import { BoundedLruCache } from "./editor-formatters.ts";
@@ -182,6 +183,37 @@ export function resolveShikiLanguage(rawLang: string | null | undefined): string
 }
 
 /**
+ * Darken sub-4.5:1 tokens in upstream `github-light` so code blocks clear WCAG AA 4.5:1
+ * against slightly tinted light code surfaces across all Control UI skins.
+ */
+const GITHUB_LIGHT_AA_COLOR_REMAP: Readonly<Record<string, string>> = {
+  "#d73a49": "#b91c2c",
+  "#6a737d": "#57606a",
+  "#e36209": "#b44c00",
+};
+
+function hardenGithubLightContrast(theme: ThemeRegistrationRaw): ThemeRegistrationRaw {
+  const tokenColors = theme.tokenColors;
+  if (!tokenColors) return theme;
+  return {
+    ...theme,
+    tokenColors: tokenColors.map((rule) => {
+      const fg = rule.settings?.foreground;
+      if (typeof fg !== "string" || fg.length === 0) return rule;
+      const mapped = GITHUB_LIGHT_AA_COLOR_REMAP[fg.toLowerCase()];
+      if (!mapped) return rule;
+      return {
+        ...rule,
+        settings: {
+          ...rule.settings,
+          foreground: mapped,
+        },
+      };
+    }),
+  };
+}
+
+/**
  * Lazily creates and caches the singleton `shiki/core` highlighter with JS regex engine
  * and light/dark GitHub themes, avoiding eager grammar loading and WASM bundling.
  */
@@ -196,7 +228,7 @@ export async function getShikiHighlighter(): Promise<HighlighterCore> {
         import("shiki/themes/github-dark.mjs"),
       ]);
       const hl = await createHighlighterCore({
-        themes: [lightThemeMod.default, darkThemeMod.default],
+        themes: [hardenGithubLightContrast(lightThemeMod.default), darkThemeMod.default],
         langs: [],
         engine: createJavaScriptRegexEngine({ forgiving: true }),
       });

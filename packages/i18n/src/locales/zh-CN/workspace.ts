@@ -777,7 +777,6 @@ export const zhCNWorkspace = {
     loadedOfTotal: "已加载 {{loaded}} / {{total}} 条待办，仍有更多结果",
     loadMore: "加载更多待办",
     loadingMore: "加载中…",
-    savedViewsLabel: "保存视图",
     savedViewsAll: "默认视图",
     saveViewBtn: "存为视图",
     saveViewNamePlaceholder: "为当前 Tasks 视图命名…",

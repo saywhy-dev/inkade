@@ -83,7 +83,6 @@ export function CommandSearchHeader({
 
         {(onSearchModeChange || searchMode === "hybrid") && (
           <button
-            aria-label={t("command.toggleSearchModeAria")}
             className={cn(
               "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-default",
               searchMode === "hybrid"
@@ -103,8 +102,14 @@ export function CommandSearchHeader({
             <span>
               {searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}
             </span>
+            <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
             {onSearchModeChange && (
-              <Kbd className="hidden h-4 min-w-0 px-1 text-[10px] sm:inline-flex">⌘⇧K</Kbd>
+              <Kbd
+                aria-hidden="true"
+                className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex"
+              >
+                ⌘⇧K
+              </Kbd>
             )}
           </button>
         )}

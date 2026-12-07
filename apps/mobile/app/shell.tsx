@@ -6,7 +6,7 @@ import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { ServerIcon } from "@solar-icons/react-native/linear/server";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -143,6 +143,15 @@ export default function NativeShellModalScreen(): React.ReactElement {
   const [searchFocused, setSearchFocused] = useState(false);
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const searchCardYRef = useRef(0);
+
+  useEffect(() => {
+    if (searchFocused && keyboardInset > 0) {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, searchCardYRef.current - 12),
+        animated: true,
+      });
+    }
+  }, [keyboardInset, searchFocused]);
   const {
     results: offlineSearchResults,
     searching: offlineSearching,

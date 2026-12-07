@@ -284,7 +284,9 @@ export default function CaptureModalScreen(): React.ReactElement {
           {
             backgroundColor: theme.colors.ground,
             borderTopColor: theme.colors.border,
-            paddingBottom: keyboardInset > 0 ? 12 : Math.max(insets.bottom, 16),
+            // shortcut: Android reports an IME height up to ~4dp shorter than the real frame;
+            // keep an extra 12dp below the CTA so edge-to-edge keyboards never cover it.
+            paddingBottom: keyboardInset > 0 ? 24 : Math.max(insets.bottom, 16),
           },
         ]}
       >

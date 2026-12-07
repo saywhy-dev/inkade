@@ -30,7 +30,7 @@ const ENTRY_RENDERERS: EntryRendererMap = {
           )}
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="truncate font-medium text-foreground">{entry.urlClip.label}</span>
+          <span className="truncate font-medium">{entry.urlClip.label}</span>
           <span className="truncate font-mono text-xs text-muted-foreground">
             {entry.urlClip.url}
           </span>
@@ -54,7 +54,7 @@ const ENTRY_RENDERERS: EntryRendererMap = {
             <DocumentKindIcon className="size-4 text-muted-foreground" kind={entry.hit.kind} />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="truncate font-medium text-foreground">
+            <span className="truncate font-medium">
               {entry.hit.title.trim() || t("common.untitled")}
             </span>
             {entry.hit.snippet && <HighlightedSnippet snippet={entry.hit.snippet} />}
@@ -69,7 +69,7 @@ const ENTRY_RENDERERS: EntryRendererMap = {
                 : t("command.matchSourceSemantic")}
             </Badge>
           )}
-          <span className="font-normal text-muted-foreground/80">{typeLabel}</span>
+          <span className="font-normal text-muted-foreground">{typeLabel}</span>
         </div>
       </div>
     );
@@ -78,11 +78,11 @@ const ENTRY_RENDERERS: EntryRendererMap = {
     <div className="flex w-full min-w-0 items-center justify-between gap-3">
       <div className="flex min-w-0 items-center gap-2.5">
         <DocumentKindIcon className="size-4 text-muted-foreground" kind={entry.document.kind} />
-        <span className="truncate font-medium text-foreground">
+        <span className="truncate font-medium">
           {resolveDocumentDisplayTitle(entry.document, t("common.untitled"))}
         </span>
       </div>
-      <span className="shrink-0 text-[11px] text-muted-foreground/80">
+      <span className="shrink-0 text-[11px] text-muted-foreground">
         {kindLabels[entry.document.kind]}
       </span>
     </div>

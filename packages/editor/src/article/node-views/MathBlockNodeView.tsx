@@ -120,7 +120,10 @@ export function MathBlockNodeView({
         }}
       >
         {renderedHtml ? (
-          <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+          <>
+            {!readOnly && <span className="sr-only">{t("editor.mathClickToEdit")}</span>}
+            <div dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+          </>
         ) : (
           <span className="inline-flex items-center gap-1.5 font-mono text-xs text-muted-foreground">
             <SigmaIcon className="size-3.5" />

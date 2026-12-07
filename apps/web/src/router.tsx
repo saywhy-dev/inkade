@@ -198,6 +198,12 @@ const docsLayoutRoute = createRoute({
   component: () => <LazyDocumentWorkspaceHost />,
 });
 
+const docsIndexRoute = createRoute({
+  getParentRoute: () => docsLayoutRoute,
+  path: "/",
+  component: () => <Navigate to="/library" replace />,
+});
+
 const docNewRoute = createRoute({
   getParentRoute: () => docsLayoutRoute,
   path: "new",
@@ -311,7 +317,7 @@ const routeTree = rootRoute.addChildren([
   inboxRoute,
   libraryRoute,
   spaceRoute,
-  docsLayoutRoute.addChildren([docNewRoute, docRoute]),
+  docsLayoutRoute.addChildren([docsIndexRoute, docNewRoute, docRoute]),
   threadsRoute,
   askRoute,
   graphRoute,

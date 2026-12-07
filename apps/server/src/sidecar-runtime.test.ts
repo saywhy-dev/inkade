@@ -406,6 +406,22 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     });
     expect(bearerForbiddenDoc.status).toBe(403);
 
+    // 5b. /api/auth/* is protected by X-Inkade-Sidecar-Secret when sidecarSecret is configured
+    const authNoSecret = await fetch(`${baseUrl}/api/auth/get-session`);
+    expect(authNoSecret.status).toBe(403);
+
+    const authSignUpNoSecret = await fetch(`${baseUrl}/api/auth/sign-up/email`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Attacker", email: "evil@local.test", password: "Password123!" }),
+    });
+    expect(authSignUpNoSecret.status).toBe(403);
+
+    const authWithSecret = await fetch(`${baseUrl}/api/auth/get-session`, {
+      headers: { "x-inkade-sidecar-secret": secret },
+    });
+    expect(authWithSecret.status).toBe(200);
+
     // 6. POST /internal/shutdown requires X-Inkade-Sidecar-Secret (never Bearer token)
     const shutdownNoAuth = await fetch(`${baseUrl}/internal/shutdown`, { method: "POST" });
     expect(shutdownNoAuth.status).toBe(401);
@@ -556,6 +572,42 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
 
         const asset404 = await app.fetch(new Request("http://127.0.0.1/assets/missing.js"));
         expect(asset404.status).toBe(404);
+      } finally {
+        app.close();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("static-spa replaces existing <base href=\"/\"> cleanly when serving behind X-Forwarded-Prefix without emitting duplicate base tags", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-spa-base-"));
+    try {
+      const distDir = join(dir, "dist");
+      mkdirSync(distDir, { recursive: true });
+      writeFileSync(
+        join(distDir, "index.html"),
+        '<!doctype html><html><head><meta charset="UTF-8" /><base href="/" /><script src="./assets/index.js"></script></head><body><div id="root"></div></body></html>',
+      );
+      const app = createInkadeApp({
+        dbPath: join(dir, "inkade.db"),
+        dataDir: dir,
+        localAutoAuth: true,
+        webDistDir: distDir,
+        enableBriefingScheduler: false,
+      });
+      await app.ready;
+      try {
+        const res = await app.fetch(
+          new Request("http://127.0.0.1/inkade/docs/doc_123", {
+            headers: { "x-forwarded-prefix": "/inkade" },
+          }),
+        );
+        expect(res.status).toBe(200);
+        const html = await res.text();
+        expect(html).toContain('<base href="/inkade/" />');
+        expect(html.match(/<base\b/gi)).toHaveLength(1);
+        expect(html).toContain('window.__INKADE_BASE_PATH__="/inkade"');
       } finally {
         app.close();
       }

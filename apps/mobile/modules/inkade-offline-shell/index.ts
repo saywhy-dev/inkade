@@ -72,7 +72,7 @@ export interface InkadeOfflineShellNativeModule {
   getRandomBytesBase64?(size: number): string;
   hasBundledWebDist(): Promise<boolean>;
   configure(config: InkadeOfflineShellNativeConfig): Promise<void>;
-  clearWebViewStorage?(): Promise<void>;
+  clearWebViewStorage?(): Promise<boolean | void>;
   performHttpRequest(input: NativeHttpRequestInput): Promise<NativeHttpResponseResult>;
 }
 
@@ -278,15 +278,20 @@ export async function configureOfflineShellNativeConfig(
   await nativeMod.configure(config);
 }
 
-export async function clearOfflineShellWebViewStorage(): Promise<void> {
-  const nativeMod = await resolveNativeModule();
+export async function clearOfflineShellWebViewStorage(
+  nativeModuleOverride?: InkadeOfflineShellNativeModule | null,
+): Promise<boolean> {
+  const nativeMod =
+    nativeModuleOverride !== undefined ? nativeModuleOverride : await resolveNativeModule();
   if (!nativeMod || typeof nativeMod.clearWebViewStorage !== "function") {
-    return;
+    return false;
   }
   try {
     await nativeMod.clearWebViewStorage();
+    return true;
   } catch {
     // Best-effort WebView storage cleanup during account switch / sign-out.
+    return false;
   }
 }
 

@@ -106,6 +106,7 @@ export function InlineMathNodeView({
     >
       <Popover onOpenChange={handleOpenChange} open={open}>
         <PopoverTrigger nativeButton={false} render={<span role="button" tabIndex={0} />}>
+          <span className="sr-only">{t("editor.mathClickToEdit")}</span>
           {pillContent}
         </PopoverTrigger>
         <PopoverPopup align="start" className="w-76" viewportClassName="gap-2 p-2.5">

@@ -9,7 +9,10 @@ import {
   syncPushRequestSchema,
 } from "@inkade/core";
 import type { InkadeServices } from "../../services/index.ts";
-import { resolvePrincipalActorKey } from "../../services/scope-guard.ts";
+import {
+  assertNonEmptyWritePrincipal,
+  resolvePrincipalActorKey,
+} from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
 
@@ -40,18 +43,7 @@ export function registerSyncRoutes(
     zValidate("param", syncBlobChunkParamsSchema),
     async (c) => {
       const principal = c.get("principal");
-      if (principal.scope.permission === "read") {
-        throw new InkadeError("FORBIDDEN", "Read-only token cannot upload sync blob chunks");
-      }
-      if (
-        (principal.scope.spaceIds !== "*" && principal.scope.spaceIds.length === 0) ||
-        (principal.scope.allowedKinds !== undefined && principal.scope.allowedKinds.length === 0)
-      ) {
-        throw new InkadeError(
-          "FORBIDDEN",
-          "Zero-scope token cannot upload sync blob chunks",
-        );
-      }
+      assertNonEmptyWritePrincipal(principal, "upload sync blob chunks");
 
       const { sha256, index } = c.req.valid("param");
       const rawTotal =

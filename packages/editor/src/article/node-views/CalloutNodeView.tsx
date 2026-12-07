@@ -55,7 +55,6 @@ export function CalloutNodeView({
             <PopoverTrigger
               render={
                 <button
-                  aria-label={t("editor.calloutSwitchKindAria")}
                   className={cn(
                     "group/callout-kind inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 -ml-1.5 text-xs font-semibold transition-colors hover:bg-background/70",
                     spec.titleClass,
@@ -66,6 +65,7 @@ export function CalloutNodeView({
             >
               {CALLOUT_ICONS[spec.iconId]}
               <span>{headingText}</span>
+              <span className="sr-only">{t("editor.calloutSwitchKindAria")}</span>
               <ChevronDownIcon className="size-3 opacity-0 transition-opacity group-hover/callout-kind:opacity-75" />
             </PopoverTrigger>
             <PopoverPopup align="start" className="w-44" viewportClassName="p-1">

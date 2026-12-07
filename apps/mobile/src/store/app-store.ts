@@ -159,13 +159,15 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
       isOnline: false,
     }),
 
-  setConnectionError: (message) =>
+  setConnectionError: (message) => {
+    clearCachedWhoami();
     set({
       connection: {
         status: "error",
         message,
       },
-    }),
+    });
+  },
 
   clearConnection: () => {
     clearAllToastTimers();

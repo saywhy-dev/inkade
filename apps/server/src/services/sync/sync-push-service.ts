@@ -22,6 +22,7 @@ import {
   asSavedViewId,
   asSpaceId,
   asTemplateId,
+  computeScopeHash,
   isInkadeError,
 } from "@inkade/core";
 import type {
@@ -41,6 +42,7 @@ import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
 import type { DocumentService } from "../document-service.ts";
 import type { OutlineService } from "../outline-service.ts";
+import { resolvePrincipalActorKey } from "../scope-guard.ts";
 import {
   type SyncOpHandledResult,
   SyncRejectedError,
@@ -337,11 +339,32 @@ function mapMutationErrorToRejectedResult(
   };
 }
 
+const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
+
+function buildScopedIdempotencyClientKey(principal: Principal, clientId: string): string {
+  const actorKey = resolvePrincipalActorKey(principal);
+  const scopeHash = computeScopeHash(principal.scope);
+  return `${clientId}::${actorKey}::${scopeHash}`;
+}
+
 export class SyncPushService {
   private readonly deps: SyncPushServiceDeps;
+  private readonly lastPrunedAtByWorkspace = new Map<string, number>();
 
   constructor(deps: SyncPushServiceDeps) {
     this.deps = deps;
+  }
+
+  private async maybePruneExpiredAppliedMutations(workspaceId: string): Promise<void> {
+    const now = Date.now();
+    const lastPrunedAt = this.lastPrunedAtByWorkspace.get(workspaceId) ?? 0;
+    if (now - lastPrunedAt < APPLIED_MUTATION_PRUNE_INTERVAL_MS) {
+      return;
+    }
+    this.lastPrunedAtByWorkspace.set(workspaceId, now);
+    const cutoffIso = new Date(now - APPLIED_MUTATION_RETENTION_MS).toISOString();
+    await this.deps.syncRepo.pruneAppliedMutationsOlderThan(workspaceId, cutoffIso);
   }
 
   async push(principal: Principal, req: SyncPushRequest): Promise<SyncPushResponse> {
@@ -363,6 +386,7 @@ export class SyncPushService {
     }
 
     const workspaceId = principal.workspaceId;
+    await this.maybePruneExpiredAppliedMutations(workspaceId);
     const results: SyncPushMutationResult[] = [];
     let batchMutated = false;
 
@@ -403,14 +427,15 @@ export class SyncPushService {
     envelope: SyncMutationEnvelope,
   ): Promise<{ result: SyncPushMutationResult; mutated: boolean }> {
     const workspaceId = principal.workspaceId;
+    const idempotencyClientKey = buildScopedIdempotencyClientKey(principal, clientId);
 
     return this.deps.tx.runInTx(async () => {
       const cached = await this.deps.syncRepo.getAppliedMutation(
         workspaceId,
-        clientId,
+        idempotencyClientKey,
         envelope.mutationId,
       );
-      if (cached) {
+      if (cached && cached.status !== "conflict" && cached.status !== "rejected") {
         const parsed = JSON.parse(cached.resultJson) as SyncPushMutationResult;
         return {
           result: {
@@ -421,14 +446,17 @@ export class SyncPushService {
         };
       }
 
-      const aliasRecords = await this.deps.syncRepo.listClientAliases(workspaceId, clientId);
+      const aliasRecords = await this.deps.syncRepo.listClientAliases(
+        workspaceId,
+        idempotencyClientKey,
+      );
       const aliasLookup = new ClientAliasLookup(aliasRecords);
       const rewrittenOp = rewriteOpWithAliases(envelope.op, aliasLookup);
 
       let handled: SyncOpHandledResult;
       try {
         handled = await this.deps.tx.runInTx(async () =>
-          this.dispatchOperation(principal, clientId, rewrittenOp),
+          this.dispatchOperation(principal, idempotencyClientKey, rewrittenOp),
         );
       } catch (err) {
         return {
@@ -459,13 +487,21 @@ export class SyncPushService {
           : {}),
       };
 
-      await this.deps.syncRepo.saveAppliedMutation(workspaceId, {
-        clientId,
-        mutationId: envelope.mutationId,
-        clientSeq: envelope.clientSeq,
-        status: result.status,
-        resultJson: JSON.stringify(result),
-      });
+      // Only cache terminal non-conflict outcomes so conflict resolutions can re-submit safely
+      // and never replay stale conflicts from the idempotency ledger.
+      if (
+        result.status === "applied" ||
+        result.status === "merged" ||
+        result.status === "redirected"
+      ) {
+        await this.deps.syncRepo.saveAppliedMutation(workspaceId, {
+          clientId: idempotencyClientKey,
+          mutationId: envelope.mutationId,
+          clientSeq: envelope.clientSeq,
+          status: result.status,
+          resultJson: JSON.stringify(result),
+        });
+      }
 
       return {
         result,

@@ -220,12 +220,12 @@ export function TopHeaderBar({
               </div>
             ) : null}
             <button
-              aria-label={t("nav.mobileViewSwitcherAria")}
               className="inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-md border border-border/65 bg-muted/45 px-1.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent sm:gap-1.5 sm:px-2 md:hidden"
               data-slot="mobile-view-switcher-trigger"
               onClick={() => setMobileSwitcherOpen(true)}
               type="button"
             >
+              <span className="sr-only">{t("nav.mobileViewSwitcherAria")}</span>
               {mobileCurrentRoute.icon}
               <span className="min-w-0 truncate">{mobileCurrentRoute.label}</span>
               {mobileCurrentRoute.meta ? (

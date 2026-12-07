@@ -152,6 +152,7 @@ export interface ClipperOfflineQueueItemBase {
   readonly status: ClipperOfflineQueueItemStatus;
   readonly nextRetryAt?: string | null | undefined;
   readonly lastError: ClipperOfflineQueueItemError | null;
+  readonly targetScope?: string | undefined;
 }
 
 export type ClipperOfflineQueueItem = ClipperOfflineQueueItemBase &
@@ -172,6 +173,7 @@ export interface PendingPairingSession {
 export interface CachedWorkspaceTags {
   readonly tags: readonly { readonly tag: string; readonly count: number }[];
   readonly fetchedAt: number;
+  readonly scopeKey?: string | undefined;
 }
 
 export interface PopupDraft {

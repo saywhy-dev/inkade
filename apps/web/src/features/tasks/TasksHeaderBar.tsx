@@ -74,6 +74,7 @@ export function TasksHeaderBar({
         return (
           <button
             aria-pressed={active}
+            data-touch-expand="true"
             className={cn(
               "-mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-2 text-xs transition-colors duration-[var(--duration-micro)] md:h-11 md:px-1.5",
               active

@@ -209,6 +209,18 @@ class InkadeOfflineAssetHandler(private val context: Context) {
     }.getOrNull()
   }
 
+  private fun ensureRootBaseTag(rawHtml: String): String {
+    if (Regex("<base\\b", RegexOption.IGNORE_CASE).containsMatchIn(rawHtml)) {
+      return rawHtml
+    }
+    val headMatch = Regex("<head[^>]*>", RegexOption.IGNORE_CASE).find(rawHtml)
+    if (headMatch != null) {
+      val insertAt = headMatch.range.last + 1
+      return rawHtml.substring(0, insertAt) + "<base href=\"/\" />" + rawHtml.substring(insertAt)
+    }
+    return "<base href=\"/\" />$rawHtml"
+  }
+
   private fun buildWebDistResponse(
     stream: InputStream,
     assetPath: String,
@@ -225,6 +237,10 @@ class InkadeOfflineAssetHandler(private val context: Context) {
     val bodyStream = if (headOnly) {
       runCatching { stream.close() }
       ByteArrayInputStream(ByteArray(0))
+    } else if (isIndex) {
+      val htmlBytes = stream.use { it.readBytes() }
+      val patchedHtml = ensureRootBaseTag(String(htmlBytes, Charsets.UTF_8))
+      ByteArrayInputStream(patchedHtml.toByteArray(Charsets.UTF_8))
     } else {
       stream
     }

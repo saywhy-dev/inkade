@@ -69,6 +69,29 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
   );
 }
 
+export function hasEmptyWriteScope(principal: Principal): boolean {
+  return (
+    (principal.scope.spaceIds !== "*" && principal.scope.spaceIds.length === 0) ||
+    (principal.scope.allowedKinds !== undefined && principal.scope.allowedKinds.length === 0)
+  );
+}
+
+/**
+ * Enforces that a non-document-bound write/upload action cannot be executed by a read-only
+ * or zero-scope (`spaceIds: []` / `allowedKinds: []`) principal.
+ */
+export function assertNonEmptyWritePrincipal(
+  principal: Principal,
+  actionDescription: string,
+): void {
+  if (principal.scope.permission === "read") {
+    throw new InkadeError("FORBIDDEN", `token permission "read" cannot ${actionDescription}`);
+  }
+  if (hasEmptyWriteScope(principal)) {
+    throw new InkadeError("FORBIDDEN", `Zero-scope token cannot ${actionDescription}`);
+  }
+}
+
 export function buildScopeFilter(principal: Principal, allSpaces: readonly Space[]): {
   readonly spaceIds: SpaceId[] | undefined;
   readonly allowedKinds: readonly DocumentKind[] | undefined;

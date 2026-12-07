@@ -175,6 +175,20 @@ function createDefaultClientId(): string {
   return `cli_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
 }
 
+function createResolutionMutationId(): string {
+  return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(4)}`;
+}
+
+const SINGLE_MUTATION_413_DLQ_MIN_BYTES = 16 * 1024;
+
+function measureJsonUtf8Bytes(value: unknown): number {
+  const serialized = JSON.stringify(value);
+  if (typeof TextEncoder === "function") {
+    return new TextEncoder().encode(serialized).byteLength;
+  }
+  return serialized.length;
+}
+
 function extractErrorStatus(err: unknown): number | null {
   if (!err || typeof err !== "object") return null;
   const rec = err as { readonly status?: unknown; readonly httpStatus?: unknown };
@@ -205,6 +219,10 @@ function isSessionExpiredError(err: unknown): boolean {
 
 function isPayloadTooLargeError(err: unknown): boolean {
   return extractErrorStatus(err) === 413 || extractErrorCode(err) === "PAYLOAD_TOO_LARGE";
+}
+
+function isValidationBadRequestError(err: unknown): boolean {
+  return extractErrorStatus(err) === 400 || extractErrorCode(err) === "VALIDATION_ERROR";
 }
 
 function isQuotaExceededError(err: unknown): boolean {
@@ -1039,18 +1057,37 @@ export class SyncEngine {
           };
         }
 
+        const freshMutationId = createResolutionMutationId();
+        await tx.deleteMutation(target.mutationId);
         await tx.putMutation({
           ...target,
+          mutationId: freshMutationId,
           status: "pending",
           op: nextOp,
           retryCount: 0,
           nextRetryAt: 0,
-          derivedFromMutationId: null,
+          derivedFromMutationId: target.mutationId,
           conflictDetail: null,
           lastErrorCode: null,
           lastErrorMessage: null,
           updatedAt: nowIso,
         });
+        for (const other of all) {
+          if (
+            other.mutationId === target.mutationId ||
+            other.mutationId === followup?.mutationId ||
+            !other.dependsOn.includes(target.mutationId)
+          ) {
+            continue;
+          }
+          await tx.putMutation({
+            ...other,
+            dependsOn: other.dependsOn.map((dep) =>
+              dep === target.mutationId ? freshMutationId : dep,
+            ),
+            updatedAt: nowIso,
+          });
+        }
       });
     });
     await this.refreshState();
@@ -1155,18 +1192,37 @@ export class SyncEngine {
               }
             : target.op;
 
+        const freshMutationId = createResolutionMutationId();
+        await tx.deleteMutation(target.mutationId);
         await tx.putMutation({
           ...target,
+          mutationId: freshMutationId,
           status: "pending",
           op: nextOp,
           retryCount: 0,
           nextRetryAt: 0,
-          derivedFromMutationId: null,
+          derivedFromMutationId: target.mutationId,
           conflictDetail: null,
           lastErrorCode: null,
           lastErrorMessage: null,
           updatedAt: nowIso,
         });
+        for (const other of all) {
+          if (
+            other.mutationId === target.mutationId ||
+            other.mutationId === followup?.mutationId ||
+            !other.dependsOn.includes(target.mutationId)
+          ) {
+            continue;
+          }
+          await tx.putMutation({
+            ...other,
+            dependsOn: other.dependsOn.map((dep) =>
+              dep === target.mutationId ? freshMutationId : dep,
+            ),
+            updatedAt: nowIso,
+          });
+        }
         return conflictDetail;
       });
       return { detail, nowIso };
@@ -2419,17 +2475,17 @@ export class SyncEngine {
       const frozenBatch = await this.markBatchInFlight(batch);
       const cycleOnlineSignal = this.onlineController.signal;
       let pushRes: SyncPushResponse;
+      let preparedPayloadBytes = 0;
       try {
         const envelopes = await this.prepareWireEnvelopes(frozenBatch, uploadedBlobShas);
+        const pushReq = {
+          clientId: this.clientId,
+          protocolVersion: SYNC_MIN_PROTOCOL_VERSION,
+          mutations: envelopes,
+        };
+        preparedPayloadBytes = measureJsonUtf8Bytes(pushReq);
         pushRes = await this.callWithTimeout((signal) =>
-          this.transport.push(
-            {
-              clientId: this.clientId,
-              protocolVersion: SYNC_MIN_PROTOCOL_VERSION,
-              mutations: envelopes,
-            },
-            { signal },
-          ),
+          this.transport.push(pushReq, { signal }),
         );
       } catch (err) {
         if (isTokenRevokedError(err) || isSessionExpiredError(err)) {
@@ -2451,6 +2507,15 @@ export class SyncEngine {
               `HTTP 413 Payload Too Large: reduced push batch size to ${this.currentPushBatchSize}`,
             );
             continue;
+          }
+          if (preparedPayloadBytes < SINGLE_MUTATION_413_DLQ_MIN_BYTES) {
+            await this.revertInFlightBatch(frozenBatch, { incrementRetry: true, error: err });
+            await this.recordDiagnostic(
+              "warn",
+              "push",
+              `HTTP 413 on tiny ${preparedPayloadBytes}B single-mutation request (likely edge/proxy limit); retained in outbox for retry`,
+            );
+            throw err;
           }
           const nowIso = this.nowIso();
           const errorMessage = extractErrorMessage(err);
@@ -2475,6 +2540,45 @@ export class SyncEngine {
             "error",
             "push",
             `HTTP 413 Payload Too Large at batch size 1; moved ${frozenBatch.length} mutation(s) to dead-letter queue: ${errorMessage}`,
+          );
+          await this.refreshState();
+          continue;
+        }
+        if (isValidationBadRequestError(err)) {
+          const effectiveBatchSize = Math.min(this.currentPushBatchSize, frozenBatch.length);
+          if (effectiveBatchSize > 1) {
+            await this.revertInFlightBatch(frozenBatch, { incrementRetry: false });
+            this.currentPushBatchSize = Math.max(1, Math.floor(effectiveBatchSize / 2));
+            await this.recordDiagnostic(
+              "warn",
+              "push",
+              `HTTP 400 Validation Error: reduced push batch size to ${this.currentPushBatchSize} to isolate offending mutation`,
+            );
+            continue;
+          }
+          const nowIso = this.nowIso();
+          const errorMessage = extractErrorMessage(err);
+          for (const invalidMutation of frozenBatch) {
+            await this.serializeOutboxOp(() =>
+              settlePushResult({
+                replicaStore: this.replicaStore,
+                outboxStore: this.outboxStore,
+                mutation: invalidMutation,
+                result: {
+                  mutationId: invalidMutation.mutationId,
+                  status: "rejected",
+                  errorCode: "VALIDATION_ERROR",
+                  errorMessage,
+                },
+                nowIso,
+              }),
+            );
+          }
+          this.lastError = errorMessage;
+          await this.recordDiagnostic(
+            "error",
+            "push",
+            `HTTP 400 Validation Error at batch size 1; moved ${frozenBatch.length} mutation(s) to dead-letter queue: ${errorMessage}`,
           );
           await this.refreshState();
           continue;

@@ -40,12 +40,12 @@ export function DailyDateNavPopover({
         <PopoverTrigger
           render={
             <button
-              aria-label={t("daily.openCalendarAria")}
               className="group inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-left transition-colors duration-[var(--duration-micro)] hover:bg-muted/65 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--border-focus)]"
               type="button"
             />
           }
         >
+          <span className="sr-only">{t("daily.openCalendarAria")}</span>
           <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight text-foreground sm:text-base">
             <span className="@[39rem]/header:hidden">
               {formatDailyCompactHeading(activeDate, locale)}

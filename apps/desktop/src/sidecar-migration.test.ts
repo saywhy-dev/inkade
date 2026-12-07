@@ -1615,6 +1615,36 @@ describe("Wave 4D Desktop Sidecar Bridge, Mode C Migration & Markdown Mirror", (
     expect(realRun.documentCount).toBe(1);
     expect(await nodeFs.readFile(join(tempMirrorDir, realRun.writtenFiles[0]!))).toContain("# Heading");
 
+    // Tampered manifest path traversal entries must NEVER delete files outside targetDir
+    const traversalParent = mkdtempSync(join(tmpdir(), "inkade-mirror-sec-"));
+    TEST_TEMP_DIRS.push(traversalParent);
+    const confinedMirrorDir = join(traversalParent, "mirror");
+    const outsideVictimPath = join(traversalParent, "outside-victim.txt");
+    await nodeFs.mkdir(confinedMirrorDir, { recursive: true });
+    await nodeFs.writeFile(outsideVictimPath, "MUST-SURVIVE");
+    await nodeFs.writeFile(
+      join(confinedMirrorDir, "_inkade-mirror-manifest.json"),
+      JSON.stringify({
+        mirroredAt: "2026-12-07T00:00:00.000Z",
+        documentCount: 4,
+        sha256ByDocId: {},
+        relativePathByDocId: {
+          doc_escape_dotdot: "../outside-victim.txt",
+          doc_escape_abs: outsideVictimPath,
+          doc_escape_backslash: "..\\outside-victim.txt",
+          doc_escape_manifest: "_inkade-mirror-manifest.json",
+        },
+      }),
+    );
+    const traversalRun = await runMarkdownEscapeMirror({
+      pullAllDocuments: () => Promise.resolve([]),
+      spaces: [],
+      fs: nodeFs,
+      targetDir: confinedMirrorDir,
+    });
+    expect(traversalRun.removedFiles).toEqual([]);
+    expect(await nodeFs.readFile(outsideVictimPath)).toBe("MUST-SURVIVE");
+
     // Single-flight scheduler coalesces overlapping runs
     let runsStarted = 0;
     let releaseRun!: () => void;

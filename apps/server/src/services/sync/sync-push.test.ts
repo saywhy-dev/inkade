@@ -1432,4 +1432,129 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
       true,
     );
   });
+
+  test("idempotency cache is principal/scope-bound (#18) and never caches conflict outcomes (#1)", async () => {
+    const { service } = await setupSyncPushHarness();
+    const tokenResearch = makeScopedPrincipal(
+      {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.research],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      { tokenId: "tok_sync_cache_a" },
+    );
+    const tokenInbox = makeScopedPrincipal(
+      {
+        permission: "write",
+        spaceIds: [DEFAULT_SPACE_IDS.inbox],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+      { tokenId: "tok_sync_cache_b" },
+    );
+
+    const sharedClientId = "cli_shared_cache_test";
+    const sharedMutationId = "mut_shared_cache_test";
+    const docAId = createClientDeterministicId(ID_PREFIXES.document);
+    const docBId = createClientDeterministicId(ID_PREFIXES.document);
+
+    // Token A creates a secret doc in research
+    const resA = await service.push(
+      tokenResearch,
+      makePushRequest(sharedClientId, [
+        {
+          ...makeEnvelope(sharedClientId, `doc:${docAId}`, {
+            kind: "document.create",
+            entityId: docAId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Secret Research Doc",
+              contentMarkdown: "# Secret\nTop secret body",
+            },
+          }),
+          mutationId: sharedMutationId,
+        },
+      ]),
+    );
+    expect(resA.results[0]?.status).toBe("applied");
+
+    // Token B sends the exact same clientId + mutationId targeting research -> MUST be rejected, never replaying Token A's doc!
+    const resB = await service.push(
+      tokenInbox,
+      makePushRequest(sharedClientId, [
+        {
+          ...makeEnvelope(sharedClientId, `doc:${docBId}`, {
+            kind: "document.create",
+            entityId: docBId,
+            input: {
+              spaceId: DEFAULT_SPACE_IDS.research,
+              kind: "article",
+              title: "Unauthorized Probe",
+              contentMarkdown: "probe",
+            },
+          }),
+          mutationId: sharedMutationId,
+        },
+      ]),
+    );
+    expect(resB.results[0]?.status).toBe("rejected");
+    expect(resB.results[0]?.errorCode).toBe("FORBIDDEN");
+    expect(resB.results[0]?.idempotentReplay).toBeUndefined();
+    expect(JSON.stringify(resB)).not.toContain(docAId);
+    expect(JSON.stringify(resB)).not.toContain("Top secret body");
+
+    // #1: Conflict outcomes are NEVER cached in sync_applied_mutations, so re-pushing after resolution applies cleanly
+    const v2Res = await service.push(
+      tokenResearch,
+      makePushRequest("cli_remote_peer", [
+        makeEnvelope("cli_remote_peer", `doc:${docAId}`, {
+          kind: "document.update_content",
+          entityId: docAId,
+          baseVersion: 1,
+          contentMarkdown: "SERVER-V2\n",
+          contentSha256: sha256Hex("SERVER-V2\n"),
+        }),
+      ]),
+    );
+    expect(v2Res.results[0]?.status).toBe("applied");
+
+    const conflictMutId = "mut_conflict_repush_check";
+    const conflictRes = await service.push(
+      tokenResearch,
+      makePushRequest("cli_local_peer", [
+        {
+          ...makeEnvelope("cli_local_peer", `doc:${docAId}`, {
+            kind: "document.update_content",
+            entityId: docAId,
+            baseVersion: 1,
+            contentMarkdown: "LOCAL-STALE\n",
+            contentSha256: sha256Hex("LOCAL-STALE\n"),
+          }),
+          mutationId: conflictMutId,
+        },
+      ]),
+    );
+    expect(conflictRes.results[0]?.status).toBe("conflict");
+
+    // Even if a legacy client re-pushes with the same mutationId and updated baseVersion=2, it MUST apply (not replay stale conflict)
+    const resolvedRes = await service.push(
+      tokenResearch,
+      makePushRequest("cli_local_peer", [
+        {
+          ...makeEnvelope("cli_local_peer", `doc:${docAId}`, {
+            kind: "document.update_content",
+            entityId: docAId,
+            baseVersion: 2,
+            contentMarkdown: "RESOLVED-MANUAL-MERGE\n",
+            contentSha256: sha256Hex("RESOLVED-MANUAL-MERGE\n"),
+          }),
+          mutationId: conflictMutId,
+        },
+      ]),
+    );
+    expect(resolvedRes.results[0]?.status).toBe("applied");
+    expect(resolvedRes.results[0]?.newVersion).toBe(3);
+  });
 });

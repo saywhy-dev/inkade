@@ -319,6 +319,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       const isProtectedSidecarSurface =
         reqPath === "/api/v1" ||
         reqPath.startsWith("/api/v1/") ||
+        reqPath === "/api/auth" ||
+        reqPath.startsWith("/api/auth/") ||
         reqPath === "/mcp" ||
         reqPath.startsWith("/mcp/");
 
@@ -379,8 +381,24 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   });
 
   // Mount Better Auth handler.
-  app.on(["GET", "POST"], "/api/auth/*", (c) => {
-    return auth.handler(c.req.raw);
+  app.on(["GET", "POST"], "/api/auth/*", async (c) => {
+    const response = await auth.handler(c.req.raw);
+    if (c.req.path === "/api/auth/sign-out" || c.req.path.endsWith("/api/auth/sign-out")) {
+      const headers = new Headers(response.headers);
+      const isHttps =
+        c.req.url.startsWith("https://") ||
+        c.req.header("x-forwarded-proto")?.toLowerCase() === "https";
+      headers.append(
+        "Set-Cookie",
+        `inkade_session_hint=; Path=/; SameSite=Lax; Max-Age=0${isHttps ? "; Secure" : ""}`,
+      );
+      return new Response(response.body, {
+        status: response.status,
+        statusText: response.statusText,
+        headers,
+      });
+    }
+    return response;
   });
 
   // Mount REST + SSE routes.

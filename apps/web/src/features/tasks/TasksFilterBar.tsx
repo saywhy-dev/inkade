@@ -196,6 +196,7 @@ export function TasksFilterBar({
           {filterChips.map((chip) => (
             <button
               className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] text-foreground hover:bg-muted"
+              data-touch-expand="true"
               key={chip.id}
               onClick={chip.onClear}
               type="button"

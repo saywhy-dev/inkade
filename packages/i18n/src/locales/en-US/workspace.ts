@@ -780,7 +780,6 @@ export const enUSWorkspace = {
     loadedOfTotal: "Showing {{loaded}} of {{total}} tasks (more available)",
     loadMore: "Load more tasks",
     loadingMore: "Loading more…",
-    savedViewsLabel: "Saved Views",
     savedViewsAll: "Default View",
     saveViewBtn: "Save View",
     saveViewNamePlaceholder: "Name this Tasks view…",

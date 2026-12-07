@@ -1,13 +1,40 @@
+import {
+  asApiTokenId,
+  asSpaceId,
+  asUserId,
+  asWorkspaceId,
+  documentKindSchema,
+  isPlainRecord,
+  sha256Hex,
+  tokenPermissionSchema,
+  tokenScopeSchema,
+  type DocumentKind,
+  type ScopeEffectiveSummary,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import type { BootstrapResponse, WhoAmIScopeResponse } from "@inkade/sdk";
+import { getMobileShellInjectedToken } from "./mobile-shell.ts";
 import {
   readStorageJson,
+  readStorageString,
   removeStorageKey,
+  removeStorageKeysByPrefix,
   writeStorageJson,
 } from "./storage.ts";
 
 /** Bump when the persisted shape changes so stale snapshots are ignored instead of misread. */
 const SESSION_SNAPSHOT_VERSION = 1;
 const SESSION_SNAPSHOT_KEY_PREFIX = "inkade.offline.session-snapshot.v1:";
+const BEARER_TOKEN_STORAGE_KEY = "inkade:auth-token";
+const EMBED_TOKEN_STORAGE_KEY = "inkade:embed:access_token";
+
+export const SESSION_HINT_COOKIE_NAME = "inkade_session_hint";
+
+export type SessionSnapshotAuthBinding =
+  | { readonly mode: "local-auto" }
+  | { readonly mode: "token"; readonly tokenHash: string }
+  | { readonly mode: "cookie"; readonly principalHint: string };
 
 /**
  * Last verified non-secret session metadata (`bootstrap` + `whoami`), keyed by origin so a
@@ -20,6 +47,263 @@ export interface CachedSessionSnapshot {
   readonly savedAt: string;
   readonly bootstrap: BootstrapResponse;
   readonly whoami: WhoAmIScopeResponse;
+  readonly authBinding?: SessionSnapshotAuthBinding | undefined;
+}
+
+export function computeSessionPrincipalHint(
+  whoami: Pick<WhoAmIScopeResponse, "workspaceId" | "userId">,
+): string {
+  return sha256Hex(`${whoami.workspaceId}:${whoami.userId ?? ""}`).slice(0, 16);
+}
+
+function readBrowserCookieValue(name: string): string | null {
+  if (typeof document === "undefined" || typeof document.cookie !== "string") return null;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx <= 0) continue;
+    if (trimmed.slice(0, eqIdx).trim() === name) {
+      return trimmed.slice(eqIdx + 1).trim() || null;
+    }
+  }
+  return null;
+}
+
+export function clearSessionHintCookie(): void {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = `${SESSION_HINT_COOKIE_NAME}=; Path=/; Max-Age=0; SameSite=Lax`;
+  } catch {
+    // Ignore cookie write errors in restricted/non-cookie runtimes.
+  }
+}
+
+function readActiveBearerTokenForBinding(): string | null {
+  if (typeof window === "undefined") return null;
+  const embedToken = readStorageString(window.sessionStorage, EMBED_TOKEN_STORAGE_KEY);
+  if (embedToken) return embedToken;
+  const storedToken = readStorageString(window.localStorage, BEARER_TOKEN_STORAGE_KEY);
+  if (storedToken) return storedToken;
+  return getMobileShellInjectedToken() ?? null;
+}
+
+function parseCachedSpace(raw: unknown): Space | null {
+  if (!isPlainRecord(raw)) return null;
+  if (
+    typeof raw.id !== "string" ||
+    !raw.id.trim() ||
+    typeof raw.workspaceId !== "string" ||
+    !raw.workspaceId.trim() ||
+    typeof raw.slug !== "string" ||
+    typeof raw.name !== "string" ||
+    typeof raw.sortOrder !== "number" ||
+    !Number.isFinite(raw.sortOrder)
+  ) {
+    return null;
+  }
+  if (raw.parentId !== undefined && raw.parentId !== null && typeof raw.parentId !== "string") {
+    return null;
+  }
+  if (raw.archivedAt !== undefined && raw.archivedAt !== null && typeof raw.archivedAt !== "string") {
+    return null;
+  }
+  if (raw.createdAt !== undefined && typeof raw.createdAt !== "string") return null;
+  if (raw.updatedAt !== undefined && typeof raw.updatedAt !== "string") return null;
+  if (raw.icon !== undefined && typeof raw.icon !== "string") return null;
+  if (raw.color !== undefined && typeof raw.color !== "string") return null;
+
+  let defaultKind: DocumentKind | undefined;
+  if (raw.defaultKind !== undefined) {
+    const parsedKind = documentKindSchema.safeParse(raw.defaultKind);
+    if (!parsedKind.success) return null;
+    defaultKind = parsedKind.data;
+  }
+
+  return {
+    id: asSpaceId(raw.id),
+    workspaceId: asWorkspaceId(raw.workspaceId),
+    parentId: typeof raw.parentId === "string" && raw.parentId ? asSpaceId(raw.parentId) : null,
+    slug: raw.slug,
+    name: raw.name,
+    ...(raw.icon !== undefined ? { icon: raw.icon } : {}),
+    ...(raw.color !== undefined ? { color: raw.color } : {}),
+    ...(defaultKind !== undefined ? { defaultKind } : {}),
+    sortOrder: raw.sortOrder,
+    archivedAt: typeof raw.archivedAt === "string" ? raw.archivedAt : null,
+    createdAt: typeof raw.createdAt === "string" ? raw.createdAt : "",
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : "",
+  };
+}
+
+function parseEffectiveSummary(raw: unknown): ScopeEffectiveSummary | null {
+  if (!isPlainRecord(raw)) return null;
+  const parsedPermission = tokenPermissionSchema.safeParse(raw.permission);
+  if (!parsedPermission.success) return null;
+  if (typeof raw.includeDescendants !== "boolean" || typeof raw.denyHardDelete !== "boolean") {
+    return null;
+  }
+  if (
+    raw.allowGovernanceMutation !== undefined &&
+    typeof raw.allowGovernanceMutation !== "boolean"
+  ) {
+    return null;
+  }
+
+  let allowedSpaceIds: readonly SpaceId[] | "*";
+  if (raw.allowedSpaceIds === "*") {
+    allowedSpaceIds = "*";
+  } else if (Array.isArray(raw.allowedSpaceIds)) {
+    const parsedSpaceIds: SpaceId[] = [];
+    for (const id of raw.allowedSpaceIds as readonly unknown[]) {
+      if (typeof id !== "string" || !id.trim()) return null;
+      parsedSpaceIds.push(asSpaceId(id));
+    }
+    allowedSpaceIds = parsedSpaceIds;
+  } else {
+    return null;
+  }
+
+  let tagAllowlist: readonly string[] | null;
+  if (raw.tagAllowlist === null) {
+    tagAllowlist = null;
+  } else if (Array.isArray(raw.tagAllowlist)) {
+    const parsedTags: string[] = [];
+    for (const tag of raw.tagAllowlist as readonly unknown[]) {
+      if (typeof tag !== "string") return null;
+      parsedTags.push(tag);
+    }
+    tagAllowlist = parsedTags;
+  } else {
+    return null;
+  }
+
+  let allowedKinds: readonly DocumentKind[] | null;
+  if (raw.allowedKinds === null) {
+    allowedKinds = null;
+  } else if (Array.isArray(raw.allowedKinds)) {
+    const parsedKinds: DocumentKind[] = [];
+    for (const kind of raw.allowedKinds) {
+      const res = documentKindSchema.safeParse(kind);
+      if (!res.success) return null;
+      parsedKinds.push(res.data);
+    }
+    allowedKinds = parsedKinds;
+  } else {
+    return null;
+  }
+
+  return {
+    permission: parsedPermission.data,
+    allowedSpaceIds,
+    includeDescendants: raw.includeDescendants,
+    tagAllowlist,
+    allowedKinds,
+    denyHardDelete: raw.denyHardDelete,
+    ...(raw.allowGovernanceMutation !== undefined
+      ? { allowGovernanceMutation: raw.allowGovernanceMutation }
+      : {}),
+  };
+}
+
+export function validateCachedWhoAmI(raw: unknown): WhoAmIScopeResponse | null {
+  if (!isPlainRecord(raw)) return null;
+  if (typeof raw.workspaceId !== "string" || !raw.workspaceId.trim()) return null;
+  if (raw.principalKind !== "token" && raw.principalKind !== "user") return null;
+  if (typeof raw.tokenName !== "string") return null;
+  if (raw.tokenId !== null && (typeof raw.tokenId !== "string" || !raw.tokenId.trim())) {
+    return null;
+  }
+  if (raw.userId !== null && (typeof raw.userId !== "string" || !raw.userId.trim())) {
+    return null;
+  }
+  const parsedScope = tokenScopeSchema.safeParse(raw.scope);
+  if (!parsedScope.success) return null;
+  if (!Array.isArray(raw.visibleSpaces)) return null;
+
+  const visibleSpaces: Space[] = [];
+  for (const item of raw.visibleSpaces) {
+    const space = parseCachedSpace(item);
+    if (!space) return null;
+    visibleSpaces.push(space);
+  }
+
+  const effectiveSummary = parseEffectiveSummary(raw.effectiveSummary);
+  if (!effectiveSummary) return null;
+
+  const serverInstanceId =
+    typeof raw.serverInstanceId === "string" && raw.serverInstanceId.trim().length > 0
+      ? raw.serverInstanceId.trim()
+      : undefined;
+
+  return {
+    workspaceId: asWorkspaceId(raw.workspaceId),
+    ...(serverInstanceId !== undefined ? { serverInstanceId } : {}),
+    principalKind: raw.principalKind,
+    tokenId: raw.tokenId ? asApiTokenId(raw.tokenId) : null,
+    tokenName: raw.tokenName,
+    userId: raw.userId ? asUserId(raw.userId) : null,
+    scope: parsedScope.data,
+    visibleSpaces,
+    effectiveSummary,
+  };
+}
+
+function buildAuthBinding(
+  bootstrap: BootstrapResponse,
+  whoami: WhoAmIScopeResponse,
+): SessionSnapshotAuthBinding {
+  const activeToken = readActiveBearerTokenForBinding();
+  if (whoami.principalKind === "token" || activeToken) {
+    return {
+      mode: "token",
+      tokenHash: activeToken ? sha256Hex(activeToken).slice(0, 16) : "",
+    };
+  }
+  if (bootstrap.authMode === "local-auto") {
+    return { mode: "local-auto" };
+  }
+  return {
+    mode: "cookie",
+    principalHint: computeSessionPrincipalHint(whoami),
+  };
+}
+
+function isAuthBindingSatisfied(
+  bootstrap: BootstrapResponse,
+  whoami: WhoAmIScopeResponse,
+  binding: SessionSnapshotAuthBinding | undefined,
+): boolean {
+  const mode =
+    binding?.mode ??
+    (whoami.principalKind === "token"
+      ? "token"
+      : bootstrap.authMode === "local-auto"
+        ? "local-auto"
+        : "cookie");
+
+  if (mode === "local-auto") {
+    return bootstrap.authMode === "local-auto";
+  }
+
+  if (mode === "token") {
+    const currentToken = readActiveBearerTokenForBinding();
+    if (!currentToken) return false;
+    const expectedHash = binding?.mode === "token" ? binding.tokenHash : "";
+    if (!expectedHash) return true;
+    return sha256Hex(currentToken).slice(0, 16) === expectedHash;
+  }
+
+  // Cookie-backed Better Auth session: in browser contexts, verify the non-secret cookie-jar
+  // presence hint still matches this principal so clearing/expiring cookies immediately blocks
+  // offline fallback for the previous account.
+  if (typeof document !== "undefined") {
+    const expectedHint =
+      binding?.mode === "cookie" ? binding.principalHint : computeSessionPrincipalHint(whoami);
+    return readBrowserCookieValue(SESSION_HINT_COOKIE_NAME) === expectedHint;
+  }
+  return true;
 }
 
 function resolveIdentity(origin?: string): string {
@@ -40,11 +324,25 @@ function snapshotKey(origin?: string): string {
 }
 
 export function readCachedSessionSnapshot(origin?: string): CachedSessionSnapshot | null {
-  const stored = readStorageJson<CachedSessionSnapshot>(snapshotStorage(), snapshotKey(origin));
+  const storage = snapshotStorage();
+  const key = snapshotKey(origin);
+  const stored = readStorageJson<CachedSessionSnapshot>(storage, key);
   if (!stored || stored.version !== SESSION_SNAPSHOT_VERSION) return null;
   if (!stored.bootstrap || typeof stored.bootstrap.initialized !== "boolean") return null;
-  if (!stored.whoami || typeof stored.whoami.workspaceId !== "string") return null;
-  return stored;
+  const validatedWhoami = validateCachedWhoAmI(stored.whoami);
+  if (!validatedWhoami) return null;
+  if (!isAuthBindingSatisfied(stored.bootstrap, validatedWhoami, stored.authBinding)) {
+    removeStorageKey(storage, key);
+    return null;
+  }
+  return {
+    version: stored.version,
+    identity: typeof stored.identity === "string" ? stored.identity : resolveIdentity(origin),
+    savedAt: typeof stored.savedAt === "string" ? stored.savedAt : new Date().toISOString(),
+    bootstrap: stored.bootstrap,
+    whoami: validatedWhoami,
+    ...(stored.authBinding ? { authBinding: stored.authBinding } : {}),
+  };
 }
 
 /** Persists the latest *successfully verified* session metadata. */
@@ -53,12 +351,15 @@ export function writeCachedSessionSnapshot(
   whoami: WhoAmIScopeResponse,
   origin?: string,
 ): void {
+  const validatedWhoami = validateCachedWhoAmI(whoami);
+  if (!validatedWhoami) return;
   const snapshot: CachedSessionSnapshot = {
     version: SESSION_SNAPSHOT_VERSION,
     identity: resolveIdentity(origin),
     savedAt: new Date().toISOString(),
     bootstrap,
-    whoami,
+    whoami: validatedWhoami,
+    authBinding: buildAuthBinding(bootstrap, validatedWhoami),
   };
   writeStorageJson(snapshotStorage(), snapshotKey(origin), snapshot);
 }
@@ -70,16 +371,5 @@ export function clearCachedSessionSnapshot(origin?: string): void {
 
 /** Drops every persisted session snapshot across origins on explicit sign-out. */
 export function clearAllCachedSessionSnapshots(): void {
-  const storage = snapshotStorage();
-  if (!storage) return;
-  const keysToRemove: string[] = [];
-  for (let i = 0; i < storage.length; i += 1) {
-    const key = storage.key(i);
-    if (key?.startsWith(SESSION_SNAPSHOT_KEY_PREFIX)) {
-      keysToRemove.push(key);
-    }
-  }
-  for (const key of keysToRemove) {
-    removeStorageKey(storage, key);
-  }
+  removeStorageKeysByPrefix(snapshotStorage(), [SESSION_SNAPSHOT_KEY_PREFIX]);
 }

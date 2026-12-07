@@ -210,7 +210,7 @@ export function InboxQueuePane({
               >
                 <span className="truncate">{tab.label}</span>
                 {tab.count > 0 && (
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums opacity-65">
+                  <span className="shrink-0 font-mono text-[10px] tabular-nums">
                     {tab.count}
                   </span>
                 )}

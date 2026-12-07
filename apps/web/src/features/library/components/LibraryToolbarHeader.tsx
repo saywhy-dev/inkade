@@ -242,22 +242,24 @@ export function LibraryToolbarHeader({
               </MenuPopup>
             </Menu>
           )}
-          <Button
-            aria-label={t("library.newDoc")}
-            className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
-            onClick={() =>
-              navigation.openNewDocument?.({
-                spaceId: activeSpace?.id,
-                kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
-              })
-            }
-            size="sm"
-            title={t("library.newDoc")}
-            variant="outline"
-          >
-            <FilePlusIcon />
-            <span className="hidden sm:inline">{t("library.newDoc")}</span>
-          </Button>
+          {!isReadOnly && (
+            <Button
+              aria-label={t("library.newDoc")}
+              className="active:scale-[0.985] transition-[transform,color,background-color,border-color]"
+              onClick={() =>
+                navigation.openNewDocument?.({
+                  spaceId: activeSpace?.id,
+                  kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
+                })
+              }
+              size="sm"
+              title={t("library.newDoc")}
+              variant="outline"
+            >
+              <FilePlusIcon />
+              <span className="hidden sm:inline">{t("library.newDoc")}</span>
+            </Button>
+          )}
         </div>
       }
       testId="library-header"

@@ -139,11 +139,11 @@ export function DailyTodayTodosStrip({
     >
       <button
         aria-expanded={todosExpanded}
-        aria-label={t("daily.toggleTodosAria")}
         className="flex w-full cursor-pointer items-center justify-between gap-3 py-1 text-left text-xs text-muted-foreground transition-colors hover:text-foreground"
         onClick={() => setTodosExpanded((prev) => !prev)}
         type="button"
       >
+        <span className="sr-only">{t("daily.toggleTodosAria")}</span>
         <span className="inline-flex min-w-0 items-center gap-2 font-medium text-foreground/90">
           <CheckSquareIcon className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="shrink-0">{t("daily.todayTodosStripTitle")}</span>

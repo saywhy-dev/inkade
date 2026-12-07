@@ -31,6 +31,8 @@ import {
   type SqliteStatementResult,
 } from "@inkade/sync-engine/sqlite-adapter";
 import { configureOfflineShellNativeConfig } from "../../modules/inkade-offline-shell/index.ts";
+import { MOBILE_KV_KEYS } from "./keys.ts";
+import { readKvString, removeKvKey, writeKvString } from "./kv.ts";
 
 export type ExpoSqliteBindValue = string | number | boolean | null | Uint8Array;
 
@@ -186,7 +188,104 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
   };
 }
 
+const MOBILE_SYNC_REGISTRY_DB_NAME = "inkade-mobile-sync-registry.db";
 const openedExecutors = new Map<string, Promise<SqliteExecutor>>();
+let registryExecutorPromise: Promise<SqliteExecutor> | null = null;
+
+async function openMobileSyncRegistryExecutor(): Promise<SqliteExecutor | null> {
+  if (!registryExecutorPromise) {
+    registryExecutorPromise = (async () => {
+      const sqlite = await import("expo-sqlite");
+      const db = await sqlite.openDatabaseAsync(MOBILE_SYNC_REGISTRY_DB_NAME);
+      const executor = createExpoSqliteExecutor(db);
+      try {
+        await executor.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+      } catch {
+        // Best-effort WAL tuning.
+      }
+      await executor.exec(
+        "CREATE TABLE IF NOT EXISTS known_sync_namespaces (db_name TEXT PRIMARY KEY, updated_at TEXT NOT NULL);",
+      );
+      return executor;
+    })().catch((err) => {
+      registryExecutorPromise = null;
+      throw err;
+    });
+  }
+  try {
+    return await registryExecutorPromise;
+  } catch {
+    return null;
+  }
+}
+
+function readKnownNamespacesFromKv(): string[] {
+  const raw = readKvString(MOBILE_KV_KEYS.syncKnownNamespaces);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function recordKnownMobileSyncDb(dbName: string): Promise<void> {
+  if (!dbName || dbName === MOBILE_SYNC_REGISTRY_DB_NAME) return;
+  const nowIso = new Date().toISOString();
+  try {
+    const known = new Set<string>(readKnownNamespacesFromKv());
+    if (!known.has(dbName)) {
+      known.add(dbName);
+      writeKvString(MOBILE_KV_KEYS.syncKnownNamespaces, JSON.stringify([...known]));
+    }
+  } catch {
+    // Best-effort KV registry mirror.
+  }
+  const registry = await openMobileSyncRegistryExecutor();
+  if (!registry) return;
+  try {
+    await registry.run(
+      "INSERT INTO known_sync_namespaces (db_name, updated_at) VALUES (?, ?) ON CONFLICT(db_name) DO UPDATE SET updated_at = excluded.updated_at",
+      [dbName, nowIso],
+    );
+  } catch {
+    // Best-effort SQLite registry persistence.
+  }
+}
+
+async function listPersistedKnownMobileSyncDbs(): Promise<string[]> {
+  const known = new Set<string>(readKnownNamespacesFromKv());
+  const registry = await openMobileSyncRegistryExecutor();
+  if (registry) {
+    try {
+      const rows = await registry.all<{ readonly db_name?: unknown }>(
+        "SELECT db_name FROM known_sync_namespaces",
+      );
+      for (const row of rows) {
+        if (typeof row.db_name === "string" && row.db_name.trim().length > 0) {
+          known.add(row.db_name);
+        }
+      }
+    } catch {
+      // Best-effort SQLite registry read.
+    }
+  }
+  return [...known];
+}
+
+async function clearPersistedKnownMobileSyncDbs(): Promise<void> {
+  removeKvKey(MOBILE_KV_KEYS.syncKnownNamespaces);
+  const registry = await openMobileSyncRegistryExecutor();
+  if (registry) {
+    try {
+      await registry.run("DELETE FROM known_sync_namespaces");
+    } catch {
+      // Best-effort SQLite registry cleanup.
+    }
+  }
+}
 
 /**
  * Opens (and caches per database filename) the shared `expo-sqlite` Dual-Zone database
@@ -214,6 +313,7 @@ export async function openDefaultMobileSqliteExecutor(
       // Best-effort WAL tuning; non-WAL web/test backends still operate normally.
     }
     await ensureSqliteSyncSchema(executor);
+    await recordKnownMobileSyncDb(dbName);
     return executor;
   })().catch((err) => {
     openedExecutors.delete(dbName);
@@ -261,12 +361,17 @@ export async function getSharedMobileSyncStores(
 }
 
 /**
- * Purges every opened mobile SQLite sync database (replica entities, outbox mutations,
- * dead letters, pending blobs, and FTS5 index) on sign-out, account switch, or token revocation.
+ * Purges every opened and previously persisted mobile SQLite sync database (replica entities,
+ * outbox mutations, dead letters, pending blobs, and FTS5 index) on sign-out, account switch, or
+ * token revocation, including namespaces recorded in prior app runs via the persisted registry.
  */
 export async function purgeAllMobileSyncStores(extraNamespaces: readonly string[] = []): Promise<void> {
+  const persistedDbs = await listPersistedKnownMobileSyncDbs();
   const targetDbNames = new Set<string>(openedExecutors.keys());
   targetDbNames.add("inkade-mobile-sync.db");
+  for (const persistedDb of persistedDbs) {
+    targetDbNames.add(persistedDb);
+  }
   for (const ns of extraNamespaces) {
     targetDbNames.add(resolveMobileSyncDbName(ns));
   }
@@ -283,6 +388,7 @@ export async function purgeAllMobileSyncStores(extraNamespaces: readonly string[
       // Best-effort purge; do not block sign-out when SQLite is unavailable in tests.
     }
   }
+  await clearPersistedKnownMobileSyncDbs();
 }
 
 function buildDeterministicDailyDocId(date: string): DocumentId {

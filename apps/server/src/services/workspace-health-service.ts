@@ -22,6 +22,7 @@ import {
 import type { Principal } from "../types.ts";
 import type { AuditService } from "./audit-service.ts";
 import type { DocumentService } from "./document-service.ts";
+import { assertNonEmptyWritePrincipal } from "./scope-guard.ts";
 
 const MIN_TOPIC_CLUSTER_SIZE = 5;
 const MAX_SCAN_DOCS = 500;
@@ -266,12 +267,7 @@ export class WorkspaceHealthService {
     input: ParsedWorkspaceHealthApplyInput,
     execCtx?: ExecutionContext,
   ): Promise<WorkspaceHealthApplyResult> {
-    if (principal.scope.permission === "read") {
-      throw new InkadeError(
-        "FORBIDDEN",
-        'token permission "read" cannot apply library health actions',
-      );
-    }
+    assertNonEmptyWritePrincipal(principal, "apply library health actions");
 
     const batchId = createId(ID_PREFIXES.auditBatch);
     const transport = execCtx?.transport ?? "rest";

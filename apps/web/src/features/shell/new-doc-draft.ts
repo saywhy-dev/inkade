@@ -3,6 +3,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   buildOutlineBatchOpsFromMarkdown,
+  sha256Hex,
   stripLeadingDuplicateTitle,
   type CreateDocumentInput,
   type DocumentRecord,
@@ -21,6 +22,7 @@ import {
 } from "@inkade/sdk/offline";
 import {
   readStorageJson,
+  readStorageString,
   removeStorageKey,
   writeStorageJson,
 } from "../../lib/storage.ts";
@@ -46,6 +48,21 @@ export interface StoredNewDocDraft {
 
 const DRAFT_STORAGE_PREFIX = "inkade:new-doc-draft:v1:";
 const OFFLINE_CREATE_QUEUE_PREFIX = "inkade:offline-create-queue:v1:";
+const AUTH_TOKEN_STORAGE_KEY = "inkade:auth-token";
+
+type ScopedOfflineQueuedMutation = OfflineQueuedMutation & {
+  readonly ownerTokenHash?: string | undefined;
+};
+
+function computeTokenHash(token: string | null | undefined): string | undefined {
+  const trimmed = token?.trim();
+  return trimmed ? sha256Hex(trimmed).slice(0, 16) : undefined;
+}
+
+function readCurrentStoredTokenHash(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  return computeTokenHash(readStorageString(window.localStorage, AUTH_TOKEN_STORAGE_KEY));
+}
 
 export function resolveNewDocWorkspaceScope(baseUrl: string | undefined): string {
   const clean = baseUrl?.trim();
@@ -203,14 +220,21 @@ export function createLocalDraftDocumentRecord(params: {
   };
 }
 
-function createWebCreateQueueBackend(workspaceScope: string): OfflineCacheBackend {
+function createWebCreateQueueBackend(
+  workspaceScope: string,
+  allowedOwnerTokenHash?: string,
+): OfflineCacheBackend {
   const storageKey = offlineQueueStorageKey(workspaceScope);
-  const readList = (): OfflineQueuedMutation[] => {
+  const readAll = (): ScopedOfflineQueuedMutation[] => {
     if (typeof window === "undefined") return [];
     const parsed = readStorageJson<unknown>(window.localStorage, storageKey);
-    return Array.isArray(parsed) ? (parsed as OfflineQueuedMutation[]) : [];
+    return Array.isArray(parsed) ? (parsed as ScopedOfflineQueuedMutation[]) : [];
   };
-  const writeList = (items: readonly OfflineQueuedMutation[]): void => {
+  const matchesOwner = (item: ScopedOfflineQueuedMutation): boolean => {
+    if (!item.ownerTokenHash) return true;
+    return allowedOwnerTokenHash !== undefined && item.ownerTokenHash === allowedOwnerTokenHash;
+  };
+  const writeList = (items: readonly ScopedOfflineQueuedMutation[]): void => {
     if (typeof window === "undefined") return;
     if (items.length === 0) {
       removeStorageKey(window.localStorage, storageKey);
@@ -224,15 +248,20 @@ function createWebCreateQueueBackend(workspaceScope: string): OfflineCacheBacken
     listDocuments: () => Promise.resolve([]),
     putDocument: () => Promise.resolve(),
     deleteDocument: () => Promise.resolve(),
-    listMutations: () => Promise.resolve(readList()),
+    listMutations: () => Promise.resolve(readAll().filter(matchesOwner)),
     putMutation: (mutation) => {
-      const current = readList().filter((m) => m.id !== mutation.id);
-      current.push(mutation);
+      const ownerTokenHash = allowedOwnerTokenHash ?? readCurrentStoredTokenHash();
+      const tagged: ScopedOfflineQueuedMutation =
+        ownerTokenHash !== undefined
+          ? { ...mutation, ownerTokenHash }
+          : { ...mutation };
+      const current = readAll().filter((m) => m.id !== mutation.id);
+      current.push(tagged);
       writeList(current);
       return Promise.resolve();
     },
     deleteMutation: (id) => {
-      writeList(readList().filter((m) => m.id !== id));
+      writeList(readAll().filter((m) => m.id !== id));
       return Promise.resolve();
     },
     clearMutations: () => {
@@ -248,7 +277,7 @@ export async function enqueueOfflineCreateDocumentDraft(
   input: CreateDocumentInput,
   workspaceId?: WorkspaceId,
 ): Promise<void> {
-  const backend = createWebCreateQueueBackend(workspaceScope);
+  const backend = createWebCreateQueueBackend(workspaceScope, readCurrentStoredTokenHash());
   await enqueueOfflineMutationWithCache(
     backend,
     {
@@ -267,7 +296,11 @@ export async function flushPendingNewDocOfflineQueue(
   client: InkadeClient,
 ): Promise<number> {
   if (flushingQueuePromise) return flushingQueuePromise;
-  const backend = createWebCreateQueueBackend(workspaceScope);
+  const clientTokenHash =
+    typeof client.getConnectionConfig === "function"
+      ? computeTokenHash(client.getConnectionConfig().token)
+      : readCurrentStoredTokenHash();
+  const backend = createWebCreateQueueBackend(workspaceScope, clientTokenHash);
   flushingQueuePromise = (async () => {
     const items = await backend.listMutations();
     if (items.length === 0) return 0;

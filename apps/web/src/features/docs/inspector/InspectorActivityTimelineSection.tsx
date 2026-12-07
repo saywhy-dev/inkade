@@ -82,7 +82,7 @@ export function InspectorActivityTimelineSection({
                 aria-pressed={active}
                 className={cn(
                   "cursor-pointer rounded-sm px-2 py-0.5 text-xs font-medium transition-colors",
-                  active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/55 hover:text-foreground",
+                  active ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:bg-accent/55 hover:text-foreground",
                 )}
                 data-activity-filter={btn.value}
                 key={btn.value}

@@ -91,3 +91,24 @@ export function removeLocalStorageKey(key: string): void {
   if (typeof window === "undefined") return;
   removeStorageKey(window.localStorage, key);
 }
+
+export function removeStorageKeysByPrefix(
+  storage: Storage | undefined,
+  prefixes: readonly string[],
+): void {
+  if (!storage || prefixes.length === 0) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key && prefixes.some((prefix) => key.startsWith(prefix))) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      removeStorageKey(storage, key);
+    }
+  } catch {
+    // ignore storage iteration errors in restricted contexts
+  }
+}

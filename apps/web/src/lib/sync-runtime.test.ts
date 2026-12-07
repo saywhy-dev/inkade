@@ -351,19 +351,20 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
 
     const client = createInkadeClient({ baseUrl: "https://new.inkade.test" });
 
-    // 1a. Graceful fallback when indexedDB is unavailable (e.g. private browsing / Bun)
+    // 1a. Graceful fallback when indexedDB is unavailable (e.g. private browsing / Bun),
+    // and never inheriting a previous principal's namespace before workspaceId/principalId are verified.
     const idbMissingRuntime = createWebSyncRuntime({
       client,
       embed: false,
       initialOnline: false,
       webLocks: null,
     });
-    expect(idbMissingRuntime.namespace).toBe("ns_cold_boot_001");
+    expect(idbMissingRuntime.namespace).not.toBe("ns_cold_boot_001");
     expect(idbMissingRuntime.replicaStore).toBeInstanceOf(MemoryReplicaStore);
     expect(idbMissingRuntime.outboxStore).toBeInstanceOf(MemoryOutboxStore);
     await idbMissingRuntime.dispose();
 
-    // 1b. With indexedDB present, default embed: false uses Dexie stores & 0ms cold boot
+    // 1b. With indexedDB present and verified identity, embed: false uses Dexie stores & 0ms cold boot
     const stubIdb = {
       open: () => {
         throw new Error("Unexpected IDB open before start()");
@@ -373,10 +374,13 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
       client,
       embed: false,
       initialOnline: false,
+      workspaceId: wsId,
+      principalId: "usr_alice",
+      serverInstanceId: "srv_prod_1",
       webLocks: null,
       dexieOptions: { indexedDB: stubIdb },
     });
-    expect(coldRuntime.namespace).toBe("ns_cold_boot_001");
+    expect(coldRuntime.namespace).not.toBe("ns_cold_boot_001");
     expect(coldRuntime.replicaStore).toBeInstanceOf(DexieReplicaStore);
     expect(coldRuntime.outboxStore).toBeInstanceOf(DexieOutboxStore);
     await coldRuntime.dispose();
@@ -776,5 +780,39 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
   test("fflate roundtrip helper sanity for empty string", () => {
     const u8 = strToU8("ok");
     expect(u8.byteLength).toBe(2);
+  });
+
+  test("createWebSyncRuntime never falls back to a previous principal's lastActive namespace when workspaceId/principalId are absent", () => {
+    const harness = installWebDomHarness({ url: "https://switch-guard.test/" });
+    cleanups.push(() => harness.cleanup());
+
+    const aliceMeta = {
+      namespace: "ns_alice_previous_principal",
+      serverInstanceId: "srv_corp",
+      serverOrigin: "https://switch-guard.test",
+      workspaceId: asWorkspaceId("ws_alice"),
+      principalId: "user:usr_alice",
+      updatedAt: "2026-12-07T00:00:00.000Z",
+    };
+    new SyncNamespaceRegistry().setActiveNamespace(aliceMeta);
+
+    const openedNamespaces: string[] = [];
+    const runtime = createWebSyncRuntime({
+      client: createInkadeClient({ baseUrl: "https://switch-guard.test", token: "tok_bob" }),
+      embed: false,
+      initialOnline: false,
+      storeFactory: (ns) => {
+        openedNamespaces.push(ns);
+        return {
+          replicaStore: new MemoryReplicaStore(ns),
+          outboxStore: new MemoryOutboxStore(ns),
+        };
+      },
+      webLocks: null,
+    });
+    cleanups.push(() => runtime.dispose());
+
+    expect(runtime.namespace).not.toBe(aliceMeta.namespace);
+    expect(openedNamespaces).not.toContain(aliceMeta.namespace);
   });
 });

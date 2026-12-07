@@ -134,9 +134,47 @@
   --warning-text: var(--color-amber-400);
 }
 
-/* Fixed-light windows-98 keeps light overlay shadow even when html carries .dark. */
+/* Fixed-light windows-98 keeps light overlay shadow and light segmented control surfaces even when html carries .dark. */
 .dark [data-skin="windows-98"] {
   --inkade-shadow-overlay: 0 4px 14px rgba(0, 0, 0, 0.12);
+}
+
+.dark [data-skin="windows-98"] [data-slot="segmented-control"] {
+  background-color: var(--muted);
+  border-color: var(--border);
+}
+
+.dark [data-skin="windows-98"] [data-slot="segmented-control-indicator"],
+.dark [data-skin="windows-98"] [data-slot="segmented-control-item"]:is([data-pressed], [aria-pressed="true"], [aria-current="page"]) {
+  background-color: var(--background);
+  border-color: var(--border);
+  color: var(--foreground);
+}
+
+/* Highlighted popup/command/menu/select items must force descendant utility text colors
+   (.text-foreground, .text-muted-foreground, .text-primary) to inherit the skin's highlight foreground
+   so skins that paint highlighted rows with var(--primary) (xp, modern-apple, windows-98) keep WCAG AA contrast. */
+[data-skin]
+  [data-control-family="popup"][data-popup-part="item"]:is(
+    [data-highlighted],
+    [data-selected="true"],
+    [aria-selected="true"]
+  ):not([class*="bg-primary/"])
+  :where(.text-foreground, .text-primary) {
+  color: var(--cui-popup-item-highlight-foreground, currentColor);
+}
+
+[data-skin]
+  [data-control-family="popup"][data-popup-part="item"]:is(
+    [data-highlighted],
+    [data-selected="true"],
+    [aria-selected="true"]
+  ):not([class*="bg-primary/"])
+  :where(.text-muted-foreground, [class*="text-muted-foreground"]) {
+  color: var(
+    --cui-popup-item-highlight-muted-foreground,
+    var(--cui-popup-item-highlight-foreground, currentColor)
+  );
 }
 
 /* Vertically center single-line toasts (no description) and remove the close button's negative top offset. */
@@ -257,4 +295,45 @@
 }
 .dark [data-skin="modern-apple"][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
+}
+
+/* Mobile touch density: Web + native WebView share this production bundle.
+   Primary/navigation buttons grow visibly; compact secondary controls keep their
+   visual density and gain an invisible 44px hit box instead. */
+@media (max-width: 767px), (pointer: coarse) {
+  [data-skin] [data-slot="app-mobile-nav"] a,
+  [data-skin] [data-slot="app-mobile-nav"] button {
+    min-inline-size: 48px;
+    min-block-size: 48px;
+  }
+
+  [data-skin] button[data-variant="primary"],
+  [data-skin] [data-slot="app-shell-primary-action"] {
+    min-block-size: 44px;
+  }
+
+  [data-skin] button[data-control-family],
+  [data-skin] button[data-slot],
+  [data-skin] [data-slot="segmented-control-item"],
+  [data-skin] [role="tab"],
+  [data-outline-handle],
+  [data-touch-expand] {
+    position: relative;
+  }
+
+  [data-skin] button[data-control-family]::after,
+  [data-skin] button[data-slot]::after,
+  [data-skin] [data-slot="segmented-control-item"]::after,
+  [data-skin] [role="tab"]::after,
+  [data-outline-handle]::after,
+  [data-touch-expand]::after {
+    content: "";
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: 44px;
+    block-size: 44px;
+    transform: translate(-50%, -50%);
+    pointer-events: auto;
+  }
 }

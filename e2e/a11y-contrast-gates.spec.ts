@@ -1,6 +1,12 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, uniqueSuffix } from "./fixtures.ts";
-import { gotoAndWaitReady, selectSkin, setColorScheme, waitForVisualSettle } from "./helpers/ui.ts";
+import { expect, MOD_KEY, test, uniqueSuffix } from "./fixtures.ts";
+import {
+  gotoAndWaitReady,
+  openCommandPalette,
+  selectSkin,
+  setColorScheme,
+  waitForVisualSettle,
+} from "./helpers/ui.ts";
 
 test.use({ disableAnimations: true });
 
@@ -31,18 +37,6 @@ function summarizeViolations(
   }));
 }
 
-/**
- * Ratchet-only ceiling for remaining non-sidebar `label-content-name-mismatch`
- * buttons combining visible text + badge/shortcut where E2E locators match aria-label.
- * `nested-interactive` and every other WCAG 2.0/2.1 A/AA critical/serious rule
- * (color-contrast, aria-prohibited-attr, aria-input-field-name, button-name,
- * aria-required-parent, aria-toggle-field-name, scrollable-region-focusable,
- * label, aria-valid-attr*) are STRICT ZERO (0).
- */
-const RATCHET_RULE_CAPS: Readonly<Record<string, { readonly routes?: readonly string[]; readonly maxNodes: number }>> = {
-  "label-content-name-mismatch": { maxNodes: 2 },
-};
-
 test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwright)", () => {
   test("core workspace routes have zero critical/serious WCAG 2.1 AA regressions in light and dark modes", async ({
     page,
@@ -53,12 +47,31 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
       spaceId: "spc_research",
       kind: "article",
       title: `A11y Audit ${suffix}`,
-      contentMarkdown:
-        "# Contrast Gate\n\nBody paragraph verifying readable WCAG AA contrast.\n\n- [ ] Action item\n",
+      contentMarkdown: [
+        "# Contrast Gate",
+        "",
+        "Body paragraph with [[RFC-014]], inline `code`, and inline math $E = mc^2$.",
+        "",
+        "$$",
+        "\\int_0^1 x^2\\,dx = \\frac{1}{3}",
+        "$$",
+        "",
+        "```ts",
+        'const status = "ok";',
+        "export function check(n: number): boolean { return n > 0; }",
+        "```",
+        "",
+        "- [ ] Action item",
+      ].join("\n"),
     });
     const docId = doc.id;
 
     await page.setViewportSize({ width: 1440, height: 900 });
+
+    // /docs parent route must redirect cleanly to /library rather than rendering an empty shell
+    await page.goto("/docs", { waitUntil: "domcontentloaded" });
+    await expect(page).toHaveURL(/\/library/);
+    await expect(page.locator("[data-skin] main").first()).toBeVisible({ timeout: 15_000 });
 
     const routes = [
       "/daily",
@@ -86,13 +99,9 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
           .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
           .analyze();
 
-        const severe = results.violations.filter((v) => {
-          if (v.impact !== "critical" && v.impact !== "serious") return false;
-          const cap = RATCHET_RULE_CAPS[v.id];
-          if (!cap) return true;
-          if (cap.routes && !cap.routes.includes(route)) return true;
-          return v.nodes.length > cap.maxNodes;
-        });
+        const severe = results.violations.filter(
+          (v) => v.impact === "critical" || v.impact === "serious",
+        );
         if (severe.length > 0) {
           failures.push({
             route,
@@ -110,41 +119,111 @@ test.describe("Accessibility & WCAG AA contrast anti-rot gates (@axe-core/playwr
     ).toEqual([]);
   });
 
-  test("representative Control UI skins pass color-contrast & interactive ARIA gates in light and dark modes", async ({
+  test("all Control UI skins pass color-contrast, command palette active item & interactive ARIA gates in light and dark modes", async ({
     page,
+    seeder,
   }) => {
+    const suffix = uniqueSuffix("skin-a11y");
+    const doc = await seeder.createDocument({
+      spaceId: "spc_research",
+      kind: "article",
+      title: `Skin Contrast Audit ${suffix}`,
+      contentMarkdown: [
+        "# Contrast",
+        "",
+        "A wikilink [[RFC-014]], inline `code`, and inline math $E = mc^2$ must stay readable in every skin.",
+        "",
+        "```ts",
+        'const keyword = "aa-contrast";',
+        "```",
+      ].join("\n"),
+    });
+    test.setTimeout(300_000);
     await page.setViewportSize({ width: 1440, height: 900 });
     const trigger = page.getByTestId("ui-skin-select-trigger");
     await gotoAndWaitReady(page, "/settings/appearance", trigger);
     await expect(trigger).toBeEnabled();
     await waitForVisualSettle(page);
 
-    const auditedSkins = ["inkade", "minimal", "modern-apple", "linear", "cuicui", "sketch"] as const;
-    const failures: Array<{ skin: string; theme: string; violations: FormattedViolation[] }> = [];
+    const auditedSkins = [
+      "inkade",
+      "minimal",
+      "modern-apple",
+      "linear",
+      "sketch",
+      "cuicui",
+      "mastra",
+      "rig",
+      "xp",
+      "windows-98",
+    ] as const;
+    const routes = ["/settings/appearance", "/library", `/docs/${doc.id}`] as const;
+    const failures: Array<{ skin: string; route: string; theme: string; violations: FormattedViolation[] }> = [];
 
     for (const skin of auditedSkins) {
+      // Skin selection lives on /settings/appearance; the preference then persists
+      // across routes, so select once per skin and audit every route afterwards.
+      await gotoAndWaitReady(page, "/settings/appearance", trigger);
       await selectSkin(page, skin);
-      for (const dark of [false, true]) {
-        await setColorScheme(page, dark);
-        const results = await new AxeBuilder({ page })
-          .withRules(["color-contrast", "button-name", "aria-valid-attr-value", "aria-required-attr"])
-          .analyze();
+      for (const route of routes) {
+        if (route !== "/settings/appearance") {
+          await gotoAndWaitReady(page, route, page.locator("[data-skin] main").first());
+        } else {
+          await waitForVisualSettle(page);
+        }
+        for (const dark of [false, true]) {
+          await setColorScheme(page, dark);
+          const results = await new AxeBuilder({ page })
+            .withRules([
+              "color-contrast",
+              "aria-command-name",
+              "button-name",
+              "label-content-name-mismatch",
+              "aria-valid-attr-value",
+              "aria-required-attr",
+            ])
+            .analyze();
 
-        const severe = results.violations.filter(
-          (v) => v.impact === "critical" || v.impact === "serious",
-        );
-        if (severe.length > 0) {
-          failures.push({
-            skin,
-            theme: dark ? "dark" : "light",
-            violations: summarizeViolations(severe),
-          });
+          const severe = results.violations.filter(
+            (v) => v.impact === "critical" || v.impact === "serious",
+          );
+          if (severe.length > 0) {
+            failures.push({
+              skin,
+              route,
+              theme: dark ? "dark" : "light",
+              violations: summarizeViolations(severe),
+            });
+          }
+
+          // Audit opened Command Palette selected item highlight contrast on /library for every skin x theme
+          if (route === "/library") {
+            const dialog = await openCommandPalette(page, MOD_KEY);
+            const firstOption = dialog.locator("[role='option']").first();
+            await expect(firstOption).toBeVisible({ timeout: 5_000 });
+            await firstOption.hover();
+            const paletteResults = await new AxeBuilder({ page })
+              .withRules(["color-contrast", "label-content-name-mismatch"])
+              .analyze();
+            const paletteSevere = paletteResults.violations.filter(
+              (v) => v.impact === "critical" || v.impact === "serious",
+            );
+            if (paletteSevere.length > 0) {
+              failures.push({
+                skin,
+                route: `${route} (command-palette)`,
+                theme: dark ? "dark" : "light",
+                violations: summarizeViolations(paletteSevere),
+              });
+            }
+            await page.keyboard.press("Escape");
+            await expect(dialog).toBeHidden({ timeout: 5_000 });
+          }
         }
       }
     }
 
     await setColorScheme(page, false);
-    await selectSkin(page, "inkade");
     expect(
       failures,
       `Skin contrast/ARIA violations:\n${JSON.stringify(failures, null, 2)}`,

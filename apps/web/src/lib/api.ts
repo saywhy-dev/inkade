@@ -15,8 +15,17 @@ import {
   isNativeMobileShell,
   postToNativeShell,
 } from "./mobile-shell.ts";
-import { readStorageString, removeStorageKey, writeStorageString } from "./storage.ts";
-import { clearAllCachedSessionSnapshots, clearCachedSessionSnapshot } from "./session-snapshot.ts";
+import {
+  readStorageString,
+  removeStorageKey,
+  removeStorageKeysByPrefix,
+  writeStorageString,
+} from "./storage.ts";
+import {
+  clearAllCachedSessionSnapshots,
+  clearCachedSessionSnapshot,
+  clearSessionHintCookie,
+} from "./session-snapshot.ts";
 import { invokeRegisteredWebSyncSessionPurge } from "./sync-session-purge.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
@@ -37,10 +46,36 @@ function clearQueryClientCache(queryClient?: QueryClient): void {
   queryClient.getMutationCache().clear();
 }
 
+const USER_SCOPED_LOCAL_STORAGE_PREFIXES = [
+  "inkade:new-doc-draft:v1:",
+  "inkade:doc-emergency-draft:v1:",
+  "inkade:offline-create-queue:v1:",
+  "inkade:inbox:binding-",
+  "inkade:qc-offline-queue",
+  "inkade:qc-cached-spaces",
+  "inkade:quick-capture-draft",
+] as const;
+
+const USER_SCOPED_LOCAL_STORAGE_KEYS = [
+  "inkade:workspace-tabs",
+  "inkade:command:recent-visits:v1",
+] as const;
+
+export function clearAllUserScopedLocalStorage(): void {
+  if (typeof window === "undefined") return;
+  removeStorageKeysByPrefix(window.localStorage, USER_SCOPED_LOCAL_STORAGE_PREFIXES);
+  for (const key of USER_SCOPED_LOCAL_STORAGE_KEYS) {
+    removeStorageKey(window.localStorage, key);
+  }
+}
+
 function clearAllAuthStorage(): void {
   inMemoryEmbedToken = null;
   inMemoryEmbedSessionId = null;
   clearCachedSessionSnapshot();
+  clearAllCachedSessionSnapshots();
+  clearSessionHintCookie();
+  clearAllUserScopedLocalStorage();
   if (typeof window === "undefined") return;
   removeStorageKey(window.localStorage, TOKEN_STORAGE_KEY);
   removeStorageKey(window.localStorage, DESKTOP_TOKEN_STORAGE_KEY);
@@ -229,6 +264,10 @@ export function getStoredBearerToken(): string | undefined {
 }
 
 export function setStoredBearerToken(token: string | null): void {
+  const prevToken =
+    typeof window !== "undefined"
+      ? readStorageString(window.localStorage, TOKEN_STORAGE_KEY)
+      : null;
   if (token === null) {
     inMemoryEmbedToken = null;
     inMemoryEmbedSessionId = null;
@@ -240,8 +279,16 @@ export function setStoredBearerToken(token: string | null): void {
   }
   const trimmed = token?.trim();
   if (trimmed) {
+    if (prevToken && prevToken !== trimmed) {
+      clearAllCachedSessionSnapshots();
+      clearAllUserScopedLocalStorage();
+      void invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+    }
     writeStorageString(window.localStorage, TOKEN_STORAGE_KEY, trimmed);
   } else {
+    if (prevToken) {
+      clearAllCachedSessionSnapshots();
+    }
     removeStorageKey(window.localStorage, TOKEN_STORAGE_KEY);
   }
   resetInkadeClient();
@@ -412,6 +459,11 @@ async function submitEmailAuthRequest(
     const data = (await res.json().catch(() => null)) as { message?: string } | null;
     throw new Error(data?.message ?? `${fallbackLabel} (${res.status})`);
   }
+  // Switching accounts via email sign-in/sign-up without explicit sign-out must invalidate the
+  // previous principal's cached snapshot, local drafts/queues, and sync sessions.
+  await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
+  clearAllCachedSessionSnapshots();
+  clearAllUserScopedLocalStorage();
   clearQueryClientCache(queryClient);
   setStoredBearerToken(null);
 }

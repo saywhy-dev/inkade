@@ -6,6 +6,7 @@ import {
   publicSiteDocSlugParamSchema,
   publicSiteSlugParamSchema,
   setupOwnerBodySchema,
+  sha256Hex,
   workspaceGraphQuerySchema,
 } from "@inkade/core";
 import type { StorageDialect } from "@inkade/db";
@@ -165,12 +166,30 @@ export function registerAuthenticatedWorkspaceRoutes(
   },
 ): void {
   router.get("/whoami", async (c) => {
+    const principal = c.get("principal");
     const result = await deps.dispatcher.dispatch({
       op: "whoami_scope",
-      principal: c.get("principal"),
+      principal,
       input: {},
       ctx: c.get("execCtx"),
     });
+    const cookieHeader = c.req.header("cookie") ?? "";
+    if (
+      principal.kind === "user" &&
+      principal.userId &&
+      !c.req.header("authorization") &&
+      /(?:better-auth|__Host-inkade)\.session_token=/i.test(cookieHeader)
+    ) {
+      const hint = sha256Hex(`${principal.workspaceId}:${principal.userId}`).slice(0, 16);
+      const isHttps =
+        c.req.url.startsWith("https://") ||
+        c.req.header("x-forwarded-proto")?.toLowerCase() === "https";
+      c.header(
+        "Set-Cookie",
+        `inkade_session_hint=${hint}; Path=/; SameSite=Lax; Max-Age=604800${isHttps ? "; Secure" : ""}`,
+        { append: true },
+      );
+    }
     return c.json(result);
   });
 

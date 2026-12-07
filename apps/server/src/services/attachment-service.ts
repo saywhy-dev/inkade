@@ -27,6 +27,7 @@ import {
 import type { Principal } from "../types.ts";
 import {
   assertAdminPrincipal,
+  assertNonEmptyWritePrincipal,
   buildScopeFilter,
   getAllWorkspaceSpaces,
   isUnrestrictedAdmin,
@@ -129,9 +130,7 @@ export class AttachmentService {
       return;
     }
 
-    if (principal.scope.permission === "read") {
-      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot upload attachments');
-    }
+    assertNonEmptyWritePrincipal(principal, "upload attachments");
   }
 
   async createUploadSpec(
@@ -320,8 +319,8 @@ export class AttachmentService {
         existing.documentId,
         "append",
       );
-    } else if (principal.scope.permission === "read") {
-      throw new InkadeError("FORBIDDEN", 'token permission "read" cannot update attachments');
+    } else {
+      assertNonEmptyWritePrincipal(principal, "update attachments");
     }
     const clean = extractedText.trim();
     const updated = await this.attachmentRepo.updateAttachmentExtraction(

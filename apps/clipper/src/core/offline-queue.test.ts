@@ -29,6 +29,9 @@ import {
   EXTENSION_COMMAND_SPECS,
 } from "../shared/extension-manifest-meta.ts";
 import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { loadPopupDraft, savePopupDraft } from "../shared/storage/popup-draft.ts";
+import { saveClipperSettings } from "../shared/storage/settings.ts";
+import { loadCachedWorkspaceTags, saveCachedWorkspaceTags } from "../shared/storage/tag-cache.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { buildAntiHotlinkDnrRules } from "./dnr-rules.ts";
 import {
@@ -991,5 +994,88 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     const preservedDailyMeta = await getOfflineQueueItemSyncMeta(waitingDaily);
     expect(preservedDailyMeta.mutationId).toBe(retryableDaily.mutationId);
     expect(preservedDailyMeta.entityId).toBe(retryableDaily.entityId);
+  });
+
+  test("isolates offline queue, tag cache, and popup drafts across re-pairing to a different server or principal token", async () => {
+    const sample = makeSampleArticle({
+      url: "https://intranet.example/deal",
+      title: "Alice Confidential Deal",
+      markdown: "Offer ceiling 420M EUR",
+      htmlSnapshot: "",
+      imageUrls: [],
+    });
+
+    await saveClipperSettings({
+      serverUrl: "http://127.0.0.1:4101",
+      webAppUrl: "http://127.0.0.1:4101",
+      token: "ink_alice_clipper_token",
+    });
+    const aliceQueued = await enqueueOfflineAction({
+      kind: "clip-page",
+      label: "Alice Confidential Deal",
+      payload: {
+        extracted: sample,
+        spaceId: asSpaceId("spc_research"),
+        title: "Alice Confidential Deal",
+        tags: [],
+        mirrorImages: false,
+        saveHtmlSnapshot: false,
+      },
+    });
+    expect(aliceQueued.targetScope).toBeTruthy();
+
+    await saveCachedWorkspaceTags([{ tag: "alice-secret-tag", count: 3 }]);
+    await savePopupDraft({
+      url: sample.url,
+      title: "Alice Draft",
+      tagsCsv: "alice-secret-tag",
+      spaceId: asSpaceId("spc_research"),
+      highlightNote: "",
+      aiSummary: "",
+      personalNote: "confidential",
+      bodyOverride: "",
+    });
+
+    // Even before re-pairing, flushing with a client for a different server/token must NOT replay Alice's clip
+    const foreignRequests: string[] = [];
+    const foreignClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:4102",
+      token: "ink_carol_clipper_token",
+      fetch: (input: string | URL | Request) => {
+        foreignRequests.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+        return Promise.resolve(jsonResponse({ ok: true }));
+      },
+    });
+    const blockedFlush = await flushOfflineQueue(foreignClient, { respectBackoff: false });
+    expect(blockedFlush.synced).toBe(0);
+    expect(foreignRequests).toEqual([]);
+    const blockedRetry = await retryOfflineQueueItem(foreignClient, aliceQueued.id);
+    expect(blockedRetry.synced).toBe(false);
+    expect(foreignRequests).toEqual([]);
+
+    // Re-pairing to server B / Carol purges Alice's queued clip, workspace tag cache, and popup draft
+    await saveClipperSettings({
+      serverUrl: "http://127.0.0.1:4102",
+      webAppUrl: "http://127.0.0.1:4102",
+      token: "ink_carol_clipper_token",
+    });
+    expect(await loadOfflineQueueItems()).toEqual([]);
+    expect(await loadCachedWorkspaceTags()).toBeNull();
+    expect(await loadPopupDraft(sample.url)).toBeNull();
+
+    // Same server, switching token from Bob -> Alice also purges Bob's queued clip
+    await saveClipperSettings({
+      serverUrl: "http://127.0.0.1:4101",
+      token: "ink_bob_clipper_token",
+    });
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Bob Secret",
+      payload: { url: "https://intranet.example/bob", tags: [] },
+    });
+    expect(await loadOfflineQueueItems()).toHaveLength(1);
+
+    await saveClipperSettings({ token: "ink_alice_clipper_token" });
+    expect(await loadOfflineQueueItems()).toEqual([]);
   });
 });

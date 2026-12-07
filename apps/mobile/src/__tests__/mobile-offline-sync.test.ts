@@ -15,6 +15,7 @@ import {
 import { InkadeApiError, type FetchLike } from "@inkade/sdk";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import {
+  clearOfflineShellWebViewStorage,
   decodeBase64ToUint8Array,
   isAllowedOfflineSchemeMethod,
   isOfflineShellPathAllowed,
@@ -32,6 +33,7 @@ import {
 } from "../api/native-http-bridge.ts";
 import { parseCaptureIncomingParams } from "../lib/capture-intent.ts";
 import { resolveFetchStatusTranslationKey } from "../lib/view-models.ts";
+import { resolveAndroidKeyboardInset } from "../shell/keyboard-inset.ts";
 import {
   buildMobileDocumentWebPath,
   buildWebShellBootstrapScript,
@@ -52,6 +54,7 @@ import {
   type ExpoSqliteStatementTarget,
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
+import { useAppStore } from "../store/app-store.ts";
 import {
   clearCachedWhoami,
   loadCachedWhoami,
@@ -703,9 +706,10 @@ class MainApplication : Application(), ReactApplication {
   });
 
   test("pre-release mobile isolation, bridge error safety, share-intent sanitization, and whoami binding", async () => {
-    // 1. Bridge allows /api/auth/* alongside /api/v1/* while blocking path traversal
-    expect(isAllowedBridgeApiPath("/api/auth/logout")).toBe(true);
-    expect(isAllowedBridgeApiPath("/api/auth/login")).toBe(true);
+    // 1. Bridge allows only sign-out outside /api/v1/* while blocking path traversal
+    expect(isAllowedBridgeApiPath("/api/auth/sign-out")).toBe(true);
+    expect(isAllowedBridgeApiPath("/api/auth/login")).toBe(false);
+    expect(isAllowedBridgeApiPath("/api/auth/sign-up/email")).toBe(false);
     expect(isAllowedBridgeApiPath("/api/auth/../v1/documents")).toBe(false);
     expect(isAllowedBridgeApiPath("/api/auth/%2e%2e/secret")).toBe(false);
 
@@ -1043,5 +1047,98 @@ class MainApplication : Application(), ReactApplication {
     expect(await storesA.outboxStore.listMutations()).toEqual([]);
     expect(await storesA.replicaStore.getEntity("document", captured.documentId)).toBeNull();
     expect(await queryMobileOfflineSearch(storesA, "AlphaSecret99")).toEqual([]);
+
+    // Persisted registry purge: even if caller only passes Account B's namespace, Account A's
+    // previously recorded SQLite DB is discovered from the registry and wiped.
+    const nsPrev = "ns_registry_prev_account";
+    const nsNext = "ns_registry_next_account";
+    const prevStores = await getSharedMobileSyncStores(nsPrev);
+    const prevCaptured = await captureOfflineNoteToSharedOutbox(prevStores, {
+      target: "inbox",
+      clientId: "cli_prev",
+      workspaceId: asWorkspaceId("ws_prev"),
+      spaceId: asSpaceId("spc_prev"),
+      title: "Prev Account Secret",
+      contentMarkdown: "RegistryPersistedSecret42",
+      tags: [],
+    });
+    expect(await queryMobileOfflineSearch(prevStores, "RegistryPersistedSecret42")).toHaveLength(1);
+
+    await purgeAllMobileSyncStores([nsNext]);
+    expect(await prevStores.replicaStore.getEntity("document", prevCaptured.documentId)).toBeNull();
+    expect(await prevStores.outboxStore.listMutations()).toEqual([]);
+    expect(await queryMobileOfflineSearch(prevStores, "RegistryPersistedSecret42")).toEqual([]);
+  });
+
+  test("clearOfflineShellWebViewStorage reports boolean outcome, setConnectionError clears whoamiCache, and bridge rejects non-signout /api/auth/* & double slashes", async () => {
+    let clearedCount = 0;
+    expect(
+      await clearOfflineShellWebViewStorage({
+        hasBundledWebDist: () => Promise.resolve(true),
+        configure: () => Promise.resolve(),
+        performHttpRequest: () => Promise.reject(new Error("unused")),
+        clearWebViewStorage: () => {
+          clearedCount += 1;
+          return Promise.resolve(true);
+        },
+      }),
+    ).toBe(true);
+    expect(clearedCount).toBe(1);
+    expect(await clearOfflineShellWebViewStorage(null)).toBe(false);
+
+    // Bridge path allowlist: only /api/v1/* and exact /api/auth/sign-out (no embedded //)
+    expect(isAllowedBridgeApiPath("/api/v1/whoami")).toBe(true);
+    expect(isAllowedBridgeApiPath("/api/auth/sign-out")).toBe(true);
+    expect(isAllowedBridgeApiPath("/api/auth/get-session")).toBe(false);
+    expect(isAllowedBridgeApiPath("/api/auth/change-password")).toBe(false);
+    expect(isAllowedBridgeApiPath("/api/auth/delete-user")).toBe(false);
+    expect(isAllowedBridgeApiPath("/api/auth/sign-in/email")).toBe(false);
+    expect(isAllowedBridgeApiPath("/api/v1//documents")).toBe(false);
+
+    // setConnectionError (bootstrap 401/403 endpoint) must wipe cached whoami identity
+    const validWhoami = validateWhoAmIScopeResponse({
+      workspaceId: "ws_err",
+      principalKind: "user",
+      tokenId: null,
+      tokenName: "Alice",
+      userId: "usr_alice",
+      scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: false },
+      visibleSpaces: [],
+      effectiveSummary: {
+        permission: "write",
+        allowedSpaceIds: "*",
+        includeDescendants: true,
+        tagAllowlist: null,
+        allowedKinds: null,
+        denyHardDelete: false,
+      },
+    });
+    expect(validWhoami).not.toBeNull();
+    saveCachedWhoami(validWhoami!, { baseUrl: "https://err.example.com", authMode: "token" });
+    expect(loadCachedWhoami({ baseUrl: "https://err.example.com", authMode: "token" })).not.toBeNull();
+    useAppStore.getState().setConnectionError("Token revoked");
+    expect(loadCachedWhoami({ baseUrl: "https://err.example.com", authMode: "token" })).toBeNull();
+    clearCachedWhoami();
+  });
+
+  test("Android 15 edge-to-edge IME inset calculation includes bottom safe area and safety margin", () => {
+    // Android 15 edge-to-edge (1080x2400 @ 420dpi => 914.3dp height):
+    // endCoordinates.height (312dp) omits the 24dp gesture navigation bar, while real IME top is 577.9dp.
+    const inset = resolveAndroidKeyboardInset({
+      endCoordinatesHeight: 312,
+      endCoordinatesScreenY: 578,
+      screenHeight: 914,
+      bottomSafeAreaInset: 24,
+    });
+    // Must cover at least the full distance from screen bottom to IME top (914 - 578 = 336dp)
+    expect(inset).toBeGreaterThanOrEqual(336);
+    expect(
+      resolveAndroidKeyboardInset({
+        endCoordinatesHeight: 0,
+        endCoordinatesScreenY: 914,
+        screenHeight: 914,
+        bottomSafeAreaInset: 24,
+      }),
+    ).toBe(0);
   });
 });

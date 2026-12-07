@@ -360,7 +360,6 @@ function resolveRuntimeNamespace(
       initialMigration: null,
     };
   }
-  const lastActive = registry.getLastActiveNamespace();
   if (options.workspaceId !== undefined && options.principalId !== undefined) {
     const namespace = resolveSyncNamespace({
       serverInstanceId: options.serverInstanceId ?? null,
@@ -385,7 +384,9 @@ function resolveRuntimeNamespace(
     registry.setActiveNamespace(meta);
     return { namespace, initialMigration: migration };
   }
-  if (lastActive !== null) return { namespace: lastActive.namespace, initialMigration: null };
+  // Never inherit `lastActive` when workspaceId/principalId are absent (account switch window,
+  // expired session, or unauthenticated boot); stay isolated in the anonymous namespace until
+  // whoami is verified.
   return {
     namespace: resolveSyncNamespace({
       serverInstanceId: options.serverInstanceId ?? null,

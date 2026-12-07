@@ -31,6 +31,7 @@ import {
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
 import { useAppStore } from "../store/app-store.ts";
+import { clearCachedWhoami } from "../store/whoami-cache.ts";
 import {
   createMobileNativeSyncTransport,
   type MobileNativeSyncTransport,
@@ -139,6 +140,7 @@ export async function purgeMobileLocalSessionData(): Promise<void> {
   const activeNamespace = resolveMobileSyncNamespace();
   cachedSharedTransport = null;
   cachedSharedTransportKey = null;
+  clearCachedWhoami();
   mobileQueryClient.clear();
   mobileQueryClient.getMutationCache().clear();
   await Promise.all([

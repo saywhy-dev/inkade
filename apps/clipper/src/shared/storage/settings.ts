@@ -32,6 +32,13 @@ import {
   readStored,
   writeStored,
 } from "./area.ts";
+import { clearAllPopupDrafts } from "./popup-draft.ts";
+import {
+  computeClipperConnectionScopeKey,
+  isClipperConnectionConfigured,
+  purgeForeignScopeStoredOfflineQueue,
+} from "./scope.ts";
+import { clearCachedWorkspaceTags } from "./tag-cache.ts";
 import type {
   ClipExtractionMode,
   ClipperAccentPreset,
@@ -335,6 +342,19 @@ export async function saveClipperSettings(
     },
     { mirrorToLocalStorage: false },
   );
+
+  // Re-pairing to a different server or principal token must never carry over the previous
+  // principal's queued writes, workspace tag cache, or in-progress popup/ADE drafts.
+  const prevConfigured = isClipperConnectionConfigured(current.serverUrl, current.token);
+  const prevScope = computeClipperConnectionScopeKey(current.serverUrl, current.token);
+  const nextScope = computeClipperConnectionScopeKey(merged.serverUrl, merged.token);
+  if (prevConfigured && prevScope !== nextScope) {
+    await Promise.all([
+      purgeForeignScopeStoredOfflineQueue(nextScope),
+      clearCachedWorkspaceTags(),
+      clearAllPopupDrafts(),
+    ]);
+  }
 
   return merged;
 }

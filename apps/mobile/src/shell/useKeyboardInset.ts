@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import { Keyboard, Platform } from "react-native";
+import { Dimensions, Keyboard, Platform } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { resolveAndroidKeyboardInset } from "./keyboard-inset.ts";
+
+export { resolveAndroidKeyboardInset };
 
 /**
  * Tracks the active Android software keyboard height for screens running under
@@ -9,12 +13,19 @@ import { Keyboard, Platform } from "react-native";
  */
 export function useKeyboardInset(): number {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const insets = useSafeAreaInsets();
+  const bottomSafeAreaInset = insets.bottom;
 
   useEffect(() => {
     if (Platform.OS !== "android") return;
 
     const showSub = Keyboard.addListener("keyboardDidShow", (event) => {
-      const nextHeight = Math.max(0, Math.round(event.endCoordinates?.height ?? 0));
+      const nextHeight = resolveAndroidKeyboardInset({
+        endCoordinatesHeight: event.endCoordinates?.height,
+        endCoordinatesScreenY: event.endCoordinates?.screenY,
+        screenHeight: Dimensions.get("screen").height,
+        bottomSafeAreaInset,
+      });
       setKeyboardHeight(nextHeight);
     });
     const hideSub = Keyboard.addListener("keyboardDidHide", () => {
@@ -25,7 +36,7 @@ export function useKeyboardInset(): number {
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [bottomSafeAreaInset]);
 
   return keyboardHeight;
 }

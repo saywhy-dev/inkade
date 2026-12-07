@@ -27,6 +27,10 @@ import {
 } from "@inkade/sync-engine";
 import { loadOfflineQueueItems, saveOfflineQueueItems } from "../shared/storage/offline-queue.ts";
 import { generateNonce } from "../shared/storage/pairing.ts";
+import {
+  computeClipperConnectionScopeKey,
+  loadActiveClipperScopeKey,
+} from "../shared/storage/scope.ts";
 import type {
   ClipperOfflineQueueItem,
   ClipperOfflineQueueItemStatus,
@@ -391,11 +395,33 @@ export async function getOfflineQueueItemSyncMeta(
   return buildQueuedSyncMeta(item.kind, item.payload, []);
 }
 
+async function resolveClientFlushScopeKey(client: InkadeClient): Promise<string | null> {
+  if (typeof client.getConnectionConfig === "function") {
+    const cfg = client.getConnectionConfig();
+    if (cfg && typeof cfg.baseUrl === "string" && cfg.baseUrl.trim().length > 0) {
+      return computeClipperConnectionScopeKey(cfg.baseUrl, cfg.token ?? "");
+    }
+  }
+  return loadActiveClipperScopeKey();
+}
+
+function isForeignScopeQueueItem(
+  item: ClipperOfflineQueueItem,
+  activeScope: string | null,
+): boolean {
+  return (
+    item.targetScope !== undefined &&
+    activeScope !== null &&
+    item.targetScope !== activeScope
+  );
+}
+
 export async function enqueueOfflineAction(
   input: EnqueueOfflineActionInput,
 ): Promise<ClipperQueuedSyncItem> {
   return withOfflineQueueLock(async () => {
     const existing = await loadOfflineQueueItems();
+    const targetScope = await loadActiveClipperScopeKey();
     const createdAt = new Date().toISOString();
     const attempted = consumeAttemptedSyncMeta(input.error);
     const existingOnPayload = readSyncMetaFromPayload(input.payload);
@@ -425,6 +451,7 @@ export async function enqueueOfflineAction(
       status: "pending" as const,
       nextRetryAt: null,
       lastError: buildInitialQueueError(input.error, createdAt),
+      ...(targetScope !== null ? { targetScope } : {}),
     } as ClipperOfflineQueueItem;
     const next = capClipperQueueItems([...existing, entry]);
     await persistQueueAndBadge(next);
@@ -1150,6 +1177,18 @@ export async function retryOfflineQueueItem(
       return { synced: false, remaining: counts.activeCount, deadLetterCount: counts.deadLetterCount };
     }
 
+    const activeScope = await resolveClientFlushScopeKey(client);
+    if (isForeignScopeQueueItem(target, activeScope)) {
+      const counts = countClipperQueueBuckets(items);
+      return {
+        synced: false,
+        remaining: counts.activeCount,
+        deadLetterCount: counts.deadLetterCount,
+        status: target.status,
+        error: "Queued item belongs to a different Inkade server or account",
+      };
+    }
+
     let next: ClipperOfflineQueueItem[];
     let synced = false;
     let status: ClipperOfflineQueueItemStatus | undefined;
@@ -1207,6 +1246,7 @@ export async function flushOfflineQueue(
     const respectBackoff = options?.respectBackoff ?? true;
     const requestedDeadCap = options?.maxDeadLetterItems ?? MAX_DEAD_LETTER_ITEMS;
     const maxDeadLetterItems = requestedDeadCap > 0 ? requestedDeadCap : MAX_DEAD_LETTER_ITEMS;
+    const activeScope = await resolveClientFlushScopeKey(client);
     let synced = 0;
     let lastError: string | undefined;
     const remaining: ClipperOfflineQueueItem[] = [];
@@ -1216,6 +1256,11 @@ export async function flushOfflineQueue(
     let i = 0;
     while (i < items.length) {
       const item = items[i]!;
+      if (isForeignScopeQueueItem(item, activeScope)) {
+        remaining.push(item);
+        i += 1;
+        continue;
+      }
       if (item.status === "dead_letter" || item.status === "evicted") {
         remaining.push(item);
         i += 1;
@@ -1234,6 +1279,9 @@ export async function flushOfflineQueue(
         let j = i + 1;
         while (j < items.length) {
           const nextItem = items[j]!;
+          if (isForeignScopeQueueItem(nextItem, activeScope)) {
+            break;
+          }
           if (nextItem.status === "dead_letter" || nextItem.status === "evicted") {
             break;
           }

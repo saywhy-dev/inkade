@@ -93,6 +93,37 @@ function trimTrailingSlashes(value: string): string {
   return value.replace(/[\\/]+$/, "") || "/";
 }
 
+function isSafeMirrorRelativePath(raw: string): boolean {
+  if (typeof raw !== "string") return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed !== raw) return false;
+  if (/[\0\\]/.test(trimmed)) return false;
+  if (trimmed.startsWith("/") || /^[a-zA-Z]:/.test(trimmed)) return false;
+  const segments = trimmed.split("/");
+  if (segments.some((seg) => seg.length === 0 || seg === "." || seg === "..")) {
+    return false;
+  }
+  if (trimmed === MIRROR_MANIFEST_FILENAME) return false;
+  return true;
+}
+
+/**
+ * Resolves a manifest-relative path strictly inside `targetDir`, returning `null` if it
+ * contains traversal segments, absolute prefixes, backslashes, NUL bytes, or escapes `targetDir`.
+ */
+export function resolveContainedMirrorPath(targetDir: string, relativePath: string): string | null {
+  const cleanRoot = trimTrailingSlashes(targetDir.replace(/\\/g, "/"));
+  if (!cleanRoot || !isSafeMirrorRelativePath(relativePath)) {
+    return null;
+  }
+  const joined = joinMirrorPath(cleanRoot, relativePath);
+  const rootPrefix = cleanRoot === "/" ? "/" : `${cleanRoot}/`;
+  if (!joined.startsWith(rootPrefix) || joined === cleanRoot) {
+    return null;
+  }
+  return joined;
+}
+
 export function joinMirrorPath(...segments: readonly string[]): string {
   const cleaned: string[] = [];
   for (let index = 0; index < segments.length; index += 1) {
@@ -166,10 +197,16 @@ function parsePreviousManifest(raw: string | null): MarkdownMirrorManifest | nul
     typeof obj["sha256ByDocId"] === "object" && obj["sha256ByDocId"] !== null
       ? (obj["sha256ByDocId"] as Record<string, string>)
       : {};
-  const pathObj =
+  const rawPathObj =
     typeof obj["relativePathByDocId"] === "object" && obj["relativePathByDocId"] !== null
-      ? (obj["relativePathByDocId"] as Record<string, string>)
+      ? (obj["relativePathByDocId"] as Record<string, unknown>)
       : {};
+  const pathObj: Record<string, string> = {};
+  for (const [docId, relPath] of Object.entries(rawPathObj)) {
+    if (typeof relPath === "string" && isSafeMirrorRelativePath(relPath)) {
+      pathObj[docId] = relPath;
+    }
+  }
   return {
     mirroredAt: typeof obj["mirroredAt"] === "string" ? obj["mirroredAt"] : "",
     documentCount: typeof obj["documentCount"] === "number" ? obj["documentCount"] : 0,
@@ -290,7 +327,10 @@ export async function runMarkdownEscapeMirror(
     const safeTitle = sanitizeMirrorSegment(doc.title, "untitled");
     const shortId = deriveShortDocId(doc.id);
     const relativePath = joinMirrorPath(spaceSlug, `${safeTitle}-${shortId}.md`);
-    const absolutePath = joinMirrorPath(targetDir, relativePath);
+    const absolutePath = resolveContainedMirrorPath(targetDir, relativePath);
+    if (!absolutePath) {
+      throw new Error(`Refusing to write mirror document outside targetDir: ${relativePath}`);
+    }
 
     const rendered = serializeMarkdownWithFrontmatter({
       bodyMarkdown: resolveDocumentBodyMarkdown(doc),
@@ -328,8 +368,8 @@ export async function runMarkdownEscapeMirror(
     writtenFiles.push(relativePath);
 
     if (prevRelPath && prevRelPath !== relativePath) {
-      const staleAbsPath = joinMirrorPath(targetDir, prevRelPath);
-      if (await unlinkOptionalFile(input.fs, staleAbsPath)) {
+      const staleAbsPath = resolveContainedMirrorPath(targetDir, prevRelPath);
+      if (staleAbsPath && (await unlinkOptionalFile(input.fs, staleAbsPath))) {
         removedFiles.push(prevRelPath);
       }
     }
@@ -338,8 +378,8 @@ export async function runMarkdownEscapeMirror(
   const activeDocIds = new Set(activeDocs.map((doc) => doc.id));
   for (const [oldDocId, oldRelPath] of Object.entries(prevPathByDocId)) {
     if (activeDocIds.has(oldDocId)) continue;
-    const staleAbsPath = joinMirrorPath(targetDir, oldRelPath);
-    if (await unlinkOptionalFile(input.fs, staleAbsPath)) {
+    const staleAbsPath = resolveContainedMirrorPath(targetDir, oldRelPath);
+    if (staleAbsPath && (await unlinkOptionalFile(input.fs, staleAbsPath))) {
       removedFiles.push(oldRelPath);
     }
   }

@@ -23,7 +23,97 @@ gates:
   G5_verify_compound:
     status: passed
     verification_report: docs/z2o/VERIFICATION.md
-    verified_date: "2026-12-07"
+    verified_date: "2026-12-08"
+    round_3_all_20:
+      base_head: 8228557a
+      remediation_branch: fix/g5-all-20-remediation
+      integrated_round2_commit: 892545b5
+      skill: z2o-verify-compound
+      confirmed_defects_fixed: 20
+      revert_proofs: "8/8 PROVEN (RP-1..RP-8: reverted exit=1 -> restored exit=0, sha256 identical)"
+      gates: "check:static 9/9, typecheck 3/3, lint 0/0, test 1597/1597 (348 files + 4 isolated perf), test:e2e 103/103 (zero-exemption WCAG AA), web bundle budget PASS, clipper verify-bundles PASS"
+      carriers:
+        web_desktop:
+          verdict: passed
+          build_mode: production-dist
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        web_mobile_390:
+          verdict: passed
+          build_mode: production-dist
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        server_sync_sidecar_mcp:
+          verdict: passed
+          build_mode: live-server-and-bunfs-sidecar
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        clipper_mv3:
+          verdict: passed
+          build_mode: chrome-firefox-root-dist
+          runtime_launched: true
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        mobile_android:
+          verdict: passed
+          build_mode: release-apk-arm64
+          emulator: "emulator-5556 (AVD g1scan, -read-only -gpu host; physical phone 833d282b untouched)"
+          runtime_launched: true
+          post_fix_repros: "repro-d1.sh exit=0 (uniq=179), cold-start /docs/new (uniq=102), repro-d2.sh exit=0 (overlap=0px, 46px clearance), 3/3 screenshots visual QA PASS"
+          dimensions:
+            wiring_reachability: verified
+            steady_state_and_craft: verified
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: verified
+        desktop_macos:
+          verdict: partial
+          build_mode: sidecar-and-unit-verified
+          runtime_launched: false
+          note: "markdown-mirror containment, sidecar secret /api/auth gate, and <base href='/'> verified in Round 3; full macOS .app GUI bundle not rebuilt in Round 3 (verified in Round 1)"
+          dimensions:
+            wiring_reachability: untested
+            steady_state_and_craft: untested
+            lifecycle_resilience: verified
+            security_and_isolation: verified
+            fault_concurrency_upgrade: verified
+            release_parity_artifact: partial
+        mobile_ios:
+          verdict: blocked
+          build_mode: static-and-unit-only
+          runtime_launched: false
+          reason: "clearWebViewStorage & defensive <base href='/'> implemented in Swift + JS wrapper unit-tested; no macOS Xcode signed iOS Simulator/device run"
+          dimensions:
+            wiring_reachability: blocked
+            steady_state_and_craft: blocked
+            lifecycle_resilience: blocked
+            security_and_isolation: partial
+            fault_concurrency_upgrade: blocked
+            release_parity_artifact: blocked
     carriers:
       web:
         status: passed

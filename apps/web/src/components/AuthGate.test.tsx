@@ -34,11 +34,45 @@ import { createTestQueryClient, renderWithApp } from "../test-utils/render-with-
 import { PANE_WIDTH_BOUNDS } from "../features/shell/workspace-commands.ts";
 import {
   clearCachedSessionSnapshot,
+  clearSessionHintCookie,
+  computeSessionPrincipalHint,
   readCachedSessionSnapshot,
+  SESSION_HINT_COOKIE_NAME,
   writeCachedSessionSnapshot,
 } from "../lib/session-snapshot.ts";
 import { AuthGate } from "./AuthGate.tsx";
 import { readAuthSkeletonChrome } from "./auth/AuthLoadingSkeleton.tsx";
+
+function makeValidCachedWhoami(overrides?: Record<string, unknown>) {
+  return {
+    workspaceId: "ws_default",
+    principalKind: "user",
+    tokenId: null,
+    tokenName: "",
+    userId: "usr_offline",
+    scope: {
+      permission: "write",
+      spaceIds: "*",
+      includeDescendants: true,
+      denyHardDelete: false,
+    },
+    visibleSpaces: [],
+    effectiveSummary: {
+      permission: "write",
+      allowedSpaceIds: "*",
+      includeDescendants: true,
+      tagAllowlist: null,
+      allowedKinds: null,
+      denyHardDelete: false,
+    },
+    ...overrides,
+  };
+}
+
+function setSessionHintForWhoami(whoami: { workspaceId: string; userId: string | null }): void {
+  const hint = computeSessionPrincipalHint(whoami as never);
+  document.cookie = `${SESSION_HINT_COOKIE_NAME}=${hint}; Path=/; SameSite=Lax`;
+}
 
 function setNativeInputValue(input: HTMLInputElement, nextValue: string): void {
   const win = input.ownerDocument.defaultView ?? window;
@@ -60,6 +94,7 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     setRemoteServerBaseUrl(null);
     clearDesktopRuntimePreferences();
     clearCachedSessionSnapshot();
+    clearSessionHintCookie();
     resetInkadeClient();
     harness?.cleanup();
     harness = null;
@@ -266,18 +301,11 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     client.bootstrap.status = () => Promise.reject(new TypeError("Failed to fetch"));
     client.auth.whoami = () => Promise.reject(new TypeError("Failed to fetch"));
 
+    const cachedWhoami = makeValidCachedWhoami({ userId: "usr_offline" });
+    setSessionHintForWhoami(cachedWhoami);
     writeCachedSessionSnapshot(
       { initialized: true, authMode: "better-auth", allowSignup: true } as never,
-      {
-        workspaceId: "ws_default",
-        principalKind: "user",
-        tokenId: null,
-        tokenName: "",
-        userId: "usr_offline",
-        scope: {} as never,
-        visibleSpaces: [],
-        effectiveSummary: {} as never,
-      } as never,
+      cachedWhoami as never,
     );
 
     const handle = await renderWithApp(
@@ -302,9 +330,11 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
   it("never falls back to the cached snapshot on a real 401/403 and clears it", async () => {
     harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
 
+    const rejectedWhoami = makeValidCachedWhoami({ userId: "usr_rejected" });
+    setSessionHintForWhoami(rejectedWhoami);
     writeCachedSessionSnapshot(
       { initialized: true, authMode: "better-auth", allowSignup: true } as never,
-      { workspaceId: "ws_default" } as never,
+      rejectedWhoami as never,
     );
 
     const client = createTestInkadeClient();
@@ -353,30 +383,16 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       if (phase === "revoked") {
         return Promise.reject(new InkadeApiError(401, "TOKEN_REVOKED", "Token revoked"));
       }
-      return Promise.resolve({
-        workspaceId: "ws_default",
-        principalKind: "user",
-        tokenId: null,
-        tokenName: "",
-        userId: "usr_online",
-        scope: {} as never,
-        visibleSpaces: [],
-        effectiveSummary: {} as never,
-      } as never);
+      const onlineWhoami = makeValidCachedWhoami({ userId: "usr_online" });
+      setSessionHintForWhoami(onlineWhoami);
+      return Promise.resolve(onlineWhoami as never);
     };
 
+    const initialCachedWhoami = makeValidCachedWhoami({ userId: "usr_cached" });
+    setSessionHintForWhoami(initialCachedWhoami);
     writeCachedSessionSnapshot(
       { initialized: true, authMode: "better-auth", allowSignup: true } as never,
-      {
-        workspaceId: "ws_default",
-        principalKind: "user",
-        tokenId: null,
-        tokenName: "",
-        userId: "usr_cached",
-        scope: {} as never,
-        visibleSpaces: [],
-        effectiveSummary: {} as never,
-      } as never,
+      initialCachedWhoami as never,
     );
 
     function ChildProbe() {
@@ -855,16 +871,9 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     };
     client.auth.whoami = () => {
       if (phase === "offline") return Promise.reject(new TypeError("Failed to fetch"));
-      return Promise.resolve({
-        workspaceId: "ws_default",
-        principalKind: "user",
-        tokenId: null,
-        tokenName: "Alice",
-        userId: "usr_alice",
-        scope: {} as never,
-        visibleSpaces: [],
-        effectiveSummary: {} as never,
-      } as never);
+      const aliceWhoami = makeValidCachedWhoami({ tokenName: "Alice", userId: "usr_alice" });
+      setSessionHintForWhoami(aliceWhoami);
+      return Promise.resolve(aliceWhoami as never);
     };
 
     function StatefulWorkspaceChild() {
@@ -899,8 +908,10 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
 
     try {
       await waitForCondition(
-        () => harness!.container.querySelector('[data-testid="stateful-child"]') !== null,
-        { label: "initial online mount renders child" },
+        () =>
+          harness!.container.querySelector('[data-testid="stateful-child"]') !== null &&
+          mountCount === 1,
+        { label: "initial online mount renders child and runs mount effect" },
       );
       expect(mountCount).toBe(1);
       expect(unmountCount).toBe(0);
@@ -953,5 +964,62 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
     } finally {
       await handle.unmount();
     }
+  });
+
+  it("rejects tampered offline session snapshots and blocks offline fallback when cookie hint or bearer token no longer matches", () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+
+    // 1. Tampered snapshot with invalid principalKind / scope must be rejected
+    window.localStorage.setItem(
+      "inkade.offline.session-snapshot.v1:http://localhost",
+      JSON.stringify({
+        version: 1,
+        identity: "http://localhost",
+        savedAt: new Date().toISOString(),
+        bootstrap: { initialized: true, authMode: "better-auth", allowSignup: true },
+        whoami: {
+          workspaceId: "ws_victim",
+          principalKind: "root",
+          tokenId: null,
+          tokenName: "forged",
+          userId: "usr_victim",
+          scope: { permission: "admin", spaceIds: "everything" },
+          visibleSpaces: [{ id: "spc_1" }],
+          effectiveSummary: { permission: "admin" },
+        },
+      }),
+    );
+    expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
+
+    // 2. Cookie-backed snapshot must be rejected once session hint cookie is cleared (session expiry)
+    const aliceWhoami = makeValidCachedWhoami({ userId: "usr_alice", tokenName: "Alice" });
+    setSessionHintForWhoami(aliceWhoami);
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      aliceWhoami as never,
+      "http://localhost",
+    );
+    expect<string | null | undefined>(readCachedSessionSnapshot("http://localhost")?.whoami.userId).toBe("usr_alice");
+
+    clearSessionHintCookie();
+    expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
+
+    // 3. Token-backed snapshot must be rejected after switching bearer tokens
+    setStoredBearerToken("ink_alice_token");
+    const aliceTokenWhoami = makeValidCachedWhoami({
+      principalKind: "token",
+      tokenId: "tok_alice",
+      tokenName: "Alice Token",
+      userId: null,
+    });
+    writeCachedSessionSnapshot(
+      { initialized: true, authMode: "better-auth", allowSignup: true } as never,
+      aliceTokenWhoami as never,
+      "http://localhost",
+    );
+    expect<string | null | undefined>(readCachedSessionSnapshot("http://localhost")?.whoami.tokenId).toBe("tok_alice");
+
+    setStoredBearerToken("ink_bob_token");
+    expect(readCachedSessionSnapshot("http://localhost")).toBeNull();
   });
 });

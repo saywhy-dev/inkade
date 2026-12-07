@@ -97,6 +97,7 @@ export class OutlineItemNodeView implements NodeView {
     this.chevronBtn = document.createElement("button");
     this.chevronBtn.type = "button";
     this.chevronBtn.tabIndex = -1;
+    this.chevronBtn.setAttribute("data-touch-expand", "true");
     this.chevronBtn.className =
       "inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-transform hover:bg-muted hover:text-foreground";
     this.chevronBtn.innerHTML =
@@ -111,6 +112,7 @@ export class OutlineItemNodeView implements NodeView {
     this.bulletBtn = document.createElement("button");
     this.bulletBtn.type = "button";
     this.bulletBtn.tabIndex = -1;
+    this.bulletBtn.setAttribute("data-touch-expand", "true");
     this.bulletBtn.className =
       "inkade-bullet-halo inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full transition-[background-color,box-shadow,transform] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] hover:bg-muted";
     this.bulletDot = document.createElement("span");
@@ -132,6 +134,7 @@ export class OutlineItemNodeView implements NodeView {
     this.todoBtn = document.createElement("button");
     this.todoBtn.type = "button";
     this.todoBtn.tabIndex = -1;
+    this.todoBtn.setAttribute("data-touch-expand", "true");
     this.todoBtn.setAttribute("role", "checkbox");
     this.todoBtn.className =
       "ml-1 hidden size-4 shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-input bg-background transition-colors hover:border-primary";

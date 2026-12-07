@@ -47,6 +47,7 @@ interface LegacyOfflineQueueShape {
   readonly nextRetryAt?: unknown;
   readonly lastError?: unknown;
   readonly lastErrorDetail?: unknown;
+  readonly targetScope?: unknown;
   readonly payload?: unknown;
 }
 
@@ -73,6 +74,11 @@ function normalizeOfflineQueueItem(value: unknown): ClipperOfflineQueueItem | nu
     normalizeStructuredError(raw.lastError, createdAt) ??
     normalizeStructuredError(raw.lastErrorDetail, createdAt);
 
+  const targetScope =
+    typeof raw.targetScope === "string" && raw.targetScope.trim().length > 0
+      ? raw.targetScope.trim()
+      : undefined;
+
   return {
     id: raw.id,
     kind: raw.kind as ClipperOfflineQueueItem["kind"],
@@ -84,6 +90,7 @@ function normalizeOfflineQueueItem(value: unknown): ClipperOfflineQueueItem | nu
     nextRetryAt:
       typeof raw.nextRetryAt === "string" || raw.nextRetryAt === null ? raw.nextRetryAt : null,
     lastError,
+    ...(targetScope !== undefined ? { targetScope } : {}),
   } as ClipperOfflineQueueItem;
 }
 

@@ -358,6 +358,48 @@ test.describe("Pre-Release Offline Chaos: SW Prewarm, Cold Unvisited Routes, Fla
       const docId = new URL(page.url()).pathname.split("/").pop() ?? "";
       seeder.trackDocument(docId);
 
+      // Populate >16 KiB body so HTTP 413 reflects a genuinely oversized mutation (not a tiny proxy rejection)
+      const editorArea = page.locator(".ProseMirror").first();
+      await expect(editorArea).toBeVisible({ timeout: 10_000 });
+      await editorArea.click();
+      await page.keyboard.insertText(`Oversized payload verification: ${"A".repeat(18 * 1024)}`);
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(async () => {
+              const dbs = typeof indexedDB.databases === "function" ? await indexedDB.databases() : [];
+              for (const dbInfo of dbs.filter((d) => d.name?.startsWith("inkade_outbox_"))) {
+                const size = await new Promise<number>((resolve) => {
+                  const req = indexedDB.open(dbInfo.name!);
+                  req.onerror = () => resolve(0);
+                  req.onsuccess = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains("outbox_mutations")) {
+                      db.close();
+                      resolve(0);
+                      return;
+                    }
+                    const tx = db.transaction("outbox_mutations", "readonly");
+                    const getAll = tx.objectStore("outbox_mutations").getAll();
+                    getAll.onsuccess = () => {
+                      const json = JSON.stringify(getAll.result ?? []);
+                      db.close();
+                      resolve(json.length);
+                    };
+                    getAll.onerror = () => {
+                      db.close();
+                      resolve(0);
+                    };
+                  };
+                });
+                if (size >= 17 * 1024) return size;
+              }
+              return 0;
+            }),
+          { timeout: 15_000 },
+        )
+        .toBeGreaterThanOrEqual(17 * 1024);
+
       rejectPush413 = true;
       await context.setOffline(false);
 

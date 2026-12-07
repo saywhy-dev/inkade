@@ -1,6 +1,8 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
+import { createInkadeClient } from "@inkade/sdk";
+import { setStoredBearerToken, signOutSession } from "../../lib/api.ts";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { createTestInkadeClient, makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
 import {
@@ -124,5 +126,64 @@ describe("new-doc-draft offline queue single-flight, corrupted storage tolerance
       writableProjects,
     ]);
     expect(openResolved).toBe(readOnlyInbox.id);
+  });
+
+  it("wipes user-scoped drafts/queues on signOutSession and blocks cross-token offline create replay", async () => {
+    harness = installWebDomHarness({ url: "https://shared-host.test/", locale: "en-US" });
+    const scope = "https://shared-host.test";
+    const spaceId = asSpaceId("spc_research");
+    const origFetch = globalThis.fetch;
+
+    try {
+      setStoredBearerToken("ink_alice_secret");
+      writeStoredNewDocDraft(scope, {
+        draftKey: "draft_alice_1",
+        kind: "article",
+        spaceId,
+        title: "Alice Confidential Draft",
+        contentMarkdown: "Confidential body",
+        tags: [],
+        properties: null,
+        updatedAt: "2026-12-01T00:00:00.000Z",
+      });
+      await enqueueOfflineCreateDocumentDraft(scope, "draft_alice_1", {
+        spaceId,
+        kind: "article",
+        title: "Alice Confidential Draft",
+        contentMarkdown: "Confidential body",
+        tags: [],
+      });
+      window.localStorage.setItem("inkade:qc-offline-queue:v1", '[{"id":"qc_1"}]');
+      window.localStorage.setItem("inkade:qc-cached-spaces:v1", '[{"id":"spc_secret"}]');
+      window.localStorage.setItem("inkade:workspace-tabs", '{"state":{}}');
+
+      // Even BEFORE sign-out, a client carrying Bob's token must NOT flush Alice's queued item
+      const bobPostedBodies: string[] = [];
+      const bobClient = createInkadeClient({
+        baseUrl: scope,
+        token: "ink_bob_other",
+        fetch: (_input: string | URL | Request, init?: RequestInit) => {
+          bobPostedBodies.push(typeof init?.body === "string" ? init.body : "");
+          return Promise.resolve(new Response(JSON.stringify({ id: "doc_bob" }), { status: 201 }));
+        },
+      });
+      const bobFlushed = await flushPendingNewDocOfflineQueue(scope, bobClient);
+      expect(bobFlushed).toBe(0);
+      expect(bobPostedBodies).toEqual([]);
+
+      // Explicit sign-out must wipe all user-scoped drafts, queues, and cached spaces
+      globalThis.fetch = (() =>
+        Promise.resolve(new Response(JSON.stringify({ ok: true }), { status: 200 }))) as unknown as typeof fetch;
+      await signOutSession();
+
+      expect(readStoredNewDocDraft(scope, "draft_alice_1")).toBeNull();
+      expect(window.localStorage.getItem(`inkade:offline-create-queue:v1:${scope}`)).toBeNull();
+      expect(window.localStorage.getItem("inkade:qc-offline-queue:v1")).toBeNull();
+      expect(window.localStorage.getItem("inkade:qc-cached-spaces:v1")).toBeNull();
+      expect(window.localStorage.getItem("inkade:workspace-tabs")).toBeNull();
+    } finally {
+      globalThis.fetch = origFetch;
+      setStoredBearerToken(null);
+    }
   });
 });

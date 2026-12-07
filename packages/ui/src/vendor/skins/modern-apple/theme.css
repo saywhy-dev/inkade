@@ -35,7 +35,7 @@
   --primary-foreground: var(--inkade-accent-primary-foreground, oklch(1 0 0));
   --primary-text: var(--inkade-accent-primary, oklch(0.537 0.1926 257.25));
   --muted: oklch(0.9731 0 0);
-  --muted-foreground: oklch(0.545 0 0);
+  --muted-foreground: oklch(0.5 0 0);
   --secondary: oklch(0.9346 0.0027 286.35);
   --secondary-foreground: var(--foreground);
   --accent: oklch(0.9461 0 0);

@@ -85,7 +85,7 @@ export function TasksSavedViewsBar({
           <PopoverTrigger
             render={
               <Button
-                aria-label={t("tasks.savedViewsLabel")}
+                aria-label={t("tasks.saveViewBtn")}
                 data-testid="tasks-save-view-trigger"
                 size="xs"
                 type="button"
