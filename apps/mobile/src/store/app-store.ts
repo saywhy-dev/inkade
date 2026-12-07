@@ -58,6 +58,7 @@ export interface MobileAppState {
   readonly isOnline: boolean;
   readonly fetchStatus: MobileFetchStatus;
   readonly bundledShellOrigin: string | null;
+  readonly bundledShellResolved: boolean;
   readonly isSyncingQueue: boolean;
   readonly pendingMutationCount: number;
   readonly deadLetterMutationCount: number;
@@ -105,6 +106,7 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
   isOnline: true,
   fetchStatus: "idle",
   bundledShellOrigin: null,
+  bundledShellResolved: false,
   isSyncingQueue: false,
   pendingMutationCount: 0,
   deadLetterMutationCount: 0,
@@ -182,7 +184,8 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
 
   setFetchStatus: (fetchStatus) => set({ fetchStatus }),
 
-  setBundledShellOrigin: (bundledShellOrigin) => set({ bundledShellOrigin }),
+  setBundledShellOrigin: (bundledShellOrigin) =>
+    set({ bundledShellOrigin, bundledShellResolved: true }),
 
   setSyncState: (syncing, pendingCount, deadLetterCount) =>
     set((prev) => ({

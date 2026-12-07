@@ -1,11 +1,13 @@
 import {
   type DocumentId,
   type HighlightId,
+  type InkadeErrorCode,
   type OutlineNodeId,
   type SavedViewId,
   type SpaceId,
   type SyncMutationEnvelope,
   type SyncMutationOp,
+  type SyncPushErrorCode,
   type SyncPushMutationResult,
   type SyncPushRequest,
   type SyncPushResponse,
@@ -41,7 +43,6 @@ import type { DocumentService } from "../document-service.ts";
 import type { OutlineService } from "../outline-service.ts";
 import {
   type SyncOpHandledResult,
-  type SyncPushErrorCode,
   SyncRejectedError,
   handleDocumentSyncOp,
 } from "./sync-push-document.ts";
@@ -256,19 +257,26 @@ function rewriteOpWithAliases(op: SyncMutationOp, aliases: ClientAliasLookup): S
   }
 }
 
-function mapInkadeErrorCode(code: string): SyncPushErrorCode {
+function mapInkadeErrorCode(code: InkadeErrorCode): SyncPushErrorCode {
   switch (code) {
     case "NOT_FOUND":
     case "FORBIDDEN":
     case "UNAUTHORIZED":
+    case "SESSION_EXPIRED":
+    case "TOKEN_REVOKED":
     case "VALIDATION_ERROR":
     case "CONFLICT":
-    case "BLOB_NOT_FOUND":
-    case "PROTOCOL_VERSION_MISMATCH":
-    case "PAYLOAD_TOO_LARGE":
+    case "VERSION_CONFLICT":
+    case "INVALID_PARENT_CYCLE":
+    case "SECTION_NOT_FOUND":
+    case "HARD_DELETE_BLOCKED":
+    case "RATE_LIMITED":
+    case "INTERNAL_ERROR":
       return code;
-    default:
-      return "INTERNAL_ERROR";
+    default: {
+      const exhaustive: never = code;
+      return exhaustive;
+    }
   }
 }
 

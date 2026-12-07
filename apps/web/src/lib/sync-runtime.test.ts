@@ -33,11 +33,13 @@ import {
 import { buildEscapeMarkdownText, buildEscapeZipBytes } from "./escape-export.ts";
 import {
   applySafePwaUpdate,
+  discoverEditorPrewarmUrls,
   getPwaUpdateSnapshot,
   postSwNamespace,
   purgeSwAttachmentCache,
   registerSafePwa,
   resetPwaUpdateStateForTesting,
+  resolveAppRootAssetUrl,
   type ServiceWorkerContainerLike,
   type ServiceWorkerRegistrationLike,
 } from "./pwa-update.ts";
@@ -733,6 +735,42 @@ describe("Wave 3B Web Runtime Infrastructure", () => {
     await runtime.dispose();
     harness.window.dispatchEvent(new harness.window.Event("offline"));
     expect(runtime.engine.getState().online).toBe(true);
+  });
+
+  test("discoverEditorPrewarmUrls resolves ./assets/... from app root on nested /docs/* and /settings/* routes", async () => {
+    const prevFetch = globalThis.fetch;
+    cleanups.push(() => {
+      globalThis.fetch = prevFetch;
+    });
+
+    for (const routeUrl of [
+      "https://host.example/docs/doc_01ARZ3NDEKTSV4RRFFQ69G5FA1",
+      "https://host.example/settings/sync",
+    ]) {
+      const harness = installWebDomHarness({ url: routeUrl });
+      globalThis.fetch = ((input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        expect(url).toBe("https://host.example/prewarm-manifest.json");
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              urls: ["./assets/vendor-tiptap-ABC123.js", "./assets/vendor-markdown-DEF456.js"],
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        );
+      }) as typeof fetch;
+
+      expect(resolveAppRootAssetUrl("./assets/vendor-tiptap-ABC123.js").href).toBe(
+        "https://host.example/assets/vendor-tiptap-ABC123.js",
+      );
+      const urls = await discoverEditorPrewarmUrls();
+      expect(urls).toEqual([
+        "https://host.example/assets/vendor-tiptap-ABC123.js",
+        "https://host.example/assets/vendor-markdown-DEF456.js",
+      ]);
+      harness.cleanup();
+    }
   });
 
   test("fflate roundtrip helper sanity for empty string", () => {

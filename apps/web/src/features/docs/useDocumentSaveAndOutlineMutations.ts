@@ -23,7 +23,13 @@ import type React from "react";
 import { useCallback } from "react";
 import { runDailyOutlineBatchWithRecovery } from "../shell/daily-studio.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  clearStoredEmergencyArticleDraft,
+  executeOutlineBatchWithUnloadSupport,
+  usePageUnloadingRef,
+} from "../shell/unload-draft-persistence.ts";
 import type { DocumentDraftMetaPatch } from "./useDocumentMetaMutations.ts";
 
 export interface DocumentConflictState {
@@ -93,11 +99,16 @@ export function useDocumentSaveAndOutlineMutations({
   const localOutlineBatch = useLocalFirstOutlineBatch();
   const navigation = useAppNavigation();
   const queryClient = useQueryClient();
+  const workspaceScope = resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl);
+  const isUnloadingRef = usePageUnloadingRef();
 
   const handlePrimaryOutlineBatch = useCallback(
     async (operations: readonly OutlineBatchOperation[]): Promise<BatchOutlineNodesResult | void> => {
       if (!doc) return;
-      if (!documentId) onOutlineDraftSnapshot?.(operations);
+      if (!documentId) {
+        onOutlineDraftSnapshot?.(operations);
+        if (isUnloadingRef.current) return;
+      }
       const resolvedDocId = documentId ?? (await ensureMaterializedDoc?.({ kind: "outline" }))?.id;
       if (!resolvedDocId) return;
       const runOfflineBatch = async (): Promise<BatchOutlineNodesResult> => {
@@ -116,25 +127,57 @@ export function useDocumentSaveAndOutlineMutations({
           nodes: res.nodes,
         };
       };
-      if (syncCtx?.engine && syncCtx.engine.getState().online === false) {
-        return runOfflineBatch();
-      }
-      try {
-        return await runDocOutlineBatch({
-          execute: () => client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...operations] }),
-          applyNodesToCache: (nodes) => queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
-          onPartialOrSuccessInvalidate: () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(resolvedDocId) }),
-          onFullFailureInvalidate: () => void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId) }),
-          t,
-        });
-      } catch (err) {
-        if (syncCtx?.engine && isOfflineOrNetworkFailure(err, syncCtx.engine)) {
-          return runOfflineBatch();
-        }
-        throw err;
-      }
+      const isOffline =
+        (typeof navigator !== "undefined" && navigator.onLine === false) ||
+        Boolean(syncCtx?.engine && syncCtx.engine.getState().online === false);
+      const currentNodes =
+        queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(resolvedDocId)) ??
+        [];
+      const engine = syncCtx?.engine ?? null;
+      return executeOutlineBatchWithUnloadSupport({
+        client,
+        documentId: resolvedDocId,
+        operations,
+        isUnloading: isUnloadingRef.current,
+        isOffline,
+        workspaceScope,
+        currentNodes,
+        applyNodesToCache: (nodes) =>
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
+        executeOnlineBatch: () =>
+          runDocOutlineBatch({
+            execute: () =>
+              client.outlineNodes.batch({ documentId: resolvedDocId, operations: [...operations] }),
+            applyNodesToCache: (nodes) =>
+              queryClient.setQueryData(inkadeQueryKeys.outlineNodes(resolvedDocId), nodes),
+            onPartialOrSuccessInvalidate: () =>
+              void queryClient.invalidateQueries({
+                queryKey: inkadeQueryKeys.document(resolvedDocId),
+              }),
+            onFullFailureInvalidate: () =>
+              void queryClient.invalidateQueries({
+                queryKey: inkadeQueryKeys.outlineNodes(resolvedDocId),
+              }),
+            t,
+          }),
+        runOfflineBatch: engine ? runOfflineBatch : undefined,
+        flushLocalDrafts: engine ? () => engine.flushLocalDraftsNow() : undefined,
+        isNetworkFailure: (err) => Boolean(engine && isOfflineOrNetworkFailure(err, engine)),
+      });
     },
-    [client.outlineNodes, doc, documentId, ensureMaterializedDoc, localOutlineBatch, onOutlineDraftSnapshot, queryClient, syncCtx?.engine, t],
+    [
+      client,
+      doc,
+      documentId,
+      ensureMaterializedDoc,
+      isUnloadingRef,
+      localOutlineBatch,
+      onOutlineDraftSnapshot,
+      queryClient,
+      syncCtx?.engine,
+      t,
+      workspaceScope,
+    ],
   );
 
   const handleSplitOutlineBatch = useCallback(
@@ -199,7 +242,11 @@ export function useDocumentSaveAndOutlineMutations({
         return optimistic;
       };
 
-      if (syncCtx?.engine && syncCtx.engine.getState().online === false) {
+      if (
+        syncCtx?.engine &&
+        (syncCtx.engine.getState().online === false ||
+          (typeof navigator !== "undefined" && navigator.onLine === false))
+      ) {
         const queued = await queueOfflineContentSave();
         if (queued) return queued;
       }
@@ -228,6 +275,7 @@ export function useDocumentSaveAndOutlineMutations({
       }
     },
     onSuccess: (updated, vars) => {
+      clearStoredEmergencyArticleDraft(workspaceScope, vars.targetDocId);
       if (vars.targetDocId === documentId) onSaveSuccess?.(updated);
       queryClient.setQueryData(inkadeQueryKeys.document(vars.targetDocId), updated);
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });

@@ -4,7 +4,11 @@ import { join, relative, resolve } from "node:path";
 export const DEFAULT_WALK_IGNORE_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
+  "web-dist",
   "build",
+  "target",
+  ".gradle",
+  "src-tauri",
   ".git",
   ".next",
   ".turbo",

@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
 import { createSqliteDatabase, DEFAULT_SPACE_IDS } from "@inkade/db";
+import { createInkadeApp } from "./app.ts";
 import {
   acquireSidecarLock,
   bindSidecarServer,
@@ -154,8 +155,9 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
     }
   });
 
-  test("writeLocalServerDiscoveryFile uses 0600 permissions and removeLocalServerDiscoveryFile checks pid ownership", () => {
+  test("writeLocalServerDiscoveryFile uses 0600 permissions, persists secret strictly for 127.0.0.1, and removeLocalServerDiscoveryFile checks pid ownership", async () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-discovery-"));
+    const prevSecret = process.env.INKADE_SIDECAR_SECRET;
     try {
       const configDir = join(dir, "config");
       const filePath = writeLocalServerDiscoveryFile(
@@ -166,6 +168,7 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
           serverInstanceId: "srv_test_discovery",
           dataDir: join(dir, "data"),
           updatedAt: new Date().toISOString(),
+          secret: "a".repeat(64),
         },
         configDir,
       );
@@ -175,6 +178,40 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
         expect(statSync(configDir).mode & 0o777).toBe(0o700);
         expect(statSync(filePath).mode & 0o777).toBe(0o600);
       }
+      const written = JSON.parse(await readFile(filePath, "utf8")) as { secret?: string };
+      expect(written.secret).toBe("a".repeat(64));
+
+      // Falls back to INKADE_SIDECAR_SECRET when caller omits info.secret
+      process.env.INKADE_SIDECAR_SECRET = "d".repeat(64);
+      writeLocalServerDiscoveryFile(
+        {
+          url: "http://127.0.0.1:3456",
+          port: 3456,
+          pid: process.pid,
+          serverInstanceId: "srv_test_discovery",
+          dataDir: join(dir, "data"),
+          updatedAt: new Date().toISOString(),
+        },
+        configDir,
+      );
+      const writtenFromEnv = JSON.parse(await readFile(filePath, "utf8")) as { secret?: string };
+      expect(writtenFromEnv.secret).toBe("d".repeat(64));
+
+      // Rejects non-127.0.0.1 or port-mismatched URLs before touching disk
+      expect(() =>
+        writeLocalServerDiscoveryFile(
+          {
+            url: "http://0.0.0.0:3456",
+            port: 3456,
+            pid: process.pid,
+            serverInstanceId: "srv_bad",
+            dataDir: join(dir, "data"),
+            updatedAt: new Date().toISOString(),
+            secret: "e".repeat(64),
+          },
+          configDir,
+        ),
+      ).toThrow(/non-loopback/i);
 
       // Mismatched PID must not delete another instance's discovery file.
       removeLocalServerDiscoveryFile(process.pid + 12345, configDir);
@@ -183,6 +220,11 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
       removeLocalServerDiscoveryFile(process.pid, configDir);
       expect(existsSync(filePath)).toBe(false);
     } finally {
+      if (prevSecret === undefined) {
+        delete process.env.INKADE_SIDECAR_SECRET;
+      } else {
+        process.env.INKADE_SIDECAR_SECRET = prevSecret;
+      }
       rmSync(dir, { recursive: true, force: true });
     }
   });
@@ -425,7 +467,10 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
       expect(readyLine?.type).toBe("sidecar_ready");
       expect(readyLine?.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
       expect(existsSync(join(safeDataDir, "sidecar.lock"))).toBe(true);
-      expect(existsSync(join(safeConfigDir, "local-server.json"))).toBe(true);
+      const discoveryPath = join(safeConfigDir, "local-server.json");
+      expect(existsSync(discoveryPath)).toBe(true);
+      const discoveryObj = JSON.parse(await readFile(discoveryPath, "utf8")) as { secret?: string };
+      expect(discoveryObj.secret).toBe("c".repeat(64));
 
       // Close stdin to trigger stdin EOF watchdog
       await eofProc.stdin.end();
@@ -435,7 +480,47 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
       ]);
       expect(exitCode).toBe(0);
       expect(existsSync(join(safeDataDir, "sidecar.lock"))).toBe(false);
-      expect(existsSync(join(safeConfigDir, "local-server.json"))).toBe(false);
+      expect(existsSync(discoveryPath)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("static-spa fallback serves 200 HTML shell for / and SPA routes when webDistDir is missing without altering /api or /mcp 404s", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "inkade-spa-fallback-"));
+    try {
+      const app = createInkadeApp({
+        dbPath: join(dir, "inkade.db"),
+        dataDir: dir,
+        localAutoAuth: true,
+        webDistDir: join(dir, "nonexistent-web-dist"),
+        enableBriefingScheduler: false,
+      });
+      await app.ready;
+      try {
+        const rootRes = await app.fetch(new Request("http://127.0.0.1/"));
+        expect(rootRes.status).toBe(200);
+        expect(rootRes.headers.get("content-type")).toContain("text/html");
+        const rootHtml = await rootRes.text();
+        expect(rootHtml).toContain('<div id="root"');
+
+        const settingsRes = await app.fetch(
+          new Request("http://127.0.0.1/settings?section=sync"),
+        );
+        expect(settingsRes.status).toBe(200);
+        expect(await settingsRes.text()).toContain('<div id="root"');
+
+        const api404 = await app.fetch(new Request("http://127.0.0.1/api/v1/does-not-exist"));
+        expect(api404.status).toBe(404);
+
+        const mcp404 = await app.fetch(new Request("http://127.0.0.1/mcp/does-not-exist"));
+        expect(mcp404.status).toBe(404);
+
+        const asset404 = await app.fetch(new Request("http://127.0.0.1/assets/missing.js"));
+        expect(asset404.status).toBe(404);
+      } finally {
+        app.close();
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

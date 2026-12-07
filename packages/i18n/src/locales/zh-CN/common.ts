@@ -272,6 +272,8 @@ export const zhCNCommon = {
     cannotConnectFallback: "请确认 apps/server 已启动且 /api 代理正常。",
     retryConnect: "重试连接",
     sessionVerifyFailed: "会话验证失败",
+    offlineModeBadge: "离线模式",
+    offlineModeDescription: "服务端暂不可达，正在读取本地副本；网络恢复后将自动重新验证会话。",
     bentoEyebrow: "本地优先 · 知识与 Agent 协同",
     bentoHeadline: "结构化大纲、长文调研与可控 Agent，共处同一张透明工作台。",
     bentoLead: "全部文档驻留本地 SQLite 知识库，辅以 Yjs 离线合并与服务端强制校验的 Scope 权限边界。",

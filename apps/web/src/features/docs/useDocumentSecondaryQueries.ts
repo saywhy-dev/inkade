@@ -3,8 +3,10 @@ import type {
   DocumentRecord,
   DocumentSummary,
   HighlightComment,
+  OutlineNode,
   Space,
 } from "@inkade/core";
+import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useInkadeBridgeSessions,
   useInkadeClient,
@@ -21,10 +23,12 @@ import {
   useInkadeTemplates,
   useInkadeThreadBindings,
 } from "@inkade/sdk/react";
-import { useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 import { buildPublicShareUrl as buildCanonicalPublicShareUrl } from "../../lib/public-urls.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { useShellEnvironment } from "../shell/embed-host-bridge.ts";
+import { useOutlineEmergencyRecovery } from "../shell/unload-draft-persistence.ts";
 import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
 import { EMPTY_DOCS, EMPTY_HIGHLIGHTS, EMPTY_SPACES } from "./types.ts";
 
@@ -115,6 +119,27 @@ export function useDocumentSecondaryQueries({
   const primaryOutlineNodesQuery = useInkadeOutlineNodes(
     documentId && doc?.kind === "outline" ? documentId : undefined,
   );
+  const queryClient = useQueryClient();
+  const recoverableOutlineDocId =
+    !isReadOnly && documentId && doc?.kind === "outline" ? documentId : undefined;
+  const applyPrimaryOutlineNodesToCache = useCallback(
+    (nextNodes: readonly OutlineNode[]) => {
+      if (!recoverableOutlineDocId) return;
+      queryClient.setQueryData(inkadeQueryKeys.outlineNodes(recoverableOutlineDocId), nextNodes);
+    },
+    [queryClient, recoverableOutlineDocId],
+  );
+  const handleOutlineRecoverySuccess = useCallback(() => {
+    if (!recoverableOutlineDocId) return;
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(recoverableOutlineDocId) });
+  }, [queryClient, recoverableOutlineDocId]);
+  useOutlineEmergencyRecovery({
+    documentId: recoverableOutlineDocId,
+    loadedNodes: primaryOutlineNodesQuery.data,
+    isFetching: primaryOutlineNodesQuery.isFetching,
+    applyNodesToCache: applyPrimaryOutlineNodesToCache,
+    onReplaySuccess: handleOutlineRecoverySuccess,
+  });
   const revisionsQuery = useInkadeRevisions(documentId);
   const shareLinksQuery = useInkadeShareLinks(documentId, {
     enabled: Boolean(documentId && shareOpen),

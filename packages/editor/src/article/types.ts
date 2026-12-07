@@ -48,6 +48,7 @@ export interface ArticleEditorHandle {
   readonly focusStart: () => void;
   readonly focusEnd: () => void;
   readonly flushMarkdown: () => string;
+  readonly hasPendingChanges?: () => boolean;
   readonly getMode: () => "rich" | "source";
   readonly setMode: (mode: "rich" | "source") => void;
   readonly toggleToolbar: () => void;

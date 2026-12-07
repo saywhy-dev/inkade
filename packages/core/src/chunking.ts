@@ -1,6 +1,11 @@
 import type { Nodes, Root } from "mdast";
 import { toString as mdastToString } from "mdast-util-to-string";
-import { countTokens, decode, encode } from "gpt-tokenizer/encoding/cl100k_base";
+import type {
+  countTokens as Cl100kCountTokens,
+  decode as Cl100kDecode,
+  encode as Cl100kEncode,
+} from "gpt-tokenizer/encoding/cl100k_base";
+import { encodeUtf8 } from "./sync/utf8.ts";
 import { hashTextForEmbedding } from "./utils/index.ts";
 import { parseInkadeArtifactPayload } from "./markdown/artifact.ts";
 import { parseAst } from "./markdown/ast.ts";
@@ -8,6 +13,62 @@ import { classifyInkadeFenceLang } from "./markdown/fence.ts";
 import { trimReadableExcerpt } from "./markdown/parse-once.ts";
 import type { DocumentKind, OutlineNode } from "./types/index.ts";
 import type { DocumentId, OutlineNodeId } from "./ids.ts";
+
+interface BpeCodecApi {
+  readonly countTokens: typeof Cl100kCountTokens;
+  readonly encode: typeof Cl100kEncode;
+  readonly decode: typeof Cl100kDecode;
+}
+
+interface BuiltinModuleHost {
+  readonly getBuiltinModule?: (id: string) => {
+    readonly createRequire?: (url: string) => (specifier: string) => BpeCodecApi;
+  };
+}
+
+const TOKENIZER_SPECIFIER = ["gpt-tokenizer", "encoding", "cl100k_base"].join("/");
+let cachedBpeCodec: BpeCodecApi | null | undefined;
+
+function resolveBpeCodec(): BpeCodecApi | null {
+  if (cachedBpeCodec !== undefined) {
+    return cachedBpeCodec;
+  }
+  // `gpt-tokenizer` constructs `new TextDecoder` / `new TextEncoder` at import time;
+  // guard on their existence and load lazily so Hermes/Mobile never crashes on import.
+  if (typeof TextEncoder !== "function" || typeof TextDecoder !== "function") {
+    cachedBpeCodec = null;
+    return null;
+  }
+  try {
+    const hostProcess = (globalThis as { readonly process?: BuiltinModuleHost }).process;
+    const nodeModule = hostProcess?.getBuiltinModule?.("module");
+    const req = nodeModule?.createRequire?.(import.meta.url);
+    if (typeof req === "function") {
+      cachedBpeCodec = req(TOKENIZER_SPECIFIER);
+      return cachedBpeCodec;
+    }
+  } catch {
+    // Graceful fallback below when running in runtimes without Node/Bun module loader.
+  }
+  cachedBpeCodec = null;
+  return null;
+}
+
+function estimateFallbackTokens(text: string): number {
+  if (!text) return 0;
+  return Math.max(1, Math.ceil(encodeUtf8(text).byteLength / 3.5));
+}
+
+function sliceUtf16Clean(text: string, maxChars: number): string {
+  if (maxChars <= 0 || !text) return "";
+  if (text.length <= maxChars) return text;
+  let end = maxChars;
+  const lastCode = text.charCodeAt(end - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+}
 
 export const DEFAULT_CHUNK_TARGET_TOKENS = 520;
 export const DEFAULT_CHUNK_MIN_TOKENS = 400;
@@ -31,11 +92,13 @@ export interface DocumentChunkDraft {
 }
 
 /**
- * Counts exact BPE tokens using `cl100k_base` (via `gpt-tokenizer`).
+ * Counts exact BPE tokens using `cl100k_base` (via lazy `gpt-tokenizer` loading on Node/Bun),
+ * falling back to UTF-8 estimation in stripped runtimes (e.g. Hermes) without `TextDecoder`.
  */
 export function countBpeTokens(text: string): number {
   if (!text) return 0;
-  return countTokens(text);
+  const codec = resolveBpeCodec();
+  return codec ? codec.countTokens(text) : estimateFallbackTokens(text);
 }
 
 /**
@@ -44,9 +107,13 @@ export function countBpeTokens(text: string): number {
 export function truncateToTokenBudget(text: string, maxTokens: number): string {
   const limit = Math.max(0, Math.floor(maxTokens));
   if (!text || limit === 0) return "";
-  const ids = encode(text);
+  const codec = resolveBpeCodec();
+  if (!codec) {
+    return sliceUtf16Clean(text, limit * 3).trimEnd();
+  }
+  const ids = codec.encode(text);
   if (ids.length <= limit) return text;
-  const sliced = decode(ids.slice(0, limit));
+  const sliced = codec.decode(ids.slice(0, limit));
   return sliced.replace(/\uFFFD+$/g, "").trimEnd();
 }
 
@@ -107,7 +174,22 @@ function splitLongTextByTokens(
 ): string[] {
   const clean = text.trim();
   if (!clean) return [];
-  const tokenIds = encode(clean);
+  const codec = resolveBpeCodec();
+  if (!codec) {
+    const safeMaxChars = Math.max(96, maxTokens * 3);
+    if (clean.length <= safeMaxChars) return [clean];
+    const safeOverlapChars = Math.min(Math.max(0, overlapTokens * 3), Math.floor(safeMaxChars * 0.4));
+    const charStep = Math.max(48, safeMaxChars - safeOverlapChars);
+    const segments: string[] = [];
+    for (let start = 0; start < clean.length; start += charStep) {
+      const seg = sliceUtf16Clean(clean.slice(start), safeMaxChars).trim();
+      if (seg) segments.push(seg);
+      if (start + safeMaxChars >= clean.length) break;
+    }
+    return segments;
+  }
+
+  const tokenIds = codec.encode(clean);
   if (tokenIds.length <= maxTokens) {
     return [clean];
   }
@@ -119,7 +201,8 @@ function splitLongTextByTokens(
   const pieces: string[] = [];
   for (let start = 0; start < tokenIds.length; start += step) {
     const end = Math.min(tokenIds.length, start + safeMax);
-    const segment = decode(tokenIds.slice(start, end))
+    const segment = codec
+      .decode(tokenIds.slice(start, end))
       .replace(/^\uFFFD+|\uFFFD+$/g, "")
       .trim();
     if (segment) {

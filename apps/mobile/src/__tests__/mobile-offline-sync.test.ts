@@ -15,6 +15,7 @@ import {
 import { InkadeApiError, type FetchLike } from "@inkade/sdk";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import {
+  decodeBase64ToUint8Array,
   isAllowedOfflineSchemeMethod,
   isOfflineShellPathAllowed,
   OFFLINE_SHELL_ANDROID_ORIGIN,
@@ -24,7 +25,6 @@ import {
 import { syncWebDistDirectory } from "../../scripts/sync-web-dist.ts";
 import {
   createMobileNativeSyncTransport,
-  decodeBase64ToUint8Array,
   handleWebViewBridgeRequest,
   isAllowedBridgeApiPath,
   type MobileBridgeAuthError,
@@ -576,5 +576,117 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
 
     const legacyFile = join(import.meta.dir, "..", "storage", ["sqlite-offline", "backend.ts"].join("-"));
     expect(existsSync(legacyFile)).toBe(false);
+  });
+
+  test("createExpoSqliteExecutor serializes concurrent exclusive transactions and supports nested reentrancy", async () => {
+    const events: string[] = [];
+    let inExclusiveTx = false;
+    const db = new Database(":memory:");
+    db.exec("CREATE TABLE items (id TEXT PRIMARY KEY);");
+
+    const target: ExpoSqliteStatementTarget = {
+      execAsync: (source) => {
+        db.exec(source);
+        return Promise.resolve();
+      },
+      runAsync: (source, params) => {
+        const res = db.query(source).run(...params);
+        return Promise.resolve({ changes: res.changes, lastInsertRowId: Number(res.lastInsertRowid) });
+      },
+      getFirstAsync: <T>(source: string, params: ExpoSqliteBindValue[]) =>
+        Promise.resolve((db.query(source).get(...params) as T | undefined) ?? null),
+      getAllAsync: <T>(source: string, params: ExpoSqliteBindValue[]) =>
+        Promise.resolve(db.query(source).all(...params) as T[]),
+    };
+
+    const expoDb: ExpoSqliteDatabaseLike = {
+      ...target,
+      async withExclusiveTransactionAsync(task) {
+        if (inExclusiveTx) {
+          throw new Error("database is locked (concurrent exclusive transactions overlapped)");
+        }
+        inExclusiveTx = true;
+        db.exec("BEGIN IMMEDIATE");
+        try {
+          await task(target);
+          db.exec("COMMIT");
+        } catch (err) {
+          db.exec("ROLLBACK");
+          throw err;
+        } finally {
+          inExclusiveTx = false;
+        }
+      },
+    };
+
+    const executor = createExpoSqliteExecutor(expoDb);
+    await Promise.all([
+      executor.transaction?.(async () => {
+        events.push("tx1:start");
+        await executor.run("INSERT INTO items (id) VALUES (?)", ["a"]);
+        await Bun.sleep(15);
+        // Nested transaction must reuse active exclusive handle without deadlocking
+        await executor.transaction?.(async () => {
+          events.push("tx1:nested");
+          await executor.run("INSERT INTO items (id) VALUES (?)", ["b"]);
+        });
+        events.push("tx1:end");
+      }),
+      executor.transaction?.(async () => {
+        events.push("tx2:start");
+        await executor.run("INSERT INTO items (id) VALUES (?)", ["c"]);
+        events.push("tx2:end");
+      }),
+    ]);
+
+    expect(events).toEqual(["tx1:start", "tx1:nested", "tx1:end", "tx2:start", "tx2:end"]);
+    const rows = await executor.all<{ id: string }>("SELECT id FROM items ORDER BY id ASC");
+    expect(rows.map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  test("with-android-offline-webview plugin injects InkadeOfflineWebViewPackage idempotently", async () => {
+    const pluginMod = (await import("../../plugins/with-android-offline-webview.js")) as unknown as {
+      buildOfflineWebViewPackageKotlin: (pkg: string) => string;
+      applyOfflineWebViewMainApplication: (src: string, pkg: string) => string;
+    };
+
+    const kotlinSource = pluginMod.buildOfflineWebViewPackageKotlin("app.inkade.mobile");
+    expect(kotlinSource).toContain("class InkadeOfflineWebViewClient");
+    expect(kotlinSource).toContain("class InkadeOfflineWebViewManager");
+    expect(kotlinSource).toContain("override fun addEventEmitters");
+    expect(kotlinSource).toContain("InkadeOfflineAssetHandler.getInstance");
+    expect(kotlinSource).not.toContain("appassets.androidplatform.net/*");
+    // Ensure KDoc block comment markers stay balanced (Kotlin nests /* inside /** ... */)
+    const openComments = kotlinSource.match(/\/\*/g) ?? [];
+    const closeComments = kotlinSource.match(/\*\//g) ?? [];
+    expect(openComments.length).toBe(closeComments.length);
+
+    const sampleMainApplication = `package app.inkade.mobile
+
+class MainApplication : Application(), ReactApplication {
+  override val reactHost: ReactHost by lazy {
+    ExpoReactHostFactory.getDefaultReactHost(
+      context = applicationContext,
+      packageList =
+        PackageList(this).packages.apply {
+        }
+    )
+  }
+}`;
+    const once = pluginMod.applyOfflineWebViewMainApplication(
+      sampleMainApplication,
+      "app.inkade.mobile",
+    );
+    expect(once).toContain("add(InkadeOfflineWebViewPackage())");
+    const twice = pluginMod.applyOfflineWebViewMainApplication(once, "app.inkade.mobile");
+    expect(twice).toBe(once);
+
+    const iosPluginMod = (await import("../../plugins/with-ios-web-dist.js")) as unknown as {
+      buildIosWebDistShellScript: () => string;
+    };
+    const iosScript = iosPluginMod.buildIosWebDistShellScript();
+    expect(iosScript).toContain("assets/web-dist");
+    expect(iosScript).toContain("${BUILT_PRODUCTS_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/web-dist");
+    expect(iosScript).not.toContain("\n");
   });
 });

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { homedir as osHomedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isoTimestampSchema, jsonRecordSchema, normalizeBaseUrl } from "@inkade/core";
@@ -14,6 +14,12 @@ export interface DiscoveredLocalSidecarServer {
   readonly pid: number;
   readonly serverInstanceId: string;
   readonly dataDir: string;
+  readonly secret?: string | undefined;
+}
+
+export interface ResolvedLocalServerTarget {
+  readonly baseUrl: string;
+  readonly sidecarSecret?: string | undefined;
 }
 
 export interface DiscoverLocalSidecarServerOptions {
@@ -85,6 +91,19 @@ export function parseLocalServerDiscoveryPayload(
     return null;
   }
 
+  let secret: string | undefined;
+  if ("secret" in obj && obj.secret !== undefined) {
+    if (typeof obj.secret !== "string") {
+      return null;
+    }
+    const trimmedSecret = obj.secret.trim();
+    // Reject empty, whitespace, or control chars to prevent HTTP header injection.
+    if (!/^[!-~]{1,512}$/.test(trimmedSecret)) {
+      return null;
+    }
+    secret = trimmedSecret;
+  }
+
   let parsedUrl: URL;
   try {
     parsedUrl = new URL(rawUrl);
@@ -112,12 +131,13 @@ export function parseLocalServerDiscoveryPayload(
     pid,
     serverInstanceId,
     dataDir,
+    ...(secret !== undefined ? { secret } : {}),
   };
 }
 
 /**
  * Discovers a running local Desktop Sidecar via `local-server.json`, verifying
- * strict loopback origin, OS PID liveness, and a fast `/api/v1/health` probe.
+ * non-symlink regular file status, strict loopback origin, OS PID liveness, and `/api/v1/health`.
  */
 export async function discoverLocalSidecarServer(
   options: DiscoverLocalSidecarServerOptions = {},
@@ -128,6 +148,10 @@ export async function discoverLocalSidecarServer(
 
   let rawJson: unknown;
   try {
+    const st = lstatSync(discoveryPath);
+    if (st.isSymbolicLink() || !st.isFile()) {
+      return null;
+    }
     rawJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as unknown;
   } catch {
     return null;
@@ -177,24 +201,24 @@ export async function discoverLocalSidecarServer(
 }
 
 /**
- * Resolves the target server URL for `inkade mcp`, prioritizing explicit flags/env/profile URL
- * and otherwise auto-discovering a live Desktop Local Standalone Sidecar before falling back.
+ * Resolves the target server URL and optional auto-discovered local Sidecar secret,
+ * prioritizing explicit `--url`/env/profile overrides (which never attach local secrets).
  */
-export async function resolveMcpTargetBaseUrl(
+export async function resolveMcpTargetBaseUrlWithSecret(
   options: ResolveMcpTargetBaseUrlOptions = {},
-): Promise<string> {
+): Promise<ResolvedLocalServerTarget> {
   const env = options.env ?? process.env;
   const explicit = options.explicitUrl?.trim();
   if (explicit) {
-    return normalizeBaseUrl(explicit);
+    return { baseUrl: normalizeBaseUrl(explicit) };
   }
   const envUrl = env.INKADE_URL?.trim() || env.INKADE_BASE_URL?.trim();
   if (envUrl) {
-    return normalizeBaseUrl(envUrl);
+    return { baseUrl: normalizeBaseUrl(envUrl) };
   }
   const profileUrl = options.profileServerUrl?.trim();
   if (profileUrl) {
-    return normalizeBaseUrl(profileUrl);
+    return { baseUrl: normalizeBaseUrl(profileUrl) };
   }
 
   const discovered = await discoverLocalSidecarServer({
@@ -206,8 +230,74 @@ export async function resolveMcpTargetBaseUrl(
     timeoutMs: options.timeoutMs,
   });
   if (discovered) {
-    return discovered.url;
+    return {
+      baseUrl: discovered.url,
+      ...(discovered.secret ? { sidecarSecret: discovered.secret } : {}),
+    };
   }
 
-  return resolveInkadeConnectionOptions({ env }).baseUrl;
+  return { baseUrl: resolveInkadeConnectionOptions({ env }).baseUrl };
+}
+
+/**
+ * Resolves the target server URL for CLI commands, prioritizing explicit flags/env/profile URL
+ * and otherwise auto-discovering a live Desktop Local Standalone Sidecar before falling back.
+ */
+export async function resolveMcpTargetBaseUrl(
+  options: ResolveMcpTargetBaseUrlOptions = {},
+): Promise<string> {
+  return (await resolveMcpTargetBaseUrlWithSecret(options)).baseUrl;
+}
+
+/**
+ * Wraps a fetch implementation to attach `X-Inkade-Sidecar-Secret` strictly for the
+ * expected discovered loopback origin.
+ */
+export function buildSidecarSecretFetch(
+  sidecarSecret?: string,
+  targetBaseUrl?: string,
+  baseFetch?: BridgeFetchLike,
+): BridgeFetchLike | undefined {
+  const delegate: BridgeFetchLike =
+    baseFetch ?? ((input, init) => globalThis.fetch(input, init));
+  const trimmedSecret = sidecarSecret?.trim();
+  if (!trimmedSecret) {
+    return baseFetch;
+  }
+
+  let expectedOrigin: string | null = null;
+  if (targetBaseUrl) {
+    try {
+      expectedOrigin = new URL(normalizeBaseUrl(targetBaseUrl)).origin;
+    } catch {
+      expectedOrigin = null;
+    }
+  }
+
+  return (input, init) => {
+    const requestUrl =
+      typeof input === "string"
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : input.url;
+    let sameOrigin = expectedOrigin === null;
+    if (expectedOrigin !== null) {
+      try {
+        sameOrigin = new URL(requestUrl).origin === expectedOrigin;
+      } catch {
+        sameOrigin = false;
+      }
+    }
+    if (!sameOrigin) {
+      return delegate(input, init);
+    }
+
+    const baseHeaders = init?.headers ?? (input instanceof Request ? input.headers : undefined);
+    const headers = new Headers(baseHeaders);
+    if (!headers.has("x-inkade-sidecar-secret")) {
+      headers.set("x-inkade-sidecar-secret", trimmedSecret);
+    }
+    return delegate(input, { ...init, headers });
+  };
 }

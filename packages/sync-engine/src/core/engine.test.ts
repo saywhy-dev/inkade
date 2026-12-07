@@ -59,6 +59,7 @@ import {
   settlePushResult,
   SingleTabLeaderElector,
   SyncEngine,
+  SyncEngineOperationError,
 } from "../index.ts";
 
 const WS_ID = asWorkspaceId("ws_test01");
@@ -2447,5 +2448,252 @@ describe("A->B->C rebase, conflicts, redirects, dead letters, attachments, draft
 
     await followerEngine.stop();
     await quotaEngine.stop();
+  });
+
+  test("rebuildReplicaOnly skips /sync/checksums right after bootstrap and on immediate subsequent syncs, avoiding 429", async () => {
+    const replica = new MemoryReplicaStore("ns_rebuild_429");
+    const outbox = new MemoryOutboxStore("ns_rebuild_429");
+    const doc = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA1", { title: "Safe Doc" });
+    let checksumCalls = 0;
+    const currentTime = 1_000_000;
+
+    const transport = createMockTransport({
+      pull: (req) =>
+        Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_rb",
+          serverCurrentSeq: 3,
+          bootstrapStartSeq: 3,
+          scopeHash: "sh_rb",
+          entries:
+            req.mode === "bootstrap_full"
+              ? [
+                  {
+                    entityType: "document",
+                    entityId: doc.id,
+                    op: "put",
+                    syncSeq: 3,
+                    spaceId: SPC_A,
+                    documentId: doc.id,
+                    data: doc,
+                  },
+                ]
+              : [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 3,
+        }),
+      checksums: () => {
+        checksumCalls += 1;
+        return Promise.reject(Object.assign(new Error("429 Too Many Requests"), { status: 429, code: "RATE_LIMITED" }));
+      },
+    });
+
+    const engine = new SyncEngine({
+      namespace: "ns_rebuild_429",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => currentTime,
+    });
+    await engine.start();
+    await engine.rebuildReplicaOnly();
+    // Immediate subsequent sync within the 15-minute cooldown must still skip /sync/checksums.
+    await engine.syncNow();
+
+    expect(checksumCalls).toBe(0);
+    expect(engine.getState().lastError).toBeNull();
+    expect(await replica.getEntity("document", doc.id)).not.toBeNull();
+    await engine.stop();
+  });
+
+  test("verifyAndRepairReplica verifies drifted buckets and surfaces honest errors on 429/pending/offline", async () => {
+    const replica = new MemoryReplicaStore("ns_verify_honest");
+    const outbox = new MemoryOutboxStore("ns_verify_honest");
+    const docServer = makeDocRecord("doc_01ARZ3NDEKTSV4RRFFQ69G5FA8", { title: "Recovered" });
+    const chk = computeSyncEntityChecksum(docServer.id, 12);
+
+    let mode: "rate_limited" | "stale_then_ready" | "drift_repair" = "rate_limited";
+    let staleCount = 0;
+
+    const transport = createMockTransport({
+      pull: (req) => {
+        if (req.bucketFilter) {
+          return Promise.resolve({
+            protocolVersion: 1,
+            serverInstanceId: "srv_1",
+            syncEpoch: "ep_v",
+            serverCurrentSeq: 12,
+            scopeHash: "sh_v",
+            entries: [
+              {
+                entityType: "document",
+                entityId: docServer.id,
+                op: "put",
+                syncSeq: 12,
+                spaceId: SPC_A,
+                documentId: docServer.id,
+                data: docServer,
+              },
+            ],
+            hasMore: false,
+            nextCursor: null,
+            appliedSeq: 12,
+          });
+        }
+        return Promise.resolve({
+          protocolVersion: 1,
+          serverInstanceId: "srv_1",
+          syncEpoch: "ep_v",
+          serverCurrentSeq: 12,
+          scopeHash: "sh_v",
+          entries: [],
+          hasMore: false,
+          nextCursor: null,
+          appliedSeq: 12,
+        });
+      },
+      checksums: () => {
+        if (mode === "rate_limited") {
+          return Promise.reject(
+            Object.assign(new Error("Too Many Requests"), { status: 429, code: "RATE_LIMITED" }),
+          );
+        }
+        if (mode === "stale_then_ready") {
+          staleCount += 1;
+          if (staleCount === 1) {
+            return Promise.resolve({
+              syncEpoch: "ep_v",
+              serverCurrentSeq: 12,
+              stale: true,
+              buckets: [],
+            });
+          }
+          return Promise.resolve({
+            syncEpoch: "ep_v",
+            serverCurrentSeq: 12,
+            stale: true,
+            buckets: [],
+          });
+        }
+        return Promise.resolve({
+          syncEpoch: "ep_v",
+          serverCurrentSeq: 12,
+          stale: false,
+          buckets: [
+            {
+              entityType: "document",
+              bucket: chk.bucket,
+              count: 1,
+              hashHiSum: chk.hashHi,
+              hashLoSum: chk.hashLo,
+            },
+          ],
+        });
+      },
+    });
+
+    await replica.applyEntriesMonotonic(
+      [],
+      [],
+      makeReadyMeta({ syncEpoch: "ep_v", lastSeq: 12, lastChecksumAt: 0 }),
+    );
+    const engine = new SyncEngine({
+      namespace: "ns_verify_honest",
+      replicaStore: replica,
+      outboxStore: outbox,
+      transport,
+      now: () => 1_500_000,
+    });
+    await engine.start();
+
+    let rateLimitedErr: unknown = null;
+    try {
+      await engine.verifyAndRepairReplica();
+    } catch (err) {
+      rateLimitedErr = err;
+    }
+    expect(rateLimitedErr).toMatchObject({
+      name: "SyncEngineOperationError",
+      code: "RATE_LIMITED",
+    });
+
+    mode = "stale_then_ready";
+    let staleErr: unknown = null;
+    try {
+      await engine.verifyAndRepairReplica();
+    } catch (err) {
+      staleErr = err;
+    }
+    expect(staleErr).toMatchObject({
+      name: "SyncEngineOperationError",
+      code: "REPLICA_STALE",
+    });
+
+    mode = "drift_repair";
+    const result = await engine.verifyAndRepairReplica();
+    expect(result.repaired).toBe(true);
+    expect(result.driftedBuckets).toBeGreaterThanOrEqual(1);
+    expect(await replica.getEntity("document", docServer.id)).not.toBeNull();
+
+    engine.setOnline(false);
+    let offlineErr: unknown = null;
+    try {
+      await engine.verifyAndRepairReplica();
+    } catch (err) {
+      offlineErr = err;
+    }
+    expect(offlineErr).toBeInstanceOf(SyncEngineOperationError);
+    await engine.stop();
+  });
+
+  test("settlePushResult classifies all permanent server rejection codes as non-retryable dead letters", async () => {
+    const permanentCodes = [
+      "UNAUTHORIZED",
+      "SESSION_EXPIRED",
+      "TOKEN_REVOKED",
+      "FORBIDDEN",
+      "NOT_FOUND",
+      "VALIDATION_ERROR",
+      "CONFLICT",
+      "VERSION_CONFLICT",
+      "INVALID_PARENT_CYCLE",
+      "SECTION_NOT_FOUND",
+      "HARD_DELETE_BLOCKED",
+    ] as const;
+
+    const replica = new MemoryReplicaStore("ns_perm_rej");
+    const outbox = new MemoryOutboxStore("ns_perm_rej");
+
+    for (let i = 0; i < permanentCodes.length; i += 1) {
+      const code = permanentCodes[i]!;
+      const suffix = String(i).padStart(2, "0");
+      const docId = asDocumentId(`doc_01ARZ3NDEKTSV4RRFFQ69G5F${suffix}`);
+      const rec = await enqueueWithCompaction(outbox, {
+        clientId: "cli_1",
+        op: { kind: "document.patch_meta", entityId: docId, patch: { title: "T" } },
+        nowIso: "2026-12-07T00:00:00.000Z",
+        nowMs: 1000 + i,
+      });
+      await settlePushResult({
+        replicaStore: replica,
+        outboxStore: outbox,
+        mutation: rec,
+        result: {
+          mutationId: rec.mutationId,
+          status: "rejected",
+          errorCode: code,
+          errorMessage: `Rejected with ${code}`,
+        },
+        nowIso: "2026-12-07T00:00:01.000Z",
+      });
+    }
+
+    const dead = await outbox.listDeadLetters();
+    expect(dead.length).toBe(permanentCodes.length);
+    for (const item of dead) {
+      expect(item.retryable).toBe(false);
+    }
   });
 });

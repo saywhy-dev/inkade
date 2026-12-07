@@ -1,6 +1,16 @@
 import { Database } from "bun:sqlite";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -12,15 +22,67 @@ export interface BuildSidecarOptions {
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 const SERVER_ENTRY = resolve(REPO_ROOT, "apps/server/src/index.ts");
+const TAURI_BINARIES_DIR = resolve(REPO_ROOT, "apps/desktop/src-tauri/binaries");
 
-function defaultBinaryName(target?: string): string {
-  const isWindows = target ? target.includes("windows") : process.platform === "win32";
-  return isWindows ? "inkade-sidecar.exe" : "inkade-sidecar";
+export function resolveRustTargetTriple(target?: string): string {
+  if (target) {
+    if (target.includes("darwin") && target.includes("arm64")) return "aarch64-apple-darwin";
+    if (target.includes("darwin") && target.includes("x64")) return "x86_64-apple-darwin";
+    if (target.includes("windows") && target.includes("arm64")) return "aarch64-pc-windows-msvc";
+    if (target.includes("windows") && target.includes("x64")) return "x86_64-pc-windows-msvc";
+    if (target.includes("linux") && target.includes("arm64")) return "aarch64-unknown-linux-gnu";
+    if (target.includes("linux") && target.includes("x64")) return "x86_64-unknown-linux-gnu";
+    throw new Error(`Unsupported Bun sidecar compile target: "${target}"`);
+  }
+  if (process.platform === "darwin" && process.arch === "arm64") return "aarch64-apple-darwin";
+  if (process.platform === "darwin" && process.arch === "x64") return "x86_64-apple-darwin";
+  if (process.platform === "win32" && process.arch === "arm64") return "aarch64-pc-windows-msvc";
+  if (process.platform === "win32" && process.arch === "x64") return "x86_64-pc-windows-msvc";
+  if (process.platform === "linux" && process.arch === "arm64") return "aarch64-unknown-linux-gnu";
+  if (process.platform === "linux" && process.arch === "x64") return "x86_64-unknown-linux-gnu";
+  throw new Error(`Unsupported host platform/arch for sidecar: ${process.platform}/${process.arch}`);
 }
 
-function defaultOutPath(target?: string): string {
-  const name = defaultBinaryName(target);
-  return resolve(REPO_ROOT, "dist/sidecar", name);
+function isWindowsTarget(target?: string): boolean {
+  return target ? target.includes("windows") : process.platform === "win32";
+}
+
+function defaultBinaryName(target?: string): string {
+  return isWindowsTarget(target) ? "inkade-sidecar.exe" : "inkade-sidecar";
+}
+
+export function bundledBinaryName(target?: string): string {
+  const triple = resolveRustTargetTriple(target);
+  const ext = isWindowsTarget(target) ? ".exe" : "";
+  return `inkade-sidecar-${triple}${ext}`;
+}
+
+export function defaultOutPath(target?: string): string {
+  return resolve(TAURI_BINARIES_DIR, bundledBinaryName(target));
+}
+
+function syncVerifiedBinary(sourcePath: string, destPath: string, isWindows: boolean): string {
+  const resolvedDest = resolve(destPath);
+  mkdirSync(dirname(resolvedDest), { recursive: true });
+  const tmpDest = `${resolvedDest}.${process.pid}.tmp`;
+  try {
+    copyFileSync(sourcePath, tmpDest);
+    if (!isWindows) {
+      chmodSync(tmpDest, 0o755);
+    }
+    renameSync(tmpDest, resolvedDest);
+    if (!isWindows) {
+      chmodSync(resolvedDest, 0o755);
+    }
+    return resolvedDest;
+  } catch (err) {
+    try {
+      rmSync(tmpDest, { force: true });
+    } catch {
+      /* ignore staging cleanup failure */
+    }
+    throw err;
+  }
 }
 
 /**
@@ -136,13 +198,17 @@ async function drainStreamToString(stream: ReadableStream<Uint8Array> | null): P
  * verifies `$bunfs` inline migrations, `X-Inkade-Sidecar-Secret` CSRF defense,
  * `POST /internal/shutdown`, lock cleanup, and WAL integrity.
  */
-export async function runSidecarCompileSmoke(target?: string): Promise<void> {
+export async function runSidecarCompileSmoke(
+  target?: string,
+  syncOutPath?: string,
+): Promise<void> {
   const tempRoot = mkdtempSync(join(tmpdir(), "inkade-sidecar-smoke-"));
   const binaryPath = join(tempRoot, defaultBinaryName(target));
   const dataDir = join(tempRoot, "data");
   const dbPath = join(dataDir, "inkade.db");
   const configDir = join(tempRoot, "config");
   const secret = randomBytes(32).toString("hex");
+  const resolvedSyncOut = syncOutPath ?? defaultOutPath(target);
 
   let proc: Bun.Subprocess<"pipe", "pipe", "pipe"> | null = null;
   try {
@@ -197,14 +263,48 @@ export async function runSidecarCompileSmoke(target?: string): Promise<void> {
         throw new Error(`Expected local-server.json mode 0600, got ${mode.toString(8)}`);
       }
     }
-    const discoveryJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as { url?: string; port?: number };
-    if (discoveryJson.url !== ready.url || discoveryJson.port !== ready.port) {
-      throw new Error(`Discovery file mismatch: ${JSON.stringify(discoveryJson)}`);
+    const discoveryJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as {
+      url?: string;
+      port?: number;
+      secret?: string;
+    };
+    if (
+      discoveryJson.url !== ready.url ||
+      discoveryJson.port !== ready.port ||
+      discoveryJson.secret !== secret
+    ) {
+      throw new Error("Discovery file mismatch or missing session secret");
     }
 
     const healthRes = await fetch(`${ready.url}/api/v1/health`);
     if (healthRes.status !== 200) {
       throw new Error(`Expected GET /api/v1/health 200, got ${healthRes.status}`);
+    }
+
+    const rootSpaRes = await fetch(`${ready.url}/`);
+    const rootSpaText = await rootSpaRes.text();
+    if (rootSpaRes.status !== 200 || !rootSpaText.includes('<div id="root"')) {
+      throw new Error(`Expected GET / to return 200 SPA shell, got ${rootSpaRes.status}`);
+    }
+
+    const settingsSpaRes = await fetch(`${ready.url}/settings?section=sync`);
+    const settingsSpaText = await settingsSpaRes.text();
+    if (settingsSpaRes.status !== 200 || !settingsSpaText.includes('<div id="root"')) {
+      throw new Error(
+        `Expected GET /settings?section=sync to return 200 SPA shell, got ${settingsSpaRes.status}`,
+      );
+    }
+
+    const missingApiRes = await fetch(`${ready.url}/api/v1/nonexistent-endpoint`, {
+      headers: { "x-inkade-sidecar-secret": secret },
+    });
+    if (missingApiRes.status !== 404) {
+      throw new Error(`Expected unknown /api/v1/* path to return 404, got ${missingApiRes.status}`);
+    }
+
+    const missingAssetRes = await fetch(`${ready.url}/assets/nonexistent.js`);
+    if (missingAssetRes.status !== 404) {
+      throw new Error(`Expected unknown asset path to return 404, got ${missingAssetRes.status}`);
     }
 
     const unauthWhoamiRes = await fetch(`${ready.url}/api/v1/whoami`);
@@ -283,8 +383,9 @@ export async function runSidecarCompileSmoke(target?: string): Promise<void> {
       checkDb.close();
     }
 
+    const syncedPath = syncVerifiedBinary(binaryPath, resolvedSyncOut, isWindowsTarget(target));
     console.log(
-      `[build-sidecar --smoke] PASS: compiled $bunfs binary verified (health=200, CSRF=403, whoami=200, shutdown=0, lock cleaned, SQLite quick_check=ok).`,
+      `[build-sidecar --smoke] PASS: compiled $bunfs binary verified (health=200, spa=200, secret=0600, CSRF=403, whoami=200, shutdown=0, lock cleaned, SQLite quick_check=ok) -> synced ${syncedPath}`,
     );
   } finally {
     if (proc) {
@@ -320,7 +421,7 @@ async function main(): Promise<void> {
   }
 
   if (values.smoke) {
-    await runSidecarCompileSmoke(values.target);
+    await runSidecarCompileSmoke(values.target, values.out);
     return;
   }
 

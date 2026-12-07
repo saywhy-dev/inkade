@@ -1,5 +1,12 @@
-import { isSafeExternalUrl, normalizeBaseUrl } from "@inkade/core";
-import { createInkadeClient, type FetchLike, InkadeClient } from "@inkade/sdk";
+import {
+  type BatchOutlineNodesResult,
+  type DocumentId,
+  type DocumentRecord,
+  isSafeExternalUrl,
+  normalizeBaseUrl,
+  type OutlineBatchOperation,
+} from "@inkade/core";
+import { createInkadeClient, type FetchLike, InkadeApiError, InkadeClient } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import { getAppBasePath, withBasePath } from "./base-path.ts";
 import {
@@ -9,6 +16,7 @@ import {
   postToNativeShell,
 } from "./mobile-shell.ts";
 import { readStorageString, removeStorageKey, writeStorageString } from "./storage.ts";
+import { clearCachedSessionSnapshot } from "./session-snapshot.ts";
 
 export const TOKEN_STORAGE_KEY = "inkade:auth-token";
 export const DESKTOP_TOKEN_STORAGE_KEY = "inkade:desktop:token";
@@ -31,6 +39,7 @@ function clearQueryClientCache(queryClient?: QueryClient): void {
 function clearAllAuthStorage(): void {
   inMemoryEmbedToken = null;
   inMemoryEmbedSessionId = null;
+  clearCachedSessionSnapshot();
   if (typeof window === "undefined") return;
   removeStorageKey(window.localStorage, TOKEN_STORAGE_KEY);
   removeStorageKey(window.localStorage, DESKTOP_TOKEN_STORAGE_KEY);
@@ -235,6 +244,123 @@ export function setStoredBearerToken(token: string | null): void {
     removeStorageKey(window.localStorage, TOKEN_STORAGE_KEY);
   }
   resetInkadeClient();
+}
+
+export const KEEPALIVE_MAX_BYTES = 60_000;
+const MAX_KEEPALIVE_OUTLINE_OPS = 450;
+
+function measureUtf8Bytes(text: string): number {
+  let bytes = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x7f) {
+      bytes += 1;
+    } else if (code <= 0x7ff) {
+      bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        bytes += 4;
+        i += 1;
+      } else {
+        bytes += 3;
+      }
+    } else {
+      bytes += 3;
+    }
+  }
+  return bytes;
+}
+
+export type KeepaliveDispatchResult<T> =
+  | { readonly dispatched: true; readonly promise: Promise<T> }
+  | { readonly dispatched: false; readonly oversized: boolean };
+
+/**
+ * Dispatches an article content update with `keepalive: true` synchronously when within browser keepalive size limits.
+ */
+export function dispatchKeepaliveDocumentUpdate(
+  client: InkadeClient,
+  input: {
+    readonly documentId: DocumentId;
+    readonly contentMarkdown: string;
+    readonly expectedVersion?: number | undefined;
+  },
+): KeepaliveDispatchResult<DocumentRecord> {
+  const payload = {
+    contentMarkdown: input.contentMarkdown,
+    ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
+  };
+  if (measureUtf8Bytes(JSON.stringify(payload)) > KEEPALIVE_MAX_BYTES) {
+    return { dispatched: false, oversized: true };
+  }
+  const promise = client.documents.update(input.documentId, payload, { keepalive: true });
+  return { dispatched: true, promise };
+}
+
+/**
+ * Dispatches an outline batch request with `keepalive: true` synchronously before page teardown.
+ */
+export function dispatchKeepaliveOutlineBatch(
+  client: InkadeClient,
+  input: {
+    readonly documentId: DocumentId;
+    readonly operations: readonly OutlineBatchOperation[];
+  },
+): KeepaliveDispatchResult<BatchOutlineNodesResult> {
+  if (input.operations.length === 0) {
+    return { dispatched: false, oversized: false };
+  }
+  const body = JSON.stringify({
+    documentId: input.documentId,
+    operations: [...input.operations],
+  });
+  if (
+    input.operations.length > MAX_KEEPALIVE_OUTLINE_OPS ||
+    measureUtf8Bytes(body) > KEEPALIVE_MAX_BYTES
+  ) {
+    return { dispatched: false, oversized: true };
+  }
+
+  const conn = client.getConnectionConfig();
+  const headers = new Headers({ "content-type": "application/json" });
+  if (conn.token) {
+    headers.set("authorization", `Bearer ${conn.token}`);
+  }
+  const responsePromise = conn.fetch(`${conn.baseUrl}/api/v1/outline-nodes/batch`, {
+    method: "POST",
+    headers,
+    body,
+    keepalive: true,
+    ...(conn.credentials !== undefined ? { credentials: conn.credentials } : {}),
+  });
+
+  const promise = responsePromise.then(async (response) => {
+    if (!response.ok) {
+      let code = "HTTP_ERROR";
+      let message = response.statusText || `HTTP ${response.status}`;
+      let details: Record<string, unknown> | undefined;
+      try {
+        const parsed = (await response.json()) as {
+          readonly error?: {
+            readonly code?: string;
+            readonly message?: string;
+            readonly details?: Record<string, unknown>;
+          };
+        };
+        if (parsed?.error) {
+          if (parsed.error.code) code = parsed.error.code;
+          if (parsed.error.message) message = parsed.error.message;
+          if (parsed.error.details) details = parsed.error.details;
+        }
+      } catch {
+        // Non-JSON error response keeps statusText fallback
+      }
+      throw new InkadeApiError(response.status, code, message, details);
+    }
+    return (await response.json()) as BatchOutlineNodesResult;
+  });
+  return { dispatched: true, promise };
 }
 
 let cachedClient: InkadeClient | null = null;

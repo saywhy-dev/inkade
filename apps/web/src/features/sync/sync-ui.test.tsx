@@ -789,6 +789,62 @@ describe("Wave 3C Sync UI Components", () => {
     await triggerHoldConfirm(holdRebuildBtn!);
     await flushUi(4);
     expect(rebuiltReplica).toBe(1);
+    expect(logPre!.tabIndex).toBe(0);
+  });
+
+  it("SyncStatusPill never reports quiet Synced when lastError is non-null, and OfflineSyncSettings reports verify errors honestly", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const client = createTestInkadeClient((input) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/api/v1/workspace/storage-buckets")) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ summary: { totalBytes: 0, totalObjects: 0 }, buckets: [] }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    });
+
+    mounted = await renderWithApp(
+      <div className="space-y-4">
+        <SyncStatusPill state={makeSyncState({ phase: "idle", online: true, lastError: "429 Rate limited" })} />
+        <OfflineSyncSettings
+          syncProps={{
+            state: makeSyncState({ namespace: "ns_honest", lastError: null }),
+            deadLetters: [],
+            diagnostics: [],
+            onVerifyAndRepair: () => Promise.reject(new Error("429 cooldown active")),
+          }}
+        />
+      </div>,
+      { container, client },
+    );
+    await flushUi(6);
+
+    const pill = container.querySelector<HTMLElement>('[data-testid="sync-status-pill"]');
+    expect(pill?.dataset.syncQuiet).toBe("false");
+    expect(pill?.dataset.syncTone).toBe("warning");
+    expect(pill?.textContent).not.toContain("Synced");
+    expect(pill?.textContent).not.toContain("已同步");
+
+    const verifyBtn = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((b) =>
+      b.textContent?.includes("Verify & repair replica"),
+    );
+    expect(verifyBtn).toBeDefined();
+    await act(async () => {
+      verifyBtn!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    // Must NOT display the green verified status banner when verification rejected.
+    expect(container.querySelector('[role="status"]')?.textContent ?? "").not.toContain(
+      "Offline replica verification completed",
+    );
   });
 
   it("WebSyncProvider mounts with referentially stable snapshots without React #185 update loops", async () => {

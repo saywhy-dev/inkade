@@ -308,7 +308,9 @@ module.exports = {
     },
     exclude: {
       path: [
-        "^(packages|apps)/[^/]+/(dist|build|\\.expo|\\.expo-export|src-tauri|drizzle)(/|$)",
+        "^(packages|apps)/[^/]+/(dist|build|\\.expo|\\.expo-export|src-tauri|drizzle|android|ios)(/|$)",
+        "^apps/mobile/assets/web-dist(/|$)",
+        "^apps/mobile/modules/[^/]+/(android|ios)/build(/|$)",
         "^dist(/|$)",
       ],
     },

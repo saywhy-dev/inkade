@@ -1,4 +1,5 @@
 import {
+  asAttachmentId,
   asDocumentId,
   asSpaceId,
   computeSyncEntityChecksum,
@@ -64,6 +65,7 @@ import {
   utf8ByteLength,
 } from "./partitioner.ts";
 import { buildAliasMap, settlePushResult } from "./rebase.ts";
+import { utf8Encode } from "./utf8.ts";
 
 const DEFAULT_LOCAL_DEBOUNCE_MS = 250;
 const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
@@ -73,7 +75,6 @@ const MAX_RETRY_BACKOFF_MS = 30_000;
 const MAX_BOOTSTRAP_RESTARTS = 2;
 
 const KNOWN_ENTITY_TYPES = new Set<string>(SYNC_ENTITY_TYPES);
-const textEncoder = new TextEncoder();
 
 export interface SyncEngineOptions {
   readonly clientId?: string | undefined;
@@ -89,6 +90,7 @@ export interface SyncEngineOptions {
   readonly onQuotaDegraded?:
     | ((level: 0 | 1 | 2 | 3, error: unknown) => void | Promise<void>)
     | undefined;
+  readonly onAttachmentMetaReady?: ((attachmentId: AttachmentId) => void) | undefined;
   readonly now?: (() => number) | undefined;
   readonly localDebounceMs?: number | undefined;
   readonly requestTimeoutMs?: number | undefined;
@@ -126,6 +128,33 @@ export interface ResolveConflictDuplicateInput {
 
 export interface DiscardDeadLetterOptions {
   readonly dependentAction?: "drop" | "unblock" | undefined;
+}
+
+export interface VerifyReplicaResult {
+  readonly verifiedAt: string;
+  readonly lastSeq: number;
+  readonly syncEpoch: string;
+  readonly driftedBuckets: number;
+  readonly repaired: boolean;
+}
+
+export type SyncEngineOperationErrorCode =
+  | "OFFLINE"
+  | "REPLICA_NOT_BOOTSTRAPPED"
+  | "NOT_LEADER"
+  | "PENDING_MUTATIONS"
+  | "REPLICA_STALE"
+  | "RATE_LIMITED";
+
+/** Typed failure for explicit engine operations that must not be silently swallowed. */
+export class SyncEngineOperationError extends Error {
+  readonly code: SyncEngineOperationErrorCode;
+
+  constructor(code: SyncEngineOperationErrorCode, message: string) {
+    super(message);
+    this.name = "SyncEngineOperationError";
+    this.code = code;
+  }
 }
 
 interface PendingDraftEntry {
@@ -323,6 +352,7 @@ export class SyncEngine {
   private readonly onQuotaDegraded:
     | ((level: 0 | 1 | 2 | 3, error: unknown) => void | Promise<void>)
     | undefined;
+  private readonly onAttachmentMetaReady: ((attachmentId: AttachmentId) => void) | undefined;
   private readonly now: () => number;
   private readonly localDebounceMs: number;
   private readonly requestTimeoutMs: number;
@@ -377,6 +407,7 @@ export class SyncEngine {
     this.onAuthAction = options.onAuthAction;
     this.onRevokedCleanup = options.onRevokedCleanup;
     this.onQuotaDegraded = options.onQuotaDegraded;
+    this.onAttachmentMetaReady = options.onAttachmentMetaReady;
     this.now = options.now ?? (() => Date.now());
     this.localDebounceMs = options.localDebounceMs ?? DEFAULT_LOCAL_DEBOUNCE_MS;
     this.requestTimeoutMs = options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
@@ -823,6 +854,108 @@ export class SyncEngine {
     if (this.started && this.online && this.isLeader && this.canHitNetwork()) {
       await this.syncNow();
     }
+  }
+
+  /**
+   * Explicitly verifies the local replica against the server checksum buckets and repairs drift.
+   * Unlike the implicit post-cycle check this ignores the local cooldown, and it surfaces failures
+   * (including the server's `/sync/checksums` 15-minute `429` cooldown) as a typed error so the
+   * Settings UI can report an honest result instead of a fake success.
+   */
+  async verifyAndRepairReplica(): Promise<VerifyReplicaResult> {
+    if (!this.online || !this.canHitNetwork()) {
+      throw new SyncEngineOperationError(
+        "OFFLINE",
+        "Cannot verify the replica while offline",
+      );
+    }
+    if (!this.isLeader) {
+      throw new SyncEngineOperationError(
+        "NOT_LEADER",
+        "Only the active leader tab can verify and repair the replica",
+      );
+    }
+    await this.flushLocalDraftsNow();
+    const initialMeta = await this.replicaStore.getMeta();
+    if (!initialMeta || !initialMeta.bootstrapComplete) {
+      throw new SyncEngineOperationError(
+        "REPLICA_NOT_BOOTSTRAPPED",
+        "Cannot verify the replica before the initial bootstrap completes",
+      );
+    }
+    if (initialMeta.syncEpoch === null) {
+      throw new SyncEngineOperationError(
+        "REPLICA_NOT_BOOTSTRAPPED",
+        "Replica has no sync epoch; run Sync Now first",
+      );
+    }
+
+    const activeMutations = await this.outboxStore.listMutations();
+    if (activeMutations.length > 0) {
+      await this.runPushPhase();
+      await this.runAttachmentUploadPhase();
+      await this.runPullPhase();
+      const remaining = await this.outboxStore.listMutations();
+      if (remaining.length > 0) {
+        throw new SyncEngineOperationError(
+          "PENDING_MUTATIONS",
+          "Sync or resolve pending local mutations and conflicts before verifying the replica",
+        );
+      }
+    }
+
+    try {
+      const outcome = await this.runChecksumRepairPhase({ force: true, allowPullRetry: true });
+      const verifiedMeta = (await this.replicaStore.getMeta()) ?? initialMeta;
+      this.lastError = null;
+      await this.refreshState();
+      return {
+        verifiedAt: this.nowIso(),
+        lastSeq: verifiedMeta.lastSeq,
+        syncEpoch: verifiedMeta.syncEpoch ?? initialMeta.syncEpoch,
+        driftedBuckets: outcome.driftedBuckets,
+        repaired: outcome.driftedBuckets > 0,
+      };
+    } catch (err) {
+      await this.handleAuthError(err);
+      if (extractErrorStatus(err) === 429 || extractErrorCode(err) === "RATE_LIMITED") {
+        const latest = (await this.replicaStore.getMeta()) ?? initialMeta;
+        await this.replicaStore.putMeta({ ...latest, lastChecksumAt: this.now() });
+        await this.recordDiagnostic(
+          "warn",
+          "checksum",
+          `Manual replica verification rate limited (429); cooldown restarted`,
+        );
+        await this.refreshState();
+        throw new SyncEngineOperationError(
+          "RATE_LIMITED",
+          extractErrorMessage(err),
+        );
+      }
+      await this.refreshState();
+      throw err;
+    }
+  }
+
+  /**
+   * Swallows a checksum-phase failure so an unavailable/throttled checksum endpoint never
+   * breaks the normal push/pull loop; a `429` cooldown is honoured by backing off locally.
+   */
+  private async handleChecksumPhaseError(err: unknown): Promise<void> {
+    if (await this.handleAuthError(err)) return;
+    const message = extractErrorMessage(err);
+    if (extractErrorStatus(err) === 429 || extractErrorCode(err) === "RATE_LIMITED") {
+      // Restart the local cooldown so we do not hammer a rate-limited endpoint.
+      const latest = (await this.replicaStore.getMeta()) ?? createInitialMeta();
+      await this.replicaStore.putMeta({ ...latest, lastChecksumAt: this.now() });
+      await this.recordDiagnostic(
+        "warn",
+        "checksum",
+        `Checksum verification rate limited; backing off for ${Math.round(this.checksumCooldownMs / 60_000)} min`,
+      );
+      return;
+    }
+    await this.recordDiagnostic("warn", "checksum", `Checksum phase skipped: ${message}`);
   }
 
   async resolveConflictKeepLocal(mutationId: string): Promise<void> {
@@ -1524,6 +1657,7 @@ export class SyncEngine {
   }
 
   private async executeSingleSyncCycle(): Promise<void> {
+    let bootstrappedInCycle = false;
     try {
       await this.flushLocalDraftsNow();
       const meta = await this.replicaStore.getMeta();
@@ -1534,6 +1668,7 @@ export class SyncEngine {
         if (!bootstrapped || !this.canHitNetwork() || this.stopController.signal.aborted) {
           return;
         }
+        bootstrappedInCycle = true;
       }
 
       this.phase = "syncing";
@@ -1548,7 +1683,16 @@ export class SyncEngine {
       await this.runPullPhase();
       if (!this.canHitNetwork() || this.stopController.signal.aborted) return;
 
-      await this.runChecksumRepairPhase();
+      // A cycle that just completed a full bootstrap already holds a byte-exact replica,
+      // so the checksum verification would only add latency (and trip the server-side
+      // 15-minute `/sync/checksums` cooldown right after a replica rebuild).
+      if (!bootstrappedInCycle) {
+        try {
+          await this.runChecksumRepairPhase();
+        } catch (err) {
+          await this.handleChecksumPhaseError(err);
+        }
+      }
       await this.attachmentManager.runOrphanBlobGc({
         nowMs: this.now(),
         isInUndoStack: this.isAttachmentInUndoStack,
@@ -1715,6 +1859,13 @@ export class SyncEngine {
         await this.searchIndex.upsertDocuments(hydrated.searchUpserts);
       }
     }
+    if (this.onAttachmentMetaReady) {
+      for (const put of hydrated.puts) {
+        if (put.entityType === "attachment_meta") {
+          this.onAttachmentMetaReady(asAttachmentId(put.entityId));
+        }
+      }
+    }
   }
 
   private async runTwoStageBootstrap(attempt: number): Promise<boolean> {
@@ -1824,7 +1975,9 @@ export class SyncEngine {
         bootstrapCursor: isFinalPage ? null : res.nextCursor,
         bootstrapPhase: isFinalPage ? "ready" : "full",
         bootstrapComplete: isFinalPage,
-        ...(isFinalPage ? { lastSeq: lockedStartSeq, lastPullAt: this.now() } : {}),
+        ...(isFinalPage
+          ? { lastSeq: lockedStartSeq, lastPullAt: this.now(), lastChecksumAt: this.now() }
+          : {}),
       });
       await this.refreshState();
 
@@ -1850,7 +2003,7 @@ export class SyncEngine {
     for (const record of batch) {
       const op = record.op;
       if (op.kind === "document.update_content" && op.contentMarkdown !== undefined) {
-        const rawBytes = textEncoder.encode(op.contentMarkdown);
+        const rawBytes = utf8Encode(op.contentMarkdown);
         if (rawBytes.byteLength > SYNC_OVERSIZE_ENTITY_BYTES) {
           const sha256 = op.contentSha256;
           if (!uploadedBlobShas?.has(sha256)) {
@@ -1876,7 +2029,7 @@ export class SyncEngine {
         op.kind === "document.create" &&
         utf8ByteLength(op.input.contentMarkdown ?? "") > SYNC_OVERSIZE_ENTITY_BYTES
       ) {
-        const rawBytes = textEncoder.encode(op.input.contentMarkdown ?? "");
+        const rawBytes = utf8Encode(op.input.contentMarkdown ?? "");
         const sha256 = sha256Hex(rawBytes);
         if (!uploadedBlobShas?.has(sha256)) {
           await this.uploadContentChunks(sha256, rawBytes);
@@ -2195,6 +2348,7 @@ export class SyncEngine {
                 data: attachment,
               },
             ]);
+            this.onAttachmentMetaReady?.(attachment.id);
           },
         }),
       );
@@ -2337,23 +2491,40 @@ export class SyncEngine {
     }
   }
 
-  private async runChecksumRepairPhase(): Promise<void> {
+  private async runChecksumRepairPhase(phaseOptions?: {
+    readonly force?: boolean;
+    readonly allowPullRetry?: boolean;
+  }): Promise<{ readonly driftedBuckets: number }> {
+    const force = phaseOptions?.force === true;
     const meta = await this.replicaStore.getMeta();
     if (!meta || !meta.bootstrapComplete || meta.syncEpoch === null) {
-      return;
+      if (force) {
+        throw new SyncEngineOperationError(
+          "REPLICA_NOT_BOOTSTRAPPED",
+          "Cannot verify the replica before the initial bootstrap completes",
+        );
+      }
+      return { driftedBuckets: 0 };
     }
 
     const activeMutations = await this.outboxStore.listMutations();
     if (activeMutations.length > 0) {
-      return;
+      if (force) {
+        throw new SyncEngineOperationError(
+          "PENDING_MUTATIONS",
+          "Sync or resolve pending local mutations and conflicts before verifying the replica",
+        );
+      }
+      return { driftedBuckets: 0 };
     }
 
     const currentNow = this.now();
     if (
+      !force &&
       meta.lastChecksumAt !== null &&
       currentNow - meta.lastChecksumAt < this.checksumCooldownMs
     ) {
-      return;
+      return { driftedBuckets: 0 };
     }
 
     const checksumEpoch = meta.syncEpoch;
@@ -2369,14 +2540,26 @@ export class SyncEngine {
     );
 
     if (checksumRes.stale) {
-      return;
+      if (force) {
+        if (phaseOptions?.allowPullRetry) {
+          await this.runPullPhase();
+          return this.runChecksumRepairPhase({ force: true, allowPullRetry: false });
+        }
+        throw new SyncEngineOperationError(
+          "REPLICA_STALE",
+          "Local replica is still behind the server after pulling updates",
+        );
+      }
+      return { driftedBuckets: 0 };
     }
 
     const localBuckets = await this.replicaStore.computeLocalBucketChecksums();
     const driftedByType = extractBucketDrift(localBuckets, checksumRes.buckets);
+    let totalDriftedBuckets = 0;
 
     if (driftedByType.size > 0) {
       for (const [entityType, buckets] of driftedByType) {
+        totalDriftedBuckets += buckets.length;
         const bucketSet = new Set(buckets);
         const serverSeenIds = new Set<string>();
         let cursor: string | null = null;
@@ -2446,5 +2629,6 @@ export class SyncEngine {
       ...latestMeta,
       lastChecksumAt: currentNow,
     });
+    return { driftedBuckets: totalDriftedBuckets };
   }
 }

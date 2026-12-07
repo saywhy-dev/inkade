@@ -295,6 +295,7 @@ export const zhCNWorkspace = {
     noAttachmentsDoc: "本文档暂无关联附件。",
     downloadAttachment: "下载附件 {{filename}}",
     downloadAttachmentFailed: "下载附件失败",
+    attachmentUploading: "同步上传中…",
   },
   inbox: {
     title: "Inbox",

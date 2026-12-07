@@ -273,6 +273,9 @@ export const enUSCommon = {
     cannotConnectFallback: "Please ensure apps/server is running and the /api proxy is reachable.",
     retryConnect: "Retry connection",
     sessionVerifyFailed: "Session verification failed",
+    offlineModeBadge: "Offline mode",
+    offlineModeDescription:
+      "Server unreachable, reading the local replica. The session is re-verified automatically once the network returns.",
     bentoEyebrow: "Local-First Knowledge Workbench",
     bentoHeadline: "Where outlines, long-form research, and scoped agents share one ledger.",
     bentoLead: "Everything lives in your local SQLite knowledge base with offline CRDT sync and server-enforced access boundaries.",

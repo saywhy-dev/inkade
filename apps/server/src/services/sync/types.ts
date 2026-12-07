@@ -8,6 +8,10 @@ export interface SyncBlobReader {
   readAssembledUtf8(workspaceId: string, sha256: string): Promise<string | null>;
 }
 
+export interface SyncBlobPutChunkOptions {
+  readonly principalKey?: string | undefined;
+}
+
 export interface SyncBlobStager extends SyncBlobReader {
   putChunk(
     workspaceId: string,
@@ -15,6 +19,7 @@ export interface SyncBlobStager extends SyncBlobReader {
     chunkIndex: number,
     totalChunks: number,
     bytes: Uint8Array,
+    options?: SyncBlobPutChunkOptions,
   ): Promise<SyncBlobChunkUploadResult>;
   pruneExpiredBlobs(maxAgeMs?: number): Promise<number>;
 }

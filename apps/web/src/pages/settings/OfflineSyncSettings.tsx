@@ -34,6 +34,8 @@ import type React from "react";
 import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { DesktopModeOnboarding } from "../../features/desktop/index.ts";
+import { getEffectiveServerBaseUrl, resetInkadeClient, setRemoteServerBaseUrl } from "../../lib/api.ts";
 import {
   type BrowserStorageHealthSnapshot,
   EMPTY_BROWSER_STORAGE_HEALTH,
@@ -130,7 +132,10 @@ export function OfflineSyncSettings({
 
   const verifyMutation = useMutation({
     mutationFn: async () => {
-      await syncProps?.onVerifyAndRepair?.();
+      if (!syncProps?.onVerifyAndRepair) {
+        throw new Error(t("sync.settingsVerifyUnavailable"));
+      }
+      await syncProps.onVerifyAndRepair();
       const next = await readBrowserStorageHealth();
       queryClient.setQueryData(OFFLINE_SNAPSHOT_QUERY_KEY, next);
       return next;
@@ -140,6 +145,7 @@ export function OfflineSyncSettings({
       inkadeNotifier.success(t("sync.settingsVerifySuccessToast"));
     },
     onError: (err) => {
+      setVerifyDone(false);
       inkadeNotifier.error(t("sync.settingsVerifyFailedToast"), err);
     },
   });
@@ -164,6 +170,12 @@ export function OfflineSyncSettings({
   });
 
   const engineState = syncProps?.state ?? STANDBY_SYNC_STATE;
+  const showVerifyDone =
+    verifyDone &&
+    engineState.online &&
+    engineState.lastError === null &&
+    engineState.phase !== "paused_session_expired" &&
+    engineState.phase !== "revoked";
   const deadLetters = syncProps?.deadLetters ?? EMPTY_DEAD_LETTERS;
   const diagnostics = syncProps?.diagnostics ?? EMPTY_DIAGNOSTICS;
   const latestDiagnostics = useMemo(
@@ -362,7 +374,7 @@ export function OfflineSyncSettings({
             ) : null}
           </div>
 
-          {verifyDone ? (
+          {showVerifyDone ? (
             <div
               className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-xs text-success-text"
               role="status"
@@ -545,8 +557,10 @@ export function OfflineSyncSettings({
             <p className="text-xs text-muted-foreground">{t("sync.settingsDiagnosticsEmpty")}</p>
           ) : (
             <pre
+              aria-label={t("sync.settingsDiagnosticsTitle")}
               className="max-h-64 overflow-y-auto overflow-x-auto rounded-lg border border-border/70 bg-background p-3 font-mono text-[11px] leading-relaxed text-foreground"
               data-testid="sync-diagnostics-log"
+              tabIndex={0}
             >
               {diagnosticsPlainText}
             </pre>
@@ -571,6 +585,17 @@ export function OfflineSyncSettings({
           </HoldConfirmButton>
         </SettingRow>
       </DangerZone>
+
+      <DesktopModeOnboarding
+        initialRemoteUrl={
+          /^https?:\/\//i.test(getEffectiveServerBaseUrl()) ? getEffectiveServerBaseUrl() : ""
+        }
+        onConnectedRemote={async (remoteUrl) => {
+          setRemoteServerBaseUrl(remoteUrl);
+          resetInkadeClient();
+          await queryClient.invalidateQueries();
+        }}
+      />
     </div>
   );
 }

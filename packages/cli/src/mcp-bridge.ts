@@ -6,7 +6,7 @@ import {
   type HarnessWakeProfile,
 } from "@inkade/core";
 import { parseSseDataPayloads } from "@inkade/sdk";
-import { resolveMcpTargetBaseUrl } from "./local-discovery.ts";
+import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
 import type { IsPidAliveFn } from "./nudge.ts";
 
 export interface McpBridgeHeaderOptions {
@@ -14,6 +14,7 @@ export interface McpBridgeHeaderOptions {
   readonly sessionId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
+  readonly sidecarSecret?: string | undefined;
   readonly mcpSessionId?: string | undefined;
   readonly toolsets?: string | undefined;
 }
@@ -26,6 +27,9 @@ export function buildMcpBridgeHeaders(options: McpBridgeHeaderOptions): Record<s
   };
   if (options.token) {
     headers.authorization = `Bearer ${options.token}`;
+  }
+  if (options.sidecarSecret) {
+    headers["x-inkade-sidecar-secret"] = options.sidecarSecret;
   }
   if (options.sessionId) {
     headers["x-inkade-session-id"] = options.sessionId;
@@ -42,20 +46,173 @@ export function buildMcpBridgeHeaders(options: McpBridgeHeaderOptions): Record<s
   return headers;
 }
 
-function buildJsonRpcErrorResponse(rawLine: string, message: string): string | null {
-  try {
-    const parsed = JSON.parse(rawLine) as { id?: unknown };
-    if (parsed && typeof parsed === "object" && "id" in parsed && parsed.id !== undefined) {
-      return JSON.stringify({
-        jsonrpc: "2.0",
-        id: parsed.id,
-        error: { code: -32603, message },
-      });
-    }
-  } catch {
-    // Ignore malformed JSON line
+type JsonRpcId = string | number | null;
+
+interface ParsedJsonRpcRequestLine {
+  readonly validJson: boolean;
+  readonly isBatch: boolean;
+  readonly requestIds: readonly JsonRpcId[];
+}
+
+function extractRequestId(item: unknown): JsonRpcId | undefined {
+  if (typeof item !== "object" || item === null || Array.isArray(item)) {
+    return undefined;
+  }
+  const rec = item as Record<string, unknown>;
+  if (!("id" in rec) || rec.id === undefined) {
+    return undefined;
+  }
+  if (typeof rec.id === "string" || typeof rec.id === "number" || rec.id === null) {
+    return rec.id;
   }
   return null;
+}
+
+function inspectJsonRpcRequestLine(rawLine: string): ParsedJsonRpcRequestLine {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawLine) as unknown;
+  } catch {
+    return { validJson: false, isBatch: false, requestIds: [] };
+  }
+  if (Array.isArray(parsed)) {
+    const requestIds: JsonRpcId[] = [];
+    for (const item of parsed) {
+      const id = extractRequestId(item);
+      if (id !== undefined) {
+        requestIds.push(id);
+      }
+    }
+    return { validJson: true, isBatch: true, requestIds };
+  }
+  const singleId = extractRequestId(parsed);
+  return {
+    validJson: true,
+    isBatch: false,
+    requestIds: singleId !== undefined ? [singleId] : [],
+  };
+}
+
+function isJsonRpc20Object(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const rec = value as Record<string, unknown>;
+  if (rec.jsonrpc !== "2.0") {
+    return false;
+  }
+  if ("result" in rec) {
+    return true;
+  }
+  const err = rec.error;
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    !Array.isArray(err) &&
+    typeof (err as Record<string, unknown>).code === "number" &&
+    typeof (err as Record<string, unknown>).message === "string"
+  );
+}
+
+function inspectUpstreamJsonRpcBody(rawBody: string): {
+  readonly isJsonRpc20: boolean;
+  readonly parsed?: unknown;
+} {
+  try {
+    const parsed = JSON.parse(rawBody) as unknown;
+    if (Array.isArray(parsed)) {
+      return {
+        isJsonRpc20: parsed.length > 0 && parsed.every(isJsonRpc20Object),
+        parsed,
+      };
+    }
+    return { isJsonRpc20: isJsonRpc20Object(parsed), parsed };
+  } catch {
+    return { isJsonRpc20: false };
+  }
+}
+
+function summarizeUpstreamError(
+  status: number,
+  rawBody: string,
+  parsedUpstream?: unknown,
+): { readonly message: string; readonly data?: Record<string, unknown> | undefined } {
+  if (
+    typeof parsedUpstream === "object" &&
+    parsedUpstream !== null &&
+    !Array.isArray(parsedUpstream)
+  ) {
+    const rec = parsedUpstream as Record<string, unknown>;
+    const errObj =
+      typeof rec.error === "object" && rec.error !== null && !Array.isArray(rec.error)
+        ? (rec.error as Record<string, unknown>)
+        : null;
+    if (errObj) {
+      const upstreamCode =
+        typeof errObj.code === "string" || typeof errObj.code === "number"
+          ? errObj.code
+          : undefined;
+      const upstreamMessage =
+        typeof errObj.message === "string" && errObj.message.trim().length > 0
+          ? errObj.message.trim()
+          : truncateText(rawBody.trim(), 300, "");
+      const codePrefix = upstreamCode !== undefined ? ` (${String(upstreamCode)})` : "";
+      return {
+        message: `Inkade MCP HTTP ${status}${codePrefix}: ${truncateText(upstreamMessage, 300, "")}`,
+        data: {
+          httpStatus: status,
+          ...(upstreamCode !== undefined ? { upstreamCode } : {}),
+        },
+      };
+    }
+  }
+  return {
+    message: `Inkade MCP HTTP ${status}: ${truncateText(rawBody, 300, "")}`,
+  };
+}
+
+function buildJsonRpcErrorResponse(
+  reqInfo: ParsedJsonRpcRequestLine,
+  code: number,
+  message: string,
+  data?: Record<string, unknown>,
+): string | null {
+  if (!reqInfo.validJson) {
+    return JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      error: {
+        code,
+        message,
+        ...(data ? { data } : {}),
+      },
+    });
+  }
+  if (reqInfo.requestIds.length === 0) {
+    return null;
+  }
+  if (reqInfo.isBatch) {
+    return JSON.stringify(
+      reqInfo.requestIds.map((id) => ({
+        jsonrpc: "2.0",
+        id,
+        error: {
+          code,
+          message,
+          ...(data ? { data } : {}),
+        },
+      })),
+    );
+  }
+  return JSON.stringify({
+    jsonrpc: "2.0",
+    id: reqInfo.requestIds[0]!,
+    error: {
+      code,
+      message,
+      ...(data ? { data } : {}),
+    },
+  });
 }
 
 export type BridgeFetchLike = (
@@ -70,6 +227,7 @@ export interface ForwardMcpLineOptions {
   readonly sessionId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
+  readonly sidecarSecret?: string | undefined;
   readonly mcpSessionId?: string | undefined;
   readonly toolsets?: string | undefined;
   readonly fetchImpl?: BridgeFetchLike | undefined;
@@ -83,6 +241,19 @@ export async function forwardMcpJsonRpcLine(
     return { responses: [], mcpSessionId: options.mcpSessionId };
   }
 
+  const reqInfo = inspectJsonRpcRequestLine(trimmed);
+  if (!reqInfo.validJson) {
+    const parseErr = buildJsonRpcErrorResponse(
+      reqInfo,
+      -32700,
+      "Parse error: invalid JSON-RPC request",
+    );
+    return {
+      responses: parseErr ? [parseErr] : [],
+      mcpSessionId: options.mcpSessionId,
+    };
+  }
+
   const fetchFn: BridgeFetchLike =
     options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
   const headers = buildMcpBridgeHeaders({
@@ -90,6 +261,7 @@ export async function forwardMcpJsonRpcLine(
     sessionId: options.sessionId,
     workspacePath: options.workspacePath,
     token: options.token,
+    sidecarSecret: options.sidecarSecret,
     mcpSessionId: options.mcpSessionId,
     toolsets: options.toolsets,
   });
@@ -104,13 +276,12 @@ export async function forwardMcpJsonRpcLine(
     const rawBody = await res.text();
 
     if (!res.ok) {
-      if (rawBody.trim().startsWith("{")) {
-        return { responses: [rawBody.trim()], mcpSessionId: nextSessionId };
+      const inspected = inspectUpstreamJsonRpcBody(rawBody);
+      if (inspected.isJsonRpc20) {
+        return { responses: [JSON.stringify(inspected.parsed)], mcpSessionId: nextSessionId };
       }
-      const errResp = buildJsonRpcErrorResponse(
-        trimmed,
-        `Inkade MCP HTTP ${res.status}: ${truncateText(rawBody, 300, "")}`,
-      );
+      const summary = summarizeUpstreamError(res.status, rawBody, inspected.parsed);
+      const errResp = buildJsonRpcErrorResponse(reqInfo, -32603, summary.message, summary.data);
       return {
         responses: errResp ? [errResp] : [],
         mcpSessionId: nextSessionId,
@@ -127,10 +298,20 @@ export async function forwardMcpJsonRpcLine(
       return { responses: payloads, mcpSessionId: nextSessionId };
     }
 
-    return { responses: [rawBody.trim()], mcpSessionId: nextSessionId };
+    const inspected = inspectUpstreamJsonRpcBody(rawBody);
+    if (inspected.isJsonRpc20) {
+      return { responses: [rawBody.trim()], mcpSessionId: nextSessionId };
+    }
+
+    const summary = summarizeUpstreamError(res.status, rawBody, inspected.parsed);
+    const errResp = buildJsonRpcErrorResponse(reqInfo, -32603, summary.message, summary.data);
+    return {
+      responses: errResp ? [errResp] : [],
+      mcpSessionId: nextSessionId,
+    };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    const errResp = buildJsonRpcErrorResponse(trimmed, `Inkade MCP bridge error: ${message}`);
+    const errResp = buildJsonRpcErrorResponse(reqInfo, -32603, `Inkade MCP bridge error: ${message}`);
     return {
       responses: errResp ? [errResp] : [],
       mcpSessionId: options.mcpSessionId,
@@ -150,6 +331,7 @@ export interface RunMcpBridgeOptions {
   readonly sessionId?: string | undefined;
   readonly workspacePath?: string | undefined;
   readonly token?: string | undefined;
+  readonly sidecarSecret?: string | undefined;
   readonly toolsets?: string | undefined;
   readonly input?: NodeJS.ReadableStream | undefined;
   readonly output?: McpBridgeWritableLike | undefined;
@@ -164,7 +346,7 @@ export interface RunMcpBridgeOptions {
 export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
-  const baseUrl = await resolveMcpTargetBaseUrl({
+  const target = await resolveMcpTargetBaseUrlWithSecret({
     explicitUrl: options.baseUrl,
     profileServerUrl: options.profile.serverUrl,
     env: options.env,
@@ -174,6 +356,8 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
     isPidAlive: options.isPidAlive,
     timeoutMs: options.discoveryTimeoutMs,
   });
+  const baseUrl = target.baseUrl;
+  const sidecarSecret = options.sidecarSecret ?? target.sidecarSecret;
   const rl = createInterface({ input, crlfDelay: Infinity });
   let mcpSessionId: string | undefined;
 
@@ -185,6 +369,7 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
       sessionId: options.sessionId,
       workspacePath: options.workspacePath,
       token: options.token,
+      sidecarSecret,
       mcpSessionId,
       toolsets: options.toolsets,
       fetchImpl: options.fetchImpl,

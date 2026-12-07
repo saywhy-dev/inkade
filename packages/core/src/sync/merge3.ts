@@ -4,18 +4,48 @@ import { parseDocument } from "yaml";
 import { parseMarkdownWithFrontmatter } from "../frontmatter.ts";
 import { parseAst } from "../markdown/ast.ts";
 import { extractTypedFenceBlocks, INKADE_FENCE_LANGS, type InkadeFenceKind } from "../markdown/fence.ts";
+import { normalizeLineEndings } from "../text.ts";
 import type { MarkdownMerge3Result, MarkdownMergeConflictRegion } from "../types/sync.ts";
 import { isPlainRecord } from "../utils/index.ts";
 
 const FENCE_KINDS = Object.keys(INKADE_FENCE_LANGS) as readonly InkadeFenceKind[];
 
-function normalizeLineEndings(value: string): string {
-  return value.replace(/\r\n/g, "\n");
-}
-
 function splitMarkdownLines(value: string): string[] {
   if (value.length === 0) return [];
   return value.split("\n");
+}
+
+function detachTrailingNewlines(value: string): {
+  readonly core: string;
+  readonly trailingNewlines: number;
+} {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 10) {
+    end -= 1;
+  }
+  return {
+    core: value.slice(0, end),
+    trailingNewlines: value.length - end,
+  };
+}
+
+function resolveMergedTrailingNewlines(
+  ancestorTrailing: number,
+  localTrailing: number,
+  serverTrailing: number,
+): number {
+  if (localTrailing === serverTrailing) return serverTrailing;
+  if (localTrailing === ancestorTrailing) return serverTrailing;
+  if (serverTrailing === ancestorTrailing) {
+    // TipTap serialization often strips a trailing `\n` without a user edit at EOF.
+    return localTrailing === 0 && serverTrailing > 0 ? serverTrailing : localTrailing;
+  }
+  return Math.max(localTrailing, serverTrailing);
+}
+
+function formatWithTrailingNewlines(core: string, trailingNewlines: number): string {
+  if (trailingNewlines <= 0) return core;
+  return `${core}${"\n".repeat(trailingNewlines)}`;
 }
 
 function extractTypedFenceSignature(markdown: string): string {
@@ -300,10 +330,49 @@ export function mergeMarkdownSafely(
     };
   }
 
+  // Detach trailing newlines so serializers omitting trailing `\n` (e.g. TipTap)
+  // never synthesize a spurious EOF `""` line or trigger false overlapping conflicts.
+  const ancestorTrimmed = detachTrailingNewlines(ancestor);
+  const localTrimmed = detachTrailingNewlines(local);
+  const serverTrimmed = detachTrailingNewlines(server);
+
+  if (localTrimmed.core === serverTrimmed.core) {
+    const trailing = resolveMergedTrailingNewlines(
+      ancestorTrimmed.trailingNewlines,
+      localTrimmed.trailingNewlines,
+      serverTrimmed.trailingNewlines,
+    );
+    return {
+      status: "merged",
+      mergedMarkdown: formatWithTrailingNewlines(serverTrimmed.core, trailing),
+      autoMergedSections: 0,
+      changedByLocal: localTrimmed.core !== ancestorTrimmed.core,
+      changedByServer: serverTrimmed.core !== ancestorTrimmed.core,
+    };
+  }
+  if (localTrimmed.core === ancestorTrimmed.core) {
+    return {
+      status: "merged",
+      mergedMarkdown: server,
+      autoMergedSections: 1,
+      changedByLocal: false,
+      changedByServer: true,
+    };
+  }
+  if (serverTrimmed.core === ancestorTrimmed.core) {
+    return {
+      status: "merged",
+      mergedMarkdown: local,
+      autoMergedSections: 1,
+      changedByLocal: true,
+      changedByServer: false,
+    };
+  }
+
   // Execute node-diff3 structured 3-way merge (immune to literal conflict markers in user text).
-  const ancestorLines = splitMarkdownLines(ancestor);
-  const localLines = splitMarkdownLines(local);
-  const serverLines = splitMarkdownLines(server);
+  const ancestorLines = splitMarkdownLines(ancestorTrimmed.core);
+  const localLines = splitMarkdownLines(localTrimmed.core);
+  const serverLines = splitMarkdownLines(serverTrimmed.core);
   const chunks = diff3Merge(localLines, ancestorLines, serverLines, {
     excludeFalseConflicts: true,
   });
@@ -336,7 +405,12 @@ export function mergeMarkdownSafely(
     };
   }
 
-  const mergedMarkdown = mergedLines.join("\n");
+  const trailingNewlines = resolveMergedTrailingNewlines(
+    ancestorTrimmed.trailingNewlines,
+    localTrimmed.trailingNewlines,
+    serverTrimmed.trailingNewlines,
+  );
+  const mergedMarkdown = formatWithTrailingNewlines(mergedLines.join("\n"), trailingNewlines);
 
   // Guard 3: Remark AST + structural integrity gate.
   if (!validateMarkdownAstIntegrity(mergedMarkdown)) {

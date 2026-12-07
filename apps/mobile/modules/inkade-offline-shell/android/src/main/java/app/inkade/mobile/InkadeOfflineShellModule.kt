@@ -6,7 +6,6 @@ import android.net.Uri
 import android.util.Base64
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import androidx.webkit.WebViewAssetLoader
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -17,7 +16,9 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.InputStream
 import java.net.URLDecoder
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
 private const val OFFLINE_SHELL_ANDROID_HOST = "appassets.androidplatform.net"
@@ -29,8 +30,9 @@ private fun mimeTypeForPath(path: String): String {
     lower.endsWith(".html") || lower.endsWith(".htm") -> "text/html; charset=utf-8"
     lower.endsWith(".js") || lower.endsWith(".mjs") -> "application/javascript; charset=utf-8"
     lower.endsWith(".css") -> "text/css; charset=utf-8"
-    lower.endsWith(".json") || lower.endsWith(".webmanifest") -> "application/json; charset=utf-8"
-    lower.endsWith(".svg") -> "image/svg+xml"
+    lower.endsWith(".json") || lower.endsWith(".webmanifest") || lower.endsWith(".map") -> "application/json; charset=utf-8"
+    lower.endsWith(".txt") -> "text/plain; charset=utf-8"
+    lower.endsWith(".svg") -> "image/svg+xml; charset=utf-8"
     lower.endsWith(".png") -> "image/png"
     lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
     lower.endsWith(".webp") -> "image/webp"
@@ -38,6 +40,9 @@ private fun mimeTypeForPath(path: String): String {
     lower.endsWith(".ico") -> "image/x-icon"
     lower.endsWith(".woff2") -> "font/woff2"
     lower.endsWith(".woff") -> "font/woff"
+    lower.endsWith(".ttf") -> "font/ttf"
+    lower.endsWith(".otf") -> "font/otf"
+    lower.endsWith(".wasm") -> "application/wasm"
     lower.endsWith(".pdf") -> "application/pdf"
     else -> "application/octet-stream"
   }
@@ -71,13 +76,18 @@ private fun isAllowedOfflinePath(rawPath: String): Boolean {
 }
 
 class InkadeOfflineAssetHandler(private val context: Context) {
+  companion object {
+    @Volatile private var sharedInstance: InkadeOfflineAssetHandler? = null
+
+    fun getInstance(context: Context): InkadeOfflineAssetHandler {
+      return sharedInstance ?: synchronized(this) {
+        sharedInstance ?: InkadeOfflineAssetHandler(context.applicationContext).also { sharedInstance = it }
+      }
+    }
+  }
+
   @Volatile private var attachmentsDir: File? = null
   @Volatile private var sqliteDbPath: String? = null
-
-  private val assetLoader = WebViewAssetLoader.Builder()
-    .setDomain(OFFLINE_SHELL_ANDROID_HOST)
-    .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(context))
-    .build()
 
   fun configure(attachmentsDirPath: String?, sqliteDbPathValue: String?) {
     if (!attachmentsDirPath.isNullOrBlank()) {
@@ -94,6 +104,16 @@ class InkadeOfflineAssetHandler(private val context: Context) {
     }.getOrDefault(false)
   }
 
+  private fun openWebDistAsset(relativePath: String): InputStream? {
+    val clean = relativePath.trimStart('/')
+    if (clean.isEmpty() || clean.contains("..") || clean.contains('\\') || clean.contains('\u0000')) {
+      return null
+    }
+    return runCatching {
+      context.assets.open("web-dist/$clean")
+    }.getOrNull()
+  }
+
   fun shouldInterceptRequest(request: WebResourceRequest): WebResourceResponse? {
     val url = request.url
     if (url.scheme?.lowercase() != "https" || url.host?.lowercase() != OFFLINE_SHELL_ANDROID_HOST) {
@@ -105,7 +125,7 @@ class InkadeOfflineAssetHandler(private val context: Context) {
       return buildErrorResponse(405, "Method Not Allowed", "Method Not Allowed")
     }
 
-    val rawPath = url.path ?: "/index.html"
+    val rawPath = url.path?.takeIf { it.isNotEmpty() } ?: "/"
     if (!isAllowedOfflinePath(rawPath)) {
       return buildErrorResponse(403, "Forbidden", "Forbidden offline shell path")
     }
@@ -116,22 +136,31 @@ class InkadeOfflineAssetHandler(private val context: Context) {
       return serveAttachment(attachmentId, method == "HEAD")
     }
 
-    val trimmed = if (rawPath == "/") "index.html" else rawPath.removePrefix("/")
-    val mappedUri = Uri.parse("https://$OFFLINE_SHELL_ANDROID_HOST/web-dist/$trimmed")
-    val direct = assetLoader.shouldInterceptRequest(mappedUri)
-    if (direct != null) {
-      return withHardenedHeaders(direct, mimeTypeForPath(trimmed), isIndex = trimmed == "index.html", headOnly = method == "HEAD")
+    val cleanSegment = rawPath.removePrefix("/").trimEnd('/')
+    val assetRelativePath = if (cleanSegment.isEmpty()) "index.html" else cleanSegment
+    val directStream = openWebDistAsset(assetRelativePath)
+    if (directStream != null) {
+      return buildWebDistResponse(
+        stream = directStream,
+        assetPath = assetRelativePath,
+        isIndex = assetRelativePath == "index.html",
+        headOnly = method == "HEAD"
+      )
     }
 
-    val hasExtension = trimmed.substringAfterLast('/', "").contains('.')
+    val hasExtension = assetRelativePath.substringAfterLast('/', "").contains('.')
     if (hasExtension) {
       return buildErrorResponse(404, "Not Found", "Static asset not found")
     }
 
-    val fallbackUri = Uri.parse("https://$OFFLINE_SHELL_ANDROID_HOST/web-dist/index.html")
-    val indexResponse = assetLoader.shouldInterceptRequest(fallbackUri)
+    val indexStream = openWebDistAsset("index.html")
       ?: return buildErrorResponse(404, "Not Found", "Bundled web-dist missing")
-    return withHardenedHeaders(indexResponse, "text/html; charset=utf-8", isIndex = true, headOnly = method == "HEAD")
+    return buildWebDistResponse(
+      stream = indexStream,
+      assetPath = "index.html",
+      isIndex = true,
+      headOnly = method == "HEAD"
+    )
   }
 
   private fun serveAttachment(attachmentId: String, headOnly: Boolean): WebResourceResponse {
@@ -172,19 +201,26 @@ class InkadeOfflineAssetHandler(private val context: Context) {
     }.getOrNull()
   }
 
-  private fun withHardenedHeaders(
-    upstream: WebResourceResponse,
-    fallbackMime: String,
+  private fun buildWebDistResponse(
+    stream: InputStream,
+    assetPath: String,
     isIndex: Boolean,
     headOnly: Boolean
   ): WebResourceResponse {
-    val headers = (upstream.responseHeaders ?: emptyMap()).toMutableMap()
-    headers["X-Content-Type-Options"] = "nosniff"
-    headers["Cache-Control"] = if (isIndex) "no-cache" else "public, max-age=31536000, immutable"
-    val mime = (upstream.mimeType ?: fallbackMime).substringBefore(';').trim()
-    val encoding = upstream.encoding ?: "utf-8"
-    val bodyStream = if (headOnly) ByteArrayInputStream(ByteArray(0)) else upstream.data
-    return WebResourceResponse(mime, encoding, 200, "OK", headers, bodyStream)
+    val fullMime = mimeTypeForPath(assetPath)
+    val baseMime = fullMime.substringBefore(';').trim()
+    val encoding = if (fullMime.contains("charset=utf-8", ignoreCase = true)) "utf-8" else null
+    val headers = mapOf(
+      "X-Content-Type-Options" to "nosniff",
+      "Cache-Control" to if (isIndex) "no-cache" else "public, max-age=31536000, immutable"
+    )
+    val bodyStream = if (headOnly) {
+      runCatching { stream.close() }
+      ByteArrayInputStream(ByteArray(0))
+    } else {
+      stream
+    }
+    return WebResourceResponse(baseMime, encoding, 200, "OK", headers, bodyStream)
   }
 
   private fun buildAttachmentResponse(mimeType: String, bytes: ByteArray, headOnly: Boolean): WebResourceResponse {
@@ -211,18 +247,25 @@ class InkadeOfflineAssetHandler(private val context: Context) {
 }
 
 class InkadeOfflineShellModule : Module() {
-  @Volatile private var assetHandler: InkadeOfflineAssetHandler? = null
   private val sharedHttpClient: OkHttpClient by lazy { OkHttpClient() }
+  private val secureRandom: SecureRandom by lazy { SecureRandom() }
 
   private fun getOrCreateHandler(): InkadeOfflineAssetHandler {
-    val current = assetHandler
-    if (current != null) return current
     val ctx = appContext.reactContext ?: throw IllegalStateException("React context unavailable")
-    return InkadeOfflineAssetHandler(ctx.applicationContext).also { assetHandler = it }
+    return InkadeOfflineAssetHandler.getInstance(ctx.applicationContext)
   }
 
   override fun definition() = ModuleDefinition {
     Name("InkadeOfflineShellModule")
+
+    Function("getRandomBytesBase64") { size: Int ->
+      if (size !in 1..65536) {
+        throw IllegalArgumentException("Random byte size must be between 1 and 65536")
+      }
+      val bytes = ByteArray(size)
+      secureRandom.nextBytes(bytes)
+      Base64.encodeToString(bytes, Base64.NO_WRAP)
+    }
 
     AsyncFunction("hasBundledWebDist") {
       getOrCreateHandler().hasBundledWebDist()

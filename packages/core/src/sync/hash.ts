@@ -1,8 +1,7 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { SYNC_CHECKSUM_BUCKET_COUNT } from "../types/sync.ts";
-
-const textEncoder = new TextEncoder();
+import { encodeUtf8 } from "./utf8.ts";
 
 const PRIME64_1 = 11400714785074694791n;
 const PRIME64_2 = 14029467366897019727n;
@@ -48,7 +47,7 @@ function xxh64MergeRound(acc: bigint, val: bigint): bigint {
  * (safe in iOS custom-scheme WebViews where `isSecureContext === false`).
  */
 export function sha256Hex(input: string | Uint8Array): string {
-  const bytes = typeof input === "string" ? textEncoder.encode(input) : input;
+  const bytes = typeof input === "string" ? encodeUtf8(input) : input;
   return bytesToHex(sha256(bytes));
 }
 
@@ -56,7 +55,7 @@ export function sha256Hex(input: string | Uint8Array): string {
  * Deterministic pure-JS XXH64 (unsigned 64-bit BigInt) usable identically across Bun, Node, Web, and Mobile.
  */
 export function xxhash64(input: string | Uint8Array, seed = 0n): bigint {
-  const bytes = typeof input === "string" ? textEncoder.encode(input) : input;
+  const bytes = typeof input === "string" ? encodeUtf8(input) : input;
   const len = bytes.length;
   let offset = 0;
   let hash: bigint;

@@ -1,12 +1,20 @@
-import type {
-  DocumentRecord,
-  HighlightColor,
-  SelectionAnchor,
-  ViewQueryRequestInput,
+import {
+  asDocumentId,
+  type DocumentRecord,
+  type HighlightColor,
+  type SelectionAnchor,
+  type ViewQueryRequestInput,
 } from "@inkade/core";
 import { ArticleReader } from "@inkade/editor/reader";
 import { inkadeQueryKeys } from "@inkade/sdk";
+import { isOfflineOrNetworkFailure } from "@inkade/sdk/react";
 import type React from "react";
+import {
+  notifyAttachmentMetaReady,
+  stageOfflineImageAttachment,
+  useResolveDomAttachmentImages,
+} from "../../lib/attachment-resolver.ts";
+import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
@@ -23,6 +31,42 @@ export interface DocumentDetailStageProps {
   readonly onOpenSecuritySettings: () => void;
 }
 
+export async function uploadDocumentAttachmentWithOfflineFallback(options: {
+  readonly file: File;
+  readonly targetDocId: string | null;
+  readonly client: DocumentDetailState["client"];
+  readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+}): Promise<{ url: string; filename: string } | null> {
+  const { file, targetDocId, client, offlineEngine } = options;
+  if (!targetDocId) return null;
+  const documentId = asDocumentId(targetDocId);
+  const stageOffline = async (): Promise<{ url: string; filename: string } | null> => {
+    if (!offlineEngine) return null;
+    const staged = await stageOfflineImageAttachment(offlineEngine, { documentId, file });
+    notifyAttachmentMetaReady(staged.attachmentId);
+    return { url: staged.url, filename: staged.filename };
+  };
+  const isOffline =
+    (offlineEngine !== null && offlineEngine.getState().online === false) ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
+  if (isOffline && offlineEngine) return stageOffline();
+  try {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const uploaded = await client.attachments.upload({
+      documentId,
+      filename: file.name,
+      mimeType: file.type || "application/octet-stream",
+      data: bytes,
+    });
+    notifyAttachmentMetaReady(uploaded.attachment.id);
+    return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
+  } catch (err) {
+    // Only an unreachable server falls back to the outbox; a real 400/413/500 stays an error.
+    if (offlineEngine && isOfflineOrNetworkFailure(err, offlineEngine)) return stageOffline();
+    throw err;
+  }
+}
+
 export function DocumentDetailStage({
   state,
   doc,
@@ -32,6 +76,26 @@ export function DocumentDetailStage({
   onOpenSecuritySettings,
 }: DocumentDetailStageProps): React.ReactElement {
   const { t, client, navigation, queryClient, draft, stage, review } = state;
+  const webSync = useOptionalWebSyncContext();
+  const offlineEngine = webSync?.runtime.engine ?? null;
+  useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, doc.contentMarkdown);
+
+  /**
+   * Routes an upload through the offline `SyncEngine` when the server is unreachable or the
+   * browser is offline: the file lands in the outbox as a pending blob with a deterministic
+   * `att_<ulid>` and is resolved to an immediate `blob:` preview URL via `AttachmentResolver`.
+   * A genuine server rejection (400/413/500) still surfaces through `onUploadError`.
+   */
+  const uploadAttachment = (
+    file: File,
+    targetDocId: string | null,
+  ): Promise<{ url: string; filename: string } | null> =>
+    uploadDocumentAttachmentWithOfflineFallback({
+      file,
+      targetDocId,
+      client,
+      offlineEngine,
+    });
 
   if (DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsOutlineNodes) {
     return (
@@ -187,9 +251,9 @@ export function DocumentDetailStage({
         onUploadFile={async (file) => {
           const resolvedId = state.documentId ?? (await draft.ensureMaterializedDoc({ kind: "article" }))?.id;
           if (!resolvedId) throw new Error(t("document.createDocFailed"));
-          const bytes = new Uint8Array(await file.arrayBuffer());
-          const uploaded = await client.attachments.upload({ documentId: resolvedId, filename: file.name, mimeType: file.type || "application/octet-stream", data: bytes });
-          return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
+          const uploaded = await uploadAttachment(file, resolvedId);
+          if (!uploaded) throw new Error(t("document.createDocFailed"));
+          return uploaded;
         }}
         replyingHighlightId={replyingHighlightId}
         saving={review.saveMutation.isPending}

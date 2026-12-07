@@ -1,4 +1,9 @@
-import type { AttachmentId, DocumentId } from "@inkade/core";
+import {
+  asAttachmentId,
+  isPrefixedId,
+  type AttachmentId,
+  type DocumentId,
+} from "@inkade/core";
 import type { FetchLike } from "@inkade/sdk";
 import type {
   AttachmentResolver,
@@ -6,6 +11,7 @@ import type {
   LocalOutboxStore,
   SyncEngine,
 } from "@inkade/sync-engine";
+import type React from "react";
 import { useEffect, useState } from "react";
 import {
   getEffectiveServerBaseUrl,
@@ -417,4 +423,160 @@ export function useResolvedAttachmentUrl(
   }, [attachmentId, reloadNonce, resolver]);
 
   return state;
+}
+
+const ATTACHMENT_DOWNLOAD_RE = /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/download(?:[?#]|$)/;
+
+/** Extracts canonical `att_<id>` from an Inkade attachment download URL, or returns `null`. */
+export function extractAttachmentIdFromDownloadUrl(rawUrl: string | null | undefined): AttachmentId | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("blob:") || trimmed.startsWith("data:")) return null;
+  const match = ATTACHMENT_DOWNLOAD_RE.exec(trimmed);
+  const candidate = match?.[1];
+  if (!candidate || !isPrefixedId("att", candidate)) return null;
+  return asAttachmentId(candidate);
+}
+
+/**
+ * Observes `<img>` elements within `containerRef` referencing `/api/v1/attachments/<id>/download`
+ * and resolves them through `AttachmentResolver` (0ms local outbox blobs, `"uploading"` half-state
+ * hot-reload on `notifyAttachmentMetaReady`, and automatic ref-count release on detach/unmount).
+ */
+export function useResolveDomAttachmentImages(
+  containerRef: React.RefObject<HTMLElement | null>,
+  resolver: AttachmentResolver | null | undefined,
+  contentSignal?: unknown,
+): void {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container || !resolver) return;
+
+    let disposed = false;
+    const handles = new Map<
+      HTMLImageElement,
+      { readonly attachmentId: AttachmentId; release?: (() => void) | undefined; status: string }
+    >();
+
+    const releaseElement = (img: HTMLImageElement): void => {
+      const entry = handles.get(img);
+      if (!entry) return;
+      handles.delete(img);
+      entry.release?.();
+    };
+
+    const resolveImg = (img: HTMLImageElement, forceRetry = false): void => {
+      const canonicalUrl = img.dataset.inkadeAttachmentSrc ?? img.getAttribute("src");
+      const attachmentId = extractAttachmentIdFromDownloadUrl(canonicalUrl);
+      if (!attachmentId) return;
+      if (canonicalUrl && img.dataset.inkadeAttachmentSrc !== canonicalUrl) {
+        img.dataset.inkadeAttachmentSrc = canonicalUrl;
+      }
+      img.dataset.inkadeAttachmentId = attachmentId;
+
+      const existing = handles.get(img);
+      if (!forceRetry && existing && existing.attachmentId === attachmentId && existing.status === "ready") {
+        return;
+      }
+      if (existing && (existing.attachmentId !== attachmentId || forceRetry)) {
+        releaseElement(img);
+      }
+
+      const controller = new AbortController();
+      const pendingEntry: {
+        readonly attachmentId: AttachmentId;
+        release?: (() => void) | undefined;
+        status: string;
+      } = {
+        attachmentId,
+        status: "loading",
+        release: () => controller.abort(),
+      };
+      handles.set(img, pendingEntry);
+      img.dataset.inkadeAttachmentStatus = "loading";
+
+      void resolver
+        .resolve(attachmentId, { signal: controller.signal })
+        .then((res) => {
+          if (disposed || handles.get(img) !== pendingEntry) {
+            if (res.status === "ready") res.release();
+            return;
+          }
+          if (res.status === "ready") {
+            pendingEntry.status = "ready";
+            pendingEntry.release = () => {
+              controller.abort();
+              res.release();
+            };
+            img.dataset.inkadeAttachmentStatus = "ready";
+            if (img.getAttribute("src") !== res.url) {
+              img.src = res.url;
+            }
+          } else if (res.status === "uploading") {
+            pendingEntry.status = "uploading";
+            pendingEntry.release = undefined;
+            img.dataset.inkadeAttachmentStatus = "uploading";
+          } else {
+            pendingEntry.status = "unavailable";
+            pendingEntry.release = undefined;
+            img.dataset.inkadeAttachmentStatus = "unavailable";
+          }
+        })
+        .catch(() => {
+          if (!disposed && handles.get(img) === pendingEntry) {
+            pendingEntry.status = "unavailable";
+            pendingEntry.release = undefined;
+            img.dataset.inkadeAttachmentStatus = "unavailable";
+          }
+        });
+    };
+
+    const syncContainerImages = (): void => {
+      const currentImgs = new Set(container.querySelectorAll("img"));
+      for (const img of [...handles.keys()]) {
+        if (!currentImgs.has(img)) {
+          releaseElement(img);
+        }
+      }
+      for (const img of currentImgs) {
+        resolveImg(img);
+      }
+    };
+
+    syncContainerImages();
+
+    const maybeSub = (resolver as Partial<InkadeAttachmentResolver>).subscribeReady;
+    const sub = typeof maybeSub === "function" ? maybeSub : subscribeAttachmentMetaReady;
+    const unsubReady = sub((readyId) => {
+      if (disposed) return;
+      for (const img of container.querySelectorAll("img")) {
+        const mappedId =
+          img.dataset.inkadeAttachmentId ??
+          extractAttachmentIdFromDownloadUrl(img.dataset.inkadeAttachmentSrc ?? img.getAttribute("src"));
+        if (mappedId === readyId) {
+          resolveImg(img, true);
+        }
+      }
+    });
+
+    const mo =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => syncContainerImages())
+        : null;
+    mo?.observe(container, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src"],
+    });
+
+    return () => {
+      disposed = true;
+      mo?.disconnect();
+      unsubReady();
+      for (const img of [...handles.keys()]) {
+        releaseElement(img);
+      }
+    };
+  }, [containerRef, contentSignal, resolver]);
 }

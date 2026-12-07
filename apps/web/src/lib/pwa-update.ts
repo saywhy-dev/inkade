@@ -158,12 +158,26 @@ function isEditorChunkUrl(href: string): boolean {
   return /\/assets\/vendor-(?:tiptap|markdown)-[^/]+\.(?:js|css)$/i.test(href);
 }
 
-async function discoverEditorPrewarmUrls(): Promise<string[]> {
+/**
+ * Resolves chunk URLs against the app root (`withBasePath("/")` / `document.baseURI` origin), never
+ * against `window.location.href`: on nested routes such as `/docs/:id` or `/settings/sync` the
+ * latter would resolve `./assets/vendor-tiptap-*.js` to `/docs/assets/...` and 404 the prewarm.
+ */
+export function resolveAppRootAssetUrl(raw: string): URL {
+  const basePath = withBasePath("/");
+  const appRoot = `${window.location.origin}${basePath.endsWith("/") ? basePath : `${basePath}/`}`;
+  const resolved = new URL(raw, appRoot);
+  if (resolved.origin !== window.location.origin || basePath === "/") return resolved;
+  if (resolved.pathname.startsWith(basePath)) return resolved;
+  return new URL(`${basePath}${resolved.pathname.replace(/^\/+/, "")}`, window.location.origin);
+}
+
+export async function discoverEditorPrewarmUrls(): Promise<string[]> {
   if (typeof window === "undefined") return [];
   const urls = new Set<string>();
   const addIfEditorUrl = (raw: string): void => {
     try {
-      const resolved = new URL(raw, window.location.href);
+      const resolved = resolveAppRootAssetUrl(raw);
       if (resolved.origin === window.location.origin && isEditorChunkUrl(resolved.pathname)) {
         urls.add(resolved.href);
       }
@@ -232,15 +246,27 @@ function attachRegistrationListeners(
   });
 }
 
+function isBundledMobileOfflineShell(): boolean {
+  if (typeof window === "undefined") return false;
+  const loc = window.location;
+  if (loc?.hostname === "appassets.androidplatform.net" || loc?.protocol === "inkade-app:") {
+    return true;
+  }
+  const win = window as {
+    readonly __INKADE_MOBILE_SHELL__?: { readonly nativeBridge?: boolean | undefined } | undefined;
+  };
+  return win.__INKADE_MOBILE_SHELL__?.nativeBridge === true;
+}
+
 export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => void {
   registeredCleanup?.();
   registeredCleanup = null;
 
   const isProd = options.isProd ?? Boolean(import.meta.env?.PROD);
   const sw = options.serviceWorker ?? getDefaultServiceWorkerContainer();
-  if (!isProd || options.embed || typeof window === "undefined" || !sw) {
+  if (!isProd || options.embed || typeof window === "undefined" || !sw || isBundledMobileOfflineShell()) {
     return () => {
-      // PWA registration is disabled outside production or inside ?embed=1.
+      // PWA registration is disabled outside production, inside ?embed=1, or inside native offline shells.
     };
   }
 

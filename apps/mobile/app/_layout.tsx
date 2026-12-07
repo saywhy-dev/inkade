@@ -1,3 +1,4 @@
+import "../src/storage/runtime-polyfills.ts";
 import {
   InkadeI18nProvider,
   setInkadeLocale,
@@ -8,7 +9,11 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import React, { useEffect } from "react";
-import { StyleSheet } from "react-native";
+import {
+  hasBundledWebDist,
+  resolveOfflineShellOrigin,
+} from "../modules/inkade-offline-shell/index.ts";
+import { Platform, StyleSheet } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import {
@@ -47,6 +52,16 @@ function AppRuntimeBootstrap(): React.ReactElement {
     if (savedLocale) {
       setInkadeLocale(savedLocale);
     }
+    void hasBundledWebDist()
+      .then((available) => {
+        useAppStore
+          .getState()
+          .setBundledShellOrigin(available ? resolveOfflineShellOrigin(Platform.OS) : null);
+      })
+      .catch(() => {
+        // Native module check is best-effort; fall back cleanly to remote server shell.
+        useAppStore.getState().setBundledShellOrigin(null);
+      });
   }, []);
 
   useEffect(() => {

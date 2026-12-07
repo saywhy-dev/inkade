@@ -298,6 +298,7 @@ export const syncChecksumsRequestSchema = z.object({
   clientSyncSeq: z.number().int().min(0),
   syncEpoch: z.string().trim().min(1).max(128),
   entityTypes: z.array(syncEntityTypeSchema).min(1).max(SYNC_ENTITY_TYPES.length).optional(),
+  manual: z.boolean().optional(),
 });
 
 export const syncBlobChunkParamsSchema = z.object({

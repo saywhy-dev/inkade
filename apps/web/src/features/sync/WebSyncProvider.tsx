@@ -30,10 +30,15 @@ import {
   type WebSyncRuntime,
   type WebSyncRuntimeSnapshot,
 } from "../../lib/sync-runtime.ts";
+import {
+  createInkadeAttachmentResolver,
+  type InkadeAttachmentResolver,
+} from "../../lib/attachment-resolver.ts";
 import type { OfflineSyncControlProps } from "./types.ts";
 
 export interface WebSyncContextValue {
   readonly runtime: WebSyncRuntime;
+  readonly attachmentResolver: InkadeAttachmentResolver;
   readonly snapshot: WebSyncRuntimeSnapshot;
   readonly pwaUpdate: PwaUpdateSnapshot;
   readonly conflictDrawerOpen: boolean;
@@ -92,6 +97,14 @@ export function WebSyncProvider({
     };
   }, [runtime]);
 
+  // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
+  const attachmentResolver = useMemo(
+    () => createInkadeAttachmentResolver({ outboxStore: runtime.outboxStore }),
+    [runtime.outboxStore],
+  );
+
+  useEffect(() => () => attachmentResolver.dispose(), [attachmentResolver]);
+
   const snapshot = useSyncExternalStore(
     useCallback((listener) => runtime.subscribe(listener), [runtime]),
     useCallback(() => runtime.getSnapshot(), [runtime]),
@@ -122,8 +135,9 @@ export function WebSyncProvider({
   }, [runtime]);
 
   const verifyAndRepairReplica = useCallback(async () => {
-    await runtime.engine.syncNow();
-  }, [runtime]);
+    await runtime.engine.verifyAndRepairReplica();
+    await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+  }, [queryClient, runtime]);
 
   const rebuildReplicaOnly = useCallback(async () => {
     await runtime.engine.rebuildReplicaOnly();
@@ -144,6 +158,7 @@ export function WebSyncProvider({
   const contextValue = useMemo<WebSyncContextValue>(
     () => ({
       runtime,
+      attachmentResolver,
       snapshot,
       pwaUpdate,
       conflictDrawerOpen,
@@ -160,6 +175,7 @@ export function WebSyncProvider({
     }),
     [
       applyPwaUpdateSafely,
+      attachmentResolver,
       conflictDrawerOpen,
       dismissSafariItp,
       exportEscapeMarkdown,

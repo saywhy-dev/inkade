@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PassThrough } from "node:stream";
@@ -10,7 +10,9 @@ import {
   resolveMcpTargetBaseUrl,
   runCli,
   runMcpBridge,
+  startWatchBridge,
 } from "./index.ts";
+import { SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME } from "@inkade/core";
 
 const tempDirs: string[] = [];
 const activeServers: ReturnType<typeof Bun.serve>[] = [];
@@ -32,12 +34,17 @@ afterEach(async () => {
   }
 });
 
-function startLiveSidecarMock(options?: { readonly healthy?: boolean | undefined }): {
+function startLiveSidecarMock(options?: {
+  readonly healthy?: boolean | undefined;
+  readonly requiredSecret?: string | undefined;
+}): {
   readonly port: number;
   readonly url: string;
   readonly mcpRequests: string[];
+  readonly seenHeaders: Record<string, string>[];
 } {
   const mcpRequests: string[] = [];
+  const seenHeaders: Record<string, string>[] = [];
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -54,6 +61,21 @@ function startLiveSidecarMock(options?: { readonly healthy?: boolean | undefined
           timestamp: "2026-12-07T00:00:00.000Z",
         });
       }
+      if (options?.requiredSecret) {
+        const provided = req.headers.get("x-inkade-sidecar-secret");
+        if (provided !== options.requiredSecret) {
+          return Response.json(
+            {
+              error: {
+                code: "FORBIDDEN",
+                message: "Missing or invalid X-Inkade-Sidecar-Secret",
+              },
+            },
+            { status: 403 },
+          );
+        }
+      }
+      seenHeaders.push(Object.fromEntries(req.headers.entries()));
       if (reqUrl.pathname === "/mcp") {
         const bodyText = await req.text();
         mcpRequests.push(bodyText);
@@ -64,6 +86,24 @@ function startLiveSidecarMock(options?: { readonly healthy?: boolean | undefined
           result: { sidecar: true },
         });
       }
+      if (reqUrl.pathname === "/api/v1/wake/sessions/heartbeat") {
+        return Response.json({ session: { id: "ses_mock_1" } });
+      }
+      if (reqUrl.pathname === "/api/v1/wake/poll") {
+        return Response.json({ wakes: [] });
+      }
+      if (reqUrl.pathname === "/api/v1/events") {
+        const stream = new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(": connected\n\n"));
+            controller.close();
+          },
+        });
+        return new Response(stream, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
       return new Response("Not Found", { status: 404 });
     },
   });
@@ -72,6 +112,7 @@ function startLiveSidecarMock(options?: { readonly healthy?: boolean | undefined
     port: server.port!,
     url: `http://127.0.0.1:${server.port}`,
     mcpRequests,
+    seenHeaders,
   };
 }
 
@@ -299,6 +340,152 @@ describe("CLI inkade mcp local sidecar auto-discovery", () => {
       jsonrpc: "2.0",
       id: 99,
       result: { sidecar: true },
+    });
+  });
+
+  test("local discovery propagates secret to mcp/hook, rejects injected secrets & symlinks, and never leaks secrets to explicit URLs", async () => {
+    const dir = makeTempDir("inkade-cli-secret-");
+    const xdgDir = join(dir, "xdg");
+    const inkadeConfigDir = join(xdgDir, "inkade");
+    mkdirSync(inkadeConfigDir, { recursive: true });
+    const secret = "s".repeat(64);
+    const sidecar = startLiveSidecarMock({ requiredSecret: secret });
+
+    // Malformed secret with CR/LF header injection must be rejected
+    expect(
+      parseLocalServerDiscoveryPayload({
+        url: sidecar.url,
+        port: sidecar.port,
+        pid: process.pid,
+        serverInstanceId: "srv_bad_secret",
+        dataDir: join(dir, "data"),
+        updatedAt: "2026-12-07T02:00:00.000Z",
+        secret: "bad\r\nx-evil: 1",
+      }),
+    ).toBeNull();
+
+    // Symlinked local-server.json must be rejected
+    const realFile = join(dir, "real-local-server.json");
+    const linkFile = join(dir, "symlink-local-server.json");
+    writeFileSync(
+      realFile,
+      JSON.stringify({
+        url: sidecar.url,
+        port: sidecar.port,
+        pid: process.pid,
+        serverInstanceId: "srv_sym",
+        dataDir: join(dir, "data"),
+        updatedAt: "2026-12-07T02:00:00.000Z",
+        secret,
+      }),
+    );
+    symlinkSync(realFile, linkFile);
+    expect(
+      await discoverLocalSidecarServer({
+        discoveryPath: linkFile,
+        isPidAlive: (pid) => pid === process.pid,
+      }),
+    ).toBeNull();
+
+    // Write valid discovery file with secret
+    writeFileSync(
+      join(inkadeConfigDir, "local-server.json"),
+      JSON.stringify({
+        url: sidecar.url,
+        port: sidecar.port,
+        pid: process.pid,
+        serverInstanceId: "srv_secret_ok",
+        dataDir: join(dir, "data"),
+        updatedAt: "2026-12-07T02:00:00.000Z",
+        secret,
+      }),
+    );
+
+    // `inkade mcp` attaches X-Inkade-Sidecar-Secret from local-server.json
+    const mcpIn = new PassThrough();
+    let mcpOut = "";
+    mcpIn.end(`${JSON.stringify({ jsonrpc: "2.0", id: 7, method: "initialize" })}\n`);
+    const mcpExit = await runCli(["mcp", "--harness", "claude-code"], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      stdin: mcpIn,
+      stdout: {
+        write: (chunk) => {
+          mcpOut += chunk;
+        },
+      },
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(mcpExit).toBe(0);
+    expect(JSON.parse(mcpOut.trim())).toEqual({
+      jsonrpc: "2.0",
+      id: 7,
+      result: { sidecar: true },
+    });
+
+    // `inkade hook` auto-discovers sidecar and sends X-Inkade-Sidecar-Secret
+    const hookIn = new PassThrough();
+    let hookOut = "";
+    hookIn.end(JSON.stringify({ session_id: "sess_hook_1", cwd: dir }));
+    const hookExit = await runCli(["hook", "Stop", "--harness", "claude-code"], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      stdin: hookIn,
+      stdout: {
+        write: (chunk) => {
+          hookOut += chunk;
+        },
+      },
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(hookExit).toBe(0);
+    expect(JSON.parse(hookOut.trim())).toEqual({});
+
+    // `startWatchBridge` with sidecarSecret attaches X-Inkade-Sidecar-Secret on both HTTP heartbeat & SSE /events
+    const watchController = new AbortController();
+    const watcher = startWatchBridge({
+      baseUrl: sidecar.url,
+      sidecarSecret: secret,
+      profile: SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME["claude-code"]!,
+      sessionId: "sess_watch_1",
+      workspacePath: dir,
+      signal: watchController.signal,
+      heartbeatIntervalMs: 60_000,
+    });
+    await Bun.sleep(50);
+    watchController.abort();
+    await watcher.done;
+    expect(sidecar.seenHeaders.length).toBeGreaterThanOrEqual(4);
+    expect(sidecar.seenHeaders.every((h) => h["x-inkade-sidecar-secret"] === secret)).toBe(true);
+
+    // Explicit --url target must NEVER receive the discovered local sidecar secret
+    let explicitServerSawSecret: string | null = null;
+    const explicitServer = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        explicitServerSawSecret = req.headers.get("x-inkade-sidecar-secret");
+        return Response.json({ jsonrpc: "2.0", id: 8, result: { remote: true } });
+      },
+    });
+    activeServers.push(explicitServer);
+
+    const explicitIn = new PassThrough();
+    let explicitOut = "";
+    explicitIn.end(`${JSON.stringify({ jsonrpc: "2.0", id: 8, method: "ping" })}\n`);
+    await runCli(["mcp", "--harness", "claude-code", "--url", `http://127.0.0.1:${explicitServer.port}`], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      stdin: explicitIn,
+      stdout: {
+        write: (chunk) => {
+          explicitOut += chunk;
+        },
+      },
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(explicitServerSawSecret).toBeNull();
+    expect(JSON.parse(explicitOut.trim())).toEqual({
+      jsonrpc: "2.0",
+      id: 8,
+      result: { remote: true },
     });
   });
 });

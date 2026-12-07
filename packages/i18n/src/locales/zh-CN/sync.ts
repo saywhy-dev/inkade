@@ -10,6 +10,7 @@ export const zhCNSync = {
     statusConflict: "{{count}} 项冲突",
     statusDeadLetter: "{{count}} 项死信",
     statusSessionExpired: "会话已过期",
+    statusError: "同步异常，点此查看",
     statusRevoked: "凭证已吊销",
     statusQuotaDegraded: "存储降级 L{{level}}",
     popoverTitle: "本地同步状态",
@@ -122,6 +123,7 @@ export const zhCNSync = {
     settingsVerifyRepairAction: "校验并修复副本",
     settingsVerifySuccessToast: "离线副本校验完成",
     settingsVerifyFailedToast: "离线副本校验失败",
+    settingsVerifyUnavailable: "本地同步引擎尚未启动，无法执行校验",
     settingsDeadLettersTitle: "死信队列 ({{count}})",
     settingsDeadLettersDesc:
       "重试或丢弃多次推送失败的离线变更；其他正常文档分区不受影响。",

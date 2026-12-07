@@ -1187,4 +1187,87 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(cvrEpochMismatch.rebootstrapRequired).toBe(true);
     expect(cvrEpochMismatch.rebootstrapReason).toBe("epoch_mismatch");
   });
+
+  test("SyncChecksumsService separates manual burst cooldown (10s) from auto poll cooldown (15m), resets on epoch bump, and returns empty buckets for zero-space scope", async () => {
+    const ctx = await setupSyncCtx();
+    const state0 = await ctx.repos.sync.ensureWorkspaceState(ctx.wsId);
+
+    // 1. Background automatic poll starts 15-min auto cooldown, NOT blocking an explicit manual check
+    const auto1 = await ctx.checksumsService.computeChecksums(ctx.owner, {
+      clientId: "cli_manual_sep",
+      clientSyncSeq: state0.currentSeq,
+      syncEpoch: state0.syncEpoch,
+    });
+    expect(auto1.stale).toBe(false);
+
+    const manualAfterAuto = await ctx.checksumsService.computeChecksums(ctx.owner, {
+      clientId: "cli_manual_sep",
+      clientSyncSeq: state0.currentSeq,
+      syncEpoch: state0.syncEpoch,
+      manual: true,
+    });
+    expect(manualAfterAuto.stale).toBe(false);
+
+    // Immediate repeated manual spam within 10s IS burst-limited, while after 10s succeeds
+    await expectInkadeError(
+      ctx.checksumsService.computeChecksums(ctx.owner, {
+        clientId: "cli_manual_sep",
+        clientSyncSeq: state0.currentSeq,
+        syncEpoch: state0.syncEpoch,
+        manual: true,
+      }),
+      { code: "RATE_LIMITED", status: 429 },
+    );
+
+    ctx.setNow(1_700_000_000_000 + 11_000);
+    const manualAfter11s = await ctx.checksumsService.computeChecksums(ctx.owner, {
+      clientId: "cli_manual_sep",
+      clientSyncSeq: state0.currentSeq,
+      syncEpoch: state0.syncEpoch,
+      manual: true,
+    });
+    expect(manualAfter11s.stale).toBe(false);
+
+    // Auto poll still respects 15-min cooldown under same epoch, then clears immediately after epoch bump
+    await expectInkadeError(
+      ctx.checksumsService.computeChecksums(ctx.owner, {
+        clientId: "cli_manual_sep",
+        clientSyncSeq: state0.currentSeq,
+        syncEpoch: state0.syncEpoch,
+      }),
+      { code: "RATE_LIMITED", status: 429 },
+    );
+
+    const state1 = await ctx.repos.sync.bumpSyncEpoch(ctx.wsId);
+    const autoNewEpoch = await ctx.checksumsService.computeChecksums(ctx.owner, {
+      clientId: "cli_manual_sep",
+      clientSyncSeq: state1.currentSeq,
+      syncEpoch: state1.syncEpoch,
+    });
+    expect(autoNewEpoch.stale).toBe(false);
+
+    // 2. Zero-space token receives 0 buckets (fail-closed)
+    const zeroTokId = asApiTokenId("tok_zero_chk");
+    const zeroToken: Principal = {
+      kind: "token",
+      tokenId: zeroTokId,
+      tokenName: "zero-chk",
+      workspaceId: ctx.wsId,
+      actorType: "agent",
+      actorId: zeroTokId,
+      scope: {
+        permission: "write",
+        spaceIds: [],
+        includeDescendants: true,
+        denyHardDelete: true,
+      },
+    };
+    const zeroCheck = await ctx.checksumsService.computeChecksums(zeroToken, {
+      clientId: "cli_zero_chk",
+      clientSyncSeq: state1.currentSeq,
+      syncEpoch: state1.syncEpoch,
+    });
+    expect(zeroCheck.stale).toBe(false);
+    expect(zeroCheck.buckets).toEqual([]);
+  });
 });

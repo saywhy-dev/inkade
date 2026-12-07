@@ -19,18 +19,28 @@ gates:
       - m5-chaos-e2e-zero-shim-yjs-cleanup-complete
   G5_verify_compound:
     status: passed
+    verification_report: docs/z2o/VERIFICATION.md
+    verified_date: "2026-12-07"
+    live_bug_hunt_remediation:
+      round1_repros_verified: "21/22 exit=1 (+1 confirmed deterministically in R2)"
+      round2_diffusion_repros_verified: "15/15 exit=1"
+      post_fix_runtime_repros_flipped: "36/36 fixed (35/37 direct exit=0 + outline-node /nodes 200 confirmed; 1 intentional SDK export inventory)"
+      android_real_emulator_bugs_fixed: 5
+      mobile_viewport_visual_bugs_fixed: 1
     verified_gates:
       check_static: "9/9 PASS (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps)"
       typecheck: "3/3 PASS (workspaces, scripts, e2e)"
       lint: "0 errors, 0 warnings (full uncached ESLint)"
-      unit_and_perf_tests: "1525 pass / 0 fail across 342 files (including 4 isolated perf suites)"
-      coverage_ratchet: "8/8 PASS (core 91.08%, db/repos 91.92%, auth 87.22%, mcp 87.41%, realtime 95.19%, clipper-core 82.18%, mobile 81.92%, sync-engine/core 76.87%)"
-      mutation_tests: "16/16 PASS (90.99% overall kill rate, 525/577)"
-      playwright_e2e: "92/92 PASS (including 10 offline-sync-chaos + 4 realtime-offline-auth + WCAG 2.1 AA contrast/ARIA + layout craft gates)"
-      web_bundle_budget: "PASS (0 hard guardrail violations)"
+      unit_and_perf_tests: "1559 pass / 0 fail across 346 files (including 4 isolated perf suites)"
+      coverage_ratchet: "8/8 PASS (core 90.54%, db/repos 92.21%, auth 88.99%, mcp 87.24%, realtime 98.47%, clipper-core 85.08%, mobile 82.36%, sync-engine/core 76.80%)"
+      mutation_tests: "16/16 PASS (91.08% overall kill rate, 531/583; deterministic-ids.ts 9/9 = 100%)"
+      playwright_e2e: "92/92 PASS (including 10 offline-sync-chaos + 4 realtime-offline-auth + WCAG 2.1 AA contrast/ARIA across 10 skins + real Chromium Clipper MV3)"
+      web_bundle_budget: "PASS (0 hard guardrail violations; sync-search.worker bundled)"
       clipper_build_verify: "PASS (chrome/firefox/root; content-loader.js 2.7KB)"
       ade_plugins_build: "PASS (7 ADE plugin bundles)"
-      sidecar_smoke: "PASS (85.20 MiB $bunfs binary verified from cwd=/)"
-    host_deferred_native_builds:
-      - "Tauri desktop Rust binary build deferred to CI/host with rustc >= 1.92 (local host has rustc 1.88.0 vs crates.io tauri 2.13.0 MSRV 1.92)"
-      - "Mobile native iOS/Android archive builds for apps/mobile/modules/inkade-offline-shell deferred to Xcode/Gradle CI"
+      sidecar_smoke: "PASS (83.89 MiB $bunfs binary verified from cwd=/, synced to apps/desktop/src-tauri/binaries/)"
+      desktop_tauri_native_build: "PASS (rustc 1.100.1, cargo test 6/6, cargo build inkade-desktop clean)"
+      android_15_emulator_e2e: "PASS (Pixel 7 ARM64 g1scan, ./gradlew assembleDebug APK, bundled appassets WebView 0 SSL errors, offline ACTION_SEND share -> SQLite outbox -> reconnect auto-sync verified)"
+    host_deferred_release_steps:
+      - "Physical iOS Xcode .ipa archive & WKWebView device run (requires Apple signing identity & Xcode release host)"
+      - "Signed macOS .dmg notarization & Windows .msi/.nsis Authenticode installers (CI release pipeline)"

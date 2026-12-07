@@ -45,6 +45,7 @@ import {
   createInProcessSearchIndex,
   SearchWorkerClient,
 } from "@inkade/sync-engine/worker";
+import { notifyAttachmentMetaReady } from "./attachment-resolver.ts";
 import { buildEscapeMarkdownText, buildEscapeZipBytes, triggerBrowserDownload } from "./escape-export.ts";
 import { postSwNamespace, purgeSwAttachmentCache } from "./pwa-update.ts";
 import { readStorageRaw, removeStorageKey, writeStorageString } from "./storage.ts";
@@ -222,9 +223,11 @@ function createSearchIndexAdapter(explicitIndex?: SyncSearchIndex): {
   readonly disposeSearch: () => void;
 } {
   if (explicitIndex) return { searchIndex: explicitIndex, disposeSearch: () => {} };
-  if (typeof Worker === "function") {
+  if (typeof window !== "undefined" && typeof window.Worker === "function") {
     try {
-      const worker = new Worker(new URL("./sync-search.worker.ts", import.meta.url), { type: "module" });
+      const worker = new Worker(new URL("./sync-search.worker.ts", import.meta.url), {
+        type: "module",
+      });
       const rpcClient = new SearchWorkerClient(worker);
       return { searchIndex: rpcClient, disposeSearch: () => rpcClient.dispose() };
     } catch {
@@ -509,6 +512,9 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
       quotaDegradedLevel = level;
       emitSnapshot();
       await options.onQuotaDegraded?.(level, error);
+    },
+    onAttachmentMetaReady: (attachmentId) => {
+      notifyAttachmentMetaReady(attachmentId);
     },
   });
   engineRef = engine;

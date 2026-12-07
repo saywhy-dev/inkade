@@ -2,6 +2,8 @@
 .expo-export/
 /android/
 /ios/
+modules/*/android/build/
+modules/*/ios/build/
 /dist/
 /web-build/
 /assets/web-dist/

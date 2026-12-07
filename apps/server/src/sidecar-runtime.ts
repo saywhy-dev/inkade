@@ -38,6 +38,7 @@ export interface LocalServerDiscoveryInfo {
   readonly serverInstanceId: string;
   readonly dataDir: string;
   readonly updatedAt: string;
+  readonly secret?: string | undefined;
 }
 
 export class SidecarLockError extends Error {
@@ -384,18 +385,70 @@ export function bindSidecarServer<T = unknown>(
 }
 
 export function resolveLocalServerDiscoveryPath(configDir?: string): string {
-  const baseDir = configDir ? resolve(configDir) : join(homedir(), ".config", "inkade");
-  return join(baseDir, "local-server.json");
+  if (configDir) {
+    return join(resolve(configDir), "local-server.json");
+  }
+  const xdgConfigHome = process.env.XDG_CONFIG_HOME?.trim();
+  if (xdgConfigHome) {
+    return join(resolve(xdgConfigHome), "inkade", "local-server.json");
+  }
+  return join(homedir(), ".config", "inkade", "local-server.json");
+}
+
+function assertLoopbackDiscoveryUrl(rawUrl: string, port: number): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl);
+  } catch {
+    throw new Error(`Invalid local-server.json discovery URL: "${rawUrl}"`);
+  }
+  if (
+    parsed.protocol !== "http:" ||
+    parsed.hostname !== "127.0.0.1" ||
+    parsed.port !== String(port) ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    (parsed.pathname !== "/" && parsed.pathname !== "") ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new Error(
+      `Refusing to write local-server.json for non-loopback or port-mismatched URL: "${rawUrl}"`,
+    );
+  }
+  return parsed.origin;
 }
 
 /**
  * Atomically writes `~/.config/inkade/local-server.json` with restrictive `0600` permissions
- * (`0700` parent directory) so local CLI/MCP bridges can discover the active Sidecar.
+ * (`0700` parent directory) so local CLI/MCP bridges can discover and authenticate to the active Sidecar.
  */
 export function writeLocalServerDiscoveryFile(
   info: LocalServerDiscoveryInfo,
   configDir?: string,
 ): string {
+  const normalizedOrigin = assertLoopbackDiscoveryUrl(info.url, info.port);
+  // Fall back to INKADE_SIDECAR_SECRET when callers omit info.secret (e.g. sidecar entrypoint).
+  const rawSecret =
+    info.secret !== undefined ? info.secret : process.env.INKADE_SIDECAR_SECRET;
+  const normalizedSecret =
+    typeof rawSecret === "string" && rawSecret.trim().length > 0
+      ? rawSecret.trim()
+      : undefined;
+  if (normalizedSecret && !/^[!-~]{1,512}$/.test(normalizedSecret)) {
+    throw new Error("Refusing to persist malformed sidecar secret in local-server.json");
+  }
+
+  const payload: LocalServerDiscoveryInfo = {
+    url: normalizedOrigin,
+    port: info.port,
+    pid: info.pid,
+    serverInstanceId: info.serverInstanceId,
+    dataDir: info.dataDir,
+    updatedAt: info.updatedAt,
+    ...(normalizedSecret ? { secret: normalizedSecret } : {}),
+  };
+
   const targetPath = resolveLocalServerDiscoveryPath(configDir);
   const dir = dirname(targetPath);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -404,11 +457,12 @@ export function writeLocalServerDiscoveryFile(
   }
 
   const tmpPath = join(dir, `.local-server.${process.pid}.${randomUUID()}.tmp`);
+  let tmpFd: number | null = null;
   try {
-    writeFileSync(tmpPath, `${JSON.stringify(info, null, 2)}\n`, {
-      encoding: "utf8",
-      mode: 0o600,
-    });
+    tmpFd = openSync(tmpPath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o600);
+    writeSync(tmpFd, `${JSON.stringify(payload, null, 2)}\n`, undefined, "utf8");
+    closeSync(tmpFd);
+    tmpFd = null;
     if (process.platform !== "win32") {
       chmodSync(tmpPath, 0o600);
     }
@@ -418,6 +472,13 @@ export function writeLocalServerDiscoveryFile(
     }
     return targetPath;
   } catch (err) {
+    if (tmpFd !== null) {
+      try {
+        closeSync(tmpFd);
+      } catch {
+        /* ignore close failure during discovery write rollback */
+      }
+    }
     try {
       unlinkSync(tmpPath);
     } catch {

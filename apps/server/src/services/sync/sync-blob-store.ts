@@ -6,11 +6,18 @@ import {
   SYNC_BLOB_CHUNK_MAX_BYTES,
   type SyncBlobChunkUploadResult,
 } from "@inkade/core";
-import type { SyncBlobStager } from "./types.ts";
+import type { SyncBlobPutChunkOptions, SyncBlobStager } from "./types.ts";
 
 export const SYNC_BLOB_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 export const SYNC_BLOB_MAX_CHUNKS = 4096;
 export const DEFAULT_SYNC_BLOB_TTL_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL = 64;
+export const DEFAULT_SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL = 128 * 1024 * 1024;
+
+export interface SyncBlobStoreOptions {
+  readonly maxBlobsPerPrincipal?: number | undefined;
+  readonly maxBytesPerPrincipal?: number | undefined;
+}
 
 const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
 const SAFE_WORKSPACE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
@@ -18,6 +25,7 @@ const SAFE_WORKSPACE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 interface SyncBlobMeta {
   readonly workspaceId: string;
   readonly sha256: string;
+  readonly ownerPrincipalKey?: string | undefined;
   readonly totalChunks: number;
   readonly chunks: Record<string, number>;
   readonly complete: boolean;
@@ -100,10 +108,43 @@ function computeChunksTotalBytes(chunks: Readonly<Record<string, number>>): numb
  */
 export class SyncBlobStore implements SyncBlobStager {
   private readonly blobsRoot: string;
+  private readonly maxBlobsPerPrincipal: number;
+  private readonly maxBytesPerPrincipal: number;
   private readonly lockTails = new Map<string, Promise<void>>();
+  private readonly principalLockTails = new Map<string, Promise<void>>();
 
-  constructor(dataDir: string) {
+  constructor(dataDir: string, options?: SyncBlobStoreOptions) {
     this.blobsRoot = resolve(dataDir, "sync-blobs");
+    this.maxBlobsPerPrincipal =
+      options?.maxBlobsPerPrincipal ?? DEFAULT_SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL;
+    this.maxBytesPerPrincipal =
+      options?.maxBytesPerPrincipal ?? DEFAULT_SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL;
+  }
+
+  private async runWithKeyedLock<T>(
+    tails: Map<string, Promise<void>>,
+    key: string,
+    fn: () => Promise<T>,
+  ): Promise<T> {
+    const prev = tails.get(key) ?? Promise.resolve();
+    let release!: () => void;
+    const gate = new Promise<void>((resolveLock) => {
+      release = resolveLock;
+    });
+    const nextTail = prev.then(
+      () => gate,
+      () => gate,
+    );
+    tails.set(key, nextTail);
+    await prev;
+    try {
+      return await fn();
+    } finally {
+      release();
+      if (tails.get(key) === nextTail) {
+        tails.delete(key);
+      }
+    }
   }
 
   private resolveSafeBlobDir(workspaceId: string, sha256: string): string {
@@ -116,31 +157,43 @@ export class SyncBlobStore implements SyncBlobStager {
     return target;
   }
 
+  private async measurePrincipalStagingUsage(
+    workspaceId: string,
+    principalKey: string,
+    excludeSha256: string,
+  ): Promise<{ readonly blobCount: number; readonly totalBytes: number }> {
+    const wsDir = join(this.blobsRoot, workspaceId);
+    let entries;
+    try {
+      entries = await readdir(wsDir, { withFileTypes: true });
+    } catch (err) {
+      if (isEnoentError(err)) {
+        return { blobCount: 0, totalBytes: 0 };
+      }
+      throw err;
+    }
+
+    let blobCount = 0;
+    let totalBytes = 0;
+    for (const entry of entries) {
+      if (!entry.isDirectory() || !SHA256_HEX_RE.test(entry.name) || entry.name === excludeSha256) {
+        continue;
+      }
+      const meta = await readMetaIfExists(join(wsDir, entry.name, "meta.json")).catch(() => null);
+      if (meta && meta.ownerPrincipalKey === principalKey) {
+        blobCount += 1;
+        totalBytes += meta.byteSize;
+      }
+    }
+    return { blobCount, totalBytes };
+  }
+
   private async runWithBlobLock<T>(
     workspaceId: string,
     sha256: string,
     fn: () => Promise<T>,
   ): Promise<T> {
-    const key = `${workspaceId}:${sha256}`;
-    const prev = this.lockTails.get(key) ?? Promise.resolve();
-    let release!: () => void;
-    const gate = new Promise<void>((resolveLock) => {
-      release = resolveLock;
-    });
-    const nextTail = prev.then(
-      () => gate,
-      () => gate,
-    );
-    this.lockTails.set(key, nextTail);
-    await prev;
-    try {
-      return await fn();
-    } finally {
-      release();
-      if (this.lockTails.get(key) === nextTail) {
-        this.lockTails.delete(key);
-      }
-    }
+    return this.runWithKeyedLock(this.lockTails, `${workspaceId}:${sha256}`, fn);
   }
 
   async putChunk(
@@ -149,82 +202,101 @@ export class SyncBlobStore implements SyncBlobStager {
     chunkIndex: number,
     totalChunks: number,
     bytes: Uint8Array,
+    options?: SyncBlobPutChunkOptions,
   ): Promise<SyncBlobChunkUploadResult> {
     const blobDir = this.resolveSafeBlobDir(workspaceId, sha256);
     assertValidChunkBounds(chunkIndex, totalChunks, bytes);
+    const principalKey = options?.principalKey;
 
-    return this.runWithBlobLock(workspaceId, sha256, async () => {
-      const metaPath = join(blobDir, "meta.json");
-      const assembledPath = join(blobDir, "assembled.bin");
+    const executePut = async (): Promise<SyncBlobChunkUploadResult> =>
+      this.runWithBlobLock(workspaceId, sha256, async () => {
+        const metaPath = join(blobDir, "meta.json");
+        const assembledPath = join(blobDir, "assembled.bin");
 
-      const existingMeta = await readMetaIfExists(metaPath);
-      if (existingMeta && existingMeta.totalChunks !== totalChunks) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Sync blob totalChunks mismatch: expected ${existingMeta.totalChunks}, got ${totalChunks}`,
-        );
-      }
-
-      if (existingMeta?.complete) {
-        try {
-          const assembledStat = await stat(assembledPath);
-          return {
-            sha256,
-            chunkIndex,
-            totalChunks,
-            receivedChunks: totalChunks,
-            complete: true,
-            byteSize: assembledStat.size,
-          };
-        } catch (err) {
-          if (!isEnoentError(err)) throw err;
+        const existingMeta = await readMetaIfExists(metaPath);
+        if (existingMeta && existingMeta.totalChunks !== totalChunks) {
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            `Sync blob totalChunks mismatch: expected ${existingMeta.totalChunks}, got ${totalChunks}`,
+          );
         }
-      }
 
-      const priorChunks = existingMeta?.chunks ?? {};
-      const nextChunks: Record<string, number> = {
-        ...priorChunks,
-        [String(chunkIndex)]: bytes.byteLength,
-      };
-      const nextByteSize = computeChunksTotalBytes(nextChunks);
-      if (nextByteSize > SYNC_BLOB_MAX_TOTAL_BYTES) {
-        throw new InkadeError(
-          "VALIDATION_ERROR",
-          `Assembled sync blob exceeds maximum ${SYNC_BLOB_MAX_TOTAL_BYTES} bytes`,
-        );
-      }
+        if (existingMeta?.complete) {
+          try {
+            const assembledStat = await stat(assembledPath);
+            return {
+              sha256,
+              chunkIndex,
+              totalChunks,
+              receivedChunks: totalChunks,
+              complete: true,
+              byteSize: assembledStat.size,
+            };
+          } catch (err) {
+            if (!isEnoentError(err)) throw err;
+          }
+        }
 
-      await mkdir(blobDir, { recursive: true });
-      const chunkPath = join(blobDir, `chunk-${chunkIndex}.bin`);
-      await writeAtomicFile(chunkPath, bytes);
+        if (
+          principalKey &&
+          existingMeta?.ownerPrincipalKey &&
+          existingMeta.ownerPrincipalKey !== principalKey
+        ) {
+          throw new InkadeError(
+            "FORBIDDEN",
+            "Sync blob staging upload is owned by another principal",
+          );
+        }
 
-      const now = new Date().toISOString();
-      const updatedMeta: SyncBlobMeta = {
-        workspaceId,
-        sha256,
-        totalChunks,
-        chunks: nextChunks,
-        complete: false,
-        byteSize: nextByteSize,
-        createdAt: existingMeta?.createdAt ?? now,
-        updatedAt: now,
-      };
-      await writeAtomicFile(metaPath, JSON.stringify(updatedMeta));
+        const priorChunks = existingMeta?.chunks ?? {};
+        const nextChunks: Record<string, number> = {
+          ...priorChunks,
+          [String(chunkIndex)]: bytes.byteLength,
+        };
+        const nextByteSize = computeChunksTotalBytes(nextChunks);
+        if (nextByteSize > SYNC_BLOB_MAX_TOTAL_BYTES) {
+          throw new InkadeError(
+            "VALIDATION_ERROR",
+            `Assembled sync blob exceeds maximum ${SYNC_BLOB_MAX_TOTAL_BYTES} bytes`,
+          );
+        }
 
-      const receivedChunks = Object.keys(nextChunks).length;
-      if (receivedChunks < totalChunks) {
-        return {
+        if (principalKey) {
+          const usage = await this.measurePrincipalStagingUsage(workspaceId, principalKey, sha256);
+          const projectedBlobs = usage.blobCount + 1;
+          const projectedBytes = usage.totalBytes + nextByteSize;
+          if (
+            projectedBlobs > this.maxBlobsPerPrincipal ||
+            projectedBytes > this.maxBytesPerPrincipal
+          ) {
+            throw new InkadeError(
+              "RATE_LIMITED",
+              "Per-principal sync blob staging quota exceeded",
+            );
+          }
+        }
+
+        await mkdir(blobDir, { recursive: true });
+        const chunkPath = join(blobDir, `chunk-${chunkIndex}.bin`);
+        await writeAtomicFile(chunkPath, bytes);
+
+        const ownerPrincipalKey = existingMeta?.ownerPrincipalKey ?? principalKey;
+        const now = new Date().toISOString();
+        const updatedMeta: SyncBlobMeta = {
+          workspaceId,
           sha256,
-          chunkIndex,
+          ...(ownerPrincipalKey !== undefined ? { ownerPrincipalKey } : {}),
           totalChunks,
-          receivedChunks,
+          chunks: nextChunks,
           complete: false,
           byteSize: nextByteSize,
+          createdAt: existingMeta?.createdAt ?? now,
+          updatedAt: now,
         };
-      }
+        await writeAtomicFile(metaPath, JSON.stringify(updatedMeta));
 
-      for (let i = 0; i < totalChunks; i += 1) {
-        if (nextChunks[String(i)] === undefined) {
+        const receivedChunks = Object.keys(nextChunks).length;
+        if (receivedChunks < totalChunks) {
           return {
             sha256,
             chunkIndex,
@@ -234,46 +306,67 @@ export class SyncBlobStore implements SyncBlobStager {
             byteSize: nextByteSize,
           };
         }
-      }
 
-      const assembledTmpPath = `${assembledPath}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
-      const assembledByteSize = await this.assembleChunksStreaming(
-        blobDir,
-        totalChunks,
-        assembledTmpPath,
+        for (let i = 0; i < totalChunks; i += 1) {
+          if (nextChunks[String(i)] === undefined) {
+            return {
+              sha256,
+              chunkIndex,
+              totalChunks,
+              receivedChunks,
+              complete: false,
+              byteSize: nextByteSize,
+            };
+          }
+        }
+
+        const assembledTmpPath = `${assembledPath}.${process.pid}.${Math.random().toString(36).slice(2, 10)}.tmp`;
+        const assembledByteSize = await this.assembleChunksStreaming(
+          blobDir,
+          totalChunks,
+          assembledTmpPath,
+        );
+
+        const assembledBuffer = await readFile(assembledTmpPath);
+        const actualSha256 = sha256Hex(
+          new Uint8Array(assembledBuffer.buffer, assembledBuffer.byteOffset, assembledBuffer.byteLength),
+        );
+        if (actualSha256 !== sha256) {
+          await rm(blobDir, { recursive: true, force: true });
+          throw new InkadeError("VALIDATION_ERROR", "Assembled blob SHA-256 mismatch");
+        }
+
+        await rename(assembledTmpPath, assembledPath);
+        const completedMeta: SyncBlobMeta = {
+          ...updatedMeta,
+          complete: true,
+          byteSize: assembledByteSize,
+          updatedAt: new Date().toISOString(),
+        };
+        await writeAtomicFile(metaPath, JSON.stringify(completedMeta));
+
+        for (let i = 0; i < totalChunks; i += 1) {
+          await rm(join(blobDir, `chunk-${i}.bin`), { force: true });
+        }
+
+        return {
+          sha256,
+          chunkIndex,
+          totalChunks,
+          receivedChunks: totalChunks,
+          complete: true,
+          byteSize: assembledByteSize,
+        };
+      });
+
+    if (principalKey) {
+      return this.runWithKeyedLock(
+        this.principalLockTails,
+        `${workspaceId}\0${principalKey}`,
+        executePut,
       );
-
-      const assembledBuffer = await readFile(assembledTmpPath);
-      const actualSha256 = sha256Hex(
-        new Uint8Array(assembledBuffer.buffer, assembledBuffer.byteOffset, assembledBuffer.byteLength),
-      );
-      if (actualSha256 !== sha256) {
-        await rm(blobDir, { recursive: true, force: true });
-        throw new InkadeError("VALIDATION_ERROR", "Assembled blob SHA-256 mismatch");
-      }
-
-      await rename(assembledTmpPath, assembledPath);
-      const completedMeta: SyncBlobMeta = {
-        ...updatedMeta,
-        complete: true,
-        byteSize: assembledByteSize,
-        updatedAt: new Date().toISOString(),
-      };
-      await writeAtomicFile(metaPath, JSON.stringify(completedMeta));
-
-      for (let i = 0; i < totalChunks; i += 1) {
-        await rm(join(blobDir, `chunk-${i}.bin`), { force: true });
-      }
-
-      return {
-        sha256,
-        chunkIndex,
-        totalChunks,
-        receivedChunks: totalChunks,
-        complete: true,
-        byteSize: assembledByteSize,
-      };
-    });
+    }
+    return executePut();
   }
 
   private async assembleChunksStreaming(

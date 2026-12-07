@@ -103,12 +103,47 @@ type PullPlanItem =
 
 interface CachedBootstrapPlan {
   readonly createdAt: number;
+  readonly principalKey: string;
+  readonly scopeHash: string;
   readonly candidates: readonly SyncBootstrapCandidate[];
 }
 
 interface CachedCvrPlan {
   readonly createdAt: number;
+  readonly workspaceId: string;
+  readonly principalKey: string;
+  readonly scopeHash: string;
+  readonly syncEpoch: string;
   readonly items: readonly PullPlanItem[];
+}
+
+/**
+ * Returns `true` when the resolved scope allows zero workspace spaces (`spaceIds: []` or
+ * empty resolved space set). Zero-space principals must not pull global/template entities.
+ */
+export function isZeroSpaceScope(scope: SyncScopeFilter): boolean {
+  return scope.allowedSpaceIds !== "*" && scope.allowedSpaceIds.length === 0;
+}
+
+function buildBootstrapCacheKey(
+  workspaceId: string,
+  principalKey: string,
+  scopeHash: string,
+  mode: "bootstrap_hot" | "bootstrap_full",
+  snapshotSeq: number,
+  syncEpoch: string,
+): string {
+  return `${workspaceId}\0${principalKey}\0${scopeHash}\0${mode}\0${snapshotSeq}\0${syncEpoch}`;
+}
+
+function buildCvrCacheKey(
+  workspaceId: string,
+  principalKey: string,
+  scopeHash: string,
+  syncEpoch: string,
+  planId: string,
+): string {
+  return `${workspaceId}\0${principalKey}\0${scopeHash}\0${syncEpoch}\0${planId}`;
 }
 
 /**
@@ -244,14 +279,26 @@ function measureRecordBytes(record: SyncPullEntityRecord): number {
 }
 
 function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
-  if (row.entityType === "user_preferences" && row.entityId !== scope.principalKey) {
+  if (isZeroSpaceScope(scope)) {
     return false;
   }
+  if (row.entityType === "user_preferences") {
+    return row.entityId === scope.principalKey;
+  }
+  if (scope.allowedSpaceIds !== "*") {
+    if (row.spaceId === null) {
+      return false;
+    }
+    if (!scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))) {
+      return false;
+    }
+  }
   if (
-    row.spaceId !== null &&
-    scope.allowedSpaceIds !== "*" &&
-    !scope.allowedSpaceIds.includes(asSpaceId(row.spaceId))
+    row.entityType !== "space" &&
+    (scope.allowedKinds !== undefined || scope.tagAllowlist !== undefined)
   ) {
+    // SyncChangelogRow has no document kind or tags (and hard-deleted rows cannot be loaded);
+    // fail closed on delta tombstones and let Mode C cvr_reconcile prune client roots safely.
     return false;
   }
   return true;
@@ -343,6 +390,9 @@ export class SyncPullService {
       throw new InkadeError("VALIDATION_ERROR", "Invalid sync entity locator");
     }
     const scopeFilter = await resolveSyncScopeFilter(this.deps.spaceRepo, principal);
+    if (isZeroSpaceScope(scopeFilter)) {
+      throw new InkadeError("NOT_FOUND", `Sync entity "${entityType}:${entityId}" not found`);
+    }
     const hydrated = await this.deps.syncRepo.hydrateEntitiesForSync(
       principal.workspaceId,
       scopeFilter,
@@ -489,6 +539,22 @@ export class SyncPullService {
     },
   ): Promise<SyncPullResponse> {
     const wsId = principal.workspaceId;
+    if (isZeroSpaceScope(ctx.scopeFilter)) {
+      const state = await this.deps.syncRepo.ensureWorkspaceState(wsId);
+      return {
+        protocolVersion: ctx.protocolVersion,
+        serverInstanceId: ctx.serverInstanceId,
+        syncEpoch: state.syncEpoch,
+        serverCurrentSeq: state.currentSeq,
+        bootstrapStartSeq: state.currentSeq,
+        scopeHash: ctx.scopeHash,
+        entries: [],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: 0,
+      };
+    }
+
     const nowMs = Date.now();
     let snapshotSeq: number;
     let state: SyncWorkspaceStateRecord;
@@ -509,7 +575,14 @@ export class SyncPullService {
         throw new InkadeError("VALIDATION_ERROR", "Cursor does not match bootstrap mode");
       }
       state = await this.deps.syncRepo.ensureWorkspaceState(wsId);
-      const cacheKey = `${wsId}\0${ctx.scopeHash}\0${mode}\0${cursor.snapshotSeq}\0${cursor.syncEpoch}`;
+      const cacheKey = buildBootstrapCacheKey(
+        wsId,
+        ctx.scopeFilter.principalKey,
+        ctx.scopeHash,
+        mode,
+        cursor.snapshotSeq,
+        cursor.syncEpoch,
+      );
       if (state.syncEpoch !== cursor.syncEpoch) {
         this.bootstrapCache.delete(cacheKey);
         return this.buildRebootstrapResponse(ctx, state, "epoch_mismatch");
@@ -517,7 +590,12 @@ export class SyncPullService {
 
       snapshotSeq = cursor.snapshotSeq;
       const cached = this.bootstrapCache.get(cacheKey);
-      if (cached && nowMs - cached.createdAt <= PLAN_TTL_MS) {
+      if (
+        cached &&
+        cached.principalKey === ctx.scopeFilter.principalKey &&
+        cached.scopeHash === ctx.scopeHash &&
+        nowMs - cached.createdAt <= PLAN_TTL_MS
+      ) {
         candidates = cached.candidates;
         startOffset = cursor.offset;
       } else {
@@ -552,10 +630,27 @@ export class SyncPullService {
       startOffset,
       ctx.maxBytes,
     );
-    const cacheKey = `${wsId}\0${ctx.scopeHash}\0${mode}\0${snapshotSeq}\0${state.syncEpoch}`;
+    const cacheKey = buildBootstrapCacheKey(
+      wsId,
+      ctx.scopeFilter.principalKey,
+      ctx.scopeHash,
+      mode,
+      snapshotSeq,
+      state.syncEpoch,
+    );
 
     if (packed.hasMore) {
-      setBoundedCacheEntry(this.bootstrapCache, cacheKey, { createdAt: nowMs, candidates }, nowMs);
+      setBoundedCacheEntry(
+        this.bootstrapCache,
+        cacheKey,
+        {
+          createdAt: nowMs,
+          principalKey: ctx.scopeFilter.principalKey,
+          scopeHash: ctx.scopeHash,
+          candidates,
+        },
+        nowMs,
+      );
       const nextCursor = encodeCursor({
         kind: "bootstrap",
         mode,
@@ -639,6 +734,21 @@ export class SyncPullService {
         return this.buildRebootstrapResponse(ctx, state, "seq_pruned");
       }
       scanSeq = cursor.afterSeq;
+    }
+
+    if (isZeroSpaceScope(ctx.scopeFilter)) {
+      const finalSeq = Math.max(state.currentSeq, scanSeq);
+      return {
+        protocolVersion: ctx.protocolVersion,
+        serverInstanceId: ctx.serverInstanceId,
+        syncEpoch: state.syncEpoch,
+        serverCurrentSeq: finalSeq,
+        scopeHash: ctx.scopeHash,
+        entries: [],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: finalSeq,
+      };
     }
 
     const entries: SyncPullEntityRecord[] = [];
@@ -755,6 +865,20 @@ export class SyncPullService {
       startOffset = cursor.offset;
     }
 
+    if (isZeroSpaceScope(ctx.scopeFilter)) {
+      return {
+        protocolVersion: ctx.protocolVersion,
+        serverInstanceId: ctx.serverInstanceId,
+        syncEpoch: state.syncEpoch,
+        serverCurrentSeq: state.currentSeq,
+        scopeHash: ctx.scopeHash,
+        entries: [],
+        hasMore: false,
+        nextCursor: null,
+        appliedSeq: Math.max(req.lastSyncSeq, state.currentSeq),
+      };
+    }
+
     const candidates = await this.deps.syncRepo.listEntityIdsInBuckets(wsId, ctx.scopeFilter, filter);
     const planItems: PullPlanItem[] = candidates.map((c) => ({
       op: "put",
@@ -808,7 +932,9 @@ export class SyncPullService {
     snapshotSeq: number,
     cvrRoots: SyncPullCvrRoots,
   ): Promise<PullPlanItem[]> {
-    const serverRoots = await this.deps.syncRepo.listVisibleRootIds(wsId, scopeFilter);
+    const serverRoots = isZeroSpaceScope(scopeFilter)
+      ? { spaceIds: [], documentIds: [] }
+      : await this.deps.syncRepo.listVisibleRootIds(wsId, scopeFilter);
     const serverSpaceSet = new Set(serverRoots.spaceIds);
     const serverDocSet = new Set(serverRoots.documentIds);
     const clientSpaceSet = new Set(cvrRoots.spaceIds);
@@ -902,6 +1028,7 @@ export class SyncPullService {
 
     const nowMs = Date.now();
     let planId: string;
+    let planCacheKey: string;
     let snapshotSeq: number;
     let startOffset = 0;
     let planItems: readonly PullPlanItem[];
@@ -911,16 +1038,30 @@ export class SyncPullService {
       if (cursor.kind !== "cvr") {
         throw new InkadeError("VALIDATION_ERROR", "Cursor does not match cvr_reconcile mode");
       }
+      planId = cursor.planId;
+      planCacheKey = buildCvrCacheKey(
+        wsId,
+        ctx.scopeFilter.principalKey,
+        ctx.scopeHash,
+        state.syncEpoch,
+        planId,
+      );
       if (cursor.syncEpoch !== state.syncEpoch) {
-        this.cvrPlanCache.delete(cursor.planId);
+        this.cvrPlanCache.delete(planCacheKey);
         return this.buildRebootstrapResponse(ctx, state, "epoch_mismatch");
       }
-      planId = cursor.planId;
       snapshotSeq = cursor.snapshotSeq;
       startOffset = cursor.offset;
 
-      const cached = this.cvrPlanCache.get(planId);
-      if (cached && nowMs - cached.createdAt <= PLAN_TTL_MS) {
+      const cached = this.cvrPlanCache.get(planCacheKey);
+      if (
+        cached &&
+        cached.workspaceId === wsId &&
+        cached.principalKey === ctx.scopeFilter.principalKey &&
+        cached.scopeHash === ctx.scopeHash &&
+        cached.syncEpoch === state.syncEpoch &&
+        nowMs - cached.createdAt <= PLAN_TTL_MS
+      ) {
         planItems = cached.items;
       } else if (req.cvrRoots) {
         planItems = await this.buildCvrPlanItems(wsId, ctx.scopeFilter, snapshotSeq, req.cvrRoots);
@@ -932,6 +1073,13 @@ export class SyncPullService {
       }
     } else {
       planId = createClientDeterministicId(ID_PREFIXES.event);
+      planCacheKey = buildCvrCacheKey(
+        wsId,
+        ctx.scopeFilter.principalKey,
+        ctx.scopeHash,
+        state.syncEpoch,
+        planId,
+      );
       snapshotSeq = state.currentSeq;
       planItems = await this.buildCvrPlanItems(
         wsId,
@@ -952,8 +1100,15 @@ export class SyncPullService {
     if (packed.hasMore) {
       setBoundedCacheEntry(
         this.cvrPlanCache,
-        planId,
-        { createdAt: nowMs, items: planItems },
+        planCacheKey,
+        {
+          createdAt: nowMs,
+          workspaceId: wsId,
+          principalKey: ctx.scopeFilter.principalKey,
+          scopeHash: ctx.scopeHash,
+          syncEpoch: state.syncEpoch,
+          items: planItems,
+        },
         nowMs,
       );
       return {
@@ -975,7 +1130,7 @@ export class SyncPullService {
       };
     }
 
-    this.cvrPlanCache.delete(planId);
+    this.cvrPlanCache.delete(planCacheKey);
     return {
       protocolVersion: ctx.protocolVersion,
       serverInstanceId: ctx.serverInstanceId,

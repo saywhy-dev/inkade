@@ -30,6 +30,7 @@ import {
   type SqliteExecutor,
   type SqliteStatementResult,
 } from "@inkade/sync-engine/sqlite-adapter";
+import { configureOfflineShellNativeConfig } from "../../modules/inkade-offline-shell/index.ts";
 
 export type ExpoSqliteBindValue = string | number | boolean | null | Uint8Array;
 
@@ -129,6 +130,8 @@ function toStatementResult(res: ExpoSqliteRunResultLike): SqliteStatementResult 
  */
 export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExecutor {
   let activeTxn: ExpoSqliteStatementTarget | null = null;
+  let txDepth = 0;
+  let txQueue: Promise<void> = Promise.resolve();
   const target = (): ExpoSqliteStatementTarget => activeTxn ?? db;
 
   const base: SqliteExecutor = {
@@ -149,16 +152,36 @@ export function createExpoSqliteExecutor(db: ExpoSqliteDatabaseLike): SqliteExec
   return {
     ...base,
     async transaction<T>(fn: () => Promise<T> | T): Promise<T> {
-      let result!: T;
-      await withExclusiveTx(async (txn) => {
-        activeTxn = txn;
+      if (txDepth > 0 && activeTxn !== null) {
+        txDepth += 1;
         try {
-          result = await fn();
+          return await fn();
         } finally {
-          activeTxn = null;
+          txDepth -= 1;
         }
-      });
-      return result;
+      }
+
+      const runQueuedTransaction = async (): Promise<T> => {
+        let result!: T;
+        await withExclusiveTx(async (txn) => {
+          activeTxn = txn;
+          txDepth = 1;
+          try {
+            result = await fn();
+          } finally {
+            txDepth = 0;
+            activeTxn = null;
+          }
+        });
+        return result;
+      };
+
+      const nextRun = txQueue.then(runQueuedTransaction, runQueuedTransaction);
+      txQueue = nextRun.then(
+        () => undefined,
+        () => undefined,
+      );
+      return nextRun;
     },
   };
 }
@@ -178,6 +201,12 @@ export async function openDefaultMobileSqliteExecutor(
   const opening = (async () => {
     const sqlite = await import("expo-sqlite");
     const db = await sqlite.openDatabaseAsync(dbName);
+    const dbPath = (db as { readonly databasePath?: unknown }).databasePath;
+    if (typeof dbPath === "string" && dbPath.length > 0) {
+      void configureOfflineShellNativeConfig({ sqliteDbPath: dbPath }).catch(() => {
+        // Native module attachment SQLite fallback configuration is best-effort.
+      });
+    }
     const executor = createExpoSqliteExecutor(db);
     try {
       await executor.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");

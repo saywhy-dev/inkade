@@ -98,6 +98,7 @@ describe("SettingRow family", () => {
     );
     expect(dangerHtml).toContain("危险操作区");
     expect(dangerHtml).toContain("danger child");
+    expect(dangerHtml).toContain("text-[color-mix(in_oklab,var(--destructive-text)_68%,var(--foreground))]");
   });
 });
 

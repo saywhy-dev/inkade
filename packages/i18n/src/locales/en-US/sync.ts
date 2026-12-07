@@ -14,6 +14,7 @@ export const enUSSync: typeof zhCNSync extends infer T
     statusConflict: "{{count}} conflict(s)",
     statusDeadLetter: "{{count}} dead letter(s)",
     statusSessionExpired: "Session expired",
+    statusError: "Sync error, tap for details",
     statusRevoked: "Token revoked",
     statusQuotaDegraded: "Storage degraded L{{level}}",
     popoverTitle: "Local Sync Status",
@@ -129,6 +130,7 @@ export const enUSSync: typeof zhCNSync extends infer T
     settingsVerifyRepairAction: "Verify & repair replica",
     settingsVerifySuccessToast: "Offline replica verification completed",
     settingsVerifyFailedToast: "Offline replica verification failed",
+    settingsVerifyUnavailable: "Local sync engine is not active yet",
     settingsDeadLettersTitle: "Dead Letters ({{count}})",
     settingsDeadLettersDesc:
       "Retry or discard failed mutations without blocking other document partitions.",

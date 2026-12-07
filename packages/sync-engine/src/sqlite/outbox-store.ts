@@ -16,12 +16,12 @@ import type {
   SyncDiagnosticLevel,
   SyncDiagnosticPhase,
 } from "../types.ts";
+import { utf8Encode } from "../core/utf8.ts";
 import { ensureSqliteSyncSchema } from "./schema.ts";
 import { isSqlitePlainRecord, parseJsonUnknown, runInSqliteTransaction } from "./tx.ts";
 
 const DIAGNOSTICS_RING_CAPACITY = 50;
 const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const utf8Encoder = new TextEncoder();
 
 interface OutboxMutationRow {
   readonly mutation_id: string;
@@ -131,7 +131,7 @@ function normalizeBlobBytes(raw: unknown): Uint8Array {
     return new Uint8Array(raw.map((v) => Number(v) & 0xff));
   }
   if (typeof raw === "string") {
-    return utf8Encoder.encode(raw);
+    return utf8Encode(raw);
   }
   return new Uint8Array(0);
 }

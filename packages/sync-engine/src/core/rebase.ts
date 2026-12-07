@@ -35,6 +35,25 @@ import type {
 } from "../types.ts";
 import { derivePartitionKey } from "./partitioner.ts";
 
+/**
+ * Server rejection codes that will never succeed on retry (bad payload, gone entity,
+ * missing permission, dead session). Everything else is treated as transient.
+ * Kept aligned with `ERROR_HTTP_STATUS` in `@inkade/core`.
+ */
+const PERMANENT_REJECTION_ERROR_CODES: ReadonlySet<string> = new Set([
+  "UNAUTHORIZED",
+  "SESSION_EXPIRED",
+  "TOKEN_REVOKED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "VALIDATION_ERROR",
+  "CONFLICT",
+  "VERSION_CONFLICT",
+  "INVALID_PARENT_CYCLE",
+  "SECTION_NOT_FOUND",
+  "HARD_DELETE_BLOCKED",
+]);
+
 export interface SettlePushResultInput {
   readonly replicaStore: LocalReplicaStore;
   readonly outboxStore: LocalOutboxStore;
@@ -938,7 +957,7 @@ export async function settlePushResult(
       case "rejected": {
         const errorCode = result.errorCode ?? "INTERNAL_ERROR";
         const errorMessage = result.errorMessage ?? "Sync mutation rejected by server";
-        const retryable = errorCode !== "FORBIDDEN" && errorCode !== "VALIDATION_ERROR";
+        const retryable = !PERMANENT_REJECTION_ERROR_CODES.has(errorCode);
 
         await tx.deleteMutation(mutation.mutationId);
         await tx.putDeadLetter({

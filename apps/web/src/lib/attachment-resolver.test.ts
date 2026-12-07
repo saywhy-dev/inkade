@@ -13,7 +13,7 @@ import {
   MemoryReplicaStore,
   SyncEngine,
 } from "@inkade/sync-engine";
-import { act, createElement } from "react";
+import { act, createElement, useRef } from "react";
 import {
   createRoot,
   installWebDomHarness,
@@ -24,8 +24,10 @@ import { createTestInkadeClient } from "../test-utils/factories.ts";
 import { SIDECAR_SECRET_HEADER } from "./api.ts";
 import {
   createInkadeAttachmentResolver,
+  extractAttachmentIdFromDownloadUrl,
   notifyAttachmentMetaReady,
   stageOfflineImageAttachment,
+  useResolveDomAttachmentImages,
   useResolvedAttachmentUrl,
   type ResolvedAttachmentState,
 } from "./attachment-resolver.ts";
@@ -558,5 +560,110 @@ describe("Wave 4A AttachmentResolver, Half-State Hot-Reload & Offline Image Stag
     });
 
     expect(createdUrls.length).toBe(revokedUrls.length);
+  });
+
+  test("useResolveDomAttachmentImages resolves DOM attachment imgs, hot-reloads uploading state, and releases ref-counts on unmount", async () => {
+    domHarness = installWebDomHarness({ locale: "en-US" });
+    const pool = createStubObjectUrlPool();
+    const outbox = new MemoryOutboxStore("ns_dom_imgs");
+    const offlineAttId = asAttachmentId("att_01JDOMOFFLINE000001");
+    const uploadingAttId = asAttachmentId("att_01JDOMUPLOADING0002");
+
+    await outbox.putPendingBlob({
+      attachmentId: offlineAttId,
+      documentId: asDocumentId("doc_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      byteSize: 3,
+      sha256: "abc",
+      bytes: new Uint8Array([1, 2, 3]),
+      status: "pending_upload",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      orphanedAt: null,
+    });
+
+    let serverReady = false;
+    const resolver = createInkadeAttachmentResolver({
+      outboxStore: outbox,
+      createObjectUrl: pool.createObjectUrl,
+      revokeObjectUrl: pool.revokeObjectUrl,
+      fetchImpl: () => {
+        if (!serverReady) {
+          return Promise.resolve(
+            new Response(null, {
+              status: 404,
+              headers: { "X-Inkade-Attachment-Status": "uploading" },
+            }),
+          );
+        }
+        return Promise.resolve(
+          new Response(new Uint8Array([9, 8, 7]), {
+            status: 200,
+            headers: { "content-type": "image/png" },
+          }),
+        );
+      },
+    });
+    disposables.push(() => resolver.dispose());
+
+    expect(extractAttachmentIdFromDownloadUrl(`/api/v1/attachments/${offlineAttId}/download?raw=1`)).toBe(
+      offlineAttId,
+    );
+    expect(extractAttachmentIdFromDownloadUrl("blob:http://localhost/123")).toBeNull();
+
+    function DomImgContainer() {
+      const ref = useRef<HTMLDivElement>(null);
+      useResolveDomAttachmentImages(ref, resolver);
+      return createElement(
+        "div",
+        { ref },
+        createElement("img", {
+          "data-testid": "offline-img",
+          src: `/api/v1/attachments/${offlineAttId}/download`,
+        }),
+        createElement("img", {
+          "data-testid": "uploading-img",
+          src: `/api/v1/attachments/${uploadingAttId}/download`,
+        }),
+      );
+    }
+
+    const root = createRoot(domHarness.container);
+    await act(async () => {
+      root.render(createElement(DomImgContainer));
+      await Promise.resolve();
+    });
+
+    await waitForCondition(
+      () => {
+        const off = domHarness!.container.querySelector<HTMLImageElement>('[data-testid="offline-img"]');
+        const up = domHarness!.container.querySelector<HTMLImageElement>('[data-testid="uploading-img"]');
+        return (
+          off?.getAttribute("src")?.startsWith("blob:") === true &&
+          up?.dataset.inkadeAttachmentStatus === "uploading"
+        );
+      },
+      { label: "offline img resolved to blob and uploading img marked uploading" },
+    );
+
+    serverReady = true;
+    await act(async () => {
+      notifyAttachmentMetaReady(uploadingAttId);
+      await Promise.resolve();
+    });
+
+    await waitForCondition(
+      () => {
+        const up = domHarness!.container.querySelector<HTMLImageElement>('[data-testid="uploading-img"]');
+        return up?.getAttribute("src")?.startsWith("blob:") === true && up.dataset.inkadeAttachmentStatus === "ready";
+      },
+      { label: "uploading img hot-reloaded on notifyAttachmentMetaReady" },
+    );
+
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+    expect(pool.revoked.length).toBe(pool.created.size);
   });
 });

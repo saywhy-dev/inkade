@@ -6,53 +6,70 @@ import {
 import type { SpaceRepo, SyncRepo } from "@inkade/db";
 import type { Principal } from "../../types.ts";
 import { resolvePrincipalActorKey } from "../scope-guard.ts";
-import { resolveSyncScopeFilter } from "./sync-pull-service.ts";
+import { isZeroSpaceScope, resolveSyncScopeFilter } from "./sync-pull-service.ts";
 
 export interface SyncChecksumsServiceDeps {
   readonly syncRepo: SyncRepo;
   readonly spaceRepo: SpaceRepo;
   readonly cooldownMs?: number | undefined;
+  readonly manualCooldownMs?: number | undefined;
   readonly maxConcurrent?: number | undefined;
   readonly now?: (() => number) | undefined;
 }
 
 const DEFAULT_COOLDOWN_MS = 15 * 60 * 1000;
+const DEFAULT_MANUAL_COOLDOWN_MS = 10 * 1000;
 const DEFAULT_MAX_CONCURRENT = 2;
 const MAX_TRACKED_CLIENTS = 10_000;
 
+interface AutoScanCooldownRecord {
+  readonly at: number;
+  readonly syncEpoch: string;
+}
+
 /**
  * Low-memory bucketed checksum verifier backed by SQLite `sync_entity_checksums`
- * with stale fast-path bypass, per-client cooldown, and bounded concurrency.
+ * with stale fast-path bypass, separated automatic (15m) vs manual (10s) cooldowns,
+ * zero-space fail-closed short-circuit, and bounded concurrency.
  */
 export class SyncChecksumsService {
   private readonly cooldownMs: number;
+  private readonly manualCooldownMs: number;
   private readonly maxConcurrent: number;
   private readonly now: () => number;
-  private readonly lastScanByClient = new Map<string, number>();
+  private readonly lastAutoScanByClient = new Map<string, AutoScanCooldownRecord>();
+  private readonly lastManualScanByClient = new Map<string, number>();
   private activeCount = 0;
 
   constructor(private readonly deps: SyncChecksumsServiceDeps) {
     this.cooldownMs = deps.cooldownMs ?? DEFAULT_COOLDOWN_MS;
+    this.manualCooldownMs =
+      deps.manualCooldownMs ?? (this.cooldownMs === 0 ? 0 : DEFAULT_MANUAL_COOLDOWN_MS);
     this.maxConcurrent = deps.maxConcurrent ?? DEFAULT_MAX_CONCURRENT;
     this.now = deps.now ?? (() => Date.now());
   }
 
-  private pruneCooldownCache(currentNow: number): void {
-    if (this.lastScanByClient.size < MAX_TRACKED_CLIENTS) return;
-    for (const [key, recordedAt] of this.lastScanByClient) {
-      if (currentNow - recordedAt >= this.cooldownMs) {
-        this.lastScanByClient.delete(key);
+  private pruneTimestampMap<T>(
+    map: Map<string, T>,
+    readRecordedAt: (value: T) => number,
+    windowMs: number,
+    currentNow: number,
+  ): void {
+    if (map.size < MAX_TRACKED_CLIENTS) return;
+    for (const [key, entry] of map) {
+      if (currentNow - readRecordedAt(entry) >= windowMs) {
+        map.delete(key);
       }
     }
-    if (this.lastScanByClient.size >= MAX_TRACKED_CLIENTS) {
-      const oldestKey = this.lastScanByClient.keys().next().value;
-      if (oldestKey !== undefined) this.lastScanByClient.delete(oldestKey);
+    if (map.size >= MAX_TRACKED_CLIENTS) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey !== undefined) map.delete(oldestKey);
     }
   }
 
   async computeChecksums(
     principal: Principal,
-    req: SyncChecksumsRequest,
+    req: SyncChecksumsRequest & { readonly manual?: boolean | undefined },
   ): Promise<SyncChecksumsResponse> {
     const state = await this.deps.syncRepo.ensureWorkspaceState(principal.workspaceId);
 
@@ -68,8 +85,28 @@ export class SyncChecksumsService {
 
     const currentNow = this.now();
     const clientKey = `${principal.workspaceId}\0${resolvePrincipalActorKey(principal)}\0${req.clientId}`;
-    const prevScanAt = this.lastScanByClient.get(clientKey);
-    if (this.cooldownMs > 0 && prevScanAt !== undefined && currentNow - prevScanAt < this.cooldownMs) {
+    const isManual = req.manual === true;
+
+    const prevAuto = this.lastAutoScanByClient.get(clientKey);
+    const prevManualAt = this.lastManualScanByClient.get(clientKey);
+
+    if (isManual) {
+      if (
+        this.manualCooldownMs > 0 &&
+        prevManualAt !== undefined &&
+        currentNow - prevManualAt < this.manualCooldownMs
+      ) {
+        throw new InkadeError(
+          "RATE_LIMITED",
+          "Manual checksum verification is briefly rate limited; retry shortly",
+        );
+      }
+    } else if (
+      this.cooldownMs > 0 &&
+      prevAuto !== undefined &&
+      prevAuto.syncEpoch === state.syncEpoch &&
+      currentNow - prevAuto.at < this.cooldownMs
+    ) {
       throw new InkadeError(
         "RATE_LIMITED",
         "Checksum verification is on per-client cooldown; retry later",
@@ -84,11 +121,34 @@ export class SyncChecksumsService {
     }
 
     this.activeCount += 1;
-    this.pruneCooldownCache(currentNow);
-    this.lastScanByClient.set(clientKey, currentNow);
+    if (isManual) {
+      this.pruneTimestampMap(
+        this.lastManualScanByClient,
+        (at) => at,
+        this.manualCooldownMs,
+        currentNow,
+      );
+      this.lastManualScanByClient.set(clientKey, currentNow);
+    } else {
+      this.pruneTimestampMap(
+        this.lastAutoScanByClient,
+        (entry) => entry.at,
+        this.cooldownMs,
+        currentNow,
+      );
+      this.lastAutoScanByClient.set(clientKey, { at: currentNow, syncEpoch: state.syncEpoch });
+    }
 
     try {
       const scopeFilter = await resolveSyncScopeFilter(this.deps.spaceRepo, principal);
+      if (isZeroSpaceScope(scopeFilter)) {
+        return {
+          syncEpoch: state.syncEpoch,
+          serverCurrentSeq: state.currentSeq,
+          stale: false,
+          buckets: [],
+        };
+      }
       const buckets = await this.deps.syncRepo.computeScopedChecksumBuckets(
         principal.workspaceId,
         scopeFilter,
@@ -102,10 +162,16 @@ export class SyncChecksumsService {
       };
     } catch (err) {
       // Restore prior cooldown state on unexpected scan failures so transient errors do not lock clients out.
-      if (prevScanAt === undefined) {
-        this.lastScanByClient.delete(clientKey);
+      if (isManual) {
+        if (prevManualAt === undefined) {
+          this.lastManualScanByClient.delete(clientKey);
+        } else {
+          this.lastManualScanByClient.set(clientKey, prevManualAt);
+        }
+      } else if (prevAuto === undefined) {
+        this.lastAutoScanByClient.delete(clientKey);
       } else {
-        this.lastScanByClient.set(clientKey, prevScanAt);
+        this.lastAutoScanByClient.set(clientKey, prevAuto);
       }
       throw err;
     } finally {

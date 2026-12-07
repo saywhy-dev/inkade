@@ -246,7 +246,7 @@ describe("SyncPushService (M1 Sync Push Engine)", () => {
   test("handles dual-offline-device Daily & tasks_inbox natural-key redirection, alias rewriting, and nod_dtpl_* deduplication", async () => {
     const { instance, service } = await setupSyncPushHarness();
     const owner = makeOwnerPrincipal();
-    const dailyDate = "2026-12-07";
+    const dailyDate = "2099-12-07";
 
     // Device 1 creates Daily offline + default template node + own note
     const docAId = createClientDeterministicId(ID_PREFIXES.document);

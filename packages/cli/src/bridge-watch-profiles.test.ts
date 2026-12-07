@@ -144,6 +144,73 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     });
     expect(notifErrRes.responses).toEqual([]);
 
+    // HTTP 403 non-JSON-RPC REST error body (e.g. missing sidecar secret) wraps into valid JSON-RPC 2.0 error
+    const forbiddenErrRes = await forwardMcpJsonRpcLine({
+      baseUrl: "http://127.0.0.1:4311",
+      line: JSON.stringify({ jsonrpc: "2.0", id: 101, method: "initialize" }),
+      profile,
+      fetchImpl: () =>
+        Promise.resolve(
+          Response.json(
+            {
+              error: {
+                code: "FORBIDDEN",
+                message: "Missing or invalid X-Inkade-Sidecar-Secret header",
+              },
+            },
+            { status: 403 },
+          ),
+        ),
+    });
+    expect(forbiddenErrRes.responses).toHaveLength(1);
+    expect(JSON.parse(forbiddenErrRes.responses[0]!)).toEqual({
+      jsonrpc: "2.0",
+      id: 101,
+      error: {
+        code: -32603,
+        message: "Inkade MCP HTTP 403 (FORBIDDEN): Missing or invalid X-Inkade-Sidecar-Secret header",
+        data: { httpStatus: 403, upstreamCode: "FORBIDDEN" },
+      },
+    });
+
+    // HTTP 200 non-JSON-RPC HTML/JSON body also wraps into valid JSON-RPC 2.0 error instead of polluting stdout
+    const html200Res = await forwardMcpJsonRpcLine({
+      baseUrl: "http://127.0.0.1:4311",
+      line: JSON.stringify({ jsonrpc: "2.0", id: 102, method: "tools/list" }),
+      profile,
+      fetchImpl: () =>
+        Promise.resolve(
+          new Response("<html><body>Login</body></html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+        ),
+    });
+    expect(html200Res.responses).toHaveLength(1);
+    expect(JSON.parse(html200Res.responses[0]!)).toMatchObject({
+      jsonrpc: "2.0",
+      id: 102,
+      error: { code: -32603 },
+    });
+
+    // Malformed JSON input returns JSON-RPC -32700 parse error without invoking upstream fetch
+    let fetchedBadJson = false;
+    const parseErrRes = await forwardMcpJsonRpcLine({
+      baseUrl: "http://127.0.0.1:4311",
+      line: "{not valid json",
+      profile,
+      fetchImpl: () => {
+        fetchedBadJson = true;
+        return Promise.resolve(new Response("ok"));
+      },
+    });
+    expect(fetchedBadJson).toBe(false);
+    expect(JSON.parse(parseErrRes.responses[0]!)).toMatchObject({
+      jsonrpc: "2.0",
+      id: null,
+      error: { code: -32700 },
+    });
+
     // End-to-end runMcpBridge propagates mcp-session-id from line 1 to line 2
     const seenSessionIds: Array<string | null> = [];
     const input = new PassThrough();

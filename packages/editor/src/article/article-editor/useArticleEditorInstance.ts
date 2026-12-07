@@ -307,6 +307,7 @@ export function useArticleEditorInstance({
         }
       },
       flushMarkdown: () => flushMarkdownRef.current(),
+      hasPendingChanges: () => markdownEmitterRef.current?.isPending() ?? false,
       getMode: () => mode,
       setMode: onSwitchMode,
       toggleToolbar: () => {
@@ -338,7 +339,7 @@ export function useArticleEditorInstance({
         }
       },
     }),
-    [editor, flushMarkdownRef, mode, onSwitchMode, setShowToolbar, sourceTextareaRef],
+    [editor, flushMarkdownRef, markdownEmitterRef, mode, onSwitchMode, setShowToolbar, sourceTextareaRef],
   );
 
   return {

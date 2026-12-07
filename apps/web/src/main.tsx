@@ -1,3 +1,6 @@
+// Keep this first: it disables Zod's `new Function` JIT probe before any schema module is
+// evaluated, so a strict `script-src 'self'` CSP never logs a violation. See ./lib/zod-jitless.ts.
+import "./lib/zod-jitless.ts";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.tsx";

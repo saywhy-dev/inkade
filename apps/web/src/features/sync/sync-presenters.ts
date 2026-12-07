@@ -68,6 +68,7 @@ export function resolveSyncPillPresentation(
   const isHealthyIdle =
     state.phase === "idle" &&
     state.online &&
+    state.lastError === null &&
     state.pendingCount === 0 &&
     state.conflictCount === 0 &&
     state.deadLetterCount === 0 &&
@@ -122,6 +123,12 @@ export function resolveSyncPillPresentation(
   if (state.phase === "bootstrapping") {
     const label = t("sync.statusBootstrapping");
     return { quiet: false, tone: "syncing", label, ariaLabel: label };
+  }
+
+  // A recorded sync error must never be presented as a healthy "Synced" quiet dot.
+  if (state.lastError !== null) {
+    const label = t("sync.statusError");
+    return { quiet: false, tone: "warning", label, ariaLabel: label };
   }
 
   const label = t("sync.statusSyncing");

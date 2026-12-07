@@ -87,5 +87,14 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
       useAppStore.getState().dismissToast(id);
     }
     expect(useAppStore.getState().toasts).toHaveLength(0);
+
+    useAppStore.setState({ bundledShellOrigin: null, bundledShellResolved: false });
+    expect(useAppStore.getState().bundledShellResolved).toBe(false);
+    useAppStore.getState().setBundledShellOrigin("https://appassets.androidplatform.net");
+    expect(useAppStore.getState().bundledShellResolved).toBe(true);
+    expect(useAppStore.getState().bundledShellOrigin).toBe("https://appassets.androidplatform.net");
+    useAppStore.getState().setBundledShellOrigin(null);
+    expect(useAppStore.getState().bundledShellResolved).toBe(true);
+    expect(useAppStore.getState().bundledShellOrigin).toBeNull();
   });
 });

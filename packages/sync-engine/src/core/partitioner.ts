@@ -7,8 +7,7 @@ import {
   type SyncMutationOp,
 } from "@inkade/core";
 import type { OutboxMutationRecord } from "../types.ts";
-
-const textEncoder = new TextEncoder();
+import { utf8Length } from "./utf8.ts";
 
 export type SyncOpTier = 1 | 2 | 3 | 4;
 
@@ -349,7 +348,7 @@ export function toSyncMutationEnvelope(record: OutboxMutationRecord): SyncMutati
 }
 
 export function utf8ByteLength(text: string): number {
-  return textEncoder.encode(text).byteLength;
+  return utf8Length(text);
 }
 
 const REQUEST_ENVELOPE_OVERHEAD_BYTES = 128;

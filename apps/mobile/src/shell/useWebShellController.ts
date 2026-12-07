@@ -41,6 +41,7 @@ export function useWebShellController() {
   const connection = useAppStore((s) => s.connection);
   const isOnline = useAppStore((s) => s.isOnline);
   const bundledShellOrigin = useAppStore((s) => s.bundledShellOrigin);
+  const bundledShellResolved = useAppStore((s) => s.bundledShellResolved);
   const setBundledShellOrigin = useAppStore((s) => s.setBundledShellOrigin);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const webSurfaceBg = useAppStore((s) => s.webSurfaceBg);
@@ -106,6 +107,7 @@ export function useWebShellController() {
   }, []);
 
   useEffect(() => {
+    if (bundledShellResolved) return;
     let active = true;
     void hasBundledWebDist()
       .then((available) => {
@@ -120,7 +122,7 @@ export function useWebShellController() {
     return () => {
       active = false;
     };
-  }, [setBundledShellOrigin]);
+  }, [bundledShellResolved, setBundledShellOrigin]);
 
   useEffect(() => {
     if (connection.status !== "booting" && connection.status !== "connected") {
@@ -158,7 +160,7 @@ export function useWebShellController() {
 
   const shellEntry = useMemo(
     () =>
-      connectedBaseUrl
+      connectedBaseUrl && bundledShellResolved
         ? resolveWebViewShellEntry({
             serverBaseUrl: connectedBaseUrl,
             platform: Platform.OS,
@@ -166,7 +168,7 @@ export function useWebShellController() {
             initialPath: shellUi.initialPath,
           })
         : null,
-    [connectedBaseUrl, bundledShellOrigin, shellUi.initialPath],
+    [connectedBaseUrl, bundledShellResolved, bundledShellOrigin, shellUi.initialPath],
   );
 
   const bootstrapScript = useMemo(() => {

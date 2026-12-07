@@ -1,15 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
-import { asSpaceId, ID_PREFIXES, type TokenScope } from "../index.ts";
+import {
+  asSpaceId,
+  countBpeTokens,
+  ERROR_HTTP_STATUS,
+  ID_PREFIXES,
+  truncateToTokenBudget,
+  type InkadeErrorCode,
+  type TokenScope,
+} from "../index.ts";
 import {
   computeScopeHash,
   computeSyncEntityChecksum,
   computeSyncNamespaceId,
   createClientDeterministicId,
   createDailyTemplateNodeId,
+  encodeUtf8,
+  isBuiltinSeedSpaceId,
   isClientDeterministicId,
+  isPermanentSyncRejectionCode,
   mergeMarkdownSafely,
   sha256Hex,
+  SYNC_PUSH_ERROR_CODES,
   syncPullRequestSchema,
   syncPushRequestSchema,
   xxhash64,
@@ -27,7 +39,82 @@ describe("packages/core sync deterministic IDs & hashing", () => {
       }
     }
     expect(isClientDeterministicId(ID_PREFIXES.document, "doc_short123")).toBe(false);
+    expect(isClientDeterministicId(ID_PREFIXES.document, "doc_13chars1234")).toBe(false);
+    expect(isClientDeterministicId(ID_PREFIXES.document, "doc_15chars123456")).toBe(false);
+    expect(isClientDeterministicId(ID_PREFIXES.document, `doc_${"a".repeat(129)}`)).toBe(false);
     expect(isClientDeterministicId(ID_PREFIXES.document, "spc_01ARZ3NDEKTSV4RRFFQ69G5FAV")).toBe(false);
+
+    // Mode C canonical 12-char REST nanoid IDs and built-in seed space IDs
+    expect(isClientDeterministicId(ID_PREFIXES.document, "doc_H4oMzRopHbM1")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.attachment, "att_tNqsqfjo1Oqh")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.space, "spc_egVmZQ0ws41D")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.highlight, "hl_1tSFRcua-7ka")).toBe(true);
+    expect(isClientDeterministicId(ID_PREFIXES.highlightComment, "cmt_SZ_RprQzkJQb")).toBe(true);
+    expect(isBuiltinSeedSpaceId("spc_daily")).toBe(true);
+    expect(isBuiltinSeedSpaceId("spc_inbox")).toBe(true);
+    expect(isBuiltinSeedSpaceId("spc_research")).toBe(true);
+    expect(isBuiltinSeedSpaceId("spc_projects")).toBe(true);
+    expect(isBuiltinSeedSpaceId("spc_custom")).toBe(false);
+    expect(isBuiltinSeedSpaceId("doc_research")).toBe(false);
+  });
+
+  test("Hermes compatibility: pure-JS UTF-8, sha256Hex, lazy ULID PRNG, and chunking work without TextEncoder/TextDecoder/crypto.getRandomValues", async () => {
+    const nativeEncoder = globalThis.TextEncoder;
+    const samples = [
+      "",
+      "ascii text 123",
+      "中文字符与标点：你好世界！",
+      "Emoji 🚀✨ & math ∑",
+      "unpaired\uD800high\uDFFFlow",
+    ];
+    for (const sample of samples) {
+      expect(encodeUtf8(sample)).toEqual(nativeEncoder.prototype.encode.call(new nativeEncoder(), sample));
+    }
+
+    const origTE = Object.getOwnPropertyDescriptor(globalThis, "TextEncoder");
+    const origTD = Object.getOwnPropertyDescriptor(globalThis, "TextDecoder");
+    const origCrypto = Object.getOwnPropertyDescriptor(globalThis, "crypto");
+    try {
+      await Bun.sleep(2);
+      let csprngCalls = 0;
+      const realGetRandomValues = globalThis.crypto.getRandomValues.bind(globalThis.crypto);
+      Object.defineProperty(globalThis, "crypto", {
+        value: {
+          getRandomValues: (arr: Uint32Array) => {
+            csprngCalls += 1;
+            return realGetRandomValues(arr);
+          },
+        },
+        configurable: true,
+      });
+      const csprngId = createClientDeterministicId(ID_PREFIXES.document);
+      expect(isClientDeterministicId(ID_PREFIXES.document, csprngId)).toBe(true);
+      expect(csprngCalls).toBeGreaterThan(0);
+
+      await Bun.sleep(2);
+      Object.defineProperty(globalThis, "TextEncoder", { value: undefined, configurable: true });
+      Object.defineProperty(globalThis, "TextDecoder", { value: undefined, configurable: true });
+      Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
+
+      const digest = sha256Hex("hello世界🚀");
+      expect(digest).toHaveLength(64);
+      const id0 = createClientDeterministicId(ID_PREFIXES.document);
+      expect(isClientDeterministicId(ID_PREFIXES.document, id0)).toBe(true);
+
+      await Bun.sleep(2);
+      Object.defineProperty(globalThis, "crypto", { value: {}, configurable: true });
+      const id1 = createClientDeterministicId(ID_PREFIXES.document);
+      const id2 = createClientDeterministicId(ID_PREFIXES.document);
+      expect(isClientDeterministicId(ID_PREFIXES.document, id1)).toBe(true);
+      expect(id1 > id0).toBe(true);
+      expect(id2 > id1).toBe(true);
+      expect(countBpeTokens("hello世界 🚀")).toBeGreaterThan(0);
+      expect(truncateToTokenBudget("alpha beta gamma delta epsilon", 2).length).toBeGreaterThan(0);
+    } finally {
+      if (origTE) Object.defineProperty(globalThis, "TextEncoder", origTE);
+      if (origTD) Object.defineProperty(globalThis, "TextDecoder", origTD);
+      if (origCrypto) Object.defineProperty(globalThis, "crypto", origCrypto);
+    }
   });
 
   test("createDailyTemplateNodeId is deterministic across devices and distinct by index/date/template", () => {
@@ -217,6 +304,59 @@ describe("mergeMarkdownSafely (node-diff3 + remark AST safety gate)", () => {
 });
 
 describe("SyncProtocolV1 Zod schemas", () => {
+  test("normalizes lone CR and avoids false trailing-newline overlapping conflicts from TipTap", () => {
+    const crRes = mergeMarkdownSafely(
+      "# Header\r\rParagraph one\r\rParagraph two\r",
+      "# Header local\r\rParagraph one\r\rParagraph two",
+      "# Header\r\rParagraph one\r\rParagraph two remote\r",
+    );
+    expect(crRes.status).toBe("merged");
+    if (crRes.status === "merged") {
+      expect(crRes.mergedMarkdown).not.toContain("\r");
+      expect(crRes.mergedMarkdown).toContain("# Header local");
+      expect(crRes.mergedMarkdown).toContain("Paragraph two remote");
+    }
+
+    const trailingRes = mergeMarkdownSafely(
+      "Line 1\n\nLast line\n",
+      "Line 1 local edit\n\nLast line",
+      "Line 1\n\nLast line remote edit\n",
+    );
+    expect(trailingRes.status).toBe("merged");
+    if (trailingRes.status === "merged") {
+      expect(trailingRes.mergedMarkdown).toContain("Line 1 local edit");
+      expect(trailingRes.mergedMarkdown).toContain("Last line remote edit");
+    }
+
+    const noopNoTrailingRes = mergeMarkdownSafely(
+      "Alpha\nBeta\n",
+      "Alpha\nBeta",
+      "Alpha\nBeta\nGamma\n",
+    );
+    expect(noopNoTrailingRes.status).toBe("merged");
+    if (noopNoTrailingRes.status === "merged") {
+      expect(noopNoTrailingRes.mergedMarkdown).toBe("Alpha\nBeta\nGamma\n");
+      expect(noopNoTrailingRes.changedByLocal).toBe(false);
+      expect(noopNoTrailingRes.changedByServer).toBe(true);
+    }
+  });
+
+  test("SyncPushErrorCode protocol SSOT covers every InkadeErrorCode and distinguishes permanent vs retryable", () => {
+    const allErrorCodes = Object.keys(ERROR_HTTP_STATUS) as InkadeErrorCode[];
+    const wireSet = new Set<string>(SYNC_PUSH_ERROR_CODES);
+    for (const code of allErrorCodes) {
+      expect(wireSet.has(code)).toBe(true);
+    }
+    expect(isPermanentSyncRejectionCode("HARD_DELETE_BLOCKED")).toBe(true);
+    expect(isPermanentSyncRejectionCode("INVALID_PARENT_CYCLE")).toBe(true);
+    expect(isPermanentSyncRejectionCode("VERSION_CONFLICT")).toBe(true);
+    expect(isPermanentSyncRejectionCode("SECTION_NOT_FOUND")).toBe(true);
+    expect(isPermanentSyncRejectionCode("SESSION_EXPIRED")).toBe(true);
+    expect(isPermanentSyncRejectionCode("TOKEN_REVOKED")).toBe(true);
+    expect(isPermanentSyncRejectionCode("RATE_LIMITED")).toBe(false);
+    expect(isPermanentSyncRejectionCode("INTERNAL_ERROR")).toBe(false);
+  });
+
   test("validates push and pull requests cleanly", () => {
     const pushParsed = syncPushRequestSchema.safeParse({
       clientId: "cli_web_1",

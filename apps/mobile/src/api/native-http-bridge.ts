@@ -31,7 +31,11 @@ import {
   type SyncTransportWhoAmI,
 } from "@inkade/sync-engine";
 import { encodeUint8ArrayToBase64 } from "@inkade/sync-engine/sqlite-adapter";
-import { performNativeHttpRequest } from "../../modules/inkade-offline-shell/index.ts";
+import {
+  decodeBase64ToUint8Array,
+  performNativeHttpRequest,
+} from "../../modules/inkade-offline-shell/index.ts";
+import { decodeUtf8Pure, encodeUtf8Pure } from "../storage/runtime-polyfills.ts";
 import {
   queryMobileOfflineSearch,
   type MobileOfflineSearchResult,
@@ -89,45 +93,19 @@ export interface MobileNativeSyncTransport extends SyncTransport {
 const DEFAULT_REQUEST_TIMEOUT_MS = 8_000;
 const DEFAULT_OFFLINE_PAUSE_THRESHOLD = 2;
 const ALLOWED_BRIDGE_HTTP_METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]);
-const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const BASE64_REVERSE_TABLE = new Int16Array(256).fill(-1);
-for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
-  BASE64_REVERSE_TABLE[BASE64_ALPHABET.charCodeAt(i)] = i;
+
+function encodeUtf8(text: string): Uint8Array {
+  if (typeof globalThis.TextEncoder === "function") {
+    return new globalThis.TextEncoder().encode(text);
+  }
+  return encodeUtf8Pure(text);
 }
 
-const utf8Encoder = new TextEncoder();
-const utf8Decoder = new TextDecoder();
-
-/**
- * Pure-JS RFC 4648 base64 decoder with zero `Buffer` or `atob` dependency (Hermes-safe).
- */
-export function decodeBase64ToUint8Array(base64: string): Uint8Array {
-  const clean = base64.replace(/\s+/g, "");
-  if (clean.length === 0) return new Uint8Array(0);
-
-  let padding = 0;
-  if (clean.endsWith("==")) padding = 2;
-  else if (clean.endsWith("=")) padding = 1;
-
-  const outputLength = Math.max(0, Math.floor((clean.length * 3) / 4) - padding);
-  const out = new Uint8Array(outputLength);
-  let outIdx = 0;
-
-  for (let i = 0; i < clean.length; i += 4) {
-    const c0 = BASE64_REVERSE_TABLE[clean.charCodeAt(i)] ?? 0;
-    const c1 = BASE64_REVERSE_TABLE[clean.charCodeAt(i + 1)] ?? 0;
-    const c2Char = clean.charAt(i + 2);
-    const c3Char = clean.charAt(i + 3);
-    const c2 = c2Char === "=" || c2Char === "" ? 0 : (BASE64_REVERSE_TABLE[c2Char.charCodeAt(0)] ?? 0);
-    const c3 = c3Char === "=" || c3Char === "" ? 0 : (BASE64_REVERSE_TABLE[c3Char.charCodeAt(0)] ?? 0);
-
-    const triple = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
-    if (outIdx < outputLength) out[outIdx++] = (triple >>> 16) & 0xff;
-    if (outIdx < outputLength) out[outIdx++] = (triple >>> 8) & 0xff;
-    if (outIdx < outputLength) out[outIdx++] = triple & 0xff;
+function decodeUtf8(bytes: Uint8Array): string {
+  if (typeof globalThis.TextDecoder === "function") {
+    return new globalThis.TextDecoder().decode(bytes);
   }
-
-  return out;
+  return decodeUtf8Pure(bytes);
 }
 
 let cachedDefaultFetch: FetchLike | undefined;
@@ -345,7 +323,7 @@ export function createMobileNativeSyncTransport(
       if (input.bodyBytes !== undefined) {
         bodyBytesToSend = input.bodyBytes;
       } else if (input.bodyText !== undefined) {
-        bodyBytesToSend = utf8Encoder.encode(input.bodyText);
+        bodyBytesToSend = encodeUtf8(input.bodyText);
       }
 
       if (!options.fetchImpl) {
@@ -391,7 +369,7 @@ export function createMobileNativeSyncTransport(
         bodyBytes = fetched.bodyBytes;
       }
 
-      const bodyText = utf8Decoder.decode(bodyBytes);
+      const bodyText = decodeUtf8(bodyBytes);
 
       if (status >= 200 && status < 300) {
         consecutiveNetworkFailures = 0;

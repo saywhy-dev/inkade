@@ -1,5 +1,6 @@
 import ExpoModulesCore
 import Foundation
+import Security
 import SQLite3
 import WebKit
 
@@ -100,8 +101,13 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
   }
 
   public func webDistRootURL() -> URL? {
-    if let resourceURL = Bundle.main.resourceURL {
-      let bundled = resourceURL.appendingPathComponent("web-dist", isDirectory: true)
+    let candidateRoots = [
+      Bundle.main.resourceURL,
+      Bundle(for: InkadeOfflineShellModule.self).resourceURL,
+    ].compactMap { $0 }
+
+    for root in candidateRoots {
+      let bundled = root.appendingPathComponent("web-dist", isDirectory: true)
       if FileManager.default.fileExists(atPath: bundled.appendingPathComponent("index.html").path) {
         return bundled
       }
@@ -317,6 +323,26 @@ public final class InkadeOfflineSchemeHandler: NSObject, WKURLSchemeHandler {
 public class InkadeOfflineShellModule: Module {
   public func definition() -> ModuleDefinition {
     Name("InkadeOfflineShellModule")
+
+    Function("getRandomBytesBase64") { (size: Int) -> String in
+      guard size >= 1 && size <= 65536 else {
+        throw NSError(
+          domain: "InkadeOfflineShell",
+          code: 400,
+          userInfo: [NSLocalizedDescriptionKey: "Random byte size must be between 1 and 65536"]
+        )
+      }
+      var bytes = [UInt8](repeating: 0, count: size)
+      let status = SecRandomCopyBytes(kSecRandomDefault, size, &bytes)
+      guard status == errSecSuccess else {
+        throw NSError(
+          domain: "InkadeOfflineShell",
+          code: Int(status),
+          userInfo: [NSLocalizedDescriptionKey: "SecRandomCopyBytes failed with status \(status)"]
+        )
+      }
+      return Data(bytes).base64EncodedString()
+    }
 
     AsyncFunction("hasBundledWebDist") { () -> Bool in
       return InkadeOfflineSchemeHandler.shared.webDistRootURL() != nil

@@ -324,8 +324,9 @@ export function useOfflineSyncController(): void {
   });
 
   const networkState = Network.useNetworkState();
-  const online =
-    networkState.isConnected !== false && networkState.isInternetReachable !== false;
+  // Self-hosted LAN/Tailscale/CN/emulator networks often have isConnected=true while
+  // OS internet validation (Google 204 probe) sets isInternetReachable=false.
+  const online = networkState.isConnected !== false;
 
   useEffect(() => {
     useAppStore.getState().setIsOnline(online);

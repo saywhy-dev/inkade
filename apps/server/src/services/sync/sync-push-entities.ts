@@ -12,6 +12,7 @@ import {
   InkadeError,
   buildPdfCitationUri,
   createNormalizedTextIndex,
+  isBuiltinSeedSpaceId,
   isSystemSpaceId,
   markdownToPlainText,
 } from "@inkade/core";
@@ -90,6 +91,12 @@ async function handleHighlightCreate(
 
   const existing = await deps.revisionLinkRepo.getDocumentHighlightById(workspaceId, op.entityId);
   if (existing) {
+    if (existing.documentId !== doc.id) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Highlight "${op.entityId}" already belongs to another document`,
+      );
+    }
     return {
       status: "applied",
       canonicalEntityId: existing.id,
@@ -137,15 +144,23 @@ async function handleHighlightPatch(
   op: Extract<SyncEntityOp, { kind: "highlight.patch" }>,
 ): Promise<SyncOpHandledResult> {
   const workspaceId = principal.workspaceId;
+  const targetDoc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
+  if (!targetDoc) {
+    throw new InkadeError("NOT_FOUND", `Document not found: ${op.documentId}`);
+  }
+  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, targetDoc, "write");
+
   const existing = await deps.revisionLinkRepo.getDocumentHighlightById(workspaceId, op.entityId);
   if (!existing) {
     throw new InkadeError("NOT_FOUND", `Highlight not found: ${op.entityId}`);
   }
-  const doc = await deps.documentRepo.getDocumentById(workspaceId, existing.documentId);
-  if (!doc) {
-    throw new InkadeError("NOT_FOUND", `Document not found: ${existing.documentId}`);
+  if (existing.documentId !== targetDoc.id) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Highlight ${op.entityId} does not belong to document ${targetDoc.id}`,
+    );
   }
-  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
+  const doc = targetDoc;
 
   let updated = existing;
   if (op.patch.color !== undefined || op.patch.noteMarkdown !== undefined) {
@@ -178,17 +193,14 @@ async function handleHighlightDelete(
   op: Extract<SyncEntityOp, { kind: "highlight.delete" }>,
 ): Promise<SyncOpHandledResult> {
   const workspaceId = principal.workspaceId;
-  const existing = await deps.revisionLinkRepo.getDocumentHighlightById(workspaceId, op.entityId);
-  const doc = await deps.documentRepo.getDocumentById(
-    workspaceId,
-    existing?.documentId ?? op.documentId,
-  );
+  const doc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
   if (doc) {
     await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
   } else if (principal.scope.permission === "read") {
     throw new InkadeError("FORBIDDEN", "Read-only principal cannot delete highlights");
   }
 
+  const existing = await deps.revisionLinkRepo.getDocumentHighlightById(workspaceId, op.entityId);
   if (!existing) {
     return {
       status: "applied",
@@ -196,6 +208,12 @@ async function handleHighlightDelete(
       canonicalDocumentId: op.documentId,
       mutated: false,
     };
+  }
+  if (!doc || existing.documentId !== doc.id) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Highlight ${op.entityId} does not belong to target document`,
+    );
   }
   await deps.revisionLinkRepo.deleteDocumentHighlight(workspaceId, existing.id);
   return {
@@ -218,6 +236,12 @@ async function handleHighlightCommentCreate(
     "highlight_comment.create",
   );
 
+  const doc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
+  if (!doc) {
+    throw new InkadeError("NOT_FOUND", `Document not found: ${op.documentId}`);
+  }
+  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
+
   const highlight = await deps.revisionLinkRepo.getDocumentHighlightById(
     workspaceId,
     op.highlightId,
@@ -225,11 +249,12 @@ async function handleHighlightCommentCreate(
   if (!highlight) {
     throw new InkadeError("NOT_FOUND", `Highlight not found: ${op.highlightId}`);
   }
-  const doc = await deps.documentRepo.getDocumentById(workspaceId, highlight.documentId);
-  if (!doc) {
-    throw new InkadeError("NOT_FOUND", `Document not found: ${highlight.documentId}`);
+  if (highlight.documentId !== doc.id) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Highlight ${op.highlightId} does not belong to document ${doc.id}`,
+    );
   }
-  await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
 
   const existingComments = await deps.revisionLinkRepo.listHighlightComments(
     workspaceId,
@@ -276,7 +301,21 @@ async function handleHighlightCommentDelete(
   const doc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
   if (doc) {
     await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
+  } else if (principal.scope.permission === "read") {
+    throw new InkadeError("FORBIDDEN", "Read-only principal cannot delete highlight comments");
   }
+
+  const highlight = await deps.revisionLinkRepo.getDocumentHighlightById(
+    workspaceId,
+    op.highlightId,
+  );
+  if (highlight && (!doc || highlight.documentId !== doc.id)) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Highlight ${op.highlightId} does not belong to target document`,
+    );
+  }
+
   const comments = await deps.revisionLinkRepo.listHighlightComments(workspaceId, op.highlightId);
   const target = comments.find((c) => c.id === op.entityId);
   if (!target) {
@@ -287,8 +326,16 @@ async function handleHighlightCommentDelete(
       mutated: false,
     };
   }
-  if (!doc) {
-    throw new InkadeError("NOT_FOUND", `Document not found: ${op.documentId}`);
+  if (
+    !doc ||
+    !highlight ||
+    target.highlightId !== highlight.id ||
+    target.documentId !== doc.id
+  ) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Highlight comment ${op.entityId} does not belong to target document`,
+    );
   }
   await deps.revisionLinkRepo.deleteHighlightComment(workspaceId, target.id);
   return {
@@ -309,7 +356,7 @@ async function handleSpaceUpsert(
   const existing = spaces.find((s) => s.id === op.entityId) ?? null;
 
   if (!existing) {
-    if (!isSystemSpaceId(op.entityId)) {
+    if (!isSystemSpaceId(op.entityId) && !isBuiltinSeedSpaceId(op.entityId)) {
       assertSyncDeterministicId(ID_PREFIXES.space, op.entityId, "space.upsert");
     }
     if (op.input.parentId !== undefined && op.input.parentId !== null) {
@@ -777,6 +824,12 @@ async function handlePdfAnnotationUpsert(
   if (!asset) {
     throw new InkadeError("NOT_FOUND", `Document asset not found: ${op.assetId}`);
   }
+  if (asset.companionDocumentId !== doc.id) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Document asset ${op.assetId} does not belong to document ${doc.id}`,
+    );
+  }
 
   const now = new Date().toISOString();
   const existing = asset.annotations.find((ann) => ann.id === op.entityId);
@@ -840,6 +893,8 @@ async function handlePdfAnnotationDelete(
   const doc = await deps.documentRepo.getDocumentById(workspaceId, op.documentId);
   if (doc) {
     await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
+  } else if (principal.scope.permission === "read") {
+    throw new InkadeError("FORBIDDEN", "Read-only principal cannot delete PDF annotations");
   }
   const asset = await deps.attachmentRepo.getDocumentAssetById(workspaceId, op.assetId);
   if (!asset) {
@@ -850,17 +905,20 @@ async function handlePdfAnnotationDelete(
       mutated: false,
     };
   }
+  if (!doc || asset.companionDocumentId !== doc.id) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Document asset ${op.assetId} does not belong to target document`,
+    );
+  }
   const target = asset.annotations.find((ann) => ann.id === op.entityId);
   if (!target) {
     return {
       status: "applied",
       canonicalEntityId: op.entityId,
-      canonicalDocumentId: op.documentId,
+      canonicalDocumentId: doc.id,
       mutated: false,
     };
-  }
-  if (!doc) {
-    throw new InkadeError("NOT_FOUND", `Document not found: ${op.documentId}`);
   }
 
   const remaining = asset.annotations.filter((ann) => ann.id !== op.entityId);

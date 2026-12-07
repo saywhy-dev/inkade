@@ -1,3 +1,16 @@
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import javax.inject.Inject
+
 plugins {
   id 'com.android.library'
   id 'expo-module-gradle-plugin'
@@ -6,11 +19,65 @@ plugins {
 group = 'app.inkade.mobile'
 version = '0.1.0'
 
+abstract class SyncInkadeWebDistAssetsTask extends DefaultTask {
+  @Inject
+  abstract FileSystemOperations getFs()
+
+  @Optional
+  @InputFiles
+  @PathSensitive(PathSensitivity.RELATIVE)
+  abstract ConfigurableFileCollection getWebDistFiles()
+
+  @Internal
+  abstract DirectoryProperty getSourceDir()
+
+  @OutputDirectory
+  abstract DirectoryProperty getOutputDir()
+
+  @TaskAction
+  void syncAssets() {
+    def outRoot = outputDir.get().asFile
+    def outWebDist = new File(outRoot, "web-dist")
+    def srcDir = sourceDir.get().asFile
+
+    fs.delete { spec ->
+      spec.delete(outWebDist)
+    }
+
+    if (srcDir.isDirectory() && new File(srcDir, "index.html").isFile()) {
+      fs.copy { spec ->
+        spec.from(srcDir)
+        spec.into(outWebDist)
+      }
+    }
+  }
+}
+
+def webDistSourceDir = file("${projectDir}/../../../assets/web-dist")
+
 android {
   namespace "app.inkade.mobile.offlineshell"
   defaultConfig {
     versionCode 1
     versionName '0.1.0'
+  }
+}
+
+androidComponents {
+  onVariants(selector().all()) { variant ->
+    def syncTask = tasks.register(
+      "sync${variant.name.capitalize()}InkadeWebDistAssets",
+      SyncInkadeWebDistAssetsTask
+    ) { task ->
+      task.description = "Mirrors apps/mobile/assets/web-dist into Android assets/web-dist for ${variant.name}."
+      task.sourceDir.set(webDistSourceDir)
+      if (webDistSourceDir.isDirectory()) {
+        task.webDistFiles.from(fileTree(webDistSourceDir))
+      }
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(syncTask) { task ->
+      task.outputDir
+    }
   }
 }
 

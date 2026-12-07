@@ -10,14 +10,13 @@ import type {
   SyncSearchIndex,
   SyncSearchQueryOptions,
 } from "../types.ts";
+import { utf8Length } from "../core/utf8.ts";
 import { parseSearchQueryChunks, tokenizeSyncText } from "./tokenizer.ts";
 
 const DEFAULT_MAX_CHUNK_BYTES = 2 * 1024 * 1024;
 const DEFAULT_SEARCH_LIMIT = 20;
 const MIN_CHUNK_BYTES = 4;
 const LATIN_FUZZY_REGEX = /^[a-z0-9_-]{4,}$/i;
-
-const textEncoder = new TextEncoder();
 
 interface MiniSearchIndexedDocument {
   readonly id: string;
@@ -42,7 +41,7 @@ export function createAbortError(message = "Search operation aborted"): Error {
 }
 
 function utf8ByteLength(text: string): number {
-  return textEncoder.encode(text).byteLength;
+  return utf8Length(text);
 }
 
 /**

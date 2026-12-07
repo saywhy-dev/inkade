@@ -11,8 +11,10 @@ import {
   type SyncDocumentMergeReviewMeta,
   type SyncMutationOp,
   type SyncPushConflictDetail,
+  type SyncPushErrorCode,
   type WorkspaceId,
   createNormalizedTextIndex,
+  evaluateScopeAccess,
   isClientDeterministicId,
   matchHighlightAnchorContextualWithIndex,
   mergeMarkdownSafely,
@@ -38,16 +40,7 @@ import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
 import { MarkdownTaskEngineAdapter } from "../task/markdown-adapter.ts";
 import type { SyncBlobReader } from "./types.ts";
 
-export type SyncPushErrorCode =
-  | "NOT_FOUND"
-  | "FORBIDDEN"
-  | "UNAUTHORIZED"
-  | "VALIDATION_ERROR"
-  | "CONFLICT"
-  | "BLOB_NOT_FOUND"
-  | "PROTOCOL_VERSION_MISMATCH"
-  | "PAYLOAD_TOO_LARGE"
-  | "INTERNAL_ERROR";
+export type { SyncPushErrorCode };
 
 export class SyncRejectedError extends Error {
   readonly errorCode: SyncPushErrorCode;
@@ -184,8 +177,21 @@ async function bindReferencedAttachments(
   if (!attachmentIds || attachmentIds.length === 0) {
     return;
   }
-  for (const attachmentId of attachmentIds) {
-    await attachmentRepo.bindDocumentId(workspaceId, attachmentId, documentId);
+  const uniqueIds = new Set(attachmentIds);
+  for (const attachmentId of uniqueIds) {
+    const existing = await attachmentRepo.getAttachmentById(workspaceId, attachmentId);
+    if (!existing) {
+      continue;
+    }
+    if (existing.documentId !== null && existing.documentId !== documentId) {
+      throw new InkadeError(
+        "CONFLICT",
+        `Attachment "${attachmentId}" is already bound to another document`,
+      );
+    }
+    if (existing.documentId === null) {
+      await attachmentRepo.bindDocumentId(workspaceId, attachmentId, documentId);
+    }
   }
 }
 
@@ -329,7 +335,7 @@ async function handleDocumentCreate(
 
   const existingSameId = await deps.documentRepo.getDocumentById(workspaceId, op.entityId);
   if (existingSameId) {
-    assertScope(
+    const access = evaluateScopeAccess(
       principal.scope,
       "write",
       {
@@ -339,6 +345,13 @@ async function handleDocumentCreate(
       },
       spaces,
     );
+    if (!access.allowed) {
+      // Fail closed without disclosing target spaceId or policy details (`CONFLICT` vs `FORBIDDEN`).
+      throw new InkadeError(
+        "CONFLICT",
+        `Document ID "${op.entityId}" conflicts with an existing document`,
+      );
+    }
     await bindReferencedAttachments(
       deps.attachmentRepo,
       workspaceId,
