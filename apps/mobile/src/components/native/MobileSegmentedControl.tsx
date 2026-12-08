@@ -11,6 +11,12 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import {
+  resolveSegmentedIndicatorMetrics,
+  type MobileSegmentedControlVariant,
+} from "./native-primitive-helpers.ts";
+
+export type { MobileSegmentedControlVariant };
 
 export interface MobileSegmentedOption<T extends string> {
   readonly value: T;
@@ -23,16 +29,18 @@ export interface MobileSegmentedControlProps<T extends string> {
   readonly options: readonly MobileSegmentedOption<T>[];
   readonly value: T;
   readonly onChange: (next: T) => void;
+  readonly variant?: MobileSegmentedControlVariant | undefined;
   readonly accessibilityLabel?: string | undefined;
   readonly testID?: string | undefined;
 }
 
-const TRACK_PADDING = 3;
+const PILL_TRACK_PADDING = 3;
 
 export function MobileSegmentedControl<T extends string>({
   options,
   value,
   onChange,
+  variant = "underline",
   accessibilityLabel,
   testID,
 }: MobileSegmentedControlProps<T>): React.ReactElement {
@@ -42,17 +50,19 @@ export function MobileSegmentedControl<T extends string>({
 
   const selectedIndex = options.findIndex((opt) => opt.value === value);
   const hasSelection = selectedIndex >= 0;
-  const segmentWidth =
-    options.length > 0 && trackWidth > TRACK_PADDING * 2
-      ? (trackWidth - TRACK_PADDING * 2) / options.length
-      : 0;
+  const isUnderline = variant === "underline";
+  const { segmentWidth, targetX } = resolveSegmentedIndicatorMetrics({
+    variant,
+    trackWidth,
+    optionCount: options.length,
+    selectedIndex,
+  });
 
   const indicatorX = useRef(new Animated.Value(0)).current;
   const initializedRef = useRef(false);
 
   useEffect(() => {
     if (segmentWidth <= 0 || !hasSelection) return;
-    const targetX = selectedIndex * segmentWidth;
     if (!initializedRef.current || theme.effectiveReducedMotion) {
       initializedRef.current = true;
       indicatorX.setValue(targetX);
@@ -65,7 +75,7 @@ export function MobileSegmentedControl<T extends string>({
       mass: 0.75,
       useNativeDriver: true,
     }).start();
-  }, [hasSelection, indicatorX, segmentWidth, selectedIndex, theme.effectiveReducedMotion]);
+  }, [hasSelection, indicatorX, segmentWidth, targetX, theme.effectiveReducedMotion]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
@@ -84,24 +94,50 @@ export function MobileSegmentedControl<T extends string>({
       onLayout={handleLayout}
       style={[
         styles.track,
-        {
-          backgroundColor: theme.colors.muted,
-          borderColor: theme.colors.border,
-          borderWidth: theme.borderWidth,
-          borderRadius: theme.radii.control,
-        },
+        isUnderline
+          ? {
+              padding: 0,
+              backgroundColor: "transparent",
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: theme.colors.hairline,
+            }
+          : {
+              padding: PILL_TRACK_PADDING,
+              backgroundColor: theme.colors.subtleSurface,
+              borderRadius: theme.radii.control,
+            },
       ]}
     >
-      {hasSelection && segmentWidth > 0 ? (
+      {hasSelection && segmentWidth > 0 && isUnderline ? (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.underlineIndicatorWrap,
+            {
+              width: segmentWidth,
+              transform: [{ translateX: indicatorX }],
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.underlineIndicatorBar,
+              { backgroundColor: theme.colors.actionTint },
+            ]}
+          />
+        </Animated.View>
+      ) : null}
+
+      {hasSelection && segmentWidth > 0 && !isUnderline ? (
         <Animated.View
           pointerEvents="none"
           style={[
             styles.activePill,
             {
               width: segmentWidth,
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: Math.max(1, theme.borderWidth),
+              backgroundColor: theme.colors.canvas,
+              borderColor: theme.colors.hairline,
+              borderWidth: StyleSheet.hairlineWidth,
               borderRadius: innerRadius,
               transform: [{ translateX: indicatorX }],
             },
@@ -111,7 +147,8 @@ export function MobileSegmentedControl<T extends string>({
 
       {options.map((option) => {
         const isSelected = option.value === value;
-        const showFallbackBg = isSelected && segmentWidth === 0;
+        const showFallbackIndicator = isSelected && segmentWidth === 0;
+        const labelColor = isSelected ? theme.colors.actionTint : theme.colors.mutedForeground;
         return (
           <Pressable
             key={option.value}
@@ -127,12 +164,18 @@ export function MobileSegmentedControl<T extends string>({
             }}
             style={[
               styles.segment,
-              { borderRadius: innerRadius },
-              showFallbackBg
+              isUnderline ? styles.underlineSegment : { borderRadius: innerRadius },
+              showFallbackIndicator && isUnderline
                 ? {
-                    backgroundColor: theme.colors.card,
-                    borderColor: theme.colors.border,
-                    borderWidth: Math.max(1, theme.borderWidth),
+                    borderBottomWidth: 2,
+                    borderBottomColor: theme.colors.actionTint,
+                  }
+                : undefined,
+              showFallbackIndicator && !isUnderline
+                ? {
+                    backgroundColor: theme.colors.canvas,
+                    borderColor: theme.colors.hairline,
+                    borderWidth: StyleSheet.hairlineWidth,
                   }
                 : undefined,
             ]}
@@ -143,7 +186,7 @@ export function MobileSegmentedControl<T extends string>({
               style={[
                 styles.label,
                 {
-                  color: isSelected ? theme.colors.foreground : theme.colors.mutedForeground,
+                  color: labelColor,
                   fontWeight: isSelected ? "600" : "500",
                 },
               ]}
@@ -157,7 +200,7 @@ export function MobileSegmentedControl<T extends string>({
                 style={[
                   styles.count,
                   {
-                    color: isSelected ? theme.colors.subtleText : theme.colors.mutedForeground,
+                    color: labelColor,
                   },
                 ]}
               >
@@ -175,18 +218,30 @@ const styles = StyleSheet.create({
   track: {
     flexDirection: "row",
     alignItems: "center",
-    padding: TRACK_PADDING,
     position: "relative",
+  },
+  underlineIndicatorWrap: {
+    position: "absolute",
+    left: 0,
+    bottom: 0,
+    height: 2,
+    paddingHorizontal: 10,
+    zIndex: 2,
+  },
+  underlineIndicatorBar: {
+    flex: 1,
+    height: 2,
+    borderRadius: 1,
   },
   activePill: {
     position: "absolute",
-    top: TRACK_PADDING,
-    bottom: TRACK_PADDING,
-    left: TRACK_PADDING,
+    top: PILL_TRACK_PADDING,
+    bottom: PILL_TRACK_PADDING,
+    left: PILL_TRACK_PADDING,
     ...Platform.select({
       ios: {
         shadowColor: "#000000",
-        shadowOpacity: 0.08,
+        shadowOpacity: 0.06,
         shadowRadius: 4,
         shadowOffset: { width: 0, height: 1 },
       },
@@ -197,13 +252,16 @@ const styles = StyleSheet.create({
   },
   segment: {
     flex: 1,
-    minHeight: 40,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 8,
     gap: 5,
     zIndex: 1,
+  },
+  underlineSegment: {
+    paddingVertical: 10,
   },
   label: {
     fontSize: 14.5,

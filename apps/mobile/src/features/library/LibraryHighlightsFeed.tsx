@@ -49,41 +49,30 @@ function HighlightFeedCard({
   const hasNote = item.noteMarkdown.trim().length > 0;
 
   return (
-    <Pressable
-      testID={`highlight-card-${item.id}`}
-      accessibilityRole="button"
-      accessibilityLabel={docTitle}
-      onPress={() => {
-        void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${item.documentId}`);
-      }}
-      style={({ pressed }) => [
-        styles.card,
-        {
-          marginHorizontal: theme.spacing.screenX,
-          backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.card,
-          borderColor: theme.colors.border,
-          borderWidth: theme.borderWidth,
-          borderRadius: theme.radii.card,
-        },
-      ]}
-    >
-      <View
-        pointerEvents="none"
-        style={[
-          styles.accentBar,
+    <View style={[styles.rowWrapper, { backgroundColor: theme.colors.canvas }]}>
+      <Pressable
+        testID={`highlight-card-${item.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={docTitle}
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          router.push(`/doc/${item.documentId}`);
+        }}
+        style={({ pressed }) => [
+          styles.rowBody,
           {
-            backgroundColor: palette.border,
+            paddingHorizontal: theme.spacing.screenX,
+            backgroundColor: pressed
+              ? theme.colors.subtleSurface
+              : theme.colors.canvas,
           },
         ]}
-      />
-      <View style={styles.cardBody}>
+      >
         <View
           style={[
-            styles.quoteWrap,
+            styles.quoteBlock,
             {
-              backgroundColor: palette.bg,
-              borderRadius: Math.max(4, theme.radii.control - 2),
+              borderLeftColor: palette.border,
             },
           ]}
         >
@@ -136,7 +125,7 @@ function HighlightFeedCard({
               {
                 fontSize: theme.typography.caption.fontSize,
                 lineHeight: theme.typography.caption.lineHeight,
-                color: theme.colors.foreground,
+                color: theme.colors.recessedForeground,
               },
             ]}
           >
@@ -157,8 +146,18 @@ function HighlightFeedCard({
             {relativeTime}
           </Text>
         </View>
-      </View>
-    </Pressable>
+      </Pressable>
+
+      <View
+        style={[
+          styles.hairline,
+          {
+            marginLeft: theme.spacing.screenX,
+            backgroundColor: theme.colors.hairline,
+          },
+        ]}
+      />
+    </View>
   );
 }
 
@@ -286,35 +285,25 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   listContent: {
-    gap: 10,
-    paddingTop: 4,
+    paddingTop: 2,
   },
-  card: {
-    position: "relative",
-    overflow: "hidden",
-    marginBottom: 10,
+  rowWrapper: {
+    width: "100%",
   },
-  accentBar: {
-    position: "absolute",
-    left: 6,
-    top: 12,
-    bottom: 12,
-    width: 3.5,
-    borderRadius: 2,
-  },
-  cardBody: {
-    paddingTop: 13,
-    paddingBottom: 13,
-    paddingRight: 13,
-    paddingLeft: 18,
+  rowBody: {
+    paddingVertical: 14,
     gap: 10,
   },
-  quoteWrap: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+  quoteBlock: {
+    borderLeftWidth: 2,
+    paddingLeft: 12,
+    paddingVertical: 2,
   },
   noteWrap: {
-    paddingLeft: 2,
+    paddingLeft: 14,
+  },
+  hairline: {
+    height: StyleSheet.hairlineWidth,
   },
   metaRow: {
     flexDirection: "row",
@@ -334,6 +323,6 @@ const styles = StyleSheet.create({
   },
   docTitleMeta: {
     flex: 1,
-    fontWeight: "600",
+    fontWeight: "500",
   },
 });

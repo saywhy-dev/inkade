@@ -3,7 +3,8 @@ import { isVisibleReadingProgress } from "../../storage/reading-progress.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
 
 export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
-export type MobileRowSurface = "card" | "popover" | "ground";
+export type MobileRowSurface = "canvas" | "card" | "popover" | "ground";
+export type MobileSegmentedControlVariant = "underline" | "pill";
 
 export interface ChipColors {
   readonly backgroundColor: string;
@@ -135,110 +136,150 @@ export function resolveMobileHeaderTopPadding(input: {
 }
 
 /**
+ * Resolves `MobileHeader` bottom hairline visibility.
+ * Defaults to `false` on both `root` and `detail` variants for Style 1 borderless continuity.
+ */
+export function resolveMobileHeaderBorderVisible(bordered: boolean | undefined): boolean {
+  return bordered ?? false;
+}
+
+/**
+ * Resolves the elevated borderless surface fill for `MobileBottomSheet`:
+ * pure `canvas` in light mode and matte charcoal `#1A1B1F` in default dark mode.
+ */
+export function resolveBottomSheetSurfaceColor(theme: MobileTheme): string {
+  if (!theme.isDark) {
+    return theme.colors.canvas;
+  }
+  if (theme.uiSkinId === "inkade" || theme.uiSkinId === "minimal") {
+    return "#1A1B1F";
+  }
+  return theme.colors.popover || "#1A1B1F";
+}
+
+export interface SegmentedIndicatorMetrics {
+  readonly trackPadding: number;
+  readonly segmentWidth: number;
+  readonly targetX: number;
+}
+
+/**
+ * Resolves animated indicator geometry for `MobileSegmentedControl` across both
+ * borderless `"underline"` tabs (default) and compact `"pill"` tracks.
+ */
+export function resolveSegmentedIndicatorMetrics(input: {
+  readonly variant: MobileSegmentedControlVariant;
+  readonly trackWidth: number;
+  readonly optionCount: number;
+  readonly selectedIndex: number;
+}): SegmentedIndicatorMetrics {
+  const trackPadding = input.variant === "pill" ? 3 : 0;
+  const usableWidth = input.trackWidth - trackPadding * 2;
+  const segmentWidth =
+    input.optionCount > 0 && usableWidth > 0 ? usableWidth / input.optionCount : 0;
+  const targetX = input.selectedIndex >= 0 ? input.selectedIndex * segmentWidth : 0;
+  return { trackPadding, segmentWidth, targetX };
+}
+
+/**
  * Resolves the opaque resting container background for a `MobileRow` surface variant.
- * Never returns `"transparent"` so swipe action trays behind rows cannot bleed through.
+ * Defaults to Style 1 pure `canvas` and never returns `"transparent"` so swipe action trays
+ * behind rows cannot bleed through.
  */
 export function resolveRowSurfaceColor(
   theme: MobileTheme,
-  surface: MobileRowSurface = "card",
+  surface: MobileRowSurface = "canvas",
 ): string {
   if (surface === "popover") {
-    return theme.colors.popover || theme.colors.card;
+    return theme.colors.popover || theme.colors.canvas;
   }
   if (surface === "ground") {
     return theme.colors.ground;
   }
-  return theme.colors.card;
+  if (surface === "card") {
+    return theme.colors.card;
+  }
+  return theme.colors.canvas;
 }
 
 /**
  * Resolves the foreground `Pressable` background color for `MobileRow`.
- * Always returns an opaque surface color at rest (`card` / `popover` / `ground`) so
- * `ReanimatedSwipeable` action trays behind the row never bleed through.
+ * Uses pure `canvas` at rest (zero alternating row tint), quiet `subtleSurface` on press,
+ * and `actionTintSubtle` when selected over the opaque row wrapper.
  */
 export function resolveRowBackground(
   theme: MobileTheme,
   selected: boolean,
   pressed: boolean,
-  surface: MobileRowSurface = "card",
+  surface: MobileRowSurface = "canvas",
 ): string {
-  if (pressed) return theme.colors.surfaceActive;
-  if (selected) return theme.colors.subtle;
+  if (pressed) return theme.colors.subtleSurface;
+  if (selected) return theme.colors.actionTintSubtle;
   return resolveRowSurfaceColor(theme, surface);
 }
 
 /**
- * Resolves light & dark high-contrast chip colors: solid `primary` fill with `onPrimary` text
- * when selected; crisp `card` surface with `border` hairline when unselected.
+ * Resolves Style 1 quiet borderless chip colors: flat `subtleSurface` with `mutedForeground`
+ * when unselected, and soft `actionTintSubtle` wash with crisp `actionTint` ink when selected
+ * (zero heavy border walls or loud solid black bricks).
  */
 export function resolveChipColors(
   theme: MobileTheme,
   selected: boolean,
   tone: MobileChipTone,
 ): ChipColors {
-  if (selected) {
-    if (tone === "warning") {
-      return {
-        backgroundColor: theme.colors.warning,
-        borderColor: theme.colors.warning,
-        textColor: theme.isDark ? "#18181b" : "#ffffff",
-      };
-    }
-    if (tone === "destructive") {
-      return {
-        backgroundColor: theme.colors.destructive,
-        borderColor: theme.colors.destructive,
-        textColor: theme.isDark ? "#18181b" : "#ffffff",
-      };
-    }
-    return {
-      backgroundColor: theme.colors.primary,
-      borderColor: theme.colors.primary,
-      textColor: theme.colors.onPrimary,
-    };
-  }
-
-  if (tone === "accent") {
-    return {
-      backgroundColor: theme.colors.primarySubtle,
-      borderColor: theme.colors.border,
-      textColor: theme.colors.subtleText,
-    };
-  }
   if (tone === "warning") {
     return {
       backgroundColor: theme.colors.warningSubtle,
-      borderColor: theme.colors.border,
+      borderColor: "transparent",
       textColor: theme.colors.warning,
     };
   }
   if (tone === "destructive") {
     return {
       backgroundColor: theme.colors.destructiveSubtle,
-      borderColor: theme.colors.border,
+      borderColor: "transparent",
       textColor: theme.colors.destructive,
+    };
+  }
+  if (selected || tone === "accent") {
+    return {
+      backgroundColor: theme.colors.actionTintSubtle,
+      borderColor: "transparent",
+      textColor: theme.colors.actionTint,
     };
   }
 
   return {
-    backgroundColor: theme.colors.card,
-    borderColor: theme.colors.border,
-    textColor: theme.colors.foreground,
+    backgroundColor: theme.colors.subtleSurface,
+    borderColor: "transparent",
+    textColor: theme.colors.mutedForeground,
   };
 }
 
 /**
- * Resolves swatch dot color and ring border for `MobileChip`.
- * When selected and `dotColor` visually blends into `colors.backgroundColor` (for example,
- * Dark Mono `#f5f5f5` on `#f5f5f5` or active accent swatches), flips the dot to `colors.textColor`
- * with a crisp contrasting ring so the swatch never disappears.
+ * Resolves swatch dot color and subtle ring border for `MobileChip`.
+ * Keeps swatch dots clearly visible in both unselected and selected states across light/dark
+ * surfaces, flipping the dot when a solid hex fill would swallow it and applying a subtle
+ * hairline ring whenever contrast against the chip backdrop is low.
  */
 export function resolveChipDotStyle(
   dotColor: string,
   colors: ChipColors,
   selected: boolean,
 ): ChipDotStyle {
+  const ratio = contrastRatioHex(dotColor, colors.backgroundColor);
+  const bgRgb = parseHexRgb(colors.backgroundColor);
+
   if (!selected) {
+    if (ratio !== null && ratio < 1.6 && bgRgb !== null) {
+      const chipIsLight = relativeLuminance(bgRgb) > 0.5;
+      return {
+        backgroundColor: dotColor,
+        borderColor: chipIsLight ? "rgba(15, 23, 42, 0.18)" : "rgba(255, 255, 255, 0.28)",
+        borderWidth: 1,
+      };
+    }
     return {
       backgroundColor: dotColor,
       borderColor: "transparent",
@@ -246,17 +287,21 @@ export function resolveChipDotStyle(
     };
   }
 
-  const ratio = contrastRatioHex(dotColor, colors.backgroundColor);
   const exactMatch =
     dotColor.trim().toLowerCase() === colors.backgroundColor.trim().toLowerCase();
-  const blendsWithChip = exactMatch || (ratio !== null && ratio < 1.8);
+  const blendsWithOpaqueChip = exactMatch || (ratio !== null && ratio < 1.8);
 
-  const bgRgb = parseHexRgb(colors.backgroundColor);
-  const chipIsLight = bgRgb !== null && relativeLuminance(bgRgb) > 0.5;
-  const ringColor = chipIsLight ? "rgba(0, 0, 0, 0.24)" : "rgba(255, 255, 255, 0.45)";
+  let chipIsLight: boolean;
+  if (bgRgb !== null) {
+    chipIsLight = relativeLuminance(bgRgb) > 0.5;
+  } else {
+    const textRgb = parseHexRgb(colors.textColor);
+    chipIsLight = textRgb !== null ? relativeLuminance(textRgb) < 0.25 : true;
+  }
+  const ringColor = chipIsLight ? "rgba(15, 23, 42, 0.20)" : "rgba(255, 255, 255, 0.36)";
 
   return {
-    backgroundColor: blendsWithChip ? colors.textColor : dotColor,
+    backgroundColor: blendsWithOpaqueChip ? colors.textColor : dotColor,
     borderColor: ringColor,
     borderWidth: 1,
   };
@@ -380,10 +425,10 @@ export interface RowReadingProgressTrackInsets {
 }
 
 export interface RowUnreadDotLayoutSpec {
-  readonly size: 8;
-  readonly borderRadius: 4;
+  readonly size: 7;
+  readonly borderRadius: 3.5;
   readonly left: 5;
-  readonly top: 20;
+  readonly top: 19;
 }
 
 /**
@@ -411,14 +456,15 @@ export function resolveSwipeTileMetrics(
 
 /**
  * Resolves the Apple Mail / Readwise Reader outer margin gutter unread dot geometry for `MobileRow`.
- * Positioned strictly inside `[0, screenX)` so read and unread rows share an identical vertical left text axis.
+ * Positioned strictly inside `[0, screenX)` (`7×7px`, `left: 5`, centered with title line 1)
+ * so read and unread rows share an identical vertical left text axis with `0px` horizontal shift.
  */
 export function resolveRowUnreadDotLayout(): RowUnreadDotLayoutSpec {
   return {
-    size: 8,
-    borderRadius: 4,
+    size: 7,
+    borderRadius: 3.5,
     left: 5,
-    top: 20,
+    top: 19,
   };
 }
 

@@ -245,7 +245,7 @@ export function DocumentTriggerSheet({
             surface="popover"
             title={item.title}
             subtitle={item.subtitle || undefined}
-            leading={<DocumentTextIcon size={18} color={theme.colors.primary} />}
+            leading={<DocumentTextIcon size={18} color={theme.colors.actionTint} />}
             showDivider={idx < docCandidates.length - 1}
             onPress={() => handleSelectDoc(item)}
           />
@@ -267,19 +267,19 @@ export function DocumentTriggerSheet({
           style={[
             styles.searchBox,
             {
-              backgroundColor: theme.colors.muted,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
+              backgroundColor: theme.colors.subtleSurface,
               borderRadius: theme.radii.control,
             },
           ]}
         >
-          <MagnifierIcon size={18} color={theme.colors.mutedForeground} />
+          <MagnifierIcon size={18} color={theme.colors.statusIconForeground} />
           <TextInput
             value={query}
             onChangeText={setQuery}
             placeholder={searchPlaceholder}
             placeholderTextColor={theme.colors.mutedForeground}
+            cursorColor={theme.colors.actionTint}
+            keyboardAppearance={theme.isDark ? "dark" : "light"}
             autoCapitalize="none"
             autoCorrect={false}
             style={[styles.searchInput, { color: theme.colors.foreground }]}
@@ -295,7 +295,7 @@ export function DocumentTriggerSheet({
             <MobileRow
               surface="popover"
               title={t("outline.tagMenuEmpty", { tag: cleanTagQuery })}
-              leading={<HashtagIcon size={18} color={theme.colors.primary} />}
+              leading={<HashtagIcon size={18} color={theme.colors.actionTint} />}
               showDivider={tagCandidates.length > 0}
               onPress={() => handleSelectTag(cleanTagQuery)}
             />
@@ -305,7 +305,7 @@ export function DocumentTriggerSheet({
               key={tag}
               surface="popover"
               title={`#${tag}`}
-              leading={<HashtagIcon size={18} color={theme.colors.mutedForeground} />}
+              leading={<HashtagIcon size={18} color={theme.colors.statusIconForeground} />}
               showDivider={idx < tagCandidates.length - 1}
               onPress={() => handleSelectTag(tag)}
             />
@@ -324,7 +324,7 @@ export function DocumentTriggerSheet({
               surface="popover"
               title={t(opt.titleKey)}
               subtitle={t(opt.descKey)}
-              leading={renderBlockOptionIcon(opt.command, theme.colors.primary)}
+              leading={renderBlockOptionIcon(opt.command, theme.colors.actionTint)}
               showDivider={idx < SLASH_BLOCK_OPTIONS.length - 1}
               onPress={() => handleSelectBlock(opt.command)}
             />

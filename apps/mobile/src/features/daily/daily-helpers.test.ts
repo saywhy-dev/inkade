@@ -15,7 +15,9 @@ import {
   flattenDailyOutlineNodes,
   formatDailyHeaderDate,
   formatMonthYearLabel,
+  formatShortCalendarDate,
   formatWeekdayShort,
+  resolveDailyTaskDateBadge,
   selectResurfacingBatch,
 } from "./daily-helpers.ts";
 
@@ -60,6 +62,80 @@ describe("daily-helpers Hermes-safe localized date formatting", () => {
     // 2026-12-08 is a Tuesday
     expect(formatDailyHeaderDate("2026-12-08", "zh-CN")).toBe("12月8日 · 周二");
     expect(formatDailyHeaderDate("2026-12-08", "en-US")).toBe("Dec 8 · Tue");
+    expect(formatShortCalendarDate("2026-12-05", "zh-CN")).toBe("12月5日");
+    expect(formatShortCalendarDate("2026-12-05", "en-US")).toBe("Dec 5");
+  });
+
+  test("resolves bare Things 3 task date badges for overdue, today, tomorrow, future, and checked states", () => {
+    const labels = { today: "今日", yesterday: "昨天", tomorrow: "明天" };
+    expect(
+      resolveDailyTaskDateBadge({
+        dueDate: "2026-12-08",
+        todayDate: "2026-12-08",
+        isChecked: false,
+        locale: "zh-CN",
+        labels,
+      }),
+    ).toEqual({ text: "今日", tone: "todayFlag" });
+
+    expect(
+      resolveDailyTaskDateBadge({
+        dueDate: "2026-12-07",
+        todayDate: "2026-12-08",
+        isChecked: false,
+        locale: "zh-CN",
+        labels,
+      }),
+    ).toEqual({ text: "昨天", tone: "todayFlag" });
+
+    expect(
+      resolveDailyTaskDateBadge({
+        scheduledDate: "2026-12-05",
+        todayDate: "2026-12-08",
+        isChecked: false,
+        locale: "zh-CN",
+        labels,
+      }),
+    ).toEqual({ text: "12月5日", tone: "todayFlag" });
+
+    expect(
+      resolveDailyTaskDateBadge({
+        dueDate: "2026-12-09",
+        todayDate: "2026-12-08",
+        isChecked: false,
+        locale: "zh-CN",
+        labels,
+      }),
+    ).toEqual({ text: "明天", tone: "muted" });
+
+    expect(
+      resolveDailyTaskDateBadge({
+        dueDate: "2026-12-14",
+        todayDate: "2026-12-08",
+        isChecked: false,
+        locale: "en-US",
+        labels: { today: "Today", yesterday: "Yesterday", tomorrow: "Tomorrow" },
+      }),
+    ).toEqual({ text: "Dec 14", tone: "muted" });
+
+    expect(
+      resolveDailyTaskDateBadge({
+        dueDate: "2026-12-08",
+        todayDate: "2026-12-08",
+        isChecked: true,
+        locale: "zh-CN",
+        labels,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveDailyTaskDateBadge({
+        todayDate: "2026-12-08",
+        isChecked: false,
+        locale: "zh-CN",
+        labels,
+      }),
+    ).toBeNull();
   });
 
   test("emits exact needed week rows (28, 35, or 42 cells) in buildMonthCalendarGrid", () => {

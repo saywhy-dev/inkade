@@ -59,10 +59,8 @@ export default function ConnectScreen(): React.ReactElement {
     return <Redirect href="/(tabs)/daily" />;
   }
 
-  const serverInputBorder =
-    focusedField === "serverUrl" ? theme.colors.primary : theme.colors.input;
-  const tokenInputBorder =
-    focusedField === "token" ? theme.colors.primary : theme.colors.input;
+  const serverInputFocused = focusedField === "serverUrl";
+  const tokenInputFocused = focusedField === "token";
   const { pageTitle, rowTitle, bodySecondary, caption } = theme.typography;
   const labelStyle = [
     styles.label,
@@ -87,7 +85,7 @@ export default function ConnectScreen(): React.ReactElement {
       style={[
         styles.flex,
         {
-          backgroundColor: theme.colors.ground,
+          backgroundColor: theme.colors.canvas,
           paddingTop: insets.top,
           paddingBottom: keyboardInset,
         },
@@ -100,7 +98,7 @@ export default function ConnectScreen(): React.ReactElement {
         contentContainerStyle={[
           styles.content,
           {
-            paddingTop: 20,
+            paddingTop: 28,
             paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 24) + 24,
           },
         ]}
@@ -109,14 +107,21 @@ export default function ConnectScreen(): React.ReactElement {
           <View
             style={[
               styles.brandBadge,
-              { backgroundColor: theme.colors.primary, borderRadius: theme.radii.control },
+              {
+                backgroundColor: theme.colors.actionTintSubtle,
+                borderRadius: theme.radii.control,
+              },
             ]}
           >
             <Text
               maxFontSizeMultiplier={caption.maxFontSizeMultiplier}
               style={[
                 styles.brandBadgeText,
-                { color: theme.colors.onPrimary, fontSize: caption.fontSize, lineHeight: caption.lineHeight },
+                {
+                  color: theme.colors.actionTint,
+                  fontSize: caption.fontSize,
+                  lineHeight: caption.lineHeight,
+                },
               ]}
             >
               {t("common.appName")}
@@ -151,20 +156,10 @@ export default function ConnectScreen(): React.ReactElement {
           </Text>
         </View>
 
-        <View
-          style={[
-            styles.card,
-            {
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.border,
-              borderRadius: theme.radii.card,
-              borderWidth: theme.borderWidth,
-            },
-          ]}
-        >
+        <View style={styles.formStack}>
           <View style={styles.field}>
             <View style={styles.labelRow}>
-              <ServerIcon size={16} color={theme.colors.mutedForeground} />
+              <ServerIcon size={16} color={theme.colors.statusIconForeground} />
               <Text maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier} style={labelStyle}>
                 {t("mobile.connect.serverUrlLabel")}
               </Text>
@@ -174,7 +169,8 @@ export default function ConnectScreen(): React.ReactElement {
               onChangeText={(next) => setField("serverUrl", next)}
               placeholder={t("mobile.connect.serverUrlPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
-              cursorColor={theme.colors.primary}
+              cursorColor={theme.colors.actionTint}
+              selectionColor={theme.colors.actionTintSubtle}
               autoCapitalize="none"
               autoCorrect={false}
               autoComplete="off"
@@ -196,8 +192,9 @@ export default function ConnectScreen(): React.ReactElement {
                 inputFont,
                 {
                   color: theme.colors.foreground,
-                  borderColor: serverInputBorder,
-                  backgroundColor: theme.colors.background,
+                  backgroundColor: theme.colors.subtleSurface,
+                  borderColor: serverInputFocused ? theme.colors.actionTint : "transparent",
+                  borderWidth: serverInputFocused ? 1.5 : 0,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -212,6 +209,7 @@ export default function ConnectScreen(): React.ReactElement {
               {t("mobile.connect.authModeLabel")}
             </Text>
             <MobileSegmentedControl
+              variant="pill"
               options={authModeOptions}
               value={form.authMode}
               onChange={(nextMode) => setField("authMode", nextMode)}
@@ -223,7 +221,7 @@ export default function ConnectScreen(): React.ReactElement {
           {form.authMode === "token" ? (
             <View style={styles.field}>
               <View style={styles.labelRow}>
-                <KeyMinimalisticIcon size={16} color={theme.colors.mutedForeground} />
+                <KeyMinimalisticIcon size={16} color={theme.colors.statusIconForeground} />
                 <Text maxFontSizeMultiplier={bodySecondary.maxFontSizeMultiplier} style={labelStyle}>
                   {t("mobile.connect.tokenLabel")}
                 </Text>
@@ -232,8 +230,9 @@ export default function ConnectScreen(): React.ReactElement {
                 style={[
                   styles.tokenInputWrap,
                   {
-                    borderColor: tokenInputBorder,
-                    backgroundColor: theme.colors.background,
+                    backgroundColor: theme.colors.subtleSurface,
+                    borderColor: tokenInputFocused ? theme.colors.actionTint : "transparent",
+                    borderWidth: tokenInputFocused ? 1.5 : 0,
                     borderRadius: theme.radii.control,
                   },
                 ]}
@@ -244,7 +243,8 @@ export default function ConnectScreen(): React.ReactElement {
                   onChangeText={(next) => setField("token", next)}
                   placeholder={t("mobile.connect.tokenPlaceholder")}
                   placeholderTextColor={theme.colors.mutedForeground}
-                  cursorColor={theme.colors.primary}
+                  cursorColor={theme.colors.actionTint}
+                  selectionColor={theme.colors.actionTintSubtle}
                   autoCapitalize="none"
                   autoCorrect={false}
                   autoComplete="off"
@@ -265,9 +265,9 @@ export default function ConnectScreen(): React.ReactElement {
                   style={styles.tokenToggleBtn}
                 >
                   {showToken ? (
-                    <EyeClosedIcon size={20} color={theme.colors.mutedForeground} />
+                    <EyeClosedIcon size={20} color={theme.colors.statusIconForeground} />
                   ) : (
-                    <EyeIcon size={20} color={theme.colors.mutedForeground} />
+                    <EyeIcon size={20} color={theme.colors.statusIconForeground} />
                   )}
                 </Pressable>
               </View>
@@ -284,7 +284,6 @@ export default function ConnectScreen(): React.ReactElement {
                 styles.errorBox,
                 {
                   backgroundColor: theme.colors.destructiveSubtle,
-                  borderColor: theme.colors.destructive,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -305,18 +304,20 @@ export default function ConnectScreen(): React.ReactElement {
             </View>
           ) : null}
 
-          <MobileActionButton
-            variant="primary"
-            minHeight={48}
-            disabled={form.submitting}
-            loading={form.submitting}
-            label={
-              form.submitting
-                ? t("mobile.connect.connectingButton")
-                : t("mobile.connect.connectButton")
-            }
-            onPress={() => void handleConnect()}
-          />
+          <View style={styles.ctaWrap}>
+            <MobileActionButton
+              variant="primary"
+              minHeight={48}
+              disabled={form.submitting}
+              loading={form.submitting}
+              label={
+                form.submitting
+                  ? t("mobile.connect.connectingButton")
+                  : t("mobile.connect.connectButton")
+              }
+              onPress={() => void handleConnect()}
+            />
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -327,12 +328,12 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: {
     paddingHorizontal: 20,
-    gap: 20,
+    gap: 26,
     maxWidth: 520,
     width: "100%",
     alignSelf: "center",
   },
-  hero: { gap: 8 },
+  hero: { gap: 10 },
   brandBadge: {
     alignSelf: "flex-start",
     paddingHorizontal: 10,
@@ -342,12 +343,11 @@ const styles = StyleSheet.create({
   brandBadgeText: { fontSize: 13, lineHeight: 18, fontWeight: "700", letterSpacing: 0.3 },
   title: { fontSize: 28, lineHeight: 34, fontWeight: "700", letterSpacing: -0.4 },
   subtitle: { fontSize: 14.5, lineHeight: 20 },
-  card: { borderRadius: 14, borderWidth: 1, padding: 18, gap: 18 },
+  formStack: { gap: 20 },
   field: { gap: 8 },
   labelRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   label: { fontSize: 14.5, lineHeight: 20, fontWeight: "600" },
   input: {
-    borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 14,
     paddingVertical: 12,
@@ -358,7 +358,6 @@ const styles = StyleSheet.create({
   tokenInputWrap: {
     flexDirection: "row",
     alignItems: "center",
-    borderWidth: 1,
     borderRadius: 10,
     minHeight: 48,
     paddingLeft: 14,
@@ -378,6 +377,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   hint: { fontSize: 13, lineHeight: 18 },
-  errorBox: { borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, padding: 12 },
+  errorBox: { borderRadius: 10, padding: 12 },
   errorText: { fontSize: 14.5, lineHeight: 20, fontWeight: "500" },
+  ctaWrap: { paddingTop: 4 },
 });

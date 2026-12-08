@@ -222,14 +222,12 @@ export default function NativeSettingsScreen(): React.ReactElement {
   const deadLetterCount = deadLetters.length;
   const hasConflicts = conflictCount > 0;
   const showTransientConflictFocus = !hasConflicts && conflictRowFocused;
-  let conflictRowBorderColor = theme.colors.border;
+  let conflictRowBackgroundColor = theme.colors.subtleSurface;
   if (hasConflicts) {
-    conflictRowBorderColor = theme.colors.warning;
+    conflictRowBackgroundColor = theme.colors.warningSubtle;
   } else if (showTransientConflictFocus) {
-    conflictRowBorderColor = theme.colors.primary;
+    conflictRowBackgroundColor = theme.colors.actionTintSubtle;
   }
-  const conflictRowBorderWidth =
-    hasConflicts || showTransientConflictFocus ? Math.max(1.5, theme.borderWidth) : theme.borderWidth;
   const syncPhaseLabel = t(resolveSyncPhaseLabelKey(syncState?.phase));
   const lastSyncLabel = syncState?.lastSyncAt
     ? formatRelativeTime(syncState.lastSyncAt, { locale })
@@ -257,7 +255,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <MobileHeader
         variant="detail"
         title={t("mobile.settings.title")}
@@ -270,7 +268,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
           styles.scrollContent,
           {
             paddingHorizontal: theme.spacing.screenX,
-            paddingBottom: 24,
+            paddingBottom: 28,
           },
         ]}
       >
@@ -282,17 +280,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
             {t("mobile.settings.appearance")}
           </Text>
 
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={styles.sectionBody}>
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.settings.surface")}
@@ -300,7 +288,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
               <SurfacePillSelector value={prefs.surface} onChange={handleSelectSurface} />
             </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
@@ -319,7 +307,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
               </View>
             </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <Pressable
               accessibilityRole="button"
@@ -337,7 +325,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 {activeSkinSwatch ? (
                   <SkinSwatchGraphic swatch={activeSkinSwatch} compact />
                 ) : (
-                  <PaletteIcon size={19} color={theme.colors.primary} />
+                  <PaletteIcon size={19} color={theme.colors.actionTint} />
                 )}
                 <View style={styles.skinLinkText}>
                   <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
@@ -349,17 +337,18 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 </View>
               </View>
               <View style={styles.linkRowRight}>
-                <AltArrowRightIcon size={18} color={theme.colors.mutedForeground} />
+                <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
               </View>
             </Pressable>
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.settings.fontSize")}
               </Text>
               <MobileSegmentedControl
+                variant="pill"
                 options={fontSizeOptions}
                 value={prefs.fontSize}
                 onChange={handleSelectFontSize}
@@ -370,9 +359,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 style={[
                   styles.previewBox,
                   {
-                    backgroundColor: theme.colors.paper.background,
-                    borderColor: theme.colors.paper.border,
-                    borderWidth: theme.borderWidth,
+                    backgroundColor:
+                      theme.paperMode === "sepia"
+                        ? theme.colors.paper.background
+                        : theme.colors.subtleSurface,
                     borderRadius: theme.radii.control,
                   },
                 ]}
@@ -390,13 +380,14 @@ export default function NativeSettingsScreen(): React.ReactElement {
               </View>
             </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.settings.paper")}
               </Text>
               <MobileSegmentedControl
+                variant="pill"
                 options={paperOptions}
                 value={prefs.paper}
                 onChange={handleSelectPaper}
@@ -406,6 +397,8 @@ export default function NativeSettingsScreen(): React.ReactElement {
           </View>
         </View>
 
+        <View style={[styles.sectionRule, { backgroundColor: theme.colors.hairline }]} />
+
         <View
           style={styles.section}
           onLayout={(evt) => recordSectionY("sync", evt.nativeEvent.layout.y)}
@@ -414,17 +407,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
             {t("mobile.settings.sync")}
           </Text>
 
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={styles.sectionBody}>
             <InfoRow
               label={t("mobile.settings.networkStatusLabel")}
               value={isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline")}
@@ -453,11 +436,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
               style={({ pressed }) => [
                 styles.conflictRow,
                 {
-                  backgroundColor: hasConflicts
-                    ? theme.colors.warningSubtle
-                    : theme.colors.background,
-                  borderColor: conflictRowBorderColor,
-                  borderWidth: conflictRowBorderWidth,
+                  backgroundColor: conflictRowBackgroundColor,
                   borderRadius: theme.radii.control,
                   opacity: pressed ? 0.8 : 1,
                 },
@@ -465,7 +444,9 @@ export default function NativeSettingsScreen(): React.ReactElement {
             >
               <ShieldWarningIcon
                 size={19}
-                color={conflictCount > 0 ? theme.colors.warning : theme.colors.mutedForeground}
+                color={
+                  conflictCount > 0 ? theme.colors.warning : theme.colors.statusIconForeground
+                }
               />
               <Text
                 style={[
@@ -480,6 +461,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
               <Text
                 style={[
                   styles.conflictRowCount,
+                  theme.typography.tabularNums,
                   {
                     color: conflictCount > 0 ? theme.colors.warning : theme.colors.mutedForeground,
                   },
@@ -489,18 +471,20 @@ export default function NativeSettingsScreen(): React.ReactElement {
               </Text>
               <AltArrowRightIcon
                 size={18}
-                color={conflictCount > 0 ? theme.colors.warning : theme.colors.mutedForeground}
+                color={
+                  conflictCount > 0 ? theme.colors.warning : theme.colors.statusIconForeground
+                }
               />
             </Pressable>
 
             <MobileActionButton
               disabled={!isOnline}
-              icon={<RefreshIcon size={16} color={theme.colors.foreground} />}
+              icon={<RefreshIcon size={16} color={theme.colors.statusIconForeground} />}
               label={t("mobile.offline.syncNow")}
               onPress={() => void flushOfflineQueueNow(false)}
             />
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <View style={styles.switchRow}>
               <View style={styles.switchInfo}>
@@ -515,15 +499,17 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 value={hapticsEnabled}
                 onValueChange={setHapticsEnabled}
                 thumbColor={theme.isDark ? "#f4f4f5" : "#ffffff"}
-                ios_backgroundColor={theme.isDark ? "#27272a" : "#d4d4d8"}
+                ios_backgroundColor={theme.isDark ? "#2c2f36" : "#d4d7de"}
                 trackColor={{
-                  true: theme.colors.primary,
-                  false: theme.isDark ? "#27272a" : "#d4d4d8",
+                  true: theme.colors.actionTint,
+                  false: theme.isDark ? "#2c2f36" : "#d4d7de",
                 }}
               />
             </View>
           </View>
         </View>
+
+        <View style={[styles.sectionRule, { backgroundColor: theme.colors.hairline }]} />
 
         <View
           style={styles.section}
@@ -533,17 +519,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
             {t("mobile.settings.connection")}
           </Text>
 
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={styles.sectionBody}>
             <InfoRow
               label={t("mobile.settings.serverUrlLabel")}
               value={connected?.baseUrl ?? t("common.none")}
@@ -565,13 +541,13 @@ export default function NativeSettingsScreen(): React.ReactElement {
             />
 
             <MobileActionButton
-              icon={<Tuning2Icon size={16} color={theme.colors.foreground} />}
+              icon={<Tuning2Icon size={16} color={theme.colors.statusIconForeground} />}
               label={t("mobile.shell.title")}
               onPress={() => router.push("/shell")}
             />
 
             <MobileActionButton
-              icon={<ServerIcon size={16} color={theme.colors.foreground} />}
+              icon={<ServerIcon size={16} color={theme.colors.statusIconForeground} />}
               label={t("mobile.settings.switchServerBtn")}
               onPress={() => void signOutMobileSession()}
             />
@@ -580,7 +556,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
       </ScrollView>
 
       {insets.bottom > 0 ? (
-        <View style={{ height: insets.bottom, backgroundColor: theme.colors.ground }} />
+        <View style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }} />
       ) : null}
 
       <SkinPickerSheet
@@ -603,21 +579,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingTop: 14,
-    gap: 20,
+    paddingTop: 12,
+    gap: 18,
   },
   section: {
-    gap: 8,
+    gap: 12,
   },
   sectionTitle: {
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: "600",
-    paddingHorizontal: 4,
   },
-  card: {
-    padding: 14,
-    gap: 12,
+  sectionBody: {
+    gap: 14,
+  },
+  sectionRule: {
+    height: StyleSheet.hairlineWidth,
   },
   fieldGroup: {
     gap: 10,

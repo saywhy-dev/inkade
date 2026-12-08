@@ -217,15 +217,17 @@ export default function CaptureModalScreen(): React.ReactElement {
     [selectTarget],
   );
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <View
         style={[
           styles.header,
           {
             paddingTop: Math.max(insets.top + 6, 14),
-            backgroundColor: theme.colors.background,
-            borderBottomColor: theme.colors.border,
+            backgroundColor: theme.colors.canvas,
+            borderBottomColor: theme.colors.hairline,
           },
         ]}
       >
@@ -237,13 +239,13 @@ export default function CaptureModalScreen(): React.ReactElement {
           style={({ pressed }) => [
             styles.cancelBtn,
             { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
           ]}
         >
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.2}
-            style={[styles.cancelBtnText, { color: theme.colors.foreground }]}
+            style={[styles.cancelBtnText, { color: theme.colors.mutedForeground }]}
           >
             {t("mobile.common.cancel")}
           </Text>
@@ -273,20 +275,25 @@ export default function CaptureModalScreen(): React.ReactElement {
             style={({ pressed }) => [
               styles.saveBtn,
               {
-                backgroundColor: canSave ? theme.colors.primary : theme.colors.muted,
+                backgroundColor: canSave ? theme.colors.actionTint : theme.colors.subtleSurface,
                 borderRadius: theme.radii.pill,
-                opacity: pressed ? 0.82 : 1,
+                opacity: pressed && canSave ? 0.86 : 1,
+                transform: [{ scale: pressed && canSave ? pressScale : 1 }],
               },
             ]}
           >
             {submitting ? (
-              <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+              <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
             ) : (
               <Text
                 maxFontSizeMultiplier={1.2}
                 style={[
                   styles.saveBtnText,
-                  { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
+                  {
+                    color: canSave
+                      ? theme.colors.actionTintOnSolid
+                      : theme.colors.mutedForeground,
+                  },
                 ]}
               >
                 {t("mobile.common.save")}
@@ -304,8 +311,8 @@ export default function CaptureModalScreen(): React.ReactElement {
           style={[
             styles.chipsBar,
             {
-              backgroundColor: theme.colors.background,
-              borderBottomColor: theme.colors.border,
+              backgroundColor: theme.colors.canvas,
+              borderBottomColor: theme.colors.hairline,
             },
           ]}
         >
@@ -355,7 +362,6 @@ export default function CaptureModalScreen(): React.ReactElement {
               styles.noticeBanner,
               {
                 backgroundColor: theme.colors.warningSubtle,
-                borderColor: theme.colors.border,
                 borderRadius: theme.radii.control,
               },
             ]}
@@ -375,15 +381,15 @@ export default function CaptureModalScreen(): React.ReactElement {
             style={({ pressed }) => [
               styles.noticeBanner,
               {
-                backgroundColor: theme.colors.subtle,
-                borderColor: theme.colors.primary,
+                backgroundColor: theme.colors.actionTintSubtle,
                 borderRadius: theme.radii.control,
                 opacity: pressed ? 0.82 : 1,
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
-            <Microphone2Icon size={17} color={theme.colors.primary} />
-            <Text style={[styles.noticeText, { color: theme.colors.subtleText }]}>
+            <Microphone2Icon size={17} color={theme.colors.actionTint} />
+            <Text style={[styles.noticeText, { color: theme.colors.actionTint }]}>
               {t("mobile.capture.voiceHint")}
             </Text>
           </Pressable>
@@ -393,16 +399,17 @@ export default function CaptureModalScreen(): React.ReactElement {
           <Pressable
             accessibilityRole="button"
             onPress={applyClipboardUrl}
-            style={[
+            style={({ pressed }) => [
               styles.clipDetectCard,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.subtleSurface,
                 borderRadius: theme.radii.control,
+                opacity: pressed ? 0.82 : 1,
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
-            <LinkIcon size={16} color={theme.colors.primary} />
+            <LinkIcon size={16} color={theme.colors.actionTint} />
             <View style={styles.clipDetectBody}>
               <Text style={[styles.clipDetectTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.capture.clipUrlAction")}
@@ -422,9 +429,7 @@ export default function CaptureModalScreen(): React.ReactElement {
             style={[
               styles.optionsCard,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
+                backgroundColor: theme.colors.subtleSurface,
                 borderRadius: theme.radii.card,
               },
             ]}
@@ -447,14 +452,14 @@ export default function CaptureModalScreen(): React.ReactElement {
                   onChangeText={(next) => setField("title", next)}
                   placeholder={t("mobile.capture.titlePlaceholder")}
                   placeholderTextColor={theme.colors.mutedForeground}
-                  cursorColor={theme.colors.primary}
+                  cursorColor={theme.colors.actionTint}
                   keyboardAppearance={theme.isDark ? "dark" : "light"}
                   style={[
                     styles.metaInput,
                     {
                       color: theme.colors.foreground,
-                      backgroundColor: theme.colors.background,
-                      borderColor: theme.colors.input,
+                      backgroundColor: theme.colors.canvas,
+                      borderColor: theme.colors.hairline,
                       borderRadius: theme.radii.control,
                     },
                   ]}
@@ -471,15 +476,15 @@ export default function CaptureModalScreen(): React.ReactElement {
                 onChangeText={(next) => setField("tagsRaw", next)}
                 placeholder={t("mobile.capture.tagsPlaceholder")}
                 placeholderTextColor={theme.colors.mutedForeground}
-                cursorColor={theme.colors.primary}
+                cursorColor={theme.colors.actionTint}
                 keyboardAppearance={theme.isDark ? "dark" : "light"}
                 autoCapitalize="none"
                 style={[
                   styles.metaInput,
                   {
                     color: theme.colors.foreground,
-                    backgroundColor: theme.colors.background,
-                    borderColor: theme.colors.input,
+                    backgroundColor: theme.colors.canvas,
+                    borderColor: theme.colors.hairline,
                     borderRadius: theme.radii.control,
                   },
                 ]}
@@ -498,7 +503,7 @@ export default function CaptureModalScreen(): React.ReactElement {
               onChangeText={(next) => setField("url", next)}
               placeholder={t("mobile.capture.urlPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
-              cursorColor={theme.colors.primary}
+              cursorColor={theme.colors.actionTint}
               keyboardAppearance={theme.isDark ? "dark" : "light"}
               autoCapitalize="none"
               autoCorrect={false}
@@ -508,9 +513,7 @@ export default function CaptureModalScreen(): React.ReactElement {
                 styles.urlInput,
                 {
                   color: theme.colors.foreground,
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.input,
-                  borderWidth: theme.borderWidth,
+                  backgroundColor: theme.colors.subtleSurface,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -519,17 +522,7 @@ export default function CaptureModalScreen(): React.ReactElement {
         ) : null}
 
         {form.target !== "clip" && isPreview ? (
-          <View
-            style={[
-              styles.previewSurface,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={[styles.previewSurface, { backgroundColor: theme.colors.canvas }]}>
             {form.content.trim().length > 0 ? (
               <NativeRichText markdown={form.content} usePaperPalette={false} />
             ) : (
@@ -560,7 +553,7 @@ export default function CaptureModalScreen(): React.ReactElement {
                 : t("mobile.capture.contentPlaceholder")
             }
             placeholderTextColor={theme.colors.mutedForeground}
-            cursorColor={theme.colors.primary}
+            cursorColor={theme.colors.actionTint}
             keyboardAppearance={theme.isDark ? "dark" : "light"}
             multiline
             autoFocus={!hasIncomingUrl && !hasIncomingText}
@@ -580,7 +573,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           <View
             style={{
               paddingBottom: insets.bottom,
-              backgroundColor: theme.colors.background,
+              backgroundColor: theme.colors.canvas,
             }}
           >
             <CaptureTriggerBar
@@ -689,7 +682,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    borderWidth: 1,
   },
   noticeText: {
     flex: 1,
@@ -702,7 +694,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     padding: 12,
-    borderWidth: 1,
   },
   clipDetectBody: {
     flex: 1,
@@ -731,7 +722,7 @@ const styles = StyleSheet.create({
   },
   metaInput: {
     minHeight: 46,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
@@ -751,7 +742,7 @@ const styles = StyleSheet.create({
   },
   previewSurface: {
     minHeight: 220,
-    padding: 16,
+    paddingVertical: 4,
   },
   previewEmpty: {
     fontSize: 16.5,

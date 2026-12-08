@@ -53,14 +53,12 @@ export function ThreadDiffPreview({
       style={[
         styles.container,
         {
-          backgroundColor: theme.colors.code,
-          borderColor: theme.colors.border,
-          borderWidth: theme.borderWidth,
+          backgroundColor: theme.colors.subtleSurface,
           borderRadius: theme.radii.control,
         },
       ]}
     >
-      <View style={[styles.header, { borderBottomColor: theme.colors.border }]}>
+      <View style={[styles.header, { borderBottomColor: theme.colors.hairline }]}>
         <Text style={[styles.headerTitle, { color: theme.colors.foreground }]}>
           {title ?? t("mobile.threads.diffReview")}
         </Text>

@@ -79,7 +79,7 @@ export function LibraryDocumentRow({
     hasHighlights,
     hasTasks,
   });
-  const iconColor = theme.colors.recessedForeground;
+  const iconColor = theme.colors.statusIconForeground;
   const microIndicators: MobileRowMicroIndicator[] = microKinds.map((kind) => {
     if (kind === "pinned") {
       return {
@@ -127,6 +127,7 @@ export function LibraryDocumentRow({
     <MobileRow
       testID={`library-doc-row-${doc.id}`}
       density="card"
+      surface="canvas"
       title={title}
       subtitle={cleanedSubtitle}
       meta={meta}

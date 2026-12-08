@@ -33,23 +33,14 @@ export function InboxSpacePickerSheet({
       title={t("mobile.inbox.swipeMove")}
       testID="inbox-space-picker-sheet"
     >
-      <View
-        style={[
-          styles.listCard,
-          {
-            backgroundColor: theme.colors.card,
-            borderColor: theme.colors.border,
-            borderWidth: theme.borderWidth,
-            borderRadius: theme.radii.card,
-          },
-        ]}
-      >
+      <View style={[styles.listWrap, { marginHorizontal: -theme.spacing.screenX }]}>
         {spaces.map((space, idx) => {
           const selected = space.id === currentSpaceId;
           return (
             <MobileRow
               key={space.id}
               testID={`inbox-move-space-${space.id}`}
+              surface={theme.isDark ? "popover" : "canvas"}
               title={space.name}
               selected={selected}
               showDivider={idx < spaces.length - 1}
@@ -62,7 +53,7 @@ export function InboxSpacePickerSheet({
                 />
               }
               trailing={
-                selected ? <CheckCircleIcon size={20} color={theme.colors.primary} /> : undefined
+                selected ? <CheckCircleIcon size={20} color={theme.colors.actionTint} /> : undefined
               }
               onPress={() => {
                 onClose();
@@ -77,8 +68,7 @@ export function InboxSpacePickerSheet({
 }
 
 const styles = StyleSheet.create({
-  listCard: {
-    overflow: "hidden",
+  listWrap: {
     marginBottom: 16,
   },
   spaceDot: {

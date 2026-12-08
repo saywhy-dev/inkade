@@ -2,7 +2,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
-import React, { useState } from "react";
+import React from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
@@ -23,7 +23,7 @@ export function SearchBarHeader({
 }: SearchBarHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
-  const [inputFocused, setInputFocused] = useState(true);
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
 
   return (
     <View
@@ -39,7 +39,12 @@ export function SearchBarHeader({
         onPress={onClose}
         style={({ pressed }) => [
           styles.backBtn,
-          pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+          pressed
+            ? {
+                backgroundColor: theme.colors.subtleSurface,
+                transform: [{ scale: pressScale }],
+              }
+            : undefined,
         ]}
       >
         <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
@@ -49,14 +54,12 @@ export function SearchBarHeader({
         style={[
           styles.inputShell,
           {
-            backgroundColor: theme.colors.card,
-            borderColor: inputFocused ? theme.colors.primary : theme.colors.border,
-            borderWidth: theme.borderWidth,
-            borderRadius: theme.radii.pill === 0 ? 0 : 14,
+            backgroundColor: theme.colors.subtleSurface,
+            borderRadius: theme.radii.pill === 0 ? 0 : 12,
           },
         ]}
       >
-        <MagnifierIcon size={18} color={theme.colors.mutedForeground} />
+        <MagnifierIcon size={18} color={theme.colors.statusIconForeground} />
         <TextInput
           ref={inputRef}
           testID="search-text-input"
@@ -68,9 +71,8 @@ export function SearchBarHeader({
           returnKeyType="search"
           placeholder={t("mobile.common.searchPlaceholder")}
           placeholderTextColor={theme.colors.mutedForeground}
-          cursorColor={theme.colors.primary}
-          onFocus={() => setInputFocused(true)}
-          onBlur={() => setInputFocused(false)}
+          cursorColor={theme.colors.actionTint}
+          selectionColor={theme.colors.actionTintSubtle}
           style={[
             styles.textInput,
             {
@@ -86,7 +88,7 @@ export function SearchBarHeader({
             onPress={onClear}
             style={styles.clearBtn}
           >
-            <CloseCircleIcon size={20} color={theme.colors.mutedForeground} />
+            <CloseCircleIcon size={20} color={theme.colors.statusIconForeground} />
           </Pressable>
         ) : null}
       </View>

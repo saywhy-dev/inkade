@@ -88,6 +88,7 @@ export function ConflictResolutionSheet({
           const vm = buildConflictDiffViewModel(conflict);
           if (!vm) return null;
           const isBusy = resolvingId === vm.mutationId;
+          const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
           return (
             <View
@@ -95,10 +96,8 @@ export function ConflictResolutionSheet({
               style={[
                 styles.card,
                 {
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.warning,
-                  borderWidth: theme.borderWidth,
-                  borderRadius: theme.radii.card,
+                  backgroundColor: theme.colors.subtleSurface,
+                  borderRadius: theme.radii.control,
                 },
               ]}
             >
@@ -125,13 +124,12 @@ export function ConflictResolutionSheet({
                   style={[
                     styles.excerptBox,
                     {
-                      backgroundColor: theme.colors.background,
-                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.canvas,
                       borderRadius: theme.radii.control,
                     },
                   ]}
                 >
-                  <Text style={[styles.excerptHeading, { color: theme.colors.primary }]}>
+                  <Text style={[styles.excerptHeading, { color: theme.colors.actionTint }]}>
                     {t("sync.conflictYourDraft")}
                   </Text>
                   <Text
@@ -146,8 +144,7 @@ export function ConflictResolutionSheet({
                   style={[
                     styles.excerptBox,
                     {
-                      backgroundColor: theme.colors.background,
-                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.canvas,
                       borderRadius: theme.radii.control,
                     },
                   ]}
@@ -169,8 +166,7 @@ export function ConflictResolutionSheet({
                   style={[
                     styles.diffBox,
                     {
-                      backgroundColor: theme.colors.code,
-                      borderColor: theme.colors.border,
+                      backgroundColor: theme.colors.canvas,
                       borderRadius: theme.radii.control,
                     },
                   ]}
@@ -238,16 +234,22 @@ export function ConflictResolutionSheet({
                   style={({ pressed }) => [
                     styles.actionBtn,
                     {
-                      backgroundColor: theme.colors.primary,
+                      backgroundColor: theme.colors.actionTint,
                       borderRadius: theme.radii.control,
-                      opacity: isBusy || pressed ? 0.78 : 1,
+                      opacity: isBusy ? 0.65 : 1,
+                      transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
                     },
                   ]}
                 >
                   {isBusy ? (
-                    <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+                    <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
                   ) : (
-                    <Text style={[styles.actionBtnText, { color: theme.colors.onPrimary }]}>
+                    <Text
+                      style={[
+                        styles.actionBtnText,
+                        { color: theme.colors.actionTintOnSolid },
+                      ]}
+                    >
                       {t("mobile.settings.conflictKeepLocal")}
                     </Text>
                   )}
@@ -261,11 +263,10 @@ export function ConflictResolutionSheet({
                   style={({ pressed }) => [
                     styles.actionBtn,
                     {
-                      backgroundColor: theme.colors.background,
-                      borderColor: theme.colors.input,
-                      borderWidth: theme.borderWidth,
+                      backgroundColor: theme.colors.canvas,
                       borderRadius: theme.radii.control,
-                      opacity: isBusy || pressed ? 0.78 : 1,
+                      opacity: isBusy ? 0.65 : 1,
+                      transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
                     },
                   ]}
                 >
@@ -315,7 +316,6 @@ const styles = StyleSheet.create({
   },
   excerptBox: {
     flex: 1,
-    borderWidth: 1,
     padding: 10,
     gap: 4,
   },
@@ -329,7 +329,6 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   diffBox: {
-    borderWidth: 1,
     padding: 10,
     gap: 6,
   },

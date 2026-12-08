@@ -7,6 +7,7 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   formatMobileHeaderMetaText,
+  resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
 } from "./native-primitive-helpers.ts";
 import { useTopSafeAreaConsumed } from "./TopSafeAreaContext.tsx";
@@ -85,7 +86,7 @@ export function MobileHeader({
   const topSafeAreaConsumed = useTopSafeAreaConsumed();
 
   const isRoot = variant === "root";
-  const showBorder = bordered ?? !isRoot;
+  const showBorder = resolveMobileHeaderBorderVisible(bordered);
   const topPadding = resolveMobileHeaderTopPadding({
     includeTopInset,
     topSafeAreaConsumed,
@@ -95,6 +96,7 @@ export function MobileHeader({
   const actionSize = Math.max(44, theme.spacing.touchTarget);
   const resolvedSyncText = syncStatus ? (syncLabel ?? t(resolveSyncDefaultKey(syncStatus))) : null;
   const metaText = formatMobileHeaderMetaText(resolvedSyncText, subtitle);
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
 
   return (
     <View
@@ -104,8 +106,8 @@ export function MobileHeader({
         {
           paddingTop: topPadding,
           paddingHorizontal: theme.spacing.screenX,
-          backgroundColor: isRoot ? theme.colors.ground : theme.colors.background,
-          borderBottomColor: theme.colors.border,
+          backgroundColor: theme.colors.canvas,
+          borderBottomColor: theme.colors.hairline,
           borderBottomWidth: showBorder ? StyleSheet.hairlineWidth : 0,
         },
       ]}
@@ -118,7 +120,17 @@ export function MobileHeader({
             onPress={onBack}
             style={({ pressed }) => [
               styles.backBtn,
-              pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+              {
+                minWidth: actionSize,
+                minHeight: actionSize,
+                borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
+              },
+              pressed
+                ? {
+                    backgroundColor: theme.colors.subtleSurface,
+                    transform: [{ scale: pressScale }],
+                  }
+                : undefined,
             ]}
           >
             <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
@@ -197,7 +209,12 @@ export function MobileHeader({
                     borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
                     opacity: action.disabled ? 0.45 : 1,
                   },
-                  pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+                  pressed && !action.disabled
+                    ? {
+                        backgroundColor: theme.colors.subtleSurface,
+                        transform: [{ scale: pressScale }],
+                      }
+                    : undefined,
                 ]}
               >
                 {action.icon}
@@ -206,8 +223,8 @@ export function MobileHeader({
                     style={[
                       styles.badgeDot,
                       {
-                        backgroundColor: theme.colors.primary,
-                        borderColor: isRoot ? theme.colors.ground : theme.colors.background,
+                        backgroundColor: theme.colors.actionTint,
+                        borderColor: theme.colors.canvas,
                       },
                     ]}
                   />
@@ -243,10 +260,10 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   rootTitle: {
-    letterSpacing: -0.4,
+    letterSpacing: -0.5,
   },
   detailTitle: {
-    letterSpacing: -0.1,
+    letterSpacing: -0.2,
   },
   metaRow: {
     flexDirection: "row",

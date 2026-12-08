@@ -43,9 +43,8 @@ export interface TaskDetailSheetProps {
 const PRIORITY_CHOICES: readonly (TaskPriority | null)[] = ["p1", "p2", "p3", "p4", null];
 
 function resolveDetailDateIconColor(tone: TaskDateVisualTone, theme: MobileTheme): string {
-  if (tone === "overdue") return theme.colors.destructive;
-  if (tone === "today" || tone === "upcoming") return theme.colors.warning;
-  return theme.colors.mutedForeground;
+  if (tone === "overdue" || tone === "today") return theme.colors.todayFlag;
+  return theme.colors.statusIconForeground;
 }
 
 function resolvePriorityFlagColor(
@@ -53,13 +52,13 @@ function resolvePriorityFlagColor(
   selected: boolean,
   theme: MobileTheme,
 ): string {
-  if (selected) {
-    if (priority === "p1") {
-      return theme.isDark ? "#18181b" : "#ffffff";
-    }
-    return theme.colors.onPrimary;
+  if (priority === "p1") {
+    return theme.colors.destructive;
   }
-  return priority === "p1" ? theme.colors.destructive : theme.colors.mutedForeground;
+  if (selected) {
+    return theme.colors.actionTint;
+  }
+  return theme.colors.statusIconForeground;
 }
 
 export function TaskDetailSheet({
@@ -100,12 +99,8 @@ export function TaskDetailSheet({
   const noteMarkdown = task.node.noteMarkdown?.trim() ?? "";
 
   const visualDateTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
-  let dateTone: "default" | "warning" | "destructive" = "default";
-  if (visualDateTone === "overdue") {
-    dateTone = "destructive";
-  } else if (visualDateTone === "today") {
-    dateTone = "warning";
-  }
+  const isDueTodayOrOverdue =
+    !isCompleted && (visualDateTone === "overdue" || visualDateTone === "today");
   let dateLabel = t("mobile.library.tasksNoDate");
   if (effectiveDate) {
     dateLabel = effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
@@ -135,17 +130,17 @@ export function TaskDetailSheet({
               <View
                 style={[
                   styles.checkedCircle,
-                  { backgroundColor: theme.colors.primary },
+                  { backgroundColor: theme.colors.actionTint },
                 ]}
               >
-                <CheckIcon size={13} color={theme.colors.onPrimary} />
+                <CheckIcon size={13} color={theme.colors.actionTintOnSolid} />
               </View>
             ) : (
               <View
                 style={[
                   styles.uncheckedCircle,
                   {
-                    borderColor: overdue ? theme.colors.destructive : theme.colors.mutedForeground,
+                    borderColor: overdue ? theme.colors.todayFlag : theme.colors.checkboxBorder,
                   },
                 ]}
               />
@@ -181,14 +176,14 @@ export function TaskDetailSheet({
           style={({ pressed }) => [
             styles.docLinkCard,
             {
-              backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
-              borderRadius: theme.radii.card,
+              backgroundColor: pressed
+                ? theme.colors.surfaceActive
+                : theme.colors.subtleSurface,
+              borderRadius: theme.radii.control,
             },
           ]}
         >
-          <DocumentTextIcon size={20} color={theme.colors.primary} />
+          <DocumentTextIcon size={20} color={theme.colors.actionTint} />
           <View style={styles.docLinkText}>
             <Text
               numberOfLines={1}
@@ -214,7 +209,7 @@ export function TaskDetailSheet({
               {docTitle}
             </Text>
           </View>
-          <AltArrowRightIcon size={18} color={theme.colors.mutedForeground} />
+          <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
         </Pressable>
 
         <View style={styles.section}>
@@ -232,16 +227,27 @@ export function TaskDetailSheet({
             {t("mobile.library.taskDueDate")}
           </Text>
           <View style={styles.chipsRow}>
-            <MobileChip
-              label={dateLabel}
-              tone={dateTone}
-              icon={
-                <CalendarMinimalisticIcon
-                  size={15}
-                  color={resolveDetailDateIconColor(visualDateTone, theme)}
-                />
-              }
-            />
+            <View style={styles.bareDateRow}>
+              <CalendarMinimalisticIcon
+                size={16}
+                color={resolveDetailDateIconColor(visualDateTone, theme)}
+              />
+              <Text
+                maxFontSizeMultiplier={1.25}
+                style={[
+                  styles.bareDateLabel,
+                  theme.typography.tabularNums,
+                  {
+                    color: isDueTodayOrOverdue
+                      ? theme.colors.todayFlag
+                      : theme.colors.foreground,
+                    fontWeight: isDueTodayOrOverdue ? "600" : "500",
+                  },
+                ]}
+              >
+                {dateLabel}
+              </Text>
+            </View>
             {!isCompleted ? (
               <MobileChip
                 label={t("mobile.daily.deferTomorrow")}
@@ -312,10 +318,8 @@ export function TaskDetailSheet({
             style={[
               styles.notesCard,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
+                backgroundColor: theme.colors.subtleSurface,
+                borderRadius: theme.radii.control,
               },
             ]}
           >
@@ -369,7 +373,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    borderWidth: 2,
+    borderWidth: 1.75,
   },
   titleWrap: {
     flex: 1,
@@ -399,7 +403,19 @@ const styles = StyleSheet.create({
   chipsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    alignItems: "center",
+    gap: 10,
+  },
+  bareDateRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 2,
+  },
+  bareDateLabel: {
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   notesCard: {
     padding: 14,

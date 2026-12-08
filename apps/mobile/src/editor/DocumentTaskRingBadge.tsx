@@ -105,8 +105,9 @@ export function DocumentTaskRingBadge({
   const remaining = Math.max(0, total - completed);
   const progress = completed / total;
   const allDone = remaining === 0;
-  const accentColor = allDone ? theme.colors.success : theme.colors.primary;
-  const bgColor = allDone ? theme.colors.successSubtle : theme.colors.subtle;
+  const accentColor = allDone ? theme.colors.success : theme.colors.actionTint;
+  const bgColor = allDone ? theme.colors.successSubtle : theme.colors.subtleSurface;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
     <Pressable
@@ -127,21 +128,21 @@ export function DocumentTaskRingBadge({
         styles.pill,
         {
           backgroundColor: bgColor,
-          borderColor: allDone ? theme.colors.success : theme.colors.border,
           borderRadius: theme.radii.pill,
           opacity: pressed && onPress ? 0.78 : 1,
+          transform: [{ scale: pressed && onPress ? pressScale : 1 }],
         },
       ]}
     >
       <CircularProgressRing
         progress={progress}
-        trackColor={theme.colors.border}
+        trackColor={theme.colors.hairline}
         fillColor={accentColor}
       />
       <Text
         numberOfLines={1}
         maxFontSizeMultiplier={1.15}
-        style={[styles.countText, { color: accentColor }]}
+        style={[styles.countText, theme.typography.tabularNums, { color: accentColor }]}
       >
         {`${completed}/${total}`}
       </Text>
@@ -154,10 +155,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 34,
-    paddingHorizontal: 10,
+    minHeight: 32,
+    paddingHorizontal: 9,
     gap: 5,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   ringRoot: {
     width: RING_SIZE,

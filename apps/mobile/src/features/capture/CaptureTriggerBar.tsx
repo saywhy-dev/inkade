@@ -96,8 +96,8 @@ export function CaptureTriggerBar({
         style={[
           styles.strip,
           {
-            backgroundColor: theme.colors.card,
-            borderTopColor: theme.colors.border,
+            backgroundColor: theme.colors.canvas,
+            borderTopColor: theme.colors.hairline,
           },
         ]}
       >
@@ -111,7 +111,7 @@ export function CaptureTriggerBar({
             ? docCandidates.map((doc) => (
                 <MobileChip
                   key={doc.id}
-                  icon={<DocumentTextIcon size={14} color={theme.colors.subtleText} />}
+                  icon={<DocumentTextIcon size={14} color={theme.colors.actionTint} />}
                   label={doc.title}
                   tone="accent"
                   onPress={() => handleChoose(doc.title)}
@@ -123,7 +123,7 @@ export function CaptureTriggerBar({
             ? tagCandidates.map((tag) => (
                 <MobileChip
                   key={tag}
-                  icon={<HashtagIcon size={14} color={theme.colors.subtleText} />}
+                  icon={<HashtagIcon size={14} color={theme.colors.actionTint} />}
                   label={tag}
                   tone="accent"
                   onPress={() => handleChoose(tag)}
@@ -133,7 +133,7 @@ export function CaptureTriggerBar({
 
           {hasCustomTagOption ? (
             <MobileChip
-              icon={<HashtagIcon size={14} color={theme.colors.primary} />}
+              icon={<HashtagIcon size={14} color={theme.colors.actionTint} />}
               label={effectiveQuery.trim()}
               selected
               onPress={() => handleChoose(effectiveQuery.trim())}
@@ -150,13 +150,13 @@ export function CaptureTriggerBar({
             style={({ pressed }) => [
               styles.browseBtn,
               {
-                backgroundColor: theme.colors.muted,
+                backgroundColor: theme.colors.subtleSurface,
                 borderRadius: theme.radii.pill,
                 opacity: pressed ? 0.75 : 1,
               },
             ]}
           >
-            <LayersIcon size={15} color={theme.colors.foreground} />
+            <LayersIcon size={15} color={theme.colors.statusIconForeground} />
             <Text style={[styles.browseText, { color: theme.colors.foreground }]}>
               {t("mobile.capture.browseTags")}
             </Text>
@@ -184,16 +184,15 @@ export function CaptureTriggerBar({
                 : t("mobile.capture.tagsPlaceholder")
             }
             placeholderTextColor={theme.colors.mutedForeground}
-            cursorColor={theme.colors.primary}
+            cursorColor={theme.colors.actionTint}
+            keyboardAppearance={theme.isDark ? "dark" : "light"}
             autoCapitalize="none"
             autoCorrect={false}
             style={[
               styles.sheetInput,
               {
                 color: theme.colors.foreground,
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.input,
-                borderWidth: theme.borderWidth,
+                backgroundColor: theme.colors.subtleSurface,
                 borderRadius: theme.radii.control,
               },
             ]}
@@ -207,8 +206,9 @@ export function CaptureTriggerBar({
             ? docCandidates.map((doc, idx) => (
                 <MobileRow
                   key={doc.id}
+                  surface="popover"
                   title={doc.title}
-                  leading={<DocumentTextIcon size={18} color={theme.colors.mutedForeground} />}
+                  leading={<DocumentTextIcon size={18} color={theme.colors.actionTint} />}
                   showDivider={idx < docCandidates.length - 1}
                   onPress={() => handleChoose(doc.title)}
                 />
@@ -223,8 +223,9 @@ export function CaptureTriggerBar({
             ? tagCandidates.map((tag, idx) => (
                 <MobileRow
                   key={tag}
+                  surface="popover"
                   title={`#${tag}`}
-                  leading={<HashtagIcon size={18} color={theme.colors.mutedForeground} />}
+                  leading={<HashtagIcon size={18} color={theme.colors.statusIconForeground} />}
                   showDivider={idx < tagCandidates.length - 1}
                   onPress={() => handleChoose(tag)}
                 />

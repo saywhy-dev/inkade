@@ -70,6 +70,7 @@ function TrashDocumentRow({
     <MobileRow
       testID={`trash-row-${doc.id}`}
       density="card"
+      surface="canvas"
       title={title}
       subtitle={cleanedSubtitle}
       meta={meta}
@@ -78,24 +79,22 @@ function TrashDocumentRow({
           testID={`trash-restore-${doc.id}`}
           accessibilityRole="button"
           accessibilityLabel={t("mobile.library.restore")}
-          hitSlop={4}
+          hitSlop={6}
           onPress={() => onRestore(doc)}
           style={({ pressed }) => [
             styles.restoreBtn,
             {
               minHeight: Math.max(44, theme.spacing.touchTarget),
-              backgroundColor: theme.colors.primarySubtle,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
+              backgroundColor: pressed ? theme.colors.actionTintSubtle : "transparent",
               borderRadius: theme.radii.control,
-              opacity: pressed ? 0.78 : 1,
+              opacity: pressed ? 0.85 : 1,
             },
           ]}
         >
-          <UndoLeftRoundIcon size={16} color={theme.colors.subtleText} />
+          <UndoLeftRoundIcon size={16} color={theme.colors.actionTint} />
           <Text
             maxFontSizeMultiplier={1.2}
-            style={[styles.restoreLabel, { color: theme.colors.subtleText }]}
+            style={[styles.restoreLabel, { color: theme.colors.actionTint }]}
           >
             {t("mobile.library.restore")}
           </Text>

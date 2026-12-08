@@ -135,6 +135,10 @@ export function DocumentTypographySheet({
     persistRemotePatch(buildUiSkinPreferencesPatch(nextSkin));
   };
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const sampleBg =
+    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.subtleSurface;
+
   return (
     <MobileBottomSheet
       visible={visible}
@@ -148,9 +152,7 @@ export function DocumentTypographySheet({
           style={[
             styles.sampleBanner,
             {
-              backgroundColor: theme.colors.paper.background,
-              borderColor: theme.colors.paper.border,
-              borderWidth: theme.borderWidth,
+              backgroundColor: sampleBg,
               borderRadius: theme.radii.card,
             },
           ]}
@@ -159,7 +161,7 @@ export function DocumentTypographySheet({
             style={[
               styles.glyphBadge,
               {
-                backgroundColor: theme.colors.subtle,
+                backgroundColor: theme.colors.actionTintSubtle,
                 borderRadius: theme.radii.control,
               },
             ]}
@@ -169,7 +171,7 @@ export function DocumentTypographySheet({
               style={[
                 styles.glyphSample,
                 {
-                  color: theme.colors.subtleText,
+                  color: theme.colors.actionTint,
                   fontSize: Math.round(proseMetrics.fontSize * 1.15),
                 },
               ]}
@@ -199,6 +201,7 @@ export function DocumentTypographySheet({
             {t(MOBILE_NATIVE_I18N_KEYS.settings.fontSize)}
           </Text>
           <MobileSegmentedControl
+            variant="pill"
             options={fontSizeOptions}
             value={prefs.fontSize}
             onChange={handleFontSizeChange}
@@ -214,6 +217,7 @@ export function DocumentTypographySheet({
             {t(MOBILE_NATIVE_I18N_KEYS.settings.paper)}
           </Text>
           <MobileSegmentedControl
+            variant="pill"
             options={paperOptions}
             value={prefs.paper}
             onChange={handlePaperChange}
@@ -251,11 +255,14 @@ export function DocumentTypographySheet({
                   style={({ pressed }) => [
                     styles.skinCard,
                     {
-                      backgroundColor: selected ? theme.colors.subtle : theme.colors.card,
-                      borderColor: selected ? theme.colors.primary : theme.colors.border,
-                      borderWidth: selected ? Math.max(1.5, theme.borderWidth) : theme.borderWidth,
+                      backgroundColor: selected
+                        ? theme.colors.actionTintSubtle
+                        : theme.colors.subtleSurface,
+                      borderColor: selected ? theme.colors.actionTint : "transparent",
+                      borderWidth: selected ? 1.5 : 0,
                       borderRadius: theme.radii.card,
                       opacity: pressed ? 0.84 : 1,
+                      transform: [{ scale: pressed ? pressScale : 1 }],
                     },
                   ]}
                 >
@@ -267,7 +274,7 @@ export function DocumentTypographySheet({
                     style={[
                       styles.skinName,
                       {
-                        color: selected ? theme.colors.subtleText : theme.colors.foreground,
+                        color: selected ? theme.colors.actionTint : theme.colors.foreground,
                         fontWeight: selected ? "700" : "600",
                       },
                     ]}

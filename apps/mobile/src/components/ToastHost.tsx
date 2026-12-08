@@ -17,9 +17,9 @@ export function ToastHost(): React.ReactElement | null {
   if (!latest) return null;
 
   const accentColor = resolveToastAccentColor(theme)[latest.tone];
-  const toastSurfaceBg = theme.isDark ? "#27272a" : "#18181b";
-  const toastBorderColor = "rgba(255, 255, 255, 0.08)";
-  const toastTextColor = "#fafafa";
+  const toastSurfaceBg = theme.isDark ? "#23252B" : "#1C1E23";
+  const toastTextColor = "#F4F5F7";
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
     <View
@@ -34,7 +34,7 @@ export function ToastHost(): React.ReactElement | null {
           styles.toast,
           {
             backgroundColor: toastSurfaceBg,
-            borderColor: toastBorderColor,
+            borderRadius: theme.radii.control,
           },
         ]}
       >
@@ -50,7 +50,10 @@ export function ToastHost(): React.ReactElement | null {
               dismissToast(latest.id);
               void fn?.();
             }}
-            style={styles.actionBtn}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              pressed ? { transform: [{ scale: pressScale }] } : undefined,
+            ]}
           >
             <Text style={[styles.actionText, { color: toastTextColor }]}>
               {latest.actionLabel}
@@ -80,7 +83,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: 10,
-    borderWidth: 1,
     shadowColor: "#000000",
     shadowOpacity: 0.16,
     shadowRadius: 8,

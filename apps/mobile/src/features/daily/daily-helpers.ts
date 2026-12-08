@@ -213,6 +213,75 @@ export function formatMonthYearLabel(
   return `${EN_MONTHS_LONG[safeMonth0] ?? EN_MONTHS_LONG[0]} ${year}`;
 }
 
+/**
+ * Formats an ISO date (`YYYY-MM-DD`) into a short localized month-day string (`12月5日` / `Dec 5`)
+ * deterministically without depending on Hermes ICU data.
+ */
+export function formatShortCalendarDate(isoDate: string, locale: string): string {
+  const date = parseIsoToLocalCalendarDate(isoDate);
+  if (isZhLocale(locale)) {
+    return `${date.getMonth() + 1}月${date.getDate()}日`;
+  }
+  const month = EN_MONTHS_SHORT[date.getMonth()] ?? EN_MONTHS_SHORT[0];
+  return `${month} ${date.getDate()}`;
+}
+
+export interface DailyTaskDateBadge {
+  readonly text: string;
+  readonly tone: "todayFlag" | "muted";
+}
+
+/**
+ * Resolves the Things 3 bare right-aligned task date text (`今日`, overdue date, `明天`, or short date).
+ * Completed tasks suppress urgency flags so finished rows stay visually calm.
+ */
+export function resolveDailyTaskDateBadge(input: {
+  readonly dueDate?: string | null | undefined;
+  readonly scheduledDate?: string | null | undefined;
+  readonly todayDate: string;
+  readonly isChecked: boolean;
+  readonly locale: string;
+  readonly labels: {
+    readonly today: string;
+    readonly yesterday: string;
+    readonly tomorrow: string;
+  };
+}): DailyTaskDateBadge | null {
+  if (input.isChecked) return null;
+  const taskDate = input.dueDate ?? input.scheduledDate ?? null;
+  if (!taskDate) return null;
+
+  const todayRef = parseIsoToLocalCalendarDate(input.todayDate);
+  const yesterdayIso = formatLocalIsoDate(shiftLocalCalendarDate(todayRef, -1));
+  const tomorrowIso = formatLocalIsoDate(shiftLocalCalendarDate(todayRef, 1));
+
+  if (taskDate < input.todayDate) {
+    return {
+      text:
+        taskDate === yesterdayIso
+          ? input.labels.yesterday
+          : formatShortCalendarDate(taskDate, input.locale),
+      tone: "todayFlag",
+    };
+  }
+  if (taskDate === input.todayDate) {
+    return {
+      text: input.labels.today,
+      tone: "todayFlag",
+    };
+  }
+  if (taskDate === tomorrowIso) {
+    return {
+      text: input.labels.tomorrow,
+      tone: "muted",
+    };
+  }
+  return {
+    text: formatShortCalendarDate(taskDate, input.locale),
+    tone: "muted",
+  };
+}
+
 function resolveTaskPriorityRank(priority: TaskPriority | null | undefined): number {
   if (!priority) return PRIORITY_RANK.none;
   return PRIORITY_RANK[priority];

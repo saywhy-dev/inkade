@@ -75,7 +75,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
 
   if (!documentId) {
     return (
-      <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.screen, { backgroundColor: theme.colors.canvas }]}>
         <MobileHeader
           variant="detail"
           title={t("common.untitled")}
@@ -93,7 +93,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
 
   if (ctrl.docQuery.isLoading && !document) {
     return (
-      <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.screen, { backgroundColor: theme.colors.canvas }]}>
         <MobileHeader
           variant="detail"
           title={t("mobile.common.loading")}
@@ -106,7 +106,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
 
   if (!document) {
     return (
-      <View style={[styles.screen, { backgroundColor: theme.colors.background }]}>
+      <View style={[styles.screen, { backgroundColor: theme.colors.canvas }]}>
         <MobileHeader
           variant="detail"
           title={t("document.loadFailedTitle")}
@@ -134,7 +134,8 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     ctrl.highlights.length +
     ctrl.backlinks.length +
     Math.min(ctrl.relatedDocs.length, MAX_RELATED_RESURFACING_ITEMS);
-  const surfaceBg = theme.colors.paper.background || theme.colors.background;
+  const surfaceBg =
+    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
   const showReadSyncPill = ctrl.headerSync.status !== "synced";
   const editDockState = resolveEditBottomDockState({
     mode: ctrl.mode,
@@ -187,7 +188,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
             },
           ]}
         >
-          <View style={[styles.revealPill, { backgroundColor: theme.colors.border }]} />
+          <View style={[styles.revealPill, { backgroundColor: theme.colors.mutedForeground }]} />
         </Pressable>
       );
     }
@@ -204,7 +205,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         onBack={ctrl.handleNavigateBack}
         onPressTaskRing={() => ctrl.setActiveSheet({ kind: "relations", tab: "stats" })}
         onOpenFind={ctrl.handleOpenFind}
-        onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
+        onEnterEdit={ctrl.handleEnterEditMode}
       />
     );
   };
@@ -232,7 +233,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           onOpenToc={() => ctrl.setActiveSheet({ kind: "toc" })}
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
-          onEnterEdit={ctrl.handleEnterEditMode}
+          onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
         />
       );
     }

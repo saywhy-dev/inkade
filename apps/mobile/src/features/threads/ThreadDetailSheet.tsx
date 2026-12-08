@@ -38,7 +38,6 @@ import {
 
 interface ScopeShieldVisuals {
   readonly backgroundColor: string;
-  readonly borderColor: string;
   readonly foregroundColor: string;
   readonly useWarningIcon: boolean;
 }
@@ -50,22 +49,19 @@ function resolveScopeShieldVisuals(
   if (posture === "approval_gated") {
     return {
       backgroundColor: theme.colors.warningSubtle,
-      borderColor: theme.colors.warning,
       foregroundColor: theme.colors.warning,
       useWarningIcon: true,
     };
   }
   if (posture === "writable") {
     return {
-      backgroundColor: theme.colors.infoSubtle,
-      borderColor: theme.colors.info,
-      foregroundColor: theme.colors.info,
+      backgroundColor: theme.colors.actionTintSubtle,
+      foregroundColor: theme.colors.actionTint,
       useWarningIcon: false,
     };
   }
   return {
-    backgroundColor: theme.colors.muted,
-    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.subtleSurface,
     foregroundColor: theme.colors.recessedForeground,
     useWarningIcon: false,
   };
@@ -219,6 +215,7 @@ export function ThreadDetailSheet({
   const renderFooter = (): React.ReactNode => {
     if (!binding) return undefined;
     const isBusy = submittingDecision !== null;
+    const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
     if (canRespondApproval) {
       return (
@@ -235,10 +232,9 @@ export function ThreadDetailSheet({
                 styles.approvalActionBtn,
                 {
                   backgroundColor: theme.colors.destructiveSubtle,
-                  borderColor: theme.colors.destructive,
-                  borderWidth: Math.max(1.5, theme.borderWidth),
                   borderRadius: theme.radii.control,
-                  opacity: isBusy || pressed ? 0.78 : 1,
+                  opacity: isBusy ? 0.5 : 1,
+                  transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
                 },
               ]}
             >
@@ -267,21 +263,24 @@ export function ThreadDetailSheet({
                 let opacity = 1;
                 if (isReadOnlyScope) {
                   opacity = 0.45;
-                } else if (approveDisabled || pressed) {
-                  opacity = 0.82;
+                } else if (isBusy) {
+                  opacity = 0.72;
                 }
                 return [
                   styles.approvalActionBtn,
                   {
-                    backgroundColor: isReadOnlyScope ? theme.colors.muted : theme.colors.primary,
+                    backgroundColor: isReadOnlyScope
+                      ? theme.colors.subtleSurface
+                      : theme.colors.actionTint,
                     borderRadius: theme.radii.control,
                     opacity,
+                    transform: [{ scale: pressed && !approveDisabled ? pressScale : 1 }],
                   },
                 ];
               }}
             >
               {submittingDecision === "approved" ? (
-                <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+                <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
               ) : (
                 <Text
                   numberOfLines={1}
@@ -291,7 +290,7 @@ export function ThreadDetailSheet({
                     {
                       color: isReadOnlyScope
                         ? theme.colors.mutedForeground
-                        : theme.colors.onPrimary,
+                        : theme.colors.actionTintOnSolid,
                     },
                   ]}
                 >
@@ -308,15 +307,13 @@ export function ThreadDetailSheet({
             style={({ pressed }) => [
               styles.secondaryDocBtn,
               {
-                backgroundColor: theme.colors.background,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
+                backgroundColor: theme.colors.subtleSurface,
                 borderRadius: theme.radii.control,
-                opacity: pressed ? 0.82 : 1,
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
-            <DocumentTextIcon size={17} color={theme.colors.foreground} />
+            <DocumentTextIcon size={17} color={theme.colors.statusIconForeground} />
             <Text
               maxFontSizeMultiplier={1.2}
               style={[styles.secondaryDocLabel, { color: theme.colors.foreground }]}
@@ -336,14 +333,14 @@ export function ThreadDetailSheet({
         style={({ pressed }) => [
           styles.openDocBtn,
           {
-            backgroundColor: theme.colors.primary,
+            backgroundColor: theme.colors.actionTint,
             borderRadius: theme.radii.control,
-            opacity: pressed ? 0.85 : 1,
+            transform: [{ scale: pressed ? pressScale : 1 }],
           },
         ]}
       >
-        <DocumentTextIcon size={18} color={theme.colors.onPrimary} />
-        <Text style={[styles.openDocLabel, { color: theme.colors.onPrimary }]}>
+        <DocumentTextIcon size={18} color={theme.colors.actionTintOnSolid} />
+        <Text style={[styles.openDocLabel, { color: theme.colors.actionTintOnSolid }]}>
           {t("mobile.threads.openLinkedDoc")}
         </Text>
       </Pressable>
@@ -379,7 +376,7 @@ export function ThreadDetailSheet({
               style={[
                 styles.hostPill,
                 {
-                  backgroundColor: theme.colors.muted,
+                  backgroundColor: theme.colors.subtleSurface,
                   borderRadius: theme.radii.pill,
                 },
               ]}
@@ -396,8 +393,6 @@ export function ThreadDetailSheet({
                   styles.scopeShieldPill,
                   {
                     backgroundColor: scopeShieldVisuals.backgroundColor,
-                    borderColor: scopeShieldVisuals.borderColor,
-                    borderWidth: theme.borderWidth,
                     borderRadius: theme.radii.pill,
                   },
                 ]}
@@ -421,7 +416,7 @@ export function ThreadDetailSheet({
             ) : null}
 
             <View style={styles.timeBadge}>
-              <ClockCircleIcon size={14} color={theme.colors.mutedForeground} />
+              <ClockCircleIcon size={14} color={theme.colors.statusIconForeground} />
               <Text
                 style={[
                   styles.timeText,
@@ -440,8 +435,6 @@ export function ThreadDetailSheet({
                 styles.approvalCard,
                 {
                   backgroundColor: theme.colors.warningSubtle,
-                  borderColor: theme.colors.warning,
-                  borderWidth: theme.borderWidth,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -476,9 +469,7 @@ export function ThreadDetailSheet({
               style={[
                 styles.summaryCard,
                 {
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.border,
-                  borderWidth: theme.borderWidth,
+                  backgroundColor: theme.colors.subtleSurface,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -498,9 +489,7 @@ export function ThreadDetailSheet({
               style={[
                 styles.stepsCard,
                 {
-                  backgroundColor: theme.colors.card,
-                  borderColor: theme.colors.border,
-                  borderWidth: theme.borderWidth,
+                  backgroundColor: theme.colors.subtleSurface,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -511,7 +500,7 @@ export function ThreadDetailSheet({
                   <View key={step.id} style={styles.stepRow}>
                     <CheckCircleIcon
                       size={16}
-                      color={isDone ? theme.colors.success : theme.colors.mutedForeground}
+                      color={isDone ? theme.colors.success : theme.colors.statusIconForeground}
                     />
                     <Text
                       style={[

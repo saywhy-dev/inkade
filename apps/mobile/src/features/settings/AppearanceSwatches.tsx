@@ -30,6 +30,8 @@ export function SurfacePillSelector({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
     <View style={styles.surfaceRow}>
       {SURFACE_OPTIONS.map((surfaceOpt) => {
@@ -49,11 +51,11 @@ export function SurfacePillSelector({
             style={({ pressed }) => [
               styles.surfacePill,
               {
-                backgroundColor: selected ? theme.colors.subtle : theme.colors.background,
-                borderColor: selected ? theme.colors.primary : theme.colors.border,
-                borderWidth: selected ? Math.max(1.5, theme.borderWidth) : theme.borderWidth,
+                backgroundColor: selected
+                  ? theme.colors.actionTintSubtle
+                  : theme.colors.subtleSurface,
                 borderRadius: theme.radii.pill,
-                opacity: pressed ? 0.8 : 1,
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
@@ -76,8 +78,8 @@ export function SurfacePillSelector({
               style={[
                 styles.surfaceLabel,
                 {
-                  color: selected ? theme.colors.subtleText : theme.colors.foreground,
-                  fontWeight: selected ? "700" : "500",
+                  color: selected ? theme.colors.actionTint : theme.colors.mutedForeground,
+                  fontWeight: selected ? "600" : "500",
                 },
               ]}
             >

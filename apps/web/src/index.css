@@ -69,6 +69,15 @@ html[data-mobile-editor="true"] #root {
   background-color: var(--inkade-surface-background);
 }
 
+/* Style 1 borderless mobile paper alignment (#FFFFFF light / #151618 Amie matte dark) */
+html[data-mobile-editor="true"]:not(.dark):not([data-surface="light-dimmed"]):not([data-paper="sepia"]) {
+  --inkade-surface-background: #ffffff;
+}
+
+html[data-mobile-editor="true"].dark:not([data-surface="dark-dimmed"]):not([data-paper="sepia"]) {
+  --inkade-surface-background: #151618;
+}
+
 /* 0-Delta-E surface parity with RN CANONICAL_SURFACE_PALETTES under default Inkade skin */
 html[data-mobile-editor="true"] [data-skin="inkade"][data-skin],
 html[data-mobile-editor="true"].dark [data-skin="inkade"][data-skin] {
@@ -90,6 +99,8 @@ html[data-mobile-editor="true"] .inkade-mobile-canvas {
   overflow-x: clip;
   overflow-y: visible;
   touch-action: pan-y;
+  border: 0;
+  box-shadow: none;
   padding: 14px 18px 96px;
 }
 
@@ -225,6 +236,35 @@ html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-collapsed-pill
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-collapsed-pill="true"][data-touch-expand="true"]::after {
   width: calc(100% + 12px);
   height: 44px;
+}
+
+/* Style 1 borderless Mermaid blocks: quiet flat tinted fill without harsh outer perimeter */
+html[data-mobile-editor="true"] [data-mermaid-card="reader"],
+html[data-mobile-editor="true"] [data-mermaid-card="editor"] {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background-color: #f6f7f9;
+  box-shadow: none;
+}
+
+html[data-mobile-editor="true"].dark [data-mermaid-card="reader"],
+html[data-mobile-editor="true"].dark [data-mermaid-card="editor"] {
+  border: 1px solid transparent;
+  background-color: #1b1c20;
+}
+
+html[data-mobile-editor="true"][data-paper="sepia"] [data-mermaid-card="reader"],
+html[data-mobile-editor="true"][data-paper="sepia"] [data-mermaid-card="editor"] {
+  background-color: var(--paper-sepia-code);
+}
+
+html[data-mobile-editor="true"] [data-mermaid-card="editor"] [data-mermaid-header="true"] {
+  border-bottom-color: rgba(15, 23, 42, 0.06);
+  background-color: transparent;
+}
+
+html[data-mobile-editor="true"].dark [data-mermaid-card="editor"] [data-mermaid-header="true"] {
+  border-bottom-color: rgba(255, 255, 255, 0.07);
 }
 
 /* Mobile Read Mode Mermaid: strip desktop badge bar and Export SVG, keep visible pill zoom & readable horizontal scroll */

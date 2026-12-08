@@ -6,7 +6,6 @@ import {
   useLocalFirstDailyAppend,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { CalendarIcon } from "@solar-icons/react-native/linear/calendar";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
@@ -24,6 +23,7 @@ import {
 } from "react-native";
 import {
   MobileChip,
+  MobileFloatingFab,
   MobileHeader,
   type MobileHeaderAction,
 } from "../../src/components/native/index.ts";
@@ -85,10 +85,11 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   const dailyNodes = dailyQuery.data?.nodes ?? [];
   const workspaceDocs = workspaceDocsQuery.data ?? [];
 
-  const headerTitle = useMemo(
+  const formattedDateLabel = useMemo(
     () => formatDailyHeaderDate(selectedDate, locale),
     [locale, selectedDate],
   );
+  const isViewingToday = selectedDate === todayIso;
   const stripDays = useMemo(
     () => buildSevenDayStrip(selectedDate, todayIso),
     [selectedDate, todayIso],
@@ -104,7 +105,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
     () => [
       {
         key: "calendar",
-        icon: <CalendarIcon size={21} color={theme.colors.foreground} />,
+        icon: <CalendarIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.daily.calendarPicker"),
         onPress: () => {
           void triggerSelectionHaptic(hapticsEnabled);
@@ -113,7 +114,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
       },
       {
         key: "search",
-        icon: <MagnifierIcon size={21} color={theme.colors.foreground} />,
+        icon: <MagnifierIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.search.title"),
         onPress: () => {
           void triggerSelectionHaptic(hapticsEnabled);
@@ -121,7 +122,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         },
       },
     ],
-    [hapticsEnabled, t, theme.colors.foreground],
+    [hapticsEnabled, t, theme.colors.statusIconForeground],
   );
 
   const handleRefresh = useCallback(async (): Promise<void> => {
@@ -170,13 +171,16 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   }, [dailyAppend, dailyDoc?.id, draftText, hapticsEnabled, selectedDate, showToast, t]);
 
   const canSubmit = draftText.trim().length > 0 && !dailyAppend.isPending;
+  const showMagicPlusFab = keyboardHeight === 0 && !inputFocused;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <MobileHeader
         variant="root"
-        title={headerTitle}
-        subtitle={selectedDate === todayIso ? t("mobile.daily.today") : selectedDate}
+        bordered={false}
+        title={isViewingToday ? t("mobile.daily.today") : formattedDateLabel}
+        subtitle={isViewingToday ? formattedDateLabel : selectedDate}
         syncStatus={syncStatus}
         actions={headerActions}
       />
@@ -186,22 +190,27 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           styles.stripContainer,
           {
             paddingHorizontal: theme.spacing.screenX,
-            borderBottomColor: theme.colors.border,
+            backgroundColor: theme.colors.canvas,
+            borderBottomColor: theme.colors.hairline,
           },
         ]}
       >
         <View accessibilityLabel={t("daily.weekStripAria")} style={styles.stripRow}>
           {stripDays.map((day) => {
             const weekdayText = formatWeekdayShort(day.weekdayIndex, locale);
-            const dayBg = day.isSelected ? theme.colors.primary : "transparent";
+            const dayBg = day.isSelected ? theme.colors.actionTint : "transparent";
             let dayNumColor = theme.colors.foreground;
             if (day.isSelected) {
-              dayNumColor = theme.colors.onPrimary;
+              dayNumColor = theme.colors.actionTintOnSolid;
             } else if (day.isToday) {
-              dayNumColor = theme.colors.primary;
+              dayNumColor = theme.colors.todayFlag;
             }
-            const weekdayColor =
-              day.isSelected || day.isToday ? theme.colors.primary : theme.colors.mutedForeground;
+            let weekdayColor = theme.colors.mutedForeground;
+            if (day.isSelected) {
+              weekdayColor = theme.colors.actionTint;
+            } else if (day.isToday) {
+              weekdayColor = theme.colors.todayFlag;
+            }
 
             return (
               <Pressable
@@ -215,7 +224,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
                 }}
                 style={({ pressed }) => [
                   styles.stripDayBtn,
-                  { opacity: pressed ? 0.78 : 1 },
+                  { opacity: pressed ? 0.72 : 1 },
                 ]}
               >
                 <Text
@@ -236,10 +245,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
                     styles.stripDayPill,
                     {
                       backgroundColor: dayBg,
-                      borderRadius: theme.radii.pill === 0 ? 0 : 20,
-                      borderColor:
-                        day.isToday && !day.isSelected ? theme.colors.primary : "transparent",
-                      borderWidth: day.isToday && !day.isSelected ? 1.5 : 0,
+                      borderRadius: theme.radii.pill === 0 ? 0 : 19,
                     },
                   ]}
                 >
@@ -247,21 +253,31 @@ export default function NativeDailyTabScreen(): React.ReactElement {
                     maxFontSizeMultiplier={1.2}
                     style={[
                       styles.stripDayNum,
+                      theme.typography.tabularNums,
                       {
                         color: dayNumColor,
-                        fontWeight: day.isSelected || day.isToday ? "700" : "600",
+                        fontWeight: day.isSelected || day.isToday ? "700" : "500",
                       },
                     ]}
                   >
                     {String(day.dayOfMonth)}
                   </Text>
                 </View>
+                <View
+                  style={[
+                    styles.todayDot,
+                    {
+                      backgroundColor:
+                        day.isToday && !day.isSelected ? theme.colors.todayFlag : "transparent",
+                    },
+                  ]}
+                />
               </Pressable>
             );
           })}
         </View>
 
-        {selectedDate !== todayIso ? (
+        {!isViewingToday ? (
           <View style={styles.jumpTodayWrap}>
             <MobileChip
               label={t("daily.jumpToToday")}
@@ -279,19 +295,20 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           styles.scrollContent,
           {
             paddingHorizontal: theme.spacing.screenX,
-            paddingBottom: keyboardHeight > 0 ? keyboardHeight + 24 : 24,
+            paddingBottom: keyboardHeight > 0 ? keyboardHeight + 24 : 92,
           },
         ]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void handleRefresh()}
-            tintColor={theme.colors.primary}
+            tintColor={theme.colors.actionTint}
           />
         }
       >
         <DailyFocusTasksCard
           selectedDate={selectedDate}
+          todayDate={todayIso}
           onOpenTasks={() => router.push("/tasks")}
           onOpenDocument={handleOpenDocument}
         />
@@ -314,48 +331,32 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         />
       </ScrollView>
 
+      {showMagicPlusFab ? (
+        <MobileFloatingFab
+          testID="daily-open-full-capture-btn"
+          bottomOffset={76}
+          onPress={() => router.push("/capture?target=daily")}
+          onLongPress={() => router.push("/capture?target=daily&voice=1")}
+        />
+      ) : null}
+
       <KeyboardStickyAdapter offset={{ closed: 0, opened: 0 }}>
         <View
           style={[
             styles.appendBar,
             {
-              backgroundColor: theme.colors.background,
-              borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
-              borderTopColor: theme.colors.border,
+              backgroundColor: theme.colors.canvas,
+              borderTopColor: theme.colors.hairline,
               paddingHorizontal: theme.spacing.screenX,
             },
           ]}
         >
-          <Pressable
-            testID="daily-open-full-capture-btn"
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.capture.title")}
-            onPress={() => {
-              void triggerSelectionHaptic(hapticsEnabled);
-              router.push("/capture?target=daily");
-            }}
-            style={({ pressed }) => [
-              styles.fullCaptureBtn,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.input,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.pill === 0 ? 0 : 24,
-                opacity: pressed ? 0.78 : 1,
-              },
-            ]}
-          >
-            <AddIcon size={22} color={theme.colors.foreground} />
-          </Pressable>
-
           <View
             style={[
               styles.appendInputWrap,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: inputFocused ? theme.colors.primary : theme.colors.input,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.control,
+                backgroundColor: theme.colors.subtleSurface,
+                borderRadius: theme.radii.pill === 0 ? 0 : 22,
               },
             ]}
           >
@@ -364,7 +365,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
               onChangeText={setDraftText}
               placeholder={t("mobile.daily.quickAppendPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
-              cursorColor={theme.colors.primary}
+              cursorColor={theme.colors.actionTint}
               keyboardAppearance={theme.isDark ? "dark" : "light"}
               returnKeyType="send"
               onFocus={() => setInputFocused(true)}
@@ -379,22 +380,26 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             accessibilityLabel={t("mobile.common.save")}
             accessibilityState={{ disabled: !canSubmit }}
             disabled={!canSubmit}
+            hitSlop={4}
             onPress={() => void handleQuickAppend()}
             style={({ pressed }) => [
               styles.sendBtn,
               {
-                backgroundColor: canSubmit ? theme.colors.primary : theme.colors.muted,
-                borderRadius: theme.radii.pill === 0 ? 0 : 24,
-                opacity: pressed ? 0.8 : 1,
+                backgroundColor: canSubmit ? theme.colors.actionTint : theme.colors.subtleSurface,
+                borderRadius: theme.radii.pill === 0 ? 0 : 22,
+                opacity: pressed && canSubmit ? 0.85 : 1,
+                transform: [{ scale: pressed && canSubmit ? pressScale : 1 }],
               },
             ]}
           >
             {dailyAppend.isPending ? (
-              <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+              <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
             ) : (
               <ArrowUpIcon
-                size={21}
-                color={canSubmit ? theme.colors.onPrimary : theme.colors.mutedForeground}
+                size={20}
+                color={
+                  canSubmit ? theme.colors.actionTintOnSolid : theme.colors.statusIconForeground
+                }
               />
             )}
           </Pressable>
@@ -418,8 +423,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   stripContainer: {
-    paddingTop: 4,
-    paddingBottom: 10,
+    paddingTop: 2,
+    paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 8,
   },
@@ -435,15 +440,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 2,
-    gap: 4,
+    gap: 3,
   },
   stripWeekday: {
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 16,
   },
   stripDayPill: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -451,6 +456,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 19,
     textAlign: "center",
+  },
+  todayDot: {
+    width: 4.5,
+    height: 4.5,
+    borderRadius: 2.5,
   },
   jumpTodayWrap: {
     alignItems: "flex-start",
@@ -460,8 +470,8 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: 14,
-    paddingBottom: 24,
-    gap: 18,
+    paddingBottom: 92,
+    gap: 22,
   },
   appendBar: {
     flexDirection: "row",
@@ -470,27 +480,20 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
-  fullCaptureBtn: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
   appendInputWrap: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 44,
     justifyContent: "center",
-    paddingHorizontal: 13,
+    paddingHorizontal: 16,
   },
   appendInput: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 15.5,
+    lineHeight: 21,
     paddingVertical: 8,
   },
   sendBtn: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,

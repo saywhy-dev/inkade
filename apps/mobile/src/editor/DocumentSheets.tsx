@@ -198,7 +198,7 @@ export function DocumentMoreSheet({
               testID="doc-more-find-btn"
               surface="popover"
               title={t("mobile.doc.findInDoc")}
-              leading={<MagnifierIcon size={20} color={theme.colors.foreground} />}
+              leading={<MagnifierIcon size={20} color={theme.colors.statusIconForeground} />}
               onPress={() => {
                 onClose();
                 onFindInDoc();
@@ -209,7 +209,7 @@ export function DocumentMoreSheet({
           <MobileRow
             surface="popover"
             title={t("mobile.offline.copyMarkdownBtn")}
-            leading={<CopyIcon size={20} color={theme.colors.foreground} />}
+            leading={<CopyIcon size={20} color={theme.colors.statusIconForeground} />}
             onPress={() => {
               onCopyMarkdown();
               onClose();
@@ -221,9 +221,9 @@ export function DocumentMoreSheet({
             title={document.pinned ? t("document.unpin") : t("document.pin")}
             leading={
               document.pinned ? (
-                <PinOffIcon size={20} color={theme.colors.foreground} />
+                <PinOffIcon size={20} color={theme.colors.statusIconForeground} />
               ) : (
-                <PinIcon size={20} color={theme.colors.foreground} />
+                <PinIcon size={20} color={theme.colors.statusIconForeground} />
               )
             }
             onPress={() => {

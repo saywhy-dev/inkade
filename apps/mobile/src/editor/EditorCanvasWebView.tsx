@@ -336,12 +336,13 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       [injectMessageNow, pool],
     );
 
-    const canvasBg = theme.colors.paper.background || theme.colors.background;
+    const canvasBg =
+      theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
 
     if (!entry.isReadyToMount || !entry.connectedBaseUrl || !entry.entryUri) {
       return (
         <View style={[styles.container, styles.center, { backgroundColor: canvasBg }]}>
-          <ActivityIndicator color={theme.colors.primary} />
+          <ActivityIndicator color={theme.colors.actionTint} />
         </View>
       );
     }
@@ -399,7 +400,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         />
         {!canvasReady ? (
           <View pointerEvents="none" style={[styles.loadingOverlay, { backgroundColor: canvasBg }]}>
-            <ActivityIndicator size="small" color={theme.colors.primary} />
+            <ActivityIndicator size="small" color={theme.colors.actionTint} />
           </View>
         ) : null}
       </View>

@@ -119,16 +119,16 @@ export function DailyResurfacingStrip({
     });
   };
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
     <View
       testID="daily-resurfacing-strip"
       style={[
         styles.container,
         {
-          backgroundColor: theme.colors.card,
-          borderColor: theme.colors.border,
-          borderWidth: theme.borderWidth,
-          borderRadius: theme.radii.card,
+          backgroundColor: theme.colors.subtleSurface,
+          borderRadius: theme.radii.pill === 0 ? 0 : 12,
         },
       ]}
     >
@@ -142,26 +142,33 @@ export function DailyResurfacingStrip({
             void triggerSelectionHaptic(hapticsEnabled);
             setExpanded((prev) => !prev);
           }}
-          style={styles.stripHeaderMain}
+          style={({ pressed }) => [
+            styles.stripHeaderMain,
+            pressed ? { opacity: 0.72 } : undefined,
+          ]}
         >
-          <HistoryIcon size={17} color={theme.colors.mutedForeground} />
+          <HistoryIcon size={16} color={theme.colors.statusIconForeground} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.2}
-            style={[styles.stripTitle, { color: theme.colors.mutedForeground }]}
+            style={[styles.stripTitle, { color: theme.colors.foreground }]}
           >
             {t("mobile.daily.resurfacingTitle")}
           </Text>
           <Text
             maxFontSizeMultiplier={1.15}
-            style={[styles.stripCount, { color: theme.colors.mutedForeground }]}
+            style={[
+              styles.stripCount,
+              theme.typography.tabularNums,
+              { color: theme.colors.mutedForeground },
+            ]}
           >
             {String(batch.visible.length)}
           </Text>
           {expanded ? (
-            <AltArrowDownIcon size={16} color={theme.colors.mutedForeground} />
+            <AltArrowDownIcon size={15} color={theme.colors.statusIconForeground} />
           ) : (
-            <AltArrowRightIcon size={16} color={theme.colors.mutedForeground} />
+            <AltArrowRightIcon size={15} color={theme.colors.statusIconForeground} />
           )}
         </Pressable>
 
@@ -173,20 +180,27 @@ export function DailyResurfacingStrip({
           disabled={!batch.canShuffle}
           hitSlop={6}
           onPress={handleShuffle}
-          style={({ pressed }) => [
-            styles.shufflePill,
-            {
-              backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.muted,
-              borderRadius: theme.radii.pill,
-              opacity: batch.canShuffle ? 1 : 0.42,
-            },
-          ]}
+          style={({ pressed }) => {
+            let opacity = 1;
+            if (!batch.canShuffle) {
+              opacity = 0.38;
+            } else if (pressed) {
+              opacity = 0.7;
+            }
+            return [
+              styles.bareActionBtn,
+              {
+                opacity,
+                transform: [{ scale: pressed && batch.canShuffle ? pressScale : 1 }],
+              },
+            ];
+          }}
         >
-          <ShuffleIcon size={14} color={theme.colors.foreground} />
+          <ShuffleIcon size={14} color={theme.colors.actionTint} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
-            style={[styles.shuffleText, { color: theme.colors.foreground }]}
+            style={[styles.bareActionText, { color: theme.colors.actionTint }]}
           >
             {t("mobile.daily.resurfaceShuffle")}
           </Text>
@@ -194,7 +208,7 @@ export function DailyResurfacingStrip({
       </View>
 
       {expanded ? (
-        <View style={[styles.list, { borderTopColor: theme.colors.border }]}>
+        <View style={[styles.list, { borderTopColor: theme.colors.hairline }]}>
           {batch.visible.length === 0 ? (
             <View style={styles.emptyWrap}>
               <MobileEmptyState compact title={t("mobile.common.empty")} />
@@ -211,7 +225,7 @@ export function DailyResurfacingStrip({
                     idx < batch.visible.length - 1
                       ? {
                           borderBottomWidth: StyleSheet.hairlineWidth,
-                          borderBottomColor: theme.colors.border,
+                          borderBottomColor: theme.colors.hairline,
                         }
                       : undefined,
                   ]}
@@ -249,11 +263,25 @@ export function DailyResurfacingStrip({
 
                   <View style={styles.triageRow}>
                     <View style={styles.dateBadge}>
-                      <CalendarDateIcon size={14} color={theme.colors.mutedForeground} />
+                      <View
+                        style={[
+                          styles.dateTick,
+                          {
+                            backgroundColor: isKept
+                              ? theme.colors.actionTint
+                              : theme.colors.statusIconForeground,
+                          },
+                        ]}
+                      />
+                      <CalendarDateIcon size={13} color={theme.colors.statusIconForeground} />
                       <Text
                         numberOfLines={1}
                         maxFontSizeMultiplier={1.15}
-                        style={[styles.dateText, { color: theme.colors.mutedForeground }]}
+                        style={[
+                          styles.dateText,
+                          theme.typography.tabularNums,
+                          { color: theme.colors.mutedForeground },
+                        ]}
                       >
                         {item.createdAtIso}
                       </Text>
@@ -268,27 +296,27 @@ export function DailyResurfacingStrip({
                         hitSlop={6}
                         onPress={() => handleToggleKeep(item.documentId)}
                         style={({ pressed }) => [
-                          styles.triagePill,
+                          styles.bareActionBtn,
                           {
-                            backgroundColor: isKept ? theme.colors.primarySubtle : theme.colors.muted,
-                            borderColor: isKept ? theme.colors.primary : "transparent",
-                            borderWidth: isKept ? StyleSheet.hairlineWidth : 0,
-                            borderRadius: theme.radii.pill,
-                            opacity: pressed ? 0.75 : 1,
+                            opacity: pressed ? 0.68 : 1,
+                            transform: [{ scale: pressed ? pressScale : 1 }],
                           },
                         ]}
                       >
                         {isKept ? (
-                          <CheckIcon size={14} color={theme.colors.primary} />
+                          <CheckIcon size={14} color={theme.colors.actionTint} />
                         ) : (
-                          <PinIcon size={14} color={theme.colors.mutedForeground} />
+                          <PinIcon size={14} color={theme.colors.actionTint} />
                         )}
                         <Text
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.15}
                           style={[
-                            styles.triageLabel,
-                            { color: isKept ? theme.colors.primary : theme.colors.mutedForeground },
+                            styles.bareActionText,
+                            {
+                              color: theme.colors.actionTint,
+                              fontWeight: isKept ? "700" : "600",
+                            },
                           ]}
                         >
                           {t("mobile.daily.resurfaceKeep")}
@@ -302,10 +330,10 @@ export function DailyResurfacingStrip({
                         hitSlop={6}
                         onPress={() => handleSnooze(item.documentId)}
                         style={({ pressed }) => [
-                          styles.triagePill,
+                          styles.bareActionBtn,
                           {
-                            backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.muted,
-                            borderRadius: theme.radii.pill,
+                            opacity: pressed ? 0.68 : 1,
+                            transform: [{ scale: pressed ? pressScale : 1 }],
                           },
                         ]}
                       >
@@ -313,7 +341,7 @@ export function DailyResurfacingStrip({
                         <Text
                           numberOfLines={1}
                           maxFontSizeMultiplier={1.15}
-                          style={[styles.triageLabel, { color: theme.colors.mutedForeground }]}
+                          style={[styles.bareActionText, { color: theme.colors.mutedForeground }]}
                         >
                           {t("mobile.daily.resurfaceSnooze")}
                         </Text>
@@ -335,22 +363,20 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   stripHeaderRow: {
-    minHeight: 48,
-    paddingLeft: 14,
-    paddingRight: 10,
+    minHeight: 46,
+    paddingHorizontal: 14,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
   },
   stripHeaderMain: {
     flex: 1,
-    minHeight: 48,
+    minHeight: 46,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 7,
   },
   stripTitle: {
-    flex: 1,
     fontSize: 14,
     lineHeight: 19,
     fontWeight: "600",
@@ -358,17 +384,16 @@ const styles = StyleSheet.create({
   stripCount: {
     fontSize: 13,
     lineHeight: 17,
-    fontWeight: "600",
-    fontVariant: ["tabular-nums"],
+    fontWeight: "500",
   },
-  shufflePill: {
+  bareActionBtn: {
     minHeight: 36,
-    paddingHorizontal: 11,
+    paddingHorizontal: 4,
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
+    gap: 4,
   },
-  shuffleText: {
+  bareActionText: {
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "600",
@@ -381,32 +406,36 @@ const styles = StyleSheet.create({
   },
   cardRow: {
     paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 10,
+    paddingVertical: 11,
+    gap: 8,
   },
   cardBody: {
-    gap: 4,
+    gap: 3,
   },
   cardTitle: {
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 15,
+    lineHeight: 21,
     fontWeight: "600",
   },
   dateBadge: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 5,
     flexShrink: 0,
   },
+  dateTick: {
+    width: 2,
+    height: 11,
+    borderRadius: 1,
+  },
   dateText: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 17,
     fontWeight: "500",
-    fontVariant: ["tabular-nums"],
   },
   cardExcerpt: {
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13.5,
+    lineHeight: 20,
   },
   triageRow: {
     flexDirection: "row",
@@ -417,18 +446,6 @@ const styles = StyleSheet.create({
   triageActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-  },
-  triagePill: {
-    minHeight: 36,
-    paddingHorizontal: 11,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-  },
-  triageLabel: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "600",
+    gap: 12,
   },
 });

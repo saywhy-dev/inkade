@@ -159,9 +159,9 @@ export function DocumentRelationsSheet({
               style={[
                 styles.highlightCard,
                 {
-                  backgroundColor: isFocused ? theme.colors.subtle : theme.colors.card,
-                  borderColor: isFocused ? theme.colors.primary : theme.colors.border,
-                  borderWidth: theme.borderWidth,
+                  backgroundColor: isFocused
+                    ? theme.colors.actionTintSubtle
+                    : theme.colors.subtleSurface,
                   borderRadius: theme.radii.card,
                 },
               ]}
@@ -175,7 +175,7 @@ export function DocumentRelationsSheet({
                   },
                 ]}
               >
-                <View style={[styles.quoteAccentStrip, { backgroundColor: swatch.border }]} />
+                <View style={[styles.quoteSwatchDot, { backgroundColor: swatch.border }]} />
                 <View style={styles.quoteContent}>
                   <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
                 </View>
@@ -214,7 +214,9 @@ export function DocumentRelationsSheet({
                     >
                       <CheckCircleIcon
                         size={18}
-                        color={isResolved ? theme.colors.success : theme.colors.mutedForeground}
+                        color={
+                          isResolved ? theme.colors.success : theme.colors.statusIconForeground
+                        }
                       />
                     </Pressable>
                   ) : null}
@@ -274,7 +276,7 @@ export function DocumentRelationsSheet({
               }
               leading={
                 <View style={styles.topAlignedLeading}>
-                  <LinkIcon size={18} color={theme.colors.primary} />
+                  <LinkIcon size={18} color={theme.colors.actionTint} />
                 </View>
               }
               showDivider={idx < backlinks.length - 1}
@@ -297,9 +299,7 @@ export function DocumentRelationsSheet({
         style={[
           styles.hideSameTagRow,
           {
-            backgroundColor: theme.colors.card,
-            borderColor: theme.colors.border,
-            borderWidth: theme.borderWidth,
+            backgroundColor: theme.colors.subtleSurface,
             borderRadius: theme.radii.control,
           },
         ]}
@@ -319,8 +319,8 @@ export function DocumentRelationsSheet({
             setHideSameTag(next);
           }}
           accessibilityLabel={t("mobile.doc.hideSameTag")}
-          thumbColor={theme.isDark ? "#f4f4f5" : "#ffffff"}
-          trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
+          thumbColor="#ffffff"
+          trackColor={{ false: theme.colors.hairline, true: theme.colors.actionTint }}
         />
       </View>
 
@@ -350,27 +350,21 @@ export function DocumentRelationsSheet({
                 }
                 leading={
                   <View style={styles.topAlignedLeading}>
-                    <StarsMinimalisticIcon size={18} color={theme.colors.primary} />
+                    <StarsMinimalisticIcon size={18} color={theme.colors.actionTint} />
                   </View>
                 }
                 trailing={
-                  <View
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.15}
                     style={[
-                      styles.similarityPill,
-                      {
-                        backgroundColor: theme.colors.muted,
-                        borderRadius: theme.radii.pill,
-                      },
+                      styles.similarityText,
+                      theme.typography.tabularNums,
+                      { color: theme.colors.mutedForeground },
                     ]}
                   >
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={1.15}
-                      style={[styles.similarityPillText, { color: theme.colors.mutedForeground }]}
-                    >
-                      {t("inspector.relatedSimilarity", { percent })}
-                    </Text>
-                  </View>
+                    {t("inspector.relatedSimilarity", { percent })}
+                  </Text>
                 }
                 showDivider={idx < filteredRelated.length - 1}
                 onPress={() => {
@@ -388,20 +382,17 @@ export function DocumentRelationsSheet({
 
   const renderStatsTab = (): React.ReactElement => {
     const taskPercent = Math.round(stats.taskProgress * 100);
+    const tileStyle = [
+      styles.bentoCard,
+      {
+        backgroundColor: theme.colors.subtleSurface,
+        borderRadius: theme.radii.card,
+      },
+    ];
     return (
       <View testID="doc-stats-bento-grid" style={styles.bentoGrid}>
         <View style={styles.bentoRow}>
-          <View
-            style={[
-              styles.bentoCard,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={tileStyle}>
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
@@ -417,17 +408,7 @@ export function DocumentRelationsSheet({
             </Text>
           </View>
 
-          <View
-            style={[
-              styles.bentoCard,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={tileStyle}>
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
@@ -445,17 +426,7 @@ export function DocumentRelationsSheet({
         </View>
 
         <View style={styles.bentoRow}>
-          <View
-            style={[
-              styles.bentoCard,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={tileStyle}>
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
@@ -472,17 +443,7 @@ export function DocumentRelationsSheet({
             </Text>
           </View>
 
-          <View
-            style={[
-              styles.bentoCard,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.card,
-              },
-            ]}
-          >
+          <View style={tileStyle}>
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
@@ -499,7 +460,7 @@ export function DocumentRelationsSheet({
             <View
               style={[
                 styles.taskBarTrack,
-                { backgroundColor: theme.colors.muted },
+                { backgroundColor: theme.colors.hairline },
               ]}
             >
               <View
@@ -510,7 +471,7 @@ export function DocumentRelationsSheet({
                     backgroundColor:
                       stats.totalTasks > 0 && stats.remainingTasks === 0
                         ? theme.colors.success
-                        : theme.colors.primary,
+                        : theme.colors.actionTint,
                   },
                 ]}
               />
@@ -540,6 +501,7 @@ export function DocumentRelationsSheet({
     >
       <View style={styles.relationsBody}>
         <MobileSegmentedControl
+          variant="underline"
           options={tabOptions}
           value={activeTab}
           onChange={setActiveTab}
@@ -610,16 +572,11 @@ const styles = StyleSheet.create({
   topAlignedLeading: {
     marginTop: 2,
   },
-  similarityPill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginTop: 1,
-  },
-  similarityPillText: {
+  similarityText: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: "600",
-    fontVariant: ["tabular-nums"],
+    marginTop: 2,
   },
   taskBarTrack: {
     height: 5,
@@ -635,14 +592,16 @@ const styles = StyleSheet.create({
   highlightCard: { padding: 12, gap: 10 },
   quoteBox: {
     flexDirection: "row",
-    alignItems: "stretch",
-    paddingHorizontal: 10,
+    alignItems: "flex-start",
+    paddingHorizontal: 12,
     paddingVertical: 10,
-    gap: 10,
+    gap: 8,
   },
-  quoteAccentStrip: {
-    width: 4,
-    borderRadius: 2,
+  quoteSwatchDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    marginTop: 7,
     flexShrink: 0,
   },
   quoteContent: {

@@ -32,7 +32,7 @@ function resolveToneDotColor(theme: MobileTheme, tone: MobileUndoToastTone): str
     case "error":
       return theme.colors.destructive;
     default:
-      return theme.colors.primary;
+      return theme.colors.actionTint;
   }
 }
 
@@ -116,9 +116,8 @@ export function MobileUndoToast({
   if (!visible) return null;
 
   const resolvedUndoLabel = undoLabel ?? t("mobile.common.undo");
-  const surfaceBg = theme.isDark ? theme.colors.popover : "#18181b";
-  const borderColor = "rgba(255, 255, 255, 0.08)";
-  const textColor = "#fafafa";
+  const surfaceBg = theme.isDark ? "#23252B" : "#1C1E23";
+  const textColor = "#F4F5F7";
 
   return (
     <View
@@ -138,8 +137,6 @@ export function MobileUndoToast({
           styles.toast,
           {
             backgroundColor: surfaceBg,
-            borderColor,
-            borderWidth: 1,
             borderRadius: theme.radii.control,
             opacity,
             transform: [{ translateY }],
@@ -170,7 +167,7 @@ export function MobileUndoToast({
                 minHeight: Math.max(44, theme.spacing.touchTarget),
                 minWidth: Math.max(44, theme.spacing.touchTarget),
                 borderRadius: Math.max(0, theme.radii.control - 2),
-                opacity: pressed ? 0.78 : 1,
+                transform: [{ scale: pressed && !theme.effectiveReducedMotion ? 0.97 : 1 }],
               },
             ]}
           >

@@ -38,6 +38,10 @@ export function DocumentEditHeader({
   const insets = useSafeAreaInsets();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
+  const surfaceBg =
+    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
     <View
       testID="doc-edit-header"
@@ -46,8 +50,8 @@ export function DocumentEditHeader({
         {
           paddingTop: Math.max(insets.top + 8, 14),
           paddingHorizontal: theme.spacing.screenX,
-          backgroundColor: theme.colors.background,
-          borderBottomColor: theme.colors.border,
+          backgroundColor: surfaceBg,
+          borderBottomColor: theme.colors.hairline,
           borderBottomWidth: StyleSheet.hairlineWidth,
         },
       ]}
@@ -56,23 +60,25 @@ export function DocumentEditHeader({
         testID="doc-edit-done-btn"
         accessibilityRole="button"
         accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.done)}
-        hitSlop={4}
+        hitSlop={8}
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
           onDone();
         }}
         style={({ pressed }) => [
           styles.doneTextBtn,
-          {
-            borderRadius: theme.radii.control,
-            backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
-          },
+          pressed
+            ? {
+                opacity: 0.7,
+                transform: [{ scale: pressScale }],
+              }
+            : undefined,
         ]}
       >
         <Text
           numberOfLines={1}
           maxFontSizeMultiplier={1.25}
-          style={[styles.doneLabel, { color: theme.colors.primary }]}
+          style={[styles.doneLabel, { color: theme.colors.actionTint }]}
         >
           {t(MOBILE_NATIVE_I18N_KEYS.common.done)}
         </Text>
@@ -109,8 +115,8 @@ export function DocumentEditHeader({
           }}
           style={({ pressed }) => [
             styles.headerIconBtn,
-            { opacity: canUndo ? 1 : 0.35, borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+            { opacity: canUndo ? 1 : 0.34, borderRadius: theme.radii.control },
+            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
           ]}
         >
           <UndoLeftRoundIcon size={20} color={theme.colors.foreground} />
@@ -129,8 +135,8 @@ export function DocumentEditHeader({
           }}
           style={({ pressed }) => [
             styles.headerIconBtn,
-            { opacity: canRedo ? 1 : 0.35, borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+            { opacity: canRedo ? 1 : 0.34, borderRadius: theme.radii.control },
+            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
           ]}
         >
           <UndoRightRoundIcon size={20} color={theme.colors.foreground} />
@@ -148,10 +154,10 @@ export function DocumentEditHeader({
           style={({ pressed }) => [
             styles.headerIconBtn,
             { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
           ]}
         >
-          <MenuDotsIcon size={20} color={theme.colors.foreground} />
+          <MenuDotsIcon size={20} color={theme.colors.statusIconForeground} />
         </Pressable>
       </View>
     </View>
@@ -173,13 +179,16 @@ export function OutlineZoomBreadcrumbStrip({
 
   if (items.length === 0) return null;
 
+  const surfaceBg =
+    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+
   return (
     <View
       testID="doc-outline-breadcrumb"
       accessibilityLabel={t("outline.breadcrumbLabel")}
       style={[
         styles.breadcrumbBar,
-        { backgroundColor: theme.colors.card, borderBottomColor: theme.colors.border },
+        { backgroundColor: surfaceBg, borderBottomColor: theme.colors.hairline },
       ]}
     >
       <ScrollView
@@ -193,7 +202,9 @@ export function OutlineZoomBreadcrumbStrip({
           const label = item.label.trim() || t("common.untitled");
           return (
             <View key={`${item.id}-${idx}`} style={styles.breadcrumbEntry}>
-              {idx > 0 ? <AltArrowRightIcon size={14} color={theme.colors.mutedForeground} /> : null}
+              {idx > 0 ? (
+                <AltArrowRightIcon size={14} color={theme.colors.statusIconForeground} />
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={label}
@@ -206,7 +217,7 @@ export function OutlineZoomBreadcrumbStrip({
                   styles.breadcrumbBtn,
                   {
                     borderRadius: theme.radii.control,
-                    backgroundColor: pressed && !isLast ? theme.colors.surfaceActive : "transparent",
+                    backgroundColor: pressed && !isLast ? theme.colors.subtleSurface : "transparent",
                   },
                 ]}
               >
@@ -216,7 +227,7 @@ export function OutlineZoomBreadcrumbStrip({
                   style={[
                     styles.breadcrumbText,
                     {
-                      color: isLast ? theme.colors.foreground : theme.colors.primary,
+                      color: isLast ? theme.colors.foreground : theme.colors.actionTint,
                       fontWeight: isLast ? "600" : "500",
                     },
                   ]}
@@ -242,13 +253,13 @@ const styles = StyleSheet.create({
   },
   doneTextBtn: {
     minHeight: 44,
-    paddingHorizontal: 10,
+    paddingHorizontal: 6,
     marginLeft: -6,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
-  doneLabel: { fontSize: 16, lineHeight: 21, fontWeight: "700" },
+  doneLabel: { fontSize: 15.5, lineHeight: 21, fontWeight: "600" },
   editTitleBlock: { flex: 1, minWidth: 0, gap: 1 },
   editDocTitle: { fontSize: 15.5, lineHeight: 20, fontWeight: "600" },
   editSyncLabel: { fontSize: 13, lineHeight: 17 },

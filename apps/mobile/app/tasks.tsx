@@ -25,7 +25,7 @@ export default function MobileTasksScreen(): React.ReactElement {
       style={[
         styles.container,
         {
-          backgroundColor: theme.colors.ground,
+          backgroundColor: theme.colors.canvas,
           paddingBottom: insets.bottom,
         },
       ]}

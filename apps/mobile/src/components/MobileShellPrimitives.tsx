@@ -19,6 +19,7 @@ export function MobileModalHeader({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
 
   return (
     <View
@@ -26,8 +27,8 @@ export function MobileModalHeader({
         styles.header,
         {
           paddingTop: Math.max(insets.top + 10, 18),
-          backgroundColor: theme.colors.card,
-          borderBottomColor: theme.colors.border,
+          backgroundColor: theme.colors.canvas,
+          borderBottomColor: theme.colors.hairline,
         },
       ]}
     >
@@ -63,9 +64,17 @@ export function MobileModalHeader({
         accessibilityRole="button"
         accessibilityLabel={t("common.close")}
         onPress={onClose}
-        style={styles.closeBtn}
+        style={({ pressed }) => [
+          styles.closeBtn,
+          pressed
+            ? {
+                backgroundColor: theme.colors.subtleSurface,
+                transform: [{ scale: pressScale }],
+              }
+            : undefined,
+        ]}
       >
-        <CloseIcon size={20} color={theme.colors.foreground} />
+        <CloseIcon size={20} color={theme.colors.statusIconForeground} />
       </Pressable>
     </View>
   );
@@ -95,11 +104,20 @@ export function InfoRow({
   const { theme } = useMobileTheme();
 
   return (
-    <View style={[styles.row, !isLast && { ...styles.rowBorder, borderBottomColor: theme.colors.border }]}>
+    <View
+      style={[
+        styles.row,
+        !isLast && { ...styles.rowBorder, borderBottomColor: theme.colors.hairline },
+      ]}
+    >
       <Text style={[styles.rowLabel, { color: theme.colors.mutedForeground }]}>{label}</Text>
       <Text
         numberOfLines={numberOfLines}
-        style={[styles.rowValue, { color: valueColor ?? theme.colors.foreground }]}
+        style={[
+          styles.rowValue,
+          theme.typography.tabularNums,
+          { color: valueColor ?? theme.colors.foreground },
+        ]}
       >
         {value}
       </Text>
@@ -117,12 +135,6 @@ export interface MobileActionButtonProps {
   readonly onPress: () => void;
 }
 
-function resolveActionButtonOpacity(disabled: boolean, pressed: boolean): number {
-  if (disabled) return 0.5;
-  if (pressed) return 0.8;
-  return 1;
-}
-
 export function MobileActionButton({
   label,
   variant = "secondary",
@@ -134,7 +146,8 @@ export function MobileActionButton({
 }: MobileActionButtonProps): React.ReactElement {
   const { theme } = useMobileTheme();
   const isPrimary = variant === "primary";
-  const textColor = isPrimary ? theme.colors.onPrimary : theme.colors.foreground;
+  const textColor = isPrimary ? theme.colors.actionTintOnSolid : theme.colors.foreground;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
     <Pressable
@@ -146,11 +159,11 @@ export function MobileActionButton({
         styles.actionBtn,
         {
           minHeight,
-          backgroundColor: isPrimary ? theme.colors.primary : theme.colors.ground,
-          borderColor: theme.colors.input,
+          backgroundColor: isPrimary ? theme.colors.actionTint : theme.colors.subtleSurface,
           borderRadius: theme.radii.control,
-          borderWidth: isPrimary ? 0 : 1,
-          opacity: resolveActionButtonOpacity(disabled, pressed),
+          borderWidth: 0,
+          opacity: disabled ? 0.45 : 1,
+          transform: [{ scale: pressed && !disabled ? pressScale : 1 }],
         },
       ]}
     >

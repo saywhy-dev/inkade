@@ -65,7 +65,7 @@ export interface MobileRowProps {
 function resolveMetaColor(theme: MobileTheme, tone: MobileRowMetaTone | undefined): string {
   switch (tone) {
     case "accent":
-      return theme.colors.subtleText;
+      return theme.colors.actionTint;
     case "success":
       return theme.colors.success;
     case "warning":
@@ -83,7 +83,7 @@ function resolveSwipeColors(
 ): { readonly bg: string; readonly fg: string } {
   switch (tone) {
     case "primary":
-      return { bg: theme.colors.primary, fg: theme.colors.onPrimary };
+      return { bg: theme.colors.actionTint, fg: theme.colors.actionTintOnSolid };
     case "success":
       return { bg: theme.colors.success, fg: "#ffffff" };
     case "warning":
@@ -107,7 +107,7 @@ function renderSwipeActionGroup(
       style={[
         styles.swipeTray,
         {
-          backgroundColor: theme.colors.ground,
+          backgroundColor: theme.colors.subtleSurface,
           paddingHorizontal: tile.trayPaddingHorizontal,
           paddingVertical: tile.trayPaddingVertical,
           gap: tile.trayGap,
@@ -194,7 +194,7 @@ export function MobileRow({
   leading,
   trailing,
   density = "default",
-  surface = "card",
+  surface = "canvas",
   showDivider = true,
   selected = false,
   disabled = false,
@@ -325,7 +325,7 @@ export function MobileRow({
               width: unreadDotLayout.size,
               height: unreadDotLayout.size,
               borderRadius: unreadDotLayout.borderRadius,
-              backgroundColor: theme.colors.primary,
+              backgroundColor: theme.colors.actionTint,
             },
           ]}
         />
@@ -337,7 +337,7 @@ export function MobileRow({
             styles.divider,
             {
               marginLeft: theme.spacing.screenX,
-              backgroundColor: theme.colors.border,
+              backgroundColor: theme.colors.hairline,
             },
           ]}
         />
@@ -355,7 +355,7 @@ export function MobileRow({
               bottom: progressTrackInsets.bottom,
               height: progressBar.height,
               borderRadius: progressBar.borderRadius,
-              backgroundColor: theme.colors.border,
+              backgroundColor: theme.colors.hairline,
             },
           ]}
         >
@@ -366,7 +366,7 @@ export function MobileRow({
                 width: progressBar.widthPercent,
                 height: progressBar.height,
                 borderRadius: progressBar.borderRadius,
-                backgroundColor: theme.colors.primary,
+                backgroundColor: theme.colors.actionTint,
               },
             ]}
           />

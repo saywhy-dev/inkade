@@ -62,6 +62,7 @@ export function SearchResultRow({
     <MobileRow
       testID={`search-result-${item.id}`}
       density="card"
+      surface="canvas"
       title={displayTitle}
       subtitle={
         item.snippetMarkdown ? (

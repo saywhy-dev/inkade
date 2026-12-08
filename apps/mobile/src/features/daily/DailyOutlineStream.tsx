@@ -112,21 +112,19 @@ export function DailyOutlineStream({
 
   const showLoadingState = isLoading && rows.length === 0;
   const showEmptyState = !showLoadingState && rows.length === 0;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
     <View style={styles.section}>
-      <View style={styles.sectionHeader}>
+      <View
+        style={[
+          styles.sectionHeader,
+          { borderBottomColor: theme.colors.hairline },
+        ]}
+      >
         <Text
-          maxFontSizeMultiplier={1.3}
-          style={[
-            styles.sectionTitle,
-            {
-              color: theme.colors.foreground,
-              fontSize: theme.typography.sectionTitle.fontSize,
-              lineHeight: theme.typography.sectionTitle.lineHeight,
-              fontWeight: theme.typography.sectionTitle.fontWeight,
-            },
-          ]}
+          maxFontSizeMultiplier={1.25}
+          style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}
         >
           {t("mobile.daily.todayStream")}
         </Text>
@@ -135,23 +133,21 @@ export function DailyOutlineStream({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("mobile.daily.fullEdit")}
+            hitSlop={6}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               onOpenFullEdit(documentId);
             }}
             style={({ pressed }) => [
               styles.fullEditBtn,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
-                borderRadius: theme.radii.pill,
-                opacity: pressed ? 0.78 : 1,
-              },
+              pressed ? { opacity: 0.72, transform: [{ scale: pressScale }] } : undefined,
             ]}
           >
-            <PenNewSquareIcon size={16} color={theme.colors.primary} />
-            <Text style={[styles.fullEditLabel, { color: theme.colors.primary }]}>
+            <PenNewSquareIcon size={15} color={theme.colors.actionTint} />
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.fullEditLabel, { color: theme.colors.actionTint }]}
+            >
               {t("mobile.daily.fullEdit")}
             </Text>
           </Pressable>
@@ -163,7 +159,7 @@ export function DailyOutlineStream({
           style={[
             styles.breadcrumbBar,
             {
-              backgroundColor: theme.colors.subtle,
+              backgroundColor: theme.colors.subtleSurface,
               borderRadius: theme.radii.control,
             },
           ]}
@@ -177,10 +173,10 @@ export function DailyOutlineStream({
             }}
             style={styles.breadcrumbBackBtn}
           >
-            <AltArrowLeftIcon size={16} color={theme.colors.subtleText} />
+            <AltArrowLeftIcon size={16} color={theme.colors.actionTint} />
             <Text
               numberOfLines={1}
-              style={[styles.breadcrumbText, { color: theme.colors.subtleText }]}
+              style={[styles.breadcrumbText, { color: theme.colors.actionTint }]}
             >
               {breadcrumbs.map((item) => item.label).join(" / ")}
             </Text>
@@ -191,37 +187,17 @@ export function DailyOutlineStream({
       {showLoadingState ? <MobileEmptyState variant="loading" compact /> : null}
 
       {showEmptyState ? (
-        <View
-          style={[
-            styles.emptyCard,
-            {
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
-              borderRadius: theme.radii.card,
-            },
-          ]}
-        >
+        <View style={styles.emptyWrap}>
           <MobileEmptyState
             compact
-            icon={<DocumentTextIcon size={22} color={theme.colors.mutedForeground} />}
+            icon={<DocumentTextIcon size={20} color={theme.colors.statusIconForeground} />}
             title={t("mobile.daily.noEntriesToday")}
           />
         </View>
       ) : null}
 
       {!showLoadingState && !showEmptyState ? (
-        <View
-          style={[
-            styles.streamCard,
-            {
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
-              borderRadius: theme.radii.card,
-            },
-          ]}
-        >
+        <View style={styles.streamList}>
           {rows.map((row, index) => {
             const isTodo = row.node.checked !== null;
             const isChecked = row.node.checked === true;
@@ -232,11 +208,11 @@ export function DailyOutlineStream({
                 key={row.node.id}
                 style={[
                   styles.nodeRow,
-                  { paddingLeft: 4 + indentPx },
+                  { paddingLeft: indentPx },
                   index > 0
                     ? {
                         borderTopWidth: StyleSheet.hairlineWidth,
-                        borderTopColor: theme.colors.border,
+                        borderTopColor: theme.colors.hairline,
                       }
                     : undefined,
                 ]}
@@ -249,7 +225,7 @@ export function DailyOutlineStream({
                     onPress={() => void handleToggleNodeTodo(row.node)}
                     style={({ pressed }) => [
                       styles.bulletTouchTarget,
-                      pressed ? { opacity: 0.7 } : undefined,
+                      pressed ? { opacity: 0.72 } : undefined,
                     ]}
                   >
                     <View
@@ -257,13 +233,15 @@ export function DailyOutlineStream({
                         styles.todoCircle,
                         {
                           borderColor: isChecked
-                            ? theme.colors.primary
-                            : theme.colors.mutedForeground,
-                          backgroundColor: isChecked ? theme.colors.primary : "transparent",
+                            ? theme.colors.actionTint
+                            : theme.colors.checkboxBorder,
+                          backgroundColor: isChecked ? theme.colors.actionTint : "transparent",
                         },
                       ]}
                     >
-                      {isChecked ? <CheckIcon size={13} color={theme.colors.onPrimary} /> : null}
+                      {isChecked ? (
+                        <CheckIcon size={12} color={theme.colors.actionTintOnSolid} />
+                      ) : null}
                     </View>
                   </Pressable>
                 ) : (
@@ -275,13 +253,15 @@ export function DailyOutlineStream({
                     onPress={() => handleBulletPress(row)}
                     style={({ pressed }) => [
                       styles.bulletTouchTarget,
-                      pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+                      pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
                     ]}
                   >
                     <View
                       style={[
                         styles.bulletHalo,
-                        row.hasChildren ? { backgroundColor: theme.colors.subtle } : undefined,
+                        row.hasChildren
+                          ? { backgroundColor: theme.colors.actionTintSubtle }
+                          : undefined,
                       ]}
                     >
                       <View
@@ -289,8 +269,8 @@ export function DailyOutlineStream({
                           styles.bulletDot,
                           {
                             backgroundColor: row.hasChildren
-                              ? theme.colors.primary
-                              : theme.colors.mutedForeground,
+                              ? theme.colors.actionTint
+                              : theme.colors.statusIconForeground,
                           },
                         ]}
                       />
@@ -333,35 +313,41 @@ export function DailyOutlineStream({
 
 const styles = StyleSheet.create({
   section: {
-    gap: 10,
+    gap: 6,
   },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
+    minHeight: 40,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   sectionTitle: {
-    letterSpacing: -0.2,
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: "600",
+    letterSpacing: 0.1,
   },
   fullEditBtn: {
-    minHeight: 44,
-    paddingHorizontal: 14,
+    minHeight: 40,
+    paddingLeft: 8,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 5,
   },
   fullEditLabel: {
-    fontSize: 14,
+    fontSize: 13.5,
     lineHeight: 18,
     fontWeight: "600",
   },
   breadcrumbBar: {
     paddingHorizontal: 10,
     paddingVertical: 4,
+    marginTop: 4,
   },
   breadcrumbBackBtn: {
-    minHeight: 44,
+    minHeight: 40,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -372,22 +358,22 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "600",
   },
-  emptyCard: {
-    overflow: "hidden",
+  emptyWrap: {
+    paddingVertical: 4,
   },
-  streamCard: {
-    overflow: "hidden",
+  streamList: {
+    paddingTop: 2,
   },
   nodeRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingRight: 14,
-    paddingVertical: 4,
+    paddingVertical: 3,
     minHeight: 48,
   },
   bulletTouchTarget: {
     width: 48,
     height: 48,
+    marginLeft: -14,
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
@@ -401,21 +387,21 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   bulletDot: {
-    width: 6,
-    height: 6,
+    width: 5.5,
+    height: 5.5,
     borderRadius: 3,
   },
   todoCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   nodeContent: {
     flex: 1,
-    paddingVertical: 9,
+    paddingVertical: 10,
     gap: 4,
   },
   checkedProse: {

@@ -35,25 +35,13 @@ export function InboxSyncPanel(): React.ReactElement {
   );
   const hasIssues = conflictCount > 0 || effectiveDeadLetterCount > 0;
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
-    <ScrollView
-      contentContainerStyle={[
-        styles.content,
-        { paddingHorizontal: theme.spacing.screenX },
-      ]}
-    >
-      <View
-        style={[
-          styles.summaryCard,
-          {
-            backgroundColor: theme.colors.card,
-            borderColor: theme.colors.border,
-            borderWidth: theme.borderWidth,
-            borderRadius: theme.radii.card,
-          },
-        ]}
-      >
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.rowsSection}>
         <MobileRow
+          surface="canvas"
           title={t("mobile.settings.networkStatusLabel")}
           trailing={
             <Text
@@ -70,6 +58,7 @@ export function InboxSyncPanel(): React.ReactElement {
           }
         />
         <MobileRow
+          surface="canvas"
           title={t("sync.metricPendingOutbox")}
           trailing={
             <Text
@@ -82,6 +71,7 @@ export function InboxSyncPanel(): React.ReactElement {
         />
         <MobileRow
           testID="inbox-sync-conflicts-row"
+          surface="canvas"
           title={t("mobile.settings.conflicts")}
           leading={
             <DangerTriangleIcon
@@ -89,7 +79,7 @@ export function InboxSyncPanel(): React.ReactElement {
               color={
                 conflictCount > 0
                   ? theme.colors.destructive
-                  : theme.colors.mutedForeground
+                  : theme.colors.statusIconForeground
               }
             />
           }
@@ -109,7 +99,7 @@ export function InboxSyncPanel(): React.ReactElement {
               >
                 {String(conflictCount)}
               </Text>
-              <AltArrowRightIcon size={18} color={theme.colors.mutedForeground} />
+              <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
             </View>
           }
           onPress={() => {
@@ -119,15 +109,15 @@ export function InboxSyncPanel(): React.ReactElement {
         />
         <MobileRow
           testID="inbox-sync-deadletter-row"
+          surface="canvas"
           title={t("mobile.offline.deadLetterSectionLabel")}
-          showDivider={false}
           leading={
             <SettingsIcon
               size={20}
               color={
                 effectiveDeadLetterCount > 0
                   ? theme.colors.destructive
-                  : theme.colors.mutedForeground
+                  : theme.colors.statusIconForeground
               }
             />
           }
@@ -147,7 +137,7 @@ export function InboxSyncPanel(): React.ReactElement {
               >
                 {t("mobile.offline.deadLetterCount", { count: effectiveDeadLetterCount })}
               </Text>
-              <AltArrowRightIcon size={18} color={theme.colors.mutedForeground} />
+              <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
             </View>
           }
           onPress={() => {
@@ -158,31 +148,33 @@ export function InboxSyncPanel(): React.ReactElement {
       </View>
 
       {isOnline && effectivePendingCount > 0 ? (
-        <Pressable
-          testID="inbox-sync-now-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.offline.syncNow")}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            void flushOfflineQueueNow(false);
-          }}
-          style={({ pressed }) => [
-            styles.syncBtn,
-            {
-              backgroundColor: theme.colors.primary,
-              borderRadius: theme.radii.control,
-              opacity: pressed ? 0.85 : 1,
-            },
-          ]}
-        >
-          <RefreshIcon size={18} color={theme.colors.onPrimary} />
-          <Text
-            maxFontSizeMultiplier={1.25}
-            style={[styles.syncBtnLabel, { color: theme.colors.onPrimary }]}
+        <View style={{ paddingHorizontal: theme.spacing.screenX }}>
+          <Pressable
+            testID="inbox-sync-now-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.offline.syncNow")}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              void flushOfflineQueueNow(false);
+            }}
+            style={({ pressed }) => [
+              styles.syncBtn,
+              {
+                backgroundColor: theme.colors.actionTint,
+                borderRadius: theme.radii.control,
+                transform: [{ scale: pressed ? pressScale : 1 }],
+              },
+            ]}
           >
-            {t("mobile.offline.syncNow")}
-          </Text>
-        </Pressable>
+            <RefreshIcon size={18} color={theme.colors.actionTintOnSolid} />
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.syncBtnLabel, { color: theme.colors.actionTintOnSolid }]}
+            >
+              {t("mobile.offline.syncNow")}
+            </Text>
+          </Pressable>
+        </View>
       ) : null}
 
       {!hasIssues ? (
@@ -203,8 +195,8 @@ const styles = StyleSheet.create({
     paddingTop: 4,
     paddingBottom: 96,
   },
-  summaryCard: {
-    overflow: "hidden",
+  rowsSection: {
+    width: "100%",
   },
   metricValue: {
     fontSize: 14.5,

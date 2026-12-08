@@ -176,9 +176,9 @@ export function MobileEditorKeyboardToolbar({
       style={[
         styles.bar,
         {
-          backgroundColor: theme.colors.popover || theme.colors.card,
-          borderTopColor: theme.colors.border,
-          borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
+          backgroundColor: theme.colors.canvas,
+          borderTopColor: theme.colors.hairline,
+          borderTopWidth: StyleSheet.hairlineWidth,
           paddingBottom: matrixDockedBelow ? 4 : insets.bottom + 4,
         },
       ]}
@@ -191,8 +191,8 @@ export function MobileEditorKeyboardToolbar({
         style={styles.scrollWrap}
       >
         {spec.scrollableItems.map((item) => {
-          const iconColor = item.active ? theme.colors.primary : theme.colors.foreground;
-          const activeBg = item.active ? theme.colors.primarySubtle : "transparent";
+          const iconColor = item.active ? theme.colors.actionTint : theme.colors.foreground;
+          const activeBg = item.active ? theme.colors.actionTintSubtle : "transparent";
           return (
             <Pressable
               key={item.id}
@@ -207,7 +207,7 @@ export function MobileEditorKeyboardToolbar({
                 styles.toolBtn,
                 {
                   borderRadius: theme.radii.control,
-                  backgroundColor: pressed ? theme.colors.surfaceActive : activeBg,
+                  backgroundColor: pressed ? theme.colors.subtleSurface : activeBg,
                   opacity: item.disabled ? 0.34 : 1,
                 },
               ]}
@@ -220,7 +220,7 @@ export function MobileEditorKeyboardToolbar({
 
       {showPinnedDismiss ? (
         <View style={styles.pinnedRightSlot}>
-          <View style={[styles.divider, { backgroundColor: theme.colors.input }]} />
+          <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
           <Pressable
             testID="editor-toolbar-dismissKeyboard"
@@ -232,11 +232,11 @@ export function MobileEditorKeyboardToolbar({
               styles.dismissBtn,
               {
                 borderRadius: theme.radii.control,
-                backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+                backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
               },
             ]}
           >
-            {renderToolbarIcon("dismissKeyboard", theme.colors.mutedForeground, aaGlyph)}
+            {renderToolbarIcon("dismissKeyboard", theme.colors.statusIconForeground, aaGlyph)}
           </Pressable>
         </View>
       ) : null}

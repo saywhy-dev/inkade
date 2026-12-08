@@ -138,7 +138,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   const totalTabBarHeight = TAB_BAR_CONTENT_HEIGHT + bottomInset;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       {offlineBanner ? (
         <View
           style={{
@@ -163,7 +163,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
             {
               paddingTop: Math.max(insets.top, 8) + 6,
               backgroundColor: theme.colors.destructiveSubtle,
-              borderBottomColor: theme.colors.border,
+              borderBottomColor: theme.colors.hairline,
             },
           ]}
         >
@@ -185,7 +185,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
             onPress={() => router.push("/settings?section=conflicts")}
             style={[
               styles.conflictBtn,
-              { backgroundColor: theme.colors.card, borderColor: theme.colors.border },
+              { backgroundColor: theme.colors.canvas },
             ]}
           >
             <Text
@@ -209,19 +209,20 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
             screenOptions={{
               headerShown: false,
               sceneStyle: {
-                backgroundColor: theme.colors.ground,
+                backgroundColor: theme.colors.canvas,
               },
-              tabBarActiveTintColor: theme.colors.primary,
+              tabBarActiveTintColor: theme.colors.actionTint,
               tabBarInactiveTintColor: theme.colors.mutedForeground,
               tabBarHideOnKeyboard: true,
               tabBarStyle: {
                 height: totalTabBarHeight,
                 paddingTop: 6,
                 paddingBottom: bottomInset,
-                backgroundColor: theme.colors.card,
-                borderTopColor: theme.colors.border,
-                borderTopWidth: theme.borderWidth,
+                backgroundColor: theme.colors.canvas,
+                borderTopColor: theme.colors.hairline,
+                borderTopWidth: StyleSheet.hairlineWidth,
                 elevation: 0,
+                shadowOpacity: 0,
               },
               tabBarLabelStyle: {
                 fontSize: 12,
@@ -230,8 +231,8 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 marginTop: 2,
               },
               tabBarBadgeStyle: {
-                backgroundColor: theme.colors.primary,
-                color: theme.colors.onPrimary,
+                backgroundColor: theme.colors.actionTint,
+                color: theme.colors.actionTintOnSolid,
                 fontSize: 11,
                 fontWeight: "700",
                 minWidth: 18,
@@ -239,7 +240,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 borderRadius: 9,
                 lineHeight: 14,
                 borderWidth: 2,
-                borderColor: theme.colors.card,
+                borderColor: theme.colors.canvas,
               },
             }}
           >
@@ -250,7 +251,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 tabBarIcon: ({ color, focused }) => {
                   const iconColor = resolveTabIconColor(
                     color,
-                    focused ? theme.colors.primary : theme.colors.mutedForeground,
+                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
                   );
                   return focused ? (
                     <CalendarMinimalisticBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
@@ -268,7 +269,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 tabBarIcon: ({ color, focused }) => {
                   const iconColor = resolveTabIconColor(
                     color,
-                    focused ? theme.colors.primary : theme.colors.mutedForeground,
+                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
                   );
                   return focused ? (
                     <InboxBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
@@ -285,7 +286,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 tabBarIcon: ({ color, focused }) => {
                   const iconColor = resolveTabIconColor(
                     color,
-                    focused ? theme.colors.primary : theme.colors.mutedForeground,
+                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
                   );
                   return focused ? (
                     <BookBookmarkBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
@@ -303,7 +304,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 tabBarIcon: ({ color, focused }) => {
                   const iconColor = resolveTabIconColor(
                     color,
-                    focused ? theme.colors.primary : theme.colors.mutedForeground,
+                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
                   );
                   return focused ? (
                     <ChatRoundDotsBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
@@ -341,9 +342,9 @@ export default function MobileTabsLayout(): React.ReactElement {
     return (
       <View
         testID="tabs-auth-loading"
-        style={[styles.loadingScreen, { backgroundColor: theme.colors.ground }]}
+        style={[styles.loadingScreen, { backgroundColor: theme.colors.canvas }]}
       >
-        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <ActivityIndicator size="large" color={theme.colors.actionTint} />
       </View>
     );
   }
@@ -390,7 +391,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 5,
     borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },

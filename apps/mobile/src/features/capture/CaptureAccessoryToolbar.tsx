@@ -91,7 +91,8 @@ export function CaptureAccessoryToolbar({
 
   const iconColor = theme.colors.foreground;
   const mutedIconColor = theme.colors.mutedForeground;
-  const activeColor = theme.colors.primary;
+  const activeColor = theme.colors.actionTint;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   const fire = (fn: () => void): void => {
     void triggerSelectionHaptic(hapticsEnabled);
@@ -153,15 +154,15 @@ export function CaptureAccessoryToolbar({
       style={[
         styles.dock,
         {
-          backgroundColor: theme.colors.background,
-          borderTopColor: theme.colors.border,
+          backgroundColor: theme.colors.canvas,
+          borderTopColor: theme.colors.hairline,
         },
       ]}
     >
       {/* Upper slim pill row (thumb-zone target, space dot & quick tag browse) */}
       <View
         accessibilityLabel={t("mobile.capture.targetLabel")}
-        style={[styles.pillRowWrap, { borderBottomColor: theme.colors.border }]}
+        style={[styles.pillRowWrap, { borderBottomColor: theme.colors.hairline }]}
       >
         <ScrollView
           horizontal
@@ -180,7 +181,7 @@ export function CaptureAccessoryToolbar({
           ))}
 
           <View
-            style={[styles.pillSeparator, { backgroundColor: theme.colors.border }]}
+            style={[styles.pillSeparator, { backgroundColor: theme.colors.hairline }]}
           />
 
           {target !== "daily" ? (
@@ -195,7 +196,7 @@ export function CaptureAccessoryToolbar({
 
           <MobileChip
             testID="capture-dock-tag-browse-pill"
-            icon={<HashtagIcon size={14} color={theme.colors.mutedForeground} />}
+            icon={<HashtagIcon size={14} color={theme.colors.statusIconForeground} />}
             label={t("mobile.doc.toolbarTag")}
             disabled={isPreview}
             onPress={() => fire(() => onCommand("tag"))}
@@ -226,11 +227,17 @@ export function CaptureAccessoryToolbar({
                 } else if (pressed) {
                   opacity = 0.72;
                 }
+                let bg = "transparent";
+                if (item.active) {
+                  bg = theme.colors.actionTintSubtle;
+                } else if (pressed && !item.disabled) {
+                  bg = theme.colors.subtleSurface;
+                }
                 return [
                   styles.toolBtn,
                   {
                     borderRadius: theme.radii.control,
-                    backgroundColor: item.active ? theme.colors.subtle : "transparent",
+                    backgroundColor: bg,
                     opacity,
                   },
                 ];
@@ -254,21 +261,26 @@ export function CaptureAccessoryToolbar({
           style={({ pressed }) => [
             styles.savePill,
             {
-              backgroundColor: canSave ? theme.colors.primary : theme.colors.muted,
+              backgroundColor: canSave ? theme.colors.actionTint : theme.colors.subtleSurface,
               borderRadius: theme.radii.pill,
-              opacity: pressed && canSave ? 0.82 : 1,
+              opacity: pressed && canSave ? 0.86 : 1,
+              transform: [{ scale: pressed && canSave ? pressScale : 1 }],
             },
           ]}
         >
           {submitting ? (
-            <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+            <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
           ) : (
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.2}
               style={[
                 styles.savePillText,
-                { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
+                {
+                  color: canSave
+                    ? theme.colors.actionTintOnSolid
+                    : theme.colors.mutedForeground,
+                },
               ]}
             >
               {t("mobile.common.save")}

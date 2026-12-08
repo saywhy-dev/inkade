@@ -125,10 +125,10 @@ export function DailyDatePickerSheet({
             style={({ pressed }) => [
               styles.monthNavBtn,
               { borderRadius: theme.radii.control },
-              pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+              pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
             ]}
           >
-            <AltArrowLeftIcon size={20} color={theme.colors.foreground} />
+            <AltArrowLeftIcon size={20} color={theme.colors.statusIconForeground} />
           </Pressable>
 
           <Text
@@ -145,10 +145,10 @@ export function DailyDatePickerSheet({
             style={({ pressed }) => [
               styles.monthNavBtn,
               { borderRadius: theme.radii.control },
-              pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+              pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
             ]}
           >
-            <AltArrowRightIcon size={20} color={theme.colors.foreground} />
+            <AltArrowRightIcon size={20} color={theme.colors.statusIconForeground} />
           </Pressable>
         </View>
 
@@ -169,11 +169,11 @@ export function DailyDatePickerSheet({
           {cells.map((cell) => {
             let textColor = theme.colors.foreground;
             if (cell.isSelected) {
-              textColor = theme.colors.onPrimary;
+              textColor = theme.colors.actionTintOnSolid;
             } else if (!cell.inCurrentMonth) {
               textColor = theme.colors.mutedForeground;
             } else if (cell.isToday) {
-              textColor = theme.colors.primary;
+              textColor = theme.colors.todayFlag;
             }
 
             const cellOpacity = cell.inCurrentMonth ? 1 : 0.48;
@@ -194,11 +194,8 @@ export function DailyDatePickerSheet({
                   style={[
                     styles.dayCircle,
                     {
-                      borderRadius: theme.radii.pill === 0 ? 0 : 20,
-                      backgroundColor: cell.isSelected ? theme.colors.primary : "transparent",
-                      borderColor:
-                        cell.isToday && !cell.isSelected ? theme.colors.primary : "transparent",
-                      borderWidth: cell.isToday && !cell.isSelected ? 1.5 : 0,
+                      borderRadius: theme.radii.pill === 0 ? 0 : 18,
+                      backgroundColor: cell.isSelected ? theme.colors.actionTint : "transparent",
                     },
                   ]}
                 >
@@ -206,6 +203,7 @@ export function DailyDatePickerSheet({
                     maxFontSizeMultiplier={1.2}
                     style={[
                       styles.dayText,
+                      theme.typography.tabularNums,
                       {
                         color: textColor,
                         fontWeight: cell.isSelected || cell.isToday ? "700" : "500",
@@ -215,6 +213,15 @@ export function DailyDatePickerSheet({
                     {String(cell.dayOfMonth)}
                   </Text>
                 </View>
+                <View
+                  style={[
+                    styles.todayDot,
+                    {
+                      backgroundColor:
+                        cell.isToday && !cell.isSelected ? theme.colors.todayFlag : "transparent",
+                    },
+                  ]}
+                />
               </Pressable>
             );
           })}
@@ -281,12 +288,18 @@ const styles = StyleSheet.create({
     minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
+    gap: 2,
   },
   dayCircle: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
+  },
+  todayDot: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
   },
   dayText: {
     fontSize: 15,

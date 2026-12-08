@@ -22,6 +22,7 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
   resolveBottomSheetOuterBottomPadding,
   resolveBottomSheetScrollBottomPadding,
+  resolveBottomSheetSurfaceColor,
 } from "./native-primitive-helpers.ts";
 
 export type MobileBottomSheetDetent = "compact" | "half" | "tall";
@@ -218,7 +219,7 @@ export function MobileBottomSheet({
 
   if (!mounted) return null;
 
-  const sheetBg = theme.colors.popover || theme.colors.card;
+  const sheetBg = resolveBottomSheetSurfaceColor(theme);
   const bottomSafePadding = Math.max(insets.bottom, 16);
   const outerBottomPadding = resolveBottomSheetOuterBottomPadding({
     insetBottom: insets.bottom,
@@ -230,6 +231,7 @@ export function MobileBottomSheet({
     insetBottom: insets.bottom,
     hasFooter: Boolean(footer),
   });
+  const closePressScale = theme.effectiveReducedMotion ? 1 : 0.94;
 
   return (
     <Modal
@@ -271,10 +273,8 @@ export function MobileBottomSheet({
               {
                 maxHeight: maxSheetHeight,
                 backgroundColor: sheetBg,
-                borderColor: theme.colors.borderOverlay,
-                borderTopWidth: theme.borderWidth,
-                borderLeftWidth: theme.borderWidth,
-                borderRightWidth: theme.borderWidth,
+                borderTopColor: theme.colors.hairline,
+                borderTopWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
                 borderTopLeftRadius: theme.radii.sheet,
                 borderTopRightRadius: theme.radii.sheet,
                 paddingBottom: outerBottomPadding,
@@ -295,7 +295,6 @@ export function MobileBottomSheet({
                     styles.header,
                     {
                       paddingHorizontal: theme.spacing.screenX,
-                      borderBottomColor: theme.colors.border,
                     },
                   ]}
                 >
@@ -348,10 +347,15 @@ export function MobileBottomSheet({
                           minHeight: closeButtonSize,
                           borderRadius: closeButtonSize / 2,
                         },
-                        pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+                        pressed
+                          ? {
+                              backgroundColor: theme.colors.subtleSurface,
+                              transform: [{ scale: closePressScale }],
+                            }
+                          : undefined,
                       ]}
                     >
-                      <CloseIcon size={20} color={theme.colors.foreground} />
+                      <CloseIcon size={20} color={theme.colors.statusIconForeground} />
                     </Pressable>
                   </View>
                 </View>
@@ -387,7 +391,7 @@ export function MobileBottomSheet({
                     paddingHorizontal: theme.spacing.screenX,
                     paddingBottom: bottomSafePadding,
                     borderTopWidth: StyleSheet.hairlineWidth,
-                    borderTopColor: theme.colors.border,
+                    borderTopColor: theme.colors.hairline,
                   },
                 ]}
               >
@@ -438,19 +442,18 @@ const styles = StyleSheet.create({
   },
   grabber: {
     alignSelf: "center",
-    width: 38,
+    width: 36,
     height: 4,
     borderRadius: 2,
-    opacity: 0.35,
+    opacity: 0.28,
     marginTop: 10,
-    marginBottom: 6,
+    marginBottom: 4,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 10,
     gap: 12,
   },
   headerText: {

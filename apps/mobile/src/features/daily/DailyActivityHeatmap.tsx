@@ -53,7 +53,7 @@ export function DailyActivityHeatmap({
       testID={testID ?? "daily-activity-heatmap"}
       style={[
         styles.section,
-        { borderTopColor: theme.colors.border },
+        { borderTopColor: theme.colors.hairline },
       ]}
     >
       <View style={styles.headerRow}>
@@ -82,13 +82,13 @@ export function DailyActivityHeatmap({
               let strokeColor = "transparent";
               let strokeWidth = 0;
               if (cell.isToday) {
-                strokeColor = theme.colors.foreground;
+                strokeColor = theme.colors.todayFlag;
                 strokeWidth = 1.5;
               } else if (isSelected) {
-                strokeColor = theme.colors.primary;
+                strokeColor = theme.colors.actionTint;
                 strokeWidth = 1.5;
               } else if (cell.level === 0) {
-                strokeColor = theme.colors.border;
+                strokeColor = theme.colors.hairline;
                 strokeWidth = StyleSheet.hairlineWidth;
               }
 
@@ -115,7 +115,7 @@ export function DailyActivityHeatmap({
                     return [
                       styles.cell,
                       {
-                        backgroundColor: theme.colors.muted,
+                        backgroundColor: theme.colors.subtleSurface,
                         borderColor: strokeColor,
                         borderWidth: strokeWidth,
                         opacity: cellOpacity,
@@ -129,7 +129,7 @@ export function DailyActivityHeatmap({
                       style={[
                         styles.cellFill,
                         {
-                          backgroundColor: theme.colors.primary,
+                          backgroundColor: theme.colors.actionTint,
                           opacity: fillOpacity,
                         },
                       ]}
@@ -159,8 +159,8 @@ export function DailyActivityHeatmap({
                 style={[
                   styles.legendCell,
                   {
-                    backgroundColor: theme.colors.muted,
-                    borderColor: level === 0 ? theme.colors.border : "transparent",
+                    backgroundColor: theme.colors.subtleSurface,
+                    borderColor: level === 0 ? theme.colors.hairline : "transparent",
                     borderWidth: level === 0 ? StyleSheet.hairlineWidth : 0,
                   },
                 ]}
@@ -170,7 +170,7 @@ export function DailyActivityHeatmap({
                     style={[
                       styles.cellFill,
                       {
-                        backgroundColor: theme.colors.primary,
+                        backgroundColor: theme.colors.actionTint,
                         opacity: fillOpacity,
                       },
                     ]}

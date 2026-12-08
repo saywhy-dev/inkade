@@ -34,7 +34,7 @@ export function MobileEmptyState({
   const resolvedActionLabel =
     actionLabel ?? (variant === "error" && onAction ? t("mobile.common.retry") : undefined);
   const badgeNode =
-    variant === "loading" ? <ActivityIndicator color={theme.colors.primary} /> : icon;
+    variant === "loading" ? <ActivityIndicator color={theme.colors.actionTint} /> : icon;
 
   return (
     <View
@@ -49,8 +49,8 @@ export function MobileEmptyState({
           style={[
             styles.iconWrap,
             {
-              backgroundColor: theme.colors.muted,
-              borderRadius: theme.radii.pill === 0 ? 0 : 24,
+              backgroundColor: theme.colors.subtleSurface,
+              borderRadius: theme.radii.pill === 0 ? 0 : 22,
             },
           ]}
         >
@@ -98,15 +98,15 @@ export function MobileEmptyState({
             styles.actionBtn,
             {
               minHeight: Math.max(44, theme.spacing.touchTarget),
-              backgroundColor: theme.colors.primary,
+              backgroundColor: theme.colors.actionTint,
               borderRadius: theme.radii.control,
-              opacity: pressed ? 0.85 : 1,
+              transform: [{ scale: pressed && !theme.effectiveReducedMotion ? 0.97 : 1 }],
             },
           ]}
         >
           <Text
             maxFontSizeMultiplier={1.25}
-            style={[styles.actionLabel, { color: theme.colors.onPrimary }]}
+            style={[styles.actionLabel, { color: theme.colors.actionTintOnSolid }]}
           >
             {resolvedActionLabel}
           </Text>
@@ -130,8 +130,8 @@ const styles = StyleSheet.create({
     paddingVertical: 24,
   },
   iconWrap: {
-    width: 48,
-    height: 48,
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 2,

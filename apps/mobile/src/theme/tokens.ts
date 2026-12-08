@@ -97,6 +97,15 @@ export interface MobileSpacingTokens {
 }
 
 export interface MobileThemeColors extends SurfacePalette, AccentPalette {
+  readonly canvas: string;
+  readonly subtleSurface: string;
+  readonly hairline: string;
+  readonly checkboxBorder: string;
+  readonly statusIconForeground: string;
+  readonly todayFlag: string;
+  readonly actionTint: string;
+  readonly actionTintOnSolid: string;
+  readonly actionTintSubtle: string;
   readonly primarySubtle: string;
   readonly recessedForeground: string;
   readonly destructive: string;
@@ -237,6 +246,109 @@ const MOBILE_DARK_GROUND_WARM = "#111215";
 const MOBILE_RECESSED_FOREGROUND_LIGHT = "#4b5058";
 const MOBILE_RECESSED_FOREGROUND_DARK = "#a8adb8";
 
+const STYLE1_CANVAS_BY_SURFACE: Readonly<Record<MobileSurfaceTheme, string>> = {
+  light: "#FFFFFF",
+  "light-dimmed": "#FBFAF7",
+  dark: "#151618",
+  "dark-dimmed": "#191B1F",
+};
+
+const STYLE1_SUBTLE_SURFACE_BY_SURFACE: Readonly<Record<MobileSurfaceTheme, string>> = {
+  light: "#F4F5F7",
+  "light-dimmed": "#F1EFEA",
+  dark: "#1D1F23",
+  "dark-dimmed": "#22242A",
+};
+
+const STYLE1_HAIRLINE_LIGHT = "#EBECEF";
+const STYLE1_HAIRLINE_DARK = "#26282E";
+const STYLE1_CHECKBOX_BORDER_LIGHT = "#828995";
+const STYLE1_CHECKBOX_BORDER_DARK = "#7A808D";
+const STYLE1_STATUS_ICON_LIGHT = "#646B75";
+const STYLE1_STATUS_ICON_DARK = "#9CA3AF";
+const STYLE1_TODAY_FLAG_LIGHT = "#CE4035";
+const STYLE1_TODAY_FLAG_DARK = "#F87171";
+const STYLE1_MUTED_FOREGROUND_LIGHT = "#5C6370";
+const STYLE1_MUTED_FOREGROUND_DARK = "#9DA3AF";
+
+const STYLE1_MONO_ACTION_LIGHT = {
+  actionTint: "#2563EB",
+  actionTintOnSolid: "#FFFFFF",
+  actionTintSubtle: "rgba(37, 99, 235, 0.10)",
+} as const;
+
+const STYLE1_MONO_ACTION_DARK = {
+  actionTint: "#60A5FA",
+  actionTintOnSolid: "#0B1220",
+  actionTintSubtle: "rgba(96, 165, 250, 0.15)",
+} as const;
+
+interface MobileBorderlessTokens {
+  readonly canvas: string;
+  readonly subtleSurface: string;
+  readonly hairline: string;
+  readonly checkboxBorder: string;
+  readonly statusIconForeground: string;
+  readonly todayFlag: string;
+  readonly actionTint: string;
+  readonly actionTintOnSolid: string;
+  readonly actionTintSubtle: string;
+}
+
+function resolveMobileMutedForeground(
+  palette: SurfacePalette,
+  skin: CanonicalSkinToken,
+): string {
+  const skinOverride = palette.isDark ? skin.dark : skin.light;
+  if (skinOverride?.mutedForeground) {
+    return palette.mutedForeground;
+  }
+  return palette.isDark ? STYLE1_MUTED_FOREGROUND_DARK : STYLE1_MUTED_FOREGROUND_LIGHT;
+}
+
+function resolveActionTintTokens(
+  isDark: boolean,
+  accentPreset: MobileAccentPreset,
+  accent: AccentPalette,
+): Pick<MobileBorderlessTokens, "actionTint" | "actionTintOnSolid" | "actionTintSubtle"> {
+  if (accentPreset === "mono") {
+    return isDark ? STYLE1_MONO_ACTION_DARK : STYLE1_MONO_ACTION_LIGHT;
+  }
+  return {
+    actionTint: accent.primary,
+    actionTintOnSolid: accent.onPrimary,
+    actionTintSubtle: accent.subtle,
+  };
+}
+
+function resolveMobileBorderlessTokens(
+  palette: SurfacePalette,
+  skin: CanonicalSkinToken,
+  accentPreset: MobileAccentPreset,
+  accent: AccentPalette,
+): MobileBorderlessTokens {
+  const skinOverride = palette.isDark ? skin.dark : skin.light;
+  const hasCustomSkinBackground = Boolean(skinOverride?.background);
+  const canvas = hasCustomSkinBackground
+    ? palette.background
+    : STYLE1_CANVAS_BY_SURFACE[palette.surface];
+  let subtleSurface = STYLE1_SUBTLE_SURFACE_BY_SURFACE[palette.surface];
+  if (hasCustomSkinBackground && palette.isDark) {
+    subtleSurface = palette.card;
+  }
+  const actionTokens = resolveActionTintTokens(palette.isDark, accentPreset, accent);
+
+  return {
+    canvas,
+    subtleSurface,
+    hairline: palette.isDark ? STYLE1_HAIRLINE_DARK : STYLE1_HAIRLINE_LIGHT,
+    checkboxBorder: palette.isDark ? STYLE1_CHECKBOX_BORDER_DARK : STYLE1_CHECKBOX_BORDER_LIGHT,
+    statusIconForeground: palette.isDark ? STYLE1_STATUS_ICON_DARK : STYLE1_STATUS_ICON_LIGHT,
+    todayFlag: palette.isDark ? STYLE1_TODAY_FLAG_DARK : STYLE1_TODAY_FLAG_LIGHT,
+    ...actionTokens,
+  };
+}
+
 export type NativeColorSchemeOverride = "light" | "dark" | "unspecified";
 
 /**
@@ -279,12 +391,18 @@ export function buildMobileTheme(input: {
   const uiSkinId: UiSkinId = input.uiSkinId ?? "inkade";
   const skin = CANONICAL_SKIN_TOKENS[uiSkinId];
   const rawPalette = resolveCanonicalSurfaceWithSkin(requestedSurface, uiSkinId);
-  const palette: SurfacePalette =
+  const warmGround =
     rawPalette.surface === "dark" && rawPalette.ground.toLowerCase() === "#0a0b0c"
-      ? { ...rawPalette, ground: MOBILE_DARK_GROUND_WARM }
-      : rawPalette;
+      ? MOBILE_DARK_GROUND_WARM
+      : rawPalette.ground;
+  const palette: SurfacePalette = {
+    ...rawPalette,
+    ground: warmGround,
+    mutedForeground: resolveMobileMutedForeground(rawPalette, skin),
+  };
   const accentPreset = input.accentPreset ?? "mono";
   const accent = palette.isDark ? DARK_ACCENTS[accentPreset] : LIGHT_ACCENTS[accentPreset];
+  const borderless = resolveMobileBorderlessTokens(palette, skin, accentPreset, accent);
   const paperMode = input.paperMode ?? "default";
   const typesetPreset = input.typesetPreset ?? "standard";
   const motionProfile = input.motionProfile ?? "comfort";
@@ -322,6 +440,7 @@ export function buildMobileTheme(input: {
     colors: {
       ...palette,
       ...accent,
+      ...borderless,
       primarySubtle: accent.subtle,
       recessedForeground: palette.isDark
         ? MOBILE_RECESSED_FOREGROUND_DARK

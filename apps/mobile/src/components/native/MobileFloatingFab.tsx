@@ -1,7 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AddIcon } from "@solar-icons/react-native/linear/add";
-import React from "react";
-import { Pressable, StyleSheet } from "react-native";
+import React, { useRef } from "react";
+import { Animated, Pressable, StyleSheet } from "react-native";
 import { triggerImpactHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -30,10 +30,25 @@ export function MobileFloatingFab({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const pressScale = useRef(new Animated.Value(1)).current;
 
   const resolvedLabel = accessibilityLabel ?? t("mobile.capture.title");
   const resolvedHint = accessibilityHint ?? t("mobile.capture.quickHint");
   const fabRadius = theme.radii.pill === 0 ? 0 : FAB_SIZE / 2;
+
+  const animateScale = (toValue: number) => {
+    if (disabled || theme.effectiveReducedMotion) {
+      pressScale.setValue(1);
+      return;
+    }
+    Animated.spring(pressScale, {
+      toValue,
+      damping: 16,
+      stiffness: 340,
+      mass: 0.65,
+      useNativeDriver: true,
+    }).start();
+  };
 
   const handlePress = () => {
     if (disabled) return;
@@ -48,45 +63,55 @@ export function MobileFloatingFab({
   };
 
   return (
-    <Pressable
-      testID={testID}
-      accessibilityRole="button"
-      accessibilityLabel={resolvedLabel}
-      accessibilityHint={resolvedHint}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      delayLongPress={380}
-      onPress={handlePress}
-      onLongPress={onLongPress ? handleLongPress : undefined}
-      style={({ pressed }) => [
-        styles.fab,
+    <Animated.View
+      style={[
+        styles.fabShell,
         {
           right: theme.spacing.screenX,
           bottom: bottomOffset,
-          backgroundColor: theme.colors.primary,
           borderRadius: fabRadius,
+          backgroundColor: theme.colors.actionTint,
+          shadowColor: theme.colors.actionTint,
+          shadowOpacity: theme.isDark ? 0.35 : 0.28,
           opacity: disabled ? 0.45 : 1,
-          transform: [{ scale: pressed && !disabled ? 0.94 : 1 }],
+          transform: [{ scale: pressScale }],
         },
       ]}
     >
-      <AddIcon size={26} color={theme.colors.onPrimary} />
-    </Pressable>
+      <Pressable
+        testID={testID}
+        accessibilityRole="button"
+        accessibilityLabel={resolvedLabel}
+        accessibilityHint={resolvedHint}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        delayLongPress={380}
+        onPressIn={() => animateScale(0.93)}
+        onPressOut={() => animateScale(1)}
+        onPress={handlePress}
+        onLongPress={onLongPress ? handleLongPress : undefined}
+        style={[styles.fabPressable, { borderRadius: fabRadius }]}
+      >
+        <AddIcon size={26} color={theme.colors.actionTintOnSolid} />
+      </Pressable>
+    </Animated.View>
   );
 }
 
 const styles = StyleSheet.create({
-  fab: {
+  fabShell: {
     position: "absolute",
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    zIndex: 60,
+    shadowRadius: 14,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 6,
+  },
+  fabPressable: {
     width: FAB_SIZE,
     height: FAB_SIZE,
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 60,
-    shadowColor: "#000000",
-    shadowOpacity: 0.24,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 5 },
-    elevation: 8,
   },
 });

@@ -14,15 +14,18 @@ import {
   resolveBlockquoteTextColor,
   resolveBottomSheetOuterBottomPadding,
   resolveBottomSheetScrollBottomPadding,
+  resolveBottomSheetSurfaceColor,
   resolveChipColors,
   resolveChipDotStyle,
   resolveInlineMarkdownSpanPalette,
+  resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
   resolveRowBackground,
   resolveRowReadingProgressBar,
   resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
   resolveRowUnreadDotLayout,
+  resolveSegmentedIndicatorMetrics,
   resolveSwipeTileMetrics,
   shouldRenderRowDivider,
 } from "./native-primitive-helpers.ts";
@@ -64,29 +67,75 @@ describe("Native primitives polish contracts", () => {
     ).toBe(10);
   });
 
-  test("MobileHeader joins sync status text and subtitle with middle-dot separator", () => {
+  test("MobileHeader joins sync status text and subtitle and defaults to borderless on root & detail", () => {
     expect(formatMobileHeaderMetaText("已同步", "今日")).toBe("已同步 · 今日");
     expect(formatMobileHeaderMetaText("离线", "今日")).toBe("离线 · 今日");
     expect(formatMobileHeaderMetaText("Synced", undefined)).toBe("Synced");
     expect(formatMobileHeaderMetaText(null, "废纸篓")).toBe("废纸篓");
     expect(formatMobileHeaderMetaText(null, undefined)).toBe("");
+    expect(resolveMobileHeaderBorderVisible(undefined)).toBe(false);
+    expect(resolveMobileHeaderBorderVisible(false)).toBe(false);
+    expect(resolveMobileHeaderBorderVisible(true)).toBe(true);
   });
 
-  test("MobileRow uses opaque card/popover/ground surfaces at rest so swipe trays never bleed through", () => {
+  test("MobileSegmentedControl resolves underline (default) and pill spring indicator geometry", () => {
+    expect(
+      resolveSegmentedIndicatorMetrics({
+        variant: "underline",
+        trackWidth: 360,
+        optionCount: 4,
+        selectedIndex: 2,
+      }),
+    ).toEqual({
+      trackPadding: 0,
+      segmentWidth: 90,
+      targetX: 180,
+    });
+
+    expect(
+      resolveSegmentedIndicatorMetrics({
+        variant: "pill",
+        trackWidth: 306,
+        optionCount: 3,
+        selectedIndex: 1,
+      }),
+    ).toEqual({
+      trackPadding: 3,
+      segmentWidth: 100,
+      targetX: 100,
+    });
+
+    expect(
+      resolveSegmentedIndicatorMetrics({
+        variant: "underline",
+        trackWidth: 0,
+        optionCount: 3,
+        selectedIndex: 1,
+      }),
+    ).toEqual({
+      trackPadding: 0,
+      segmentWidth: 0,
+      targetX: 0,
+    });
+  });
+
+  test("MobileRow defaults to opaque Style 1 canvas at rest and subtleSurface press wash so swipe trays never bleed through", () => {
     const light = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dark = buildMobileTheme({ preference: "dark", accentPreset: "indigo" });
 
     for (const theme of [light, dark]) {
       const restBg = resolveRowBackground(theme, false, false);
       expect(restBg).not.toBe("transparent");
-      expect(restBg).toBe(theme.colors.card);
+      expect(restBg).toBe(theme.colors.canvas);
+      expect(resolveRowSurfaceColor(theme)).toBe(theme.colors.canvas);
+      expect(resolveRowSurfaceColor(theme, "canvas")).toBe(theme.colors.canvas);
       expect(resolveRowSurfaceColor(theme, "card")).toBe(theme.colors.card);
       expect(resolveRowSurfaceColor(theme, "popover")).toBe(theme.colors.popover);
       expect(resolveRowSurfaceColor(theme, "ground")).toBe(theme.colors.ground);
       expect(resolveRowBackground(theme, false, false, "popover")).toBe(theme.colors.popover);
       expect(resolveRowBackground(theme, false, false, "ground")).toBe(theme.colors.ground);
-      expect(resolveRowBackground(theme, true, false, "popover")).toBe(theme.colors.subtle);
-      expect(resolveRowBackground(theme, false, true, "ground")).toBe(theme.colors.surfaceActive);
+      expect(resolveRowBackground(theme, true, false, "popover")).toBe(theme.colors.actionTintSubtle);
+      expect(resolveRowBackground(theme, false, true, "ground")).toBe(theme.colors.subtleSurface);
     }
   });
 
@@ -114,42 +163,53 @@ describe("Native primitives polish contracts", () => {
     expect(dismissCount).toBe(1);
   });
 
-  test("MobileChip selected state uses solid primary fill and keeps Mono/matching swatch dots visible", () => {
+  test("MobileChip uses quiet borderless subtleSurface / actionTintSubtle washes and keeps swatch dots visible", () => {
     const light = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const lightMono = buildMobileTheme({ preference: "light", accentPreset: "mono" });
     const darkMono = buildMobileTheme({ preference: "dark", accentPreset: "mono" });
 
     for (const theme of [light, lightMono, darkMono]) {
       const selected = resolveChipColors(theme, true, "default");
-      expect(selected.backgroundColor).toBe(theme.colors.primary);
-      expect(selected.borderColor).toBe(theme.colors.primary);
-      expect(selected.textColor).toBe(theme.colors.onPrimary);
+      expect(selected.backgroundColor).toBe(theme.colors.actionTintSubtle);
+      expect(selected.borderColor).toBe("transparent");
+      expect(selected.textColor).toBe(theme.colors.actionTint);
 
       const unselected = resolveChipColors(theme, false, "default");
-      expect(unselected.backgroundColor).toBe(theme.colors.card);
-      expect(unselected.borderColor).toBe(theme.colors.border);
-      expect(unselected.textColor).toBe(theme.colors.foreground);
+      expect(unselected.backgroundColor).toBe(theme.colors.subtleSurface);
+      expect(unselected.borderColor).toBe("transparent");
+      expect(unselected.textColor).toBe(theme.colors.mutedForeground);
     }
 
-    // Dark Mono (#f5f5f5 dot on #f5f5f5 selected chip) flips dot to #171717 with a subtle ring.
+    // Selected translucent wash chips preserve true swatch hue with a subtle contrasting ring.
     const darkMonoSelected = resolveChipColors(darkMono, true, "default");
     const darkMonoDot = resolveChipDotStyle("#f5f5f5", darkMonoSelected, true);
-    expect(darkMonoDot.backgroundColor).toBe(darkMonoSelected.textColor);
+    expect(darkMonoDot.backgroundColor).toBe("#f5f5f5");
     expect(darkMonoDot.borderWidth).toBe(1);
 
-    // Light Mono (#171717 or #262626 dot on #262626 selected chip) flips dot to light textColor.
-    const lightMonoSelected = resolveChipColors(lightMono, true, "default");
-    const lightMonoDot = resolveChipDotStyle("#171717", lightMonoSelected, true);
-    expect(lightMonoDot.backgroundColor).toBe(lightMonoSelected.textColor);
-    expect(lightMonoDot.borderWidth).toBe(1);
-
-    // Contrasting space dot (emerald on Dark Mono #f5f5f5) keeps its original hue.
     const emeraldDot = resolveChipDotStyle("#059669", darkMonoSelected, true);
     expect(emeraldDot.backgroundColor).toBe("#059669");
     expect(emeraldDot.borderWidth).toBe(1);
 
-    // Unselected chips render their raw dot color with no border ring.
-    const unselectedDot = resolveChipDotStyle("#f5f5f5", resolveChipColors(darkMono, false, "default"), false);
+    // Solid hex selected colors that match dotColor still flip dot to textColor so it never disappears.
+    const matchingSolidDot = resolveChipDotStyle(
+      "#2563EB",
+      { backgroundColor: "#2563EB", borderColor: "transparent", textColor: "#FFFFFF" },
+      true,
+    );
+    expect(matchingSolidDot.backgroundColor).toBe("#FFFFFF");
+    expect(matchingSolidDot.borderWidth).toBe(1);
+
+    // Low-contrast unselected swatch dot (white on light subtleSurface) gets a crisp 1px ring.
+    const lightUnselected = resolveChipColors(lightMono, false, "default");
+    const whiteDotOnLight = resolveChipDotStyle("#FFFFFF", lightUnselected, false);
+    expect(whiteDotOnLight.borderWidth).toBe(1);
+
+    // High-contrast unselected swatch dot renders cleanly with no border ring.
+    const unselectedDot = resolveChipDotStyle(
+      "#f5f5f5",
+      resolveChipColors(darkMono, false, "default"),
+      false,
+    );
     expect(unselectedDot).toEqual({
       backgroundColor: "#f5f5f5",
       borderColor: "transparent",
@@ -157,7 +217,15 @@ describe("Native primitives polish contracts", () => {
     });
   });
 
-  test("MobileBottomSheet shields insets.bottom + 8dp breathing room on scrollable sheets without footer", () => {
+  test("MobileBottomSheet uses borderless canvas in light, matte #1A1B1F in dark, and shields insets.bottom", () => {
+    const light = buildMobileTheme({ preference: "light" });
+    const dark = buildMobileTheme({ preference: "dark" });
+    const linearDark = buildMobileTheme({ preference: "dark", uiSkinId: "linear" });
+
+    expect(resolveBottomSheetSurfaceColor(light)).toBe("#FFFFFF");
+    expect(resolveBottomSheetSurfaceColor(dark)).toBe("#1A1B1F");
+    expect(resolveBottomSheetSurfaceColor(linearDark)).toBe(linearDark.colors.popover);
+
     expect(
       resolveBottomSheetOuterBottomPadding({ insetBottom: 24, hasFooter: false, scrollable: true }),
     ).toBe(32);
@@ -383,10 +451,10 @@ describe("Native primitives polish contracts", () => {
     const theme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dot = resolveRowUnreadDotLayout();
     expect(dot).toEqual({
-      size: 8,
-      borderRadius: 4,
+      size: 7,
+      borderRadius: 3.5,
       left: 5,
-      top: 20,
+      top: 19,
     });
     // Dot lies completely inside [0, screenX) so read and unread rows share one straight left text axis.
     expect(dot.left + dot.size).toBeLessThan(theme.spacing.screenX);

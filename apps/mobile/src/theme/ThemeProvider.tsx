@@ -99,10 +99,10 @@ export function InkadeMobileThemeProvider({
   );
 
   useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(theme.colors.ground).catch(() => {
+    void SystemUI.setBackgroundColorAsync(theme.colors.canvas).catch(() => {
       /* native root background sync is best-effort */
     });
-  }, [theme.colors.ground]);
+  }, [theme.colors.canvas]);
 
   const nativeColorScheme = resolveNativeColorSchemeOverride(theme);
   useEffect(() => {

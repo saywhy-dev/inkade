@@ -66,7 +66,7 @@ export function InboxTriageRow({
         key: desc.key,
         label: desc.label,
         tone: desc.tone,
-        icon: <LinkRoundIcon size={13} color={theme.colors.mutedForeground} />,
+        icon: <LinkRoundIcon size={13} color={theme.colors.statusIconForeground} />,
       };
     }
     if (desc.key === "space" && space) {
@@ -95,6 +95,7 @@ export function InboxTriageRow({
     <MobileRow
       testID={`inbox-row-${doc.id}`}
       density="card"
+      surface="canvas"
       title={title}
       subtitle={cleanedSubtitle}
       meta={meta.slice(0, 3)}
@@ -122,7 +123,7 @@ export function InboxTriageRow({
           key: "move",
           label: t("mobile.inbox.swipeMove"),
           tone: "primary",
-          icon: <MoveToFolderIcon size={20} color={theme.colors.onPrimary} />,
+          icon: <MoveToFolderIcon size={20} color={theme.colors.actionTintOnSolid} />,
           onPress: () => onMove(doc),
         },
         {

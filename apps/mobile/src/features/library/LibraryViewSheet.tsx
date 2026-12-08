@@ -76,17 +76,17 @@ export function LibraryViewSheet({
     {
       value: "documents",
       label: t("mobile.library.viewDocuments"),
-      icon: <DocumentTextIcon size={20} color={theme.colors.foreground} />,
+      icon: <DocumentTextIcon size={20} color={theme.colors.statusIconForeground} />,
     },
     {
       value: "highlights",
       label: t("mobile.library.viewHighlights"),
-      icon: <HighlighterIcon size={20} color={theme.colors.foreground} />,
+      icon: <HighlighterIcon size={20} color={theme.colors.statusIconForeground} />,
     },
     {
       value: "tasks",
       label: t("mobile.library.viewTasks"),
-      icon: <ChecklistMinimalisticIcon size={20} color={theme.colors.foreground} />,
+      icon: <ChecklistMinimalisticIcon size={20} color={theme.colors.statusIconForeground} />,
     },
     {
       value: "trash",
@@ -104,29 +104,20 @@ export function LibraryViewSheet({
       testID="library-view-sheet"
     >
       <View style={styles.body}>
-        <View
-          style={[
-            styles.modeList,
-            {
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
-              borderRadius: theme.radii.card,
-            },
-          ]}
-        >
+        <View style={[styles.modeList, { marginHorizontal: -theme.spacing.screenX }]}>
           {viewModes.map((mode, idx) => {
             const active = mode.value === viewMode;
             return (
               <MobileRow
                 key={mode.value}
                 testID={`library-mode-${mode.value}`}
+                surface={theme.isDark ? "popover" : "canvas"}
                 title={mode.label}
                 leading={mode.icon}
                 selected={active}
                 showDivider={idx < viewModes.length - 1}
                 trailing={
-                  active ? <CheckCircleIcon size={20} color={theme.colors.primary} /> : undefined
+                  active ? <CheckCircleIcon size={20} color={theme.colors.actionTint} /> : undefined
                 }
                 onPress={() => {
                   onSelectViewMode(mode.value);

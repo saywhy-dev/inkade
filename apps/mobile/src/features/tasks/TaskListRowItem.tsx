@@ -1,20 +1,14 @@
-import { resolveDocumentDisplayTitle, type WorkspaceTaskItem } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type TaskPriority, type WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckIcon } from "@solar-icons/react-native/bold/check";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
-import { FlagIcon } from "@solar-icons/react-native/linear/flag";
 import { NotesMinimalisticIcon } from "@solar-icons/react-native/linear/notes-minimalistic";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  MobileRow,
-  NativeInlineMarkdown,
-  type MobileRowMetaItem,
-  type MobileRowMicroIndicator,
-} from "../../components/native/index.ts";
+import { MobileRow, NativeInlineMarkdown } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
@@ -35,10 +29,25 @@ export interface TaskListRowItemProps {
   readonly onDeferTomorrow: (task: WorkspaceTaskItem) => void;
 }
 
-function resolveTaskDateIconColor(tone: TaskDateVisualTone, theme: MobileTheme): string {
-  if (tone === "overdue") return theme.colors.destructive;
-  if (tone === "today" || tone === "upcoming") return theme.colors.warning;
+function resolveTaskDateTextColor(
+  tone: TaskDateVisualTone,
+  isCompleted: boolean,
+  theme: MobileTheme,
+): string {
+  if (!isCompleted && (tone === "overdue" || tone === "today")) {
+    return theme.colors.todayFlag;
+  }
   return theme.colors.mutedForeground;
+}
+
+function resolvePriorityDotColor(
+  priority: TaskPriority | null | undefined,
+  theme: MobileTheme,
+): string {
+  if (priority === "p1") return theme.colors.todayFlag;
+  if (priority === "p2") return theme.colors.warning;
+  if (priority === "p3") return theme.colors.actionTint;
+  return theme.colors.statusIconForeground;
 }
 
 export function TaskListRowItem({
@@ -58,7 +67,8 @@ export function TaskListRowItem({
           styles.sectionHeader,
           {
             paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: theme.colors.ground,
+            backgroundColor: theme.colors.canvas,
+            borderBottomColor: theme.colors.hairline,
           },
         ]}
       >
@@ -68,9 +78,8 @@ export function TaskListRowItem({
           style={{
             fontSize: theme.typography.caption.fontSize,
             lineHeight: theme.typography.caption.lineHeight,
-            fontWeight: "700",
+            fontWeight: "600",
             color: theme.colors.mutedForeground,
-            textTransform: "uppercase",
           }}
         >
           {t(row.titleKey)}
@@ -103,95 +112,126 @@ export function TaskListRowItem({
     t("document.untitledPlaceholder"),
   );
 
-  // Strictly <= 2 metadata signals for Things 3 scannability
-  const meta: MobileRowMetaItem[] = [];
-  if (effectiveDate) {
-    const visualTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
-    let dateTone: MobileRowMetaItem["tone"] = "default";
-    if (visualTone === "overdue") {
-      dateTone = "destructive";
-    } else if (visualTone === "today") {
-      dateTone = "warning";
-    }
-    meta.push({
-      key: "date",
-      label: effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate,
-      tone: dateTone,
-      icon: (
-        <CalendarMinimalisticIcon
-          size={13}
-          color={resolveTaskDateIconColor(visualTone, theme)}
-        />
-      ),
-    });
-  }
-  if (priorityKey) {
-    meta.push({
-      key: "priority",
-      label: t(priorityKey),
-      tone: task.node.priority === "p1" ? "destructive" : "accent",
-      icon: (
-        <FlagIcon
-          size={13}
-          color={
-            task.node.priority === "p1"
-              ? theme.colors.destructive
-              : theme.colors.subtleText
-          }
-        />
-      ),
-    });
-  } else {
-    meta.push({
-      key: "doc",
-      label: docTitle,
-      tone: "default",
-    });
-  }
-
+  const dateVisualTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
+  const isTodayOrOverdue =
+    !isCompleted && (dateVisualTone === "overdue" || dateVisualTone === "today");
+  const dateTextColor = resolveTaskDateTextColor(dateVisualTone, isCompleted, theme);
+  const dateLabel =
+    effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
+  const priorityTextColor =
+    !isCompleted && task.node.priority === "p1"
+      ? theme.colors.todayFlag
+      : theme.colors.mutedForeground;
   const microKinds = resolveTaskRowMicroIndicators(task, {
     hasPriorityMeta: Boolean(priorityKey),
   });
-  const microOpacity = isCompleted ? 0.55 : 0.85;
-  const microIndicators: MobileRowMicroIndicator[] = microKinds.map((kind) => {
-    if (kind === "note") {
-      return {
-        key: "note",
-        icon: (
-          <View style={{ opacity: microOpacity }}>
-            <NotesMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
-          </View>
-        ),
-      };
-    }
-    if (kind === "checklist") {
-      return {
-        key: "checklist",
-        icon: (
-          <View style={{ opacity: microOpacity }}>
-            <ChecklistMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
-          </View>
-        ),
-      };
-    }
-    return {
-      key: "linked_doc",
-      icon: (
-        <View style={{ opacity: microOpacity }}>
-          <DocumentTextIcon size={12} color={theme.colors.mutedForeground} />
-        </View>
-      ),
-    };
-  });
+  const microIconColor = isCompleted
+    ? theme.colors.mutedForeground
+    : theme.colors.statusIconForeground;
 
   const rowTitle = task.node.contentMarkdown || task.node.contentText;
   const checkboxLabel = t("tasks.toggleTaskAria", {
     title: task.node.contentText || task.node.contentMarkdown,
   });
 
+  const metadataRow = (
+    <View style={styles.metaRow}>
+      <View style={styles.metaItemsGroup}>
+        {dateLabel ? (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[
+              theme.typography.tabularNums,
+              styles.metaText,
+              {
+                color: dateTextColor,
+                fontWeight: isTodayOrOverdue ? "500" : "400",
+              },
+            ]}
+          >
+            {dateLabel}
+          </Text>
+        ) : null}
+
+        {priorityKey ? (
+          <View style={styles.priorityMeta}>
+            <View
+              style={[
+                styles.priorityDot,
+                { backgroundColor: resolvePriorityDotColor(task.node.priority, theme) },
+              ]}
+            />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+              style={[
+                styles.metaText,
+                {
+                  color: priorityTextColor,
+                  fontWeight: "500",
+                },
+              ]}
+            >
+              {t(priorityKey)}
+            </Text>
+          </View>
+        ) : (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[
+              styles.metaText,
+              styles.docMetaText,
+              { color: theme.colors.mutedForeground },
+            ]}
+          >
+            {docTitle}
+          </Text>
+        )}
+      </View>
+
+      {microKinds.length > 0 ? (
+        <View
+          testID={`task-row-${row.key}-micro-indicators`}
+          style={styles.microIndicatorsRow}
+        >
+          {microKinds.map((kind) => {
+            if (kind === "note") {
+              return (
+                <NotesMinimalisticIcon
+                  key="note"
+                  size={13}
+                  color={microIconColor}
+                />
+              );
+            }
+            if (kind === "checklist") {
+              return (
+                <ChecklistMinimalisticIcon
+                  key="checklist"
+                  size={13}
+                  color={microIconColor}
+                />
+              );
+            }
+            return (
+              <DocumentTextIcon
+                key="linked_doc"
+                size={13}
+                color={microIconColor}
+              />
+            );
+          })}
+        </View>
+      ) : null}
+    </View>
+  );
+
   return (
     <MobileRow
       testID={`task-row-${row.key}`}
+      surface="canvas"
       title={
         <NativeInlineMarkdown
           text={rowTitle}
@@ -202,8 +242,7 @@ export function TaskListRowItem({
           style={isCompleted ? styles.completedTitle : undefined}
         />
       }
-      meta={meta.slice(0, 2)}
-      microIndicators={microIndicators.length > 0 ? microIndicators : undefined}
+      subtitle={metadataRow}
       leading={
         <Pressable
           testID={`task-check-${row.key}`}
@@ -218,10 +257,10 @@ export function TaskListRowItem({
             <View
               style={[
                 styles.checkedCircle,
-                { backgroundColor: theme.colors.primary },
+                { backgroundColor: theme.colors.actionTint },
               ]}
             >
-              <CheckIcon size={13} color={theme.colors.onPrimary} />
+              <CheckIcon size={13} color={theme.colors.actionTintOnSolid} />
             </View>
           ) : (
             <View
@@ -229,8 +268,8 @@ export function TaskListRowItem({
                 styles.uncheckedCircle,
                 {
                   borderColor: overdue
-                    ? theme.colors.destructive
-                    : theme.colors.mutedForeground,
+                    ? theme.colors.todayFlag
+                    : theme.colors.checkboxBorder,
                 },
               ]}
             />
@@ -254,7 +293,12 @@ export function TaskListRowItem({
                 key: "defer-tomorrow",
                 label: t("mobile.daily.deferTomorrow"),
                 tone: "primary",
-                icon: <CalendarMinimalisticIcon size={20} color={theme.colors.onPrimary} />,
+                icon: (
+                  <CalendarMinimalisticIcon
+                    size={20}
+                    color={theme.colors.actionTintOnSolid}
+                  />
+                ),
                 onPress: () => onDeferTomorrow(task),
               },
             ]
@@ -271,6 +315,45 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingTop: 18,
     paddingBottom: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  metaItemsGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minWidth: 0,
+  },
+  metaText: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  docMetaText: {
+    flexShrink: 1,
+  },
+  priorityMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flexShrink: 0,
+  },
+  priorityDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  microIndicatorsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
   },
   checkboxHit: {
     minWidth: 48,
@@ -291,7 +374,7 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: 11,
-    borderWidth: 2,
+    borderWidth: 1.75,
   },
   completedTitle: {
     textDecorationLine: "line-through",

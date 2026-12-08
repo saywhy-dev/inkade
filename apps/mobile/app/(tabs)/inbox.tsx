@@ -291,7 +291,7 @@ export default function InboxTabScreen(): React.ReactElement {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.inbox")}
@@ -358,7 +358,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   segmentedWrap: {
-    paddingBottom: 10,
+    paddingBottom: 2,
   },
   content: {
     flex: 1,

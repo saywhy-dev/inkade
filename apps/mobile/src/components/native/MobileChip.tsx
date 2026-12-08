@@ -24,12 +24,6 @@ export interface MobileChipProps {
   readonly testID?: string | undefined;
 }
 
-function resolveChipOpacity(disabled: boolean, pressed: boolean, interactive: boolean): number {
-  if (disabled) return 0.45;
-  if (pressed && interactive) return 0.8;
-  return 1;
-}
-
 export function MobileChip({
   label,
   selected = false,
@@ -46,9 +40,10 @@ export function MobileChip({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const colors = resolveChipColors(theme, selected, tone);
   const dotStyle = dotColor ? resolveChipDotStyle(dotColor, colors, selected) : null;
+  const interactive = Boolean(onPress) && !disabled;
 
   const handlePress = () => {
-    if (disabled || !onPress) return;
+    if (!interactive || !onPress) return;
     void triggerSelectionHaptic(hapticsEnabled);
     onPress();
   };
@@ -59,7 +54,7 @@ export function MobileChip({
       accessibilityRole={onPress ? "button" : undefined}
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected, disabled }}
-      disabled={disabled || !onPress}
+      disabled={!interactive}
       hitSlop={6}
       onPress={onPress ? handlePress : undefined}
       style={({ pressed }) => [
@@ -67,9 +62,12 @@ export function MobileChip({
         {
           backgroundColor: colors.backgroundColor,
           borderColor: colors.borderColor,
-          borderWidth: theme.borderWidth,
+          borderWidth: 0,
           borderRadius: theme.radii.pill,
-          opacity: resolveChipOpacity(disabled, pressed, Boolean(onPress)),
+          opacity: disabled ? 0.45 : 1,
+          transform: [
+            { scale: pressed && interactive && !theme.effectiveReducedMotion ? 0.97 : 1 },
+          ],
         },
       ]}
     >
@@ -120,7 +118,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 38,
+    minHeight: 36,
     paddingHorizontal: 13,
     paddingVertical: 6,
     gap: 6,
@@ -131,7 +129,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
   },
   label: {
-    fontSize: 14,
+    fontSize: 13.5,
     lineHeight: 18,
   },
   count: {

@@ -31,8 +31,10 @@ export function DeadLetterQueueSection({
     return null;
   }
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
-    <View style={[styles.wrapper, { borderTopColor: theme.colors.border }]}>
+    <View style={[styles.wrapper, { borderTopColor: theme.colors.hairline }]}>
       {items.map((item) => {
         const vm = formatDeadLetterItemViewModel(item, t("common.unknownError"));
         const isBusy = busyIds.has(vm.id);
@@ -43,8 +45,8 @@ export function DeadLetterQueueSection({
             style={[
               styles.itemCard,
               {
-                backgroundColor: theme.colors.background,
-                borderColor: theme.colors.border,
+                backgroundColor: theme.colors.subtleSurface,
+                borderRadius: theme.radii.control,
               },
             ]}
           >
@@ -64,17 +66,18 @@ export function DeadLetterQueueSection({
                 accessibilityRole="button"
                 disabled={isBusy}
                 onPress={() => onRetry(vm.id)}
-                style={[
+                style={({ pressed }) => [
                   styles.smallBtn,
                   {
-                    backgroundColor: theme.colors.card,
-                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.canvas,
+                    borderRadius: theme.radii.control,
                     opacity: isBusy ? 0.5 : 1,
+                    transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
                   },
                 ]}
               >
-                <RefreshIcon size={13} color={theme.colors.foreground} />
-                <Text style={[styles.smallBtnText, { color: theme.colors.foreground }]}>
+                <RefreshIcon size={13} color={theme.colors.actionTint} />
+                <Text style={[styles.smallBtnText, { color: theme.colors.actionTint }]}>
                   {t("common.retry")}
                 </Text>
               </Pressable>
@@ -82,12 +85,13 @@ export function DeadLetterQueueSection({
                 accessibilityRole="button"
                 disabled={isBusy}
                 onPress={() => onCopyMarkdown(item)}
-                style={[
+                style={({ pressed }) => [
                   styles.smallBtn,
                   {
-                    backgroundColor: theme.colors.card,
-                    borderColor: theme.colors.border,
+                    backgroundColor: theme.colors.canvas,
+                    borderRadius: theme.radii.control,
                     opacity: isBusy ? 0.5 : 1,
+                    transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
                   },
                 ]}
               >
@@ -118,9 +122,8 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   itemCard: {
-    borderWidth: 1,
-    borderRadius: 6,
-    padding: 10,
+    borderRadius: 12,
+    padding: 12,
     gap: 8,
   },
   itemHeader: {
@@ -155,8 +158,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 6,
     minHeight: 44,
-    borderWidth: 1,
-    borderRadius: 8,
+    borderRadius: 10,
     paddingVertical: 8,
     paddingHorizontal: 10,
   },

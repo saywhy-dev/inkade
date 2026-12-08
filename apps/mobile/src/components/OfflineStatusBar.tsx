@@ -22,7 +22,7 @@ function renderBannerIcon(icon: OfflineBannerViewModel["icon"], theme: MobileThe
     case "danger":
       return <DangerTriangleIcon size={16} color={theme.colors.destructive} />;
     case "sync":
-      return <RefreshIcon size={16} color={theme.colors.warning} />;
+      return <RefreshIcon size={16} color={theme.colors.actionTint} />;
     case "offline":
       return <CloudOffIcon size={16} color={theme.colors.warning} />;
   }
@@ -50,13 +50,19 @@ export function OfflineStatusBar({
   const message = banner.messageParams
     ? t(banner.messageKey, banner.messageParams)
     : t(banner.messageKey);
-  const barBg =
-    banner.tone === "destructive"
-      ? theme.colors.destructiveSubtle
-      : theme.colors.warningSubtle;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
-    <View style={[styles.bar, { backgroundColor: barBg, borderBottomColor: theme.colors.border }]}>
+    <View
+      style={[
+        styles.bar,
+        {
+          paddingHorizontal: theme.spacing.screenX,
+          backgroundColor: theme.colors.subtleSurface,
+          borderBottomColor: theme.colors.hairline,
+        },
+      ]}
+    >
       <View style={styles.left}>
         {renderBannerIcon(banner.icon, theme)}
         <Text
@@ -72,20 +78,16 @@ export function OfflineStatusBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("mobile.offline.manageDeadLetter")}
-            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
             onPress={onManageDeadLetter}
             style={({ pressed }) => [
-              styles.syncBtn,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
+              styles.actionLink,
+              pressed ? { transform: [{ scale: pressScale }] } : undefined,
             ]}
           >
             <Text
               maxFontSizeMultiplier={1.2}
-              style={[styles.syncText, { color: theme.colors.destructive }]}
+              style={[styles.actionLinkText, { color: theme.colors.destructive }]}
             >
               {t("mobile.offline.manageDeadLetter")}
             </Text>
@@ -95,20 +97,16 @@ export function OfflineStatusBar({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("mobile.offline.syncNow")}
-            hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+            hitSlop={{ top: 12, bottom: 12, left: 10, right: 10 }}
             onPress={onSyncNow}
             style={({ pressed }) => [
-              styles.syncBtn,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
+              styles.actionLink,
+              pressed ? { transform: [{ scale: pressScale }] } : undefined,
             ]}
           >
             <Text
               maxFontSizeMultiplier={1.2}
-              style={[styles.syncText, { color: theme.colors.primary }]}
+              style={[styles.actionLinkText, { color: theme.colors.actionTint }]}
             >
               {t("mobile.offline.syncNow")}
             </Text>
@@ -124,10 +122,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+    gap: 10,
   },
   left: {
     flex: 1,
@@ -138,26 +135,24 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 12,
   },
   text: {
     flex: 1,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: "600",
+    fontWeight: "500",
   },
-  syncBtn: {
+  actionLink: {
     minHeight: 30,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 4,
+    paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
   },
-  syncText: {
-    fontSize: 13,
-    lineHeight: 17,
+  actionLinkText: {
+    fontSize: 13.5,
+    lineHeight: 18,
     fontWeight: "600",
   },
 });

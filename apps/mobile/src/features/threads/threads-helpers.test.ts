@@ -13,6 +13,7 @@ import {
 import { enUS, zhCN } from "@inkade/i18n";
 import {
   buildThreadDiffViewModel,
+  buildThreadRowMetadataLine,
   buildUnifiedDiffLines,
   buildUnifiedDiffLinesFromTokens,
   filterAndSortThreadBindings,
@@ -301,5 +302,45 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       expect(zhCN.mobile.threads[key].trim().length).toBeGreaterThan(0);
       expect(enUS.mobile.threads[key].trim().length).toBeGreaterThan(0);
     }
+  });
+
+  test("buildThreadRowMetadataLine formats quiet borderless Line 2 metadata cleanly per thread state", () => {
+    expect(
+      buildThreadRowMetadataLine({
+        hostDisplayName: "Claude Code",
+        statusLabel: "待确认",
+        badgeKind: "waiting_approval",
+        documentLabel: "产品架构",
+      }),
+    ).toBe("Claude Code · 待确认 · 产品架构");
+
+    expect(
+      buildThreadRowMetadataLine({
+        hostDisplayName: "Codex",
+        statusLabel: "运行中",
+        badgeKind: "running",
+        documentLabel: "Offline Sync",
+      }),
+    ).toBe("Codex · 运行中 · Offline Sync");
+
+    // Completed & archived rows omit redundant status text since the trailing check icon already communicates completion.
+    expect(
+      buildThreadRowMetadataLine({
+        hostDisplayName: "Codex",
+        statusLabel: "已完成",
+        badgeKind: "completed",
+        documentLabel: "Architecture Notes",
+      }),
+    ).toBe("Codex · Architecture Notes");
+
+    expect(
+      buildThreadRowMetadataLine({
+        hostDisplayName: "Cursor",
+        statusLabel: "已归档",
+        badgeKind: "archived",
+        documentLabel: "",
+        spaceTitle: "Engineering",
+      }),
+    ).toBe("Cursor · Engineering");
   });
 });

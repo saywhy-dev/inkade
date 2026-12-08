@@ -77,6 +77,7 @@ export function ClipReaderSheet({
       /* External browser open is best-effort on mobile */
     });
   };
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
 
   return (
     <MobileBottomSheet
@@ -99,11 +100,9 @@ export function ClipReaderSheet({
             style={({ pressed }) => [
               styles.dockBtn,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
                 borderRadius: theme.radii.control,
-                opacity: pressed ? 0.8 : 1,
+                backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
@@ -128,11 +127,9 @@ export function ClipReaderSheet({
             style={({ pressed }) => [
               styles.dockBtn,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
                 borderRadius: theme.radii.control,
-                opacity: pressed ? 0.8 : 1,
+                backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
@@ -158,15 +155,13 @@ export function ClipReaderSheet({
             style={({ pressed }) => [
               styles.dockBtn,
               {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderWidth: theme.borderWidth,
                 borderRadius: theme.radii.control,
-                opacity: pressed ? 0.8 : 1,
+                backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
-            <MoveToFolderIcon size={20} color={theme.colors.foreground} />
+            <MoveToFolderIcon size={20} color={theme.colors.statusIconForeground} />
             <Text
               numberOfLines={2}
               maxFontSizeMultiplier={1.15}
@@ -188,19 +183,17 @@ export function ClipReaderSheet({
             style={({ pressed }) => [
               styles.dockBtn,
               {
-                backgroundColor: theme.colors.primary,
-                borderColor: theme.colors.primary,
-                borderWidth: theme.borderWidth,
                 borderRadius: theme.radii.control,
-                opacity: pressed ? 0.85 : 1,
+                backgroundColor: pressed ? theme.colors.actionTintSubtle : "transparent",
+                transform: [{ scale: pressed ? pressScale : 1 }],
               },
             ]}
           >
-            <SquareArrowRightUpIcon size={20} color={theme.colors.onPrimary} />
+            <SquareArrowRightUpIcon size={20} color={theme.colors.actionTint} />
             <Text
               numberOfLines={2}
               maxFontSizeMultiplier={1.15}
-              style={[styles.dockLabel, { color: theme.colors.onPrimary }]}
+              style={[styles.dockLabel, { color: theme.colors.actionTint }]}
             >
               {t("mobile.inbox.triageFullDoc")}
             </Text>
@@ -216,7 +209,7 @@ export function ClipReaderSheet({
                 testID="clip-reader-source-chip"
                 label={sourceDomain ?? t("mobile.inbox.openOriginal")}
                 tone="accent"
-                icon={<LinkRoundIcon size={15} color={theme.colors.subtleText} />}
+                icon={<LinkRoundIcon size={15} color={theme.colors.actionTint} />}
                 onPress={handleOpenOriginal}
               />
             ) : null}
@@ -228,7 +221,7 @@ export function ClipReaderSheet({
 
         {docQuery.isPending && !bodyMarkdown ? (
           <View style={styles.loadingWrap}>
-            <ActivityIndicator color={theme.colors.primary} />
+            <ActivityIndicator color={theme.colors.actionTint} />
           </View>
         ) : null}
 

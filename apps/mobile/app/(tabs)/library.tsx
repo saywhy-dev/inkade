@@ -54,23 +54,6 @@ import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../src/theme/tokens.ts";
 
-function resolveViewSubtitleKey(viewMode: LibraryViewMode):
-  | "mobile.library.viewDocuments"
-  | "mobile.library.viewHighlights"
-  | "mobile.library.viewTasks"
-  | "mobile.library.viewTrash" {
-  switch (viewMode) {
-    case "highlights":
-      return "mobile.library.viewHighlights";
-    case "tasks":
-      return "mobile.library.viewTasks";
-    case "trash":
-      return "mobile.library.viewTrash";
-    default:
-      return "mobile.library.viewDocuments";
-  }
-}
-
 export default function LibraryTabScreen(): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -210,6 +193,11 @@ export default function LibraryTabScreen(): React.ReactElement {
         testID: "library-seg-highlights",
       },
       {
+        value: "tasks",
+        label: t("mobile.library.viewTasks"),
+        testID: "library-seg-tasks",
+      },
+      {
         value: "trash",
         label: t("mobile.library.viewTrash"),
         testID: "library-seg-trash",
@@ -218,8 +206,7 @@ export default function LibraryTabScreen(): React.ReactElement {
     [t],
   );
 
-  const hasActiveFilter =
-    viewMode === "tasks" || kindFilter !== "all" || sortMode !== "updated";
+  const hasActiveFilter = kindFilter !== "all" || sortMode !== "updated";
 
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () => [
@@ -316,11 +303,10 @@ export default function LibraryTabScreen(): React.ReactElement {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.library")}
-        subtitle={viewMode === "tasks" ? t(resolveViewSubtitleKey(viewMode)) : undefined}
         actions={headerActions}
         testID="library-header"
       />
@@ -357,14 +343,14 @@ export default function LibraryTabScreen(): React.ReactElement {
           style={({ pressed }) => [
             styles.searchPill,
             {
-              backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
+              backgroundColor: pressed
+                ? theme.colors.surfaceActive
+                : theme.colors.subtleSurface,
               borderRadius: theme.radii.pill === 0 ? 0 : 12,
             },
           ]}
         >
-          <MagnifierIcon size={18} color={theme.colors.mutedForeground} />
+          <MagnifierIcon size={18} color={theme.colors.statusIconForeground} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
@@ -418,7 +404,7 @@ export default function LibraryTabScreen(): React.ReactElement {
             testID="library-open-full-tasks"
             label={t("mobile.library.viewTasks")}
             tone="accent"
-            icon={<SquareArrowRightUpIcon size={15} color={theme.colors.subtleText} />}
+            icon={<SquareArrowRightUpIcon size={15} color={theme.colors.actionTint} />}
             onPress={() => router.push("/tasks")}
           />
         </View>

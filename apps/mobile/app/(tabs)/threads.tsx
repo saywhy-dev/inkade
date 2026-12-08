@@ -13,12 +13,14 @@ import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import {
   MobileChip,
   MobileEmptyState,
   MobileHeader,
+  MobileSegmentedControl,
   type MobileHeaderAction,
+  type MobileSegmentedOption,
 } from "../../src/components/native/index.ts";
 import { resolveMobileSyncDotStatus } from "../../src/features/daily/daily-helpers.ts";
 import { ThreadBindingCard } from "../../src/features/threads/ThreadBindingCard.tsx";
@@ -76,6 +78,10 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
   const activeSpaces = useMemo(
     () => selectActiveSpaces(spacesQuery.data ?? []),
     [spacesQuery.data],
+  );
+  const spaceNameById = useMemo(
+    () => new Map<SpaceId, string>(activeSpaces.map((space) => [space.id, space.name])),
+    [activeSpaces],
   );
   const docSpaceById = useMemo(
     () => new Map<DocumentId, SpaceId>((docsQuery.data ?? []).map((doc) => [doc.id, doc.spaceId])),
@@ -164,11 +170,30 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
     setSelectedBinding(binding);
   }, []);
 
+  const segmentOptions = useMemo<readonly MobileSegmentedOption<ThreadFilterTab>[]>(
+    () =>
+      THREAD_FILTER_TABS.map((tab) => ({
+        value: tab,
+        label: t(resolveThreadFilterLabelKey(tab)),
+        count: counts[tab] > 0 ? counts[tab] : undefined,
+        testID: `threads-seg-${tab}`,
+      })),
+    [counts, t],
+  );
+
   const renderThreadCard = useCallback(
-    ({ item }: { readonly item: AdeThreadBinding }) => (
-      <ThreadBindingCard item={item} onSelect={handleSelectBinding} />
-    ),
-    [handleSelectBinding],
+    ({ item }: { readonly item: AdeThreadBinding }) => {
+      const spaceId = docSpaceById.get(item.documentId);
+      const spaceTitle = spaceId ? spaceNameById.get(spaceId) : undefined;
+      return (
+        <ThreadBindingCard
+          item={item}
+          spaceTitle={spaceTitle}
+          onSelect={handleSelectBinding}
+        />
+      );
+    },
+    [docSpaceById, handleSelectBinding, spaceNameById],
   );
 
   const listThemeKey = buildThemeListExtraData(theme);
@@ -195,62 +220,58 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
   }, [allBindings.length, t, theme.colors.mutedForeground, threadsQuery]);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.threads")}
         syncStatus={syncStatus}
         actions={headerActions}
+        testID="threads-header"
       />
 
       <View
         style={[
-          styles.filterBar,
-          { borderBottomColor: theme.colors.border },
+          styles.segmentedWrap,
+          { paddingHorizontal: theme.spacing.screenX },
         ]}
       >
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={[
-            styles.filterRow,
+        <MobileSegmentedControl
+          options={segmentOptions}
+          value={activeFilter}
+          onChange={setActiveFilter}
+          accessibilityLabel={t("mobile.tabs.threads")}
+          testID="threads-segmented-control"
+        />
+      </View>
+
+      {adeFilter ? (
+        <View
+          style={[
+            styles.adeFilterBar,
             { paddingHorizontal: theme.spacing.screenX },
           ]}
         >
-          {adeFilter ? (
-            <MobileChip
-              label={adeFilter}
-              selected
-              tone="accent"
-              icon={<CloseIcon size={14} color={theme.colors.onPrimary} />}
-              onPress={() => setAdeFilter(null)}
-            />
-          ) : null}
-          {THREAD_FILTER_TABS.map((tab) => (
-            <MobileChip
-              key={tab}
-              label={t(resolveThreadFilterLabelKey(tab))}
-              count={counts[tab]}
-              selected={activeFilter === tab}
-              onPress={() => setActiveFilter(tab)}
-            />
-          ))}
-        </ScrollView>
-      </View>
+          <MobileChip
+            testID="threads-ade-filter-chip"
+            label={adeFilter}
+            selected
+            tone="accent"
+            icon={<CloseIcon size={14} color={theme.colors.actionTint} />}
+            onPress={() => setAdeFilter(null)}
+          />
+        </View>
+      ) : null}
 
       <LegendList
         data={filteredBindings}
         extraData={listThemeKey}
         keyExtractor={(item) => item.id}
         renderItem={renderThreadCard}
-        estimatedItemSize={156}
+        estimatedItemSize={108}
         recycleItems
         refreshing={refreshing}
         onRefresh={() => void handleRefresh()}
-        contentContainerStyle={[
-          styles.listContent,
-          { paddingHorizontal: theme.spacing.screenX },
-        ]}
+        contentContainerStyle={styles.listContent}
         ListEmptyComponent={emptyComponent}
       />
 
@@ -270,17 +291,17 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  filterBar: {
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  segmentedWrap: {
+    paddingBottom: 2,
   },
-  filterRow: {
+  adeFilterBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    paddingTop: 8,
+    paddingBottom: 4,
   },
   listContent: {
-    paddingTop: 14,
+    paddingTop: 2,
     paddingBottom: 32,
   },
 });

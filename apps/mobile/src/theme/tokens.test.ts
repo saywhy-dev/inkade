@@ -57,6 +57,7 @@ describe("Mobile recessedForeground token & system appearance override", () => {
           );
           expect(contrastRatio(recessed, theme.colors.card)).toBeGreaterThanOrEqual(6.5);
           expect(contrastRatio(recessed, theme.colors.ground)).toBeGreaterThanOrEqual(6.5);
+          expect(contrastRatio(recessed, theme.colors.canvas)).toBeGreaterThanOrEqual(5.0);
         } else {
           expect(recessed).toBe("#4b5058");
           // Strictly lighter than primary light foreground (#171717) so completed/recessed copy recedes.
@@ -65,9 +66,75 @@ describe("Mobile recessedForeground token & system appearance override", () => {
           );
           expect(contrastRatio(recessed, theme.colors.card)).toBeGreaterThanOrEqual(7.0);
           expect(contrastRatio(recessed, theme.colors.background)).toBeGreaterThanOrEqual(7.0);
+          expect(contrastRatio(recessed, theme.colors.canvas)).toBeGreaterThanOrEqual(5.0);
         }
       }
     }
+  });
+
+  test("Style 1 borderless tokens enforce WCAG AA/UI contrast across all 4 surfaces × 4 accents", () => {
+    const expectedCanvas: Record<MobileSurfaceTheme, string> = {
+      light: "#FFFFFF",
+      "light-dimmed": "#FBFAF7",
+      dark: "#151618",
+      "dark-dimmed": "#191B1F",
+    };
+    const expectedSubtleSurface: Record<MobileSurfaceTheme, string> = {
+      light: "#F4F5F7",
+      "light-dimmed": "#F1EFEA",
+      dark: "#1D1F23",
+      "dark-dimmed": "#22242A",
+    };
+
+    for (const surface of SURFACES) {
+      for (const accentPreset of ACCENTS) {
+        const theme = buildMobileTheme({ preference: surface, accentPreset });
+        const { colors } = theme;
+
+        expect(colors.canvas).toBe(expectedCanvas[surface]);
+        expect(colors.subtleSurface).toBe(expectedSubtleSurface[surface]);
+        expect(colors.hairline).toBe(theme.isDark ? "#26282E" : "#EBECEF");
+
+        // WCAG AA secondary metadata >= 4.8:1 (strictly >= 5.0:1 on default surfaces)
+        expect(contrastRatio(colors.mutedForeground, colors.canvas)).toBeGreaterThanOrEqual(4.8);
+        expect(contrastRatio(colors.mutedForeground, colors.subtleSurface)).toBeGreaterThanOrEqual(4.8);
+
+        // Crisp status icon legibility in both light and dark modes
+        expect(contrastRatio(colors.statusIconForeground, colors.canvas)).toBeGreaterThanOrEqual(4.8);
+
+        // Unchecked checkbox stroke >= 3.2:1 (UI component WCAG 1.4.11 >= 3:1)
+        expect(contrastRatio(colors.checkboxBorder, colors.canvas)).toBeGreaterThanOrEqual(3.2);
+
+        // Bare coral-red todayFlag >= 4.5:1 across all light & dark surfaces
+        expect(contrastRatio(colors.todayFlag, colors.canvas)).toBeGreaterThanOrEqual(4.5);
+
+        // Interactive actionTint >= 4.5:1 on light & >= 5.0:1 on dark, and >= 7.0:1 for dark mono #60A5FA
+        expect(contrastRatio(colors.actionTint, colors.canvas)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(colors.actionTintOnSolid, colors.actionTint)).toBeGreaterThanOrEqual(4.5);
+        if (theme.isDark) {
+          expect(contrastRatio(colors.actionTint, colors.canvas)).toBeGreaterThanOrEqual(5.0);
+        }
+        if (surface === "dark" && accentPreset === "mono") {
+          expect(colors.actionTint).toBe("#60A5FA");
+          expect(colors.actionTintOnSolid).toBe("#0B1220");
+          expect(colors.actionTintSubtle).toBe("rgba(96, 165, 250, 0.15)");
+          expect(contrastRatio(colors.actionTint, colors.canvas)).toBeGreaterThanOrEqual(7.0);
+        }
+        if (surface === "light" && accentPreset === "mono") {
+          expect(colors.actionTint).toBe("#2563EB");
+          expect(colors.actionTintOnSolid).toBe("#FFFFFF");
+          expect(colors.actionTintSubtle).toBe("rgba(37, 99, 235, 0.10)");
+          expect(contrastRatio(colors.actionTint, colors.canvas)).toBeGreaterThanOrEqual(5.1);
+        }
+      }
+    }
+
+    // Non-inkade skins with explicit background overrides keep their skin canvas cleanly
+    const linearDark = buildMobileTheme({ preference: "dark", uiSkinId: "linear" });
+    expect(linearDark.colors.canvas).toBe(linearDark.colors.background);
+    const appleDark = buildMobileTheme({ preference: "dark", uiSkinId: "modern-apple" });
+    expect(appleDark.colors.canvas).toBe("#1e1e1e");
+    expect(appleDark.colors.subtleSurface).toBe("#252525");
   });
 
   test("resolves native Appearance colorScheme override for dark/light/system and forceLightMode skins", () => {

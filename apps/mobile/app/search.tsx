@@ -1,5 +1,4 @@
 import {
-  formatRelativeTime,
   type DocumentKind,
   type Space,
   type SpaceId,
@@ -24,9 +23,6 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MobileChip,
   MobileEmptyState,
-  MobileRow,
-  NativeInlineMarkdown,
-  type MobileRowMetaItem,
 } from "../src/components/native/index.ts";
 import {
   mergeSearchResults,
@@ -35,82 +31,14 @@ import {
   type SearchKindFilter,
 } from "../src/features/search/search-helpers.ts";
 import { SearchBarHeader } from "../src/features/search/SearchBarHeader.tsx";
+import { SearchResultRow } from "../src/features/search/SearchResultRow.tsx";
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../src/lib/view-models.ts";
 import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
-import { buildThemeListExtraData, resolveSpaceColor } from "../src/theme/tokens.ts";
-
-interface SearchResultRowProps {
-  readonly item: MobileSearchResultItem;
-  readonly space: Space | undefined;
-  readonly kindLabel: string;
-  readonly locale: string;
-  readonly hapticsEnabled: boolean;
-}
-
-function SearchResultRow({
-  item,
-  space,
-  kindLabel,
-  locale,
-  hapticsEnabled,
-}: SearchResultRowProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  const displayTitle = item.title || t("document.untitledPlaceholder");
-
-  const meta: MobileRowMetaItem[] = [];
-  if (space) {
-    meta.push({
-      key: "space",
-      label: space.name,
-      icon: (
-        <View
-          style={[
-            styles.spaceDot,
-            { backgroundColor: resolveSpaceColor(space.color) },
-          ]}
-        />
-      ),
-    });
-  }
-  meta.push({
-    key: "kind",
-    label: kindLabel,
-  });
-  if (item.updatedAt) {
-    meta.push({
-      key: "time",
-      label: formatRelativeTime(item.updatedAt, { locale }),
-    });
-  }
-
-  return (
-    <MobileRow
-      testID={`search-result-${item.id}`}
-      density="card"
-      title={displayTitle}
-      subtitle={
-        item.snippetMarkdown ? (
-          <NativeInlineMarkdown
-            text={item.snippetMarkdown}
-            variant="secondary"
-            numberOfLines={2}
-            color={theme.colors.mutedForeground}
-          />
-        ) : undefined
-      }
-      meta={meta.slice(0, 3)}
-      onPress={() => {
-        void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${item.id}`);
-      }}
-    />
-  );
-}
+import { buildThemeListExtraData } from "../src/theme/tokens.ts";
 
 const KIND_FILTERS: readonly {
   readonly value: SearchKindFilter;
@@ -244,7 +172,7 @@ export default function MobileSearchScreen(): React.ReactElement {
       style={[
         styles.container,
         {
-          backgroundColor: theme.colors.ground,
+          backgroundColor: theme.colors.canvas,
           paddingTop: Math.max(insets.top + 6, 12),
           paddingBottom: keyboardInset,
         },
@@ -360,7 +288,7 @@ export default function MobileSearchScreen(): React.ReactElement {
       {keyboardInset === 0 && insets.bottom > 0 ? (
         <View
           testID="search-bottom-safe-shield"
-          style={{ height: insets.bottom, backgroundColor: theme.colors.ground }}
+          style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }}
         />
       ) : null}
     </KeyboardAvoidingView>
@@ -393,10 +321,5 @@ const styles = StyleSheet.create({
   },
   resultsHost: {
     flex: 1,
-  },
-  spaceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
   },
 });

@@ -128,7 +128,7 @@ export function NativeTasksList({
   }
 
   return (
-    <View style={styles.root}>
+    <View style={[styles.root, { backgroundColor: theme.colors.canvas }]}>
       <LegendList
         data={rows}
         extraData={themeExtraData}

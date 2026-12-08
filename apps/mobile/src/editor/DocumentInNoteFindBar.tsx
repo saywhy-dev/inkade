@@ -56,6 +56,13 @@ export function DocumentInNoteFindBar({
   );
   const canStep = totalMatches > 0;
 
+  let counterColor = theme.colors.mutedForeground;
+  if (counter.kind === "no_matches") {
+    counterColor = theme.colors.destructive;
+  } else if (counter.kind === "matches") {
+    counterColor = theme.colors.actionTint;
+  }
+
   return (
     <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }}>
       <View
@@ -63,9 +70,9 @@ export function DocumentInNoteFindBar({
         style={[
           styles.dock,
           {
-            backgroundColor: theme.colors.popover || theme.colors.card,
-            borderTopColor: theme.colors.border,
-            borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
+            backgroundColor: theme.colors.canvas,
+            borderTopColor: theme.colors.hairline,
+            borderTopWidth: StyleSheet.hairlineWidth,
             paddingBottom: Math.max(insets.bottom, 8),
           },
         ]}
@@ -74,14 +81,12 @@ export function DocumentInNoteFindBar({
           style={[
             styles.inputWrap,
             {
-              backgroundColor: theme.colors.muted,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
+              backgroundColor: theme.colors.subtleSurface,
               borderRadius: theme.radii.control,
             },
           ]}
         >
-          <MagnifierIcon size={17} color={theme.colors.mutedForeground} />
+          <MagnifierIcon size={17} color={theme.colors.statusIconForeground} />
           <TextInput
             testID="doc-find-input"
             value={query}
@@ -89,7 +94,7 @@ export function DocumentInNoteFindBar({
             placeholder={t("mobile.doc.findPlaceholder")}
             placeholderTextColor={theme.colors.mutedForeground}
             accessibilityLabel={t("mobile.doc.findPlaceholder")}
-            cursorColor={theme.colors.primary}
+            cursorColor={theme.colors.actionTint}
             keyboardAppearance={theme.isDark ? "dark" : "light"}
             autoFocus
             autoCapitalize="none"
@@ -108,12 +113,8 @@ export function DocumentInNoteFindBar({
               maxFontSizeMultiplier={1.15}
               style={[
                 styles.counter,
-                {
-                  color:
-                    counter.kind === "no_matches"
-                      ? theme.colors.destructive
-                      : theme.colors.mutedForeground,
-                },
+                theme.typography.tabularNums,
+                { color: counterColor },
               ]}
             >
               {counter.text}
@@ -132,7 +133,7 @@ export function DocumentInNoteFindBar({
               }}
               style={styles.clearBtn}
             >
-              <CloseCircleIcon size={17} color={theme.colors.mutedForeground} />
+              <CloseCircleIcon size={17} color={theme.colors.statusIconForeground} />
             </Pressable>
           ) : null}
         </View>
@@ -151,7 +152,7 @@ export function DocumentInNoteFindBar({
             styles.navBtn,
             {
               borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
               opacity: canStep ? 1 : 0.34,
             },
           ]}
@@ -173,7 +174,7 @@ export function DocumentInNoteFindBar({
             styles.navBtn,
             {
               borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
               opacity: canStep ? 1 : 0.34,
             },
           ]}
@@ -194,11 +195,11 @@ export function DocumentInNoteFindBar({
             styles.navBtn,
             {
               borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
             },
           ]}
         >
-          <CloseIcon size={19} color={theme.colors.mutedForeground} />
+          <CloseIcon size={19} color={theme.colors.statusIconForeground} />
         </Pressable>
       </View>
     </KeyboardStickyAdapter>

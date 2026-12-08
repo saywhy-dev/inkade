@@ -115,23 +115,23 @@ function MatrixTile({
 }: MatrixTileProps): React.ReactElement {
   const { theme } = useMobileTheme();
 
-  let bgColor = theme.colors.card;
+  let bgColor = theme.colors.subtleSurface;
   if (active) {
-    bgColor = theme.colors.primarySubtle;
-  } else if (zone === "outer") {
-    bgColor = theme.colors.muted;
+    bgColor = theme.colors.actionTintSubtle;
   } else if (zone === "accent") {
-    bgColor = theme.colors.primary;
+    bgColor = theme.colors.actionTint;
   }
 
-  let borderColor = theme.colors.border;
-  if (zone === "accent") {
-    borderColor = theme.colors.primary;
-  } else if (active) {
-    borderColor = "transparent";
+  let borderColor = "transparent";
+  let borderWidth = 0;
+  if (!active && zone === "inner") {
+    borderColor = theme.colors.hairline;
+    borderWidth = StyleSheet.hairlineWidth;
   }
 
-  const captionColor = zone === "accent" ? theme.colors.onPrimary : theme.colors.foreground;
+  const captionColor =
+    zone === "accent" ? theme.colors.actionTintOnSolid : theme.colors.foreground;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
 
   return (
     <Pressable
@@ -146,9 +146,10 @@ function MatrixTile({
         {
           backgroundColor: bgColor,
           borderColor,
-          borderWidth: active ? 0 : StyleSheet.hairlineWidth,
+          borderWidth,
           borderRadius: theme.radii.control,
           opacity: !disabled && pressed ? 0.78 : 1,
+          transform: [{ scale: !disabled && pressed ? pressScale : 1 }],
         },
       ]}
     >
@@ -163,7 +164,10 @@ function MatrixTile({
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
-            style={[styles.tileCaption, { color: active ? theme.colors.primary : captionColor }]}
+            style={[
+              styles.tileCaption,
+              { color: active ? theme.colors.actionTint : captionColor },
+            ]}
           >
             {caption}
           </Text>
@@ -208,7 +212,7 @@ export function MobileEditorFormatMatrix({
   };
 
   const iconColor = (active: boolean): string =>
-    active ? theme.colors.primary : theme.colors.foreground;
+    active ? theme.colors.actionTint : theme.colors.foreground;
 
   return (
     <View
@@ -217,8 +221,8 @@ export function MobileEditorFormatMatrix({
       style={[
         styles.container,
         {
-          backgroundColor: theme.colors.background,
-          borderTopColor: theme.colors.border,
+          backgroundColor: theme.colors.canvas,
+          borderTopColor: theme.colors.hairline,
           paddingBottom: Math.max(insets.bottom, 10),
         },
       ]}
@@ -416,8 +420,7 @@ export function MobileEditorFormatMatrix({
           style={[
             styles.highlightRow,
             {
-              backgroundColor: theme.colors.card,
-              borderColor: theme.colors.border,
+              backgroundColor: theme.colors.subtleSurface,
               borderRadius: theme.radii.control,
             },
           ]}
@@ -522,7 +525,7 @@ export function MobileEditorFormatMatrix({
             zone="accent"
             onPress={() => fireCommand("insert_newline")}
           >
-            <BentReturnIcon size={19} color={theme.colors.onPrimary} />
+            <BentReturnIcon size={19} color={theme.colors.actionTintOnSolid} />
           </MatrixTile>
         </View>
       </View>
@@ -588,7 +591,6 @@ const styles = StyleSheet.create({
   },
   highlightRow: {
     minHeight: 48,
-    borderWidth: StyleSheet.hairlineWidth,
     paddingLeft: 12,
     paddingRight: 6,
     flexDirection: "row",

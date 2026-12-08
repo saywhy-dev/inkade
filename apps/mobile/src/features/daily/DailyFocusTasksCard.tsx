@@ -1,4 +1,4 @@
-import type { DocumentId, WorkspaceTaskItem } from "@inkade/core";
+import { todayLocalDateString, type DocumentId, type WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeTasks,
@@ -8,7 +8,6 @@ import {
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CheckIcon } from "@solar-icons/react-native/linear/check";
-import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { NativeInlineMarkdown } from "../../components/native/index.ts";
@@ -16,20 +15,23 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { selectDailyFocusTasks } from "./daily-helpers.ts";
+import { resolveDailyTaskDateBadge, selectDailyFocusTasks } from "./daily-helpers.ts";
 
 export interface DailyFocusTasksCardProps {
   readonly selectedDate: string;
+  readonly todayDate?: string | undefined;
   readonly onOpenTasks: () => void;
   readonly onOpenDocument: (documentId: DocumentId) => void;
 }
 
 export function DailyFocusTasksCard({
   selectedDate,
+  todayDate,
   onOpenTasks,
   onOpenDocument,
 }: DailyFocusTasksCardProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
+  const { t, i18n } = useInkadeTranslation();
+  const locale = i18n.language || "en-US";
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
@@ -40,6 +42,16 @@ export function DailyFocusTasksCard({
   const tasksQuery = useInkadeTasks({ status: "open", limit: 60 });
   const markdownTaskPatch = useLocalFirstMarkdownTaskPatch();
   const outlineBatch = useLocalFirstOutlineBatch();
+  const resolvedToday = useMemo(() => todayDate ?? todayLocalDateString(), [todayDate]);
+
+  const dateLabels = useMemo(
+    () => ({
+      today: t("mobile.daily.today"),
+      yesterday: t("mobile.daily.yesterday"),
+      tomorrow: t("mobile.daily.tomorrow"),
+    }),
+    [t],
+  );
 
   const focusTasks = useMemo(
     () => selectDailyFocusTasks(tasksQuery.data ?? [], selectedDate, 5),
@@ -108,107 +120,103 @@ export function DailyFocusTasksCard({
     }
   };
 
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
   return (
-    <View
-      style={[
-        styles.card,
-        {
-          backgroundColor: theme.colors.card,
-          borderColor: theme.colors.border,
-          borderWidth: theme.borderWidth,
-          borderRadius: theme.radii.card,
-        },
-      ]}
-    >
-      <View style={styles.headerRow}>
+    <View style={styles.section}>
+      <View
+        style={[
+          styles.headerRow,
+          { borderBottomColor: theme.colors.hairline },
+        ]}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("daily.toggleTodosAria")}
           accessibilityState={{ expanded }}
+          hitSlop={4}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             setExpanded((prev) => !prev);
           }}
-          style={styles.headerToggle}
+          style={({ pressed }) => [
+            styles.headerToggle,
+            pressed ? { opacity: 0.7 } : undefined,
+          ]}
         >
-          <ChecklistMinimalisticIcon size={18} color={theme.colors.primary} />
           <Text
-            maxFontSizeMultiplier={1.3}
-            style={[styles.headerTitle, { color: theme.colors.foreground }]}
+            maxFontSizeMultiplier={1.25}
+            style={[styles.headerTitle, { color: theme.colors.mutedForeground }]}
           >
             {t("mobile.daily.focusTasks")}
           </Text>
-          <View
-            style={[
-              styles.countBadge,
-              {
-                backgroundColor: theme.colors.subtle,
-                borderRadius: theme.radii.pill,
-              },
-            ]}
-          >
-            <Text style={[styles.countText, { color: theme.colors.subtleText }]}>
+          {focusTasks.length > 0 ? (
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[
+                styles.countText,
+                theme.typography.tabularNums,
+                { color: theme.colors.mutedForeground },
+              ]}
+            >
               {String(focusTasks.length)}
             </Text>
-          </View>
+          ) : null}
           {expanded ? (
-            <AltArrowDownIcon size={16} color={theme.colors.mutedForeground} />
+            <AltArrowDownIcon size={14} color={theme.colors.statusIconForeground} />
           ) : (
-            <AltArrowRightIcon size={16} color={theme.colors.mutedForeground} />
+            <AltArrowRightIcon size={14} color={theme.colors.statusIconForeground} />
           )}
         </Pressable>
 
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("mobile.library.viewTasks")}
+          hitSlop={6}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onOpenTasks();
           }}
           style={({ pressed }) => [
             styles.allTasksBtn,
-            pressed ? { opacity: 0.7 } : undefined,
+            pressed ? { opacity: 0.72, transform: [{ scale: pressScale }] } : undefined,
           ]}
         >
-          <Text style={[styles.allTasksText, { color: theme.colors.primary }]}>
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.allTasksText, { color: theme.colors.actionTint }]}
+          >
             {t("mobile.library.viewTasks")}
           </Text>
         </Pressable>
       </View>
 
       {expanded ? (
-        <View style={[styles.listWrap, { borderTopColor: theme.colors.border }]}>
+        <View style={styles.listWrap}>
           {focusTasks.length === 0 ? (
             <Text style={[styles.emptyText, { color: theme.colors.mutedForeground }]}>
               {t("mobile.daily.noTasksToday")}
             </Text>
           ) : (
-            focusTasks.map((item, idx) => {
+            focusTasks.map((item) => {
               const taskKey = item.taskId ?? item.node.id;
               const isChecked = item.node.checked === true || optimisticDoneIds.has(taskKey);
-              const dueLabel = item.node.dueDate ?? item.node.scheduledDate ?? null;
-              const showDueLabel = dueLabel !== null && dueLabel !== selectedDate;
-              const isOverdue = dueLabel !== null && dueLabel < selectedDate && !isChecked;
-              let checkBorderColor = theme.colors.mutedForeground;
-              if (isChecked) {
-                checkBorderColor = theme.colors.primary;
-              } else if (isOverdue) {
-                checkBorderColor = theme.colors.destructive;
-              }
+              const dateBadge = resolveDailyTaskDateBadge({
+                dueDate: item.node.dueDate,
+                scheduledDate: item.node.scheduledDate,
+                todayDate: resolvedToday,
+                isChecked,
+                locale,
+                labels: dateLabels,
+              });
+              const showDocSource =
+                !item.document.dailyDate && item.document.title.trim().length > 0;
+              const checkBorderColor = isChecked
+                ? theme.colors.actionTint
+                : theme.colors.checkboxBorder;
 
               return (
-                <View
-                  key={taskKey}
-                  style={[
-                    styles.taskRow,
-                    idx > 0
-                      ? {
-                          borderTopWidth: StyleSheet.hairlineWidth,
-                          borderTopColor: theme.colors.border,
-                        }
-                      : undefined,
-                  ]}
-                >
+                <View key={taskKey} style={styles.taskRow}>
                   <Pressable
                     accessibilityRole="checkbox"
                     accessibilityLabel={t("tasks.toggleTaskAria", {
@@ -218,7 +226,7 @@ export function DailyFocusTasksCard({
                     onPress={() => void handleToggleTask(item)}
                     style={({ pressed }) => [
                       styles.checkboxBtn,
-                      pressed ? { opacity: 0.7 } : undefined,
+                      pressed ? { opacity: 0.72 } : undefined,
                     ]}
                   >
                     <View
@@ -226,11 +234,13 @@ export function DailyFocusTasksCard({
                         styles.checkCircle,
                         {
                           borderColor: checkBorderColor,
-                          backgroundColor: isChecked ? theme.colors.primary : "transparent",
+                          backgroundColor: isChecked ? theme.colors.actionTint : "transparent",
                         },
                       ]}
                     >
-                      {isChecked ? <CheckIcon size={13} color={theme.colors.onPrimary} /> : null}
+                      {isChecked ? (
+                        <CheckIcon size={12} color={theme.colors.actionTintOnSolid} />
+                      ) : null}
                     </View>
                   </Pressable>
 
@@ -239,7 +249,7 @@ export function DailyFocusTasksCard({
                     onPress={() => onOpenDocument(item.document.id)}
                     style={({ pressed }) => [
                       styles.taskBody,
-                      pressed ? { opacity: 0.75 } : undefined,
+                      pressed ? { opacity: 0.72 } : undefined,
                     ]}
                   >
                     <View style={styles.taskBodyContent}>
@@ -251,22 +261,35 @@ export function DailyFocusTasksCard({
                         color={isChecked ? theme.colors.mutedForeground : theme.colors.foreground}
                         style={isChecked ? styles.checkedTitle : undefined}
                       />
-                      {showDueLabel ? (
+                      {showDocSource ? (
                         <Text
-                          style={[
-                            styles.taskMeta,
-                            {
-                              color: isOverdue
-                                ? theme.colors.destructive
-                                : theme.colors.mutedForeground,
-                            },
-                          ]}
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.2}
+                          style={[styles.taskSource, { color: theme.colors.mutedForeground }]}
                         >
-                          {dueLabel}
+                          {item.document.title}
                         </Text>
                       ) : null}
                     </View>
-                    <AltArrowRightIcon size={16} color={theme.colors.mutedForeground} />
+
+                    {dateBadge ? (
+                      <Text
+                        numberOfLines={1}
+                        maxFontSizeMultiplier={1.15}
+                        style={[
+                          styles.dateFlagText,
+                          theme.typography.tabularNums,
+                          {
+                            color:
+                              dateBadge.tone === "todayFlag"
+                                ? theme.colors.todayFlag
+                                : theme.colors.mutedForeground,
+                          },
+                        ]}
+                      >
+                        {dateBadge.text}
+                      </Text>
+                    ) : null}
                   </Pressable>
                 </View>
               );
@@ -279,78 +302,72 @@ export function DailyFocusTasksCard({
 }
 
 const styles = StyleSheet.create({
-  card: {
-    overflow: "hidden",
+  section: {
+    gap: 2,
   },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 14,
-    minHeight: 48,
+    minHeight: 40,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerToggle: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    minHeight: 44,
+    gap: 6,
+    minHeight: 40,
   },
   headerTitle: {
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 13.5,
+    lineHeight: 18,
     fontWeight: "600",
-  },
-  countBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    letterSpacing: 0.1,
   },
   countText: {
     fontSize: 13,
-    lineHeight: 16,
-    fontWeight: "600",
+    lineHeight: 17,
+    fontWeight: "500",
   },
   allTasksBtn: {
-    minHeight: 44,
+    minHeight: 40,
     minWidth: 44,
-    paddingHorizontal: 6,
+    paddingLeft: 8,
     alignItems: "flex-end",
     justifyContent: "center",
   },
   allTasksText: {
-    fontSize: 14,
+    fontSize: 13.5,
     lineHeight: 18,
     fontWeight: "600",
   },
   listWrap: {
-    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 4,
   },
   emptyText: {
-    paddingHorizontal: 14,
-    paddingVertical: 14,
+    paddingVertical: 12,
     fontSize: 14.5,
     lineHeight: 20,
   },
   taskRow: {
     flexDirection: "row",
-    alignItems: "center",
-    paddingRight: 14,
-    paddingLeft: 4,
-    paddingVertical: 4,
-    minHeight: 52,
+    alignItems: "flex-start",
+    minHeight: 48,
   },
   checkboxBtn: {
     width: 48,
     height: 48,
+    marginLeft: -14,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   checkCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -358,9 +375,10 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 48,
     flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 6,
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 11,
   },
   taskBodyContent: {
     flex: 1,
@@ -370,9 +388,15 @@ const styles = StyleSheet.create({
     textDecorationLine: "line-through",
     opacity: 0.72,
   },
-  taskMeta: {
-    fontSize: 13,
+  taskSource: {
+    fontSize: 12.5,
     lineHeight: 17,
-    fontWeight: "500",
+  },
+  dateFlagText: {
+    fontSize: 12.5,
+    lineHeight: 18,
+    fontWeight: "600",
+    flexShrink: 0,
+    marginTop: 2,
   },
 });

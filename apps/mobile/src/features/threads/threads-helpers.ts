@@ -575,3 +575,42 @@ export function buildThreadDiffViewModel(
     deletions,
   };
 }
+
+export interface ThreadRowMetadataInput {
+  readonly hostDisplayName: string;
+  readonly statusLabel: string;
+  readonly badgeKind: ThreadStatusBadgeKind;
+  readonly documentLabel: string;
+  readonly spaceTitle?: string | null | undefined;
+}
+
+/**
+ * Formats the quiet Line 2 metadata string for Style 1 borderless Thread rows.
+ * Omits redundant status text for completed/archived rows (where the trailing check icon
+ * already conveys completion) and never mixes diff stats or CTA labels into Line 2.
+ */
+export function buildThreadRowMetadataLine(input: ThreadRowMetadataInput): string {
+  const parts: string[] = [];
+  const host = input.hostDisplayName.trim();
+  const status = input.statusLabel.trim();
+  const doc = input.documentLabel.trim();
+  const space = input.spaceTitle?.trim() ?? "";
+
+  if (host) {
+    parts.push(host);
+  }
+  if (
+    status &&
+    input.badgeKind !== "completed" &&
+    input.badgeKind !== "archived"
+  ) {
+    parts.push(status);
+  }
+  if (doc) {
+    parts.push(doc);
+  } else if (space) {
+    parts.push(space);
+  }
+
+  return parts.join(" · ");
+}
