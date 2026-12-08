@@ -7,13 +7,13 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useLocalFirstOutlineBatch } from "@inkade/sdk/react";
 import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
-import { CheckIcon } from "@solar-icons/react-native/linear/check";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileEmptyState,
+  MobileTaskCheckbox,
   NativeInlineMarkdown,
 } from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
@@ -116,12 +116,7 @@ export function DailyOutlineStream({
 
   return (
     <View style={styles.section}>
-      <View
-        style={[
-          styles.sectionHeader,
-          { borderBottomColor: theme.colors.hairline },
-        ]}
-      >
+      <View style={styles.sectionHeader}>
         <Text
           maxFontSizeMultiplier={1.25}
           style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}
@@ -198,7 +193,7 @@ export function DailyOutlineStream({
 
       {!showLoadingState && !showEmptyState ? (
         <View style={styles.streamList}>
-          {rows.map((row, index) => {
+          {rows.map((row) => {
             const isTodo = row.node.checked !== null;
             const isChecked = row.node.checked === true;
             const indentPx = row.visualDepth * INDENT_STEP_PX;
@@ -206,44 +201,16 @@ export function DailyOutlineStream({
             return (
               <View
                 key={row.node.id}
-                style={[
-                  styles.nodeRow,
-                  { paddingLeft: indentPx },
-                  index > 0
-                    ? {
-                        borderTopWidth: StyleSheet.hairlineWidth,
-                        borderTopColor: theme.colors.hairline,
-                      }
-                    : undefined,
-                ]}
+                style={[styles.nodeRow, { paddingLeft: indentPx }]}
               >
                 {isTodo ? (
-                  <Pressable
-                    accessibilityRole="checkbox"
+                  <MobileTaskCheckbox
+                    checked={isChecked}
+                    hitAreaSize={44}
                     accessibilityLabel={t("outline.todoMarkCompleteAria")}
-                    accessibilityState={{ checked: isChecked }}
                     onPress={() => void handleToggleNodeTodo(row.node)}
-                    style={({ pressed }) => [
-                      styles.bulletTouchTarget,
-                      pressed ? { opacity: 0.72 } : undefined,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.todoCircle,
-                        {
-                          borderColor: isChecked
-                            ? theme.colors.actionTint
-                            : theme.colors.checkboxBorder,
-                          backgroundColor: isChecked ? theme.colors.actionTint : "transparent",
-                        },
-                      ]}
-                    >
-                      {isChecked ? (
-                        <CheckIcon size={12} color={theme.colors.actionTintOnSolid} />
-                      ) : null}
-                    </View>
-                  </Pressable>
+                    style={styles.todoCheckbox}
+                  />
                 ) : (
                   <Pressable
                     accessibilityRole="button"
@@ -313,15 +280,14 @@ export function DailyOutlineStream({
 
 const styles = StyleSheet.create({
   section: {
-    gap: 6,
+    gap: 4,
   },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    minHeight: 40,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    minHeight: 36,
   },
   sectionTitle: {
     fontSize: 13.5,
@@ -330,7 +296,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.1,
   },
   fullEditBtn: {
-    minHeight: 40,
+    minHeight: 36,
     paddingLeft: 8,
     flexDirection: "row",
     alignItems: "center",
@@ -362,19 +328,26 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   streamList: {
-    paddingTop: 2,
+    paddingTop: 0,
   },
   nodeRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingVertical: 3,
-    minHeight: 48,
+    paddingVertical: 8,
+    minHeight: 44,
+  },
+  todoCheckbox: {
+    marginLeft: -12,
+    marginTop: -8,
+    marginBottom: -8,
   },
   bulletTouchTarget: {
-    width: 48,
-    height: 48,
-    marginLeft: -14,
-    borderRadius: 24,
+    width: 44,
+    height: 44,
+    marginLeft: -12,
+    marginTop: -8,
+    marginBottom: -8,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -391,17 +364,9 @@ const styles = StyleSheet.create({
     height: 5.5,
     borderRadius: 3,
   },
-  todoCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   nodeContent: {
     flex: 1,
-    paddingVertical: 10,
+    paddingVertical: 2,
     gap: 4,
   },
   checkedProse: {

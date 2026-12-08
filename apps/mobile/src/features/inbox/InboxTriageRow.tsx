@@ -1,12 +1,15 @@
 import {
   formatRelativeTime,
   resolveDocumentDisplayTitle,
+  type DocumentKind,
   type DocumentSummary,
   type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { ArchiveDownIcon } from "@solar-icons/react-native/linear/archive-down";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
+import { ListIcon } from "@solar-icons/react-native/linear/list";
 import { MoveToFolderIcon } from "@solar-icons/react-native/linear/move-to-folder";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { router } from "expo-router";
@@ -21,6 +24,22 @@ import {
   formatInboxExcerptPreview,
   type MobileInboxItem,
 } from "./inbox-helpers.ts";
+
+const DOC_TYPE_ICON_SIZE = 17;
+const SWIPE_ACTION_ICON_SIZE = 19;
+
+function renderInboxDocumentKindIcon(
+  kind: DocumentKind,
+  color: string,
+): React.ReactElement {
+  if (kind === "clip") {
+    return <LinkRoundIcon size={DOC_TYPE_ICON_SIZE} color={color} />;
+  }
+  if (kind === "outline") {
+    return <ListIcon size={DOC_TYPE_ICON_SIZE} color={color} />;
+  }
+  return <DocumentTextIcon size={DOC_TYPE_ICON_SIZE} color={color} />;
+}
 
 export interface InboxTriageRowProps {
   readonly item: MobileInboxItem;
@@ -96,6 +115,8 @@ export function InboxTriageRow({
       testID={`inbox-row-${doc.id}`}
       density="card"
       surface="canvas"
+      leading={renderInboxDocumentKindIcon(doc.kind, theme.colors.statusIconForeground)}
+      alignLeadingToTop
       title={title}
       subtitle={cleanedSubtitle}
       meta={meta.slice(0, 3)}
@@ -114,7 +135,7 @@ export function InboxTriageRow({
           key: "archive",
           label: t("mobile.inbox.swipeArchive"),
           tone: "success",
-          icon: <ArchiveDownIcon size={20} color="#ffffff" />,
+          icon: <ArchiveDownIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.success} />,
           onPress: () => onArchive(doc),
         },
       ]}
@@ -123,7 +144,7 @@ export function InboxTriageRow({
           key: "move",
           label: t("mobile.inbox.swipeMove"),
           tone: "primary",
-          icon: <MoveToFolderIcon size={20} color={theme.colors.actionTintOnSolid} />,
+          icon: <MoveToFolderIcon size={SWIPE_ACTION_ICON_SIZE} color={theme.colors.actionTint} />,
           onPress: () => onMove(doc),
         },
         {
@@ -132,8 +153,8 @@ export function InboxTriageRow({
           tone: "destructive",
           icon: (
             <TrashBinMinimalisticIcon
-              size={20}
-              color={theme.isDark ? "#18181b" : "#ffffff"}
+              size={SWIPE_ACTION_ICON_SIZE}
+              color={theme.colors.destructive}
             />
           ),
           onPress: () => onTrash(doc),

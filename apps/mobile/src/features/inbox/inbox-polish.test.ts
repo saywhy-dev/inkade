@@ -86,4 +86,25 @@ describe("Inbox excerpt preview normalization & 1-tap triage helpers", () => {
     // No leading dot + 3 meta items (space, time, kind) = 3 visual signals total.
     expect(readArticleMeta.map((item) => item.key)).toEqual(["space", "time", "kind"]);
   });
+
+  test("preserves symmetric swipe action labels and document-kind labels across zh-CN and en-US", () => {
+    for (const swipeKey of ["swipeArchive", "swipeMove", "swipeTrash"] as const) {
+      expect(zhCN.mobile.inbox[swipeKey].trim().length).toBeGreaterThan(0);
+      expect(enUS.mobile.inbox[swipeKey].trim().length).toBeGreaterThan(0);
+    }
+
+    for (const kindKey of ["kindArticle", "kindOutline", "kindClip"] as const) {
+      expect(zhCN.mobile.library[kindKey].trim().length).toBeGreaterThan(0);
+      expect(enUS.mobile.library[kindKey].trim().length).toBeGreaterThan(0);
+    }
+
+    const unreadOutlineMeta = buildInboxRowMetaDescriptors({
+      isUnread: true,
+      sourceHost: null,
+      spaceName: "Research",
+      relativeTime: "2m ago",
+      kindLabel: enUS.mobile.library.kindOutline,
+    });
+    expect(unreadOutlineMeta.map((item) => item.key)).toEqual(["space", "time"]);
+  });
 });

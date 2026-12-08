@@ -234,16 +234,6 @@ export function HoldConfirmButton({
     };
   }, [almostReady, shakeX, theme.effectiveReducedMotion]);
 
-  const overlayOpacity = useMemo(
-    () =>
-      progressAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [0, theme.isDark ? 0.24 : 0.16],
-        extrapolate: "clamp",
-      }),
-    [progressAnim, theme.isDark],
-  );
-
   const fillWidth = useMemo(
     () =>
       progressAnim.interpolate({
@@ -256,9 +246,12 @@ export function HoldConfirmButton({
 
   const visibleLabel = holding ? (holdingLabel ?? t("mobile.common.keepHolding")) : label;
   const resolvedAriaLabel = accessibilityLabel ?? label;
+  const pillRadius = theme.radii.pill === 0 ? 0 : 16;
+  const chargeFillOpacity = theme.isDark ? 0.22 : 0.14;
+  const holdScale = holding && !theme.effectiveReducedMotion ? 0.985 : 1;
 
   return (
-    <Animated.View style={{ transform: [{ translateX: shakeX }] }}>
+    <Animated.View style={{ transform: [{ translateX: shakeX }, { scale: holdScale }] }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={resolvedAriaLabel}
@@ -269,8 +262,9 @@ export function HoldConfirmButton({
         style={[
           styles.button,
           {
-            backgroundColor: theme.colors.card,
-            borderColor: holding ? theme.colors.destructive : theme.colors.input,
+            borderRadius: pillRadius,
+            backgroundColor: theme.colors.subtleSurface,
+            borderColor: holding ? theme.colors.destructive : theme.colors.surfaceRim,
             opacity: disabled ? 0.55 : 1,
           },
           style,
@@ -279,10 +273,11 @@ export function HoldConfirmButton({
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.tintOverlay,
+            styles.chargeFill,
             {
               backgroundColor: theme.colors.destructive,
-              opacity: overlayOpacity,
+              opacity: chargeFillOpacity,
+              width: fillWidth,
             },
           ]}
         />
@@ -296,7 +291,7 @@ export function HoldConfirmButton({
           pointerEvents="none"
           style={[
             styles.railTrack,
-            { backgroundColor: theme.colors.border, opacity: holding ? 1 : 0 },
+            { backgroundColor: theme.colors.hairline, opacity: holding ? 0.9 : 0 },
           ]}
         >
           <Animated.View
@@ -319,15 +314,18 @@ const styles = StyleSheet.create({
     position: "relative",
     overflow: "hidden",
     minHeight: 48,
-    borderRadius: 10,
-    borderWidth: 1,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 14,
     paddingVertical: 11,
     alignItems: "center",
     justifyContent: "center",
   },
-  tintOverlay: {
-    ...StyleSheet.absoluteFill,
+  chargeFill: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: 0,
   },
   content: {
     flexDirection: "row",

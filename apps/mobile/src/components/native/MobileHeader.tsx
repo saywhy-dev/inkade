@@ -9,11 +9,15 @@ import {
   formatMobileHeaderMetaText,
   resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
+  resolveVisibleHeaderSyncStatus,
+  type MobileHeaderSyncStatus,
+  type MobileVisibleHeaderSyncStatus,
 } from "./native-primitive-helpers.ts";
+import { NativeGlassSurface } from "./NativeGlassSurface.tsx";
 import { useTopSafeAreaConsumed } from "./TopSafeAreaContext.tsx";
 
 export type MobileHeaderVariant = "root" | "detail";
-export type MobileHeaderSyncStatus = "synced" | "syncing" | "offline" | "conflicts";
+export type { MobileHeaderSyncStatus };
 
 export interface MobileHeaderAction {
   readonly key: string;
@@ -38,10 +42,8 @@ export interface MobileHeaderProps {
   readonly testID?: string | undefined;
 }
 
-function resolveSyncDotColor(theme: MobileTheme, status: MobileHeaderSyncStatus): string {
+function resolveSyncDotColor(theme: MobileTheme, status: MobileVisibleHeaderSyncStatus): string {
   switch (status) {
-    case "synced":
-      return theme.colors.success;
     case "syncing":
       return theme.colors.info;
     case "offline":
@@ -51,14 +53,11 @@ function resolveSyncDotColor(theme: MobileTheme, status: MobileHeaderSyncStatus)
   }
 }
 
-function resolveSyncDefaultKey(status: MobileHeaderSyncStatus):
-  | "mobile.common.synced"
+function resolveSyncDefaultKey(status: MobileVisibleHeaderSyncStatus):
   | "mobile.common.syncing"
   | "mobile.common.offline"
   | "mobile.common.conflicts" {
   switch (status) {
-    case "synced":
-      return "mobile.common.synced";
     case "syncing":
       return "mobile.common.syncing";
     case "offline":
@@ -94,9 +93,65 @@ export function MobileHeader({
   });
   const visibleActions = (actions ?? []).slice(0, 2);
   const actionSize = Math.max(44, theme.spacing.touchTarget);
-  const resolvedSyncText = syncStatus ? (syncLabel ?? t(resolveSyncDefaultKey(syncStatus))) : null;
+  const visibleSyncStatus = resolveVisibleHeaderSyncStatus(syncStatus);
+  const resolvedSyncText = visibleSyncStatus
+    ? (syncLabel ?? t(resolveSyncDefaultKey(visibleSyncStatus)))
+    : null;
   const metaText = formatMobileHeaderMetaText(resolvedSyncText, subtitle);
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.94;
+  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
+  const badgeRingColor = theme.isDark ? theme.colors.elevatedSurface : theme.colors.canvas;
+
+  const renderBackControl = () => {
+    if (!onBack) return null;
+    if (!isRoot) {
+      return (
+        <NativeGlassSurface borderRadius={20} interactive style={styles.backCapsule}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.common.back")}
+            hitSlop={4}
+            onPress={onBack}
+            style={({ pressed }) => [
+              styles.capsuleSingleBtn,
+              pressed
+                ? {
+                    backgroundColor: pressedTint,
+                    transform: [{ scale: pressScale }],
+                  }
+                : undefined,
+            ]}
+          >
+            <AltArrowLeftIcon size={20} color={theme.colors.foreground} />
+          </Pressable>
+        </NativeGlassSurface>
+      );
+    }
+
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.common.back")}
+        onPress={onBack}
+        style={({ pressed }) => [
+          styles.backBtn,
+          {
+            minWidth: actionSize,
+            minHeight: actionSize,
+            borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
+          },
+          pressed
+            ? {
+                backgroundColor: theme.colors.subtleSurface,
+                transform: [{ scale: pressScale }],
+              }
+            : undefined,
+        ]}
+      >
+        <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
+      </Pressable>
+    );
+  };
 
   return (
     <View
@@ -113,29 +168,7 @@ export function MobileHeader({
       ]}
     >
       <View style={styles.row}>
-        {onBack ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.common.back")}
-            onPress={onBack}
-            style={({ pressed }) => [
-              styles.backBtn,
-              {
-                minWidth: actionSize,
-                minHeight: actionSize,
-                borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
-              },
-              pressed
-                ? {
-                    backgroundColor: theme.colors.subtleSurface,
-                    transform: [{ scale: pressScale }],
-                  }
-                : undefined,
-            ]}
-          >
-            <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
-          </Pressable>
-        ) : null}
+        {renderBackControl()}
 
         <View style={styles.titleBlock}>
           <Text
@@ -164,11 +197,11 @@ export function MobileHeader({
 
           {metaText.length > 0 ? (
             <View style={styles.metaRow}>
-              {syncStatus && resolvedSyncText ? (
+              {visibleSyncStatus && resolvedSyncText ? (
                 <View
                   style={[
                     styles.syncDot,
-                    { backgroundColor: resolveSyncDotColor(theme, syncStatus) },
+                    { backgroundColor: resolveSyncDotColor(theme, visibleSyncStatus) },
                   ]}
                 />
               ) : null}
@@ -191,47 +224,64 @@ export function MobileHeader({
         </View>
 
         {visibleActions.length > 0 ? (
-          <View style={styles.actions}>
-            {visibleActions.map((action) => (
-              <Pressable
-                key={action.key}
-                testID={action.testID}
-                accessibilityRole="button"
-                accessibilityLabel={action.accessibilityLabel}
-                accessibilityState={{ disabled: Boolean(action.disabled) }}
-                disabled={action.disabled}
-                onPress={action.onPress}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  {
-                    minWidth: actionSize,
-                    minHeight: actionSize,
-                    borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
-                    opacity: action.disabled ? 0.45 : 1,
-                  },
-                  pressed && !action.disabled
-                    ? {
-                        backgroundColor: theme.colors.subtleSurface,
-                        transform: [{ scale: pressScale }],
-                      }
-                    : undefined,
-                ]}
-              >
-                {action.icon}
-                {action.badgeDot ? (
+          <NativeGlassSurface
+            borderRadius={20}
+            interactive
+            style={
+              visibleActions.length === 1
+                ? styles.singleActionCapsule
+                : styles.dualActionsCapsule
+            }
+          >
+            {visibleActions.map((action, index) => (
+              <React.Fragment key={action.key}>
+                {index > 0 ? (
                   <View
-                    style={[
-                      styles.badgeDot,
-                      {
-                        backgroundColor: theme.colors.actionTint,
-                        borderColor: theme.colors.canvas,
-                      },
-                    ]}
+                    pointerEvents="none"
+                    style={[styles.capsuleDivider, { backgroundColor: theme.colors.surfaceRim }]}
                   />
                 ) : null}
-              </Pressable>
+                <Pressable
+                  testID={action.testID}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.accessibilityLabel}
+                  accessibilityState={{ disabled: Boolean(action.disabled) }}
+                  disabled={action.disabled}
+                  hitSlop={
+                    visibleActions.length === 1
+                      ? 4
+                      : { top: 4, bottom: 4, left: 3, right: 3 }
+                  }
+                  onPress={action.onPress}
+                  style={({ pressed }) => [
+                    visibleActions.length === 1
+                      ? styles.capsuleSingleBtn
+                      : styles.capsuleDualBtn,
+                    { opacity: action.disabled ? 0.45 : 1 },
+                    pressed && !action.disabled
+                      ? {
+                          backgroundColor: pressedTint,
+                          transform: [{ scale: pressScale }],
+                        }
+                      : undefined,
+                  ]}
+                >
+                  {action.icon}
+                  {action.badgeDot ? (
+                    <View
+                      style={[
+                        styles.badgeDot,
+                        {
+                          backgroundColor: theme.colors.actionTint,
+                          borderColor: badgeRingColor,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              </React.Fragment>
             ))}
-          </View>
+          </NativeGlassSurface>
         ) : null}
       </View>
     </View>
@@ -245,7 +295,13 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 10,
+  },
+  backCapsule: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
   backBtn: {
     minWidth: 48,
@@ -279,21 +335,41 @@ const styles = StyleSheet.create({
   metaText: {
     flexShrink: 1,
   },
-  actions: {
+  singleActionCapsule: {
+    width: 40,
+    height: 40,
     flexDirection: "row",
     alignItems: "center",
-    gap: 2,
-    marginRight: -6,
+    justifyContent: "center",
   },
-  actionBtn: {
+  dualActionsCapsule: {
+    height: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  capsuleDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 16,
+  },
+  capsuleSingleBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  capsuleDualBtn: {
+    width: 42,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
   badgeDot: {
     position: "absolute",
-    top: 10,
-    right: 10,
+    top: 8,
+    right: 8,
     width: 8,
     height: 8,
     borderRadius: 4,

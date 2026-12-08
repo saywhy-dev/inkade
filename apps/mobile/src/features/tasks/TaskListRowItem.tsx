@@ -1,14 +1,17 @@
 import { resolveDocumentDisplayTitle, type TaskPriority, type WorkspaceTaskItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckIcon } from "@solar-icons/react-native/bold/check";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { NotesMinimalisticIcon } from "@solar-icons/react-native/linear/notes-minimalistic";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { MobileRow, NativeInlineMarkdown } from "../../components/native/index.ts";
+import { StyleSheet, Text, View } from "react-native";
+import {
+  MobileRow,
+  MobileTaskCheckbox,
+  NativeInlineMarkdown,
+} from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
@@ -244,37 +247,14 @@ export function TaskListRowItem({
       }
       subtitle={metadataRow}
       leading={
-        <Pressable
+        <MobileTaskCheckbox
           testID={`task-check-${row.key}`}
-          accessibilityRole="checkbox"
+          checked={isCompleted}
+          overdue={overdue}
           accessibilityLabel={checkboxLabel}
-          accessibilityState={{ checked: isCompleted }}
-          hitSlop={12}
           onPress={() => onToggleDone(task)}
-          style={styles.checkboxHit}
-        >
-          {isCompleted ? (
-            <View
-              style={[
-                styles.checkedCircle,
-                { backgroundColor: theme.colors.actionTint },
-              ]}
-            >
-              <CheckIcon size={13} color={theme.colors.actionTintOnSolid} />
-            </View>
-          ) : (
-            <View
-              style={[
-                styles.uncheckedCircle,
-                {
-                  borderColor: overdue
-                    ? theme.colors.todayFlag
-                    : theme.colors.checkboxBorder,
-                },
-              ]}
-            />
-          )}
-        </Pressable>
+          style={styles.checkboxLead}
+        />
       }
       onPress={() => onSelectTask(row.key)}
       leftSwipeActions={[
@@ -355,26 +335,9 @@ const styles = StyleSheet.create({
     gap: 6,
     flexShrink: 0,
   },
-  checkboxHit: {
-    minWidth: 48,
-    minHeight: 48,
+  checkboxLead: {
     marginLeft: -10,
     marginVertical: -6,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkedCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  uncheckedCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.75,
   },
   completedTitle: {
     textDecorationLine: "line-through",

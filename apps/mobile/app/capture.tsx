@@ -1,4 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
+import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
+import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { Microphone2Icon } from "@solar-icons/react-native/linear/microphone-2";
@@ -16,7 +19,12 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCaptureSubmission } from "../src/capture/useCaptureSubmission.ts";
 import { SpacePickerChips } from "../src/components/SpacePickerChips.tsx";
-import { MobileChip, NativeRichText } from "../src/components/native/index.ts";
+import {
+  MobileChip,
+  NativeGlassCanvasHost,
+  NativeGlassSurface,
+  NativeRichText,
+} from "../src/components/native/index.ts";
 import { useActiveKeyboardHeight } from "../src/editor/useActiveKeyboardHeight.ts";
 import {
   CaptureAccessoryToolbar,
@@ -51,6 +59,12 @@ const TARGET_LABEL_KEYS: Readonly<
   inbox: "mobile.capture.targetInbox",
   clip: "mobile.capture.targetClipUrl",
 };
+
+function resolveNextCaptureTarget(current: CaptureTarget): CaptureTarget {
+  const index = CAPTURE_TARGETS.indexOf(current);
+  const nextIndex = index >= 0 ? (index + 1) % CAPTURE_TARGETS.length : 0;
+  return CAPTURE_TARGETS[nextIndex] ?? "daily";
+}
 
 export default function CaptureModalScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -217,17 +231,61 @@ export default function CaptureModalScreen(): React.ReactElement {
     [selectTarget],
   );
 
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
+  const submitCircleRadius = theme.radii.pill === 0 ? 0 : 20;
+  let scrollPaddingBottom = Math.max(insets.bottom, 16) + 124;
+  if (form.target === "clip") {
+    scrollPaddingBottom = Math.max(insets.bottom, 16) + 28;
+  } else if (keyboardHeight > 0) {
+    scrollPaddingBottom = keyboardHeight + 132;
+  }
+
+  const bottomStickyOverlay: React.ReactNode =
+    form.target !== "clip" ? (
+      <View pointerEvents="box-none" style={styles.floatingBottomOverlay}>
+        <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }}>
+          <View
+            pointerEvents="box-none"
+            style={{
+              paddingBottom: insets.bottom,
+            }}
+          >
+            <CaptureTriggerBar
+              trigger={activeTrigger}
+              onSelectValue={handleSelectTriggerSuggestion}
+              onDismiss={() => {
+                if (activeTrigger) {
+                  setTriggerDismissedAt(activeTrigger.rangeFrom);
+                }
+              }}
+            />
+            <CaptureAccessoryToolbar
+              target={form.target}
+              selectedSpaceName={selectedSpace?.name}
+              selectedSpaceColor={resolveSpaceColor(selectedSpace?.color)}
+              optionsExpanded={optionsExpanded}
+              isPreview={isPreview}
+              onSelectTarget={handleSelectCaptureTarget}
+              onToggleSpaceOptions={() => setOptionsExpanded((prev) => !prev)}
+              onCommand={handleToolbarCommand}
+              onTogglePreview={() => setIsPreview((prev) => !prev)}
+            />
+          </View>
+        </KeyboardStickyAdapter>
+      </View>
+    ) : null;
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
+    <NativeGlassCanvasHost
+      style={[styles.container, { backgroundColor: theme.colors.canvas }]}
+      overlay={bottomStickyOverlay}
+    >
       <View
         style={[
           styles.header,
           {
-            paddingTop: Math.max(insets.top + 6, 14),
+            paddingTop: Math.max(insets.top + 8, 14),
             backgroundColor: theme.colors.canvas,
-            borderBottomColor: theme.colors.hairline,
           },
         ]}
       >
@@ -235,74 +293,92 @@ export default function CaptureModalScreen(): React.ReactElement {
           testID="capture-cancel-btn"
           accessibilityRole="button"
           accessibilityLabel={t("mobile.common.cancel")}
-          onPress={dismissCapture}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            dismissCapture();
+          }}
           style={({ pressed }) => [
-            styles.cancelBtn,
-            { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+            styles.topCircleTouchLeft,
+            pressed
+              ? {
+                  opacity: 0.82,
+                  transform: [{ scale: pressScale }],
+                }
+              : undefined,
           ]}
         >
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.2}
-            style={[styles.cancelBtnText, { color: theme.colors.mutedForeground }]}
-          >
-            {t("mobile.common.cancel")}
-          </Text>
+          <NativeGlassSurface borderRadius={20} interactive style={styles.topCircleGlass}>
+            <CloseIcon size={18} color={theme.colors.foreground} />
+          </NativeGlassSurface>
         </Pressable>
 
         <View style={styles.headerCenter}>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.25}
-            style={[styles.headerTitle, { color: theme.colors.foreground }]}
-          >
-            {t("mobile.capture.title")}
-          </Text>
-        </View>
-
-        {form.target === "clip" ? (
           <Pressable
-            testID="capture-save-btn"
+            testID="capture-target-switcher-btn"
             accessibilityRole="button"
-            accessibilityLabel={
-              submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
-            }
-            accessibilityState={{ disabled: !canSave }}
-            disabled={!canSave}
-            hitSlop={6}
-            onPress={() => void handleSubmit()}
+            accessibilityLabel={`${t("mobile.capture.targetLabel")}: ${t(TARGET_LABEL_KEYS[form.target])}`}
+            onPress={() => handleSelectCaptureTarget(resolveNextCaptureTarget(form.target))}
             style={({ pressed }) => [
-              styles.saveBtn,
-              {
-                backgroundColor: canSave ? theme.colors.actionTint : theme.colors.subtleSurface,
-                borderRadius: theme.radii.pill,
-                opacity: pressed && canSave ? 0.86 : 1,
-                transform: [{ scale: pressed && canSave ? pressScale : 1 }],
-              },
+              styles.destPillTouchWrap,
+              pressed
+                ? {
+                    opacity: 0.82,
+                    transform: [{ scale: pressScale }],
+                  }
+                : undefined,
             ]}
           >
-            {submitting ? (
-              <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
-            ) : (
+            <NativeGlassSurface borderRadius={18} interactive style={styles.destPillGlass}>
               <Text
+                numberOfLines={1}
                 maxFontSizeMultiplier={1.2}
-                style={[
-                  styles.saveBtnText,
-                  {
-                    color: canSave
-                      ? theme.colors.actionTintOnSolid
-                      : theme.colors.mutedForeground,
-                  },
-                ]}
+                style={[styles.destPillText, { color: theme.colors.foreground }]}
               >
-                {t("mobile.common.save")}
+                {t(TARGET_LABEL_KEYS[form.target])}
               </Text>
-            )}
+              <AltArrowDownIcon size={14} color={theme.colors.mutedForeground} />
+            </NativeGlassSurface>
           </Pressable>
-        ) : (
-          <View style={styles.headerSpacer} />
-        )}
+        </View>
+
+        <Pressable
+          testID="capture-submit-btn"
+          accessibilityRole="button"
+          accessibilityLabel={
+            submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
+          }
+          accessibilityState={{ disabled: !canSave }}
+          disabled={!canSave}
+          onPress={() => void handleSubmit()}
+          style={({ pressed }) => [
+            styles.topCircleTouchRight,
+            pressed && canSave ? { transform: [{ scale: pressScale }] } : undefined,
+          ]}
+        >
+          {({ pressed }) => (
+            <View
+              style={[
+                styles.submitCircleBtn,
+                {
+                  backgroundColor: canSave ? theme.colors.actionTint : theme.colors.subtleSurface,
+                  borderColor: canSave ? "transparent" : theme.colors.surfaceRim,
+                  borderWidth: canSave ? 0 : StyleSheet.hairlineWidth,
+                  borderRadius: submitCircleRadius,
+                  opacity: pressed && canSave ? 0.86 : 1,
+                },
+              ]}
+            >
+              {submitting ? (
+                <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
+              ) : (
+                <ArrowUpIcon
+                  size={19}
+                  color={canSave ? theme.colors.actionTintOnSolid : theme.colors.mutedForeground}
+                />
+              )}
+            </View>
+          )}
+        </Pressable>
       </View>
 
       {form.target === "clip" ? (
@@ -312,7 +388,6 @@ export default function CaptureModalScreen(): React.ReactElement {
             styles.chipsBar,
             {
               backgroundColor: theme.colors.canvas,
-              borderBottomColor: theme.colors.hairline,
             },
           ]}
         >
@@ -325,6 +400,7 @@ export default function CaptureModalScreen(): React.ReactElement {
             {CAPTURE_TARGETS.map((key) => (
               <MobileChip
                 key={key}
+                testID={`capture-dock-target-${key}`}
                 label={t(TARGET_LABEL_KEYS[key])}
                 selected={form.target === key}
                 onPress={() => handleSelectCaptureTarget(key)}
@@ -332,6 +408,7 @@ export default function CaptureModalScreen(): React.ReactElement {
             ))}
 
             <MobileChip
+              testID="capture-dock-space-pill"
               dotColor={resolveSpaceColor(selectedSpace?.color)}
               label={selectedSpace?.name ?? t("mobile.capture.spaceLabel")}
               selected={optionsExpanded}
@@ -350,8 +427,7 @@ export default function CaptureModalScreen(): React.ReactElement {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingBottom:
-              keyboardHeight > 0 ? keyboardHeight + 96 : Math.max(insets.bottom, 16) + 24,
+            paddingBottom: scrollPaddingBottom,
           },
         ]}
       >
@@ -362,6 +438,8 @@ export default function CaptureModalScreen(): React.ReactElement {
               styles.noticeBanner,
               {
                 backgroundColor: theme.colors.warningSubtle,
+                borderColor: theme.colors.surfaceRim,
+                borderWidth: StyleSheet.hairlineWidth,
                 borderRadius: theme.radii.control,
               },
             ]}
@@ -382,6 +460,8 @@ export default function CaptureModalScreen(): React.ReactElement {
               styles.noticeBanner,
               {
                 backgroundColor: theme.colors.actionTintSubtle,
+                borderColor: theme.colors.surfaceRim,
+                borderWidth: StyleSheet.hairlineWidth,
                 borderRadius: theme.radii.control,
                 opacity: pressed ? 0.82 : 1,
                 transform: [{ scale: pressed ? pressScale : 1 }],
@@ -403,6 +483,8 @@ export default function CaptureModalScreen(): React.ReactElement {
               styles.clipDetectCard,
               {
                 backgroundColor: theme.colors.subtleSurface,
+                borderColor: theme.colors.surfaceRim,
+                borderWidth: StyleSheet.hairlineWidth,
                 borderRadius: theme.radii.control,
                 opacity: pressed ? 0.82 : 1,
                 transform: [{ scale: pressed ? pressScale : 1 }],
@@ -430,6 +512,8 @@ export default function CaptureModalScreen(): React.ReactElement {
               styles.optionsCard,
               {
                 backgroundColor: theme.colors.subtleSurface,
+                borderColor: theme.colors.surfaceRim,
+                borderWidth: StyleSheet.hairlineWidth,
                 borderRadius: theme.radii.card,
               },
             ]}
@@ -442,7 +526,7 @@ export default function CaptureModalScreen(): React.ReactElement {
               />
             ) : null}
 
-            {form.target !== "daily" ? (
+            {form.target === "clip" ? (
               <View style={styles.field}>
                 <Text style={[styles.fieldLabel, { color: theme.colors.mutedForeground }]}>
                   {t("mobile.capture.titleLabel")}
@@ -514,6 +598,8 @@ export default function CaptureModalScreen(): React.ReactElement {
                 {
                   color: theme.colors.foreground,
                   backgroundColor: theme.colors.subtleSurface,
+                  borderColor: theme.colors.surfaceRim,
+                  borderWidth: StyleSheet.hairlineWidth,
                   borderRadius: theme.radii.control,
                 },
               ]}
@@ -531,6 +617,27 @@ export default function CaptureModalScreen(): React.ReactElement {
               </Text>
             )}
           </View>
+        ) : null}
+
+        {form.target === "inbox" && !isPreview ? (
+          <TextInput
+            testID="capture-inline-title-input"
+            accessibilityLabel={t("mobile.capture.titleLabel")}
+            value={form.title}
+            onChangeText={(next) => setField("title", next)}
+            placeholder={t("mobile.capture.titlePlaceholder")}
+            placeholderTextColor={theme.colors.mutedForeground}
+            cursorColor={theme.colors.actionTint}
+            keyboardAppearance={theme.isDark ? "dark" : "light"}
+            returnKeyType="next"
+            onSubmitEditing={() => contentInputRef.current?.focus()}
+            style={[
+              styles.inlineTitleInput,
+              {
+                color: theme.colors.foreground,
+              },
+            ]}
+          />
         ) : null}
 
         {form.target !== "clip" && !isPreview ? (
@@ -567,44 +674,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           />
         ) : null}
       </ScrollView>
-
-      {form.target !== "clip" ? (
-        <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }}>
-          <View
-            style={{
-              paddingBottom: insets.bottom,
-              backgroundColor: theme.colors.canvas,
-            }}
-          >
-            <CaptureTriggerBar
-              trigger={activeTrigger}
-              onSelectValue={handleSelectTriggerSuggestion}
-              onDismiss={() => {
-                if (activeTrigger) {
-                  setTriggerDismissedAt(activeTrigger.rangeFrom);
-                }
-              }}
-            />
-            <CaptureAccessoryToolbar
-              target={form.target}
-              selectedSpaceName={selectedSpace?.name}
-              selectedSpaceColor={resolveSpaceColor(selectedSpace?.color)}
-              optionsExpanded={optionsExpanded}
-              isPreview={isPreview}
-              canSave={canSave}
-              submitting={submitting}
-              onSelectTarget={handleSelectCaptureTarget}
-              onToggleSpaceOptions={() => setOptionsExpanded((prev) => !prev)}
-              onCommand={handleToolbarCommand}
-              onTogglePreview={() => setIsPreview((prev) => !prev)}
-              onSubmit={() => {
-                void handleSubmit();
-              }}
-            />
-          </View>
-        </KeyboardStickyAdapter>
-      ) : null}
-    </View>
+    </NativeGlassCanvasHost>
   );
 }
 
@@ -612,56 +682,71 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
+  floatingBottomOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+  },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    gap: 8,
+    paddingHorizontal: 14,
+    paddingBottom: 8,
+    gap: 10,
   },
-  cancelBtn: {
-    minWidth: 56,
-    minHeight: 48,
-    paddingHorizontal: 10,
+  topCircleTouchLeft: {
+    width: 48,
+    height: 48,
+    marginLeft: -4,
     alignItems: "center",
     justifyContent: "center",
   },
-  cancelBtnText: {
-    fontSize: 15.5,
-    lineHeight: 20,
-    fontWeight: "500",
+  topCircleTouchRight: {
+    width: 48,
+    height: 48,
+    marginRight: -4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  topCircleGlass: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
   },
   headerCenter: {
     flex: 1,
     alignItems: "center",
   },
-  headerTitle: {
-    textAlign: "center",
-    fontSize: 17,
-    lineHeight: 22,
-    fontWeight: "600",
-  },
-  headerSpacer: {
-    minWidth: 56,
+  destPillTouchWrap: {
     minHeight: 48,
-  },
-  saveBtn: {
-    minWidth: 64,
-    height: 36,
-    paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  saveBtnText: {
-    fontSize: 15,
-    lineHeight: 20,
+  destPillGlass: {
+    height: 36,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+  },
+  destPillText: {
+    fontSize: 14.5,
+    lineHeight: 19,
     fontWeight: "600",
   },
+  submitCircleBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   chipsBar: {
-    paddingVertical: 8,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 6,
   },
   chipsScroll: {
     paddingHorizontal: 16,
@@ -732,6 +817,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 12,
     fontSize: 15.5,
+  },
+  inlineTitleInput: {
+    fontSize: 21,
+    lineHeight: 28,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+    paddingVertical: 2,
   },
   editorInput: {
     flex: 1,

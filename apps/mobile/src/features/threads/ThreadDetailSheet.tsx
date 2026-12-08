@@ -230,6 +230,7 @@ export function ThreadDetailSheet({
     if (!binding || !canRespondApproval) return undefined;
     const isBusy = submittingDecision !== null;
     const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+    const ctaRadius = theme.radii.pill === 0 ? 0 : 16;
 
     return (
       <View style={styles.approvalActionsRow}>
@@ -244,7 +245,7 @@ export function ThreadDetailSheet({
             styles.approvalActionBtn,
             {
               backgroundColor: theme.colors.destructiveSubtle,
-              borderRadius: theme.radii.control,
+              borderRadius: ctaRadius,
               opacity: isBusy ? 0.5 : 1,
               transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
             },
@@ -284,7 +285,7 @@ export function ThreadDetailSheet({
                 backgroundColor: isReadOnlyScope
                   ? theme.colors.subtleSurface
                   : theme.colors.actionTint,
-                borderRadius: theme.radii.control,
+                borderRadius: ctaRadius,
                 opacity,
                 transform: [{ scale: pressed && !approveDisabled ? pressScale : 1 }],
               },
@@ -400,17 +401,31 @@ export function ThreadDetailSheet({
 
           {binding.pendingApproval ? (
             <View
+              testID="thread-approval-callout"
               style={[
                 styles.approvalPrompt,
                 {
-                  backgroundColor: theme.colors.warningSubtle,
-                  borderRadius: theme.radii.control,
+                  backgroundColor: theme.isDark
+                    ? "rgba(251, 191, 36, 0.09)"
+                    : "rgba(217, 119, 6, 0.07)",
+                  borderRadius: theme.radii.pill === 0 ? 0 : 14,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: theme.isDark
+                    ? "rgba(251, 191, 36, 0.20)"
+                    : "rgba(217, 119, 6, 0.18)",
                 },
               ]}
             >
-              <Text style={[styles.approvalTitle, { color: theme.colors.warning }]}>
-                {binding.pendingApproval.action}
-              </Text>
+              <View style={styles.approvalHeaderRow}>
+                {binding.pendingApproval.risk === "high" ? (
+                  <ShieldWarningIcon size={16} color={theme.colors.warning} />
+                ) : (
+                  <ShieldCheckIcon size={16} color={theme.colors.warning} />
+                )}
+                <Text style={[styles.approvalTitle, { color: theme.colors.warning }]}>
+                  {binding.pendingApproval.action}
+                </Text>
+              </View>
               {binding.pendingApproval.question ? (
                 <Text style={[styles.approvalBody, { color: theme.colors.foreground }]}>
                   {binding.pendingApproval.question}
@@ -542,11 +557,17 @@ const styles = StyleSheet.create({
     height: StyleSheet.hairlineWidth,
   },
   approvalPrompt: {
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    gap: 3,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 5,
+  },
+  approvalHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
   },
   approvalTitle: {
+    flex: 1,
     fontSize: 14.5,
     lineHeight: 20,
     fontWeight: "700",
@@ -587,8 +608,8 @@ const styles = StyleSheet.create({
   },
   approvalActionBtn: {
     flex: 1,
-    minHeight: 48,
-    paddingHorizontal: 12,
+    minHeight: 50,
+    paddingHorizontal: 14,
     alignItems: "center",
     justifyContent: "center",
   },

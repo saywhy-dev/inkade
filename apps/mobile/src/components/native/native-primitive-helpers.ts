@@ -4,7 +4,9 @@ import type { MobileTheme } from "../../theme/tokens.ts";
 
 export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
 export type MobileRowSurface = "canvas" | "card" | "popover" | "ground";
-export type MobileSegmentedControlVariant = "underline" | "pill";
+export type MobileSegmentedControlVariant = "underline" | "pill" | "chips";
+export type MobileHeaderSyncStatus = "synced" | "syncing" | "offline" | "conflicts";
+export type MobileVisibleHeaderSyncStatus = Exclude<MobileHeaderSyncStatus, "synced">;
 
 export interface ChipColors {
   readonly backgroundColor: string;
@@ -106,6 +108,20 @@ export function formatDocumentExcerptPreview(
 }
 
 /**
+ * Quiet-when-healthy sync filter for `MobileHeader`: suppresses `"synced"` so healthy root
+ * headers stay silent and uniform in height, while surfacing `"syncing"`, `"offline"`, and
+ * `"conflicts"` immediately.
+ */
+export function resolveVisibleHeaderSyncStatus(
+  syncStatus: MobileHeaderSyncStatus | undefined,
+): MobileVisibleHeaderSyncStatus | null {
+  if (!syncStatus || syncStatus === "synced") {
+    return null;
+  }
+  return syncStatus;
+}
+
+/**
  * Formats the `MobileHeader` metadata line by joining sync status text and subtitle with `" · "`.
  */
 export function formatMobileHeaderMetaText(
@@ -145,16 +161,16 @@ export function resolveMobileHeaderBorderVisible(bordered: boolean | undefined):
 
 /**
  * Resolves the elevated borderless surface fill for `MobileBottomSheet`:
- * pure `canvas` in light mode and matte charcoal `#1A1B1F` in default dark mode.
+ * pure `canvas` in light mode and step-2 OLED charcoal `#14161B` in default dark mode.
  */
 export function resolveBottomSheetSurfaceColor(theme: MobileTheme): string {
   if (!theme.isDark) {
     return theme.colors.canvas;
   }
   if (theme.uiSkinId === "inkade" || theme.uiSkinId === "minimal") {
-    return "#1A1B1F";
+    return "#14161B";
   }
-  return theme.colors.popover || "#1A1B1F";
+  return theme.colors.popover || "#14161B";
 }
 
 export interface SegmentedIndicatorMetrics {
@@ -163,9 +179,62 @@ export interface SegmentedIndicatorMetrics {
   readonly targetX: number;
 }
 
+export interface PillSegmentRadii {
+  readonly trackRadius: number;
+  readonly thumbRadius: number;
+  readonly trackPadding: 3;
+}
+
+export interface UndoToastRadii {
+  readonly containerRadius: number;
+  readonly buttonRadius: number;
+  readonly paddingRight: 5;
+  readonly paddingVertical: 5;
+}
+
 /**
- * Resolves animated indicator geometry for `MobileSegmentedControl` across both
- * borderless `"underline"` tabs (default) and compact `"pill"` tracks.
+ * Resolves exact concentric geometry for `"pill"` segmented controls:
+ * `11dp` outer track - `3dp` padding = `8dp` inner thumb radius (0dp for retro square skins).
+ */
+export function resolvePillSegmentRadii(theme: Pick<MobileTheme, "radii">): PillSegmentRadii {
+  if (theme.radii.pill === 0) {
+    return { trackRadius: 0, thumbRadius: 0, trackPadding: 3 };
+  }
+  return { trackRadius: 11, thumbRadius: 8, trackPadding: 3 };
+}
+
+/**
+ * Resolves exact concentric geometry for `MobileUndoToast`:
+ * `14dp` outer container - `5dp` right/vertical inset = `9dp` inner Undo button radius.
+ */
+export function resolveUndoToastRadii(theme: Pick<MobileTheme, "radii">): UndoToastRadii {
+  if (theme.radii.pill === 0) {
+    return { containerRadius: 0, buttonRadius: 0, paddingRight: 5, paddingVertical: 5 };
+  }
+  return { containerRadius: 14, buttonRadius: 9, paddingRight: 5, paddingVertical: 5 };
+}
+
+/**
+ * Computes the centered content-matched underline width for `MobileSegmentedControl`'s
+ * `"underline"` variant, clamped safely inside `[24, segmentWidth - 16]`.
+ */
+export function resolveUnderlineIndicatorWidth(
+  contentWidth: number,
+  segmentWidth: number,
+): number {
+  if (segmentWidth <= 0) {
+    return 0;
+  }
+  const maxWidth = Math.max(24, Math.round(segmentWidth - 16));
+  if (contentWidth <= 0) {
+    return Math.max(24, Math.min(Math.round(segmentWidth - 20), maxWidth));
+  }
+  return Math.max(24, Math.min(Math.round(contentWidth) + 8, maxWidth));
+}
+
+/**
+ * Resolves animated indicator geometry for `MobileSegmentedControl` across `"underline"`,
+ * concentric `"pill"`, and `"chips"` filter rows.
  */
 export function resolveSegmentedIndicatorMetrics(input: {
   readonly variant: MobileSegmentedControlVariant;
@@ -173,6 +242,9 @@ export function resolveSegmentedIndicatorMetrics(input: {
   readonly optionCount: number;
   readonly selectedIndex: number;
 }): SegmentedIndicatorMetrics {
+  if (input.variant === "chips") {
+    return { trackPadding: 0, segmentWidth: 0, targetX: 0 };
+  }
   const trackPadding = input.variant === "pill" ? 3 : 0;
   const usableWidth = input.trackWidth - trackPadding * 2;
   const segmentWidth =
@@ -204,8 +276,8 @@ export function resolveRowSurfaceColor(
 
 /**
  * Resolves the foreground `Pressable` background color for `MobileRow`.
- * Uses pure `canvas` at rest (zero alternating row tint), quiet `subtleSurface` on press,
- * and `actionTintSubtle` when selected over the opaque row wrapper.
+ * Uses pure `canvas` at rest (zero alternating row tint), whisper-soft translucent press tint
+ * over the opaque row wrapper, and `actionTintSubtle` when selected.
  */
 export function resolveRowBackground(
   theme: MobileTheme,
@@ -213,15 +285,17 @@ export function resolveRowBackground(
   pressed: boolean,
   surface: MobileRowSurface = "canvas",
 ): string {
-  if (pressed) return theme.colors.subtleSurface;
+  if (pressed) {
+    return theme.isDark ? "rgba(255, 255, 255, 0.045)" : "rgba(15, 23, 42, 0.035)";
+  }
   if (selected) return theme.colors.actionTintSubtle;
   return resolveRowSurfaceColor(theme, surface);
 }
 
 /**
- * Resolves Style 1 quiet borderless chip colors: flat `subtleSurface` with `mutedForeground`
- * when unselected, and soft `actionTintSubtle` wash with crisp `actionTint` ink when selected
- * (zero heavy border walls or loud solid black bricks).
+ * Resolves quiet chip colors: flat `subtleSurface` with `mutedForeground` (plus a `0.5px`
+ * dark specular rim when unselected in dark mode), and soft `actionTintSubtle` wash with
+ * crisp `actionTint` ink when selected.
  */
 export function resolveChipColors(
   theme: MobileTheme,
@@ -252,7 +326,7 @@ export function resolveChipColors(
 
   return {
     backgroundColor: theme.colors.subtleSurface,
-    borderColor: "transparent",
+    borderColor: theme.isDark ? theme.colors.surfaceRim : "transparent",
     textColor: theme.colors.mutedForeground,
   };
 }
@@ -397,16 +471,18 @@ export function resolveInlineMarkdownSpanPalette(
 }
 
 export interface MobileSwipeTileMetrics {
+  readonly circleSize: number;
   readonly borderRadius: number;
-  readonly marginVertical: number;
-  readonly marginHorizontal: number;
+  readonly slotSize: number;
   readonly trayPaddingHorizontal: number;
   readonly trayPaddingVertical: number;
   readonly trayGap: number;
-  readonly minWidth: number;
-  readonly minHeight: number;
-  readonly labelFontSize: number;
-  readonly labelFontWeight: "600";
+  readonly iconSize: number;
+}
+
+export interface MobileSwipeCircleColors {
+  readonly bg: string;
+  readonly fg: string;
 }
 
 export interface RowReadingProgressBarSpec {
@@ -425,8 +501,8 @@ export interface RowReadingProgressTrackInsets {
 }
 
 export interface RowUnreadDotLayoutSpec {
-  readonly size: 6;
-  readonly borderRadius: 3;
+  readonly size: 6.5;
+  readonly borderRadius: 3.25;
   readonly left: 6;
   readonly top: 19;
 }
@@ -465,38 +541,68 @@ export function resolveFloatingFabShadow(
 }
 
 /**
- * Resolves Linear + Readwise Reader-style inset rounded swipe tile geometry for `MobileRow`.
- * Uses uniform container padding & gap on the swipe tray (`8dp` outer & inner gutters, `6dp`
- * vertical padding) with zero per-tile horizontal margins so multi-tile trays never double gutters.
- * Respects zero-radius retro skins (`theme.radii.pill === 0`) while keeping standard skins at 12dp.
+ * Resolves compact `42×42dp` circular soft-tinted swipe action geometry inside a `54×54dp`
+ * touchable slot on pure canvas cavity (zero gray tray seam, zero oversized rectangular bricks).
+ * Respects zero-radius retro skins (`theme.radii.pill === 0`) while keeping standard skins circular.
  */
 export function resolveSwipeTileMetrics(
   theme: Pick<MobileTheme, "radii">,
 ): MobileSwipeTileMetrics {
   return {
-    borderRadius: theme.radii.pill === 0 ? 0 : 12,
-    marginVertical: 0,
-    marginHorizontal: 0,
-    trayPaddingHorizontal: 8,
+    circleSize: 42,
+    borderRadius: theme.radii.pill === 0 ? 0 : 21,
+    slotSize: 54,
+    trayPaddingHorizontal: 10,
     trayPaddingVertical: 6,
-    trayGap: 8,
-    minWidth: 74,
-    minHeight: 48,
-    labelFontSize: 13,
-    labelFontWeight: "600",
+    trayGap: 4,
+    iconSize: 20,
   };
 }
 
 /**
- * Resolves the Apple Mail / Readwise Reader outer margin gutter unread dot geometry for `MobileRow`.
- * Positioned strictly inside `[0, screenX)` (`6×6px`, `left: 6`, `6dp edge — 6dp dot — 6dp gap`
- * optical symmetry inside `screenX: 18`, centered with title line 1) so read and unread rows
- * share an identical vertical left text axis with `0px` horizontal shift.
+ * Resolves low-saturation soft-tinted fill and crisp semantic icon ink for circular swipe buttons.
+ */
+export function resolveSwipeCircleColors(
+  theme: Pick<MobileTheme, "isDark" | "colors">,
+  tone: "default" | "primary" | "success" | "warning" | "destructive" | undefined,
+): MobileSwipeCircleColors {
+  switch (tone) {
+    case "primary":
+      return {
+        bg: theme.isDark ? "rgba(96, 165, 250, 0.16)" : "rgba(59, 114, 222, 0.16)",
+        fg: theme.colors.actionTint,
+      };
+    case "success":
+      return {
+        bg: "rgba(16, 185, 129, 0.16)",
+        fg: theme.colors.success,
+      };
+    case "warning":
+      return {
+        bg: "rgba(245, 158, 11, 0.16)",
+        fg: theme.colors.warning,
+      };
+    case "destructive":
+      return {
+        bg: "rgba(239, 68, 68, 0.16)",
+        fg: theme.colors.destructive,
+      };
+    default:
+      return {
+        bg: theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.07)",
+        fg: theme.colors.statusIconForeground,
+      };
+  }
+}
+
+/**
+ * Resolves the outer margin gutter unread dot geometry for `MobileRow` (`6.5×6.5px`, `left: 6`,
+ * `top: 19` optically centered to title line-1 cap height inside `screenX: 18`).
  */
 export function resolveRowUnreadDotLayout(): RowUnreadDotLayoutSpec {
   return {
-    size: 6,
-    borderRadius: 3,
+    size: 6.5,
+    borderRadius: 3.25,
     left: 6,
     top: 19,
   };

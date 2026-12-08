@@ -39,7 +39,7 @@ import {
   mobileQueryClient,
   signOutMobileSession,
 } from "../src/api/client.ts";
-import { InfoRow, MobileActionButton } from "../src/components/MobileShellPrimitives.tsx";
+import { MobileActionButton } from "../src/components/MobileShellPrimitives.tsx";
 import {
   MobileChip,
   MobileHeader,
@@ -82,6 +82,95 @@ import {
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
+}
+
+function SettingsSectionHeader({
+  icon,
+  title,
+}: {
+  readonly icon: React.ReactNode;
+  readonly title: string;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+  const wellRadius = theme.radii.pill === 0 ? 0 : 8;
+
+  return (
+    <View style={styles.sectionHeaderRow}>
+      <View
+        style={[
+          styles.sectionIconWell,
+          {
+            borderRadius: wellRadius,
+            backgroundColor: theme.colors.subtleSurface,
+            borderColor: theme.colors.surfaceRim,
+          },
+        ]}
+      >
+        {icon}
+      </View>
+      <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
+        {title}
+      </Text>
+    </View>
+  );
+}
+
+function TelemetryRow({
+  label,
+  value,
+  valueColor,
+  statusDotColor,
+  numberOfLines,
+  isLast = false,
+}: {
+  readonly label: string;
+  readonly value: string;
+  readonly valueColor?: string | undefined;
+  readonly statusDotColor?: string | undefined;
+  readonly numberOfLines?: number | undefined;
+  readonly isLast?: boolean | undefined;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+
+  return (
+    <View
+      style={[
+        styles.telemetryRow,
+        !isLast
+          ? {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomColor: theme.colors.hairline,
+            }
+          : undefined,
+      ]}
+    >
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+        style={[styles.telemetryLabel, { color: theme.colors.mutedForeground }]}
+      >
+        {label}
+      </Text>
+      <View style={styles.telemetryValueGroup}>
+        {statusDotColor ? (
+          <View
+            style={[styles.telemetryStatusDot, { backgroundColor: statusDotColor }]}
+          />
+        ) : null}
+        <Text
+          numberOfLines={numberOfLines}
+          maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
+          style={[
+            styles.telemetryValue,
+            theme.typography.tabularNums,
+            { color: valueColor ?? theme.colors.foreground },
+          ]}
+        >
+          {value}
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 export default function NativeSettingsScreen(): React.ReactElement {
@@ -233,11 +322,20 @@ export default function NativeSettingsScreen(): React.ReactElement {
   const hasConflicts = conflictCount > 0;
   const showTransientConflictFocus = !hasConflicts && conflictRowFocused;
   let conflictRowBackgroundColor = theme.colors.subtleSurface;
+  let conflictRowBorderColor = theme.colors.surfaceRim;
   if (hasConflicts) {
-    conflictRowBackgroundColor = theme.colors.warningSubtle;
+    conflictRowBackgroundColor = theme.isDark
+      ? "rgba(251, 191, 36, 0.10)"
+      : "rgba(217, 119, 6, 0.08)";
+    conflictRowBorderColor = theme.isDark
+      ? "rgba(251, 191, 36, 0.24)"
+      : "rgba(217, 119, 6, 0.20)";
   } else if (showTransientConflictFocus) {
     conflictRowBackgroundColor = theme.colors.actionTintSubtle;
   }
+  const telemetryCardRadius = theme.radii.pill === 0 ? 0 : 18;
+  const specimenRadius = theme.radii.pill === 0 ? 0 : 14;
+  const conflictRowRadius = theme.radii.pill === 0 ? 0 : 14;
   const syncPhaseLabel = t(resolveSyncPhaseLabelKey(syncState?.phase));
   const lastSyncLabel = syncState?.lastSyncAt
     ? formatRelativeTime(syncState.lastSyncAt, { locale })
@@ -294,9 +392,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
           style={styles.section}
           onLayout={(evt) => recordSectionY("appearance", evt.nativeEvent.layout.y)}
         >
-          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.settings.appearance")}
-          </Text>
+          <SettingsSectionHeader
+            icon={<PaletteIcon size={15} color={theme.colors.statusIconForeground} />}
+            title={t("mobile.settings.appearance")}
+          />
 
           <View style={styles.sectionBody}>
             <View style={styles.fieldGroup}>
@@ -368,14 +467,17 @@ export default function NativeSettingsScreen(): React.ReactElement {
               />
 
               <View
+                testID="settings-font-specimen-card"
                 style={[
                   styles.previewBox,
                   {
                     backgroundColor:
                       theme.paperMode === "sepia"
                         ? theme.colors.paper.background
-                        : theme.colors.subtleSurface,
-                    borderRadius: theme.radii.control,
+                        : theme.colors.canvas,
+                    borderRadius: specimenRadius,
+                    borderWidth: StyleSheet.hairlineWidth,
+                    borderColor: theme.colors.surfaceRim,
                   },
                 ]}
               >
@@ -415,9 +517,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
           ]}
           onLayout={(evt) => recordSectionY("haptics", evt.nativeEvent.layout.y)}
         >
-          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.settings.hapticsSection")}
-          </Text>
+          <SettingsSectionHeader
+            icon={<Tuning2Icon size={15} color={theme.colors.statusIconForeground} />}
+            title={t("mobile.settings.hapticsSection")}
+          />
 
           <View style={styles.sectionBody}>
             <View style={styles.switchRow}>
@@ -451,28 +554,48 @@ export default function NativeSettingsScreen(): React.ReactElement {
           ]}
           onLayout={(evt) => recordSectionY("sync", evt.nativeEvent.layout.y)}
         >
-          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.settings.sync")}
-          </Text>
+          <SettingsSectionHeader
+            icon={<RefreshIcon size={15} color={theme.colors.statusIconForeground} />}
+            title={t("mobile.settings.sync")}
+          />
 
           <View style={styles.sectionBody}>
-            <InfoRow
-              label={t("mobile.settings.networkStatusLabel")}
-              value={isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline")}
-              valueColor={isOnline ? theme.colors.success : theme.colors.warning}
-            />
-            <InfoRow label={t("sync.settingsPhaseLabel")} value={syncPhaseLabel} />
-            <InfoRow label={t("sync.metricLastSync")} value={lastSyncLabel} />
-            <InfoRow
-              label={t("mobile.settings.pendingMutationsLabel")}
-              value={t("mobile.settings.pendingCount", { count: effectivePending })}
-            />
-            <InfoRow
-              label={t("mobile.offline.deadLetterSectionLabel")}
-              value={t("mobile.offline.deadLetterCount", { count: deadLetterCount })}
-              valueColor={deadLetterCount > 0 ? theme.colors.destructive : theme.colors.foreground}
-              isLast
-            />
+            <View
+              testID="settings-sync-telemetry-card"
+              style={[
+                styles.telemetryCard,
+                {
+                  backgroundColor: theme.colors.subtleSurface,
+                  borderRadius: telemetryCardRadius,
+                  borderColor: theme.colors.surfaceRim,
+                },
+              ]}
+            >
+              <TelemetryRow
+                label={t("mobile.settings.networkStatusLabel")}
+                value={
+                  isOnline
+                    ? t("mobile.settings.networkOnline")
+                    : t("mobile.settings.networkOffline")
+                }
+                valueColor={isOnline ? theme.colors.success : theme.colors.warning}
+                statusDotColor={isOnline ? theme.colors.success : theme.colors.warning}
+              />
+              <TelemetryRow label={t("sync.settingsPhaseLabel")} value={syncPhaseLabel} />
+              <TelemetryRow label={t("sync.metricLastSync")} value={lastSyncLabel} />
+              <TelemetryRow
+                label={t("mobile.settings.pendingMutationsLabel")}
+                value={t("mobile.settings.pendingCount", { count: effectivePending })}
+              />
+              <TelemetryRow
+                label={t("mobile.offline.deadLetterSectionLabel")}
+                value={t("mobile.offline.deadLetterCount", { count: deadLetterCount })}
+                valueColor={
+                  deadLetterCount > 0 ? theme.colors.destructive : theme.colors.foreground
+                }
+                isLast
+              />
+            </View>
 
             <Pressable
               accessibilityRole="button"
@@ -485,7 +608,9 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 styles.conflictRow,
                 {
                   backgroundColor: conflictRowBackgroundColor,
-                  borderRadius: theme.radii.control,
+                  borderRadius: conflictRowRadius,
+                  borderWidth: StyleSheet.hairlineWidth,
+                  borderColor: conflictRowBorderColor,
                   opacity: pressed ? 0.8 : 1,
                 },
               ]}
@@ -542,30 +667,43 @@ export default function NativeSettingsScreen(): React.ReactElement {
           ]}
           onLayout={(evt) => recordSectionY("connection", evt.nativeEvent.layout.y)}
         >
-          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
-            {t("mobile.settings.connection")}
-          </Text>
+          <SettingsSectionHeader
+            icon={<ServerIcon size={15} color={theme.colors.statusIconForeground} />}
+            title={t("mobile.settings.connection")}
+          />
 
           <View style={styles.sectionBody}>
-            <InfoRow
-              label={t("mobile.settings.serverUrlLabel")}
-              value={connected?.baseUrl ?? t("common.none")}
-              numberOfLines={1}
-            />
-            <InfoRow
-              label={t("mobile.settings.principalLabel")}
-              value={formatPrincipalDisplayName(connected?.whoami, t("common.none"))}
-            />
-            <InfoRow
-              label={t("settings.workspaceIdLabel")}
-              value={connected?.whoami.workspaceId ?? t("common.none")}
-              numberOfLines={1}
-            />
-            <InfoRow
-              label={t("mobile.settings.visibleSpacesLabel")}
-              value={String(connected?.whoami.visibleSpaces.length ?? 0)}
-              isLast
-            />
+            <View
+              testID="settings-connection-telemetry-card"
+              style={[
+                styles.telemetryCard,
+                {
+                  backgroundColor: theme.colors.subtleSurface,
+                  borderRadius: telemetryCardRadius,
+                  borderColor: theme.colors.surfaceRim,
+                },
+              ]}
+            >
+              <TelemetryRow
+                label={t("mobile.settings.serverUrlLabel")}
+                value={connected?.baseUrl ?? t("common.none")}
+                numberOfLines={1}
+              />
+              <TelemetryRow
+                label={t("mobile.settings.principalLabel")}
+                value={formatPrincipalDisplayName(connected?.whoami, t("common.none"))}
+              />
+              <TelemetryRow
+                label={t("settings.workspaceIdLabel")}
+                value={connected?.whoami.workspaceId ?? t("common.none")}
+                numberOfLines={1}
+              />
+              <TelemetryRow
+                label={t("mobile.settings.visibleSpacesLabel")}
+                value={String(connected?.whoami.visibleSpaces.length ?? 0)}
+                isLast
+              />
+            </View>
 
             <MobileActionButton
               icon={<Tuning2Icon size={16} color={theme.colors.statusIconForeground} />}
@@ -616,12 +754,62 @@ const styles = StyleSheet.create({
     paddingTop: 20,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  sectionIconWell: {
+    width: 28,
+    height: 28,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
   sectionTitle: {
     fontSize: 13.5,
     lineHeight: 18,
     fontWeight: "700",
     letterSpacing: 0.5,
     textTransform: "uppercase",
+  },
+  telemetryCard: {
+    paddingHorizontal: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: "hidden",
+  },
+  telemetryRow: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  telemetryLabel: {
+    fontSize: 14,
+    lineHeight: 19,
+    flexShrink: 0,
+  },
+  telemetryValueGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 7,
+  },
+  telemetryStatusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    flexShrink: 0,
+  },
+  telemetryValue: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontWeight: "600",
+    flexShrink: 1,
+    textAlign: "right",
   },
   sectionBody: {
     gap: 18,

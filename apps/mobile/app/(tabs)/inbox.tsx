@@ -166,20 +166,20 @@ export default function InboxTabScreen(): React.ReactElement {
     () => [
       {
         key: "search",
-        icon: <MagnifierIcon size={22} color={theme.colors.foreground} />,
+        icon: <MagnifierIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.search.title"),
         testID: "inbox-search-btn",
         onPress: () => router.push("/search"),
       },
       {
         key: "settings",
-        icon: <SettingsIcon size={22} color={theme.colors.foreground} />,
+        icon: <SettingsIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.settings.title"),
         testID: "inbox-settings-btn",
         onPress: () => router.push("/settings"),
       },
     ],
-    [t, theme.colors.foreground],
+    [t, theme.colors.statusIconForeground],
   );
 
   const handleRefresh = useCallback(() => {
@@ -307,6 +307,7 @@ export default function InboxTabScreen(): React.ReactElement {
         ]}
       >
         <MobileSegmentedControl
+          variant="chips"
           options={segmentOptions}
           value={segment}
           onChange={setSegment}
@@ -358,12 +359,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   segmentedWrap: {
-    paddingBottom: 2,
+    paddingBottom: 8,
   },
   content: {
     flex: 1,
   },
   listContent: {
-    paddingBottom: 96,
+    paddingBottom: 112,
   },
 });

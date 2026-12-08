@@ -1,3 +1,45 @@
+export type MobileTabKey = "daily" | "inbox" | "library" | "threads";
+
+export const FLOATING_DOCK_HEIGHT = 58;
+
+/**
+ * Computes the bottom offset of the floating split-capsule dock above the OS gesture bar.
+ */
+export function computeFloatingDockBottomOffset(bottomInset: number): number {
+  return Math.max(bottomInset, 10) + 8;
+}
+
+/**
+ * Computes the scroll-content bottom clearance needed so lists and toasts clear the
+ * floating split-capsule dock cleanly across gesture-nav and 3-button Android/iOS insets.
+ */
+export function computeFloatingDockClearance(bottomInset: number): number {
+  return Math.max(bottomInset, 10) + 84;
+}
+
+/**
+ * Resolves the active root tab key (`daily` | `inbox` | `library` | `threads`) from
+ * Expo Router's current segments and pathname.
+ */
+export function resolveActiveMobileTab(
+  segments: readonly string[],
+  pathname: string,
+): MobileTabKey {
+  const cleanPath = pathname.trim().toLowerCase().replace(/\/+$/, "");
+  const lastSegment = segments[segments.length - 1]?.toLowerCase() ?? "";
+
+  if (lastSegment === "inbox" || cleanPath.endsWith("/inbox")) {
+    return "inbox";
+  }
+  if (lastSegment === "library" || cleanPath.endsWith("/library")) {
+    return "library";
+  }
+  if (lastSegment === "threads" || cleanPath.endsWith("/threads")) {
+    return "threads";
+  }
+  return "daily";
+}
+
 export interface TabsFloatingFabVisibilityInput {
   readonly segments: readonly string[];
   readonly pathname: string;

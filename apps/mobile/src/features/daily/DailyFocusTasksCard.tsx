@@ -7,15 +7,27 @@ import {
 } from "@inkade/sdk/react";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
-import { CheckIcon } from "@solar-icons/react-native/linear/check";
 import React, { useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { NativeInlineMarkdown } from "../../components/native/index.ts";
+import { Circle, Svg } from "react-native-svg";
+import {
+  MobileTaskCheckbox,
+  NativeInlineMarkdown,
+} from "../../components/native/index.ts";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveDailyTaskDateBadge, selectDailyFocusTasks } from "./daily-helpers.ts";
+import {
+  computeDailyFocusProgress,
+  resolveDailyTaskDateBadge,
+  selectDailyFocusTasks,
+} from "./daily-helpers.ts";
+
+const PROGRESS_RING_SIZE = 16;
+const PROGRESS_RING_STROKE = 2;
+const PROGRESS_RING_RADIUS = (PROGRESS_RING_SIZE - PROGRESS_RING_STROKE) / 2;
+const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS;
 
 export interface DailyFocusTasksCardProps {
   readonly selectedDate: string;
@@ -39,7 +51,7 @@ export function DailyFocusTasksCard({
   const [expanded, setExpanded] = useState(true);
   const [optimisticDoneIds, setOptimisticDoneIds] = useState<ReadonlySet<string>>(() => new Set());
 
-  const tasksQuery = useInkadeTasks({ status: "open", limit: 60 });
+  const tasksQuery = useInkadeTasks({ status: "all", limit: 300 });
   const markdownTaskPatch = useLocalFirstMarkdownTaskPatch();
   const outlineBatch = useLocalFirstOutlineBatch();
   const resolvedToday = useMemo(() => todayDate ?? todayLocalDateString(), [todayDate]);
@@ -56,6 +68,10 @@ export function DailyFocusTasksCard({
   const focusTasks = useMemo(
     () => selectDailyFocusTasks(tasksQuery.data ?? [], selectedDate, 5),
     [selectedDate, tasksQuery.data],
+  );
+  const focusProgress = useMemo(
+    () => computeDailyFocusProgress(tasksQuery.data ?? [], selectedDate, optimisticDoneIds),
+    [optimisticDoneIds, selectedDate, tasksQuery.data],
   );
 
   const handleToggleTask = async (item: WorkspaceTaskItem): Promise<void> => {
@@ -121,15 +137,18 @@ export function DailyFocusTasksCard({
   };
 
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const ringTrackColor = theme.isDark
+    ? "rgba(255, 255, 255, 0.14)"
+    : "rgba(15, 23, 42, 0.10)";
+  const ringStrokeColor =
+    focusProgress.completed >= focusProgress.total && focusProgress.total > 0
+      ? theme.colors.success
+      : theme.colors.actionTint;
+  const ringDashOffset = PROGRESS_RING_CIRCUMFERENCE * (1 - focusProgress.ratio);
 
   return (
     <View style={styles.section}>
-      <View
-        style={[
-          styles.headerRow,
-          { borderBottomColor: theme.colors.hairline },
-        ]}
-      >
+      <View style={styles.headerRow}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t("daily.toggleTodosAria")}
@@ -150,17 +169,44 @@ export function DailyFocusTasksCard({
           >
             {t("mobile.daily.focusTasks")}
           </Text>
-          {focusTasks.length > 0 ? (
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={[
-                styles.countText,
-                theme.typography.tabularNums,
-                { color: theme.colors.mutedForeground },
-              ]}
-            >
-              {String(focusTasks.length)}
-            </Text>
+          {focusProgress.total > 0 ? (
+            <View testID="daily-focus-progress-ring" style={styles.progressWrap}>
+              <Svg width={PROGRESS_RING_SIZE} height={PROGRESS_RING_SIZE}>
+                <Circle
+                  cx={PROGRESS_RING_SIZE / 2}
+                  cy={PROGRESS_RING_SIZE / 2}
+                  r={PROGRESS_RING_RADIUS}
+                  stroke={ringTrackColor}
+                  strokeWidth={PROGRESS_RING_STROKE}
+                  fill="none"
+                />
+                {focusProgress.ratio > 0 ? (
+                  <Circle
+                    cx={PROGRESS_RING_SIZE / 2}
+                    cy={PROGRESS_RING_SIZE / 2}
+                    r={PROGRESS_RING_RADIUS}
+                    stroke={ringStrokeColor}
+                    strokeWidth={PROGRESS_RING_STROKE}
+                    strokeDasharray={PROGRESS_RING_CIRCUMFERENCE}
+                    strokeDashoffset={ringDashOffset}
+                    strokeLinecap="round"
+                    rotation={-90}
+                    origin={`${PROGRESS_RING_SIZE / 2}, ${PROGRESS_RING_SIZE / 2}`}
+                    fill="none"
+                  />
+                ) : null}
+              </Svg>
+              <Text
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.countText,
+                  theme.typography.tabularNums,
+                  { color: theme.colors.mutedForeground },
+                ]}
+              >
+                {`${focusProgress.completed}/${focusProgress.total}`}
+              </Text>
+            </View>
           ) : null}
           {expanded ? (
             <AltArrowDownIcon size={14} color={theme.colors.statusIconForeground} />
@@ -211,38 +257,19 @@ export function DailyFocusTasksCard({
               });
               const showDocSource =
                 !item.document.dailyDate && item.document.title.trim().length > 0;
-              const checkBorderColor = isChecked
-                ? theme.colors.actionTint
-                : theme.colors.checkboxBorder;
+              const isTodayFlag = dateBadge?.tone === "todayFlag";
 
               return (
                 <View key={taskKey} style={styles.taskRow}>
-                  <Pressable
-                    accessibilityRole="checkbox"
+                  <MobileTaskCheckbox
+                    checked={isChecked}
+                    overdue={isTodayFlag}
                     accessibilityLabel={t("tasks.toggleTaskAria", {
                       title: item.node.contentText || item.node.contentMarkdown,
                     })}
-                    accessibilityState={{ checked: isChecked }}
                     onPress={() => void handleToggleTask(item)}
-                    style={({ pressed }) => [
-                      styles.checkboxBtn,
-                      pressed ? { opacity: 0.72 } : undefined,
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.checkCircle,
-                        {
-                          borderColor: checkBorderColor,
-                          backgroundColor: isChecked ? theme.colors.actionTint : "transparent",
-                        },
-                      ]}
-                    >
-                      {isChecked ? (
-                        <CheckIcon size={12} color={theme.colors.actionTintOnSolid} />
-                      ) : null}
-                    </View>
-                  </Pressable>
+                    style={styles.checkboxLead}
+                  />
 
                   <Pressable
                     accessibilityRole="button"
@@ -273,22 +300,31 @@ export function DailyFocusTasksCard({
                     </View>
 
                     {dateBadge ? (
-                      <Text
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.15}
-                        style={[
-                          styles.dateFlagText,
-                          theme.typography.tabularNums,
-                          {
-                            color:
-                              dateBadge.tone === "todayFlag"
+                      <View style={styles.dateBadgeRow}>
+                        {isTodayFlag ? (
+                          <View
+                            style={[
+                              styles.dateUrgencyDot,
+                              { backgroundColor: theme.colors.todayFlag },
+                            ]}
+                          />
+                        ) : null}
+                        <Text
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.15}
+                          style={[
+                            styles.dateFlagText,
+                            theme.typography.tabularNums,
+                            {
+                              color: isTodayFlag
                                 ? theme.colors.todayFlag
                                 : theme.colors.mutedForeground,
-                          },
-                        ]}
-                      >
-                        {dateBadge.text}
-                      </Text>
+                            },
+                          ]}
+                        >
+                          {dateBadge.text}
+                        </Text>
+                      </View>
                     ) : null}
                   </Pressable>
                 </View>
@@ -309,15 +345,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 40,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    minHeight: 36,
   },
   headerToggle: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    minHeight: 40,
+    gap: 7,
+    minHeight: 36,
   },
   headerTitle: {
     fontSize: 13.5,
@@ -325,13 +360,18 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     letterSpacing: 0.1,
   },
+  progressWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
   countText: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "500",
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontWeight: "600",
   },
   allTasksBtn: {
-    minHeight: 40,
+    minHeight: 36,
     minWidth: 44,
     paddingLeft: 8,
     alignItems: "flex-end",
@@ -343,10 +383,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   listWrap: {
-    paddingTop: 4,
+    paddingTop: 6,
   },
   emptyText: {
-    paddingVertical: 12,
+    paddingVertical: 10,
     fontSize: 14.5,
     lineHeight: 20,
   },
@@ -355,21 +395,8 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     minHeight: 48,
   },
-  checkboxBtn: {
-    width: 48,
-    height: 48,
+  checkboxLead: {
     marginLeft: -14,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  checkCircle: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    alignItems: "center",
-    justifyContent: "center",
   },
   taskBody: {
     flex: 1,
@@ -392,11 +419,21 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     lineHeight: 17,
   },
+  dateBadgeRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    flexShrink: 0,
+    marginTop: 2,
+  },
+  dateUrgencyDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
   dateFlagText: {
     fontSize: 12.5,
     lineHeight: 18,
     fontWeight: "600",
-    flexShrink: 0,
-    marginTop: 2,
   },
 });

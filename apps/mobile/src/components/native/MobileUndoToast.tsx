@@ -7,7 +7,10 @@ import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
-import { createUndoToastTimerController } from "./native-primitive-helpers.ts";
+import {
+  createUndoToastTimerController,
+  resolveUndoToastRadii,
+} from "./native-primitive-helpers.ts";
 
 export type MobileUndoToastTone = "default" | "success" | "warning" | "error";
 
@@ -118,6 +121,7 @@ export function MobileUndoToast({
   const resolvedUndoLabel = undoLabel ?? t("mobile.common.undo");
   const surfaceBg = theme.isDark ? "#23252B" : "#1C1E23";
   const textColor = "#F4F5F7";
+  const toastRadii = resolveUndoToastRadii(theme);
 
   return (
     <View
@@ -137,7 +141,11 @@ export function MobileUndoToast({
           styles.toast,
           {
             backgroundColor: surfaceBg,
-            borderRadius: theme.radii.control,
+            borderRadius: toastRadii.containerRadius,
+            paddingRight: toastRadii.paddingRight,
+            paddingVertical: toastRadii.paddingVertical,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: "rgba(255, 255, 255, 0.10)",
             opacity,
             transform: [{ translateY }],
           },
@@ -166,7 +174,7 @@ export function MobileUndoToast({
               {
                 minHeight: Math.max(44, theme.spacing.touchTarget),
                 minWidth: Math.max(44, theme.spacing.touchTarget),
-                borderRadius: Math.max(0, theme.radii.control - 2),
+                borderRadius: toastRadii.buttonRadius,
                 transform: [{ scale: pressed && !theme.effectiveReducedMotion ? 0.97 : 1 }],
               },
             ]}
@@ -197,8 +205,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     paddingLeft: 14,
-    paddingRight: 6,
-    paddingVertical: 6,
+    paddingRight: 5,
+    paddingVertical: 5,
     minHeight: 54,
     shadowColor: "#000000",
     shadowOpacity: 0.16,

@@ -160,17 +160,12 @@ function renderFallbackBlock(
             styles.blockquote,
             {
               backgroundColor: theme.colors.muted,
+              borderColor: theme.colors.surfaceRim,
+              borderWidth: StyleSheet.hairlineWidth,
               borderRadius: theme.radii.control,
             },
           ]}
         >
-          <View
-            pointerEvents="none"
-            style={[
-              styles.blockquoteAccentBar,
-              { backgroundColor: theme.colors.primary },
-            ]}
-          />
           {block.calloutTitle ? (
             <Text
               maxFontSizeMultiplier={1.3}
@@ -429,18 +424,9 @@ const styles = StyleSheet.create({
   blockquote: {
     position: "relative",
     overflow: "hidden",
-    paddingLeft: 18,
-    paddingRight: 12,
+    paddingHorizontal: 14,
     paddingVertical: 10,
     gap: 4,
-  },
-  blockquoteAccentBar: {
-    position: "absolute",
-    left: 6,
-    top: 8,
-    bottom: 8,
-    width: 3.5,
-    borderRadius: 2,
   },
   calloutTitle: {
     fontSize: 14,

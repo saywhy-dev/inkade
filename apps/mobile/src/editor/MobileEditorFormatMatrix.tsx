@@ -8,6 +8,7 @@ import { BackspaceIcon } from "@solar-icons/react-native/linear/backspace";
 import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
 import { CodeIcon } from "@solar-icons/react-native/linear/code";
+import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { InfoCircleIcon } from "@solar-icons/react-native/linear/info-circle";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { ListIndentDecreaseIcon } from "@solar-icons/react-native/linear/list-indent-decrease";
@@ -19,13 +20,14 @@ import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
 import { TableIcon } from "@solar-icons/react-native/linear/table";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
 import { UndoRightRoundIcon } from "@solar-icons/react-native/linear/undo-right-round";
-import React from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Path, Svg } from "react-native-svg";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../theme/tokens.ts";
 
 export const FORMAT_MATRIX_HIGHLIGHT_COLORS: readonly HighlightColor[] = [
   "amber",
@@ -33,6 +35,8 @@ export const FORMAT_MATRIX_HIGHLIGHT_COLORS: readonly HighlightColor[] = [
   "blue",
   "rose",
 ] as const;
+
+const HIGHLIGHT_COLOR_SET: ReadonlySet<string> = new Set(FORMAT_MATRIX_HIGHLIGHT_COLORS);
 
 const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<
   Record<
@@ -50,6 +54,85 @@ const HIGHLIGHT_COLOR_LABEL_KEYS: Readonly<
 };
 
 export type FormatMatrixTileZone = "inner" | "outer" | "accent";
+
+export interface FormatMatrixKeycapAppearance {
+  readonly backgroundColor: string;
+  readonly borderRadius: number;
+  readonly borderBottomWidth: number;
+  readonly borderBottomColor: string;
+  readonly borderTopWidth: number;
+  readonly borderTopColor: string;
+}
+
+/**
+ * Resolves Bear 2 physical keycap geometry & surface tokens for inner, outer, and accent keys.
+ */
+export function resolveFormatMatrixKeycapAppearance(
+  theme: Pick<MobileTheme, "isDark" | "radii" | "colors">,
+  zone: FormatMatrixTileZone,
+  active: boolean,
+): FormatMatrixKeycapAppearance {
+  const borderRadius = theme.radii.pill === 0 ? 0 : 9;
+
+  if (zone === "accent") {
+    return {
+      backgroundColor: theme.colors.actionTint,
+      borderRadius,
+      borderBottomWidth: 1.5,
+      borderBottomColor: "rgba(0, 0, 0, 0.24)",
+      borderTopWidth: 0,
+      borderTopColor: "transparent",
+    };
+  }
+
+  if (zone === "outer") {
+    const outerRestBg = theme.isDark ? "#191B22" : "#DFE2E8";
+    return {
+      backgroundColor: active ? theme.colors.actionTintSubtle : outerRestBg,
+      borderRadius,
+      borderBottomWidth: 1.5,
+      borderBottomColor: theme.isDark ? "rgba(0, 0, 0, 0.52)" : "rgba(15, 23, 42, 0.15)",
+      borderTopWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
+      borderTopColor: theme.isDark ? "rgba(255, 255, 255, 0.05)" : "transparent",
+    };
+  }
+
+  const innerRestBg = theme.isDark ? "#242730" : "#FFFFFF";
+  return {
+    backgroundColor: active ? theme.colors.actionTintSubtle : innerRestBg,
+    borderRadius,
+    borderBottomWidth: 1.5,
+    borderBottomColor: theme.isDark ? "rgba(0, 0, 0, 0.58)" : "rgba(15, 23, 42, 0.14)",
+    borderTopWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
+    borderTopColor: theme.isDark ? "rgba(255, 255, 255, 0.08)" : "transparent",
+  };
+}
+
+/**
+ * Resolves the active highlight swatch color from TipTap `selection.activeMarks` paired with the
+ * most recently picked highlight color so only the active swatch displays an offset outer ring.
+ */
+export function resolveActiveHighlightColor(
+  selection: MobileCanvasSelectionState | null,
+  lastPickedColor: HighlightColor,
+): HighlightColor | null {
+  const marks = selection?.activeMarks;
+  if (!marks || marks.length === 0) {
+    return null;
+  }
+  for (const mark of marks) {
+    if (mark.startsWith("highlight:")) {
+      const candidate = mark.slice("highlight:".length);
+      if (HIGHLIGHT_COLOR_SET.has(candidate)) {
+        return candidate as HighlightColor;
+      }
+    }
+  }
+  if (marks.includes("highlight")) {
+    return lastPickedColor;
+  }
+  return null;
+}
 
 export interface MobileEditorFormatMatrixProps {
   readonly visible: boolean;
@@ -69,6 +152,8 @@ interface MatrixTileProps {
   readonly zone: FormatMatrixTileZone;
   readonly active?: boolean | undefined;
   readonly disabled?: boolean | undefined;
+  readonly captionColorOverride?: string | undefined;
+  readonly styleOverride?: ViewStyle | undefined;
   readonly onPress: () => void;
   readonly children: React.ReactNode;
 }
@@ -107,28 +192,19 @@ function MatrixTile({
   zone,
   active = false,
   disabled = false,
+  captionColorOverride,
+  styleOverride,
   onPress,
   children,
 }: MatrixTileProps): React.ReactElement {
   const { theme } = useMobileTheme();
-
-  let bgColor = theme.colors.subtleSurface;
-  if (active) {
-    bgColor = theme.colors.actionTintSubtle;
-  } else if (zone === "accent") {
-    bgColor = theme.colors.actionTint;
-  }
-
-  let borderColor = "transparent";
-  let borderWidth = 0;
-  if (!active && zone === "inner") {
-    borderColor = theme.colors.hairline;
-    borderWidth = StyleSheet.hairlineWidth;
-  }
-
-  const captionColor =
+  const keycap = resolveFormatMatrixKeycapAppearance(theme, zone, active);
+  const baseCaptionColor =
     zone === "accent" ? theme.colors.actionTintOnSolid : theme.colors.foreground;
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.96;
+  let resolvedCaptionColor = active ? theme.colors.actionTint : baseCaptionColor;
+  if (captionColorOverride) {
+    resolvedCaptionColor = captionColorOverride;
+  }
 
   return (
     <Pressable
@@ -138,17 +214,27 @@ function MatrixTile({
       accessibilityState={{ selected: active, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        caption ? styles.labeledTile : styles.tile,
-        {
-          backgroundColor: bgColor,
-          borderColor,
-          borderWidth,
-          borderRadius: theme.radii.control,
-          opacity: !disabled && pressed ? 0.78 : 1,
-          transform: [{ scale: !disabled && pressed ? pressScale : 1 }],
-        },
-      ]}
+      style={({ pressed }) => {
+        const isDepressed = !disabled && pressed;
+        const pressTransform =
+          isDepressed && !theme.effectiveReducedMotion
+            ? [{ translateY: 1 }, { scale: 0.98 }]
+            : undefined;
+        return [
+          caption ? styles.labeledTile : styles.tile,
+          {
+            backgroundColor: keycap.backgroundColor,
+            borderRadius: keycap.borderRadius,
+            borderBottomWidth: keycap.borderBottomWidth,
+            borderBottomColor: keycap.borderBottomColor,
+            borderTopWidth: keycap.borderTopWidth,
+            borderTopColor: keycap.borderTopColor,
+            opacity: isDepressed ? 0.88 : 1,
+            transform: pressTransform,
+          },
+          styleOverride,
+        ];
+      }}
     >
       <View
         style={[
@@ -163,7 +249,7 @@ function MatrixTile({
             maxFontSizeMultiplier={1.15}
             style={[
               styles.tileCaption,
-              { color: active ? theme.colors.actionTint : captionColor },
+              { color: resolvedCaptionColor },
             ]}
           >
             {caption}
@@ -175,9 +261,9 @@ function MatrixTile({
 }
 
 /**
- * Bear 2 inspired color-zoned touch format matrix docked flush beneath the keyboard toolbar
- * in Edit Mode. Eliminates redundant close headers and microscopic captions while giving
- * insert blocks 13px labels and each highlight swatch a generous >= 44x44dp touch target.
+ * Bear 2 tactile 4×6 physical keycap format deck docked flush beneath the keyboard toolbar
+ * in Edit Mode. Preserves Bridge v2 IME suppression (`set_ime_suppressed`), protruding `S̶`
+ * strikethrough bar, generous `>= 44×44dp` swatch hit targets, and single active swatch rings.
  */
 export function MobileEditorFormatMatrix({
   visible,
@@ -190,6 +276,7 @@ export function MobileEditorFormatMatrix({
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const [preferredHighlight, setPreferredHighlight] = useState<HighlightColor>("amber");
 
   if (!visible) return null;
 
@@ -199,6 +286,14 @@ export function MobileEditorFormatMatrix({
   const canIndent = selection ? selection.canIndent : true;
   const canUndo = selection ? selection.canUndo : true;
   const canRedo = selection ? selection.canRedo : true;
+
+  const activeHighlightColor = resolveActiveHighlightColor(selection, preferredHighlight);
+  const activeHighlightSwatch = activeHighlightColor
+    ? theme.colors.highlights[activeHighlightColor]
+    : null;
+  const deckBg = theme.isDark ? "#111215" : "#ECEEF2";
+  const swatchWellBg = theme.isDark ? "#191B22" : "#DFE2E8";
+  const keycapRadius = theme.radii.pill === 0 ? 0 : 9;
 
   const fireCommand = (
     command: MobileEditorCommand,
@@ -218,8 +313,8 @@ export function MobileEditorFormatMatrix({
       style={[
         styles.container,
         {
-          backgroundColor: theme.colors.canvas,
-          borderTopColor: theme.colors.hairline,
+          backgroundColor: deckBg,
+          borderTopColor: theme.colors.surfaceRim,
           paddingBottom: Math.max(insets.bottom, 10),
         },
       ]}
@@ -435,54 +530,98 @@ export function MobileEditorFormatMatrix({
           </MatrixTile>
         </View>
 
-        {/* Row 4: Dedicated 4-Color Highlight Swatch Strip (>= 44x44dp touch targets) */}
-        <View
-          testID="format-matrix-highlight-group"
-          style={[
-            styles.highlightRow,
-            {
-              backgroundColor: theme.colors.subtleSurface,
-              borderRadius: theme.radii.control,
-            },
-          ]}
-        >
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}
-            style={[styles.highlightLabel, { color: theme.colors.mutedForeground }]}
+        {/* Row 4: Linked Highlight Keycap + Clean 4-Color Swatch Strip (active ring ONLY on selected) */}
+        <View testID="format-matrix-highlight-group" style={styles.row}>
+          <MatrixTile
+            testID="format-matrix-highlight-toggle"
+            label={t("mobile.editor.highlightColor")}
+            caption={t("mobile.editor.highlightColor")}
+            zone="inner"
+            active={activeHighlightColor !== null}
+            captionColorOverride={activeHighlightSwatch ? theme.colors.foreground : undefined}
+            styleOverride={
+              activeHighlightSwatch
+                ? {
+                    flex: 0,
+                    minWidth: 92,
+                    paddingHorizontal: 11,
+                    backgroundColor: activeHighlightSwatch.bg,
+                    borderBottomColor: activeHighlightSwatch.border,
+                  }
+                : styles.highlightKeycapFixed
+            }
+            onPress={() => fireCommand("toggle_highlight", { color: preferredHighlight })}
           >
-            {t("mobile.editor.highlightColor")}
-          </Text>
-          <View style={styles.highlightSwatches}>
+            <HighlighterIcon
+              size={16}
+              color={
+                activeHighlightSwatch
+                  ? activeHighlightSwatch.border
+                  : theme.colors.foreground
+              }
+            />
+          </MatrixTile>
+
+          <View
+            style={[
+              styles.highlightWell,
+              {
+                backgroundColor: swatchWellBg,
+                borderRadius: keycapRadius,
+                borderBottomColor: theme.isDark
+                  ? "rgba(0, 0, 0, 0.52)"
+                  : "rgba(15, 23, 42, 0.15)",
+                borderTopWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
+                borderTopColor: theme.isDark ? "rgba(255, 255, 255, 0.05)" : "transparent",
+              },
+            ]}
+          >
             {FORMAT_MATRIX_HIGHLIGHT_COLORS.map((color) => {
               const swatch = theme.colors.highlights[color];
               const colorLabel = t(HIGHLIGHT_COLOR_LABEL_KEYS[color]);
+              const isSelected = activeHighlightColor === color;
               return (
                 <Pressable
                   key={color}
                   testID={`format-matrix-highlight-${color}`}
                   accessibilityRole="button"
                   accessibilityLabel={`${t("mobile.editor.highlightColor")} ${colorLabel}`}
+                  accessibilityState={{ selected: isSelected }}
                   hitSlop={4}
-                  onPress={() => fireCommand("toggle_highlight", { color })}
+                  onPress={() => {
+                    setPreferredHighlight(color);
+                    fireCommand("toggle_highlight", { color });
+                  }}
                   style={({ pressed }) => [
                     styles.highlightSwatchBtn,
                     {
-                      borderRadius: theme.radii.control,
-                      backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+                      borderRadius: keycapRadius,
+                      opacity: pressed ? 0.78 : 1,
                     },
                   ]}
                 >
-                  <View
-                    style={[
-                      styles.highlightDotOuter,
-                      { backgroundColor: swatch.bg, borderColor: swatch.border },
-                    ]}
-                  >
+                  {isSelected ? (
                     <View
-                      style={[styles.highlightDotInner, { backgroundColor: swatch.border }]}
+                      style={[
+                        styles.highlightActiveRing,
+                        { borderColor: swatch.border },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.highlightDot,
+                          { backgroundColor: swatch.bg, borderColor: swatch.border },
+                        ]}
+                      />
+                    </View>
+                  ) : (
+                    <View
+                      style={[
+                        styles.highlightDot,
+                        { backgroundColor: swatch.bg, borderColor: swatch.border },
+                      ]}
                     />
-                  </View>
+                  )}
                 </Pressable>
               );
             })}
@@ -640,27 +779,20 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     flexShrink: 1,
   },
-  highlightRow: {
-    minHeight: 48,
-    paddingLeft: 12,
-    paddingRight: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
+  highlightKeycapFixed: {
+    flex: 0,
+    minWidth: 92,
+    paddingHorizontal: 11,
   },
-  highlightLabel: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "600",
-    flexShrink: 0,
-  },
-  highlightSwatches: {
+  highlightWell: {
     flex: 1,
+    minHeight: 46,
+    borderBottomWidth: 1.5,
+    paddingHorizontal: 4,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 4,
+    gap: 2,
   },
   highlightSwatchBtn: {
     flex: 1,
@@ -669,17 +801,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  highlightDotOuter: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 1.5,
+  highlightActiveRing: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  highlightDotInner: {
-    width: 11,
-    height: 11,
-    borderRadius: 5.5,
+  highlightDot: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
   },
 });

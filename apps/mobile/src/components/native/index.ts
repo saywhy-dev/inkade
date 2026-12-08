@@ -17,6 +17,21 @@ export {
   type ReaderProseMetrics,
 } from "./enriched-markdown-adapter.ts";
 export {
+  resolveNativeGlassAdapter,
+  resolveNativeGlassBackend,
+  type NativeBlurMethod,
+  type NativeBlurTargetRef,
+  type NativeBlurTargetViewProps,
+  type NativeBlurTint,
+  type NativeBlurViewProps,
+  type NativeGlassAdapter,
+  type NativeGlassBackend,
+  type NativeGlassColorScheme,
+  type NativeGlassContainerProps,
+  type NativeGlassStyle,
+  type NativeGlassViewProps,
+} from "./glass-surface-adapter.ts";
+export {
   resolveReanimatedSwipeable,
   type MobileSwipeAction,
   type MobileSwipeActionTone,
@@ -66,10 +81,24 @@ export {
   type MobileSegmentedOption,
 } from "./MobileSegmentedControl.tsx";
 export {
+  MobileTaskCheckbox,
+  type MobileTaskCheckboxProps,
+} from "./MobileTaskCheckbox.tsx";
+export {
   MobileUndoToast,
   type MobileUndoToastProps,
   type MobileUndoToastTone,
 } from "./MobileUndoToast.tsx";
+export {
+  BlurTargetContext,
+  NativeGlassCanvasHost,
+  NativeGlassGroup,
+  NativeGlassSurface,
+  useNativeBlurTarget,
+  type NativeGlassCanvasHostProps,
+  type NativeGlassGroupProps,
+  type NativeGlassSurfaceProps,
+} from "./NativeGlassSurface.tsx";
 export {
   NativeInlineMarkdown,
   type NativeInlineMarkdownProps,
@@ -97,21 +126,30 @@ export {
   resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
+  resolvePillSegmentRadii,
   resolveRowBackground,
   resolveRowReadingProgressBar,
   resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
   resolveRowUnreadDotLayout,
   resolveSegmentedIndicatorMetrics,
+  resolveSwipeCircleColors,
   resolveSwipeTileMetrics,
+  resolveUnderlineIndicatorWidth,
+  resolveUndoToastRadii,
+  resolveVisibleHeaderSyncStatus,
   shouldRenderRowDivider,
   type ChipColors,
   type ChipDotStyle,
   type InlineMarkdownSpanPalette,
+  type MobileSwipeCircleColors,
   type MobileSwipeTileMetrics,
+  type MobileVisibleHeaderSyncStatus,
+  type PillSegmentRadii,
   type RowReadingProgressBarSpec,
   type RowReadingProgressTrackInsets,
   type RowUnreadDotLayoutSpec,
   type SegmentedIndicatorMetrics,
+  type UndoToastRadii,
   type UndoToastTimerController,
 } from "./native-primitive-helpers.ts";

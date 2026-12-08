@@ -346,4 +346,46 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       }),
     ).toBe("Cursor · Engineering");
   });
+
+  test("computes exact split additions/deletions counts for insertion-only, deletion-only, and mixed diffs", () => {
+    const insertOnly = makeBinding("th_ins", "waiting_input", {
+      pendingApproval: {
+        id: asApprovalId("apr_ins"),
+        action: "append_lines",
+        risk: "low",
+        diffPreview: {
+          oldSnippet: "line 1",
+          newSnippet: "line 1\nline 2\nline 3",
+        },
+        decision: null,
+        decidedAt: null,
+      },
+    });
+    const insVm = buildThreadDiffViewModel(insertOnly);
+    expect(insVm?.additions).toBe(2);
+    expect(insVm?.deletions).toBe(0);
+    expect(insVm?.lines.filter((line) => line.kind === "context")).toHaveLength(1);
+
+    const deleteOnly = makeBinding("th_del", "waiting_input", {
+      pendingApproval: {
+        id: asApprovalId("apr_del"),
+        action: "remove_lines",
+        risk: "high",
+        diffPreview: {
+          oldSnippet: "keep\ndrop 1\ndrop 2",
+          newSnippet: "keep",
+        },
+        decision: null,
+        decidedAt: null,
+      },
+    });
+    const delVm = buildThreadDiffViewModel(deleteOnly);
+    expect(delVm?.additions).toBe(0);
+    expect(delVm?.deletions).toBe(2);
+
+    expect(zhCN.sync.mergeDiffStats).toContain("{{additions}}");
+    expect(zhCN.sync.mergeDiffStats).toContain("{{deletions}}");
+    expect(enUS.sync.mergeDiffStats).toContain("{{additions}}");
+    expect(enUS.sync.mergeDiffStats).toContain("{{deletions}}");
+  });
 });

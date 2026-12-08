@@ -128,7 +128,9 @@ export function DailyResurfacingStrip({
         styles.container,
         {
           backgroundColor: theme.colors.subtleSurface,
-          borderRadius: theme.radii.pill === 0 ? 0 : 12,
+          borderRadius: theme.radii.pill === 0 ? 0 : 16,
+          borderWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
+          borderColor: theme.colors.surfaceRim,
         },
       ]}
     >

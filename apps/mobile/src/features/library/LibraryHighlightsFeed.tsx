@@ -72,16 +72,29 @@ function HighlightFeedCard({
           style={[
             styles.quoteBlock,
             {
-              borderLeftColor: palette.border,
+              backgroundColor: palette.bg,
+              borderColor: theme.colors.surfaceRim,
+              borderWidth: StyleSheet.hairlineWidth,
+              borderRadius: theme.radii.pill === 0 ? 0 : 12,
             },
           ]}
         >
-          <NativeInlineMarkdown
-            text={item.quote}
-            variant="prose"
-            numberOfLines={5}
-            color={theme.colors.foreground}
-          />
+          <View style={styles.quoteRow}>
+            <View
+              style={[
+                styles.quoteSwatchDot,
+                { backgroundColor: palette.border },
+              ]}
+            />
+            <View style={styles.quoteTextWrap}>
+              <NativeInlineMarkdown
+                text={item.quote}
+                variant="prose"
+                numberOfLines={5}
+                color={theme.colors.foreground}
+              />
+            </View>
+          </View>
         </View>
 
         {hasNote ? (
@@ -295,12 +308,27 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   quoteBlock: {
-    borderLeftWidth: 2,
-    paddingLeft: 12,
-    paddingVertical: 2,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  quoteRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+  },
+  quoteSwatchDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    marginTop: 8,
+    flexShrink: 0,
+  },
+  quoteTextWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   noteWrap: {
-    paddingLeft: 14,
+    paddingLeft: 4,
   },
   hairline: {
     height: StyleSheet.hairlineWidth,

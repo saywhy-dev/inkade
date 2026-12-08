@@ -30,7 +30,7 @@ const HEATMAP_LEGEND_LEVELS: readonly HeatmapIntensityLevel[] = [0, 1, 2, 3, 4] 
 
 /**
  * Flomo-inspired compact 12-week x 7-day rounded-square activity heatmap.
- * Outlines today's cell in a crisp high-contrast stroke and jumps to any tapped day.
+ * Outlines today's cell in a harmonized `actionTint` ring and jumps to any tapped day.
  */
 export function DailyActivityHeatmap({
   docs,
@@ -82,7 +82,7 @@ export function DailyActivityHeatmap({
               let strokeColor = "transparent";
               let strokeWidth = 0;
               if (cell.isToday) {
-                strokeColor = theme.colors.foreground;
+                strokeColor = theme.colors.actionTint;
                 strokeWidth = 1.5;
               } else if (isSelected) {
                 strokeColor = theme.colors.actionTint;
@@ -255,11 +255,12 @@ const styles = StyleSheet.create({
   },
   todayCell: {
     padding: 1.5,
+    borderRadius: 4.5,
   },
   todayCellInner: {
     flex: 1,
     width: "100%",
-    borderRadius: 1.5,
+    borderRadius: 2.5,
     overflow: "hidden",
     position: "relative",
   },

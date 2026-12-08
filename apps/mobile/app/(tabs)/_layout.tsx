@@ -6,23 +6,15 @@ import {
   useSyncConflicts,
   useSyncEngineState,
 } from "@inkade/sdk/react";
-import { BookBookmarkIcon as BookBookmarkBoldIcon } from "@solar-icons/react-native/bold/book-bookmark";
-import { CalendarMinimalisticIcon as CalendarMinimalisticBoldIcon } from "@solar-icons/react-native/bold/calendar-minimalistic";
-import { ChatRoundDotsIcon as ChatRoundDotsBoldIcon } from "@solar-icons/react-native/bold/chat-round-dots";
-import { InboxIcon as InboxBoldIcon } from "@solar-icons/react-native/bold/inbox";
-import { BookBookmarkIcon } from "@solar-icons/react-native/linear/book-bookmark";
-import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
-import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { DangerTriangleIcon } from "@solar-icons/react-native/linear/danger-triangle";
-import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
 import { Redirect, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
-import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { flushOfflineQueueNow } from "../../src/api/client.ts";
 import {
-  MobileFloatingFab,
+  NativeGlassCanvasHost,
   TopSafeAreaConsumedProvider,
 } from "../../src/components/native/index.ts";
 import { OfflineStatusBar } from "../../src/components/OfflineStatusBar.tsx";
@@ -33,8 +25,12 @@ import {
   formatTabBadge,
   resolveInboxSpaceId,
 } from "../../src/features/inbox/inbox-helpers.ts";
-import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { resolveOfflineBannerState, selectActiveSpaces } from "../../src/lib/view-models.ts";
+import {
+  FloatingCapsuleTabBar,
+  resolveActiveMobileTab,
+  type MobileTabKey,
+} from "../../src/shell/FloatingCapsuleTabBar.tsx";
 import {
   getActiveLibraryView,
   shouldShowTabsFloatingFab,
@@ -43,12 +39,14 @@ import {
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
-const TAB_BAR_CONTENT_HEIGHT = 60;
-const TAB_ICON_SIZE = 24;
-
-function resolveTabIconColor(color: unknown, fallback: string): string {
-  return typeof color === "string" && color.length > 0 ? color : fallback;
-}
+const TAB_ROUTES: Readonly<
+  Record<MobileTabKey, "/(tabs)/daily" | "/(tabs)/inbox" | "/(tabs)/library" | "/(tabs)/threads">
+> = {
+  daily: "/(tabs)/daily",
+  inbox: "/(tabs)/inbox",
+  library: "/(tabs)/library",
+  threads: "/(tabs)/threads",
+};
 
 function ConnectedMobileTabsLayout(): React.ReactElement {
   const { t } = useInkadeTranslation();
@@ -83,7 +81,6 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const pendingMutationCount = useAppStore((s) => s.pendingMutationCount);
   const deadLetterMutationCount = useAppStore((s) => s.deadLetterMutationCount);
-  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const docsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isConnected });
@@ -127,6 +124,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   });
   const showConflictOnlyBanner = !offlineBanner && conflictCount > 0;
   const topSafeAreaConsumed = Boolean(offlineBanner || showConflictOnlyBanner);
+  const activeTab = resolveActiveMobileTab(segments, pathname);
   const showFloatingFab = shouldShowTabsFloatingFab({
     segments,
     pathname,
@@ -134,8 +132,26 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
     libraryView: activeLibraryView ?? globalParams.view,
   });
 
-  const bottomInset = Math.max(insets.bottom, 6);
-  const totalTabBarHeight = TAB_BAR_CONTENT_HEIGHT + bottomInset;
+  const handleSelectTab = useCallback(
+    (tab: MobileTabKey) => {
+      if (tab === activeTab) return;
+      router.navigate(TAB_ROUTES[tab]);
+    },
+    [activeTab],
+  );
+
+  const dockOverlay = (
+    <FloatingCapsuleTabBar
+      activeTab={activeTab}
+      visible={!keyboardVisible}
+      showCaptureButton={showFloatingFab}
+      inboxBadge={inboxBadge}
+      threadsBadge={threadsBadge}
+      onSelectTab={handleSelectTab}
+      onPressCapture={() => router.push("/capture")}
+      onLongPressCapture={() => router.push("/capture?voice=1")}
+    />
+  );
 
   return (
     <View style={[styles.container, { backgroundColor: theme.colors.canvas }]}>
@@ -199,48 +215,13 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
       ) : null}
 
       <TopSafeAreaConsumedProvider consumed={topSafeAreaConsumed}>
-        <View style={styles.tabsHost}>
+        <NativeGlassCanvasHost style={styles.tabsHost} overlay={dockOverlay}>
           <Tabs
-            screenListeners={{
-              tabPress: () => {
-                void triggerSelectionHaptic(hapticsEnabled);
-              },
-            }}
+            tabBar={() => null}
             screenOptions={{
               headerShown: false,
               sceneStyle: {
                 backgroundColor: theme.colors.canvas,
-              },
-              tabBarActiveTintColor: theme.colors.actionTint,
-              tabBarInactiveTintColor: theme.colors.mutedForeground,
-              tabBarHideOnKeyboard: true,
-              tabBarStyle: {
-                height: totalTabBarHeight,
-                paddingTop: 6,
-                paddingBottom: bottomInset,
-                backgroundColor: theme.colors.canvas,
-                borderTopColor: theme.colors.hairline,
-                borderTopWidth: StyleSheet.hairlineWidth,
-                elevation: 0,
-                shadowOpacity: 0,
-              },
-              tabBarLabelStyle: {
-                fontSize: 12,
-                lineHeight: 15,
-                fontWeight: "600",
-                marginTop: 2,
-              },
-              tabBarBadgeStyle: {
-                backgroundColor: theme.colors.actionTint,
-                color: theme.colors.actionTintOnSolid,
-                fontSize: 11,
-                fontWeight: "700",
-                minWidth: 18,
-                height: 18,
-                borderRadius: 9,
-                lineHeight: 14,
-                borderWidth: 2,
-                borderColor: theme.colors.canvas,
               },
             }}
           >
@@ -248,83 +229,28 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
               name="daily"
               options={{
                 title: t("mobile.tabs.daily"),
-                tabBarIcon: ({ color, focused }) => {
-                  const iconColor = resolveTabIconColor(
-                    color,
-                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
-                  );
-                  return focused ? (
-                    <CalendarMinimalisticBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  ) : (
-                    <CalendarMinimalisticIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  );
-                },
               }}
             />
             <Tabs.Screen
               name="inbox"
               options={{
                 title: t("mobile.tabs.inbox"),
-                ...(inboxBadge !== undefined ? { tabBarBadge: inboxBadge } : {}),
-                tabBarIcon: ({ color, focused }) => {
-                  const iconColor = resolveTabIconColor(
-                    color,
-                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
-                  );
-                  return focused ? (
-                    <InboxBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  ) : (
-                    <InboxIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  );
-                },
               }}
             />
             <Tabs.Screen
               name="library"
               options={{
                 title: t("mobile.tabs.library"),
-                tabBarIcon: ({ color, focused }) => {
-                  const iconColor = resolveTabIconColor(
-                    color,
-                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
-                  );
-                  return focused ? (
-                    <BookBookmarkBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  ) : (
-                    <BookBookmarkIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  );
-                },
               }}
             />
             <Tabs.Screen
               name="threads"
               options={{
                 title: t("mobile.tabs.threads"),
-                ...(threadsBadge !== undefined ? { tabBarBadge: threadsBadge } : {}),
-                tabBarIcon: ({ color, focused }) => {
-                  const iconColor = resolveTabIconColor(
-                    color,
-                    focused ? theme.colors.actionTint : theme.colors.mutedForeground,
-                  );
-                  return focused ? (
-                    <ChatRoundDotsBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  ) : (
-                    <ChatRoundDotsIcon size={TAB_ICON_SIZE} color={iconColor} />
-                  );
-                },
               }}
             />
           </Tabs>
-
-          {showFloatingFab ? (
-            <MobileFloatingFab
-              testID="tabs-capture-fab"
-              bottomOffset={totalTabBarHeight + 14}
-              onPress={() => router.push("/capture")}
-              onLongPress={() => router.push("/capture?voice=1")}
-            />
-          ) : null}
-        </View>
+        </NativeGlassCanvasHost>
       </TopSafeAreaConsumedProvider>
     </View>
   );

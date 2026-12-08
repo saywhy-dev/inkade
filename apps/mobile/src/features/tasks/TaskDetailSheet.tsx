@@ -5,7 +5,6 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CheckIcon } from "@solar-icons/react-native/bold/check";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
@@ -15,6 +14,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileBottomSheet,
   MobileChip,
+  MobileTaskCheckbox,
   NativeInlineMarkdown,
   NativeRichText,
 } from "../../components/native/index.ts";
@@ -116,36 +116,16 @@ export function TaskDetailSheet({
     >
       <View style={styles.body}>
         <View style={styles.titleSection}>
-          <Pressable
-            accessibilityRole="checkbox"
-            accessibilityLabel={t("tasks.toggleTaskAria", {
-              title: task.node.contentText || task.node.contentMarkdown,
-            })}
-            accessibilityState={{ checked: isCompleted }}
-            hitSlop={12}
-            onPress={() => onToggleDone(task)}
-            style={styles.checkboxHit}
-          >
-            {isCompleted ? (
-              <View
-                style={[
-                  styles.checkedCircle,
-                  { backgroundColor: theme.colors.actionTint },
-                ]}
-              >
-                <CheckIcon size={13} color={theme.colors.actionTintOnSolid} />
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.uncheckedCircle,
-                  {
-                    borderColor: overdue ? theme.colors.todayFlag : theme.colors.checkboxBorder,
-                  },
-                ]}
-              />
-            )}
-          </Pressable>
+          <View style={styles.checkboxHit}>
+            <MobileTaskCheckbox
+              checked={isCompleted}
+              overdue={overdue}
+              accessibilityLabel={t("tasks.toggleTaskAria", {
+                title: task.node.contentText || task.node.contentMarkdown,
+              })}
+              onPress={() => onToggleDone(task)}
+            />
+          </View>
           <View style={styles.titleWrap}>
             <NativeInlineMarkdown
               text={titleMarkdown}
@@ -355,25 +335,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   checkboxHit: {
-    minWidth: 48,
-    minHeight: 48,
     marginLeft: -10,
     marginTop: -8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  checkedCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  uncheckedCircle: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 1.75,
   },
   titleWrap: {
     flex: 1,

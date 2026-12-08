@@ -131,7 +131,7 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
     () => [
       {
         key: "search",
-        icon: <MagnifierIcon size={21} color={theme.colors.foreground} />,
+        icon: <MagnifierIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.search.title"),
         onPress: () => {
           void triggerSelectionHaptic(hapticsEnabled);
@@ -140,7 +140,7 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
       },
       {
         key: "settings",
-        icon: <SettingsIcon size={21} color={theme.colors.foreground} />,
+        icon: <SettingsIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.settings.title"),
         onPress: () => {
           void triggerSelectionHaptic(hapticsEnabled);
@@ -148,7 +148,7 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
         },
       },
     ],
-    [hapticsEnabled, t, theme.colors.foreground],
+    [hapticsEnabled, t, theme.colors.statusIconForeground],
   );
 
   const handleRefresh = useCallback(async (): Promise<void> => {
@@ -236,6 +236,7 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
         ]}
       >
         <MobileSegmentedControl
+          variant="chips"
           options={segmentOptions}
           value={activeFilter}
           onChange={setActiveFilter}
@@ -292,7 +293,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   segmentedWrap: {
-    paddingBottom: 2,
+    paddingBottom: 8,
   },
   adeFilterBar: {
     flexDirection: "row",
@@ -302,6 +303,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingTop: 2,
-    paddingBottom: 32,
+    paddingBottom: 112,
   },
 });

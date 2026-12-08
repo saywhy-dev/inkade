@@ -7,11 +7,14 @@ import {
   type DocumentSummary,
   type OutlineNode,
   type RelatedDocumentHit,
+  type WorkspaceTaskItem,
 } from "@inkade/core";
 import {
   build12WeekHeatmapGrid,
   buildMonthCalendarGrid,
   buildResurfacingCandidates,
+  collectPopulatedDailyDates,
+  computeDailyFocusProgress,
   flattenDailyOutlineNodes,
   formatDailyHeaderDate,
   formatMonthYearLabel,
@@ -408,5 +411,88 @@ describe("daily-helpers resurfacing shuffle, keep & snooze triage", () => {
         createdAtIso: "2026-12-08",
       },
     ]);
+  });
+});
+
+describe("daily-helpers 7-day presence dots & focus progress ring", () => {
+  function makeTaskItem(overrides: {
+    readonly id: string;
+    readonly checked?: boolean;
+    readonly dueDate?: string | null;
+    readonly scheduledDate?: string | null;
+    readonly dailyDate?: string | null;
+  }): WorkspaceTaskItem {
+    return {
+      node: makeNode({
+        id: overrides.id,
+        checked: overrides.checked ?? false,
+        dueDate: overrides.dueDate ?? null,
+        scheduledDate: overrides.scheduledDate ?? null,
+      }),
+      document: {
+        id: asDocumentId(`doc_${overrides.id}`),
+        title: `Doc ${overrides.id}`,
+        spaceId: asSpaceId("spc_1"),
+        dailyDate: overrides.dailyDate ?? null,
+        tags: [],
+      },
+      bindings: [],
+    };
+  }
+
+  test("collects populated daily dates while excluding trashed and non-daily documents", () => {
+    const populated = collectPopulatedDailyDates([
+      { dailyDate: "2026-12-08", trashedAt: null },
+      { dailyDate: "2026-12-06", trashedAt: null },
+      { dailyDate: "2026-12-05", trashedAt: "2026-12-07T00:00:00.000Z" },
+      { dailyDate: null, trashedAt: null },
+    ]);
+
+    expect([...populated].sort()).toEqual(["2026-12-06", "2026-12-08"]);
+  });
+
+  test("computes focus ring ratio across overdue, today, completed-today, optimistic checks, and fallback tasks", () => {
+    const today = "2026-12-08";
+    const tasks: WorkspaceTaskItem[] = [
+      makeTaskItem({ id: "t_overdue", dueDate: "2026-12-06", checked: false }),
+      makeTaskItem({ id: "t_today_open", dueDate: today, checked: false }),
+      makeTaskItem({ id: "t_today_done", dueDate: today, checked: true }),
+      makeTaskItem({ id: "t_past_done", dueDate: "2026-12-05", checked: true }),
+      makeTaskItem({ id: "t_future", dueDate: "2026-12-12", checked: false }),
+    ];
+
+    expect(computeDailyFocusProgress(tasks, today)).toEqual({
+      completed: 1,
+      total: 3,
+      ratio: 1 / 3,
+    });
+
+    // Optimistically checking an open overdue or today task increments completed immediately
+    expect(
+      computeDailyFocusProgress(tasks, today, new Set([asOutlineNodeId("t_today_open")])),
+    ).toEqual({
+      completed: 2,
+      total: 3,
+      ratio: 2 / 3,
+    });
+
+    // When zero tasks target the selected day, falls back to top open tasks
+    const undatedOnly: WorkspaceTaskItem[] = [
+      makeTaskItem({ id: "t_u1", checked: false }),
+      makeTaskItem({ id: "t_u2", checked: false }),
+    ];
+    expect(
+      computeDailyFocusProgress(undatedOnly, today, new Set([asOutlineNodeId("t_u1")])),
+    ).toEqual({
+      completed: 1,
+      total: 2,
+      ratio: 0.5,
+    });
+
+    expect(computeDailyFocusProgress([], today)).toEqual({
+      completed: 0,
+      total: 0,
+      ratio: 0,
+    });
   });
 });

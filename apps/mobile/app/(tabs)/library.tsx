@@ -20,6 +20,7 @@ import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import {
   MobileChip,
   MobileEmptyState,
@@ -211,7 +212,7 @@ export default function LibraryTabScreen(): React.ReactElement {
     () => [
       {
         key: "view-filter",
-        icon: <Tuning2Icon size={22} color={theme.colors.foreground} />,
+        icon: <Tuning2Icon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.common.viewMode"),
         badgeDot: hasActiveFilter,
         testID: "library-view-filter-btn",
@@ -219,13 +220,13 @@ export default function LibraryTabScreen(): React.ReactElement {
       },
       {
         key: "settings",
-        icon: <SettingsIcon size={22} color={theme.colors.foreground} />,
+        icon: <SettingsIcon size={21} color={theme.colors.statusIconForeground} />,
         accessibilityLabel: t("mobile.settings.title"),
         testID: "library-settings-btn",
         onPress: () => router.push("/settings"),
       },
     ],
-    [hasActiveFilter, t, theme.colors.foreground],
+    [hasActiveFilter, t, theme.colors.statusIconForeground],
   );
 
   const handleRefreshDocs = useCallback(() => {
@@ -317,6 +318,7 @@ export default function LibraryTabScreen(): React.ReactElement {
         ]}
       >
         <MobileSegmentedControl
+          variant="chips"
           options={viewSegmentOptions}
           value={viewMode}
           onChange={handleSelectViewMode}
@@ -365,41 +367,68 @@ export default function LibraryTabScreen(): React.ReactElement {
         </Pressable>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chipsScroll}
-        contentContainerStyle={[
-          styles.chipsContent,
-          { paddingHorizontal: theme.spacing.screenX },
-        ]}
-      >
-        <MobileChip
-          testID="library-space-all"
-          label={t("mobile.library.allSpaces")}
-          selected={selectedSpaceId === null}
-          onPress={() => setSelectedSpaceId(null)}
-        />
-        {activeSpaces.map((space) => (
+      <View style={styles.chipsWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipsScroll}
+          contentContainerStyle={[
+            styles.chipsContent,
+            {
+              paddingLeft: theme.spacing.screenX,
+              paddingRight: theme.spacing.screenX + 16,
+            },
+          ]}
+        >
           <MobileChip
-            key={space.id}
-            testID={`library-space-${space.id}`}
-            label={space.name}
-            dotColor={resolveSpaceColor(space.color)}
-            selected={selectedSpaceId === space.id}
-            onPress={() => setSelectedSpaceId(space.id)}
+            testID="library-space-all"
+            label={t("mobile.library.allSpaces")}
+            selected={selectedSpaceId === null}
+            onPress={() => setSelectedSpaceId(null)}
           />
-        ))}
-      </ScrollView>
+          {activeSpaces.map((space) => (
+            <MobileChip
+              key={space.id}
+              testID={`library-space-${space.id}`}
+              label={space.name}
+              dotColor={resolveSpaceColor(space.color)}
+              selected={selectedSpaceId === space.id}
+              onPress={() => setSelectedSpaceId(space.id)}
+            />
+          ))}
+        </ScrollView>
+
+        <View pointerEvents="none" style={styles.chipsRightFade}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id="library-space-chips-fade" x1="0" y1="0" x2="1" y2="0">
+                <Stop offset="0" stopColor={theme.colors.canvas} stopOpacity={0} />
+                <Stop offset="1" stopColor={theme.colors.canvas} stopOpacity={1} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#library-space-chips-fade)" />
+          </Svg>
+        </View>
+      </View>
 
       <View style={styles.content}>
         {viewMode === "documents" ? renderDocumentsSurface() : null}
         {viewMode === "highlights" ? (
-          <LibraryHighlightsFeed spaceId={selectedSpaceId} spaceById={spaceById} />
+          <LibraryHighlightsFeed
+            spaceId={selectedSpaceId}
+            spaceById={spaceById}
+            bottomPadding={112}
+          />
         ) : null}
-        {viewMode === "tasks" ? <NativeTasksList spaceId={selectedSpaceId} /> : null}
+        {viewMode === "tasks" ? (
+          <NativeTasksList spaceId={selectedSpaceId} bottomPadding={112} />
+        ) : null}
         {viewMode === "trash" ? (
-          <LibraryTrashList spaceId={selectedSpaceId} spaceById={spaceById} />
+          <LibraryTrashList
+            spaceId={selectedSpaceId}
+            spaceById={spaceById}
+            bottomPadding={112}
+          />
         ) : null}
       </View>
 
@@ -434,6 +463,10 @@ const styles = StyleSheet.create({
     minHeight: 48,
     paddingHorizontal: 14,
   },
+  chipsWrap: {
+    position: "relative",
+    flexShrink: 0,
+  },
   chipsScroll: {
     flexGrow: 0,
     flexShrink: 0,
@@ -443,10 +476,17 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
     alignItems: "center",
   },
+  chipsRightFade: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    width: 28,
+  },
   content: {
     flex: 1,
   },
   listContent: {
-    paddingBottom: 96,
+    paddingBottom: 112,
   },
 });

@@ -7,6 +7,7 @@ import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import React from "react";
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { NativeGlassSurface } from "../components/native/index.ts";
 import { KeyboardStickyAdapter } from "../features/capture/KeyboardStickyAdapter.tsx";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -30,8 +31,9 @@ export interface DocumentInNoteFindBarProps {
 }
 
 /**
- * Bear 2 inspired bottom thumb-zone In-Note Find bar docked above the keyboard (or Android
- * gesture bar when IME is closed), with crisp 48dp prev/next/close targets and tabular counters.
+ * Bear 2 inspired floating bottom thumb-zone In-Note Find glass capsule docked above the
+ * keyboard (or Android gesture bar when IME is closed), with ergonomic 44–48dp prev/next/close
+ * targets and tabular match counters.
  */
 export function DocumentInNoteFindBar({
   query,
@@ -55,6 +57,8 @@ export function DocumentInNoteFindBar({
     t("mobile.doc.findNoMatches"),
   );
   const canStep = totalMatches > 0;
+  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
+  const btnRadius = theme.radii.pill === 0 ? 0 : 18;
 
   let counterColor = theme.colors.mutedForeground;
   if (counter.kind === "no_matches") {
@@ -64,28 +68,19 @@ export function DocumentInNoteFindBar({
   }
 
   return (
-    <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }}>
-      <View
+    <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }} style={styles.stickyRoot}>
+      <NativeGlassSurface
         testID={testID ?? "doc-in-note-find-bar"}
+        borderRadius={22}
+        strong
         style={[
-          styles.dock,
+          styles.floatingCapsule,
           {
-            backgroundColor: theme.colors.canvas,
-            borderTopColor: theme.colors.hairline,
-            borderTopWidth: StyleSheet.hairlineWidth,
-            paddingBottom: Math.max(insets.bottom, 8),
+            marginBottom: Math.max(insets.bottom, 8) + 6,
           },
         ]}
       >
-        <View
-          style={[
-            styles.inputWrap,
-            {
-              backgroundColor: theme.colors.subtleSurface,
-              borderRadius: theme.radii.control,
-            },
-          ]}
-        >
+        <View style={styles.inputWrap}>
           <MagnifierIcon size={17} color={theme.colors.statusIconForeground} />
           <TextInput
             testID="doc-find-input"
@@ -138,12 +133,18 @@ export function DocumentInNoteFindBar({
           ) : null}
         </View>
 
+        <View
+          pointerEvents="none"
+          style={[styles.divider, { backgroundColor: theme.colors.surfaceRim }]}
+        />
+
         <Pressable
           testID="doc-find-prev-btn"
           accessibilityRole="button"
           accessibilityLabel={t("mobile.doc.findPrev")}
           accessibilityState={{ disabled: !canStep }}
           disabled={!canStep}
+          hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onStepPrev();
@@ -151,8 +152,8 @@ export function DocumentInNoteFindBar({
           style={({ pressed }) => [
             styles.navBtn,
             {
-              borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+              borderRadius: btnRadius,
+              backgroundColor: pressed ? pressedTint : "transparent",
               opacity: canStep ? 1 : 0.34,
             },
           ]}
@@ -166,6 +167,7 @@ export function DocumentInNoteFindBar({
           accessibilityLabel={t("mobile.doc.findNext")}
           accessibilityState={{ disabled: !canStep }}
           disabled={!canStep}
+          hitSlop={{ top: 4, bottom: 4, left: 2, right: 2 }}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onStepNext();
@@ -173,8 +175,8 @@ export function DocumentInNoteFindBar({
           style={({ pressed }) => [
             styles.navBtn,
             {
-              borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+              borderRadius: btnRadius,
+              backgroundColor: pressed ? pressedTint : "transparent",
               opacity: canStep ? 1 : 0.34,
             },
           ]}
@@ -186,6 +188,7 @@ export function DocumentInNoteFindBar({
           testID="doc-find-close-btn"
           accessibilityRole="button"
           accessibilityLabel={t("mobile.common.close")}
+          hitSlop={{ top: 4, bottom: 4, left: 2, right: 4 }}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             Keyboard.dismiss();
@@ -194,25 +197,30 @@ export function DocumentInNoteFindBar({
           style={({ pressed }) => [
             styles.navBtn,
             {
-              borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+              borderRadius: btnRadius,
+              backgroundColor: pressed ? pressedTint : "transparent",
             },
           ]}
         >
           <CloseIcon size={19} color={theme.colors.statusIconForeground} />
         </Pressable>
-      </View>
+      </NativeGlassSurface>
     </KeyboardStickyAdapter>
   );
 }
 
 const styles = StyleSheet.create({
-  dock: {
+  stickyRoot: {
     width: "100%",
+  },
+  floatingCapsule: {
+    marginHorizontal: 14,
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
-    paddingTop: 8,
-    paddingHorizontal: 10,
+    paddingLeft: 12,
+    paddingRight: 4,
+    paddingVertical: 3,
     gap: 2,
   },
   inputWrap: {
@@ -220,14 +228,12 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
-    paddingLeft: 10,
-    paddingRight: 6,
     gap: 6,
   },
   input: {
     flex: 1,
-    fontSize: 16,
-    lineHeight: 22,
+    fontSize: 15.5,
+    lineHeight: 21,
     paddingVertical: 8,
   },
   counter: {
@@ -238,13 +244,18 @@ const styles = StyleSheet.create({
   },
   clearBtn: {
     minWidth: 36,
-    minHeight: 36,
+    minHeight: 40,
     alignItems: "center",
     justifyContent: "center",
   },
+  divider: {
+    width: StyleSheet.hairlineWidth,
+    height: 20,
+    marginHorizontal: 2,
+  },
   navBtn: {
-    minWidth: 48,
-    minHeight: 48,
+    minWidth: 42,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },

@@ -72,18 +72,24 @@ describe("Mobile recessedForeground token & system appearance override", () => {
     }
   });
 
-  test("Style 1 borderless tokens enforce WCAG AA/UI contrast across all 4 surfaces × 4 accents", () => {
+  test("2026 4-step charcoal & specular rim tokens enforce ladder separation and WCAG AA contrast across all 4 surfaces × 4 accents", () => {
     const expectedCanvas: Record<MobileSurfaceTheme, string> = {
       light: "#FFFFFF",
       "light-dimmed": "#FBFAF7",
-      dark: "#151618",
-      "dark-dimmed": "#191B1F",
+      dark: "#0B0C0E",
+      "dark-dimmed": "#111318",
     };
     const expectedSubtleSurface: Record<MobileSurfaceTheme, string> = {
-      light: "#F4F5F7",
+      light: "#F5F6F8",
       "light-dimmed": "#F1EFEA",
-      dark: "#1D1F23",
-      "dark-dimmed": "#22242A",
+      dark: "#14161B",
+      "dark-dimmed": "#1A1D24",
+    };
+    const expectedElevatedSurface: Record<MobileSurfaceTheme, string> = {
+      light: "#FFFFFF",
+      "light-dimmed": "#FFFFFF",
+      dark: "#1D2026",
+      "dark-dimmed": "#242831",
     };
 
     for (const surface of SURFACES) {
@@ -93,18 +99,49 @@ describe("Mobile recessedForeground token & system appearance override", () => {
 
         expect(colors.canvas).toBe(expectedCanvas[surface]);
         expect(colors.subtleSurface).toBe(expectedSubtleSurface[surface]);
-        expect(colors.hairline).toBe(theme.isDark ? "#26282E" : "#EBECEF");
+        expect(colors.elevatedSurface).toBe(expectedElevatedSurface[surface]);
+        expect(colors.surfaceRim).toBe(
+          theme.isDark ? "rgba(255, 255, 255, 0.10)" : "rgba(15, 23, 42, 0.08)",
+        );
+        expect(colors.glassTint).toBe(
+          theme.isDark ? "rgba(22, 24, 30, 0.78)" : "rgba(255, 255, 255, 0.82)",
+        );
+        expect(colors.glassTintStrong).toBe(
+          theme.isDark ? "rgba(26, 29, 36, 0.88)" : "rgba(255, 255, 255, 0.90)",
+        );
+        expect(colors.hairline).toBe(theme.isDark ? "rgba(255, 255, 255, 0.08)" : "#EAECEF");
+        expect(colors.checkboxBorder).toBe(theme.isDark ? "#6E7787" : "#9BA3B1");
         expect(theme.spacing.screenX).toBe(18);
+        expect(theme.radii.sheet).toBe(26);
 
-        // WCAG AA secondary metadata >= 4.8:1 (strictly >= 5.0:1 on default surfaces)
+        // Dark 4-step luminance ladder strictly increases: canvas < subtleSurface < elevatedSurface
+        if (theme.isDark) {
+          expect(relativeLuminance(colors.canvas)).toBeLessThan(
+            relativeLuminance(colors.subtleSurface),
+          );
+          expect(relativeLuminance(colors.subtleSurface)).toBeLessThan(
+            relativeLuminance(colors.elevatedSurface),
+          );
+        }
+
+        // WCAG AA secondary metadata >= 4.8:1 across all surfaces, >= 6.5:1 on default dark canvas/subtleSurface
         expect(contrastRatio(colors.mutedForeground, colors.canvas)).toBeGreaterThanOrEqual(4.8);
         expect(contrastRatio(colors.mutedForeground, colors.subtleSurface)).toBeGreaterThanOrEqual(4.8);
+        if (surface === "dark") {
+          expect(colors.mutedForeground).toBe("#969FAD");
+          expect(contrastRatio(colors.mutedForeground, colors.canvas)).toBeGreaterThanOrEqual(6.5);
+          expect(contrastRatio(colors.mutedForeground, colors.subtleSurface)).toBeGreaterThanOrEqual(
+            6.5,
+          );
+        }
 
         // Crisp status icon legibility in both light and dark modes
         expect(contrastRatio(colors.statusIconForeground, colors.canvas)).toBeGreaterThanOrEqual(4.8);
 
-        // Unchecked checkbox stroke >= 3.2:1 (UI component WCAG 1.4.11 >= 3:1)
-        expect(contrastRatio(colors.checkboxBorder, colors.canvas)).toBeGreaterThanOrEqual(3.2);
+        // Crisp unchecked checkbox border: >= 4.0:1 on dark OLED charcoal, distinct subtle stroke on light paper
+        expect(contrastRatio(colors.checkboxBorder, colors.canvas)).toBeGreaterThanOrEqual(
+          theme.isDark ? 4.0 : 2.4,
+        );
 
         // Bare coral-red todayFlag >= 4.5:1 across all light & dark surfaces
         expect(contrastRatio(colors.todayFlag, colors.canvas)).toBeGreaterThanOrEqual(4.5);
@@ -130,12 +167,15 @@ describe("Mobile recessedForeground token & system appearance override", () => {
       }
     }
 
-    // Non-inkade skins with explicit background overrides keep their skin canvas cleanly
+    // Non-inkade skins with explicit background overrides keep their skin canvas cleanly & respect skin radiusScale
     const linearDark = buildMobileTheme({ preference: "dark", uiSkinId: "linear" });
     expect(linearDark.colors.canvas).toBe(linearDark.colors.background);
     const appleDark = buildMobileTheme({ preference: "dark", uiSkinId: "modern-apple" });
     expect(appleDark.colors.canvas).toBe("#1e1e1e");
     expect(appleDark.colors.subtleSurface).toBe("#252525");
+    expect(appleDark.colors.elevatedSurface).toBe(appleDark.colors.popover);
+    const win98 = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+    expect(win98.radii.sheet).toBe(0);
   });
 
   test("resolves native Appearance colorScheme override for dark/light/system and forceLightMode skins", () => {

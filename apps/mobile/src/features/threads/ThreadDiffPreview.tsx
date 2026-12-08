@@ -47,6 +47,14 @@ export function ThreadDiffPreview({
     default: "monospace",
   });
 
+  const containerRadius = theme.radii.pill === 0 ? 0 : 14;
+  const deleteRowBg = theme.isDark
+    ? "rgba(248, 113, 113, 0.12)"
+    : "rgba(220, 38, 38, 0.075)";
+  const insertRowBg = theme.isDark
+    ? "rgba(52, 211, 153, 0.12)"
+    : "rgba(5, 150, 105, 0.085)";
+
   return (
     <View
       testID="thread-diff-preview"
@@ -54,7 +62,9 @@ export function ThreadDiffPreview({
         styles.container,
         {
           backgroundColor: theme.colors.subtleSurface,
-          borderRadius: theme.radii.control,
+          borderRadius: containerRadius,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: theme.colors.surfaceRim,
         },
       ]}
     >
@@ -62,31 +72,63 @@ export function ThreadDiffPreview({
         <Text style={[styles.headerTitle, { color: theme.colors.foreground }]}>
           {title ?? t("mobile.threads.diffReview")}
         </Text>
-        <Text style={[styles.statsText, { color: theme.colors.mutedForeground }]}>
-          {t("sync.mergeDiffStats", { additions, deletions })}
-        </Text>
+        <View
+          style={styles.statsGroup}
+          accessibilityLabel={t("sync.mergeDiffStats", { additions, deletions })}
+        >
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.statsText,
+              theme.typography.tabularNums,
+              { color: theme.colors.success },
+            ]}
+          >
+            {`+${additions}`}
+          </Text>
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[
+              styles.statsText,
+              theme.typography.tabularNums,
+              { color: theme.colors.destructive },
+            ]}
+          >
+            {`-${deletions}`}
+          </Text>
+        </View>
       </View>
 
       <View style={styles.linesColumn}>
         {resolvedLines.map((line, index) => {
           let rowBg = "transparent";
+          let gutterBorderColor = "transparent";
           let prefixColor = theme.colors.mutedForeground;
-          let textColor = theme.colors.codeForeground;
+          const textColor =
+            line.kind === "context"
+              ? theme.colors.mutedForeground
+              : theme.colors.foreground;
 
           if (line.kind === "delete") {
-            rowBg = theme.colors.destructiveSubtle;
+            rowBg = deleteRowBg;
+            gutterBorderColor = theme.colors.destructive;
             prefixColor = theme.colors.destructive;
-            textColor = theme.colors.destructive;
           } else if (line.kind === "insert") {
-            rowBg = theme.colors.successSubtle;
+            rowBg = insertRowBg;
+            gutterBorderColor = theme.colors.success;
             prefixColor = theme.colors.success;
-            textColor = theme.colors.success;
           }
 
           return (
             <View
               key={`dl-${index}-${line.kind}`}
-              style={[styles.diffRow, { backgroundColor: rowBg }]}
+              style={[
+                styles.diffRow,
+                {
+                  backgroundColor: rowBg,
+                  borderLeftColor: gutterBorderColor,
+                },
+              ]}
             >
               <View style={styles.gutterCol}>
                 <Text
@@ -107,7 +149,7 @@ export function ThreadDiffPreview({
                   {
                     fontFamily: monoFont,
                     color: textColor,
-                    fontWeight: line.kind === "context" ? "400" : "600",
+                    fontWeight: "400",
                   },
                 ]}
               >
@@ -139,11 +181,15 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "600",
   },
+  statsGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   statsText: {
     fontSize: 13,
     lineHeight: 17,
     fontWeight: "600",
-    fontVariant: ["tabular-nums"],
   },
   linesColumn: {
     paddingVertical: 6,
@@ -151,26 +197,27 @@ const styles = StyleSheet.create({
   diffRow: {
     flexDirection: "row",
     alignItems: "flex-start",
+    borderLeftWidth: 2.5,
     paddingLeft: 4,
     paddingRight: 10,
     paddingVertical: 3,
     gap: 4,
   },
   gutterCol: {
-    width: 22,
+    width: 20,
     flexShrink: 0,
     alignItems: "center",
   },
   prefixText: {
-    fontSize: 13,
-    lineHeight: 20,
-    fontWeight: "700",
+    fontSize: 12.5,
+    lineHeight: 19,
+    fontWeight: "600",
     textAlign: "center",
   },
   lineText: {
     flex: 1,
     flexShrink: 1,
-    fontSize: 13,
-    lineHeight: 20,
+    fontSize: 12.5,
+    lineHeight: 19,
   },
 });

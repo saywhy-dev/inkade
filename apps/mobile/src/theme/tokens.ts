@@ -99,6 +99,10 @@ export interface MobileSpacingTokens {
 export interface MobileThemeColors extends SurfacePalette, AccentPalette {
   readonly canvas: string;
   readonly subtleSurface: string;
+  readonly elevatedSurface: string;
+  readonly surfaceRim: string;
+  readonly glassTint: string;
+  readonly glassTintStrong: string;
   readonly hairline: string;
   readonly checkboxBorder: string;
   readonly statusIconForeground: string;
@@ -217,7 +221,7 @@ function resolveSkinRadii(skin: CanonicalSkinToken): MobileRadiiTokens {
     card: Math.round(14 * scale),
     control: Math.round(10 * scale),
     pill: scale === 0 ? 0 : 999,
-    sheet: Math.round(20 * scale),
+    sheet: Math.round(26 * scale),
   };
 }
 
@@ -249,27 +253,41 @@ const MOBILE_RECESSED_FOREGROUND_DARK = "#a8adb8";
 const STYLE1_CANVAS_BY_SURFACE: Readonly<Record<MobileSurfaceTheme, string>> = {
   light: "#FFFFFF",
   "light-dimmed": "#FBFAF7",
-  dark: "#151618",
-  "dark-dimmed": "#191B1F",
+  dark: "#0B0C0E",
+  "dark-dimmed": "#111318",
 };
 
 const STYLE1_SUBTLE_SURFACE_BY_SURFACE: Readonly<Record<MobileSurfaceTheme, string>> = {
-  light: "#F4F5F7",
+  light: "#F5F6F8",
   "light-dimmed": "#F1EFEA",
-  dark: "#1D1F23",
-  "dark-dimmed": "#22242A",
+  dark: "#14161B",
+  "dark-dimmed": "#1A1D24",
 };
 
-const STYLE1_HAIRLINE_LIGHT = "#EBECEF";
-const STYLE1_HAIRLINE_DARK = "#26282E";
-const STYLE1_CHECKBOX_BORDER_LIGHT = "#828995";
-const STYLE1_CHECKBOX_BORDER_DARK = "#7A808D";
+const STYLE1_ELEVATED_SURFACE_BY_SURFACE: Readonly<Record<MobileSurfaceTheme, string>> = {
+  light: "#FFFFFF",
+  "light-dimmed": "#FFFFFF",
+  dark: "#1D2026",
+  "dark-dimmed": "#242831",
+};
+
+const STYLE1_SURFACE_RIM_LIGHT = "rgba(15, 23, 42, 0.08)";
+const STYLE1_SURFACE_RIM_DARK = "rgba(255, 255, 255, 0.10)";
+const STYLE1_GLASS_TINT_LIGHT = "rgba(255, 255, 255, 0.82)";
+const STYLE1_GLASS_TINT_DARK = "rgba(22, 24, 30, 0.78)";
+const STYLE1_GLASS_TINT_STRONG_LIGHT = "rgba(255, 255, 255, 0.90)";
+const STYLE1_GLASS_TINT_STRONG_DARK = "rgba(26, 29, 36, 0.88)";
+
+const STYLE1_HAIRLINE_LIGHT = "#EAECEF";
+const STYLE1_HAIRLINE_DARK = "rgba(255, 255, 255, 0.08)";
+const STYLE1_CHECKBOX_BORDER_LIGHT = "#9BA3B1";
+const STYLE1_CHECKBOX_BORDER_DARK = "#6E7787";
 const STYLE1_STATUS_ICON_LIGHT = "#646B75";
 const STYLE1_STATUS_ICON_DARK = "#9CA3AF";
 const STYLE1_TODAY_FLAG_LIGHT = "#CE4035";
 const STYLE1_TODAY_FLAG_DARK = "#F87171";
 const STYLE1_MUTED_FOREGROUND_LIGHT = "#5C6370";
-const STYLE1_MUTED_FOREGROUND_DARK = "#9DA3AF";
+const STYLE1_MUTED_FOREGROUND_DARK = "#969FAD";
 
 const STYLE1_MONO_ACTION_LIGHT = {
   actionTint: "#2563EB",
@@ -286,6 +304,10 @@ const STYLE1_MONO_ACTION_DARK = {
 interface MobileBorderlessTokens {
   readonly canvas: string;
   readonly subtleSurface: string;
+  readonly elevatedSurface: string;
+  readonly surfaceRim: string;
+  readonly glassTint: string;
+  readonly glassTintStrong: string;
   readonly hairline: string;
   readonly checkboxBorder: string;
   readonly statusIconForeground: string;
@@ -333,14 +355,22 @@ function resolveMobileBorderlessTokens(
     ? palette.background
     : STYLE1_CANVAS_BY_SURFACE[palette.surface];
   let subtleSurface = STYLE1_SUBTLE_SURFACE_BY_SURFACE[palette.surface];
+  let elevatedSurface = STYLE1_ELEVATED_SURFACE_BY_SURFACE[palette.surface];
   if (hasCustomSkinBackground && palette.isDark) {
     subtleSurface = palette.card;
+    elevatedSurface = palette.popover || palette.card;
   }
   const actionTokens = resolveActionTintTokens(palette.isDark, accentPreset, accent);
 
   return {
     canvas,
     subtleSurface,
+    elevatedSurface,
+    surfaceRim: palette.isDark ? STYLE1_SURFACE_RIM_DARK : STYLE1_SURFACE_RIM_LIGHT,
+    glassTint: palette.isDark ? STYLE1_GLASS_TINT_DARK : STYLE1_GLASS_TINT_LIGHT,
+    glassTintStrong: palette.isDark
+      ? STYLE1_GLASS_TINT_STRONG_DARK
+      : STYLE1_GLASS_TINT_STRONG_LIGHT,
     hairline: palette.isDark ? STYLE1_HAIRLINE_DARK : STYLE1_HAIRLINE_LIGHT,
     checkboxBorder: palette.isDark ? STYLE1_CHECKBOX_BORDER_DARK : STYLE1_CHECKBOX_BORDER_LIGHT,
     statusIconForeground: palette.isDark ? STYLE1_STATUS_ICON_DARK : STYLE1_STATUS_ICON_LIGHT,

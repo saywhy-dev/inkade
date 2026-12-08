@@ -134,7 +134,7 @@ describe("Mobile native theme tokens, typography ladder & 10-skin parity", () =>
       } else {
         expect(lightTheme.radii.card).toBe(Math.round(14 * skinSpec.radiusScale));
         expect(lightTheme.radii.control).toBe(Math.round(10 * skinSpec.radiusScale));
-        expect(lightTheme.radii.sheet).toBe(Math.round(20 * skinSpec.radiusScale));
+        expect(lightTheme.radii.sheet).toBe(Math.round(26 * skinSpec.radiusScale));
         expect(lightTheme.radii.pill).toBe(999);
       }
 

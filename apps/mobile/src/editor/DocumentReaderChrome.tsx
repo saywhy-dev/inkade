@@ -11,10 +11,14 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   MOBILE_NATIVE_I18N_KEYS,
+  NativeGlassGroup,
+  NativeGlassSurface,
   NativeRichText,
   resolveMobileHeaderTopPadding,
+  resolveVisibleHeaderSyncStatus,
   useTopSafeAreaConsumed,
   type MobileHeaderSyncStatus,
+  type MobileVisibleHeaderSyncStatus,
 } from "../components/native/index.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -35,10 +39,11 @@ export interface DocumentReadHeaderProps {
   readonly onEnterEdit: () => void;
 }
 
-function resolveReadSyncDotColor(theme: MobileTheme, status: MobileHeaderSyncStatus): string {
+function resolveReadSyncDotColor(
+  theme: MobileTheme,
+  status: MobileVisibleHeaderSyncStatus,
+): string {
   switch (status) {
-    case "synced":
-      return theme.colors.success;
     case "syncing":
       return theme.colors.info;
     case "offline":
@@ -53,8 +58,9 @@ function resolveReaderSurfaceBg(theme: MobileTheme): string {
 }
 
 /**
- * Borderless single-row Read Mode header on pure paper canvas: `<` back, title, optional task
- * progress ring, in-note Find icon, and bare `actionTint` Edit text button (zero duplicate chrome).
+ * Bear 2 × Linear Read Mode header with floating native glass capsules:
+ * circular `<` back well, quiet-when-healthy title block, optional task progress ring,
+ * and merged dual `[Find | Edit]` glass capsule with crisp vertical hairline divider.
  */
 export function DocumentReadHeader({
   title,
@@ -79,10 +85,11 @@ export function DocumentReadHeader({
     topSafeAreaConsumed,
     insetTop: insets.top,
   });
-  const actionSize = Math.max(48, theme.spacing.touchTarget);
+  const visibleSyncStatus = resolveVisibleHeaderSyncStatus(syncStatus);
   const surfaceBg = resolveReaderSurfaceBg(theme);
   const iconPressScale = theme.effectiveReducedMotion ? 1 : 0.94;
   const textPressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(15, 23, 42, 0.06)";
 
   return (
     <View
@@ -106,16 +113,18 @@ export function DocumentReadHeader({
             onBack();
           }}
           style={({ pressed }) => [
-            styles.readBackBtn,
+            styles.readBackTouchWrap,
             pressed
               ? {
-                  backgroundColor: theme.colors.subtleSurface,
+                  opacity: 0.82,
                   transform: [{ scale: iconPressScale }],
                 }
               : undefined,
           ]}
         >
-          <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
+          <NativeGlassSurface borderRadius={20} interactive style={styles.readBackCapsule}>
+            <AltArrowLeftIcon size={20} color={theme.colors.foreground} />
+          </NativeGlassSurface>
         </Pressable>
 
         <View style={styles.readTitleBlock}>
@@ -126,12 +135,12 @@ export function DocumentReadHeader({
           >
             {title}
           </Text>
-          {syncStatus && syncLabel ? (
+          {visibleSyncStatus && syncLabel ? (
             <View style={styles.readSyncRow}>
               <View
                 style={[
                   styles.readSyncDot,
-                  { backgroundColor: resolveReadSyncDotColor(theme, syncStatus) },
+                  { backgroundColor: resolveReadSyncDotColor(theme, visibleSyncStatus) },
                 ]}
               />
               <Text
@@ -145,75 +154,80 @@ export function DocumentReadHeader({
           ) : null}
         </View>
 
-        <View style={styles.readActions}>
+        <NativeGlassGroup spacing={6} style={styles.readActionsGroup}>
           <DocumentTaskRingBadge
             completed={completedTasks}
             total={totalTasks}
             onPress={onPressTaskRing}
           />
 
-          <Pressable
-            testID="doc-header-find-btn"
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.doc.findInDoc")}
-            accessibilityState={{ selected: findOpen }}
-            onPress={() => {
-              void triggerSelectionHaptic(hapticsEnabled);
-              onOpenFind();
-            }}
-            style={({ pressed }) => {
-              let bgColor = "transparent";
-              if (pressed) {
-                bgColor = theme.colors.subtleSurface;
-              } else if (findOpen) {
-                bgColor = theme.colors.actionTintSubtle;
-              }
-              return [
-                styles.readActionBtn,
-                {
-                  minWidth: actionSize,
-                  minHeight: actionSize,
-                  borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
-                  backgroundColor: bgColor,
-                  transform: [{ scale: pressed ? iconPressScale : 1 }],
-                },
-              ];
-            }}
-          >
-            <MagnifierIcon
-              size={20}
-              color={findOpen ? theme.colors.actionTint : theme.colors.statusIconForeground}
-            />
-          </Pressable>
-
-          <Pressable
-            testID="doc-header-edit-btn"
-            accessibilityRole="button"
-            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
-            hitSlop={8}
-            onPress={() => {
-              void triggerSelectionHaptic(hapticsEnabled);
-              onEnterEdit();
-            }}
-            style={({ pressed }) => [
-              styles.readEditBtn,
-              pressed
-                ? {
-                    opacity: 0.7,
-                    transform: [{ scale: textPressScale }],
-                  }
-                : undefined,
-            ]}
-          >
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.readEditText, { color: theme.colors.actionTint }]}
+          <NativeGlassSurface borderRadius={20} interactive style={styles.readActionCapsule}>
+            <Pressable
+              testID="doc-header-find-btn"
+              accessibilityRole="button"
+              accessibilityLabel={t("mobile.doc.findInDoc")}
+              accessibilityState={{ selected: findOpen }}
+              hitSlop={{ top: 4, bottom: 4, left: 4, right: 2 }}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onOpenFind();
+              }}
+              style={({ pressed }) => {
+                let bgColor = "transparent";
+                if (pressed) {
+                  bgColor = pressedTint;
+                } else if (findOpen) {
+                  bgColor = theme.colors.actionTintSubtle;
+                }
+                return [
+                  styles.readCapsuleIconBtn,
+                  {
+                    backgroundColor: bgColor,
+                    transform: [{ scale: pressed ? iconPressScale : 1 }],
+                  },
+                ];
+              }}
             >
-              {t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
-            </Text>
-          </Pressable>
-        </View>
+              <MagnifierIcon
+                size={19}
+                color={findOpen ? theme.colors.actionTint : theme.colors.statusIconForeground}
+              />
+            </Pressable>
+
+            <View
+              pointerEvents="none"
+              style={[styles.capsuleDivider, { backgroundColor: theme.colors.surfaceRim }]}
+            />
+
+            <Pressable
+              testID="doc-header-edit-btn"
+              accessibilityRole="button"
+              accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
+              hitSlop={{ top: 4, bottom: 4, left: 2, right: 4 }}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onEnterEdit();
+              }}
+              style={({ pressed }) => [
+                styles.readCapsuleEditBtn,
+                pressed
+                  ? {
+                      backgroundColor: pressedTint,
+                      transform: [{ scale: textPressScale }],
+                    }
+                  : undefined,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.readEditText, { color: theme.colors.actionTint }]}
+              >
+                {t(MOBILE_NATIVE_I18N_KEYS.common.edit)}
+              </Text>
+            </Pressable>
+          </NativeGlassSurface>
+        </NativeGlassGroup>
       </View>
     </View>
   );
@@ -296,6 +310,8 @@ export function DocumentQuickViewCard({
             {
               marginHorizontal: theme.spacing.screenX,
               backgroundColor: theme.colors.subtleSurface,
+              borderColor: theme.colors.surfaceRim,
+              borderWidth: StyleSheet.hairlineWidth,
               borderRadius: theme.radii.control,
             },
           ]}
@@ -317,8 +333,8 @@ export interface DocumentReaderFloatingBarProps {
 }
 
 /**
- * Full-width borderless bottom reader dock on pure canvas with hairline top divider, inline
- * annotations count (zero overlapping corner badge), and zero duplicate Edit button.
+ * Floating native glass bottom reader capsule sitting above the live canvas with honest inline
+ * annotations count (zero overlapping corner badge) and zero duplicate Edit button.
  */
 export function DocumentReaderFloatingBar({
   visible,
@@ -335,170 +351,182 @@ export function DocumentReaderFloatingBar({
 
   if (!visible) return null;
 
-  const surfaceBg = resolveReaderSurfaceBg(theme);
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+  const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
+  const btnRadius = theme.radii.pill === 0 ? 0 : 21;
   const formattedCount = annotationsCount > 99 ? "99+" : String(annotationsCount);
 
   return (
     <View
-      testID="doc-reader-floating-bar"
+      pointerEvents="box-none"
       style={[
-        styles.dockedBar,
+        styles.floatingDockWrap,
         {
-          backgroundColor: surfaceBg,
-          borderTopColor: theme.colors.hairline,
-          paddingTop: 6,
-          paddingBottom: Math.max(insets.bottom, 10),
+          paddingBottom: Math.max(insets.bottom, 10) + 6,
         },
       ]}
     >
-      <Pressable
-        testID="doc-reader-toc-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onOpenToc();
-        }}
-        style={({ pressed }) => [
-          styles.dockBtn,
-          styles.dockBtnCompact,
-          { borderRadius: theme.radii.control },
-          pressed
-            ? {
-                backgroundColor: theme.colors.subtleSurface,
-                transform: [{ scale: pressScale }],
-              }
-            : undefined,
-        ]}
+      <NativeGlassSurface
+        testID="doc-reader-floating-bar"
+        borderRadius={26}
+        strong
+        style={styles.floatingDockCapsule}
       >
-        <ListIcon size={18} color={theme.colors.statusIconForeground} />
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.15}
-          style={[styles.dockLabel, { color: theme.colors.foreground }]}
+        <Pressable
+          testID="doc-reader-toc-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onOpenToc();
+          }}
+          style={({ pressed }) => [
+            styles.dockBtn,
+            styles.dockBtnCompact,
+            { borderRadius: btnRadius },
+            pressed
+              ? {
+                  backgroundColor: pressedTint,
+                  transform: [{ scale: pressScale }],
+                }
+              : undefined,
+          ]}
         >
-          {t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
-        </Text>
-      </Pressable>
-
-      <Pressable
-        testID="doc-reader-typography-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onOpenTypography();
-        }}
-        style={({ pressed }) => [
-          styles.dockBtn,
-          styles.dockBtnWide,
-          { borderRadius: theme.radii.control },
-          pressed
-            ? {
-                backgroundColor: theme.colors.subtleSurface,
-                transform: [{ scale: pressScale }],
-              }
-            : undefined,
-        ]}
-      >
-        <Text
-          maxFontSizeMultiplier={1.15}
-          style={[styles.aaGlyph, { color: theme.colors.statusIconForeground }]}
-        >
-          {t("mobile.doc.typographyGlyph")}
-        </Text>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.15}
-          style={[styles.dockLabel, { color: theme.colors.foreground }]}
-        >
-          {t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
-        </Text>
-      </Pressable>
-
-      <Pressable
-        testID="doc-reader-relations-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.doc.relationsTitle")}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onOpenRelations();
-        }}
-        style={({ pressed }) => [
-          styles.dockBtn,
-          styles.dockBtnRelations,
-          { borderRadius: theme.radii.control },
-          pressed
-            ? {
-                backgroundColor: theme.colors.subtleSurface,
-                transform: [{ scale: pressScale }],
-              }
-            : undefined,
-        ]}
-      >
-        <ChatRoundQuoteIcon size={18} color={theme.colors.statusIconForeground} />
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.15}
-          style={[styles.dockLabel, { color: theme.colors.foreground }]}
-        >
-          {t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab)}
-        </Text>
-        {annotationsCount > 0 ? (
+          <ListIcon size={18} color={theme.colors.statusIconForeground} />
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
-            style={[
-              styles.inlineCountText,
-              theme.typography.tabularNums,
-              { color: theme.colors.actionTint },
-            ]}
+            style={[styles.dockLabel, { color: theme.colors.foreground }]}
           >
-            {formattedCount}
+            {t(MOBILE_NATIVE_I18N_KEYS.doc.tocTitle)}
           </Text>
-        ) : null}
-      </Pressable>
+        </Pressable>
 
-      <Pressable
-        testID="doc-header-more-btn"
-        accessibilityRole="button"
-        accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
-        onPress={() => {
-          void triggerSelectionHaptic(hapticsEnabled);
-          onOpenMore();
-        }}
-        style={({ pressed }) => [
-          styles.dockMoreBtn,
-          { borderRadius: theme.radii.control },
-          pressed
-            ? {
-                backgroundColor: theme.colors.subtleSurface,
-                transform: [{ scale: pressScale }],
-              }
-            : undefined,
-        ]}
-      >
-        <MenuDotsIcon size={19} color={theme.colors.statusIconForeground} />
-      </Pressable>
+        <Pressable
+          testID="doc-reader-typography-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onOpenTypography();
+          }}
+          style={({ pressed }) => [
+            styles.dockBtn,
+            styles.dockBtnWide,
+            { borderRadius: btnRadius },
+            pressed
+              ? {
+                  backgroundColor: pressedTint,
+                  transform: [{ scale: pressScale }],
+                }
+              : undefined,
+          ]}
+        >
+          <Text
+            maxFontSizeMultiplier={1.15}
+            style={[styles.aaGlyph, { color: theme.colors.statusIconForeground }]}
+          >
+            {t("mobile.doc.typographyGlyph")}
+          </Text>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.dockLabel, { color: theme.colors.foreground }]}
+          >
+            {t(MOBILE_NATIVE_I18N_KEYS.doc.typographyTitle)}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          testID="doc-reader-relations-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.doc.relationsTitle")}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onOpenRelations();
+          }}
+          style={({ pressed }) => [
+            styles.dockBtn,
+            styles.dockBtnRelations,
+            { borderRadius: btnRadius },
+            pressed
+              ? {
+                  backgroundColor: pressedTint,
+                  transform: [{ scale: pressScale }],
+                }
+              : undefined,
+          ]}
+        >
+          <ChatRoundQuoteIcon size={18} color={theme.colors.statusIconForeground} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.dockLabel, { color: theme.colors.foreground }]}
+          >
+            {t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab)}
+          </Text>
+          {annotationsCount > 0 ? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.15}
+              style={[
+                styles.inlineCountText,
+                theme.typography.tabularNums,
+                { color: theme.colors.actionTint },
+              ]}
+            >
+              {formattedCount}
+            </Text>
+          ) : null}
+        </Pressable>
+
+        <Pressable
+          testID="doc-header-more-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
+          hitSlop={4}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onOpenMore();
+          }}
+          style={({ pressed }) => [
+            styles.dockMoreBtn,
+            { borderRadius: btnRadius },
+            pressed
+              ? {
+                  backgroundColor: pressedTint,
+                  transform: [{ scale: pressScale }],
+                }
+              : undefined,
+          ]}
+        >
+          <MenuDotsIcon size={19} color={theme.colors.statusIconForeground} />
+        </Pressable>
+      </NativeGlassSurface>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   readHeader: {
-    paddingBottom: 6,
+    paddingBottom: 8,
   },
   readHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
   },
-  readBackBtn: {
-    minWidth: 48,
-    minHeight: 48,
-    borderRadius: 24,
-    marginLeft: -12,
+  readBackTouchWrap: {
+    width: 48,
+    height: 48,
+    marginLeft: -4,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  readBackCapsule: {
+    width: 40,
+    height: 40,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -511,7 +539,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 22,
     fontWeight: "600",
-    letterSpacing: -0.1,
+    letterSpacing: -0.15,
   },
   readSyncRow: {
     flexDirection: "row",
@@ -528,24 +556,37 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     flexShrink: 1,
   },
-  readActions: {
+  readActionsGroup: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 6,
+    flexShrink: 0,
   },
-  readActionBtn: {
+  readActionCapsule: {
+    height: 40,
+    flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
   },
-  readEditBtn: {
-    minHeight: 44,
-    paddingHorizontal: 6,
+  readCapsuleIconBtn: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  capsuleDivider: {
+    width: StyleSheet.hairlineWidth,
+    height: 16,
+  },
+  readCapsuleEditBtn: {
+    height: 40,
+    paddingHorizontal: 13,
     alignItems: "center",
     justifyContent: "center",
   },
   readEditText: {
-    fontSize: 15.5,
-    lineHeight: 21,
+    fontSize: 15,
+    lineHeight: 20,
     fontWeight: "600",
   },
   quickViewStrip: {
@@ -575,16 +616,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  dockedBar: {
+  floatingDockWrap: {
     width: "100%",
+    paddingHorizontal: 14,
+    alignItems: "center",
+  },
+  floatingDockCapsule: {
+    width: "100%",
+    maxWidth: 460,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    gap: 4,
+    paddingHorizontal: 5,
+    paddingVertical: 3,
+    gap: 2,
   },
   dockBtn: {
-    minHeight: 48,
+    minHeight: 46,
     paddingHorizontal: 6,
     flexDirection: "row",
     alignItems: "center",
@@ -595,30 +643,30 @@ const styles = StyleSheet.create({
     flex: 0.9,
   },
   dockBtnWide: {
-    flex: 1.25,
+    flex: 1.2,
   },
   dockBtnRelations: {
     flex: 1.15,
   },
   dockMoreBtn: {
-    width: 48,
-    minHeight: 48,
+    width: 44,
+    minHeight: 46,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   dockLabel: {
-    fontSize: 13.5,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "500",
   },
   inlineCountText: {
-    fontSize: 13.5,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "600",
   },
   aaGlyph: {
-    fontSize: 15,
+    fontSize: 14.5,
     lineHeight: 18,
     fontWeight: "700",
     letterSpacing: -0.3,

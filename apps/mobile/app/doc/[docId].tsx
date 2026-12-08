@@ -9,6 +9,7 @@ import {
   MobileEmptyState,
   MobileHeader,
   MobileUndoToast,
+  NativeGlassCanvasHost,
 } from "../../src/components/native/index.ts";
 import {
   DocumentEditHeader,
@@ -132,7 +133,6 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   const annotationsCount = ctrl.highlights.length;
   const surfaceBg =
     theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
-  const showReadSyncPill = ctrl.headerSync.status !== "synced";
   const editDockState = resolveEditBottomDockState({
     mode: ctrl.mode,
     findOpen: ctrl.findOpen,
@@ -193,9 +193,8 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     return (
       <DocumentReadHeader
         title={ctrl.displayTitle}
-        {...(showReadSyncPill
-          ? { syncStatus: ctrl.headerSync.status, syncLabel: t(ctrl.headerSync.labelKey) }
-          : {})}
+        syncStatus={ctrl.headerSync.status}
+        syncLabel={t(ctrl.headerSync.labelKey)}
         findOpen={ctrl.findOpen}
         completedTasks={ctrl.taskCounts.completed}
         totalTasks={ctrl.taskCounts.total}
@@ -207,9 +206,10 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     );
   };
 
-  const renderBottomChrome = (): React.ReactElement => {
-    if (ctrl.findOpen) {
-      return (
+  let floatingCanvasOverlay: React.ReactNode = null;
+  if (ctrl.findOpen) {
+    floatingCanvasOverlay = (
+      <View pointerEvents="box-none" style={styles.floatingBottomOverlay}>
         <DocumentInNoteFindBar
           query={ctrl.findQuery}
           currentMatch={ctrl.findMatches.current}
@@ -219,22 +219,27 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           onStepNext={() => ctrl.handleFindStep("next")}
           onClose={ctrl.handleCloseFind}
         />
-      );
-    }
-
-    if (ctrl.mode === "read") {
-      return (
+      </View>
+    );
+  } else if (ctrl.mode === "read" && !ctrl.chromeHidden) {
+    floatingCanvasOverlay = (
+      <View pointerEvents="box-none" style={styles.floatingBottomOverlay}>
         <DocumentReaderFloatingBar
-          visible={!ctrl.chromeHidden}
+          visible
           annotationsCount={annotationsCount}
           onOpenToc={() => ctrl.setActiveSheet({ kind: "toc" })}
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
           onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
         />
-      );
-    }
+      </View>
+    );
+  }
 
+  const renderEditBottomDock = (): React.ReactElement | null => {
+    if (ctrl.mode !== "edit" || ctrl.findOpen) {
+      return null;
+    }
     return (
       <>
         <MobileEditorKeyboardToolbar
@@ -281,80 +286,84 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     >
       {renderTopChrome()}
 
-      {ctrl.mode === "read" &&
-      !ctrl.chromeHidden &&
-      !ctrl.findOpen &&
-      ctrl.quickViewScrollVisible &&
-      ctrl.quickSummary ? (
-        <DocumentQuickViewCard
-          summary={ctrl.quickSummary}
-          expanded={ctrl.quickViewExpanded}
-          onToggle={() => ctrl.setQuickViewExpanded((prev) => !prev)}
-        />
-      ) : null}
-
-      <View
-        style={[
-          styles.canvasWrap,
-          editDockState.canvasMarginBottom > 0
-            ? { marginBottom: editDockState.canvasMarginBottom }
-            : undefined,
-          readHiddenBottomClearance > 0 ? { paddingBottom: readHiddenBottomClearance } : undefined,
-        ]}
-      >
-        {ctrl.canvasError ? (
-          <MobileEmptyState
-            variant="error"
-            title={t("document.loadFailedTitle")}
-            description={ctrl.canvasError}
-            actionLabel={t("mobile.common.retry")}
-            onAction={() => {
-              ctrl.setCanvasError(null);
-              void ctrl.docQuery.refetch();
-            }}
+      <NativeGlassCanvasHost style={styles.canvasHost} overlay={floatingCanvasOverlay}>
+        {ctrl.mode === "read" &&
+        !ctrl.chromeHidden &&
+        !ctrl.findOpen &&
+        ctrl.quickViewScrollVisible &&
+        ctrl.quickSummary ? (
+          <DocumentQuickViewCard
+            summary={ctrl.quickSummary}
+            expanded={ctrl.quickViewExpanded}
+            onToggle={() => ctrl.setQuickViewExpanded((prev) => !prev)}
           />
-        ) : (
-          <EditorCanvasWebView
-            ref={ctrl.canvasRef}
-            testID="doc-editor-canvas-webview"
-            document={document}
-            outlineNodes={ctrl.outlineNodes}
-            highlights={ctrl.highlights}
-            bindings={ctrl.bindings}
-            mode={ctrl.mode}
-            isDirty={ctrl.isDirty}
-            onReady={ctrl.handleCanvasReady}
-            onSaveMarkdown={ctrl.handleSaveMarkdown}
-            onOutlineBatch={ctrl.handleOutlineBatch}
-            onSelectionState={ctrl.setSelectionState}
-            onTriggerOpen={(trigger) => {
-              ctrl.setActiveSheet({ kind: "trigger", triggerKind: trigger.kind, trigger });
-            }}
-            onTriggerClose={() => {
-              ctrl.setActiveSheet((prev) => (prev?.kind === "trigger" ? null : prev));
-            }}
-            onTocUpdated={({ headings }) => ctrl.setTocHeadings(headings)}
-            onScrollDirection={ctrl.handleScrollDirection}
-            onScrollProgress={ctrl.handleScrollProgress}
-            onDirtyState={({ dirty }) => ctrl.setIsDirty(dirty)}
-            onNavigateWikilink={ctrl.handleNavigateWikilink}
-            onOpenAdeBinding={ctrl.handleOpenAdeBinding}
-            onOpenMarginaliaSheet={({ highlightId }) => {
-              ctrl.setActiveSheet({ kind: "relations", tab: "annotations", highlightId });
-            }}
-            onDispatchSelection={ctrl.handleDispatchSelection}
-            onCopyText={ctrl.handleCopyText}
-            onOpenExternalUrl={ctrl.handleOpenExternalUrl}
-            onOutlineMutated={ctrl.handleOutlineMutated}
-            onRequestAiQuickView={ctrl.handleRequestAiQuickView}
-            onFindMatches={ctrl.handleFindMatches}
-            onOpenLibraryView={ctrl.handleOpenLibraryView}
-            onLoadError={ctrl.setCanvasError}
-          />
-        )}
-      </View>
+        ) : null}
 
-      {renderBottomChrome()}
+        <View
+          style={[
+            styles.canvasWrap,
+            editDockState.canvasMarginBottom > 0
+              ? { marginBottom: editDockState.canvasMarginBottom }
+              : undefined,
+            readHiddenBottomClearance > 0
+              ? { paddingBottom: readHiddenBottomClearance }
+              : undefined,
+          ]}
+        >
+          {ctrl.canvasError ? (
+            <MobileEmptyState
+              variant="error"
+              title={t("document.loadFailedTitle")}
+              description={ctrl.canvasError}
+              actionLabel={t("mobile.common.retry")}
+              onAction={() => {
+                ctrl.setCanvasError(null);
+                void ctrl.docQuery.refetch();
+              }}
+            />
+          ) : (
+            <EditorCanvasWebView
+              ref={ctrl.canvasRef}
+              testID="doc-editor-canvas-webview"
+              document={document}
+              outlineNodes={ctrl.outlineNodes}
+              highlights={ctrl.highlights}
+              bindings={ctrl.bindings}
+              mode={ctrl.mode}
+              isDirty={ctrl.isDirty}
+              onReady={ctrl.handleCanvasReady}
+              onSaveMarkdown={ctrl.handleSaveMarkdown}
+              onOutlineBatch={ctrl.handleOutlineBatch}
+              onSelectionState={ctrl.setSelectionState}
+              onTriggerOpen={(trigger) => {
+                ctrl.setActiveSheet({ kind: "trigger", triggerKind: trigger.kind, trigger });
+              }}
+              onTriggerClose={() => {
+                ctrl.setActiveSheet((prev) => (prev?.kind === "trigger" ? null : prev));
+              }}
+              onTocUpdated={({ headings }) => ctrl.setTocHeadings(headings)}
+              onScrollDirection={ctrl.handleScrollDirection}
+              onScrollProgress={ctrl.handleScrollProgress}
+              onDirtyState={({ dirty }) => ctrl.setIsDirty(dirty)}
+              onNavigateWikilink={ctrl.handleNavigateWikilink}
+              onOpenAdeBinding={ctrl.handleOpenAdeBinding}
+              onOpenMarginaliaSheet={({ highlightId }) => {
+                ctrl.setActiveSheet({ kind: "relations", tab: "annotations", highlightId });
+              }}
+              onDispatchSelection={ctrl.handleDispatchSelection}
+              onCopyText={ctrl.handleCopyText}
+              onOpenExternalUrl={ctrl.handleOpenExternalUrl}
+              onOutlineMutated={ctrl.handleOutlineMutated}
+              onRequestAiQuickView={ctrl.handleRequestAiQuickView}
+              onFindMatches={ctrl.handleFindMatches}
+              onOpenLibraryView={ctrl.handleOpenLibraryView}
+              onLoadError={ctrl.setCanvasError}
+            />
+          )}
+        </View>
+      </NativeGlassCanvasHost>
+
+      {renderEditBottomDock()}
 
       <DocumentTocSheet
         visible={ctrl.activeSheet?.kind === "toc"}
@@ -371,6 +380,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         }
         document={document}
         outlineNodes={ctrl.outlineNodes}
+        spaces={ctrl.spaces}
         highlights={ctrl.highlights}
         backlinks={ctrl.backlinks}
         relatedDocs={ctrl.relatedDocs}
@@ -434,7 +444,15 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  canvasHost: { flex: 1, position: "relative" },
   canvasWrap: { flex: 1 },
+  floatingBottomOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 40,
+  },
   revealStrip: { alignItems: "center", justifyContent: "center" },
   revealPill: { width: 40, height: 4, borderRadius: 2, opacity: 0.45 },
 });

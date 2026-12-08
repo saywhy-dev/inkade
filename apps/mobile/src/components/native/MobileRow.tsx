@@ -10,6 +10,7 @@ import {
   resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
   resolveRowUnreadDotLayout,
+  resolveSwipeCircleColors,
   resolveSwipeTileMetrics,
   shouldRenderRowDivider,
   type MobileRowSurface,
@@ -17,7 +18,6 @@ import {
 import {
   resolveReanimatedSwipeable,
   type MobileSwipeAction,
-  type MobileSwipeActionTone,
   type SwipeableCloseHandle,
 } from "./swipeable-adapter.ts";
 
@@ -46,6 +46,7 @@ export interface MobileRowProps {
   readonly readingProgress?: number | undefined;
   readonly unreadDot?: boolean | undefined;
   readonly leading?: React.ReactNode | undefined;
+  readonly alignLeadingToTop?: boolean | undefined;
   readonly trailing?: React.ReactNode | undefined;
   readonly density?: MobileRowDensity | undefined;
   readonly surface?: MobileRowSurface | undefined;
@@ -77,22 +78,30 @@ function resolveMetaColor(theme: MobileTheme, tone: MobileRowMetaTone | undefine
   }
 }
 
-function resolveSwipeColors(
-  theme: MobileTheme,
-  tone: MobileSwipeActionTone | undefined,
-): { readonly bg: string; readonly fg: string } {
-  switch (tone) {
-    case "primary":
-      return { bg: theme.colors.actionTint, fg: theme.colors.actionTintOnSolid };
-    case "success":
-      return { bg: theme.colors.success, fg: "#ffffff" };
-    case "warning":
-      return { bg: theme.colors.warning, fg: "#ffffff" };
-    case "destructive":
-      return { bg: theme.colors.destructive, fg: theme.isDark ? "#18181b" : "#ffffff" };
-    default:
-      return { bg: theme.colors.mutedForeground, fg: "#ffffff" };
+function renderSwipeIcon(
+  icon: React.ReactNode | undefined,
+  color: string,
+  iconSize: number,
+  fallbackLabel: string,
+): React.ReactNode {
+  if (React.isValidElement<{ readonly color?: string; readonly size?: number }>(icon)) {
+    return React.cloneElement(icon, {
+      color,
+      size: icon.props.size ?? iconSize,
+    });
   }
+  if (icon !== undefined && icon !== null) {
+    return icon;
+  }
+  return (
+    <Text
+      numberOfLines={1}
+      maxFontSizeMultiplier={1.15}
+      style={[styles.swipeFallbackGlyph, { color }]}
+    >
+      {fallbackLabel.slice(0, 1)}
+    </Text>
+  );
 }
 
 function renderSwipeActionGroup(
@@ -101,21 +110,22 @@ function renderSwipeActionGroup(
   hapticsEnabled: boolean,
   closeHandle: SwipeableCloseHandle,
 ): React.ReactElement {
-  const tile = resolveSwipeTileMetrics(theme);
+  const metrics = resolveSwipeTileMetrics(theme);
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.92;
   return (
     <View
       style={[
         styles.swipeTray,
         {
-          backgroundColor: theme.colors.subtleSurface,
-          paddingHorizontal: tile.trayPaddingHorizontal,
-          paddingVertical: tile.trayPaddingVertical,
-          gap: tile.trayGap,
+          backgroundColor: theme.colors.canvas,
+          paddingHorizontal: metrics.trayPaddingHorizontal,
+          paddingVertical: metrics.trayPaddingVertical,
+          gap: metrics.trayGap,
         },
       ]}
     >
       {actions.map((action) => {
-        const colors = resolveSwipeColors(theme, action.tone);
+        const colors = resolveSwipeCircleColors(theme, action.tone);
         return (
           <Pressable
             key={action.key}
@@ -127,34 +137,31 @@ function renderSwipeActionGroup(
               closeHandle.close();
               action.onPress();
             }}
-            style={({ pressed }) => [
-              styles.swipeActionBtn,
+            style={[
+              styles.swipeActionSlot,
               {
-                minWidth: tile.minWidth,
-                minHeight: tile.minHeight,
-                borderRadius: tile.borderRadius,
-                marginVertical: tile.marginVertical,
-                marginHorizontal: tile.marginHorizontal,
-                backgroundColor: colors.bg,
-                opacity: pressed ? 0.85 : 1,
+                width: metrics.slotSize,
+                minHeight: metrics.slotSize,
               },
             ]}
           >
-            {action.icon}
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.15}
-              style={[
-                styles.swipeActionLabel,
-                {
-                  fontSize: tile.labelFontSize,
-                  fontWeight: tile.labelFontWeight,
-                  color: colors.fg,
-                },
-              ]}
-            >
-              {action.label}
-            </Text>
+            {({ pressed }) => (
+              <View
+                style={[
+                  styles.swipeActionCircle,
+                  {
+                    width: metrics.circleSize,
+                    height: metrics.circleSize,
+                    borderRadius: metrics.borderRadius,
+                    backgroundColor: colors.bg,
+                    opacity: pressed ? 0.78 : 1,
+                    transform: [{ scale: pressed ? pressScale : 1 }],
+                  },
+                ]}
+              >
+                {renderSwipeIcon(action.icon, colors.fg, metrics.iconSize, action.label)}
+              </View>
+            )}
           </Pressable>
         );
       })}
@@ -192,6 +199,7 @@ export function MobileRow({
   readingProgress,
   unreadDot = false,
   leading,
+  alignLeadingToTop,
   trailing,
   density = "default",
   surface = "canvas",
@@ -220,6 +228,7 @@ export function MobileRow({
   const renderDivider = shouldRenderRowDivider(showDivider, Boolean(progressBar));
   const interactive = Boolean(onPress || onLongPress) && !disabled;
   const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
+  const shouldAlignLeadingTop = alignLeadingToTop ?? Boolean(leading && subtitle);
 
   const rowBody = (
     <View style={[styles.wrapper, { backgroundColor: opaqueSurfaceBg }]}>
@@ -234,6 +243,7 @@ export function MobileRow({
         onLongPress={onLongPress}
         style={({ pressed }) => [
           styles.row,
+          shouldAlignLeadingTop ? styles.rowTopAligned : undefined,
           {
             minHeight,
             paddingHorizontal: theme.spacing.screenX,
@@ -243,7 +253,11 @@ export function MobileRow({
           style,
         ]}
       >
-        {leading ? <View style={styles.leading}>{leading}</View> : null}
+        {leading ? (
+          <View style={[styles.leading, shouldAlignLeadingTop ? styles.leadingTopAligned : undefined]}>
+            {leading}
+          </View>
+        ) : null}
 
         <View style={styles.content}>
           {typeof title === "string" ? (
@@ -336,8 +350,9 @@ export function MobileRow({
           style={[
             styles.divider,
             {
-              marginLeft: theme.spacing.screenX,
+              marginHorizontal: theme.spacing.screenX,
               backgroundColor: theme.colors.hairline,
+              opacity: theme.isDark ? 0.85 : 0.72,
             },
           ]}
         />
@@ -420,10 +435,16 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     gap: 12,
   },
+  rowTopAligned: {
+    alignItems: "flex-start",
+  },
   leading: {
     flexShrink: 0,
     alignItems: "center",
     justifyContent: "center",
+  },
+  leadingTopAligned: {
+    marginTop: 2,
   },
   content: {
     flex: 1,
@@ -482,16 +503,19 @@ const styles = StyleSheet.create({
   },
   swipeTray: {
     flexDirection: "row",
-    alignItems: "stretch",
-  },
-  swipeActionBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 8,
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
   },
-  swipeActionLabel: {
-    lineHeight: 17,
+  swipeActionSlot: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  swipeActionCircle: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  swipeFallbackGlyph: {
+    fontSize: 15,
+    fontWeight: "600",
   },
 });

@@ -15,6 +15,7 @@ import {
   MobileEmptyState,
   MobileUndoToast,
 } from "../../components/native/index.ts";
+import { FLOATING_DOCK_HEIGHT } from "../../shell/FloatingCapsuleTabBar.tsx";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData } from "../../theme/tokens.ts";
@@ -39,14 +40,15 @@ const EMPTY_TASKS: readonly WorkspaceTaskItem[] = [];
 export function NativeTasksList({
   spaceId = null,
   bottomPadding,
-  toastBottomOffset = 84,
+  toastBottomOffset,
 }: NativeTasksListProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const insets = useSafeAreaInsets();
   const isConnected = useAppStore((s) => s.connection.status === "connected");
   const resolvedBottomPadding =
-    bottomPadding ?? Math.max(96, Math.max(insets.bottom, 20) + 16);
+    bottomPadding ?? Math.max(112, Math.max(insets.bottom, 10) + 96);
+  const resolvedToastBottomOffset = toastBottomOffset ?? FLOATING_DOCK_HEIGHT + 24;
 
   const tasksQuery = useInkadeTasks(
     {
@@ -164,7 +166,7 @@ export function NativeTasksList({
         tone={actions.undoToast?.tone}
         onUndo={actions.undoToast?.onUndo}
         onDismiss={actions.dismissUndoToast}
-        bottomOffset={toastBottomOffset}
+        bottomOffset={resolvedToastBottomOffset}
       />
     </View>
   );

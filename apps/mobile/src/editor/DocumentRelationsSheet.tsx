@@ -3,16 +3,24 @@ import {
   stripLeadingDuplicateExcerptTitle,
   type DocumentHighlight,
   type DocumentId,
+  type DocumentKind,
   type DocumentLink,
   type DocumentRecord,
   type DocumentSummary,
   type HighlightId,
   type OutlineNode,
   type RelatedDocumentHit,
+  type Space,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
+import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
+import { ListIcon } from "@solar-icons/react-native/linear/list";
+import { NotesMinimalisticIcon } from "@solar-icons/react-native/linear/notes-minimalistic";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React, { useEffect, useMemo, useState } from "react";
@@ -29,6 +37,7 @@ import {
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import { resolveSpaceColor } from "../theme/tokens.ts";
 import {
   computeDocumentInspectorStats,
   filterRelatedByHideSameTag,
@@ -42,6 +51,52 @@ export {
   type DocumentInspectorStats,
 };
 
+export interface SplitMetricNumeral {
+  readonly numeral: string;
+  readonly unit: string;
+}
+
+/**
+ * Splits a localized formatted metric string (e.g. `"3 分钟"` or `"3 min"`) into its leading
+ * tabular numeral and trailing muted unit label so KPI Bento cards style them on one baseline
+ * without duplicating or hardcoding localized unit copy.
+ */
+export function splitLocalizedMetricNumeral(formatted: string): SplitMetricNumeral {
+  const trimmed = formatted.trim();
+  const match = /^([\d.,]+)\s*(.*)$/.exec(trimmed);
+  if (match && match[1]) {
+    return {
+      numeral: match[1],
+      unit: (match[2] ?? "").trim(),
+    };
+  }
+  return { numeral: trimmed, unit: "" };
+}
+
+function resolveKindLabelKey(
+  kind: DocumentKind,
+): "mobile.library.kindArticle" | "mobile.library.kindOutline" | "mobile.library.kindClip" {
+  switch (kind) {
+    case "article":
+      return MOBILE_NATIVE_I18N_KEYS.library.kindArticle;
+    case "outline":
+      return MOBILE_NATIVE_I18N_KEYS.library.kindOutline;
+    case "clip":
+      return MOBILE_NATIVE_I18N_KEYS.library.kindClip;
+  }
+}
+
+function renderKindMicroIcon(kind: DocumentKind, color: string): React.ReactElement {
+  switch (kind) {
+    case "article":
+      return <DocumentTextIcon size={13} color={color} />;
+    case "outline":
+      return <ListIcon size={13} color={color} />;
+    case "clip":
+      return <LinkRoundIcon size={13} color={color} />;
+  }
+}
+
 export const MAX_RELATED_RESURFACING_ITEMS = 3 as const;
 
 export type DocumentRelationsTab = "annotations" | "backlinks" | "related" | "stats";
@@ -52,6 +107,7 @@ export interface DocumentRelationsSheetProps {
   readonly focusedHighlightId?: string | null | undefined;
   readonly document?: DocumentRecord | undefined;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
+  readonly spaces?: readonly Space[] | undefined;
   readonly highlights: readonly DocumentHighlight[];
   readonly backlinks: readonly DocumentLink[];
   readonly relatedDocs: readonly RelatedDocumentHit[];
@@ -72,6 +128,7 @@ export function DocumentRelationsSheet({
   focusedHighlightId,
   document,
   outlineNodes,
+  spaces,
   highlights,
   backlinks,
   relatedDocs,
@@ -94,6 +151,11 @@ export function DocumentRelationsSheet({
   }, [initialTab, visible]);
 
   const currentDocTags = document?.tags ?? EMPTY_TAGS;
+
+  const matchedSpace = useMemo(() => {
+    if (!document || !spaces || spaces.length === 0) return null;
+    return spaces.find((sp) => sp.id === document.spaceId) ?? null;
+  }, [document, spaces]);
 
   const filteredRelated = useMemo(
     () =>
@@ -162,6 +224,8 @@ export function DocumentRelationsSheet({
                   backgroundColor: isFocused
                     ? theme.colors.actionTintSubtle
                     : theme.colors.subtleSurface,
+                  borderColor: theme.colors.surfaceRim,
+                  borderWidth: StyleSheet.hairlineWidth,
                   borderRadius: theme.radii.card,
                 },
               ]}
@@ -300,6 +364,8 @@ export function DocumentRelationsSheet({
           styles.hideSameTagRow,
           {
             backgroundColor: theme.colors.subtleSurface,
+            borderColor: theme.colors.surfaceRim,
+            borderWidth: StyleSheet.hairlineWidth,
             borderRadius: theme.radii.control,
           },
         ]}
@@ -382,81 +448,145 @@ export function DocumentRelationsSheet({
 
   const renderStatsTab = (): React.ReactElement => {
     const taskPercent = Math.round(stats.taskProgress * 100);
+    const bentoRadius = theme.radii.pill === 0 ? 0 : 16;
+    const microPillRadius = theme.radii.pill === 0 ? 0 : 999;
+    const readTimeParts = splitLocalizedMetricNumeral(
+      t("clipper.popupMetaReadMinutes", { minutes: stats.readingMinutes }),
+    );
     const tileStyle = [
       styles.bentoCard,
       {
         backgroundColor: theme.colors.subtleSurface,
-        borderRadius: theme.radii.card,
+        borderColor: theme.colors.surfaceRim,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderRadius: bentoRadius,
       },
     ];
+    const microPillStyle = [
+      styles.propertyPill,
+      {
+        backgroundColor: theme.colors.subtleSurface,
+        borderColor: theme.colors.surfaceRim,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderRadius: microPillRadius,
+      },
+    ];
+
     return (
       <View testID="doc-stats-bento-grid" style={styles.bentoGrid}>
         <View style={styles.bentoRow}>
           <View style={tileStyle}>
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
-            >
-              {t("mobile.doc.statsWords")}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.bentoValue, { color: theme.colors.foreground }]}
-            >
-              {formatInspectorCount(stats.wordCount, i18n.language)}
-            </Text>
+            <View style={styles.bentoCardHeader}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.doc.statsWords")}
+              </Text>
+              <View style={styles.bentoCornerIcon}>
+                <DocumentTextIcon size={15} color={theme.colors.statusIconForeground} />
+              </View>
+            </View>
+            <View style={styles.bentoValueRow}>
+              <Text
+                maxFontSizeMultiplier={1.25}
+                style={[styles.bentoValue, { color: theme.colors.foreground }]}
+              >
+                {formatInspectorCount(stats.wordCount, i18n.language)}
+              </Text>
+            </View>
           </View>
 
           <View style={tileStyle}>
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
-            >
-              {t("mobile.doc.statsChars")}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.bentoValue, { color: theme.colors.foreground }]}
-            >
-              {formatInspectorCount(stats.charCount, i18n.language)}
-            </Text>
+            <View style={styles.bentoCardHeader}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.doc.statsChars")}
+              </Text>
+              <View style={styles.bentoCornerIcon}>
+                <NotesMinimalisticIcon size={15} color={theme.colors.statusIconForeground} />
+              </View>
+            </View>
+            <View style={styles.bentoValueRow}>
+              <Text
+                maxFontSizeMultiplier={1.25}
+                style={[styles.bentoValue, { color: theme.colors.foreground }]}
+              >
+                {formatInspectorCount(stats.charCount, i18n.language)}
+              </Text>
+            </View>
           </View>
         </View>
 
         <View style={styles.bentoRow}>
           <View style={tileStyle}>
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
-            >
-              {t("mobile.doc.statsReadTime")}
-            </Text>
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.25}
-              style={[styles.bentoValue, { color: theme.colors.foreground }]}
-            >
-              {t("clipper.popupMetaReadMinutes", { minutes: stats.readingMinutes })}
-            </Text>
+            <View style={styles.bentoCardHeader}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.doc.statsReadTime")}
+              </Text>
+              <View style={styles.bentoCornerIcon}>
+                <ClockCircleIcon size={15} color={theme.colors.statusIconForeground} />
+              </View>
+            </View>
+            <View style={styles.bentoValueRow}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.25}
+                style={[styles.bentoValue, { color: theme.colors.foreground }]}
+              >
+                {readTimeParts.numeral}
+              </Text>
+              {readTimeParts.unit.length > 0 ? (
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.bentoUnit, { color: theme.colors.mutedForeground }]}
+                >
+                  {readTimeParts.unit}
+                </Text>
+              ) : null}
+            </View>
           </View>
 
           <View style={tileStyle}>
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
-            >
-              {t("mobile.library.viewTasks")}
-            </Text>
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.bentoValue, { color: theme.colors.foreground }]}
-            >
-              {`${stats.completedTasks}/${stats.totalTasks}`}
-            </Text>
+            <View style={styles.bentoCardHeader}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.library.viewTasks")}
+              </Text>
+              <View style={styles.bentoCornerIcon}>
+                <CheckCircleIcon size={15} color={theme.colors.statusIconForeground} />
+              </View>
+            </View>
+            <View style={styles.bentoValueRow}>
+              <Text
+                maxFontSizeMultiplier={1.25}
+                style={[styles.bentoValue, { color: theme.colors.foreground }]}
+              >
+                {String(stats.completedTasks)}
+              </Text>
+              <Text
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.bentoUnit,
+                  theme.typography.tabularNums,
+                  { color: theme.colors.mutedForeground },
+                ]}
+              >
+                {`/ ${stats.totalTasks}`}
+              </Text>
+            </View>
             <View
               style={[
                 styles.taskBarTrack,
@@ -487,6 +617,54 @@ export function DocumentRelationsSheet({
             ) : null}
           </View>
         </View>
+
+        {document ? (
+          <View testID="doc-info-property-pills" style={styles.propertyPillsWrap}>
+            <View style={microPillStyle}>
+              {renderKindMicroIcon(document.kind, theme.colors.statusIconForeground)}
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[styles.propertyPillText, { color: theme.colors.foreground }]}
+              >
+                {t(resolveKindLabelKey(document.kind))}
+              </Text>
+            </View>
+
+            {matchedSpace ? (
+              <View style={microPillStyle}>
+                <View
+                  style={[
+                    styles.spaceMicroDot,
+                    { backgroundColor: resolveSpaceColor(matchedSpace.color) },
+                  ]}
+                />
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.propertyPillText, { color: theme.colors.foreground }]}
+                >
+                  {matchedSpace.name}
+                </Text>
+              </View>
+            ) : null}
+
+            <View style={microPillStyle}>
+              <HashtagIcon size={13} color={theme.colors.statusIconForeground} />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.propertyPillText,
+                  theme.typography.tabularNums,
+                  { color: theme.colors.foreground },
+                ]}
+              >
+                {`${t("clipper.tagsLabel")} ${currentDocTags.length}`}
+              </Text>
+            </View>
+          </View>
+        ) : null}
       </View>
     );
   };
@@ -501,7 +679,7 @@ export function DocumentRelationsSheet({
     >
       <View style={styles.relationsBody}>
         <MobileSegmentedControl
-          variant="underline"
+          variant="pill"
           options={tabOptions}
           value={activeTab}
           onChange={setActiveTab}
@@ -545,26 +723,71 @@ const styles = StyleSheet.create({
   },
   bentoCard: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    gap: 4,
+    padding: 15,
+    gap: 6,
     justifyContent: "flex-start",
   },
+  bentoCardHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  bentoCornerIcon: {
+    opacity: 0.72,
+  },
   bentoLabel: {
+    flex: 1,
     fontSize: 13,
     lineHeight: 18,
     fontWeight: "600",
   },
+  bentoValueRow: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    gap: 4,
+    flexWrap: "wrap",
+  },
   bentoValue: {
-    fontSize: 24,
+    fontSize: 26,
     lineHeight: 30,
     fontWeight: "700",
+    letterSpacing: -0.6,
     fontVariant: ["tabular-nums"],
+  },
+  bentoUnit: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "500",
   },
   bentoMeta: {
     fontSize: 13,
     lineHeight: 18,
     fontVariant: ["tabular-nums"],
+  },
+  propertyPillsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 8,
+    paddingTop: 4,
+  },
+  propertyPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    gap: 5,
+  },
+  propertyPillText: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "500",
+  },
+  spaceMicroDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   topAlignedRow: {
     alignItems: "flex-start",

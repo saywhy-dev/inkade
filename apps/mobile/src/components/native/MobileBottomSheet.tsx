@@ -217,6 +217,19 @@ export function MobileBottomSheet({
     [translateY],
   );
 
+  const coupledBackdropOpacity = useMemo(() => {
+    const dragFactor = translateY.interpolate({
+      inputRange: [0, offscreenY],
+      outputRange: [1, 0],
+      extrapolate: "clamp",
+    });
+    const baseOpacity = backdropOpacity.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, 0.46],
+    });
+    return Animated.multiply(baseOpacity, dragFactor);
+  }, [backdropOpacity, offscreenY, translateY]);
+
   if (!mounted) return null;
 
   const sheetBg = resolveBottomSheetSurfaceColor(theme);
@@ -231,7 +244,10 @@ export function MobileBottomSheet({
     insetBottom: insets.bottom,
     hasFooter: Boolean(footer),
   });
-  const closePressScale = theme.effectiveReducedMotion ? 1 : 0.94;
+  const closePressScale = theme.effectiveReducedMotion ? 1 : 0.92;
+  const closeWellBg = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "#EFEFF3";
+  const closeWellRadius = theme.radii.pill === 0 ? 0 : 15;
+  const grabberColor = theme.isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(15, 23, 42, 0.16)";
 
   return (
     <Modal
@@ -250,10 +266,7 @@ export function MobileBottomSheet({
             style={[
               styles.backdrop,
               {
-                opacity: backdropOpacity.interpolate({
-                  inputRange: [0, 1],
-                  outputRange: [0, 0.46],
-                }),
+                opacity: coupledBackdropOpacity,
               },
             ]}
           >
@@ -273,7 +286,7 @@ export function MobileBottomSheet({
               {
                 maxHeight: maxSheetHeight,
                 backgroundColor: sheetBg,
-                borderTopColor: theme.colors.hairline,
+                borderTopColor: theme.colors.surfaceRim,
                 borderTopWidth: theme.isDark ? StyleSheet.hairlineWidth : 0,
                 borderTopLeftRadius: theme.radii.sheet,
                 borderTopRightRadius: theme.radii.sheet,
@@ -283,12 +296,7 @@ export function MobileBottomSheet({
             ]}
           >
             <View {...panResponder.panHandlers} style={styles.dragZone}>
-              <View
-                style={[
-                  styles.grabber,
-                  { backgroundColor: theme.colors.mutedForeground },
-                ]}
-              />
+              <View style={[styles.grabber, { backgroundColor: grabberColor }]} />
               {title || headerRight ? (
                 <View
                   style={[
@@ -340,22 +348,34 @@ export function MobileBottomSheet({
                       accessibilityRole="button"
                       accessibilityLabel={t("mobile.common.close")}
                       onPress={onClose}
-                      style={({ pressed }) => [
+                      style={[
                         styles.closeBtn,
                         {
                           minWidth: closeButtonSize,
                           minHeight: closeButtonSize,
                           borderRadius: closeButtonSize / 2,
                         },
-                        pressed
-                          ? {
-                              backgroundColor: theme.colors.subtleSurface,
-                              transform: [{ scale: closePressScale }],
-                            }
-                          : undefined,
                       ]}
                     >
-                      <CloseIcon size={20} color={theme.colors.statusIconForeground} />
+                      {({ pressed }) => (
+                        <View
+                          style={[
+                            styles.closeWell,
+                            {
+                              backgroundColor: closeWellBg,
+                              borderRadius: closeWellRadius,
+                            },
+                            pressed
+                              ? {
+                                  opacity: 0.78,
+                                  transform: [{ scale: closePressScale }],
+                                }
+                              : undefined,
+                          ]}
+                        >
+                          <CloseIcon size={15} color={theme.colors.statusIconForeground} />
+                        </View>
+                      )}
                     </Pressable>
                   </View>
                 </View>
@@ -443,15 +463,14 @@ const styles = StyleSheet.create({
   grabber: {
     alignSelf: "center",
     width: 36,
-    height: 4,
-    borderRadius: 2,
-    opacity: 0.28,
+    height: 4.5,
+    borderRadius: 2.25,
     marginTop: 10,
-    marginBottom: 4,
+    marginBottom: 6,
   },
   header: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     justifyContent: "space-between",
     paddingBottom: 10,
     gap: 12,
@@ -475,7 +494,15 @@ const styles = StyleSheet.create({
     borderRadius: 24,
     alignItems: "center",
     justifyContent: "center",
+    marginTop: -6,
     marginRight: -10,
+  },
+  closeWell: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
   },
   scrollBody: {
     paddingTop: 14,

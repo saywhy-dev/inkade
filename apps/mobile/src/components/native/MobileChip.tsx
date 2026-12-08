@@ -62,7 +62,7 @@ export function MobileChip({
         {
           backgroundColor: colors.backgroundColor,
           borderColor: colors.borderColor,
-          borderWidth: 0,
+          borderWidth: colors.borderColor !== "transparent" ? StyleSheet.hairlineWidth : 0,
           borderRadius: theme.radii.pill,
           opacity: disabled ? 0.45 : 1,
           transform: [
@@ -118,15 +118,15 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 36,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
+    minHeight: 33,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
     gap: 6,
   },
   dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
   },
   label: {
     fontSize: 13.5,

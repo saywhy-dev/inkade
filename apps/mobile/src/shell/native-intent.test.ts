@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { redirectSystemPath } from "../../app/+native-intent.tsx";
 import {
+  computeFloatingDockBottomOffset,
+  computeFloatingDockClearance,
+  FLOATING_DOCK_HEIGHT,
   getActiveLibraryView,
+  resolveActiveMobileTab,
   setActiveLibraryView,
   shouldShowTabsFloatingFab,
   subscribeActiveLibraryView,
@@ -156,5 +160,20 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         }),
       ).toBe(false);
     }
+  });
+
+  test("computes floating split-capsule dock geometry and resolves active mobile tabs", () => {
+    expect(FLOATING_DOCK_HEIGHT).toBe(58);
+    expect(computeFloatingDockBottomOffset(0)).toBe(18);
+    expect(computeFloatingDockBottomOffset(24)).toBe(32);
+    expect(computeFloatingDockClearance(0)).toBe(94);
+    expect(computeFloatingDockClearance(10)).toBe(94);
+    expect(computeFloatingDockClearance(34)).toBe(118);
+
+    expect(resolveActiveMobileTab(["(tabs)", "daily"], "/daily")).toBe("daily");
+    expect(resolveActiveMobileTab(["(tabs)"], "/")).toBe("daily");
+    expect(resolveActiveMobileTab(["(tabs)", "inbox"], "/(tabs)/inbox/")).toBe("inbox");
+    expect(resolveActiveMobileTab(["(tabs)", "library"], "/library")).toBe("library");
+    expect(resolveActiveMobileTab(["(tabs)", "threads"], "/(tabs)/threads")).toBe("threads");
   });
 });

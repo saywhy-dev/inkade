@@ -6,6 +6,10 @@ import {
   preprocessInkadeMarkdownForEnriched,
   resolveReaderProseMetrics,
 } from "./enriched-markdown-adapter.ts";
+import {
+  resolveNativeGlassAdapter,
+  resolveNativeGlassBackend,
+} from "./glass-surface-adapter.ts";
 import { classifyNativeMarkdownLink } from "./markdown-blocks.ts";
 import {
   createUndoToastTimerController,
@@ -21,13 +25,18 @@ import {
   resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
+  resolvePillSegmentRadii,
   resolveRowBackground,
   resolveRowReadingProgressBar,
   resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
   resolveRowUnreadDotLayout,
   resolveSegmentedIndicatorMetrics,
+  resolveSwipeCircleColors,
   resolveSwipeTileMetrics,
+  resolveUnderlineIndicatorWidth,
+  resolveUndoToastRadii,
+  resolveVisibleHeaderSyncStatus,
   shouldRenderRowDivider,
 } from "./native-primitive-helpers.ts";
 import {
@@ -68,10 +77,17 @@ describe("Native primitives polish contracts", () => {
     ).toBe(10);
   });
 
-  test("MobileHeader joins sync status text and subtitle and defaults to borderless on root & detail", () => {
-    expect(formatMobileHeaderMetaText("已同步", "今日")).toBe("已同步 · 今日");
+  test("MobileHeader suppresses healthy 'synced' state, surfaces non-healthy sync states, and defaults to borderless", () => {
+    expect(resolveVisibleHeaderSyncStatus(undefined)).toBeNull();
+    expect(resolveVisibleHeaderSyncStatus("synced")).toBeNull();
+    expect(resolveVisibleHeaderSyncStatus("syncing")).toBe("syncing");
+    expect(resolveVisibleHeaderSyncStatus("offline")).toBe("offline");
+    expect(resolveVisibleHeaderSyncStatus("conflicts")).toBe("conflicts");
+
+    // When synced is suppressed, subtitle still renders cleanly on its own.
+    expect(formatMobileHeaderMetaText(null, "今日")).toBe("今日");
     expect(formatMobileHeaderMetaText("离线", "今日")).toBe("离线 · 今日");
-    expect(formatMobileHeaderMetaText("Synced", undefined)).toBe("Synced");
+    expect(formatMobileHeaderMetaText("同步中", undefined)).toBe("同步中");
     expect(formatMobileHeaderMetaText(null, "废纸篓")).toBe("废纸篓");
     expect(formatMobileHeaderMetaText(null, undefined)).toBe("");
     expect(resolveMobileHeaderBorderVisible(undefined)).toBe(false);
@@ -79,7 +95,61 @@ describe("Native primitives polish contracts", () => {
     expect(resolveMobileHeaderBorderVisible(true)).toBe(true);
   });
 
-  test("MobileSegmentedControl resolves underline (default) and pill spring indicator geometry", () => {
+  test("NativeGlassSurface backend router picks official native libraries per OS and stays crash-free in Bun", () => {
+    expect(
+      resolveNativeGlassBackend({
+        platformOs: "ios",
+        liquidGlassAvailable: true,
+        hasBlurTarget: false,
+      }),
+    ).toBe("ios-liquid-glass");
+    expect(
+      resolveNativeGlassBackend({
+        platformOs: "ios",
+        liquidGlassAvailable: false,
+        hasBlurTarget: false,
+      }),
+    ).toBe("ios-blur");
+    expect(
+      resolveNativeGlassBackend({
+        platformOs: "ios",
+        liquidGlassAvailable: true,
+        hasBlurTarget: false,
+        hasGlassView: false,
+        hasBlurView: true,
+      }),
+    ).toBe("ios-blur");
+    expect(
+      resolveNativeGlassBackend({
+        platformOs: "android",
+        liquidGlassAvailable: false,
+        hasBlurTarget: true,
+      }),
+    ).toBe("android-blur");
+    expect(
+      resolveNativeGlassBackend({
+        platformOs: "android",
+        liquidGlassAvailable: false,
+        hasBlurTarget: false,
+      }),
+    ).toBe("translucent-fallback");
+    expect(
+      resolveNativeGlassBackend({
+        platformOs: "web",
+        liquidGlassAvailable: false,
+        hasBlurTarget: true,
+      }),
+    ).toBe("translucent-fallback");
+
+    // Bun runtime gracefully degrades without crashing on native RN modules
+    const adapter = resolveNativeGlassAdapter();
+    expect(adapter.isLiquidGlassAvailable()).toBe(false);
+    expect(adapter.GlassView).toBeNull();
+    expect(adapter.BlurView).toBeNull();
+    expect(adapter.BlurTargetView).toBeNull();
+  });
+
+  test("MobileSegmentedControl resolves underline, concentric pill, and chips filter geometry", () => {
     expect(
       resolveSegmentedIndicatorMetrics({
         variant: "underline",
@@ -108,9 +178,9 @@ describe("Native primitives polish contracts", () => {
 
     expect(
       resolveSegmentedIndicatorMetrics({
-        variant: "underline",
-        trackWidth: 0,
-        optionCount: 3,
+        variant: "chips",
+        trackWidth: 360,
+        optionCount: 4,
         selectedIndex: 1,
       }),
     ).toEqual({
@@ -118,9 +188,47 @@ describe("Native primitives polish contracts", () => {
       segmentWidth: 0,
       targetX: 0,
     });
+
+    // Content-matched underline width clamps cleanly within [24, segmentWidth - 16]
+    expect(resolveUnderlineIndicatorWidth(42, 100)).toBe(50);
+    expect(resolveUnderlineIndicatorWidth(12, 100)).toBe(24);
+    expect(resolveUnderlineIndicatorWidth(120, 100)).toBe(84);
+    expect(resolveUnderlineIndicatorWidth(0, 100)).toBe(80);
+    expect(resolveUnderlineIndicatorWidth(42, 0)).toBe(0);
+
+    // Exact concentric pill radii: 11dp outer - 3dp padding = 8dp thumb
+    const standard = buildMobileTheme({ preference: "dark" });
+    const win98 = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+    expect(resolvePillSegmentRadii(standard)).toEqual({
+      trackRadius: 11,
+      thumbRadius: 8,
+      trackPadding: 3,
+    });
+    expect(resolvePillSegmentRadii(win98)).toEqual({
+      trackRadius: 0,
+      thumbRadius: 0,
+      trackPadding: 3,
+    });
   });
 
-  test("MobileRow defaults to opaque Style 1 canvas at rest and subtleSurface press wash so swipe trays never bleed through", () => {
+  test("MobileUndoToast uses exact concentric 14dp - 5dp = 9dp radii across standard and retro skins", () => {
+    const standard = buildMobileTheme({ preference: "dark" });
+    const win98 = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+    expect(resolveUndoToastRadii(standard)).toEqual({
+      containerRadius: 14,
+      buttonRadius: 9,
+      paddingRight: 5,
+      paddingVertical: 5,
+    });
+    expect(resolveUndoToastRadii(win98)).toEqual({
+      containerRadius: 0,
+      buttonRadius: 0,
+      paddingRight: 5,
+      paddingVertical: 5,
+    });
+  });
+
+  test("MobileRow defaults to opaque canvas at rest and whisper-soft press wash so swipe trays never bleed through", () => {
     const light = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dark = buildMobileTheme({ preference: "dark", accentPreset: "indigo" });
 
@@ -136,7 +244,9 @@ describe("Native primitives polish contracts", () => {
       expect(resolveRowBackground(theme, false, false, "popover")).toBe(theme.colors.popover);
       expect(resolveRowBackground(theme, false, false, "ground")).toBe(theme.colors.ground);
       expect(resolveRowBackground(theme, true, false, "popover")).toBe(theme.colors.actionTintSubtle);
-      expect(resolveRowBackground(theme, false, true, "ground")).toBe(theme.colors.subtleSurface);
+      expect(resolveRowBackground(theme, false, true, "ground")).toBe(
+        theme.isDark ? "rgba(255, 255, 255, 0.045)" : "rgba(15, 23, 42, 0.035)",
+      );
     }
   });
 
@@ -177,7 +287,7 @@ describe("Native primitives polish contracts", () => {
 
       const unselected = resolveChipColors(theme, false, "default");
       expect(unselected.backgroundColor).toBe(theme.colors.subtleSurface);
-      expect(unselected.borderColor).toBe("transparent");
+      expect(unselected.borderColor).toBe(theme.isDark ? theme.colors.surfaceRim : "transparent");
       expect(unselected.textColor).toBe(theme.colors.mutedForeground);
     }
 
@@ -218,13 +328,13 @@ describe("Native primitives polish contracts", () => {
     });
   });
 
-  test("MobileBottomSheet uses borderless canvas in light, matte #1A1B1F in dark, and shields insets.bottom", () => {
+  test("MobileBottomSheet uses borderless canvas in light, OLED charcoal #14161B in dark, and shields insets.bottom", () => {
     const light = buildMobileTheme({ preference: "light" });
     const dark = buildMobileTheme({ preference: "dark" });
     const linearDark = buildMobileTheme({ preference: "dark", uiSkinId: "linear" });
 
     expect(resolveBottomSheetSurfaceColor(light)).toBe("#FFFFFF");
-    expect(resolveBottomSheetSurfaceColor(dark)).toBe("#1A1B1F");
+    expect(resolveBottomSheetSurfaceColor(dark)).toBe("#14161B");
     expect(resolveBottomSheetSurfaceColor(linearDark)).toBe(linearDark.colors.popover);
 
     expect(
@@ -341,8 +451,8 @@ describe("Native primitives polish contracts", () => {
     expect(normalStyle.linkVariants?.["^wikilink:"]?.underline).toBe(true);
     expect(normalStyle.linkVariants?.["^tag:"]?.backgroundColor).toBeUndefined();
     expect(normalStyle.blockquote?.color).toBe(resolveBlockquoteTextColor(androidSerif, false));
-    expect(normalStyle.blockquote?.borderWidth).toBe(3.5);
-    expect(normalStyle.blockquote?.borderRadius).toBeLessThanOrEqual(3);
+    expect(normalStyle.blockquote?.borderWidth).toBe(0);
+    expect(normalStyle.blockquote?.borderRadius).toBe(androidSerif.radii.control);
 
     const processed = preprocessInkadeMarkdownForEnriched(
       [
@@ -373,33 +483,44 @@ describe("Native primitives polish contracts", () => {
     });
   });
 
-  test("MobileRow inset rounded swipe tiles use uniform tray spacing (8dp gutters, 0 tile horizontal margin)", () => {
-    const inkadeTheme = buildMobileTheme({ preference: "light", uiSkinId: "inkade" });
+  test("MobileRow circular soft-tint swipe actions use 42dp circles inside 54dp ergonomic slots", () => {
+    const inkadeLight = buildMobileTheme({ preference: "light", uiSkinId: "inkade" });
+    const inkadeDark = buildMobileTheme({ preference: "dark", uiSkinId: "inkade" });
     const win98Theme = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
 
-    const standardTile = resolveSwipeTileMetrics(inkadeTheme);
-    expect(standardTile).toEqual({
-      borderRadius: 12,
-      marginVertical: 0,
-      marginHorizontal: 0,
-      trayPaddingHorizontal: 8,
+    const standardCircle = resolveSwipeTileMetrics(inkadeLight);
+    expect(standardCircle).toEqual({
+      circleSize: 42,
+      borderRadius: 21,
+      slotSize: 54,
+      trayPaddingHorizontal: 10,
       trayPaddingVertical: 6,
-      trayGap: 8,
-      minWidth: 74,
-      minHeight: 48,
-      labelFontSize: 13,
-      labelFontWeight: "600",
+      trayGap: 4,
+      iconSize: 20,
     });
+    expect(standardCircle.slotSize).toBeGreaterThanOrEqual(48);
 
-    const retroTile = resolveSwipeTileMetrics(win98Theme);
-    expect(retroTile.borderRadius).toBe(0);
-    expect(retroTile.marginVertical).toBe(0);
-    expect(retroTile.marginHorizontal).toBe(0);
-    expect(retroTile.trayPaddingHorizontal).toBe(8);
-    expect(retroTile.trayPaddingVertical).toBe(6);
-    expect(retroTile.trayGap).toBe(8);
-    expect(retroTile.minHeight).toBeGreaterThanOrEqual(48);
-    expect(retroTile.labelFontSize).toBeGreaterThanOrEqual(13);
+    const retroCircle = resolveSwipeTileMetrics(win98Theme);
+    expect(retroCircle.borderRadius).toBe(0);
+    expect(retroCircle.circleSize).toBe(42);
+    expect(retroCircle.slotSize).toBeGreaterThanOrEqual(48);
+
+    expect(resolveSwipeCircleColors(inkadeLight, "primary")).toEqual({
+      bg: "rgba(59, 114, 222, 0.16)",
+      fg: inkadeLight.colors.actionTint,
+    });
+    expect(resolveSwipeCircleColors(inkadeDark, "primary")).toEqual({
+      bg: "rgba(96, 165, 250, 0.16)",
+      fg: inkadeDark.colors.actionTint,
+    });
+    expect(resolveSwipeCircleColors(inkadeLight, "success")).toEqual({
+      bg: "rgba(16, 185, 129, 0.16)",
+      fg: inkadeLight.colors.success,
+    });
+    expect(resolveSwipeCircleColors(inkadeDark, "destructive")).toEqual({
+      bg: "rgba(239, 68, 68, 0.16)",
+      fg: inkadeDark.colors.destructive,
+    });
   });
 
   test("MobileRow 2px reading progress bar sits flush at bottom: 0 aligned to screenX and suppresses double-hairline divider", () => {
@@ -448,18 +569,18 @@ describe("Native primitives polish contracts", () => {
     expect(shouldRenderRowDivider(false, false)).toBe(false);
   });
 
-  test("MobileRow unread dot uses 6-6-6 optical symmetry inside 18dp screen margin gutter without indenting row text", () => {
+  test("MobileRow unread dot uses 6.5dp cap-height optical layout inside 18dp screen margin gutter without indenting row text", () => {
     const theme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dot = resolveRowUnreadDotLayout();
     expect(theme.spacing.screenX).toBe(18);
     expect(dot).toEqual({
-      size: 6,
-      borderRadius: 3,
+      size: 6.5,
+      borderRadius: 3.25,
       left: 6,
       top: 19,
     });
-    // Exact 6dp screen edge — 6dp dot — 6dp gap inside screenX: 18 so read and unread rows share one straight left text axis.
-    expect(theme.spacing.screenX - (dot.left + dot.size)).toBe(6);
+    // Dot stays strictly inside [0, screenX) so read and unread rows share one straight left text axis.
+    expect(dot.left + dot.size).toBeLessThan(theme.spacing.screenX);
   });
 
   test("MobileFloatingFab uses neutral dark shadow without blue neon glow halo in dark mode", () => {

@@ -3,6 +3,7 @@ import {
   formatLocalIsoDate,
   parseIsoToLocalCalendarDate,
   shiftLocalCalendarDate,
+  type DocumentSummary,
   type OutlineNode,
   type OutlineNodeId,
   type TaskPriority,
@@ -399,6 +400,81 @@ export function flattenDailyOutlineNodes(
 
   walk(focusRootId, 0);
   return rows;
+}
+
+export interface DailyFocusProgress {
+  readonly completed: number;
+  readonly total: number;
+  readonly ratio: number;
+}
+
+/**
+ * Collects the set of `YYYY-MM-DD` dates that have at least one non-trashed daily document,
+ * driving the 7-day strip presence dots with zero extra network fetches.
+ */
+export function collectPopulatedDailyDates(
+  docs: readonly Pick<DocumentSummary, "dailyDate" | "trashedAt">[],
+): Set<string> {
+  const populated = new Set<string>();
+  for (const doc of docs) {
+    if (doc.trashedAt === null && doc.dailyDate) {
+      populated.add(doc.dailyDate);
+    }
+  }
+  return populated;
+}
+
+/**
+ * Computes completed-vs-total progress for today's focus tasks ring, counting overdue + target-day
+ * tasks (plus completed tasks dated for `targetIsoDate`) and honoring immediate optimistic checks.
+ */
+export function computeDailyFocusProgress(
+  tasks: readonly WorkspaceTaskItem[],
+  targetIsoDate: string,
+  optimisticDoneIds: ReadonlySet<string> = new Set(),
+): DailyFocusProgress {
+  let datedTotal = 0;
+  let datedCompleted = 0;
+
+  for (const item of tasks) {
+    const targetDate = resolveTaskTargetDate(item);
+    if (targetDate === null) continue;
+    const taskKey = item.taskId ?? item.node.id;
+    const isChecked = item.node.checked === true || optimisticDoneIds.has(taskKey);
+
+    if (targetDate === targetIsoDate) {
+      datedTotal += 1;
+      if (isChecked) datedCompleted += 1;
+    } else if (targetDate < targetIsoDate && item.node.checked !== true) {
+      datedTotal += 1;
+      if (optimisticDoneIds.has(taskKey)) datedCompleted += 1;
+    }
+  }
+
+  if (datedTotal > 0) {
+    return {
+      completed: datedCompleted,
+      total: datedTotal,
+      ratio: Math.min(1, Math.max(0, datedCompleted / datedTotal)),
+    };
+  }
+
+  const fallback = selectDailyFocusTasks(tasks, targetIsoDate, 5);
+  if (fallback.length === 0) {
+    return { completed: 0, total: 0, ratio: 0 };
+  }
+  let fallbackCompleted = 0;
+  for (const item of fallback) {
+    const taskKey = item.taskId ?? item.node.id;
+    if (optimisticDoneIds.has(taskKey)) {
+      fallbackCompleted += 1;
+    }
+  }
+  return {
+    completed: fallbackCompleted,
+    total: fallback.length,
+    ratio: Math.min(1, Math.max(0, fallbackCompleted / fallback.length)),
+  };
 }
 
 /**

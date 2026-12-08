@@ -69,13 +69,21 @@ html[data-mobile-editor="true"] #root {
   background-color: var(--inkade-surface-background);
 }
 
-/* Style 1 borderless mobile paper alignment (#FFFFFF light / #151618 Amie matte dark) */
+/* 2026 Deep Charcoal OLED mobile paper alignment (#FFFFFF light / #0B0C0E dark / #111318 dark-dimmed) */
 html[data-mobile-editor="true"]:not(.dark):not([data-surface="light-dimmed"]):not([data-paper="sepia"]) {
   --inkade-surface-background: #ffffff;
 }
 
 html[data-mobile-editor="true"].dark:not([data-surface="dark-dimmed"]):not([data-paper="sepia"]) {
-  --inkade-surface-background: #151618;
+  --inkade-surface-background: #0b0c0e;
+}
+
+html[data-mobile-editor="true"].dark[data-surface="dark-dimmed"]:not([data-paper="sepia"]) {
+  --inkade-surface-background: #111318;
+}
+
+html[data-mobile-editor="true"].dark .inkade-mobile-canvas:not(.inkade-paper-sepia) {
+  background-color: var(--inkade-surface-background, #0b0c0e);
 }
 
 /* 0-Delta-E surface parity with RN CANONICAL_SURFACE_PALETTES under default Inkade skin */
@@ -187,18 +195,22 @@ html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-gutter="true"]
   width: 20px;
   height: 20px;
   margin-left: 0 !important;
-  border-radius: 5px;
-  border-width: 1.5px;
+  border-radius: 6px;
+  border-width: 1.6px;
 }
 
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-gutter="true"] [role="checkbox"][aria-checked="false"] {
-  border-color: #828995;
+  border-color: #9ba3b1;
   background-color: transparent;
 }
 
 html[data-mobile-editor="true"].dark .inkade-pm-outliner [data-outline-gutter="true"] [role="checkbox"][aria-checked="false"] {
-  border-color: #7a808d;
+  border-color: #6e7787;
   background-color: transparent;
+}
+
+html[data-mobile-editor="true"] .inkade-prose input[type="checkbox"] {
+  border-radius: 6px;
 }
 
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item] > [data-outline-guide="true"] {
@@ -266,21 +278,53 @@ html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-collapsed-pill
   height: 44px;
 }
 
-/* Style 1 borderless mobile code & Mermaid blocks: quiet flat matte fill without harsh outer perimeter */
+/* 2026 Mobile Liquid Craft: zero left colored stripes on blockquotes & callouts (preserve semantic callout tints) */
+html[data-mobile-editor="true"] .inkade-prose blockquote:not(.not-typeset, .not-typeset *) {
+  border-left: none;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background-color: rgba(15, 23, 42, 0.03);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+html[data-mobile-editor="true"].dark .inkade-prose blockquote:not(.not-typeset, .not-typeset *) {
+  border-left: none;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
+html[data-mobile-editor="true"] .inkade-prose :is(.inkade-callout, [data-callout]):not(.not-typeset, .not-typeset *) {
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+
+html[data-mobile-editor="true"].dark .inkade-prose :is(.inkade-callout, [data-callout]):not(.not-typeset, .not-typeset *) {
+  border-left: 1px solid rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+html[data-mobile-editor="true"] .inkade-prose :is(blockquote, .inkade-callout, [data-callout]):not(.not-typeset, .not-typeset *)::before {
+  display: none;
+  content: none;
+}
+
+/* 2026 Mobile code & Mermaid blocks: quiet flat surface with subtle dark 1px specular rim */
 html[data-mobile-editor="true"] [data-slot="code-block-card"],
 html[data-mobile-editor="true"] [data-mermaid-card="reader"],
 html[data-mobile-editor="true"] [data-mermaid-card="editor"] {
   border: none !important;
   border-radius: 12px;
-  background-color: #f6f7f9;
+  background-color: #f5f6f8;
   box-shadow: none;
 }
 
 html[data-mobile-editor="true"].dark [data-slot="code-block-card"],
 html[data-mobile-editor="true"].dark [data-mermaid-card="reader"],
 html[data-mobile-editor="true"].dark [data-mermaid-card="editor"] {
-  border: none !important;
-  background-color: #1b1c20;
+  border: 1px solid rgba(255, 255, 255, 0.08) !important;
+  background-color: #14161b;
 }
 
 html[data-mobile-editor="true"][data-paper="sepia"] [data-slot="code-block-card"],
@@ -315,11 +359,11 @@ html[data-mobile-editor="true"] [data-mermaid-card="reader"]::after {
   width: 24px;
   pointer-events: none;
   z-index: 5;
-  background: linear-gradient(to right, transparent, #f6f7f9);
+  background: linear-gradient(to right, transparent, #f5f6f8);
 }
 
 html[data-mobile-editor="true"].dark [data-mermaid-card="reader"]::after {
-  background: linear-gradient(to right, transparent, #1b1c20);
+  background: linear-gradient(to right, transparent, #14161b);
 }
 
 html[data-mobile-editor="true"][data-paper="sepia"] [data-mermaid-card="reader"]::after {
