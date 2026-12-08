@@ -99,11 +99,7 @@ export function InboxTriageRow({
       subtitle={cleanedSubtitle}
       meta={meta.slice(0, 3)}
       readingProgress={readingProgress}
-      leading={
-        isUnread ? (
-          <View style={[styles.unreadDot, { backgroundColor: theme.colors.primary }]} />
-        ) : undefined
-      }
+      unreadDot={isUnread}
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
         if (isClip) {
@@ -151,10 +147,5 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 3.5,
-  },
-  unreadDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
   },
 });

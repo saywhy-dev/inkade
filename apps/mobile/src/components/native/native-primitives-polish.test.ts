@@ -20,8 +20,11 @@ import {
   resolveMobileHeaderTopPadding,
   resolveRowBackground,
   resolveRowReadingProgressBar,
+  resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
+  resolveRowUnreadDotLayout,
   resolveSwipeTileMetrics,
+  shouldRenderRowDivider,
 } from "./native-primitive-helpers.ts";
 import {
   TopSafeAreaConsumedProvider,
@@ -330,7 +333,7 @@ describe("Native primitives polish contracts", () => {
     expect(retroTile.labelFontSize).toBeGreaterThanOrEqual(13);
   });
 
-  test("MobileRow 2px reading progress bar strictly respects isVisibleReadingProgress (0.05 < p < 0.98) bounds", () => {
+  test("MobileRow 2px reading progress bar sits flush at bottom: 0 aligned to screenX and suppresses double-hairline divider", () => {
     for (const hidden of [undefined, -0.1, 0, 0.02, 0.05, 0.98, 0.99, 1, Number.NaN]) {
       expect(resolveRowReadingProgressBar(hidden)).toBeNull();
     }
@@ -342,6 +345,7 @@ describe("Native primitives polish contracts", () => {
       widthPercent: "6%",
       height: 2,
       borderRadius: 1,
+      bottom: 0,
     });
 
     const mid = resolveRowReadingProgressBar(0.424);
@@ -351,6 +355,7 @@ describe("Native primitives polish contracts", () => {
       widthPercent: "42%",
       height: 2,
       borderRadius: 1,
+      bottom: 0,
     });
 
     const high = resolveRowReadingProgressBar(0.974);
@@ -360,7 +365,31 @@ describe("Native primitives polish contracts", () => {
       widthPercent: "97%",
       height: 2,
       borderRadius: 1,
+      bottom: 0,
     });
+
+    const theme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
+    expect(resolveRowReadingProgressTrackInsets(theme.spacing.screenX)).toEqual({
+      left: theme.spacing.screenX,
+      right: theme.spacing.screenX,
+      bottom: 0,
+    });
+    expect(shouldRenderRowDivider(true, true)).toBe(false);
+    expect(shouldRenderRowDivider(true, false)).toBe(true);
+    expect(shouldRenderRowDivider(false, false)).toBe(false);
+  });
+
+  test("MobileRow unread dot lives strictly inside the outer left screen margin gutter without indenting row text", () => {
+    const theme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
+    const dot = resolveRowUnreadDotLayout();
+    expect(dot).toEqual({
+      size: 8,
+      borderRadius: 4,
+      left: 5,
+      top: 20,
+    });
+    // Dot lies completely inside [0, screenX) so read and unread rows share one straight left text axis.
+    expect(dot.left + dot.size).toBeLessThan(theme.spacing.screenX);
   });
 
   test("Mobile typography exposes canonical tabular-nums token for aligned counts and timestamps", () => {

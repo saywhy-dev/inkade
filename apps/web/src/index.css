@@ -278,6 +278,8 @@ html[data-mobile-editor="true"] [data-mermaid-card="editor"] > :not([data-mermai
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
+  padding-inline: 16px;
+  box-sizing: border-box;
 }
 
 html[data-mobile-editor="true"] [data-mermaid-canvas="true"] svg,
@@ -318,6 +320,7 @@ html[data-mobile-editor="true"] [data-slot="code-block-card"][data-language="mer
 
 html[data-mobile-editor="true"] [data-mermaid-card="editor"] > :not([data-mermaid-header="true"]) > .not-typeset {
   padding-block: 12px;
+  padding-inline: 0;
   min-height: 88px;
 }
 

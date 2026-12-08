@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { extractExcerpt } from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
   buildInboxRowMetaDescriptors,
@@ -29,6 +30,13 @@ describe("Inbox excerpt preview normalization & 1-tap triage helpers", () => {
         "Different Title",
       ),
     ).toBe("First complete sentence. Second sentence follows.");
+
+    const coreExcerpt = extractExcerpt(
+      "# Apple HIG\n\n## Designing for Clarity & Deference\n\nGreat mobile interfaces stay calm and focused.",
+    );
+    expect(formatInboxExcerptPreview(coreExcerpt, "Apple HIG")).toBe(
+      "Designing for Clarity & Deference · Great mobile interfaces stay calm and focused.",
+    );
   });
 
   test("returns undefined for empty or duplicate-only excerpts", () => {
@@ -55,7 +63,7 @@ describe("Inbox excerpt preview normalization & 1-tap triage helpers", () => {
     }
   });
 
-  test("omits redundant Unread text from Inbox row metadata when leading unread dot is visible (<=3 total signals)", () => {
+  test("omits redundant Unread text from Inbox row metadata when outer gutter unread dot is visible (<=3 total signals)", () => {
     const unreadClipMeta = buildInboxRowMetaDescriptors({
       isUnread: true,
       sourceHost: "developer.apple.com",
@@ -63,7 +71,7 @@ describe("Inbox excerpt preview normalization & 1-tap triage helpers", () => {
       relativeTime: "5m ago",
       kindLabel: "Clip",
     });
-    // Leading unread dot (1) + 2 meta items (source, time) = 3 visual signals total; no "Unread" text.
+    // Outer gutter unread dot (1) + 2 meta items (source, time) = 3 visual signals total; no "Unread" text.
     expect(unreadClipMeta.map((item) => item.key)).toEqual(["source", "time"]);
     expect(unreadClipMeta.map((item) => item.label)).not.toContain(zhCN.common.unread);
     expect(unreadClipMeta.map((item) => item.label)).not.toContain(enUS.common.unread);

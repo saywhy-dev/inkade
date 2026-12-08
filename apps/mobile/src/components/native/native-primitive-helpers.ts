@@ -370,6 +370,20 @@ export interface RowReadingProgressBarSpec {
   readonly widthPercent: `${number}%`;
   readonly height: 2;
   readonly borderRadius: number;
+  readonly bottom: 0;
+}
+
+export interface RowReadingProgressTrackInsets {
+  readonly left: number;
+  readonly right: number;
+  readonly bottom: 0;
+}
+
+export interface RowUnreadDotLayoutSpec {
+  readonly size: 8;
+  readonly borderRadius: 4;
+  readonly left: 5;
+  readonly top: 20;
 }
 
 /**
@@ -396,6 +410,19 @@ export function resolveSwipeTileMetrics(
 }
 
 /**
+ * Resolves the Apple Mail / Readwise Reader outer margin gutter unread dot geometry for `MobileRow`.
+ * Positioned strictly inside `[0, screenX)` so read and unread rows share an identical vertical left text axis.
+ */
+export function resolveRowUnreadDotLayout(): RowUnreadDotLayoutSpec {
+  return {
+    size: 8,
+    borderRadius: 4,
+    left: 5,
+    top: 20,
+  };
+}
+
+/**
  * Resolves the 2px bottom-hairline reading progress overlay bar for `MobileRow`.
  * Returns `null` outside `(0.05, 0.98)` so untouched or completed items stay visually silent.
  */
@@ -412,7 +439,33 @@ export function resolveRowReadingProgressBar(
     widthPercent: `${percent}%`,
     height: 2,
     borderRadius: 1,
+    bottom: 0,
   };
+}
+
+/**
+ * Resolves flush `bottom: 0` horizontal insets for `MobileRow`'s reading progress track so it aligns
+ * directly with the row's content margin (`screenX`) without magic leading offsets or double-hairline stacking.
+ */
+export function resolveRowReadingProgressTrackInsets(
+  screenX: number,
+): RowReadingProgressTrackInsets {
+  return {
+    left: screenX,
+    right: screenX,
+    bottom: 0,
+  };
+}
+
+/**
+ * Suppresses the separate bottom hairline divider whenever the flush `bottom: 0` reading progress
+ * track is active so rows never exhibit a double-hairline artifact.
+ */
+export function shouldRenderRowDivider(
+  showDivider: boolean,
+  hasReadingProgress: boolean,
+): boolean {
+  return showDivider && !hasReadingProgress;
 }
 
 export interface UndoToastTimerController {

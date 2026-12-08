@@ -7,8 +7,11 @@ import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   resolveRowBackground,
   resolveRowReadingProgressBar,
+  resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
+  resolveRowUnreadDotLayout,
   resolveSwipeTileMetrics,
+  shouldRenderRowDivider,
   type MobileRowSurface,
 } from "./native-primitive-helpers.ts";
 import {
@@ -41,6 +44,7 @@ export interface MobileRowProps {
   readonly meta?: readonly MobileRowMetaItem[] | undefined;
   readonly microIndicators?: readonly MobileRowMicroIndicator[] | undefined;
   readonly readingProgress?: number | undefined;
+  readonly unreadDot?: boolean | undefined;
   readonly leading?: React.ReactNode | undefined;
   readonly trailing?: React.ReactNode | undefined;
   readonly density?: MobileRowDensity | undefined;
@@ -186,6 +190,7 @@ export function MobileRow({
   meta,
   microIndicators,
   readingProgress,
+  unreadDot = false,
   leading,
   trailing,
   density = "default",
@@ -209,8 +214,10 @@ export function MobileRow({
     density === "card" ? theme.spacing.cardRowMinHeight : theme.spacing.rowMinHeight;
   const visibleMeta = (meta ?? []).slice(0, 3);
   const visibleMicroIndicators = (microIndicators ?? []).slice(0, 3);
-  const hasLeading = Boolean(leading);
   const progressBar = resolveRowReadingProgressBar(readingProgress);
+  const progressTrackInsets = resolveRowReadingProgressTrackInsets(theme.spacing.screenX);
+  const unreadDotLayout = resolveRowUnreadDotLayout();
+  const renderDivider = shouldRenderRowDivider(showDivider, Boolean(progressBar));
   const interactive = Boolean(onPress || onLongPress) && !disabled;
   const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
 
@@ -306,7 +313,25 @@ export function MobileRow({
         {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
       </Pressable>
 
-      {showDivider ? (
+      {unreadDot ? (
+        <View
+          pointerEvents="none"
+          testID={testID ? `${testID}-unread-dot` : undefined}
+          style={[
+            styles.unreadDot,
+            {
+              left: unreadDotLayout.left,
+              top: unreadDotLayout.top,
+              width: unreadDotLayout.size,
+              height: unreadDotLayout.size,
+              borderRadius: unreadDotLayout.borderRadius,
+              backgroundColor: theme.colors.primary,
+            },
+          ]}
+        />
+      ) : null}
+
+      {renderDivider ? (
         <View
           style={[
             styles.divider,
@@ -325,8 +350,9 @@ export function MobileRow({
           style={[
             styles.readingProgressTrack,
             {
-              left: hasLeading ? theme.spacing.screenX + 20 : theme.spacing.screenX,
-              right: theme.spacing.screenX,
+              left: progressTrackInsets.left,
+              right: progressTrackInsets.right,
+              bottom: progressTrackInsets.bottom,
               height: progressBar.height,
               borderRadius: progressBar.borderRadius,
               backgroundColor: theme.colors.border,
@@ -437,12 +463,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  unreadDot: {
+    position: "absolute",
+  },
   divider: {
     height: StyleSheet.hairlineWidth,
   },
   readingProgressTrack: {
     position: "absolute",
-    bottom: 2,
+    bottom: 0,
     height: 2,
     borderRadius: 1,
     overflow: "hidden",

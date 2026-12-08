@@ -405,10 +405,22 @@ export function DocumentReaderFloatingBar({
         <View style={styles.iconWithBadge}>
           <ChatRoundQuoteIcon size={19} color={theme.colors.foreground} />
           {relationsCount > 0 ? (
-            <View style={[styles.countBadge, { backgroundColor: theme.colors.primary }]}>
+            <View
+              style={[
+                styles.countBadge,
+                {
+                  backgroundColor: theme.colors.primary,
+                  borderColor: theme.colors.card,
+                },
+              ]}
+            >
               <Text
                 maxFontSizeMultiplier={1.1}
-                style={[styles.countBadgeText, { color: theme.colors.onPrimary }]}
+                style={[
+                  theme.typography.tabularNums,
+                  styles.countBadgeText,
+                  { color: theme.colors.onPrimary },
+                ]}
               >
                 {relationsCount > 99 ? "99+" : String(relationsCount)}
               </Text>
@@ -529,15 +541,16 @@ const styles = StyleSheet.create({
   },
   countBadge: {
     position: "absolute",
-    top: -6,
-    right: -12,
-    minWidth: 16,
-    height: 16,
+    top: -7,
+    left: 11,
+    minWidth: 19,
+    height: 19,
     paddingHorizontal: 4,
-    borderRadius: 8,
+    borderRadius: 9.5,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
-  countBadgeText: { fontSize: 10.5, lineHeight: 13, fontWeight: "700" },
+  countBadgeText: { fontSize: 11, lineHeight: 13, fontWeight: "700" },
   aaGlyph: { fontSize: 16, lineHeight: 19, fontWeight: "700" },
 });

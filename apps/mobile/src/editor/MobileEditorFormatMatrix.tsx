@@ -4,7 +4,6 @@ import type {
   MobileEditorCommand,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { ArrowLeftDownIcon } from "@solar-icons/react-native/linear/arrow-left-down";
 import { BackspaceIcon } from "@solar-icons/react-native/linear/backspace";
 import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
@@ -26,6 +25,7 @@ import { UndoRightRoundIcon } from "@solar-icons/react-native/linear/undo-right-
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Path, Svg } from "react-native-svg";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
@@ -76,6 +76,33 @@ interface MatrixTileProps {
   readonly children: React.ReactNode;
 }
 
+function BentReturnIcon({
+  size,
+  color,
+}: {
+  readonly size: number;
+  readonly color: string;
+}): React.ReactElement {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M19 6V13H5"
+        stroke={color}
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M9 9L5 13L9 17"
+        stroke={color}
+        strokeWidth={1.75}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
 function MatrixTile({
   testID,
   label,
@@ -114,35 +141,34 @@ function MatrixTile({
       accessibilityState={{ selected: active, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => {
-        let opacity = 1;
-        if (disabled) {
-          opacity = 0.36;
-        } else if (pressed) {
-          opacity = 0.78;
-        }
-        return [
-          caption ? styles.labeledTile : styles.tile,
-          {
-            backgroundColor: bgColor,
-            borderColor,
-            borderWidth: active ? 0 : StyleSheet.hairlineWidth,
-            borderRadius: theme.radii.control,
-            opacity,
-          },
-        ];
-      }}
+      style={({ pressed }) => [
+        caption ? styles.labeledTile : styles.tile,
+        {
+          backgroundColor: bgColor,
+          borderColor,
+          borderWidth: active ? 0 : StyleSheet.hairlineWidth,
+          borderRadius: theme.radii.control,
+          opacity: !disabled && pressed ? 0.78 : 1,
+        },
+      ]}
     >
-      {children}
-      {caption ? (
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.15}
-          style={[styles.tileCaption, { color: active ? theme.colors.primary : captionColor }]}
-        >
-          {caption}
-        </Text>
-      ) : null}
+      <View
+        style={[
+          caption ? styles.labeledTileContent : styles.tileContent,
+          disabled ? styles.disabledContent : undefined,
+        ]}
+      >
+        {children}
+        {caption ? (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.tileCaption, { color: active ? theme.colors.primary : captionColor }]}
+          >
+            {caption}
+          </Text>
+        ) : null}
+      </View>
     </Pressable>
   );
 }
@@ -496,7 +522,7 @@ export function MobileEditorFormatMatrix({
             zone="accent"
             onPress={() => fireCommand("insert_newline")}
           >
-            <ArrowLeftDownIcon size={19} color={theme.colors.onPrimary} />
+            <BentReturnIcon size={19} color={theme.colors.onPrimary} />
           </MatrixTile>
         </View>
       </View>
@@ -532,10 +558,22 @@ const styles = StyleSheet.create({
     minHeight: 46,
     paddingHorizontal: 6,
     paddingVertical: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tileContent: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  labeledTileContent: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
+    maxWidth: "100%",
+  },
+  disabledContent: {
+    opacity: 0.34,
   },
   headingGlyph: {
     fontSize: 15,

@@ -80,19 +80,58 @@ export function trimReadableExcerpt(text: string, maxLength = 200): string {
   return `${sliced}…`;
 }
 
+const EXCERPT_SEGMENT_TERMINAL_PUNCT_RE = /[.。!！?？:：;；·•—–\-]$/;
+
+function unwrapWikilinkDisplay(text: string): string {
+  return text.replace(/\[\[([^[\]]+?)\]\]/g, (_, inner: string) => {
+    const pipeIdx = inner.indexOf("|");
+    if (pipeIdx >= 0) {
+      return inner.slice(pipeIdx + 1).trim();
+    }
+    const hashIdx = inner.indexOf("#");
+    return (hashIdx >= 0 ? inner.slice(0, hashIdx) : inner).trim();
+  });
+}
+
 function finalizePlainTextSegments(segments: readonly string[]): string {
-  return segments
-    .join(" ")
-    .replace(/\[\[([^[\]]+?)\]\]/g, (_, inner: string) => {
-      const pipeIdx = inner.indexOf("|");
-      if (pipeIdx >= 0) {
-        return inner.slice(pipeIdx + 1).trim();
-      }
-      const hashIdx = inner.indexOf("#");
-      return (hashIdx >= 0 ? inner.slice(0, hashIdx) : inner).trim();
-    })
+  return unwrapWikilinkDisplay(segments.join(" "))
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function cleanExcerptSegment(segment: string): string {
+  return unwrapWikilinkDisplay(segment)
+    .replace(/`?inkade:\/\/[^\s)\]`"'<>]+`?/gi, "")
+    .replace(/(?:^|\s)>?\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gi, " ")
+    .replace(/\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Joins block-level excerpt segments with `" · "` whenever the preceding block lacks terminal or
+ * separator punctuation (preserving heading-to-paragraph boundaries), then trims to `maxLength`
+ * without leaving a dangling separator.
+ */
+export function finalizeExcerptSegments(
+  segments: readonly string[],
+  maxLength = 200,
+): string {
+  let joined = "";
+  for (const raw of segments) {
+    const segment = cleanExcerptSegment(raw);
+    if (!segment) continue;
+    if (!joined) {
+      joined = segment;
+    } else {
+      const separator = EXCERPT_SEGMENT_TERMINAL_PUNCT_RE.test(joined) ? " " : " · ";
+      joined = `${joined}${separator}${segment}`;
+    }
+    if (joined.length > maxLength) {
+      break;
+    }
+  }
+  return trimReadableExcerpt(joined, maxLength);
 }
 
 /**
@@ -115,8 +154,12 @@ export function markdownToPlainText(
  * Extracts a concise plain-text excerpt from Markdown content (excluding code/query blocks).
  */
 export function extractExcerpt(markdown: string, maxLength = 200): string {
-  const plain = markdownToPlainText(markdown, { skipCodeBlocks: true });
-  return trimReadableExcerpt(plain, maxLength);
+  const safeMarkdown = typeof markdown === "string" ? markdown : "";
+  if (!safeMarkdown.trim()) return "";
+  const tree = parseAst(safeMarkdown);
+  const segments: string[] = [];
+  collectPlainSegments(tree, segments, { skipCodeBlocks: true });
+  return finalizeExcerptSegments(segments, maxLength);
 }
 
 interface DocumentSignalBuffers {
@@ -250,7 +293,7 @@ export function parseDocumentOnce(
 
   return {
     plainText: finalizePlainTextSegments(buffers.plainSegments),
-    excerpt: trimReadableExcerpt(finalizePlainTextSegments(buffers.excerptSegments), maxLength),
+    excerpt: finalizeExcerptSegments(buffers.excerptSegments, maxLength),
     inlineTags: [...buffers.seenTags],
     wikilinks: buffers.wikilinks,
     sections,
