@@ -18,7 +18,6 @@ import {
   readDesktopModePreference,
   type DesktopWorkspaceMode,
 } from "../../lib/desktop-runtime.ts";
-import type { CachedSessionSnapshot } from "../../lib/session-snapshot.ts";
 import { lazyNamed } from "../../router/lazy-named.ts";
 
 const LazyDesktopModeOnboarding = lazyNamed(
@@ -48,29 +47,6 @@ export function isUnreachableServerError(error: unknown): boolean {
 
 export function isAuthRejection(error: unknown): boolean {
   return error instanceof InkadeApiError && (error.status === 401 || error.status === 403);
-}
-
-export function readNativeBootstrapOfflineSnapshot(origin?: string): CachedSessionSnapshot | null {
-  if (typeof window === "undefined") return null;
-  const boot = window.__INKADE_MOBILE_SHELL__;
-  if (!boot?.cachedWhoami || typeof boot.cachedWhoami !== "object") return null;
-  const whoami = boot.cachedWhoami as CachedSessionSnapshot["whoami"];
-  if (typeof whoami.workspaceId !== "string") return null;
-  const rawBootstrap =
-    boot.cachedBootstrap && typeof boot.cachedBootstrap === "object"
-      ? (boot.cachedBootstrap as CachedSessionSnapshot["bootstrap"])
-      : ({
-          initialized: true,
-          authMode: boot.authMode === "token" ? "better-auth" : "local-auto",
-        } as CachedSessionSnapshot["bootstrap"]);
-  if (rawBootstrap.initialized !== true) return null;
-  return {
-    version: 1,
-    identity: origin ?? window.location.origin ?? "http://localhost",
-    savedAt: new Date().toISOString(),
-    bootstrap: rawBootstrap,
-    whoami,
-  };
 }
 
 export function AuthOfflineWorkspaceShell({

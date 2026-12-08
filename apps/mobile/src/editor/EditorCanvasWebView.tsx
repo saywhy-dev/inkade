@@ -33,7 +33,7 @@ import {
   type MobileCanvasHostEventHandlers,
 } from "./editor-canvas-protocol.ts";
 import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
-import { tryHandleEditorWebViewRpc, useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
+import { useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
 
 export interface EditorCanvasWebViewHandle {
   readonly sendMessage: (message: MobileHostToCanvasMessage) => void;
@@ -67,12 +67,14 @@ export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers 
   readonly testID?: string | undefined;
 }
 
-function buildUpdateSignature(input: {
+interface CanvasDocSnapshot {
   readonly document: DocumentRecord;
   readonly outlineNodes?: readonly OutlineNode[] | undefined;
   readonly highlights?: readonly DocumentHighlight[] | undefined;
   readonly bindings?: readonly AdeThreadBinding[] | undefined;
-}): string {
+}
+
+function buildUpdateSignature(input: CanvasDocSnapshot): string {
   const outlineCount = input.outlineNodes?.length ?? 0;
   const outlineLatest = input.outlineNodes?.[outlineCount - 1]?.updatedAt ?? "";
   const hlKey = (input.highlights ?? []).map((h) => `${h.id}:${h.updatedAt}`).join(",");
@@ -80,45 +82,55 @@ function buildUpdateSignature(input: {
   return `${input.document.id}|${input.document.version}|${input.document.title}|${input.document.contentMarkdown.length}|${outlineCount}:${outlineLatest}|${hlKey}|${bindingKey}`;
 }
 
+function createCanvasHandle(
+  sendMessage: (message: MobileHostToCanvasMessage) => void,
+  flushNow: (requestId?: string) => void,
+): EditorCanvasWebViewHandle {
+  return {
+    sendMessage,
+    flushNow,
+    execCommand: (command, payload) => {
+      sendMessage({ kind: "exec_command", command, ...(payload ? { payload } : {}) });
+    },
+    insertAtTrigger: (text, replaceFrom, replaceTo) => {
+      sendMessage({
+        kind: "insert_at_trigger",
+        text,
+        ...(replaceFrom !== undefined ? { replaceFrom } : {}),
+        ...(replaceTo !== undefined ? { replaceTo } : {}),
+      });
+    },
+    scrollToHeading: (headingId) => sendMessage({ kind: "scroll_to_heading", headingId }),
+    setMode: (nextMode) => sendMessage({ kind: "set_mode", mode: nextMode }),
+    setImeSuppressed: (suppressed) => sendMessage({ kind: "set_ime_suppressed", suppressed }),
+    syncTheme: (nextTheme) => sendMessage({ kind: "theme_change", theme: nextTheme }),
+    findSetQuery: (query) => sendMessage({ kind: "find_set_query", query }),
+    findStep: (direction) => sendMessage({ kind: "find_step", direction }),
+    findClose: () => sendMessage({ kind: "find_close" }),
+  };
+}
+
+function pickCanvasHandlers(
+  props: EditorCanvasWebViewProps,
+  onMarkdownSaved: (markdown: string) => void,
+): MobileCanvasHostEventHandlers {
+  return {
+    ...props,
+    onSaveMarkdown: (payload) => {
+      onMarkdownSaved(payload.markdown);
+      props.onSaveMarkdown?.(payload);
+    },
+  };
+}
+
 /**
  * Offline-capable `Editor-Only` WebView host loading `/mobile-editor/$docId` from bundled
  * `web-dist` (`https://appassets.androidplatform.net` / `inkade-app://localhost`) with
- * Keychain-backed native RPC bridge, typed Bridge v2 messaging, and zero-loss AppState/unmount flush.
+ * typed Bridge v2 messaging and zero-loss AppState/unmount flush.
  */
 export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorCanvasWebViewProps>(
-  function EditorCanvasWebView(
-    {
-      document,
-      outlineNodes,
-      highlights,
-      bindings,
-      mode,
-      isDirty,
-      onReady,
-      onSaveMarkdown,
-      onSelectionState,
-      onTriggerOpen,
-      onTriggerClose,
-      onTocUpdated,
-      onScrollDirection,
-      onScrollProgress,
-      onDirtyState,
-      onNavigateWikilink,
-      onOpenAdeBinding,
-      onOpenMarginaliaSheet,
-      onDispatchSelection,
-      onCopyText,
-      onOpenExternalUrl,
-      onOutlineBatch,
-      onOutlineMutated,
-      onRequestAiQuickView,
-      onFindMatches,
-      onOpenLibraryView,
-      onLoadError,
-      testID,
-    },
-    ref,
-  ) {
+  function EditorCanvasWebView(props, ref) {
+    const { document, outlineNodes, highlights, bindings, mode, isDirty, onLoadError, testID } = props;
     const { t } = useInkadeTranslation();
     const { theme } = useMobileTheme();
     const pool = useEditorCanvasPool();
@@ -157,31 +169,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         themePayload: entry.themePayload,
         activeOrigin: entry.activeOrigin,
       };
-      handlersRef.current = {
-        onReady,
-        onSaveMarkdown: (payload) => {
-          lastCanvasMarkdownRef.current = payload.markdown;
-          onSaveMarkdown?.(payload);
-        },
-        onSelectionState,
-        onTriggerOpen,
-        onTriggerClose,
-        onTocUpdated,
-        onScrollDirection,
-        onScrollProgress,
-        onDirtyState,
-        onNavigateWikilink,
-        onOpenAdeBinding,
-        onOpenMarginaliaSheet,
-        onDispatchSelection,
-        onCopyText,
-        onOpenExternalUrl,
-        onOutlineBatch,
-        onOutlineMutated,
-        onRequestAiQuickView,
-        onFindMatches,
-        onOpenLibraryView,
-      };
+      handlersRef.current = pickCanvasHandlers(props, (markdown) => {
+        lastCanvasMarkdownRef.current = markdown;
+      });
     });
 
     const injectMessageNow = useCallback((message: MobileHostToCanvasMessage): void => {
@@ -203,40 +193,12 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       (requestId?: string): void => {
         if (!canvasReadyRef.current || !webViewRef.current) return;
         flushSeqRef.current += 1;
-        injectMessageNow({
-          kind: "flush_now",
-          requestId: requestId ?? `flush_${flushSeqRef.current}`,
-        });
+        injectMessageNow({ kind: "flush_now", requestId: requestId ?? `flush_${flushSeqRef.current}` });
       },
       [injectMessageNow],
     );
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        sendMessage,
-        flushNow,
-        execCommand: (command, payload) => {
-          sendMessage({ kind: "exec_command", command, ...(payload ? { payload } : {}) });
-        },
-        insertAtTrigger: (text, replaceFrom, replaceTo) => {
-          sendMessage({
-            kind: "insert_at_trigger",
-            text,
-            ...(replaceFrom !== undefined ? { replaceFrom } : {}),
-            ...(replaceTo !== undefined ? { replaceTo } : {}),
-          });
-        },
-        scrollToHeading: (headingId) => sendMessage({ kind: "scroll_to_heading", headingId }),
-        setMode: (nextMode) => sendMessage({ kind: "set_mode", mode: nextMode }),
-        setImeSuppressed: (suppressed) => sendMessage({ kind: "set_ime_suppressed", suppressed }),
-        syncTheme: (nextTheme) => sendMessage({ kind: "theme_change", theme: nextTheme }),
-        findSetQuery: (query) => sendMessage({ kind: "find_set_query", query }),
-        findStep: (direction) => sendMessage({ kind: "find_step", direction }),
-        findClose: () => sendMessage({ kind: "find_close" }),
-      }),
-      [flushNow, sendMessage],
-    );
+    useImperativeHandle(ref, () => createCanvasHandle(sendMessage, flushNow), [flushNow, sendMessage]);
 
     useEffect(() => {
       if (canvasReady) injectMessageNow({ kind: "theme_change", theme: entry.themePayload });
@@ -258,32 +220,25 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         initializedDocIdRef.current = document.id;
         lastCanvasMarkdownRef.current = document.contentMarkdown;
         lastUpdateSigRef.current = updateSig;
-        if (hadInitialized) {
-          injectMessageNow(
-            toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes }),
-          );
-        } else {
-          injectMessageNow(
-            toMobileCanvasInitMessage({
-              document,
-              theme: latestPropsRef.current.themePayload,
-              mode: latestPropsRef.current.mode,
-              bindings,
-              highlights,
-              outlineNodes,
-            }),
-          );
-        }
+        injectMessageNow(
+          hadInitialized
+            ? toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes })
+            : toMobileCanvasInitMessage({
+                document,
+                theme: latestPropsRef.current.themePayload,
+                mode: latestPropsRef.current.mode,
+                bindings,
+                highlights,
+                outlineNodes,
+              }),
+        );
         return;
       }
-
       if (updateSig === lastUpdateSigRef.current) return;
       if (isDirtyRef.current && document.contentMarkdown === lastCanvasMarkdownRef.current) return;
       lastUpdateSigRef.current = updateSig;
       lastCanvasMarkdownRef.current = document.contentMarkdown;
-      injectMessageNow(
-        toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes }),
-      );
+      injectMessageNow(toMobileCanvasDocumentUpdateMessage({ document, bindings, highlights, outlineNodes }));
     }, [bindings, canvasReady, document, highlights, injectMessageNow, outlineNodes, updateSig]);
 
     useEffect(() => {
@@ -299,11 +254,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     }, [flushNow]);
 
     const handleWebMessage = useCallback(
-      async (event: WebViewMessageEvent): Promise<void> => {
-        const raw = event.nativeEvent.data;
+      (event: WebViewMessageEvent): void => {
         try {
-          if (await tryHandleEditorWebViewRpc(raw, webViewRef)) return;
-          dispatchMobileCanvasToHostMessage(raw, {
+          dispatchMobileCanvasToHostMessage(event.nativeEvent.data, {
             ...handlersRef.current,
             onReady: (readyDocId) => {
               canvasReadyRef.current = true;
@@ -386,9 +339,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             }
             return false;
           }}
-          onMessage={(evt) => {
-            void handleWebMessage(evt);
-          }}
+          onMessage={handleWebMessage}
           onError={(evt) => {
             onLoadError?.(evt.nativeEvent.description || t("mobile.offline.bannerOffline"));
           }}

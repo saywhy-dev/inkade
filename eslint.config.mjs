@@ -33,6 +33,7 @@ export default [
     ignores: [
       "**/node_modules/**",
       "**/dist/**",
+      "**/dist-mobile-editor/**",
       "**/.turbo/**",
       "**/.expo/**",
       "**/.expo-export/**",

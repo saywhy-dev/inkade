@@ -9,18 +9,13 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getActiveWorkspaceId, setActiveWorkspaceId } from "../../lib/api.ts";
 import { setAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
-import { isNativeMobileShell, postToNativeShell } from "../../lib/mobile-shell.ts";
 import {
   clearCachedSessionSnapshot,
   readCachedSessionSnapshot,
   writeCachedSessionSnapshot,
   type CachedSessionSnapshot,
 } from "../../lib/session-snapshot.ts";
-import {
-  isAuthRejection,
-  isUnreachableServerError,
-  readNativeBootstrapOfflineSnapshot,
-} from "./AuthGateSupport.tsx";
+import { isAuthRejection, isUnreachableServerError } from "./AuthGateSupport.tsx";
 
 export function purgeWebSyncSessionsLazy(): void {
   void import("../../lib/sync-runtime.ts")
@@ -37,7 +32,6 @@ export interface UseAuthOfflineFallbackParams {
   readonly bootstrapData: BootstrapResponse | undefined;
   readonly bootstrapError: unknown;
   readonly bootstrapIsError: boolean;
-  readonly bootstrapIsSuccess: boolean;
   readonly whoamiData: WhoAmIScopeResponse | undefined;
   readonly whoamiError: unknown;
   readonly whoamiIsError: boolean;
@@ -46,22 +40,9 @@ export interface UseAuthOfflineFallbackParams {
 
 function useOnlineReverifyProbe(
   effectiveOfflineSnapshot: CachedSessionSnapshot | null,
-  bootstrapIsSuccess: boolean,
-  bootstrapIsError: boolean,
-  bootstrapError: unknown,
   reverifyOnlineSession: () => Promise<void>,
 ): void {
   useEffect(() => {
-    if (isNativeMobileShell()) {
-      if (effectiveOfflineSnapshot || bootstrapIsSuccess) {
-        postToNativeShell({ kind: "ready", path: window.location.pathname || "/daily" });
-      } else if (bootstrapIsError) {
-        postToNativeShell({
-          kind: "server_unreachable",
-          message: bootstrapError instanceof Error ? bootstrapError.message : undefined,
-        });
-      }
-    }
     if (!effectiveOfflineSnapshot || typeof window === "undefined") return;
     const probeIfVisible = (): void => {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
@@ -81,13 +62,7 @@ function useOnlineReverifyProbe(
       document.removeEventListener("visibilitychange", probeIfVisible);
       window.clearInterval(intervalId);
     };
-  }, [
-    bootstrapError,
-    bootstrapIsError,
-    bootstrapIsSuccess,
-    effectiveOfflineSnapshot,
-    reverifyOnlineSession,
-  ]);
+  }, [effectiveOfflineSnapshot, reverifyOnlineSession]);
 }
 
 function useOfflineCacheSeed(
@@ -127,9 +102,7 @@ function useOfflineCacheSeed(
       return;
     }
     if (!shouldTryOfflineCache) return;
-    const snapshot =
-      readCachedSessionSnapshot(snapshotOrigin) ??
-      readNativeBootstrapOfflineSnapshot(snapshotOrigin);
+    const snapshot = readCachedSessionSnapshot(snapshotOrigin);
     if (snapshot && snapshot.bootstrap.initialized) {
       seededOfflineRef.current = true;
       setOfflineSnapshot(snapshot);
@@ -279,7 +252,6 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     bootstrapData,
     bootstrapError,
     bootstrapIsError,
-    bootstrapIsSuccess,
     whoamiData,
     whoamiError,
     whoamiIsError,
@@ -323,9 +295,7 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
 
   const synchronousOfflineSnapshot: CachedSessionSnapshot | null =
     !embed && shouldTryOfflineCache
-      ? (offlineSnapshot ??
-          readCachedSessionSnapshot(snapshotOrigin) ??
-          readNativeBootstrapOfflineSnapshot(snapshotOrigin))
+      ? (offlineSnapshot ?? readCachedSessionSnapshot(snapshotOrigin))
       : null;
   const effectiveOfflineSnapshot =
     offlineSnapshot ??
@@ -359,13 +329,7 @@ export function useAuthOfflineFallback(params: UseAuthOfflineFallbackParams): {
     }
   }, [client, embed, queryClient, snapshotOrigin]);
 
-  useOnlineReverifyProbe(
-    effectiveOfflineSnapshot,
-    bootstrapIsSuccess,
-    bootstrapIsError,
-    bootstrapError,
-    reverifyOnlineSession,
-  );
+  useOnlineReverifyProbe(effectiveOfflineSnapshot, reverifyOnlineSession);
 
   return { offlineSnapshot, effectiveOfflineSnapshot, reverifyOnlineSession };
 }

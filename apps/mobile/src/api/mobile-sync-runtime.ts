@@ -1,4 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
+import { normalizeBaseUrl } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
 import {
   InkadeClient,
@@ -9,7 +10,11 @@ import {
   createActiveEditorRebaseRegistry,
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
-import { computeSyncNamespace } from "@inkade/sync-engine";
+import {
+  computeSyncNamespace,
+  createSdkSyncTransport,
+  type SyncTransport,
+} from "@inkade/sync-engine";
 import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
 import { loadCredentials, type MobileAuthMode } from "../storage/credentials.ts";
 import {
@@ -20,9 +25,9 @@ import {
 import { useAppStore } from "../store/app-store.ts";
 import { clearCachedWhoami } from "../store/whoami-cache.ts";
 import {
-  createMobileNativeSyncTransport,
-  type MobileNativeSyncTransport,
-} from "./native-http-bridge.ts";
+  createMobileHttpTransport,
+  type MobileHttpTransportController,
+} from "./mobile-http-transport.ts";
 import {
   createOfflineSyncController,
   type ActiveMobileSyncSession,
@@ -48,38 +53,6 @@ export const mobileQueryClient = new QueryClient({
 export const mobileEditorRebaseRegistry: ActiveEditorRebaseRegistry =
   createActiveEditorRebaseRegistry();
 
-type ExpoFetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
-
-let resolvedExpoFetch: ExpoFetchLike | null | undefined;
-
-function getExpoFetch(): ExpoFetchLike | null {
-  if (resolvedExpoFetch !== undefined) {
-    return resolvedExpoFetch;
-  }
-  try {
-    // Metro requires a literal synchronous require() so non-RN Bun unit tests fall back cleanly to globalThis.fetch.
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require("expo/fetch") as { readonly fetch?: ExpoFetchLike };
-    if (typeof mod?.fetch === "function") {
-      resolvedExpoFetch = mod.fetch;
-      return resolvedExpoFetch;
-    }
-  } catch {
-    // Fall back to globalThis.fetch when running outside React Native / Expo.
-  }
-  resolvedExpoFetch = null;
-  return null;
-}
-
-const rnFetch: FetchLike = (input, init) => {
-  const expoFetch = getExpoFetch();
-  if (expoFetch) {
-    const target = typeof input === "string" || input instanceof URL ? input : input.url;
-    return expoFetch(target, init);
-  }
-  return globalThis.fetch(input, init);
-};
-
 const disconnectedFetch: FetchLike = () =>
   Promise.reject(new TypeError("Inkade server is not configured"));
 
@@ -94,16 +67,141 @@ export function createDisconnectedInkadeClient(): InkadeClient {
   });
 }
 
+let cachedSharedTransportKey: string | null = null;
+let cachedSharedTransport: MobileHttpTransportController | null = null;
+
+function buildTransportCacheKey(
+  baseUrl?: string | null,
+  authMode?: MobileAuthMode | null,
+  token?: string | null,
+  workspaceId?: string | null,
+): string {
+  if (!baseUrl || baseUrl === DISCONNECTED_MOBILE_BASE_URL || !authMode) {
+    return "unconfigured";
+  }
+  return `${normalizeBaseUrl(baseUrl)}|${authMode}|${authMode === "token" ? (token ?? "") : ""}|${workspaceId ?? ""}`;
+}
+
+async function resolveMobileSecureToken(
+  explicitAuthMode?: MobileAuthMode,
+  explicitToken?: string | null,
+): Promise<string | null> {
+  if (explicitAuthMode === "local-auto") {
+    return null;
+  }
+  if (explicitAuthMode === "token" && explicitToken && explicitToken.trim().length > 0) {
+    return explicitToken.trim();
+  }
+  const creds = await loadCredentials().catch(() => null);
+  if (creds?.authMode === "token" && creds.token) {
+    return creds.token;
+  }
+  const conn = useAppStore.getState().connection;
+  if (
+    (conn.status === "connected" || conn.status === "connecting") &&
+    conn.authMode === "token"
+  ) {
+    return conn.token;
+  }
+  return null;
+}
+
+/**
+ * Returns the single shared `MobileHttpTransportController` for the active connection key so
+ * React Query `InkadeClient` calls and `SyncEngine` share one Lie-Fi circuit breaker, Keychain
+ * Bearer injection path, native OkHttp/URLSession stack, and 401 stratification pipeline.
+ */
+export function getSharedMobileHttpTransport(
+  explicitBaseUrl?: string,
+  explicitAuthMode?: MobileAuthMode,
+  explicitToken?: string | null,
+  explicitWorkspaceId?: string | null,
+): MobileHttpTransportController {
+  const conn = useAppStore.getState().connection;
+  const activeConn = conn.status === "connected" || conn.status === "connecting" ? conn : null;
+  const resolvedBaseUrl = explicitBaseUrl ?? activeConn?.baseUrl ?? null;
+  const resolvedAuthMode = explicitAuthMode ?? activeConn?.authMode ?? null;
+  const resolvedToken = explicitToken !== undefined ? explicitToken : (activeConn?.token ?? null);
+
+  const key = buildTransportCacheKey(
+    resolvedBaseUrl,
+    resolvedAuthMode,
+    resolvedToken,
+    explicitWorkspaceId,
+  );
+  if (cachedSharedTransport && cachedSharedTransportKey === key) {
+    return cachedSharedTransport;
+  }
+
+  cachedSharedTransportKey = key;
+  cachedSharedTransport = createMobileHttpTransport({
+    getServerBaseUrl: () => {
+      if (explicitBaseUrl && explicitBaseUrl !== DISCONNECTED_MOBILE_BASE_URL) {
+        return explicitBaseUrl;
+      }
+      const latest = useAppStore.getState().connection;
+      return latest.status === "connected" || latest.status === "connecting"
+        ? latest.baseUrl
+        : null;
+    },
+    getSecureToken: () => resolveMobileSecureToken(explicitAuthMode, explicitToken),
+    ...(explicitWorkspaceId ? { getWorkspaceId: () => explicitWorkspaceId } : {}),
+    isOnline: () => useAppStore.getState().isOnline,
+    onFetchStatusChange: (status) => {
+      useAppStore.getState().setFetchStatus(status);
+    },
+    onAuthError: (authErr) => {
+      if (useAppStore.getState().connection.status !== "connected") {
+        return;
+      }
+      if (authErr.kind === "token_revoked") {
+        void purgeMobileLocalSessionData();
+      }
+      useAppStore.getState().showToast({
+        message:
+          authErr.kind === "token_revoked"
+            ? inkadeT("sync.authRevokedTitle")
+            : inkadeT("sync.authExpiredTitle"),
+        tone: "error",
+      });
+    },
+  });
+  return cachedSharedTransport;
+}
+
 export function createConfiguredInkadeClient(
   baseUrl: string,
   authMode: MobileAuthMode,
   token?: string | null,
+  workspaceId?: string | null,
 ): InkadeClient {
+  const httpTransport = getSharedMobileHttpTransport(baseUrl, authMode, token, workspaceId);
   return new InkadeClient({
     baseUrl,
     ...(authMode === "token" && token ? { token } : {}),
-    fetch: rnFetch,
+    ...(workspaceId ? { workspaceId } : {}),
+    preferJsonAttachmentUpload: true,
+    fetch: httpTransport.fetch,
   });
+}
+
+/**
+ * Creates the active mobile `SyncTransport` by wrapping the unified `InkadeClient` with
+ * `@inkade/sync-engine`'s `createSdkSyncTransport` (zero duplicated `/api/v1/sync/*` code).
+ */
+export function createActiveMobileSyncTransport(
+  explicitBaseUrl?: string,
+  explicitAuthMode?: MobileAuthMode,
+  explicitToken?: string | null,
+  explicitWorkspaceId?: string | null,
+): SyncTransport {
+  const conn = useAppStore.getState().connection;
+  const activeConn = conn.status === "connected" || conn.status === "connecting" ? conn : null;
+  const baseUrl = explicitBaseUrl ?? activeConn?.baseUrl ?? DISCONNECTED_MOBILE_BASE_URL;
+  const authMode: MobileAuthMode = explicitAuthMode ?? activeConn?.authMode ?? "token";
+  const token = explicitToken !== undefined ? explicitToken : (activeConn?.token ?? null);
+  const client = createConfiguredInkadeClient(baseUrl, authMode, token, explicitWorkspaceId);
+  return createSdkSyncTransport(client);
 }
 
 export function resolveMobileSyncNamespace(): string {
@@ -128,81 +226,6 @@ export function getActiveMobileSyncStores(): Promise<MobileSharedSyncStores> {
   return getSharedMobileSyncStores(resolveMobileSyncNamespace());
 }
 
-let cachedSharedTransportKey: string | null = null;
-let cachedSharedTransport: MobileNativeSyncTransport | null = null;
-
-/**
- * Returns a long-lived Native HTTP `SyncTransport` per active connection key so the Lie-Fi
- * circuit breaker state persists across WebView bridge calls instead of resetting per message.
- */
-export function getSharedMobileNativeTransport(): MobileNativeSyncTransport {
-  const conn = useAppStore.getState().connection;
-  const key =
-    conn.status === "connected" || conn.status === "connecting"
-      ? `${conn.baseUrl}|${conn.authMode}|${conn.token ?? ""}`
-      : "unconfigured";
-  if (cachedSharedTransport && cachedSharedTransportKey === key) {
-    return cachedSharedTransport;
-  }
-  cachedSharedTransportKey = key;
-  cachedSharedTransport = createActiveMobileNativeTransport();
-  return cachedSharedTransport;
-}
-
-/**
- * Creates a Native HTTP `SyncTransport` reading Bearer tokens directly from Keychain/SecureStore
- * (`loadCredentials`) rather than JS `localStorage` and syncing `fetchStatus` into `useAppStore`.
- */
-export function createActiveMobileNativeTransport(
-  explicitBaseUrl?: string,
-  explicitAuthMode?: MobileAuthMode,
-  explicitToken?: string | null,
-): MobileNativeSyncTransport {
-  return createMobileNativeSyncTransport({
-    getServerBaseUrl: () => {
-      if (explicitBaseUrl) return explicitBaseUrl;
-      const conn = useAppStore.getState().connection;
-      if (conn.status === "connected" || conn.status === "connecting") {
-        return conn.baseUrl;
-      }
-      return null;
-    },
-    getSecureToken: async () => {
-      const creds = await loadCredentials().catch(() => null);
-      if (creds?.authMode === "token" && creds.token) {
-        return creds.token;
-      }
-      if (explicitAuthMode === "token" && explicitToken) {
-        return explicitToken;
-      }
-      const conn = useAppStore.getState().connection;
-      if (
-        (conn.status === "connected" || conn.status === "connecting") &&
-        conn.authMode === "token"
-      ) {
-        return conn.token;
-      }
-      return null;
-    },
-    isOnline: () => useAppStore.getState().isOnline,
-    onFetchStatusChange: (status) => {
-      useAppStore.getState().setFetchStatus(status);
-    },
-    onAuthError: (authErr) => {
-      if (authErr.kind === "token_revoked") {
-        void purgeMobileLocalSessionData();
-      }
-      useAppStore.getState().showToast({
-        message:
-          authErr.kind === "token_revoked"
-            ? inkadeT("sync.authRevokedTitle")
-            : inkadeT("sync.authExpiredTitle"),
-        tone: "error",
-      });
-    },
-  });
-}
-
 let onSyncSuccessHaptic: (() => void) | null = null;
 
 export function registerMobileSyncSuccessHaptic(handler: () => void): void {
@@ -214,7 +237,7 @@ export const mobileOfflineSyncController: OfflineSyncController = createOfflineS
   getConnection: () => useAppStore.getState().connection,
   getIsOnline: () => useAppStore.getState().isOnline,
   createTransport: (baseUrl, authMode, token) =>
-    createActiveMobileNativeTransport(baseUrl, authMode, token),
+    createActiveMobileSyncTransport(baseUrl, authMode, token),
   editorRebaseBridge: mobileEditorRebaseRegistry.bridge,
   setSyncState: (syncing, pendingCount, deadLetterCount) => {
     useAppStore.getState().setSyncState(syncing, pendingCount, deadLetterCount);

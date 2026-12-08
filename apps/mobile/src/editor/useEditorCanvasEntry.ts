@@ -1,24 +1,13 @@
 import type { MobileCanvasThemePayload } from "@inkade/core";
 import { useInkadeLocale } from "@inkade/i18n";
-import type React from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { Platform } from "react-native";
-import type { WebView } from "react-native-webview";
 import {
   hasBundledWebDist,
   resolveOfflineShellOrigin,
 } from "../../modules/inkade-offline-shell/index.ts";
 import {
-  getActiveMobileSyncStores,
-  getSharedMobileNativeTransport,
-  refreshPendingMutationCount,
-} from "../api/client.ts";
-import {
-  handleWebViewBridgeRequest,
-  isWebViewBridgeRequest,
-} from "../api/native-http-bridge.ts";
-import {
-  buildWebShellBootstrapScript,
+  buildMobileEditorBootstrapScript,
   resolveWebViewShellEntry,
 } from "../shell/web-shell-bridge.ts";
 import { useAppStore } from "../store/app-store.ts";
@@ -26,7 +15,6 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import {
   buildMobileEditorUrl,
   buildThemePayloadFromMobileTheme,
-  escapeBridgeInlineJson,
 } from "./editor-canvas-protocol.ts";
 
 export interface MobileEditorEntryConfig {
@@ -43,8 +31,8 @@ export interface MobileEditorEntryConfig {
 
 /**
  * Shared hook resolving the offline-first WebView entry origin (`appassets.androidplatform.net`
- * / `inkade-app://localhost` or remote fallback), zero-flash theme URL, and Keychain-backed
- * native RPC bootstrap script for both prewarmed and active editor WebViews.
+ * / `inkade-app://localhost` or remote fallback), zero-flash theme URL, and lean editor bootstrap
+ * script (zero token-in-JS / zero `window.fetch` override) for active editor WebViews.
  */
 export function useEditorCanvasEntry(docId: string): MobileEditorEntryConfig {
   const { locale } = useInkadeLocale();
@@ -76,7 +64,6 @@ export function useEditorCanvasEntry(docId: string): MobileEditorEntryConfig {
   const connectedBaseUrl = connected?.baseUrl ?? null;
   const connectedAuthMode = connected?.authMode ?? null;
   const connectedToken = connected?.token ?? null;
-  const connectedWhoami = connected?.whoami;
 
   const entryResolution = useMemo(() => {
     if (!connectedBaseUrl || !bundledShellResolved) return null;
@@ -103,25 +90,12 @@ export function useEditorCanvasEntry(docId: string): MobileEditorEntryConfig {
   }, [activeOrigin, docId]);
 
   const bootstrapScript = useMemo(() => {
-    if (!connectedAuthMode || !entryResolution) return "";
-    return buildWebShellBootstrapScript({
-      authMode: connectedAuthMode,
-      token: connectedToken,
+    if (!entryResolution) return "";
+    return buildMobileEditorBootstrapScript({
       platform: Platform.OS,
       locale,
-      enableNativeRpcBridge: entryResolution.isBundledOffline,
-      offlineShellOrigin: entryResolution.bundledOrigin,
-      serverOrigin: connectedBaseUrl,
-      cachedWhoami: connectedWhoami,
     });
-  }, [
-    connectedAuthMode,
-    connectedBaseUrl,
-    connectedToken,
-    connectedWhoami,
-    entryResolution,
-    locale,
-  ]);
+  }, [entryResolution, locale]);
 
   const authHeaders = useMemo(
     () =>
@@ -144,31 +118,4 @@ export function useEditorCanvasEntry(docId: string): MobileEditorEntryConfig {
     themePayload,
     isReadyToMount: Boolean(connectedBaseUrl && entryUri && bootstrapScript),
   };
-}
-
-/**
- * Intercepts and resolves native RPC requests (`http_request`, SQLite FTS5/replica/outbox)
- * coming from an editor WebView, injecting `inkade:mobile-bridge-response` back cleanly.
- */
-export async function tryHandleEditorWebViewRpc(
-  rawData: string,
-  webViewRef: React.RefObject<WebView<object> | null>,
-): Promise<boolean> {
-  if (!isWebViewBridgeRequest(rawData)) {
-    return false;
-  }
-  const bridgeResponse = await handleWebViewBridgeRequest(rawData, {
-    transport: getSharedMobileNativeTransport(),
-    getStores: getActiveMobileSyncStores,
-    onOutboxChanged: async () => {
-      await refreshPendingMutationCount();
-    },
-  });
-  if (bridgeResponse && webViewRef.current) {
-    const safeDetail = escapeBridgeInlineJson(bridgeResponse);
-    webViewRef.current.injectJavaScript(
-      `window.dispatchEvent(new CustomEvent("inkade:mobile-bridge-response", { detail: ${safeDetail} })); true;`,
-    );
-  }
-  return true;
 }

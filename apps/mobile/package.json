@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json --noEmit",
     "test": "bun test src/ app/",
     "sync:web-dist": "bun run scripts/sync-web-dist.ts",
+    "verify:mobile-editor": "bun run scripts/verify-mobile-editor-bundle.ts",
     "export:ios": "expo export --platform ios --output-dir .expo-export/ios",
     "export:android": "expo export --platform android --output-dir .expo-export/android"
   },

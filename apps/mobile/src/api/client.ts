@@ -14,7 +14,7 @@ import {
 } from "../storage/sync-sqlite-store.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
-  createActiveMobileNativeTransport,
+  createActiveMobileSyncTransport,
   createConfiguredInkadeClient,
   createDisconnectedInkadeClient,
   DISCONNECTED_MOBILE_BASE_URL,
@@ -23,7 +23,7 @@ import {
   flushOfflineQueueNow,
   getActiveMobileSyncSession,
   getActiveMobileSyncStores,
-  getSharedMobileNativeTransport,
+  getSharedMobileHttpTransport,
   mobileEditorRebaseRegistry,
   mobileOfflineSyncController,
   mobileQueryClient,
@@ -40,7 +40,7 @@ registerMobileSyncSuccessHaptic(() => {
 });
 
 export {
-  createActiveMobileNativeTransport,
+  createActiveMobileSyncTransport,
   createConfiguredInkadeClient,
   createDisconnectedInkadeClient,
   DISCONNECTED_MOBILE_BASE_URL,
@@ -49,7 +49,7 @@ export {
   flushOfflineQueueNow,
   getActiveMobileSyncSession,
   getActiveMobileSyncStores,
-  getSharedMobileNativeTransport,
+  getSharedMobileHttpTransport,
   mobileEditorRebaseRegistry,
   mobileOfflineSyncController,
   mobileQueryClient,
@@ -115,7 +115,7 @@ async function resolveDeadLetterEngine(
     replicaStore: stores.replicaStore,
     outboxStore: stores.outboxStore,
     searchIndex: stores.searchIndex,
-    transport: createActiveMobileNativeTransport(),
+    transport: createActiveMobileSyncTransport(),
     leaderElector: new SingleTabLeaderElector(),
     initialOnline: useAppStore.getState().isOnline,
     fallbackPullIntervalMs: 0,

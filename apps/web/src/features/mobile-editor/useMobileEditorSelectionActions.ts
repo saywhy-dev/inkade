@@ -1,0 +1,230 @@
+import type {
+  AdeThreadBinding,
+  HighlightId,
+  MobileCanvasSelectionState,
+  MobileCanvasTrigger,
+  MobileSelectionIntent,
+  OutlineNode,
+  OutlineNodeId,
+} from "@inkade/core";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
+import type React from "react";
+import { useCallback } from "react";
+import { useDebounceCallback } from "usehooks-ts";
+import {
+  detectArticleTriggerFromHandle,
+  readArticleSelectionState,
+} from "./mobile-editor-article-commands.ts";
+import {
+  detectOutlineTriggerFromDom,
+  readOutlineSelectionState,
+} from "./mobile-editor-outline-selection.ts";
+import {
+  isPreloadDocId,
+  postMobileCanvasMessage,
+  type MobileCanvasDocumentState,
+} from "./mobile-editor-protocol.ts";
+
+const SELECTION_STATE_DEBOUNCE_MS = 60;
+
+export interface MobileEditorLatestSnapshot {
+  readonly state: MobileCanvasDocumentState;
+  readonly focusRootId: OutlineNodeId | null;
+  readonly isDirty: boolean;
+  readonly t: (key: "common.untitled" | "outline.undo" | "outline.redo") => string;
+}
+
+function readCurrentCanvasSelection(
+  snapshot: MobileEditorLatestSnapshot,
+  canvasRoot: HTMLDivElement | null,
+  articleHandle: ArticleEditorHandle | null,
+  localOutlineNodes: readonly OutlineNode[],
+): {
+  readonly nextState: MobileCanvasSelectionState;
+  readonly nextTrigger: MobileCanvasTrigger | null;
+} {
+  const { state: current, focusRootId, isDirty, t } = snapshot;
+  if (current.documentKind === "outline") {
+    return {
+      nextState: readOutlineSelectionState({
+        container: canvasRoot,
+        outlineNodes: localOutlineNodes,
+        focusRootId,
+        rootTitle: current.title,
+        untitledLabel: t("common.untitled"),
+        undoAriaLabel: t("outline.undo"),
+        redoAriaLabel: t("outline.redo"),
+        isDirty,
+      }),
+      nextTrigger: detectOutlineTriggerFromDom(canvasRoot),
+    };
+  }
+  return {
+    nextState: readArticleSelectionState(articleHandle, isDirty),
+    nextTrigger: detectArticleTriggerFromHandle(articleHandle),
+  };
+}
+
+export function useMobileEditorHostCallbacks(
+  latestRef: React.RefObject<MobileEditorLatestSnapshot>,
+) {
+  const handleNavigateWikilink = useCallback((target: string): void => {
+    const trimmed = target.trim();
+    if (!trimmed) return;
+    postMobileCanvasMessage({ kind: "navigate_wikilink", target: trimmed });
+  }, []);
+
+  const handleOpenBinding = useCallback((binding: AdeThreadBinding): void => {
+    postMobileCanvasMessage({
+      kind: "open_ade_binding",
+      bindingId: binding.id,
+      deepLink: binding.deepLink,
+    });
+  }, []);
+
+  const handleOpenMarginaliaSheet = useCallback(
+    (highlightId?: HighlightId): void => {
+      const { state: current } = latestRef.current;
+      if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
+      postMobileCanvasMessage({
+        kind: "open_marginalia_sheet",
+        documentId: current.documentId,
+        ...(highlightId ? { highlightId } : {}),
+      });
+    },
+    [latestRef],
+  );
+
+  const handleDispatchSelection = useCallback(
+    (quote: string, intent?: MobileSelectionIntent): void => {
+      const trimmed = quote.trim();
+      const { state: current } = latestRef.current;
+      if (!trimmed || !current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
+      postMobileCanvasMessage({
+        kind: "dispatch_selection",
+        quote: trimmed,
+        documentId: current.documentId,
+        ...(intent ? { intent } : {}),
+      });
+    },
+    [latestRef],
+  );
+
+  const handleCopyText = useCallback((text: string): void => {
+    postMobileCanvasMessage({ kind: "copy_text", text });
+  }, []);
+
+  const handleOpenExternalUrl = useCallback((url: string): void => {
+    postMobileCanvasMessage({ kind: "open_external_url", url });
+  }, []);
+
+  return {
+    handleNavigateWikilink,
+    handleOpenBinding,
+    handleOpenMarginaliaSheet,
+    handleDispatchSelection,
+    handleCopyText,
+    handleOpenExternalUrl,
+  };
+}
+
+export function useMobileEditorSelectionActions(params: {
+  readonly latestRef: React.RefObject<MobileEditorLatestSnapshot>;
+  readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
+  readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
+  readonly activeTriggerRef: React.RefObject<MobileCanvasTrigger | null>;
+  readonly lastSelectionJsonRef: React.RefObject<string>;
+  readonly lastTriggerJsonRef: React.RefObject<string>;
+  readonly lastDirtyEmittedRef: React.RefObject<boolean>;
+  readonly localOutlineNodesRef: React.RefObject<readonly OutlineNode[]>;
+  readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+}) {
+  const {
+    latestRef,
+    canvasRootRef,
+    articleEditorRef,
+    activeTriggerRef,
+    lastSelectionJsonRef,
+    lastTriggerJsonRef,
+    lastDirtyEmittedRef,
+    localOutlineNodesRef,
+    setIsDirty,
+  } = params;
+
+  const emitDirtyState = useCallback(
+    (documentId: string, dirty: boolean): void => {
+      setIsDirty(dirty);
+      if (!documentId || isPreloadDocId(documentId)) return;
+      if (lastDirtyEmittedRef.current === dirty) return;
+      lastDirtyEmittedRef.current = dirty;
+      postMobileCanvasMessage({ kind: "dirty_state", documentId, dirty });
+    },
+    [lastDirtyEmittedRef, setIsDirty],
+  );
+
+  const clearActiveTrigger = useCallback((): void => {
+    if (activeTriggerRef.current !== null) {
+      activeTriggerRef.current = null;
+      lastTriggerJsonRef.current = "";
+      postMobileCanvasMessage({ kind: "trigger_close" });
+    }
+  }, [activeTriggerRef, lastTriggerJsonRef]);
+
+  const emitSelectionAndTriggerNow = useCallback((): void => {
+    const snapshot = latestRef.current;
+    if (!snapshot.state.hasReceivedDocument || snapshot.state.mode !== "edit") {
+      clearActiveTrigger();
+      return;
+    }
+
+    const { nextState, nextTrigger } = readCurrentCanvasSelection(
+      snapshot,
+      canvasRootRef.current,
+      articleEditorRef.current,
+      localOutlineNodesRef.current,
+    );
+
+    const selectionJson = JSON.stringify(nextState);
+    if (selectionJson !== lastSelectionJsonRef.current) {
+      lastSelectionJsonRef.current = selectionJson;
+      postMobileCanvasMessage({ kind: "selection_state", state: nextState });
+    }
+
+    const triggerJson = nextTrigger ? JSON.stringify(nextTrigger) : "";
+    if (triggerJson !== lastTriggerJsonRef.current) {
+      lastTriggerJsonRef.current = triggerJson;
+      activeTriggerRef.current = nextTrigger;
+      if (nextTrigger) {
+        postMobileCanvasMessage({ kind: "trigger_open", trigger: nextTrigger });
+      } else {
+        postMobileCanvasMessage({ kind: "trigger_close" });
+      }
+    }
+  }, [
+    activeTriggerRef,
+    articleEditorRef,
+    canvasRootRef,
+    clearActiveTrigger,
+    lastSelectionJsonRef,
+    lastTriggerJsonRef,
+    latestRef,
+    localOutlineNodesRef,
+  ]);
+
+  const scheduleSelectionAndTriggerEmit = useDebounceCallback(
+    emitSelectionAndTriggerNow,
+    SELECTION_STATE_DEBOUNCE_MS,
+  );
+
+  const handleClearTriggerOnModeExit = useCallback((): void => {
+    scheduleSelectionAndTriggerEmit.cancel();
+    clearActiveTrigger();
+  }, [clearActiveTrigger, scheduleSelectionAndTriggerEmit]);
+
+  return {
+    emitDirtyState,
+    clearActiveTrigger,
+    scheduleSelectionAndTriggerEmit,
+    handleClearTriggerOnModeExit,
+  };
+}

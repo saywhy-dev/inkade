@@ -11,12 +11,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import { bestEffortRevokeDesktopToken, resolveClientBaseUrl } from "./api-desktop-revoke.ts";
 import { getAppBasePath } from "./base-path.ts";
 import {
-  clearMobileShellInjectedToken,
-  getMobileShellInjectedToken,
-  isNativeMobileShell,
-  postToNativeShell,
-} from "./mobile-shell.ts";
-import {
   clearAllCachedSessionSnapshots,
   clearCachedSessionSnapshot,
   clearSessionHintCookie,
@@ -233,8 +227,7 @@ export function getStoredBearerToken(): string | undefined {
     return embedSession;
   }
   const val = readStorageString(window.localStorage, TOKEN_STORAGE_KEY);
-  if (val) return val;
-  return getMobileShellInjectedToken();
+  return val ?? undefined;
 }
 
 export function setStoredBearerToken(token: string | null): void {
@@ -371,11 +364,7 @@ export async function signOutSession(queryClient?: QueryClient): Promise<void> {
     await invokeRegisteredWebSyncSessionPurge().catch(() => undefined);
     clearAllAuthStorage();
     clearAllCachedSessionSnapshots();
-    clearMobileShellInjectedToken();
     resetInkadeClient();
     clearQueryClientCache(queryClient);
-    if (isNativeMobileShell()) {
-      postToNativeShell({ kind: "sign_out" });
-    }
   }
 }

@@ -8,9 +8,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { AppErrorBoundary } from "./components/AppErrorBoundary.tsx";
-import { navigateWorkspacePath } from "./components/shell/route-meta-resolver.ts";
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
-import { installMobileShellBridge } from "./lib/mobile-shell.ts";
 import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
 import { router } from "./router.tsx";
 
@@ -50,13 +48,6 @@ export function App(): React.ReactElement {
     return subscribeInkadeClient(() => {
       queryClient.clear();
       queryClient.getMutationCache().clear();
-    });
-  }, []);
-
-  useEffect(() => {
-    return installMobileShellBridge({
-      queryClient,
-      navigateToPath: (path) => navigateWorkspacePath(router, path),
     });
   }, []);
 

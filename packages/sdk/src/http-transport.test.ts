@@ -1,6 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import {
+  asAttachmentId,
+  asDocumentId,
+  asWorkspaceId,
+  type AttachmentRecord,
+} from "@inkade/core";
+import { createSdkSyncTransport } from "@inkade/sync-engine";
+import { createInkadeClient } from "./client.ts";
 import { InkadeApiError, isInkadeApiError } from "./errors.ts";
-import { buildQuery, InkadeHttpTransport, type FetchLike } from "./http-transport.ts";
+import {
+  buildQuery,
+  encodeUint8ArrayToBase64,
+  InkadeHttpTransport,
+  type FetchLike,
+} from "./http-transport.ts";
 import { apiErrorResponse, jsonResponse } from "./test-helpers.ts";
 
 describe("packages/sdk http-transport", () => {
@@ -151,5 +164,114 @@ describe("packages/sdk http-transport", () => {
       expect(apiErr.message).toBe(entry.message);
       expect(apiErr.details).toEqual(entry.details);
     }
+  });
+
+  test("encodeUint8ArrayToBase64 encodes binary payloads accurately without Buffer/btoa", () => {
+    expect(encodeUint8ArrayToBase64(new Uint8Array([]))).toBe("");
+    expect(encodeUint8ArrayToBase64(new Uint8Array([0x4d]))).toBe("TQ==");
+    expect(encodeUint8ArrayToBase64(new Uint8Array([0x4d, 0x61]))).toBe("TWE=");
+    expect(encodeUint8ArrayToBase64(new Uint8Array([1, 2, 3]))).toBe("AQID");
+    const sample = new Uint8Array([0x00, 0x7f, 0x80, 0xfe, 0xff, 0x89, 0x50, 0x4e, 0x47]);
+    expect(encodeUint8ArrayToBase64(sample)).toBe(Buffer.from(sample).toString("base64"));
+  });
+
+  test("preferJsonAttachmentUpload sends Hermes-safe JSON contentBase64 with id & sha256 and works with createSdkSyncTransport", async () => {
+    const requests: Array<{
+      readonly url: string;
+      readonly method: string;
+      readonly contentType: string | null;
+      readonly body: unknown;
+    }> = [];
+
+    const stubAttachment: AttachmentRecord = {
+      id: asAttachmentId("att_hermes_1"),
+      workspaceId: asWorkspaceId("ws_1"),
+      documentId: asDocumentId("doc_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      byteSize: 4,
+      sha256: "sha256_deadbeef",
+      storageKey: "attachments/att_hermes_1.png",
+      createdAt: "2026-12-08T00:00:00.000Z",
+    };
+
+    const fetchFn: FetchLike = (input, init) => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requests.push({
+        url,
+        method: init?.method ?? "GET",
+        contentType: new Headers(init?.headers).get("content-type"),
+        body: init?.body,
+      });
+      return Promise.resolve(
+        jsonResponse({ attachment: stubAttachment, downloadUrl: "/api/v1/attachments/att_hermes_1/download" }, 201),
+      );
+    };
+
+    const jsonClient = createInkadeClient({
+      baseUrl: "https://notes.example.com",
+      token: "tok_hermes",
+      preferJsonAttachmentUpload: true,
+      fetch: fetchFn,
+    });
+    expect(jsonClient.getConnectionConfig().preferJsonAttachmentUpload).toBe(true);
+
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const directRes = await jsonClient.attachments.upload({
+      id: asAttachmentId("att_hermes_1"),
+      sha256: "sha256_deadbeef",
+      documentId: asDocumentId("doc_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      extractedText: "architecture chart",
+      data: bytes,
+    });
+    expect(directRes.attachment.id).toBe(asAttachmentId("att_hermes_1"));
+    expect(requests[0]?.url).toBe("https://notes.example.com/api/v1/attachments");
+    expect(requests[0]?.method).toBe("POST");
+    expect(requests[0]?.contentType).toBe("application/json");
+    expect(typeof requests[0]?.body).toBe("string");
+    expect(JSON.parse(requests[0]?.body as string)).toEqual({
+      id: "att_hermes_1",
+      sha256: "sha256_deadbeef",
+      documentId: "doc_1",
+      filename: "diagram.png",
+      mimeType: "image/png",
+      extractedText: "architecture chart",
+      contentBase64: "iVBORw==",
+    });
+
+    const syncTransport = createSdkSyncTransport(jsonClient);
+    const syncRes = await syncTransport.uploadAttachment({
+      id: asAttachmentId("att_hermes_1"),
+      sha256: "sha256_deadbeef",
+      documentId: asDocumentId("doc_1"),
+      filename: "diagram.png",
+      mimeType: "image/png",
+      bytes: new Uint8Array([1, 2, 3]),
+    });
+    expect(syncRes.attachment.id).toBe(asAttachmentId("att_hermes_1"));
+    expect(requests[1]?.contentType).toBe("application/json");
+    expect(JSON.parse(requests[1]?.body as string)).toEqual({
+      id: "att_hermes_1",
+      sha256: "sha256_deadbeef",
+      documentId: "doc_1",
+      filename: "diagram.png",
+      mimeType: "image/png",
+      contentBase64: "AQID",
+    });
+
+    // Default client (preferJsonAttachmentUpload unset) continues using multipart FormData.
+    const multipartClient = createInkadeClient({
+      baseUrl: "https://notes.example.com",
+      fetch: fetchFn,
+    });
+    await multipartClient.attachments.upload({
+      filename: "diagram.png",
+      mimeType: "image/png",
+      data: bytes,
+    });
+    expect(requests[2]?.body).toBeInstanceOf(FormData);
   });
 });

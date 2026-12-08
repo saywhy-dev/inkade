@@ -21,7 +21,6 @@ import {
   type LocalOutboxStore,
   type LocalReplicaStore,
   type OutboxEscapeBundle,
-  type StoredSyncEntity,
   type SyncAuthAction,
   type SyncEngineState,
   type SyncNamespaceMeta,
@@ -48,7 +47,6 @@ import {
 } from "@inkade/sync-engine/worker";
 import { notifyAttachmentMetaReady } from "./attachment-resolver.ts";
 import { buildEscapeMarkdownText, buildEscapeZipBytes, triggerBrowserDownload } from "./escape-export.ts";
-import { getMobileNativeBridge, getMobileShellServerOrigin } from "./mobile-shell.ts";
 import { postSwNamespace, purgeSwAttachmentCache } from "./pwa-update.ts";
 import { readStorageRaw, removeStorageKey, writeStorageString } from "./storage.ts";
 import { registerWebSyncSessionPurger } from "./sync-session-purge.ts";
@@ -187,7 +185,6 @@ export interface WebSyncRuntime {
   readonly domainMigrationCandidate: DomainMigrationCandidate | null;
   start(): Promise<void>;
   dispose(): Promise<void>;
-  mirrorFromNativeBridge(): Promise<number>;
   getSnapshot(): WebSyncRuntimeSnapshot;
   subscribe(listener: (snapshot: WebSyncRuntimeSnapshot) => void): () => void;
   clearAuthAction(): void;
@@ -217,10 +214,7 @@ function createWebNamespaceStorage(): KeyValueStorageLike {
 }
 
 function resolveServerOrigin(explicitOrigin: string | undefined, client: InkadeClient): string {
-  const candidate =
-    explicitOrigin?.trim() ||
-    getMobileShellServerOrigin() ||
-    client.getConnectionConfig().baseUrl;
+  const candidate = explicitOrigin?.trim() || client.getConnectionConfig().baseUrl;
   if (candidate && /^https?:\/\//i.test(candidate)) {
     try {
       return new URL(candidate).origin;
@@ -415,70 +409,6 @@ function createRuntimeStores(
     replicaStore: new DexieReplicaStore(namespace, options.dexieOptions),
     outboxStore: new DexieOutboxStore(namespace, options.dexieOptions),
   };
-}
-
-function isMirrorableStoredEntity(raw: unknown): raw is StoredSyncEntity {
-  if (!isPlainRecord(raw)) return false;
-  return (
-    typeof raw.key === "string" &&
-    typeof raw.entityType === "string" &&
-    typeof raw.entityId === "string" &&
-    typeof raw.syncSeq === "number" &&
-    typeof raw.updatedAt === "string" &&
-    "data" in raw
-  );
-}
-
-async function mirrorNativeMobileBridgeReplica(
-  replicaStore: LocalReplicaStore,
-  searchIndex: SyncSearchIndex,
-): Promise<number> {
-  const bridge = getMobileNativeBridge();
-  if (!bridge || typeof bridge.listReplicaEntities !== "function") {
-    return 0;
-  }
-  const entityTypes = ["space", "document", "outline_node"] as const;
-  const collected: StoredSyncEntity[] = [];
-  for (const entityType of entityTypes) {
-    try {
-      const res = await bridge.listReplicaEntities(entityType);
-      if (!res?.ok || !Array.isArray(res.entities)) continue;
-      for (const entry of res.entities) {
-        if (isMirrorableStoredEntity(entry)) {
-          collected.push(entry);
-        }
-      }
-    } catch {
-      // Best-effort bridge mirroring; never block WebView offline startup.
-    }
-  }
-  if (collected.length === 0) return 0;
-  await replicaStore.applyEntriesMonotonic(collected);
-  const searchDocs: SyncSearchDocInput[] = [];
-  for (const entry of collected) {
-    if (entry.entityType !== "document" || !isPlainRecord(entry.data)) continue;
-    const d = entry.data;
-    if (typeof d.id !== "string" || typeof d.spaceId !== "string") continue;
-    if (d.visibility === "system_hidden" || d.visibility === "tasks_inbox") continue;
-    if (typeof d.trashedAt === "string" && d.trashedAt.length > 0) continue;
-    const md = typeof d.contentMarkdown === "string" ? d.contentMarkdown : "";
-    searchDocs.push({
-      id: asDocumentId(d.id),
-      spaceId: asSpaceId(d.spaceId),
-      title: typeof d.title === "string" ? d.title : "",
-      contentText: typeof d.contentText === "string" ? d.contentText : markdownToPlainText(md),
-      tags: Array.isArray(d.tags) ? d.tags.filter((t): t is string => typeof t === "string") : [],
-      updatedAt: typeof d.updatedAt === "string" ? d.updatedAt : new Date().toISOString(),
-    });
-  }
-  if (searchDocs.length > 0) {
-    try {
-      await searchIndex.upsertDocuments(searchDocs);
-    } catch {
-      // Best-effort search index update.
-    }
-  }
-  return collected.length;
 }
 
 async function hydrateInitialSearchIndex(
@@ -730,7 +660,6 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
       if (!options.embed) {
         postSwNamespace(namespace);
         await reopenStores();
-        await mirrorNativeMobileBridgeReplica(replicaStore, searchIndex);
       }
       await engine.start();
       if (!options.embed) {
@@ -740,10 +669,6 @@ export function createWebSyncRuntime(options: CreateWebSyncRuntimeOptions): WebS
       emitSnapshot();
     },
     dispose: disposeInternal,
-    mirrorFromNativeBridge: () =>
-      options.embed
-        ? Promise.resolve(0)
-        : mirrorNativeMobileBridgeReplica(replicaStore, searchIndex),
     getSnapshot,
     subscribe(listener): () => void {
       runtimeListeners.add(listener);

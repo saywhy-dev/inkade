@@ -7,6 +7,7 @@ import {
   type MobileCanvasToHostMessage,
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
 import { createInkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,10 +19,13 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
 import {
+  detectArticleTriggerFromHandle,
   executeArticleCommand,
-  findArticleTipTapEditor,
+  insertTextAtArticleTrigger,
+  readArticleSelectionState,
   scrollToHeadingInContainer,
 } from "./mobile-editor-article-commands.ts";
+import { createDirtySaveGuard, createScrollDirectionTracker } from "./mobile-editor-guards.ts";
 import { executeOutlineCommand } from "./mobile-editor-outline-commands.ts";
 import {
   applyOutlineBatchOpsLocally,
@@ -29,8 +33,6 @@ import {
 } from "./mobile-editor-mappers.ts";
 import {
   applyMobileCanvasTheme,
-  createDirtySaveGuard,
-  createScrollDirectionTracker,
   extractTocHeadings,
   MOBILE_PRELOAD_DOC_ID,
   registerMobileCanvasBridge,
@@ -172,6 +174,69 @@ describe("applyOutlineBatchOpsLocally", () => {
     );
     expect(result.tempIdMap["temp_1"]).toBeDefined();
     expect(result.nodes.length).toBe(3);
+  });
+});
+
+describe("ArticleEditorHandle mobile command delegation", () => {
+  test("delegates commands, trigger detection/insertion, and selection state exclusively to ArticleEditorHandle", () => {
+    const calls: string[] = [];
+    const stubHandle: ArticleEditorHandle = {
+      focusStart: () => {
+        calls.push("focusStart");
+      },
+      focusEnd: () => {
+        calls.push("focusEnd");
+      },
+      flushMarkdown: () => "# Draft",
+      hasPendingChanges: () => false,
+      getMode: () => "rich",
+      setMode: () => {},
+      toggleToolbar: () => {},
+      replaceRangeWithWikilink: () => {},
+      executeCommand: (command, payload, options) => {
+        const color = typeof payload?.color === "string" ? payload.color : "";
+        calls.push(`cmd:${command}:${Boolean(options?.preserveBlur)}:${color}`);
+        return true;
+      },
+      getSelectionState: (isDirty) => ({
+        activeMarks: ["bold"],
+        activeBlock: "heading2",
+        isOutline: false,
+        canIndent: false,
+        canOutdent: false,
+        canMoveUp: false,
+        canMoveDown: false,
+        canUndo: true,
+        canRedo: false,
+        zoomBreadcrumb: [],
+        isDirty: Boolean(isDirty),
+      }),
+      detectActiveTrigger: () => ({
+        kind: "wikilink",
+        query: "Spec",
+        from: 2,
+        to: 8,
+      }),
+      insertAtTrigger: (input) => {
+        calls.push(`insert:${input.text}:${input.activeTrigger?.kind ?? "none"}`);
+        return true;
+      },
+    };
+
+    expect(
+      executeArticleCommand(stubHandle, "toggle_highlight", { color: "amber" }, { preserveBlur: true }),
+    ).toBe(true);
+    expect(
+      insertTextAtArticleTrigger(stubHandle, {
+        text: "[[Spec]]",
+        activeTrigger: { kind: "wikilink", query: "Spec", from: 2, to: 8 },
+      }),
+    ).toBe(true);
+    expect(readArticleSelectionState(stubHandle, true).activeMarks).toEqual(["bold"]);
+    expect(readArticleSelectionState(null, false).activeMarks).toEqual([]);
+    expect(detectArticleTriggerFromHandle(stubHandle)?.kind).toBe("wikilink");
+    expect(detectArticleTriggerFromHandle(null)).toBeNull();
+    expect(calls).toEqual(["cmd:toggle_highlight:true:amber", "insert:[[Spec]]:wikilink"]);
   });
 });
 
@@ -383,14 +448,8 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "edit" });
       await Promise.resolve();
     });
-    const pmEl = harness.container.querySelector<
-      HTMLElement & {
-        editor?: {
-          commands: { insertContent: (text: string) => boolean };
-        };
-      }
-    >(".ProseMirror");
-    expect(pmEl?.editor).toBeDefined();
+    const pmEl = harness.container.querySelector<HTMLElement>(".ProseMirror");
+    expect(pmEl).not.toBeNull();
 
     await act(async () => {
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "bold" });
@@ -878,17 +937,14 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       '[data-slot="mobile-editor-canvas"]',
     );
     const articlePm = harness.container.querySelector<HTMLElement>(".ProseMirror");
-    const editor = findArticleTipTapEditor(canvasRoot);
     expect(canvasRoot).not.toBeNull();
     expect(articlePm).not.toBeNull();
-    expect(editor).not.toBeNull();
-    if (!articlePm || !editor) {
+    if (!articlePm) {
       throw new Error("Expected mounted article ProseMirror editor");
     }
 
-    // Select "Android" (positions 7..14 inside first paragraph) and focus before opening Format Matrix
+    // Focus editor before opening Format Matrix
     await act(async () => {
-      editor.chain().setTextSelection?.({ from: 7, to: 14 }).run();
       articlePm.focus();
       await Promise.resolve();
     });
@@ -912,61 +968,55 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     expect(articlePm.getAttribute("inputmode")).toBe("none");
     expect(blurCalls).toBeGreaterThanOrEqual(1);
 
-    // Simulate WebView collapsing selection on blur before a Format Matrix tile tap
-    await act(async () => {
-      editor.chain().setTextSelection?.({ from: 1, to: 1 }).run();
-      await Promise.resolve();
-    });
-
     // Instrument focus calls: NONE may fire while IME is suppressed or preserveBlur is true
     let focusCalls = 0;
+    const origProtoFocus = Reflect.get(window.HTMLElement.prototype, "focus");
     const origPmFocus = articlePm.focus.bind(articlePm);
     articlePm.focus = () => {
       focusCalls += 1;
       origPmFocus();
     };
-    const origViewFocus = editor.view.focus.bind(editor.view);
-    (editor.view as { focus: () => void }).focus = () => {
-      focusCalls += 1;
-      origViewFocus();
-    };
-    const origChain = editor.chain.bind(editor);
-    (editor as { chain: typeof editor.chain }).chain = () => {
-      const ch = origChain();
-      const origChFocus = ch.focus.bind(ch);
-      (ch as { focus: typeof ch.focus }).focus = () => {
+    window.HTMLElement.prototype.focus = function instrumentedFocus(
+      this: HTMLElement,
+      options?: FocusOptions,
+    ): void {
+      if (this === articlePm || articlePm.contains(this)) {
         focusCalls += 1;
-        return origChFocus();
-      };
-      return ch;
+      }
+      origProtoFocus.call(this, options);
     };
 
-    await act(async () => {
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "bold",
-        payload: { preserveBlur: true },
+    try {
+      await act(async () => {
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "bold",
+          payload: { preserveBlur: true },
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "toggle_highlight",
+          payload: { color: "amber", preserveBlur: true },
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "insert_date",
+          payload: { date: "2026-12-08" },
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "backspace",
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "insert_newline",
+        });
+        await Promise.resolve();
       });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "toggle_highlight",
-        payload: { color: "amber", preserveBlur: true },
-      });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "insert_date",
-        payload: { date: "2026-12-08" },
-      });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "backspace",
-      });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "insert_newline",
-      });
-      await Promise.resolve();
-    });
+    } finally {
+      window.HTMLElement.prototype.focus = origProtoFocus;
+      articlePm.focus = origPmFocus;
+    }
 
     expect(focusCalls).toBe(0);
     expect(articlePm?.getAttribute("inputmode")).toBe("none");
@@ -988,7 +1038,10 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       externalBlurred = true;
       origExtBlur();
     };
-    executeArticleCommand(editor, "blur");
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "blur" });
+      await Promise.resolve();
+    });
     expect(externalBlurred).toBe(true);
     externalInput.remove();
 

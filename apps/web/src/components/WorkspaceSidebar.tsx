@@ -22,7 +22,6 @@ import {
   KeyboardIcon,
   MoonIcon,
   SettingsIcon,
-  SmartphoneIcon,
   SunIcon,
   TrashIcon,
 } from "@inkade/ui/icons";
@@ -38,7 +37,6 @@ import { useShellStyle, useUserPreferences } from "../features/shell/preferences
 import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { signOutSession } from "../lib/api.ts";
-import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
 import { lazyNamed } from "../router/lazy-named.ts";
 import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
 import { extractRouteEntityIds } from "./shell/route-meta-resolver.ts";
@@ -252,9 +250,6 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
           <span className="truncate text-[11px] text-muted-foreground">{realtimeVisual.statusText}</span>
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
-          {isNativeMobileShell() ? (
-            <Button aria-label={t("mobile.shell.openShellControls")} onClick={() => { onCloseDrawers(); postToNativeShell({ kind: "open_shell_settings" }); }} size="icon-xs" title={t("mobile.shell.openShellControls")} variant="ghost"><SmartphoneIcon /></Button>
-          ) : null}
           <Button aria-label={t("nav.toggleTheme")} onClick={onToggleTheme} size="icon-xs" title={t("nav.toggleTheme")} variant="ghost">{effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}</Button>
           <Button aria-label={t("nav.trash")} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashIcon /></Button>
           {!isDrawer ? (

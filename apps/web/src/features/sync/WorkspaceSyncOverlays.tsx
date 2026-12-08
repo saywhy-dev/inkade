@@ -4,7 +4,6 @@ import { useInkadeSpaces, useSyncConflicts } from "@inkade/sdk/react";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { isAuthOfflineFallbackActive } from "../../lib/auth-reachability.ts";
-import { isNativeMobileShell } from "../../lib/mobile-shell.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { ConflictResolutionDrawer } from "./ConflictResolutionDrawer.tsx";
 import {
@@ -26,9 +25,7 @@ export function ConnectedSyncStatusPill({
 }: ConnectedSyncStatusPillProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const webSync = useOptionalWebSyncContext();
-  // The native shell owns sync/offline affordances; rendering the web pill as well
-  // produces two simultaneous offline indicators inside the same WebView.
-  if (!webSync || isNativeMobileShell()) return null;
+  if (!webSync) return null;
 
   const runSafe = (action: () => Promise<void>): void => {
     void action().catch((err) => {

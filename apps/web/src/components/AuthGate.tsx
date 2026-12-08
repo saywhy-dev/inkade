@@ -6,7 +6,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 import { useEmbedConfig } from "../lib/embed-config.ts";
-import { getMobileShellServerOrigin, isNativeMobileShell } from "../lib/mobile-shell.ts";
 import {
   AuthBootstrapErrorShell,
   AuthDesktopOnboardingShell,
@@ -85,8 +84,7 @@ function useAuthGateState(
   const connectionConfig = client.getConnectionConfig();
   const configuredBaseUrl = connectionConfig.baseUrl.trim();
   const snapshotOrigin =
-    getMobileShellServerOrigin() ||
-    (isTauriDesktop && configuredBaseUrl.length > 0 ? configuredBaseUrl : undefined);
+    isTauriDesktop && configuredBaseUrl.length > 0 ? configuredBaseUrl : undefined;
   const isNavigatorOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
   const bootstrapQuery = useQuery({
@@ -124,7 +122,6 @@ function useAuthGateState(
       bootstrapData: bootstrapQuery.data,
       bootstrapError: bootstrapQuery.error,
       bootstrapIsError: bootstrapQuery.isError,
-      bootstrapIsSuccess: bootstrapQuery.isSuccess,
       whoamiData: whoamiQuery.data,
       whoamiError: whoamiQuery.error,
       whoamiIsError: whoamiQuery.isError,
@@ -184,7 +181,7 @@ export function AuthGate({
       <AuthOfflineWorkspaceShell
         embed={embedConfig.embed}
         onRetryOnline={() => void reverifyOnlineSession()}
-        showOfflineBanner={!isNativeMobileShell()}
+        showOfflineBanner
       >
         {children}
       </AuthOfflineWorkspaceShell>

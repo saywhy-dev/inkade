@@ -23,7 +23,12 @@ import type {
   WorkspaceGraphQuery,
   WorkspaceSummary,
 } from "@inkade/core";
-import { buildMultipartBody, buildQuery, type InkadeHttpTransport } from "../http-transport.ts";
+import {
+  buildMultipartBody,
+  buildQuery,
+  encodeUint8ArrayToBase64,
+  type InkadeHttpTransport,
+} from "../http-transport.ts";
 import type { AuditLogListFilter } from "../query-keys.ts";
 
 export interface CreateTokenResponse {
@@ -208,6 +213,20 @@ export function createAttachmentsResource(transport: InkadeHttpTransport): Attac
     },
 
     upload(input) {
+      if (transport.prefersJsonAttachmentUpload() && input.data instanceof Uint8Array) {
+        return transport.requestJson<UploadAttachmentResponse>("/api/v1/attachments", {
+          method: "POST",
+          body: JSON.stringify({
+            ...(input.id !== undefined ? { id: input.id } : {}),
+            ...(input.sha256 !== undefined ? { sha256: input.sha256 } : {}),
+            documentId: input.documentId ?? null,
+            filename: input.filename,
+            mimeType: input.mimeType ?? "application/octet-stream",
+            ...(input.extractedText !== undefined ? { extractedText: input.extractedText } : {}),
+            contentBase64: encodeUint8ArrayToBase64(input.data),
+          }),
+        });
+      }
       const form = buildMultipartBody(
         {
           file: {

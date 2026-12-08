@@ -1,68 +1,47 @@
-import {
-  asDocumentId,
-  type AdeThreadBinding,
-  type BatchOutlineNodesResult,
-  type DocumentHighlight,
-  type DocumentId,
-  type DocumentRecord,
-  type HighlightId,
-  type MobileCanvasSelectionState,
-  type MobileCanvasThemePayload,
-  type MobileCanvasTocHeading,
-  type MobileCanvasTrigger,
-  type MobileHostToCanvasMessage,
-  type MobileSelectionIntent,
-  type OutlineBatchOperation,
-  type OutlineNode,
-  type OutlineNodeId,
+import type {
+  AdeThreadBinding,
+  BatchOutlineNodesResult,
+  DocumentHighlight,
+  DocumentRecord,
+  HighlightId,
+  MobileCanvasThemePayload,
+  MobileCanvasTocHeading,
+  MobileCanvasTrigger,
+  MobileHostToCanvasMessage,
+  MobileSelectionIntent,
+  OutlineBatchOperation,
+  OutlineNode,
+  OutlineNodeId,
 } from "@inkade/core";
-import type { ArticleEditorHandle } from "@inkade/editor/article";
+import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { useDebounceCallback } from "usehooks-ts";
-import {
-  detectArticleTriggerFromEditor,
-  findArticleTipTapEditor,
-  readArticleSelectionState,
-  type ArticleSelectionRange,
-} from "./mobile-editor-article-commands.ts";
+import type React from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createMobileFindController } from "./mobile-editor-find.ts";
-import { dispatchMobileHostMessage } from "./mobile-editor-host-dispatch.ts";
+import { createDirtySaveGuard, createScrollDirectionTracker } from "./mobile-editor-guards.ts";
 import {
-  applyOutlineBatchOpsLocally,
+  dispatchMobileHostMessage,
+  type HostMessageDispatchContext,
+} from "./mobile-editor-host-dispatch.ts";
+import {
   toMobileCanvasBindings,
   toMobileCanvasDocumentRecord,
   toMobileCanvasHighlights,
 } from "./mobile-editor-mappers.ts";
 import {
-  detectOutlineTriggerFromDom,
-  readOutlineSelectionState,
-} from "./mobile-editor-outline-commands.ts";
-import {
-  applyMobileCanvasTheme,
-  createDirtySaveGuard,
   createInitialCanvasDocumentState,
-  createScrollDirectionTracker,
   extractTocHeadings,
-  isPreloadDocId,
-  MOBILE_PRELOAD_DOC_ID,
-  parseInitialThemeFromSearch,
-  postMobileCanvasMessage,
-  registerMobileCanvasBridge,
   type MobileCanvasDocumentState,
 } from "./mobile-editor-protocol.ts";
+import { useMobileEditorHostSync } from "./useMobileEditorHostSync.ts";
 import { useMobileEditorListeners } from "./useMobileEditorListeners.ts";
-
-const ARTICLE_AUTOSAVE_DEBOUNCE_MS = 650;
-const SELECTION_STATE_DEBOUNCE_MS = 60;
+import { useMobileEditorSaveActions } from "./useMobileEditorSaveActions.ts";
+import {
+  useMobileEditorHostCallbacks,
+  useMobileEditorSelectionActions,
+  type MobileEditorLatestSnapshot,
+} from "./useMobileEditorSelectionActions.ts";
 
 export interface MobileEditorBridgeController {
   readonly state: MobileCanvasDocumentState;
@@ -94,30 +73,10 @@ export interface MobileEditorBridgeController {
   readonly handleOpenExternalUrl: (url: string) => void;
 }
 
-export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeController {
-  const { t } = useInkadeTranslation();
-
-  const [state, setState] = useState<MobileCanvasDocumentState>(() =>
-    createInitialCanvasDocumentState(initialDocId),
-  );
-  const [theme, setTheme] = useState<MobileCanvasThemePayload>(() =>
-    parseInitialThemeFromSearch(
-      typeof window !== "undefined" ? window.location.search : undefined,
-    ),
-  );
-  const [effectiveTheme, setEffectiveTheme] = useState<"light" | "dark">(() =>
-    theme.surface === "dark" || theme.surface === "dark-dimmed" ? "dark" : "light",
-  );
-  const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
-  const [isDirty, setIsDirty] = useState(false);
-  const [imeSuppressed, setImeSuppressedState] = useState(false);
-  const [liveMarkdown, setLiveMarkdown] = useState("");
-  const [localOutlineNodes, setLocalOutlineNodes] = useState<readonly OutlineNode[]>([]);
-
+function useMobileEditorBridgeRefs(localOutlineNodes: readonly OutlineNode[]) {
   const canvasRootRef = useRef<HTMLDivElement | null>(null);
   const articleEditorRef = useRef<ArticleEditorHandle | null>(null);
   const outlineEditorRef = useRef<ProseMirrorOutlineEditorHandle | null>(null);
-
   const dirtySaveGuardRef = useRef(createDirtySaveGuard());
   const scrollTrackerRef = useRef(createScrollDirectionTracker());
   const findControllerRef = useRef(createMobileFindController());
@@ -131,7 +90,44 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   const lastProgressEmittedRef = useRef<number>(-1);
   const latestMarkdownRef = useRef<string>("");
   const localOutlineNodesRef = useRef<readonly OutlineNode[]>(localOutlineNodes);
+  const setThemeRef = useRef<React.Dispatch<React.SetStateAction<MobileCanvasThemePayload>>>(() => {});
 
+  const resetTransientBridgeCursors = useCallback((): void => {
+    lastSelectionJsonRef.current = "";
+    lastTriggerJsonRef.current = "";
+    lastTocJsonRef.current = "";
+    lastProgressEmittedRef.current = -1;
+    activeTriggerRef.current = null;
+    lastArticleSelectionRef.current = null;
+    scrollTrackerRef.current.reset(0);
+    if (typeof window !== "undefined") {
+      window.scrollTo?.(0, 0);
+    }
+  }, []);
+
+  return {
+    canvasRootRef,
+    articleEditorRef,
+    outlineEditorRef,
+    dirtySaveGuardRef,
+    scrollTrackerRef,
+    findControllerRef,
+    activeTriggerRef,
+    imeSuppressedRef,
+    lastArticleSelectionRef,
+    lastSelectionJsonRef,
+    lastTriggerJsonRef,
+    lastTocJsonRef,
+    lastDirtyEmittedRef,
+    lastProgressEmittedRef,
+    latestMarkdownRef,
+    localOutlineNodesRef,
+    setThemeRef,
+    resetTransientBridgeCursors,
+  };
+}
+
+function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown: string) {
   const docRecord = useMemo(() => toMobileCanvasDocumentRecord(state), [state]);
   const highlights = useMemo(
     () => toMobileCanvasHighlights(docRecord.id, state.highlights),
@@ -148,402 +144,193 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
         : [],
     [liveMarkdown, state.documentKind, state.hasReceivedDocument, state.markdown, state.title],
   );
+  return { docRecord, highlights, bindings, tocHeadings };
+}
 
-  const latestRef = useRef({ state, focusRootId, isDirty, t });
+type MobileEditorBridgeRefs = ReturnType<typeof useMobileEditorBridgeRefs>;
+type MobileEditorSaveActions = ReturnType<typeof useMobileEditorSaveActions>;
+type MobileEditorSelectionActions = ReturnType<typeof useMobileEditorSelectionActions>;
+
+function buildHostDispatchContext(params: {
+  readonly snapshot: MobileEditorLatestSnapshot;
+  readonly refs: MobileEditorBridgeRefs;
+  readonly saveActions: MobileEditorSaveActions;
+  readonly selectionActions: MobileEditorSelectionActions;
+  readonly setLocalOutlineNodes: React.Dispatch<React.SetStateAction<readonly OutlineNode[]>>;
+  readonly setFocusRootId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
+  readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
+  readonly setLiveMarkdown: React.Dispatch<React.SetStateAction<string>>;
+  readonly setState: React.Dispatch<React.SetStateAction<MobileCanvasDocumentState>>;
+  readonly setImeSuppressed: (suppressed: boolean) => void;
+}): HostMessageDispatchContext {
+  const { snapshot, refs, saveActions, selectionActions } = params;
+  return {
+    state: snapshot.state,
+    focusRootId: snapshot.focusRootId,
+    undoAriaLabel: snapshot.t("outline.undo"),
+    redoAriaLabel: snapshot.t("outline.redo"),
+    canvasRoot: refs.canvasRootRef.current,
+    articleHandle: refs.articleEditorRef.current,
+    outlineHandle: refs.outlineEditorRef.current,
+    dirtySaveGuard: refs.dirtySaveGuardRef.current,
+    scrollTracker: refs.scrollTrackerRef.current,
+    findController: refs.findControllerRef.current,
+    activeTrigger: refs.activeTriggerRef.current,
+    localOutlineNodes: refs.localOutlineNodesRef.current,
+    setLocalOutlineNodes: (nodes) => {
+      refs.localOutlineNodesRef.current = nodes;
+      params.setLocalOutlineNodes(nodes);
+    },
+    setLatestMarkdown: (md) => {
+      refs.latestMarkdownRef.current = md;
+    },
+    setLastDirtyEmitted: (dirty) => {
+      refs.lastDirtyEmittedRef.current = dirty;
+    },
+    setTheme: (next) => refs.setThemeRef.current(next),
+    setFocusRootId: params.setFocusRootId,
+    setIsDirty: params.setIsDirty,
+    setLiveMarkdown: params.setLiveMarkdown,
+    setState: params.setState,
+    cancelDebouncedSave: saveActions.cancelDebouncedSave,
+    flushImmediately: saveActions.flushImmediately,
+    resetTransientBridgeCursors: refs.resetTransientBridgeCursors,
+    clearActiveTrigger: selectionActions.clearActiveTrigger,
+    handleFocusRootChange: saveActions.handleFocusRootChange,
+    scheduleSelectionAndTriggerEmit: selectionActions.scheduleSelectionAndTriggerEmit,
+    imeSuppressed: refs.imeSuppressedRef.current,
+    setImeSuppressed: params.setImeSuppressed,
+    getLastArticleSelection: () => refs.lastArticleSelectionRef.current,
+    setLastArticleSelection: (selection) => {
+      refs.lastArticleSelectionRef.current = selection;
+    },
+  };
+}
+
+function buildMobileBridgeController(params: {
+  readonly state: MobileCanvasDocumentState;
+  readonly theme: MobileCanvasThemePayload;
+  readonly effectiveTheme: "light" | "dark";
+  readonly derived: ReturnType<typeof useCanvasDocumentDerived>;
+  readonly outlineNodes: readonly OutlineNode[];
+  readonly focusRootId: OutlineNodeId | null;
+  readonly isDirty: boolean;
+  readonly imeSuppressed: boolean;
+  readonly refs: MobileEditorBridgeRefs;
+  readonly saveActions: MobileEditorSaveActions;
+  readonly hostCallbacks: ReturnType<typeof useMobileEditorHostCallbacks>;
+}): MobileEditorBridgeController {
+  return {
+    state: params.state,
+    theme: params.theme,
+    effectiveTheme: params.effectiveTheme,
+    ...params.derived,
+    outlineNodes: params.outlineNodes,
+    focusRootId: params.focusRootId,
+    isDirty: params.isDirty,
+    imeSuppressed: params.imeSuppressed,
+    canvasRootRef: params.refs.canvasRootRef,
+    articleEditorRef: params.refs.articleEditorRef,
+    outlineEditorRef: params.refs.outlineEditorRef,
+    handleArticleChangeMarkdown: params.saveActions.handleArticleChangeMarkdown,
+    handleArticleDirtyChange: params.saveActions.handleArticleDirtyChange,
+    handleArticleSave: params.saveActions.handleArticleSave,
+    handleOutlineBatchMutate: params.saveActions.handleOutlineBatchMutate,
+    handleFocusRootChange: params.saveActions.handleFocusRootChange,
+    ...params.hostCallbacks,
+  };
+}
+
+export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeController {
+  const { t } = useInkadeTranslation();
+  const [state, setState] = useState<MobileCanvasDocumentState>(() =>
+    createInitialCanvasDocumentState(initialDocId),
+  );
+  const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
+  const [isDirty, setIsDirty] = useState(false);
+  const [imeSuppressed, setImeSuppressedState] = useState(false);
+  const [liveMarkdown, setLiveMarkdown] = useState("");
+  const [localOutlineNodes, setLocalOutlineNodes] = useState<readonly OutlineNode[]>([]);
+
+  const refs = useMobileEditorBridgeRefs(localOutlineNodes);
+  const derived = useCanvasDocumentDerived(state, liveMarkdown);
+  const latestRef = useRef<MobileEditorLatestSnapshot>({ state, focusRootId, isDirty, t });
 
   useLayoutEffect(() => {
     latestRef.current = { state, focusRootId, isDirty, t };
-    localOutlineNodesRef.current = localOutlineNodes;
+    refs.localOutlineNodesRef.current = localOutlineNodes;
   });
 
-  useLayoutEffect(() => {
-    setEffectiveTheme(applyMobileCanvasTheme(theme));
-  }, [theme]);
-
-  useEffect(() => {
-    if (typeof document === "undefined") return;
-    const root = document.documentElement;
-    const findController = findControllerRef.current;
-    const mountedCanvasRoot = canvasRootRef.current;
-    root.dataset.mobileEditor = "true";
-    return () => {
-      const { state: latestState } = latestRef.current;
-      findController.close(
-        {
-          canvasRoot: mountedCanvasRoot,
-          documentKind: latestState.documentKind,
-          mode: latestState.mode,
-        },
-        { silent: true },
-      );
-      delete root.dataset.mobileEditor;
-      delete root.dataset.mobileFontSize;
-      delete root.dataset.mobileSkin;
-      root.style.removeProperty("--inkade-mobile-font-scale");
-    };
-  }, []);
-
-  useEffect(() => {
-    const activeQuery = findControllerRef.current.getQuery();
-    if (!activeQuery || !state.hasReceivedDocument) return;
-    findControllerRef.current.setQuery(activeQuery, {
-      canvasRoot: canvasRootRef.current,
-      documentKind: state.documentKind,
-      mode: state.mode,
-    });
-  }, [state.documentId, state.documentKind, state.hasReceivedDocument, state.mode]);
-
-  const emitDirtyState = useCallback((documentId: string, dirty: boolean): void => {
-    setIsDirty(dirty);
-    if (!documentId || isPreloadDocId(documentId)) return;
-    if (lastDirtyEmittedRef.current === dirty) return;
-    lastDirtyEmittedRef.current = dirty;
-    postMobileCanvasMessage({ kind: "dirty_state", documentId, dirty });
-  }, []);
-
-  const clearActiveTrigger = useCallback((): void => {
-    if (activeTriggerRef.current !== null) {
-      activeTriggerRef.current = null;
-      lastTriggerJsonRef.current = "";
-      postMobileCanvasMessage({ kind: "trigger_close" });
-    }
-  }, []);
-
-  const emitSelectionAndTriggerNow = useCallback((): void => {
-    const { state: current, focusRootId: currentFocusRoot, isDirty: dirty, t: translate } =
-      latestRef.current;
-    if (!current.hasReceivedDocument || current.mode !== "edit") {
-      clearActiveTrigger();
-      return;
-    }
-
-    let nextState: MobileCanvasSelectionState;
-    let nextTrigger: MobileCanvasTrigger | null;
-    if (current.documentKind === "outline") {
-      nextState = readOutlineSelectionState({
-        container: canvasRootRef.current,
-        outlineNodes: localOutlineNodesRef.current,
-        focusRootId: currentFocusRoot,
-        rootTitle: current.title,
-        untitledLabel: translate("common.untitled"),
-        undoAriaLabel: translate("outline.undo"),
-        redoAriaLabel: translate("outline.redo"),
-        isDirty: dirty,
-      });
-      nextTrigger = detectOutlineTriggerFromDom(canvasRootRef.current);
-    } else {
-      const editor = findArticleTipTapEditor(canvasRootRef.current);
-      nextState = readArticleSelectionState(editor, dirty);
-      nextTrigger = detectArticleTriggerFromEditor(editor);
-    }
-
-    const selectionJson = JSON.stringify(nextState);
-    if (selectionJson !== lastSelectionJsonRef.current) {
-      lastSelectionJsonRef.current = selectionJson;
-      postMobileCanvasMessage({ kind: "selection_state", state: nextState });
-    }
-
-    const triggerJson = nextTrigger ? JSON.stringify(nextTrigger) : "";
-    if (triggerJson !== lastTriggerJsonRef.current) {
-      lastTriggerJsonRef.current = triggerJson;
-      activeTriggerRef.current = nextTrigger;
-      if (nextTrigger) {
-        postMobileCanvasMessage({ kind: "trigger_open", trigger: nextTrigger });
-      } else {
-        postMobileCanvasMessage({ kind: "trigger_close" });
-      }
-    }
-  }, [clearActiveTrigger]);
-
-  const scheduleSelectionAndTriggerEmit = useDebounceCallback(
-    emitSelectionAndTriggerNow,
-    SELECTION_STATE_DEBOUNCE_MS,
-  );
-
-  const flushArticleIfDirty = useCallback((): boolean => {
-    const { state: current } = latestRef.current;
-    if (!current.hasReceivedDocument || current.documentKind === "outline") return false;
-    const handle = articleEditorRef.current;
-    const payload = dirtySaveGuardRef.current.flushIfDirty(
-      () => handle?.flushMarkdown() ?? latestMarkdownRef.current,
-      handle?.hasPendingChanges?.() ?? false,
-    );
-    if (!payload) return false;
-
-    latestMarkdownRef.current = payload.markdown;
-    postMobileCanvasMessage({
-      kind: "save_markdown",
-      documentId: payload.documentId,
-      markdown: payload.markdown,
-      expectedVersion: payload.expectedVersion,
-    });
-    emitDirtyState(payload.documentId, false);
-    scheduleSelectionAndTriggerEmit();
-    return true;
-  }, [emitDirtyState, scheduleSelectionAndTriggerEmit]);
-
-  const flushArticleDebounced = useDebounceCallback(
-    flushArticleIfDirty,
-    ARTICLE_AUTOSAVE_DEBOUNCE_MS,
-  );
-
-  const flushImmediately = useCallback((): void => {
-    flushArticleDebounced.cancel();
-    flushArticleIfDirty();
-  }, [flushArticleDebounced, flushArticleIfDirty]);
-
-  const handleClearTriggerOnModeExit = useCallback((): void => {
-    scheduleSelectionAndTriggerEmit.cancel();
-    clearActiveTrigger();
-  }, [clearActiveTrigger, scheduleSelectionAndTriggerEmit]);
-
-  useMobileEditorListeners({
-    documentId: state.documentId,
-    documentKind: state.documentKind,
-    mode: state.mode,
-    hasReceivedDocument: state.hasReceivedDocument,
-    imeSuppressed,
-    highlights,
-    tocHeadings,
-    canvasRootRef,
-    scrollTrackerRef,
-    lastTocJsonRef,
-    lastProgressEmittedRef,
-    onFlushBeforeBackground: flushImmediately,
-    onSelectionActivity: scheduleSelectionAndTriggerEmit,
-    onClearActiveTrigger: handleClearTriggerOnModeExit,
+  const selectionActions = useMobileEditorSelectionActions({
+    latestRef,
+    canvasRootRef: refs.canvasRootRef,
+    articleEditorRef: refs.articleEditorRef,
+    activeTriggerRef: refs.activeTriggerRef,
+    lastSelectionJsonRef: refs.lastSelectionJsonRef,
+    lastTriggerJsonRef: refs.lastTriggerJsonRef,
+    lastDirtyEmittedRef: refs.lastDirtyEmittedRef,
+    localOutlineNodesRef: refs.localOutlineNodesRef,
+    setIsDirty,
   });
 
-  const handleArticleDirtyChange = useCallback((): void => {
-    const { state: current } = latestRef.current;
-    if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
-    dirtySaveGuardRef.current.markDirty();
-    emitDirtyState(current.documentId, true);
-    scheduleSelectionAndTriggerEmit();
-  }, [emitDirtyState, scheduleSelectionAndTriggerEmit]);
+  const saveActions = useMobileEditorSaveActions({
+    latestRef,
+    articleEditorRef: refs.articleEditorRef,
+    dirtySaveGuardRef: refs.dirtySaveGuardRef,
+    latestMarkdownRef: refs.latestMarkdownRef,
+    localOutlineNodesRef: refs.localOutlineNodesRef,
+    setLiveMarkdown,
+    setLocalOutlineNodes,
+    setFocusRootId,
+    emitDirtyState: selectionActions.emitDirtyState,
+    scheduleSelectionAndTriggerEmit: selectionActions.scheduleSelectionAndTriggerEmit,
+  });
 
-  const handleArticleChangeMarkdown = useCallback(
-    (nextMarkdown: string): void => {
-      const { state: current } = latestRef.current;
-      if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
-      latestMarkdownRef.current = nextMarkdown;
-      setLiveMarkdown(nextMarkdown);
-      dirtySaveGuardRef.current.recordDraft(nextMarkdown);
-      emitDirtyState(current.documentId, true);
-      flushArticleDebounced();
+  const hostCallbacks = useMobileEditorHostCallbacks(latestRef);
+  const setImeSuppressed = useCallback(
+    (suppressed: boolean): void => {
+      refs.imeSuppressedRef.current = suppressed;
+      setImeSuppressedState(suppressed);
     },
-    [emitDirtyState, flushArticleDebounced],
+    [refs.imeSuppressedRef],
   );
-
-  const handleArticleSave = useCallback(
-    (markdown: string, expectedVersion: number): void => {
-      const { state: current } = latestRef.current;
-      if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
-      flushArticleDebounced.cancel();
-      latestMarkdownRef.current = markdown;
-      setLiveMarkdown(markdown);
-      dirtySaveGuardRef.current.syncClean(current.documentId, expectedVersion, markdown);
-      postMobileCanvasMessage({
-        kind: "save_markdown",
-        documentId: current.documentId,
-        markdown,
-        expectedVersion,
-      });
-      emitDirtyState(current.documentId, false);
-      scheduleSelectionAndTriggerEmit();
-    },
-    [emitDirtyState, flushArticleDebounced, scheduleSelectionAndTriggerEmit],
-  );
-
-  const handleOutlineBatchMutate = useCallback(
-    (
-      operations: readonly OutlineBatchOperation[],
-    ): Promise<BatchOutlineNodesResult | void> => {
-      const { state: current } = latestRef.current;
-      if (
-        operations.length === 0 ||
-        !current.hasReceivedDocument ||
-        isPreloadDocId(current.documentId)
-      ) {
-        return Promise.resolve();
-      }
-      const docId: DocumentId = asDocumentId(current.documentId);
-      const localResult = applyOutlineBatchOpsLocally(docId, localOutlineNodesRef.current, operations);
-      localOutlineNodesRef.current = localResult.nodes;
-      setLocalOutlineNodes(localResult.nodes);
-      postMobileCanvasMessage({
-        kind: "outline_batch",
-        documentId: current.documentId,
-        operations: [...operations],
-      });
-      emitDirtyState(current.documentId, false);
-      scheduleSelectionAndTriggerEmit();
-      return Promise.resolve(localResult);
-    },
-    [emitDirtyState, scheduleSelectionAndTriggerEmit],
-  );
-
-  const handleFocusRootChange = useCallback(
-    (nextRootId: OutlineNodeId | null): void => {
-      setFocusRootId(nextRootId);
-      scheduleSelectionAndTriggerEmit();
-    },
-    [scheduleSelectionAndTriggerEmit],
-  );
-
-  const setImeSuppressed = useCallback((suppressed: boolean): void => {
-    imeSuppressedRef.current = suppressed;
-    setImeSuppressedState(suppressed);
-  }, []);
-
-  const resetTransientBridgeCursors = useCallback((): void => {
-    lastSelectionJsonRef.current = "";
-    lastTriggerJsonRef.current = "";
-    lastTocJsonRef.current = "";
-    lastProgressEmittedRef.current = -1;
-    activeTriggerRef.current = null;
-    lastArticleSelectionRef.current = null;
-    scrollTrackerRef.current.reset(0);
-    if (typeof window !== "undefined") {
-      window.scrollTo?.(0, 0);
-    }
-  }, []);
 
   const handleIncomingHostMessage = useCallback(
     (msg: MobileHostToCanvasMessage): void => {
-      const { state: current, focusRootId: currentFocusRoot, t: translate } = latestRef.current;
-      dispatchMobileHostMessage(msg, {
-        state: current,
-        focusRootId: currentFocusRoot,
-        undoAriaLabel: translate("outline.undo"),
-        redoAriaLabel: translate("outline.redo"),
-        canvasRoot: canvasRootRef.current,
-        articleHandle: articleEditorRef.current,
-        outlineHandle: outlineEditorRef.current,
-        dirtySaveGuard: dirtySaveGuardRef.current,
-        scrollTracker: scrollTrackerRef.current,
-        findController: findControllerRef.current,
-        activeTrigger: activeTriggerRef.current,
-        localOutlineNodes: localOutlineNodesRef.current,
-        setLocalOutlineNodes: (nodes) => {
-          localOutlineNodesRef.current = nodes;
-          setLocalOutlineNodes(nodes);
-        },
-        setLatestMarkdown: (md) => {
-          latestMarkdownRef.current = md;
-        },
-        setLastDirtyEmitted: (dirty) => {
-          lastDirtyEmittedRef.current = dirty;
-        },
-        setTheme,
-        setFocusRootId,
-        setIsDirty,
-        setLiveMarkdown,
-        setState,
-        cancelDebouncedSave: () => flushArticleDebounced.cancel(),
-        flushImmediately,
-        resetTransientBridgeCursors,
-        clearActiveTrigger,
-        handleFocusRootChange,
-        scheduleSelectionAndTriggerEmit,
-        imeSuppressed: imeSuppressedRef.current,
-        setImeSuppressed,
-        getLastArticleSelection: () => lastArticleSelectionRef.current,
-        setLastArticleSelection: (selection) => {
-          lastArticleSelectionRef.current = selection;
-        },
-      });
+      dispatchMobileHostMessage(
+        msg,
+        buildHostDispatchContext({
+          snapshot: latestRef.current, refs, saveActions, selectionActions,
+          setLocalOutlineNodes, setFocusRootId, setIsDirty, setLiveMarkdown, setState, setImeSuppressed,
+        }),
+      );
     },
-    [
-      clearActiveTrigger,
-      flushArticleDebounced,
-      flushImmediately,
-      handleFocusRootChange,
-      resetTransientBridgeCursors,
-      scheduleSelectionAndTriggerEmit,
-      setImeSuppressed,
-    ],
+    [refs, saveActions, selectionActions, setImeSuppressed],
   );
 
-  useEffect(() => {
-    const cleanup = registerMobileCanvasBridge(handleIncomingHostMessage);
-    const readyDocId = isPreloadDocId(initialDocId) ? MOBILE_PRELOAD_DOC_ID : initialDocId;
-    postMobileCanvasMessage({ kind: "ready", documentId: readyDocId });
-    return cleanup;
-  }, [handleIncomingHostMessage, initialDocId]);
+  const { theme, setTheme, effectiveTheme } = useMobileEditorHostSync({
+    initialDocId, state, latestStateRef: latestRef, canvasRootRef: refs.canvasRootRef,
+    articleEditorRef: refs.articleEditorRef, findControllerRef: refs.findControllerRef,
+    handleIncomingHostMessage,
+  });
 
-  const handleNavigateWikilink = useCallback((target: string): void => {
-    const trimmed = target.trim();
-    if (!trimmed) return;
-    postMobileCanvasMessage({ kind: "navigate_wikilink", target: trimmed });
-  }, []);
+  useLayoutEffect(() => {
+    refs.setThemeRef.current = setTheme;
+  }, [refs.setThemeRef, setTheme]);
 
-  const handleOpenBinding = useCallback((binding: AdeThreadBinding): void => {
-    postMobileCanvasMessage({
-      kind: "open_ade_binding",
-      bindingId: binding.id,
-      deepLink: binding.deepLink,
-    });
-  }, []);
+  useMobileEditorListeners({
+    documentId: state.documentId, documentKind: state.documentKind, mode: state.mode,
+    hasReceivedDocument: state.hasReceivedDocument, imeSuppressed, highlights: derived.highlights,
+    tocHeadings: derived.tocHeadings, canvasRootRef: refs.canvasRootRef,
+    articleEditorRef: refs.articleEditorRef, scrollTrackerRef: refs.scrollTrackerRef,
+    lastTocJsonRef: refs.lastTocJsonRef, lastProgressEmittedRef: refs.lastProgressEmittedRef,
+    onFlushBeforeBackground: saveActions.flushImmediately,
+    onSelectionActivity: selectionActions.scheduleSelectionAndTriggerEmit,
+    onClearActiveTrigger: selectionActions.handleClearTriggerOnModeExit,
+  });
 
-  const handleOpenMarginaliaSheet = useCallback((highlightId?: HighlightId): void => {
-    const { state: current } = latestRef.current;
-    if (!current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
-    postMobileCanvasMessage({
-      kind: "open_marginalia_sheet",
-      documentId: current.documentId,
-      ...(highlightId ? { highlightId } : {}),
-    });
-  }, []);
-
-  const handleDispatchSelection = useCallback(
-    (quote: string, intent?: MobileSelectionIntent): void => {
-      const trimmed = quote.trim();
-      const { state: current } = latestRef.current;
-      if (!trimmed || !current.hasReceivedDocument || isPreloadDocId(current.documentId)) return;
-      postMobileCanvasMessage({
-        kind: "dispatch_selection",
-        quote: trimmed,
-        documentId: current.documentId,
-        ...(intent ? { intent } : {}),
-      });
-    },
-    [],
-  );
-
-  const handleCopyText = useCallback((text: string): void => {
-    postMobileCanvasMessage({ kind: "copy_text", text });
-  }, []);
-
-  const handleOpenExternalUrl = useCallback((url: string): void => {
-    postMobileCanvasMessage({ kind: "open_external_url", url });
-  }, []);
-
-  return {
-    state,
-    theme,
-    effectiveTheme,
-    docRecord,
-    highlights,
-    bindings,
-    outlineNodes: localOutlineNodes,
-    tocHeadings,
-    focusRootId,
-    isDirty,
-    imeSuppressed,
-    canvasRootRef,
-    articleEditorRef,
-    outlineEditorRef,
-    handleArticleChangeMarkdown,
-    handleArticleDirtyChange,
-    handleArticleSave,
-    handleOutlineBatchMutate,
-    handleFocusRootChange,
-    handleNavigateWikilink,
-    handleOpenBinding,
-    handleOpenMarginaliaSheet,
-    handleDispatchSelection,
-    handleCopyText,
-    handleOpenExternalUrl,
-  };
+  return buildMobileBridgeController({
+    state, theme, effectiveTheme, derived, outlineNodes: localOutlineNodes,
+    focusRootId, isDirty, imeSuppressed, refs, saveActions, hostCallbacks,
+  });
 }

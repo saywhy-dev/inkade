@@ -14,7 +14,6 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import type { BootstrapResponse, WhoAmIScopeResponse } from "@inkade/sdk";
-import { getMobileShellInjectedToken } from "./mobile-shell.ts";
 import {
   readStorageJson,
   readStorageString,
@@ -85,8 +84,7 @@ function readActiveBearerTokenForBinding(): string | null {
   const embedToken = readStorageString(window.sessionStorage, EMBED_TOKEN_STORAGE_KEY);
   if (embedToken) return embedToken;
   const storedToken = readStorageString(window.localStorage, BEARER_TOKEN_STORAGE_KEY);
-  if (storedToken) return storedToken;
-  return getMobileShellInjectedToken() ?? null;
+  return storedToken ?? null;
 }
 
 function parseCachedSpace(raw: unknown): Space | null {

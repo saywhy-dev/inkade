@@ -1,0 +1,18 @@
+@import "tailwindcss";
+@import "@inkade/ui/styles.css";
+@import "@inkade/ui/control-ui.css";
+@import "./features/mobile-editor/mobile-editor-canvas.css";
+
+@source "../../../packages/ui/src/primitives";
+@source "../../../packages/ui/src/control-ui";
+@source "../../../packages/ui/src/composites";
+@source "../../../packages/editor/src";
+@source "./features/mobile-editor";
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+}

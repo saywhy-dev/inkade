@@ -122,32 +122,14 @@ export function WebSyncProvider({
       .catch(() => {
         // Sync runtime records diagnostics and degrades safely offline or when unauthenticated.
       });
-    const onNativeBridgeRefresh = (): void => {
-      void runtime
-        .mirrorFromNativeBridge()
-        .then(async (count) => {
-          if (count > 0) {
-            await hydrateQueryClientFromReplica(queryClient, runtime.replicaStore, {
-              online: runtime.engine.getState().online,
-            });
-          }
-        })
-        .catch(() => undefined);
-    };
     const syncEffectiveOnline = (): void => {
       const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
       runtime.engine.setOnline(!isAuthOfflineFallbackActive() && browserOnline);
     };
     const unsubscribeAuthOffline = subscribeAuthOfflineFallback(syncEffectiveOnline);
     syncEffectiveOnline();
-    if (typeof window !== "undefined") {
-      window.addEventListener("inkade:mobile-shell-refresh", onNativeBridgeRefresh);
-    }
     return () => {
       unsubscribeAuthOffline();
-      if (typeof window !== "undefined") {
-        window.removeEventListener("inkade:mobile-shell-refresh", onNativeBridgeRefresh);
-      }
       void runtime.dispose();
     };
   }, [deferSyncStart, queryClient, runtime]);

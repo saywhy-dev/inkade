@@ -12,7 +12,6 @@ import {
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
-import { isBundledMobileRpcBridge } from "../../lib/mobile-shell.ts";
 import { useAppShellEmbedSync } from "./useAppShellEmbedSync.ts";
 import { useAppShellPlatformSync } from "./useAppShellPlatformSync.ts";
 
@@ -90,9 +89,7 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     ((payload: InkadeEventPayloadMap["embed.shell_event"]) => void) | null
   >(null);
 
-  const bundledMobileRpc = isBundledMobileRpcBridge();
   const realtime = useInkadeRealtimeSync(queryClient, {
-    enabled: !bundledMobileRpc,
     onEvent: (event) => {
       if (event.type === "embed.shell_event") shellEventHandlerRef.current?.(event.payload);
     },

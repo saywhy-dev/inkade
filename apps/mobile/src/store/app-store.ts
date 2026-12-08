@@ -1,6 +1,6 @@
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { create } from "zustand";
-import type { MobileFetchStatus } from "../api/native-http-bridge.ts";
+import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { readKvBoolean, writeKvBoolean } from "../storage/kv.ts";

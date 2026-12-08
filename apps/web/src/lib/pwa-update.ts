@@ -265,14 +265,10 @@ function isBundledNativeOfflineShell(): boolean {
     return true;
   }
   const win = window as {
-    readonly __INKADE_MOBILE_SHELL__?: { readonly nativeBridge?: boolean | undefined } | undefined;
     readonly __TAURI__?: unknown;
     readonly __TAURI_INTERNALS__?: unknown;
   };
-  return (
-    win.__INKADE_MOBILE_SHELL__?.nativeBridge === true ||
-    Boolean(win.__TAURI__ || win.__TAURI_INTERNALS__)
-  );
+  return Boolean(win.__TAURI__ || win.__TAURI_INTERNALS__);
 }
 
 export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => void {

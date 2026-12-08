@@ -12,7 +12,8 @@ import {
   sha256Hex,
   type AttachmentRecord,
 } from "@inkade/core";
-import { InkadeApiError, type FetchLike } from "@inkade/sdk";
+import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
+import { createSdkSyncTransport } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import {
   clearOfflineShellWebViewStorage,
@@ -25,18 +26,16 @@ import {
 } from "../../modules/inkade-offline-shell/index.ts";
 import { syncWebDistDirectory } from "../../scripts/sync-web-dist.ts";
 import {
-  createMobileNativeSyncTransport,
-  handleWebViewBridgeRequest,
-  isAllowedBridgeApiPath,
+  createMobileHttpTransport,
   type MobileBridgeAuthError,
   type MobileFetchStatus,
-} from "../api/native-http-bridge.ts";
+} from "../api/mobile-http-transport.ts";
 import { parseCaptureIncomingParams } from "../lib/capture-intent.ts";
 import { resolveFetchStatusTranslationKey } from "../lib/view-models.ts";
 import { resolveAndroidKeyboardInset } from "../shell/keyboard-inset.ts";
 import {
   buildMobileDocumentRoutePath,
-  buildWebShellBootstrapScript,
+  buildMobileEditorBootstrapScript,
   classifyWebViewNavigation,
   resolveWebViewShellEntry,
 } from "../shell/web-shell-bridge.ts";
@@ -115,7 +114,7 @@ async function createSharedBunStores(
 }
 
 describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
-  test("shared Dual-Zone expo-sqlite shares native Quick Capture writes, WebView reads, and CJK/English/camelCase FTS5 search", async () => {
+  test("shared Dual-Zone expo-sqlite shares native Quick Capture writes, replica reads, and CJK/English/camelCase FTS5 search", async () => {
     const stores = await createSharedBunStores();
 
     const capturedInbox = await captureOfflineNoteToSharedOutbox(stores, {
@@ -142,45 +141,17 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     const outboxList = await stores.outboxStore.listMutations();
     expect(outboxList.map((m) => m.op.kind)).toEqual(["document.create", "daily.append"]);
 
-    const transport = createMobileNativeSyncTransport({
-      getServerBaseUrl: () => null,
-      getSecureToken: () => null,
-    });
-    const bridgeContext = {
-      transport,
-      getStores: () => stores,
-    };
-
-    // WebView reads the exact document captured by native Quick Capture with zero network.
-    const replicaGetRes = await handleWebViewBridgeRequest(
-      JSON.stringify({
-        kind: "sqlite_replica_get",
-        requestId: "req_rep_1",
-        entityType: "document",
-        entityId: capturedInbox.documentId,
-      }),
-      bridgeContext,
-    );
-    expect(replicaGetRes).toMatchObject({
-      kind: "sqlite_replica_result",
-      requestId: "req_rep_1",
-      ok: true,
-      entity: {
-        entityId: capturedInbox.documentId,
-        spaceId: "spc_research",
-      },
+    // Replica immediately exposes documents captured by native Quick Capture with zero network.
+    const replicaDoc = await stores.replicaStore.getEntity("document", capturedInbox.documentId);
+    expect(replicaDoc).toMatchObject({
+      entityId: capturedInbox.documentId,
+      spaceId: "spc_research",
     });
 
-    // CJK, English, and camelCase token FTS5 search via WebView RPC + direct helper.
-    const cjkRes = await handleWebViewBridgeRequest(
-      { kind: "sqlite_fts_search", requestId: "req_fts_cjk", query: "离线同步" },
-      bridgeContext,
-    );
-    expect(cjkRes?.kind).toBe("sqlite_fts_result");
-    if (cjkRes?.kind === "sqlite_fts_result") {
-      expect(cjkRes.hits.map((h) => h.id)).toContain(capturedInbox.documentId);
-      expect(cjkRes.hits[0]?.title).toContain("MobileOfflineBridge");
-    }
+    // CJK, English, and camelCase token FTS5 search.
+    const cjkHits = await queryMobileOfflineSearch(stores, "离线同步");
+    expect(cjkHits.map((h) => h.id)).toContain(capturedInbox.documentId);
+    expect(cjkHits[0]?.title).toContain("MobileOfflineBridge");
 
     const camelHits = await queryMobileOfflineSearch(stores, "Bridge");
     expect(camelHits.map((h) => h.id)).toContain(capturedInbox.documentId);
@@ -193,33 +164,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     expect(
       (await queryMobileOfflineSearch(stores, "Daily")).map((h) => h.id),
     ).toContain(capturedDaily.documentId);
-
-    // WebView mutates the same offline document -> visible in native Outbox & FTS5 immediately.
-    let outboxChangeNotified = 0;
-    const updatedContent = "Updated offline via WebView bridge with HypernovaKeyword.";
-    const contentSha = sha256Hex(updatedContent);
-    const enqueueRes = await handleWebViewBridgeRequest(
-      {
-        kind: "sqlite_outbox_enqueue",
-        requestId: "req_enq_1",
-        op: {
-          kind: "document.update_content",
-          entityId: capturedInbox.documentId,
-          baseVersion: 1,
-          contentMarkdown: updatedContent,
-          contentSha256: contentSha,
-        },
-      },
-      {
-        ...bridgeContext,
-        onOutboxChanged: () => {
-          outboxChangeNotified += 1;
-        },
-      },
-    );
-    expect(enqueueRes).toMatchObject({ kind: "sqlite_outbox_result", ok: true });
-    expect(outboxChangeNotified).toBe(1);
-    expect(await queryMobileOfflineSearch(stores, "HypernovaKeyword")).toHaveLength(1);
+    expect(sha256Hex("HypernovaKeyword")).toHaveLength(64);
   });
 
   test("replicaStore.selfHealReset() rebuilds replica & FTS5 while preserving native Quick Capture Outbox intact", async () => {
@@ -277,7 +222,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     expect(await stores.outboxStore.listPendingBlobs()).toHaveLength(1);
   });
 
-  test("MobileNativeSyncTransport fetchStatus state machine, Keychain Bearer header, binary uploads & bridge sanitization", async () => {
+  test("unified MobileHttpTransport + createSdkSyncTransport drives fetchStatus, Keychain Bearer, binary chunks, and Hermes-safe JSON uploads", async () => {
     const statuses: MobileFetchStatus[] = [];
     const authErrors: MobileBridgeAuthError[] = [];
     const capturedRequests: Array<{ url: string; auth: string | null; method: string }> = [];
@@ -367,7 +312,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
       );
     };
 
-    const transport = createMobileNativeSyncTransport({
+    const httpTransport = createMobileHttpTransport({
       getServerBaseUrl: () => "https://notes.example.com/",
       getSecureToken: () => Promise.resolve("kc_secret_token"),
       fetchImpl: mockFetch,
@@ -379,8 +324,15 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
         authErrors.push(err);
       },
     });
+    const transport = createSdkSyncTransport(
+      new InkadeClient({
+        baseUrl: "https://notes.example.com/",
+        preferJsonAttachmentUpload: true,
+        fetch: httpTransport.fetch,
+      }),
+    );
 
-    expect(transport.getFetchStatus()).toBe("idle");
+    expect(httpTransport.getFetchStatus()).toBe("idle");
     const whoami = await transport.whoami?.();
     expect(whoami?.actorKey).toBe("token:tok_1");
     expect(capturedRequests[0]?.auth).toBe("Bearer kc_secret_token");
@@ -402,59 +354,25 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     mode = "net_fail";
     const netErr1 = await transport.whoami?.().catch((err: unknown) => err);
     expect(netErr1).toBeInstanceOf(Error);
-    expect(transport.getFetchStatus()).toBe("retrying");
+    expect(httpTransport.getFetchStatus()).toBe("retrying");
     const netErr2 = await transport.whoami?.().catch((err: unknown) => err);
     expect(netErr2).toBeInstanceOf(Error);
-    expect(transport.getFetchStatus()).toBe("offline_paused");
+    expect(httpTransport.getFetchStatus()).toBe("offline_paused");
 
     // 401 SESSION_EXPIRED -> session_expired
     mode = "expired";
     const expiredErr = await transport.whoami?.().catch((err: unknown) => err);
     expect(expiredErr).toBeInstanceOf(InkadeApiError);
-    expect(transport.getFetchStatus()).toBe("session_expired");
+    expect(httpTransport.getFetchStatus()).toBe("session_expired");
     expect(authErrors.at(-1)?.kind).toBe("session_expired");
 
     // 401 TOKEN_REVOKED -> revoked
     mode = "revoked";
     const revokedErr = await transport.whoami?.().catch((err: unknown) => err);
     expect(revokedErr).toBeInstanceOf(InkadeApiError);
-    expect(transport.getFetchStatus()).toBe("revoked");
+    expect(httpTransport.getFetchStatus()).toBe("revoked");
     expect(authErrors.at(-1)?.kind).toBe("token_revoked");
 
-    // WebView HTTP RPC strips injected sensitive headers and blocks SSRF/non-api paths.
-    mode = "ok";
-    const stores = await createSharedBunStores("ns_http_bridge");
-    const forbiddenPathRes = await handleWebViewBridgeRequest(
-      {
-        kind: "http_request",
-        requestId: "req_bad_path",
-        path: "https://evil.test/steal",
-        method: "GET",
-      },
-      { transport, getStores: () => stores },
-    );
-    expect(forbiddenPathRes).toMatchObject({
-      kind: "http_response",
-      ok: false,
-      status: 403,
-      errorCode: "FORBIDDEN_BRIDGE_PATH",
-    });
-
-    await handleWebViewBridgeRequest(
-      {
-        kind: "http_request",
-        requestId: "req_good_api",
-        path: "/api/v1/whoami",
-        method: "GET",
-        headers: {
-          authorization: "Bearer evil_spoof",
-          cookie: "session=hijack",
-          "x-custom": "keep-me",
-        },
-      },
-      { transport, getStores: () => stores },
-    );
-    expect(capturedRequests.at(-1)?.auth).toBe("Bearer kc_secret_token");
     expect(decodeBase64ToUint8Array("AQID")).toEqual(new Uint8Array([1, 2, 3]));
     expect(resolveFetchStatusTranslationKey("idle")).toBe("sync.statusIdle");
     expect(resolveFetchStatusTranslationKey("fetching")).toBe("sync.statusSyncing");
@@ -463,7 +381,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     expect(resolveFetchStatusTranslationKey("revoked")).toBe("sync.statusRevoked");
   });
 
-  test("native scheme policy guard enforces GET/HEAD allowlist, blocks path traversal & /api/v1/sync/push, and protects Keychain tokens in WebView bootstrap", () => {
+  test("native scheme policy guard enforces GET/HEAD allowlist, blocks path traversal & /api/v1/sync/push, and keeps editor bootstrap token-free", () => {
     expect(resolveOfflineShellOrigin("ios")).toBe(OFFLINE_SHELL_IOS_ORIGIN);
     expect(resolveOfflineShellOrigin("android")).toBe(OFFLINE_SHELL_ANDROID_ORIGIN);
 
@@ -486,10 +404,6 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     expect(isOfflineShellPathAllowed("/api/v1/sync/push")).toBe(false);
     expect(isOfflineShellPathAllowed("/api/v1/documents")).toBe(false);
     expect(isOfflineShellPathAllowed("/api/v1/attachments/att_123/metadata")).toBe(false);
-
-    expect(isAllowedBridgeApiPath("/api/v1/sync/push")).toBe(true);
-    expect(isAllowedBridgeApiPath("/api/v1/../secrets")).toBe(false);
-    expect(isAllowedBridgeApiPath("/not-api/v1/whoami")).toBe(false);
 
     const iosEntry = resolveWebViewShellEntry({
       serverBaseUrl: "https://notes.example.com",
@@ -520,19 +434,20 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
       }),
     ).toBe("open_external");
 
-    // When native RPC bridge is enabled for bundled shell, token MUST NOT leak into JS or localStorage.
-    const script = buildWebShellBootstrapScript({
-      authMode: "token",
-      token: "ink_top_secret_keychain_token",
+    // Editor bootstrap script MUST NEVER inject Bearer tokens, mount __INKADE_MOBILE_BRIDGE__, or override window.fetch.
+    const script = buildMobileEditorBootstrapScript({
       platform: "ios",
       locale: "zh-CN",
-      enableNativeRpcBridge: true,
-      offlineShellOrigin: OFFLINE_SHELL_IOS_ORIGIN,
     });
-    expect(script).not.toContain("ink_top_secret_keychain_token");
+    expect(script).not.toContain("inkade:auth-token");
+    expect(script).not.toContain("window.fetch");
+    expect(script).not.toContain("__INKADE_MOBILE_BRIDGE__");
+    expect(script).not.toContain("__INKADE_MOBILE_SHELL__");
 
-    const storage = new Map<string, string>([["inkade:auth-token", "stale_token"]]);
+    const storage = new Map<string, string>();
+    const originalFetch = () => Promise.resolve(new Response("ok"));
     const mockWindow: {
+      fetch: typeof originalFetch;
       __INKADE_MOBILE_SHELL__?: Record<string, unknown>;
       __INKADE_MOBILE_BRIDGE__?: Record<string, unknown>;
       localStorage: {
@@ -540,9 +455,8 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
         setItem(k: string, v: string): void;
         removeItem(k: string): void;
       };
-      addEventListener(): void;
-      dispatchEvent(): boolean;
     } = {
+      fetch: originalFetch,
       localStorage: {
         getItem: (k) => storage.get(k) ?? null,
         setItem: (k, v) => {
@@ -552,18 +466,19 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
           storage.delete(k);
         },
       },
-      addEventListener: () => {},
-      dispatchEvent: () => true,
     };
     const mockDoc = { documentElement: { dataset: {} as Record<string, string> } };
-    runInNewContext(script, { window: mockWindow, document: mockDoc, Map, Promise, Object, Date, Error });
+    runInNewContext(script, { window: mockWindow, document: mockDoc });
     expect(storage.get("inkade:auth-token")).toBeUndefined();
-    expect(mockWindow.__INKADE_MOBILE_SHELL__?.nativeBridge).toBe(true);
-    expect(mockWindow.__INKADE_MOBILE_BRIDGE__?.version).toBe(1);
-    expect(mockDoc.documentElement.dataset.mobileShell).toBe("native");
+    expect(storage.get("inkade:locale")).toBe("zh-CN");
+    expect(mockWindow.fetch).toBe(originalFetch);
+    expect(mockWindow.__INKADE_MOBILE_SHELL__).toBeUndefined();
+    expect(mockWindow.__INKADE_MOBILE_BRIDGE__).toBeUndefined();
+    expect(mockDoc.documentElement.dataset.mobileEditor).toBe("true");
+    expect(mockDoc.documentElement.dataset.mobilePlatform).toBe("ios");
   });
 
-  test("syncWebDistDirectory deterministically copies built static shell and legacy storage backend file is deleted", () => {
+  test("syncWebDistDirectory deterministically copies built static shell and legacy storage/bridge files are deleted", () => {
     const tempRoot = mkdtempSync(join(tmpdir(), "inkade-mobile-dist-"));
     try {
       const sourceDir = join(tempRoot, "web-dist");
@@ -591,6 +506,8 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
 
     const legacyFile = join(import.meta.dir, "..", "storage", ["sqlite-offline", "backend.ts"].join("-"));
     expect(existsSync(legacyFile)).toBe(false);
+    const legacyBridge = join(import.meta.dir, "..", "api", ["native-http", "bridge.ts"].join("-"));
+    expect(existsSync(legacyBridge)).toBe(false);
   });
 
   test("createExpoSqliteExecutor serializes concurrent exclusive transactions and supports nested reentrancy", async () => {
@@ -705,39 +622,12 @@ class MainApplication : Application(), ReactApplication {
     expect(iosScript).not.toContain("\n");
   });
 
-  test("pre-release mobile isolation, bridge error safety, share-intent sanitization, and whoami binding", async () => {
-    // 1. Bridge allows only sign-out outside /api/v1/* while blocking path traversal
-    expect(isAllowedBridgeApiPath("/api/auth/sign-out")).toBe(true);
-    expect(isAllowedBridgeApiPath("/api/auth/login")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/auth/sign-up/email")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/auth/../v1/documents")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/auth/%2e%2e/secret")).toBe(false);
-
-    // 2. SQLite bridge failures return structured { ok: false, errorMessage } instead of rejecting/hanging
-    const failingTransport = createMobileNativeSyncTransport({
-      getServerBaseUrl: () => "https://notes.example.com",
-      getSecureToken: () => "tok_err",
-      fetchImpl: () => Promise.resolve(new Response("{}", { status: 200 })),
-    });
-    const bridgeErr = await handleWebViewBridgeRequest(
-      { kind: "sqlite_replica_list", requestId: "req_sqlite_boom", entityType: "document" },
-      {
-        transport: failingTransport,
-        getStores: () => Promise.reject(new Error("SQLITE_BUSY")),
-      },
-    );
-    expect(bridgeErr?.kind).toBe("sqlite_replica_result");
-    expect(bridgeErr?.ok).toBe(false);
-    if (bridgeErr?.kind === "sqlite_replica_result") {
-      expect(bridgeErr.errorMessage).toContain("SQLITE_BUSY");
-      expect(bridgeErr.entities).toEqual([]);
-    }
-
-    // 3. Namespace-scoped SQLite filenames isolate accounts/servers cleanly
+  test("pre-release mobile isolation, share-intent sanitization, whoami binding, and offline routing", () => {
+    // 1. Namespace-scoped SQLite filenames isolate accounts/servers cleanly
     expect(resolveMobileSyncDbName("default")).toBe("inkade-mobile-sync.db");
     expect(resolveMobileSyncDbName("ns_user_a")).not.toBe(resolveMobileSyncDbName("ns_user_b"));
 
-    // 4. capture-intent strips javascript:/data: URLs even when target is explicit
+    // 2. capture-intent strips javascript:/data: URLs even when target is explicit
     const dangerousIntent = parseCaptureIncomingParams({
       target: "clip",
       url: "javascript:alert(1)",
@@ -746,7 +636,7 @@ class MainApplication : Application(), ReactApplication {
     expect(dangerousIntent.url).toBe("");
     expect(dangerousIntent.detectedUrl).toBeNull();
 
-    // 5. whoami cache preserves serverInstanceId and rejects mismatched server/authMode bindings
+    // 3. whoami cache preserves serverInstanceId and rejects mismatched server/authMode bindings
     const sampleWhoami = validateWhoAmIScopeResponse({
       workspaceId: "ws_1",
       serverInstanceId: "srv_prod_01",
@@ -781,7 +671,7 @@ class MainApplication : Application(), ReactApplication {
       clearCachedWhoami();
     }
 
-    // 6. Oversize dead-letter markdown formatting adds truncation notice without blowing clipboard
+    // 4. Oversize dead-letter markdown formatting adds truncation notice without blowing clipboard
     const hugeMarkdown = formatSyncDeadLetterAsMarkdown({
       mutationId: "mut_huge",
       clientId: "cli_1",
@@ -806,126 +696,8 @@ class MainApplication : Application(), ReactApplication {
     });
     expect(hugeMarkdown.length).toBeLessThan(70_000);
     expect(hugeMarkdown).toContain("truncated");
-  });
 
-  test("bootstrap fetch interceptor serializes real FormData into multipart/form-data (never [object FormData]) and offline search builds valid /docs/:id route", async () => {
-    const script = buildWebShellBootstrapScript({
-      authMode: "token",
-      token: "tok_mobile_multipart",
-      platform: "android",
-      enableNativeRpcBridge: true,
-      offlineShellOrigin: OFFLINE_SHELL_ANDROID_ORIGIN,
-      serverOrigin: "http://192.168.1.50:3456",
-    });
-
-    const postedMessages: Array<Record<string, unknown>> = [];
-    const storageMap = new Map<string, string>();
-    const listeners = new Map<string, Array<(evt: { detail?: Record<string, unknown> }) => void>>();
-    const sandboxWindow: Record<string, unknown> = {
-      location: {
-        href: `${OFFLINE_SHELL_ANDROID_ORIGIN}/docs/doc_1`,
-        protocol: "https:",
-        host: "appassets.androidplatform.net",
-      },
-      addEventListener: (
-        type: string,
-        cb: (evt: { detail?: Record<string, unknown> }) => void,
-      ) => {
-        const list = listeners.get(type) ?? [];
-        list.push(cb);
-        listeners.set(type, list);
-      },
-      localStorage: {
-        getItem: (k: string) => storageMap.get(k) ?? null,
-        setItem: (k: string, v: string) => {
-          storageMap.set(k, v);
-        },
-        removeItem: (k: string) => {
-          storageMap.delete(k);
-        },
-      },
-      fetch: () => Promise.reject(new Error("Original fetch must not be called for /api/v1/*")),
-      ReactNativeWebView: {
-        postMessage: (raw: string) => {
-          const parsed = JSON.parse(raw) as Record<string, unknown>;
-          postedMessages.push(parsed);
-          const requestId = typeof parsed.requestId === "string" ? parsed.requestId : "";
-          for (const cb of listeners.get("inkade:mobile-bridge-response") ?? []) {
-            cb({
-              detail: {
-                kind: "http_response",
-                requestId,
-                status: 201,
-                headers: { "content-type": "application/json" },
-                bodyText: JSON.stringify({ ok: true }),
-              },
-            });
-          }
-        },
-      },
-    };
-    sandboxWindow.window = sandboxWindow;
-    sandboxWindow.globalThis = sandboxWindow;
-
-    runInNewContext(script, {
-      ...sandboxWindow,
-      Map,
-      URL,
-      Headers,
-      Response,
-      Request,
-      FormData,
-      Blob,
-      File,
-      URLSearchParams,
-      TextEncoder,
-      TextDecoder,
-      Uint8Array,
-      ArrayBuffer,
-      btoa,
-      atob,
-      Promise,
-      Date,
-      Math,
-      JSON,
-      Object,
-      Array,
-      String,
-      Number,
-      Boolean,
-      Error,
-      setTimeout,
-      clearTimeout,
-    });
-
-    const fd = new FormData();
-    fd.append("documentId", "doc_attach_1");
-    fd.append("file", new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], "photo.png", { type: "image/png" }));
-
-    const fetchFn = sandboxWindow.fetch as (input: string, init?: RequestInit) => Promise<Response>;
-    const resp = await fetchFn("/api/v1/attachments", { method: "POST", body: fd });
-    expect(resp.status).toBe(201);
-
-    const rpc = postedMessages.find((m) => m.kind === "http_request");
-    expect(rpc).toBeDefined();
-    const rpcHeaders = rpc!.headers as Record<string, string>;
-    const contentType = rpcHeaders["content-type"] ?? rpcHeaders["Content-Type"] ?? "";
-    const boundaryMatch = /^multipart\/form-data;\s*boundary=([^\s;]+)/i.exec(contentType);
-    expect(boundaryMatch).not.toBeNull();
-    expect(rpc!.bodyText).toBeUndefined();
-    expect(typeof rpc!.bodyBase64).toBe("string");
-    const decodedText = new TextDecoder().decode(
-      decodeBase64ToUint8Array(rpc!.bodyBase64 as string),
-    );
-    expect(decodedText).toContain(`--${boundaryMatch![1]}`);
-    expect(decodedText).toContain(`--${boundaryMatch![1]}--`);
-    expect(decodedText).not.toContain("[object FormData]");
-    expect(decodedText).toContain('name="documentId"');
-    expect(decodedText).toContain("doc_attach_1");
-    expect(decodedText).toContain('filename="photo.png"');
-    expect(decodedText).toContain("Content-Type: image/png");
-
-    // Offline search navigation path must route to native /doc/:id and bundled mobile-editor stays in WebView
+    // 5. Offline search navigation path routes to native /doc/:id and bundled mobile-editor stays in WebView
     const docRoute = buildMobileDocumentRoutePath("doc_offline_01");
     expect(docRoute).toBe("/doc/doc_offline_01");
     expect(docRoute.startsWith("/documents/")).toBe(false);
@@ -1070,7 +842,7 @@ class MainApplication : Application(), ReactApplication {
     expect(await queryMobileOfflineSearch(prevStores, "RegistryPersistedSecret42")).toEqual([]);
   });
 
-  test("clearOfflineShellWebViewStorage reports boolean outcome, setConnectionError clears whoamiCache, and bridge rejects non-signout /api/auth/* & double slashes", async () => {
+  test("clearOfflineShellWebViewStorage reports boolean outcome and setConnectionError clears whoamiCache", async () => {
     let clearedCount = 0;
     expect(
       await clearOfflineShellWebViewStorage({
@@ -1085,15 +857,6 @@ class MainApplication : Application(), ReactApplication {
     ).toBe(true);
     expect(clearedCount).toBe(1);
     expect(await clearOfflineShellWebViewStorage(null)).toBe(false);
-
-    // Bridge path allowlist: only /api/v1/* and exact /api/auth/sign-out (no embedded //)
-    expect(isAllowedBridgeApiPath("/api/v1/whoami")).toBe(true);
-    expect(isAllowedBridgeApiPath("/api/auth/sign-out")).toBe(true);
-    expect(isAllowedBridgeApiPath("/api/auth/get-session")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/auth/change-password")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/auth/delete-user")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/auth/sign-in/email")).toBe(false);
-    expect(isAllowedBridgeApiPath("/api/v1//documents")).toBe(false);
 
     // setConnectionError (bootstrap 401/403 endpoint) must wipe cached whoami identity
     const validWhoami = validateWhoAmIScopeResponse({

@@ -7,7 +7,7 @@ import {
   MAX_SECURE_RANDOM_BYTES,
   type InkadeOfflineShellNativeModule,
 } from "../../modules/inkade-offline-shell/index.ts";
-import { createMobileNativeSyncTransport } from "../api/native-http-bridge.ts";
+import { createMobileHttpTransport } from "../api/mobile-http-transport.ts";
 import {
   installMobileRuntimePolyfills,
   PureJsTextDecoder,
@@ -182,7 +182,7 @@ describe("@inkade/mobile Hermes runtime polyfills & CSPRNG bridge", () => {
     expect(docId2 > docId1).toBe(true);
     expect(restId).toMatch(/^spc_[A-Za-z0-9_-]{12}$/);
 
-    // Verify native-http-bridge works even if global TextEncoder/TextDecoder are absent at call time
+    // Verify unified mobile-http-transport works even if global TextEncoder/TextDecoder are absent at call time
     const origEncoder = globalThis.TextEncoder;
     const origDecoder = globalThis.TextDecoder;
     Object.defineProperty(globalThis, "TextEncoder", {
@@ -197,7 +197,7 @@ describe("@inkade/mobile Hermes runtime polyfills & CSPRNG bridge", () => {
     });
     try {
       let seenBody: unknown = null;
-      const transport = createMobileNativeSyncTransport({
+      const transport = createMobileHttpTransport({
         getServerBaseUrl: () => "http://127.0.0.1:4311",
         getSecureToken: () => "tok_test",
         fetchImpl: (_url, init) => {
@@ -215,14 +215,13 @@ describe("@inkade/mobile Hermes runtime polyfills & CSPRNG bridge", () => {
           );
         },
       });
-      const res = await transport.performHttpRequest({
-        path: "/api/v1/whoami",
+      const res = await transport.fetch("/api/v1/whoami", {
         method: "POST",
-        bodyText: "你好 Inkade 🚀",
+        body: "你好 Inkade 🚀",
       });
       expect(seenBody).toBe("你好 Inkade 🚀");
       expect(res.status).toBe(200);
-      expect(JSON.parse(res.bodyText)).toMatchObject({ workspaceId: "ws_1" });
+      expect(await res.json()).toMatchObject({ workspaceId: "ws_1" });
     } finally {
       Object.defineProperty(globalThis, "TextEncoder", {
         value: origEncoder,

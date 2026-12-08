@@ -84,6 +84,7 @@ export type {
   FetchCredentials,
   FetchLike,
   InkadeClientConfig,
+  InkadeClientOptions,
   InkadeConnectionConfig,
 } from "./http-transport.ts";
 export type {
