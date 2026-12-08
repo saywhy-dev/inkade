@@ -1,0 +1,159 @@
+"use client";
+
+import type { DocumentId } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { Badge, Button, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
+import { RotateCcwIcon, StructureIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
+import type React from "react";
+import type { GraphSimLink, GraphSimNode } from "./LocalGraphPanel.tsx";
+
+export const LOCAL_GRAPH_SVG_WIDTH = 340;
+export const LOCAL_GRAPH_SVG_HEIGHT = 270;
+
+export function LocalGraphHeaderBar({
+  nodeCount,
+  depth,
+  onDepthChange,
+  onZoomIn,
+  onZoomOut,
+  onResetZoom,
+}: {
+  readonly nodeCount: number;
+  readonly depth: 1 | 2;
+  readonly onDepthChange?: ((depth: 1 | 2) => void) | undefined;
+  readonly onZoomIn: () => void;
+  readonly onZoomOut: () => void;
+  readonly onResetZoom: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
+      <div className="flex items-center gap-1.5">
+        <StructureIcon className="size-3.5 text-primary" />
+        <span className="text-xs font-semibold">{t("reader.graphTitle")}</span>
+        <Badge size="sm" variant="outline">{nodeCount}</Badge>
+      </div>
+      <div className="flex items-center gap-1">
+        {onDepthChange && (
+          <SegmentedControl size="sm">
+            <SegmentedControlItem onClick={() => onDepthChange(1)} pressed={depth === 1}>
+              {t("reader.graphDepth1")}
+            </SegmentedControlItem>
+            <SegmentedControlItem onClick={() => onDepthChange(2)} pressed={depth === 2}>
+              {t("reader.graphDepth2")}
+            </SegmentedControlItem>
+          </SegmentedControl>
+        )}
+        <Button aria-label={t("reader.graphZoomOut")} onClick={onZoomOut} size="icon-xs" variant="ghost">
+          <ZoomOutIcon />
+        </Button>
+        <Button aria-label={t("reader.graphZoomIn")} onClick={onZoomIn} size="icon-xs" variant="ghost">
+          <ZoomInIcon />
+        </Button>
+        <Button aria-label={t("reader.graphReset")} onClick={onResetZoom} size="icon-xs" variant="ghost">
+          <RotateCcwIcon />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function LocalGraphSvgCanvas({
+  nodes,
+  links,
+  zoom,
+  hoveredId,
+  connectedToHovered,
+  svgRef,
+  onPointerMove,
+  onPointerUp,
+  onWheel,
+  onHoverNode,
+  onStartDragNode,
+  onSelectDocument,
+}: {
+  readonly nodes: readonly GraphSimNode[];
+  readonly links: readonly GraphSimLink[];
+  readonly zoom: number;
+  readonly hoveredId: string | null;
+  readonly connectedToHovered: ReadonlySet<string>;
+  readonly svgRef: React.RefObject<SVGSVGElement | null>;
+  readonly onPointerMove: (e: React.PointerEvent<SVGSVGElement>) => void;
+  readonly onPointerUp: () => void;
+  readonly onWheel: (e: React.WheelEvent<SVGSVGElement>) => void;
+  readonly onHoverNode: (id: string | null) => void;
+  readonly onStartDragNode: (node: GraphSimNode, x: number, y: number) => void;
+  readonly onSelectDocument?: ((documentId: DocumentId) => void) | undefined;
+}): React.ReactElement {
+  return (
+    <div className="overflow-hidden bg-background/50">
+      <svg
+        className="block h-[270px] w-full select-none touch-none"
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onWheel={onWheel}
+        ref={svgRef}
+        viewBox={`0 0 ${LOCAL_GRAPH_SVG_WIDTH} ${LOCAL_GRAPH_SVG_HEIGHT}`}
+      >
+        <g transform={`translate(${LOCAL_GRAPH_SVG_WIDTH / 2}, ${LOCAL_GRAPH_SVG_HEIGHT / 2}) scale(${zoom}) translate(${-LOCAL_GRAPH_SVG_WIDTH / 2}, ${-LOCAL_GRAPH_SVG_HEIGHT / 2})`}>
+          {links.map((link) => {
+            const s = link.source as GraphSimNode;
+            const tgt = link.target as GraphSimNode;
+            const isHighlighted = !hoveredId || s.id === hoveredId || tgt.id === hoveredId;
+            return (
+              <line
+                key={link.id}
+                stroke="currentColor"
+                strokeOpacity={isHighlighted ? 0.35 : 0.1}
+                strokeWidth={isHighlighted ? 1.5 : 1}
+                x1={s.x ?? LOCAL_GRAPH_SVG_WIDTH / 2}
+                x2={tgt.x ?? LOCAL_GRAPH_SVG_WIDTH / 2}
+                y1={s.y ?? LOCAL_GRAPH_SVG_HEIGHT / 2}
+                y2={tgt.y ?? LOCAL_GRAPH_SVG_HEIGHT / 2}
+              />
+            );
+          })}
+          {nodes.map((node) => {
+            const x = node.x ?? LOCAL_GRAPH_SVG_WIDTH / 2;
+            const y = node.y ?? LOCAL_GRAPH_SVG_HEIGHT / 2;
+            const radius = node.isCenter ? 9 : Math.min(8, 5 + node.degree * 0.6);
+            const dimmed = Boolean(hoveredId && !connectedToHovered.has(node.id));
+            return (
+              <g
+                className="cursor-pointer"
+                key={node.id}
+                onClick={() => {
+                  if (!node.isCenter) onSelectDocument?.(node.id);
+                }}
+                onMouseEnter={() => onHoverNode(node.id)}
+                onMouseLeave={() => onHoverNode(null)}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onStartDragNode(node, x, y);
+                }}
+                opacity={dimmed ? 0.3 : 1}
+                transform={`translate(${x}, ${y})`}
+              >
+                {node.isCenter && (
+                  <circle fill="none" r={radius + 4} stroke="var(--primary)" strokeOpacity={0.65} strokeWidth={1.75} />
+                )}
+                <circle fill={node.colorHex} r={radius} stroke="var(--background)" strokeWidth={1.5} />
+                <text
+                  className="pointer-events-none fill-foreground text-[9px] font-medium"
+                  dx={radius + 4}
+                  dy={3}
+                  paintOrder="stroke"
+                  stroke="var(--background)"
+                  strokeLinejoin="round"
+                  strokeWidth={3.5}
+                >
+                  {node.title.length > 18 ? `${node.title.slice(0, 17)}…` : node.title}
+                </text>
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+    </div>
+  );
+}

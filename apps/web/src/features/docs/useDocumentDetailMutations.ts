@@ -3,6 +3,7 @@ import {
   asSpaceId,
   type AuditBatchId,
   type BatchRollbackConflict,
+  type BatchRollbackResult,
   type DocumentId,
   type DocumentRecord,
   type HighlightId,
@@ -13,8 +14,14 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useInkadeClient,
+  useInkadeMutation,
+  useLocalFirstCreateDocument,
+  useLocalFirstPatchDocumentMeta,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
@@ -24,6 +31,7 @@ import {
   exportDocumentAsMarkdown,
   printDocumentAsPdf,
 } from "./document-export-actions.ts";
+import { runOnlineWithLocalFirstFallback } from "./document-mutation-helpers.ts";
 import { useDocumentHighlightMutations } from "./useDocumentHighlightMutations.ts";
 import { type DocumentDraftMetaPatch, useDocumentMetaMutations } from "./useDocumentMetaMutations.ts";
 import {
@@ -65,10 +73,12 @@ export interface UseDocumentDetailMutationsOptions {
   >;
   readonly setShowAgentDiff: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setReviewMode?: React.Dispatch<React.SetStateAction<"inline" | "diff">> | undefined;
-  readonly onBatchRevisionReady?: ((input: {
-    readonly updatedDocument: DocumentRecord;
-    readonly matchedHighlightIds: readonly HighlightId[];
-  }) => void) | undefined;
+  readonly onBatchRevisionReady?:
+    | ((input: {
+        readonly updatedDocument: DocumentRecord;
+        readonly matchedHighlightIds: readonly HighlightId[];
+      }) => void)
+    | undefined;
   readonly onSaveSuccess?: ((updated: DocumentRecord) => void) | undefined;
   readonly setUndoBatchConflict: React.Dispatch<
     React.SetStateAction<{
@@ -78,125 +88,174 @@ export interface UseDocumentDetailMutationsOptions {
   >;
 }
 
-export function useDocumentDetailMutations({
-  t,
-  documentId,
-  doc,
-  ensureMaterializedDoc,
-  onUpdateDraftMeta,
-  onOutlineDraftSnapshot,
-  onKeepaliveCreateDraft,
-  today,
-  spaces,
-  splitDocId,
-  effectiveTheme,
-  typographyPrefs,
-  latestDraftRef,
-  primaryContentRef,
-  setConflict,
-  setIsDirty,
-  setAutosaveStatus,
-  setShowAgentDiff,
-  setReviewMode,
-  onBatchRevisionReady,
-  onSaveSuccess,
-  setUndoBatchConflict,
-}: UseDocumentDetailMutationsOptions) {
-  const client = useInkadeClient();
+function invalidateAgentReadCaches(queryClient: QueryClient, updated: DocumentRecord): readonly unknown[] {
+  queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+  return [
+    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+    queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
+  ];
+}
+
+function useDocumentAgentReviewMutations(
+  options: Pick<
+    UseDocumentDetailMutationsOptions,
+    "t" | "documentId" | "setShowAgentDiff" | "setUndoBatchConflict"
+  >,
+) {
+  const { t, documentId, setShowAgentDiff, setUndoBatchConflict } = options;
+
+  const silentMarkReadMutation = useInkadeMutation<DocumentRecord, void>({
+    mutationFn: (client) => {
+      if (!documentId) return Promise.reject(new Error("Missing documentId"));
+      return client.documents.markAgentUpdateRead(documentId);
+    },
+    onSuccessInvalidate: ({ data, queryClient }) => invalidateAgentReadCaches(queryClient, data),
+  });
+
+  const markAgentReadMutation = useInkadeMutation<DocumentRecord, void>(
+    {
+      mutationFn: (client) => {
+        if (!documentId) return Promise.reject(new Error("Missing documentId"));
+        return client.documents.markAgentUpdateRead(documentId);
+      },
+      onSuccessInvalidate: ({ data, queryClient }) => invalidateAgentReadCaches(queryClient, data),
+    },
+    {
+      onSuccess: () => {
+        setShowAgentDiff(false);
+        inkadeNotifier.success(t("document.markedAgentRead"));
+      },
+      onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err),
+    },
+  );
+
+  const undoBatchMutation = useInkadeMutation<
+    BatchRollbackResult,
+    { readonly batchId: AuditBatchId; readonly force?: boolean | undefined }
+  >(
+    {
+      mutationFn: (client, vars) =>
+        client.auditLogs.rollbackBatch(vars.batchId, vars.force ? { force: true } : undefined),
+      onSuccessInvalidate: ({ data: result, variables: vars, queryClient }) => {
+        if (result.conflicts.length > 0 && !vars.force) return [];
+        return [
+          ...(documentId
+            ? [
+                queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) }),
+                queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) }),
+              ]
+            : []),
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.auditBatchesPrefix() }),
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
+        ];
+      },
+    },
+    {
+      onSuccess: (result, vars) => {
+        if (result.conflicts.length > 0 && !vars.force) {
+          setUndoBatchConflict({ batchId: vars.batchId, conflicts: result.conflicts });
+          return;
+        }
+        setUndoBatchConflict(null);
+        if (result.rolledBackCount > 0 || result.conflicts.length === 0) setShowAgentDiff(false);
+        notifyBatchRollbackOutcome(result, t, "inbox.undoBatchSuccess");
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.undoBatchFailed"), err),
+    },
+  );
+
+  return { silentMarkReadMutation, markAgentReadMutation, undoBatchMutation };
+}
+
+function useDocumentPinAndCreateMutations(
+  options: Pick<
+    UseDocumentDetailMutationsOptions,
+    "t" | "documentId" | "doc" | "ensureMaterializedDoc" | "spaces"
+  >,
+) {
+  const { t, documentId, doc, ensureMaterializedDoc, spaces } = options;
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const localCreateDoc = useLocalFirstCreateDocument();
   const navigation = useAppNavigation();
+
+  const pinMutation = useInkadeMutation<DocumentRecord | null, boolean>(
+    {
+      mutationFn: async (client, pinned) => {
+        const targetDocId = documentId ?? (await ensureMaterializedDoc?.())?.id;
+        if (!targetDocId) throw new Error("Draft not created");
+        return runOnlineWithLocalFirstFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.update(targetDocId, { pinned }),
+          runLocalFirst: async () => (await localPatchMeta.mutateAsync({ documentId: targetDocId, pinned })).document,
+        });
+      },
+      onSuccessInvalidate: ({ data: updated, queryClient }) => {
+        if (!updated) return [];
+        queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+        return [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() })];
+      },
+    },
+    {
+      networkMode: "always",
+      onSuccess: (updated) => {
+        if (updated) inkadeNotifier.success(updated.pinned ? t("document.pinnedToast") : t("document.unpinnedToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("document.pinFailed"), err),
+    },
+  );
+
+  const createMissingDocMutation = useInkadeMutation<DocumentRecord, string>(
+    {
+      mutationFn: (client, title) => {
+        const researchSpace = spaces.find((s) => s.slug === DEFAULT_SPACE_SLUGS.research) ?? spaces[0];
+        const input = {
+          spaceId: doc?.spaceId ?? researchSpace?.id ?? asSpaceId("spc_research"),
+          kind: "article" as const,
+          title,
+          contentMarkdown: `# ${title}\n\n`,
+        };
+        return runOnlineWithLocalFirstFallback<DocumentRecord>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.create(input),
+          runLocalFirst: async () => (await localCreateDoc.mutateAsync(input)).document,
+        });
+      },
+      onSuccessInvalidate: ({ queryClient }) => [
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
+      ],
+    },
+    {
+      networkMode: "always",
+      onSuccess: (created) => {
+        inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
+        navigation.openDocument(created.id);
+      },
+      onError: (err) => inkadeNotifier.error(t("document.createDocFailed"), err),
+    },
+  );
+
+  return { pinMutation, createMissingDocMutation };
+}
+
+export function useDocumentDetailMutations(options: UseDocumentDetailMutationsOptions) {
+  const { t, documentId, doc, today, effectiveTheme, typographyPrefs, primaryContentRef } = options;
+  const client = useInkadeClient();
   const queryClient = useQueryClient();
 
-  const metaMutations = useDocumentMetaMutations({ t, documentId, onUpdateDraftMeta });
+  const metaMutations = useDocumentMetaMutations({ t, documentId, onUpdateDraftMeta: options.onUpdateDraftMeta });
   const highlightMutations = useDocumentHighlightMutations({
-    t, documentId, setShowAgentDiff, setReviewMode, onBatchRevisionReady,
+    t,
+    documentId,
+    setShowAgentDiff: options.setShowAgentDiff,
+    setReviewMode: options.setReviewMode,
+    onBatchRevisionReady: options.onBatchRevisionReady,
   });
-  const saveAndOutline = useDocumentSaveAndOutlineMutations({
-    t, documentId, doc, splitDocId, ensureMaterializedDoc, onUpdateDraftMeta,
-    onOutlineDraftSnapshot, onKeepaliveCreateDraft, latestDraftRef,
-    setConflict, setIsDirty, setAutosaveStatus, onSaveSuccess,
-  });
-
-  const pinMutation = useMutation({
-    mutationFn: async (pinned: boolean) => {
-      const targetDocId = documentId ?? (await ensureMaterializedDoc?.())?.id;
-      if (!targetDocId) throw new Error("Draft not created");
-      return client.documents.update(targetDocId, { pinned });
-    },
-    onSuccess: (updated) => {
-      queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      inkadeNotifier.success(updated.pinned ? t("document.pinnedToast") : t("document.unpinnedToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("document.pinFailed"), err),
-  });
-
-  const syncAgentReadCache = (updated: DocumentRecord): void => {
-    queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-  };
-
-  const silentMarkReadMutation = useMutation({
-    mutationFn: () => {
-      if (!documentId) return Promise.reject(new Error("Missing documentId"));
-      return client.documents.markAgentUpdateRead(documentId);
-    },
-    onSuccess: syncAgentReadCache,
-  });
-
-  const markAgentReadMutation = useMutation({
-    mutationFn: () => {
-      if (!documentId) return Promise.reject(new Error("Missing documentId"));
-      return client.documents.markAgentUpdateRead(documentId);
-    },
-    onSuccess: (updated) => {
-      syncAgentReadCache(updated);
-      setShowAgentDiff(false);
-      inkadeNotifier.success(t("document.markedAgentRead"));
-    },
-    onError: (err) => inkadeNotifier.error(t("document.actionFailed"), err),
-  });
-
-  const undoBatchMutation = useMutation({
-    mutationFn: (vars: { readonly batchId: AuditBatchId; readonly force?: boolean | undefined }) =>
-      client.auditLogs.rollbackBatch(vars.batchId, vars.force ? { force: true } : undefined),
-    onSuccess: (result, vars) => {
-      if (result.conflicts.length > 0 && !vars.force) {
-        setUndoBatchConflict({ batchId: vars.batchId, conflicts: result.conflicts });
-        return;
-      }
-      setUndoBatchConflict(null);
-      if (result.rolledBackCount > 0 || result.conflicts.length === 0) setShowAgentDiff(false);
-      if (documentId) {
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(documentId) });
-        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) });
-      }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.auditBatchesPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      notifyBatchRollbackOutcome(result, t, "inbox.undoBatchSuccess");
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.undoBatchFailed"), err),
-  });
-
-  const createMissingDocMutation = useMutation({
-    mutationFn: (title: string) => {
-      const researchSpace = spaces.find((s) => s.slug === DEFAULT_SPACE_SLUGS.research) ?? spaces[0];
-      return client.documents.create({
-        spaceId: doc?.spaceId ?? researchSpace?.id ?? asSpaceId("spc_research"),
-        kind: "article",
-        title,
-        contentMarkdown: `# ${title}\n\n`,
-      });
-    },
-    onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
-      navigation.openDocument(created.id);
-    },
-    onError: (err) => inkadeNotifier.error(t("document.createDocFailed"), err),
-  });
+  const saveAndOutline = useDocumentSaveAndOutlineMutations(options);
+  const reviewActions = useDocumentAgentReviewMutations(options);
+  const pinAndCreate = useDocumentPinAndCreateMutations(options);
 
   const handleExcerptToDaily = async (_anchor: SelectionAnchor, markdownQuote: string): Promise<void> => {
     try {
@@ -213,11 +272,8 @@ export function useDocumentDetailMutations({
     ...metaMutations,
     ...highlightMutations,
     ...saveAndOutline,
-    pinMutation,
-    silentMarkReadMutation,
-    markAgentReadMutation,
-    undoBatchMutation,
-    createMissingDocMutation,
+    ...reviewActions,
+    ...pinAndCreate,
     handleExcerptToDaily,
     handleExportMd: () => exportDocumentAsMarkdown(client, doc, t),
     handleExportHtml: () =>

@@ -33,53 +33,134 @@ export interface TasksVirtualListProps {
   readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
 }
 
+function TasksVirtualTaskCard({
+  item,
+  state,
+  isMdUp,
+}: {
+  readonly item: WorkspaceTaskItem;
+  readonly state: TasksWorkspaceState;
+  readonly isMdUp: boolean;
+}): React.ReactElement {
+  return (
+    <TaskItemCard
+      activeTagFilter={state.tagFilter || undefined}
+      cardRef={(el) => {
+        if (el) state.rowRefs.current.set(item.node.id, el);
+        else state.rowRefs.current.delete(item.node.id);
+      }}
+      checkedForBatch={state.selectedBatchIds.has(item.node.id)}
+      item={item}
+      onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
+      onDispatchAde={(targetItem) =>
+        dispatchOrOpenThreadDialog(
+          {
+            documentId: targetItem.document.id,
+            documentTitle: targetItem.document.title,
+            nodeId: targetItem.node.id,
+            excerpt: targetItem.node.contentText || targetItem.node.contentMarkdown,
+          },
+          state.setDispatchTarget,
+        )
+      }
+      onJumpToContext={state.handleJumpToContext}
+      onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
+      onOpenBinding={(b) => openBindingInHostOrTab(b)}
+      onOpenDetail={(targetItem) => state.setDetailNodeId(targetItem.node.id)}
+      onSchedulePopoverOpenChange={(open) => {
+        if (open) {
+          state.setSelectedNodeId(item.node.id);
+          state.setWhenOpenNodeId(item.node.id);
+        } else if (state.whenOpenNodeId === item.node.id) {
+          state.setWhenOpenNodeId(null);
+        }
+      }}
+      onSelectCard={(e) => {
+        e.currentTarget.focus({ preventScroll: true });
+        state.setSelectedNodeId(item.node.id);
+        if (
+          !isMdUp &&
+          !e.defaultPrevented &&
+          !(e.target instanceof Element && e.target.closest("button, a, input, [role='checkbox']"))
+        ) {
+          state.setDetailNodeId(item.node.id);
+        }
+      }}
+      onToggleBatchSelect={state.handleToggleBatchSelect}
+      onToggleComplete={(targetItem, nextChecked) =>
+        state.toggleTodoMutation.mutate({ node: targetItem.node, item: targetItem, nextChecked })
+      }
+      onToggleSubtask={(subtaskId, nextChecked) =>
+        state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked, documentId: item.document.id })
+      }
+      onUpdateSchedule={(targetItem, patch) =>
+        state.updateScheduleMutation.mutate({ item: targetItem, patch })
+      }
+      readonly={state.isReadOnly}
+      recentlyCompleted={state.recentlyCompletedIds.has(item.node.id)}
+      schedulePending={
+        state.updateScheduleMutation.isPending &&
+        state.updateScheduleMutation.variables?.item.node.id === item.node.id
+      }
+      schedulePopoverOpen={state.whenOpenNodeId === item.node.id}
+      selected={state.selectedNodeId === item.node.id}
+      selectionActive={state.selectedBatchIds.size > 0}
+      showDetails={state.showCardDetails}
+      space={state.spaceById.get(item.document.spaceId)}
+      todayDate={state.todayStr}
+    />
+  );
+}
+
+function TasksVirtualRowContent({
+  row,
+  index,
+  state,
+  isMdUp,
+}: {
+  readonly row: TasksFlatVirtualRow;
+  readonly index: number;
+  readonly state: TasksWorkspaceState;
+  readonly isMdUp: boolean;
+}): React.ReactElement {
+  if (row.kind === "header") {
+    return (
+      <div className={cn(index > 0 && "pt-2")} data-task-bucket={row.bucket}>
+        <h2 className={cn("inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground", row.toneClass)}>
+          {SECTION_ICONS[row.icon]}
+          <span>{row.heading}</span>
+          <span className="font-mono font-normal tabular-nums">{row.count}</span>
+        </h2>
+      </div>
+    );
+  }
+  if (row.kind === "completed-toggle") {
+    return (
+      <div className="border-t border-border/60 pt-3">
+        <button
+          aria-expanded={row.expanded}
+          className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          onClick={() => state.setShowCompletedInAll((prev) => !prev)}
+          type="button"
+        >
+          <ChevronDownIcon className={cn("size-3.5 transition-transform duration-[var(--duration-micro)]", row.expanded && "rotate-180")} />
+          <span>{row.expanded ? state.t("tasks.hideCompleted", { count: row.count }) : state.t("tasks.showCompletedCount", { count: row.count })}</span>
+        </button>
+      </div>
+    );
+  }
+  return <TasksVirtualTaskCard isMdUp={isMdUp} item={row.item} state={state} />;
+}
+
 export function TasksVirtualList({
   state,
   scrollToNodeIdRef,
 }: TasksVirtualListProps): React.ReactElement {
-  const {
-    t,
-    isReadOnly,
-    todayStr,
-    groupFilter,
-    statusFilter,
-    showCompletedInAll,
-    setShowCompletedInAll,
-    showCardDetails,
-    tagFilter,
-    setTagFilter,
-    selectedNodeId,
-    setSelectedNodeId,
-    setDetailNodeId,
-    selectedBatchIds,
-    whenOpenNodeId,
-    setWhenOpenNodeId,
-    recentlyCompletedIds,
-    spaceById,
-    filteredTasks,
-    bucketedGroups,
-    rowRefs,
-    handleJumpToContext,
-    handleToggleBatchSelect,
-    toggleTodoMutation,
-    toggleSubtaskMutation,
-    updateScheduleMutation,
-    markBindingReadMutation,
-    setDispatchTarget,
-  } = state;
-
+  const { t, groupFilter, statusFilter, showCompletedInAll, filteredTasks, bucketedGroups, rowRefs } = state;
   const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
 
   const virtualRows = useMemo<readonly TasksFlatVirtualRow[]>(
-    () =>
-      buildTasksVirtualRows({
-        filteredTasks,
-        bucketedGroups,
-        groupFilter,
-        statusFilter,
-        showCompletedInAll,
-        t,
-      }),
+    () => buildTasksVirtualRows({ filteredTasks, bucketedGroups, groupFilter, statusFilter, showCompletedInAll, t }),
     [bucketedGroups, filteredTasks, groupFilter, showCompletedInAll, statusFilter, t],
   );
 
@@ -118,79 +199,10 @@ export function TasksVirtualList({
     };
   }, [rowIndexByNodeId, rowRefs, scrollToNodeIdRef, virtualizer]);
 
-  const virtualItems = virtualizer.getVirtualItems();
-
-  const renderTaskCard = (item: WorkspaceTaskItem): React.ReactElement => (
-    <TaskItemCard
-      activeTagFilter={tagFilter || undefined}
-      cardRef={(el) => {
-        if (el) rowRefs.current.set(item.node.id, el);
-        else rowRefs.current.delete(item.node.id);
-      }}
-      checkedForBatch={selectedBatchIds.has(item.node.id)}
-      item={item}
-      onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
-      onDispatchAde={(targetItem) =>
-        dispatchOrOpenThreadDialog(
-          {
-            documentId: targetItem.document.id,
-            documentTitle: targetItem.document.title,
-            nodeId: targetItem.node.id,
-            excerpt: targetItem.node.contentText || targetItem.node.contentMarkdown,
-          },
-          setDispatchTarget,
-        )
-      }
-      onJumpToContext={handleJumpToContext}
-      onMarkBindingRead={(b) => markBindingReadMutation.mutate(b.id)}
-      onOpenBinding={(b) => openBindingInHostOrTab(b)}
-      onOpenDetail={(targetItem) => setDetailNodeId(targetItem.node.id)}
-      onSchedulePopoverOpenChange={(open) => {
-        if (open) {
-          setSelectedNodeId(item.node.id);
-          setWhenOpenNodeId(item.node.id);
-        } else if (whenOpenNodeId === item.node.id) {
-          setWhenOpenNodeId(null);
-        }
-      }}
-      onSelectCard={(e) => {
-        e.currentTarget.focus({ preventScroll: true });
-        setSelectedNodeId(item.node.id);
-        if (
-          !isMdUp &&
-          !e.defaultPrevented &&
-          !(e.target instanceof Element && e.target.closest("button, a, input, [role='checkbox']"))
-        ) {
-          setDetailNodeId(item.node.id);
-        }
-      }}
-      onToggleBatchSelect={handleToggleBatchSelect}
-      onToggleComplete={(targetItem, nextChecked) =>
-        toggleTodoMutation.mutate({ node: targetItem.node, nextChecked })
-      }
-      onToggleSubtask={(subtaskId, nextChecked) =>
-        toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
-      }
-      onUpdateSchedule={(targetItem, patch) => updateScheduleMutation.mutate({ item: targetItem, patch })}
-      readonly={isReadOnly}
-      recentlyCompleted={recentlyCompletedIds.has(item.node.id)}
-      schedulePending={
-        updateScheduleMutation.isPending &&
-        updateScheduleMutation.variables?.item.node.id === item.node.id
-      }
-      schedulePopoverOpen={whenOpenNodeId === item.node.id}
-      selected={selectedNodeId === item.node.id}
-      selectionActive={selectedBatchIds.size > 0}
-      showDetails={showCardDetails}
-      space={spaceById.get(item.document.spaceId)}
-      todayDate={todayStr}
-    />
-  );
-
   return (
     <div className="w-full pb-6 md:pb-4" data-testid="tasks-virtual-list" ref={wrapperRef}>
       <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
-        {virtualItems.map((virtualRow) => {
+        {virtualizer.getVirtualItems().map((virtualRow) => {
           const row = virtualRows[virtualRow.index];
           if (!row) return null;
           return (
@@ -201,29 +213,7 @@ export function TasksVirtualList({
               ref={virtualizer.measureElement}
               style={{ transform: `translateY(${virtualRow.start - virtualizer.options.scrollMargin}px)` }}
             >
-              {row.kind === "header" ? (
-                <div className={cn(virtualRow.index > 0 && "pt-2")} data-task-bucket={row.bucket}>
-                  <h2 className={cn("inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground", row.toneClass)}>
-                    {SECTION_ICONS[row.icon]}
-                    <span>{row.heading}</span>
-                    <span className="font-mono font-normal tabular-nums">{row.count}</span>
-                  </h2>
-                </div>
-              ) : row.kind === "completed-toggle" ? (
-                <div className="border-t border-border/60 pt-3">
-                  <button
-                    aria-expanded={row.expanded}
-                    className="inline-flex w-fit cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                    onClick={() => setShowCompletedInAll((prev) => !prev)}
-                    type="button"
-                  >
-                    <ChevronDownIcon className={cn("size-3.5 transition-transform duration-[var(--duration-micro)]", row.expanded && "rotate-180")} />
-                    <span>{row.expanded ? t("tasks.hideCompleted", { count: row.count }) : t("tasks.showCompletedCount", { count: row.count })}</span>
-                  </button>
-                </div>
-              ) : (
-                renderTaskCard(row.item)
-              )}
+              <TasksVirtualRowContent index={virtualRow.index} isMdUp={isMdUp} row={row} state={state} />
             </div>
           );
         })}

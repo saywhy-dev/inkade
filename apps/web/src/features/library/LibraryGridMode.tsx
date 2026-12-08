@@ -1,4 +1,4 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, DocumentSummary } from "@inkade/core";
 import { cn, INKADE_MEDIA_QUERIES } from "@inkade/ui";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -21,43 +21,96 @@ export interface LibraryGridModeProps {
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
 }
 
+function chunkDocumentsIntoRows(
+  docs: readonly DocumentSummary[],
+  columnCount: number,
+): readonly (readonly DocumentSummary[])[] {
+  const chunked: Array<readonly DocumentSummary[]> = [];
+  for (let i = 0; i < docs.length; i += columnCount) {
+    chunked.push(docs.slice(i, i + columnCount));
+  }
+  return chunked;
+}
+
+function LibraryGridVirtualRow({
+  rowDocs,
+  virtualIndex,
+  translateY,
+  columnCount,
+  hasAnyBulkSelected,
+  measureElement,
+  registerCardRef,
+  state,
+}: {
+  readonly rowDocs: readonly DocumentSummary[];
+  readonly virtualIndex: number;
+  readonly translateY: number;
+  readonly columnCount: number;
+  readonly hasAnyBulkSelected: boolean;
+  readonly measureElement: (el: HTMLDivElement | null) => void;
+  readonly registerCardRef: (docId: DocumentId, el: HTMLElement | null) => void;
+  readonly state: LibraryWorkspaceState;
+}): React.ReactElement {
+  return (
+    <div
+      className={cn(
+        "absolute top-0 left-0 grid w-full gap-3",
+        GRID_COLUMN_CLASS[columnCount] ?? "grid-cols-1",
+      )}
+      data-index={virtualIndex}
+      ref={measureElement}
+      style={{ transform: `translateY(${translateY}px)` }}
+    >
+      {rowDocs.map((doc) => {
+        const isBulkSelected = state.selectedDocIds.has(doc.id);
+        const card = presentLibraryCard({
+          doc,
+          space: state.spaceById.get(doc.spaceId),
+          bindings: state.bindingsByDocId.get(doc.id),
+          isBulkSelected,
+          isActiveCursor: state.activeCursorDocId === doc.id,
+        });
+        return (
+          <LibraryGridCard
+            card={card}
+            displayOptions={state.displayOptions}
+            hasAnyBulkSelected={hasAnyBulkSelected}
+            isBulkSelected={isBulkSelected}
+            isCompact={state.isCompact}
+            isLgUp={state.isLgUp}
+            key={doc.id}
+            kindLabel={state.kindLabels[doc.kind]}
+            onOpen={state.handleOpenStudioDoc}
+            onSplit={state.handleSplitFromStudio}
+            onTogglePin={(docId, pinned) => state.togglePinMutation.mutate({ docId, pinned })}
+            onToggleSelection={state.toggleDocSelection}
+            registerRef={registerCardRef}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function LibraryGridMode({
   state,
   scrollViewportRef,
   scrollToDocIdRef,
 }: LibraryGridModeProps): React.ReactElement {
-  const {
-    isLgUp,
-    isCompact,
-    canvasWidth,
-    displayOptions,
-    filteredDocs,
-    spaceById,
-    bindingsByDocId,
-    selectedDocIds,
-    activeCursorDocId,
-    kindLabels,
-    itemRefs,
-    toggleDocSelection,
-    togglePinMutation,
-    handleOpenStudioDoc,
-    handleSplitFromStudio,
-  } = state;
-
+  const { isCompact, canvasWidth, filteredDocs, selectedDocIds, itemRefs } = state;
   const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
   const isXlUp = useMediaQuery(INKADE_MEDIA_QUERIES.xl);
   const is2XlUp = useMediaQuery(INKADE_MEDIA_QUERIES["2xl"]);
 
-  const columnCount = is2XlUp && canvasWidth === "fluid" ? 4 : isXlUp ? 3 : isSmUp ? 2 : 1;
+  let columnCount = 1;
+  if (is2XlUp && canvasWidth === "fluid") columnCount = 4;
+  else if (isXlUp) columnCount = 3;
+  else if (isSmUp) columnCount = 2;
 
-  const rows = useMemo(() => {
-    const chunked: Array<readonly (typeof filteredDocs)[number][]> = [];
-    for (let i = 0; i < filteredDocs.length; i += columnCount) {
-      chunked.push(filteredDocs.slice(i, i + columnCount));
-    }
-    return chunked;
-  }, [columnCount, filteredDocs]);
-
+  const rows = useMemo(
+    () => chunkDocumentsIntoRows(filteredDocs, columnCount),
+    [columnCount, filteredDocs],
+  );
   const gridWrapperRef = useRef<HTMLDivElement>(null);
   const { scrollElement, scrollMargin } = useAncestorScrollMetrics(gridWrapperRef, columnCount);
 
@@ -74,11 +127,8 @@ export function LibraryGridMode({
   useEffect(() => {
     scrollToDocIdRef.current = (docId: DocumentId) => {
       const idx = filteredDocs.findIndex((d) => d.id === docId);
-      if (idx >= 0) {
-        virtualizer.scrollToIndex(Math.floor(idx / columnCount), { align: "auto" });
-      } else {
-        itemRefs.current.get(docId)?.scrollIntoView({ block: "nearest" });
-      }
+      if (idx >= 0) virtualizer.scrollToIndex(Math.floor(idx / columnCount), { align: "auto" });
+      else itemRefs.current.get(docId)?.scrollIntoView({ block: "nearest" });
     };
     return () => {
       scrollToDocIdRef.current = null;
@@ -106,48 +156,18 @@ export function LibraryGridMode({
       {virtualRows.map((virtualRow) => {
         const rowDocs = rows[virtualRow.index];
         if (!rowDocs) return null;
-
         return (
-          <div
-            className={cn(
-              "absolute top-0 left-0 grid w-full gap-3",
-              GRID_COLUMN_CLASS[columnCount] ?? "grid-cols-1",
-            )}
-            data-index={virtualRow.index}
+          <LibraryGridVirtualRow
+            columnCount={columnCount}
+            hasAnyBulkSelected={hasAnyBulkSelected}
             key={virtualRow.key}
-            ref={virtualizer.measureElement}
-            style={{
-              transform: `translateY(${virtualRow.start - scrollMargin}px)`,
-            }}
-          >
-            {rowDocs.map((doc) => {
-              const isBulkSelected = selectedDocIds.has(doc.id);
-              const card = presentLibraryCard({
-                doc,
-                space: spaceById.get(doc.spaceId),
-                bindings: bindingsByDocId.get(doc.id),
-                isBulkSelected,
-                isActiveCursor: activeCursorDocId === doc.id,
-              });
-              return (
-                <LibraryGridCard
-                  card={card}
-                  displayOptions={displayOptions}
-                  hasAnyBulkSelected={hasAnyBulkSelected}
-                  isBulkSelected={isBulkSelected}
-                  isCompact={isCompact}
-                  isLgUp={isLgUp}
-                  key={doc.id}
-                  kindLabel={kindLabels[doc.kind]}
-                  onOpen={handleOpenStudioDoc}
-                  onSplit={handleSplitFromStudio}
-                  onTogglePin={(docId, pinned) => togglePinMutation.mutate({ docId, pinned })}
-                  onToggleSelection={toggleDocSelection}
-                  registerRef={registerCardRef}
-                />
-              );
-            })}
-          </div>
+            measureElement={virtualizer.measureElement}
+            registerCardRef={registerCardRef}
+            rowDocs={rowDocs}
+            state={state}
+            translateY={virtualRow.start - scrollMargin}
+            virtualIndex={virtualRow.index}
+          />
         );
       })}
     </div>

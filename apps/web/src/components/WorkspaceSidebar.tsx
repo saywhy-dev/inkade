@@ -6,6 +6,8 @@ import {
   type SidebarSectionId,
   type Space,
   type SpaceId,
+  type UserPreferences,
+  type UserPreferencesPatch,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
@@ -18,13 +20,7 @@ import {
   useInkadeWorkspaceSummary,
 } from "@inkade/sdk/react";
 import { Button, cn, ScrollArea } from "@inkade/ui";
-import {
-  KeyboardIcon,
-  MoonIcon,
-  SettingsIcon,
-  SunIcon,
-  TrashIcon,
-} from "@inkade/ui/icons";
+import { KeyboardIcon, MoonIcon, SettingsIcon, SunIcon, TrashIcon } from "@inkade/ui/icons";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type React from "react";
@@ -43,10 +39,7 @@ import { extractRouteEntityIds } from "./shell/route-meta-resolver.ts";
 import { aggregateTagCounts, useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher.tsx";
 import { SidebarCustomizePopover } from "./workspace-sidebar/SidebarCustomizePopover.tsx";
-import {
-  SidebarHoverPeek,
-  useWorkspacePermissionLabels,
-} from "./workspace-sidebar/SidebarNavLink.tsx";
+import { SidebarHoverPeek, useWorkspacePermissionLabels } from "./workspace-sidebar/SidebarNavLink.tsx";
 import { SidebarPrimaryNavSection } from "./workspace-sidebar/SidebarPrimaryNavSection.tsx";
 import { SidebarSpacesAndPinnedSection } from "./workspace-sidebar/SidebarSpacesAndPinnedSection.tsx";
 import { SidebarViewsAndTagsSection } from "./workspace-sidebar/SidebarTagTree.tsx";
@@ -84,6 +77,76 @@ export interface WorkspaceSidebarProps {
   readonly onCloseDrawers: () => void;
 }
 
+function SidebarFooterBar({
+  realtimeVisual, effectiveTheme, pathname, isDrawer, isSettingsRoute,
+  sidebarPrefs, onUpdatePreferences, onToggleTheme, onCloseDrawers, onOpenShortcuts, onOpenSettingsModal,
+}: {
+  readonly realtimeVisual: ReturnType<typeof resolveRealtimeIndicator>;
+  readonly effectiveTheme: "light" | "dark";
+  readonly pathname: string;
+  readonly isDrawer: boolean;
+  readonly isSettingsRoute: boolean;
+  readonly sidebarPrefs: UserPreferences["sidebar"];
+  readonly onUpdatePreferences: (patch: UserPreferencesPatch) => void;
+  readonly onToggleTheme: () => void;
+  readonly onCloseDrawers: () => void;
+  readonly onOpenShortcuts: () => void;
+  readonly onOpenSettingsModal: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-sidebar-border/60 px-2.5">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className={cn("size-1.5 shrink-0 rounded-full", realtimeVisual.dotClass)} data-motion-essential={realtimeVisual.pulse ? "pulse" : undefined} />
+        <span className="truncate text-[11px] text-muted-foreground">{realtimeVisual.statusText}</span>
+      </div>
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Button aria-label={t("nav.toggleTheme")} onClick={onToggleTheme} size="icon-xs" title={t("nav.toggleTheme")} variant="ghost">{effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}</Button>
+        <Button aria-label={t("nav.trash")} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashIcon /></Button>
+        {!isDrawer ? (
+          <>
+            <SidebarCustomizePopover onUpdatePreferences={onUpdatePreferences} sidebarPrefs={sidebarPrefs} />
+            <Button aria-label={t("nav.keyboardShortcuts")} onClick={() => { onCloseDrawers(); onOpenShortcuts(); }} size="icon-xs" title={t("nav.keyboardShortcuts")} variant="ghost"><KeyboardIcon /></Button>
+            <Button aria-label={t("nav.openSettingsModal")} onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }} size="icon-xs" title={t("nav.openSettingsModal")} variant={isSettingsRoute ? "secondary" : "ghost"}><SettingsIcon /></Button>
+          </>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function useWorkspaceSidebarData() {
+  const { t } = useInkadeTranslation();
+  const bootstrapQuery = useInkadeBootstrap();
+  const whoamiQuery = useInkadeWhoami();
+  const summaryQuery = useInkadeWorkspaceSummary();
+  const spacesQuery = useInkadeSpaces();
+  const docsQuery = useActiveWorkspaceDocuments();
+  const savedViewsQuery = useInkadeSavedViews();
+  const badges = useUnifiedWorkspaceBadges();
+
+  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
+  const activeDocs = docsQuery.activeDocs;
+  const savedViews = useMemo(() => (savedViewsQuery.data ?? []).filter(isDocumentSavedView), [savedViewsQuery.data]);
+  const workspaceName = bootstrapQuery.data?.workspace?.name ?? t("common.appName");
+  const workspaceInitial = workspaceName.trim().charAt(0).toUpperCase() || "I";
+  const spaceDocCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    if (summaryQuery.data?.spaces) {
+      for (const entry of summaryQuery.data.spaces) map.set(entry.spaceId, entry.activeCount);
+      return map;
+    }
+    for (const d of activeDocs) map.set(d.spaceId, (map.get(d.spaceId) ?? 0) + 1);
+    return map;
+  }, [summaryQuery.data, activeDocs]);
+  const pinnedDocs = useMemo(() => activeDocs.filter((d) => d.pinned), [activeDocs]);
+  const nestedTagTree = useMemo(
+    () => (summaryQuery.data?.tags && summaryQuery.data.tags.length > 0 ? buildNestedTagTree(summaryQuery.data.tags) : buildNestedTagTree(aggregateTagCounts(activeDocs))),
+    [summaryQuery.data, activeDocs],
+  );
+  return { whoami: whoamiQuery.data, badges, spaces, savedViews, workspaceName, workspaceInitial, spaceDocCountMap, pinnedDocs, nestedTagTree };
+}
+
 export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactElement {
   const {
     isPeek = false, isDrawer = false, fixedWidth, pathname, searchStr, isSettingsRoute,
@@ -102,27 +165,15 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   const permissionLabels = useWorkspacePermissionLabels();
   const [expandedTagPaths, setExpandedTagPaths] = useState<Set<string>>(() => new Set());
   const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
-  const collapsedSections = useMemo(
-    () => new Set<SidebarSectionId>(sidebarPrefs.collapsedSections),
-    [sidebarPrefs.collapsedSections],
-  );
-  const toggleSectionCollapsed = useCallback(
-    (section: SidebarSectionId) => {
-      const next = new Set<SidebarSectionId>(sidebarPrefs.collapsedSections);
-      if (next.has(section)) next.delete(section);
-      else next.add(section);
-      updatePreferences({ sidebar: { collapsedSections: [...next] } });
-    },
-    [sidebarPrefs.collapsedSections, updatePreferences],
-  );
+  const collapsedSections = useMemo(() => new Set<SidebarSectionId>(sidebarPrefs.collapsedSections), [sidebarPrefs.collapsedSections]);
+  const toggleSectionCollapsed = useCallback((section: SidebarSectionId) => {
+    const next = new Set<SidebarSectionId>(sidebarPrefs.collapsedSections);
+    if (next.has(section)) next.delete(section);
+    else next.add(section);
+    updatePreferences({ sidebar: { collapsedSections: [...next] } });
+  }, [sidebarPrefs.collapsedSections, updatePreferences]);
 
-  const bootstrapQuery = useInkadeBootstrap();
-  const whoamiQuery = useInkadeWhoami();
-  const summaryQuery = useInkadeWorkspaceSummary();
-  const spacesQuery = useInkadeSpaces();
-  const docsQuery = useActiveWorkspaceDocuments();
-  const savedViewsQuery = useInkadeSavedViews();
-  const badges = useUnifiedWorkspaceBadges();
+  const data = useWorkspaceSidebarData();
   const deleteSavedViewMutation = useDeleteSavedViewMutation({
     onSuccess: () => inkadeNotifier.success(t("nav.savedViewDeleted")),
     onError: (err) => inkadeNotifier.error(t("nav.savedViewDeleteFailed"), err),
@@ -134,31 +185,6 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
     void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
   }, [queryClient]);
 
-  const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-  const activeDocs = docsQuery.activeDocs;
-  const savedViews = useMemo(
-    () => (savedViewsQuery.data ?? []).filter(isDocumentSavedView),
-    [savedViewsQuery.data],
-  );
-  const workspaceName = bootstrapQuery.data?.workspace?.name ?? t("common.appName");
-  const workspaceInitial = workspaceName.trim().charAt(0).toUpperCase() || "I";
-  const spaceDocCountMap = useMemo(() => {
-    const map = new Map<string, number>();
-    if (summaryQuery.data?.spaces) {
-      for (const entry of summaryQuery.data.spaces) map.set(entry.spaceId, entry.activeCount);
-      return map;
-    }
-    for (const d of activeDocs) map.set(d.spaceId, (map.get(d.spaceId) ?? 0) + 1);
-    return map;
-  }, [summaryQuery.data, activeDocs]);
-
-  const pinnedDocs = useMemo(() => activeDocs.filter((d) => d.pinned), [activeDocs]);
-  const nestedTagTree = useMemo(() => {
-    if (summaryQuery.data?.tags && summaryQuery.data.tags.length > 0) {
-      return buildNestedTagTree(summaryQuery.data.tags);
-    }
-    return buildNestedTagTree(aggregateTagCounts(activeDocs));
-  }, [summaryQuery.data, activeDocs]);
   const routeEntities = useMemo(() => extractRouteEntityIds({ pathname, searchStr }), [pathname, searchStr]);
   const orderedNavIds = useMemo(() => normalizePrimaryNavOrder(sidebarPrefs.primaryNavOrder), [sidebarPrefs.primaryNavOrder]);
   const hiddenNavSet = useMemo(() => new Set<PrimaryNavItemId>(sidebarPrefs.hiddenPrimaryNav), [sidebarPrefs.hiddenPrimaryNav]);
@@ -183,84 +209,60 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   };
 
   return (
-    <div
-      className={cn("flex h-full flex-col text-sidebar-foreground", fixedWidth !== undefined && "shrink-0", surfaceClass)}
-      style={fixedWidth !== undefined ? { width: `${fixedWidth}px`, minWidth: `${fixedWidth}px` } : undefined}
-    >
+    <div className={cn("flex h-full flex-col text-sidebar-foreground", fixedWidth !== undefined && "shrink-0", surfaceClass)} style={fixedWidth !== undefined ? { width: `${fixedWidth}px`, minWidth: `${fixedWidth}px` } : undefined}>
       <SidebarWorkspaceMenu
         effectiveTheme={effectiveTheme} isDrawer={isDrawer} isPeek={isPeek} onCloseDrawers={onCloseDrawers}
         onExportZip={handleExportZip} onOpenCommandPalette={onOpenCommandPalette} onOpenNewDoc={onOpenNewDoc}
         onOpenOnboarding={onOpenOnboarding} onOpenSettingsModal={onOpenSettingsModal} onOpenShortcuts={onOpenShortcuts}
         onSetSidebarCollapsed={onSetSidebarCollapsed} onSignOut={handleSignOut} onToggleTheme={onToggleTheme}
-        permissionLabels={permissionLabels} whoami={whoamiQuery.data} workspaceInitial={workspaceInitial} workspaceName={workspaceName}
+        permissionLabels={permissionLabels} whoami={data.whoami} workspaceInitial={data.workspaceInitial} workspaceName={data.workspaceName}
         workspaceSwitcherSlot={
           <WorkspaceSwitcher
-            mode="menu-section"
-            onCloseDrawers={onCloseDrawers}
-            onOpenWorkspaceSettings={() => openSettingsModalSection("workspace")}
+            mode="menu-section" onCloseDrawers={onCloseDrawers} onOpenWorkspaceSettings={() => openSettingsModalSection("workspace")}
             onRequestCreateWorkspace={() => setCreateWorkspaceOpen(true)}
-            onSwitchWorkspace={() => {
-              if (pathname.startsWith("/docs/") || pathname.startsWith("/spaces/")) {
-                void navigate({ to: "/daily" });
-              }
-            }}
-            whoami={whoamiQuery.data}
+            onSwitchWorkspace={() => { if (pathname.startsWith("/docs/") || pathname.startsWith("/spaces/")) void navigate({ to: "/daily" }); }}
+            whoami={data.whoami}
           />
         }
       />
       {createWorkspaceOpen ? (
         <Suspense fallback={null}>
-          <LazyCreateWorkspaceDialog
-            onCreated={() => void navigate({ to: "/daily" })}
-            onOpenChange={setCreateWorkspaceOpen}
-            open={createWorkspaceOpen}
-          />
+          <LazyCreateWorkspaceDialog onCreated={() => void navigate({ to: "/daily" })} onOpenChange={setCreateWorkspaceOpen} open={createWorkspaceOpen} />
         </Suspense>
       ) : null}
       <ScrollArea className="min-h-0 flex-1" scrollFade>
         <div className="flex flex-col gap-4 px-2.5 py-2.5">
           <SidebarPrimaryNavSection
-            badgeStyle={sidebarPrefs.badgeStyle} hasAttentionThreads={badges.waitingThreadsCount > 0 || badges.failedThreadsCount > 0}
+            badgeStyle={sidebarPrefs.badgeStyle} hasAttentionThreads={data.badges.waitingThreadsCount > 0 || data.badges.failedThreadsCount > 0}
             hiddenNavSet={hiddenNavSet} onCloseDrawers={onCloseDrawers} orderedNavIds={orderedNavIds} pathname={pathname}
-            runningThreadsCount={badges.runningThreadsCount} unifiedInboxCount={badges.inboxExceptionsCount}
+            runningThreadsCount={data.badges.runningThreadsCount} unifiedInboxCount={data.badges.inboxExceptionsCount}
           />
           <SidebarSpacesAndPinnedSection
             activeSpaceId={routeEntities.spaceId} onCloseDrawers={onCloseDrawers} onOpenNewDoc={onOpenNewDoc}
             onOpenSpaceDialog={onOpenSpaceDialog}
             onPublishGarden={(space) => openGardenDialog({ sourceType: "space", sourceId: space.id, suggestedTitle: space.name })}
             onTogglePinned={() => toggleSectionCollapsed("pinned")} onToggleSpaces={() => toggleSectionCollapsed("spaces")}
-            pathname={pathname} pinnedDocs={pinnedDocs} pinnedExpanded={!collapsedSections.has("pinned")}
-            spaceDocCountMap={spaceDocCountMap} spaces={spaces} spacesExpanded={!collapsedSections.has("spaces")}
+            pathname={pathname} pinnedDocs={data.pinnedDocs} pinnedExpanded={!collapsedSections.has("pinned")}
+            spaceDocCountMap={data.spaceDocCountMap} spaces={data.spaces} spacesExpanded={!collapsedSections.has("spaces")}
           />
           <SidebarViewsAndTagsSection
             activeLibraryTag={routeEntities.libraryTag} activeSavedViewId={routeEntities.savedViewId} expandedTagPaths={expandedTagPaths}
-            nestedTagTree={nestedTagTree} onDeleteSavedView={(viewId) => deleteSavedViewMutation.mutate(viewId)}
+            nestedTagTree={data.nestedTagTree} onDeleteSavedView={(viewId) => deleteSavedViewMutation.mutate(viewId)}
             onOpenSavedView={handleOpenSavedView} onOpenSavedViewDialog={onOpenSavedViewDialog}
             onPublishSavedView={(view) => { onCloseDrawers(); openGardenDialog({ sourceType: "saved_view", sourceId: view.id, suggestedTitle: view.name }); }}
             onSelectTag={(tagPath) => { onCloseDrawers(); void navigate({ to: "/library", search: { tag: tagPath } }); }}
             onToggleTagExpand={(tagPath) => setExpandedTagPaths((prev) => { const next = new Set(prev); if (next.has(tagPath)) next.delete(tagPath); else next.add(tagPath); return next; })}
             onToggleTagsExpanded={() => toggleSectionCollapsed("tags")} onToggleViewsExpanded={() => toggleSectionCollapsed("views")}
-            savedViews={savedViews} tagsExpanded={!collapsedSections.has("tags")} viewsExpanded={!collapsedSections.has("views")}
+            savedViews={data.savedViews} tagsExpanded={!collapsedSections.has("tags")} viewsExpanded={!collapsedSections.has("views")}
           />
         </div>
       </ScrollArea>
-      <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-sidebar-border/60 px-2.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className={cn("size-1.5 shrink-0 rounded-full", realtimeVisual.dotClass)} data-motion-essential={realtimeVisual.pulse ? "pulse" : undefined} />
-          <span className="truncate text-[11px] text-muted-foreground">{realtimeVisual.statusText}</span>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button aria-label={t("nav.toggleTheme")} onClick={onToggleTheme} size="icon-xs" title={t("nav.toggleTheme")} variant="ghost">{effectiveTheme === "dark" ? <SunIcon /> : <MoonIcon />}</Button>
-          <Button aria-label={t("nav.trash")} render={<Link aria-label={t("nav.trash")} onClick={onCloseDrawers} to="/trash" />} size="icon-xs" title={t("nav.trash")} variant={pathname === "/trash" ? "secondary" : "ghost"}><TrashIcon /></Button>
-          {!isDrawer ? (
-            <>
-              <SidebarCustomizePopover onUpdatePreferences={updatePreferences} sidebarPrefs={sidebarPrefs} />
-              <Button aria-label={t("nav.keyboardShortcuts")} onClick={() => { onCloseDrawers(); onOpenShortcuts(); }} size="icon-xs" title={t("nav.keyboardShortcuts")} variant="ghost"><KeyboardIcon /></Button>
-              <Button aria-label={t("nav.openSettingsModal")} onClick={() => { onCloseDrawers(); onOpenSettingsModal(); }} size="icon-xs" title={t("nav.openSettingsModal")} variant={isSettingsRoute ? "secondary" : "ghost"}><SettingsIcon /></Button>
-            </>
-          ) : null}
-        </div>
-      </div>
+      <SidebarFooterBar
+        effectiveTheme={effectiveTheme} isDrawer={isDrawer} isSettingsRoute={isSettingsRoute}
+        onCloseDrawers={onCloseDrawers} onOpenSettingsModal={onOpenSettingsModal} onOpenShortcuts={onOpenShortcuts}
+        onToggleTheme={onToggleTheme} onUpdatePreferences={updatePreferences} pathname={pathname}
+        realtimeVisual={realtimeVisual} sidebarPrefs={sidebarPrefs}
+      />
     </div>
   );
 }

@@ -72,12 +72,10 @@ export function TaskDeadlineBadge({
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   if (!dueDate || timing.deadlineStatus === "none") return null;
-  const label =
-    timing.deadlineStatus === "upcoming"
-      ? timing.daysUntilDue !== null
-        ? t("tasks.dueInDays", { days: timing.daysUntilDue })
-        : dueDate
-      : formatTaskDeadlineText(timing, dueDate, t);
+  let label = formatTaskDeadlineText(timing, dueDate, t);
+  if (timing.deadlineStatus === "upcoming") {
+    label = timing.daysUntilDue !== null ? t("tasks.dueInDays", { days: timing.daysUntilDue }) : dueDate;
+  }
   return <Badge size="sm" variant={DEADLINE_BADGE_VARIANT[timing.deadlineStatus]}>{label}</Badge>;
 }
 
@@ -102,37 +100,26 @@ export interface TaskMetaBadgesProps {
   readonly onMarkBindingRead?: ((binding: AdeThreadBinding) => void) | undefined;
 }
 
-export function TaskMetaBadges({
+function TaskTimingBadgesGroup({
   item,
-  space,
-  compact = false,
-  showDetails = true,
   isOverdue,
   isToday,
   isTomorrow,
   timing,
-  mergedTags,
-  activeTagFilter,
-  subtasksCount,
-  subtasksDone,
-  subtasksExpanded,
-  onToggleSubtasks,
-  onJumpToContext,
-  onClickTag,
-  onOpenBinding,
-  onMarkBindingRead,
-}: TaskMetaBadgesProps): React.ReactElement {
+}: Pick<TaskMetaBadgesProps, "item" | "isOverdue" | "isToday" | "isTomorrow" | "timing">): React.ReactElement {
   const { t } = useInkadeTranslation();
   const effectivePriority = item.node.priority ?? "none";
   const effectiveScheduledDate = item.node.scheduledDate ?? null;
   const effectiveStartMin = item.node.scheduledStartMin ?? null;
   const effectiveSlot = item.node.scheduledSlot ?? null;
   const effectiveDuration = item.node.durationMin ?? null;
-  const isDailyDoc = Boolean(item.document.dailyDate);
-  const sourceBadgeKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
+
+  let dateToneClass = "text-muted-foreground";
+  if (isOverdue) dateToneClass = "font-medium text-warning-text";
+  else if (isToday) dateToneClass = "font-medium text-primary";
 
   return (
-    <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground", compact ? "mt-0.5" : "mt-1")}>
+    <>
       {effectivePriority !== "none" && (
         <span className="inline-flex items-center gap-1 font-medium text-foreground/85">
           <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", getTaskPriorityStyle(effectivePriority).dotClass)} />
@@ -141,7 +128,7 @@ export function TaskMetaBadges({
       )}
 
       {effectiveScheduledDate ? (
-        <span className={cn("inline-flex items-center gap-1", isOverdue ? "font-medium text-warning-text" : isToday ? "font-medium text-primary" : "text-muted-foreground")}>
+        <span className={cn("inline-flex items-center gap-1", dateToneClass)}>
           <CalendarIcon className="size-3 shrink-0" />
           <span className="font-mono tabular-nums">{effectiveScheduledDate}</span>
           {isToday && <span>· {t("tasks.todayBadge")}</span>}
@@ -187,7 +174,32 @@ export function TaskMetaBadges({
           {formatTaskDeadlineText(timing, item.node.dueDate, t)}
         </span>
       )}
+    </>
+  );
+}
 
+function TaskContextBadgesGroup({
+  item,
+  space,
+  compact,
+  showDetails,
+  mergedTags,
+  activeTagFilter,
+  subtasksCount,
+  subtasksDone,
+  subtasksExpanded,
+  onToggleSubtasks,
+  onJumpToContext,
+  onClickTag,
+  onOpenBinding,
+  onMarkBindingRead,
+}: Omit<TaskMetaBadgesProps, "isOverdue" | "isToday" | "isTomorrow" | "timing">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const isDailyDoc = Boolean(item.document.dailyDate);
+  const sourceBadgeKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
+
+  return (
+    <>
       {subtasksCount > 0 && (
         <button
           aria-expanded={subtasksExpanded}
@@ -241,6 +253,16 @@ export function TaskMetaBadges({
       {item.bindings.map((binding) => (
         <AdeThreadChip binding={binding} compact key={binding.id} onMarkRead={onMarkBindingRead} onOpenInAde={onOpenBinding} />
       ))}
+    </>
+  );
+}
+
+export function TaskMetaBadges(props: TaskMetaBadgesProps): React.ReactElement {
+  const { compact = false, showDetails = true, isOverdue, isToday, isTomorrow, timing, ...rest } = props;
+  return (
+    <div className={cn("flex min-w-0 max-w-full flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-muted-foreground", compact ? "mt-0.5" : "mt-1")}>
+      <TaskTimingBadgesGroup isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow} item={rest.item} timing={timing} />
+      <TaskContextBadgesGroup {...rest} compact={compact} showDetails={showDetails} />
     </div>
   );
 }

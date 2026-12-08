@@ -19,18 +19,7 @@ import type React from "react";
 import { InboxDetailShell } from "./InboxDetailShell.tsx";
 import type { UnifiedInboxItem } from "./types.ts";
 
-export function InboxBriefingFailedView({
-  item,
-  targetDoc,
-  metaControls,
-  retryBriefingPending,
-  dismissBriefingPending,
-  onBackToQueue,
-  onOpenDocument,
-  onOpenThreads,
-  onRetryBriefing,
-  onDismissBriefing,
-}: {
+interface InboxBriefingFailedViewProps {
   readonly item: Extract<UnifiedInboxItem, { kind: "briefing_failed" }>;
   readonly targetDoc: DocumentSummary | undefined;
   readonly metaControls: React.ReactNode;
@@ -41,10 +30,57 @@ export function InboxBriefingFailedView({
   readonly onOpenThreads: (conflictMode?: boolean) => void;
   readonly onRetryBriefing?: ((jobId: BriefingJobId, itemId: string) => void) | undefined;
   readonly onDismissBriefing?: ((runId: BriefingRunId) => void) | undefined;
-}): React.ReactElement {
+}
+
+function InboxBriefingFailedHeaderActions(props: InboxBriefingFailedViewProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const run = props.item.briefingRun;
+  return (
+    <>
+      {props.metaControls}
+      <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
+      {props.onRetryBriefing ? (
+        <Button
+          loading={props.retryBriefingPending}
+          onClick={() => props.onRetryBriefing?.(run.jobId, props.item.id)}
+          size="xs"
+          variant="secondary"
+        >
+          <RotateCcwIcon />
+          <span>{t("inbox.retryBriefing")}</span>
+        </Button>
+      ) : null}
+      <Menu>
+        <MenuTrigger render={<Button aria-label={t("document.moreActionsAria")} size="icon-xs" variant="ghost" />}>
+          <MoreHorizontalIcon />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          {props.onDismissBriefing ? (
+            <MenuItem disabled={props.dismissBriefingPending} onClick={() => props.onDismissBriefing?.(run.id)}>
+              <ArchiveIcon />
+              <span>{t("inbox.dismissBriefing")}</span>
+            </MenuItem>
+          ) : null}
+          {props.targetDoc ? (
+            <MenuItem onClick={() => props.onOpenDocument(props.targetDoc!.id)}>
+              <ExternalLinkIcon />
+              <span>{t("inbox.openDocForConflict")}</span>
+            </MenuItem>
+          ) : null}
+          <MenuItem onClick={() => props.onOpenThreads(false)}>
+            <ExternalLinkIcon />
+            <span>{t("inbox.openThreadsConsole")}</span>
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+    </>
+  );
+}
+
+export function InboxBriefingFailedView(props: InboxBriefingFailedViewProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { locale } = useInkadeLocale();
-  const run = item.briefingRun;
+  const run = props.item.briefingRun;
 
   return (
     <InboxDetailShell
@@ -53,7 +89,7 @@ export function InboxBriefingFailedView({
           <Button
             aria-label={t("inbox.backToQueue")}
             className="md:hidden"
-            onClick={onBackToQueue}
+            onClick={props.onBackToQueue}
             size="icon-xs"
             variant="ghost"
           >
@@ -63,56 +99,10 @@ export function InboxBriefingFailedView({
           <Badge size="sm" variant="destructive">
             {t("inbox.kindBriefingFailed")}
           </Badge>
-          <span className="truncate text-sm font-medium text-foreground">{item.title}</span>
+          <span className="truncate text-sm font-medium text-foreground">{props.item.title}</span>
         </>
       }
-      headerRight={
-        <>
-          {metaControls}
-          <span aria-hidden="true" className="mx-0.5 hidden h-3.5 w-px bg-border/70 sm:inline-block" />
-          {onRetryBriefing ? (
-            <Button
-              loading={retryBriefingPending}
-              onClick={() => onRetryBriefing(run.jobId, item.id)}
-              size="xs"
-              variant="secondary"
-            >
-              <RotateCcwIcon />
-              <span>{t("inbox.retryBriefing")}</span>
-            </Button>
-          ) : null}
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button aria-label={t("document.moreActionsAria")} size="icon-xs" variant="ghost" />
-              }
-            >
-              <MoreHorizontalIcon />
-            </MenuTrigger>
-            <MenuPopup align="end">
-              {onDismissBriefing ? (
-                <MenuItem
-                  disabled={dismissBriefingPending}
-                  onClick={() => onDismissBriefing(run.id)}
-                >
-                  <ArchiveIcon />
-                  <span>{t("inbox.dismissBriefing")}</span>
-                </MenuItem>
-              ) : null}
-              {targetDoc ? (
-                <MenuItem onClick={() => onOpenDocument(targetDoc.id)}>
-                  <ExternalLinkIcon />
-                  <span>{t("inbox.openDocForConflict")}</span>
-                </MenuItem>
-              ) : null}
-              <MenuItem onClick={() => onOpenThreads(false)}>
-                <ExternalLinkIcon />
-                <span>{t("inbox.openThreadsConsole")}</span>
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
-        </>
-      }
+      headerRight={<InboxBriefingFailedHeaderActions {...props} />}
     >
       <div className="flex flex-col gap-2.5 rounded-lg border border-destructive/30 bg-destructive/5 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
@@ -130,15 +120,11 @@ export function InboxBriefingFailedView({
             </span>
             {run.durationMs !== null ? (
               <>
-                <span aria-hidden="true" className="text-muted-foreground/60">
-                  ·
-                </span>
+                <span aria-hidden="true" className="text-muted-foreground/60">·</span>
                 <span>{t("inbox.briefingDurationLabel", { ms: run.durationMs })}</span>
               </>
             ) : null}
-            <span aria-hidden="true" className="text-muted-foreground/60">
-              ·
-            </span>
+            <span aria-hidden="true" className="text-muted-foreground/60">·</span>
             <span>{formatRelativeTime(run.startedAt, { locale })}</span>
           </div>
         </div>
@@ -150,18 +136,14 @@ export function InboxBriefingFailedView({
 
       <div className="flex flex-col gap-3 rounded-lg border border-border bg-card/60 p-4">
         <div className="flex flex-col gap-1">
-          <span className="text-xs font-semibold text-foreground">
-            {t("inbox.briefingFailureGuidanceTitle")}
-          </span>
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            {t("inbox.briefingFailureGuidanceDesc")}
-          </p>
+          <span className="text-xs font-semibold text-foreground">{t("inbox.briefingFailureGuidanceTitle")}</span>
+          <p className="text-xs leading-relaxed text-muted-foreground">{t("inbox.briefingFailureGuidanceDesc")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {onRetryBriefing ? (
+          {props.onRetryBriefing ? (
             <Button
-              loading={retryBriefingPending}
-              onClick={() => onRetryBriefing(run.jobId, item.id)}
+              loading={props.retryBriefingPending}
+              onClick={() => props.onRetryBriefing?.(run.jobId, props.item.id)}
               size="xs"
               variant="default"
             >
@@ -169,10 +151,10 @@ export function InboxBriefingFailedView({
               <span>{t("inbox.retryBriefing")}</span>
             </Button>
           ) : null}
-          {onDismissBriefing ? (
+          {props.onDismissBriefing ? (
             <Button
-              loading={dismissBriefingPending}
-              onClick={() => onDismissBriefing(run.id)}
+              loading={props.dismissBriefingPending}
+              onClick={() => props.onDismissBriefing?.(run.id)}
               size="xs"
               variant="outline"
             >

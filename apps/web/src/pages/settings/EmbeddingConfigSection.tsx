@@ -41,6 +41,60 @@ export interface EmbeddingConfigSectionProps {
   readonly onTestEmbedding: () => void;
 }
 
+function EmbeddingEndpointInputs({
+  form,
+  canReindex,
+  embProvider,
+}: {
+  readonly form: UseFormReturn<AiFormValues>;
+  readonly canReindex: boolean;
+  readonly embProvider: EmbeddingProviderPreset;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <FormField
+        control={form.control}
+        name="embeddingBaseUrl"
+        render={({ field }) => (
+          <FormItem className="gap-1 sm:col-span-2">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("settings.embBaseUrlLabel")}</span>
+            <FormControl>
+              <Input
+                aria-label={t("settings.embBaseUrlLabel")}
+                disabled={!canReindex || embProvider === "local"}
+                placeholder={EMBEDDING_PROVIDER_DEFAULTS[embProvider].baseUrl || AI_PROVIDER_DEFAULTS.openai.baseUrl}
+                size="sm"
+                {...field}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="embeddingModel"
+        render={({ field }) => (
+          <FormItem className="gap-1">
+            <span className="text-[11px] font-medium text-muted-foreground">{t("settings.embModelLabel")}</span>
+            <FormControl>
+              <Input
+                aria-label={t("settings.embModelLabel")}
+                disabled={!canReindex || embProvider === "local"}
+                placeholder={EMBEDDING_PROVIDER_DEFAULTS[embProvider].model}
+                size="sm"
+                {...field}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </div>
+  );
+}
+
 export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
@@ -106,46 +160,7 @@ export function EmbeddingConfigSection(props: EmbeddingConfigSectionProps): Reac
         settingId="embedding-endpoint"
         title={t("settings.aiEndpointTitle")}
       >
-        <div className="grid gap-3 sm:grid-cols-3">
-          <FormField
-            control={form.control}
-            name="embeddingBaseUrl"
-            render={({ field }) => (
-              <FormItem className="gap-1 sm:col-span-2">
-                <span className="text-[11px] font-medium text-muted-foreground">{t("settings.embBaseUrlLabel")}</span>
-                <FormControl>
-                  <Input
-                    aria-label={t("settings.embBaseUrlLabel")}
-                    disabled={!canReindex || embProvider === "local"}
-                    placeholder={EMBEDDING_PROVIDER_DEFAULTS[embProvider].baseUrl || AI_PROVIDER_DEFAULTS.openai.baseUrl}
-                    size="sm"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-          <FormField
-            control={form.control}
-            name="embeddingModel"
-            render={({ field }) => (
-              <FormItem className="gap-1">
-                <span className="text-[11px] font-medium text-muted-foreground">{t("settings.embModelLabel")}</span>
-                <FormControl>
-                  <Input
-                    aria-label={t("settings.embModelLabel")}
-                    disabled={!canReindex || embProvider === "local"}
-                    placeholder={EMBEDDING_PROVIDER_DEFAULTS[embProvider].model}
-                    size="sm"
-                    {...field}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
-        </div>
+        <EmbeddingEndpointInputs canReindex={canReindex} embProvider={embProvider} form={form} />
 
         {embProvider !== "local" ? (
           <MaskedSecretField

@@ -1,3 +1,4 @@
+import { zodResolver } from "@hookform/resolvers/zod";
 import {
   DEFAULT_SERVER_URL,
   normalizeBaseUrl,
@@ -5,13 +6,11 @@ import {
   type TokenScope,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient, useInkadeSpaces } from "@inkade/sdk/react";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useInkadeMutation, useInkadeSpaces } from "@inkade/sdk/react";
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle } from "@inkade/ui";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, PlugIcon, ScissorsIcon } from "@inkade/ui/icons";
+import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -26,6 +25,7 @@ import {
   type ClipperPairFormValues,
   type PairedExtensionResult,
 } from "./clipper/ClipperPairCards.tsx";
+import { toMutableTokenScope } from "./settings/tokens/token-scope-utils.ts";
 
 export interface ClipperPairPageProps {
   readonly nonce?: string | undefined;
@@ -68,9 +68,7 @@ function waitForExtensionAck(params: {
       settled = true;
       window.clearTimeout(timer);
       window.removeEventListener("message", onMessage);
-      if (pendingAckCleanupRef.current === cancelOnUnmount) {
-        pendingAckCleanupRef.current = null;
-      }
+      if (pendingAckCleanupRef.current === cancelOnUnmount) pendingAckCleanupRef.current = null;
       resolve(res);
     };
     const timer = window.setTimeout(() => finish({ ok: false, error: timeoutErrorMessage }), 3000);
@@ -95,14 +93,159 @@ function waitForExtensionAck(params: {
   });
 }
 
+function useClipperPairMutation(params: {
+  readonly activeScope: TokenScope;
+  readonly nonce: string | undefined;
+  readonly mountedRef: React.MutableRefObject<boolean>;
+  readonly pendingAckCleanupRef: React.MutableRefObject<(() => void) | null>;
+  readonly setPairPhase: React.Dispatch<React.SetStateAction<"form" | "verifying" | "paired" | "manual">>;
+  readonly setPairedResult: React.Dispatch<React.SetStateAction<PairedExtensionResult | null>>;
+}) {
+  const { activeScope, nonce, mountedRef, pendingAckCleanupRef, setPairPhase, setPairedResult } = params;
+  const { t } = useInkadeTranslation();
+
+  return useInkadeMutation(
+    {
+      mutationFn: async (client, values: ClipperPairFormValues) => {
+        const cleanName =
+          values.tokenName.trim() ||
+          t("clipper.webPairDefaultTokenName", { date: todayLocalDateString() });
+        const cleanServer = normalizeBaseUrl(values.serverUrl) || getApiBaseUrl();
+        const created = await client.tokens.create({
+          name: cleanName,
+          scope: toMutableTokenScope(activeScope),
+        });
+        return { created, cleanServer };
+      },
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.tokenChanged(queryClient),
+    },
+    {
+      onSuccess: async ({ created, cleanServer }) => {
+        if (!nonce) {
+          if (!mountedRef.current) return;
+          setPairedResult({ rawToken: created.rawToken, tokenName: created.token.name, serverUrl: cleanServer });
+          setPairPhase("manual");
+          inkadeNotifier.success(t("clipper.webPairTokenCreatedToast"), created.token.name);
+          return;
+        }
+        if (mountedRef.current) setPairPhase("verifying");
+        const ack = await waitForExtensionAck({
+          targetNonce: nonce,
+          payload: {
+            type: "INKADE_CLIPPER_PAIRING_RESPONSE",
+            nonce,
+            serverUrl: cleanServer,
+            webAppUrl: window.location.origin,
+            token: created.rawToken,
+            tokenName: created.token.name,
+          },
+          timeoutErrorMessage: t("clipper.webPairAckTimeout"),
+          pendingAckCleanupRef,
+        });
+        if (!mountedRef.current) return;
+        setPairedResult({
+          rawToken: created.rawToken,
+          tokenName: ack.tokenName || created.token.name,
+          serverUrl: cleanServer,
+          spacesCount: ack.spacesCount,
+          handshakeError: ack.ok ? undefined : ack.error,
+        });
+        if (ack.ok) {
+          setPairPhase("paired");
+          inkadeNotifier.success(t("clipper.webPairSuccessToast"), created.token.name);
+        } else {
+          setPairPhase("manual");
+        }
+      },
+      onError: (err) => inkadeNotifier.error(t("clipper.webPairFailedToast"), err),
+    },
+  );
+}
+
+function createClipperPairSchema(t: ReturnType<typeof useInkadeTranslation>["t"]) {
+  return z.object({
+    tokenName: z.string().trim().min(1, t("validation.required")),
+    serverUrl: z
+      .string()
+      .trim()
+      .refine((val) => /^https?:\/\//i.test(val), { message: t("validation.urlInvalid") }),
+    scopeMode: z.enum(["recommended", "custom"]),
+    denyHardDelete: z.boolean(),
+  });
+}
+
+interface ClipperPairCardBodyProps {
+  readonly pairPhase: "form" | "verifying" | "paired" | "manual";
+  readonly pairedResult: PairedExtensionResult | null;
+  readonly spaces: ReturnType<typeof useInkadeSpaces>["data"];
+  readonly availableTags: readonly string[];
+  readonly customScope: TokenScope;
+  readonly form: ReturnType<typeof useForm<ClipperPairFormValues>>;
+  readonly loading: boolean;
+  readonly scopeMode: "recommended" | "custom";
+  readonly submitButtonLabel: string;
+  readonly onBackToWorkspace: () => void;
+  readonly onRegenerate: () => void;
+  readonly onChangeCustomScope: (scope: TokenScope) => void;
+  readonly onSubmit: (values: ClipperPairFormValues) => void;
+}
+
+function ClipperPairCardBody({
+  pairPhase,
+  pairedResult,
+  spaces,
+  availableTags,
+  customScope,
+  form,
+  loading,
+  scopeMode,
+  submitButtonLabel,
+  onBackToWorkspace,
+  onRegenerate,
+  onChangeCustomScope,
+  onSubmit,
+}: ClipperPairCardBodyProps): React.ReactElement {
+  const resolvedSpaces = spaces ?? [];
+  if (pairPhase === "paired" && pairedResult) {
+    return (
+      <ClipperPairedSuccessCard
+        onBackToWorkspace={onBackToWorkspace}
+        pairedResult={pairedResult}
+        spacesCount={resolvedSpaces.length}
+      />
+    );
+  }
+  if (pairPhase === "manual" && pairedResult) {
+    return (
+      <ClipperManualPairCard
+        onBackToWorkspace={onBackToWorkspace}
+        onRegenerate={onRegenerate}
+        pairedResult={pairedResult}
+      />
+    );
+  }
+  return (
+    <ClipperPairForm
+      availableTags={availableTags}
+      customScope={customScope}
+      form={form}
+      loading={loading}
+      onCancel={onBackToWorkspace}
+      onChangeCustomScope={onChangeCustomScope}
+      onSubmit={onSubmit}
+      scopeMode={scopeMode}
+      spaces={resolvedSpaces}
+      submitButtonLabel={submitButtonLabel}
+    />
+  );
+}
+
 export function ClipperPairPage({
   nonce,
   initialServerUrl,
 }: ClipperPairPageProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
 
   const mountedRef = useRef(true);
   const pendingAckCleanupRef = useRef<(() => void) | null>(null);
@@ -123,19 +266,7 @@ export function ClipperPairPage({
     [activeDocs],
   );
 
-  const schema = useMemo(
-    () =>
-      z.object({
-        tokenName: z.string().trim().min(1, t("validation.required")),
-        serverUrl: z
-          .string()
-          .trim()
-          .refine((val) => /^https?:\/\//i.test(val), { message: t("validation.urlInvalid") }),
-        scopeMode: z.enum(["recommended", "custom"]),
-        denyHardDelete: z.boolean(),
-      }),
-    [t],
-  );
+  const schema = useMemo(() => createClipperPairSchema(t), [t]);
 
   const form = useForm<ClipperPairFormValues>({
     resolver: zodResolver(schema),
@@ -154,112 +285,24 @@ export function ClipperPairPage({
   const [pairedResult, setPairedResult] = useState<PairedExtensionResult | null>(null);
 
   const activeScope: TokenScope = useMemo(
-    () =>
-      scopeMode === "recommended" ? { ...RECOMMENDED_CLIPPER_SCOPE, denyHardDelete } : customScope,
+    () => (scopeMode === "recommended" ? { ...RECOMMENDED_CLIPPER_SCOPE, denyHardDelete } : customScope),
     [scopeMode, denyHardDelete, customScope],
   );
 
-  const pairMutation = useMutation({
-    mutationFn: async (values: ClipperPairFormValues) => {
-      const cleanName =
-        values.tokenName.trim() ||
-        t("clipper.webPairDefaultTokenName", { date: todayLocalDateString() });
-      const cleanServer = normalizeBaseUrl(values.serverUrl) || getApiBaseUrl();
-      const created = await client.tokens.create({
-        name: cleanName,
-        scope: {
-          permission: activeScope.permission,
-          spaceIds: activeScope.spaceIds === "*" ? "*" : [...activeScope.spaceIds],
-          includeDescendants: activeScope.includeDescendants,
-          denyHardDelete: activeScope.denyHardDelete,
-          ...(activeScope.tagAllowlist ? { tagAllowlist: [...activeScope.tagAllowlist] } : {}),
-          ...(activeScope.allowedKinds ? { allowedKinds: [...activeScope.allowedKinds] } : {}),
-        },
-      });
-      return { created, cleanServer };
-    },
-    onSuccess: async ({ created, cleanServer }) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tokens() });
-      if (!nonce) {
-        if (!mountedRef.current) return;
-        setPairedResult({ rawToken: created.rawToken, tokenName: created.token.name, serverUrl: cleanServer });
-        setPairPhase("manual");
-        inkadeNotifier.success(t("clipper.webPairTokenCreatedToast"), created.token.name);
-        return;
-      }
-      if (mountedRef.current) setPairPhase("verifying");
-      const ack = await waitForExtensionAck({
-        targetNonce: nonce,
-        payload: {
-          type: "INKADE_CLIPPER_PAIRING_RESPONSE",
-          nonce,
-          serverUrl: cleanServer,
-          webAppUrl: window.location.origin,
-          token: created.rawToken,
-          tokenName: created.token.name,
-        },
-        timeoutErrorMessage: t("clipper.webPairAckTimeout"),
-        pendingAckCleanupRef,
-      });
-      if (!mountedRef.current) return;
-      setPairedResult({
-        rawToken: created.rawToken,
-        tokenName: ack.tokenName || created.token.name,
-        serverUrl: cleanServer,
-        spacesCount: ack.spacesCount,
-        handshakeError: ack.ok ? undefined : ack.error,
-      });
-      if (ack.ok) {
-        setPairPhase("paired");
-        inkadeNotifier.success(t("clipper.webPairSuccessToast"), created.token.name);
-      } else {
-        setPairPhase("manual");
-      }
-    },
-    onError: (err) => inkadeNotifier.error(t("clipper.webPairFailedToast"), err),
+  const pairMutation = useClipperPairMutation({
+    activeScope,
+    nonce,
+    mountedRef,
+    pendingAckCleanupRef,
+    setPairPhase,
+    setPairedResult,
   });
 
   let submitButtonLabel = t("clipper.webPairGenerateBtn");
   if (pairPhase === "verifying") submitButtonLabel = t("clipper.webPairVerifyingBtn");
   else if (nonce) submitButtonLabel = t("clipper.webPairAuthorizeConnectBtn");
 
-  const renderCardBody = (): React.ReactElement => {
-    if (pairPhase === "paired" && pairedResult) {
-      return (
-        <ClipperPairedSuccessCard
-          onBackToWorkspace={() => void navigate({ to: "/daily" })}
-          pairedResult={pairedResult}
-          spacesCount={spaces.length}
-        />
-      );
-    }
-    if (pairPhase === "manual" && pairedResult) {
-      return (
-        <ClipperManualPairCard
-          onBackToWorkspace={() => void navigate({ to: "/daily" })}
-          onRegenerate={() => {
-            setPairedResult(null);
-            setPairPhase("form");
-          }}
-          pairedResult={pairedResult}
-        />
-      );
-    }
-    return (
-      <ClipperPairForm
-        availableTags={availableTags}
-        customScope={customScope}
-        form={form}
-        loading={pairMutation.isPending || pairPhase === "verifying"}
-        onCancel={() => void navigate({ to: "/daily" })}
-        onChangeCustomScope={setCustomScope}
-        onSubmit={(values) => pairMutation.mutate(values)}
-        scopeMode={scopeMode}
-        spaces={spaces}
-        submitButtonLabel={submitButtonLabel}
-      />
-    );
-  };
+  const backToWorkspace = () => void navigate({ to: "/daily" });
 
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-8 sm:px-6">
@@ -288,7 +331,24 @@ export function ClipperPairPage({
             </div>
           </div>
         </CardHeader>
-        {renderCardBody()}
+        <ClipperPairCardBody
+          availableTags={availableTags}
+          customScope={customScope}
+          form={form}
+          loading={pairMutation.isPending || pairPhase === "verifying"}
+          onBackToWorkspace={backToWorkspace}
+          onChangeCustomScope={setCustomScope}
+          onRegenerate={() => {
+            setPairedResult(null);
+            setPairPhase("form");
+          }}
+          onSubmit={(values) => pairMutation.mutate(values)}
+          pairPhase={pairPhase}
+          pairedResult={pairedResult}
+          scopeMode={scopeMode}
+          spaces={spaces}
+          submitButtonLabel={submitButtonLabel}
+        />
       </Card>
     </div>
   );

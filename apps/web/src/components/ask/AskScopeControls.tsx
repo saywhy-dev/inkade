@@ -146,6 +146,60 @@ function AskModeSelectRow({
   );
 }
 
+function AskDocumentPicker({
+  docSearchQuery,
+  selectedDocIds,
+  filteredPickDocs,
+  onPatchScope,
+  onToggleDoc,
+}: {
+  readonly docSearchQuery: string;
+  readonly selectedDocIds: readonly DocumentId[];
+  readonly filteredPickDocs: readonly DocumentSummary[];
+  readonly onPatchScope: (patch: Partial<AskScopeFilterState>) => void;
+  readonly onToggleDoc: (docId: DocumentId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-2">
+        <Input
+          aria-label={t("ask.pickDocsPlaceholder")}
+          className="flex-1"
+          onChange={(e) => onPatchScope({ docSearchQuery: e.target.value })}
+          placeholder={t("ask.pickDocsPlaceholder")}
+          size="sm"
+          value={docSearchQuery}
+        />
+        <Badge size="sm" variant="secondary">
+          {t("ask.selectedDocsCount", { count: selectedDocIds.length })}
+        </Badge>
+      </div>
+      <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pt-0.5">
+        {filteredPickDocs.map((doc) => {
+          const picked = selectedDocIds.includes(doc.id);
+          return (
+            <button
+              aria-pressed={picked}
+              className={cn(
+                "inline-flex max-w-48 cursor-pointer items-center truncate rounded-md border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
+                picked
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-background text-foreground hover:bg-muted",
+              )}
+              key={doc.id}
+              onClick={() => onToggleDoc(doc.id)}
+              type="button"
+            >
+              <span className="truncate">{doc.title}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function AskScopeControls({
   scope,
   spaces,
@@ -240,38 +294,13 @@ export function AskScopeControls({
       ) : null}
 
       {scope.contextMode === "documents" ? (
-        <div className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
-            <Input
-              aria-label={t("ask.pickDocsPlaceholder")}
-              className="flex-1"
-              onChange={(e) => onPatchScope({ docSearchQuery: e.target.value })}
-              placeholder={t("ask.pickDocsPlaceholder")}
-              size="sm"
-              value={scope.docSearchQuery}
-            />
-            <Badge size="sm" variant="secondary">{t("ask.selectedDocsCount", { count: scope.selectedDocIds.length })}</Badge>
-          </div>
-          <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto pt-0.5">
-            {filteredPickDocs.map((doc) => {
-              const picked = scope.selectedDocIds.includes(doc.id);
-              return (
-                <button
-                  aria-pressed={picked}
-                  className={cn(
-                    "inline-flex max-w-48 cursor-pointer items-center truncate rounded-md border px-2 py-0.5 text-xs transition-colors duration-[var(--duration-micro)]",
-                    picked ? "border-foreground bg-foreground text-background" : "border-border bg-background text-foreground hover:bg-muted",
-                  )}
-                  key={doc.id}
-                  onClick={() => onToggleDoc(doc.id)}
-                  type="button"
-                >
-                  <span className="truncate">{doc.title}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <AskDocumentPicker
+          docSearchQuery={scope.docSearchQuery}
+          filteredPickDocs={filteredPickDocs}
+          onPatchScope={onPatchScope}
+          onToggleDoc={onToggleDoc}
+          selectedDocIds={scope.selectedDocIds}
+        />
       ) : null}
     </div>
   );

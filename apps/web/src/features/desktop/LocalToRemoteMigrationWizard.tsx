@@ -32,6 +32,7 @@ import {
   RefreshIcon,
   TransferHorizontalIcon,
 } from "@inkade/ui/icons";
+import type React from "react";
 import { useState } from "react";
 
 export interface LocalToRemoteMigrationWizardProps {
@@ -46,96 +47,125 @@ export interface LocalToRemoteMigrationWizardProps {
   readonly onCompleted?: ((result: MigrateLocalToRemoteResult) => void) | undefined;
 }
 
-function createDefaultRemoteClient(params: {
-  readonly serverUrl: string;
-  readonly token: string;
-}): MigrationClientLike {
-  return new InkadeClient({
-    baseUrl: params.serverUrl,
-    token: params.token,
-  });
+function createDefaultRemoteClient(params: { readonly serverUrl: string; readonly token: string }): MigrationClientLike {
+  return new InkadeClient({ baseUrl: params.serverUrl, token: params.token });
 }
 
-/**
- * Mode C migration wizard orchestrating Local Standalone -> Self-Hosted Server migration
- * across both Blank Remote and Merge Existing strategies with resumable checkpoints.
- */
-export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizardProps) {
+function translateMigrationPhase(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  phase: MigrationProgressPhase,
+): string {
+  switch (phase) {
+    case "pulling_local": return t("desktop.phasePullingLocal");
+    case "inspecting_remote": return t("desktop.phaseInspectingRemote");
+    case "remapping": return t("desktop.phaseRemapping");
+    case "uploading_blobs": return t("desktop.phaseUploadingBlobs");
+    case "pushing_entities": return t("desktop.phasePushingEntities");
+    case "migrating_attachments": return t("desktop.phaseMigratingAttachments");
+    case "complete": return t("desktop.phaseComplete");
+  }
+}
+
+function MigrationOutcomeBanners({
+  progress,
+  errorMessage,
+  checkpoint,
+  result,
+}: {
+  readonly progress: MigrationProgressEvent | null;
+  readonly errorMessage: string | null;
+  readonly checkpoint: MigrationCheckpoint | null;
+  readonly result: MigrateLocalToRemoteResult | null;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const progressPercent =
+    progress && progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
+
+  return (
+    <>
+      {progress ? (
+        <div className="space-y-1.5" data-testid="migration-progress">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{t("desktop.progressSummary", { phase: translateMigrationPhase(t, progress.phase), done: progress.done, total: progress.total })}</span>
+          </div>
+          <div aria-label={t("desktop.migrationTitle")} aria-valuemax={100} aria-valuemin={0} aria-valuenow={progressPercent} className="h-2 w-full overflow-hidden rounded-full bg-muted" role="progressbar">
+            <div className="h-full bg-primary transition-[width] duration-[var(--duration-fast)] motion-reduce:transition-none" style={{ width: `${progressPercent}%` }} />
+          </div>
+        </div>
+      ) : null}
+      {errorMessage ? (
+        <InlineCallout icon={<AlertCircleIcon className="size-4" />} testId="migration-error-callout" tone="danger">
+          <div className="space-y-1">
+            <p>{t("desktop.statusErrorPrefix", { message: errorMessage })}</p>
+            {checkpoint ? (
+              <p className="text-xs">{t("desktop.checkpointSavedHint", { attachments: checkpoint.completedAttachmentIds.length, mutations: checkpoint.completedMutationIds.length })}</p>
+            ) : null}
+          </div>
+        </InlineCallout>
+      ) : null}
+      {result ? (
+        <InlineCallout icon={<CheckCircleIcon className="size-4" />} testId="migration-complete-summary" title={t("desktop.migrationCompleteTitle")} tone="info">
+          <ul className="space-y-1 text-xs">
+            <li>{t("desktop.summaryMigratedEntities", { count: result.migratedEntities })}</li>
+            <li>{t("desktop.summaryRemappedIds", { count: result.remappedIdsCount })}</li>
+            <li>{t("desktop.summaryUploadedAttachments", { count: result.uploadedAttachments })}</li>
+            <li>{t("desktop.summarySkippedAttachments", { count: result.skippedAttachments })}</li>
+          </ul>
+        </InlineCallout>
+      ) : null}
+    </>
+  );
+}
+
+export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sdkContext = useOptionalInkadeSdkContext();
-  const [strategy, setStrategy] = useState<LocalToRemoteMigrationMode>(
-    props.initialMode ?? "blank_remote",
-  );
-  const [remoteUrl, setRemoteUrl] = useState(props.initialRemoteUrl ?? "");
-  const [token, setToken] = useState(props.initialToken ?? "");
-  const [running, setRunning] = useState(false);
-  const [progress, setProgress] = useState<MigrationProgressEvent | null>(null);
-  const [checkpoint, setCheckpoint] = useState<MigrationCheckpoint | null>(null);
-  const [result, setResult] = useState<MigrateLocalToRemoteResult | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [state, setState] = useState<{
+    readonly strategy: LocalToRemoteMigrationMode;
+    readonly remoteUrl: string;
+    readonly token: string;
+    readonly running: boolean;
+    readonly progress: MigrationProgressEvent | null;
+    readonly checkpoint: MigrationCheckpoint | null;
+    readonly result: MigrateLocalToRemoteResult | null;
+    readonly errorMessage: string | null;
+  }>({
+    strategy: props.initialMode ?? "blank_remote",
+    remoteUrl: props.initialRemoteUrl ?? "",
+    token: props.initialToken ?? "",
+    running: false, progress: null, checkpoint: null, result: null, errorMessage: null,
+  });
 
   const resolvedLocalClient = props.localClient ?? sdkContext?.client ?? null;
   const runMigrationFn = props.runMigration ?? migrateLocalToRemote;
   const createRemoteClientFn = props.createRemoteClient ?? createDefaultRemoteClient;
 
-  const translatePhase = (phase: MigrationProgressPhase): string => {
-    switch (phase) {
-      case "pulling_local":
-        return t("desktop.phasePullingLocal");
-      case "inspecting_remote":
-        return t("desktop.phaseInspectingRemote");
-      case "remapping":
-        return t("desktop.phaseRemapping");
-      case "uploading_blobs":
-        return t("desktop.phaseUploadingBlobs");
-      case "pushing_entities":
-        return t("desktop.phasePushingEntities");
-      case "migrating_attachments":
-        return t("desktop.phaseMigratingAttachments");
-      case "complete":
-        return t("desktop.phaseComplete");
-    }
-  };
-
   const executeMigration = async (resumeCheckpoint: MigrationCheckpoint | null): Promise<void> => {
-    const trimmedUrl = remoteUrl.trim();
-    const trimmedToken = token.trim();
+    const trimmedUrl = state.remoteUrl.trim();
+    const trimmedToken = state.token.trim();
     if (!resolvedLocalClient || !trimmedUrl || !trimmedToken) return;
-
-    setRunning(true);
-    setErrorMessage(null);
-    setResult(null);
-
+    setState((prev) => ({ ...prev, running: true, errorMessage: null, result: null }));
     try {
-      const remoteClient = createRemoteClientFn({
-        serverUrl: trimmedUrl,
-        token: trimmedToken,
-      });
+      const remoteClient = createRemoteClientFn({ serverUrl: trimmedUrl, token: trimmedToken });
       const nextResult = await runMigrationFn({
-        mode: strategy,
-        localClient: resolvedLocalClient,
-        remoteClient,
+        mode: state.strategy, localClient: resolvedLocalClient, remoteClient,
         ...(resumeCheckpoint ? { checkpoint: resumeCheckpoint } : {}),
-        onProgress: (event) => setProgress(event),
+        onProgress: (event) => setState((prev) => ({ ...prev, progress: event })),
       });
-      setCheckpoint(nextResult.checkpoint);
-      setResult(nextResult);
+      setState((prev) => ({ ...prev, checkpoint: nextResult.checkpoint, result: nextResult }));
       props.onCompleted?.(nextResult);
     } catch (error) {
-      if (error instanceof LocalToRemoteMigrationError) {
-        setCheckpoint(error.checkpoint);
-      }
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setState((prev) => ({
+        ...prev,
+        checkpoint: error instanceof LocalToRemoteMigrationError ? error.checkpoint : prev.checkpoint,
+        errorMessage: error instanceof Error ? error.message : String(error),
+      }));
     } finally {
-      setRunning(false);
+      setState((prev) => ({ ...prev, running: false }));
     }
   };
 
-  const canSubmit = Boolean(resolvedLocalClient && remoteUrl.trim() && token.trim() && !running);
-  const progressPercent =
-    progress && progress.total > 0
-      ? Math.min(100, Math.round((progress.done / progress.total) * 100))
-      : 0;
+  const canSubmit = Boolean(resolvedLocalClient && state.remoteUrl.trim() && state.token.trim() && !state.running);
 
   return (
     <Card data-testid="desktop-migration-wizard">
@@ -146,143 +176,33 @@ export function LocalToRemoteMigrationWizard(props: LocalToRemoteMigrationWizard
         </div>
         <CardDescription>{t("desktop.migrationSubtitle")}</CardDescription>
       </CardHeader>
-
       <CardPanel className="space-y-4">
         <div className="space-y-2">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t("desktop.migrationModeLabel")}
-          </span>
+          <span className="text-xs font-medium text-muted-foreground">{t("desktop.migrationModeLabel")}</span>
           <SegmentedControl aria-label={t("desktop.migrationModeLabel")}>
-            <SegmentedControlItem
-              data-testid="migration-mode-blank-btn"
-              onClick={() => setStrategy("blank_remote")}
-              pressed={strategy === "blank_remote"}
-            >
-              {t("desktop.modeBlankRemote")}
-            </SegmentedControlItem>
-            <SegmentedControlItem
-              data-testid="migration-mode-merge-btn"
-              onClick={() => setStrategy("merge_existing")}
-              pressed={strategy === "merge_existing"}
-            >
-              {t("desktop.modeMergeExisting")}
-            </SegmentedControlItem>
+            <SegmentedControlItem data-testid="migration-mode-blank-btn" onClick={() => setState((p) => ({ ...p, strategy: "blank_remote" }))} pressed={state.strategy === "blank_remote"}>{t("desktop.modeBlankRemote")}</SegmentedControlItem>
+            <SegmentedControlItem data-testid="migration-mode-merge-btn" onClick={() => setState((p) => ({ ...p, strategy: "merge_existing" }))} pressed={state.strategy === "merge_existing"}>{t("desktop.modeMergeExisting")}</SegmentedControlItem>
           </SegmentedControl>
           <p className="text-xs text-muted-foreground">
-            {strategy === "blank_remote"
-              ? t("desktop.modeBlankRemoteHint")
-              : t("desktop.modeMergeExistingHint")}
+            {state.strategy === "blank_remote" ? t("desktop.modeBlankRemoteHint") : t("desktop.modeMergeExistingHint")}
           </p>
         </div>
-
         <div className="grid gap-3 sm:grid-cols-2">
-          <Input
-            aria-label={t("desktop.remoteServerUrlLabel")}
-            onChange={(event) => setRemoteUrl(event.target.value)}
-            placeholder={t("desktop.remoteServerUrlPlaceholder")}
-            type="url"
-            value={remoteUrl}
-          />
-          <Input
-            aria-label={t("desktop.remoteTokenLabel")}
-            onChange={(event) => setToken(event.target.value)}
-            placeholder={t("desktop.remoteTokenPlaceholder")}
-            type="password"
-            value={token}
-          />
+          <Input aria-label={t("desktop.remoteServerUrlLabel")} onChange={(e) => setState((p) => ({ ...p, remoteUrl: e.target.value }))} placeholder={t("desktop.remoteServerUrlPlaceholder")} type="url" value={state.remoteUrl} />
+          <Input aria-label={t("desktop.remoteTokenLabel")} onChange={(e) => setState((p) => ({ ...p, token: e.target.value }))} placeholder={t("desktop.remoteTokenPlaceholder")} type="password" value={state.token} />
         </div>
-
-        {progress ? (
-          <div className="space-y-1.5" data-testid="migration-progress">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span>
-                {t("desktop.progressSummary", {
-                  phase: translatePhase(progress.phase),
-                  done: progress.done,
-                  total: progress.total,
-                })}
-              </span>
-            </div>
-            <div
-              aria-label={t("desktop.migrationTitle")}
-              aria-valuemax={100}
-              aria-valuemin={0}
-              aria-valuenow={progressPercent}
-              className="h-2 w-full overflow-hidden rounded-full bg-muted"
-              role="progressbar"
-            >
-              <div
-                className="h-full bg-primary transition-[width] duration-[var(--duration-fast)] motion-reduce:transition-none"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
-        ) : null}
-
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            data-testid="migration-start-btn"
-            disabled={!canSubmit}
-            onClick={() => void executeMigration(null)}
-            size="sm"
-          >
-            {running ? (
-              <Spinner className="size-3.5" />
-            ) : (
-              <CloudUploadIcon className="size-3.5" />
-            )}
-            <span>{running ? t("desktop.migratingAction") : t("desktop.startMigrationAction")}</span>
+          <Button data-testid="migration-start-btn" disabled={!canSubmit} onClick={() => void executeMigration(null)} size="sm">
+            {state.running ? <Spinner className="size-3.5" /> : <CloudUploadIcon className="size-3.5" />}
+            <span>{state.running ? t("desktop.migratingAction") : t("desktop.startMigrationAction")}</span>
           </Button>
-
-          {checkpoint && !result ? (
-            <Button
-              data-testid="migration-resume-btn"
-              disabled={!canSubmit}
-              onClick={() => void executeMigration(checkpoint)}
-              size="sm"
-              variant="outline"
-            >
-              <RefreshIcon className="size-3.5" />
-              <span>{t("desktop.resumeMigrationAction")}</span>
+          {state.checkpoint && !state.result ? (
+            <Button data-testid="migration-resume-btn" disabled={!canSubmit} onClick={() => void executeMigration(state.checkpoint)} size="sm" variant="outline">
+              <RefreshIcon className="size-3.5" /><span>{t("desktop.resumeMigrationAction")}</span>
             </Button>
           ) : null}
         </div>
-
-        {errorMessage ? (
-          <InlineCallout
-            icon={<AlertCircleIcon className="size-4" />}
-            testId="migration-error-callout"
-            tone="danger"
-          >
-            <div className="space-y-1">
-              <p>{t("desktop.statusErrorPrefix", { message: errorMessage })}</p>
-              {checkpoint ? (
-                <p className="text-xs">
-                  {t("desktop.checkpointSavedHint", {
-                    attachments: checkpoint.completedAttachmentIds.length,
-                    mutations: checkpoint.completedMutationIds.length,
-                  })}
-                </p>
-              ) : null}
-            </div>
-          </InlineCallout>
-        ) : null}
-
-        {result ? (
-          <InlineCallout
-            icon={<CheckCircleIcon className="size-4" />}
-            testId="migration-complete-summary"
-            title={t("desktop.migrationCompleteTitle")}
-            tone="info"
-          >
-            <ul className="space-y-1 text-xs">
-              <li>{t("desktop.summaryMigratedEntities", { count: result.migratedEntities })}</li>
-              <li>{t("desktop.summaryRemappedIds", { count: result.remappedIdsCount })}</li>
-              <li>{t("desktop.summaryUploadedAttachments", { count: result.uploadedAttachments })}</li>
-              <li>{t("desktop.summarySkippedAttachments", { count: result.skippedAttachments })}</li>
-            </ul>
-          </InlineCallout>
-        ) : null}
+        <MigrationOutcomeBanners checkpoint={state.checkpoint} errorMessage={state.errorMessage} progress={state.progress} result={state.result} />
       </CardPanel>
     </Card>
   );

@@ -1,6 +1,6 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, DocumentSummary } from "@inkade/core";
 import { cn, Table, TableBody, TableCell, TableRow } from "@inkade/ui";
-import { flexRender } from "@tanstack/react-table";
+import { flexRender, type Row } from "@tanstack/react-table";
 import type React from "react";
 import { useRef } from "react";
 import {
@@ -17,6 +17,65 @@ export interface LibraryPowerTableProps {
   readonly state: LibraryWorkspaceState;
   readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
   readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
+}
+
+function VirtualTableSpacerRow({
+  height,
+  colSpan,
+}: {
+  readonly height: number;
+  readonly colSpan: number;
+}): React.ReactElement | null {
+  if (height <= 0) return null;
+  return (
+    <TableRow aria-hidden="true" className="pointer-events-none border-0 hover:bg-transparent">
+      <TableCell className="h-0 border-0 p-0" colSpan={colSpan} style={{ height }} />
+    </TableRow>
+  );
+}
+
+function LibraryPowerDataRow({
+  row,
+  virtualIndex,
+  isLastRow,
+  state,
+  measureElement,
+}: {
+  readonly row: Row<DocumentSummary>;
+  readonly virtualIndex: number;
+  readonly isLastRow: boolean;
+  readonly state: LibraryWorkspaceState;
+  readonly measureElement: (el: HTMLTableRowElement | null) => void;
+}): React.ReactElement {
+  const doc = row.original;
+  const isHighlighted = state.selectedDocIds.has(doc.id) || state.activeCursorDocId === doc.id;
+
+  return (
+    <TableRow
+      className={cn(
+        "cursor-pointer",
+        isLastRow && "border-b-0",
+        isHighlighted && "bg-accent/40",
+      )}
+      data-index={virtualIndex}
+      onClick={(e) => state.handleOpenStudioDoc(doc, e)}
+      ref={(el) => {
+        measureElement(el);
+        if (el) state.itemRefs.current.set(doc.id, el);
+        else state.itemRefs.current.delete(doc.id);
+      }}
+    >
+      {row.getVisibleCells().map((cell) => (
+        <TableCell
+          className={cn(state.isCompact && "py-1.5")}
+          key={cell.id}
+          style={{ width: cell.column.getSize() }}
+        >
+          {flexRender(cell.column.columnDef.cell, cell.getContext())}
+        </TableCell>
+      ))}
+    </TableRow>
+  );
 }
 
 export function LibraryPowerTable({
@@ -79,82 +138,46 @@ export function LibraryPowerTable({
           }}
           variant="default"
         >
-        <LibraryTableHeader headerGroups={table.getHeaderGroups()} />
-        <TableBody>
-          {paddingTop > 0 && (
-            <TableRow aria-hidden="true" className="pointer-events-none border-0 hover:bg-transparent">
-              <TableCell
-                className="h-0 border-0 p-0"
-                colSpan={visibleColumnsCount}
-                style={{ height: paddingTop }}
-              />
-            </TableRow>
-          )}
-          {virtualItems.map((virtualRow) => {
-            const row = tableRows[virtualRow.index];
-            if (!row) return null;
-            if (row.getIsGrouped()) {
+          <LibraryTableHeader headerGroups={table.getHeaderGroups()} />
+          <TableBody>
+            <VirtualTableSpacerRow colSpan={visibleColumnsCount} height={paddingTop} />
+            {virtualItems.map((virtualRow) => {
+              const row = tableRows[virtualRow.index];
+              if (!row) return null;
+              if (row.getIsGrouped()) {
+                return (
+                  <LibraryGroupedTableRow
+                    dynamicFields={dynamicFields}
+                    key={row.id}
+                    measureElement={virtualizer.measureElement}
+                    numericFields={numericFields}
+                    row={row}
+                    virtualIndex={virtualRow.index}
+                    visibleColumnsCount={visibleColumnsCount}
+                  />
+                );
+              }
               return (
-                <LibraryGroupedTableRow
-                  dynamicFields={dynamicFields}
-                  key={row.id}
+                <LibraryPowerDataRow
+                  isLastRow={virtualRow.index === tableRows.length - 1}
+                  key={row.original.id}
                   measureElement={virtualizer.measureElement}
-                  numericFields={numericFields}
                   row={row}
+                  state={state}
                   virtualIndex={virtualRow.index}
-                  visibleColumnsCount={visibleColumnsCount}
                 />
               );
-            }
-            const doc = row.original;
-            const isHighlighted =
-              state.selectedDocIds.has(doc.id) || state.activeCursorDocId === doc.id;
-            return (
-              <TableRow
-                className={cn(
-                  "cursor-pointer",
-                  virtualRow.index === tableRows.length - 1 && "border-b-0",
-                  isHighlighted && "bg-accent/40",
-                )}
-                data-index={virtualRow.index}
-                key={doc.id}
-                onClick={(e) => state.handleOpenStudioDoc(doc, e)}
-                ref={(el) => {
-                  virtualizer.measureElement(el);
-                  if (el) state.itemRefs.current.set(doc.id, el);
-                  else state.itemRefs.current.delete(doc.id);
-                }}
-              >
-                {row.getVisibleCells().map((cell) => (
-                  <TableCell
-                    className={cn(state.isCompact && "py-1.5")}
-                    key={cell.id}
-                    style={{ width: cell.column.getSize() }}
-                  >
-                    {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                  </TableCell>
-                ))}
-              </TableRow>
-            );
-          })}
-          {paddingBottom > 0 && (
-            <TableRow aria-hidden="true" className="pointer-events-none border-0 hover:bg-transparent">
-              <TableCell
-                className="h-0 border-0 p-0"
-                colSpan={visibleColumnsCount}
-                style={{ height: paddingBottom }}
-              />
-            </TableRow>
+            })}
+            <VirtualTableSpacerRow colSpan={visibleColumnsCount} height={paddingBottom} />
+          </TableBody>
+          {numericFields.length > 0 && (
+            <LibraryTableFooter
+              numericSums={numericSums}
+              totalCount={state.filteredDocs.length}
+              visibleColumns={table.getVisibleLeafColumns()}
+            />
           )}
-        </TableBody>
-        {numericFields.length > 0 && (
-          <LibraryTableFooter
-            numericSums={numericSums}
-            totalCount={state.filteredDocs.length}
-            visibleColumns={table.getVisibleLeafColumns()}
-          />
-        )}
-      </Table>
+        </Table>
       </div>
     </div>
   );

@@ -34,7 +34,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { useEffect, useMemo } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import {
   createScopeRuleSchema,
   type RuleFormSubmitPayload,
@@ -53,6 +53,112 @@ export interface ScopeRuleFormDialogProps {
   readonly activeSpaces: readonly Space[];
   readonly pending: boolean;
   readonly onSubmit: (payload: RuleFormSubmitPayload) => void;
+}
+
+interface ScopeRuleSpacesAndDefaultsFieldsProps {
+  readonly form: UseFormReturn<ScopeRuleFormValues>;
+  readonly activeSpaces: readonly Space[];
+  readonly spaceOptions: readonly { readonly value: SpaceId; readonly label: string }[];
+}
+
+function ScopeRuleSpacesAndDefaultsFields({
+  form,
+  activeSpaces,
+  spaceOptions,
+}: ScopeRuleSpacesAndDefaultsFieldsProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <FormField
+          control={form.control}
+          name="writableIds"
+          render={({ field }) => (
+            <SpacePermissionChecklist
+              label={t("settings.writableSpaces")}
+              onChange={field.onChange}
+              selectedIds={field.value}
+              spaces={activeSpaces}
+            />
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="readonlyIds"
+          render={({ field }) => (
+            <SpacePermissionChecklist
+              label={t("settings.readonlySpaces")}
+              onChange={field.onChange}
+              selectedIds={field.value}
+              spaces={activeSpaces}
+            />
+          )}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <FormField
+          control={form.control}
+          name="defaultInboxId"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("settings.defaultInboxSpace")}</FormLabel>
+              <OptionalSelect<SpaceId>
+                emptyLabel={t("common.unspecified")}
+                onValueChange={(val) => field.onChange(val)}
+                options={spaceOptions}
+                value={field.value ? asSpaceId(field.value) : null}
+              />
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="defaultResearchId"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("settings.defaultResearchSpace")}</FormLabel>
+              <OptionalSelect<SpaceId>
+                emptyLabel={t("common.unspecified")}
+                onValueChange={(val) => field.onChange(val)}
+                options={spaceOptions}
+                value={field.value ? asSpaceId(field.value) : null}
+              />
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="priority"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("settings.priorityLabel")}</FormLabel>
+              <FormControl>
+                <Input type="number" {...field} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
+
+      <FormField
+        control={form.control}
+        name="instructions"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("settings.extraInstructionsLabel")}</FormLabel>
+            <FormControl>
+              <Textarea className="min-h-20" placeholder={t("settings.extraInstructionsPlaceholder")} {...field} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </>
+  );
 }
 
 export function ScopeRuleFormDialog({
@@ -115,7 +221,9 @@ export function ScopeRuleFormDialog({
                         </FormControl>
                         <SelectPopup>
                           {PROJECT_SCOPE_RULE_MATCH_TYPES.map((mt) => (
-                            <SelectItem key={mt} value={mt}>{matchTypeLabels[mt]}</SelectItem>
+                            <SelectItem key={mt} value={mt}>
+                              {matchTypeLabels[mt]}
+                            </SelectItem>
                           ))}
                         </SelectPopup>
                       </Select>
@@ -139,97 +247,7 @@ export function ScopeRuleFormDialog({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FormField
-                  control={form.control}
-                  name="writableIds"
-                  render={({ field }) => (
-                    <SpacePermissionChecklist
-                      label={t("settings.writableSpaces")}
-                      onChange={field.onChange}
-                      selectedIds={field.value}
-                      spaces={activeSpaces}
-                    />
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="readonlyIds"
-                  render={({ field }) => (
-                    <SpacePermissionChecklist
-                      label={t("settings.readonlySpaces")}
-                      onChange={field.onChange}
-                      selectedIds={field.value}
-                      spaces={activeSpaces}
-                    />
-                  )}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <FormField
-                  control={form.control}
-                  name="defaultInboxId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("settings.defaultInboxSpace")}</FormLabel>
-                      <OptionalSelect<SpaceId>
-                        emptyLabel={t("common.unspecified")}
-                        onValueChange={(val) => field.onChange(val)}
-                        options={spaceOptions}
-                        value={field.value ? asSpaceId(field.value) : null}
-                      />
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="defaultResearchId"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("settings.defaultResearchSpace")}</FormLabel>
-                      <OptionalSelect<SpaceId>
-                        emptyLabel={t("common.unspecified")}
-                        onValueChange={(val) => field.onChange(val)}
-                        options={spaceOptions}
-                        value={field.value ? asSpaceId(field.value) : null}
-                      />
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
-                <FormField
-                  control={form.control}
-                  name="priority"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("settings.priorityLabel")}</FormLabel>
-                      <FormControl>
-                        <Input type="number" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-
-              <FormField
-                control={form.control}
-                name="instructions"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("settings.extraInstructionsLabel")}</FormLabel>
-                    <FormControl>
-                      <Textarea className="min-h-20" placeholder={t("settings.extraInstructionsPlaceholder")} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
+              <ScopeRuleSpacesAndDefaultsFields activeSpaces={activeSpaces} form={form} spaceOptions={spaceOptions} />
             </DialogPanel>
             <DialogFooter>
               <Button onClick={() => onOpenChange(false)} type="button" variant="outline">

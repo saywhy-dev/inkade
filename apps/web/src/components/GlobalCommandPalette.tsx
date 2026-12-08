@@ -16,67 +16,16 @@ export interface GlobalCommandPaletteProps {
   readonly onOpenAskDrawer: () => void;
 }
 
-export function GlobalCommandPalette({
-  open,
-  onOpenChange,
-  effectiveTheme,
-  onToggleTheme,
-  onNewDocument,
-  onQuickCapture,
-  onOpenAskDrawer,
-}: GlobalCommandPaletteProps): React.ReactElement {
+function useDailySerendipityTrigger(pathname: string, navigateToDaily: () => void): () => void {
   const triggerDailySerendipity = useWorkspaceShellStore((s) => s.triggerDailySerendipity);
   const [pendingSerendipity, setPendingSerendipity] = useState(false);
-
-  const state = useCommandPaletteState({ open, onOpenChange });
-  const {
-    t,
-    navigate,
-    pathname,
-    query,
-    setQuery,
-    debouncedQuery,
-    searchMode,
-    setSearchMode,
-    semanticFallbackError,
-    lockedSpace,
-    lockedSpaceId,
-    setLockedSpaceId,
-    quickTagFilter,
-    setQuickTagFilter,
-    availableQuickTags,
-    todoQuickAddText,
-    activeSpaces,
-    parsedLive,
-    detectedClipUrl,
-    defaultArticleSpace,
-    searchQuery,
-    urlClipAction,
-    createArticleMutation,
-    createTodoMutation,
-    handleExportZip,
-    docById,
-    waitingBindings,
-    filteredRecentDocs,
-    filteredSearchHits,
-    activeFilters,
-    scopeLockChip,
-    handleSelectHit,
-    handleSelectDoc,
-    handleOpenInSplit,
-    handleDispatchAde,
-    handleTabAction,
-    handleBackspaceEmpty,
-  } = state;
 
   useEffect(() => {
     if (!pendingSerendipity || !pathname.startsWith("/daily") || typeof document === "undefined") {
       return;
     }
     const checkMounted = (): boolean => {
-      if (!document.querySelector('[data-testid="daily-body-container"]')) {
-        return false;
-      }
+      if (!document.querySelector('[data-testid="daily-body-container"]')) return false;
       setPendingSerendipity(false);
       triggerDailySerendipity();
       return true;
@@ -89,84 +38,67 @@ export function GlobalCommandPalette({
     return () => observer.disconnect();
   }, [pathname, pendingSerendipity, triggerDailySerendipity]);
 
-  const handleRequestDailySerendipity = useCallback(() => {
+  return useCallback(() => {
     if (pathname.startsWith("/daily")) {
       triggerDailySerendipity();
       return;
     }
     setPendingSerendipity(true);
-    void navigate({ to: "/daily" });
-  }, [navigate, pathname, triggerDailySerendipity]);
+    navigateToDaily();
+  }, [navigateToDaily, pathname, triggerDailySerendipity]);
+}
+
+export function GlobalCommandPalette({
+  open,
+  onOpenChange,
+  effectiveTheme,
+  onToggleTheme,
+  onNewDocument,
+  onQuickCapture,
+  onOpenAskDrawer,
+}: GlobalCommandPaletteProps): React.ReactElement {
+  const state = useCommandPaletteState({ open, onOpenChange });
+  const handleRequestDailySerendipity = useDailySerendipityTrigger(state.pathname, () => {
+    void state.navigate({ to: "/daily" });
+  });
 
   const { extraGroups, actions } = useCommandPaletteActions({
-    t,
-    navigate,
-    pathname,
-    effectiveTheme,
-    onToggleTheme,
-    onNewDocument,
-    onQuickCapture,
-    onOpenAskDrawer,
+    t: state.t, navigate: state.navigate, pathname: state.pathname, effectiveTheme, onToggleTheme,
+    onNewDocument, onQuickCapture, onOpenAskDrawer,
     onRequestDailySerendipity: handleRequestDailySerendipity,
-    todoQuickAddText,
-    detectedClipUrl,
-    parsedLive,
-    defaultArticleSpace,
-    activeSpaces,
-    waitingBindings,
-    docById,
-    searchIsFetching: searchQuery.isFetching,
-    filteredSearchHitsCount: filteredSearchHits.length,
-    filteredRecentDocsCount: filteredRecentDocs.length,
-    onCreateTodo: (text) => createTodoMutation.mutate(text),
-    onCreateArticle: (title) => createArticleMutation.mutate(title),
-    onExportZip: handleExportZip,
+    todoQuickAddText: state.todoQuickAddText, detectedClipUrl: state.detectedClipUrl,
+    parsedLive: state.parsedLive, defaultArticleSpace: state.defaultArticleSpace,
+    activeSpaces: state.activeSpaces, waitingBindings: state.waitingBindings, docById: state.docById,
+    searchIsFetching: state.searchQuery.isFetching,
+    filteredSearchHitsCount: state.filteredSearchHits.length,
+    filteredRecentDocsCount: state.filteredRecentDocs.length,
+    onCreateTodo: (text) => state.createTodoMutation.mutate(text),
+    onCreateArticle: (title) => state.createArticleMutation.mutate(title),
+    onExportZip: state.handleExportZip,
   });
 
   const recentDocuments: readonly Pick<
     DocumentSummary,
     "id" | "title" | "slug" | "kind" | "spaceId" | "tags" | "excerpt" | "updatedAt"
-  >[] = filteredRecentDocs;
+  >[] = state.filteredRecentDocs;
 
   return (
     <CommandPalette
-      actions={actions}
-      activeFilters={activeFilters}
-      availableTags={availableQuickTags}
-      bypassDocumentFilter={
-        Boolean(lockedSpace) ||
-        Boolean(quickTagFilter) ||
-        parsedLive.hasStructuredFilters ||
-        parsedLive.textQuery.length > 0
-      }
-      extraGroups={extraGroups}
-      filterText={parsedLive.textQuery}
-      hintText={t("command.superSyntaxHint")}
-      loading={debouncedQuery.length > 0 && parsedLive.textQuery.length > 0 && searchQuery.isFetching}
-      onBackspaceEmpty={handleBackspaceEmpty}
-      onDispatchAde={handleDispatchAde}
-      onOpenChange={onOpenChange}
-      onOpenInSplit={handleOpenInSplit}
-      onQueryChange={setQuery}
-      onSearchModeChange={setSearchMode}
-      onSelectDocument={handleSelectDoc}
-      onSelectHit={(hit) => void handleSelectHit(hit)}
-      onTabAction={handleTabAction}
-      onToggleSpace={(spaceId) =>
-        setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))
-      }
-      onToggleTag={(tag) => setQuickTagFilter((prev) => (prev === tag ? null : tag))}
-      open={open}
-      query={query}
-      recentDocuments={recentDocuments}
-      scopeLockChip={scopeLockChip}
-      searchHits={filteredSearchHits}
-      searchMode={searchMode}
-      semanticFallbackError={semanticFallbackError}
-      selectedSpaceId={lockedSpaceId}
-      selectedTag={quickTagFilter}
-      spaces={activeSpaces}
-      urlClipAction={urlClipAction}
+      actions={actions} activeFilters={state.activeFilters} availableTags={state.availableQuickTags}
+      bypassDocumentFilter={Boolean(state.lockedSpace) || Boolean(state.quickTagFilter) || state.parsedLive.hasStructuredFilters || state.parsedLive.textQuery.length > 0}
+      extraGroups={extraGroups} filterText={state.parsedLive.textQuery}
+      hintText={state.t("command.superSyntaxHint")}
+      loading={state.debouncedQuery.length > 0 && state.parsedLive.textQuery.length > 0 && state.searchQuery.isFetching}
+      onBackspaceEmpty={state.handleBackspaceEmpty} onDispatchAde={state.handleDispatchAde}
+      onOpenChange={onOpenChange} onOpenInSplit={state.handleOpenInSplit} onQueryChange={state.setQuery}
+      onSearchModeChange={state.setSearchMode} onSelectDocument={state.handleSelectDoc}
+      onSelectHit={(hit) => void state.handleSelectHit(hit)} onTabAction={state.handleTabAction}
+      onToggleSpace={(spaceId) => state.setLockedSpaceId((prev) => (prev === spaceId ? null : spaceId))}
+      onToggleTag={(tag) => state.setQuickTagFilter((prev) => (prev === tag ? null : tag))}
+      open={open} query={state.query} recentDocuments={recentDocuments} scopeLockChip={state.scopeLockChip}
+      searchHits={state.filteredSearchHits} searchMode={state.searchMode}
+      semanticFallbackError={state.semanticFallbackError} selectedSpaceId={state.lockedSpaceId}
+      selectedTag={state.quickTagFilter} spaces={state.activeSpaces} urlClipAction={state.urlClipAction}
     />
   );
 }

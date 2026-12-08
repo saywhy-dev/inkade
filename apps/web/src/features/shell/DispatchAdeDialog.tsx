@@ -6,16 +6,15 @@ import {
   type SelectionAnchor,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations } from "@inkade/sdk";
 import {
-  useInkadeClient,
   useInkadeDocuments,
+  useInkadeMutation,
   useInkadeSpaces,
   useInkadeThreadBindings,
   useInkadeWhoami,
 } from "@inkade/sdk/react";
 import {
-  Badge,
   Button,
   Dialog,
   DialogDescription,
@@ -32,19 +31,25 @@ import {
   FormMessage,
   Input,
 } from "@inkade/ui";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ExternalLinkIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import {
   AgentComposerPanel,
   type AgentComposerSubmitPayload,
-  type ComposerDocumentOption,
 } from "../agents/AgentComposerPanel.tsx";
-import { CheckIcon, CopyIcon, ExternalLinkIcon } from "@inkade/ui/icons";
-import type React from "react";
-import { useEffect, useMemo, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
-import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
-import { z } from "zod";
-import { buildDispatchPrompt } from "@inkade/ade-kit";
+import {
+  buildDispatchAdeSchema,
+  buildDispatchComposerDocuments,
+  buildDispatchInitialMentionedDocs,
+  buildTargetDispatchPrompt,
+  resolveDispatchTargetScopeKeys,
+  upsertDispatchBinding,
+  type DispatchAdeFormValues,
+} from "./dispatch-ade/dispatch-ade-helpers.ts";
+import { DispatchAdePromptPreview } from "./dispatch-ade/DispatchAdePromptPreview.tsx";
 import {
   copyTextWithHostFallback,
   openExternalUrlWithHostFallback,
@@ -61,9 +66,165 @@ export interface DispatchAdeDialogProps {
   readonly onDispatched?: ((binding: AdeThreadBinding) => void) | undefined;
 }
 
-interface DispatchAdeFormValues {
-  title: string;
-  deepLink: string;
+function useDispatchAdeContext(target: DispatchAdeTarget | null) {
+  const enabled = Boolean(target);
+  const bindingsQuery = useInkadeThreadBindings({}, { enabled });
+  const docsQuery = useInkadeDocuments({ limit: 150 }, { enabled });
+  const spacesQuery = useInkadeSpaces({ enabled });
+  const whoamiQuery = useInkadeWhoami({ enabled });
+
+  const knownHosts = useMemo(() => {
+    const hosts: string[] = [];
+    for (const binding of bindingsQuery.data ?? []) {
+      if (binding.adeKind && !hosts.includes(binding.adeKind)) hosts.push(binding.adeKind);
+    }
+    return hosts;
+  }, [bindingsQuery.data]);
+
+  const composerDocuments = useMemo(
+    () => buildDispatchComposerDocuments(docsQuery.data, target),
+    [docsQuery.data, target],
+  );
+  const initialMentionedDocs = useMemo(
+    () => buildDispatchInitialMentionedDocs(composerDocuments, target),
+    [composerDocuments, target],
+  );
+  const docsById = useMemo(
+    () => new Map(composerDocuments.map((doc) => [doc.id, doc])),
+    [composerDocuments],
+  );
+
+  return {
+    knownHosts,
+    composerDocuments,
+    initialMentionedDocs,
+    docsById,
+    spaces: spacesQuery.data ?? [],
+    scopeSummary: whoamiQuery.data?.effectiveSummary ?? null,
+  };
+}
+
+interface DispatchAdeFormBodyProps {
+  readonly form: ReturnType<typeof useForm<DispatchAdeFormValues>>;
+  readonly target: DispatchAdeTarget | null;
+  readonly ctx: ReturnType<typeof useDispatchAdeContext>;
+  readonly adeKind: AdeKind;
+  readonly onAdeKindChange: (kind: AdeKind) => void;
+  readonly onSubmit: (payload: AgentComposerSubmitPayload) => Promise<void>;
+  readonly submitting: boolean;
+  readonly badgeLabel: string;
+  readonly promptPreview: string;
+  readonly copied: boolean;
+  readonly onCopyPrompt: () => void;
+}
+
+function DispatchAdeFormBody({
+  form,
+  target,
+  ctx,
+  adeKind,
+  onAdeKindChange,
+  onSubmit,
+  submitting,
+  badgeLabel,
+  promptPreview,
+  copied,
+  onCopyPrompt,
+}: DispatchAdeFormBodyProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <Form {...form}>
+      <DialogPanel className="flex flex-col gap-4">
+        <FormField
+          control={form.control}
+          name="title"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("dialogs.threadTitleLabel")}</FormLabel>
+              <FormControl>
+                <Input {...field} placeholder={t("dialogs.threadTitlePlaceholder")} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <AgentComposerPanel
+          availableHosts={ctx.knownHosts}
+          documents={ctx.composerDocuments}
+          initialMentionedDocs={ctx.initialMentionedDocs}
+          key={target ? `${target.documentId}:${target.nodeId ?? "doc"}` : "empty"}
+          onAdeKindChange={onAdeKindChange}
+          onSubmit={onSubmit}
+          scopeSummary={ctx.scopeSummary}
+          selectedAdeKind={adeKind}
+          spaces={ctx.spaces}
+          submitting={submitting}
+        />
+
+        <FormField
+          control={form.control}
+          name="deepLink"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("dialogs.deepLinkLabel")}</FormLabel>
+              <FormControl>
+                <Input {...field} placeholder={t("dialogs.deepLinkPlaceholder")} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+
+        <DispatchAdePromptPreview
+          badgeLabel={badgeLabel}
+          copied={copied}
+          onCopyPrompt={onCopyPrompt}
+          promptPreview={promptPreview}
+        />
+      </DialogPanel>
+    </Form>
+  );
+}
+
+function useDispatchAdeMutation(args: {
+  readonly target: DispatchAdeTarget | null;
+  readonly getFormValues: () => DispatchAdeFormValues;
+  readonly docsById: ReturnType<typeof useDispatchAdeContext>["docsById"];
+  readonly copyTextSafe: (text: string) => Promise<boolean>;
+  readonly onDispatched?: ((binding: AdeThreadBinding) => void) | undefined;
+  readonly onClose: () => void;
+}) {
+  const { t } = useInkadeTranslation();
+  const { target, getFormValues, docsById, copyTextSafe, onDispatched, onClose } = args;
+
+  return useInkadeMutation(
+    {
+      mutationFn: async (client, payload: AgentComposerSubmitPayload) => {
+        if (!target) throw new Error("No target");
+        return upsertDispatchBinding(client, {
+          target,
+          formValues: getFormValues(),
+          payload,
+          docsById,
+        });
+      },
+      onSuccessInvalidate: ({ queryClient }) =>
+        inkadeInvalidations.threadBindingChanged(queryClient),
+    },
+    {
+      onSuccess: async ({ binding, fullPrompt }) => {
+        if (fullPrompt) await copyTextSafe(fullPrompt).catch(() => undefined);
+        inkadeNotifier.success(t("dialogs.bindingCreated"), t("dialogs.bindingCreatedDesc"));
+        onDispatched?.(binding);
+        onClose();
+      },
+      onError: (err) => {
+        inkadeNotifier.error(t("dialogs.dispatchFailed"), err);
+      },
+    },
+  );
 }
 
 export function DispatchAdeDialog({
@@ -72,190 +233,51 @@ export function DispatchAdeDialog({
   onDispatched,
 }: DispatchAdeDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const notifier = inkadeNotifier;
-  const queryClient = useQueryClient();
   const [adeKind, setAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
   const [copied, setCopied] = useState(false);
   const [, copyToClipboard] = useCopyToClipboard();
-  const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1800);
+  const resetCopied = useCallback(() => setCopied(false), []);
+  const scheduleResetCopied = useDebounceCallback(resetCopied, 1800);
 
   const schema = useMemo(
     () =>
-      z.object({
-        title: z.string().trim().min(1, t("validation.required")),
-        deepLink: z
-          .string()
-          .trim()
-          .refine((val) => !val || /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/\S+/.test(val), {
-            message: t("validation.urlInvalid"),
-          }),
+      buildDispatchAdeSchema({
+        required: t("validation.required"),
+        urlInvalid: t("validation.urlInvalid"),
       }),
     [t],
   );
-
   const form = useForm<DispatchAdeFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      title: "",
-      deepLink: "",
-    },
+    defaultValues: { title: "", deepLink: "" },
   });
   const { reset: resetDispatchForm } = form;
   const watchedDeepLink = useWatch({ control: form.control, name: "deepLink" });
-
-  const bindingsQuery = useInkadeThreadBindings({}, { enabled: Boolean(target) });
-
-  const knownHosts = useMemo(() => {
-    const hosts: string[] = [];
-    for (const binding of bindingsQuery.data ?? []) {
-      if (binding.adeKind && !hosts.includes(binding.adeKind)) {
-        hosts.push(binding.adeKind);
-      }
-    }
-    return hosts;
-  }, [bindingsQuery.data]);
-
-  const docsQuery = useInkadeDocuments({ limit: 150 }, { enabled: Boolean(target) });
-
-  const spacesQuery = useInkadeSpaces({ enabled: Boolean(target) });
-
-  const whoamiQuery = useInkadeWhoami({ enabled: Boolean(target) });
+  const ctx = useDispatchAdeContext(target);
 
   useEffect(() => {
     if (!target) return;
-    resetDispatchForm({
-      title: resolveThreadDispatchDefaultTitle(target),
-      deepLink: "",
-    });
+    resetDispatchForm({ title: resolveThreadDispatchDefaultTitle(target), deepLink: "" });
     setCopied(false);
   }, [target, resetDispatchForm]);
 
-  const composerDocuments = useMemo((): ComposerDocumentOption[] => {
-    const docs = docsQuery.data ?? [];
-    const options: ComposerDocumentOption[] = docs
-      .filter((doc) => doc.trashedAt === null)
-      .map((doc) => ({
-        id: doc.id,
-        title: doc.title,
-        kind: doc.kind,
-        spaceId: doc.spaceId,
-      }));
-    if (target && !options.some((item) => item.id === target.documentId)) {
-      options.unshift({
-        id: target.documentId,
-        title: target.documentTitle,
-        kind: target.nodeId ? "outline" : "article",
-      });
-    }
-    return options;
-  }, [docsQuery.data, target]);
-
-  const initialMentionedDocs = useMemo((): ComposerDocumentOption[] => {
-    if (!target) return [];
-    const matched = composerDocuments.find((doc) => doc.id === target.documentId);
-    return [
-      matched ?? {
-        id: target.documentId,
-        title: target.documentTitle,
-        kind: target.nodeId ? "outline" : "article",
-      },
-    ];
-  }, [composerDocuments, target]);
-
-  const docsById = useMemo(
-    () => new Map(composerDocuments.map((doc) => [doc.id, doc])),
-    [composerDocuments],
+  const basePromptPreview = useMemo(
+    () => (target ? buildTargetDispatchPrompt(target, adeKind) : ""),
+    [target, adeKind],
+  );
+  const copyTextSafe = useCallback(
+    async (text: string): Promise<boolean> =>
+      (await copyTextWithHostFallback(text)) || copyToClipboard(text),
+    [copyToClipboard],
   );
 
-  const basePromptPreview = useMemo(() => {
-    if (!target) return "";
-    return buildDispatchPrompt({
-      adeKind,
-      document: {
-        id: target.documentId,
-        title: target.documentTitle,
-        kind: target.nodeId ? "outline" : "article",
-      },
-      node: target.nodeId
-        ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
-        : null,
-      selectionAnchor: target.selectionAnchor,
-      excerpt: target.excerpt,
-    });
-  }, [target, adeKind]);
-
-  const copyTextSafe = async (text: string): Promise<boolean> => {
-    const copied = await copyTextWithHostFallback(text);
-    if (copied) return true;
-    return copyToClipboard(text);
-  };
-
-  const mutation = useMutation({
-    mutationFn: async (payload: AgentComposerSubmitPayload) => {
-      if (!target) throw new Error("No target");
-      const { title, deepLink } = form.getValues();
-      const externalThreadId = `thr_pending_${Date.now().toString(36)}`;
-      const mentionSuffix =
-        payload.mentionedDocIds.length > 0
-          ? payload.mentionedDocIds
-              .map((docId) => `[[${docsById.get(docId)?.title ?? docId}]]`)
-              .join(" ")
-          : "";
-      const structuredPrompt = [
-        payload.prompt.trim(),
-        mentionSuffix ? `@${mentionSuffix}` : "",
-        payload.suggestionMode ? "[Track Changes]" : "",
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .trim();
-
-      const binding = await client.threadBindings.upsert({
-        documentId: target.documentId,
-        nodeId: target.nodeId ?? null,
-        selectionAnchor: target.selectionAnchor ?? null,
-        adeKind: payload.adeKind,
-        externalThreadId,
-        deepLink: deepLink.trim() ? deepLink.trim() : null,
-        title: title.trim() || target.documentTitle,
-        status: "queued",
-        lastSummary: structuredPrompt || target.excerpt.slice(0, 280) || null,
-        unreadResult: false,
-      });
-
-      const extraInstructions = [payload.prompt.trim(), mentionSuffix].filter(Boolean).join("\n");
-      const fullPrompt = buildDispatchPrompt({
-        adeKind: payload.adeKind,
-        document: {
-          id: target.documentId,
-          title: target.documentTitle,
-          kind: target.nodeId ? "outline" : "article",
-        },
-        node: target.nodeId
-          ? { id: target.nodeId, contentMarkdown: target.excerpt, checked: false }
-          : null,
-        selectionAnchor: target.selectionAnchor,
-        excerpt: target.excerpt,
-        ...(extraInstructions ? { extraInstructions } : {}),
-      });
-
-      return { binding, fullPrompt };
-    },
-    onSuccess: async ({ binding, fullPrompt }) => {
-      void queryClient.invalidateQueries({
-        queryKey: [...inkadeQueryKeys.all, "thread-bindings"],
-      });
-      if (fullPrompt) {
-        await copyTextSafe(fullPrompt).catch(() => undefined);
-      }
-      notifier.success(t("dialogs.bindingCreated"), t("dialogs.bindingCreatedDesc"));
-      onDispatched?.(binding);
-      onClose();
-    },
-    onError: (err) => {
-      notifier.error(t("dialogs.dispatchFailed"), err);
-    },
+  const mutation = useDispatchAdeMutation({
+    target,
+    getFormValues: form.getValues,
+    docsById: ctx.docsById,
+    copyTextSafe,
+    onDispatched,
+    onClose,
   });
 
   const handleCopyPrompt = async (): Promise<void> => {
@@ -263,109 +285,39 @@ export function DispatchAdeDialog({
     try {
       await copyTextSafe(basePromptPreview);
       setCopied(true);
-      notifier.success(t("dialogs.bindingCreatedDesc"));
+      inkadeNotifier.success(t("dialogs.bindingCreatedDesc"));
       scheduleResetCopied();
     } catch (err) {
-      notifier.error(t("common.pleaseRetry"), err);
+      inkadeNotifier.error(t("common.pleaseRetry"), err);
     }
   };
 
+  const scopeKeys = resolveDispatchTargetScopeKeys(target);
+
   return (
-    <Dialog
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-      open={Boolean(target)}
-    >
+    <Dialog onOpenChange={(open) => { if (!open) onClose(); }} open={Boolean(target)}>
       <DialogPopup className="max-w-xl">
         <DialogHeader>
           <DialogTitle>{t("dialogs.dispatchTitle")}</DialogTitle>
-          <DialogDescription>
-            {target?.nodeId
-              ? t("dialogs.dispatchDescNode")
-              : target?.selectionAnchor
-                ? t("dialogs.dispatchDescSelection")
-                : t("dialogs.dispatchDescDoc")}
-          </DialogDescription>
+          <DialogDescription>{t(scopeKeys.descriptionKey)}</DialogDescription>
         </DialogHeader>
 
-        <Form {...form}>
-          <DialogPanel className="flex flex-col gap-4">
-            <FormField
-              control={form.control}
-              name="title"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t("dialogs.threadTitleLabel")}</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder={t("dialogs.threadTitlePlaceholder")} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <AgentComposerPanel
-              availableHosts={knownHosts}
-              documents={composerDocuments}
-              initialMentionedDocs={initialMentionedDocs}
-              key={target ? `${target.documentId}:${target.nodeId ?? "doc"}` : "empty"}
-              onAdeKindChange={setAdeKind}
-              onSubmit={async (payload) => {
-                const valid = await form.trigger();
-                if (!valid) return;
-                await mutation.mutateAsync(payload);
-              }}
-              scopeSummary={whoamiQuery.data?.effectiveSummary ?? null}
-              selectedAdeKind={adeKind}
-              spaces={spacesQuery.data ?? []}
-              submitting={mutation.isPending}
-            />
-
-            <FormField
-              control={form.control}
-              name="deepLink"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{t("dialogs.deepLinkLabel")}</FormLabel>
-                  <FormControl>
-                    <Input {...field} placeholder={t("dialogs.deepLinkPlaceholder")} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-
-            <div className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-muted-foreground">
-                  {t("dialogs.promptPreviewLabel")}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Badge size="sm" variant="outline">
-                    {target?.nodeId
-                      ? t("dialogs.nodeBound")
-                      : target?.selectionAnchor
-                        ? t("dialogs.selectionBound")
-                        : t("dialogs.docBound")}
-                  </Badge>
-                  <Button
-                    onClick={() => void handleCopyPrompt()}
-                    size="xs"
-                    type="button"
-                    variant="ghost"
-                  >
-                    {copied ? <CheckIcon className="text-success-text" /> : <CopyIcon />}
-                    {copied ? t("common.copied") : t("dialogs.copyPrompt")}
-                  </Button>
-                </div>
-              </div>
-              <pre className="max-h-36 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap">
-                {basePromptPreview}
-              </pre>
-            </div>
-          </DialogPanel>
-        </Form>
+        <DispatchAdeFormBody
+          adeKind={adeKind}
+          badgeLabel={t(scopeKeys.badgeKey)}
+          copied={copied}
+          ctx={ctx}
+          form={form}
+          onAdeKindChange={setAdeKind}
+          onCopyPrompt={() => void handleCopyPrompt()}
+          onSubmit={async (payload) => {
+            if (!(await form.trigger())) return;
+            await mutation.mutateAsync(payload);
+          }}
+          promptPreview={basePromptPreview}
+          submitting={mutation.isPending}
+          target={target}
+        />
 
         <DialogFooter>
           <Button onClick={onClose} type="button" variant="outline">

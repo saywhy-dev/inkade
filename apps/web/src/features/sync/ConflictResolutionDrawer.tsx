@@ -34,6 +34,197 @@ type ConflictMutationRecord = OutboxMutationRecord & {
   readonly conflictDetail: SyncConflictDetail;
 };
 
+interface ConflictResolutionHeaderProps {
+  readonly detail: SyncConflictDetail;
+  readonly docLabel: string;
+  readonly localizedReason: string;
+  readonly activeIndex: number;
+  readonly totalCount: number;
+  readonly onPrev: () => void;
+  readonly onNext: () => void;
+}
+
+function ConflictResolutionHeader({
+  detail,
+  docLabel,
+  localizedReason,
+  activeIndex,
+  totalCount,
+  onPrev,
+  onNext,
+}: ConflictResolutionHeaderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <DialogHeader className="min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
+        <div className="flex min-w-0 items-center gap-2">
+          <AlertTriangleIcon className="size-4 shrink-0 text-warning-text" />
+          <DialogTitle className="truncate">{t("sync.conflictDrawerTitle")}</DialogTitle>
+          <Badge data-testid="conflict-counter-badge" size="sm" variant="warning">
+            {t("sync.conflictCounter", { current: activeIndex + 1, total: totalCount })}
+          </Badge>
+        </div>
+        {totalCount > 1 ? (
+          <div className="flex shrink-0 items-center gap-1">
+            <Button
+              aria-label={t("sync.conflictPrevAria")}
+              disabled={activeIndex <= 0}
+              onClick={onPrev}
+              size="icon-xs"
+              variant="outline"
+            >
+              <ChevronLeftIcon className="size-3.5" />
+            </Button>
+            <Button
+              aria-label={t("sync.conflictNextAria")}
+              disabled={activeIndex >= totalCount - 1}
+              onClick={onNext}
+              size="icon-xs"
+              variant="outline"
+            >
+              <ChevronRightIcon className="size-3.5" />
+            </Button>
+          </div>
+        ) : null}
+      </div>
+      <DialogDescription className="flex flex-col gap-1 break-words text-xs">
+        <span>{t("sync.conflictDocumentLabel", { doc: docLabel })}</span>
+        <span>
+          {t("sync.conflictVersionsMeta", {
+            baseVersion: detail.baseVersion,
+            serverVersion: detail.serverVersion,
+          })}
+        </span>
+        <span className="text-warning-text">
+          {t("sync.conflictReasonPrefix", { reason: localizedReason })}
+        </span>
+      </DialogDescription>
+    </DialogHeader>
+  );
+}
+
+function ConflictComparisonGrid({ detail }: { readonly detail: SyncConflictDetail }): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div
+      className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
+      data-testid="conflict-comparison-grid"
+    >
+      <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+        <header className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2">
+          <span className="truncate text-xs font-semibold text-foreground">
+            {t("sync.conflictYourDraft")}
+          </span>
+          <Badge size="sm" variant="info">
+            {t("sync.conflictVersionBadge", { version: detail.baseVersion })}
+          </Badge>
+        </header>
+        <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
+          {detail.localContentMarkdown}
+        </pre>
+      </section>
+
+      <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
+        <header className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2">
+          <span className="truncate text-xs font-semibold text-foreground">
+            {t("sync.conflictServerVersion")}
+          </span>
+          <Badge size="sm" variant="secondary">
+            {t("sync.conflictVersionBadge", { version: detail.serverVersion })}
+          </Badge>
+        </header>
+        <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
+          {detail.serverContentMarkdown}
+        </pre>
+      </section>
+    </div>
+  );
+}
+
+interface ConflictResolutionFooterProps {
+  readonly mutationId: string;
+  readonly manualMode: boolean;
+  readonly mergedDraft: string;
+  readonly busy: boolean;
+  readonly onToggleManual: () => void;
+  readonly onKeepLocal: (mutationId: string) => void | Promise<void>;
+  readonly onAcceptServer: (mutationId: string) => void | Promise<void>;
+  readonly onManualMerge: (mutationId: string, mergedMarkdown: string) => void | Promise<void>;
+  readonly onDuplicateAsNew: (mutationId: string) => void | Promise<void>;
+}
+
+function ConflictResolutionFooter({
+  mutationId,
+  manualMode,
+  mergedDraft,
+  busy,
+  onToggleManual,
+  onKeepLocal,
+  onAcceptServer,
+  onManualMerge,
+  onDuplicateAsNew,
+}: ConflictResolutionFooterProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  if (manualMode) {
+    return (
+      <DialogFooter className="flex flex-wrap items-center justify-end gap-2 overflow-x-hidden">
+        <Button disabled={busy} onClick={onToggleManual} size="sm" variant="ghost">
+          <span>{t("sync.conflictActionCancelManual")}</span>
+        </Button>
+        <Button
+          disabled={busy}
+          loading={busy}
+          onClick={() =>
+            runSyncCallback(() => onManualMerge(mutationId, mergedDraft), t("common.unknownError"))
+          }
+          size="sm"
+          variant="default"
+        >
+          <span>{t("sync.conflictActionSaveManual")}</span>
+        </Button>
+      </DialogFooter>
+    );
+  }
+
+  return (
+    <DialogFooter className="flex flex-wrap items-center justify-end gap-2 overflow-x-hidden">
+      <Button
+        disabled={busy}
+        onClick={() => runSyncCallback(() => onDuplicateAsNew(mutationId), t("common.unknownError"))}
+        size="sm"
+        variant="secondary"
+      >
+        <CopyIcon className="size-3.5" />
+        <span>{t("sync.conflictActionDuplicate")}</span>
+      </Button>
+      <Button disabled={busy} onClick={onToggleManual} size="sm" variant="outline">
+        <GitDiffIcon className="size-3.5" />
+        <span>{t("sync.conflictActionManualMerge")}</span>
+      </Button>
+      <Button
+        disabled={busy}
+        onClick={() => runSyncCallback(() => onAcceptServer(mutationId), t("common.unknownError"))}
+        size="sm"
+        variant="outline"
+      >
+        <span>{t("sync.conflictActionAcceptServer")}</span>
+      </Button>
+      <Button
+        disabled={busy}
+        loading={busy}
+        onClick={() => runSyncCallback(() => onKeepLocal(mutationId), t("common.unknownError"))}
+        size="sm"
+        variant="default"
+      >
+        <span>{t("sync.conflictActionKeepLocal")}</span>
+      </Button>
+    </DialogFooter>
+  );
+}
+
 interface ConflictResolutionBodyProps {
   readonly conflict: ConflictMutationRecord;
   readonly totalCount: number;
@@ -65,24 +256,13 @@ function ConflictResolutionBody({
   const detail = conflict.conflictDetail;
   const [manualMode, setManualMode] = useState(false);
   const [mergedDraft, setMergedDraft] = useState(() =>
-    buildManualMergeTemplate(
-      detail.localContentMarkdown,
-      detail.serverContentMarkdown,
-      t,
-    ),
+    buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
   );
-
-  const docLabel = documentTitle ?? detail.entityId;
-  const localizedReason = formatConflictReason(detail.reason, t);
 
   const handleToggleManual = (): void => {
     if (!manualMode) {
       setMergedDraft(
-        buildManualMergeTemplate(
-          detail.localContentMarkdown,
-          detail.serverContentMarkdown,
-          t,
-        ),
+        buildManualMergeTemplate(detail.localContentMarkdown, detail.serverContentMarkdown, t),
       );
     }
     setManualMode((prev) => !prev);
@@ -90,54 +270,15 @@ function ConflictResolutionBody({
 
   return (
     <>
-      <DialogHeader className="min-w-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 pr-8">
-          <div className="flex min-w-0 items-center gap-2">
-            <AlertTriangleIcon className="size-4 shrink-0 text-warning-text" />
-            <DialogTitle className="truncate">{t("sync.conflictDrawerTitle")}</DialogTitle>
-            <Badge data-testid="conflict-counter-badge" size="sm" variant="warning">
-              {t("sync.conflictCounter", {
-                current: activeIndex + 1,
-                total: totalCount,
-              })}
-            </Badge>
-          </div>
-          {totalCount > 1 ? (
-            <div className="flex shrink-0 items-center gap-1">
-              <Button
-                aria-label={t("sync.conflictPrevAria")}
-                disabled={activeIndex <= 0}
-                onClick={onPrev}
-                size="icon-xs"
-                variant="outline"
-              >
-                <ChevronLeftIcon className="size-3.5" />
-              </Button>
-              <Button
-                aria-label={t("sync.conflictNextAria")}
-                disabled={activeIndex >= totalCount - 1}
-                onClick={onNext}
-                size="icon-xs"
-                variant="outline"
-              >
-                <ChevronRightIcon className="size-3.5" />
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        <DialogDescription className="flex flex-col gap-1 break-words text-xs">
-          <span>{t("sync.conflictDocumentLabel", { doc: docLabel })}</span>
-          <span>
-            {t("sync.conflictVersionsMeta", {
-              baseVersion: detail.baseVersion,
-              serverVersion: detail.serverVersion,
-            })}
-          </span>
-          <span className="text-warning-text">
-            {t("sync.conflictReasonPrefix", { reason: localizedReason })}
-          </span>
-        </DialogDescription>
-      </DialogHeader>
+      <ConflictResolutionHeader
+        activeIndex={activeIndex}
+        detail={detail}
+        docLabel={documentTitle ?? detail.entityId}
+        localizedReason={formatConflictReason(detail.reason, t)}
+        onNext={onNext}
+        onPrev={onPrev}
+        totalCount={totalCount}
+      />
 
       <DialogPanel className="flex min-w-0 flex-col gap-3 overflow-x-hidden">
         {manualMode ? (
@@ -154,38 +295,7 @@ function ConflictResolutionBody({
             />
           </div>
         ) : (
-          <div
-            className="grid min-w-0 grid-cols-1 gap-3 md:grid-cols-2"
-            data-testid="conflict-comparison-grid"
-          >
-            <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
-              <header className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2">
-                <span className="truncate text-xs font-semibold text-foreground">
-                  {t("sync.conflictYourDraft")}
-                </span>
-                <Badge size="sm" variant="info">
-                  {t("sync.conflictVersionBadge", { version: detail.baseVersion })}
-                </Badge>
-              </header>
-              <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
-                {detail.localContentMarkdown}
-              </pre>
-            </section>
-
-            <section className="flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-card">
-              <header className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/40 px-3 py-2">
-                <span className="truncate text-xs font-semibold text-foreground">
-                  {t("sync.conflictServerVersion")}
-                </span>
-                <Badge size="sm" variant="secondary">
-                  {t("sync.conflictVersionBadge", { version: detail.serverVersion })}
-                </Badge>
-              </header>
-              <pre className="max-h-72 min-w-0 overflow-y-auto overflow-x-hidden whitespace-pre-wrap break-words p-3 font-mono text-xs leading-relaxed text-foreground">
-                {detail.serverContentMarkdown}
-              </pre>
-            </section>
-          </div>
+          <ConflictComparisonGrid detail={detail} />
         )}
 
         <InlineCallout
@@ -197,87 +307,17 @@ function ConflictResolutionBody({
         </InlineCallout>
       </DialogPanel>
 
-      <DialogFooter className="flex flex-wrap items-center justify-end gap-2 overflow-x-hidden">
-        {manualMode ? (
-          <>
-            <Button
-              disabled={busy}
-              onClick={handleToggleManual}
-              size="sm"
-              variant="ghost"
-            >
-              <span>{t("sync.conflictActionCancelManual")}</span>
-            </Button>
-            <Button
-              disabled={busy}
-              loading={busy}
-              onClick={() =>
-                runSyncCallback(
-                  () => onManualMerge(conflict.mutationId, mergedDraft),
-                  t("common.unknownError"),
-                )
-              }
-              size="sm"
-              variant="default"
-            >
-              <span>{t("sync.conflictActionSaveManual")}</span>
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              disabled={busy}
-              onClick={() =>
-                runSyncCallback(
-                  () => onDuplicateAsNew(conflict.mutationId),
-                  t("common.unknownError"),
-                )
-              }
-              size="sm"
-              variant="secondary"
-            >
-              <CopyIcon className="size-3.5" />
-              <span>{t("sync.conflictActionDuplicate")}</span>
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={handleToggleManual}
-              size="sm"
-              variant="outline"
-            >
-              <GitDiffIcon className="size-3.5" />
-              <span>{t("sync.conflictActionManualMerge")}</span>
-            </Button>
-            <Button
-              disabled={busy}
-              onClick={() =>
-                runSyncCallback(
-                  () => onAcceptServer(conflict.mutationId),
-                  t("common.unknownError"),
-                )
-              }
-              size="sm"
-              variant="outline"
-            >
-              <span>{t("sync.conflictActionAcceptServer")}</span>
-            </Button>
-            <Button
-              disabled={busy}
-              loading={busy}
-              onClick={() =>
-                runSyncCallback(
-                  () => onKeepLocal(conflict.mutationId),
-                  t("common.unknownError"),
-                )
-              }
-              size="sm"
-              variant="default"
-            >
-              <span>{t("sync.conflictActionKeepLocal")}</span>
-            </Button>
-          </>
-        )}
-      </DialogFooter>
+      <ConflictResolutionFooter
+        busy={busy}
+        manualMode={manualMode}
+        mergedDraft={mergedDraft}
+        mutationId={conflict.mutationId}
+        onAcceptServer={onAcceptServer}
+        onDuplicateAsNew={onDuplicateAsNew}
+        onKeepLocal={onKeepLocal}
+        onManualMerge={onManualMerge}
+        onToggleManual={handleToggleManual}
+      />
     </>
   );
 }
@@ -332,9 +372,7 @@ export function ConflictResolutionDrawer({
             onKeepLocal={onKeepLocal}
             onManualMerge={onManualMerge}
             onNext={() =>
-              setSelectedIndex((prev) =>
-                Math.min(conflictItems.length - 1, prev + 1),
-              )
+              setSelectedIndex((prev) => Math.min(conflictItems.length - 1, prev + 1))
             }
             onPrev={() => setSelectedIndex((prev) => Math.max(0, prev - 1))}
             totalCount={conflictItems.length}

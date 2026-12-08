@@ -1,9 +1,4 @@
-import {
-  Button,
-  ListTreeIcon,
-  SegmentedControl,
-  SegmentedControlItem,
-} from "@inkade/ui";
+import { Button, ListTreeIcon, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import {
   CheckSquareIcon,
   ChevronLeftIcon,
@@ -21,22 +16,61 @@ import { DailyDateNavPopover } from "./DailyDateNavPopover.tsx";
 import { DailyHeaderMenu, type DailyToggleActionDescriptor } from "./DailyHeaderMenu.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
-export function DailyHeaderBar({
+function DailyHeaderDisplayPopover({
   state,
+  dailyToggleActions,
 }: {
   readonly state: DailyWorkspaceState;
+  readonly dailyToggleActions: readonly DailyToggleActionDescriptor[];
 }): React.ReactElement {
+  const { t, viewMode, kanbanGroupBy, setKanbanGroupBy, readerMeasure, updatePreferences } = state;
+  return (
+    <div className="hidden @[29rem]/header:inline-flex">
+      <ViewDisplayPopover
+        compact
+        groupByOptions={
+          viewMode === "kanban"
+            ? [
+                { value: "status", label: t("outline.kanbanGroupByStatus") },
+                { value: "priority", label: t("tasks.boardGroupPriority") },
+                { value: "branch", label: t("outline.kanbanGroupByBranch") },
+              ]
+            : undefined
+        }
+        groupByValue={viewMode === "kanban" ? kanbanGroupBy : undefined}
+        onGroupByChange={
+          viewMode === "kanban"
+            ? (next) => setKanbanGroupBy(next as "status" | "priority" | "branch")
+            : undefined
+        }
+        toggles={dailyToggleActions.map((item) => ({
+          key: item.key,
+          label: item.popoverLabel,
+          checked: item.checked,
+          onCheckedChange: item.onCheckedChange,
+        }))}
+        widthControl={
+          viewMode === "kanban"
+            ? { kind: "none" }
+            : {
+                kind: "reader-measure",
+                value: readerMeasure,
+                onChange: (next) => updatePreferences({ reader: { measure: next } }),
+              }
+        }
+      />
+    </div>
+  );
+}
+
+export function DailyHeaderBar({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
   const {
     t,
     activeDate,
     todayStr,
     isToday,
-    readerMeasure,
-    updatePreferences,
     viewMode,
     setViewMode,
-    kanbanGroupBy,
-    setKanbanGroupBy,
     streamMode,
     setStreamMode,
     focusRailOpen,
@@ -79,37 +113,19 @@ export function DailyHeaderBar({
       actions={
         <div className="flex items-center gap-0.5 @[27rem]/header:gap-1">
           <div className="flex items-center gap-0.5">
-            <Button
-              aria-label={t("daily.prevDay")}
-              onClick={() => goDate(shiftDailyDate(activeDate, -1))}
-              size="icon-sm"
-              variant="ghost"
-            >
+            <Button aria-label={t("daily.prevDay")} onClick={() => goDate(shiftDailyDate(activeDate, -1))} size="icon-sm" variant="ghost">
               <ChevronLeftIcon />
             </Button>
-            <Button
-              className="hidden @[27rem]/header:inline-flex"
-              onClick={() => goDate(todayStr)}
-              size="sm"
-              variant={isToday ? "secondary" : "ghost"}
-            >
+            <Button className="hidden @[27rem]/header:inline-flex" onClick={() => goDate(todayStr)} size="sm" variant={isToday ? "secondary" : "ghost"}>
               {t("daily.todayButton")}
             </Button>
-            <Button
-              aria-label={t("daily.nextDay")}
-              onClick={() => goDate(shiftDailyDate(activeDate, 1))}
-              size="icon-sm"
-              variant="ghost"
-            >
+            <Button aria-label={t("daily.nextDay")} onClick={() => goDate(shiftDailyDate(activeDate, 1))} size="icon-sm" variant="ghost">
               <ChevronRightIcon />
             </Button>
           </div>
-
           {dailyDoc && (
             <Button
-              aria-label={
-                composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")
-              }
+              aria-label={composerOpen ? t("daily.composeAdeHideAction") : t("daily.composeAdeAction")}
               aria-pressed={composerOpen}
               className="hidden @[31rem]/header:inline-flex"
               data-testid="daily-open-composer-btn"
@@ -124,58 +140,15 @@ export function DailyHeaderBar({
               </span>
             </Button>
           )}
-
           <SegmentedControl size="sm">
             {viewModes.map((mode) => (
-              <SegmentedControlItem
-                aria-label={mode.label}
-                key={mode.key}
-                onClick={() => setViewMode(mode.key)}
-                pressed={viewMode === mode.key}
-                title={mode.label}
-              >
+              <SegmentedControlItem aria-label={mode.label} key={mode.key} onClick={() => setViewMode(mode.key)} pressed={viewMode === mode.key} title={mode.label}>
                 {mode.icon}
                 <span className="hidden @[52rem]/header:inline">{mode.label}</span>
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
-
-          <div className="hidden @[29rem]/header:inline-flex">
-            <ViewDisplayPopover
-              compact
-              groupByOptions={
-                viewMode === "kanban"
-                  ? [
-                      { value: "status", label: t("outline.kanbanGroupByStatus") },
-                      { value: "priority", label: t("tasks.boardGroupPriority") },
-                      { value: "branch", label: t("outline.kanbanGroupByBranch") },
-                    ]
-                  : undefined
-              }
-              groupByValue={viewMode === "kanban" ? kanbanGroupBy : undefined}
-              onGroupByChange={
-                viewMode === "kanban"
-                  ? (next) => setKanbanGroupBy(next as "status" | "priority" | "branch")
-                  : undefined
-              }
-              toggles={dailyToggleActions.map((item) => ({
-                key: item.key,
-                label: item.popoverLabel,
-                checked: item.checked,
-                onCheckedChange: item.onCheckedChange,
-              }))}
-              widthControl={
-                viewMode === "kanban"
-                  ? { kind: "none" }
-                  : {
-                      kind: "reader-measure",
-                      value: readerMeasure,
-                      onChange: (next) => updatePreferences({ reader: { measure: next } }),
-                    }
-              }
-            />
-          </div>
-
+          <DailyHeaderDisplayPopover dailyToggleActions={dailyToggleActions} state={state} />
           <Button
             aria-label={t("daily.focusRailToggleAria")}
             aria-pressed={focusRailOpen}
@@ -187,7 +160,6 @@ export function DailyHeaderBar({
           >
             <PanelRightOpenIcon />
           </Button>
-
           <DailyHeaderMenu dailyToggleActions={dailyToggleActions} state={state} />
         </div>
       }

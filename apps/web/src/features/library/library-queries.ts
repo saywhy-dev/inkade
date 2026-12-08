@@ -1,14 +1,16 @@
-import type {
-  DocumentId,
-  DocumentKind,
-  DocumentSummary,
-  PaginatedDocumentListResponse,
-  PropertyFieldDefinition,
-  SavedView,
-  SortDirection,
-  Space,
-  SpaceId,
-  SpacePropertySchema,
+import {
+  buildMatchingSpaceIds,
+  projectLibraryDocuments,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentSummary,
+  type PaginatedDocumentListResponse,
+  type PropertyFieldDefinition,
+  type SavedView,
+  type SortDirection,
+  type Space,
+  type SpaceId,
+  type SpacePropertySchema,
 } from "@inkade/core";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import {
@@ -22,10 +24,10 @@ import {
 } from "@inkade/sdk/react";
 import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { tagMatchesFilter } from "../shell/super-command-parser.ts";
-import { type DocumentSortField, sortDocuments } from "../shell/typed-properties.ts";
-import { isEmptyDailyDocument } from "./document-presenters.ts";
+import type { DocumentSortField } from "../shell/typed-properties.ts";
 import { LIBRARY_PAGE_SIZE } from "./types.ts";
+
+export { buildMatchingSpaceIds };
 
 function isDocSummaryArray(
   page: PaginatedDocumentListResponse | readonly DocumentSummary[],
@@ -33,27 +35,7 @@ function isDocSummaryArray(
   return Array.isArray(page);
 }
 
-/** Collects a space ID and all its descendant space IDs. */
-export function buildMatchingSpaceIds(
-  spaces: readonly Space[],
-  spaceFilterId: SpaceId | undefined,
-): Set<SpaceId> | null {
-  if (!spaceFilterId) return null;
-  const result = new Set<SpaceId>([spaceFilterId]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const s of spaces) {
-      if (s.parentId && result.has(s.parentId) && !result.has(s.id)) {
-        result.add(s.id);
-        changed = true;
-      }
-    }
-  }
-  return result;
-}
-
-/** Applies client-side filtering, empty-daily collapsing, and sorting to loaded documents. */
+/** Applies shared core library filtering, empty-daily collapsing, and sorting to loaded documents. */
 export function filterAndSortLibraryDocs({
   allDocs,
   matchingSpaceIds,
@@ -79,40 +61,23 @@ export function filterAndSortLibraryDocs({
   readonly sortDir: SortDirection;
   readonly spaceNameById: ReadonlyMap<SpaceId, string>;
 }) {
-  const q = searchText.trim().toLowerCase();
-  const baseMatched = allDocs.filter(
-    (d) =>
-      d.trashedAt === null &&
-      (!matchingSpaceIds || matchingSpaceIds.has(d.spaceId)) &&
-      (kindFilter === "all" || d.kind === kindFilter) &&
-      (!tagFilter || d.tags.some((item) => tagMatchesFilter(item, tagFilter))) &&
-      (!pinnedOnly || d.pinned) &&
-      (!unreadOnly || d.unreadAgentUpdate || d.triage?.markedUnread === true) &&
-      (!q ||
-        d.title.toLowerCase().includes(q) ||
-        d.slug.toLowerCase().includes(q) ||
-        d.excerpt.toLowerCase().includes(q) ||
-        d.tags.some((tag) => tag.toLowerCase().includes(q))),
-  );
-  let hiddenEmptyDailyCount = 0;
-  let hasEmptyDailyDocs = false;
-  const hideEmpty = !showEmptyDailies && !q && !pinnedOnly && !unreadOnly && !tagFilter;
-  const visibleMatched = baseMatched.filter((d) => {
-    const empty = isEmptyDailyDocument(d);
-    if (empty) hasEmptyDailyDocs = true;
-    if (hideEmpty && empty) {
-      hiddenEmptyDailyCount += 1;
-      return false;
-    }
-    return true;
+  const projected = projectLibraryDocuments(allDocs, {
+    matchingSpaceIds,
+    kind: kindFilter,
+    tag: tagFilter,
+    pinnedOnly,
+    unreadOnly,
+    query: searchText,
+    showEmptyDailies,
+    sortBy,
+    sortDir,
+    pinnedFirst: sortBy === "updatedAt",
+    spaceNameById,
   });
   return {
-    filteredDocs: sortDocuments(visibleMatched, sortBy, sortDir, {
-      pinnedFirst: sortBy === "updatedAt",
-      spaceNameById,
-    }),
-    hiddenEmptyDailyCount,
-    hasEmptyDailyDocs,
+    filteredDocs: projected.documents,
+    hiddenEmptyDailyCount: projected.hiddenEmptyDailyCount,
+    hasEmptyDailyDocs: projected.hasEmptyDailyDocs,
   };
 }
 
@@ -190,7 +155,7 @@ export function useLibraryDocsQuery(
     PaginatedDocumentListResponse | readonly DocumentSummary[],
     Error
   >({
-    queryKey: [...inkadeQueryKeys.documents(serverFilter), "infinite"] as const,
+    queryKey: inkadeQueryKeys.infiniteDocuments(serverFilter),
     initialPageParam: 0,
     placeholderData: keepPreviousData,
     queryFn: ({ pageParam }) => {

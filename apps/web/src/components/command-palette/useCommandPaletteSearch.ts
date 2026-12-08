@@ -1,0 +1,161 @@
+import {
+  asSpaceId,
+  normalizeTagKey,
+  type DocumentKind,
+  type DocumentSummary,
+  type HighlightSegment,
+  type SpaceId,
+  type UnifiedSearchHitInput,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeQueryKeys } from "@inkade/sdk";
+import {
+  useInkadeClient,
+  useInkadeUnifiedSearch,
+  type LocalUnifiedSearchFn,
+} from "@inkade/sdk/react";
+import { useQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
+import { runCommandPaletteSearch } from "./command-filters.ts";
+import type { CommandPaletteSearchHit, CommandSearchMode } from "./command-palette-types.tsx";
+
+export interface UseCommandPaletteSearchParams {
+  readonly open: boolean;
+  readonly isCommandMode: boolean;
+  readonly searchMode: CommandSearchMode;
+  readonly query: string;
+  readonly spaceId: SpaceId | undefined;
+  readonly kind: DocumentKind | undefined;
+  readonly tag: string | undefined;
+}
+
+function renderSnippetFromSegments(
+  segments: readonly HighlightSegment[],
+  fallback: string,
+): string {
+  if (segments.length === 0) return fallback;
+  return segments.map((seg) => (seg.highlighted ? `<mark>${seg.text}</mark>` : seg.text)).join("");
+}
+
+export function useCommandPaletteSearch({
+  open,
+  isCommandMode,
+  searchMode,
+  query,
+  spaceId,
+  kind,
+  tag,
+}: UseCommandPaletteSearchParams) {
+  const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
+  const webSync = useOptionalWebSyncContext();
+  const [semanticFallbackError, setSemanticFallbackError] = useState<string | null>(null);
+  const notifiedSemanticFailureRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) {
+      setSemanticFallbackError(null);
+      notifiedSemanticFailureRef.current = false;
+    }
+  }, [open]);
+
+  const active = open && !isCommandMode && query.length > 0;
+  const localSearchIndex = webSync?.runtime.searchIndex ?? null;
+  const replicaStore = webSync?.runtime.replicaStore ?? null;
+
+  const searchLocal = useCallback<LocalUnifiedSearchFn>(
+    async (q, ctx) => {
+      if (!localSearchIndex) return [];
+      const localHits = await localSearchIndex.search(q, {
+        ...(ctx.spaceId !== undefined ? { spaceIds: [ctx.spaceId] } : {}),
+        limit: ctx.limit ?? 20,
+      });
+      const normalizedTag = ctx.tag ? normalizeTagKey(ctx.tag) : null;
+      const mapped: UnifiedSearchHitInput[] = [];
+      for (const hit of localHits) {
+        const entity = replicaStore
+          ? await replicaStore.getEntity<DocumentSummary>("document", hit.id)
+          : null;
+        const doc = entity?.data && typeof entity.data.kind === "string" ? entity.data : null;
+        if (doc?.trashedAt) continue;
+        const docKind = doc?.kind ?? "article";
+        const docTags = doc?.tags ?? [];
+        if (ctx.kind !== undefined && docKind !== ctx.kind) continue;
+        if (normalizedTag !== null && !docTags.some((item) => normalizeTagKey(item) === normalizedTag)) continue;
+        mapped.push({
+          documentId: hit.id,
+          title: doc?.title ?? "",
+          kind: docKind,
+          excerpt: doc?.excerpt ?? "",
+          spaceId: hit.spaceId,
+          tags: docTags,
+          updatedAt: doc?.updatedAt ?? hit.updatedAt,
+          score: hit.score,
+        });
+      }
+      return mapped;
+    },
+    [localSearchIndex, replicaStore],
+  );
+
+  const unifiedKeyword = useInkadeUnifiedSearch(
+    { query, spaceId, kind: kind ?? "all", tag, limit: 20 },
+    {
+      enabled: active && searchMode === "keyword",
+      searchLocal: localSearchIndex ? searchLocal : undefined,
+    },
+  );
+
+  const hybridQuery = useQuery({
+    queryKey: inkadeQueryKeys.semanticSearch(query, "hybrid", spaceId, kind, tag),
+    queryFn: () =>
+      runCommandPaletteSearch({
+        client, searchMode: "hybrid", q: query, spaceId, kind, tag,
+        isOffline: webSync?.snapshot.syncState.online === false,
+        localSearchIndex, replicaStore,
+        onSemanticSuccess: () => {
+          setSemanticFallbackError(null);
+          notifiedSemanticFailureRef.current = false;
+        },
+        onSemanticFallback: (semanticErr) => {
+          setSemanticFallbackError(
+            semanticErr instanceof Error ? semanticErr.message : t("common.unknownError"),
+          );
+          if (!notifiedSemanticFailureRef.current) {
+            notifiedSemanticFailureRef.current = true;
+            inkadeNotifier.error(t("command.modeHybrid"), semanticErr);
+          }
+        },
+      }),
+    enabled: active && searchMode === "hybrid",
+  });
+
+  const hits = useMemo<readonly CommandPaletteSearchHit[]>(() => {
+    if (searchMode === "hybrid") return hybridQuery.data ?? [];
+    const remoteById = new Map(unifiedKeyword.remoteHits.map((hit) => [hit.documentId, hit]));
+    return unifiedKeyword.items.map((item): CommandPaletteSearchHit => {
+      const remote = remoteById.get(item.id);
+      return {
+        entityType: item.nodeId ? "outline_node" : (remote?.entityType ?? "document"),
+        documentId: item.id,
+        nodeId: item.nodeId,
+        spaceId: item.spaceId ?? remote?.spaceId ?? asSpaceId("spc_inbox"),
+        kind: item.kind,
+        title: item.title,
+        snippet: remote?.snippet ?? renderSnippetFromSegments(item.snippetSegments, item.excerpt),
+        tags: item.tags,
+        score: item.score,
+        updatedAt: item.updatedAt ?? remote?.updatedAt ?? "",
+        matchSource: "keyword",
+      };
+    });
+  }, [hybridQuery.data, searchMode, unifiedKeyword.items, unifiedKeyword.remoteHits]);
+
+  const isFetching = searchMode === "hybrid" ? hybridQuery.isFetching : unifiedKeyword.isFetching;
+  return {
+    searchQuery: { data: hits, isFetching },
+    semanticFallbackError: searchMode === "hybrid" ? semanticFallbackError : null,
+  };
+}

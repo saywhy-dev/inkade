@@ -9,6 +9,102 @@ import {
 } from "../../shell/workspace-shell-store.ts";
 import type { LibraryViewUrlState } from "../types.ts";
 
+export interface UseLibraryStudioNavigationOptions {
+  readonly isUrlSearchControlled: boolean;
+  readonly urlState?: LibraryViewUrlState | undefined;
+  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly onSelectDocument?: ((doc: DocumentSummary) => void) | undefined;
+  readonly setViewMode: (next: LibraryViewMode) => void;
+  readonly isLgUp: boolean;
+  readonly selectedDocId: DocumentId | null;
+  readonly setSelectedDocId: (next: DocumentId | null) => void;
+  readonly setLocalSelectedDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly setActiveCursorDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly studioDocId: DocumentId | null;
+  readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly setSplitDocId: (next: DocumentId | null) => void;
+}
+
+function transitionLibraryViewMode({
+  next,
+  studioDocId,
+  isUrlSearchControlled,
+  urlState,
+  onUrlStateChange,
+  setViewMode,
+  setStudioDocId,
+  onError,
+}: {
+  readonly next: LibraryViewMode;
+  readonly studioDocId: DocumentId | null;
+  readonly isUrlSearchControlled: boolean;
+  readonly urlState?: LibraryViewUrlState | undefined;
+  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly setViewMode: (next: LibraryViewMode) => void;
+  readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly onError: (err: unknown) => void;
+}): void {
+  const blocker = getUnsavedNavigationBlocker();
+  if (studioDocId !== null && blocker.shouldBlock) {
+    if (isUrlSearchControlled) {
+      onUrlStateChange?.({ view: next, doc: undefined });
+      return;
+    }
+    if (blocker.options?.onSaveAndLeave) {
+      void Promise.resolve(blocker.options.onSaveAndLeave())
+        .then((ok) => {
+          if (!ok) return;
+          setViewMode(next);
+          setStudioDocId(null);
+        })
+        .catch(onError);
+      return;
+    }
+  }
+  setViewMode(next);
+  if (next !== "list") {
+    setStudioDocId(null);
+    if (isUrlSearchControlled && urlState?.doc) {
+      onUrlStateChange?.({ view: next, doc: undefined });
+    }
+  }
+}
+
+async function runStudioDocTransition({
+  studioDocId,
+  nextDocId,
+  isUrlSearchControlled,
+  urlDocId,
+  onUrlStateChange,
+  setStudioDocId,
+  setLocalSelectedDocId,
+}: {
+  readonly studioDocId: DocumentId | null;
+  readonly nextDocId: DocumentId | null;
+  readonly isUrlSearchControlled: boolean;
+  readonly urlDocId: DocumentId | undefined;
+  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly setLocalSelectedDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+}): Promise<boolean> {
+  if (studioDocId === nextDocId) return true;
+  const blocker = getUnsavedNavigationBlocker();
+  if (studioDocId !== null && blocker.shouldBlock) {
+    if (isUrlSearchControlled && urlDocId !== (nextDocId ?? undefined)) {
+      onUrlStateChange?.({ doc: nextDocId ?? undefined });
+      return false;
+    }
+    if (blocker.options?.onSaveAndLeave) {
+      const saved = await blocker.options.onSaveAndLeave();
+      if (!saved) return false;
+    }
+  }
+  setStudioDocId(nextDocId);
+  setLocalSelectedDocId(nextDocId);
+  if (isUrlSearchControlled) onUrlStateChange?.({ doc: nextDocId ?? undefined });
+  return true;
+}
+
 /** Manages Studio document navigation, split-pane handoff, and unsaved blocker guards. */
 export function useLibraryStudioNavigation({
   isUrlSearchControlled,
@@ -24,50 +120,21 @@ export function useLibraryStudioNavigation({
   studioDocId,
   setStudioDocId,
   setSplitDocId,
-}: {
-  readonly isUrlSearchControlled: boolean;
-  readonly urlState?: LibraryViewUrlState | undefined;
-  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
-  readonly onSelectDocument?: ((doc: DocumentSummary) => void) | undefined;
-  readonly setViewMode: (next: LibraryViewMode) => void;
-  readonly isLgUp: boolean;
-  readonly selectedDocId: DocumentId | null;
-  readonly setSelectedDocId: (next: DocumentId | null) => void;
-  readonly setLocalSelectedDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly setActiveCursorDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly studioDocId: DocumentId | null;
-  readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
-  readonly setSplitDocId: (next: DocumentId | null) => void;
-}) {
+}: UseLibraryStudioNavigationOptions) {
   const { t } = useInkadeTranslation();
 
   const requestStudioDocChange = useCallback(
-    async (nextDocId: DocumentId | null): Promise<boolean> => {
-      if (studioDocId === nextDocId) return true;
-      const blocker = getUnsavedNavigationBlocker();
-      if (studioDocId !== null && blocker.shouldBlock) {
-        if (isUrlSearchControlled && urlState?.doc !== (nextDocId ?? undefined)) {
-          onUrlStateChange?.({ doc: nextDocId ?? undefined });
-          return false;
-        }
-        if (blocker.options?.onSaveAndLeave) {
-          const saved = await blocker.options.onSaveAndLeave();
-          if (!saved) return false;
-        }
-      }
-      setStudioDocId(nextDocId);
-      setLocalSelectedDocId(nextDocId);
-      if (isUrlSearchControlled) onUrlStateChange?.({ doc: nextDocId ?? undefined });
-      return true;
-    },
-    [
-      isUrlSearchControlled,
-      onUrlStateChange,
-      setLocalSelectedDocId,
-      setStudioDocId,
-      studioDocId,
-      urlState?.doc,
-    ],
+    (nextDocId: DocumentId | null): Promise<boolean> =>
+      runStudioDocTransition({
+        studioDocId,
+        nextDocId,
+        isUrlSearchControlled,
+        urlDocId: urlState?.doc,
+        onUrlStateChange,
+        setStudioDocId,
+        setLocalSelectedDocId,
+      }),
+    [isUrlSearchControlled, onUrlStateChange, setLocalSelectedDocId, setStudioDocId, studioDocId, urlState?.doc],
   );
 
   const openSplitWithPrimary = useCallback(
@@ -89,32 +156,17 @@ export function useLibraryStudioNavigation({
     void requestStudioDocChange(null);
   }, [requestStudioDocChange]);
 
-  const handleViewModeChange = (next: LibraryViewMode): void => {
-    const blocker = getUnsavedNavigationBlocker();
-    if (studioDocId !== null && blocker.shouldBlock) {
-      if (isUrlSearchControlled) {
-        onUrlStateChange?.({ view: next, doc: undefined });
-        return;
-      }
-      if (blocker.options?.onSaveAndLeave) {
-        void Promise.resolve(blocker.options.onSaveAndLeave())
-          .then((ok) => {
-            if (!ok) return;
-            setViewMode(next);
-            setStudioDocId(null);
-          })
-          .catch((err) => inkadeNotifier.error(t("common.pleaseRetry"), err));
-        return;
-      }
-    }
-    setViewMode(next);
-    if (next !== "list") {
-      setStudioDocId(null);
-      if (isUrlSearchControlled && urlState?.doc) {
-        onUrlStateChange?.({ view: next, doc: undefined });
-      }
-    }
-  };
+  const handleViewModeChange = (next: LibraryViewMode): void =>
+    transitionLibraryViewMode({
+      next,
+      studioDocId,
+      isUrlSearchControlled,
+      urlState,
+      onUrlStateChange,
+      setViewMode,
+      setStudioDocId,
+      onError: (err) => inkadeNotifier.error(t("common.pleaseRetry"), err),
+    });
 
   const handleSplitFromStudio = useCallback(
     (doc: DocumentSummary): void => {
@@ -150,15 +202,8 @@ export function useLibraryStudioNavigation({
       );
     },
     [
-      isLgUp,
-      onSelectDocument,
-      openSplitWithPrimary,
-      requestStudioDocChange,
-      selectedDocId,
-      setActiveCursorDocId,
-      setSelectedDocId,
-      studioDocId,
-      t,
+      isLgUp, onSelectDocument, openSplitWithPrimary, requestStudioDocChange,
+      selectedDocId, setActiveCursorDocId, setSelectedDocId, studioDocId, t,
     ],
   );
 

@@ -48,6 +48,38 @@ export interface TasksAgendaViewProps {
   readonly onOpenDetail?: ((item: WorkspaceTaskItem) => void) | undefined;
 }
 
+const AGENDA_PLUGINS = [timeGridPlugin, dayGridPlugin, interactionPlugin, classicTheme];
+
+function ensureAgendaScrollersFocusable(container: HTMLDivElement): void {
+  for (const el of container.querySelectorAll<HTMLElement>("div")) {
+    const style = window.getComputedStyle(el);
+    const scrollable =
+      ((style.overflowY === "auto" || style.overflowY === "scroll") && el.scrollHeight > el.clientHeight) ||
+      ((style.overflowX === "auto" || style.overflowX === "scroll") && el.scrollWidth > el.clientWidth);
+    if (scrollable && el.tabIndex < 0 && !el.querySelector('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')) {
+      const cell = el.querySelector<HTMLElement>('[role="cell"], [role="gridcell"], td, th');
+      if (cell) cell.tabIndex = 0;
+      else if (!el.closest('[role="grid"], [role="rowgroup"], [role="table"]')) el.tabIndex = 0;
+    }
+  }
+}
+
+function renderAgendaDayHeader(info: {
+  readonly monthText?: string;
+  readonly dayNumberText?: string;
+  readonly weekdayText?: string;
+  readonly text: string;
+}): React.ReactElement {
+  const datePart = info.monthText && info.dayNumberText ? `${info.monthText}${info.dayNumberText}` : info.dayNumberText;
+  if (!info.weekdayText) return <span>{info.text}</span>;
+  return (
+    <span className="inline-flex items-center gap-1.5 font-medium tabular-nums">
+      <span>{info.weekdayText}</span>
+      {datePart ? <span className="text-muted-foreground">{datePart}</span> : null}
+    </span>
+  );
+}
+
 export function TasksAgendaView({
   tasks,
   todayDate,
@@ -98,42 +130,25 @@ export function TasksAgendaView({
   useEffect(() => {
     const container = calendarContainerRef.current;
     if (!container) return;
-    const ensureFocusableScrollers = () => {
-      for (const el of container.querySelectorAll<HTMLElement>("div")) {
-        const style = window.getComputedStyle(el);
-        const scrollable =
-          ((style.overflowY === "auto" || style.overflowY === "scroll") && el.scrollHeight > el.clientHeight) ||
-          ((style.overflowX === "auto" || style.overflowX === "scroll") && el.scrollWidth > el.clientWidth);
-        if (scrollable && el.tabIndex < 0 && !el.querySelector('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])')) {
-          const cell = el.querySelector<HTMLElement>('[role="cell"], [role="gridcell"], td, th');
-          if (cell) cell.tabIndex = 0;
-          else if (!el.closest('[role="grid"], [role="rowgroup"], [role="table"]')) el.tabIndex = 0;
-        }
-      }
-    };
-    const rafId = window.requestAnimationFrame(ensureFocusableScrollers);
+    const rafId = window.requestAnimationFrame(() => ensureAgendaScrollersFocusable(container));
     return () => window.cancelAnimationFrame(rafId);
   }, [calendarView, isLgUp, isMdUp, activeDate]);
+
+  let calendarHeight: "100%" | number | "auto" = "auto";
+  if (isLgUp) calendarHeight = "100%";
+  else if (isMdUp) calendarHeight = 620;
 
   return (
     <div className="flex min-w-0 flex-col gap-3 lg:min-h-0 lg:flex-1 lg:flex-row lg:items-stretch" data-testid="tasks-agenda-view">
       <AgendaAnytimeRail
-        anytimeRef={anytimeRef}
-        anytimeTasks={projection.anytimeTasks}
-        isMdUp={isMdUp}
-        onOpenDetail={onOpenDetail}
+        anytimeRef={anytimeRef} anytimeTasks={projection.anytimeTasks} isMdUp={isMdUp} onOpenDetail={onOpenDetail}
         onQuickAdd={onQuickAddToSlot ? (rawText) => onQuickAddToSlot({ rawText, scheduledDate: null, scheduledSlot: null }) : undefined}
-        onToggleComplete={onToggleComplete}
-        onUpdateSchedule={onUpdateSchedule}
-        readonly={readonly}
-        schedulePendingNodeId={schedulePendingNodeId}
-        todayDate={todayDate}
+        onToggleComplete={onToggleComplete} onUpdateSchedule={onUpdateSchedule} readonly={readonly}
+        schedulePendingNodeId={schedulePendingNodeId} todayDate={todayDate}
       />
       <div className="order-1 flex min-w-0 flex-1 flex-col overflow-hidden rounded-[var(--radius-panel)] border border-border bg-card lg:order-2 lg:min-h-0">
         <AgendaCalendarToolbar
-          activeDate={activeDate}
-          calendarView={calendarView}
-          externalCount={projection.externalEvents.length}
+          activeDate={activeDate} calendarView={calendarView} externalCount={projection.externalEvents.length}
           onNext={() => calendarRef.current?.getApi().next() ?? setActiveDate((d) => shiftDailyDate(d, 1))}
           onPrev={() => calendarRef.current?.getApi().prev() ?? setActiveDate((d) => shiftDailyDate(d, -1))}
           onSwitchView={(nextView) => {
@@ -142,46 +157,22 @@ export function TasksAgendaView({
           }}
           onToday={() => calendarRef.current?.getApi().today() ?? setActiveDate(todayDate)}
           plannedCount={projection.activeDayTasks.filter((item) => item.node.checked === false).length}
-          readonly={readonly}
-          todayDate={todayDate}
-          totalPlannedMin={projection.totalPlannedMin}
-          visibleRange={visibleRange}
+          readonly={readonly} todayDate={todayDate} totalPlannedMin={projection.totalPlannedMin} visibleRange={visibleRange}
         />
         {!isMdUp && <p className="border-b border-border/60 bg-muted/20 px-3.5 py-1.5 text-[11px] text-muted-foreground">{t("tasks.agendaTapHint")}</p>}
         <SelectedExternalEventBanner onClose={() => setSelectedExternal(null)} selectedExternal={selectedExternal} />
         <div className="inkade-fc-container min-w-0 p-2 sm:p-3 lg:min-h-0 lg:flex-1" ref={calendarContainerRef}>
           <Calendar
-            allDaySlot
-            allDayText={t("tasks.agendaAllDayShort")}
-            datesSet={handleDatesSet}
-            dayHeaderContent={(info) => {
-              const datePart = info.monthText && info.dayNumberText ? `${info.monthText}${info.dayNumberText}` : info.dayNumberText;
-              return info.weekdayText ? (
-                <span className="inline-flex items-center gap-1.5 font-medium tabular-nums"><span>{info.weekdayText}</span>{datePart ? <span className="text-muted-foreground">{datePart}</span> : null}</span>
-              ) : <span>{info.text}</span>;
-            }}
-            droppable={!readonly}
-            editable={!readonly}
-            eventClick={handleEventClick}
-            eventContent={renderAgendaEventContent}
-            eventDrop={dnd.handleEventDrop}
-            eventReceive={dnd.handleEventReceive}
-            eventResize={dnd.handleEventResize}
-            events={projection.calendarEvents}
-            headerToolbar={false}
-            height={isLgUp ? "100%" : isMdUp ? 620 : "auto"}
-            initialDate={todayDate}
-            initialView={calendarView}
+            allDaySlot allDayText={t("tasks.agendaAllDayShort")} datesSet={handleDatesSet}
+            dayHeaderContent={renderAgendaDayHeader} droppable={!readonly} editable={!readonly}
+            eventClick={handleEventClick} eventContent={renderAgendaEventContent}
+            eventDrop={dnd.handleEventDrop} eventReceive={dnd.handleEventReceive} eventResize={dnd.handleEventResize}
+            events={projection.calendarEvents} headerToolbar={false} height={calendarHeight}
+            initialDate={todayDate} initialView={calendarView}
             locale={locale === "zh-CN" ? { ...zhCnLocale, timedText: t("tasks.agendaTimedSlot") } : { code: "en", timedText: t("tasks.agendaTimedSlot") }}
-            nowIndicator
-            plugins={[timeGridPlugin, dayGridPlugin, interactionPlugin, classicTheme]}
-            ref={calendarRef}
-            scrollTime={AGENDA_CONFIG.scrollTime}
-            slotDuration={AGENDA_CONFIG.slotDuration}
-            slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
-            slotMaxTime={AGENDA_CONFIG.slotMaxTime}
-            slotMinTime={AGENDA_CONFIG.slotMinTime}
-            snapDuration={AGENDA_CONFIG.snapDuration}
+            nowIndicator plugins={AGENDA_PLUGINS} ref={calendarRef} scrollTime={AGENDA_CONFIG.scrollTime}
+            slotDuration={AGENDA_CONFIG.slotDuration} slotHeaderFormat={{ hour: "2-digit", minute: "2-digit", hour12: false }}
+            slotMaxTime={AGENDA_CONFIG.slotMaxTime} slotMinTime={AGENDA_CONFIG.slotMinTime} snapDuration={AGENDA_CONFIG.snapDuration}
           />
         </div>
       </div>

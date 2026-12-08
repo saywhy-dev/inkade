@@ -1,9 +1,10 @@
-import type { DocumentId } from "@inkade/core";
+import type { DocumentId, DocumentSummary, PropertyFieldDefinition } from "@inkade/core";
 import {
   getCoreRowModel,
   getExpandedRowModel,
   getGroupedRowModel,
   useReactTable,
+  type Column,
   type ColumnSizingState,
   type ExpandedState,
   type GroupingState,
@@ -29,6 +30,84 @@ import {
 
 const pinnedAwareSortedRowModel = createPinnedAwareSortedRowModel();
 
+function computeNumericFieldSums(
+  filteredDocs: readonly DocumentSummary[],
+  numericFields: readonly PropertyFieldDefinition[],
+): Map<string, number> {
+  const sums = new Map<string, number>();
+  for (const field of numericFields) {
+    sums.set(field.key, sumNumericField(filteredDocs, (doc) => doc.properties?.[field.key]).sum);
+  }
+  return sums;
+}
+
+function toggleTableColumnVisibility(
+  colId: string,
+  nextVisible: boolean,
+  toggleableColumns: readonly Column<DocumentSummary, unknown>[],
+  state: Pick<LibraryWorkspaceState, "setTableVisibleColumns" | "updateDisplayOptions">,
+): void {
+  const currentlyVisible = toggleableColumns.filter((c) => c.getIsVisible()).map((c) => c.id);
+  state.setTableVisibleColumns(
+    nextVisible
+      ? [...new Set([...currentlyVisible, colId])]
+      : currentlyVisible.filter((id) => id !== colId),
+  );
+  if (colId === BUILTIN_COLUMN_IDS.properties) {
+    state.updateDisplayOptions({ showProperties: nextVisible });
+  } else if (colId === BUILTIN_COLUMN_IDS.tags) {
+    state.updateDisplayOptions({ showTags: nextVisible });
+  } else if (colId === BUILTIN_COLUMN_IDS.ade) {
+    state.updateDisplayOptions({ showAdeBadge: nextVisible });
+  }
+}
+
+function useTableInteractionState(state: LibraryWorkspaceState) {
+  const [sorting, setSorting] = useState<SortingState>(() =>
+    state.tableSortRules
+      ? state.tableSortRules.map((r) => ({ id: r.field, desc: r.dir === "desc" }))
+      : [{ id: state.sortBy, desc: state.sortDir === "desc" }],
+  );
+  const [grouping, setGrouping] = useState<GroupingState>([]);
+  const [expanded, setExpanded] = useState<ExpandedState>(true);
+  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(
+    () => ({ ...(state.tableColumnWidths ?? {}) }),
+  );
+
+  const onSortingChange = (updater: SortingState | ((prev: SortingState) => SortingState)) => {
+    const next = typeof updater === "function" ? updater(sorting) : updater;
+    setSorting(next);
+    state.setTableSortRules(
+      next.length > 0 ? next.map((s) => ({ field: s.id, dir: s.desc ? "desc" : "asc" })) : null,
+    );
+    const primary = next[0];
+    if (primary && isPersistableSortField(primary.id)) {
+      state.applyLibrarySort(primary.id, primary.desc ? "desc" : "asc");
+    }
+  };
+
+  const onColumnSizingChange = (
+    updater: ColumnSizingState | ((prev: ColumnSizingState) => ColumnSizingState),
+  ) => {
+    const next = typeof updater === "function" ? updater(columnSizing) : updater;
+    setColumnSizing(next);
+    state.setTableColumnWidths(normalizeColumnSizing(next));
+  };
+
+  return {
+    sorting,
+    setSorting,
+    grouping,
+    setGrouping,
+    expanded,
+    setExpanded,
+    columnSizing,
+    setColumnSizing,
+    onSortingChange,
+    onColumnSizingChange,
+  };
+}
+
 /** Manages TanStack Table state, column definitions, grouping, virtualization, and numeric summaries. */
 export function useLibraryTableState({
   state,
@@ -47,14 +126,6 @@ export function useLibraryTableState({
     activeSchemaFields,
     allSchemaFields,
     tableVisibleColumns,
-    setTableVisibleColumns,
-    tableColumnWidths,
-    setTableColumnWidths,
-    tableSortRules,
-    setTableSortRules,
-    sortBy,
-    sortDir,
-    applyLibrarySort,
     bindingsByDocId,
     selectedDocIds,
   } = state;
@@ -62,17 +133,7 @@ export function useLibraryTableState({
   const { schemaPriorityField, dynamicFields, groupableSelectFields, numericFields } =
     useDerivedTableSchema(activeSchemaFields, allSchemaFields, RESERVED_BUILT_IN_COLS);
 
-  const [sorting, setSorting] = useState<SortingState>(() =>
-    tableSortRules
-      ? tableSortRules.map((r) => ({ id: r.field, desc: r.dir === "desc" }))
-      : [{ id: sortBy, desc: sortDir === "desc" }],
-  );
-  const [grouping, setGrouping] = useState<GroupingState>([]);
-  const [expanded, setExpanded] = useState<ExpandedState>(true);
-  const [columnSizing, setColumnSizing] = useState<ColumnSizingState>(
-    () => ({ ...(tableColumnWidths ?? {}) }),
-  );
-
+  const interaction = useTableInteractionState(state);
   const hasAnyAde = useMemo(
     () => filteredDocs.some((d) => (bindingsByDocId.get(d.id)?.length ?? 0) > 0),
     [bindingsByDocId, filteredDocs],
@@ -97,28 +158,20 @@ export function useLibraryTableState({
     columns,
     autoResetPageIndex: false,
     autoResetExpanded: false,
-    state: { sorting, grouping, expanded, columnVisibility, columnSizing },
+    state: {
+      sorting: interaction.sorting,
+      grouping: interaction.grouping,
+      expanded: interaction.expanded,
+      columnVisibility,
+      columnSizing: interaction.columnSizing,
+    },
     enableColumnResizing: true,
     columnResizeMode: "onChange",
     enableGrouping: true,
-    onSortingChange: (updater) => {
-      const next = typeof updater === "function" ? updater(sorting) : updater;
-      setSorting(next);
-      setTableSortRules(
-        next.length > 0 ? next.map((s) => ({ field: s.id, dir: s.desc ? "desc" : "asc" })) : null,
-      );
-      const primary = next[0];
-      if (primary && isPersistableSortField(primary.id)) {
-        applyLibrarySort(primary.id, primary.desc ? "desc" : "asc");
-      }
-    },
-    onGroupingChange: setGrouping,
-    onExpandedChange: setExpanded,
-    onColumnSizingChange: (updater) => {
-      const next = typeof updater === "function" ? updater(columnSizing) : updater;
-      setColumnSizing(next);
-      setTableColumnWidths(normalizeColumnSizing(next));
-    },
+    onSortingChange: interaction.onSortingChange,
+    onGroupingChange: interaction.setGrouping,
+    onExpandedChange: interaction.setExpanded,
+    onColumnSizingChange: interaction.onColumnSizingChange,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: pinnedAwareSortedRowModel,
     getGroupedRowModel: getGroupedRowModel(),
@@ -126,23 +179,20 @@ export function useLibraryTableState({
   });
 
   const tableRows = table.getRowModel().rows;
-  const numericSums = useMemo(() => {
-    const sums = new Map<string, number>();
-    for (const f of numericFields) {
-      sums.set(f.key, sumNumericField(filteredDocs, (doc) => doc.properties?.[f.key]).sum);
-    }
-    return sums;
-  }, [filteredDocs, numericFields]);
-
+  const numericSums = useMemo(
+    () => computeNumericFieldSums(filteredDocs, numericFields),
+    [filteredDocs, numericFields],
+  );
   const { virtualizer, virtualItems, paddingTop, paddingBottom } = useTableVirtualWindow({
     state,
     tableRows,
     scrollViewportRef,
     scrollToDocIdRef,
     tableContainerRef,
-    setColumnSizing,
-    setSorting,
+    setColumnSizing: interaction.setColumnSizing,
+    setSorting: interaction.setSorting,
   });
+
   const toggleableColumns = useMemo(
     () =>
       table
@@ -155,36 +205,14 @@ export function useLibraryTableState({
         ),
     [table],
   );
-  const handleToggleColVisibility = (colId: string, nextVisible: boolean): void => {
-    const currentlyVisible = toggleableColumns.filter((c) => c.getIsVisible()).map((c) => c.id);
-    setTableVisibleColumns(
-      nextVisible ? [...new Set([...currentlyVisible, colId])] : currentlyVisible.filter((id) => id !== colId),
-    );
-    if (colId === BUILTIN_COLUMN_IDS.properties) {
-      state.updateDisplayOptions({ showProperties: nextVisible });
-    } else if (colId === BUILTIN_COLUMN_IDS.tags) {
-      state.updateDisplayOptions({ showTags: nextVisible });
-    } else if (colId === BUILTIN_COLUMN_IDS.ade) {
-      state.updateDisplayOptions({ showAdeBadge: nextVisible });
-    }
-  };
+  const handleToggleColVisibility = (colId: string, nextVisible: boolean): void =>
+    toggleTableColumnVisibility(colId, nextVisible, toggleableColumns, state);
 
   return {
-    table,
-    tableRows,
-    virtualizer,
-    virtualItems,
-    paddingTop,
-    paddingBottom,
+    table, tableRows, virtualizer, virtualItems, paddingTop, paddingBottom,
     visibleColumnsCount: table.getVisibleLeafColumns().length,
-    schemaPriorityField,
-    dynamicFields,
-    groupableSelectFields,
-    numericFields,
-    numericSums,
-    grouping,
-    setGrouping,
-    toggleableColumns,
-    handleToggleColVisibility,
+    schemaPriorityField, dynamicFields, groupableSelectFields, numericFields, numericSums,
+    grouping: interaction.grouping, setGrouping: interaction.setGrouping,
+    toggleableColumns, handleToggleColVisibility,
   };
 }

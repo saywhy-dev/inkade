@@ -13,12 +13,13 @@ import { ChevronDownIcon, ClockIcon, MoonIcon, RepeatIcon, SunIcon } from "@inka
 import type React from "react";
 import { useMemo } from "react";
 import { formatTaskDurationLabel } from "../shared/formatters.ts";
-import {
-  getTaskPriorityStyle,
-  getTaskRecurrenceLabelKey,
-} from "../shared/task-presenters.ts";
+import { getTaskPriorityStyle, getTaskRecurrenceLabelKey } from "../shared/task-presenters.ts";
 import { TaskSchedulePopover } from "../tasks/TaskSchedulePopover.tsx";
-import { buildVisibleScheduleGroups, getDailyScheduleSlotLabelKey } from "./selectors.ts";
+import {
+  buildVisibleScheduleGroups,
+  type DailyFocusRailTaskEntry,
+  getDailyScheduleSlotLabelKey,
+} from "./selectors.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
 function renderSlotIcon(slot: TaskScheduleSlot): React.ReactElement | null {
@@ -34,9 +35,11 @@ function renderSlotIcon(slot: TaskScheduleSlot): React.ReactElement | null {
   }
 }
 
-export function DailyFocusTasksSection({
+function DailyFocusRailTaskRow({
+  railEntry,
   state,
 }: {
+  readonly railEntry: DailyFocusRailTaskEntry;
   readonly state: DailyWorkspaceState;
 }): React.ReactElement {
   const {
@@ -45,23 +48,105 @@ export function DailyFocusTasksSection({
     isReadOnly,
     activeDate,
     todayStr,
-    dailyQuery,
     setViewMode,
     setHighlightedNodeId,
-    focusRailTasks,
-    scheduleBuckets,
-    totalPlannedMinutes,
     schedulePopoverTaskId,
     setSchedulePopoverTaskId,
     updateNodeMutation,
     updateTaskScheduleMutation,
   } = state;
+  const task = railEntry.node;
+  const activeSlot: TaskScheduleSlot | null = task.scheduledSlot ?? null;
+  const activeDuration = task.durationMin ?? null;
+  const priority: TaskPriority = task.priority ?? "none";
+  const priorityStyle = getTaskPriorityStyle(priority);
+  const hasExplicitSchedule = activeSlot !== null || activeDuration !== null;
 
+  return (
+    <div className="group relative flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70">
+      <div className="mt-0.5 shrink-0">
+        <Checkbox
+          aria-label={t("daily.completeTaskAria", { title: task.contentText || t("common.untitled") })}
+          checked={false}
+          onCheckedChange={(checked) => updateNodeMutation.mutate({ nodeId: task.id, patch: { checked: Boolean(checked) } })}
+        />
+      </div>
+      <button
+        className="flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 text-left text-xs leading-snug text-foreground/90 hover:text-primary"
+        onClick={() => {
+          if (railEntry.isExternal) {
+            navigation.openDocument(task.documentId);
+          } else {
+            setHighlightedNodeId(task.id);
+            setViewMode("outline");
+          }
+        }}
+        title={t("daily.jumpToNode")}
+        type="button"
+      >
+        {priority !== "none" && (
+          <span aria-hidden="true" className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", priorityStyle.dotClass)} />
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2">
+            <InkadeInlineMarkdown interactive={false} text={task.contentMarkdown || task.contentText} />
+          </span>
+          {(railEntry.isExternal || task.recurrenceRule) && (
+            <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              {task.recurrenceRule && (
+                <span className="inline-flex items-center gap-0.5">
+                  <RepeatIcon className="size-2.5" />
+                  <span>{t(getTaskRecurrenceLabelKey(task.recurrenceRule))}</span>
+                </span>
+              )}
+              {railEntry.isExternal && (
+                <span className="truncate">{railEntry.documentTitle.trim() || t("common.untitled")}</span>
+              )}
+            </span>
+          )}
+        </span>
+      </button>
+      {!isReadOnly && (
+        <TaskSchedulePopover
+          align="end"
+          onOpenChange={(open: boolean) => setSchedulePopoverTaskId(open ? task.id : null)}
+          onUpdate={(patch) => updateTaskScheduleMutation.mutate({ nodeId: task.id, patch })}
+          open={schedulePopoverTaskId === task.id}
+          pending={updateTaskScheduleMutation.isPending && updateTaskScheduleMutation.variables?.nodeId === task.id}
+          todayDate={todayStr}
+          trigger={
+            <button
+              aria-label={t("daily.schedulePickAria")}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[10px] transition-opacity",
+                hasExplicitSchedule ? "bg-muted text-foreground" : "text-muted-foreground opacity-0 group-hover:opacity-100",
+              )}
+              title={t("daily.schedulePickAria")}
+              type="button"
+            >
+              <ClockIcon className="size-2.5" />
+              {activeDuration !== null && activeDuration > 0 && <span>{formatTaskDurationLabel(activeDuration, t)}</span>}
+            </button>
+          }
+          value={{
+            scheduledDate: task.scheduledDate ?? activeDate,
+            scheduledStartMin: task.scheduledStartMin ?? null,
+            scheduledSlot: activeSlot,
+            durationMin: activeDuration,
+            priority: task.priority ?? null,
+            recurrenceRule: task.recurrenceRule ?? null,
+            dueDate: task.dueDate ?? null,
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+export function DailyFocusTasksSection({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
+  const { t, dailyQuery, focusRailTasks, scheduleBuckets, totalPlannedMinutes } = state;
   const hasScheduledBlocks =
-    scheduleBuckets.morning.length > 0 ||
-    scheduleBuckets.afternoon.length > 0 ||
-    scheduleBuckets.evening.length > 0;
-
+    scheduleBuckets.morning.length > 0 || scheduleBuckets.afternoon.length > 0 || scheduleBuckets.evening.length > 0;
   const visibleScheduleGroups = useMemo(
     () => buildVisibleScheduleGroups(scheduleBuckets, hasScheduledBlocks, 10),
     [hasScheduledBlocks, scheduleBuckets],
@@ -81,9 +166,7 @@ export function DailyFocusTasksSection({
                 {t("daily.scheduleTotalMinutes", { minutes: totalPlannedMinutes })}
               </Badge>
             )}
-            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {focusRailTasks.length}
-            </span>
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{focusRailTasks.length}</span>
           </div>
         </CollapsibleTrigger>
         <CollapsibleContent className="flex flex-col gap-2">
@@ -108,129 +191,9 @@ export function DailyFocusTasksSection({
                       <span>{t(getDailyScheduleSlotLabelKey(group.slot))}</span>
                     </div>
                   )}
-                  {group.entries.map((railEntry) => {
-                    const task = railEntry.node;
-                    const activeSlot: TaskScheduleSlot | null = task.scheduledSlot ?? null;
-                    const activeDuration = task.durationMin ?? null;
-                    const priority: TaskPriority = task.priority ?? "none";
-                    const priorityStyle = getTaskPriorityStyle(priority);
-                    const hasExplicitSchedule = activeSlot !== null || activeDuration !== null;
-
-                    return (
-                      <div
-                        className="group relative flex items-start gap-2 rounded-lg px-2 py-1.5 transition-colors hover:bg-accent/70"
-                        key={task.id}
-                      >
-                        <div className="mt-0.5 shrink-0">
-                          <Checkbox
-                            aria-label={t("daily.completeTaskAria", {
-                              title: task.contentText || t("common.untitled"),
-                            })}
-                            checked={false}
-                            onCheckedChange={(checked) =>
-                              updateNodeMutation.mutate({
-                                nodeId: task.id,
-                                patch: { checked: Boolean(checked) },
-                              })
-                            }
-                          />
-                        </div>
-                        <button
-                          className="flex min-w-0 flex-1 cursor-pointer items-start gap-1.5 text-left text-xs leading-snug text-foreground/90 hover:text-primary"
-                          onClick={() => {
-                            if (railEntry.isExternal) {
-                              navigation.openDocument(task.documentId);
-                            } else {
-                              setHighlightedNodeId(task.id);
-                              setViewMode("outline");
-                            }
-                          }}
-                          title={t("daily.jumpToNode")}
-                          type="button"
-                        >
-                          {priority !== "none" && (
-                            <span
-                              aria-hidden="true"
-                              className={cn(
-                                "mt-1.5 size-1.5 shrink-0 rounded-full",
-                                priorityStyle.dotClass,
-                              )}
-                            />
-                          )}
-                          <span className="min-w-0 flex-1">
-                            <span className="line-clamp-2">
-                              <InkadeInlineMarkdown
-                                interactive={false}
-                                text={task.contentMarkdown || task.contentText}
-                              />
-                            </span>
-                            {(railEntry.isExternal || task.recurrenceRule) && (
-                              <span className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-                                {task.recurrenceRule && (
-                                  <span className="inline-flex items-center gap-0.5">
-                                    <RepeatIcon className="size-2.5" />
-                                    <span>{t(getTaskRecurrenceLabelKey(task.recurrenceRule))}</span>
-                                  </span>
-                                )}
-                                {railEntry.isExternal && (
-                                  <span className="truncate">
-                                    {railEntry.documentTitle.trim() || t("common.untitled")}
-                                  </span>
-                                )}
-                              </span>
-                            )}
-                          </span>
-                        </button>
-                        {!isReadOnly && (
-                          <TaskSchedulePopover
-                            align="end"
-                            onOpenChange={(open: boolean) =>
-                              setSchedulePopoverTaskId(open ? task.id : null)
-                            }
-                            onUpdate={(patch) =>
-                              updateTaskScheduleMutation.mutate({
-                                nodeId: task.id,
-                                patch,
-                              })
-                            }
-                            open={schedulePopoverTaskId === task.id}
-                            pending={
-                              updateTaskScheduleMutation.isPending &&
-                              updateTaskScheduleMutation.variables?.nodeId === task.id
-                            }
-                            todayDate={todayStr}
-                            trigger={
-                              <button
-                                aria-label={t("daily.schedulePickAria")}
-                                className={cn(
-                                  "inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 py-0.5 font-mono text-[10px] transition-opacity",
-                                  hasExplicitSchedule
-                                    ? "bg-muted text-foreground"
-                                    : "text-muted-foreground opacity-0 group-hover:opacity-100",
-                                )}
-                                title={t("daily.schedulePickAria")}
-                                type="button"
-                              >
-                                <ClockIcon className="size-2.5" />
-                                {activeDuration !== null && activeDuration > 0 && (
-                                  <span>{formatTaskDurationLabel(activeDuration, t)}</span>
-                                )}
-                              </button>
-                            }
-                            value={{
-                              scheduledDate: task.scheduledDate ?? activeDate,
-                              scheduledStartMin: task.scheduledStartMin ?? null,
-                              scheduledSlot: activeSlot,
-                              durationMin: activeDuration,
-                              priority: task.priority ?? null,
-                              recurrenceRule: task.recurrenceRule ?? null,
-                              dueDate: task.dueDate ?? null,
-                            }}
-                          />
-                        )}
-                      </div>
-                    );
-                  })}
+                  {group.entries.map((railEntry) => (
+                    <DailyFocusRailTaskRow key={railEntry.node.id} railEntry={railEntry} state={state} />
+                  ))}
                 </div>
               ))}
             </div>

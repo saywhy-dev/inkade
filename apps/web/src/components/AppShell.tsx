@@ -44,41 +44,205 @@ export function AppShell(): React.ReactElement {
   return <AppShellInner />;
 }
 
-function AppShellInner(): React.ReactElement {
+function RealtimeStatusBanners({
+  realtimeState,
+  reconnectAttempt,
+  syncOnline,
+}: {
+  readonly realtimeState: string;
+  readonly reconnectAttempt: number;
+  readonly syncOnline: boolean | undefined;
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const showReconnecting =
+    realtimeState === "reconnecting" &&
+    syncOnline !== false &&
+    !isAuthOfflineFallbackActive() &&
+    (typeof navigator === "undefined" || navigator.onLine !== false);
+
+  return (
+    <>
+      {realtimeState === "fatal" ? (
+        <div
+          className="flex items-center justify-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-xs text-destructive-text"
+          role="alert"
+        >
+          <WifiOffIcon className="size-3.5 shrink-0" />
+          <span>{t("nav.realtimeFatalBanner")}</span>
+        </div>
+      ) : null}
+      {showReconnecting ? (
+        <div
+          className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
+          role="status"
+        >
+          <WifiOffIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">
+            {t("nav.realtimeBanner", { attempt: reconnectAttempt })}
+          </span>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function AppShellSidebarChrome({
+  isSettingsRoute,
+  hideSidebar,
+  hideMobileNav,
+  sidebarCollapsed,
+  isDesktop,
+  isInsetDesktop,
+  sidebarPane,
+  peekOpen,
+  setPeekOpen,
+  mobileNavOpen,
+  onMobileNavOpenChange,
+  renderSidebar,
+}: {
+  readonly isSettingsRoute: boolean;
+  readonly hideSidebar: boolean;
+  readonly hideMobileNav: boolean;
+  readonly sidebarCollapsed: boolean;
+  readonly isDesktop: boolean;
+  readonly isInsetDesktop: boolean;
+  readonly sidebarPane: ReturnType<typeof usePersistedPaneWidth>;
+  readonly peekOpen: boolean;
+  readonly setPeekOpen: (open: boolean) => void;
+  readonly mobileNavOpen: boolean;
+  readonly onMobileNavOpenChange: (open: boolean) => void;
+  readonly renderSidebar: (mode: "desktop" | "peek" | "drawer") => React.ReactElement;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const showDesktopSidebar = !isSettingsRoute && !hideSidebar && !sidebarCollapsed;
+
+  return (
+    <>
+      {!isSettingsRoute && !hideSidebar ? (
+        <>
+          <aside
+            aria-hidden={sidebarCollapsed || undefined}
+            className={cn(
+              "hidden h-full shrink-0 overflow-hidden lg:block",
+              sidebarPane.isResizing
+                ? "transition-none"
+                : "transition-[width,opacity] duration-[var(--duration-fast)] ease-[var(--ease-link)]",
+              sidebarCollapsed ? "pointer-events-none opacity-0" : "opacity-100",
+            )}
+            data-slot="app-sidebar"
+            inert={sidebarCollapsed ? true : undefined}
+            style={{ width: sidebarCollapsed ? "0px" : `${sidebarPane.width}px` }}
+          >
+            {renderSidebar("desktop")}
+          </aside>
+          {showDesktopSidebar ? (
+            <ResizeHandle
+              ariaLabel={t("nav.resizeSidebarAria")}
+              className={cn("hidden lg:block", isInsetDesktop && "lg:w-1 lg:bg-transparent")}
+              onResizeDelta={sidebarPane.resizeByDelta}
+              onResizeEnd={() => sidebarPane.setIsResizing(false)}
+              onResizeStart={() => sidebarPane.setIsResizing(true)}
+              onReset={sidebarPane.resetWidth}
+              orientation="vertical"
+              valueMax={PANE_WIDTH_BOUNDS.sidebar.maxWidth}
+              valueMin={200}
+              valueNow={sidebarPane.width}
+            />
+          ) : null}
+        </>
+      ) : null}
+
+      <SidebarHoverPeek
+        enabled={!isSettingsRoute && !hideSidebar && sidebarCollapsed && isDesktop}
+        onOpenChange={setPeekOpen}
+        open={peekOpen}
+      >
+        {renderSidebar("peek")}
+      </SidebarHoverPeek>
+
+      {!hideSidebar && !hideMobileNav ? (
+        <Drawer onOpenChange={onMobileNavOpenChange} open={mobileNavOpen} position="left">
+          <DrawerPopup
+            className="w-[82vw] max-w-80 overflow-hidden bg-sidebar p-0"
+            showCloseButton={false}
+            variant="straight"
+          >
+            <DrawerHeader className="sr-only">
+              <DrawerTitle>{t("nav.navMenu")}</DrawerTitle>
+            </DrawerHeader>
+            <div className="min-h-0 flex-1 overflow-hidden">{renderSidebar("drawer")}</div>
+          </DrawerPopup>
+        </Drawer>
+      ) : null}
+    </>
+  );
+}
+
+function useAppShellSidebarRenderer(params: {
+  readonly effectiveTheme: "light" | "dark";
+  readonly sidebarWidth: number;
+  readonly isSettingsRoute: boolean;
+  readonly pathname: string;
+  readonly searchStr: string;
+  readonly realtimeState: string;
+  readonly reconnectAttempt: number;
+  readonly closeDrawers: () => void;
+  readonly setSidebarCollapsed: (collapsed: boolean) => void;
+  readonly toggleLightDark: () => void;
+}) {
+  const navigation = useAppNavigation();
+  const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
+  const setShortcutsOpen = useWorkspaceShellStore((s) => s.setShortcutsOpen);
+  const setOnboardingOpen = useWorkspaceShellStore((s) => s.setOnboardingOpen);
+  const setSavedViewDialogOpen = useWorkspaceShellStore((s) => s.setSavedViewDialogOpen);
+  const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
+  const openCreateSpaceDialog = useWorkspaceShellStore((s) => s.openCreateSpaceDialog);
+  const openEditSpaceDialog = useWorkspaceShellStore((s) => s.openEditSpaceDialog);
+
+  return (mode: "desktop" | "peek" | "drawer") => (
+    <WorkspaceSidebar
+      effectiveTheme={params.effectiveTheme}
+      fixedWidth={mode === "desktop" ? params.sidebarWidth : undefined}
+      isDrawer={mode === "drawer"}
+      isPeek={mode === "peek"}
+      isSettingsRoute={params.isSettingsRoute}
+      onCloseDrawers={params.closeDrawers}
+      onOpenCommandPalette={() => { params.closeDrawers(); setCommandOpen(true); }}
+      onOpenNewDoc={(options) => navigation.openNewDocument?.(options)}
+      onOpenOnboarding={() => { params.closeDrawers(); setOnboardingOpen(true); }}
+      onOpenSavedViewDialog={() => setSavedViewDialogOpen(true)}
+      onOpenSettingsModal={() => openSettingsModal()}
+      onOpenShortcuts={() => setShortcutsOpen(true)}
+      onOpenSpaceDialog={(opts) => {
+        if (opts.editingSpace) { openEditSpaceDialog(opts.editingSpace); return; }
+        openCreateSpaceDialog({ defaultParentId: opts.defaultParentId });
+      }}
+      onSetSidebarCollapsed={params.setSidebarCollapsed}
+      onToggleTheme={params.toggleLightDark}
+      pathname={params.pathname}
+      realtimeState={params.realtimeState}
+      reconnectAttempt={params.reconnectAttempt}
+      searchStr={params.searchStr}
+    />
+  );
+}
+
+function AppShellInner(): React.ReactElement {
   const router = useRouter();
   const navigate = useNavigate();
   const navigation = useAppNavigation();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const searchStr = useRouterState({ select: (s) => s.location.searchStr });
-
   const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
   const { effectiveTheme, toggleLightDark } = useThemePreference();
   const { shellStyle } = useShellStyle();
   const embedConfig = useEmbedConfig();
   const webSync = useOptionalWebSyncContext();
   const enableWorkspaceTabs = useUserPreferences().preferences.layout.enableWorkspaceTabs;
-
-  const {
-    routeMeta,
-    realtime,
-    blockerBlocked,
-    leavingSavePending,
-    unsavedConfirmMessage,
-    hasSaveAndLeave,
-    handleUnsavedKeepEditing,
-    handleUnsavedDiscardAndLeave,
-    handleUnsavedSaveAndLeave,
-  } = useAppShellLifecycle(embedConfig);
-
-  const isSettingsRoute = Boolean(routeMeta.isSettings);
+  const lifecycle = useAppShellLifecycle(embedConfig);
+  const isSettingsRoute = Boolean(lifecycle.routeMeta.isSettings);
   const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
-
-  const sidebarPane = usePersistedPaneWidth({
-    pane: "sidebar",
-    ...PANE_WIDTH_BOUNDS.sidebar,
-    side: "left",
-  });
+  const sidebarPane = usePersistedPaneWidth({ pane: "sidebar", ...PANE_WIDTH_BOUNDS.sidebar, side: "left" });
 
   const peekOpen = useWorkspaceShellStore((s) => s.peekOpen);
   const setPeekOpen = useWorkspaceShellStore((s) => s.setPeekOpen);
@@ -86,280 +250,87 @@ function AppShellInner(): React.ReactElement {
   const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
   const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
   const setShortcutsOpen = useWorkspaceShellStore((s) => s.setShortcutsOpen);
-  const setOnboardingOpen = useWorkspaceShellStore((s) => s.setOnboardingOpen);
-  const setSavedViewDialogOpen = useWorkspaceShellStore((s) => s.setSavedViewDialogOpen);
-  const openSettingsModal = useWorkspaceShellStore((s) => s.openSettingsModal);
   const setSettingsModalOpen = useWorkspaceShellStore((s) => s.setSettingsModalOpen);
   const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
   const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
-  const openCreateSpaceDialog = useWorkspaceShellStore((s) => s.openCreateSpaceDialog);
-  const openEditSpaceDialog = useWorkspaceShellStore((s) => s.openEditSpaceDialog);
   const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
   const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
   const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
 
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-
-  const navigateToRawPath = useCallback(
-    (targetPath: string) => {
-      navigateWorkspacePath(router, targetPath);
-    },
-    [router],
-  );
-
-  const handleMobileNavOpenChange = useCallback(
-    (next: boolean) => {
-      if (next) {
-        setQuickCaptureOpen(false);
-        if (!isDesktop) setActiveRightRail(null);
-      }
-      setMobileNavOpen(next);
-    },
-    [isDesktop, setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen],
-  );
-
-  const handleToggleRightRail = useCallback(
-    (kind: Parameters<typeof toggleRightRail>[0]) => {
-      if (!isDesktop && activeRightRail !== kind) {
-        setMobileNavOpen(false);
-        setQuickCaptureOpen(false);
-      }
-      toggleRightRail(kind);
-    },
-    [activeRightRail, isDesktop, setMobileNavOpen, setQuickCaptureOpen, toggleRightRail],
-  );
-
-  const closeDrawers = useCallback(() => {
-    setMobileNavOpen(false);
-    setPeekOpen(false);
-  }, [setMobileNavOpen, setPeekOpen]);
-
-  const hideSidebar = embedConfig.hideSidebar;
-  const hideTopbar = embedConfig.hideTopbar;
-  const hideMobileNav = embedConfig.hideMobileNav;
-  const hideQuickCapture = embedConfig.hideQuickCapture || embedConfig.readonly;
-
-  const showDesktopSidebar = !isSettingsRoute && !hideSidebar && !sidebarCollapsed;
-  const isInsetDesktop = shellStyle === "inset" && !isSettingsRoute && !embedConfig.embed;
-
-  const renderSidebar = (mode: "desktop" | "peek" | "drawer") => (
-    <WorkspaceSidebar
-      effectiveTheme={effectiveTheme}
-      fixedWidth={mode === "desktop" ? sidebarPane.width : undefined}
-      isDrawer={mode === "drawer"}
-      isPeek={mode === "peek"}
-      isSettingsRoute={isSettingsRoute}
-      onCloseDrawers={closeDrawers}
-      onOpenCommandPalette={() => {
-        closeDrawers();
-        setCommandOpen(true);
-      }}
-      onOpenNewDoc={(options) => navigation.openNewDocument?.(options)}
-      onOpenOnboarding={() => {
-        closeDrawers();
-        setOnboardingOpen(true);
-      }}
-      onOpenSavedViewDialog={() => setSavedViewDialogOpen(true)}
-      onOpenSettingsModal={() => openSettingsModal()}
-      onOpenShortcuts={() => setShortcutsOpen(true)}
-      onOpenSpaceDialog={(opts) => {
-        if (opts.editingSpace) {
-          openEditSpaceDialog(opts.editingSpace);
-          return;
-        }
-        openCreateSpaceDialog({ defaultParentId: opts.defaultParentId });
-      }}
-      onSetSidebarCollapsed={setSidebarCollapsed}
-      onToggleTheme={toggleLightDark}
-      pathname={pathname}
-      realtimeState={realtime.state}
-      reconnectAttempt={realtime.reconnectAttempt}
-      searchStr={searchStr}
-    />
-  );
-
+  const navigateToRawPath = useCallback((targetPath: string) => navigateWorkspacePath(router, targetPath), [router]);
+  const handleMobileNavOpenChange = useCallback((next: boolean) => {
+    if (next) { setQuickCaptureOpen(false); if (!isDesktop) setActiveRightRail(null); }
+    setMobileNavOpen(next);
+  }, [isDesktop, setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen]);
+  const handleToggleRightRail = useCallback((kind: Parameters<typeof toggleRightRail>[0]) => {
+    if (!isDesktop && activeRightRail !== kind) { setMobileNavOpen(false); setQuickCaptureOpen(false); }
+    toggleRightRail(kind);
+  }, [activeRightRail, isDesktop, setMobileNavOpen, setQuickCaptureOpen, toggleRightRail]);
+  const closeDrawers = useCallback(() => { setMobileNavOpen(false); setPeekOpen(false); }, [setMobileNavOpen, setPeekOpen]);
   const handleReloadApp = useCallback((): void | Promise<void> => {
-    if (webSync) {
-      return webSync.applyPwaUpdateSafely();
-    }
-    if (typeof window !== "undefined") {
-      window.location.reload();
-    }
+    if (webSync) return webSync.applyPwaUpdateSafely();
+    if (typeof window !== "undefined") window.location.reload();
     return undefined;
   }, [webSync]);
 
+  const hideQuickCapture = embedConfig.hideQuickCapture || embedConfig.readonly;
+  const isInsetDesktop = shellStyle === "inset" && !isSettingsRoute && !embedConfig.embed;
+  const renderSidebar = useAppShellSidebarRenderer({
+    effectiveTheme, sidebarWidth: sidebarPane.width, isSettingsRoute, pathname, searchStr,
+    realtimeState: lifecycle.realtime.state, reconnectAttempt: lifecycle.realtime.reconnectAttempt,
+    closeDrawers, setSidebarCollapsed, toggleLightDark,
+  });
+
   const outletContent = (
-    <ViewErrorBoundary
-      onGoToday={() => void navigate({ to: "/daily" })}
-      onReloadApp={handleReloadApp}
-      resetKey={`${pathname}${searchStr}`}
-    >
-      <Suspense fallback={<RouteContentFallback />}>
-        <Outlet />
-      </Suspense>
+    <ViewErrorBoundary onGoToday={() => void navigate({ to: "/daily" })} onReloadApp={handleReloadApp} resetKey={`${pathname}${searchStr}`}>
+      <Suspense fallback={<RouteContentFallback />}><Outlet /></Suspense>
     </ViewErrorBoundary>
   );
 
   return (
-    <UniversalDropzoneProvider
-      disabled={embedConfig.embed || embedConfig.readonly}
-      onOpenDocument={(docId) => navigation.openDocument(docId)}
-      spaces={spaces}
-    >
+    <UniversalDropzoneProvider disabled={embedConfig.embed || embedConfig.readonly} onOpenDocument={(docId) => navigation.openDocument(docId)} spaces={spaces}>
       <PreferencesServerSyncBridge />
-      <div
-        className={cn(
-          "inkade-shell-root flex h-svh w-full overflow-hidden text-foreground",
-          isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background",
-        )}
-      >
-        {!isSettingsRoute && !hideSidebar ? (
-          <>
-            <aside
-              aria-hidden={sidebarCollapsed || undefined}
-              className={cn(
-                "hidden h-full shrink-0 overflow-hidden lg:block",
-                sidebarPane.isResizing
-                  ? "transition-none"
-                  : "transition-[width,opacity] duration-[var(--duration-fast)] ease-[var(--ease-link)]",
-                sidebarCollapsed ? "pointer-events-none opacity-0" : "opacity-100",
-              )}
-              data-slot="app-sidebar"
-              inert={sidebarCollapsed ? true : undefined}
-              style={{ width: sidebarCollapsed ? "0px" : `${sidebarPane.width}px` }}
-            >
-              {renderSidebar("desktop")}
-            </aside>
-            {showDesktopSidebar ? (
-              <ResizeHandle
-                ariaLabel={t("nav.resizeSidebarAria")}
-                className={cn("hidden lg:block", isInsetDesktop && "lg:w-1 lg:bg-transparent")}
-                onResizeDelta={sidebarPane.resizeByDelta}
-                onResizeEnd={() => sidebarPane.setIsResizing(false)}
-                onResizeStart={() => sidebarPane.setIsResizing(true)}
-                onReset={sidebarPane.resetWidth}
-                orientation="vertical"
-                valueMax={PANE_WIDTH_BOUNDS.sidebar.maxWidth}
-                valueMin={200}
-                valueNow={sidebarPane.width}
-              />
-            ) : null}
-          </>
-        ) : null}
-
-        <SidebarHoverPeek
-          enabled={!isSettingsRoute && !hideSidebar && sidebarCollapsed && isDesktop}
-          onOpenChange={setPeekOpen}
-          open={peekOpen}
-        >
-          {renderSidebar("peek")}
-        </SidebarHoverPeek>
-
-        {!hideSidebar && !hideMobileNav ? (
-          <Drawer onOpenChange={handleMobileNavOpenChange} open={mobileNavOpen} position="left">
-            <DrawerPopup
-              className="w-[82vw] max-w-80 overflow-hidden bg-sidebar p-0"
-              showCloseButton={false}
-              variant="straight"
-            >
-              <DrawerHeader className="sr-only">
-                <DrawerTitle>{t("nav.navMenu")}</DrawerTitle>
-              </DrawerHeader>
-              <div className="min-h-0 flex-1 overflow-hidden">{renderSidebar("drawer")}</div>
-            </DrawerPopup>
-          </Drawer>
-        ) : null}
-
-        <div
-          className={cn(
-            "flex min-w-0 flex-1 flex-col overflow-hidden",
-            isInsetDesktop && "lg:rounded-xl lg:border lg:border-border lg:bg-background",
-          )}
-        >
-          {realtime.state === "fatal" ? (
-            <div
-              className="flex items-center justify-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-xs text-destructive-text"
-              role="alert"
-            >
-              <WifiOffIcon className="size-3.5 shrink-0" />
-              <span>{t("nav.realtimeFatalBanner")}</span>
-            </div>
+      <div className={cn("inkade-shell-root flex h-svh w-full overflow-hidden text-foreground", isInsetDesktop ? "bg-[var(--studio-ground,var(--sidebar))] lg:p-1.5" : "bg-background")}>
+        <AppShellSidebarChrome
+          hideMobileNav={embedConfig.hideMobileNav} hideSidebar={embedConfig.hideSidebar} isDesktop={isDesktop}
+          isInsetDesktop={isInsetDesktop} isSettingsRoute={isSettingsRoute} mobileNavOpen={mobileNavOpen}
+          onMobileNavOpenChange={handleMobileNavOpenChange} peekOpen={peekOpen} renderSidebar={renderSidebar}
+          setPeekOpen={setPeekOpen} sidebarCollapsed={sidebarCollapsed} sidebarPane={sidebarPane}
+        />
+        <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden", isInsetDesktop && "lg:rounded-xl lg:border lg:border-border lg:bg-background")}>
+          <RealtimeStatusBanners
+            realtimeState={lifecycle.realtime.state} reconnectAttempt={lifecycle.realtime.reconnectAttempt}
+            syncOnline={webSync?.snapshot.syncState.online}
+          />
+          {!embedConfig.hideTopbar && !isSettingsRoute ? (
+            <WorkspaceTabStrip enabled={enableWorkspaceTabs} isDesktop={isDesktop} onNavigatePath={navigateToRawPath} onOpenCommandPalette={() => setCommandOpen(true)} pathname={pathname} searchStr={searchStr} />
           ) : null}
-          {realtime.state === "reconnecting" &&
-          webSync?.snapshot.syncState.online !== false &&
-          !isAuthOfflineFallbackActive() &&
-          (typeof navigator === "undefined" || navigator.onLine !== false) ? (
-            <div
-              className="flex items-center justify-center gap-2 border-b border-warning/30 bg-warning/10 px-3 py-1 text-xs text-warning-text"
-              role="status"
-            >
-              <WifiOffIcon className="size-3.5 shrink-0" />
-              <span className="min-w-0 truncate">
-                {t("nav.realtimeBanner", { attempt: realtime.reconnectAttempt })}
-              </span>
-            </div>
-          ) : null}
-
-          {!hideTopbar && !isSettingsRoute ? (
-            <WorkspaceTabStrip
-              enabled={enableWorkspaceTabs}
-              isDesktop={isDesktop}
-              onNavigatePath={navigateToRawPath}
-              onOpenCommandPalette={() => setCommandOpen(true)}
-              pathname={pathname}
-              searchStr={searchStr}
-            />
-          ) : null}
-
           <WorkspaceSyncOverlays
             onOpenRelogin={() => void router.navigate({ to: "/settings", search: { section: "account" } })}
             onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
           />
-
-          {routeMeta.hasViewHeader ? (
-            outletContent
-          ) : (
-            <WorkspaceLayout paneManaged={routeMeta.paneManaged}>{outletContent}</WorkspaceLayout>
-          )}
+          {lifecycle.routeMeta.hasViewHeader ? outletContent : <WorkspaceLayout paneManaged={lifecycle.routeMeta.paneManaged}>{outletContent}</WorkspaceLayout>}
         </div>
-
-        {!hideMobileNav && !isSettingsRoute ? (
-          <MobileNavChrome
-            hideQuickCapture={hideQuickCapture}
-            onOpenQuickCapture={() => openQuickCapture()}
-            pathname={pathname}
-          />
+        {!embedConfig.hideMobileNav && !isSettingsRoute ? (
+          <MobileNavChrome hideQuickCapture={hideQuickCapture} onOpenQuickCapture={() => openQuickCapture()} pathname={pathname} />
         ) : null}
       </div>
-
       <ShellShortcutsBridge
-        enableWorkspaceTabs={enableWorkspaceTabs}
-        hideQuickCapture={hideQuickCapture}
-        isDesktop={isDesktop}
-        isSettingsRoute={isSettingsRoute}
-        onNavigate={navigateToRawPath}
-        onNavigateRawPath={navigateToRawPath}
-        onOpenQuickCapture={() => openQuickCapture()}
-        onOpenShortcuts={() => setShortcutsOpen((prev) => !prev)}
-        onSetSidebarCollapsed={setSidebarCollapsed}
-        onToggleCommandPalette={() => setCommandOpen((prev) => !prev)}
-        onToggleRightRail={handleToggleRightRail}
-        onToggleSettingsModal={() => setSettingsModalOpen((prev) => !prev)}
-        pathname={pathname}
-        searchStr={searchStr}
-        sidebarCollapsed={sidebarCollapsed}
+        enableWorkspaceTabs={enableWorkspaceTabs} hideQuickCapture={hideQuickCapture} isDesktop={isDesktop}
+        isSettingsRoute={isSettingsRoute} onNavigate={navigateToRawPath} onNavigateRawPath={navigateToRawPath}
+        onOpenQuickCapture={() => openQuickCapture()} onOpenShortcuts={() => setShortcutsOpen((prev) => !prev)}
+        onSetSidebarCollapsed={setSidebarCollapsed} onToggleCommandPalette={() => setCommandOpen((prev) => !prev)}
+        onToggleRightRail={handleToggleRightRail} onToggleSettingsModal={() => setSettingsModalOpen((prev) => !prev)}
+        pathname={pathname} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
       />
-
       <ShellDialogsRegistry
         unsavedBlocker={{
-          blocked: blockerBlocked,
-          leavingSavePending,
-          confirmMessage: unsavedConfirmMessage,
-          hasSaveAndLeave,
-          onKeepEditing: handleUnsavedKeepEditing,
-          onDiscardAndLeave: handleUnsavedDiscardAndLeave,
-          onSaveAndLeave: handleUnsavedSaveAndLeave,
+          blocked: lifecycle.blockerBlocked, leavingSavePending: lifecycle.leavingSavePending,
+          confirmMessage: lifecycle.unsavedConfirmMessage, hasSaveAndLeave: lifecycle.hasSaveAndLeave,
+          onKeepEditing: lifecycle.handleUnsavedKeepEditing, onDiscardAndLeave: lifecycle.handleUnsavedDiscardAndLeave,
+          onSaveAndLeave: lifecycle.handleUnsavedSaveAndLeave,
         }}
       />
     </UniversalDropzoneProvider>

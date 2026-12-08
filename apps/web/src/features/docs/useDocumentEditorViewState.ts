@@ -1,0 +1,54 @@
+import { useCallback, useRef, useState } from "react";
+import { readStoredNewDocDraft } from "../shell/new-doc-draft.ts";
+import { usePreferencesStore, useUserPreferences } from "../shell/preferences-store.ts";
+
+export function useDocumentEditorViewState({
+  mode,
+  isDraftRoute,
+  activeDraftKey,
+  workspaceScope,
+}: {
+  readonly mode?: "read" | "edit" | undefined;
+  readonly isDraftRoute: boolean;
+  readonly activeDraftKey: string;
+  readonly workspaceScope: string;
+}) {
+  const { preferences: userPrefs, updatePreferences } = useUserPreferences();
+  const [viewModeOverride, setViewModeOverride] = useState<"edit" | "read" | null>(mode ?? null);
+  const [editorMode, setEditorMode] = useState<"rich" | "source">("rich");
+  const showFormatBar = userPrefs.layout.showFormatBar;
+  const setShowFormatBar = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      const current = usePreferencesStore.getState().preferences.layout.showFormatBar;
+      updatePreferences({ layout: { showFormatBar: typeof next === "function" ? next(current) : next } });
+    },
+    [updatePreferences],
+  );
+
+  const [initialMarkdown] = useState(() =>
+    isDraftRoute ? (readStoredNewDocDraft(workspaceScope, activeDraftKey)?.contentMarkdown ?? "") : "",
+  );
+  const [draftMarkdown, setDraftMarkdown] = useState(initialMarkdown);
+  const latestDraftRef = useRef(initialMarkdown);
+  const [isDirty, setIsDirty] = useState(false);
+  const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
+  const [syncBacklinks, setSyncBacklinks] = useState(true);
+
+  return {
+    viewModeOverride,
+    setViewModeOverride,
+    editorMode,
+    setEditorMode,
+    showFormatBar,
+    setShowFormatBar,
+    draftMarkdown,
+    setDraftMarkdown,
+    latestDraftRef,
+    isDirty,
+    setIsDirty,
+    autosaveStatus,
+    setAutosaveStatus,
+    syncBacklinks,
+    setSyncBacklinks,
+  };
+}

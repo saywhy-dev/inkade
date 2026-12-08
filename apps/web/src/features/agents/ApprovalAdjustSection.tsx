@@ -20,6 +20,123 @@ export interface ApprovalAdjustSectionProps {
   readonly onCommitDecision: (decision: AgentApprovalDecision, note?: string) => void;
 }
 
+function ApprovalDiffPreview({
+  diffPreview,
+}: {
+  readonly diffPreview: NonNullable<AgentPendingApproval["diffPreview"]>;
+}): React.ReactElement {
+  return (
+    <div
+      className="flex flex-col gap-1 rounded-md bg-muted/45 px-2.5 py-2 font-mono text-[11px] leading-relaxed"
+      data-slot="approval-diff-preview"
+    >
+      {diffPreview.oldSnippet ? (
+        <div className="flex items-start gap-1.5 text-rose-700 dark:text-rose-300">
+          <span aria-hidden="true" className="select-none opacity-75">
+            -
+          </span>
+          <span className="line-clamp-2 whitespace-pre-wrap break-words">
+            {diffPreview.oldSnippet}
+          </span>
+        </div>
+      ) : null}
+      {diffPreview.newSnippet ? (
+        <div className="flex items-start gap-1.5 text-emerald-700 dark:text-emerald-300">
+          <span aria-hidden="true" className="select-none opacity-75">
+            +
+          </span>
+          <span className="line-clamp-2 whitespace-pre-wrap break-words">
+            {diffPreview.newSnippet}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ApprovalAdjustForm({
+  adjusting,
+  adjustNote,
+  adjustError,
+  adjustInputRef,
+  pending,
+  onAdjustNoteChange,
+  onSetAdjustError,
+  onCancelAdjusting,
+  onCommitDecision,
+}: Pick<
+  ApprovalAdjustSectionProps,
+  | "adjusting"
+  | "adjustNote"
+  | "adjustError"
+  | "adjustInputRef"
+  | "pending"
+  | "onAdjustNoteChange"
+  | "onSetAdjustError"
+  | "onCancelAdjusting"
+  | "onCommitDecision"
+>): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <GridDisclosure open={adjusting}>
+      <form
+        className="flex flex-col gap-1 pt-0.5"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          const trimmed = adjustNote.trim();
+          if (!trimmed) {
+            onSetAdjustError(t("validation.required"));
+            return;
+          }
+          onSetAdjustError(null);
+          onCommitDecision("adjusted", trimmed);
+        }}
+      >
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-1.5">
+            <Input
+              aria-invalid={adjustError ? true : undefined}
+              className="flex-1"
+              onChange={(e) => {
+                onAdjustNoteChange(e.target.value);
+                if (adjustError) onSetAdjustError(null);
+              }}
+              placeholder={t("agentControl.adjustPlaceholder")}
+              ref={adjustInputRef}
+              size="sm"
+              tabIndex={adjusting ? undefined : -1}
+              value={adjustNote}
+            />
+            <Button
+              disabled={pending || !adjustNote.trim()}
+              size="sm"
+              tabIndex={adjusting ? undefined : -1}
+              type="submit"
+              variant="default"
+            >
+              {t("agentControl.submitAdjust")}
+            </Button>
+            <Button
+              onClick={() => {
+                onSetAdjustError(null);
+                onCancelAdjusting();
+              }}
+              size="sm"
+              tabIndex={adjusting ? undefined : -1}
+              type="button"
+              variant="ghost"
+            >
+              {t("agentControl.cancelAdjust")}
+            </Button>
+          </div>
+          {adjustError ? <p className="text-destructive-text text-xs">{adjustError}</p> : null}
+        </div>
+      </form>
+    </GridDisclosure>
+  );
+}
+
 export function ApprovalAdjustSection({
   approval,
   adjusting,
@@ -56,90 +173,19 @@ export function ApprovalAdjustSection({
         </div>
       ) : null}
 
-      {approval.diffPreview ? (
-        <div
-          className="flex flex-col gap-1 rounded-md bg-muted/45 px-2.5 py-2 font-mono text-[11px] leading-relaxed"
-          data-slot="approval-diff-preview"
-        >
-          {approval.diffPreview.oldSnippet ? (
-            <div className="flex items-start gap-1.5 text-rose-700 dark:text-rose-300">
-              <span aria-hidden="true" className="select-none opacity-75">
-                -
-              </span>
-              <span className="line-clamp-2 whitespace-pre-wrap break-words">
-                {approval.diffPreview.oldSnippet}
-              </span>
-            </div>
-          ) : null}
-          {approval.diffPreview.newSnippet ? (
-            <div className="flex items-start gap-1.5 text-emerald-700 dark:text-emerald-300">
-              <span aria-hidden="true" className="select-none opacity-75">
-                +
-              </span>
-              <span className="line-clamp-2 whitespace-pre-wrap break-words">
-                {approval.diffPreview.newSnippet}
-              </span>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {approval.diffPreview ? <ApprovalDiffPreview diffPreview={approval.diffPreview} /> : null}
 
-      <GridDisclosure open={adjusting}>
-        <form
-          className="flex flex-col gap-1 pt-0.5"
-          noValidate
-          onSubmit={(e) => {
-            e.preventDefault();
-            const trimmed = adjustNote.trim();
-            if (!trimmed) {
-              onSetAdjustError(t("validation.required"));
-              return;
-            }
-            onSetAdjustError(null);
-            onCommitDecision("adjusted", trimmed);
-          }}
-        >
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-1.5">
-              <Input
-                aria-invalid={adjustError ? true : undefined}
-                className="flex-1"
-                onChange={(e) => {
-                  onAdjustNoteChange(e.target.value);
-                  if (adjustError) onSetAdjustError(null);
-                }}
-                placeholder={t("agentControl.adjustPlaceholder")}
-                ref={adjustInputRef}
-                size="sm"
-                tabIndex={adjusting ? undefined : -1}
-                value={adjustNote}
-              />
-              <Button
-                disabled={pending || !adjustNote.trim()}
-                size="sm"
-                tabIndex={adjusting ? undefined : -1}
-                type="submit"
-                variant="default"
-              >
-                {t("agentControl.submitAdjust")}
-              </Button>
-              <Button
-                onClick={() => {
-                  onSetAdjustError(null);
-                  onCancelAdjusting();
-                }}
-                size="sm"
-                tabIndex={adjusting ? undefined : -1}
-                type="button"
-                variant="ghost"
-              >
-                {t("agentControl.cancelAdjust")}
-              </Button>
-            </div>
-            {adjustError ? <p className="text-destructive-text text-xs">{adjustError}</p> : null}
-          </div>
-        </form>
-      </GridDisclosure>
+      <ApprovalAdjustForm
+        adjustError={adjustError}
+        adjustInputRef={adjustInputRef}
+        adjustNote={adjustNote}
+        adjusting={adjusting}
+        onAdjustNoteChange={onAdjustNoteChange}
+        onCancelAdjusting={onCancelAdjusting}
+        onCommitDecision={onCommitDecision}
+        onSetAdjustError={onSetAdjustError}
+        pending={pending}
+      />
 
       <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
         <div className="flex flex-wrap items-center gap-1.5">

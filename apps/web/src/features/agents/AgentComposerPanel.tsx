@@ -1,22 +1,19 @@
 "use client";
 
-import { asDocumentId, DEFAULT_HOST_KIND, type AdeKind, type ScopeEffectiveSummary, type Space, normalizeHostKind } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { RichMarkdownComposer, type RichMarkdownComposerHandle } from "@inkade/editor/composer";
+import { normalizeHostKind, type AdeKind, type ScopeEffectiveSummary, type Space } from "@inkade/core";
+import { RichMarkdownComposer } from "@inkade/editor/composer";
 import { cn } from "@inkade/ui";
 import type React from "react";
-import { useMemo, useRef, useState } from "react";
-import { AgentComposerActionsBar, buildDefaultComposerTemplates } from "./AgentComposerActionsBar.tsx";
+import { AgentComposerActionsBar } from "./AgentComposerActionsBar.tsx";
 import {
   AgentComposerMentionPills,
   type AgentComposerSubmitPayload,
-  buildComposerHostOptions,
   type ComposerDocumentOption,
   type ComposerTemplateOption,
   formatScopeBadgeSummary,
-  toEditorComposerDocs,
 } from "./AgentComposerMentionPills.tsx";
 import { AgentComposerCollapsedBanner, AgentComposerTopBar } from "./AgentComposerTopBar.tsx";
+import { useAgentComposerState } from "./useAgentComposerState.ts";
 
 export {
   formatScopeBadgeSummary,
@@ -51,7 +48,7 @@ export interface AgentComposerPanelProps {
  */
 export function AgentComposerPanel({
   documents,
-  selectedAdeKind: controlledAdeKind,
+  selectedAdeKind,
   onAdeKindChange,
   availableHosts,
   hideHostPicker = false,
@@ -68,202 +65,92 @@ export function AgentComposerPanel({
   onSubmit,
   className,
 }: AgentComposerPanelProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const [uncontrolledAdeKind, setUncontrolledAdeKind] = useState<AdeKind>(DEFAULT_HOST_KIND);
-  const adeKind = controlledAdeKind ?? uncontrolledAdeKind;
-
-  const [collapsed, setCollapsed] = useState(collapsible ? defaultCollapsed : false);
-  const [draftPromptState, setDraftPromptState] = useState<{
-    readonly base: string;
-    readonly value: string;
-  } | null>(null);
-  const prompt = draftPromptState?.base === initialPrompt ? draftPromptState.value : initialPrompt;
-
-  const initialMentionKey = initialMentionedDocs.map((doc) => doc.id).join("\u0000");
-  const [mentionOverrides, setMentionOverrides] = useState<{
-    readonly key: string;
-    readonly docs: readonly ComposerDocumentOption[];
-  } | null>(null);
-  const mentionedDocs =
-    mentionOverrides?.key === initialMentionKey ? mentionOverrides.docs : initialMentionedDocs;
-
-  const [activeTemplateId, setActiveTemplateId] = useState<string | null>(null);
-  const [suggestionMode, setSuggestionMode] = useState(defaultSuggestionMode);
-  const [inlineMentionIds, setInlineMentionIds] = useState<readonly string[]>([]);
-  const [submitFailed, setSubmitFailed] = useState(false);
-  const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
-
-  const setPromptValue = (next: string): void => {
-    setDraftPromptState({ base: initialPrompt, value: next });
-  };
-
-  const updateMentionedDocs = (
-    updater: (prev: readonly ComposerDocumentOption[]) => readonly ComposerDocumentOption[],
-  ): void => {
-    setMentionOverrides({ key: initialMentionKey, docs: updater(mentionedDocs) });
-  };
-
-  const templates = useMemo<readonly ComposerTemplateOption[]>(
-    () => customTemplates ?? buildDefaultComposerTemplates(t),
-    [customTemplates, t],
-  );
-
-  const hostOptions = useMemo(
-    () => buildComposerHostOptions(adeKind, availableHosts),
-    [adeKind, availableHosts],
-  );
-
-  const setAdeKind = (next: AdeKind): void => {
-    const normalized = normalizeHostKind(next);
-    if (controlledAdeKind === undefined) setUncontrolledAdeKind(normalized);
-    onAdeKindChange?.(normalized);
-  };
-
-  const scopeText = formatScopeBadgeSummary(scopeSummary, spaces, {
-    allSpaces: t("agentControl.scopeAllSpaces"),
-    spacesCount: (count) => t("agentControl.scopeSpacesCount", { count }),
-    noHardDelete: t("agentControl.scopeNoHardDelete"),
-    fallback: t("agentControl.scopeUnavailable"),
+  const state = useAgentComposerState({
+    documents,
+    selectedAdeKind,
+    onAdeKindChange,
+    availableHosts,
+    scopeSummary,
+    spaces,
+    initialMentionedDocs,
+    initialPrompt,
+    customTemplates,
+    defaultSuggestionMode,
+    collapsible,
+    defaultCollapsed,
+    submitting,
+    onSubmit,
   });
 
-  const filteredDocs = useMemo(() => {
-    const mentionedSet = new Set(mentionedDocs.map((d) => d.id));
-    return documents.filter((doc) => !mentionedSet.has(doc.id)).slice(0, 8);
-  }, [documents, mentionedDocs]);
-
-  const composerPrompts = useMemo(
-    () =>
-      templates.map((tpl) => ({
-        id: tpl.id,
-        label: tpl.label,
-        description: tpl.promptPrefix,
-        contentMarkdown: tpl.promptPrefix,
-      })),
-    [templates],
-  );
-
-  const composerDocs = useMemo(() => toEditorComposerDocs(documents), [documents]);
-
-  const handleSelectMention = (doc: ComposerDocumentOption): void => {
-    updateMentionedDocs((prev) => (prev.some((d) => d.id === doc.id) ? prev : [...prev, doc]));
-    composerRef.current?.focus();
-  };
-
-  const handleSelectTemplate = (tpl: ComposerTemplateOption): void => {
-    setActiveTemplateId(tpl.id);
-    const current = (composerRef.current ? composerRef.current.flushMarkdown() : prompt).trim();
-    const next = current ? `${tpl.promptPrefix} ${current}` : `${tpl.promptPrefix} `;
-    composerRef.current?.setContent(next);
-    setPromptValue(next);
-    composerRef.current?.focus();
-  };
-
-  const canSubmit = !submitting && prompt.trim().length > 0;
-
-  const triggerSubmit = (): void => {
-    const livePrompt = composerRef.current?.flushMarkdown() ?? prompt;
-    if (submitting || !livePrompt.trim()) return;
-    setSubmitFailed(false);
-    const composerDocIds = (composerRef.current?.getMentionedDocIds() ?? inlineMentionIds).map((id) =>
-      asDocumentId(id),
-    );
-    const allMentioned = [...new Set([...mentionedDocs.map((d) => d.id), ...composerDocIds])];
-
-    void Promise.resolve(
-      onSubmit({
-        prompt: livePrompt.trim(),
-        mentionedDocIds: allMentioned,
-        templateId: activeTemplateId,
-        suggestionMode,
-        adeKind,
-      }),
-    )
-      .then(() => {
-        setPromptValue("");
-        setInlineMentionIds([]);
-        setActiveTemplateId(null);
-        composerRef.current?.clear();
-      })
-      .catch((_err: unknown) => {
-        setSubmitFailed(true);
-      });
-  };
-
-  if (collapsible && collapsed) {
+  if (collapsible && state.collapsed) {
     return (
       <AgentComposerCollapsedBanner
-        adeKind={adeKind}
+        adeKind={state.adeKind}
         className={className}
-        onExpand={() => setCollapsed(false)}
-        scopeText={scopeText}
+        onExpand={() => state.setCollapsed(false)}
+        scopeText={state.scopeText}
       />
     );
   }
 
   return (
     <div
-      className={cn(
-        "flex flex-col overflow-hidden rounded-lg shadow-[var(--shadow-card)]",
-        className,
-      )}
+      className={cn("flex flex-col overflow-hidden rounded-lg shadow-[var(--shadow-card)]", className)}
       data-collapsed="false"
       data-inkade-field="surface"
       data-slot="agent-composer-panel"
     >
       <AgentComposerTopBar
-        adeKind={adeKind}
+        adeKind={state.adeKind}
         collapsible={collapsible}
         hideHostPicker={hideHostPicker}
-        hostOptions={hostOptions}
-        onApplyCustomHost={(raw) => setAdeKind(normalizeHostKind(raw))}
-        onCollapse={() => setCollapsed(true)}
-        onSelectHost={setAdeKind}
-        scopeText={scopeText}
+        hostOptions={state.hostOptions}
+        onApplyCustomHost={(raw) => state.setAdeKind(normalizeHostKind(raw))}
+        onCollapse={() => state.setCollapsed(true)}
+        onSelectHost={state.setAdeKind}
+        scopeText={state.scopeText}
       />
-
       <AgentComposerMentionPills
-        docs={mentionedDocs}
-        onRemove={(id) => updateMentionedDocs((prev) => prev.filter((item) => item.id !== id))}
+        docs={state.mentionedDocs}
+        onRemove={(id) => state.updateMentionedDocs((prev) => prev.filter((item) => item.id !== id))}
       />
-
       <div className="px-3 py-2">
         <RichMarkdownComposer
-          ariaLabel={placeholder ?? t("agentControl.composerPlaceholder")}
+          ariaLabel={placeholder ?? state.t("agentControl.composerPlaceholder")}
           minRows={2}
           onChange={(md) => {
-            if (submitFailed) setSubmitFailed(false);
-            setPromptValue(md);
+            if (state.submitFailed) state.setSubmitFailed(false);
+            state.setPromptValue(md);
           }}
-          onMentionedDocsChange={setInlineMentionIds}
-          onSubmit={triggerSubmit}
-          placeholder={placeholder ?? t("agentControl.composerPlaceholder")}
+          onMentionedDocsChange={state.setInlineMentionIds}
+          onSubmit={state.triggerSubmit}
+          placeholder={placeholder ?? state.t("agentControl.composerPlaceholder")}
           preset="composer"
-          prompts={composerPrompts}
-          ref={composerRef}
+          prompts={state.composerPrompts}
+          ref={state.composerRef}
           showFooterHint={false}
           spaces={spaces}
           testId="agent-composer-rich-input"
-          value={prompt}
+          value={state.prompt}
           variant="borderless"
-          workspaceDocs={composerDocs}
+          workspaceDocs={state.composerDocs}
         />
-        {submitFailed ? (
+        {state.submitFailed ? (
           <p className="mt-1 text-xs text-destructive-text" role="alert">
-            {t("dialogs.dispatchFailed")}
+            {state.t("dialogs.dispatchFailed")}
           </p>
         ) : null}
       </div>
-
       <AgentComposerActionsBar
-        canSubmit={canSubmit}
-        filteredDocs={filteredDocs}
-        onSelectMention={handleSelectMention}
-        onSelectTemplate={handleSelectTemplate}
-        onSubmit={triggerSubmit}
-        onToggleSuggestionMode={() => setSuggestionMode((prev) => !prev)}
+        canSubmit={state.canSubmit}
+        filteredDocs={state.filteredDocs}
+        onSelectMention={state.handleSelectMention}
+        onSelectTemplate={state.handleSelectTemplate}
+        onSubmit={state.triggerSubmit}
+        onToggleSuggestionMode={() => state.setSuggestionMode((prev) => !prev)}
         submitting={submitting}
-        suggestionMode={suggestionMode}
-        templates={templates}
+        suggestionMode={state.suggestionMode}
+        templates={state.templates}
       />
     </div>
   );

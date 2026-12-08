@@ -14,9 +14,9 @@ import {
   stageOfflineImageAttachment,
   useResolveDomAttachmentImages,
 } from "../../lib/attachment-resolver.ts";
-import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { useOptionalWebSyncContext } from "../sync/index.ts";
 import { DocumentArticleEditStage } from "./DocumentArticleEditStage.tsx";
 import { DocumentOutlineStage } from "./DocumentOutlineStage.tsx";
 import { EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
@@ -61,65 +61,13 @@ export async function uploadDocumentAttachmentWithOfflineFallback(options: {
     notifyAttachmentMetaReady(uploaded.attachment.id);
     return { url: uploaded.downloadUrl, filename: uploaded.attachment.filename };
   } catch (err) {
-    // Only an unreachable server falls back to the outbox; a real 400/413/500 stays an error.
     if (offlineEngine && isOfflineOrNetworkFailure(err, offlineEngine)) return stageOffline();
     throw err;
   }
 }
 
-export function DocumentDetailStage({
-  state,
-  doc,
-  onQueryInkadeView,
-  onIssueArtifactTicket,
-  onSubmitArtifactComment,
-  onOpenSecuritySettings,
-}: DocumentDetailStageProps): React.ReactElement {
-  const { t, client, navigation, queryClient, draft, stage, review } = state;
-  const webSync = useOptionalWebSyncContext();
-  const offlineEngine = webSync?.runtime.engine ?? null;
-  useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, doc.contentMarkdown);
-
-  /**
-   * Routes an upload through the offline `SyncEngine` when the server is unreachable or the
-   * browser is offline: the file lands in the outbox as a pending blob with a deterministic
-   * `att_<ulid>` and is resolved to an immediate `blob:` preview URL via `AttachmentResolver`.
-   * A genuine server rejection (400/413/500) still surfaces through `onUploadError`.
-   */
-  const uploadAttachment = (
-    file: File,
-    targetDocId: string | null,
-  ): Promise<{ url: string; filename: string } | null> =>
-    uploadDocumentAttachmentWithOfflineFallback({
-      file,
-      targetDocId,
-      client,
-      offlineEngine,
-    });
-
-  if (DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsOutlineNodes) {
-    return (
-        <DocumentOutlineStage
-          activePdfAnnotationId={stage.activePdfAnnotationId} activePdfPage={stage.activePdfPage}
-          bindings={review.bindingsQuery.data ?? []} distillingPdfPage={stage.distillingPdfPage} doc={doc}
-          editorSessionKey={stage.editorSessionKey} fetchPdfBytes={stage.fetchPdfBytes} findOpen={stage.findOpen}
-          highlightedNodeId={stage.highlightedNodeId} isPending={Boolean(state.documentId && stage.primaryOutlineNodesQuery.isPending)}
-          isReadOnly={state.isReadOnly} nodes={state.documentId ? (stage.primaryOutlineNodesQuery.data ?? []) : []}
-          onBatchMutate={review.handlePrimaryOutlineBatch} onClickTag={(tag) => navigation.openLibrary({ tag })}
-          onCopyBlockLink={(nodeId, deepLink) => stage.handleCopyBlockLink(nodeId, deepLink)}
-          onCreateMirror={stage.handleCreateOutlineMirror} onCreatePdfAnnotation={stage.handleCreatePdfAnnotation}
-          onDeletePdfAnnotation={stage.handleDeletePdfAnnotation}
-          onDispatchNode={(node) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, nodeId: node.id, excerpt: node.contentText || node.contentMarkdown })}
-          onDistillPdfPage={stage.handleDistillPdfPage} onFindOpenChange={stage.setFindOpen}
-          onOpenBlockDeepLink={stage.handleOpenBlockDeepLink} onOpenDocument={(targetSlugOrId) => stage.handleOpenWikilink(targetSlugOrId)}
-          onOpenMirroredSource={(mirrorId) => void stage.handleOpenMirroredSource(mirrorId)} onOpenPdfCitation={stage.handleOpenPdfCitation}
-          onPromoteToArticle={(rootNode, subtree) => void state.promoteOutlineNode({ documentId: doc.id, rootNode, subtree, preferredSpaceId: doc.spaceId })}
-          onSearchWorkspaceNodes={stage.handleSearchWorkspaceNodes} outlineEditorRef={stage.outlineEditorRef}
-          pdfAsset={stage.pdfAsset} workspaceDocs={state.workspaceDocs}
-        />
-    );
-  }
-
+function buildSharedHighlightContext(state: DocumentDetailState, doc: DocumentRecord) {
+  const { t, stage, review } = state;
   const askForAnchor = (anchor: SelectionAnchor): void =>
     state.openDispatch({
       documentId: doc.id,
@@ -129,7 +77,7 @@ export function DocumentDetailStage({
       defaultTitle: t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }),
     });
 
-  const sharedCreateHighlight = (input: {
+  const onCreate = (input: {
     readonly quote: string;
     readonly prefixContext: string;
     readonly suffixContext: string;
@@ -144,16 +92,10 @@ export function DocumentDetailStage({
       ...(input.noteMarkdown !== undefined ? { noteMarkdown: input.noteMarkdown } : {}),
     });
 
-  const sharedBindings = review.bindingsQuery.data ?? EMPTY_BINDINGS;
-  const sharedHighlights = review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS;
-  const replyingHighlightId = review.addCommentMutation.isPending ? (review.addCommentMutation.variables?.highlightId ?? null) : null;
-  const sendingHighlightId = review.sendHighlightToAgentMutation.isPending ? (review.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null;
-
-  const sharedHighlightActions = {
+  const highlightActions = {
     onAddComment: review.handleAddHighlightComment,
-    onCreate: sharedCreateHighlight,
-    onDelete: (id: Parameters<typeof review.deleteHighlightMutation.mutate>[0]) =>
-      review.deleteHighlightMutation.mutate(id),
+    onCreate,
+    onDelete: (id: Parameters<typeof review.deleteHighlightMutation.mutate>[0]) => review.deleteHighlightMutation.mutate(id),
     onReopen: (highlightId: Parameters<typeof review.reopenHighlightMutation.mutate>[0]["highlightId"]) =>
       review.reopenHighlightMutation.mutate({ highlightId, documentId: doc.id }),
     onResolve: (highlightId: Parameters<typeof review.resolveHighlightMutation.mutate>[0]["highlightId"]) =>
@@ -167,114 +109,144 @@ export function DocumentDetailStage({
     ) => review.updateHighlightMutation.mutate({ highlightId, patch }),
   };
 
-  if (stage.editing) {
+  return {
+    askForAnchor,
+    highlightActions,
+    sharedBindings: review.bindingsQuery.data ?? EMPTY_BINDINGS,
+    sharedHighlights: review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS,
+    replyingHighlightId: review.addCommentMutation.isPending ? (review.addCommentMutation.variables?.highlightId ?? null) : null,
+    sendingHighlightId: review.sendHighlightToAgentMutation.isPending ? (review.sendHighlightToAgentMutation.variables?.highlightId ?? null) : null,
+  };
+}
+
+function DocumentArticleEditBridge({
+  state,
+  doc,
+  offlineEngine,
+  onQueryInkadeView,
+  onIssueArtifactTicket,
+  onSubmitArtifactComment,
+  onOpenSecuritySettings,
+}: DocumentDetailStageProps & {
+  readonly offlineEngine: NonNullable<ReturnType<typeof useOptionalWebSyncContext>>["runtime"]["engine"] | null;
+}): React.ReactElement {
+  const { t, client, navigation, queryClient, draft, stage, review } = state;
+  const ctx = buildSharedHighlightContext(state, doc);
+
+  const handleCreateLinkedDocument = async ({ title, kind }: { readonly title: string; readonly kind: "article" | "outline" }) => {
+    try {
+      const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === "article" ? `# ${title}\n\n` : undefined });
+      await queryClient.refetchQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
+      inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
+      return { id: created.id, title: created.title };
+    } catch (err) {
+      inkadeNotifier.error(t("document.createDocFailed"), err);
+      return null;
+    }
+  };
+
+  const handleUploadFile = async (file: File) => {
+    const resolvedId = state.documentId ?? (await draft.ensureMaterializedDoc({ kind: "article" }))?.id;
+    if (!resolvedId) throw new Error(t("document.createDocFailed"));
+    const uploaded = await uploadDocumentAttachmentWithOfflineFallback({ file, targetDocId: resolvedId, client, offlineEngine });
+    if (!uploaded) throw new Error(t("document.createDocFailed"));
+    return uploaded;
+  };
+
+  return (
+    <DocumentArticleEditStage
+      activeHighlightId={stage.activeHighlightId} autosaveStatus={draft.autosaveStatus}
+      batchSendingHighlights={review.batchSendHighlightsMutation.isPending} bindings={ctx.sharedBindings}
+      bridgeSessions={stage.onlineBridgeSessions} commentsByHighlightId={review.commentsByHighlightId}
+      deliveryReceipts={review.deliveryReceipts} doc={doc} editorAnchorPositions={stage.editorAnchorPositions}
+      editorHostRef={stage.editorHostRef} editorMode={stage.editorMode} editorRef={stage.editorRef}
+      editorSessionKey={stage.editorSessionKey} effectiveTheme={stage.effectiveTheme} findOpen={stage.findOpen}
+      hasConflict={review.hasConflict} highlights={ctx.sharedHighlights} highlightStatusFilter={stage.highlightStatusFilter}
+      isDirty={draft.isDirty} isReadOnly={state.isReadOnly} onAddHighlightComment={ctx.highlightActions.onAddComment}
+      onAiRewriteStream={({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
+        client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal })
+      }
+      onAskAgent={ctx.askForAnchor} onAskFromHighlight={(hl) => ctx.askForAnchor({ quote: hl.quote })}
+      onBatchSendHighlights={review.handleBatchSendHighlights}
+      onBindAdeThread={(query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title })}
+      onChangeMarkdown={draft.handleDraftMarkdownChange} onCreateHighlight={ctx.highlightActions.onCreate}
+      onCreateLinkedDocument={handleCreateLinkedDocument} onCreateMissingDoc={(title) => review.createMissingDocMutation.mutate(title)}
+      onDeleteHighlight={ctx.highlightActions.onDelete}
+      onDirtyChange={() => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } }}
+      onDispatchAde={({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
+      onExtractBlockToDocument={(payload) => {
+        void (async () => {
+          const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
+          await state.extractArticleSelectionToDoc({
+            sourceDoc, markdown: payload.markdown, titleHint: payload.titleHint, replaceRange: payload.replaceRange,
+            onReplaceSourceRange: (range, target) => stage.editorRef.current?.replaceRangeWithWikilink?.(range, target),
+          });
+        })();
+      }}
+      onFindOpenChange={stage.setFindOpen} onFocusTitle={() => stage.titleRef.current?.focusEnd()}
+      onHighlightSelection={({ quote, color }) => ctx.highlightActions.onCreate({ quote, prefixContext: "", suffixContext: "", color })}
+      onIssueArtifactTicket={onIssueArtifactTicket} onModeChange={stage.setEditorMode}
+      onOpenAiSettings={() => navigation.openSettings?.("rag")} onOpenBinding={(binding) => state.openBindingTarget(binding)}
+      onOpenDocument={(targetId) => navigation.openDocument(targetId)} onOpenSecuritySettings={onOpenSecuritySettings}
+      onOpenWikilink={stage.handleOpenWikilink} onQueryInkadeView={onQueryInkadeView}
+      onReopenHighlight={ctx.highlightActions.onReopen} onResolveConflict={() => state.openInspectorTarget("revisions")}
+      onResolveHighlight={ctx.highlightActions.onResolve} onSave={stage.handleImmediateSave}
+      onScrollToHighlight={stage.scrollToHighlight} onSelectHighlight={ctx.highlightActions.onSelect}
+      onSendToAgent={review.handleSendHighlightToAgent} onShowToolbarChange={stage.setShowFormatBar}
+      onStatusFilterChange={ctx.highlightActions.onStatusFilterChange} onSubmitArtifactComment={onSubmitArtifactComment}
+      onUpdateHighlight={ctx.highlightActions.onUpdate}
+      onUploadError={(error, file) => inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error)}
+      onUploadFile={handleUploadFile} replyingHighlightId={ctx.replyingHighlightId} saving={review.saveMutation.isPending}
+      sendingHighlightId={ctx.sendingHighlightId} showFormatBar={stage.showFormatBar}
+      showInlineMarginalia={state.anyRightRailOpen || state.isSplitOpen || !state.isXlUp}
+      showRailMarginalia={!state.anyRightRailOpen && !state.isSplitOpen} spaces={state.spaces}
+      templates={state.dialogs.templatesQuery.data ?? []} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}
+    />
+  );
+}
+
+export function DocumentDetailStage(props: DocumentDetailStageProps): React.ReactElement {
+  const { state, doc, onQueryInkadeView, onIssueArtifactTicket, onSubmitArtifactComment, onOpenSecuritySettings } = props;
+  const { navigation, stage, review } = state;
+  const webSync = useOptionalWebSyncContext();
+  const offlineEngine = webSync?.runtime.engine ?? null;
+  useResolveDomAttachmentImages(stage.primaryContentRef, webSync?.attachmentResolver, doc.contentMarkdown);
+
+  if (DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsOutlineNodes) {
     return (
-      <DocumentArticleEditStage
-        activeHighlightId={stage.activeHighlightId}
-        autosaveStatus={draft.autosaveStatus}
-        batchSendingHighlights={review.batchSendHighlightsMutation.isPending}
-        bindings={sharedBindings}
-        bridgeSessions={stage.onlineBridgeSessions}
-        commentsByHighlightId={review.commentsByHighlightId}
-        deliveryReceipts={review.deliveryReceipts}
-        doc={doc}
-        editorAnchorPositions={stage.editorAnchorPositions}
-        editorHostRef={stage.editorHostRef}
-        editorMode={stage.editorMode}
-        editorRef={stage.editorRef}
-        editorSessionKey={stage.editorSessionKey}
-        effectiveTheme={stage.effectiveTheme}
-        findOpen={stage.findOpen}
-        hasConflict={review.hasConflict}
-        highlights={sharedHighlights}
-        highlightStatusFilter={stage.highlightStatusFilter}
-        isDirty={draft.isDirty}
-        isReadOnly={state.isReadOnly}
-        onAddHighlightComment={sharedHighlightActions.onAddComment}
-        onAiRewriteStream={({ action, prompt, selectedText, fullMarkdown, onDelta, signal }) =>
-          client.ai.rewriteStream({ documentId: doc.id, docTitle: doc.title, action, ...(prompt ? { prompt } : {}), selectedText, contextMarkdown: fullMarkdown }, { onDelta, signal })
-        }
-        onAskAgent={askForAnchor}
-        onAskFromHighlight={(hl) => askForAnchor({ quote: hl.quote })}
-        onBatchSendHighlights={review.handleBatchSendHighlights}
-        onBindAdeThread={(query) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, excerpt: query.trim() || doc.title, defaultTitle: query.trim() || doc.title })}
-        onChangeMarkdown={draft.handleDraftMarkdownChange}
-        onCreateHighlight={sharedHighlightActions.onCreate}
-        onCreateLinkedDocument={async ({ title, kind }) => {
-          try {
-            const created = await client.documents.create({ spaceId: doc.spaceId, kind, title, contentMarkdown: kind === "article" ? `# ${title}\n\n` : undefined });
-            await queryClient.refetchQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-            inkadeNotifier.success(t("document.createdFromWikilink", { title: created.title }));
-            return { id: created.id, title: created.title };
-          } catch (err) {
-            inkadeNotifier.error(t("document.createDocFailed"), err);
-            return null;
-          }
-        }}
-        onCreateMissingDoc={(title) => review.createMissingDocMutation.mutate(title)}
-        onDeleteHighlight={sharedHighlightActions.onDelete}
-        onDirtyChange={() => { if (!state.isReadOnly) { draft.setIsDirty(true); draft.setAutosaveStatus("unsaved"); } }}
-        onDispatchAde={({ anchor, instruction }) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, selectionAnchor: anchor, excerpt: instruction ? `${anchor.quote}\n\n${instruction}` : anchor.quote, defaultTitle: instruction ? instruction.slice(0, 72) : t("document.askPrefix", { quote: anchor.quote.slice(0, 60) }) })}
-        onExtractBlockToDocument={(payload) => {
-          void (async () => {
-            const sourceDoc = state.documentId ? doc : ((await draft.ensureMaterializedDoc({ kind: "article" })) ?? doc);
-            await state.extractArticleSelectionToDoc({
-              sourceDoc, markdown: payload.markdown, titleHint: payload.titleHint, replaceRange: payload.replaceRange,
-              onReplaceSourceRange: (range, target) => stage.editorRef.current?.replaceRangeWithWikilink?.(range, target),
-            });
-          })();
-        }}
-        onFindOpenChange={stage.setFindOpen}
-        onFocusTitle={() => stage.titleRef.current?.focusEnd()}
-        onHighlightSelection={({ quote, color }) => sharedCreateHighlight({ quote, prefixContext: "", suffixContext: "", color })}
-        onIssueArtifactTicket={onIssueArtifactTicket}
-        onModeChange={stage.setEditorMode}
-        onOpenAiSettings={() => navigation.openSettings?.("rag")}
-        onOpenBinding={(binding) => state.openBindingTarget(binding)}
-        onOpenDocument={(targetId) => navigation.openDocument(targetId)}
-        onOpenSecuritySettings={onOpenSecuritySettings}
-        onOpenWikilink={stage.handleOpenWikilink}
-        onQueryInkadeView={onQueryInkadeView}
-        onReopenHighlight={sharedHighlightActions.onReopen}
-        onResolveConflict={() => state.openInspectorTarget("revisions")}
-        onResolveHighlight={sharedHighlightActions.onResolve}
-        onSave={stage.handleImmediateSave}
-        onScrollToHighlight={stage.scrollToHighlight}
-        onSelectHighlight={sharedHighlightActions.onSelect}
-        onSendToAgent={review.handleSendHighlightToAgent}
-        onShowToolbarChange={stage.setShowFormatBar}
-        onStatusFilterChange={sharedHighlightActions.onStatusFilterChange}
-        onSubmitArtifactComment={onSubmitArtifactComment}
-        onUpdateHighlight={sharedHighlightActions.onUpdate}
-        onUploadError={(error, file) => inkadeNotifier.error(t("document.uploadAttachmentFailed", { filename: file.name }), error)}
-        onUploadFile={async (file) => {
-          const resolvedId = state.documentId ?? (await draft.ensureMaterializedDoc({ kind: "article" }))?.id;
-          if (!resolvedId) throw new Error(t("document.createDocFailed"));
-          const uploaded = await uploadAttachment(file, resolvedId);
-          if (!uploaded) throw new Error(t("document.createDocFailed"));
-          return uploaded;
-        }}
-        replyingHighlightId={replyingHighlightId}
-        saving={review.saveMutation.isPending}
-        sendingHighlightId={sendingHighlightId}
-        showFormatBar={stage.showFormatBar}
-        showInlineMarginalia={state.anyRightRailOpen || state.isSplitOpen || !state.isXlUp}
-        showRailMarginalia={!state.anyRightRailOpen && !state.isSplitOpen}
-        spaces={state.spaces}
-        templates={state.dialogs.templatesQuery.data ?? []}
-        typographyPrefs={stage.typographyPrefs}
-        workspaceDocs={state.workspaceDocs}
+      <DocumentOutlineStage
+        activePdfAnnotationId={stage.activePdfAnnotationId} activePdfPage={stage.activePdfPage}
+        bindings={review.bindingsQuery.data ?? []} distillingPdfPage={stage.distillingPdfPage} doc={doc}
+        editorSessionKey={stage.editorSessionKey} fetchPdfBytes={stage.fetchPdfBytes} findOpen={stage.findOpen}
+        highlightedNodeId={stage.highlightedNodeId} isPending={Boolean(state.documentId && stage.primaryOutlineNodesQuery.isPending)}
+        isReadOnly={state.isReadOnly} nodes={state.documentId ? (stage.primaryOutlineNodesQuery.data ?? []) : []}
+        onBatchMutate={review.handlePrimaryOutlineBatch} onClickTag={(tag) => navigation.openLibrary({ tag })}
+        onCopyBlockLink={(nodeId, deepLink) => stage.handleCopyBlockLink(nodeId, deepLink)}
+        onCreateMirror={stage.handleCreateOutlineMirror} onCreatePdfAnnotation={stage.handleCreatePdfAnnotation}
+        onDeletePdfAnnotation={stage.handleDeletePdfAnnotation}
+        onDispatchNode={(node) => state.openDispatch({ documentId: doc.id, documentTitle: doc.title, nodeId: node.id, excerpt: node.contentText || node.contentMarkdown })}
+        onDistillPdfPage={stage.handleDistillPdfPage} onFindOpenChange={stage.setFindOpen}
+        onOpenBlockDeepLink={stage.handleOpenBlockDeepLink} onOpenDocument={(targetSlugOrId) => stage.handleOpenWikilink(targetSlugOrId)}
+        onOpenMirroredSource={(mirrorId) => void stage.handleOpenMirroredSource(mirrorId)} onOpenPdfCitation={stage.handleOpenPdfCitation}
+        onPromoteToArticle={(rootNode, subtree) => void state.promoteOutlineNode({ documentId: doc.id, rootNode, subtree, preferredSpaceId: doc.spaceId })}
+        onSearchWorkspaceNodes={stage.handleSearchWorkspaceNodes} outlineEditorRef={stage.outlineEditorRef}
+        pdfAsset={stage.pdfAsset} workspaceDocs={state.workspaceDocs}
       />
     );
   }
 
+  if (stage.editing) {
+    return <DocumentArticleEditBridge {...props} offlineEngine={offlineEngine} />;
+  }
+
+  const ctx = buildSharedHighlightContext(state, doc);
   return (
     <ArticleReader
       activeHighlightId={stage.activeHighlightId}
       agentActions={{
         batchSendingHighlights: review.batchSendHighlightsMutation.isPending,
-        onAskAgent: askForAnchor,
+        onAskAgent: ctx.askForAnchor,
         onBatchSendHighlights: review.handleBatchSendHighlights,
         onMarkAgentUpdateRead: () => review.markAgentReadMutation.mutate(),
         onOpenBinding: (binding) => state.openBindingTarget(binding),
@@ -282,38 +254,22 @@ export function DocumentDetailStage({
         onViewDiff: () => { review.setReviewMode("inline"); review.setShowAgentDiff((prev) => !prev); },
       }}
       artifactActions={{ onIssueArtifactTicket, onQueryInkadeView, onSubmitArtifactComment }}
-      bindings={sharedBindings}
-      bridgeSessions={stage.onlineBridgeSessions}
-      commentsByHighlightId={review.commentsByHighlightId}
-      deliveryReceipts={review.deliveryReceipts}
-      document={{ ...doc, unreadAgentUpdate: false }}
-      enableKeyboardNav={!review.showAgentDiff}
-      hideTitleHeader
-      hideTypographyControl
-      highlightActions={sharedHighlightActions}
-      highlights={sharedHighlights}
+      bindings={ctx.sharedBindings} bridgeSessions={stage.onlineBridgeSessions}
+      commentsByHighlightId={review.commentsByHighlightId} deliveryReceipts={review.deliveryReceipts}
+      document={{ ...doc, unreadAgentUpdate: false }} enableKeyboardNav={!review.showAgentDiff}
+      hideTitleHeader hideTypographyControl highlightActions={ctx.highlightActions} highlights={ctx.sharedHighlights}
       navigationActions={{
         onCreateMissingDoc: (title) => review.createMissingDocMutation.mutate(title),
         onExcerptToDaily: (anchor, mdQuote) => void review.handleExcerptToDaily(anchor, mdQuote),
         onOpenDocument: (targetId) => navigation.openDocument(targetId),
-        onOpenSecuritySettings,
-        onOpenWikilink: stage.handleOpenWikilink,
+        onOpenSecuritySettings, onOpenWikilink: stage.handleOpenWikilink,
       }}
-      onChangeTypographyPrefs={stage.handleTypographyChange}
-      readerFont={stage.typographyPrefs.fontFamily}
-      readerFontSize={stage.typographyPrefs.fontSize}
-      readerMeasure={stage.typographyPrefs.measure}
-      readOnly={state.isReadOnly}
-      replyingHighlightId={replyingHighlightId}
-      sendingHighlightId={sendingHighlightId}
-      showMarginaliaRail={!state.anyRightRailOpen && !state.isSplitOpen}
-      showToc={false}
-      spaces={state.spaces}
-      statusFilter={stage.highlightStatusFilter}
-      suppressInnerSepiaBox
-      theme={stage.effectiveTheme}
-      typographyPrefs={stage.typographyPrefs}
-      workspaceDocs={state.workspaceDocs}
+      onChangeTypographyPrefs={stage.handleTypographyChange} readerFont={stage.typographyPrefs.fontFamily}
+      readerFontSize={stage.typographyPrefs.fontSize} readerMeasure={stage.typographyPrefs.measure}
+      readOnly={state.isReadOnly} replyingHighlightId={ctx.replyingHighlightId} sendingHighlightId={ctx.sendingHighlightId}
+      showMarginaliaRail={!state.anyRightRailOpen && !state.isSplitOpen} showToc={false}
+      spaces={state.spaces} statusFilter={stage.highlightStatusFilter} suppressInnerSepiaBox
+      theme={stage.effectiveTheme} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs}
     />
   );
 }

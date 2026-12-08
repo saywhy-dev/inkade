@@ -296,16 +296,13 @@ test.describe("Wave 2 P0 Real-Browser E2E Journeys: Realtime Sync Poke, Offline 
       await page.keyboard.insertText(offlineBody);
       await page.locator('button[type="submit"]').click();
 
-      // Offline badge must appear and local queue must persist the pending create_document mutation
+      // Offline badge must appear via the unified SyncEngine IndexedDB Outbox (zero legacy localStorage queue)
       await expect(page.getByTestId("qc-offline-queued-badge")).toBeVisible();
-      await expect
-        .poll(() =>
-          page.evaluate(() => {
-            const raw = window.localStorage.getItem("inkade:qc-offline-queue:v1");
-            return raw ? (JSON.parse(raw) as Array<{ input?: { title?: string } }>).length : 0;
-          }),
-        )
-        .toBe(1);
+      await expect(page.getByTestId("qc-offline-queued-badge")).toContainText("1");
+      const legacyQueueKey = await page.evaluate(() =>
+        window.localStorage.getItem("inkade:qc-offline-queue:v1"),
+      );
+      expect(legacyQueueKey).toBeNull();
 
       // Reload while STILL truly offline (served by Workbox SW) and confirm local queued draft survives
       await page.reload();

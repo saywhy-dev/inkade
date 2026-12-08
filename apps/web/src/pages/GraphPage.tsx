@@ -1,6 +1,18 @@
-import type { DocumentId, DocumentKind, SpaceId, WorkspaceGraphEdgeKind, WorkspaceGraphNode } from "@inkade/core";
+import type {
+  DocumentId,
+  DocumentKind,
+  SpaceId,
+  WorkspaceGraphEdge,
+  WorkspaceGraphEdgeKind,
+  WorkspaceGraphNode,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocument, useInkadeSpaces, useInkadeWorkspaceGraph, useLinkDocumentTargetMutation } from "@inkade/sdk/react";
+import {
+  useInkadeDocument,
+  useInkadeSpaces,
+  useInkadeWorkspaceGraph,
+  useLinkDocumentTargetMutation,
+} from "@inkade/sdk/react";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -16,31 +28,41 @@ import { type GraphThemePalette, resolveGraphThemePalette } from "./graph/graph-
 
 export { buildGraphologyInstance, resolveGraphThemePalette, type GraphThemePalette };
 
-export function GraphPage(): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const navigate = useNavigate();
-  const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
+function computeGraphNeighbors(
+  selectedNode: WorkspaceGraphNode | null,
+  edges: readonly WorkspaceGraphEdge[],
+  nodeById: ReadonlyMap<DocumentId, WorkspaceGraphNode>,
+) {
+  if (!selectedNode) {
+    return {
+      directNeighbors: [] as Array<{ readonly node: WorkspaceGraphNode; readonly kind: WorkspaceGraphEdgeKind }>,
+      semanticNeighbors: [] as Array<{ readonly node: WorkspaceGraphNode; readonly weight: number }>,
+    };
+  }
+  const directMap = new Map<DocumentId, { readonly node: WorkspaceGraphNode; readonly kind: WorkspaceGraphEdgeKind }>();
+  const semanticMap = new Map<DocumentId, { readonly node: WorkspaceGraphNode; readonly weight: number }>();
+  for (const edge of edges) {
+    if (edge.source !== selectedNode.id && edge.target !== selectedNode.id) continue;
+    const otherId = edge.source === selectedNode.id ? edge.target : edge.source;
+    const other = nodeById.get(otherId);
+    if (!other) continue;
+    if (edge.kind === "semantic") {
+      if (!directMap.has(otherId)) semanticMap.set(otherId, { node: other, weight: edge.weight });
+    } else {
+      directMap.set(otherId, { node: other, kind: edge.kind });
+      semanticMap.delete(otherId);
+    }
+  }
+  return {
+    directNeighbors: [...directMap.values()],
+    semanticNeighbors: [...semanticMap.values()].sort((a, b) => b.weight - a.weight),
+  };
+}
+
+function useSyncedGraphPalette(graphProbeRef: React.RefObject<HTMLDivElement | null>): GraphThemePalette {
   const { surfaceTheme } = useSurfaceTheme();
   const { paperMode } = usePaperMode();
   const { effectiveTheme } = useThemePreference();
-
-  const [filters, setFilters] = useState<{
-    readonly searchQuery: string;
-    readonly spaceId: SpaceId | null;
-    readonly kind: DocumentKind | null;
-    readonly tag: string | null;
-    readonly includeSemantic: boolean;
-    readonly includeIsolated: boolean;
-  }>({ searchQuery: "", spaceId: null, kind: null, tag: null, includeSemantic: true, includeIsolated: true });
-
-  const [interaction, setInteraction] = useState<{
-    readonly selectedNodeId: DocumentId | null;
-    readonly hoveredNodeId: DocumentId | null;
-    readonly layoutVersion: number;
-    readonly fitSignal: number;
-  }>({ selectedNodeId: null, hoveredNodeId: null, layoutVersion: 0, fitSignal: 0 });
-
-  const graphProbeRef = useRef<HTMLDivElement | null>(null);
   const [palette, setPalette] = useState<GraphThemePalette>(() =>
     resolveGraphThemePalette(surfaceTheme, paperMode, effectiveTheme, null),
   );
@@ -58,7 +80,33 @@ export function GraphPage(): React.ReactElement {
       attributeFilter: ["class", "data-accent", "data-surface", "data-paper", "data-skin", "data-theme"],
     });
     return () => observer.disconnect();
-  }, [effectiveTheme, paperMode, surfaceTheme]);
+  }, [effectiveTheme, graphProbeRef, paperMode, surfaceTheme]);
+
+  return palette;
+}
+
+export function GraphPage(): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const navigate = useNavigate();
+  const requestOpenSplitDoc = useWorkspaceShellStore((s) => s.openSplitDocument);
+  const graphProbeRef = useRef<HTMLDivElement | null>(null);
+  const palette = useSyncedGraphPalette(graphProbeRef);
+
+  const [filters, setFilters] = useState<{
+    readonly searchQuery: string;
+    readonly spaceId: SpaceId | null;
+    readonly kind: DocumentKind | null;
+    readonly tag: string | null;
+    readonly includeSemantic: boolean;
+    readonly includeIsolated: boolean;
+  }>({ searchQuery: "", spaceId: null, kind: null, tag: null, includeSemantic: true, includeIsolated: true });
+
+  const [interaction, setInteraction] = useState<{
+    readonly selectedNodeId: DocumentId | null;
+    readonly hoveredNodeId: DocumentId | null;
+    readonly layoutVersion: number;
+    readonly fitSignal: number;
+  }>({ selectedNodeId: null, hoveredNodeId: null, layoutVersion: 0, fitSignal: 0 });
 
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
@@ -108,21 +156,10 @@ export function GraphPage(): React.ReactElement {
     onError: (err) => inkadeNotifier.error(t("graph.linkFailedToast"), err),
   });
 
-  const { directNeighbors, semanticNeighbors } = useMemo(() => {
-    if (!selectedNode) return { directNeighbors: [] as Array<{ readonly node: WorkspaceGraphNode; readonly kind: WorkspaceGraphEdgeKind }>, semanticNeighbors: [] as Array<{ readonly node: WorkspaceGraphNode; readonly weight: number }> };
-    const directMap = new Map<DocumentId, { readonly node: WorkspaceGraphNode; readonly kind: WorkspaceGraphEdgeKind }>();
-    const semanticMap = new Map<DocumentId, { readonly node: WorkspaceGraphNode; readonly weight: number }>();
-    for (const edge of edges) {
-      if (edge.source !== selectedNode.id && edge.target !== selectedNode.id) continue;
-      const otherId = edge.source === selectedNode.id ? edge.target : edge.source;
-      const other = nodeById.get(otherId);
-      if (!other) continue;
-      if (edge.kind === "semantic") { if (!directMap.has(otherId)) semanticMap.set(otherId, { node: other, weight: edge.weight }); }
-      else { directMap.set(otherId, { node: other, kind: edge.kind }); semanticMap.delete(otherId); }
-    }
-    return { directNeighbors: [...directMap.values()], semanticNeighbors: [...semanticMap.values()].sort((a, b) => b.weight - a.weight) };
-  }, [edges, nodeById, selectedNode]);
-
+  const { directNeighbors, semanticNeighbors } = useMemo(
+    () => computeGraphNeighbors(selectedNode, edges, nodeById),
+    [edges, nodeById, selectedNode],
+  );
   const handleSelectNode = useCallback((selectedNodeId: DocumentId | null) => setInteraction((prev) => ({ ...prev, selectedNodeId })), []);
   const handleHoverNode = useCallback((hoveredNodeId: DocumentId | null) => setInteraction((prev) => ({ ...prev, hoveredNodeId })), []);
   const kindLabels = useMemo(() => getDocumentKindLabels(t, "short"), [t]);

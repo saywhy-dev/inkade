@@ -10,6 +10,21 @@ interface ScopedState<T> {
   readonly value: T;
 }
 
+function useScopedValue<T>(scopeKey: string, defaultValue: T) {
+  const [state, setState] = useState<ScopedState<T>>({ scopeKey, value: defaultValue });
+  const value = state.scopeKey === scopeKey ? state.value : defaultValue;
+  const setValue = useCallback(
+    (updater: T | ((prev: T) => T)) => {
+      setState((prev) => {
+        const base = prev.scopeKey === scopeKey ? prev.value : defaultValue;
+        return { scopeKey, value: typeof updater === "function" ? (updater as (p: T) => T)(base) : updater };
+      });
+    },
+    [defaultValue, scopeKey],
+  );
+  return [value, setValue] as const;
+}
+
 export function useDailyPreferencesAndUi({
   activeDate,
   focusNodeId,
@@ -39,7 +54,6 @@ export function useDailyPreferencesAndUi({
     },
     [onUrlStateChange, preferences.daily.viewMode, updatePreferences, urlState?.view],
   );
-
   const setKanbanGroupBy = useCallback(
     (next: KanbanGroupMode) => {
       updatePreferences({ daily: { kanbanGroupBy: next } });
@@ -47,7 +61,6 @@ export function useDailyPreferencesAndUi({
     },
     [onUrlStateChange, updatePreferences],
   );
-
   const setStreamMode = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
       const next = typeof updater === "function" ? updater(preferences.daily.streamMode) : updater;
@@ -55,12 +68,10 @@ export function useDailyPreferencesAndUi({
     },
     [preferences.daily.streamMode, updatePreferences],
   );
-
   const setFocusRailOpen = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
       const shellStore = useWorkspaceShellStore.getState();
-      const current = shellStore.activeRightRail === "focus";
-      const next = typeof updater === "function" ? updater(current) : updater;
+      const next = typeof updater === "function" ? updater(shellStore.activeRightRail === "focus") : updater;
       updatePreferences({ daily: { focusRailOpen: next } });
       shellStore.setActiveRightRail(
         next ? "focus" : shellStore.activeRightRail === "focus" ? null : shellStore.activeRightRail,
@@ -68,7 +79,6 @@ export function useDailyPreferencesAndUi({
     },
     [updatePreferences],
   );
-
   const setTodosExpanded = useCallback(
     (updater: boolean | ((prev: boolean) => boolean)) => {
       const next = typeof updater === "function" ? updater(preferences.daily.todosExpanded) : updater;
@@ -78,64 +88,12 @@ export function useDailyPreferencesAndUi({
   );
 
   const scopeKey = `${activeDate}|${focusNodeId ?? ""}`;
-  const defaultHighlightedNodeId = focusNodeId ?? null;
-
   const [streamCount, setStreamCount] = useState(3);
-  const [focusRootState, setFocusRootState] = useState<ScopedState<OutlineNodeId | null>>({
-    scopeKey,
-    value: null,
-  });
-  const [highlightedNodeState, setHighlightedNodeState] = useState<
-    ScopedState<OutlineNodeId | null>
-  >({
-    scopeKey,
-    value: defaultHighlightedNodeId,
-  });
+  const [focusRootId, setFocusRootId] = useScopedValue<OutlineNodeId | null>(scopeKey, null);
+  const [highlightedNodeId, setHighlightedNodeId] = useScopedValue<OutlineNodeId | null>(scopeKey, focusNodeId ?? null);
   const [datePickerOpen, setDatePickerOpen] = useState(false);
-  const [dateDraftState, setDateDraftState] = useState<ScopedState<string>>({
-    scopeKey: activeDate,
-    value: activeDate,
-  });
+  const [dateDraft, setDateDraft] = useScopedValue<string>(activeDate, activeDate);
   const [composerOpen, setComposerOpen] = useState(false);
-
-  const focusRootId = focusRootState.scopeKey === scopeKey ? focusRootState.value : null;
-  const setFocusRootId = useCallback(
-    (updater: OutlineNodeId | null | ((prev: OutlineNodeId | null) => OutlineNodeId | null)) => {
-      setFocusRootState((prev) => {
-        const base = prev.scopeKey === scopeKey ? prev.value : null;
-        return { scopeKey, value: typeof updater === "function" ? updater(base) : updater };
-      });
-    },
-    [scopeKey],
-  );
-
-  const highlightedNodeId =
-    highlightedNodeState.scopeKey === scopeKey
-      ? highlightedNodeState.value
-      : defaultHighlightedNodeId;
-  const setHighlightedNodeId = useCallback(
-    (updater: OutlineNodeId | null | ((prev: OutlineNodeId | null) => OutlineNodeId | null)) => {
-      setHighlightedNodeState((prev) => {
-        const base = prev.scopeKey === scopeKey ? prev.value : defaultHighlightedNodeId;
-        return { scopeKey, value: typeof updater === "function" ? updater(base) : updater };
-      });
-    },
-    [defaultHighlightedNodeId, scopeKey],
-  );
-
-  const dateDraft = dateDraftState.scopeKey === activeDate ? dateDraftState.value : activeDate;
-  const setDateDraft = useCallback(
-    (updater: string | ((prev: string) => string)) => {
-      setDateDraftState((prev) => {
-        const base = prev.scopeKey === activeDate ? prev.value : activeDate;
-        return {
-          scopeKey: activeDate,
-          value: typeof updater === "function" ? updater(base) : updater,
-        };
-      });
-    },
-    [activeDate],
-  );
 
   useEffect(() => {
     const shellStore = useWorkspaceShellStore.getState();
@@ -147,29 +105,9 @@ export function useDailyPreferencesAndUi({
   }, []);
 
   return {
-    updatePreferences,
-    readerMeasure,
-    viewMode,
-    setViewMode,
-    kanbanGroupBy,
-    setKanbanGroupBy,
-    streamMode,
-    setStreamMode,
-    focusRailOpen,
-    setFocusRailOpen,
-    todosExpanded,
-    setTodosExpanded,
-    streamCount,
-    setStreamCount,
-    focusRootId,
-    setFocusRootId,
-    highlightedNodeId,
-    setHighlightedNodeId,
-    datePickerOpen,
-    setDatePickerOpen,
-    dateDraft,
-    setDateDraft,
-    composerOpen,
-    setComposerOpen,
+    updatePreferences, readerMeasure, viewMode, setViewMode, kanbanGroupBy, setKanbanGroupBy,
+    streamMode, setStreamMode, focusRailOpen, setFocusRailOpen, todosExpanded, setTodosExpanded,
+    streamCount, setStreamCount, focusRootId, setFocusRootId, highlightedNodeId, setHighlightedNodeId,
+    datePickerOpen, setDatePickerOpen, dateDraft, setDateDraft, composerOpen, setComposerOpen,
   };
 }

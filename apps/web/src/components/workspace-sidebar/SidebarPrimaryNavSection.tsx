@@ -28,6 +28,48 @@ const PRIMARY_NAV_SPECS: Readonly<Partial<Record<PrimaryNavItemId, WorkspaceNavI
     WORKSPACE_NAV_ITEMS.filter((item) => item.inPrimarySidebar).map((item) => [item.id, item]),
   );
 
+function PrimaryNavEntryIcon({
+  spec,
+  active,
+  showThreadsIndicator,
+  hasAttentionThreads,
+  runningThreadsCount,
+}: {
+  readonly spec: WorkspaceNavItemSpec;
+  readonly active: boolean;
+  readonly showThreadsIndicator: boolean;
+  readonly hasAttentionThreads: boolean;
+  readonly runningThreadsCount: number;
+}): React.ReactElement {
+  const iconColor = active
+    ? "text-foreground"
+    : "text-muted-foreground group-hover/nav:text-foreground";
+  const baseIcon = (
+    <WorkspaceNavIcon
+      className={cn(
+        "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
+        iconColor,
+      )}
+      iconKey={spec.iconKey}
+      variant="duotone"
+    />
+  );
+  if (spec.id !== "threads" || !showThreadsIndicator) return baseIcon;
+  return (
+    <span className="relative inline-flex shrink-0 items-center">
+      {baseIcon}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute -top-0.5 -right-0.5 size-1.5 rounded-full",
+          hasAttentionThreads ? "bg-warning" : "bg-blue-500 animate-pulse",
+        )}
+        data-motion-essential={runningThreadsCount > 0 ? "pulse" : undefined}
+      />
+    </span>
+  );
+}
+
 export function SidebarPrimaryNavSection({
   orderedNavIds,
   hiddenNavSet,
@@ -49,38 +91,6 @@ export function SidebarPrimaryNavSection({
   const visibleNavIds = orderedNavIds.filter((id) => !hiddenNavSet.has(id));
   const hiddenNavIds = orderedNavIds.filter((id) => hiddenNavSet.has(id));
 
-  const renderEntryIcon = (spec: WorkspaceNavItemSpec, active: boolean): React.ReactNode => {
-    const iconColor = active
-      ? "text-foreground"
-      : "text-muted-foreground group-hover/nav:text-foreground";
-    const baseIcon = (
-      <WorkspaceNavIcon
-        className={cn(
-          "inkade-nav-icon size-4 shrink-0 transition-colors duration-[var(--duration-micro)]",
-          iconColor,
-        )}
-        iconKey={spec.iconKey}
-        variant="duotone"
-      />
-    );
-    if (spec.id !== "threads" || !showThreadsIndicator) {
-      return baseIcon;
-    }
-    return (
-      <span className="relative inline-flex shrink-0 items-center">
-        {baseIcon}
-        <span
-          aria-hidden="true"
-          className={cn(
-            "absolute -top-0.5 -right-0.5 size-1.5 rounded-full",
-            hasAttentionThreads ? "bg-warning" : "bg-blue-500 animate-pulse",
-          )}
-          data-motion-essential={runningThreadsCount > 0 ? "pulse" : undefined}
-        />
-      </span>
-    );
-  };
-
   return (
     <nav aria-label={t("nav.primaryWorkspaces")}>
       <div className="flex flex-col gap-0.5">
@@ -99,7 +109,15 @@ export function SidebarPrimaryNavSection({
                 active={active}
                 badge={spec.id === "inbox" ? inboxBadgeCount : undefined}
                 badgeDot={spec.id === "inbox" ? inboxBadgeDot : undefined}
-                icon={renderEntryIcon(spec, active)}
+                icon={
+                  <PrimaryNavEntryIcon
+                    active={active}
+                    hasAttentionThreads={hasAttentionThreads}
+                    runningThreadsCount={runningThreadsCount}
+                    showThreadsIndicator={showThreadsIndicator}
+                    spec={spec}
+                  />
+                }
                 key={id}
                 label={t(spec.labelKey)}
                 onNavigate={onCloseDrawers}
@@ -140,7 +158,13 @@ export function SidebarPrimaryNavSection({
                       void navigate({ to });
                     }}
                   >
-                    {renderEntryIcon(spec, active)}
+                    <PrimaryNavEntryIcon
+                      active={active}
+                      hasAttentionThreads={hasAttentionThreads}
+                      runningThreadsCount={runningThreadsCount}
+                      showThreadsIndicator={showThreadsIndicator}
+                      spec={spec}
+                    />
                     <span>{t(spec.labelKey)}</span>
                   </MenuItem>
                 );

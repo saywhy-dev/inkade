@@ -6,53 +6,13 @@ import { CitedAnswerCard } from "../agents/CitedAnswerCard.tsx";
 import { StreamDayCard } from "./StreamDayCard.tsx";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
-export function DailyAgentAndStreamSection({
-  state,
-}: {
-  readonly state: DailyWorkspaceState;
-}): React.ReactElement {
-  const {
-    t,
-    navigation,
-    isReadOnly,
-    todayStr,
-    viewMode,
-    streamMode,
-    dailyDoc,
-    composerOpen,
-    spaces,
-    workspaceTags,
-    rolloverDocDatesById,
-    allDocsQuery,
-    whoamiQuery,
-    initialDailyMentionDocs,
-    composerDocuments,
-    currentDocActiveStepBindings,
-    currentDocCitationCards,
-    visibleStreamDates,
-    availableStreamDates,
-    streamCount,
-    setStreamCount,
-    streamSentinelRef,
-    quickDispatchMutation,
-    handleClickTag,
-    handleDeferNode,
-    openDispatch,
-    goDate,
-    markBindingReadMutation,
-    openBindingTarget,
-    handleOpenDocument,
-    promoteOutlineNode,
-    unbindMutation,
-  } = state;
-
+function DailyActiveAgentsAndCitations({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
+  const { t, navigation, currentDocActiveStepBindings, currentDocCitationCards } = state;
   return (
     <>
       {currentDocActiveStepBindings.length > 0 && (
         <section className="flex flex-col gap-2.5 pt-1">
-          <h2 className="text-xs font-medium text-muted-foreground">
-            {t("agentControl.dailyActiveAgentsTitle")}
-          </h2>
+          <h2 className="text-xs font-medium text-muted-foreground">{t("agentControl.dailyActiveAgentsTitle")}</h2>
           <div className="flex flex-col gap-2.5">
             {currentDocActiveStepBindings.map((binding) => (
               <div className="flex flex-col gap-2" key={binding.id}>
@@ -77,9 +37,7 @@ export function DailyAgentAndStreamSection({
 
       {currentDocCitationCards.length > 0 && (
         <section className="flex flex-col gap-2.5 pt-1">
-          <h2 className="text-xs font-medium text-muted-foreground">
-            {t("agentControl.dailyCitationsTitle")}
-          </h2>
+          <h2 className="text-xs font-medium text-muted-foreground">{t("agentControl.dailyCitationsTitle")}</h2>
           <div className="flex flex-col gap-3">
             {currentDocCitationCards.map((entry) => (
               <CitedAnswerCard
@@ -87,15 +45,53 @@ export function DailyAgentAndStreamSection({
                 citations={entry.citations}
                 key={entry.bindingId}
                 onOpenSource={(cite) => {
-                  if (cite.documentId) {
-                    navigation.openDocument(cite.documentId);
-                  }
+                  if (cite.documentId) navigation.openDocument(cite.documentId);
                 }}
               />
             ))}
           </div>
         </section>
       )}
+    </>
+  );
+}
+
+export function DailyAgentAndStreamSection({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
+  const {
+    t,
+    isReadOnly,
+    todayStr,
+    viewMode,
+    streamMode,
+    dailyDoc,
+    composerOpen,
+    spaces,
+    workspaceTags,
+    rolloverDocDatesById,
+    allDocsQuery,
+    whoamiQuery,
+    initialDailyMentionDocs,
+    composerDocuments,
+    visibleStreamDates,
+    availableStreamDates,
+    streamCount,
+    setStreamCount,
+    streamSentinelRef,
+    quickDispatchMutation,
+    handleClickTag,
+    handleDeferNode,
+    openDispatch,
+    goDate,
+    markBindingReadMutation,
+    openBindingTarget,
+    handleOpenDocument,
+    promoteOutlineNode,
+    unbindMutation,
+  } = state;
+
+  return (
+    <>
+      <DailyActiveAgentsAndCitations state={state} />
 
       {!isReadOnly && dailyDoc && composerOpen && (
         <div className="w-full">
@@ -141,11 +137,7 @@ export function DailyAgentAndStreamSection({
 
           <div className="flex justify-center py-2" ref={streamSentinelRef}>
             {streamCount < availableStreamDates.length ? (
-              <Button
-                onClick={() => setStreamCount((prev) => prev + 3)}
-                size="sm"
-                variant="outline"
-              >
+              <Button onClick={() => setStreamCount((prev) => prev + 3)} size="sm" variant="outline">
                 {t("daily.loadEarlierDays")}
               </Button>
             ) : (

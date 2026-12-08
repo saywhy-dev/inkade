@@ -20,13 +20,8 @@ import {
   SettingRow,
   Switch,
 } from "@inkade/ui";
-import {
-  AlertCircleIcon,
-  ClockIcon,
-  FileTextIcon,
-  FolderIcon,
-  RefreshIcon,
-} from "@inkade/ui/icons";
+import { AlertCircleIcon, ClockIcon, FileTextIcon, FolderIcon, RefreshIcon } from "@inkade/ui/icons";
+import type React from "react";
 import { useCallback, useEffect, useState } from "react";
 
 export type MarkdownMirrorIntervalMinutes = "5" | "15" | "30" | "60";
@@ -52,82 +47,75 @@ function isValidIntervalMinutes(value: string): value is MarkdownMirrorIntervalM
   return value === "5" || value === "15" || value === "30" || value === "60";
 }
 
-/**
- * Settings panel controlling the Desktop Scheduled Pure-Markdown Escape Mirror.
- */
-export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps) {
-  const { t } = useInkadeTranslation();
-  const [enabled, setEnabled] = useState(props.initialEnabled ?? false);
-  const [intervalMinutes, setIntervalMinutes] = useState<MarkdownMirrorIntervalMinutes>(
-    props.initialIntervalMinutes ?? "15",
-  );
-  const [targetDir, setTargetDir] = useState(props.initialTargetDir ?? "");
-  const [lastMirroredAt, setLastMirroredAt] = useState<string | null>(
-    props.initialLastMirroredAt ?? null,
-  );
-  const [lastResult, setLastResult] = useState<MarkdownMirrorRunResult | null>(null);
-  const [running, setRunning] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+function resolveIntervalLabel(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  minutes: MarkdownMirrorIntervalMinutes,
+): string {
+  switch (minutes) {
+    case "5": return t("desktop.mirrorInterval5m");
+    case "15": return t("desktop.mirrorInterval15m");
+    case "30": return t("desktop.mirrorInterval30m");
+    case "60": return t("desktop.mirrorInterval60m");
+  }
+}
+
+function useMarkdownMirrorController(props: MarkdownMirrorPanelProps) {
+  const [config, setConfig] = useState<MarkdownMirrorConfigState>({
+    enabled: props.initialEnabled ?? false,
+    intervalMinutes: props.initialIntervalMinutes ?? "15",
+    targetDir: props.initialTargetDir ?? "",
+  });
+  const [runState, setRunState] = useState<{
+    readonly lastMirroredAt: string | null;
+    readonly lastResult: MarkdownMirrorRunResult | null;
+    readonly running: boolean;
+    readonly errorMessage: string | null;
+  }>({ lastMirroredAt: props.initialLastMirroredAt ?? null, lastResult: null, running: false, errorMessage: null });
 
   const onRunMirrorNow = props.onRunMirrorNow;
-
   const executeMirror = useCallback(async (): Promise<MarkdownMirrorRunResult> => {
-    const trimmedDir = targetDir.trim();
-    setRunning(true);
-    setErrorMessage(null);
+    const trimmedDir = config.targetDir.trim();
+    setRunState((prev) => ({ ...prev, running: true, errorMessage: null }));
     try {
       const mirrorResult = await onRunMirrorNow({ targetDir: trimmedDir });
-      setLastMirroredAt(mirrorResult.mirroredAt);
-      setLastResult(mirrorResult);
+      setRunState((prev) => ({ ...prev, lastMirroredAt: mirrorResult.mirroredAt, lastResult: mirrorResult }));
       return mirrorResult;
     } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setRunState((prev) => ({ ...prev, errorMessage: error instanceof Error ? error.message : String(error) }));
       throw error;
     } finally {
-      setRunning(false);
+      setRunState((prev) => ({ ...prev, running: false }));
     }
-  }, [targetDir, onRunMirrorNow]);
+  }, [config.targetDir, onRunMirrorNow]);
 
   useEffect(() => {
-    if (!enabled || !targetDir.trim()) {
-      return;
-    }
-    const intervalMs = Number.parseInt(intervalMinutes, 10) * MS_PER_MINUTE;
+    if (!config.enabled || !config.targetDir.trim()) return;
+    const intervalMs = Number.parseInt(config.intervalMinutes, 10) * MS_PER_MINUTE;
     const scheduler = createScheduledMarkdownMirror({
       intervalMs,
       runMirror: executeMirror,
-      onError: (error) => {
-        setErrorMessage(error instanceof Error ? error.message : String(error));
-      },
+      onError: (error) => setRunState((prev) => ({ ...prev, errorMessage: error instanceof Error ? error.message : String(error) })),
     });
     scheduler.start();
-    return () => {
-      scheduler.stop();
-    };
-  }, [enabled, intervalMinutes, targetDir, executeMirror]);
+    return () => scheduler.stop();
+  }, [config.enabled, config.intervalMinutes, config.targetDir, executeMirror]);
 
-  const emitConfig = (next: MarkdownMirrorConfigState): void => {
+  const updateConfig = (patch: Partial<MarkdownMirrorConfigState>): void => {
+    const next: MarkdownMirrorConfigState = { ...config, ...patch };
+    setConfig(next);
     props.onConfigChange?.(next);
   };
 
-  const intervalLabel = (minutes: MarkdownMirrorIntervalMinutes): string => {
-    switch (minutes) {
-      case "5":
-        return t("desktop.mirrorInterval5m");
-      case "15":
-        return t("desktop.mirrorInterval15m");
-      case "30":
-        return t("desktop.mirrorInterval30m");
-      case "60":
-        return t("desktop.mirrorInterval60m");
-    }
-  };
+  return { config, runState, updateConfig, executeMirror };
+}
+
+export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { config, runState, updateConfig, executeMirror } = useMarkdownMirrorController(props);
 
   const handleManualMirror = (): void => {
-    if (!targetDir.trim() || running) return;
-    void executeMirror().catch(() => {
-      // Error state is already stored in `errorMessage` by `executeMirror`.
-    });
+    if (!config.targetDir.trim() || runState.running) return;
+    void executeMirror().catch(() => { /* stored in runState.errorMessage */ });
   };
 
   return (
@@ -139,43 +127,14 @@ export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps) {
         </div>
         <CardDescription>{t("desktop.mirrorSubtitle")}</CardDescription>
       </CardHeader>
-
       <CardPanel className="space-y-4">
-        <SettingRow
-          description={t("desktop.mirrorEnableDescription")}
-          title={t("desktop.mirrorEnableLabel")}
-        >
-          <Switch
-            aria-label={t("desktop.mirrorEnableLabel")}
-            checked={enabled}
-            data-testid="mirror-enable-switch"
-            onCheckedChange={(checked) => {
-              const nextEnabled = Boolean(checked);
-              setEnabled(nextEnabled);
-              emitConfig({
-                enabled: nextEnabled,
-                intervalMinutes,
-                targetDir,
-              });
-            }}
-          />
+        <SettingRow description={t("desktop.mirrorEnableDescription")} title={t("desktop.mirrorEnableLabel")}>
+          <Switch aria-label={t("desktop.mirrorEnableLabel")} checked={config.enabled} data-testid="mirror-enable-switch" onCheckedChange={(checked) => updateConfig({ enabled: Boolean(checked) })} />
         </SettingRow>
-
         <SettingRow title={t("desktop.mirrorIntervalLabel")}>
-          <Select
-            onValueChange={(value) => {
-              if (!value || !isValidIntervalMinutes(value)) return;
-              setIntervalMinutes(value);
-              emitConfig({
-                enabled,
-                intervalMinutes: value,
-                targetDir,
-              });
-            }}
-            value={intervalMinutes}
-          >
+          <Select onValueChange={(value) => { if (value && isValidIntervalMinutes(value)) updateConfig({ intervalMinutes: value }); }} value={config.intervalMinutes}>
             <SelectTrigger aria-label={t("desktop.mirrorIntervalLabel")} size="sm">
-              <SelectValue>{intervalLabel(intervalMinutes)}</SelectValue>
+              <SelectValue>{resolveIntervalLabel(t, config.intervalMinutes)}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               <SelectItem value="5">{t("desktop.mirrorInterval5m")}</SelectItem>
@@ -185,63 +144,30 @@ export function MarkdownMirrorPanel(props: MarkdownMirrorPanelProps) {
             </SelectPopup>
           </Select>
         </SettingRow>
-
         <div className="flex flex-wrap items-center gap-2">
           <FolderIcon className="size-4 text-muted-foreground" />
           <div className="min-w-64 flex-1">
-            <Input
-              aria-label={t("desktop.mirrorTargetDirLabel")}
-              onChange={(event) => {
-                const nextDir = event.target.value;
-                setTargetDir(nextDir);
-                emitConfig({
-                  enabled,
-                  intervalMinutes,
-                  targetDir: nextDir,
-                });
-              }}
-              placeholder={t("desktop.mirrorTargetDirPlaceholder")}
-              value={targetDir}
-            />
+            <Input aria-label={t("desktop.mirrorTargetDirLabel")} onChange={(e) => updateConfig({ targetDir: e.target.value })} placeholder={t("desktop.mirrorTargetDirPlaceholder")} value={config.targetDir} />
           </div>
-          <Button
-            data-testid="mirror-run-now-btn"
-            disabled={running || !targetDir.trim()}
-            onClick={handleManualMirror}
-            size="sm"
-          >
+          <Button data-testid="mirror-run-now-btn" disabled={runState.running || !config.targetDir.trim()} onClick={handleManualMirror} size="sm">
             <RefreshIcon className="size-3.5" />
-            <span>{running ? t("desktop.mirrorRunningAction") : t("desktop.mirrorRunNowAction")}</span>
+            <span>{runState.running ? t("desktop.mirrorRunningAction") : t("desktop.mirrorRunNowAction")}</span>
           </Button>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
           <div className="flex items-center gap-1.5" data-testid="mirror-last-run">
             <ClockIcon className="size-3.5" />
-            <span>
-              {lastMirroredAt
-                ? t("desktop.mirrorLastRunLabel", { timestamp: lastMirroredAt })
-                : t("desktop.mirrorNeverRun")}
-            </span>
+            <span>{runState.lastMirroredAt ? t("desktop.mirrorLastRunLabel", { timestamp: runState.lastMirroredAt }) : t("desktop.mirrorNeverRun")}</span>
           </div>
-          {lastResult ? (
+          {runState.lastResult ? (
             <span data-testid="mirror-stats-summary">
-              {t("desktop.mirrorStatsSummary", {
-                count: lastResult.documentCount,
-                written: lastResult.writtenFiles.length,
-                skipped: lastResult.skippedFiles.length,
-              })}
+              {t("desktop.mirrorStatsSummary", { count: runState.lastResult.documentCount, written: runState.lastResult.writtenFiles.length, skipped: runState.lastResult.skippedFiles.length })}
             </span>
           ) : null}
         </div>
-
-        {errorMessage ? (
-          <InlineCallout
-            icon={<AlertCircleIcon className="size-4" />}
-            testId="mirror-error-callout"
-            tone="danger"
-          >
-            {t("desktop.statusErrorPrefix", { message: errorMessage })}
+        {runState.errorMessage ? (
+          <InlineCallout icon={<AlertCircleIcon className="size-4" />} testId="mirror-error-callout" tone="danger">
+            {t("desktop.statusErrorPrefix", { message: runState.errorMessage })}
           </InlineCallout>
         ) : null}
       </CardPanel>

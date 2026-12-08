@@ -1,4 +1,4 @@
-import { type DocumentRecord, type OutlineNodeId } from "@inkade/core";
+import { type DocumentId, type DocumentRecord, type OutlineNodeId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   cn,
@@ -45,18 +45,12 @@ export interface WorkspaceLayoutProps {
   readonly children: React.ReactNode;
 }
 
-/**
- * Declarative shell layout wrapper rendered by route views (with header & rightRail props)
- * or by AppShell for non-viewHeader pages. Eliminates portal injection and route leak patches.
- */
 export function WorkspaceLayout(props: WorkspaceLayoutProps): React.ReactElement {
   const router = useRouter({ warn: false }) as AnyRouter | null;
   if (!router) {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-        {props.header ? (
-          <ViewHeaderVariantProvider value="inline">{props.header}</ViewHeaderVariantProvider>
-        ) : null}
+        {props.header ? <ViewHeaderVariantProvider value="inline">{props.header}</ViewHeaderVariantProvider> : null}
         <main className="flex min-h-0 flex-1 flex-col overflow-hidden">{props.children}</main>
       </div>
     );
@@ -64,42 +58,29 @@ export function WorkspaceLayout(props: WorkspaceLayoutProps): React.ReactElement
   return <ConnectedWorkspaceLayout {...props} />;
 }
 
-function ConnectedWorkspaceLayout({
-  header,
-  rightRail,
-  paneManaged: paneManagedProp,
+function WorkspaceMainCanvas({
+  paneManaged,
+  hideMobileNav,
+  isSettingsRoute,
+  showWorkspaceSplit,
+  pathname,
+  primaryDocId,
+  mainScrollRef,
+  onScrolledChange,
   children,
-}: WorkspaceLayoutProps): React.ReactElement {
+}: {
+  readonly paneManaged: boolean;
+  readonly hideMobileNav: boolean;
+  readonly isSettingsRoute: boolean;
+  readonly showWorkspaceSplit: boolean;
+  readonly pathname: string;
+  readonly primaryDocId: DocumentId | null;
+  readonly mainScrollRef: React.RefObject<HTMLDivElement | null>;
+  readonly onScrolledChange: (scrolled: boolean) => void;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const router = useRouter();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
-  const matches = useRouterState({ select: (s) => s.matches });
-  const routeMeta = useMemo(() => resolveRouteStaticData(matches), [matches]);
-
-  const paneManaged = paneManagedProp ?? routeMeta.paneManaged;
-  const isSettingsRoute = Boolean(routeMeta.isSettings);
-
-  const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
-  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
-  const isAtLeast1440 = useMediaQuery("(min-width: 1440px)");
-  const embedConfig = useEmbedConfig();
-
-  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
-
-  const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
-  const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
-  const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
-  const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
-  const realtimeState = useWorkspaceShellStore((s) => s.realtimeState);
-  const reconnectAttempt = useWorkspaceShellStore((s) => s.reconnectAttempt);
-  const activeAgentTools = useWorkspaceShellStore((s) => s.activeAgentTools);
-  const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
-  const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
-  const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
-  const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
-
-  const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
   const splitMode = useWorkspaceTabsStore((s) => s.splitMode);
   const splitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
   const splitPrimaryRatio = useWorkspaceTabsStore((s) => s.splitPrimaryRatio);
@@ -108,157 +89,41 @@ function ConnectedWorkspaceLayout({
   const setSplitPrimaryRatio = useWorkspaceTabsStore((s) => s.setSplitPrimaryRatio);
   const closeSplit = useWorkspaceTabsStore((s) => s.closeSplit);
 
-  const inspectorPane = usePersistedPaneWidth({
-    pane: "inspector",
-    ...PANE_WIDTH_BOUNDS.inspector,
-    side: "right",
-  });
-
-  const [mainScrolled, setMainScrolled] = useState(false);
-  const mainScrollRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setMainScrolled(false);
-    if (mainScrollRef.current) {
-      mainScrollRef.current.scrollTop = 0;
-    }
-  }, [pathname]);
-
-  const showWorkspaceSplit =
-    isDesktop && splitOpen && !embedConfig.embed && !isSettingsRoute;
-  const canRenderDesktopRightRail = isDesktop && (!showWorkspaceSplit || isAtLeast1440);
-  const effectiveActiveRightRail =
-    !isDesktop || canRenderDesktopRightRail ? activeRightRail : null;
-
-  useEffect(() => {
-    if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== null) {
-      setActiveRightRail(null);
-    }
-  }, [activeRightRail, isAtLeast1440, isDesktop, setActiveRightRail, splitOpen]);
-
-  const handleMobileRightRailOpenChange = useCallback(
-    (next: boolean) => {
-      if (next) {
-        setMobileNavOpen(false);
-        setQuickCaptureOpen(false);
-      } else {
-        setActiveRightRail(null);
-      }
-    },
-    [setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen],
-  );
-
-  const handleToggleInspector = useCallback(() => {
-    if (!isDesktop && activeRightRail !== "inspector") {
-      setMobileNavOpen(false);
-      setQuickCaptureOpen(false);
-    } else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== "inspector") {
-      closeSplit();
-    }
-    toggleInspector();
-  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleInspector]);
-
-  const handleToggleRightRail = useCallback(
-    (kind: WorkspaceRightRailKind) => {
-      if (!isDesktop && activeRightRail !== kind) {
-        setMobileNavOpen(false);
-        setQuickCaptureOpen(false);
-      } else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== kind) {
-        closeSplit();
-      }
-      toggleRightRail(kind);
-    },
-    [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleRightRail],
-  );
-
-  const hideSidebar = embedConfig.hideSidebar;
-  const hideTopbar = embedConfig.hideTopbar;
-  const hideInspector = embedConfig.hideInspector;
-  const hideMobileNav = embedConfig.hideMobileNav;
-  const hideQuickCapture = embedConfig.hideQuickCapture || embedConfig.readonly;
-
-  const hasDocToc = Boolean(rightRail?.toc);
-  const showDesktopEmbeddedHeader = !hideTopbar && !isSettingsRoute && isMdUp && Boolean(header);
-  const showInlineHeader = Boolean(header) && (hideTopbar || !isMdUp);
-
-  const primaryDocId =
-    routeMeta.tabKind === "doc"
-      ? extractRouteEntityIds({ pathname, matches }).docId
-      : null;
-
   let nonManagedPaddingClass = "pb-[calc(var(--inkade-mobile-nav-h)+1rem+env(safe-area-inset-bottom,0px))] md:pb-6";
-  if (hideMobileNav) {
-    nonManagedPaddingClass = "pb-4";
-  } else if (isSettingsRoute) {
-    nonManagedPaddingClass = "pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:pb-0";
-  }
+  if (hideMobileNav) nonManagedPaddingClass = "pb-4";
+  else if (isSettingsRoute) nonManagedPaddingClass = "pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:pb-0";
 
   const mainElement = paneManaged ? (
-    <main
-      className={cn(
-        "flex min-h-0 flex-1 flex-col overflow-hidden",
-        hideMobileNav
-          ? "pb-0"
-          : "pb-[calc(var(--inkade-mobile-nav-h)+0.75rem+env(safe-area-inset-bottom,0px))] md:pb-0",
-      )}
-    >
+    <main className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", hideMobileNav ? "pb-0" : "pb-[calc(var(--inkade-mobile-nav-h)+0.75rem+env(safe-area-inset-bottom,0px))] md:pb-0")}>
       {children}
     </main>
   ) : (
     <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      <ScrollArea
-        className="min-h-0 flex-1"
-        onViewportScroll={(e) => setMainScrolled(e.currentTarget.scrollTop > 4)}
-        overscrollContain
-        viewportRef={mainScrollRef}
-      >
-        <div
-          className={cn(
-            "min-h-full",
-            nonManagedPaddingClass,
-          )}
-        >
-          {children}
-        </div>
+      <ScrollArea className="min-h-0 flex-1" onViewportScroll={(e) => onScrolledChange(e.currentTarget.scrollTop > 4)} overscrollContain viewportRef={mainScrollRef}>
+        <div className={cn("min-h-full", nonManagedPaddingClass)}>{children}</div>
       </ScrollArea>
     </main>
   );
 
-  const workspaceBody = showWorkspaceSplit ? (
+  if (!showWorkspaceSplit) return mainElement;
+  return (
     <ResizablePanelGroup
       className="flex min-h-0 flex-1 overflow-hidden"
-      defaultLayout={{
-        primary: splitPrimaryRatio,
-        split: 100 - splitPrimaryRatio,
-      }}
+      defaultLayout={{ primary: splitPrimaryRatio, split: 100 - splitPrimaryRatio }}
       onLayoutChanged={(layout) => {
         const nextPrimary = layout.primary;
-        if (typeof nextPrimary === "number" && Number.isFinite(nextPrimary)) {
-          setSplitPrimaryRatio(nextPrimary);
-        }
+        if (typeof nextPrimary === "number" && Number.isFinite(nextPrimary)) setSplitPrimaryRatio(nextPrimary);
       }}
-      orientation="horizontal"
-      variant="nested"
+      orientation="horizontal" variant="nested"
     >
-      <ResizablePanel
-        className="flex min-h-0 min-w-0 flex-col"
-        defaultSize={`${splitPrimaryRatio}%`}
-        id="primary"
-        minSize="35%"
-      >
+      <ResizablePanel className="flex min-h-0 min-w-0 flex-col" defaultSize={`${splitPrimaryRatio}%`} id="primary" minSize="35%">
         {mainElement}
       </ResizablePanel>
       <ResizableHandle
         aria-label={t("document.splitPaneHeader")}
         className="hidden shrink-0 after:absolute after:inset-y-0 after:-inset-x-1 after:z-10 after:content-[''] focus-visible:outline-none lg:flex"
       />
-      <ResizablePanel
-        className="hidden min-h-0 min-w-0 flex-col lg:flex"
-        defaultSize={`${100 - splitPrimaryRatio}%`}
-        id="split"
-        maxSize="65%"
-        minSize="25%"
-      >
+      <ResizablePanel className="hidden min-h-0 min-w-0 flex-col lg:flex" defaultSize={`${100 - splitPrimaryRatio}%`} id="split" maxSize="65%" minSize="25%">
         <Suspense fallback={<RouteContentFallback />}>
           <LazyWorkspaceSplitPane
             isPrimaryDailyToday={pathname === "/daily"}
@@ -266,85 +131,126 @@ function ConnectedWorkspaceLayout({
             onChangeSplitMode={(nextMode) => setSplitMode(nextMode)}
             onClose={closeSplit}
             onSwapPrimary={(targetDocId) => {
-              if (primaryDocId && primaryDocId !== targetDocId) {
-                setSplitDocId(primaryDocId);
-                setSplitMode("doc");
-              }
+              if (primaryDocId && primaryDocId !== targetDocId) { setSplitDocId(primaryDocId); setSplitMode("doc"); }
               void router.navigate({ to: "/docs/$docId", params: { docId: targetDocId } });
             }}
-            primaryDocumentId={primaryDocId}
-            splitDocId={splitDocId}
-            splitMode={splitMode}
+            primaryDocumentId={primaryDocId} splitDocId={splitDocId} splitMode={splitMode}
           />
         </Suspense>
       </ResizablePanel>
     </ResizablePanelGroup>
-  ) : (
-    mainElement
   );
+}
+
+function useWorkspaceRailHandlers(params: {
+  readonly isDesktop: boolean;
+  readonly isAtLeast1440: boolean;
+  readonly splitOpen: boolean;
+}) {
+  const { isDesktop, isAtLeast1440, splitOpen } = params;
+  const activeRightRail = useWorkspaceShellStore((s) => s.activeRightRail);
+  const setActiveRightRail = useWorkspaceShellStore((s) => s.setActiveRightRail);
+  const toggleRightRail = useWorkspaceShellStore((s) => s.toggleRightRail);
+  const toggleInspector = useWorkspaceShellStore((s) => s.toggleInspector);
+  const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
+  const setQuickCaptureOpen = useWorkspaceShellStore((s) => s.setQuickCaptureOpen);
+  const closeSplit = useWorkspaceTabsStore((s) => s.closeSplit);
+
+  useEffect(() => {
+    if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== null) setActiveRightRail(null);
+  }, [activeRightRail, isAtLeast1440, isDesktop, setActiveRightRail, splitOpen]);
+
+  const handleMobileRightRailOpenChange = useCallback((next: boolean) => {
+    if (next) { setMobileNavOpen(false); setQuickCaptureOpen(false); } else setActiveRightRail(null);
+  }, [setActiveRightRail, setMobileNavOpen, setQuickCaptureOpen]);
+
+  const handleToggleInspector = useCallback(() => {
+    if (!isDesktop && activeRightRail !== "inspector") { setMobileNavOpen(false); setQuickCaptureOpen(false); }
+    else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== "inspector") closeSplit();
+    toggleInspector();
+  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleInspector]);
+
+  const handleToggleRightRail = useCallback((kind: WorkspaceRightRailKind) => {
+    if (!isDesktop && activeRightRail !== kind) { setMobileNavOpen(false); setQuickCaptureOpen(false); }
+    else if (isDesktop && splitOpen && !isAtLeast1440 && activeRightRail !== kind) closeSplit();
+    toggleRightRail(kind);
+  }, [activeRightRail, closeSplit, isAtLeast1440, isDesktop, setMobileNavOpen, setQuickCaptureOpen, splitOpen, toggleRightRail]);
+
+  return { activeRightRail, setActiveRightRail, handleMobileRightRailOpenChange, handleToggleInspector, handleToggleRightRail };
+}
+
+function ConnectedWorkspaceLayout({ header, rightRail, paneManaged: paneManagedProp, children }: WorkspaceLayoutProps): React.ReactElement {
+  const router = useRouter();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const searchStr = useRouterState({ select: (s) => s.location.searchStr });
+  const matches = useRouterState({ select: (s) => s.matches });
+  const routeMeta = useMemo(() => resolveRouteStaticData(matches), [matches]);
+  const paneManaged = paneManagedProp ?? routeMeta.paneManaged;
+  const isSettingsRoute = Boolean(routeMeta.isSettings);
+
+  const isMdUp = useMediaQuery(INKADE_MEDIA_QUERIES.md);
+  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.lg);
+  const isAtLeast1440 = useMediaQuery("(min-width: 1440px)");
+  const embedConfig = useEmbedConfig();
+  const [sidebarCollapsed, setSidebarCollapsed] = useSidebarCollapsed();
+  const realtimeState = useWorkspaceShellStore((s) => s.realtimeState);
+  const reconnectAttempt = useWorkspaceShellStore((s) => s.reconnectAttempt);
+  const activeAgentTools = useWorkspaceShellStore((s) => s.activeAgentTools);
+  const setCommandOpen = useWorkspaceShellStore((s) => s.setCommandOpen);
+  const setMobileNavOpen = useWorkspaceShellStore((s) => s.setMobileNavOpen);
+  const openQuickCapture = useWorkspaceShellStore((s) => s.openQuickCapture);
+  const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
+  const inspectorPane = usePersistedPaneWidth({ pane: "inspector", ...PANE_WIDTH_BOUNDS.inspector, side: "right" });
+
+  const [mainScrolled, setMainScrolled] = useState(false);
+  const mainScrollRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    setMainScrolled(false);
+    if (mainScrollRef.current) mainScrollRef.current.scrollTop = 0;
+  }, [pathname]);
+
+  const showWorkspaceSplit = isDesktop && splitOpen && !embedConfig.embed && !isSettingsRoute;
+  const rail = useWorkspaceRailHandlers({ isDesktop, isAtLeast1440, splitOpen });
+  const effectiveActiveRightRail = !isDesktop || !showWorkspaceSplit || isAtLeast1440 ? rail.activeRightRail : null;
+  const showDesktopEmbeddedHeader = !embedConfig.hideTopbar && !isSettingsRoute && isMdUp && Boolean(header);
+  const showInlineHeader = Boolean(header) && (embedConfig.hideTopbar || !isMdUp);
+  const primaryDocId = routeMeta.tabKind === "doc" ? extractRouteEntityIds({ pathname, matches }).docId : null;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {!hideTopbar ? (
+        {!embedConfig.hideTopbar ? (
           <TopHeaderBar
-            activeAgentTools={activeAgentTools}
-            activeRightRail={effectiveActiveRightRail}
-            hasDocToc={hasDocToc}
-            hasViewHeader={routeMeta.hasViewHeader}
-            hideInspector={hideInspector}
-            hideQuickCapture={hideQuickCapture}
-            hideSidebarTrigger={hideSidebar}
-            inspectorDoc={rightRail?.inspectorDocument ?? null}
-            inspectorOpen={!hideInspector && effectiveActiveRightRail === "inspector"}
-            isSettingsRoute={isSettingsRoute}
-            onBackToWorkspace={() => void router.navigate({ to: "/daily" })}
-            onExpandSidebar={() => setSidebarCollapsed(false)}
-            onOpenCommandPalette={() => setCommandOpen(true)}
-            onOpenMobileNav={() => setMobileNavOpen(true)}
-            onOpenQuickCapture={() => openQuickCapture()}
-            onOpenSyncSettings={() =>
-              void router.navigate({ to: "/settings", search: { section: "sync" } })
-            }
-            onToggleInspector={handleToggleInspector}
-            onToggleRightRail={handleToggleRightRail}
-            pathname={pathname}
-            realtimeState={realtimeState}
-            reconnectAttempt={reconnectAttempt}
-            scrolled={mainScrolled}
-            searchStr={searchStr}
-            sidebarCollapsed={sidebarCollapsed}
-            viewHeader={
-              showDesktopEmbeddedHeader ? (
-                <ViewHeaderVariantProvider value="embedded">{header}</ViewHeaderVariantProvider>
-              ) : undefined
-            }
+            activeAgentTools={activeAgentTools} activeRightRail={effectiveActiveRightRail} hasDocToc={Boolean(rightRail?.toc)}
+            hasViewHeader={routeMeta.hasViewHeader} hideInspector={embedConfig.hideInspector}
+            hideQuickCapture={embedConfig.hideQuickCapture || embedConfig.readonly} hideSidebarTrigger={embedConfig.hideSidebar}
+            inspectorDoc={rightRail?.inspectorDocument ?? null} inspectorOpen={!embedConfig.hideInspector && effectiveActiveRightRail === "inspector"}
+            isSettingsRoute={isSettingsRoute} onBackToWorkspace={() => void router.navigate({ to: "/daily" })}
+            onExpandSidebar={() => setSidebarCollapsed(false)} onOpenCommandPalette={() => setCommandOpen(true)}
+            onOpenMobileNav={() => setMobileNavOpen(true)} onOpenQuickCapture={() => openQuickCapture()}
+            onOpenSyncSettings={() => void router.navigate({ to: "/settings", search: { section: "sync" } })}
+            onToggleInspector={rail.handleToggleInspector} onToggleRightRail={rail.handleToggleRightRail}
+            pathname={pathname} realtimeState={realtimeState} reconnectAttempt={reconnectAttempt}
+            scrolled={mainScrolled} searchStr={searchStr} sidebarCollapsed={sidebarCollapsed}
+            viewHeader={showDesktopEmbeddedHeader ? <ViewHeaderVariantProvider value="embedded">{header}</ViewHeaderVariantProvider> : undefined}
           />
         ) : null}
-
-        {showInlineHeader ? (
-          <ViewHeaderVariantProvider value="inline">{header}</ViewHeaderVariantProvider>
-        ) : null}
-
-        {workspaceBody}
+        {showInlineHeader ? <ViewHeaderVariantProvider value="inline">{header}</ViewHeaderVariantProvider> : null}
+        <WorkspaceMainCanvas
+          hideMobileNav={embedConfig.hideMobileNav} isSettingsRoute={isSettingsRoute} mainScrollRef={mainScrollRef}
+          onScrolledChange={setMainScrolled} paneManaged={paneManaged} pathname={pathname}
+          primaryDocId={primaryDocId} showWorkspaceSplit={showWorkspaceSplit}
+        >
+          {children}
+        </WorkspaceMainCanvas>
       </div>
-
       <RightRailManager
-        activeRightRail={effectiveActiveRightRail}
-        focusPanel={rightRail?.focus}
-        hideInspector={hideInspector}
-        inspectorDocument={rightRail?.inspectorDocument}
-        inspectorNodeId={rightRail?.inspectorNodeId}
-        isDesktop={isDesktop}
-        isSettingsRoute={isSettingsRoute}
-        onCloseRightRail={() => setActiveRightRail(null)}
-        onMobileOpenChange={handleMobileRightRailOpenChange}
-        onResetWidth={inspectorPane.resetWidth}
-        onResizeDelta={inspectorPane.resizeByDelta}
-        onResizeEnd={() => inspectorPane.setIsResizing(false)}
-        onResizeStart={() => inspectorPane.setIsResizing(true)}
-        railWidth={inspectorPane.width}
-        tocPanel={rightRail?.toc}
+        activeRightRail={effectiveActiveRightRail} focusPanel={rightRail?.focus} hideInspector={embedConfig.hideInspector}
+        inspectorDocument={rightRail?.inspectorDocument} inspectorNodeId={rightRail?.inspectorNodeId}
+        isDesktop={isDesktop} isSettingsRoute={isSettingsRoute} onCloseRightRail={() => rail.setActiveRightRail(null)}
+        onMobileOpenChange={rail.handleMobileRightRailOpenChange} onResetWidth={inspectorPane.resetWidth}
+        onResizeDelta={inspectorPane.resizeByDelta} onResizeEnd={() => inspectorPane.setIsResizing(false)}
+        onResizeStart={() => inspectorPane.setIsResizing(true)} railWidth={inspectorPane.width} tocPanel={rightRail?.toc}
       />
     </div>
   );

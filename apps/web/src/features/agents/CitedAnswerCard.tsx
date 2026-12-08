@@ -7,13 +7,12 @@ import type {
   OutlineNodeId,
   SpaceId,
 } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
 import { InkadeRichText } from "@inkade/editor/render";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { cn, GridDisclosure } from "@inkade/ui";
 import { ExternalLinkIcon, FileTextIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { cn, GridDisclosure } from "@inkade/ui";
-
 import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 
 export function formatCitationHeading(headingPath: string, t: SharedI18nTranslateFn): string {
@@ -43,9 +42,6 @@ export interface ExcerptHighlightSegment {
   readonly highlighted: boolean;
 }
 
-/**
- * Splits `excerpt` into plain and highlighted segments matching `terms` case-insensitively.
- */
 export function splitHighlightedExcerpt(
   excerpt: string,
   terms: readonly string[] = [],
@@ -60,15 +56,9 @@ export function splitHighlightedExcerpt(
   const lowerSet = new Set(cleanTerms.map((t) => t.toLowerCase()));
   return parts
     .filter((p) => p.length > 0)
-    .map((part) => ({
-      text: part,
-      highlighted: lowerSet.has(part.toLowerCase()),
-    }));
+    .map((part) => ({ text: part, highlighted: lowerSet.has(part.toLowerCase()) }));
 }
 
-/**
- * Extracts structured source citations from `[[wikilink]]` tokens inside an agent summary string.
- */
 export function extractCitationsFromSummary(
   summary: string | null | undefined,
   docs: readonly (Pick<DocumentSummary, "id" | "title" | "slug" | "kind" | "excerpt"> & {
@@ -118,6 +108,113 @@ export function extractCitationsFromSummary(
   return citations;
 }
 
+function CitedNumberPills({
+  citations,
+  expandedIndex,
+  onToggleIndex,
+}: {
+  readonly citations: readonly CitedSourceItem[];
+  readonly expandedIndex: number | null;
+  readonly onToggleIndex: (idx: number) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {citations.map((cite, idx) => {
+        const num = cite.index ?? idx + 1;
+        const isActive = expandedIndex === idx;
+        const citeTitle = cite.documentTitle.trim() || t("common.untitled");
+        return (
+          <button
+            aria-expanded={isActive}
+            aria-label={t("agentControl.toggleCitationAria", { index: num, title: citeTitle })}
+            className={cn(
+              "inline-flex size-5 cursor-pointer items-center justify-center rounded-full border font-mono text-[10px] font-semibold tabular-nums transition-[transform,colors,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)] active:scale-[0.94]",
+              isActive
+                ? "border-foreground bg-foreground text-background"
+                : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
+            )}
+            data-citation-index={num}
+            key={cite.id ?? `${cite.documentTitle}-${idx}`}
+            onClick={() => onToggleIndex(idx)}
+            type="button"
+          >
+            {num}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function CitedSourceExcerptCard({
+  citation,
+  segments,
+  onOpenSource,
+}: {
+  readonly citation: CitedSourceItem;
+  readonly segments: readonly ExcerptHighlightSegment[];
+  readonly onOpenSource?: ((citation: CitedSourceItem) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-[var(--shadow-card)]"
+      data-slot="cited-source-excerpt"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+          >
+            <FileTextIcon className="size-3.5" />
+          </span>
+          <span className="truncate text-xs font-semibold text-foreground">
+            {citation.documentTitle.trim() || t("common.untitled")}
+          </span>
+          {citation.headingPath &&
+          citation.headingPath.trim().toLowerCase() !== citation.documentTitle.trim().toLowerCase() ? (
+            <span className="truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {formatCitationHeading(citation.headingPath, t)}
+            </span>
+          ) : null}
+          {citation.nodeId ? (
+            <span className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+              {t("agentControl.citationAnchorNode", { nodeId: citation.nodeId })}
+            </span>
+          ) : null}
+        </div>
+
+        {onOpenSource ? (
+          <button
+            className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:text-foreground"
+            onClick={() => onOpenSource(citation)}
+            type="button"
+          >
+            <span>{t("agentControl.openSourceLink")}</span>
+            <ExternalLinkIcon aria-hidden="true" className="size-3" />
+          </button>
+        ) : null}
+      </div>
+
+      {segments.length > 0 ? (
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {segments.map((seg, idx) =>
+            seg.highlighted ? (
+              <mark className="rounded-xs bg-warning/18 px-0.5 text-foreground" key={idx}>
+                {seg.text}
+              </mark>
+            ) : (
+              <span key={idx}>{seg.text}</span>
+            ),
+          )}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 export interface CitedAnswerCardProps {
   readonly answer?: string | undefined;
   readonly citations: readonly CitedSourceItem[];
@@ -127,10 +224,6 @@ export interface CitedAnswerCardProps {
   readonly className?: string | undefined;
 }
 
-/**
- * Renders concise answer text with inline circular (1) markers and an expandable
- * 1px neutral bordered source excerpt card — strictly without colored left borders.
- */
 export function CitedAnswerCard({
   answer,
   citations,
@@ -146,20 +239,14 @@ export function CitedAnswerCard({
       : null,
   );
   const lastCitationRef = useRef<CitedSourceItem | null>(null);
-
-  const activeCitation =
-    expandedIndex !== null ? (citations[expandedIndex] ?? null) : null;
+  const activeCitation = expandedIndex !== null ? (citations[expandedIndex] ?? null) : null;
 
   useEffect(() => {
-    if (activeCitation) {
-      lastCitationRef.current = activeCitation;
-    } else if (citations.length === 0) {
-      lastCitationRef.current = null;
-    }
+    if (activeCitation) lastCitationRef.current = activeCitation;
+    else if (citations.length === 0) lastCitationRef.current = null;
   }, [activeCitation, citations.length]);
 
   const renderedCitation = activeCitation ?? lastCitationRef.current;
-
   const segments = useMemo(
     () =>
       renderedCitation
@@ -167,12 +254,9 @@ export function CitedAnswerCard({
         : [],
     [renderedCitation],
   );
-
   const citationIndexByNum = useMemo(() => {
     const map = new Map<number, number>();
-    citations.forEach((cite, idx) => {
-      map.set(cite.index ?? idx + 1, idx);
-    });
+    citations.forEach((cite, idx) => map.set(cite.index ?? idx + 1, idx));
     return map;
   }, [citations]);
 
@@ -185,10 +269,7 @@ export function CitedAnswerCard({
       const displayTitle = citations[citeIndex]?.documentTitle.trim() || t("common.untitled");
       return (
         <button
-          aria-label={t("agentControl.citationJumpMarkerAria", {
-            index: num,
-            title: displayTitle,
-          })}
+          aria-label={t("agentControl.citationJumpMarkerAria", { index: num, title: displayTitle })}
           className={cn(
             "mx-0.5 inline-flex cursor-pointer items-center rounded px-1 py-0.2 font-mono text-[11px] font-semibold tabular-nums transition-colors duration-[var(--duration-micro)]",
             expandedIndex === citeIndex
@@ -205,121 +286,36 @@ export function CitedAnswerCard({
     [citationIndexByNum, citations, expandedIndex, t],
   );
 
-  if (citations.length === 0 && !answer) {
-    return null;
-  }
+  if (citations.length === 0 && !answer) return null;
 
   return (
-    <div
-      className={cn("flex flex-col gap-2", className)}
-      data-slot="cited-answer-card"
-    >
-      {answer || citations.length > 0 ? (
-        <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/70 px-3.5 py-3 text-xs leading-relaxed text-foreground/95 shadow-[var(--shadow-card)]">
-          {answer ? (
-            <InkadeRichText
-              className="w-full text-xs leading-relaxed"
-              compact
-              markdown={answer}
-              renderCitation={renderInlineCitation}
-              streaming={streaming}
-            />
-          ) : null}
-          {citations.length > 0 ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {citations.map((cite, idx) => {
-                const num = cite.index ?? idx + 1;
-                const isActive = expandedIndex === idx;
-                const citeTitle = cite.documentTitle.trim() || t("common.untitled");
-                return (
-                  <button
-                    aria-expanded={isActive}
-                    aria-label={t("agentControl.toggleCitationAria", {
-                      index: num,
-                      title: citeTitle,
-                    })}
-                    className={cn(
-                      "inline-flex size-5 cursor-pointer items-center justify-center rounded-full border font-mono text-[10px] font-semibold tabular-nums transition-[transform,colors,border-color] duration-[var(--duration-micro)] ease-[var(--ease-out-strong)] active:scale-[0.94]",
-                      isActive
-                        ? "border-foreground bg-foreground text-background"
-                        : "border-border bg-card text-muted-foreground hover:border-foreground/40 hover:text-foreground",
-                    )}
-                    data-citation-index={num}
-                    key={cite.id ?? `${cite.documentTitle}-${idx}`}
-                    onClick={() => setExpandedIndex(isActive ? null : idx)}
-                    type="button"
-                  >
-                    {num}
-                  </button>
-                );
-              })}
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+    <div className={cn("flex flex-col gap-2", className)} data-slot="cited-answer-card">
+      <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-card/70 px-3.5 py-3 text-xs leading-relaxed text-foreground/95 shadow-[var(--shadow-card)]">
+        {answer ? (
+          <InkadeRichText
+            className="w-full text-xs leading-relaxed"
+            compact
+            markdown={answer}
+            renderCitation={renderInlineCitation}
+            streaming={streaming}
+          />
+        ) : null}
+        {citations.length > 0 ? (
+          <CitedNumberPills
+            citations={citations}
+            expandedIndex={expandedIndex}
+            onToggleIndex={(idx) => setExpandedIndex(expandedIndex === idx ? null : idx)}
+          />
+        ) : null}
+      </div>
 
       {renderedCitation ? (
         <GridDisclosure open={Boolean(activeCitation)}>
-          <div
-            className="flex flex-col gap-2 rounded-lg border border-border bg-card p-3 shadow-[var(--shadow-card)]"
-            data-slot="cited-source-excerpt"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <span
-                  aria-hidden="true"
-                  className="inline-flex size-[22px] shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-                >
-                  <FileTextIcon className="size-3.5" />
-                </span>
-                <span className="truncate text-xs font-semibold text-foreground">
-                  {renderedCitation.documentTitle.trim() || t("common.untitled")}
-                </span>
-                {renderedCitation.headingPath &&
-                renderedCitation.headingPath.trim().toLowerCase() !==
-                  renderedCitation.documentTitle.trim().toLowerCase() ? (
-                  <span className="truncate rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                    {formatCitationHeading(renderedCitation.headingPath, t)}
-                  </span>
-                ) : null}
-                {renderedCitation.nodeId ? (
-                  <span className="truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                    {t("agentControl.citationAnchorNode", {
-                      nodeId: renderedCitation.nodeId,
-                    })}
-                  </span>
-                ) : null}
-              </div>
-
-              {onOpenSource ? (
-                <button
-                  className="inline-flex shrink-0 cursor-pointer items-center gap-1 text-[11px] font-medium text-muted-foreground transition-colors duration-[var(--duration-micro)] hover:text-foreground"
-                  onClick={() => onOpenSource(renderedCitation)}
-                  type="button"
-                >
-                  <span>{t("agentControl.openSourceLink")}</span>
-                  <ExternalLinkIcon aria-hidden="true" className="size-3" />
-                </button>
-              ) : null}
-            </div>
-
-            {segments.length > 0 ? (
-              <p className="text-xs leading-relaxed text-muted-foreground">
-                {segments.map((seg, idx) =>
-                  seg.highlighted ? (
-                    <mark
-                      className="rounded-xs bg-warning/18 px-0.5 text-foreground"
-                      key={idx}
-                    >
-                      {seg.text}
-                    </mark>
-                  ) : (
-                    <span key={idx}>{seg.text}</span>
-                  ),
-                )}
-              </p>
-            ) : null}
-          </div>
+          <CitedSourceExcerptCard
+            citation={renderedCitation}
+            onOpenSource={onOpenSource}
+            segments={segments}
+          />
         </GridDisclosure>
       ) : null}
     </div>

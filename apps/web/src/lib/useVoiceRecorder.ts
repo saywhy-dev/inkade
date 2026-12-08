@@ -1,5 +1,5 @@
 import type { AudioLanguageHint } from "@inkade/core";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
 const IDB_NAME = "inkade-voice-recovery-v1";
 const IDB_STORE = "recordings";
@@ -114,6 +114,115 @@ function pickSupportedAudioMime(): string {
   return "audio/webm";
 }
 
+interface VoiceRecorderRefs {
+  readonly mediaRecorder: RefObject<MediaRecorder | null>;
+  readonly stream: RefObject<MediaStream | null>;
+  readonly audioCtx: RefObject<AudioContext | null>;
+  readonly chunks: RefObject<Blob[]>;
+  readonly mime: RefObject<string>;
+  readonly raf: RefObject<number | null>;
+  readonly timer: RefObject<number | null>;
+}
+
+function startAudioLevelMeter(
+  stream: MediaStream,
+  refs: VoiceRecorderRefs,
+  onLevel: (level: number) => void,
+): void {
+  if (typeof AudioContext === "undefined") return;
+  try {
+    const ctx = new AudioContext();
+    refs.audioCtx.current = ctx;
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 256;
+    source.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const sampleLevel = () => {
+      if (!refs.audioCtx.current) return;
+      analyser.getByteTimeDomainData(data);
+      let sumSquares = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = ((data[i] ?? 128) - 128) / 128;
+        sumSquares += v * v;
+      }
+      const rms = Math.sqrt(sumSquares / Math.max(1, data.length));
+      onLevel(Math.min(1, rms * 4.5));
+      refs.raf.current = window.requestAnimationFrame(sampleLevel);
+    };
+    refs.raf.current = window.requestAnimationFrame(sampleLevel);
+  } catch {
+    // Audio level meter is purely decorative; ignore Web Audio failures
+  }
+}
+
+function releaseRecorderHardware(
+  refs: VoiceRecorderRefs,
+  onResetLevel: () => void,
+): void {
+  if (refs.raf.current !== null) {
+    window.cancelAnimationFrame(refs.raf.current);
+    refs.raf.current = null;
+  }
+  if (refs.timer.current !== null) {
+    window.clearInterval(refs.timer.current);
+    refs.timer.current = null;
+  }
+  refs.stream.current?.getTracks().forEach((track) => track.stop());
+  refs.stream.current = null;
+  if (refs.audioCtx.current) {
+    void refs.audioCtx.current.close().catch(() => {
+      /* best-effort AudioContext close */
+    });
+    refs.audioCtx.current = null;
+  }
+  onResetLevel();
+}
+
+async function openMediaRecordingSession(
+  refs: VoiceRecorderRefs,
+  callbacks: {
+    readonly onLevel: (level: number) => void;
+    readonly onTick: () => void;
+  },
+): Promise<void> {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  refs.stream.current = stream;
+  const mimeType = pickSupportedAudioMime();
+  refs.mime.current = mimeType;
+  refs.chunks.current = [];
+
+  const recorder = new MediaRecorder(stream, { mimeType });
+  refs.mediaRecorder.current = recorder;
+  recorder.ondataavailable = (evt) => {
+    if (evt.data && evt.data.size > 0) {
+      refs.chunks.current.push(evt.data);
+      void saveRecoveryChunks([...refs.chunks.current], refs.mime.current);
+    }
+  };
+
+  startAudioLevelMeter(stream, refs, callbacks.onLevel);
+  // Request data chunk every 5 seconds for IndexedDB crash-recovery safety
+  recorder.start(5000);
+  refs.timer.current = window.setInterval(callbacks.onTick, 1000);
+}
+
+function stopActiveMediaRecorder(
+  refs: VoiceRecorderRefs,
+): Promise<Blob | null> {
+  const rec = refs.mediaRecorder.current;
+  if (!rec || rec.state === "inactive") return Promise.resolve(null);
+  return new Promise<Blob | null>((resolve) => {
+    rec.onstop = () =>
+      resolve(
+        refs.chunks.current.length > 0
+          ? new Blob(refs.chunks.current, { type: refs.mime.current || "audio/webm" })
+          : null,
+      );
+    rec.stop();
+  });
+}
+
 export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"): UseVoiceRecorderResult {
   const [status, setStatus] = useState<VoiceRecorderStatus>("idle");
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -128,38 +237,25 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
   const mimeRef = useRef("audio/webm");
   const rafRef = useRef<number | null>(null);
   const timerRef = useRef<number | null>(null);
+  const refs = useRef<VoiceRecorderRefs>({
+    mediaRecorder: mediaRecorderRef, stream: streamRef, audioCtx: audioCtxRef,
+    chunks: chunksRef, mime: mimeRef, raf: rafRef, timer: timerRef,
+  });
 
   useEffect(() => {
     let active = true;
     void loadRecoveryRecord()
       .then((rec) => {
-        if (!active || !rec) return;
-        setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
+        if (active && rec) setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
       })
       .catch(() => { /* audio recorder teardown */ });
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, []);
 
-  const cleanupHardware = useCallback(() => {
-    if (rafRef.current !== null) {
-      window.cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    streamRef.current?.getTracks().forEach((track) => track.stop());
-    streamRef.current = null;
-    if (audioCtxRef.current) {
-      void audioCtxRef.current.close().catch(() => { /* best-effort AudioContext close */ });
-      audioCtxRef.current = null;
-    }
-    setAudioLevel(0);
-  }, []);
-
+  const cleanupHardware = useCallback(
+    () => releaseRecorderHardware(refs.current, () => setAudioLevel(0)),
+    [],
+  );
   useEffect(() => cleanupHardware, [cleanupHardware]);
 
   const startRecording = useCallback(async (): Promise<boolean> => {
@@ -171,59 +267,13 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
       setStatus("unsupported");
       return false;
     }
-
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      streamRef.current = stream;
-      const mimeType = pickSupportedAudioMime();
-      mimeRef.current = mimeType;
-      chunksRef.current = [];
-
-      const recorder = new MediaRecorder(stream, { mimeType });
-      mediaRecorderRef.current = recorder;
-
-      recorder.ondataavailable = (evt) => {
-        if (evt.data && evt.data.size > 0) {
-          chunksRef.current.push(evt.data);
-          void saveRecoveryChunks([...chunksRef.current], mimeRef.current);
-        }
-      };
-
-      // Live audio level via Web Audio API AnalyserNode
-      if (typeof AudioContext !== "undefined") {
-        try {
-          const ctx = new AudioContext();
-          audioCtxRef.current = ctx;
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 256;
-          source.connect(analyser);
-          const data = new Uint8Array(analyser.frequencyBinCount);
-          const sampleLevel = () => {
-            if (!audioCtxRef.current) return;
-            analyser.getByteTimeDomainData(data);
-            let sumSquares = 0;
-            for (let i = 0; i < data.length; i++) {
-              const v = ((data[i] ?? 128) - 128) / 128;
-              sumSquares += v * v;
-            }
-            const rms = Math.sqrt(sumSquares / Math.max(1, data.length));
-            setAudioLevel(Math.min(1, rms * 4.5));
-            rafRef.current = window.requestAnimationFrame(sampleLevel);
-          };
-          rafRef.current = window.requestAnimationFrame(sampleLevel);
-        } catch {
-          // Audio level meter is purely decorative; ignore Web Audio failures
-        }
-      }
-
-      // Request data chunk every 5 seconds for IndexedDB crash-recovery safety
-      recorder.start(5000);
       setElapsedSec(0);
+      await openMediaRecordingSession(refs.current, {
+        onLevel: setAudioLevel,
+        onTick: () => setElapsedSec((prev) => prev + 1),
+      });
       setStatus("recording");
-      timerRef.current = window.setInterval(() => {
-        setElapsedSec((prev) => prev + 1);
-      }, 1000);
       return true;
     } catch {
       cleanupHardware();
@@ -237,51 +287,33 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
     if (!rec) return;
     if (rec.state === "recording") {
       rec.pause();
-      if (timerRef.current !== null) {
-        window.clearInterval(timerRef.current);
-        timerRef.current = null;
-      }
+      if (timerRef.current !== null) { window.clearInterval(timerRef.current); timerRef.current = null; }
       setStatus("paused");
     } else if (rec.state === "paused") {
       rec.resume();
-      timerRef.current = window.setInterval(() => {
-        setElapsedSec((prev) => prev + 1);
-      }, 1000);
+      timerRef.current = window.setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
       setStatus("recording");
     }
   }, []);
 
   const stopRecording = useCallback(async (): Promise<Blob | null> => {
-    const rec = mediaRecorderRef.current;
-    if (!rec || rec.state === "inactive") {
-      cleanupHardware();
-      setStatus("idle");
-      return null;
-    }
-    const blob = await new Promise<Blob | null>((resolve) => {
-      rec.onstop = () => {
-        const out =
-          chunksRef.current.length > 0
-            ? new Blob(chunksRef.current, { type: mimeRef.current || "audio/webm" })
-            : null;
-        resolve(out);
-      };
-      rec.stop();
-    });
+    const wasActive = Boolean(
+      mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive",
+    );
+    const blob = await stopActiveMediaRecorder(refs.current);
     mediaRecorderRef.current = null;
     cleanupHardware();
     setStatus("idle");
-    await clearRecoveryRecord();
-    setRecoverableBlob(null);
+    if (wasActive) {
+      await clearRecoveryRecord();
+      setRecoverableBlob(null);
+    }
     return blob;
   }, [cleanupHardware]);
 
   const cancelRecording = useCallback(() => {
     const rec = mediaRecorderRef.current;
-    if (rec && rec.state !== "inactive") {
-      rec.onstop = null;
-      rec.stop();
-    }
+    if (rec && rec.state !== "inactive") { rec.onstop = null; rec.stop(); }
     mediaRecorderRef.current = null;
     chunksRef.current = [];
     cleanupHardware();
@@ -304,17 +336,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
   }, []);
 
   return {
-    status,
-    elapsedSec,
-    audioLevel,
-    languageHint,
-    setLanguageHint,
-    recoverableBlob,
-    startRecording,
-    togglePause,
-    stopRecording,
-    cancelRecording,
-    consumeRecoverableBlob,
-    discardRecovery,
+    status, elapsedSec, audioLevel, languageHint, setLanguageHint, recoverableBlob,
+    startRecording, togglePause, stopRecording, cancelRecording, consumeRecoverableBlob, discardRecovery,
   };
 }

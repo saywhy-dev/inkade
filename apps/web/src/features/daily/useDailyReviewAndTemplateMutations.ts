@@ -1,7 +1,11 @@
 import type { DocumentId, DocumentRecord, OutlineNode, OutlineNodeId, TemplateId } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import {
+  useInkadeClient,
+  useLocalFirstPatchDocumentMeta,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
@@ -36,6 +40,8 @@ export function useDailyReviewAndTemplateMutations({
   }) => Promise<OutlineNode>;
 }) {
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const queryClient = useQueryClient();
   const bound = { activeDate, dailyDoc, dailyDocId: dailyDoc?.id ?? null };
 
@@ -44,9 +50,15 @@ export function useDailyReviewAndTemplateMutations({
     mutationFn: async (nextReviewed, currentBound) => {
       if (!currentBound.dailyDoc) return null;
       const nextValue = nextReviewed ? new Date().toISOString() : null;
-      return client.documents.update(currentBound.dailyDoc.id, {
-        properties: withDailyReviewedAt(currentBound.dailyDoc.properties, nextValue),
-      });
+      const nextProps = withDailyReviewedAt(currentBound.dailyDoc.properties, nextValue);
+      if (syncCtx?.engine) {
+        const res = await patchDocMeta.mutateAsync({
+          documentId: currentBound.dailyDoc.id,
+          propertiesPatch: nextProps,
+        });
+        return res.document ?? { ...currentBound.dailyDoc, properties: nextProps };
+      }
+      return client.documents.update(currentBound.dailyDoc.id, { properties: nextProps });
     },
     successTitle: (_data, nextReviewed) =>
       nextReviewed ? t("daily.reviewedToast") : t("daily.unreviewedToast"),

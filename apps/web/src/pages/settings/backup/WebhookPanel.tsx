@@ -4,21 +4,70 @@ import {
   parseTagListInput,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
+import { useInkadeClient, useInkadeMutation } from "@inkade/sdk/react";
 import { Badge, Button, Input, WebhookIcon } from "@inkade/ui";
 import { CopyIcon, TrashIcon } from "@inkade/ui/icons";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type React from "react";
 import { useState } from "react";
 import { formatTimestamp } from "../../../features/shell/dates.ts";
 import { copyTextWithHostFallback } from "../../../features/shell/embed-host-bridge.ts";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 
+type IngestWebhookItem = Awaited<ReturnType<ReturnType<typeof useInkadeClient>["webhooks"]["list"]>>[number];
+
+interface WebhookListProps {
+  readonly webhooks: readonly IngestWebhookItem[];
+  readonly onDelete: (id: IngestWebhookId) => void;
+}
+
+function WebhookList({ webhooks, onDelete }: WebhookListProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (webhooks.length === 0) {
+    return (
+      <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+        {t("ingestHub.webhookEmpty")}
+      </p>
+    );
+  }
+  return (
+    <div className="divide-y divide-border/70 rounded-lg border border-border">
+      {webhooks.map((wh) => (
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs" key={wh.id}>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <span className="font-medium text-foreground">{wh.name}</span>
+              <Badge size="sm" variant="outline">
+                {t("ingestHub.webhookEndpointLabel", { prefix: wh.tokenPrefix })}
+              </Badge>
+            </div>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {wh.lastUsedAt
+                ? t("ingestHub.webhookLastUsed", {
+                    time: formatTimestamp(wh.lastUsedAt, { variant: "iso-short" }),
+                  })
+                : t("ingestHub.webhookNeverUsed")}
+            </p>
+          </div>
+          <Button
+            aria-label={t("ingestHub.webhookDeleteBtn")}
+            onClick={() => onDelete(wh.id)}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          >
+            <TrashIcon className="text-destructive" />
+          </Button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function WebhookPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
-  const queryClient = useQueryClient();
 
   const [webhookName, setWebhookName] = useState("");
   const [webhookTags, setWebhookTags] = useState("");
@@ -31,30 +80,36 @@ export function WebhookPanel(): React.ReactElement {
     staleTime: 20_000,
   });
 
-  const createMutation = useMutation({
-    mutationFn: () =>
-      client.webhooks.create({
-        name: webhookName.trim(),
-        tags: parseTagListInput(webhookTags),
-      }),
-    onSuccess: async (res) => {
-      setJustCreatedWebhook(res);
-      setWebhookName("");
-      setWebhookTags("");
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.ingestWebhooks() });
-      inkadeNotifier.success(t("ingestHub.webhookCreatedToast"));
+  const createMutation = useInkadeMutation(
+    {
+      mutationFn: (sdkClient) =>
+        sdkClient.webhooks.create({
+          name: webhookName.trim(),
+          tags: parseTagListInput(webhookTags),
+        }),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.ingestWebhookChanged(queryClient),
     },
-    onError: (err) => inkadeNotifier.error(t("ingestHub.webhookErrorToast"), err),
-  });
+    {
+      onSuccess: (res) => {
+        setJustCreatedWebhook(res);
+        setWebhookName("");
+        setWebhookTags("");
+        inkadeNotifier.success(t("ingestHub.webhookCreatedToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("ingestHub.webhookErrorToast"), err),
+    },
+  );
 
-  const deleteMutation = useMutation({
-    mutationFn: (id: IngestWebhookId) => client.webhooks.delete(id),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.ingestWebhooks() });
-      inkadeNotifier.success(t("ingestHub.webhookDeletedToast"));
+  const deleteMutation = useInkadeMutation(
+    {
+      mutationFn: (sdkClient, id: IngestWebhookId) => sdkClient.webhooks.delete(id),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.ingestWebhookChanged(queryClient),
     },
-    onError: (err) => inkadeNotifier.error(t("ingestHub.webhookErrorToast"), err),
-  });
+    {
+      onSuccess: () => inkadeNotifier.success(t("ingestHub.webhookDeletedToast")),
+      onError: (err) => inkadeNotifier.error(t("ingestHub.webhookErrorToast"), err),
+    },
+  );
 
   const webhookFullUrl = justCreatedWebhook
     ? `${client.getConnectionConfig().baseUrl}${justCreatedWebhook.ingestPath}`
@@ -93,7 +148,7 @@ export function WebhookPanel(): React.ReactElement {
         <Button
           disabled={createMutation.isPending || !webhookName.trim()}
           loading={createMutation.isPending}
-          onClick={() => createMutation.mutate()}
+          onClick={() => createMutation.mutate(undefined)}
           size="sm"
           type="button"
         >
@@ -119,42 +174,7 @@ export function WebhookPanel(): React.ReactElement {
         </div>
       )}
 
-      {webhooks.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-          {t("ingestHub.webhookEmpty")}
-        </p>
-      ) : (
-        <div className="divide-y divide-border/70 rounded-lg border border-border">
-          {webhooks.map((wh) => (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs" key={wh.id}>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <span className="font-medium text-foreground">{wh.name}</span>
-                  <Badge size="sm" variant="outline">
-                    {t("ingestHub.webhookEndpointLabel", { prefix: wh.tokenPrefix })}
-                  </Badge>
-                </div>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {wh.lastUsedAt
-                    ? t("ingestHub.webhookLastUsed", {
-                        time: formatTimestamp(wh.lastUsedAt, { variant: "iso-short" }),
-                      })
-                    : t("ingestHub.webhookNeverUsed")}
-                </p>
-              </div>
-              <Button
-                aria-label={t("ingestHub.webhookDeleteBtn")}
-                onClick={() => deleteMutation.mutate(wh.id)}
-                size="icon-xs"
-                type="button"
-                variant="ghost"
-              >
-                <TrashIcon className="text-destructive" />
-              </Button>
-            </div>
-          ))}
-        </div>
-      )}
+      <WebhookList onDelete={(id) => deleteMutation.mutate(id)} webhooks={webhooks} />
     </div>
   );
 }

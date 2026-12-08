@@ -21,6 +21,243 @@ import {
   LibraryPaginationBar,
 } from "./LibraryStatusWidgets.tsx";
 
+function LibraryStudioToolbarActions({
+  state,
+  onOpenSchemaDialog,
+}: {
+  readonly state: LibraryWorkspaceState;
+  readonly onOpenSchemaDialog: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    isReadOnly,
+    sortBy,
+    setSortBy,
+    sortDir,
+    setSortDir,
+    activeSavedView,
+    activeSpace,
+    hasExtraFilters,
+    isSavedViewModified,
+    handleResetFilters,
+    saveViewLayoutMutation,
+  } = state;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <LibrarySortControls
+        compact
+        onSortByChange={setSortBy}
+        onToggleSortDir={() => setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))}
+        sortBy={sortBy}
+        sortDir={sortDir}
+      />
+      {activeSpace && !isReadOnly && (
+        <Button
+          aria-label={t("library.schemaSettingsButton")}
+          onClick={onOpenSchemaDialog}
+          size="sm"
+          title={t("library.schemaSettingsButton")}
+          variant="outline"
+        >
+          <DatabaseIcon className="size-3.5" />
+          <span className="hidden lg:inline">{t("library.schemaSettingsButton")}</span>
+        </Button>
+      )}
+      {activeSavedView && isSavedViewModified && (
+        <Button
+          loading={saveViewLayoutMutation.isPending}
+          onClick={() => saveViewLayoutMutation.mutate()}
+          size="xs"
+          variant="secondary"
+        >
+          <BookmarkCheckIcon />
+          <span>{t("library.saveViewLayout")}</span>
+        </Button>
+      )}
+      {hasExtraFilters && (
+        <Button onClick={handleResetFilters} size="xs" variant="ghost">
+          {t("library.clearFilters")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function LibraryStudioFilterToolbar({
+  state,
+  onOpenSchemaDialog,
+}: {
+  readonly state: LibraryWorkspaceState;
+  readonly onOpenSchemaDialog: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    displayOptions,
+    kindFilter,
+    setKindFilter,
+    searchText,
+    setSearchText,
+    tagFilter,
+    setTagFilter,
+    pinnedOnly,
+    unreadOnly,
+    kindLabels,
+    updateDisplayOptions,
+    activeSavedView,
+    hiddenEmptyDailyCount,
+    showEmptyDailiesPill,
+  } = state;
+
+  const showBadges =
+    Boolean(activeSavedView) || pinnedOnly || unreadOnly || Boolean(tagFilter) || showEmptyDailiesPill;
+
+  return (
+    <div className="shrink-0 border-b border-border/60 bg-background/95 px-4 py-2 sm:px-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+          <div className="w-full sm:w-52 md:w-60">
+            <Input
+              onChange={(e) => setSearchText(e.target.value)}
+              placeholder={t("library.filterPlaceholder")}
+              size="sm"
+              startAddon={<SearchIcon />}
+              value={searchText}
+            />
+          </div>
+          <SegmentedControl size="sm">
+            {(["all", "article", "clip", "outline"] as const).map((k) => (
+              <SegmentedControlItem
+                key={k}
+                onClick={() => setKindFilter(k)}
+                pressed={kindFilter === k}
+              >
+                {k === "all" ? t("common.all") : kindLabels[k]}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+        </div>
+
+        <LibraryStudioToolbarActions onOpenSchemaDialog={onOpenSchemaDialog} state={state} />
+      </div>
+
+      {showBadges && (
+        <div className="mt-2 empty:hidden">
+          <LibraryActiveFilterBadges
+            activeSavedView={activeSavedView}
+            hiddenEmptyDailyCount={hiddenEmptyDailyCount}
+            omitEmptyDailies
+            onClearTag={() => setTagFilter(null)}
+            onToggleEmptyDailies={() =>
+              updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
+            }
+            pinnedOnly={pinnedOnly}
+            showEmptyDailies={displayOptions.showEmptyDailies}
+            showEmptyDailiesPill={showEmptyDailiesPill}
+            tagFilter={tagFilter}
+            unreadOnly={unreadOnly}
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LibraryStudioNonBoardBody({
+  state,
+  scrollToDocIdRef,
+  studioScrollRef,
+  onCreateDefaultDoc,
+}: {
+  readonly state: LibraryWorkspaceState;
+  readonly scrollToDocIdRef: React.MutableRefObject<((docId: DocumentId) => void) | null>;
+  readonly studioScrollRef: React.RefObject<HTMLDivElement | null>;
+  readonly onCreateDefaultDoc: () => void;
+}): React.ReactElement {
+  const { docsQuery, viewMode, isCompact, isReadOnly, filteredDocs } = state;
+
+  if (docsQuery.isPending) {
+    return viewMode === "table" ? (
+      <LibraryTableSkeleton compact={isCompact} />
+    ) : (
+      <LibraryGridSkeleton compact={isCompact} />
+    );
+  }
+  if (docsQuery.isError && filteredDocs.length === 0) {
+    return <LibraryErrorState onRetry={() => void docsQuery.refetch()} />;
+  }
+  if (filteredDocs.length === 0) {
+    return <LibraryEmptyState isReadOnly={isReadOnly} onCreateArticle={onCreateDefaultDoc} />;
+  }
+  if (viewMode === "grid") {
+    return (
+      <>
+        <LibraryGridMode
+          scrollToDocIdRef={scrollToDocIdRef}
+          scrollViewportRef={studioScrollRef}
+          state={state}
+        />
+        <LibraryPaginationBar
+          hasNextPage={Boolean(docsQuery.hasNextPage)}
+          isFetchingNextPage={docsQuery.isFetchingNextPage}
+          isPending={docsQuery.isPending}
+          onLoadMore={() => void docsQuery.fetchNextPage()}
+          totalLoaded={filteredDocs.length}
+        />
+      </>
+    );
+  }
+  return (
+    <>
+      <LibraryPowerTable
+        scrollToDocIdRef={scrollToDocIdRef}
+        scrollViewportRef={studioScrollRef}
+        state={state}
+      />
+      <LibraryPaginationBar
+        className="mt-0 pt-2.5"
+        hasNextPage={Boolean(docsQuery.hasNextPage)}
+        isFetchingNextPage={docsQuery.isFetchingNextPage}
+        isPending={docsQuery.isPending}
+        onLoadMore={() => void docsQuery.fetchNextPage()}
+        totalLoaded={filteredDocs.length}
+      />
+    </>
+  );
+}
+
+function LibraryStudioBoardBody({
+  state,
+  onCreateDefaultDoc,
+}: {
+  readonly state: LibraryWorkspaceState;
+  readonly onCreateDefaultDoc: () => void;
+}): React.ReactElement {
+  const { docsQuery, filteredDocs, isReadOnly } = state;
+  if (docsQuery.isPending) return <LibraryBoardSkeleton />;
+  if (docsQuery.isError && filteredDocs.length === 0) {
+    return <LibraryErrorState onRetry={() => void docsQuery.refetch()} />;
+  }
+  if (filteredDocs.length === 0) {
+    return <LibraryEmptyState isReadOnly={isReadOnly} onCreateArticle={onCreateDefaultDoc} />;
+  }
+  return (
+    <>
+      <LibraryBoardMode state={state} />
+      {docsQuery.hasNextPage && (
+        <LibraryPaginationBar
+          className="mt-0 shrink-0 border-t border-border/50 py-2"
+          hasNextPage={Boolean(docsQuery.hasNextPage)}
+          isFetchingNextPage={docsQuery.isFetchingNextPage}
+          isPending={docsQuery.isPending}
+          onLoadMore={() => void docsQuery.fetchNextPage()}
+          totalLoaded={filteredDocs.length}
+        />
+      )}
+    </>
+  );
+}
+
 export function LibraryStudioContentPane({
   state,
   scrollToDocIdRef,
@@ -32,40 +269,7 @@ export function LibraryStudioContentPane({
   readonly studioScrollRef: React.RefObject<HTMLDivElement | null>;
   readonly onOpenSchemaDialog: () => void;
 }): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const {
-    navigation,
-    canvasWidth,
-    isReadOnly,
-    viewMode,
-    displayOptions,
-    sortBy,
-    setSortBy,
-    sortDir,
-    setSortDir,
-    kindFilter,
-    setKindFilter,
-    searchText,
-    setSearchText,
-    tagFilter,
-    setTagFilter,
-    pinnedOnly,
-    unreadOnly,
-    kindLabels,
-    updateDisplayOptions,
-    docsQuery,
-    activeSavedView,
-    activeSpace,
-    filteredDocs,
-    hiddenEmptyDailyCount,
-    selectedDocs,
-    hasExtraFilters,
-    isSavedViewModified,
-    showEmptyDailiesPill,
-    isCompact,
-    handleResetFilters,
-    saveViewLayoutMutation,
-  } = state;
+  const { navigation, canvasWidth, viewMode, activeSpace, selectedDocs } = state;
 
   const createDefaultDoc = () =>
     navigation.openNewDocument?.({
@@ -73,146 +277,9 @@ export function LibraryStudioContentPane({
       kind: activeSpace?.defaultKind === "outline" ? "outline" : "article",
     });
 
-  const renderNonBoardBody = (): React.ReactElement => {
-    if (docsQuery.isPending) {
-      return viewMode === "table" ? (
-        <LibraryTableSkeleton compact={isCompact} />
-      ) : (
-        <LibraryGridSkeleton compact={isCompact} />
-      );
-    }
-    if (docsQuery.isError && filteredDocs.length === 0) {
-      return <LibraryErrorState onRetry={() => void docsQuery.refetch()} />;
-    }
-    if (filteredDocs.length === 0) {
-      return <LibraryEmptyState isReadOnly={isReadOnly} onCreateArticle={createDefaultDoc} />;
-    }
-    if (viewMode === "grid") {
-      return (
-        <>
-          <LibraryGridMode
-            scrollToDocIdRef={scrollToDocIdRef}
-            scrollViewportRef={studioScrollRef}
-            state={state}
-          />
-          <LibraryPaginationBar
-            hasNextPage={Boolean(docsQuery.hasNextPage)}
-            isFetchingNextPage={docsQuery.isFetchingNextPage}
-            isPending={docsQuery.isPending}
-            onLoadMore={() => void docsQuery.fetchNextPage()}
-            totalLoaded={filteredDocs.length}
-          />
-        </>
-      );
-    }
-    return (
-      <>
-        <LibraryPowerTable
-          scrollToDocIdRef={scrollToDocIdRef}
-          scrollViewportRef={studioScrollRef}
-          state={state}
-        />
-        <LibraryPaginationBar
-          className="mt-0 pt-2.5"
-          hasNextPage={Boolean(docsQuery.hasNextPage)}
-          isFetchingNextPage={docsQuery.isFetchingNextPage}
-          isPending={docsQuery.isPending}
-          onLoadMore={() => void docsQuery.fetchNextPage()}
-          totalLoaded={filteredDocs.length}
-        />
-      </>
-    );
-  };
-
   return (
     <>
-      <div className="shrink-0 border-b border-border/60 bg-background/95 px-4 py-2 sm:px-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-            <div className="w-full sm:w-52 md:w-60">
-              <Input
-                onChange={(e) => setSearchText(e.target.value)}
-                placeholder={t("library.filterPlaceholder")}
-                size="sm"
-                startAddon={<SearchIcon />}
-                value={searchText}
-              />
-            </div>
-            <SegmentedControl size="sm">
-              {(["all", "article", "clip", "outline"] as const).map((k) => (
-                <SegmentedControlItem
-                  key={k}
-                  onClick={() => setKindFilter(k)}
-                  pressed={kindFilter === k}
-                >
-                  {k === "all" ? t("common.all") : kindLabels[k]}
-                </SegmentedControlItem>
-              ))}
-            </SegmentedControl>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <LibrarySortControls
-              compact
-              onSortByChange={setSortBy}
-              onToggleSortDir={() => setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))}
-              sortBy={sortBy}
-              sortDir={sortDir}
-            />
-            {activeSpace && !isReadOnly && (
-              <Button
-                aria-label={t("library.schemaSettingsButton")}
-                onClick={onOpenSchemaDialog}
-                size="sm"
-                title={t("library.schemaSettingsButton")}
-                variant="outline"
-              >
-                <DatabaseIcon className="size-3.5" />
-                <span className="hidden lg:inline">{t("library.schemaSettingsButton")}</span>
-              </Button>
-            )}
-            {activeSavedView && isSavedViewModified && (
-              <Button
-                loading={saveViewLayoutMutation.isPending}
-                onClick={() => saveViewLayoutMutation.mutate()}
-                size="xs"
-                variant="secondary"
-              >
-                <BookmarkCheckIcon />
-                <span>{t("library.saveViewLayout")}</span>
-              </Button>
-            )}
-            {hasExtraFilters && (
-              <Button onClick={handleResetFilters} size="xs" variant="ghost">
-                {t("library.clearFilters")}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {(Boolean(activeSavedView) ||
-          pinnedOnly ||
-          unreadOnly ||
-          Boolean(tagFilter) ||
-          showEmptyDailiesPill) && (
-          <div className="mt-2 empty:hidden">
-            <LibraryActiveFilterBadges
-              activeSavedView={activeSavedView}
-              hiddenEmptyDailyCount={hiddenEmptyDailyCount}
-              omitEmptyDailies
-              onClearTag={() => setTagFilter(null)}
-              onToggleEmptyDailies={() =>
-                updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-              }
-              pinnedOnly={pinnedOnly}
-              showEmptyDailies={displayOptions.showEmptyDailies}
-              showEmptyDailiesPill={showEmptyDailiesPill}
-              tagFilter={tagFilter}
-              unreadOnly={unreadOnly}
-            />
-          </div>
-        )}
-      </div>
+      <LibraryStudioFilterToolbar onOpenSchemaDialog={onOpenSchemaDialog} state={state} />
 
       {viewMode === "board" ? (
         <div
@@ -222,27 +289,7 @@ export function LibraryStudioContentPane({
           )}
           data-testid="library-body-container"
         >
-          {docsQuery.isPending ? (
-            <LibraryBoardSkeleton />
-          ) : docsQuery.isError && filteredDocs.length === 0 ? (
-            <LibraryErrorState onRetry={() => void docsQuery.refetch()} />
-          ) : filteredDocs.length === 0 ? (
-            <LibraryEmptyState isReadOnly={isReadOnly} onCreateArticle={createDefaultDoc} />
-          ) : (
-            <>
-              <LibraryBoardMode state={state} />
-              {docsQuery.hasNextPage && (
-                <LibraryPaginationBar
-                  className="mt-0 shrink-0 border-t border-border/50 py-2"
-                  hasNextPage={Boolean(docsQuery.hasNextPage)}
-                  isFetchingNextPage={docsQuery.isFetchingNextPage}
-                  isPending={docsQuery.isPending}
-                  onLoadMore={() => void docsQuery.fetchNextPage()}
-                  totalLoaded={filteredDocs.length}
-                />
-              )}
-            </>
-          )}
+          <LibraryStudioBoardBody onCreateDefaultDoc={createDefaultDoc} state={state} />
         </div>
       ) : (
         <ScrollArea
@@ -263,7 +310,12 @@ export function LibraryStudioContentPane({
             )}
             data-testid="library-body-container"
           >
-            {renderNonBoardBody()}
+            <LibraryStudioNonBoardBody
+              onCreateDefaultDoc={createDefaultDoc}
+              scrollToDocIdRef={scrollToDocIdRef}
+              state={state}
+              studioScrollRef={studioScrollRef}
+            />
           </div>
         </ScrollArea>
       )}

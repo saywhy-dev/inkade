@@ -410,7 +410,6 @@ export const enUSCommon = {
     submitCapture: "Capture Now",
     offlineQueuedStatus: "Offline — saved locally and queued to sync automatically",
     offlinePendingCount: "{{count}} queued",
-    offlineFlushedStatus: "Synced {{count}} offline capture(s)",
     submittingCapture: "Saving…",
     captureSuccessDoc: "Saved \"{{title}}\"",
     captureSuccessDaily: "Appended to Today's Daily outline",

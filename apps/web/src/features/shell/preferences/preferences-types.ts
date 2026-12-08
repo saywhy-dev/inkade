@@ -16,6 +16,7 @@ import type {
   UserPreferencesRecord,
 } from "@inkade/core";
 import type { InkadeIconPackPreference, InkadeSkinId } from "@inkade/ui";
+import type { StoreApi, UseBoundStore } from "zustand";
 
 export const USER_PREFERENCES_STORAGE_KEY = "inkade:preferences:v1";
 export const PREFERS_DARK_QUERY = "(prefers-color-scheme: dark)";
@@ -87,6 +88,12 @@ export interface InkadePreferencesStoreState extends InkadePersistedPreferencesS
   readonly clearPendingServerPatch: () => void;
   readonly setSyncing: (syncing: boolean) => void;
 }
+
+export type PreferencesStoreHook = UseBoundStore<StoreApi<InkadePreferencesStoreState>> & {
+  readonly persist: {
+    readonly rehydrate: () => Promise<void> | void;
+  };
+};
 
 export type AppearanceSyncSnapshot = Pick<
   InkadePersistedPreferencesState,

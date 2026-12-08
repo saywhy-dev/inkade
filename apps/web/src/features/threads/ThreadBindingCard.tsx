@@ -1,72 +1,16 @@
-import { isSafeExternalDeepLink, type AdeThreadBinding } from "@inkade/core";
-import { AdeThreadChip } from "@inkade/editor/core";
-import {
-  Badge,
-  Button,
-  cn,
-  CopyButton,
-  Input,
-  Menu,
-  MenuItem,
-  MenuPopup,
-  MenuTrigger,
-  ThinkingIndicator,
-} from "@inkade/ui";
+import type { AdeThreadBinding } from "@inkade/core";
+import type React from "react";
 import { AgentStepsLog } from "../agents/AgentStepsLog.tsx";
 import { ApprovalCard } from "../agents/ApprovalCard.tsx";
+import type { BindingActionDescriptor } from "./thread-binding-actions.ts";
+import { resolveThreadScopePosture } from "./thread-projections.ts";
 import {
-  ExternalLinkIcon,
-  FileTextIcon,
-  GitDiffIcon,
-  LockIcon,
-  MoreHorizontalIcon,
-  SendAltIcon,
-  ShieldCheckIcon,
-  ShieldWarningIcon,
-} from "@inkade/ui/icons";
-import type React from "react";
-import { formatShortId } from "../shared/formatters.ts";
-import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
-import { BINDING_ACTION_DESCRIPTORS, type BindingActionDescriptor } from "./thread-binding-actions.ts";
-import {
-  resolveThreadScopePosture,
-  type ThreadScopePosture,
-} from "./thread-projections.ts";
+  ThreadBindingCardFooter,
+  ThreadBindingCardHeader,
+  ThreadBindingSteeringPanel,
+  ThreadBindingSummaryBlock,
+} from "./ThreadBindingCardParts.tsx";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
-
-const SCOPE_SHIELD_CONFIG: Readonly<
-  Record<
-    ThreadScopePosture,
-    {
-      readonly variant: "secondary" | "warning" | "outline";
-      readonly labelKey:
-        | "mobile.threads.scopeReadOnly"
-        | "mobile.threads.scopeApprovalGated"
-        | "mobile.threads.scopeWritable";
-      readonly Icon: typeof LockIcon;
-      readonly iconClassName: string;
-    }
-  >
-> = {
-  read_only: {
-    variant: "secondary",
-    labelKey: "mobile.threads.scopeReadOnly",
-    Icon: LockIcon,
-    iconClassName: "size-3",
-  },
-  approval_gated: {
-    variant: "warning",
-    labelKey: "mobile.threads.scopeApprovalGated",
-    Icon: ShieldWarningIcon,
-    iconClassName: "size-3 text-warning-text",
-  },
-  writable: {
-    variant: "outline",
-    labelKey: "mobile.threads.scopeWritable",
-    Icon: ShieldCheckIcon,
-    iconClassName: "size-3 text-success-text",
-  },
-};
 
 export interface ThreadBindingCardProps {
   readonly binding: AdeThreadBinding;
@@ -74,30 +18,9 @@ export interface ThreadBindingCardProps {
   readonly variant?: "card" | "detail" | undefined;
 }
 
-export function ThreadBindingCard({
-  binding,
-  state,
-  variant = "card",
-}: ThreadBindingCardProps): React.ReactElement {
-  const {
-    t,
-    navigation,
-    isReadOnly,
-    scopePermission,
-    docMap,
-    steeringDraftById,
-    setSteeringDraftById,
-    steeringModeById,
-    setSteeringModeById,
-    recentApprovalIds,
-    updateBindingMutation,
-    approveBindingMutation,
-    undoApprovalMutation,
-    steerBindingMutation,
-    deleteBindingMutation,
-  } = state;
+export function ThreadBindingCard({ binding, state, variant = "card" }: ThreadBindingCardProps): React.ReactElement {
+  const { navigation, isReadOnly, scopePermission, docMap, steeringDraftById, setSteeringDraftById, steeringModeById, setSteeringModeById, recentApprovalIds, updateBindingMutation, approveBindingMutation, undoApprovalMutation, steerBindingMutation, deleteBindingMutation } = state;
 
-  const sourceDoc = docMap.get(binding.documentId);
   const isRunning = binding.status === "running";
   const isCompletedCalm =
     (binding.status === "completed" || binding.status === "archived") && !binding.unreadResult;
@@ -108,19 +31,11 @@ export function ThreadBindingCard({
       (!binding.pendingApproval.decision || recentApprovalIds.has(binding.id)),
   );
   const isDetail = variant === "detail";
-  const scopePosture = resolveThreadScopePosture({
-    scopePermission,
-    isReadOnly,
-    binding,
-  });
-  const scopeShield = scopePosture ? SCOPE_SHIELD_CONFIG[scopePosture] : null;
+  const scopePosture = resolveThreadScopePosture({ scopePermission, isReadOnly, binding });
 
   const invokeBindingAction = (action: BindingActionDescriptor): void => {
-    if (action.patch) {
-      updateBindingMutation.mutate({ id: binding.id, patch: action.patch });
-      return;
-    }
-    deleteBindingMutation.mutate(binding.id);
+    if (action.patch) updateBindingMutation.mutate({ id: binding.id, patch: action.patch });
+    else deleteBindingMutation.mutate(binding.id);
   };
 
   return (
@@ -132,127 +47,22 @@ export function ThreadBindingCard({
       }
       key={binding.id}
     >
-      <div className={isDetail ? "flex flex-col gap-3 pb-4" : "flex flex-col gap-2.5"}>
-        <div className="flex min-h-[2rem] items-start justify-between gap-2">
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <AdeThreadChip
-              binding={binding}
-              onMarkRead={(item) =>
-                updateBindingMutation.mutate({
-                  id: item.id,
-                  patch: { unreadResult: false },
-                })
-              }
-              onOpenInAde={(item) => openBindingInHostOrTab(item)}
-              onUnbind={(item) => deleteBindingMutation.mutate(item.id)}
-            />
-            {scopePosture && scopeShield ? (
-              <Badge
-                className="gap-1"
-                data-scope-mode={scopePosture}
-                data-testid="thread-scope-shield"
-                size="sm"
-                variant={scopeShield.variant}
-              >
-                <scopeShield.Icon aria-hidden="true" className={scopeShield.iconClassName} />
-                <span>{t(scopeShield.labelKey)}</span>
-              </Badge>
-            ) : null}
-          </div>
-
-          <div className="flex shrink-0 items-center gap-0.5">
-            <CopyButton
-              copiedLabel={t("inspector.copiedThreadId")}
-              label={t("inspector.copyThreadId")}
-              value={binding.externalThreadId}
-            />
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("common.moreActions")}
-                    size="icon-xs"
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                {BINDING_ACTION_DESCRIPTORS.filter((action) => action.whenInMenu(binding)).map(
-                  (action) => {
-                    const ActionIcon = action.Icon;
-                    return (
-                      <MenuItem
-                        key={action.id}
-                        onClick={() => invokeBindingAction(action)}
-                        variant={action.menuVariant}
-                      >
-                        <ActionIcon />
-                        {t(action.labelKey)}
-                      </MenuItem>
-                    );
-                  },
-                )}
-              </MenuPopup>
-            </Menu>
-          </div>
-        </div>
-
-        <h3
-          className={cn(
-            isDetail ? "text-base tracking-tight" : "text-sm",
-            isCompletedCalm
-              ? "font-medium text-foreground/70"
-              : "font-semibold text-foreground",
-          )}
-          data-thread-title-tone={isCompletedCalm ? "calm" : "active"}
-        >
-          {binding.title}
-        </h3>
-
-        {binding.selectionAnchor?.quote && (
-          <blockquote
-            className={
-              isDetail
-                ? "border-l-2 border-border pl-3 text-xs leading-relaxed text-muted-foreground"
-                : "line-clamp-2 rounded-md bg-muted/35 px-2.5 py-1.5 text-xs text-muted-foreground"
-            }
-          >
-            {binding.selectionAnchor.quote}
-          </blockquote>
-        )}
-      </div>
+      <ThreadBindingCardHeader
+        binding={binding}
+        isCompletedCalm={isCompletedCalm}
+        isDetail={isDetail}
+        onInvokeAction={invokeBindingAction}
+        onMarkRead={(item) => updateBindingMutation.mutate({ id: item.id, patch: { unreadResult: false } })}
+        onUnbind={(item) => deleteBindingMutation.mutate(item.id)}
+        scopePosture={scopePosture}
+      />
 
       <div className={isDetail ? "flex flex-col gap-3 py-4" : "flex flex-col gap-2.5"}>
-        {binding.lastSummary && (
-          <div className="flex flex-col gap-1.5">
-            {isDetail && binding.status === "completed" && (
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                  {t("threads.auditDiffHeading")}
-                </span>
-                <Button
-                  onClick={() => navigation.openDocument(binding.documentId)}
-                  size="xs"
-                  variant="ghost"
-                >
-                  <GitDiffIcon className="size-3.5" />
-                  <span>{t("threads.viewDocDiff")}</span>
-                </Button>
-              </div>
-            )}
-            <p
-              className={
-                isDetail
-                  ? "text-xs leading-relaxed text-foreground/85"
-                  : "line-clamp-3 text-xs leading-relaxed text-foreground/85"
-              }
-            >
-              {binding.lastSummary}
-            </p>
-          </div>
-        )}
+        <ThreadBindingSummaryBlock
+          binding={binding}
+          isDetail={isDetail}
+          onOpenDocument={() => navigation.openDocument(binding.documentId)}
+        />
 
         {hasPendingApproval && binding.pendingApproval && (
           <ApprovalCard
@@ -284,157 +94,33 @@ export function ThreadBindingCard({
         )}
 
         {isRunning && (
-          <div className="flex flex-col gap-1.5 border-t border-border/60 pt-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <ThinkingIndicator
-                showTimer
-                size="sm"
-                startedAt={binding.runningSince ?? binding.lastSyncedAt}
-              />
-              <div className="flex items-center gap-1">
-                <Button
-                  onClick={() =>
-                    setSteeringModeById((prev) => ({
-                      ...prev,
-                      [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
-                    }))
-                  }
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  {steeringMode === "interrupt"
-                    ? t("agentControl.steeringInterruptMode")
-                    : t("agentControl.steeringQueueMode")}
-                </Button>
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <Input
-                className="flex-1 text-xs"
-                onChange={(e) =>
-                  setSteeringDraftById((prev) => ({ ...prev, [binding.id]: e.target.value }))
-                }
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey && steeringDraft.trim()) {
-                    e.preventDefault();
-                    steerBindingMutation.mutate({
-                      bindingId: binding.id,
-                      text: steeringDraft.trim(),
-                      mode: steeringMode,
-                    });
-                  }
-                }}
-                placeholder={t("agentControl.steeringPlaceholder")}
-                size="sm"
-                value={steeringDraft}
-              />
-              <Button
-                disabled={!steeringDraft.trim() || steerBindingMutation.isPending}
-                onClick={() =>
-                  steerBindingMutation.mutate({
-                    bindingId: binding.id,
-                    text: steeringDraft.trim(),
-                    mode: steeringMode,
-                  })
-                }
-                size="sm"
-                type="button"
-              >
-                <SendAltIcon className="size-3.5" />
-                <span>{t("agentControl.steeringSend")}</span>
-              </Button>
-            </div>
-            {binding.steeringQueue && binding.steeringQueue.length > 0 && (
-              <div className="flex flex-col gap-1 pt-0.5">
-                {binding.steeringQueue.slice(-2).map((note) => (
-                  <div
-                    className="flex items-center justify-between gap-2 rounded bg-muted/45 px-2 py-1 text-[11px]"
-                    key={note.id}
-                  >
-                    <span className="truncate text-foreground/85">{note.text}</span>
-                    <Badge
-                      size="sm"
-                      variant={note.deliveredAt ? "success" : "secondary"}
-                    >
-                      {note.deliveredAt
-                        ? t("agentControl.steeringDeliveredBadge")
-                        : note.mode === "interrupt"
-                          ? t("agentControl.steeringInterruptBadge")
-                          : t("agentControl.steeringQueuedBadge")}
-                    </Badge>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <ThreadBindingSteeringPanel
+            binding={binding}
+            isPending={steerBindingMutation.isPending}
+            onDraftChange={(value) => setSteeringDraftById((prev) => ({ ...prev, [binding.id]: value }))}
+            onSend={() =>
+              steerBindingMutation.mutate({ bindingId: binding.id, text: steeringDraft.trim(), mode: steeringMode })
+            }
+            onToggleMode={() =>
+              setSteeringModeById((prev) => ({
+                ...prev,
+                [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
+              }))
+            }
+            steeringDraft={steeringDraft}
+            steeringMode={steeringMode}
+          />
         )}
       </div>
 
-      <div
-        className={
-          isDetail
-            ? "flex flex-wrap items-center justify-between gap-2 pt-3.5 text-xs"
-            : "flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-2.5 text-xs"
-        }
-      >
-        <button
-          className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-muted-foreground hover:text-foreground hover:underline"
-          onClick={() => navigation.openDocument(binding.documentId)}
-          type="button"
-        >
-          <FileTextIcon className="size-3.5 shrink-0" />
-          <span className="max-w-44 truncate">
-            {binding.documentTitle ?? sourceDoc?.title ?? binding.documentId}
-          </span>
-          {binding.nodeId && (
-            <span className="font-mono text-[10px] text-muted-foreground">
-              #{formatShortId(binding.nodeId)}
-            </span>
-          )}
-        </button>
-
-        <div className="flex items-center gap-1.5">
-          {BINDING_ACTION_DESCRIPTORS.filter((action) =>
-            action.whenInFooter?.(binding, hasPendingApproval),
-          ).map((action) => {
-            const ActionIcon = action.Icon;
-            return (
-              <Button
-                className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
-                key={action.id}
-                onClick={() => invokeBindingAction(action)}
-                size="xs"
-                variant={action.footerVariant ?? "ghost"}
-              >
-                <ActionIcon />
-                {t(action.labelKey)}
-              </Button>
-            );
-          })}
-          {binding.deepLink && isSafeExternalDeepLink(binding.deepLink) ? (
-            <Button
-              className="active:scale-[0.985] transition-[transform,colors] duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)]"
-              render={
-                <a
-                  href={binding.deepLink}
-                  rel="noreferrer noopener"
-                  target="_blank"
-                />
-              }
-              size="xs"
-              variant="outline"
-            >
-              <ExternalLinkIcon />
-              {t("threads.openAde")}
-            </Button>
-          ) : (
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {binding.externalThreadId}
-            </span>
-          )}
-        </div>
-      </div>
+      <ThreadBindingCardFooter
+        binding={binding}
+        hasPendingApproval={hasPendingApproval}
+        isDetail={isDetail}
+        onInvokeAction={invokeBindingAction}
+        onOpenDocument={() => navigation.openDocument(binding.documentId)}
+        sourceDocTitle={docMap.get(binding.documentId)?.title}
+      />
     </div>
   );
 }

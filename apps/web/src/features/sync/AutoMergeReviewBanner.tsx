@@ -27,6 +27,57 @@ function resolveDiffLineClass(line: string): string {
   return "text-muted-foreground";
 }
 
+function AutoMergeDiffViewer({
+  diff,
+}: {
+  readonly diff: ReturnType<typeof computeRevisionDiff>;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div
+      className="border-t border-border/70 bg-card/80 px-3.5 py-2.5"
+      data-testid="auto-merge-diff-viewer"
+    >
+      <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+        <Badge size="sm" variant="outline">
+          {t("sync.mergeDiffStats", {
+            additions: diff.additions,
+            deletions: diff.deletions,
+          })}
+        </Badge>
+      </div>
+      {diff.hunks.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t("sync.mergeDiffNoChanges")}</p>
+      ) : (
+        <div className="max-h-72 overflow-y-auto overflow-x-auto rounded-md border border-border/70 bg-background font-mono text-xs">
+          {diff.hunks.map((hunk, hunkIdx) => (
+            <div
+              className="border-b border-border/50 last:border-b-0"
+              key={`${hunk.oldStart}-${hunk.newStart}-${hunkIdx}`}
+            >
+              <div className="bg-muted/50 px-2.5 py-1 text-[11px] text-muted-foreground">
+                <code>{`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}</code>
+              </div>
+              {hunk.lines.map((line, lineIdx) => (
+                <div
+                  className={cn(
+                    "whitespace-pre-wrap break-words px-2.5 py-0.5 leading-relaxed",
+                    resolveDiffLineClass(line),
+                  )}
+                  key={`${hunkIdx}-${lineIdx}`}
+                >
+                  {line}
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 interface AutoMergeReviewItemProps {
   readonly review: AutoMergeReviewRecord;
   readonly defaultDiffOpen: boolean;
@@ -144,48 +195,7 @@ function AutoMergeReviewItem({
         </div>
       ) : null}
 
-      {diffOpen && diff ? (
-        <div
-          className="border-t border-border/70 bg-card/80 px-3.5 py-2.5"
-          data-testid="auto-merge-diff-viewer"
-        >
-          <div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <Badge size="sm" variant="outline">
-              {t("sync.mergeDiffStats", {
-                additions: diff.additions,
-                deletions: diff.deletions,
-              })}
-            </Badge>
-          </div>
-          {diff.hunks.length === 0 ? (
-            <p className="text-xs text-muted-foreground">{t("sync.mergeDiffNoChanges")}</p>
-          ) : (
-            <div className="max-h-72 overflow-y-auto overflow-x-auto rounded-md border border-border/70 bg-background font-mono text-xs">
-              {diff.hunks.map((hunk, hunkIdx) => (
-                <div
-                  className="border-b border-border/50 last:border-b-0"
-                  key={`${hunk.oldStart}-${hunk.newStart}-${hunkIdx}`}
-                >
-                  <div className="bg-muted/50 px-2.5 py-1 text-[11px] text-muted-foreground">
-                    <code>{`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`}</code>
-                  </div>
-                  {hunk.lines.map((line, lineIdx) => (
-                    <div
-                      className={cn(
-                        "whitespace-pre-wrap break-words px-2.5 py-0.5 leading-relaxed",
-                        resolveDiffLineClass(line),
-                      )}
-                      key={`${hunkIdx}-${lineIdx}`}
-                    >
-                      {line}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      ) : null}
+      {diffOpen && diff ? <AutoMergeDiffViewer diff={diff} /> : null}
     </section>
   );
 }

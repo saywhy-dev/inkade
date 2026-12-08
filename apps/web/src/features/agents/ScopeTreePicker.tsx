@@ -12,33 +12,16 @@ import {
 } from "@inkade/core";
 import { getDocumentKindLabelMap } from "@inkade/editor/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import {
-  ChevronDownIcon,
-  ChevronRightIcon,
-  CloseIcon,
-  FolderIcon,
-  GlobeIcon,
-  PlusIcon,
-  ShieldCheckIcon,
-} from "@inkade/ui/icons";
+import { cn, Separator } from "@inkade/ui";
 import type React from "react";
 import { useMemo, useState } from "react";
-import {
-  Badge,
-  Button,
-  Checkbox,
-  cn,
-  Input,
-  SegmentedControl,
-  SegmentedControlItem,
-  Separator,
-  Switch,
-} from "@inkade/ui";
-import {
-  getPermissionLabels,
-  listPermissionOptions,
-} from "../shared/scope-labels.ts";
 import { ScopeSentence } from "./ScopeSentence.tsx";
+import {
+  ScopeKindsTagsSection,
+  ScopePermissionSection,
+  ScopeSpaceTreeSection,
+  ScopeSummaryBadges,
+} from "./ScopeTreeSections.tsx";
 
 export interface SpaceSelectionNode {
   readonly space: Space;
@@ -63,21 +46,17 @@ export function buildSpaceSelectionTree(
     if (list) list.push(space);
     else byParent.set(parentKey, [space]);
   }
-
   for (const siblings of byParent.values()) {
     siblings.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   }
 
-  const directSet =
-    scope.spaceIds === "*" ? null : new Set<string>(scope.spaceIds);
+  const directSet = scope.spaceIds === "*" ? null : new Set<string>(scope.spaceIds);
   const resolvedSet = resolveAllowedSpaceIds(scope, activeSpaces);
-
   const flattened: SpaceSelectionNode[] = [];
   const visited = new Set<string>();
 
   function walk(parentId: string | null, depth: number): void {
-    const list = byParent.get(parentId) ?? [];
-    for (const space of list) {
+    for (const space of byParent.get(parentId) ?? []) {
       if (visited.has(space.id)) continue;
       visited.add(space.id);
       const children = byParent.get(space.id) ?? [];
@@ -96,6 +75,46 @@ export function buildSpaceSelectionTree(
 
   walk(null, 0);
   return flattened;
+}
+
+function filterVisibleSpaceNodes(
+  treeNodes: readonly SpaceSelectionNode[],
+  collapsedIds: ReadonlySet<string>,
+): SpaceSelectionNode[] {
+  const result: SpaceSelectionNode[] = [];
+  let hiddenDepth: number | null = null;
+  for (const item of treeNodes) {
+    if (hiddenDepth !== null) {
+      if (item.depth > hiddenDepth) continue;
+      hiddenDepth = null;
+    }
+    result.push(item);
+    if (collapsedIds.has(item.space.id) && item.hasChildren) hiddenDepth = item.depth;
+  }
+  return result;
+}
+
+function toggleScopeSpaceId(value: TokenScope, spaces: readonly Space[], spaceId: SpaceId): TokenScope {
+  if (value.spaceIds === "*") {
+    return {
+      ...value,
+      spaceIds: spaces.filter((s) => s.archivedAt === null && s.id !== spaceId).map((s) => s.id),
+    };
+  }
+  const next = new Set(value.spaceIds);
+  if (next.has(spaceId)) next.delete(spaceId);
+  else next.add(spaceId);
+  return { ...value, spaceIds: [...next] };
+}
+
+function toggleScopeDocumentKind(value: TokenScope, kind: DocumentKind): TokenScope {
+  const current = value.allowedKinds ? [...value.allowedKinds] : [...DOCUMENT_KINDS];
+  const next = current.includes(kind) ? current.filter((k) => k !== kind) : [...current, kind];
+  if (next.length === DOCUMENT_KINDS.length) {
+    const { allowedKinds: _omitted, ...rest } = value;
+    return rest;
+  }
+  return { ...value, allowedKinds: next.length > 0 ? next : [kind] };
 }
 
 export interface ScopeTreePickerProps {
@@ -119,85 +138,19 @@ export function ScopeTreePicker({
   const [tagDraft, setTagDraft] = useState("");
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
-  const permissionOptions = listPermissionOptions(t);
   const kindLabels = getDocumentKindLabelMap(t);
-  const permissionLabelMap = getPermissionLabels(t);
-
-  const treeNodes = useMemo(
-    () => buildSpaceSelectionTree(spaces, value),
-    [spaces, value],
+  const treeNodes = useMemo(() => buildSpaceSelectionTree(spaces, value), [spaces, value]);
+  const visibleNodes = useMemo(
+    () => filterVisibleSpaceNodes(treeNodes, collapsedIds),
+    [treeNodes, collapsedIds],
   );
-
-  const visibleNodes = useMemo(() => {
-    const result: SpaceSelectionNode[] = [];
-    let hiddenDepth: number | null = null;
-    for (const item of treeNodes) {
-      if (hiddenDepth !== null) {
-        if (item.depth > hiddenDepth) continue;
-        hiddenDepth = null;
-      }
-      result.push(item);
-      if (collapsedIds.has(item.space.id) && item.hasChildren) {
-        hiddenDepth = item.depth;
-      }
-    }
-    return result;
-  }, [treeNodes, collapsedIds]);
-
-  const summary = useMemo(
-    () => summarizeEffectiveScope(value, spaces),
-    [value, spaces],
-  );
-
-  const toggleAllSpaces = (checked: boolean): void => {
-    onChange({
-      ...value,
-      spaceIds: checked ? "*" : [],
-    });
-  };
-
-  const toggleSpace = (spaceId: SpaceId): void => {
-    if (value.spaceIds === "*") {
-      const remaining = spaces
-        .filter((s) => s.archivedAt === null && s.id !== spaceId)
-        .map((s) => s.id);
-      onChange({ ...value, spaceIds: remaining });
-      return;
-    }
-
-    const next = new Set(value.spaceIds);
-    if (next.has(spaceId)) {
-      next.delete(spaceId);
-    } else {
-      next.add(spaceId);
-    }
-    onChange({ ...value, spaceIds: [...next] });
-  };
-
-  const toggleKind = (kind: DocumentKind): void => {
-    const current = value.allowedKinds ? [...value.allowedKinds] : [...DOCUMENT_KINDS];
-    const has = current.includes(kind);
-    const next = has ? current.filter((k) => k !== kind) : [...current, kind];
-    if (next.length === DOCUMENT_KINDS.length) {
-      const { allowedKinds: _omitted, ...rest } = value;
-      onChange(rest);
-      return;
-    }
-    onChange({
-      ...value,
-      allowedKinds: next.length > 0 ? next : [kind],
-    });
-  };
+  const summary = useMemo(() => summarizeEffectiveScope(value, spaces), [value, spaces]);
 
   const addTag = (raw: string): void => {
     const clean = stripTagPrefix(raw);
     if (!clean) return;
     const existing = value.tagAllowlist ? [...value.tagAllowlist] : [];
-    if (existing.includes(clean)) {
-      setTagDraft("");
-      return;
-    }
-    onChange({ ...value, tagAllowlist: [...existing, clean] });
+    if (!existing.includes(clean)) onChange({ ...value, tagAllowlist: [...existing, clean] });
     setTagDraft("");
   };
 
@@ -206,9 +159,9 @@ export function ScopeTreePicker({
     if (next.length === 0) {
       const { tagAllowlist: _omitted, ...rest } = value;
       onChange(rest);
-      return;
+    } else {
+      onChange({ ...value, tagAllowlist: next });
     }
-    onChange({ ...value, tagAllowlist: next });
   };
 
   const toggleCollapse = (spaceId: string): void => {
@@ -234,258 +187,40 @@ export function ScopeTreePicker({
         className,
       )}
     >
-      {/* Permission level */}
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("scope.permissionLevel")}
-          </span>
-          <Badge size="sm" variant="outline">
-            <ShieldCheckIcon />
-            {permissionLabelMap[summary.permission]}
-          </Badge>
-        </div>
-        <SegmentedControl className="w-full" size="sm">
-          {permissionOptions.map((opt) => (
-            <SegmentedControlItem
-              className="flex-1"
-              key={opt.value}
-              onClick={() => onChange({ ...value, permission: opt.value })}
-              pressed={value.permission === opt.value}
-            >
-              {opt.label}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
-      </div>
-
+      <ScopePermissionSection
+        onChangePermission={(permission) => onChange({ ...value, permission })}
+        summaryPermission={summary.permission}
+        value={value}
+      />
       <Separator />
-
-      {/* Space Tree Selector */}
-      <div className="flex flex-col gap-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("scope.allowedSpaces")}
-          </span>
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-            <span>{t("scope.includeDescendants")}</span>
-            <Switch
-              checked={value.includeDescendants}
-              onCheckedChange={(checked) =>
-                onChange({ ...value, includeDescendants: checked })
-              }
-            />
-          </label>
-        </div>
-
-        <label className="flex cursor-pointer items-center gap-2.5 rounded-md bg-muted/40 px-3 py-2 text-sm font-medium">
-          <Checkbox
-            checked={value.spaceIds === "*"}
-            onCheckedChange={(checked) => toggleAllSpaces(Boolean(checked))}
-          />
-          <GlobeIcon className="size-4 text-muted-foreground" />
-          <span className="flex-1">{t("scope.allWorkspaceSpaces")}</span>
-          <Badge size="sm" variant={value.spaceIds === "*" ? "info" : "secondary"}>
-            {effectiveCountLabel}
-          </Badge>
-        </label>
-
-        <div className="max-h-60 overflow-y-auto rounded-md bg-muted/20 p-1.5">
-          {visibleNodes.length === 0 ? (
-            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-              {t("scope.noSpaces")}
-            </p>
-          ) : (
-            <div className="flex flex-col gap-0.5">
-              {visibleNodes.map((item) => {
-                const isCollapsed = collapsedIds.has(item.space.id);
-                return (
-                  <div
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm transition-colors hover:bg-accent/60",
-                      item.isInherited && "bg-info/6",
-                    )}
-                    key={item.space.id}
-                    style={{ paddingLeft: `${item.depth * 18 + 8}px` }}
-                  >
-                    {item.hasChildren ? (
-                      <button
-                        aria-label={
-                          isCollapsed ? t("scope.expandSpaceAria") : t("scope.collapseSpaceAria")
-                        }
-                        className="inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-muted"
-                        onClick={() => toggleCollapse(item.space.id)}
-                        type="button"
-                      >
-                        {isCollapsed ? (
-                          <ChevronRightIcon className="size-3.5" />
-                        ) : (
-                          <ChevronDownIcon className="size-3.5" />
-                        )}
-                      </button>
-                    ) : (
-                      <span className="w-4 shrink-0" />
-                    )}
-
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                      <Checkbox
-                        checked={item.isDirectlySelected}
-                        indeterminate={item.isInherited}
-                        onCheckedChange={() => toggleSpace(item.space.id)}
-                      />
-                      <FolderIcon className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="truncate font-medium">{item.space.name}</span>
-                    </label>
-
-                    {item.isInherited && (
-                      <Badge size="sm" variant="info">
-                        {t("common.inherited")}
-                      </Badge>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
+      <ScopeSpaceTreeSection
+        collapsedIds={collapsedIds}
+        effectiveCountLabel={effectiveCountLabel}
+        onToggleAllSpaces={(checked) => onChange({ ...value, spaceIds: checked ? "*" : [] })}
+        onToggleCollapse={toggleCollapse}
+        onToggleIncludeDescendants={(checked) => onChange({ ...value, includeDescendants: checked })}
+        onToggleSpace={(spaceId) => onChange(toggleScopeSpaceId(value, spaces, spaceId))}
+        value={value}
+        visibleNodes={visibleNodes}
+      />
       <Separator />
-
-      {/* Document Kinds + Tag Allowlist + Hard Delete Guard */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("scope.allowedDocumentKinds")}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {DOCUMENT_KINDS.map((kind) => {
-              const active =
-                value.allowedKinds === undefined || value.allowedKinds.includes(kind);
-              return (
-                <Button
-                  key={kind}
-                  onClick={() => toggleKind(kind)}
-                  size="xs"
-                  variant={active ? "default" : "outline"}
-                >
-                  {kindLabels[kind]}
-                </Button>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-            {t("scope.tagAllowlistOptional")}
-          </span>
-          <div className="flex items-center gap-1.5">
-            <Input
-              onChange={(e) => setTagDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  addTag(tagDraft);
-                }
-              }}
-              placeholder={t("scope.addTagPlaceholder")}
-              size="sm"
-              value={tagDraft}
-            />
-            <Button
-              onClick={() => addTag(tagDraft)}
-              size="sm"
-              variant="outline"
-            >
-              <PlusIcon />
-              {t("common.add")}
-            </Button>
-          </div>
-          {(value.tagAllowlist?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-1">
-              {value.tagAllowlist?.map((tag) => (
-                <Badge className="gap-1 pr-1" key={tag} variant="secondary">
-                  <span>#{tag}</span>
-                  <button
-                    aria-label={t("scope.removeTagAria", { tag })}
-                    className="cursor-pointer rounded-xs p-0.5 hover:bg-muted"
-                    onClick={() => removeTag(tag)}
-                    type="button"
-                  >
-                    <CloseIcon className="size-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          )}
-          {availableTags.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 pt-0.5 text-[11px] text-muted-foreground">
-              <span>{t("scope.suggestions")}</span>
-              {availableTags
-                .filter((tag) => !value.tagAllowlist?.includes(tag))
-                .slice(0, 6)
-                .map((tag) => (
-                  <button
-                    className="cursor-pointer rounded px-1.5 py-0.5 hover:bg-muted hover:text-foreground"
-                    key={tag}
-                    onClick={() => addTag(tag)}
-                    type="button"
-                  >
-                    #{tag}
-                  </button>
-                ))}
-            </div>
-          )}
-        </div>
-
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-md bg-muted/30 px-3 py-2">
-          <div className="flex flex-col">
-            <span className="text-sm font-medium">{t("scope.denyHardDelete")}</span>
-            <span className="text-xs text-muted-foreground">
-              {t("scope.denyHardDeleteDesc")}
-            </span>
-          </div>
-          <Switch
-            checked={value.denyHardDelete}
-            onCheckedChange={(checked) =>
-              onChange({ ...value, denyHardDelete: checked })
-            }
-          />
-        </label>
-      </div>
-
-      {/* Effective scope summary pill */}
-      <div className="flex flex-wrap items-center gap-1.5 border-t border-border/70 pt-3 text-xs">
-        <Badge size="sm" variant="default">
-          {permissionLabelMap[summary.permission]}
-        </Badge>
-        <Badge size="sm" variant="outline">
-          {effectiveCountLabel}
-        </Badge>
-        {summary.includeDescendants && value.spaceIds !== "*" && (
-          <Badge size="sm" variant="info">
-            {t("scope.plusDescendants")}
-          </Badge>
-        )}
-        <Badge size="sm" variant="outline">
-          {summary.allowedKinds
-            ? summary.allowedKinds.map((k) => kindLabels[k]).join(", ")
-            : t("scope.allKinds")}
-        </Badge>
-        {summary.tagAllowlist && summary.tagAllowlist.length > 0 && (
-          <Badge size="sm" variant="secondary">
-            {t("scope.tagsSummary", {
-              tags: summary.tagAllowlist.map((tag) => `#${tag}`).join(" "),
-            })}
-          </Badge>
-        )}
-        {summary.denyHardDelete && (
-          <Badge size="sm" variant="warning">
-            {t("scope.noHardDeleteBadge")}
-          </Badge>
-        )}
-      </div>
+      <ScopeKindsTagsSection
+        availableTags={availableTags}
+        kindLabels={kindLabels}
+        onAddTag={addTag}
+        onRemoveTag={removeTag}
+        onTagDraftChange={setTagDraft}
+        onToggleDenyHardDelete={(checked) => onChange({ ...value, denyHardDelete: checked })}
+        onToggleKind={(kind) => onChange(toggleScopeDocumentKind(value, kind))}
+        tagDraft={tagDraft}
+        value={value}
+      />
+      <ScopeSummaryBadges
+        effectiveCountLabel={effectiveCountLabel}
+        kindLabels={kindLabels}
+        summary={summary}
+        value={value}
+      />
       <ScopeSentence spaces={spaces} scope={value} />
     </div>
   );

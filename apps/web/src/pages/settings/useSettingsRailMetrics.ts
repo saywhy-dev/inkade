@@ -1,5 +1,8 @@
-import { inkadeQueries, useInkadeClient } from "@inkade/sdk/react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  useInkadeStorageBuckets,
+  useInkadeTokens,
+  useInkadeWorkspaceSummary,
+} from "@inkade/sdk/react";
 
 export interface SettingsRailMetrics {
   readonly railTotalDocs: number;
@@ -9,34 +12,16 @@ export interface SettingsRailMetrics {
 }
 
 export function useSettingsRailMetrics(): SettingsRailMetrics {
-  const client = useInkadeClient();
-
-  const summaryQuery = useQuery({
-    ...inkadeQueries.workspaceSummary(client),
-    retry: false,
-    staleTime: 30_000,
-  });
-
-  const bucketsQuery = useQuery({
-    ...inkadeQueries.storageBuckets(client),
-    retry: false,
-    staleTime: 30_000,
-  });
-
-  const tokensQuery = useQuery({
-    ...inkadeQueries.tokens(client),
-    retry: false,
-    staleTime: 30_000,
-  });
+  const summaryQuery = useInkadeWorkspaceSummary({ staleTime: 30_000 });
+  const bucketsQuery = useInkadeStorageBuckets({ staleTime: 30_000 });
+  const tokensQuery = useInkadeTokens({ staleTime: 30_000 });
 
   const railTotalDocs =
     bucketsQuery.data?.totalDocumentCount ??
     (summaryQuery.data?.spaces ?? []).reduce((sum, entry) => sum + entry.activeCount, 0);
   const railIndexedDocs = bucketsQuery.data?.indexedCount ?? railTotalDocs;
   const railUsedBytes = bucketsQuery.data?.totalUsedBytes ?? null;
-  const railActiveTokens = (tokensQuery.data ?? []).filter(
-    (tok) => tok.revokedAt === null,
-  ).length;
+  const railActiveTokens = (tokensQuery.data ?? []).filter((tok) => tok.revokedAt === null).length;
 
   return {
     railTotalDocs,

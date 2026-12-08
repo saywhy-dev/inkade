@@ -34,6 +34,76 @@ function isLocaleOption(value: string): value is InkadeLocale {
   return (SUPPORTED_LOCALES as readonly string[]).includes(value);
 }
 
+interface DescriptorControlProps {
+  readonly descriptor: PreferenceSettingDescriptor;
+  readonly binding: PreferenceBinding | undefined;
+  readonly paperMode: ReturnType<typeof usePaperMode>["paperMode"];
+}
+
+function DescriptorControl({
+  descriptor,
+  binding,
+  paperMode,
+}: DescriptorControlProps): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (!binding) return null;
+
+  if (descriptor.control === "switch") {
+    const checked = Boolean(binding.value);
+    const switchControl = (
+      <Switch
+        aria-label={t(descriptor.labelKey)}
+        checked={checked}
+        onCheckedChange={(nextChecked) => binding.onChange(nextChecked)}
+      />
+    );
+    if (!descriptor.showPaperPreview) return switchControl;
+
+    return (
+      <>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <BookMarkedIcon className="size-3.5" />
+            <span>{checked ? t("settings.paperSepiaLabel") : t("settings.paperDefaultLabel")}</span>
+          </div>
+          {switchControl}
+        </div>
+        <div
+          className={cn(
+            "rounded-[var(--radius-panel)] border px-4 py-3 text-xs leading-relaxed transition-colors duration-150",
+            checked
+              ? "inkade-paper-sepia border-[var(--paper-sepia-border)]"
+              : "border-border bg-background text-foreground",
+          )}
+          data-paper={paperMode}
+        >
+          <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider opacity-70">
+            {t("settings.paperPreviewTitle")}
+          </div>
+          <p className="m-0">{t("settings.paperPreviewSample")}</p>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <SegmentedControl size="sm">
+      {descriptor.options.map((option) => (
+        <SegmentedControlItem
+          data-motion-profile-option={
+            option.testDataAttr === "data-motion-profile-option" ? option.value : undefined
+          }
+          key={option.value}
+          onClick={() => binding.onChange(option.value)}
+          pressed={binding.value === option.value}
+        >
+          {t(option.labelKey)}
+        </SegmentedControlItem>
+      ))}
+    </SegmentedControl>
+  );
+}
+
 export interface DescriptorSettingRowsProps {
   readonly group: PreferenceDescriptorGroup;
 }
@@ -60,9 +130,7 @@ export function DescriptorSettingRows({
     language: {
       value: locale,
       onChange: (next) => {
-        if (typeof next === "string" && isLocaleOption(next)) {
-          void setLocale(next);
-        }
+        if (typeof next === "string" && isLocaleOption(next)) void setLocale(next);
       },
     },
     "paper-mode": {
@@ -78,9 +146,7 @@ export function DescriptorSettingRows({
     "reader-font-size": {
       value: preferences.reader.fontSize,
       onChange: (next) => {
-        if (typeof next === "string") {
-          updatePreferences({ reader: { fontSize: next as ReaderFontSizePref } });
-        }
+        if (typeof next === "string") updatePreferences({ reader: { fontSize: next as ReaderFontSizePref } });
       },
     },
     "reader-measure": {
@@ -99,8 +165,7 @@ export function DescriptorSettingRows({
     },
     "workspace-tabs": {
       value: preferences.layout.enableWorkspaceTabs,
-      onChange: (checked) =>
-        updatePreferences({ layout: { enableWorkspaceTabs: Boolean(checked) } }),
+      onChange: (checked) => updatePreferences({ layout: { enableWorkspaceTabs: Boolean(checked) } }),
     },
     "shortcuts-motion": {
       value: motionProfile,
@@ -115,68 +180,6 @@ export function DescriptorSettingRows({
   };
 
   const rows = PREFERENCE_SETTING_DESCRIPTORS.filter((item) => item.descriptorGroup === group);
-
-  const renderControl = (descriptor: PreferenceSettingDescriptor): React.ReactElement | null => {
-    const binding = bindings[descriptor.id];
-    if (!binding) return null;
-
-    if (descriptor.control === "switch") {
-      const checked = Boolean(binding.value);
-      const switchControl = (
-        <Switch
-          aria-label={t(descriptor.labelKey)}
-          checked={checked}
-          onCheckedChange={(nextChecked) => binding.onChange(nextChecked)}
-        />
-      );
-      if (!descriptor.showPaperPreview) return switchControl;
-
-      return (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <BookMarkedIcon className="size-3.5" />
-              <span>
-                {checked ? t("settings.paperSepiaLabel") : t("settings.paperDefaultLabel")}
-              </span>
-            </div>
-            {switchControl}
-          </div>
-          <div
-            className={cn(
-              "rounded-[var(--radius-panel)] border px-4 py-3 text-xs leading-relaxed transition-colors duration-150",
-              checked
-                ? "inkade-paper-sepia border-[var(--paper-sepia-border)]"
-                : "border-border bg-background text-foreground",
-            )}
-            data-paper={paperMode}
-          >
-            <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider opacity-70">
-              {t("settings.paperPreviewTitle")}
-            </div>
-            <p className="m-0">{t("settings.paperPreviewSample")}</p>
-          </div>
-        </>
-      );
-    }
-
-    return (
-      <SegmentedControl size="sm">
-        {descriptor.options.map((option) => (
-          <SegmentedControlItem
-            data-motion-profile-option={
-              option.testDataAttr === "data-motion-profile-option" ? option.value : undefined
-            }
-            key={option.value}
-            onClick={() => binding.onChange(option.value)}
-            pressed={binding.value === option.value}
-          >
-            {t(option.labelKey)}
-          </SegmentedControlItem>
-        ))}
-      </SegmentedControl>
-    );
-  };
 
   return (
     <>
@@ -199,7 +202,7 @@ export function DescriptorSettingRows({
           settingId={descriptor.id}
           title={t(descriptor.labelKey)}
         >
-          {renderControl(descriptor)}
+          <DescriptorControl binding={bindings[descriptor.id]} descriptor={descriptor} paperMode={paperMode} />
         </SettingRow>
       ))}
     </>

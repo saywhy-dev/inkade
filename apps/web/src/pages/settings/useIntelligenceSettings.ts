@@ -2,25 +2,27 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import {
   AI_PROVIDER_DEFAULTS,
   type AiProviderPreset,
+  type AiSettingsRecord,
   EMBEDDING_PROVIDER_DEFAULTS,
   type EmbeddingProviderPreset,
   type ReindexSearchResult,
+  type SearchIndexStatus,
   type TestEmbeddingResult,
+  type WorkspaceSummary,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
-  inkadeQueries,
   useInkadeAiSettings,
-  useInkadeClient,
   useInkadeSearchIndexStatus,
+  useInkadeStorageBuckets,
   useInkadeWhoami,
   useInkadeWorkspaceSummary,
   useReindexSearchMutation,
   useTestEmbeddingMutation,
   useUpdateAiSettingsMutation,
 } from "@inkade/sdk/react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { getPermissionLabel } from "../../features/shell/document-kind-ui-registry.ts";
@@ -86,9 +88,69 @@ function useIntelligenceMutations(
   return { updateAiMutation, testEmbMutation, reindexMutation };
 }
 
+function deriveIntelligenceMetrics(params: {
+  readonly summary: WorkspaceSummary | undefined;
+  readonly buckets: ReturnType<typeof useInkadeStorageBuckets>["data"];
+  readonly aiSettings: AiSettingsRecord | undefined;
+  readonly indexStatus: SearchIndexStatus | undefined;
+  readonly lastResult: ReindexSearchResult | null;
+}) {
+  const { summary, buckets, aiSettings, indexStatus, lastResult } = params;
+  const totalDocs = (summary?.spaces ?? []).reduce((sum, entry) => sum + entry.activeCount, 0);
+  const spaceCount = summary?.spaces.length ?? 0;
+  const tagCount = summary?.tags.length ?? 0;
+  const providerName = lastResult?.provider ?? indexStatus?.provider ?? aiSettings?.embeddingProvider ?? "local";
+  const modelName =
+    lastResult?.model ?? indexStatus?.model ?? aiSettings?.embeddingModel ?? EMBEDDING_PROVIDER_DEFAULTS.local.model;
+  const indexedDocs = indexStatus?.indexedDocuments ?? buckets?.indexedCount ?? totalDocs;
+  const bucketTotalDocs = indexStatus?.totalDocuments ?? buckets?.totalDocumentCount ?? totalDocs;
+  const indexedChunks = indexStatus?.indexedChunks ?? 0;
+  const indexedDimensions = indexStatus?.dimensions ?? EMBEDDING_PROVIDER_DEFAULTS.local.dimensions;
+  const reindexProgress = indexStatus?.reindexing;
+  const progressPct =
+    reindexProgress && reindexProgress.totalDocs > 0
+      ? Math.min(100, Math.round((reindexProgress.processedDocs / reindexProgress.totalDocs) * 100))
+      : 0;
+  const ragDiagnostics = JSON.stringify(
+    {
+      engine: "orama-hybrid",
+      provider: providerName,
+      model: modelName,
+      dimensions: indexedDimensions,
+      indexedDocs,
+      indexedChunks,
+      totalDocs: bucketTotalDocs,
+      pendingJobs: indexStatus?.pendingJobs ?? 0,
+      lastIndexedAt: indexStatus?.lastIndexedAt ?? null,
+      spaces: spaceCount,
+      tags: tagCount,
+      usedBytes: buckets?.totalUsedBytes ?? 0,
+      quotaBytes: buckets?.quotaLimitBytes ?? 0,
+    },
+    null,
+    2,
+  );
+  return {
+    totalDocs,
+    spaceCount,
+    tagCount,
+    providerName,
+    modelName,
+    indexedDocs,
+    bucketTotalDocs,
+    indexedChunks,
+    indexedDimensions,
+    lastIndexedAt: indexStatus?.lastIndexedAt ?? null,
+    reindexProgress,
+    progressPct,
+    ragDiagnostics,
+    isLlmConfigured:
+      Boolean(aiSettings?.enabled) && (aiSettings?.provider === "ollama" || Boolean(aiSettings?.hasApiKey)),
+  };
+}
+
 export function useIntelligenceSettings() {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
   const [lastResult, setLastResult] = useState<ReindexSearchResult | null>(null);
   const [lastEmbTest, setLastEmbTest] = useState<TestEmbeddingResult | null>(null);
   const [pollIndexActive, setPollIndexActive] = useState(false);
@@ -106,7 +168,7 @@ export function useIntelligenceSettings() {
 
   const summaryQuery = useInkadeWorkspaceSummary();
   const whoamiQuery = useInkadeWhoami();
-  const bucketsQuery = useQuery({ ...inkadeQueries.storageBuckets(client), retry: false });
+  const bucketsQuery = useInkadeStorageBuckets();
   const aiSettingsQuery = useInkadeAiSettings();
   const indexStatusQuery = useInkadeSearchIndexStatus({ refetchInterval: pollIndexActive ? 800 : false });
 
@@ -125,51 +187,22 @@ export function useIntelligenceSettings() {
     setLastEmbTest,
     setPollIndexActive,
   );
-
-  const totalDocs = (summaryQuery.data?.spaces ?? []).reduce((sum, entry) => sum + entry.activeCount, 0);
-  const spaceCount = summaryQuery.data?.spaces.length ?? 0;
-  const tagCount = summaryQuery.data?.tags.length ?? 0;
   const permission = whoamiQuery.data?.scope.permission ?? "admin";
-
-  const indexStatus = indexStatusQuery.data;
-  const providerName = lastResult?.provider ?? indexStatus?.provider ?? aiSettingsQuery.data?.embeddingProvider ?? "local";
-  const modelName = lastResult?.model ?? indexStatus?.model ?? aiSettingsQuery.data?.embeddingModel ?? EMBEDDING_PROVIDER_DEFAULTS.local.model;
-  const indexedDocs = indexStatus?.indexedDocuments ?? bucketsQuery.data?.indexedCount ?? totalDocs;
-  const bucketTotalDocs = indexStatus?.totalDocuments ?? bucketsQuery.data?.totalDocumentCount ?? totalDocs;
-  const indexedChunks = indexStatus?.indexedChunks ?? 0;
-  const indexedDimensions = indexStatus?.dimensions ?? EMBEDDING_PROVIDER_DEFAULTS.local.dimensions;
-  const reindexProgress = indexStatus?.reindexing;
-  const progressPct =
-    reindexProgress && reindexProgress.totalDocs > 0
-      ? Math.min(100, Math.round((reindexProgress.processedDocs / reindexProgress.totalDocs) * 100))
-      : 0;
-
   const bucketSegments = useStorageBucketSegments(bucketsQuery.data);
-  const ragDiagnostics = useMemo(
+  const derived = useMemo(
     () =>
-      JSON.stringify(
-        {
-          engine: "orama-hybrid",
-          provider: providerName,
-          model: modelName,
-          dimensions: indexedDimensions,
-          indexedDocs,
-          indexedChunks,
-          totalDocs: bucketTotalDocs,
-          pendingJobs: indexStatus?.pendingJobs ?? 0,
-          lastIndexedAt: indexStatus?.lastIndexedAt ?? null,
-          spaces: spaceCount,
-          tags: tagCount,
-          usedBytes: bucketsQuery.data?.totalUsedBytes ?? 0,
-          quotaBytes: bucketsQuery.data?.quotaLimitBytes ?? 0,
-        },
-        null,
-        2,
-      ),
-    [bucketTotalDocs, bucketsQuery.data?.quotaLimitBytes, bucketsQuery.data?.totalUsedBytes, indexStatus?.lastIndexedAt, indexStatus?.pendingJobs, indexedChunks, indexedDimensions, indexedDocs, modelName, providerName, spaceCount, tagCount],
+      deriveIntelligenceMetrics({
+        summary: summaryQuery.data,
+        buckets: bucketsQuery.data,
+        aiSettings: aiSettingsQuery.data,
+        indexStatus: indexStatusQuery.data,
+        lastResult,
+      }),
+    [aiSettingsQuery.data, bucketsQuery.data, indexStatusQuery.data, lastResult, summaryQuery.data],
   );
 
   return {
+    ...derived,
     aiForm,
     aiSettings: aiSettingsQuery.data,
     aiProvider,
@@ -179,24 +212,10 @@ export function useIntelligenceSettings() {
     bucketsData: bucketsQuery.data,
     bucketSegments,
     summaryPending: summaryQuery.isPending,
-    totalDocs,
-    spaceCount,
-    tagCount,
     permissionLabel: getPermissionLabel(permission, t),
     canReindex: permission === "admin",
-    providerName,
-    modelName,
-    indexedDocs,
-    bucketTotalDocs,
-    indexedChunks,
-    indexedDimensions,
-    lastIndexedAt: indexStatus?.lastIndexedAt ?? null,
-    reindexProgress,
-    progressPct,
     lastResult,
     lastEmbTest,
-    ragDiagnostics,
-    isLlmConfigured: Boolean(aiSettingsQuery.data?.enabled) && (aiSettingsQuery.data?.provider === "ollama" || Boolean(aiSettingsQuery.data?.hasApiKey)),
     reindexPending: reindexMutation.isPending,
     testEmbPending: testEmbMutation.isPending,
     saveAiPending: updateAiMutation.isPending,

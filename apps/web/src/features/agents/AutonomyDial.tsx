@@ -2,9 +2,9 @@
 
 import { EXECUTION_MODES, type ExecutionMode, type QuietGovernanceSummary } from "@inkade/core";
 import { type InkadeTranslationSchema, useInkadeTranslation } from "@inkade/i18n";
+import { cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 import { CheckCircleIcon, LockIcon, RotateCcwIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type * as React from "react";
-import { cn, SegmentedControl, SegmentedControlItem } from "@inkade/ui";
 
 type SettingsTranslationKey = `settings.${keyof InkadeTranslationSchema["settings"]}`;
 
@@ -33,12 +33,77 @@ export interface AutonomyDialProps {
   readonly className?: string | undefined;
 }
 
-/**
- * Quiet Autonomy Execution Mode & Safety Guardrails Dial:
- * - Maps Autonomous (Quiet) / Sandbox Only (Append) / Read Only execution boundaries
- * - Displays permitted actions alongside hard safety locks & always-on batch rollback guarantee
- * - Eliminates pre-write approval blockers so scoped work happens calmly and reversibly
- */
+function AutonomyActionMatrix({
+  value,
+  allowedActions,
+  blockedActions,
+}: {
+  readonly value: ExecutionMode;
+  readonly allowedActions: readonly string[];
+  readonly blockedActions: readonly string[];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="grid gap-2.5 @[26rem]:grid-cols-2">
+      <div
+        className="flex flex-col gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/[0.04] p-2.5"
+        data-slot="autonomy-dial-auto-matrix"
+      >
+        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
+          {t("settings.autonomyAutoColTitle")}
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {allowedActions.map((action) => {
+            const labelKey = ACTION_LABEL_KEYS[action];
+            return (
+              <span
+                className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/25 bg-background/80 px-1.5 py-0.5 text-[11px] text-foreground"
+                key={action}
+              >
+                <CheckCircleIcon className="size-3 text-emerald-600 dark:text-emerald-400" />
+                <span>{labelKey ? t(labelKey) : action}</span>
+              </span>
+            );
+          })}
+        </div>
+        {value === "read_only" && (
+          <span className="text-[11px] text-muted-foreground">
+            {t("settings.autonomyNoAutoActions")}
+          </span>
+        )}
+      </div>
+
+      <div
+        className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/25 p-2.5"
+        data-slot="autonomy-dial-safety-locks"
+      >
+        <span className="text-[11px] font-medium text-foreground">
+          {t("settings.autonomyApprovalColTitle")}
+        </span>
+        <div className="flex flex-wrap gap-1.5">
+          {blockedActions.map((action) => {
+            const labelKey = ACTION_LABEL_KEYS[action];
+            return (
+              <span
+                className="inline-flex items-center gap-1 rounded-sm border border-border/70 bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground"
+                key={action}
+              >
+                <LockIcon className="size-3 shrink-0" />
+                <span>{labelKey ? t(labelKey) : action}</span>
+              </span>
+            );
+          })}
+        </div>
+        <span className="text-[11px] leading-relaxed text-muted-foreground">
+          {value === "read_only"
+            ? t("settings.autonomyNoAutoActions")
+            : t("settings.autonomyNoExtraApprovals")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
 export function AutonomyDial({
   value,
   onChange,
@@ -51,9 +116,6 @@ export function AutonomyDial({
   const { t } = useInkadeTranslation();
   const isEmbedded = variant === "embedded";
   const interactive = Boolean(onChange) && !disabled && !readOnly;
-
-  const allowedActions = summary.allowedActions;
-  const blockedActions = summary.blockedActions;
 
   return (
     <div
@@ -104,63 +166,11 @@ export function AutonomyDial({
         })}
       </SegmentedControl>
 
-      <div className="grid gap-2.5 @[26rem]:grid-cols-2">
-        <div
-          className="flex flex-col gap-1.5 rounded-md border border-emerald-500/20 bg-emerald-500/[0.04] p-2.5"
-          data-slot="autonomy-dial-auto-matrix"
-        >
-          <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-            {t("settings.autonomyAutoColTitle")}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {allowedActions.map((action) => {
-              const labelKey = ACTION_LABEL_KEYS[action];
-              return (
-                <span
-                  className="inline-flex items-center gap-1 rounded-sm border border-emerald-500/25 bg-background/80 px-1.5 py-0.5 text-[11px] text-foreground"
-                  key={action}
-                >
-                  <CheckCircleIcon className="size-3 text-emerald-600 dark:text-emerald-400" />
-                  <span>{labelKey ? t(labelKey) : action}</span>
-                </span>
-              );
-            })}
-          </div>
-          {value === "read_only" && (
-            <span className="text-[11px] text-muted-foreground">
-              {t("settings.autonomyNoAutoActions")}
-            </span>
-          )}
-        </div>
-
-        <div
-          className="flex flex-col gap-1.5 rounded-md border border-border/75 bg-muted/25 p-2.5"
-          data-slot="autonomy-dial-safety-locks"
-        >
-          <span className="text-[11px] font-medium text-foreground">
-            {t("settings.autonomyApprovalColTitle")}
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {blockedActions.map((action) => {
-              const labelKey = ACTION_LABEL_KEYS[action];
-              return (
-                <span
-                  className="inline-flex items-center gap-1 rounded-sm border border-border/70 bg-background/80 px-1.5 py-0.5 text-[11px] text-muted-foreground"
-                  key={action}
-                >
-                  <LockIcon className="size-3 shrink-0" />
-                  <span>{labelKey ? t(labelKey) : action}</span>
-                </span>
-              );
-            })}
-          </div>
-          <span className="text-[11px] leading-relaxed text-muted-foreground">
-            {value === "read_only"
-              ? t("settings.autonomyNoAutoActions")
-              : t("settings.autonomyNoExtraApprovals")}
-          </span>
-        </div>
-      </div>
+      <AutonomyActionMatrix
+        allowedActions={summary.allowedActions}
+        blockedActions={summary.blockedActions}
+        value={value}
+      />
 
       <div
         className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 bg-muted/25 px-2.5 py-1.5 text-[11px] text-muted-foreground"

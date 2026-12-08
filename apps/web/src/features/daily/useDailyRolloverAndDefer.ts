@@ -2,8 +2,12 @@ import type { DocumentId, DocumentRecord, OutlineNode, OutlineNodeId } from "@in
 import type { OutlineDeferTarget } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { type DailyOutlineResponse, inkadeQueryKeys, OutlineBatchChunkError } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  useInkadeClient,
+  useLocalFirstOutlineBatch,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
 import { buildClonedSubtreesBatchOps, computeDeferTargetDate } from "../shell/daily-studio.ts";
@@ -11,48 +15,47 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { useBoundMutation } from "../shell/useBoundMutation.ts";
 import { markRolloverDismissedForDoc } from "./daily-storage.ts";
 
-/**
- * Daily rollover (all / selected) and defer-to-future-day mutations.
- */
-export function useDailyRolloverAndDefer({
-  t,
-  activeDate,
-  dailyDoc,
-  prevOutlineDocId,
-  rolloverTodos,
-  dismissRollover,
-  setExtraRolloverDatesById,
-}: {
-  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+type RolloverBoundState = {
   readonly activeDate: string;
-  readonly dailyDoc: DocumentRecord | null;
+  readonly dailyDocId: DocumentId | null;
   readonly prevOutlineDocId: DocumentId | null;
   readonly rolloverTodos: readonly OutlineNode[];
-  readonly dismissRollover: () => void;
-  readonly setExtraRolloverDatesById: React.Dispatch<React.SetStateAction<Map<DocumentId, string>>>;
+};
+
+function collectSourceNodesForRollover(
+  queryClient: QueryClient,
+  sourceDocId: DocumentId | null,
+  rolloverTodos: readonly OutlineNode[],
+): OutlineNode[] {
+  const cachedOutlineNodes = sourceDocId
+    ? queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(sourceDocId))
+    : undefined;
+  const cachedDailyNodes = sourceDocId
+    ? queryClient
+        .getQueriesData<DailyOutlineResponse>({ queryKey: inkadeQueryKeys.dailyPrefix() })
+        .find(([, data]) => data?.document.id === sourceDocId)?.[1]?.nodes
+    : undefined;
+  const mergedById = new Map<OutlineNodeId, OutlineNode>();
+  for (const node of cachedOutlineNodes ?? cachedDailyNodes ?? []) mergedById.set(node.id, node);
+  for (const todo of rolloverTodos) {
+    if (!mergedById.has(todo.id)) mergedById.set(todo.id, todo);
+  }
+  return [...mergedById.values()];
+}
+
+function useDailyRolloverMutations(params: {
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly bound: RolloverBoundState;
+  readonly currentDocId: DocumentId | null;
+  readonly dismissRolloverForTarget: (targetDocId: DocumentId | null, currentDocId: DocumentId | null) => void;
 }) {
+  const { t, bound, currentDocId, dismissRolloverForTarget } = params;
   const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
   const queryClient = useQueryClient();
 
-  const bound = {
-    activeDate,
-    dailyDocId: dailyDoc?.id ?? null,
-    prevOutlineDocId,
-    rolloverTodos,
-  };
-
-  const dismissRolloverForTarget = useCallback(
-    (targetDocId: DocumentId | null, currentDocId: DocumentId | null) => {
-      if (targetDocId && targetDocId === currentDocId) {
-        dismissRollover();
-      } else if (targetDocId) {
-        markRolloverDismissedForDoc(targetDocId);
-      }
-    },
-    [dismissRollover],
-  );
-
-  const rolloverAllMutation = useBoundMutation<readonly OutlineNode[], Error, void, typeof bound>({
+  const rolloverAllMutation = useBoundMutation<readonly OutlineNode[], Error, void, RolloverBoundState>({
     bound,
     mutationFn: async (_input, currentBound) => {
       if (!currentBound.prevOutlineDocId || !currentBound.dailyDocId) return [];
@@ -61,65 +64,47 @@ export function useDailyRolloverAndDefer({
     successTitle: (rolled) => t("daily.rolledOverCount", { count: rolled.length }),
     errorTitle: () => t("daily.rolloverFailed"),
     onSuccess: (_rolled, _input, _ctx, currentBound) => {
-      dismissRolloverForTarget(currentBound.dailyDocId, dailyDoc?.id ?? null);
+      dismissRolloverForTarget(currentBound.dailyDocId, currentDocId);
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
       if (currentBound.prevOutlineDocId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId),
-        });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId) });
       }
     },
   });
 
-  const rolloverSelectedMutation = useBoundMutation<void, Error, readonly OutlineNodeId[], typeof bound>({
+  const rolloverSelectedMutation = useBoundMutation<void, Error, readonly OutlineNodeId[], RolloverBoundState>({
     bound,
     mutationFn: async (nodeIds, currentBound) => {
       const targetDocId = currentBound.dailyDocId;
       const sourceDocId = currentBound.prevOutlineDocId;
       if (!targetDocId || nodeIds.length === 0) return;
 
-      const cachedOutlineNodes = sourceDocId
-        ? queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(sourceDocId))
-        : undefined;
-      const cachedDailyNodes = sourceDocId
-        ? queryClient
-            .getQueriesData<DailyOutlineResponse>({ queryKey: inkadeQueryKeys.dailyPrefix() })
-            .find(([, data]) => data?.document.id === sourceDocId)?.[1]?.nodes
-        : undefined;
-
-      const mergedById = new Map<OutlineNodeId, OutlineNode>();
-      for (const node of cachedOutlineNodes ?? cachedDailyNodes ?? []) mergedById.set(node.id, node);
-      for (const todo of currentBound.rolloverTodos) {
-        if (!mergedById.has(todo.id)) mergedById.set(todo.id, todo);
-      }
-
-      const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(
-        [...mergedById.values()],
-        nodeIds,
-        { targetScheduledDate: currentBound.activeDate, tempIdPrefix: "rollover" },
-      );
+      const sourceNodes = collectSourceNodesForRollover(queryClient, sourceDocId, currentBound.rolloverTodos);
+      const { operations, clonedSourceNodeIds } = buildClonedSubtreesBatchOps(sourceNodes, nodeIds, {
+        targetScheduledDate: currentBound.activeDate,
+        tempIdPrefix: "rollover",
+      });
       if (operations.length === 0) return;
 
-      await client.outlineNodes.batch({ documentId: targetDocId, operations: [...operations] });
+      const execBatch = (docId: DocumentId, ops: typeof operations) =>
+        syncCtx?.engine
+          ? localOutlineBatch.mutateAsync({ documentId: docId, operations: ops })
+          : client.outlineNodes.batch({ documentId: docId, operations: [...ops] });
+
+      await execBatch(targetDocId, operations);
       if (sourceDocId && clonedSourceNodeIds.length > 0) {
-        await client.outlineNodes.batch({
-          documentId: sourceDocId,
-          operations: clonedSourceNodeIds.map((nodeId) => ({
-            op: "update" as const,
-            nodeId,
-            rolledOverToDocId: targetDocId,
-          })),
-        });
+        await execBatch(
+          sourceDocId,
+          clonedSourceNodeIds.map((nodeId) => ({ op: "update" as const, nodeId, rolledOverToDocId: targetDocId })),
+        );
       }
     },
     successTitle: (_data, nodeIds) => t("daily.carriedOverCount", { count: new Set(nodeIds).size }),
     onSuccess: (_data, _nodeIds, _ctx, currentBound) => {
-      dismissRolloverForTarget(currentBound.dailyDocId, dailyDoc?.id ?? null);
+      dismissRolloverForTarget(currentBound.dailyDocId, currentDocId);
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
       if (currentBound.prevOutlineDocId) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId),
-        });
+        void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId) });
       }
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
       void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
@@ -127,33 +112,35 @@ export function useDailyRolloverAndDefer({
     onError: (err, _nodeIds, _ctx, currentBound) => {
       if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
         if (err.partialResult.documentId === currentBound.dailyDocId) {
-          queryClient.setQueryData<DailyOutlineResponse>(
-            inkadeQueryKeys.dailyOutline(currentBound.activeDate),
-            (prev) => (prev ? { ...prev, nodes: err.partialResult.nodes } : prev),
+          queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(currentBound.activeDate), (prev) =>
+            prev ? { ...prev, nodes: err.partialResult.nodes } : prev,
           );
-        } else if (
-          currentBound.prevOutlineDocId &&
-          err.partialResult.documentId === currentBound.prevOutlineDocId
-        ) {
-          queryClient.setQueryData(
-            inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId),
-            err.partialResult.nodes,
-          );
+        } else if (currentBound.prevOutlineDocId && err.partialResult.documentId === currentBound.prevOutlineDocId) {
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(currentBound.prevOutlineDocId), err.partialResult.nodes);
         }
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(currentBound.activeDate) });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.tasksPrefix() });
-        inkadeNotifier.error(
-          t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }),
-          err,
-        );
+        inkadeNotifier.error(t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }), err);
         return;
       }
       inkadeNotifier.error(t("daily.carryOverFailed"), err);
     },
   });
 
-  const handleDeferNode = useCallback(
+  return { rolloverAllMutation, rolloverSelectedMutation };
+}
+
+function useDailyDeferNodeHandler(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  setExtraRolloverDatesById: React.Dispatch<React.SetStateAction<Map<DocumentId, string>>>,
+) {
+  const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const localOutlineBatch = useLocalFirstOutlineBatch();
+  const queryClient = useQueryClient();
+
+  return useCallback(
     async (
       sourceDocumentId: DocumentId,
       sourceDate: string,
@@ -172,18 +159,14 @@ export function useDailyRolloverAndDefer({
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(dateKey), (prev) =>
           prev ? { ...prev, nodes: err.partialResult.nodes } : prev,
         );
-        inkadeNotifier.error(
-          t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }),
-          err,
-        );
+        inkadeNotifier.error(t("daily.batchPartialSaveFailed", { committed: err.failedChunkIndex, total: err.totalChunks }), err);
       };
 
       let targetDocId: DocumentId;
       let clonedSourceNodeIds: readonly OutlineNodeId[];
       try {
         const latestSourceNodes =
-          queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate))?.nodes ??
-          sourceNodes;
+          queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate))?.nodes ?? sourceNodes;
         const targetDaily = await client.documents.getDaily(targetDate);
         targetDocId = targetDaily.document.id;
         const cloned = buildClonedSubtreesBatchOps(latestSourceNodes, [node], {
@@ -192,7 +175,11 @@ export function useDailyRolloverAndDefer({
         });
         clonedSourceNodeIds = cloned.clonedSourceNodeIds;
         if (cloned.operations.length > 0) {
-          await client.outlineNodes.batch({ documentId: targetDocId, operations: [...cloned.operations] });
+          if (syncCtx?.engine) {
+            await localOutlineBatch.mutateAsync({ documentId: targetDocId, dailyDate: targetDate, operations: cloned.operations });
+          } else {
+            await client.outlineNodes.batch({ documentId: targetDocId, operations: [...cloned.operations] });
+          }
         }
       } catch (err) {
         if (err instanceof OutlineBatchChunkError && err.partialResult.documentId !== null) {
@@ -205,15 +192,11 @@ export function useDailyRolloverAndDefer({
       }
 
       const idsToMark = clonedSourceNodeIds.length > 0 ? clonedSourceNodeIds : [node.id];
+      const markOps = idsToMark.map((nodeId) => ({ op: "update" as const, nodeId, rolledOverToDocId: targetDocId }));
       try {
-        const sourceResult = await client.outlineNodes.batch({
-          documentId: sourceDocumentId,
-          operations: idsToMark.map((nodeId) => ({
-            op: "update" as const,
-            nodeId,
-            rolledOverToDocId: targetDocId,
-          })),
-        });
+        const sourceResult = syncCtx?.engine
+          ? await localOutlineBatch.mutateAsync({ documentId: sourceDocumentId, dailyDate: sourceDate, operations: markOps })
+          : await client.outlineNodes.batch({ documentId: sourceDocumentId, operations: markOps });
         setExtraRolloverDatesById((prev) => new Map(prev).set(targetDocId, targetDate));
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate), (prev) =>
           prev ? { ...prev, nodes: sourceResult.nodes } : prev,
@@ -234,12 +217,43 @@ export function useDailyRolloverAndDefer({
         return undefined;
       }
     },
-    [client.documents, client.outlineNodes, queryClient, setExtraRolloverDatesById, t],
+    [client.documents, client.outlineNodes, localOutlineBatch, queryClient, setExtraRolloverDatesById, syncCtx?.engine, t],
+  );
+}
+
+/** Daily rollover (all / selected) and defer-to-future-day mutations. */
+export function useDailyRolloverAndDefer({
+  t,
+  activeDate,
+  dailyDoc,
+  prevOutlineDocId,
+  rolloverTodos,
+  dismissRollover,
+  setExtraRolloverDatesById,
+}: {
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+  readonly activeDate: string;
+  readonly dailyDoc: DocumentRecord | null;
+  readonly prevOutlineDocId: DocumentId | null;
+  readonly rolloverTodos: readonly OutlineNode[];
+  readonly dismissRollover: () => void;
+  readonly setExtraRolloverDatesById: React.Dispatch<React.SetStateAction<Map<DocumentId, string>>>;
+}) {
+  const bound: RolloverBoundState = {
+    activeDate,
+    dailyDocId: dailyDoc?.id ?? null,
+    prevOutlineDocId,
+    rolloverTodos,
+  };
+  const dismissRolloverForTarget = useCallback(
+    (targetDocId: DocumentId | null, currentDocId: DocumentId | null) => {
+      if (targetDocId && targetDocId === currentDocId) dismissRollover();
+      else if (targetDocId) markRolloverDismissedForDoc(targetDocId);
+    },
+    [dismissRollover],
   );
 
-  return {
-    rolloverAllMutation,
-    rolloverSelectedMutation,
-    handleDeferNode,
-  };
+  const rollover = useDailyRolloverMutations({ t, bound, currentDocId: dailyDoc?.id ?? null, dismissRolloverForTarget });
+  const handleDeferNode = useDailyDeferNodeHandler(t, setExtraRolloverDatesById);
+  return { ...rollover, handleDeferNode };
 }

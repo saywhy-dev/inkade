@@ -42,28 +42,24 @@ function isTasksBoardGroupMode(value: string): value is TasksBoardGroupMode {
   return value === "schedule" || value === "priority";
 }
 
-export function TasksHeaderBar({
-  boardGroupBy,
-  canvasWidth,
-  groupFilter,
-  isReadOnly,
-  kpiGroups,
-  onBoardGroupByChange,
-  onCanvasWidthChange,
-  onGroupFilterChange,
-  onShowCompletedInAllChange,
-  onShowCardDetailsChange,
-  onToggleQuickAdd,
-  onViewModeChange,
-  quickAddExpanded,
-  showCompletedInAll,
-  showCardDetails = false,
-  viewMode,
-}: TasksHeaderBarProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.md);
+function resolveKpiCountToneClass(active: boolean, grp: TaskKpiGroup): string {
+  if (active) return "text-foreground";
+  if (grp.tone === "warning" && grp.count > 0) return "text-warning-text";
+  if (grp.tone === "primary" && grp.count > 0) return "text-primary";
+  return "text-muted-foreground";
+}
 
-  const renderKpiTabs = (): React.ReactElement => (
+function TasksHeaderKpiTabs({
+  kpiGroups,
+  groupFilter,
+  onGroupFilterChange,
+}: {
+  readonly kpiGroups: readonly TaskKpiGroup[];
+  readonly groupFilter: TaskGroupFilter;
+  readonly onGroupFilterChange: (next: TaskGroupFilter) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
     <div
       aria-label={t("tasks.groupAll")}
       className="flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden md:w-auto"
@@ -74,31 +70,19 @@ export function TasksHeaderBar({
         return (
           <button
             aria-pressed={active}
-            data-touch-expand="true"
             className={cn(
               "-mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap border-b-2 px-2 text-xs transition-colors duration-[var(--duration-micro)] md:h-11 md:px-1.5",
               active
                 ? "border-foreground font-medium text-foreground"
                 : "border-transparent text-muted-foreground hover:text-foreground",
             )}
+            data-touch-expand="true"
             key={grp.key}
             onClick={() => onGroupFilterChange(grp.key)}
             type="button"
           >
             <span>{grp.label}</span>
-            <span
-              aria-hidden="true"
-              className={cn(
-                "font-mono text-[11px] leading-tight tabular-nums",
-                active
-                  ? "text-foreground"
-                  : grp.tone === "warning" && grp.count > 0
-                    ? "text-warning-text"
-                    : grp.tone === "primary" && grp.count > 0
-                      ? "text-primary"
-                      : "text-muted-foreground",
-              )}
-            >
+            <span aria-hidden="true" className={cn("font-mono text-[11px] leading-tight tabular-nums", resolveKpiCountToneClass(active, grp))}>
               {grp.count}
             </span>
           </button>
@@ -106,105 +90,107 @@ export function TasksHeaderBar({
       })}
     </div>
   );
+}
+
+function TasksHeaderActions({
+  boardGroupBy,
+  canvasWidth,
+  isReadOnly,
+  onBoardGroupByChange,
+  onCanvasWidthChange,
+  onShowCompletedInAllChange,
+  onShowCardDetailsChange,
+  onToggleQuickAdd,
+  onViewModeChange,
+  quickAddExpanded,
+  showCompletedInAll,
+  showCardDetails,
+  viewMode,
+}: Omit<TasksHeaderBarProps, "groupFilter" | "kpiGroups" | "onGroupFilterChange">): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex items-center gap-1.5">
+      {!isReadOnly && (
+        <Button
+          aria-expanded={quickAddExpanded}
+          aria-label={`${quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")} — ${t("tasks.quickAddToggleAria")}`}
+          className="min-w-[4.25rem] justify-center"
+          onClick={onToggleQuickAdd}
+          size="sm"
+          title={t("tasks.quickSyntaxHint")}
+          variant={quickAddExpanded ? "secondary" : "outline"}
+        >
+          {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}
+          <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
+        </Button>
+      )}
+
+      <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
+        <SegmentedControlItem aria-label={t("tasks.viewList")} onClick={() => onViewModeChange("list")} pressed={viewMode === "list"} title={t("tasks.viewList")}>
+          <ListIcon className="size-3.5" />
+          <span className="hidden sm:inline">{t("tasks.viewList")}</span>
+        </SegmentedControlItem>
+        <SegmentedControlItem aria-label={t("tasks.viewBoard")} onClick={() => onViewModeChange("board")} pressed={viewMode === "board"} title={t("tasks.viewBoard")}>
+          <Columns3Icon className="size-3.5" />
+          <span className="hidden sm:inline">{t("tasks.viewBoard")}</span>
+        </SegmentedControlItem>
+        <SegmentedControlItem aria-label={t("tasks.viewAgenda")} onClick={() => onViewModeChange("agenda")} pressed={viewMode === "agenda"} title={t("tasks.viewAgenda")}>
+          <CalendarMarkIcon className="size-3.5" />
+          <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
+        </SegmentedControlItem>
+      </SegmentedControl>
+
+      <ViewDisplayPopover
+        compact
+        groupByOptions={
+          viewMode === "board"
+            ? [
+                { value: "schedule", label: t("tasks.boardGroupSchedule") },
+                { value: "priority", label: t("tasks.boardGroupPriority") },
+              ]
+            : undefined
+        }
+        groupByValue={viewMode === "board" ? boardGroupBy : undefined}
+        onGroupByChange={
+          viewMode === "board"
+            ? (next) => {
+                if (isTasksBoardGroupMode(next)) onBoardGroupByChange(next);
+              }
+            : undefined
+        }
+        toggles={[
+          { key: "showCompletedInAll", label: t("tasks.bucketCompleted"), checked: showCompletedInAll, onCheckedChange: onShowCompletedInAllChange },
+          ...(onShowCardDetailsChange
+            ? [{ key: "showCardDetails", label: t("tasks.showCardDetailsToggle"), checked: Boolean(showCardDetails), onCheckedChange: onShowCardDetailsChange }]
+            : []),
+        ]}
+        widthControl={
+          viewMode === "list"
+            ? { kind: "canvas", value: canvasWidth, onChange: onCanvasWidthChange }
+            : { kind: "none" }
+        }
+      />
+    </div>
+  );
+}
+
+export function TasksHeaderBar({
+  groupFilter,
+  kpiGroups,
+  onGroupFilterChange,
+  showCardDetails = false,
+  ...actionProps
+}: TasksHeaderBarProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const isDesktop = useMediaQuery(INKADE_MEDIA_QUERIES.md);
+  const kpiTabs = (
+    <TasksHeaderKpiTabs groupFilter={groupFilter} kpiGroups={kpiGroups} onGroupFilterChange={onGroupFilterChange} />
+  );
 
   return (
     <>
       <ViewHeaderBar
-        actions={
-          <div className="flex items-center gap-1.5">
-            {!isReadOnly && (
-              <Button
-                aria-expanded={quickAddExpanded}
-                aria-label={`${quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")} — ${t("tasks.quickAddToggleAria")}`}
-                className="min-w-[4.25rem] justify-center"
-                onClick={onToggleQuickAdd}
-                size="sm"
-                title={t("tasks.quickSyntaxHint")}
-                variant={quickAddExpanded ? "secondary" : "outline"}
-              >
-                {quickAddExpanded ? <CloseIcon className="size-3.5" /> : <PlusIcon className="size-3.5" />}
-                <span>{quickAddExpanded ? t("common.close") : t("tasks.quickAddSubmit")}</span>
-              </Button>
-            )}
-
-            <SegmentedControl aria-label={t("tasks.viewSwitcherAria")} size="sm">
-              <SegmentedControlItem
-                aria-label={t("tasks.viewList")}
-                onClick={() => onViewModeChange("list")}
-                pressed={viewMode === "list"}
-                title={t("tasks.viewList")}
-              >
-                <ListIcon className="size-3.5" />
-                <span className="hidden sm:inline">{t("tasks.viewList")}</span>
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                aria-label={t("tasks.viewBoard")}
-                onClick={() => onViewModeChange("board")}
-                pressed={viewMode === "board"}
-                title={t("tasks.viewBoard")}
-              >
-                <Columns3Icon className="size-3.5" />
-                <span className="hidden sm:inline">{t("tasks.viewBoard")}</span>
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                aria-label={t("tasks.viewAgenda")}
-                onClick={() => onViewModeChange("agenda")}
-                pressed={viewMode === "agenda"}
-                title={t("tasks.viewAgenda")}
-              >
-                <CalendarMarkIcon className="size-3.5" />
-                <span className="hidden sm:inline">{t("tasks.viewAgenda")}</span>
-              </SegmentedControlItem>
-            </SegmentedControl>
-
-            <ViewDisplayPopover
-              compact
-              groupByOptions={
-                viewMode === "board"
-                  ? [
-                      { value: "schedule", label: t("tasks.boardGroupSchedule") },
-                      { value: "priority", label: t("tasks.boardGroupPriority") },
-                    ]
-                  : undefined
-              }
-              groupByValue={viewMode === "board" ? boardGroupBy : undefined}
-              onGroupByChange={
-                viewMode === "board"
-                  ? (next) => {
-                      if (isTasksBoardGroupMode(next)) onBoardGroupByChange(next);
-                    }
-                  : undefined
-              }
-              toggles={[
-                {
-                  key: "showCompletedInAll",
-                  label: t("tasks.bucketCompleted"),
-                  checked: showCompletedInAll,
-                  onCheckedChange: onShowCompletedInAllChange,
-                },
-                ...(onShowCardDetailsChange
-                  ? [
-                      {
-                        key: "showCardDetails",
-                        label: t("tasks.showCardDetailsToggle"),
-                        checked: showCardDetails,
-                        onCheckedChange: onShowCardDetailsChange,
-                      },
-                    ]
-                  : []),
-              ]}
-              widthControl={
-                viewMode === "list"
-                  ? {
-                      kind: "canvas",
-                      value: canvasWidth,
-                      onChange: onCanvasWidthChange,
-                    }
-                  : { kind: "none" }
-              }
-            />
-          </div>
-        }
+        actions={<TasksHeaderActions {...actionProps} showCardDetails={showCardDetails} />}
         testId="tasks-header"
         title={
           <div className="flex min-w-0 items-center gap-2.5">
@@ -214,7 +200,7 @@ export function TasksHeaderBar({
             {isDesktop && (
               <>
                 <span aria-hidden="true" className="h-3.5 w-px bg-border" />
-                <div className="flex min-w-0 items-center">{renderKpiTabs()}</div>
+                <div className="flex min-w-0 items-center">{kpiTabs}</div>
               </>
             )}
           </div>
@@ -222,7 +208,7 @@ export function TasksHeaderBar({
       />
       {!isDesktop && (
         <div className="flex w-full shrink-0 items-center border-b border-[var(--inkade-divider)] bg-background px-3">
-          {renderKpiTabs()}
+          {kpiTabs}
         </div>
       )}
     </>

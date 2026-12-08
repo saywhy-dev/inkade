@@ -1,6 +1,7 @@
 import {
   asSpaceId,
   DEFAULT_SPACE_SLUGS,
+  resolveInboxSpaceId,
   type DocumentId,
   type DocumentRecord,
   type DocumentSummary,
@@ -31,7 +32,7 @@ export function useInboxSources(t: ReturnType<typeof useInkadeTranslation>["t"])
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const inboxSpaceId = useMemo(
-    () => spaces.find((s) => s.slug === DEFAULT_SPACE_SLUGS.inbox)?.id ?? asSpaceId("spc_inbox"),
+    () => resolveInboxSpaceId(spaces) ?? asSpaceId("spc_inbox"),
     [spaces],
   );
   const summaryQuery = useInkadeWorkspaceSummary();

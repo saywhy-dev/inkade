@@ -1,10 +1,10 @@
 import type { WorkspaceInvitationPreview, WorkspaceInvitationStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  inkadeQueries,
   useAcceptWorkspaceInvitationMutation,
-  useInkadeClient,
+  useInkadeBootstrap,
   useInkadeInvitationPreview,
+  useInkadeWhoami,
 } from "@inkade/sdk/react";
 import {
   Badge,
@@ -25,7 +25,6 @@ import {
   MailIcon,
   UsersIcon,
 } from "@inkade/ui/icons";
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { SignInView } from "../components/auth/SignInView.tsx";
@@ -113,7 +112,7 @@ interface InvitePreviewCardProps {
   readonly onGoWorkspace: () => void;
 }
 
-function InvitePreviewCard({
+function InvitePreviewAction({
   preview,
   checkingAuth,
   isSignedIn,
@@ -122,8 +121,50 @@ function InvitePreviewCard({
   onGoWorkspace,
 }: InvitePreviewCardProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  if (preview.status !== "pending") {
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+          {preview.status === "accepted" ? (
+            <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
+          ) : (
+            <CloseCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
+          )}
+          <span>{t("invite.unavailableHint")}</span>
+        </div>
+        <Button onClick={onGoWorkspace} size="sm" variant="outline">
+          <span>{t("invite.goToWorkspace")}</span>
+          <ArrowRightIcon className="size-3.5" />
+        </Button>
+      </div>
+    );
+  }
+  if (checkingAuth) return <Skeleton className="h-9 w-full" />;
+  if (isSignedIn) {
+    return (
+      <Button
+        data-testid="invite-accept-submit"
+        disabled={accepting}
+        loading={accepting}
+        onClick={onAccept}
+        type="button"
+      >
+        <span>{accepting ? t("invite.acceptingAction") : t("invite.acceptAction")}</span>
+        <ArrowRightIcon className="size-4" />
+      </Button>
+    );
+  }
+  return (
+    <p className="text-center text-xs text-muted-foreground" data-testid="invite-signin-prompt">
+      {t("invite.signInPrompt")}
+    </p>
+  );
+}
+
+function InvitePreviewCard(props: InvitePreviewCardProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { preview } = props;
   const statusBadge = resolveStatusBadge(preview.status, t);
-  const isPending = preview.status === "pending";
 
   return (
     <Card className="w-full max-w-md">
@@ -167,40 +208,7 @@ function InvitePreviewCard({
             </span>
           </div>
         </div>
-
-        {!isPending ? (
-          <div className="flex flex-col gap-3">
-            <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-              {preview.status === "accepted" ? (
-                <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success" />
-              ) : (
-                <CloseCircleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-              )}
-              <span>{t("invite.unavailableHint")}</span>
-            </div>
-            <Button onClick={onGoWorkspace} size="sm" variant="outline">
-              <span>{t("invite.goToWorkspace")}</span>
-              <ArrowRightIcon className="size-3.5" />
-            </Button>
-          </div>
-        ) : checkingAuth ? (
-          <Skeleton className="h-9 w-full" />
-        ) : isSignedIn ? (
-          <Button
-            data-testid="invite-accept-submit"
-            disabled={accepting}
-            loading={accepting}
-            onClick={onAccept}
-            type="button"
-          >
-            <span>{accepting ? t("invite.acceptingAction") : t("invite.acceptAction")}</span>
-            <ArrowRightIcon className="size-4" />
-          </Button>
-        ) : (
-          <p className="text-center text-xs text-muted-foreground" data-testid="invite-signin-prompt">
-            {t("invite.signInPrompt")}
-          </p>
-        )}
+        <InvitePreviewAction {...props} />
       </CardPanel>
     </Card>
   );
@@ -209,11 +217,10 @@ function InvitePreviewCard({
 export function InviteAcceptPage({ token }: InviteAcceptPageProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
-  const client = useInkadeClient();
 
   const previewQuery = useInkadeInvitationPreview(token);
-  const bootstrapQuery = useQuery({ ...inkadeQueries.bootstrap(client), retry: false });
-  const whoamiQuery = useQuery({ ...inkadeQueries.whoami(client), retry: false });
+  const bootstrapQuery = useInkadeBootstrap();
+  const whoamiQuery = useInkadeWhoami();
 
   const acceptMutation = useAcceptWorkspaceInvitationMutation({
     onSuccess: (res) => {

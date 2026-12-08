@@ -85,6 +85,7 @@ function useAuthGateState(
   const configuredBaseUrl = connectionConfig.baseUrl.trim();
   const snapshotOrigin =
     isTauriDesktop && configuredBaseUrl.length > 0 ? configuredBaseUrl : undefined;
+
   const isNavigatorOffline = typeof navigator !== "undefined" && navigator.onLine === false;
 
   const bootstrapQuery = useQuery({

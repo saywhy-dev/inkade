@@ -28,13 +28,130 @@ const SECURITY_CHECKLIST_KEYS: readonly SettingsTranslationKey[] = [
   "settings.securityCheckCapabilities",
 ];
 
+interface SecurityStatusGroupProps {
+  readonly status: NonNullable<ReturnType<typeof useInkadeArtifactRuntimeConfig>["data"]>;
+  readonly isSameSite: boolean;
+  readonly highlightedSettingId: string | null;
+}
+
+function SecurityStatusGroup({
+  status,
+  isSameSite,
+  highlightedSettingId,
+}: SecurityStatusGroupProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <SettingsGroup>
+      <SettingRow
+        badge={
+          <Badge size="sm" variant={isSameSite ? "warning" : "success"}>
+            {isSameSite
+              ? t("settings.securityModeSameSiteLabel")
+              : t("settings.securityModeIsolatedLabel")}
+          </Badge>
+        }
+        description={t("settings.securityModeIsolatedSummary")}
+        layout="vertical"
+        title={
+          <span className="inline-flex items-center gap-2">
+            {isSameSite ? (
+              <ShieldWarningIcon className="size-4 text-warning-text" />
+            ) : (
+              <ShieldCheckIcon className="size-4 text-success-text" />
+            )}
+            <span>{t("settings.securityStatusHeading")}</span>
+          </span>
+        }
+      >
+        <KeyValueGrid
+          rows={[
+            { label: t("settings.securityAppOriginLabel"), value: status.appOrigin, mono: true },
+            { label: t("settings.securitySandboxPatternLabel"), value: status.sandboxOriginPattern, mono: true },
+            {
+              label: t("settings.securityHostCookieLabel"),
+              value: status.hostCookiePrefixEnabled
+                ? t("settings.securityEnabledValue")
+                : t("settings.securityDisabledValue"),
+            },
+            {
+              label: t("settings.securityNetworkAllowlistLabel"),
+              value:
+                status.allowedNetworkOrigins.length > 0
+                  ? status.allowedNetworkOrigins.join(", ")
+                  : t("settings.securityNetworkNoneValue"),
+              mono: true,
+            },
+          ]}
+          variant="card"
+        />
+      </SettingRow>
+
+      <SettingRow
+        highlighted={highlightedSettingId === "security-mode"}
+        layout="vertical"
+        settingId="security-mode"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <LockIcon className="size-4 text-primary" />
+            <span>{t("settings.securityChecklistHeading")}</span>
+          </span>
+        }
+      >
+        <ul className="flex flex-col gap-2.5 text-sm text-foreground">
+          {SECURITY_CHECKLIST_KEYS.map((key) => (
+            <li className="flex items-start gap-2" key={key}>
+              <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
+              <span>{t(key)}</span>
+            </li>
+          ))}
+        </ul>
+      </SettingRow>
+    </SettingsGroup>
+  );
+}
+
 export function SecuritySettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const runtimeQuery = useInkadeArtifactRuntimeConfig();
   const status = runtimeQuery.data;
-
   const isSameSite = status?.sameSite === true || status?.mode === "same_site";
+
+  let body: React.ReactElement;
+  if (runtimeQuery.isPending) {
+    body = (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-28 w-full rounded-[var(--radius-panel)]" />
+        <Skeleton className="h-36 w-full rounded-[var(--radius-panel)]" />
+      </div>
+    );
+  } else if (runtimeQuery.isError || !status) {
+    body = (
+      <InlineCallout tone="danger">
+        <span>{t("settings.securityLoadFailed")}</span>
+      </InlineCallout>
+    );
+  } else {
+    body = (
+      <>
+        {isSameSite ? (
+          <InlineCallout
+            icon={<ShieldWarningIcon />}
+            testId="same-site-security-warning"
+            title={t("settings.securitySameSiteWarningTitle")}
+            tone="warning"
+          >
+            {t("settings.securitySameSiteWarningBody")}
+          </InlineCallout>
+        ) : null}
+        <SecurityStatusGroup
+          highlightedSettingId={highlightedSettingId}
+          isSameSite={isSameSite}
+          status={status}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -54,105 +171,7 @@ export function SecuritySettings(): React.ReactElement {
         description={t("settings.securityPageSubtitle")}
         title={t("settings.securityPageTitle")}
       />
-
-      {runtimeQuery.isPending ? (
-        <div className="flex flex-col gap-3">
-          <Skeleton className="h-28 w-full rounded-[var(--radius-panel)]" />
-          <Skeleton className="h-36 w-full rounded-[var(--radius-panel)]" />
-        </div>
-      ) : runtimeQuery.isError || !status ? (
-        <InlineCallout tone="danger">
-          <span>{t("settings.securityLoadFailed")}</span>
-        </InlineCallout>
-      ) : (
-        <>
-          {isSameSite ? (
-            <InlineCallout
-              icon={<ShieldWarningIcon />}
-              testId="same-site-security-warning"
-              title={t("settings.securitySameSiteWarningTitle")}
-              tone="warning"
-            >
-              {t("settings.securitySameSiteWarningBody")}
-            </InlineCallout>
-          ) : null}
-
-          <SettingsGroup>
-            <SettingRow
-              badge={
-                <Badge size="sm" variant={isSameSite ? "warning" : "success"}>
-                  {isSameSite
-                    ? t("settings.securityModeSameSiteLabel")
-                    : t("settings.securityModeIsolatedLabel")}
-                </Badge>
-              }
-              description={t("settings.securityModeIsolatedSummary")}
-              layout="vertical"
-              title={
-                <span className="inline-flex items-center gap-2">
-                  {isSameSite ? (
-                    <ShieldWarningIcon className="size-4 text-warning-text" />
-                  ) : (
-                    <ShieldCheckIcon className="size-4 text-success-text" />
-                  )}
-                  <span>{t("settings.securityStatusHeading")}</span>
-                </span>
-              }
-            >
-              <KeyValueGrid
-                rows={[
-                  {
-                    label: t("settings.securityAppOriginLabel"),
-                    value: status.appOrigin,
-                    mono: true,
-                  },
-                  {
-                    label: t("settings.securitySandboxPatternLabel"),
-                    value: status.sandboxOriginPattern,
-                    mono: true,
-                  },
-                  {
-                    label: t("settings.securityHostCookieLabel"),
-                    value: status.hostCookiePrefixEnabled
-                      ? t("settings.securityEnabledValue")
-                      : t("settings.securityDisabledValue"),
-                  },
-                  {
-                    label: t("settings.securityNetworkAllowlistLabel"),
-                    value:
-                      status.allowedNetworkOrigins.length > 0
-                        ? status.allowedNetworkOrigins.join(", ")
-                        : t("settings.securityNetworkNoneValue"),
-                    mono: true,
-                  },
-                ]}
-                variant="card"
-              />
-            </SettingRow>
-
-            <SettingRow
-              highlighted={highlightedSettingId === "security-mode"}
-              layout="vertical"
-              settingId="security-mode"
-              title={
-                <span className="inline-flex items-center gap-2">
-                  <LockIcon className="size-4 text-primary" />
-                  <span>{t("settings.securityChecklistHeading")}</span>
-                </span>
-              }
-            >
-              <ul className="flex flex-col gap-2.5 text-sm text-foreground">
-                {SECURITY_CHECKLIST_KEYS.map((key) => (
-                  <li className="flex items-start gap-2" key={key}>
-                    <CheckCircleIcon className="mt-0.5 size-4 shrink-0 text-success-text" />
-                    <span>{t(key)}</span>
-                  </li>
-                ))}
-              </ul>
-            </SettingRow>
-          </SettingsGroup>
-        </>
-      )}
+      {body}
     </div>
   );
 }

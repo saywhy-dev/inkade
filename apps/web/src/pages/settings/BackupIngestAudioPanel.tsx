@@ -1,7 +1,7 @@
 import type { AudioTranscribeResult, AudioTranscribeTarget } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useInkadeMutation } from "@inkade/sdk/react";
 import {
   Button,
   Input,
@@ -12,7 +12,6 @@ import {
   SelectValue,
 } from "@inkade/ui";
 import { FileAudioIcon } from "@inkade/ui/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useRef, useState } from "react";
@@ -30,36 +29,102 @@ const AUDIO_TARGET_LABELS: Readonly<Record<SelectableAudioTarget, AudioTargetLab
 
 const SELECTABLE_AUDIO_TARGETS: readonly SelectableAudioTarget[] = ["clip", "daily"];
 
+interface AudioOptionsRowProps {
+  readonly audioTarget: SelectableAudioTarget;
+  readonly audioLanguage: string;
+  readonly audioTitle: string;
+  readonly onTargetChange: (next: SelectableAudioTarget) => void;
+  readonly onLanguageChange: (next: string) => void;
+  readonly onTitleChange: (next: string) => void;
+}
+
+function AudioOptionsRow({
+  audioTarget,
+  audioLanguage,
+  audioTitle,
+  onTargetChange,
+  onLanguageChange,
+  onTitleChange,
+}: AudioOptionsRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="flex flex-col gap-1">
+        <label className="text-xs font-medium text-foreground">{t("ingestHub.audioTargetLabel")}</label>
+        <Select<SelectableAudioTarget>
+          onValueChange={(val) => {
+            if (val === "clip" || val === "daily") onTargetChange(val);
+          }}
+          value={audioTarget}
+        >
+          <SelectTrigger size="sm">
+            <SelectValue>{t(AUDIO_TARGET_LABELS[audioTarget])}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {SELECTABLE_AUDIO_TARGETS.map((target) => (
+              <SelectItem key={target} value={target}>
+                {t(AUDIO_TARGET_LABELS[target])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label className="text-xs font-medium text-foreground">{t("ingestHub.audioLanguageLabel")}</label>
+        <Input
+          onChange={(e) => onLanguageChange(e.target.value)}
+          placeholder={t("ingestHub.audioLanguagePlaceholder")}
+          size="sm"
+          value={audioLanguage}
+        />
+      </div>
+
+      <div className="flex flex-col gap-1">
+        <label className="text-xs font-medium text-foreground">{t("ingestHub.audioTitleLabel")}</label>
+        <Input
+          onChange={(e) => onTitleChange(e.target.value)}
+          placeholder={t("ingestHub.audioTitlePlaceholder")}
+          size="sm"
+          value={audioTitle}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function BackupIngestAudioPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
-
   const audioFileRef = useRef<HTMLInputElement>(null);
+
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioTarget, setAudioTarget] = useState<SelectableAudioTarget>("clip");
   const [audioLanguage, setAudioLanguage] = useState("");
   const [audioTitle, setAudioTitle] = useState("");
   const [audioResult, setAudioResult] = useState<AudioTranscribeResult | null>(null);
 
-  const transcribeMutation = useMutation({
-    mutationFn: (file: File) =>
-      client.ingestAudio.transcribe({
-        file,
-        filename: file.name,
-        target: audioTarget,
-        ...(audioLanguage.trim() ? { language: audioLanguage.trim() } : {}),
-        ...(audioTitle.trim() ? { title: audioTitle.trim() } : {}),
-      }),
-    onSuccess: async (res) => {
-      setAudioResult(res);
-      setAudioFile(null);
-      await queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-      inkadeNotifier.success(t("ingestHub.audioSuccessToast"));
+  const transcribeMutation = useInkadeMutation(
+    {
+      mutationFn: (client, file: File) =>
+        client.ingestAudio.transcribe({
+          file,
+          filename: file.name,
+          target: audioTarget,
+          ...(audioLanguage.trim() ? { language: audioLanguage.trim() } : {}),
+          ...(audioTitle.trim() ? { title: audioTitle.trim() } : {}),
+        }),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.documentChanged(queryClient),
     },
-    onError: (err) => inkadeNotifier.error(t("ingestHub.audioFailedToast"), err),
-  });
+    {
+      onSuccess: (res) => {
+        setAudioResult(res);
+        setAudioFile(null);
+        inkadeNotifier.success(t("ingestHub.audioSuccessToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("ingestHub.audioFailedToast"), err),
+    },
+  );
 
   return (
     <div className="flex flex-col gap-3">
@@ -82,48 +147,14 @@ export function BackupIngestAudioPanel(): React.ReactElement {
         </span>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-foreground">{t("ingestHub.audioTargetLabel")}</label>
-          <Select<SelectableAudioTarget>
-            onValueChange={(val) => {
-              if (val === "clip" || val === "daily") setAudioTarget(val);
-            }}
-            value={audioTarget}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue>{t(AUDIO_TARGET_LABELS[audioTarget])}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {SELECTABLE_AUDIO_TARGETS.map((target) => (
-                <SelectItem key={target} value={target}>
-                  {t(AUDIO_TARGET_LABELS[target])}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-foreground">{t("ingestHub.audioLanguageLabel")}</label>
-          <Input
-            onChange={(e) => setAudioLanguage(e.target.value)}
-            placeholder={t("ingestHub.audioLanguagePlaceholder")}
-            size="sm"
-            value={audioLanguage}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <label className="text-xs font-medium text-foreground">{t("ingestHub.audioTitleLabel")}</label>
-          <Input
-            onChange={(e) => setAudioTitle(e.target.value)}
-            placeholder={t("ingestHub.audioTitlePlaceholder")}
-            size="sm"
-            value={audioTitle}
-          />
-        </div>
-      </div>
+      <AudioOptionsRow
+        audioLanguage={audioLanguage}
+        audioTarget={audioTarget}
+        audioTitle={audioTitle}
+        onLanguageChange={setAudioLanguage}
+        onTargetChange={setAudioTarget}
+        onTitleChange={setAudioTitle}
+      />
 
       <div className="flex justify-end">
         <Button
@@ -149,10 +180,7 @@ export function BackupIngestAudioPanel(): React.ReactElement {
             {audioResult.document && (
               <Button
                 onClick={() =>
-                  void navigate({
-                    to: "/docs/$docId",
-                    params: { docId: audioResult.document!.id },
-                  })
+                  void navigate({ to: "/docs/$docId", params: { docId: audioResult.document!.id } })
                 }
                 size="xs"
                 type="button"

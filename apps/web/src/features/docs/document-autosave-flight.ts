@@ -1,0 +1,100 @@
+import {
+  stripLeadingDuplicateTitle,
+  type DocumentId,
+  type DocumentRecord,
+} from "@inkade/core";
+import type React from "react";
+import type {
+  DocumentConflictState,
+  useDocumentDetailMutations,
+} from "./useDocumentDetailMutations.ts";
+
+export interface AutosaveFlightState {
+  inFlight: boolean;
+  pendingMarkdown: string | null;
+  latestAckVersion: number;
+}
+
+export interface AutosaveFlightController {
+  docId: DocumentId | undefined;
+  state: AutosaveFlightState;
+  pendingSilent: boolean;
+  activePromise: Promise<boolean> | null;
+  disposed: boolean;
+}
+
+export interface SavePayload {
+  readonly targetDocId: DocumentId;
+  readonly markdown: string;
+  readonly expectedVersion: number;
+  readonly silent?: boolean;
+}
+
+export async function runSingleFlightSaveLoop(args: {
+  readonly flight: AutosaveFlightController;
+  readonly payload: SavePayload;
+  readonly saveMutateAsyncRef: React.MutableRefObject<
+    ReturnType<typeof useDocumentDetailMutations>["saveMutation"]["mutateAsync"]
+  >;
+  readonly docRef: React.MutableRefObject<DocumentRecord | null>;
+  readonly isDirtyRef: React.MutableRefObject<boolean>;
+  readonly conflictRef: React.MutableRefObject<DocumentConflictState | null>;
+  readonly lastCleanServerBodyRef: React.MutableRefObject<string | null>;
+  readonly setAutosaveStatus: React.Dispatch<
+    React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">
+  >;
+  readonly setConflict: React.Dispatch<React.SetStateAction<DocumentConflictState | null>>;
+}): Promise<boolean> {
+  const {
+    flight, payload, saveMutateAsyncRef, docRef, isDirtyRef, conflictRef,
+    lastCleanServerBodyRef, setAutosaveStatus, setConflict,
+  } = args;
+  let currentMarkdown = payload.markdown;
+  let currentSilent = payload.silent ?? true;
+  try {
+    while (true) {
+      if (flight.disposed || payload.targetDocId !== flight.docId) return false;
+      setAutosaveStatus("saving");
+      const updated = await saveMutateAsyncRef.current({
+        targetDocId: payload.targetDocId,
+        markdown: currentMarkdown,
+        expectedVersion: flight.state.latestAckVersion,
+        silent: currentSilent,
+      });
+      flight.state.latestAckVersion = Math.max(flight.state.latestAckVersion, updated.version);
+      lastCleanServerBodyRef.current = stripLeadingDuplicateTitle(updated.contentMarkdown, updated.title);
+      if (flight.disposed || payload.targetDocId !== flight.docId) return false;
+      if (flight.state.pendingMarkdown !== null && flight.state.pendingMarkdown !== currentMarkdown) {
+        currentMarkdown = flight.state.pendingMarkdown;
+        currentSilent = flight.pendingSilent;
+        flight.state.pendingMarkdown = null;
+        flight.pendingSilent = true;
+        continue;
+      }
+      flight.state.pendingMarkdown = null;
+      flight.pendingSilent = true;
+      return true;
+    }
+  } catch {
+    flight.state.pendingMarkdown = null;
+    flight.pendingSilent = true;
+    return false;
+  } finally {
+    if (flight.docId === payload.targetDocId) {
+      flight.state.inFlight = false;
+      flight.activePromise = null;
+      const currentDoc = docRef.current;
+      if (
+        !flight.disposed &&
+        currentDoc &&
+        currentDoc.id === payload.targetDocId &&
+        currentDoc.version > flight.state.latestAckVersion &&
+        isDirtyRef.current &&
+        !conflictRef.current
+      ) {
+        setConflict({ serverDoc: currentDoc });
+        setAutosaveStatus("unsaved");
+      }
+    }
+  }
+}

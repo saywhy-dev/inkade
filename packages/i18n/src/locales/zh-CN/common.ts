@@ -405,7 +405,6 @@ export const zhCNCommon = {
     submitCapture: "立即捕获",
     offlineQueuedStatus: "当前离线，已暂存本地队列，恢复网络后将自动同步",
     offlinePendingCount: "{{count}} 条待同步",
-    offlineFlushedStatus: "已自动同步 {{count}} 条离线速记",
     submittingCapture: "正在保存…",
     captureSuccessDoc: "已保存「{{title}}」",
     captureSuccessDaily: "已追加到今日 Daily 大纲",

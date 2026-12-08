@@ -1,3 +1,4 @@
+import { resolveInboxSpaceId } from "@inkade/core";
 import { buildUnifiedInboxEntries } from "./inbox-engine.ts";
 import {
   useInkadeBriefingRuns,
@@ -43,7 +44,7 @@ export function useUnifiedWorkspaceBadges(): UnifiedWorkspaceBadges {
     const briefingRuns = briefingRunsQuery.data ?? [];
     const summary = summaryQuery.data;
 
-    const inboxSpaceId = spaces.find((s) => s.slug === "inbox")?.id;
+    const inboxSpaceId = resolveInboxSpaceId(spaces);
     const inboxResult = buildUnifiedInboxEntries({
       docs,
       bindings,

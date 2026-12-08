@@ -10,7 +10,7 @@ import { getTodayDailyDate } from "../shell/dates.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
-import { buildUnifiedInboxEntries } from "./inbox-engine.ts";
+import { buildUnifiedInboxEntries, type UnifiedInboxCounts, type UnifiedInboxEntry } from "./inbox-engine.ts";
 import { useInboxLocalState } from "./inbox-local-state.ts";
 import type { InboxFilterTab, InboxViewProps } from "./types.ts";
 import { useInboxAgentControl } from "./useInboxAgentControl.ts";
@@ -19,6 +19,109 @@ import { useInboxPopoverState, useInboxQueryInvalidator } from "./useInboxPopove
 import { useInboxSelectedDocReview, useInboxSources } from "./useInboxSources.ts";
 import { useInboxTriageMutations } from "./useInboxTriageMutations.ts";
 import { filterInboxEntries, useInboxUrlState } from "./useInboxUrlState.ts";
+
+function adjustTabCountsWithServerDigest(
+  rawTabCounts: UnifiedInboxCounts,
+  snoozedItems: readonly UnifiedInboxEntry[],
+  serverUnreadDigest: number | undefined,
+): UnifiedInboxCounts {
+  if (typeof serverUnreadDigest !== "number") return rawTabCounts;
+  const snoozedDigestCount = snoozedItems.filter((item) => item.kind === "digest").length;
+  const adjustedDigest = Math.max(rawTabCounts.digest, Math.max(0, serverUnreadDigest - snoozedDigestCount));
+  if (adjustedDigest === rawTabCounts.digest) return rawTabCounts;
+  return {
+    ...rawTabCounts,
+    digest: adjustedDigest,
+    all: rawTabCounts.exceptions + adjustedDigest + rawTabCounts.clips,
+  };
+}
+
+function useInboxQueueStatus(
+  sources: ReturnType<typeof useInboxSources>,
+  unifiedCount: number,
+  snoozedCount: number,
+) {
+  const syncCtx = useOptionalSyncEngine();
+  const isOffline =
+    syncCtx?.engine?.getState().online === false ||
+    (typeof navigator !== "undefined" && navigator.onLine === false);
+  const isQueueSourcesLoading = isOffline
+    ? sources.docsQuery.isPending && sources.clipDocsQuery.isPending
+    : sources.docsQuery.isPending || sources.bindingsQuery.isPending || sources.briefingRunsQuery.isPending;
+
+  const coreQueueQueries = useMemo(
+    () => [sources.spacesQuery, sources.docsQuery, sources.clipDocsQuery, sources.unreadDocsQuery, sources.inboxSpaceDocsQuery],
+    [sources.clipDocsQuery, sources.docsQuery, sources.inboxSpaceDocsQuery, sources.spacesQuery, sources.unreadDocsQuery],
+  );
+  const queueQueries = useMemo(
+    () => [...coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
+    [coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
+  );
+  const isQueueSourcesError = (isOffline ? coreQueueQueries : queueQueries).some((q) => q.isError);
+  const retryQueueSources = useCallback(() => {
+    for (const q of [...queueQueries, sources.summaryQuery]) {
+      if (q.isError) void q.refetch();
+    }
+  }, [queueQueries, sources.summaryQuery]);
+
+  return {
+    isQueueSourcesLoading,
+    isQueueSourcesError,
+    retryQueueSources,
+    isLoadingAll: isQueueSourcesLoading && unifiedCount === 0 && snoozedCount === 0,
+    isEmptyInboxZero: !isQueueSourcesLoading && !isQueueSourcesError && unifiedCount === 0 && snoozedCount === 0,
+  };
+}
+
+function useInboxDerivedQueue(params: {
+  readonly sources: ReturnType<typeof useInboxSources>;
+  readonly url: ReturnType<typeof useInboxUrlState>;
+  readonly defaultTab: InboxFilterTab;
+  readonly clockNow: () => number;
+  readonly snoozeCheckIntervalMs: number;
+  readonly recentApprovalIds: ReadonlySet<ThreadBindingId>;
+  readonly t: ReturnType<typeof useInkadeTranslation>["t"];
+}) {
+  const { clockNow, snoozeCheckIntervalMs } = params;
+  const [nowMs, setNowMs] = useState<number>(() => clockNow());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(clockNow()), snoozeCheckIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [clockNow, snoozeCheckIntervalMs]);
+  const inboxLocalState = useInboxLocalState(nowMs);
+
+  const { active: unifiedItems, snoozed: snoozedItems, counts: rawTabCounts } = useMemo(
+    () =>
+      buildUnifiedInboxEntries({
+        docs: params.sources.allDocs,
+        bindings: params.sources.allBindings,
+        briefingRuns: params.sources.briefingRunsQuery.data ?? [],
+        inboxSpaceId: params.sources.inboxSpaceId,
+        nowMs,
+        recentApprovalIds: params.recentApprovalIds,
+        bindingSnoozeMap: inboxLocalState.snoozeMap,
+        bindingUnreadMap: inboxLocalState.unreadMap,
+        docLatestBatchMap: params.sources.docLatestBatchMap,
+      }),
+    [inboxLocalState.snoozeMap, inboxLocalState.unreadMap, nowMs, params.recentApprovalIds, params.sources.allBindings, params.sources.allDocs, params.sources.briefingRunsQuery.data, params.sources.docLatestBatchMap, params.sources.inboxSpaceId],
+  );
+
+  const tabCounts = useMemo(
+    () => adjustTabCountsWithServerDigest(rawTabCounts, snoozedItems, params.sources.summaryQuery.data?.unreadDigestDocsCount),
+    [params.sources.summaryQuery.data?.unreadDigestDocsCount, rawTabCounts, snoozedItems],
+  );
+  const activeTab: InboxFilterTab =
+    params.url.explicitRequestedTab ?? params.url.sessionSelectedTab ?? (tabCounts.exceptions > 0 ? "exceptions" : params.defaultTab);
+  const filteredItems = useMemo(
+    () => filterInboxEntries(activeTab, params.url.filterText, unifiedItems, snoozedItems, params.t),
+    [activeTab, params.t, params.url.filterText, snoozedItems, unifiedItems],
+  );
+  const selectedItem = useMemo(
+    () => filteredItems.find((item) => item.id === params.url.selectedItemId) ?? null,
+    [filteredItems, params.url.selectedItemId],
+  );
+  return { unifiedItems, snoozedItems, tabCounts, activeTab, filteredItems, selectedItem };
+}
 
 /** Coordinates inbox queue aggregation, snooze timer, selection, triage mutations, and shortcuts. */
 export function useInboxTriage({
@@ -39,7 +142,6 @@ export function useInboxTriage({
   readonly snoozeCheckIntervalMs?: number | undefined;
 }) {
   const { t } = useInkadeTranslation();
-  const syncCtx = useOptionalSyncEngine();
   const navigation = useAppNavigation();
   const environment = useShellEnvironment();
   const isReadOnly = useReadOnlyMode(readonlyProp);
@@ -49,128 +151,55 @@ export function useInboxTriage({
   const todayStr = getTodayDailyDate();
   const invalidateAllTriageQueries = useInboxQueryInvalidator();
 
-  const [nowMs, setNowMs] = useState<number>(() => clockNow());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(clockNow()), snoozeCheckIntervalMs);
-    return () => window.clearInterval(timer);
-  }, [clockNow, snoozeCheckIntervalMs]);
-  const inboxLocalState = useInboxLocalState(nowMs);
-
-  const url = useInboxUrlState({
-    shareTarget,
-    initialTab,
-    initialQuery,
-    initialItemId,
-    urlState,
-    onUrlStateChange,
-    onClearShareTarget,
-  });
+  const url = useInboxUrlState({ shareTarget, initialTab, initialQuery, initialItemId, urlState, onUrlStateChange, onClearShareTarget });
   const popovers = useInboxPopoverState({ todayStr, invalidateAllTriageQueries });
   const sources = useInboxSources(t);
-
   const [recentApprovalIds, setRecentApprovalIds] = useState<ReadonlySet<ThreadBindingId>>(() => new Set());
 
-  const { active: unifiedItems, snoozed: snoozedItems, counts: rawTabCounts } = useMemo(
-    () =>
-      buildUnifiedInboxEntries({
-        docs: sources.allDocs,
-        bindings: sources.allBindings,
-        briefingRuns: sources.briefingRunsQuery.data ?? [],
-        inboxSpaceId: sources.inboxSpaceId,
-        nowMs,
-        recentApprovalIds,
-        bindingSnoozeMap: inboxLocalState.snoozeMap,
-        bindingUnreadMap: inboxLocalState.unreadMap,
-        docLatestBatchMap: sources.docLatestBatchMap,
-      }),
-    [
-      inboxLocalState.snoozeMap,
-      inboxLocalState.unreadMap,
-      nowMs,
-      recentApprovalIds,
-      sources.allBindings,
-      sources.allDocs,
-      sources.briefingRunsQuery.data,
-      sources.docLatestBatchMap,
-      sources.inboxSpaceId,
-    ],
-  );
+  const queue = useInboxDerivedQueue({
+    sources,
+    url,
+    defaultTab: preferences.inbox.defaultTab,
+    clockNow,
+    snoozeCheckIntervalMs,
+    recentApprovalIds,
+    t,
+  });
+  const review = useInboxSelectedDocReview(queue.selectedItem);
+  const queueStatus = useInboxQueueStatus(sources, queue.unifiedItems.length, queue.snoozedItems.length);
 
-  const tabCounts = useMemo(() => {
-    const serverUnreadDigest = sources.summaryQuery.data?.unreadDigestDocsCount;
-    if (typeof serverUnreadDigest !== "number") return rawTabCounts;
-    const snoozedDigestCount = snoozedItems.filter((item) => item.kind === "digest").length;
-    const adjustedDigest = Math.max(rawTabCounts.digest, Math.max(0, serverUnreadDigest - snoozedDigestCount));
-    if (adjustedDigest === rawTabCounts.digest) return rawTabCounts;
-    return {
-      ...rawTabCounts,
-      digest: adjustedDigest,
-      all: rawTabCounts.exceptions + adjustedDigest + rawTabCounts.clips,
-    };
-  }, [rawTabCounts, snoozedItems, sources.summaryQuery.data?.unreadDigestDocsCount]);
-
-  const activeTab: InboxFilterTab =
-    url.explicitRequestedTab ??
-    url.sessionSelectedTab ??
-    (tabCounts.exceptions > 0 ? "exceptions" : preferences.inbox.defaultTab);
-
-  const filteredItems = useMemo(
-    () => filterInboxEntries(activeTab, url.filterText, unifiedItems, snoozedItems, t),
-    [activeTab, snoozedItems, t, unifiedItems, url.filterText],
-  );
-  const selectedItem = useMemo(
-    () => filteredItems.find((item) => item.id === url.selectedItemId) ?? null,
-    [filteredItems, url.selectedItemId],
-  );
-  const review = useInboxSelectedDocReview(selectedItem);
-
-  const isOffline =
-    syncCtx?.engine?.getState().online === false ||
-    (typeof navigator !== "undefined" && navigator.onLine === false);
-  const isQueueSourcesLoading = isOffline
-    ? sources.docsQuery.isPending && sources.clipDocsQuery.isPending
-    : sources.docsQuery.isPending || sources.bindingsQuery.isPending || sources.briefingRunsQuery.isPending;
   const { setSelectedItemId, setLocalSelectedItemId } = url;
   useEffect(() => {
-    if (isQueueSourcesLoading && !url.effectiveUrlItemId) return;
-    if (filteredItems.length === 0) {
+    if (queueStatus.isQueueSourcesLoading && !url.effectiveUrlItemId) return;
+    if (queue.filteredItems.length === 0) {
       setSelectedItemId(null);
       return;
     }
-    if (!url.selectedItemId || !filteredItems.some((item) => item.id === url.selectedItemId)) {
-      setLocalSelectedItemId(isMdUp ? (filteredItems[0]?.id ?? null) : null);
+    if (!url.selectedItemId || !queue.filteredItems.some((item) => item.id === url.selectedItemId)) {
+      setLocalSelectedItemId(isMdUp ? (queue.filteredItems[0]?.id ?? null) : null);
     }
-  }, [
-    filteredItems,
-    isMdUp,
-    isQueueSourcesLoading,
-    setLocalSelectedItemId,
-    setSelectedItemId,
-    url.effectiveUrlItemId,
-    url.selectedItemId,
-  ]);
+  }, [isMdUp, queue.filteredItems, queueStatus.isQueueSourcesLoading, setLocalSelectedItemId, setSelectedItemId, url.effectiveUrlItemId, url.selectedItemId]);
 
   const mutations = useInboxTriageMutations({
     spaces: sources.spaces,
     inboxSpaceId: sources.inboxSpaceId,
     researchSpaceId: sources.researchSpaceId,
-    selectedItem,
+    selectedItem: queue.selectedItem,
     selectedItemIdRef: url.selectedItemIdRef,
     setSelectedItemId,
-    filteredItems,
-    unifiedItems,
-    snoozedItems,
+    filteredItems: queue.filteredItems,
+    unifiedItems: queue.unifiedItems,
+    snoozedItems: queue.snoozedItems,
     invalidateAllTriageQueries,
     animateTriageExit: popovers.animateTriageExit,
     setSnoozePopoverOpen: popovers.setSnoozePopoverOpen,
     setRollbackConflictPrompt: popovers.setRollbackConflictPrompt,
   });
-
   const agentControl = useInboxAgentControl({
-    selectedItem,
-    filteredItems,
-    unifiedItems,
-    snoozedItems,
+    selectedItem: queue.selectedItem,
+    filteredItems: queue.filteredItems,
+    unifiedItems: queue.unifiedItems,
+    snoozedItems: queue.snoozedItems,
     advanceSelectionIfActive: mutations.advanceSelectionIfActive,
     invalidateAllTriageQueries,
     setRecentApprovalIds,
@@ -178,32 +207,19 @@ export function useInboxTriage({
 
   useInboxKeyboard({
     isReadOnly,
-    dispatchTarget: popovers.dispatchTarget,
-    moveMenuOpen: popovers.moveMenuOpen,
     targetSpaces: sources.targetSpaces,
     onMoveToSpace: (doc, spaceId) => mutations.moveToSpaceMutation.mutate({ doc, spaceId }),
-    snoozePopoverOpen: popovers.snoozePopoverOpen,
-    filteredItems,
-    selectedItem,
+    filteredItems: queue.filteredItems,
+    selectedItem: queue.selectedItem,
     selectedDoc: review.selectedDoc,
     selectedFullDoc: review.selectedFullDoc,
     hasReviewDiff: review.hasReviewDiff,
     todayStr,
     scrollToIndexRef,
     setSelectedItemId,
-    setCustomSnoozeDate: popovers.setCustomSnoozeDate,
-    setSnoozePopoverOpen: popovers.setSnoozePopoverOpen,
-    setMoveMenuOpen: popovers.setMoveMenuOpen,
-    setDispatchTarget: popovers.setDispatchTarget,
-    clearReadMutation: mutations.clearReadMutation,
-    approveBindingMutation: agentControl.approveBindingMutation,
-    toggleUnreadMutation: mutations.toggleUnreadMutation,
-    archiveBindingMutation: agentControl.archiveBindingMutation,
-    dismissBriefingMutation: agentControl.dismissBriefingMutation,
-    convertToArticleMutation: mutations.convertToArticleMutation,
-    markReadMutation: mutations.markReadMutation,
-    archiveOutMutation: mutations.archiveOutMutation,
-    trashMutation: mutations.trashMutation,
+    ...popovers,
+    ...mutations,
+    ...agentControl,
   });
 
   const handleOpenWikilink = useMemo(
@@ -218,30 +234,8 @@ export function useInboxTriage({
     [navigation, sources.allDocs],
   );
 
-  const coreQueueQueries = useMemo(
-    () => [sources.spacesQuery, sources.docsQuery, sources.clipDocsQuery, sources.unreadDocsQuery, sources.inboxSpaceDocsQuery],
-    [sources.clipDocsQuery, sources.docsQuery, sources.inboxSpaceDocsQuery, sources.spacesQuery, sources.unreadDocsQuery],
-  );
-  const queueQueries = useMemo(
-    () => [...coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
-    [coreQueueQueries, sources.bindingsQuery, sources.briefingRunsQuery],
-  );
-  // While offline, non-replicated agent/briefing feeds are unavailable by design; do not turn
-  // an empty offline Inbox Zero into a red error screen when core replicated document feeds succeed.
-  const isQueueSourcesError = (isOffline ? coreQueueQueries : queueQueries).some((q) => q.isError);
-  const retryQueueSources = useCallback(() => {
-    for (const q of [...queueQueries, sources.summaryQuery]) {
-      if (q.isError) void q.refetch();
-    }
-  }, [queueQueries, sources.summaryQuery]);
-
-  const isLoadingAll = isQueueSourcesLoading && unifiedItems.length === 0 && snoozedItems.length === 0;
-  const isEmptyInboxZero = !isQueueSourcesLoading && !isQueueSourcesError && unifiedItems.length === 0 && snoozedItems.length === 0;
-
   return {
-    t, navigation, isReadOnly, effectiveTheme, isMdUp, todayStr, activeTab, tabCounts,
-    unifiedItems, snoozedItems, filteredItems, selectedItem, isLoadingAll, isQueueSourcesError,
-    retryQueueSources, isEmptyInboxZero, handleOpenWikilink,
-    ...sources, ...url, ...popovers, ...review, ...mutations, ...agentControl,
+    t, navigation, isReadOnly, effectiveTheme, isMdUp, todayStr, handleOpenWikilink,
+    ...queue, ...queueStatus, ...sources, ...url, ...popovers, ...review, ...mutations, ...agentControl,
   };
 }

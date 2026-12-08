@@ -15,19 +15,7 @@ import { PREFERS_DARK_QUERY, type InkadePreferencesStoreState } from "./preferen
 
 type PreferencesStoreHook = UseBoundStore<StoreApi<InkadePreferencesStoreState>>;
 
-export function createPreferencesHooks(useStore: PreferencesStoreHook) {
-  function useUserPreferences() {
-    return useStore(
-      useShallow((s) => ({
-        preferences: s.preferences,
-        updatedAt: s.updatedAt,
-        isSyncing: s.isSyncing,
-        updatePreferences: s.updatePreferences,
-        resetPreferences: s.resetPreferences,
-      })),
-    );
-  }
-
+function createAppearancePreferencesHooks(useStore: PreferencesStoreHook) {
   function useThemePreference() {
     const systemIsDark = useMediaQuery(PREFERS_DARK_QUERY);
     const { preference, setPreference } = useStore(
@@ -110,10 +98,6 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     return useStore(useShallow((s) => ({ accent: s.accentPreset, setAccent: s.setAccentPreset })));
   }
 
-  function useHoverPeekPreference() {
-    return useStore(useShallow((s) => ({ hoverPeek: s.hoverPeek, setHoverPeek: s.setHoverPeek })));
-  }
-
   function useTypesetPreset() {
     return useStore(
       useShallow((s) => ({ typesetPreset: s.typesetPreset, setTypesetPreset: s.setTypesetPreset })),
@@ -124,6 +108,41 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     return useStore(
       useShallow((s) => ({ motionProfile: s.motionProfile, setMotionProfile: s.setMotionProfile })),
     );
+  }
+
+  function useResolvedColorScheme(explicitTheme?: "light" | "dark"): "light" | "dark" {
+    const { effectiveTheme } = useThemePreference();
+    return explicitTheme ?? effectiveTheme;
+  }
+
+  return {
+    useThemePreference,
+    useSurfaceTheme,
+    useShellStyle,
+    useUiSkinId,
+    useIconPackPreference,
+    useAccentPreset,
+    useTypesetPreset,
+    useMotionProfile,
+    useResolvedColorScheme,
+  };
+}
+
+function createWorkspacePreferencesHooks(useStore: PreferencesStoreHook) {
+  function useUserPreferences() {
+    return useStore(
+      useShallow((s) => ({
+        preferences: s.preferences,
+        updatedAt: s.updatedAt,
+        isSyncing: s.isSyncing,
+        updatePreferences: s.updatePreferences,
+        resetPreferences: s.resetPreferences,
+      })),
+    );
+  }
+
+  function useHoverPeekPreference() {
+    return useStore(useShallow((s) => ({ hoverPeek: s.hoverPeek, setHoverPeek: s.setHoverPeek })));
   }
 
   function usePaperMode() {
@@ -163,31 +182,24 @@ export function createPreferencesHooks(useStore: PreferencesStoreHook) {
     );
   }
 
-  function useResolvedColorScheme(explicitTheme?: "light" | "dark"): "light" | "dark" {
-    const { effectiveTheme } = useThemePreference();
-    return explicitTheme ?? effectiveTheme;
-  }
-
   function useSidebarCollapsed() {
     return useStore(useShallow((s) => [s.sidebarCollapsed, s.setSidebarCollapsed] as const));
   }
 
   return {
     useUserPreferences,
-    useThemePreference,
-    useSurfaceTheme,
-    useShellStyle,
-    useUiSkinId,
-    useIconPackPreference,
-    useAccentPreset,
     useHoverPeekPreference,
-    useTypesetPreset,
-    useMotionProfile,
     usePaperMode,
     useReaderFont,
     useReaderMeasure,
     useReaderTypography,
-    useResolvedColorScheme,
     useSidebarCollapsed,
+  };
+}
+
+export function createPreferencesHooks(useStore: PreferencesStoreHook) {
+  return {
+    ...createAppearancePreferencesHooks(useStore),
+    ...createWorkspacePreferencesHooks(useStore),
   };
 }

@@ -1,26 +1,22 @@
-import type {
-  AuditBatchId,
-  DocumentId,
-  DocumentRecord,
-  DocumentSummary,
-  Space,
-  SpaceId,
-} from "@inkade/core";
+import type { DocumentId, DocumentRecord, DocumentSummary, Space, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useMutation, type UseMutationResult } from "@tanstack/react-query";
+import {
+  useInkadeMutation,
+  useLocalFirstCreateDocument,
+  useLocalFirstPatchDocumentMeta,
+  useLocalFirstTrashRestoreDocument,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
+import type { UseMutationResult } from "@tanstack/react-query";
 import type React from "react";
 import { useCallback } from "react";
-import { inkadeNotifier, notifyBatchRollbackOutcome } from "../shell/notifier.ts";
+import { inkadeNotifier } from "../shell/notifier.ts";
 import type { UnifiedInboxEntry } from "./inbox-engine.ts";
 import { isDocBackedInboxItem } from "./inbox-kind-registry.ts";
 import { setBindingInboxSnooze, setBindingInboxUnread } from "./inbox-local-state.ts";
 import { formatSnoozeUntilShort } from "./inbox-presenter.ts";
-import {
-  notifyWithUndo,
-  type RollbackConflictPrompt,
-  useBoundItemMutation,
-} from "./useInboxPopoverState.ts";
+import { notifyWithUndo, type RollbackConflictPrompt, useBoundItemMutation } from "./useInboxPopoverState.ts";
+import { useInboxReviewAndBatchMutations } from "./useInboxReviewMutations.ts";
 
 export interface InboxTriageMutationsOptions {
   readonly spaces: readonly Space[];
@@ -38,7 +34,7 @@ export interface InboxTriageMutationsOptions {
   readonly setRollbackConflictPrompt: (next: RollbackConflictPrompt | null) => void;
 }
 
-interface TriageHelpers {
+export interface TriageHelpers {
   readonly advanceSelectionIfActive: (removedItemId: string) => void;
   readonly animateTriageExit: (itemId: string, docId?: DocumentId) => void;
   readonly invalidateAllTriageQueries: (docId?: DocumentId) => void;
@@ -46,7 +42,7 @@ interface TriageHelpers {
   readonly setSelectedItemId: (itemId: string | null) => void;
 }
 
-function useDocWrapMutation<TData, TDoc extends DocumentSummary>(
+export function useDocWrapMutation<TData, TDoc extends DocumentSummary>(
   base: UseMutationResult<TData, Error, { readonly doc: TDoc; readonly itemId: string }>,
   resolveDocItemId: (docId: DocumentId, prefix?: "clip" | "rev") => string,
 ) {
@@ -60,36 +56,35 @@ function useDocWrapMutation<TData, TDoc extends DocumentSummary>(
   return useBoundItemMutation(base, resolveVars);
 }
 
-function useDocIdWrapMutation<TData>(
-  base: UseMutationResult<TData, Error, { readonly docId: DocumentId; readonly itemId: string }>,
-  prefix: "clip" | "rev",
-  resolveDocItemId: (docId: DocumentId, prefix?: "clip" | "rev") => string,
-) {
-  const resolveVars = useCallback(
-    (arg: DocumentId | { readonly docId: DocumentId; readonly itemId?: string | undefined }) => {
-      const docId = typeof arg === "string" ? arg : arg.docId;
-      return { docId, itemId: (typeof arg === "string" ? undefined : arg.itemId) ?? resolveDocItemId(docId, prefix) };
-    },
-    [prefix, resolveDocItemId],
-  );
-  return useBoundItemMutation(base, resolveVars);
-}
-
-function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
+function useInboxMoveAndArchiveMutations(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
+  const syncCtx = useOptionalSyncEngine();
+  const patchDocMeta = useLocalFirstPatchDocumentMeta();
   const { advanceSelectionIfActive, animateTriageExit, invalidateAllTriageQueries, resolveDocItemId, setSelectedItemId } = helpers;
 
-  const moveToSpaceBase = useMutation({
-    mutationFn: (v: { readonly doc: DocumentSummary; readonly spaceId: SpaceId; readonly itemId: string }) =>
-      client.documents.update(v.doc.id, { spaceId: v.spaceId, triage: { archived: true } }),
-    onSuccess: (updated, v) => {
-      advanceSelectionIfActive(v.itemId);
-      animateTriageExit(v.itemId, updated.id);
-      inkadeNotifier.success(t("inbox.movedToSpace"), updated.title);
+  const moveToSpaceBase = useInkadeMutation<
+    { readonly id: DocumentId; readonly title: string },
+    { readonly doc: DocumentSummary; readonly spaceId: SpaceId; readonly itemId: string }
+  >(
+    {
+      mutationFn: async (client, v) => {
+        if (syncCtx?.engine) {
+          const res = await patchDocMeta.mutateAsync({ documentId: v.doc.id, spaceId: v.spaceId, triagePatch: { archived: true } });
+          return { id: res.document?.id ?? v.doc.id, title: res.document?.title ?? v.doc.title };
+        }
+        return client.documents.update(v.doc.id, { spaceId: v.spaceId, triage: { archived: true } });
+      },
     },
-    onError: (err) => inkadeNotifier.error(t("inbox.moveFailed"), err),
-  });
+    {
+      networkMode: "always",
+      onSuccess: (updated, v) => {
+        advanceSelectionIfActive(v.itemId);
+        animateTriageExit(v.itemId, updated.id);
+        inkadeNotifier.success(t("inbox.movedToSpace"), updated.title);
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.moveFailed"), err),
+    },
+  );
   const resolveMoveVars = useCallback(
     (v: { readonly doc: DocumentSummary; readonly spaceId: SpaceId; readonly itemId?: string | undefined }) => ({
       ...v,
@@ -97,54 +92,83 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
     }),
     [resolveDocItemId],
   );
-  const moveToSpaceMutation = useBoundItemMutation(moveToSpaceBase, resolveMoveVars);
 
-  const archiveOutBase = useMutation({
-    mutationFn: async (v: { readonly doc: DocumentSummary; readonly itemId: string }) => {
-      const targetSpaceId = v.doc.spaceId === ctx.inboxSpaceId ? ctx.researchSpaceId : v.doc.spaceId;
-      const updated = await client.documents.update(v.doc.id, { spaceId: targetSpaceId, triage: { archived: true } });
-      return { updated, originalDoc: v.doc };
+  const archiveOutBase = useInkadeMutation<
+    { readonly updated: { readonly id: DocumentId; readonly title: string }; readonly originalDoc: DocumentSummary },
+    { readonly doc: DocumentSummary; readonly itemId: string }
+  >(
+    {
+      mutationFn: async (client, v) => {
+        const targetSpaceId = v.doc.spaceId === ctx.inboxSpaceId ? ctx.researchSpaceId : v.doc.spaceId;
+        if (syncCtx?.engine) {
+          const res = await patchDocMeta.mutateAsync({ documentId: v.doc.id, spaceId: targetSpaceId, triagePatch: { archived: true } });
+          return { updated: { id: res.document?.id ?? v.doc.id, title: res.document?.title ?? v.doc.title }, originalDoc: v.doc };
+        }
+        const updated = await client.documents.update(v.doc.id, { spaceId: targetSpaceId, triage: { archived: true } });
+        return { updated, originalDoc: v.doc };
+      },
     },
-    onSuccess: ({ updated, originalDoc }, v) => {
-      advanceSelectionIfActive(v.itemId);
-      animateTriageExit(v.itemId, updated.id);
-      notifyWithUndo(
-        t("inbox.archivedToast"),
-        async () => {
-          await client.documents.update(originalDoc.id, {
-            spaceId: originalDoc.spaceId,
-            triage: { archived: originalDoc.triage?.archived ?? false },
-          });
-          invalidateAllTriageQueries(originalDoc.id);
-          setSelectedItemId(v.itemId);
-          inkadeNotifier.success(t("inbox.restoredClip"), originalDoc.title);
-        },
-        updated.title,
-      );
+    {
+      networkMode: "always",
+      onSuccess: ({ updated, originalDoc }, v) => {
+        advanceSelectionIfActive(v.itemId);
+        animateTriageExit(v.itemId, updated.id);
+        notifyWithUndo(
+          t("inbox.archivedToast"),
+          async () => {
+            await patchDocMeta.mutateAsync({
+              documentId: originalDoc.id,
+              spaceId: originalDoc.spaceId,
+              triagePatch: { archived: originalDoc.triage?.archived ?? false },
+            });
+            invalidateAllTriageQueries(originalDoc.id);
+            setSelectedItemId(v.itemId);
+            inkadeNotifier.success(t("inbox.restoredClip"), originalDoc.title);
+          },
+          updated.title,
+        );
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.archiveFailed"), err),
     },
-    onError: (err) => inkadeNotifier.error(t("inbox.archiveFailed"), err),
-  });
-  const archiveOutMutation = useDocWrapMutation(archiveOutBase, resolveDocItemId);
+  );
 
-  const snoozeItemBase = useMutation({
-    mutationFn: async (v: { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string }) => {
-      if (isDocBackedInboxItem(v.item)) {
-        await client.documents.update(v.item.doc.id, { triage: { snoozedUntil: v.untilIso } });
-      } else {
-        setBindingInboxSnooze(v.item.id, v.untilIso);
-      }
-      return v;
+  return {
+    moveToSpaceMutation: useBoundItemMutation(moveToSpaceBase, resolveMoveVars),
+    archiveOutMutation: useDocWrapMutation(archiveOutBase, resolveDocItemId),
+  };
+}
+
+function useInboxSnoozeAndUnreadMutations(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
+  const { t } = useInkadeTranslation();
+  const patchDocMeta = useLocalFirstPatchDocumentMeta();
+
+  const snoozeItemBase = useInkadeMutation<
+    { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string },
+    { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId: string }
+  >(
+    {
+      mutationFn: async (_client, v) => {
+        if (isDocBackedInboxItem(v.item)) {
+          await patchDocMeta.mutateAsync({ documentId: v.item.doc.id, triagePatch: { snoozedUntil: v.untilIso } });
+        } else {
+          setBindingInboxSnooze(v.item.id, v.untilIso);
+        }
+        return v;
+      },
     },
-    onSuccess: ({ item, untilIso, itemId }) => {
-      ctx.setSnoozePopoverOpen(false);
-      advanceSelectionIfActive(itemId);
-      if (isDocBackedInboxItem(item)) animateTriageExit(itemId, item.doc.id);
-      inkadeNotifier.success(
-        untilIso ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) }) : t("inbox.wokenToast"),
-      );
+    {
+      networkMode: "always",
+      onSuccess: ({ item, untilIso, itemId }) => {
+        ctx.setSnoozePopoverOpen(false);
+        helpers.advanceSelectionIfActive(itemId);
+        if (isDocBackedInboxItem(item)) helpers.animateTriageExit(itemId, item.doc.id);
+        inkadeNotifier.success(
+          untilIso ? t("inbox.snoozedToast", { until: formatSnoozeUntilShort(untilIso) }) : t("inbox.wokenToast"),
+        );
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.snoozeFailed"), err),
     },
-    onError: (err) => inkadeNotifier.error(t("inbox.snoozeFailed"), err),
-  });
+  );
   const resolveSnoozeVars = useCallback(
     (v: { readonly item: UnifiedInboxEntry; readonly untilIso: string | null; readonly itemId?: string | undefined }) => ({
       ...v,
@@ -152,274 +176,146 @@ function useInboxClipMutations(ctx: InboxTriageMutationsOptions, helpers: Triage
     }),
     [],
   );
-  const snoozeItemMutation = useBoundItemMutation(snoozeItemBase, resolveSnoozeVars);
 
-  const toggleUnreadMutation = useMutation({
-    mutationFn: async (item: UnifiedInboxEntry) => {
-      const nextUnread = !item.unread;
-      if (isDocBackedInboxItem(item)) {
-        await client.documents.update(item.doc.id, { triage: { markedUnread: nextUnread } });
-        return { nextUnread, docId: item.doc.id };
-      }
-      setBindingInboxUnread(item.id, nextUnread);
-      return { nextUnread, docId: undefined };
-    },
-    onSuccess: ({ nextUnread, docId }) => {
-      if (docId) invalidateAllTriageQueries(docId);
-      inkadeNotifier.success(nextUnread ? t("inbox.markedUnreadToast") : t("inbox.markedReadToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.unreadToggleFailed"), err),
-  });
-
-  const clearReadMutation = useMutation({
-    mutationFn: async () => {
-      const readClips = ctx.unifiedItems.filter(
-        (item): item is Extract<UnifiedInboxEntry, { kind: "clip" }> => item.kind === "clip" && !item.unread,
-      );
-      const committedSnapshots: DocumentSummary[] = [];
-      try {
-        for (const entry of readClips) {
-          const targetSpaceId = entry.doc.spaceId === ctx.inboxSpaceId ? ctx.researchSpaceId : entry.doc.spaceId;
-          await client.documents.update(entry.doc.id, { spaceId: targetSpaceId, triage: { archived: true } });
-          committedSnapshots.push(entry.doc);
+  const toggleUnreadMutation = useInkadeMutation<
+    { readonly nextUnread: boolean; readonly docId: DocumentId | undefined },
+    UnifiedInboxEntry
+  >(
+    {
+      mutationFn: async (_client, item) => {
+        const nextUnread = !item.unread;
+        if (isDocBackedInboxItem(item)) {
+          await patchDocMeta.mutateAsync({ documentId: item.doc.id, triagePatch: { markedUnread: nextUnread } });
+          return { nextUnread, docId: item.doc.id };
         }
-        return committedSnapshots;
-      } catch (err) {
-        if (committedSnapshots.length > 0) {
-          const rollbackResults = await Promise.allSettled(
-            committedSnapshots.map((orig) =>
-              client.documents.update(orig.id, {
-                spaceId: orig.spaceId,
-                triage: { archived: orig.triage?.archived ?? false },
-              }),
+        setBindingInboxUnread(item.id, nextUnread);
+        return { nextUnread, docId: undefined };
+      },
+    },
+    {
+      networkMode: "always",
+      onSuccess: ({ nextUnread, docId }) => {
+        if (docId) helpers.invalidateAllTriageQueries(docId);
+        inkadeNotifier.success(nextUnread ? t("inbox.markedUnreadToast") : t("inbox.markedReadToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.unreadToggleFailed"), err),
+    },
+  );
+
+  return { snoozeItemMutation: useBoundItemMutation(snoozeItemBase, resolveSnoozeVars), toggleUnreadMutation };
+}
+
+function useInboxClearReadMutation(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
+  const { t } = useInkadeTranslation();
+  const patchDocMeta = useLocalFirstPatchDocumentMeta();
+  const { invalidateAllTriageQueries } = helpers;
+
+  return useInkadeMutation<DocumentSummary[], void>(
+    {
+      mutationFn: async () => {
+        const readClips = ctx.unifiedItems.filter(
+          (item): item is Extract<UnifiedInboxEntry, { kind: "clip" }> => item.kind === "clip" && !item.unread,
+        );
+        const committed: DocumentSummary[] = [];
+        try {
+          for (const entry of readClips) {
+            const targetSpaceId = entry.doc.spaceId === ctx.inboxSpaceId ? ctx.researchSpaceId : entry.doc.spaceId;
+            await patchDocMeta.mutateAsync({ documentId: entry.doc.id, spaceId: targetSpaceId, triagePatch: { archived: true } });
+            committed.push(entry.doc);
+          }
+          return committed;
+        } catch (err) {
+          if (committed.length > 0) {
+            const results = await Promise.allSettled(
+              committed.map((orig) =>
+                patchDocMeta.mutateAsync({ documentId: orig.id, spaceId: orig.spaceId, triagePatch: { archived: orig.triage?.archived ?? false } }),
+              ),
+            );
+            const failed = results.filter((r) => r.status === "rejected").length;
+            invalidateAllTriageQueries();
+            if (failed > 0) {
+              throw new Error(t("inbox.clearReadPartialRollbackFailed", { failed, total: committed.length, reason: err instanceof Error ? err.message : String(err) }));
+            }
+          } else {
+            invalidateAllTriageQueries();
+          }
+          throw err;
+        }
+      },
+    },
+    {
+      networkMode: "always",
+      onSuccess: (snapshots) => {
+        if (snapshots.length === 0) {
+          inkadeNotifier.success(t("inbox.clearReadNone"));
+          return;
+        }
+        invalidateAllTriageQueries();
+        notifyWithUndo(t("inbox.clearedReadToast", { count: snapshots.length }), async () => {
+          await Promise.all(
+            snapshots.map((orig) =>
+              patchDocMeta.mutateAsync({ documentId: orig.id, spaceId: orig.spaceId, triagePatch: { archived: orig.triage?.archived ?? false } }),
             ),
           );
-          const failedRollbacks = rollbackResults.filter((r) => r.status === "rejected").length;
           invalidateAllTriageQueries();
-          if (failedRollbacks > 0) {
-            const reason = err instanceof Error ? err.message : String(err);
-            throw new Error(
-              t("inbox.clearReadPartialRollbackFailed", {
-                failed: failedRollbacks,
-                total: committedSnapshots.length,
-                reason,
-              }),
-            );
-          }
-        } else {
-          invalidateAllTriageQueries();
-        }
-        throw err;
-      }
+          inkadeNotifier.success(t("inbox.restoredClip"));
+        });
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.archiveFailed"), err),
     },
-    onSuccess: (snapshots) => {
-      if (snapshots.length === 0) {
-        inkadeNotifier.success(t("inbox.clearReadNone"));
-        return;
-      }
-      invalidateAllTriageQueries();
-      notifyWithUndo(t("inbox.clearedReadToast", { count: snapshots.length }), async () => {
-        await Promise.all(
-          snapshots.map((orig) =>
-            client.documents.update(orig.id, {
-              spaceId: orig.spaceId,
-              triage: { archived: orig.triage?.archived ?? false },
-            }),
-          ),
-        );
-        invalidateAllTriageQueries();
-        inkadeNotifier.success(t("inbox.restoredClip"));
-      });
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.archiveFailed"), err),
-  });
-
-  const convertToArticleBase = useMutation({
-    mutationFn: async (v: { readonly doc: DocumentSummary | DocumentRecord; readonly itemId: string }) => {
-      const fullDoc = "contentMarkdown" in v.doc ? v.doc : await client.documents.get(v.doc.id);
-      const article = await client.documents.create({
-        spaceId: ctx.researchSpaceId,
-        kind: "article",
-        title: fullDoc.title,
-        contentMarkdown: fullDoc.contentMarkdown || `# ${fullDoc.title}\n\n`,
-        tags: [...fullDoc.tags],
-        ...(fullDoc.sourceUrl ? { sourceUrl: fullDoc.sourceUrl } : {}),
-      });
-      try {
-        await client.documents.trash(fullDoc.id);
-      } catch (trashErr) {
-        try {
-          await client.documents.delete(article.id, { hard: true });
-        } catch {
-          try {
-            await client.documents.trash(article.id);
-          } catch {
-            // Best-effort cleanup; original trash failure still surfaces below.
-          }
-        }
-        invalidateAllTriageQueries(fullDoc.id);
-        throw trashErr;
-      }
-      return { article, origId: fullDoc.id };
-    },
-    onSuccess: ({ article, origId }, v) => {
-      advanceSelectionIfActive(v.itemId);
-      animateTriageExit(v.itemId, origId);
-      const space = ctx.spaces.find((s) => s.id === ctx.researchSpaceId)?.name ?? ctx.researchSpaceId;
-      inkadeNotifier.success(t("inbox.convertedToArticle"), t("inbox.promotedStayToast", { title: article.title, space }));
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.convertFailed"), err),
-  });
-  const convertToArticleMutation = useDocWrapMutation(convertToArticleBase, resolveDocItemId);
-
-  return { moveToSpaceMutation, archiveOutMutation, snoozeItemMutation, toggleUnreadMutation, clearReadMutation, convertToArticleMutation };
+  );
 }
 
-type UndoBatchVars = {
-  readonly batchId: AuditBatchId;
-  readonly force?: boolean | undefined;
-  readonly itemId?: string | undefined;
-  readonly docId?: DocumentId | undefined;
-};
-
-function resolveDigestBatchTarget(
-  selectedItem: UnifiedInboxEntry | null,
-  lists: readonly (readonly UnifiedInboxEntry[])[],
-  v: UndoBatchVars,
-): UndoBatchVars {
-  if (selectedItem?.kind === "digest" && selectedItem.batchId === v.batchId) {
-    return { ...v, itemId: v.itemId ?? selectedItem.id, docId: v.docId ?? selectedItem.doc.id };
-  }
-  for (const list of lists) {
-    const match = list.find((e) => e.kind === "digest" && e.batchId === v.batchId);
-    if (match?.kind === "digest") {
-      return { ...v, itemId: v.itemId ?? match.id, docId: v.docId ?? match.doc.id };
-    }
-  }
-  return v;
-}
-
-function useInboxReviewAndBatchMutations(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
+function useInboxConvertToArticleMutation(ctx: InboxTriageMutationsOptions, helpers: TriageHelpers) {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const { advanceSelectionIfActive, animateTriageExit, invalidateAllTriageQueries, resolveDocItemId, setSelectedItemId } = helpers;
+  const createDoc = useLocalFirstCreateDocument();
+  const trashRestore = useLocalFirstTrashRestoreDocument();
 
-  const trashBase = useMutation({
-    mutationFn: (v: { readonly docId: DocumentId; readonly itemId: string }) => client.documents.trash(v.docId),
-    onSuccess: (trashed, v) => {
-      advanceSelectionIfActive(v.itemId);
-      animateTriageExit(v.itemId, trashed.id);
-      notifyWithUndo(t("inbox.removedClip", { title: trashed.title }), async () => {
-        await client.documents.restore(trashed.id);
-        invalidateAllTriageQueries(trashed.id);
-        setSelectedItemId(v.itemId);
-        inkadeNotifier.success(t("inbox.restoredClip"), trashed.title);
-      });
+  const convertBase = useInkadeMutation<
+    { readonly article: DocumentRecord; readonly origId: DocumentId },
+    { readonly doc: DocumentSummary | DocumentRecord; readonly itemId: string }
+  >(
+    {
+      mutationFn: async (client, v) => {
+        const fullDoc = "contentMarkdown" in v.doc ? v.doc : await client.documents.get(v.doc.id);
+        const { document: article } = await createDoc.mutateAsync({
+          spaceId: ctx.researchSpaceId,
+          kind: "article",
+          title: fullDoc.title,
+          contentMarkdown: fullDoc.contentMarkdown || `# ${fullDoc.title}\n\n`,
+          tags: [...fullDoc.tags],
+          ...(fullDoc.sourceUrl ? { sourceUrl: fullDoc.sourceUrl } : {}),
+        });
+        try {
+          await trashRestore.mutateAsync({ documentId: fullDoc.id, action: "trash" });
+        } catch (trashErr) {
+          try {
+            await client.documents.delete(article.id, { hard: true });
+          } catch {
+            try {
+              await trashRestore.mutateAsync({ documentId: article.id, action: "trash" });
+            } catch {
+              // Best-effort cleanup; original trash failure still surfaces below.
+            }
+          }
+          helpers.invalidateAllTriageQueries(fullDoc.id);
+          throw trashErr;
+        }
+        return { article, origId: fullDoc.id };
+      },
     },
-    onError: (err) => inkadeNotifier.error(t("inbox.trashFailed"), err),
-  });
-  const trashMutation = useDocIdWrapMutation(trashBase, "clip", resolveDocItemId);
-
-  const applyReviewBase = useMutation({
-    mutationFn: async (v: { readonly doc: DocumentRecord; readonly resolvedMarkdown: string; readonly itemId: string }) =>
-      v.resolvedMarkdown !== v.doc.contentMarkdown
-        ? client.documents.update(v.doc.id, {
-            contentMarkdown: v.resolvedMarkdown,
-            unreadAgentUpdate: false,
-            expectedVersion: v.doc.version,
-            changeSummary: t("reviewCenter.reviewAppliedToast"),
-          })
-        : client.documents.markAgentUpdateRead(v.doc.id),
-    onSuccess: (updated, v) => {
-      advanceSelectionIfActive(v.itemId);
-      invalidateAllTriageQueries(updated.id);
-      inkadeNotifier.success(t("reviewCenter.reviewAppliedToast"));
+    {
+      networkMode: "always",
+      onSuccess: ({ article, origId }, v) => {
+        helpers.advanceSelectionIfActive(v.itemId);
+        helpers.animateTriageExit(v.itemId, origId);
+        const space = ctx.spaces.find((s) => s.id === ctx.researchSpaceId)?.name ?? ctx.researchSpaceId;
+        inkadeNotifier.success(t("inbox.convertedToArticle"), t("inbox.promotedStayToast", { title: article.title, space }));
+      },
+      onError: (err) => inkadeNotifier.error(t("inbox.convertFailed"), err),
     },
-    onError: (err) => inkadeNotifier.error(t("reviewCenter.reviewApplyFailed"), err),
-  });
-  const resolveApplyReview = useCallback(
-    (v: { readonly doc: DocumentRecord; readonly resolvedMarkdown: string; readonly itemId?: string | undefined }) => ({
-      ...v,
-      itemId: v.itemId ?? resolveDocItemId(v.doc.id, "rev"),
-    }),
-    [resolveDocItemId],
   );
-  const applyReviewMutation = useBoundItemMutation(applyReviewBase, resolveApplyReview);
-
-  const markReadBase = useMutation({
-    mutationFn: (v: { readonly docId: DocumentId; readonly itemId: string }) =>
-      client.documents.markAgentUpdateRead(v.docId),
-    onSuccess: (updated, v) => {
-      advanceSelectionIfActive(v.itemId);
-      invalidateAllTriageQueries(updated.id);
-      inkadeNotifier.success(t("reviewCenter.reviewMarkedReadToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("reviewCenter.reviewApplyFailed"), err),
-  });
-  const markReadMutation = useDocIdWrapMutation(markReadBase, "rev", resolveDocItemId);
-
-  const undoBatchBase = useMutation({
-    mutationFn: (v: UndoBatchVars) =>
-      client.auditLogs.rollbackBatch(v.batchId, v.force ? { force: true } : undefined),
-    onSuccess: (result, v) => {
-      if (result.conflicts.length > 0 && !v.force) {
-        ctx.setRollbackConflictPrompt({ batchId: v.batchId, conflicts: result.conflicts });
-        return;
-      }
-      ctx.setRollbackConflictPrompt(null);
-      if (v.itemId && (result.rolledBackCount > 0 || result.conflicts.length === 0)) {
-        advanceSelectionIfActive(v.itemId);
-      }
-      invalidateAllTriageQueries(v.docId);
-      notifyBatchRollbackOutcome(result, t, "inbox.undoBatchSuccess");
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.undoBatchFailed"), err),
-  });
-  const { selectedItem, filteredItems, unifiedItems, snoozedItems } = ctx;
-  const resolveUndoBatch = useCallback(
-    (v: UndoBatchVars) => resolveDigestBatchTarget(selectedItem, [filteredItems, unifiedItems, snoozedItems], v),
-    [filteredItems, selectedItem, snoozedItems, unifiedItems],
-  );
-  const undoBatchMutation = useBoundItemMutation(undoBatchBase, resolveUndoBatch);
-
-  const saveQuickEditMutation = useMutation({
-    mutationFn: (v: {
-      readonly doc: DocumentRecord;
-      readonly title: string;
-      readonly contentMarkdown: string;
-    }) =>
-      client.documents.update(v.doc.id, {
-        title: v.title,
-        contentMarkdown: v.contentMarkdown,
-        expectedVersion: v.doc.version,
-      }),
-    onSuccess: (updated) => {
-      invalidateAllTriageQueries(updated.id);
-      inkadeNotifier.success(t("inbox.quickEditSavedToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.quickEditFailed"), err),
-  });
-
-  const saveTriageNoteMutation = useMutation({
-    mutationFn: (v: { readonly docId: DocumentId; readonly noteMarkdown: string | null }) =>
-      client.documents.update(v.docId, {
-        triage: { noteMarkdown: v.noteMarkdown },
-      }),
-    onSuccess: (updated) => {
-      invalidateAllTriageQueries(updated.id);
-      inkadeNotifier.success(t("inbox.triageNoteSavedToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("inbox.triageNoteFailed"), err),
-  });
-
-  return {
-    trashMutation,
-    applyReviewMutation,
-    markReadMutation,
-    undoBatchMutation,
-    saveQuickEditMutation,
-    saveTriageNoteMutation,
-  };
+  return useDocWrapMutation(convertBase, helpers.resolveDocItemId);
 }
 
 /** Provides document triage mutations and selection-advance helpers with eager itemId binding. */
@@ -429,17 +325,14 @@ export function useInboxTriageMutations(ctx: InboxTriageMutationsOptions) {
     (removedItemId: string): void => {
       if (selectedItemIdRef.current !== removedItemId) return;
       const idx = filteredItems.findIndex((item) => item.id === removedItemId);
-      const next =
-        idx === -1 ? (filteredItems[0] ?? null) : (filteredItems[idx + 1] ?? filteredItems[idx - 1] ?? null);
+      const next = idx === -1 ? (filteredItems[0] ?? null) : (filteredItems[idx + 1] ?? filteredItems[idx - 1] ?? null);
       setSelectedItemId(next ? next.id : null);
     },
     [filteredItems, selectedItemIdRef, setSelectedItemId],
   );
   const resolveDocItemId = useCallback(
     (docId: DocumentId, fallbackPrefix: "clip" | "rev" = "clip"): string => {
-      if (isDocBackedInboxItem(selectedItem) && selectedItem.doc.id === docId) {
-        return selectedItem.id;
-      }
+      if (isDocBackedInboxItem(selectedItem) && selectedItem.doc.id === docId) return selectedItem.id;
       for (const list of [filteredItems, unifiedItems, snoozedItems]) {
         const match = list.find((e) => isDocBackedInboxItem(e) && e.doc.id === docId);
         if (match) return match.id;
@@ -455,5 +348,12 @@ export function useInboxTriageMutations(ctx: InboxTriageMutationsOptions) {
     resolveDocItemId,
     setSelectedItemId,
   };
-  return { advanceSelectionIfActive, ...useInboxClipMutations(ctx, helpers), ...useInboxReviewAndBatchMutations(ctx, helpers) };
+  return {
+    advanceSelectionIfActive,
+    ...useInboxMoveAndArchiveMutations(ctx, helpers),
+    ...useInboxSnoozeAndUnreadMutations(ctx, helpers),
+    clearReadMutation: useInboxClearReadMutation(ctx, helpers),
+    convertToArticleMutation: useInboxConvertToArticleMutation(ctx, helpers),
+    ...useInboxReviewAndBatchMutations(ctx, helpers),
+  };
 }

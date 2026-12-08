@@ -32,22 +32,32 @@ const EMPTY_LAYOUT: SavedViewLayoutState = {
   tableSortRules: null,
 };
 
-/** Manages library view mode, sorting, display options, and saved-view layout overrides via unified resolve/commit. */
-export function useLibraryViewState({
-  activeViewId,
-  urlState,
-  onUrlStateChange,
-  onResetStudioDoc,
-}: {
-  readonly activeViewId?: SavedViewId | undefined;
-  readonly urlState?: LibraryViewUrlState | undefined;
-  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
-  readonly onResetStudioDoc?: (() => void) | undefined;
-}) {
-  const { preferences: globalPrefs, updatePreferences } = useUserPreferences();
+function syncColumnsWithDisplayPatch(
+  prevCols: readonly string[] | null,
+  patch: Partial<LibraryDisplayOptions>,
+): readonly string[] | null {
+  if (!prevCols) return prevCols;
+  let nextCols = [...prevCols];
+  const syncColumn = (colId: string, enabled: boolean | undefined): void => {
+    if (enabled === undefined) return;
+    if (enabled) {
+      if (!nextCols.includes(colId)) nextCols.push(colId);
+    } else {
+      nextCols = nextCols.filter((id) => id !== colId);
+    }
+  };
+  syncColumn("properties", patch.showProperties);
+  syncColumn("tags", patch.showTags);
+  syncColumn("ade", patch.showAdeBadge);
+  return nextCols;
+}
+
+function useSavedViewSessionState(
+  activeViewId: SavedViewId | undefined,
+  onResetStudioDoc: (() => void) | undefined,
+) {
   const [savedViewOverrides, setSavedViewOverrides] = useState<SavedViewOverrides | null>(null);
   const [layout, setLayout] = useState<SavedViewLayoutState>(EMPTY_LAYOUT);
-  const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
   const lastAppliedViewRef = useRef<SavedViewId | null>(null);
   const onResetStudioDocRef = useRef(onResetStudioDoc);
 
@@ -76,9 +86,7 @@ export function useLibraryViewState({
     }
     if (!activeSavedView || lastAppliedViewRef.current === activeSavedView.id) return;
     lastAppliedViewRef.current = activeSavedView.id;
-    setSavedViewOverrides(
-      extractSavedViewOverrides(activeSavedView, onResetStudioDocRef.current),
-    );
+    setSavedViewOverrides(extractSavedViewOverrides(activeSavedView, onResetStudioDocRef.current));
     setLayout({
       boardGroupByField: activeSavedView.groupByField ?? null,
       tableVisibleColumns: activeSavedView.visibleColumns ?? null,
@@ -87,13 +95,46 @@ export function useLibraryViewState({
     });
   }, [activeSavedView, activeViewId]);
 
+  return {
+    isSavedViewSession,
+    savedViewsQuery,
+    activeSavedView,
+    savedViewOverrides,
+    setSavedViewOverrides,
+    layout,
+    setLayout,
+  };
+}
+
+/** Manages library view mode, sorting, display options, and saved-view layout overrides via unified resolve/commit. */
+export function useLibraryViewState({
+  activeViewId,
+  urlState,
+  onUrlStateChange,
+  onResetStudioDoc,
+}: {
+  readonly activeViewId?: SavedViewId | undefined;
+  readonly urlState?: LibraryViewUrlState | undefined;
+  readonly onUrlStateChange?: ((patch: Partial<LibraryViewUrlState>) => void) | undefined;
+  readonly onResetStudioDoc?: (() => void) | undefined;
+}) {
+  const { preferences: globalPrefs, updatePreferences } = useUserPreferences();
+  const [displayPopoverOpen, setDisplayPopoverOpen] = useState(false);
+  const {
+    isSavedViewSession,
+    savedViewsQuery,
+    activeSavedView,
+    savedViewOverrides,
+    setSavedViewOverrides,
+    layout,
+    setLayout,
+  } = useSavedViewSessionState(activeViewId, onResetStudioDoc);
+
   const resolve = <K extends keyof ViewPrefsSlice>(
     key: K,
     urlVal: ViewPrefsSlice[K] | undefined,
   ): ViewPrefsSlice[K] => {
-    const activeVal: ViewPrefsSlice[K] | undefined = isSavedViewSession
-      ? savedViewOverrides?.[key]
-      : urlVal;
+    const activeVal = isSavedViewSession ? savedViewOverrides?.[key] : urlVal;
     return activeVal ?? globalPrefs.library[key];
   };
 
@@ -106,7 +147,7 @@ export function useLibraryViewState({
       updatePreferences({ library: patch });
       onUrlStateChange?.(urlPatch);
     },
-    [isSavedViewSession, onUrlStateChange, updatePreferences],
+    [isSavedViewSession, onUrlStateChange, setSavedViewOverrides, updatePreferences],
   );
 
   const viewMode = resolve("viewMode", urlState?.view);
@@ -134,81 +175,50 @@ export function useLibraryViewState({
       commit({ sortBy: field, sortDir: dir }, { sort: field, dir }),
     [commit],
   );
-
   const updateDisplayOptions = useCallback(
     (patch: Partial<LibraryDisplayOptions>) => {
       updatePreferences({ library: { displayOptions: { ...displayOptions, ...patch } } });
-      setLayout((prev) => {
-        if (!prev.tableVisibleColumns) return prev;
-        let nextCols = [...prev.tableVisibleColumns];
-        const syncColumn = (colId: string, enabled: boolean | undefined): void => {
-          if (enabled === undefined) return;
-          if (enabled) {
-            if (!nextCols.includes(colId)) nextCols.push(colId);
-          } else {
-            nextCols = nextCols.filter((id) => id !== colId);
-          }
-        };
-        syncColumn("properties", patch.showProperties);
-        syncColumn("tags", patch.showTags);
-        syncColumn("ade", patch.showAdeBadge);
-        return { ...prev, tableVisibleColumns: nextCols };
-      });
+      setLayout((prev) => ({
+        ...prev,
+        tableVisibleColumns: syncColumnsWithDisplayPatch(prev.tableVisibleColumns, patch),
+      }));
     },
-    [displayOptions, updatePreferences],
+    [displayOptions, setLayout, updatePreferences],
   );
 
   const setBoardGroupByField = useCallback(
     (next: string | null) => setLayout((prev) => ({ ...prev, boardGroupByField: next })),
-    [],
+    [setLayout],
   );
   const setTableVisibleColumns = useCallback(
-    (next: readonly string[] | null) =>
-      setLayout((prev) => ({ ...prev, tableVisibleColumns: next })),
-    [],
+    (next: readonly string[] | null) => setLayout((prev) => ({ ...prev, tableVisibleColumns: next })),
+    [setLayout],
   );
   const setTableColumnWidths = useCallback(
     (next: Readonly<Record<string, number>> | null) =>
       setLayout((prev) => ({ ...prev, tableColumnWidths: next })),
-    [],
+    [setLayout],
   );
   const setTableSortRules = useCallback(
     (next: readonly SavedViewSortRule[] | null) =>
       setLayout((prev) => ({ ...prev, tableSortRules: next })),
-    [],
+    [setLayout],
   );
 
   const currentDisplayMode: SavedViewDisplayMode =
     viewMode === "table" || viewMode === "board" ? viewMode : "grid";
-  const persistableSortBy: LibrarySortField | undefined =
-    sortBy === "space" ? undefined : sortBy;
+  const persistableSortBy: LibrarySortField | undefined = sortBy === "space" ? undefined : sortBy;
 
   return {
     canvasWidth: globalPrefs.layout.workspaceCanvasWidth,
     updatePreferences,
-    isSavedViewSession,
-    savedViewsQuery,
-    activeSavedView,
-    viewMode,
-    setViewMode,
-    sortBy,
-    setSortBy,
-    sortDir,
-    setSortDir,
-    applyLibrarySort,
-    displayOptions,
-    updateDisplayOptions,
-    displayPopoverOpen,
-    setDisplayPopoverOpen,
-    boardGroupByField: layout.boardGroupByField,
-    setBoardGroupByField,
-    tableVisibleColumns: layout.tableVisibleColumns,
-    setTableVisibleColumns,
-    tableColumnWidths: layout.tableColumnWidths,
-    setTableColumnWidths,
-    tableSortRules: layout.tableSortRules,
-    setTableSortRules,
-    currentDisplayMode,
-    persistableSortBy,
+    isSavedViewSession, savedViewsQuery, activeSavedView,
+    viewMode, setViewMode, sortBy, setSortBy, sortDir, setSortDir, applyLibrarySort,
+    displayOptions, updateDisplayOptions, displayPopoverOpen, setDisplayPopoverOpen,
+    boardGroupByField: layout.boardGroupByField, setBoardGroupByField,
+    tableVisibleColumns: layout.tableVisibleColumns, setTableVisibleColumns,
+    tableColumnWidths: layout.tableColumnWidths, setTableColumnWidths,
+    tableSortRules: layout.tableSortRules, setTableSortRules,
+    currentDisplayMode, persistableSortBy,
   };
 }

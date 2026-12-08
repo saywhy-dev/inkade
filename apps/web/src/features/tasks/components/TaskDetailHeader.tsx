@@ -45,6 +45,113 @@ export interface TaskDetailHeaderProps {
   readonly onConfirmDelete: () => void;
 }
 
+function TaskDetailSaveStatus({
+  pending,
+  saveIndicator,
+  onRetrySave,
+}: {
+  readonly pending: boolean;
+  readonly saveIndicator: "idle" | "saving" | "saved" | "error";
+  readonly onRetrySave?: (() => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (pending || saveIndicator === "saving") {
+    return (
+      <span className="text-[11px] text-muted-foreground" data-testid="task-detail-save-indicator">
+        {t("tasks.detailAutoSaving")}
+      </span>
+    );
+  }
+  if (saveIndicator === "saved") {
+    return (
+      <span className="text-[11px] text-success-text" data-testid="task-detail-save-indicator">
+        {t("tasks.detailAutoSaved")}
+      </span>
+    );
+  }
+  if (saveIndicator === "error") {
+    return (
+      <button
+        className="cursor-pointer rounded px-1 py-0.5 text-[11px] font-medium text-destructive-text underline-offset-2 hover:underline"
+        data-testid="task-detail-save-indicator"
+        onClick={onRetrySave}
+        type="button"
+      >
+        {t("tasks.detailAutoSaveFailed")}
+      </button>
+    );
+  }
+  return null;
+}
+
+function TaskDetailMoreActionsMenu({
+  item,
+  isMarkdownEngine,
+  canConvertNote,
+  convertingNoteToDoc,
+  onConvertNoteToDoc,
+  onDispatchAde,
+  onRequestDelete,
+}: Pick<
+  TaskDetailHeaderProps,
+  | "item"
+  | "isMarkdownEngine"
+  | "canConvertNote"
+  | "convertingNoteToDoc"
+  | "onConvertNoteToDoc"
+  | "onDispatchAde"
+  | "onRequestDelete"
+>): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("tasks.detailMoreActionsAria")}
+            size="icon-xs"
+            type="button"
+            variant="ghost"
+          />
+        }
+      >
+        <MoreHorizontalIcon className="size-4" />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        {!isMarkdownEngine && canConvertNote && onConvertNoteToDoc ? (
+          <MenuItem
+            data-testid="task-convert-note-to-doc-btn"
+            disabled={convertingNoteToDoc}
+            onClick={onConvertNoteToDoc}
+          >
+            <FileTextIcon />
+            <span>{t("tasks.convertNoteToDoc")}</span>
+          </MenuItem>
+        ) : null}
+        {onDispatchAde ? (
+          <MenuItem onClick={() => onDispatchAde(item)}>
+            <SendIcon />
+            <span>{t("document.dispatchAde")}</span>
+          </MenuItem>
+        ) : null}
+        {!isMarkdownEngine && onRequestDelete ? (
+          <>
+            {onDispatchAde || canConvertNote ? <MenuSeparator /> : null}
+            <MenuItem
+              data-testid="task-detail-delete-btn"
+              onClick={onRequestDelete}
+              variant="destructive"
+            >
+              <TrashIcon />
+              <span>{t("tasks.deleteTask")}</span>
+            </MenuItem>
+          </>
+        ) : null}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 export function TaskDetailHeader({
   item,
   space,
@@ -68,36 +175,7 @@ export function TaskDetailHeader({
 }: TaskDetailHeaderProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const sourceBadgeKey = getTaskSourceEngineBadgeKey(item.sourceEngine, item.document.kind);
-
-  const renderSaveIndicator = (): React.ReactNode => {
-    if (pending || saveIndicator === "saving") {
-      return (
-        <span className="text-[11px] text-muted-foreground" data-testid="task-detail-save-indicator">
-          {t("tasks.detailAutoSaving")}
-        </span>
-      );
-    }
-    if (saveIndicator === "saved") {
-      return (
-        <span className="text-[11px] text-success-text" data-testid="task-detail-save-indicator">
-          {t("tasks.detailAutoSaved")}
-        </span>
-      );
-    }
-    if (saveIndicator === "error") {
-      return (
-        <button
-          className="cursor-pointer rounded px-1 py-0.5 text-[11px] font-medium text-destructive-text underline-offset-2 hover:underline"
-          data-testid="task-detail-save-indicator"
-          onClick={onRetrySave}
-          type="button"
-        >
-          {t("tasks.detailAutoSaveFailed")}
-        </button>
-      );
-    }
-    return null;
-  };
+  const showMoreMenu = !readonly && (canConvertNote || onDispatchAde || (!isMarkdownEngine && onRequestDelete));
 
   return (
     <DrawerHeader className="border-b border-[var(--inkade-divider)] pb-3">
@@ -144,54 +222,17 @@ export function TaskDetailHeader({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
-          {renderSaveIndicator()}
-
-          {!readonly && (canConvertNote || onDispatchAde || (!isMarkdownEngine && onRequestDelete)) ? (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("tasks.detailMoreActionsAria")}
-                    size="icon-xs"
-                    type="button"
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon className="size-4" />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                {!isMarkdownEngine && canConvertNote && onConvertNoteToDoc ? (
-                  <MenuItem
-                    data-testid="task-convert-note-to-doc-btn"
-                    disabled={convertingNoteToDoc}
-                    onClick={onConvertNoteToDoc}
-                  >
-                    <FileTextIcon />
-                    <span>{t("tasks.convertNoteToDoc")}</span>
-                  </MenuItem>
-                ) : null}
-                {onDispatchAde ? (
-                  <MenuItem onClick={() => onDispatchAde(item)}>
-                    <SendIcon />
-                    <span>{t("document.dispatchAde")}</span>
-                  </MenuItem>
-                ) : null}
-                {!isMarkdownEngine && onRequestDelete ? (
-                  <>
-                    {onDispatchAde || canConvertNote ? <MenuSeparator /> : null}
-                    <MenuItem
-                      data-testid="task-detail-delete-btn"
-                      onClick={onRequestDelete}
-                      variant="destructive"
-                    >
-                      <TrashIcon />
-                      <span>{t("tasks.deleteTask")}</span>
-                    </MenuItem>
-                  </>
-                ) : null}
-              </MenuPopup>
-            </Menu>
+          <TaskDetailSaveStatus onRetrySave={onRetrySave} pending={pending} saveIndicator={saveIndicator} />
+          {showMoreMenu ? (
+            <TaskDetailMoreActionsMenu
+              canConvertNote={canConvertNote}
+              convertingNoteToDoc={convertingNoteToDoc}
+              isMarkdownEngine={isMarkdownEngine}
+              item={item}
+              onConvertNoteToDoc={onConvertNoteToDoc}
+              onDispatchAde={onDispatchAde}
+              onRequestDelete={onRequestDelete}
+            />
           ) : null}
         </div>
       </div>
