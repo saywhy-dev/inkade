@@ -10,10 +10,7 @@ import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  NativeInlineMarkdown,
-  resolveRowUnreadDotLayout,
-} from "../../components/native/index.ts";
+import { NativeInlineMarkdown } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -74,7 +71,7 @@ export function ThreadBindingCard({
   const titleHierarchy = resolveThreadTitleHierarchy(item);
   const hostDisplayName = formatHostDisplayName(item.adeKind);
   const syncedAgo = formatRelativeTime(item.lastSyncedAt, { locale });
-  const showGutterDot =
+  const showUnreadDot =
     pendingApproval || badgeKind === "waiting_approval" || item.unreadResult;
   const showActionRow = hasDiff || pendingApproval;
   const titleColor =
@@ -112,7 +109,6 @@ export function ThreadBindingCard({
   };
 
   const statusGlyph = renderStatusGlyph(badgeKind, theme);
-  const unreadDotLayout = resolveRowUnreadDotLayout();
   const isAttentionHost =
     pendingApproval || badgeKind === "waiting_approval" || badgeKind === "running";
   const agentBadgeRadius = theme.radii.pill === 0 ? 0 : 6;
@@ -171,6 +167,16 @@ export function ThreadBindingCard({
             </Text>
 
             <View style={styles.headerRight}>
+              {showUnreadDot ? (
+                <View
+                  pointerEvents="none"
+                  testID={`thread-unread-dot-${item.id}`}
+                  style={[
+                    styles.unreadDot,
+                    { backgroundColor: theme.colors.actionTint },
+                  ]}
+                />
+              ) : null}
               {statusGlyph}
               <Text
                 numberOfLines={1}
@@ -282,23 +288,6 @@ export function ThreadBindingCard({
         </View>
       </Pressable>
 
-      {showGutterDot ? (
-        <View
-          pointerEvents="none"
-          testID={`thread-unread-dot-${item.id}`}
-          style={[
-            styles.gutterDot,
-            {
-              left: unreadDotLayout.left,
-              width: unreadDotLayout.size,
-              height: unreadDotLayout.size,
-              borderRadius: unreadDotLayout.borderRadius,
-              backgroundColor: theme.colors.actionTint,
-            },
-          ]}
-        />
-      ) : null}
-
       <View
         style={[
           styles.hairline,
@@ -337,9 +326,11 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 4,
   },
-  gutterDot: {
-    position: "absolute",
-    top: 22,
+  unreadDot: {
+    width: 6.5,
+    height: 6.5,
+    borderRadius: 3.25,
+    flexShrink: 0,
   },
   headerRow: {
     flexDirection: "row",

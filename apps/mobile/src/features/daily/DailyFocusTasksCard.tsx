@@ -32,6 +32,7 @@ const PROGRESS_RING_CIRCUMFERENCE = 2 * Math.PI * PROGRESS_RING_RADIUS;
 export interface DailyFocusTasksCardProps {
   readonly selectedDate: string;
   readonly todayDate?: string | undefined;
+  readonly isViewingToday?: boolean | undefined;
   readonly onOpenTasks: () => void;
   readonly onOpenDocument: (documentId: DocumentId) => void;
 }
@@ -39,6 +40,7 @@ export interface DailyFocusTasksCardProps {
 export function DailyFocusTasksCard({
   selectedDate,
   todayDate,
+  isViewingToday = true,
   onOpenTasks,
   onOpenDocument,
 }: DailyFocusTasksCardProps): React.ReactElement {
@@ -138,7 +140,7 @@ export function DailyFocusTasksCard({
 
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
   const ringTrackColor = theme.isDark
-    ? "rgba(255, 255, 255, 0.14)"
+    ? "rgba(255, 255, 255, 0.28)"
     : "rgba(15, 23, 42, 0.10)";
   const ringStrokeColor =
     focusProgress.completed >= focusProgress.total && focusProgress.total > 0
@@ -167,7 +169,7 @@ export function DailyFocusTasksCard({
             maxFontSizeMultiplier={1.25}
             style={[styles.headerTitle, { color: theme.colors.mutedForeground }]}
           >
-            {t("mobile.daily.focusTasks")}
+            {isViewingToday ? t("mobile.daily.focusTasks") : t("mobile.daily.dayFocusTasks")}
           </Text>
           {focusProgress.total > 0 ? (
             <View testID="daily-focus-progress-ring" style={styles.progressWrap}>

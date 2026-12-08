@@ -114,7 +114,7 @@ export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput)
   const isLibraryTab = lastSegment === "library" || cleanPath.endsWith("/library");
   if (isLibraryTab) {
     const normalizedView = normalizeLibraryView(input.libraryView);
-    return normalizedView !== "trash" && normalizedView !== "highlights";
+    return normalizedView !== "trash";
   }
 
   return lastSegment === "inbox" || cleanPath.endsWith("/inbox");

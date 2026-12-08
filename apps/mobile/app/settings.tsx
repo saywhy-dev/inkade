@@ -39,11 +39,13 @@ import {
   mobileQueryClient,
   signOutMobileSession,
 } from "../src/api/client.ts";
+import { HoldConfirmButton } from "../src/components/HoldConfirmButton.tsx";
 import { MobileActionButton } from "../src/components/MobileShellPrimitives.tsx";
 import {
   MobileChip,
   MobileHeader,
   MobileSegmentedControl,
+  resolveChipDotStyle,
   resolveReaderProseMetrics,
   type MobileSegmentedOption,
 } from "../src/components/native/index.ts";
@@ -378,13 +380,14 @@ export default function NativeSettingsScreen(): React.ReactElement {
 
       <ScrollView
         ref={scrollRef}
+        style={styles.scrollView}
         onScroll={handleScroll}
         scrollEventThrottle={16}
         contentContainerStyle={[
           styles.scrollContent,
           {
             paddingHorizontal: theme.spacing.screenX,
-            paddingBottom: 28,
+            paddingBottom: Math.max(insets.bottom, 16) + 32,
           },
         ]}
       >
@@ -410,15 +413,81 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 {t("mobile.settings.accent")}
               </Text>
               <View style={styles.chipWrap}>
-                {ACCENT_OPTIONS.map((accent) => (
-                  <MobileChip
-                    key={accent}
-                    dotColor={accentPaletteMap[accent].primary}
-                    label={t(resolveAccentLabelKey(accent))}
-                    selected={prefs.accent === accent}
-                    onPress={() => handleSelectAccent(accent)}
-                  />
-                ))}
+                {ACCENT_OPTIONS.map((accent) => {
+                  const selected = prefs.accent === accent;
+                  const label = t(resolveAccentLabelKey(accent));
+                  const dotColor = accentPaletteMap[accent].primary;
+
+                  if (accent === "mono" && selected) {
+                    const monoBg = theme.isDark
+                      ? "rgba(255, 255, 255, 0.12)"
+                      : "rgba(15, 23, 42, 0.08)";
+                    const monoDotStyle = resolveChipDotStyle(
+                      dotColor,
+                      {
+                        backgroundColor: monoBg,
+                        borderColor: "transparent",
+                        textColor: theme.colors.foreground,
+                      },
+                      true,
+                    );
+                    const monoPressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+                    return (
+                      <Pressable
+                        key={accent}
+                        testID="settings-accent-chip-mono"
+                        accessibilityRole="button"
+                        accessibilityLabel={label}
+                        accessibilityState={{ selected: true }}
+                        hitSlop={6}
+                        onPress={() => {
+                          void triggerSelectionHaptic(hapticsEnabled);
+                          handleSelectAccent(accent);
+                        }}
+                        style={({ pressed }) => [
+                          styles.monoSelectedChip,
+                          {
+                            backgroundColor: monoBg,
+                            borderRadius: theme.radii.pill,
+                            transform: [{ scale: pressed ? monoPressScale : 1 }],
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.monoSelectedChipDot,
+                            {
+                              backgroundColor: monoDotStyle.backgroundColor,
+                              borderColor: monoDotStyle.borderColor,
+                              borderWidth: monoDotStyle.borderWidth,
+                            },
+                          ]}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.25}
+                          style={[
+                            styles.monoSelectedChipLabel,
+                            { color: theme.colors.foreground },
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    );
+                  }
+
+                  return (
+                    <MobileChip
+                      key={accent}
+                      testID={`settings-accent-chip-${accent}`}
+                      dotColor={dotColor}
+                      label={label}
+                      selected={selected}
+                      onPress={() => handleSelectAccent(accent)}
+                    />
+                  );
+                })}
               </View>
             </View>
 
@@ -711,18 +780,15 @@ export default function NativeSettingsScreen(): React.ReactElement {
               onPress={() => router.push("/shell")}
             />
 
-            <MobileActionButton
-              icon={<ServerIcon size={16} color={theme.colors.statusIconForeground} />}
+            <HoldConfirmButton
+              icon={<ServerIcon size={16} color={theme.colors.destructive} />}
               label={t("mobile.settings.switchServerBtn")}
-              onPress={() => void signOutMobileSession()}
+              holdingLabel={t("mobile.common.keepHolding")}
+              onConfirm={() => void signOutMobileSession()}
             />
           </View>
         </View>
       </ScrollView>
-
-      {insets.bottom > 0 ? (
-        <View style={{ height: insets.bottom, backgroundColor: theme.colors.canvas }} />
-      ) : null}
 
       <SkinPickerSheet
         visible={skinSheetOpen}
@@ -741,6 +807,9 @@ export default function NativeSettingsScreen(): React.ReactElement {
 
 const styles = StyleSheet.create({
   container: {
+    flex: 1,
+  },
+  scrollView: {
     flex: 1,
   },
   scrollContent: {
@@ -826,6 +895,25 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
+  },
+  monoSelectedChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 33,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    gap: 6,
+  },
+  monoSelectedChipDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  monoSelectedChipLabel: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: "600",
   },
   linkRow: {
     minHeight: 54,

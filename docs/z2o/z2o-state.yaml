@@ -136,20 +136,21 @@ gates:
         build_mode: release-apk-arm64
         gpu_mode: host
         gui_launched: true
-        branch: feat/mobile-borderless-craft
-        screen_coverage: "32/32 V1 + 17/17 V2 + 18/18 Style 1 Borderless Paper & Air surfaces (Light #FFFFFF & Amie Dark #151618 borderless canvases, 6-6-6 optical gutter dots, underline tabs, zero-card Threads & ThreadDetailSheet, bare coral Today flags, single-line collapsed AI Quick View, honest inline annotations count, borderless Mermaid & code blocks w/ true-circle zoom, Bear 4x6 Format Matrix w/ Bridge v2 IME suppression & protruding S̶ strike, Highlights without FAB, Settings scroll divider)"
+        branch: feat/mobile-2026-liquid-craft
+        screen_coverage: "32/32 V1 + 17/17 V2 + 18/18 Style 1 + 24/24 2026 Liquid & Tactile Craft surfaces (official expo-blur@58.0.6 Dimezis BlurView v3 + sibling BlurTargetView on Android 15 & expo-glass-effect@58.0.6 iOS 26+ seam, Split Floating Capsule Dock + standalone 56dp Capture button, merged floating glass header & reader capsules, 4-step OLED charcoal #0B0C0E/#14161B/#1D2026 + 0.5px specular rim, zero left colored stripes across Native RN & WebView CSS, 42dp circular soft-tint swipe actions, borderless 17px line-1 Inbox/Library icons, Bear 2 4x6 tactile keycap deck w/ Bridge v2 IME suppression, Linear dual-rail Capture, Bear 2 3-in-1 Info Sheet, Opal 18dp Settings telemetry card + 16dp HoldConfirmButton, 100%-fit Mermaid & horizontal-scroll wide tables)"
         matrix_verified:
           - clean-install-auth-gate
           - light
           - dark-mounted-tab-repaint
-          - style1-borderless-paper-and-amie-dark
+          - liquid-glass-and-oled-4-step-charcoal
+          - zero-left-stripe-contract
+          - circular-swipe-triage-and-undo-stay
           - ime-open-0dp-sticky-seam
           - bridge-v2-ime-suppression-format-matrix
           - article-touch-swipe-scroll
           - outline-batch-nodeid-preservation
           - outline-trailing-collapsed-pill-0px-drift
           - live-thread-approval-api-and-3-state-scope-shield
-          - swipe-triage-and-undo-stay
           - share-intent
           - offline-fts5-search
           - offline-outbox-capture-and-flush
@@ -157,7 +158,7 @@ gates:
           - airplane-mode-cold-relaunch
           - mermaid-shiki-table-webview-0-delta-e
           - multi-server-zero-leak-isolation
-        visual_qa: "Style 1 4-round anti-AI-slop self-loop convergence: 18/18 Android 15 Release APK screens PASS (0 P0 / 0 P1 / 0 P2; Zero-AI-Slop Human Authenticity 9.4/10; 0 app crashes; full CI 1750/1750 unit + 103/103 Playwright E2E + 9/9 static gates)"
+        visual_qa: "2026 Liquid & Tactile Craft 3-round self-loop convergence (6.8/7.4 -> 8.6/9.3 -> 9.6/9.8): 24/24 Android 15 Release APK screens PASS (0 P0 / 0 P1 / 0 P2; 0 app-PID logcat errors; full CI 1766/1766 unit + 103/103 Playwright E2E + 9/9 static gates)"
       mobile_ios:
         status: blocked
         build_mode: static-and-unit-only

@@ -113,11 +113,81 @@ export interface NativeGlassSurfaceProps {
   readonly children?: React.ReactNode | undefined;
 }
 
-function resolveAndroidBlurScrim(isDark: boolean, strong: boolean): string {
+export interface AndroidBlurSurfaceMetrics {
+  readonly scrimColor: string;
+  readonly borderWidth: number;
+  readonly borderColor: string;
+  readonly elevation: 0;
+}
+
+export function resolveAndroidBlurScrim(isDark: boolean, strong: boolean): string {
   if (isDark) {
-    return strong ? "rgba(20, 22, 27, 0.64)" : "rgba(20, 22, 27, 0.48)";
+    return strong ? "rgba(18, 20, 26, 0.48)" : "rgba(18, 20, 26, 0.36)";
   }
-  return strong ? "rgba(255, 255, 255, 0.72)" : "rgba(255, 255, 255, 0.58)";
+  return strong ? "rgba(244, 246, 250, 0.56)" : "rgba(244, 246, 250, 0.44)";
+}
+
+export function resolveAndroidBlurSurfaceMetrics(
+  isDark: boolean,
+  strong: boolean,
+): AndroidBlurSurfaceMetrics {
+  return {
+    scrimColor: resolveAndroidBlurScrim(isDark, strong),
+    borderWidth: 1,
+    borderColor: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.11)",
+    elevation: 0,
+  };
+}
+
+export interface NativeGlassFallbackSurfaceStyle {
+  readonly backgroundColor: string;
+  readonly borderWidth: number;
+  readonly borderColor: string;
+  readonly elevation?: number;
+  readonly overflow?: "hidden";
+  readonly shadowColor?: string;
+  readonly shadowOpacity?: number;
+  readonly shadowRadius?: number;
+  readonly shadowOffset?: { readonly width: number; readonly height: number };
+}
+
+export function resolveNativeGlassFallbackStyle(input: {
+  readonly platformOs: string;
+  readonly isDark: boolean;
+  readonly strong: boolean;
+  readonly glassTint: string;
+  readonly glassTintStrong: string;
+  readonly surfaceRim: string;
+  readonly hairlineWidth: number;
+}): NativeGlassFallbackSurfaceStyle {
+  if (input.platformOs === "android") {
+    return {
+      backgroundColor: input.isDark ? "#181A20" : "#F6F7FA",
+      borderWidth: 1,
+      borderColor: input.isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(15, 23, 42, 0.10)",
+      elevation: 0,
+      overflow: "hidden",
+    };
+  }
+
+  const fallbackBg = input.strong ? input.glassTintStrong : input.glassTint;
+  if (input.platformOs === "ios") {
+    return {
+      backgroundColor: fallbackBg,
+      borderWidth: input.hairlineWidth,
+      borderColor: input.surfaceRim,
+      shadowColor: "#000000",
+      shadowOpacity: input.isDark ? 0.32 : 0.1,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 4 },
+    };
+  }
+
+  return {
+    backgroundColor: fallbackBg,
+    borderWidth: input.hairlineWidth,
+    borderColor: input.surfaceRim,
+  };
 }
 
 export function NativeGlassSurface({
@@ -210,15 +280,16 @@ export function NativeGlassSurface({
 
   if (backend === "android-blur" && adapter.BlurView && effectiveBlurTarget) {
     const BlurView = adapter.BlurView;
-    const androidScrim = resolveAndroidBlurScrim(theme.isDark, strong);
+    const androidBlur = resolveAndroidBlurSurfaceMetrics(theme.isDark, strong);
     return (
       <View
         testID={testID}
         style={[
           {
             borderRadius: resolvedRadius,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.surfaceRim,
+            borderWidth: androidBlur.borderWidth,
+            borderColor: androidBlur.borderColor,
+            elevation: androidBlur.elevation,
             overflow: "hidden",
           },
           style,
@@ -243,37 +314,30 @@ export function NativeGlassSurface({
             blurReductionFactor={3}
             style={[StyleSheet.absoluteFill, { borderRadius: resolvedRadius }]}
           />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: androidScrim }]} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: androidBlur.scrimColor }]} />
         </View>
         {children}
       </View>
     );
   }
 
-  const fallbackBg = strong ? theme.colors.glassTintStrong : theme.colors.glassTint;
-  const fallbackShadow =
-    Platform.OS === "android"
-      ? {
-          elevation: theme.isDark ? 4 : 3,
-          overflow: "hidden" as const,
-        }
-      : {
-          shadowColor: "#000000",
-          shadowOpacity: theme.isDark ? 0.32 : 0.1,
-          shadowRadius: 12,
-          shadowOffset: { width: 0, height: 4 },
-        };
+  const fallbackStyle = resolveNativeGlassFallbackStyle({
+    platformOs: Platform.OS,
+    isDark: theme.isDark,
+    strong,
+    glassTint: theme.colors.glassTint,
+    glassTintStrong: theme.colors.glassTintStrong,
+    surfaceRim: theme.colors.surfaceRim,
+    hairlineWidth: StyleSheet.hairlineWidth,
+  });
 
   return (
     <View
       testID={testID}
       style={[
-        fallbackShadow,
+        fallbackStyle,
         {
-          backgroundColor: fallbackBg,
           borderRadius: resolvedRadius,
-          borderWidth: StyleSheet.hairlineWidth,
-          borderColor: theme.colors.surfaceRim,
         },
         style,
         contentStyle,

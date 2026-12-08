@@ -9,6 +9,7 @@ import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   NativeGlassGroup,
@@ -355,23 +356,46 @@ export function DocumentReaderFloatingBar({
   const pressedTint = theme.isDark ? "rgba(255, 255, 255, 0.09)" : "rgba(15, 23, 42, 0.06)";
   const btnRadius = theme.radii.pill === 0 ? 0 : 21;
   const formattedCount = annotationsCount > 99 ? "99+" : String(annotationsCount);
+  const surfaceBg = resolveReaderSurfaceBg(theme);
+  const bottomFadeHeight = Math.max(insets.bottom, 10) + 86;
 
   return (
-    <View
-      pointerEvents="box-none"
-      style={[
-        styles.floatingDockWrap,
-        {
-          paddingBottom: Math.max(insets.bottom, 10) + 6,
-        },
-      ]}
-    >
-      <NativeGlassSurface
-        testID="doc-reader-floating-bar"
-        borderRadius={26}
-        strong
-        style={styles.floatingDockCapsule}
+    <View pointerEvents="box-none" style={styles.floatingDockRoot}>
+      <View pointerEvents="none" style={[styles.bottomFadeWrap, { height: bottomFadeHeight }]}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="inkade-reader-floating-bar-fade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={surfaceBg} stopOpacity="0" />
+              <Stop offset="45%" stopColor={surfaceBg} stopOpacity="0.85" />
+              <Stop offset="78%" stopColor={surfaceBg} stopOpacity="1" />
+              <Stop offset="100%" stopColor={surfaceBg} stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect
+            x="0"
+            y="0"
+            width="100%"
+            height="100%"
+            fill="url(#inkade-reader-floating-bar-fade)"
+          />
+        </Svg>
+      </View>
+
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.floatingDockWrap,
+          {
+            paddingBottom: Math.max(insets.bottom, 10) + 6,
+          },
+        ]}
       >
+        <NativeGlassSurface
+          testID="doc-reader-floating-bar"
+          borderRadius={26}
+          strong
+          style={styles.floatingDockCapsule}
+        >
         <Pressable
           testID="doc-reader-toc-btn"
           accessibilityRole="button"
@@ -502,7 +526,8 @@ export function DocumentReaderFloatingBar({
         >
           <MenuDotsIcon size={19} color={theme.colors.statusIconForeground} />
         </Pressable>
-      </NativeGlassSurface>
+        </NativeGlassSurface>
+      </View>
     </View>
   );
 }
@@ -615,6 +640,16 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     paddingHorizontal: 14,
     paddingVertical: 10,
+  },
+  floatingDockRoot: {
+    width: "100%",
+    position: "relative",
+  },
+  bottomFadeWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   floatingDockWrap: {
     width: "100%",

@@ -46,7 +46,7 @@ export interface FloatingCapsuleTabBarProps {
 
 const TAB_ICON_SIZE = 22;
 const CAPTURE_BUTTON_SIZE = 56;
-const FADE_OVERHANG_HEIGHT = 92;
+const FADE_ABOVE_DOCK_HEIGHT = 52;
 
 interface TabItemSpec {
   readonly key: MobileTabKey;
@@ -121,7 +121,7 @@ function FloatingDockTabButton({
   const innerRadius = theme.radii.pill === 0 ? 0 : 25;
   const contentColor = focused ? theme.colors.actionTint : theme.colors.mutedForeground;
   const activePillBg = focused ? resolveActiveTabPillBg(theme.isDark) : "transparent";
-  const badgeRingColor = theme.isDark ? theme.colors.elevatedSurface : theme.colors.canvas;
+  const badgeRingColor = theme.colors.canvas;
 
   const handlePress = () => {
     void triggerSelectionHaptic(hapticsEnabled);
@@ -289,9 +289,10 @@ export function FloatingCapsuleTabBar({
   };
 
   const dockBottomOffset = computeFloatingDockBottomOffset(insets.bottom);
-  const fadeHeight = Math.max(insets.bottom, 10) + FADE_OVERHANG_HEIGHT;
+  const fadeHeight = dockBottomOffset + FLOATING_DOCK_HEIGHT + FADE_ABOVE_DOCK_HEIGHT;
   const capsuleRadius = theme.radii.pill === 0 ? 0 : 29;
   const captureRadius = theme.radii.pill === 0 ? 0 : CAPTURE_BUTTON_SIZE / 2;
+  const hasCaptureSlot = showCaptureButton;
 
   const tabs: readonly TabItemSpec[] = [
     { key: "daily", label: t("mobile.tabs.daily") },
@@ -311,6 +312,35 @@ export function FloatingCapsuleTabBar({
     onLongPressCapture();
   };
 
+  let trailingCaptureSlot: React.ReactNode = null;
+  if (showCaptureButton) {
+    trailingCaptureSlot = (
+      <Animated.View style={{ transform: [{ scale: captureScale }] }}>
+        <NativeGlassSurface
+          borderRadius={captureRadius}
+          interactive
+          strong
+          style={styles.captureSurface}
+        >
+          <Pressable
+            testID="tabs-capture-fab"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.capture.title")}
+            accessibilityHint={t("mobile.capture.quickHint")}
+            delayLongPress={380}
+            onPressIn={() => animateCaptureScale(0.92)}
+            onPressOut={() => animateCaptureScale(1)}
+            onPress={handleCapturePress}
+            onLongPress={onLongPressCapture ? handleCaptureLongPress : undefined}
+            style={[styles.capturePressable, { borderRadius: captureRadius }]}
+          >
+            <AddIcon size={24} color={theme.colors.foreground} />
+          </Pressable>
+        </NativeGlassSurface>
+      </Animated.View>
+    );
+  }
+
   return (
     <Animated.View
       pointerEvents={visible ? "box-none" : "none"}
@@ -329,8 +359,9 @@ export function FloatingCapsuleTabBar({
           <Defs>
             <LinearGradient id="inkade-floating-dock-fade" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0%" stopColor={theme.colors.canvas} stopOpacity="0" />
-              <Stop offset="48%" stopColor={theme.colors.canvas} stopOpacity="0.68" />
-              <Stop offset="100%" stopColor={theme.colors.canvas} stopOpacity="0.96" />
+              <Stop offset="26%" stopColor={theme.colors.canvas} stopOpacity="0.76" />
+              <Stop offset="52%" stopColor={theme.colors.canvas} stopOpacity="0.98" />
+              <Stop offset="100%" stopColor={theme.colors.canvas} stopOpacity="1" />
             </LinearGradient>
           </Defs>
           <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-floating-dock-fade)" />
@@ -343,7 +374,7 @@ export function FloatingCapsuleTabBar({
           styles.dockOuter,
           {
             paddingBottom: dockBottomOffset,
-            paddingHorizontal: showCaptureButton ? 14 : 16,
+            paddingHorizontal: hasCaptureSlot ? 14 : 16,
           },
         ]}
       >
@@ -365,31 +396,7 @@ export function FloatingCapsuleTabBar({
             ))}
           </NativeGlassSurface>
 
-          {showCaptureButton ? (
-            <Animated.View style={{ transform: [{ scale: captureScale }] }}>
-              <NativeGlassSurface
-                borderRadius={captureRadius}
-                interactive
-                strong
-                style={styles.captureSurface}
-              >
-                <Pressable
-                  testID="tabs-capture-fab"
-                  accessibilityRole="button"
-                  accessibilityLabel={t("mobile.capture.title")}
-                  accessibilityHint={t("mobile.capture.quickHint")}
-                  delayLongPress={380}
-                  onPressIn={() => animateCaptureScale(0.92)}
-                  onPressOut={() => animateCaptureScale(1)}
-                  onPress={handleCapturePress}
-                  onLongPress={onLongPressCapture ? handleCaptureLongPress : undefined}
-                  style={[styles.capturePressable, { borderRadius: captureRadius }]}
-                >
-                  <AddIcon size={24} color={theme.colors.foreground} />
-                </Pressable>
-              </NativeGlassSurface>
-            </Animated.View>
-          ) : null}
+          {trailingCaptureSlot}
         </NativeGlassGroup>
       </View>
     </Animated.View>
@@ -436,30 +443,30 @@ const styles = StyleSheet.create({
   tabItemInner: {
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
+    gap: 1,
   },
   iconSlot: {
-    width: 24,
-    height: 22,
+    width: 56,
+    height: 26,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
   badge: {
     position: "absolute",
-    top: -4,
-    left: 17,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 4,
+    top: -5,
+    right: 0,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 7.5,
+    paddingHorizontal: 3.5,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   badgeText: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 9.5,
+    lineHeight: 11.5,
     fontWeight: "700",
     textAlign: "center",
   },

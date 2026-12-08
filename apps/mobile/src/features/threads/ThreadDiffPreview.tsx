@@ -102,7 +102,6 @@ export function ThreadDiffPreview({
       <View style={styles.linesColumn}>
         {resolvedLines.map((line, index) => {
           let rowBg = "transparent";
-          let gutterBorderColor = "transparent";
           let prefixColor = theme.colors.mutedForeground;
           const textColor =
             line.kind === "context"
@@ -111,11 +110,9 @@ export function ThreadDiffPreview({
 
           if (line.kind === "delete") {
             rowBg = deleteRowBg;
-            gutterBorderColor = theme.colors.destructive;
             prefixColor = theme.colors.destructive;
           } else if (line.kind === "insert") {
             rowBg = insertRowBg;
-            gutterBorderColor = theme.colors.success;
             prefixColor = theme.colors.success;
           }
 
@@ -126,7 +123,6 @@ export function ThreadDiffPreview({
                 styles.diffRow,
                 {
                   backgroundColor: rowBg,
-                  borderLeftColor: gutterBorderColor,
                 },
               ]}
             >
@@ -166,6 +162,7 @@ export function ThreadDiffPreview({
 const styles = StyleSheet.create({
   container: {
     overflow: "hidden",
+    flexShrink: 0,
   },
   header: {
     flexDirection: "row",
@@ -192,13 +189,13 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   linesColumn: {
-    paddingVertical: 6,
+    paddingTop: 6,
+    paddingBottom: 14,
   },
   diffRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    borderLeftWidth: 2.5,
-    paddingLeft: 4,
+    paddingLeft: 6,
     paddingRight: 10,
     paddingVertical: 3,
     gap: 4,

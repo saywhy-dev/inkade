@@ -16,6 +16,7 @@ import {
 } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -403,19 +404,34 @@ export function MobileBottomSheet({
             )}
 
             {footer ? (
-              <View
-                style={[
-                  styles.footer,
-                  {
-                    backgroundColor: sheetBg,
-                    paddingHorizontal: theme.spacing.screenX,
-                    paddingBottom: bottomSafePadding,
-                    borderTopWidth: StyleSheet.hairlineWidth,
-                    borderTopColor: theme.colors.hairline,
-                  },
-                ]}
-              >
-                {footer}
+              <View style={styles.footerWrap}>
+                {scrollable ? (
+                  <View pointerEvents="none" style={styles.footerTopFade}>
+                    <Svg width="100%" height="100%">
+                      <Defs>
+                        <LinearGradient id="inkade-sheet-footer-fade" x1="0" y1="0" x2="0" y2="1">
+                          <Stop offset="0%" stopColor={sheetBg} stopOpacity="0" />
+                          <Stop offset="100%" stopColor={sheetBg} stopOpacity="1" />
+                        </LinearGradient>
+                      </Defs>
+                      <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-sheet-footer-fade)" />
+                    </Svg>
+                  </View>
+                ) : null}
+                <View
+                  style={[
+                    styles.footer,
+                    {
+                      backgroundColor: sheetBg,
+                      paddingHorizontal: theme.spacing.screenX,
+                      paddingBottom: bottomSafePadding,
+                      borderTopWidth: StyleSheet.hairlineWidth,
+                      borderTopColor: theme.colors.hairline,
+                    },
+                  ]}
+                >
+                  {footer}
+                </View>
               </View>
             ) : null}
           </Animated.View>
@@ -512,6 +528,17 @@ const styles = StyleSheet.create({
     paddingTop: 14,
     paddingBottom: 8,
     flexShrink: 1,
+  },
+  footerWrap: {
+    position: "relative",
+  },
+  footerTopFade: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: -16,
+    height: 16,
+    zIndex: 4,
   },
   footer: {
     paddingTop: 12,

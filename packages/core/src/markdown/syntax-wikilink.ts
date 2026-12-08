@@ -58,6 +58,16 @@ export const INKADE_HIGHLIGHT_REGEX: RegExp = /==(?!=)(?!\s)([^\n=]|[^\n=][^\n]*
 /** Canonical numeric citation pill `[1]`..`[999]` not followed by Markdown link parens. */
 export const INKADE_CITATION_REGEX: RegExp = /\[(\d{1,3})\](?!\()/g;
 
+const CSS_HEX_COLOR_TAG_RE = /^(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+
+/**
+ * Returns true for bare 3/6/8-digit CSS hex color literals (e.g. `0B0C0E`, `FFFFFF`, `fff`, `14161BFF`)
+ * so `#0B0C0E` in prose is never misclassified as an inline `#tag`.
+ */
+export function isCssHexColorLiteral(value: string): boolean {
+  return CSS_HEX_COLOR_TAG_RE.test(value);
+}
+
 export const SKIPPED_INLINE_SYNTAX_NODES = new Set([
   "code",
   "inlineCode",

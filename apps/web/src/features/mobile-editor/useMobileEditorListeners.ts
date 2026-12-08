@@ -19,6 +19,41 @@ import {
 
 const SCROLL_EMIT_THROTTLE_MS = 100;
 
+function containsHighlightMarkNode(node: Node): boolean {
+  if (node.nodeType !== 1) return false;
+  const el = node as Element;
+  return el.matches("mark[data-highlight-id]") || el.querySelector("mark[data-highlight-id]") !== null;
+}
+
+/**
+ * Marks ONLY the final non-whitespace `<mark data-highlight-id="...">` fragment of each
+ * annotated highlight with `data-has-note="true"`, clearing stale flags on all earlier
+ * or whitespace-only fragments so multi-fragment highlights (e.g. spanning inline `<code>`)
+ * render a single trailing note dot.
+ */
+export function syncReadModeHighlightNoteDots(
+  container: HTMLElement,
+  highlights: readonly DocumentHighlight[],
+): void {
+  const idsWithNotes = new Set<string>(
+    highlights.filter((hl) => hl.noteMarkdown.trim().length > 0).map((hl) => hl.id),
+  );
+  const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
+  const lastMarkByHighlightId = new Map<string, HTMLElement>();
+
+  for (const mark of marks) {
+    mark.removeAttribute("data-has-note");
+    const id = mark.getAttribute("data-highlight-id");
+    if (!id || !idsWithNotes.has(id)) continue;
+    if ((mark.textContent ?? "").trim().length === 0) continue;
+    lastMarkByHighlightId.set(id, mark);
+  }
+
+  for (const tailMark of lastMarkByHighlightId.values()) {
+    tailMark.setAttribute("data-has-note", "true");
+  }
+}
+
 export interface UseMobileEditorListenersOptions {
   readonly documentId: string;
   readonly documentKind: DocumentKind;
@@ -88,23 +123,27 @@ export function useMobileEditorListeners({
     };
   }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, imeSuppressed, mode]);
 
-  // Annotate read-mode highlight marks that carry a note so CSS renders an unobtrusive note dot.
+  // Annotate only the final non-whitespace fragment of each annotated read-mode highlight.
   useEffect(() => {
     if (!hasReceivedDocument || documentKind === "outline" || mode !== "read") return;
     const container = canvasRootRef.current;
     if (!container) return;
-    const idsWithNotes = new Set(
-      highlights.filter((hl) => hl.noteMarkdown.trim().length > 0).map((hl) => hl.id),
-    );
-    const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
-    for (const mark of marks) {
-      const id = mark.getAttribute("data-highlight-id");
-      if (id && idsWithNotes.has(id as DocumentHighlight["id"])) {
-        mark.setAttribute("data-has-note", "true");
-      } else {
-        mark.removeAttribute("data-has-note");
+    syncReadModeHighlightNoteDots(container, highlights);
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver((records) => {
+      const hasMarkMutation = records.some(
+        (record) =>
+          [...record.addedNodes].some(containsHighlightMarkNode) ||
+          [...record.removedNodes].some(containsHighlightMarkNode),
+      );
+      if (hasMarkMutation) {
+        syncReadModeHighlightNoteDots(container, highlights);
       }
-    }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
   }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, highlights, mode]);
 
   // Emit TOC updates whenever article headings change.

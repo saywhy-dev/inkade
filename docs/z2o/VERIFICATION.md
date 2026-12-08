@@ -197,3 +197,34 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 - `bun run test:e2e`: **103/103 PASS** (`2.6m`, zero-exemption WCAG 2.1 AA contrast & ARIA gates + Clipper real extension E2E)
 - `bun run scripts/check-web-bundle-budget.ts`: **PASS** (`0` hard guardrail violations)
 - **`mobile_ios` Carrier Status**: Remains honestly `blocked` pending macOS Xcode iOS Simulator runtime / physical device host.
+
+---
+
+## 10. Gate 5 · 2026 Liquid & Tactile Craft Mobile Upgrade (`feat/mobile-2026-liquid-craft`, `2026-12-08`)
+
+- **Branch & Commits**: `feat/mobile-2026-liquid-craft` off `main@e971a850` (`262cd605` 3-wave native implementation → `22f0a9b0` Round 2 11-defect sweep → `31e20a1d` Round 3 6-micro-defect convergence)
+- **Living Spec & Design Benchmark**: `docs/z2o/specs/mobile-2026-liquid-craft.md`, anchored on 24 real shipped 2025–2026 screenshots from **Opal, Linear Mobile, Amie, and Bear 2** (superseding 2017-era Things 3 patterns) plus 4 explicit user micro-craft rulings:
+  1. **Zero Left Colored Stripes Anywhere**: Callouts, blockquotes, highlights, approval notices, Diff rows, and font specimen cards use soft translucent tint + hairline perimeter border only (`0` left colored stripes across Native RN & WebView CSS).
+  2. **Official Native Glass & GPU Blur Strategy (`Strategy A`)**: `expo-glass-effect@58.0.6` (MIT, iOS 26+ `UIGlassEffect`) + `expo-blur@58.0.6` (MIT, iOS < 26 `BlurView` & Android 15 `BlurView` + sibling `<BlurTargetView>` `dimezisBlurViewSdk31Plus`), centralized via `<NativeGlassCanvasHost>` & `<NativeGlassSurface>`.
+  3. **Restrained Circular Swipe Actions**: Compact `42×42dp` circular soft-tinted icon buttons on pure canvas cavity (`MobileRow`), replacing chunky rectangular blue swipe bricks.
+  4. **Knowledge-Tool List Icons**: Borderless `17px` linear document icons aligned to title line 1 in Inbox & Library (zero 38dp chat-avatar circles or stacked corner dots), reserving a compact `20×20dp` Agent emblem strictly for `ThreadBindingCard`.
+- **Release Artifact**: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (`53.6 MiB`, `arm64-v8a` Release APK with synced `web-dist` and autolinked `expo-glass-effect@58.0.6` + `expo-blur@58.0.6`)
+- **Emulator Target**: Isolated Android 15 AVD `g1scan` (`-read-only -port 5556 -gpu host`; physical phone `833d282b` untouched; cleanly terminated after every round, `adb devices` empty)
+
+### 10.1 3-Round Self-Loop Convergence Trajectory (`6.8/7.4` → `8.6/9.3` → `9.6/9.8`)
+
+| Round | Scope | Live Functional Verdict | Independent `ux-adversary` Visual Verdict (Batch A / Batch B) | Craft Score | Key Defects Closed |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **2026 Craft Round 1** (`262cd605`) | Full 25-screen Light + Dark Android 15 suite (`q1-01..q1-20`) | 25/25 captured, 0 crashes; `mInputShown: true→false→false` proven; `#0B0C0E` 0-ΔE verified | `NEEDS_POLISH` (11 real-device visual findings across A & B) | `6.8 / 10` (A) · `7.4 / 10` (B) | Surfaced split-code 5-dot `•` + orphan `[•]` pill, narrow table mid-word breaking, Android `elevation > 0` grey bleed on translucent pills, bottom text leaking to gesture bar, residual `2.5dp` Diff left stripes, Settings bottom Switch clip, missing `HoldConfirmButton` on `settings.tsx`, `#0B0C0E` hex parsed as `#tag`, Dock width shift on Highlights, non-today Daily copy |
+| **2026 Craft Round 2** (`22f0a9b0`) | Full 24-screen Android 15 re-run (`q2-01..q2-19`) | 24/24 PASS, 0 crashes (`logcat-r2.txt`); all 11 R1 findings closed | `NEEDS_POLISH` — Batch A `0 P0 / 2 P1 / 4 P2`, Batch B `0 P0 / 0 P1 / 2 P2` | `8.6 / 10` (A) · `9.3 / 10` (B) | Closed all 11 R1 findings; surfaced Mermaid horizontal right clip in mobile Reader, trailing/leading space sliver on split highlight fragments, narrow Tab iconSlot badge clearance, Dock-to-`+` gap bottom scrim leak, Highlights Dock asymmetric width, `MobileBottomSheet` footer seam, and dark Reader unchecked checkbox contrast |
+| **2026 Craft Round 3** (`31e20a1d`) | Targeted 10-screen verification (`q3-01,04,07,08,09,10,10c,13,18,18c`) | **10/10 PASS**, **0** app-PID error lines in `logcat-r3.txt`, `13/13` dark samples exact `#0B0C0E`, Mermaid `100%` card fit (`86..992` Light / `89..989` Dark in `1080px`), `0px` Dock shift, `mInputShown: true→false→false` | **`PASS (0 P0 / 0 P1 / 0 P2)`** (**24/24 total PASS**) | **`9.6 / 10` (A) · `9.8 / 10` (B)** | Closed all 6 remaining R2 micro-defects: Mermaid `svg { width: 100%; height: auto }` fit-to-width, trimmed highlight boundary whitespace in both Reader & Editor, `56dp` `iconSlot` `0px` badge clearance, `52dp` SVG bottom dissolve, symmetric `+` Dock on Highlights, `16dp` sheet footer dissolve, and `#6E7787` dark Reader unchecked checkbox stroke |
+
+### 10.2 Final Full Repo CI Gate Sweep (`31e20a1d`)
+
+- `bun run check:static`: **9/9 PASS** (`6.59s`, `4,463` symmetric `zh-CN`/`en-US` i18n keys, `0` unused keys, `0` license/CSS-token/icon/dep/knip errors)
+- `bun run typecheck`: **3/3 PASS** (`5.22s`, `workspaces`, `scripts`, `e2e`)
+- `bun run lint`: **PASS** (full uncached ESLint, 0 errors, 0 warnings)
+- `bun run test`: **1,766 pass, 0 fail** across `376/376` files (`25.55s`, 6 parallel shards + 4 isolated perf suites)
+- `bun run test:e2e`: **103/103 PASS** (`2.6m`, zero-exemption WCAG 2.1 AA contrast & ARIA gates + Clipper real extension E2E)
+- `bun run scripts/check-web-bundle-budget.ts`: **PASS** (`0` hard guardrail violations)
+- **`mobile_ios` Carrier Status**: Remains honestly `blocked` pending macOS Xcode iOS Simulator runtime / signed physical device host (`expo-glass-effect@58.0.6` iOS 26+ `UIGlassEffect` path and adapter are statically compiled and unit-tested, awaiting real iOS runtime verification on a signed Xcode host).

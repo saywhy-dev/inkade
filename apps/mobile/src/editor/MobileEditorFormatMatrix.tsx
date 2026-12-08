@@ -154,6 +154,7 @@ interface MatrixTileProps {
   readonly disabled?: boolean | undefined;
   readonly captionColorOverride?: string | undefined;
   readonly styleOverride?: ViewStyle | undefined;
+  readonly contentStyleOverride?: ViewStyle | undefined;
   readonly onPress: () => void;
   readonly children: React.ReactNode;
 }
@@ -194,6 +195,7 @@ function MatrixTile({
   disabled = false,
   captionColorOverride,
   styleOverride,
+  contentStyleOverride,
   onPress,
   children,
 }: MatrixTileProps): React.ReactElement {
@@ -239,6 +241,7 @@ function MatrixTile({
       <View
         style={[
           caption ? styles.labeledTileContent : styles.tileContent,
+          contentStyleOverride,
           disabled ? styles.disabledContent : undefined,
         ]}
       >
@@ -477,7 +480,7 @@ export function MobileEditorFormatMatrix({
           <MatrixTile
             testID="format-matrix-wikilink"
             label={t("mobile.doc.toolbarLink")}
-            zone="outer"
+            zone="inner"
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               onOpenTrigger("wikilink");
@@ -524,9 +527,11 @@ export function MobileEditorFormatMatrix({
             label={t("mobile.editor.insertDate")}
             caption={t("mobile.editor.insertDate")}
             zone="outer"
+            styleOverride={styles.dateTile}
+            contentStyleOverride={styles.dateTileContent}
             onPress={() => fireCommand("insert_date")}
           >
-            <CalendarDateIcon size={16} color={theme.colors.foreground} />
+            <CalendarDateIcon size={15} color={theme.colors.foreground} />
           </MatrixTile>
         </View>
 
@@ -734,6 +739,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 4,
     maxWidth: "100%",
+  },
+  dateTile: {
+    flex: 1.24,
+    paddingHorizontal: 6,
+  },
+  dateTileContent: {
+    gap: 3,
   },
   disabledContent: {
     opacity: 0.34,
