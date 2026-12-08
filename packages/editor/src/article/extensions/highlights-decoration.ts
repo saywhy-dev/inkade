@@ -76,8 +76,14 @@ function buildHighlightDecorations(
 
     for (const seg of segments) {
       if (seg.textEnd <= match.start || seg.textStart >= match.end) continue;
-      const localStart = Math.max(0, match.start - seg.textStart);
-      const localEnd = Math.min(seg.textEnd - seg.textStart, match.end - seg.textStart);
+      let localStart = Math.max(0, match.start - seg.textStart);
+      let localEnd = Math.min(seg.textEnd - seg.textStart, match.end - seg.textStart);
+      while (localStart < localEnd && /\s/.test(fullText[seg.textStart + localStart] ?? "")) {
+        localStart += 1;
+      }
+      while (localEnd > localStart && /\s/.test(fullText[seg.textStart + localEnd - 1] ?? "")) {
+        localEnd -= 1;
+      }
       if (localEnd <= localStart) continue;
 
       decorations.push(

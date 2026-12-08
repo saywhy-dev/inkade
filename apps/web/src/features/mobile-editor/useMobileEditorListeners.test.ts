@@ -182,11 +182,11 @@ describe("syncReadModeHighlightNoteDots", () => {
     ];
     expect(fragments.length).toBe(5);
     expect(fragments.map((el) => el.textContent)).toEqual([
-      "OLED surfaces ",
+      "OLED surfaces",
       "#0B0C0E",
       "#14161B",
       "#FFFFFF",
-      " tokens",
+      "tokens",
     ]);
     expect(fragments.every((el) => (el.textContent ?? "").trim().length > 0)).toBe(true);
 

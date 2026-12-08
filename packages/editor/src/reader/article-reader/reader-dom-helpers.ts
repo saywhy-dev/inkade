@@ -291,10 +291,16 @@ export function wrapTextRangeWithMark(
   let firstMark: HTMLElement | null = null;
   for (const seg of segments) {
     if (seg.end <= matchStart || seg.start >= matchEnd) continue;
-    const localStart = Math.max(0, matchStart - seg.start);
-    const localEnd = Math.min(seg.end - seg.start, matchEnd - seg.start);
+    let localStart = Math.max(0, matchStart - seg.start);
+    let localEnd = Math.min(seg.end - seg.start, matchEnd - seg.start);
+    const nodeText = seg.node.data ?? "";
+    while (localStart < localEnd && /\s/.test(nodeText[localStart] ?? "")) {
+      localStart += 1;
+    }
+    while (localEnd > localStart && /\s/.test(nodeText[localEnd - 1] ?? "")) {
+      localEnd -= 1;
+    }
     if (localEnd <= localStart) continue;
-    if ((seg.node.data ?? "").slice(localStart, localEnd).trim().length === 0) continue;
 
     try {
       const prevLen = seg.node.length;

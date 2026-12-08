@@ -46,7 +46,7 @@ export interface FloatingCapsuleTabBarProps {
 
 const TAB_ICON_SIZE = 22;
 const CAPTURE_BUTTON_SIZE = 56;
-const FADE_ABOVE_DOCK_HEIGHT = 36;
+const FADE_ABOVE_DOCK_HEIGHT = 52;
 
 interface TabItemSpec {
   readonly key: MobileTabKey;
@@ -292,8 +292,7 @@ export function FloatingCapsuleTabBar({
   const fadeHeight = dockBottomOffset + FLOATING_DOCK_HEIGHT + FADE_ABOVE_DOCK_HEIGHT;
   const capsuleRadius = theme.radii.pill === 0 ? 0 : 29;
   const captureRadius = theme.radii.pill === 0 ? 0 : CAPTURE_BUTTON_SIZE / 2;
-  const reserveLibraryCaptureSlot = activeTab === "library" && !showCaptureButton;
-  const hasCaptureSlot = showCaptureButton || reserveLibraryCaptureSlot;
+  const hasCaptureSlot = showCaptureButton;
 
   const tabs: readonly TabItemSpec[] = [
     { key: "daily", label: t("mobile.tabs.daily") },
@@ -340,15 +339,6 @@ export function FloatingCapsuleTabBar({
         </NativeGlassSurface>
       </Animated.View>
     );
-  } else if (reserveLibraryCaptureSlot) {
-    trailingCaptureSlot = (
-      <View
-        pointerEvents="none"
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={styles.capturePlaceholder}
-      />
-    );
   }
 
   return (
@@ -369,8 +359,8 @@ export function FloatingCapsuleTabBar({
           <Defs>
             <LinearGradient id="inkade-floating-dock-fade" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0%" stopColor={theme.colors.canvas} stopOpacity="0" />
-              <Stop offset="35%" stopColor={theme.colors.canvas} stopOpacity="0.62" />
-              <Stop offset="68%" stopColor={theme.colors.canvas} stopOpacity="0.96" />
+              <Stop offset="26%" stopColor={theme.colors.canvas} stopOpacity="0.76" />
+              <Stop offset="52%" stopColor={theme.colors.canvas} stopOpacity="0.98" />
               <Stop offset="100%" stopColor={theme.colors.canvas} stopOpacity="1" />
             </LinearGradient>
           </Defs>
@@ -456,7 +446,7 @@ const styles = StyleSheet.create({
     gap: 1,
   },
   iconSlot: {
-    width: 42,
+    width: 56,
     height: 26,
     alignItems: "center",
     justifyContent: "center",
@@ -464,19 +454,19 @@ const styles = StyleSheet.create({
   },
   badge: {
     position: "absolute",
-    top: -4,
+    top: -5,
     right: 0,
-    minWidth: 16,
-    height: 16,
-    borderRadius: 8,
-    paddingHorizontal: 4,
+    minWidth: 15,
+    height: 15,
+    borderRadius: 7.5,
+    paddingHorizontal: 3.5,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   badgeText: {
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 9.5,
+    lineHeight: 11.5,
     fontWeight: "700",
     textAlign: "center",
   },
@@ -496,10 +486,5 @@ const styles = StyleSheet.create({
     height: CAPTURE_BUTTON_SIZE,
     alignItems: "center",
     justifyContent: "center",
-  },
-  capturePlaceholder: {
-    width: CAPTURE_BUTTON_SIZE,
-    height: CAPTURE_BUTTON_SIZE,
-    flexShrink: 0,
   },
 });

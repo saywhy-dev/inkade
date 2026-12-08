@@ -27,15 +27,15 @@ describe("reader-dom-helpers wrapTextRangeWithMark", () => {
       expect(firstMark).not.toBeNull();
 
       const marks = [...prose.querySelectorAll<HTMLElement>("mark[data-highlight-id='hl_code_span']")];
-      // Expected fragments: "Surface ", "#0B0C0E", "#14161B", "#FFFFFF", " tokens" — ZERO inter-code whitespace marks.
+      // Expected trimmed fragments: "Surface", "#0B0C0E", "#14161B", "#FFFFFF", "tokens" — ZERO whitespace slivers.
       expect(marks.map((m) => m.textContent)).toEqual([
-        "Surface ",
+        "Surface",
         "#0B0C0E",
         "#14161B",
         "#FFFFFF",
-        " tokens",
+        "tokens",
       ]);
-      expect(marks.every((m) => (m.textContent ?? "").trim().length > 0)).toBe(true);
+      expect(marks.every((m) => (m.textContent ?? "") === (m.textContent ?? "").trim() && (m.textContent ?? "").length > 0)).toBe(true);
       expect(firstMark).toBe(marks[0]!);
 
       unwrapInkadeMarks(prose);

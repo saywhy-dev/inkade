@@ -96,9 +96,9 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
       }),
     ).toBe(false);
 
-    // Library hides global + FAB when showing read-only Highlights or Trash views,
-    // while showing it on Documents and Tasks.
-    for (const hiddenView of ["trash", "TRASH", "highlights", "HIGHLIGHTS"] as const) {
+    // Library hides global + FAB when showing Trash view, while keeping it visible on
+    // Documents, Highlights, and Tasks for 0px dock symmetry across sibling views.
+    for (const hiddenView of ["trash", "TRASH"] as const) {
       expect(
         shouldShowTabsFloatingFab({
           segments: ["(tabs)", "library"],
@@ -116,7 +116,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         libraryView: ["TRASH"],
       }),
     ).toBe(false);
-    for (const view of ["documents", "tasks", undefined] as const) {
+    for (const view of ["documents", "highlights", "tasks", undefined] as const) {
       expect(
         shouldShowTabsFloatingFab({
           segments: ["(tabs)", "library"],
