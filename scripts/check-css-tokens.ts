@@ -95,6 +95,256 @@ function parseSkinIdsFromSource(skinTsx: string): string[] | null {
   return found;
 }
 
+function stripCssComments(css: string): string {
+  return css.replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+function extractCssImportSpecifiers(css: string): string[] {
+  const stripped = stripCssComments(css);
+  const specifiers: string[] = [];
+  const importRe = /@import\s+(?:url\(\s*)?["']([^"']+)["']\s*\)?[^;]*;/g;
+  for (const match of stripped.matchAll(importRe)) {
+    const specifier = match[1];
+    if (specifier) {
+      specifiers.push(specifier);
+    }
+  }
+  return specifiers;
+}
+
+function getStringLiteralValue(node: ts.Expression): string | null {
+  if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+    return node.text;
+  }
+  return null;
+}
+
+function findFirstDynamicImportSpecifier(node: ts.Node): string | null {
+  let specifier: string | null = null;
+  const visit = (child: ts.Node): void => {
+    if (specifier !== null) return;
+    if (
+      ts.isCallExpression(child) &&
+      child.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      child.arguments.length >= 1
+    ) {
+      const firstArg = child.arguments[0];
+      if (firstArg) {
+        const literal = getStringLiteralValue(firstArg);
+        if (literal !== null) {
+          specifier = literal;
+          return;
+        }
+      }
+    }
+    ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return specifier;
+}
+
+function parseSkinLoaderDynamicImports(skinLoaderSource: string): Map<string, string> {
+  const sourceFile = ts.createSourceFile(
+    "skin-loader.ts",
+    skinLoaderSource,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const imports = new Map<string, string>();
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCaseClause(node)) {
+      const skinId = getStringLiteralValue(node.expression);
+      if (skinId !== null) {
+        for (const stmt of node.statements) {
+          const spec = findFirstDynamicImportSpecifier(stmt);
+          if (spec !== null) {
+            imports.set(skinId, spec);
+            break;
+          }
+        }
+      }
+    } else if (ts.isPropertyAssignment(node)) {
+      let key: string | null = null;
+      if (
+        ts.isIdentifier(node.name) ||
+        ts.isStringLiteral(node.name) ||
+        ts.isNoSubstitutionTemplateLiteral(node.name)
+      ) {
+        key = node.name.text;
+      }
+      if (key !== null) {
+        const spec = findFirstDynamicImportSpecifier(node.initializer);
+        if (spec !== null) {
+          imports.set(key, spec);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sourceFile);
+  return imports;
+}
+
+function extractStaticImportSpecifiers(source: string, fileName: string): string[] {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS,
+  );
+  const specifiers: string[] = [];
+  for (const stmt of sourceFile.statements) {
+    if (ts.isImportDeclaration(stmt)) {
+      const literal = getStringLiteralValue(stmt.moduleSpecifier);
+      if (literal !== null) {
+        specifiers.push(literal);
+      }
+    }
+  }
+  return specifiers;
+}
+
+function auditSkinCoverage(
+  repoRoot: string,
+  controlUiCss: string | null,
+  errors: string[],
+): void {
+  const controlUiDir = path.join(repoRoot, "packages/ui/src/control-ui");
+  const skinSource =
+    readOptionalFile(path.join(controlUiDir, "skin-ids.ts")) ??
+    readOptionalFile(path.join(controlUiDir, "skin.tsx"));
+  const skinLoaderSource = readOptionalFile(path.join(controlUiDir, "skin-loader.ts"));
+  const allSkinsCss = readOptionalFile(path.join(controlUiDir, "all-skins.css"));
+
+  if (skinSource === null) {
+    errors.push("Missing packages/ui/src/control-ui/skin-ids.ts (or skin.tsx)");
+  }
+  if (controlUiCss === null) {
+    errors.push("Missing packages/ui/src/control-ui/control-ui.css");
+  }
+  if (skinLoaderSource === null) {
+    errors.push("Missing packages/ui/src/control-ui/skin-loader.ts");
+  }
+  if (allSkinsCss === null) {
+    errors.push("Missing packages/ui/src/control-ui/all-skins.css");
+  }
+  if (
+    skinSource === null ||
+    controlUiCss === null ||
+    skinLoaderSource === null ||
+    allSkinsCss === null
+  ) {
+    return;
+  }
+
+  const skinIds = parseSkinIdsFromSource(skinSource);
+  if (!skinIds || skinIds.length === 0) {
+    errors.push("Could not parse INKADE_SKIN_IDS in packages/ui/src/control-ui/skin-ids.ts");
+    return;
+  }
+
+  const controlUiImports = extractCssImportSpecifiers(controlUiCss);
+  if (skinIds.includes("inkade")) {
+    const expectedInkadeSkinPath = path.resolve(controlUiDir, "inkade-skin.css");
+    const importsInkadeSkin = controlUiImports.some(
+      (spec) => path.resolve(controlUiDir, spec) === expectedInkadeSkinPath,
+    );
+    if (!importsInkadeSkin) {
+      errors.push(
+        'Default skin "inkade" is missing @import "./inkade-skin.css" in packages/ui/src/control-ui/control-ui.css',
+      );
+    } else if (!fs.existsSync(expectedInkadeSkinPath)) {
+      errors.push("Missing default skin stylesheet packages/ui/src/control-ui/inkade-skin.css");
+    }
+  }
+
+  for (const spec of controlUiImports) {
+    if (/(?:^|\/)vendor\/skins\/([^/]+)\//.test(spec)) {
+      errors.push(
+        `packages/ui/src/control-ui/control-ui.css must not statically @import non-default skin "${spec}"; load it via skin-loader.ts and all-skins.css instead`,
+      );
+    }
+  }
+
+  const loaderImports = parseSkinLoaderDynamicImports(skinLoaderSource);
+  const allSkinsImports = extractCssImportSpecifiers(allSkinsCss);
+  const allSkinsResolved = new Set(allSkinsImports.map((spec) => path.resolve(controlUiDir, spec)));
+  const nonDefaultSkinIds = skinIds.filter((id) => id !== "inkade");
+  const nonDefaultSkinSet = new Set(nonDefaultSkinIds);
+
+  for (const id of nonDefaultSkinIds) {
+    const expectedSkinCssPath = path.resolve(
+      repoRoot,
+      "packages/ui/src/vendor/skins",
+      id,
+      "skin.css",
+    );
+    if (!fs.existsSync(expectedSkinCssPath)) {
+      errors.push(`Skin "${id}" stylesheet packages/ui/src/vendor/skins/${id}/skin.css does not exist`);
+    }
+
+    const loaderSpec = loaderImports.get(id);
+    if (!loaderSpec) {
+      errors.push(
+        `Skin "${id}" is registered in INKADE_SKIN_IDS but missing dynamic import() mapping in packages/ui/src/control-ui/skin-loader.ts`,
+      );
+    } else {
+      const targetPath = path.resolve(controlUiDir, loaderSpec);
+      if (!fs.existsSync(targetPath)) {
+        errors.push(
+          `Skin "${id}" dynamic import "${loaderSpec}" in packages/ui/src/control-ui/skin-loader.ts points to missing file`,
+        );
+      } else if (targetPath.endsWith(".css")) {
+        if (targetPath !== expectedSkinCssPath) {
+          errors.push(
+            `Skin "${id}" dynamic import "${loaderSpec}" in packages/ui/src/control-ui/skin-loader.ts does not resolve to vendor/skins/${id}/skin.css`,
+          );
+        }
+      } else {
+        const wrapperSource = fs.readFileSync(targetPath, "utf8");
+        const wrapperImports = extractStaticImportSpecifiers(wrapperSource, path.basename(targetPath));
+        const wrapperDir = path.dirname(targetPath);
+        const importsExpectedSkin = wrapperImports.some(
+          (spec) => path.resolve(wrapperDir, spec) === expectedSkinCssPath,
+        );
+        if (!importsExpectedSkin) {
+          errors.push(
+            `Skin "${id}" loader module "${loaderSpec}" does not import vendor/skins/${id}/skin.css`,
+          );
+        }
+      }
+    }
+
+    if (!allSkinsResolved.has(expectedSkinCssPath)) {
+      errors.push(
+        `Skin "${id}" is registered in INKADE_SKIN_IDS but missing @import "../vendor/skins/${id}/skin.css" in packages/ui/src/control-ui/all-skins.css`,
+      );
+    }
+  }
+
+  for (const mappedId of loaderImports.keys()) {
+    if (!nonDefaultSkinSet.has(mappedId)) {
+      errors.push(
+        `packages/ui/src/control-ui/skin-loader.ts maps unregistered or default skin "${mappedId}"`,
+      );
+    }
+  }
+
+  for (const spec of allSkinsImports) {
+    const match = spec.match(/(?:^|\/)vendor\/skins\/([^/]+)\//);
+    const skinId = match?.[1];
+    if (skinId && !nonDefaultSkinSet.has(skinId)) {
+      errors.push(
+        `packages/ui/src/control-ui/all-skins.css imports unregistered or default skin "${skinId}"`,
+      );
+    }
+  }
+}
+
 function readOptionalFile(fullPath: string): string | null {
   return fs.existsSync(fullPath) ? fs.readFileSync(fullPath, "utf8") : null;
 }
@@ -106,29 +356,10 @@ export interface CssTokenAuditResult {
 export function auditCssTokens(repoRoot: string): CssTokenAuditResult {
   const errors: string[] = [];
 
-  // 1. Verify all registered non-inkade skins are imported in control-ui.css
-  const skinIdsPath = path.join(repoRoot, "packages/ui/src/control-ui/skin-ids.ts");
-  const skinTsxPath = path.join(repoRoot, "packages/ui/src/control-ui/skin.tsx");
+  // 1. Verify default inkade skin in control-ui.css, lazy skin-loader.ts coverage, and static all-skins.css parity
   const controlUiCssPath = path.join(repoRoot, "packages/ui/src/control-ui/control-ui.css");
-  const skinSource = readOptionalFile(skinIdsPath) ?? readOptionalFile(skinTsxPath);
   const controlUiCss = readOptionalFile(controlUiCssPath);
-  if (skinSource === null) {
-    errors.push("Missing packages/ui/src/control-ui/skin.tsx");
-  } else if (controlUiCss === null) {
-    errors.push("Missing packages/ui/src/control-ui/control-ui.css");
-  } else {
-    const skinIds = parseSkinIdsFromSource(skinSource);
-    if (!skinIds || skinIds.length === 0) {
-      errors.push("Could not parse INKADE_SKIN_IDS in packages/ui/src/control-ui/skin.tsx");
-    } else {
-      for (const id of skinIds) {
-        if (id === "inkade") continue;
-        if (!controlUiCss.includes(`skins/${id}/`)) {
-          errors.push(`Skin "${id}" is registered in INKADE_SKIN_IDS but missing @import in control-ui.css`);
-        }
-      }
-    }
-  }
+  auditSkinCoverage(repoRoot, controlUiCss, errors);
 
   // 2. Verify inkade semantic bridges exist in the single canonical control-ui.css
   for (const cssPath of [
@@ -295,7 +526,7 @@ function main(): void {
   }
 
   console.log(
-    "check:css-tokens passed (skin imports, L1 --inkade-* lock, skin namespace isolation, inkade bridges, declared token refs, left-stripe ban, and *-text hygiene verified).",
+    "check:css-tokens passed (skin-loader.ts & all-skins.css coverage, L1 --inkade-* lock, skin namespace isolation, inkade bridges, declared token refs, left-stripe ban, and *-text hygiene verified).",
   );
 }
 

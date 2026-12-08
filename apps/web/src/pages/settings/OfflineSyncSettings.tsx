@@ -36,6 +36,7 @@ import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { DesktopModeOnboarding } from "../../features/desktop/index.ts";
 import { getEffectiveServerBaseUrl } from "../../lib/api.ts";
+import { getRecentClientErrors } from "../../lib/error-telemetry.ts";
 import {
   applyRemoteDesktopConnection,
   readDesktopDataDirPreference,
@@ -229,6 +230,7 @@ export function OfflineSyncSettings({
           syncState: engineState,
           deadLetters,
           diagnostics: latestDiagnostics,
+          recentClientErrors: getRecentClientErrors(),
           workspaceBuckets: bucketsQuery.data ?? null,
         },
         null,

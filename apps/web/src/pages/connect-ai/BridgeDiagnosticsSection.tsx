@@ -4,15 +4,13 @@ import {
   normalizeBaseUrl,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeBridgeSessions, useInkadeConnectStatus } from "@inkade/sdk/react";
-import { Badge, Button } from "@inkade/ui";
+import { useInkadeBridgeSessions, useInkadeClient, useInkadeConnectStatus } from "@inkade/sdk/react";
+import { Badge, Button, saveBlob } from "@inkade/ui";
 import { PulseIcon, RefreshIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { formatTimestamp } from "../../features/shell/dates.ts";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
-import { getStoredBearerToken } from "../../lib/api.ts";
-import { downloadBinaryFile } from "../../lib/download.ts";
 import { BridgeCompanionSection, BridgeSessionsSection } from "./BridgeCompanionCards.tsx";
 
 export interface BridgeDiagnosticsSectionProps {
@@ -27,6 +25,7 @@ export function BridgeDiagnosticsSection({
   hostLabelMap,
 }: BridgeDiagnosticsSectionProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
   const statusQuery = useInkadeConnectStatus();
   const bridgeSessionsQuery = useInkadeBridgeSessions(
     { includeOffline: true },
@@ -69,17 +68,10 @@ export function BridgeDiagnosticsSection({
   const handleDownloadBundle = async () => {
     setDownloadingBundle(true);
     try {
-      const bearer = getStoredBearerToken();
-      const res = await fetch(`${cleanBase}/api/v1/connect/plugins/archive`, {
-        credentials: "include",
-        ...(bearer ? { headers: { authorization: `Bearer ${bearer}` } } : {}),
-      });
-      if (!res.ok) {
-        inkadeNotifier.error(t("connect.bundleNotBuiltToast"));
-        return;
-      }
-      const bytes = await res.arrayBuffer();
-      downloadBinaryFile(bytes, "inkade-ade-plugins.zip", "application/zip");
+      const bytes = await client.connect.downloadPluginsArchive();
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      saveBlob(new Blob([copy], { type: "application/zip" }), "inkade-ade-plugins.zip");
       inkadeNotifier.success(t("connect.bundleDownloadedToast"));
     } catch (err) {
       inkadeNotifier.error(t("connect.bundleNotBuiltToast"), err);

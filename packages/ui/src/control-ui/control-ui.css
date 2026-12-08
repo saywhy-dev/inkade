@@ -54,22 +54,11 @@
 @import "@ctrl-ui/react/styles/recipes/code.css";
 @import "@ctrl-ui/react/styles/recipes/code-diff.css";
 
-/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
-/* Default `inkade` skin is statically bundled here; the 9 non-default skins are
- * lazily code-split via `./skin-loader.ts` (or opt-in static `./all-skins.css`):
- *   ../vendor/skins/minimal/skin.css
- *   ../vendor/skins/modern-apple/skin.css
- *   ../vendor/skins/linear/skin.css
- *   ../vendor/skins/sketch/skin.css
- *   ../vendor/skins/cuicui/skin.css
- *   ../vendor/skins/mastra/skin.css
- *   ../vendor/skins/rig/skin.css
- *   ../vendor/skins/xp/skin.css
- *   ../vendor/skins/windows-98/skin.css
- */
+/* Default `inkade` skin only; non-default skins load lazily via `./skin-loader.ts` (or opt-in `./all-skins.css`). */
 @import "./inkade-skin.css";
 @import "./control-ui-base.css";
 
+/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
 @source "../../node_modules/@ctrl-ui/react/dist";
 @source not "../../node_modules/@ctrl-ui/react/dist/docs";
 

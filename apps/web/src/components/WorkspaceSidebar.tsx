@@ -29,7 +29,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type React from "react";
-import { useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useState } from "react";
 import { useUnifiedWorkspaceBadges } from "../features/inbox/use-unified-badges.ts";
 import { useExportWorkspaceZip } from "../features/shell/export-workspace.ts";
 import type { NewDocumentNavigationOptions } from "../features/shell/navigation.ts";
@@ -39,9 +39,11 @@ import { buildNestedTagTree } from "../features/shell/super-command-parser.ts";
 import { useWorkspaceShellStore } from "../features/shell/workspace-shell-store.ts";
 import { signOutSession } from "../lib/api.ts";
 import { isNativeMobileShell, postToNativeShell } from "../lib/mobile-shell.ts";
+import { lazyNamed } from "../router/lazy-named.ts";
 import { resolveRealtimeIndicator } from "./shell/realtime-indicator.ts";
 import { extractRouteEntityIds } from "./shell/route-meta-resolver.ts";
 import { aggregateTagCounts, useActiveWorkspaceDocuments } from "./shell/workspace-documents.ts";
+import { WorkspaceSwitcher } from "./WorkspaceSwitcher.tsx";
 import { SidebarCustomizePopover } from "./workspace-sidebar/SidebarCustomizePopover.tsx";
 import {
   SidebarHoverPeek,
@@ -53,6 +55,11 @@ import { SidebarViewsAndTagsSection } from "./workspace-sidebar/SidebarTagTree.t
 import { SidebarWorkspaceMenu } from "./workspace-sidebar/SidebarWorkspaceMenu.tsx";
 
 export { SidebarHoverPeek };
+
+const LazyCreateWorkspaceDialog = lazyNamed(
+  () => import("./CreateWorkspaceDialog.tsx"),
+  "CreateWorkspaceDialog",
+);
 
 export interface WorkspaceSidebarProps {
   readonly isPeek?: boolean | undefined;
@@ -92,9 +99,11 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
   const { shellStyle } = useShellStyle();
   const { preferences, updatePreferences } = useUserPreferences();
   const openGardenDialog = useWorkspaceShellStore((s) => s.openGardenDialog);
+  const openSettingsModalSection = useWorkspaceShellStore((s) => s.openSettingsModal);
   const sidebarPrefs = preferences.sidebar;
   const permissionLabels = useWorkspacePermissionLabels();
   const [expandedTagPaths, setExpandedTagPaths] = useState<Set<string>>(() => new Set());
+  const [createWorkspaceOpen, setCreateWorkspaceOpen] = useState(false);
   const collapsedSections = useMemo(
     () => new Set<SidebarSectionId>(sidebarPrefs.collapsedSections),
     [sidebarPrefs.collapsedSections],
@@ -186,7 +195,30 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps): React.ReactEleme
         onOpenOnboarding={onOpenOnboarding} onOpenSettingsModal={onOpenSettingsModal} onOpenShortcuts={onOpenShortcuts}
         onSetSidebarCollapsed={onSetSidebarCollapsed} onSignOut={handleSignOut} onToggleTheme={onToggleTheme}
         permissionLabels={permissionLabels} whoami={whoamiQuery.data} workspaceInitial={workspaceInitial} workspaceName={workspaceName}
+        workspaceSwitcherSlot={
+          <WorkspaceSwitcher
+            mode="menu-section"
+            onCloseDrawers={onCloseDrawers}
+            onOpenWorkspaceSettings={() => openSettingsModalSection("workspace")}
+            onRequestCreateWorkspace={() => setCreateWorkspaceOpen(true)}
+            onSwitchWorkspace={() => {
+              if (pathname.startsWith("/docs/") || pathname.startsWith("/spaces/")) {
+                void navigate({ to: "/daily" });
+              }
+            }}
+            whoami={whoamiQuery.data}
+          />
+        }
       />
+      {createWorkspaceOpen ? (
+        <Suspense fallback={null}>
+          <LazyCreateWorkspaceDialog
+            onCreated={() => void navigate({ to: "/daily" })}
+            onOpenChange={setCreateWorkspaceOpen}
+            open={createWorkspaceOpen}
+          />
+        </Suspense>
+      ) : null}
       <ScrollArea className="min-h-0 flex-1" scrollFade>
         <div className="flex flex-col gap-4 px-2.5 py-2.5">
           <SidebarPrimaryNavSection

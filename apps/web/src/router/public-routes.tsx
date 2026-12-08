@@ -8,6 +8,7 @@ import {
 import { rootRoute } from "./root-route.tsx";
 import {
   LazyClipperPairPage,
+  LazyInviteAcceptPage,
   LazyPublicSharePage,
   LazyPublicSitePage,
   LazyQuickCapturePage,
@@ -74,10 +75,21 @@ const quickCaptureRoute = createRoute({
   },
 });
 
+const inviteAcceptRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/invite/$token",
+  staticData: PUBLIC_ROUTE_STATIC_DATA,
+  component: function InviteAcceptRouteComponent() {
+    const { token } = inviteAcceptRoute.useParams();
+    return <LazyInviteAcceptPage token={token} />;
+  },
+});
+
 export const publicRoutes = [
   publicShareRoute,
   publicSiteRoute,
   publicSiteDocRoute,
   clipperPairRoute,
   quickCaptureRoute,
+  inviteAcceptRoute,
 ] as const;

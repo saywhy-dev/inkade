@@ -11,9 +11,7 @@ import {
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
@@ -29,38 +27,17 @@ import {
   applySafePwaUpdate,
   getPwaUpdateSnapshot,
   subscribePwaUpdate,
-  type PwaUpdateSnapshot,
 } from "../../lib/pwa-update.ts";
-import {
-  createWebSyncRuntime,
-  type WebSyncRuntime,
-  type WebSyncRuntimeSnapshot,
-} from "../../lib/sync-runtime.ts";
-import {
-  createInkadeAttachmentResolver,
-  type InkadeAttachmentResolver,
-} from "../../lib/attachment-resolver.ts";
+import { createWebSyncRuntime } from "../../lib/sync-runtime.ts";
+import { createInkadeAttachmentResolver } from "../../lib/attachment-resolver.ts";
 import type { OfflineSyncControlProps } from "./types.ts";
+import {
+  useOptionalWebSyncContext,
+  WebSyncContext,
+  type WebSyncContextValue,
+} from "./web-sync-context.ts";
 
-export interface WebSyncContextValue {
-  readonly runtime: WebSyncRuntime;
-  readonly attachmentResolver: InkadeAttachmentResolver;
-  readonly snapshot: WebSyncRuntimeSnapshot;
-  readonly pwaUpdate: PwaUpdateSnapshot;
-  readonly conflictDrawerOpen: boolean;
-  readonly setConflictDrawerOpen: (open: boolean) => void;
-  readonly safariItpDismissed: boolean;
-  readonly dismissSafariItp: () => void;
-  readonly applyPwaUpdateSafely: () => Promise<void>;
-  readonly triggerSyncNow: () => Promise<void>;
-  readonly verifyAndRepairReplica: () => Promise<void>;
-  readonly rebuildReplicaOnly: () => Promise<void>;
-  readonly exportEscapeZip: () => Promise<void>;
-  readonly exportEscapeMarkdown: () => Promise<void>;
-  readonly requestPersistentStorage: () => Promise<void>;
-}
-
-const WebSyncContext = createContext<WebSyncContextValue | null>(null);
+export { useOptionalWebSyncContext, type WebSyncContextValue };
 
 export interface WebSyncProviderProps {
   readonly client: InkadeClient;
@@ -280,10 +257,6 @@ export function WebSyncProvider({
       <WebSyncContext.Provider value={contextValue}>{children}</WebSyncContext.Provider>
     </SyncEngineProvider>
   );
-}
-
-export function useOptionalWebSyncContext(): WebSyncContextValue | null {
-  return useContext(WebSyncContext);
 }
 
 export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefined {

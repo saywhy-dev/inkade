@@ -31,7 +31,8 @@ import {
   readDesktopModePreference,
 } from "../../lib/desktop-runtime.ts";
 import { lazyNamed } from "../../router/lazy-named.ts";
-import { SettingsModal } from "../SettingsModal.tsx";
+
+const LazySettingsModal = lazyNamed(() => import("../SettingsModal.tsx"), "SettingsModal");
 
 const LazyGlobalCommandPalette = lazyNamed(
   () => import("../GlobalCommandPalette.tsx"),
@@ -269,11 +270,13 @@ export function ShellDialogsRegistry({
         </DialogPopup>
       </Dialog>
 
-      <SettingsModal
-        initialSection={settingsModalSection}
-        onOpenChange={setSettingsModalOpen}
-        open={settingsModalOpen}
-      />
+      <LazyDialogGate open={settingsModalOpen}>
+        <LazySettingsModal
+          initialSection={settingsModalSection}
+          onOpenChange={setSettingsModalOpen}
+          open={settingsModalOpen}
+        />
+      </LazyDialogGate>
 
       <AlertDialog
         onOpenChange={(nextOpen) => {

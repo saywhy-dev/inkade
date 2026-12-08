@@ -84,6 +84,7 @@ function isSignInTab(value: unknown, allowSignup: boolean): value is SignInTab {
 export interface SignInViewProps {
   readonly onAuthenticated: () => void;
   readonly compact?: boolean | undefined;
+  readonly embedded?: boolean | undefined;
   readonly initialError?: string | null | undefined;
   readonly allowSignup?: boolean | undefined;
 }
@@ -91,6 +92,7 @@ export interface SignInViewProps {
 export function SignInView({
   onAuthenticated,
   compact = false,
+  embedded = false,
   initialError = null,
   allowSignup = true,
 }: SignInViewProps): React.ReactElement {
@@ -146,149 +148,155 @@ export function SignInView({
     token: t("auth.enterWithToken"),
   };
 
+  const cardElement = (
+    <Card className="w-full max-w-md">
+      <CardHeader>
+        <CardTitle>{t("auth.signInTitle")}</CardTitle>
+        <CardDescription>{t("auth.signInDescription")}</CardDescription>
+      </CardHeader>
+      <CardPanel>
+        <Tabs
+          className="gap-4"
+          onValueChange={(next) => {
+            if (!isSignInTab(next, allowSignup)) return;
+            form.setValue("tab", next);
+            form.clearErrors();
+          }}
+          value={tab}
+        >
+          <TabsList className="w-full">
+            <TabsTab value="signin">
+              <LoginIcon />
+              {t("auth.tabSignIn")}
+            </TabsTab>
+            {allowSignup && (
+              <TabsTab value="signup">
+                <UserPlusIcon />
+                {t("auth.tabSignUp")}
+              </TabsTab>
+            )}
+            <TabsTab value="token">
+              <KeyIcon />
+              {t("auth.tabToken")}
+            </TabsTab>
+          </TabsList>
+
+          <Form {...form}>
+            <form className="flex flex-col gap-4" noValidate onSubmit={(e) => void handleSubmit(e)}>
+              <TabsPanel className="flex flex-col gap-3.5" value="signin">
+                <FormField
+                  control={form.control}
+                  name="email"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t("auth.email")}</FormLabel>
+                      <FormControl>
+                        <Input autoFocus={!embedded} placeholder="you@example.com" type="email" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t("auth.password")}</FormLabel>
+                      <FormControl>
+                        <Input placeholder="••••••••" type="password" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </TabsPanel>
+
+              {allowSignup && (
+                <TabsPanel className="flex flex-col gap-3.5" value="signup">
+                  <FormField
+                    control={form.control}
+                    name="name"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t("auth.name")}</FormLabel>
+                        <FormControl>
+                          <Input placeholder={t("auth.namePlaceholder")} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="email"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t("auth.email")}</FormLabel>
+                        <FormControl>
+                          <Input placeholder="you@example.com" type="email" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="password"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>{t("auth.passwordMin8")}</FormLabel>
+                        <FormControl>
+                          <Input placeholder="••••••••" type="password" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </TabsPanel>
+              )}
+
+              <TabsPanel className="flex flex-col gap-3.5" value="token">
+                <FormField
+                  control={form.control}
+                  name="token"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>{t("auth.bearerToken")}</FormLabel>
+                      <FormControl>
+                        <Input placeholder="ink_..." type="password" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </TabsPanel>
+
+              {(authMutation.error || initialError) && (
+                <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
+                  {authMutation.error instanceof Error
+                    ? authMutation.error.message
+                    : initialError ?? t("auth.authFailed")}
+                </p>
+              )}
+
+              <Button loading={authMutation.isPending} type="submit">
+                {submitLabels[tab]}
+              </Button>
+            </form>
+          </Form>
+        </Tabs>
+      </CardPanel>
+    </Card>
+  );
+
+  if (embedded) {
+    return cardElement;
+  }
+
   return (
     <AuthEntrySplitLayout
-      card={
-        <Card className="w-full max-w-md">
-          <CardHeader>
-            <CardTitle>{t("auth.signInTitle")}</CardTitle>
-            <CardDescription>{t("auth.signInDescription")}</CardDescription>
-          </CardHeader>
-          <CardPanel>
-            <Tabs
-              className="gap-4"
-              onValueChange={(next) => {
-                if (!isSignInTab(next, allowSignup)) return;
-                form.setValue("tab", next);
-                form.clearErrors();
-              }}
-              value={tab}
-            >
-              <TabsList className="w-full">
-                <TabsTab value="signin">
-                  <LoginIcon />
-                  {t("auth.tabSignIn")}
-                </TabsTab>
-                {allowSignup && (
-                  <TabsTab value="signup">
-                    <UserPlusIcon />
-                    {t("auth.tabSignUp")}
-                  </TabsTab>
-                )}
-                <TabsTab value="token">
-                  <KeyIcon />
-                  {t("auth.tabToken")}
-                </TabsTab>
-              </TabsList>
-
-              <Form {...form}>
-                <form className="flex flex-col gap-4" noValidate onSubmit={(e) => void handleSubmit(e)}>
-                  <TabsPanel className="flex flex-col gap-3.5" value="signin">
-                    <FormField
-                      control={form.control}
-                      name="email"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t("auth.email")}</FormLabel>
-                          <FormControl>
-                            <Input autoFocus placeholder="you@example.com" type="email" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={form.control}
-                      name="password"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t("auth.password")}</FormLabel>
-                          <FormControl>
-                            <Input placeholder="••••••••" type="password" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </TabsPanel>
-
-                  {allowSignup && (
-                    <TabsPanel className="flex flex-col gap-3.5" value="signup">
-                      <FormField
-                        control={form.control}
-                        name="name"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("auth.name")}</FormLabel>
-                            <FormControl>
-                              <Input placeholder={t("auth.namePlaceholder")} {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="email"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("auth.email")}</FormLabel>
-                            <FormControl>
-                              <Input placeholder="you@example.com" type="email" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                      <FormField
-                        control={form.control}
-                        name="password"
-                        render={({ field }) => (
-                          <FormItem>
-                            <FormLabel>{t("auth.passwordMin8")}</FormLabel>
-                            <FormControl>
-                              <Input placeholder="••••••••" type="password" {...field} />
-                            </FormControl>
-                            <FormMessage />
-                          </FormItem>
-                        )}
-                      />
-                    </TabsPanel>
-                  )}
-
-                  <TabsPanel className="flex flex-col gap-3.5" value="token">
-                    <FormField
-                      control={form.control}
-                      name="token"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>{t("auth.bearerToken")}</FormLabel>
-                          <FormControl>
-                            <Input placeholder="ink_..." type="password" {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </TabsPanel>
-
-                  {(authMutation.error || initialError) && (
-                    <p className="rounded-lg border border-destructive/30 bg-destructive/8 px-3 py-2 text-xs text-destructive-text">
-                      {authMutation.error instanceof Error
-                        ? authMutation.error.message
-                        : initialError ?? t("auth.authFailed")}
-                    </p>
-                  )}
-
-                  <Button loading={authMutation.isPending} type="submit">
-                    {submitLabels[tab]}
-                  </Button>
-                </form>
-              </Form>
-            </Tabs>
-          </CardPanel>
-        </Card>
-      }
+      card={cardElement}
       compact={compact}
       statusLabel={t("auth.signInStatusChip")}
     />

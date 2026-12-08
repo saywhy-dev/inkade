@@ -3,6 +3,7 @@ import { Button } from "@inkade/ui";
 import { AlertTriangleIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { Component, useState } from "react";
+import { recordClientError } from "../../lib/error-telemetry.ts";
 import { isStaleChunkError } from "../../router/lazy-named.ts";
 
 interface ViewErrorFallbackProps {
@@ -123,6 +124,13 @@ export class ViewErrorBoundary extends Component<ViewErrorBoundaryProps, ViewErr
     return {
       error: error instanceof Error ? error : new Error(String(error)),
     };
+  }
+
+  override componentDidCatch(error: Error, info: React.ErrorInfo): void {
+    recordClientError(error, {
+      kind: "react-boundary",
+      componentStack: info.componentStack ?? undefined,
+    });
   }
 
   override componentDidUpdate(prevProps: ViewErrorBoundaryProps): void {

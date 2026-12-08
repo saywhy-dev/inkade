@@ -29,8 +29,37 @@ function writeRepoFile(root: string, relPath: string, content: string): void {
 function seedValidCssTokensRepo(root: string): void {
   writeRepoFile(
     root,
-    "packages/ui/src/control-ui/skin.tsx",
+    "packages/ui/src/control-ui/skin-ids.ts",
     'export const INKADE_SKIN_IDS = ["inkade", "linear"] as const;\n',
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/control-ui/inkade-skin.css",
+    '[data-skin="inkade"] {\n  --primary: #18181b;\n}\n',
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/control-ui/skin-loader.ts",
+    `export async function loadControlUiSkinCss(skinId: "inkade" | "linear"): Promise<void> {
+  switch (skinId) {
+    case "inkade":
+      return;
+    case "linear":
+      await import("./skins/linear.ts");
+      return;
+  }
+}
+`,
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/control-ui/skins/linear.ts",
+    'import "../../vendor/skins/linear/skin.css";\n',
+  );
+  writeRepoFile(
+    root,
+    "packages/ui/src/control-ui/all-skins.css",
+    '@import "../vendor/skins/linear/skin.css";\n',
   );
   const requiredBridges = [
     "--destructive-foreground: #fff;",
@@ -43,7 +72,7 @@ function seedValidCssTokensRepo(root: string): void {
   writeRepoFile(
     root,
     "packages/ui/src/control-ui/control-ui.css",
-    `@import "../vendor/skins/linear/skin.css";\n:root {\n  ${requiredBridges}\n}\n`,
+    `@import "./inkade-skin.css";\n:root {\n  ${requiredBridges}\n}\n`,
   );
   writeRepoFile(
     root,
@@ -182,6 +211,66 @@ describe("CI static guardrail scripts self-tests (positive & negative controls)"
     const failed = auditCssTokens(repo);
     expect(failed.errors.some((e) => e.includes("--inkade-header-h"))).toBe(true);
     expect(failed.errors.some((e) => e.includes("border-l-4"))).toBe(true);
+  });
+
+  test("check-css-tokens enforces skin-loader.ts dynamic coverage, all-skins.css @imports (ignoring comments), and blocks static vendor skin leaks in control-ui.css", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+
+    // Register a second non-default skin ("minimal") without wiring skin-loader.ts or real all-skins.css @import,
+    // and attempt to spoof both via comments while leaking a static vendor skin @import into control-ui.css.
+    writeRepoFile(
+      repo,
+      "packages/ui/src/control-ui/skin-ids.ts",
+      'export const INKADE_SKIN_IDS = ["inkade", "linear", "minimal"] as const;\n',
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/vendor/skins/minimal/skin.css",
+      '[data-skin="minimal"] {\n  --primary: #334155;\n}\n',
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/control-ui/skin-loader.ts",
+      `export async function loadControlUiSkinCss(skinId: "inkade" | "linear" | "minimal"): Promise<void> {
+  switch (skinId) {
+    case "inkade":
+      return;
+    case "linear":
+      await import("./skins/linear.ts");
+      return;
+    // case "minimal": await import("./skins/minimal.ts");
+  }
+}
+`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/control-ui/all-skins.css",
+      '@import "../vendor/skins/linear/skin.css";\n/* @import "../vendor/skins/minimal/skin.css"; */\n',
+    );
+    writeRepoFile(
+      repo,
+      "packages/ui/src/control-ui/control-ui.css",
+      `@import "./inkade-skin.css";
+@import "../vendor/skins/linear/skin.css";
+:root {
+  --destructive-foreground: #fff;
+  --destructive-text: #dc2626;
+  --info-text: #0284c7;
+  --success-text: #16a34a;
+  --warning-text: #d97706;
+  --corner-shape: round;
+}
+`,
+    );
+
+    const failed = auditCssTokens(repo).errors;
+    expect(failed.some((e) => e.includes('Skin "minimal"') && e.includes("skin-loader.ts"))).toBe(true);
+    expect(failed.some((e) => e.includes('Skin "minimal"') && e.includes("all-skins.css"))).toBe(true);
+    expect(
+      failed.some((e) => e.includes("control-ui.css must not statically @import non-default skin")),
+    ).toBe(true);
   });
 
   test("check-motion passes valid fixture and catches transition-all and missing prefers-reduced-motion", () => {

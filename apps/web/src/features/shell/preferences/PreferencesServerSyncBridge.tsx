@@ -1,5 +1,5 @@
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { inkadeQueries, useOptionalInkadeSdkContext } from "@inkade/sdk/react";
+import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { QueryClientContext, useQuery } from "@tanstack/react-query";
 import { createElement, useCallback, useContext, useEffect } from "react";
 import type React from "react";
@@ -30,12 +30,13 @@ function createServerSyncWorker(useStore: PreferencesStoreHook): React.Component
     const setSyncing = useStore((s) => s.setSyncing);
 
     const prefsQuery = useQuery({
-      ...(sdkCtx
-        ? inkadeQueries.preferences(sdkCtx.client)
-        : {
-            queryKey: inkadeQueryKeys.preferences(),
-            queryFn: () => Promise.reject(new Error("Missing SDK context")),
-          }),
+      queryKey: inkadeQueryKeys.preferences(),
+      queryFn: () => {
+        if (!sdkCtx) {
+          return Promise.reject(new Error("Missing SDK context"));
+        }
+        return sdkCtx.client.preferences.get();
+      },
       enabled: Boolean(sdkCtx),
       staleTime: 60_000,
       retry: false,

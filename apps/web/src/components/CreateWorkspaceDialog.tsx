@@ -1,0 +1,143 @@
+import { zodResolver } from "@hookform/resolvers/zod";
+import type { WorkspaceMembershipSummary } from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { useCreateWorkspaceMutation } from "@inkade/sdk/react";
+import {
+  Button,
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPanel,
+  DialogPopup,
+  DialogTitle,
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+  Input,
+} from "@inkade/ui";
+import { LayersIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useEffect, useMemo } from "react";
+import { useForm } from "react-hook-form";
+import { z } from "zod";
+import { inkadeNotifier } from "../features/shell/notifier.ts";
+import { setActiveWorkspaceId } from "../lib/api.ts";
+
+export interface CreateWorkspaceDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onCreated?: ((workspace: WorkspaceMembershipSummary) => void) | undefined;
+}
+
+export function CreateWorkspaceDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: CreateWorkspaceDialogProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  const schema = useMemo(
+    () =>
+      z.object({
+        name: z.string().trim().min(1, t("validation.required")).max(120),
+        slug: z.string().trim().max(120),
+      }),
+    [t],
+  );
+  type FormValues = z.infer<typeof schema>;
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { name: "", slug: "" },
+  });
+
+  useEffect(() => {
+    if (open) {
+      form.reset({ name: "", slug: "" });
+    }
+  }, [form, open]);
+
+  const createMutation = useCreateWorkspaceMutation({
+    onSuccess: (res) => {
+      setActiveWorkspaceId(res.workspace.workspaceId);
+      inkadeNotifier.success(t("dialogs.workspaceCreatedToast"), res.workspace.name);
+      onCreated?.(res.workspace);
+      onOpenChange(false);
+    },
+    onError: (err) => {
+      inkadeNotifier.error(t("dialogs.workspaceCreateFailed"), err);
+    },
+  });
+
+  const handleSubmit = form.handleSubmit((values) => {
+    const cleanSlug = values.slug.trim();
+    createMutation.mutate({
+      name: values.name.trim(),
+      ...(cleanSlug ? { slug: cleanSlug } : {}),
+    });
+  });
+
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogPopup>
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <LayersIcon className="size-4 text-primary" />
+            <span>{t("dialogs.createWorkspaceTitle")}</span>
+          </DialogTitle>
+          <DialogDescription>{t("dialogs.createWorkspaceDesc")}</DialogDescription>
+        </DialogHeader>
+        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+          <Form {...form}>
+            <DialogPanel className="flex flex-col gap-4">
+              <FormField
+                control={form.control}
+                name="name"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t("dialogs.workspaceNameLabel")}</FormLabel>
+                    <FormControl>
+                      <Input
+                        autoFocus
+                        placeholder={t("dialogs.workspaceNamePlaceholder")}
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              <FormField
+                control={form.control}
+                name="slug"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>{t("dialogs.workspaceSlugLabel")}</FormLabel>
+                    <FormControl>
+                      <Input placeholder={t("dialogs.workspaceSlugPlaceholder")} {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </DialogPanel>
+
+            <DialogFooter>
+              <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
+                {t("common.cancel")}
+              </Button>
+              <Button loading={createMutation.isPending} type="submit">
+                {t("common.create")}
+              </Button>
+            </DialogFooter>
+          </Form>
+        </form>
+      </DialogPopup>
+    </Dialog>
+  );
+}

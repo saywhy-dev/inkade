@@ -60,6 +60,7 @@ export interface SidebarWorkspaceMenuProps {
   readonly whoami: ReturnType<typeof useInkadeWhoami>["data"];
   readonly permissionLabels: Readonly<Record<TokenPermission, string>>;
   readonly effectiveTheme: "light" | "dark";
+  readonly workspaceSwitcherSlot?: React.ReactNode | undefined;
   readonly onToggleTheme: () => void;
   readonly onOpenNewDoc: (options?: NewDocumentNavigationOptions) => void;
   readonly onSetSidebarCollapsed: (collapsed: boolean) => void;
@@ -80,6 +81,7 @@ export function SidebarWorkspaceMenu({
   whoami,
   permissionLabels,
   effectiveTheme,
+  workspaceSwitcherSlot,
   onToggleTheme,
   onOpenNewDoc,
   onSetSidebarCollapsed,
@@ -147,6 +149,8 @@ export function SidebarWorkspaceMenu({
                 <MenuSeparator />
               </>
             ) : null}
+
+            {workspaceSwitcherSlot}
 
             <MenuItem
               onClick={() => {

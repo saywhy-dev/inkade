@@ -15,7 +15,8 @@ import type { WorkspaceRightRailKind } from "../../features/shell/route-meta.ts"
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
-import { getInkadeClient, getStoredBearerToken } from "../../lib/api.ts";
+import { useOptionalWebSyncContext } from "../../features/sync/index.ts";
+import { getInkadeClient } from "../../lib/api.ts";
 import { downloadBinaryFile } from "../../lib/download.ts";
 import { lazyNamed } from "../../router/lazy-named.ts";
 import { RailHeader } from "./RailHeader.tsx";
@@ -66,6 +67,7 @@ export function RightRailManager({
   onMobileOpenChange,
 }: RightRailManagerProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
+  const webSync = useOptionalWebSyncContext();
   const inspectorTab = useWorkspaceShellStore((s) => s.inspectorTab);
   const setInspectorTab = useWorkspaceShellStore((s) => s.setInspectorTab);
   const inspectorFocusSubTarget = useWorkspaceShellStore((s) => s.inspectorFocusSubTarget);
@@ -83,18 +85,29 @@ export function RightRailManager({
 
   const handleDownloadAttachment = useCallback(
     async (event: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord): Promise<void> => {
-      if (!getStoredBearerToken()) {
-        return;
-      }
       event.preventDefault();
       try {
+        if (webSync?.attachmentResolver) {
+          const resolved = await webSync.attachmentResolver.resolve(att.id);
+          if (resolved.status === "ready") {
+            const anchor = document.createElement("a");
+            anchor.href = resolved.url;
+            anchor.download = att.filename;
+            anchor.rel = "noopener";
+            document.body.appendChild(anchor);
+            anchor.click();
+            anchor.remove();
+            window.setTimeout(() => resolved.release(), 1_000);
+            return;
+          }
+        }
         const bytes = await getInkadeClient().attachments.download(att.id);
         downloadBinaryFile(bytes, att.filename, att.mimeType || "application/octet-stream");
       } catch (err) {
         inkadeNotifier.error(t("inspector.downloadAttachmentFailed"), err);
       }
     },
-    [t],
+    [t, webSync],
   );
 
   if (isSettingsRoute || hideInspector) {

@@ -1,0 +1,336 @@
+import {
+  WORKSPACE_ROLES,
+  type WorkspaceId,
+  type WorkspaceInvitation,
+  type WorkspaceInvitationStatus,
+  type WorkspaceRole,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import {
+  useCreateWorkspaceInvitationMutation,
+  useInkadeWorkspaceInvitations,
+  useRevokeWorkspaceInvitationMutation,
+} from "@inkade/sdk/react";
+import {
+  Badge,
+  Button,
+  CopyButton,
+  Input,
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+  SettingRow,
+  SettingsEmptyCard,
+  SettingsGroup,
+} from "@inkade/ui";
+import { Link2Icon, MailIcon, TrashIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { useState } from "react";
+import { formatTimestamp } from "../../features/shell/dates.ts";
+import { inkadeNotifier } from "../../features/shell/notifier.ts";
+import {
+  buildWorkspaceInviteUrl,
+  getWorkspaceRoleLabel,
+} from "../../features/shell/workspace-role-labels.ts";
+import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
+
+const EXPIRY_DAY_OPTIONS = [1, 3, 7, 14, 30] as const;
+
+export interface WorkspaceInvitationsCardProps {
+  readonly workspaceId: WorkspaceId;
+  readonly currentRole: WorkspaceRole;
+  readonly highlighted?: boolean | undefined;
+}
+
+function resolveInvitationStatus(inv: WorkspaceInvitation): WorkspaceInvitationStatus {
+  if (inv.revokedAt) return "revoked";
+  if (inv.acceptedAt) return "accepted";
+  if (Date.parse(inv.expiresAt) <= Date.now()) return "expired";
+  return "pending";
+}
+
+function getStatusBadgeProps(
+  status: WorkspaceInvitationStatus,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): { readonly label: string; readonly variant: "info" | "success" | "destructive" | "warning" } {
+  switch (status) {
+    case "pending":
+      return { label: t("invite.statusPending"), variant: "info" };
+    case "accepted":
+      return { label: t("invite.statusAccepted"), variant: "success" };
+    case "revoked":
+      return { label: t("invite.statusRevoked"), variant: "destructive" };
+    case "expired":
+      return { label: t("invite.statusExpired"), variant: "warning" };
+  }
+}
+
+interface InvitationCreateRowProps {
+  readonly email: string;
+  readonly role: WorkspaceRole;
+  readonly expiresInDays: number;
+  readonly selectableRoles: readonly WorkspaceRole[];
+  readonly latestInviteUrl: string | null;
+  readonly highlighted: boolean;
+  readonly isPending: boolean;
+  readonly onEmailChange: (value: string) => void;
+  readonly onRoleChange: (value: WorkspaceRole) => void;
+  readonly onExpiryChange: (days: number) => void;
+  readonly onSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+}
+
+function InvitationCreateRow({
+  email,
+  role,
+  expiresInDays,
+  selectableRoles,
+  latestInviteUrl,
+  highlighted,
+  isPending,
+  onEmailChange,
+  onRoleChange,
+  onExpiryChange,
+  onSubmit,
+}: InvitationCreateRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <SettingRow
+      highlighted={highlighted}
+      layout="vertical"
+      settingId="workspace-invitations"
+      title={t("settings.workspaceInviteCreateAction")}
+    >
+      <form className="flex flex-col gap-3" onSubmit={onSubmit}>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-12">
+          <div className="sm:col-span-6">
+            <Input
+              aria-label={t("settings.workspaceInviteEmailLabel")}
+              onChange={(e) => onEmailChange(e.target.value)}
+              placeholder={t("settings.workspaceInviteEmailPlaceholder")}
+              size="sm"
+              type="email"
+              value={email}
+            />
+          </div>
+          <div className="sm:col-span-3">
+            <Select
+              onValueChange={(val) => {
+                if (val) onRoleChange(val);
+              }}
+              value={role}
+            >
+              <SelectTrigger aria-label={t("settings.workspaceInviteRoleLabel")} className="h-8 w-full text-xs">
+                <SelectValue>{getWorkspaceRoleLabel(role, t)}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {selectableRoles.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {getWorkspaceRoleLabel(item, t)}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+          <div className="sm:col-span-3">
+            <Select
+              onValueChange={(val) => {
+                if (val) onExpiryChange(Number(val));
+              }}
+              value={String(expiresInDays)}
+            >
+              <SelectTrigger aria-label={t("settings.workspaceInviteExpiryLabel")} className="h-8 w-full text-xs">
+                <SelectValue>{`${expiresInDays}d`}</SelectValue>
+              </SelectTrigger>
+              <SelectPopup>
+                {EXPIRY_DAY_OPTIONS.map((days) => (
+                  <SelectItem key={days} value={String(days)}>
+                    {`${days}d`}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <Button loading={isPending} size="sm" type="submit">
+            <Link2Icon className="size-3.5" />
+            <span>{t("settings.workspaceInviteCreateAction")}</span>
+          </Button>
+        </div>
+      </form>
+      {latestInviteUrl ? (
+        <div
+          className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 p-3"
+          data-testid="workspace-latest-invite-link"
+        >
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+            <span>{t("settings.workspaceInviteLatestLink")}</span>
+            <CopyButton
+              copiedLabel={t("settings.workspaceInviteCopied")}
+              label={t("settings.workspaceInviteCopyLink")}
+              showLabel
+              size="xs"
+              value={latestInviteUrl}
+              variant="outline"
+            />
+          </div>
+          <code className="break-all rounded bg-background/80 px-2 py-1 font-mono text-[11px] text-foreground">
+            {latestInviteUrl}
+          </code>
+        </div>
+      ) : null}
+    </SettingRow>
+  );
+}
+
+function InvitationListItem({
+  invitation,
+  revokePending,
+  onRevoke,
+}: {
+  readonly invitation: WorkspaceInvitation;
+  readonly revokePending: boolean;
+  readonly onRevoke: (invitationId: WorkspaceInvitation["id"]) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const status = resolveInvitationStatus(invitation);
+  const badge = getStatusBadgeProps(status, t);
+  return (
+    <SettingRow
+      badge={
+        <Badge size="sm" variant={badge.variant}>
+          {badge.label}
+        </Badge>
+      }
+      description={t("settings.workspaceInviteMeta", {
+        role: getWorkspaceRoleLabel(invitation.role, t),
+        expires: formatTimestamp(invitation.expiresAt, { variant: "short" }),
+      })}
+      title={invitation.email || t("settings.workspaceInviteAnyEmail")}
+    >
+      {status === "pending" ? (
+        <Button
+          disabled={revokePending}
+          onClick={() => onRevoke(invitation.id)}
+          size="xs"
+          type="button"
+          variant="destructive-outline"
+        >
+          <TrashIcon className="size-3.5" />
+          <span>{t("settings.workspaceInviteRevokeAction")}</span>
+        </Button>
+      ) : null}
+    </SettingRow>
+  );
+}
+
+export function WorkspaceInvitationsCard({
+  workspaceId,
+  currentRole,
+  highlighted = false,
+}: WorkspaceInvitationsCardProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<WorkspaceRole>("editor");
+  const [expiresInDays, setExpiresInDays] = useState<number>(7);
+  const [latestInviteUrl, setLatestInviteUrl] = useState<string | null>(null);
+
+  const canManage = currentRole === "owner" || currentRole === "admin";
+  const invitationsQuery = useInkadeWorkspaceInvitations(workspaceId, { enabled: canManage });
+
+  const createMutation = useCreateWorkspaceInvitationMutation({
+    onSuccess: (res) => {
+      setLatestInviteUrl(buildWorkspaceInviteUrl(res.inviteToken));
+      setEmail("");
+      inkadeNotifier.success(t("settings.workspaceInviteCreatedToast"));
+    },
+    onError: (err) => {
+      inkadeNotifier.error(t("settings.workspaceInviteCreateFailed"), err);
+    },
+  });
+
+  const revokeMutation = useRevokeWorkspaceInvitationMutation({
+    onSuccess: () => {
+      inkadeNotifier.success(t("settings.workspaceInviteRevokedToast"));
+    },
+    onError: (err) => {
+      inkadeNotifier.error(t("settings.workspaceInviteRevokeFailed"), err);
+    },
+  });
+
+  if (!canManage) {
+    return (
+      <SettingsGroup
+        description={t("settings.workspaceInvitationsDesc")}
+        title={t("settings.workspaceInvitationsTitle")}
+      >
+        <SettingsEmptyCard
+          icon={<MailIcon className="size-4" />}
+          title={t("settings.workspaceAdminOnlyHint")}
+        />
+      </SettingsGroup>
+    );
+  }
+
+  if (invitationsQuery.isPending) {
+    return <SettingsGroupSkeleton rows={2} showGroupHeader variant="account" />;
+  }
+
+  const invitations = invitationsQuery.data?.invitations ?? [];
+  const selectableRoles =
+    currentRole === "owner"
+      ? WORKSPACE_ROLES
+      : WORKSPACE_ROLES.filter((item) => item !== "owner");
+
+  const handleCreate = (event: React.FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    const cleanEmail = email.trim();
+    createMutation.mutate({
+      workspaceId,
+      input: {
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+        role,
+        expiresInDays,
+      },
+    });
+  };
+
+  return (
+    <SettingsGroup
+      description={t("settings.workspaceInvitationsDesc")}
+      title={t("settings.workspaceInvitationsTitle")}
+    >
+      <InvitationCreateRow
+        email={email}
+        expiresInDays={expiresInDays}
+        highlighted={highlighted}
+        isPending={createMutation.isPending}
+        latestInviteUrl={latestInviteUrl}
+        onEmailChange={setEmail}
+        onExpiryChange={setExpiresInDays}
+        onRoleChange={setRole}
+        onSubmit={handleCreate}
+        role={role}
+        selectableRoles={selectableRoles}
+      />
+
+      {invitations.length === 0 ? (
+        <SettingsEmptyCard
+          icon={<Link2Icon className="size-4" />}
+          title={t("settings.workspaceInvitesEmpty")}
+        />
+      ) : (
+        invitations.map((inv) => (
+          <InvitationListItem
+            invitation={inv}
+            key={inv.id}
+            onRevoke={(invitationId) => revokeMutation.mutate({ workspaceId, invitationId })}
+            revokePending={revokeMutation.isPending}
+          />
+        ))
+      )}
+    </SettingsGroup>
+  );
+}

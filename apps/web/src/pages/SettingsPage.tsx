@@ -1,7 +1,9 @@
 import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
+import { Suspense } from "react";
 import { getSettingsSectionEntry } from "./settings/registry.ts";
 import { SettingsLayout } from "./settings/SettingsLayout.tsx";
+import { SettingsGroupSkeleton } from "./settings/SettingsSkeletons.tsx";
 import { resolveSettingsSection, type SettingsSectionId } from "./settings/types.ts";
 
 export interface SettingsPageProps {
@@ -12,7 +14,11 @@ export function renderSettingsSection(
   section: SettingsSectionId,
   onNavigateSection?: (nextSection: SettingsSectionId) => void,
 ): React.ReactElement {
-  return getSettingsSectionEntry(section).render({ onNavigateSection });
+  return (
+    <Suspense fallback={<SettingsGroupSkeleton rows={3} showGroupHeader variant="account" />}>
+      {getSettingsSectionEntry(section).render({ onNavigateSection })}
+    </Suspense>
+  );
 }
 
 export function SettingsLayoutAdapter({

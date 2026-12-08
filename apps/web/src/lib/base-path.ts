@@ -25,6 +25,11 @@ export function getAppBasePath(): string {
     return sanitizeAppBasePath(window.__INKADE_BASE_PATH__);
   }
   if (typeof document !== "undefined") {
+    const metaEl = document.querySelector('meta[name="inkade-base-path"]');
+    const metaContent = metaEl?.getAttribute("content");
+    if (metaContent !== null && metaContent !== undefined) {
+      return sanitizeAppBasePath(metaContent);
+    }
     const baseEl = document.querySelector("base[href]");
     const href = baseEl?.getAttribute("href");
     if (href) {

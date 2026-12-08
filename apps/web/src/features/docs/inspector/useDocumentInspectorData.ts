@@ -208,26 +208,21 @@ export function useDocumentInspectorData({
 
   const handleAttachmentClick = async (event: React.MouseEvent<HTMLAnchorElement>, att: AttachmentRecord): Promise<void> => {
     if (onDownloadAttachment) { onDownloadAttachment(event, att); return; }
-    if (!connectionConfig.token && !webSync?.attachmentResolver) return;
     event.preventDefault();
     try {
       if (webSync?.attachmentResolver) {
         const resolved = await webSync.attachmentResolver.resolve(att.id);
         if (resolved.status === "ready") {
-          try {
-            const res = await fetch(resolved.url);
-            if (res.ok) {
-              saveBlob(await res.blob(), att.filename);
-              return;
-            }
-          } finally {
-            resolved.release();
-          }
+          const anchor = document.createElement("a");
+          anchor.href = resolved.url;
+          anchor.download = att.filename;
+          anchor.rel = "noopener";
+          document.body.appendChild(anchor);
+          anchor.click();
+          anchor.remove();
+          window.setTimeout(() => resolved.release(), 1_000);
+          return;
         }
-      }
-      if (!connectionConfig.token) {
-        inkadeNotifier.error(t("inspector.downloadAttachmentFailed"));
-        return;
       }
       const bytes = await client.attachments.download(att.id);
       const copy = new Uint8Array(bytes.byteLength);

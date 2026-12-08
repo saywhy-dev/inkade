@@ -137,7 +137,7 @@ describe("workspace navigation & command registry integration", () => {
     }
   });
 
-  it("subscribes useCommandPaletteActions to all WORKSPACE_NAV_ITEMS and all 14 SETTINGS_SECTION_REGISTRY entries", async () => {
+  it("subscribes useCommandPaletteActions to all WORKSPACE_NAV_ITEMS and all 15 SETTINGS_SECTION_REGISTRY entries", async () => {
     harness = installWebDomHarness({ locale: "en-US" });
     let capturedActionIds: string[] = [];
     let navigateCalls = 0;
@@ -211,7 +211,8 @@ describe("workspace navigation & command registry integration", () => {
       for (const section of SETTINGS_SECTION_REGISTRY) {
         expect(capturedActionIds).toContain(`go-settings-${section.id}`);
       }
-      expect(SETTINGS_SECTION_REGISTRY.length).toBe(14);
+      expect(SETTINGS_SECTION_REGISTRY.length).toBe(15);
+      expect(capturedActionIds).toContain("go-settings-workspace");
       expect(capturedActionIds).toContain("go-settings-rag");
       expect(capturedActionIds).toContain("go-settings-sync");
       expect(capturedActionIds).toContain("go-settings-backup");

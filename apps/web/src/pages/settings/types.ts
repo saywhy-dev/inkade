@@ -22,6 +22,7 @@ export const SETTINGS_SECTIONS = [
   "appearance",
   "shortcuts",
   "account",
+  "workspace",
   "spaces",
   "templates",
   "storage",

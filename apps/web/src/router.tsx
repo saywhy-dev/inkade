@@ -26,6 +26,7 @@ import {
 } from "./features/shell/route-search.ts";
 import type { WorkspaceTabRouteKind } from "./features/shell/workspace-tabs-store.ts";
 import { getAppBasePath } from "./lib/base-path.ts";
+import { NotFoundPage } from "./pages/NotFoundPage.tsx";
 import { resolveSettingsSection } from "./pages/settings/types.ts";
 import { lazyNamed } from "./router/lazy-named.ts";
 import { publicRoutes } from "./router/public-routes.tsx";
@@ -368,6 +369,7 @@ export const router = createRouter({
   routeTree,
   defaultPreload: "intent",
   defaultErrorComponent: InkadeRouteErrorFallback,
+  defaultNotFoundComponent: () => <NotFoundPage />,
   ...(basepath ? { basepath } : {}),
 });
 

@@ -21,7 +21,7 @@ function devCspRelaxPlugin(): PluginOption {
 }
 
 const CORE_PREWARM_CHUNK_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured)-|(?:DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
+  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
   /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker)/;
 
@@ -146,9 +146,6 @@ const plugins: PluginOption[] = [
         "assets/vendor-icons-*.js",
         "assets/vendor-i18n-*.js",
         "assets/vendor-forms-*.js",
-        "assets/vendor-structured-*.js",
-        "assets/vendor-markdown-*.js",
-        "assets/vendor-tiptap-*.js",
         "assets/preload-helper-*.js",
       ],
       globIgnores: [
@@ -196,7 +193,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: false,
+    sourcemap: process.env.INKADE_SOURCEMAP === "hidden" ? "hidden" : false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       treeshake: {
@@ -211,8 +208,10 @@ export default defineConfig({
             normalized.endsWith("/packages/core/src/chunking.ts") ||
             normalized.endsWith("/packages/core/src/frontmatter.ts") ||
             normalized.includes("/packages/core/src/markdown/") ||
+            normalized.endsWith("/packages/core/src/markdown-tasks.ts") ||
             normalized.endsWith("/packages/core/src/task-schemas.ts") ||
-            normalized.endsWith("/packages/core/src/tasks.ts")
+            normalized.endsWith("/packages/core/src/tasks.ts") ||
+            normalized.includes("/packages/sdk/src/react/")
           ) {
             return false;
           }

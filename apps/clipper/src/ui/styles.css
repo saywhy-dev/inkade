@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@inkade/ui/styles.css";
 @import "@inkade/ui/control-ui.css";
+@import "@inkade/ui/control-ui/all-skins.css";
 
 @source "../../../../packages/ui/src/primitives/*.tsx";
 @source "../../../../packages/ui/src/control-ui/**/*.{ts,tsx}";

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeBootstrap, useInkadeWhoami } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -19,6 +19,7 @@ import {
   getPermissionLabel,
 } from "../../features/shell/document-kind-ui-registry.ts";
 import { signOutSession } from "../../lib/api.ts";
+import { AccountChangePasswordCard, AccountSessionsCard } from "./AccountSecurityCards.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 
@@ -27,6 +28,7 @@ export function AccountSettings(): React.ReactElement {
   const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
 
+  const bootstrapQuery = useInkadeBootstrap();
   const whoamiQuery = useInkadeWhoami();
 
   const handleSignOut = async (): Promise<void> => {
@@ -161,6 +163,14 @@ export function AccountSettings(): React.ReactElement {
               </div>
             </SettingRow>
           </SettingsGroup>
+
+          {data.principalKind === "user" && bootstrapQuery.data?.authMode !== "local-auto" ? (
+            <AccountChangePasswordCard highlighted={highlightedSettingId === "account-password"} />
+          ) : null}
+
+          {data.principalKind === "user" ? (
+            <AccountSessionsCard highlighted={highlightedSettingId === "account-sessions"} />
+          ) : null}
         </>
       ) : null}
 
