@@ -333,10 +333,12 @@ export function resolveInlineMarkdownSpanPalette(
     };
   }
 
+  const isMutedBase = options.baseColor === mutedColor;
+
   return {
     baseColor: options.baseColor ?? theme.colors.foreground,
-    codeColor: theme.colors.codeForeground,
-    codeBackgroundColor: theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.05)",
+    codeColor: isMutedBase ? mutedColor : theme.colors.codeForeground,
+    codeBackgroundColor: undefined,
     wikilinkColor: theme.colors.primary,
     wikilinkUnderline: true,
     tagColor: theme.accentPreset === "mono" ? mutedColor : theme.colors.primary,

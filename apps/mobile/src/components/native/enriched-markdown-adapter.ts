@@ -222,7 +222,7 @@ export function buildEnrichedMarkdownStyle(
       fontFamily: monoFont,
       fontSize: codeFontSize,
       color: theme.colors.codeForeground,
-      backgroundColor: inlinePalette.codeBackgroundColor ?? codeBg,
+      backgroundColor: inlinePalette.codeBackgroundColor ?? "transparent",
       borderColor: "transparent",
     },
     codeBlock: {

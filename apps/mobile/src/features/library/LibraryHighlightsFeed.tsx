@@ -293,16 +293,17 @@ const styles = StyleSheet.create({
   },
   accentBar: {
     position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
-    width: 4,
+    left: 6,
+    top: 12,
+    bottom: 12,
+    width: 3.5,
+    borderRadius: 2,
   },
   cardBody: {
     paddingTop: 13,
     paddingBottom: 13,
     paddingRight: 13,
-    paddingLeft: 17,
+    paddingLeft: 18,
     gap: 10,
   },
   quoteWrap: {

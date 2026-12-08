@@ -429,17 +429,18 @@ const styles = StyleSheet.create({
   blockquote: {
     position: "relative",
     overflow: "hidden",
-    paddingLeft: 16,
+    paddingLeft: 18,
     paddingRight: 12,
     paddingVertical: 10,
     gap: 4,
   },
   blockquoteAccentBar: {
     position: "absolute",
-    left: 0,
-    top: 0,
-    bottom: 0,
+    left: 6,
+    top: 8,
+    bottom: 8,
     width: 3.5,
+    borderRadius: 2,
   },
   calloutTitle: {
     fontSize: 14,

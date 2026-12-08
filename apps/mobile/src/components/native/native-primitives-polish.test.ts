@@ -176,11 +176,17 @@ describe("Native primitives polish contracts", () => {
     expect(activeIndigo.wikilinkColor).toBe(lightIndigo.colors.primary);
     expect(activeIndigo.wikilinkUnderline).toBe(true);
     expect(activeIndigo.tagColor).toBe(lightIndigo.colors.primary);
-    expect(activeIndigo.codeBackgroundColor).toBe("rgba(0, 0, 0, 0.05)");
+    expect(activeIndigo.codeBackgroundColor).toBeUndefined();
 
     const activeDarkMono = resolveInlineMarkdownSpanPalette(darkMono);
     expect(activeDarkMono.tagColor).toBe(darkMono.colors.mutedForeground);
-    expect(activeDarkMono.codeBackgroundColor).toBe("rgba(255, 255, 255, 0.08)");
+    expect(activeDarkMono.codeBackgroundColor).toBeUndefined();
+
+    const secondaryMutedPreview = resolveInlineMarkdownSpanPalette(lightIndigo, {
+      baseColor: lightIndigo.colors.mutedForeground,
+    });
+    expect(secondaryMutedPreview.codeColor).toBe(lightIndigo.colors.mutedForeground);
+    expect(secondaryMutedPreview.codeBackgroundColor).toBeUndefined();
 
     const mutedIndigo = resolveInlineMarkdownSpanPalette(lightIndigo, { muted: true });
     expect(mutedIndigo.baseColor).toBe(lightIndigo.colors.mutedForeground);

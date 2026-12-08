@@ -71,8 +71,6 @@ interface RenderNodeContext {
   readonly onPressCitation?: ((index: number) => void) | undefined;
 }
 
-const HAIR_SPACE = "\u2009";
-
 function renderInlineNodes(
   nodes: readonly NativeInlineNode[],
   ctx: RenderNodeContext,
@@ -126,13 +124,14 @@ function renderInlineNodes(
             style={{
               fontFamily: ctx.monoFont,
               fontSize: ctx.codeFontSize,
+              fontWeight: "500",
               color: ctx.palette.codeColor,
               ...(ctx.palette.codeBackgroundColor
                 ? { backgroundColor: ctx.palette.codeBackgroundColor }
                 : {}),
             }}
           >
-            {`${HAIR_SPACE}${node.value}${HAIR_SPACE}`}
+            {node.value}
           </Text>
         );
 

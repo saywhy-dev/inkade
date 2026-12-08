@@ -97,6 +97,7 @@ export async function openCommandPalette(page: Page, modKey: string): Promise<Lo
  */
 export async function selectTextRange(container: Locator, targetText: string): Promise<void> {
   await expect(container).toBeVisible();
+  await container.scrollIntoViewIfNeeded();
   const found = await container.evaluate((rootEl, needle) => {
     const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT);
     let node: Node | null = walker.nextNode();
