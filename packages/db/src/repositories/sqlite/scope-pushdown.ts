@@ -58,8 +58,10 @@ function appendDrizzleTagFilter(
 
 /**
  * Builds Drizzle scope pushdown predicates (`workspace`, trashed state, visibility, spaces, kinds, tags).
- * Returns `null` when an explicit allow-slice (`spaceIds`, `allowedKinds`, or `tags`) is empty so callers
- * short-circuit to zero results without leaking unfiltered rows.
+ * Returns `null` when an explicit allow-slice (`spaceIds`, `allowedKinds`, `tags`, or `tagAllowlist`)
+ * is empty so callers short-circuit to zero results without leaking unfiltered rows. An empty
+ * `tagAllowlist` is the documented deny-all semantics of `TokenScope.tagAllowlist: []`, so it must
+ * never be silently dropped into an unfiltered query.
  */
 export function buildDrizzleDocumentScopeConditions(
   workspaceId: string,
@@ -69,6 +71,7 @@ export function buildDrizzleDocumentScopeConditions(
   if (filter?.spaceIds !== undefined && filter.spaceIds.length === 0) return null;
   if (filter?.allowedKinds !== undefined && filter.allowedKinds.length === 0) return null;
   if (filter?.tags !== undefined && filter.tags.length === 0) return null;
+  if (filter?.tagAllowlist !== undefined && filter.tagAllowlist.length === 0) return null;
 
   const workspaceCol = options?.workspaceCol ?? documents.workspaceId;
   const spaceIdCol = options?.spaceIdCol ?? documents.spaceId;
@@ -134,7 +137,8 @@ export interface SqlScopeColumnExpressions {
 
 /**
  * Appends parameterized SQL `spaceIds`, `kind`, `allowedKinds`, `tag`, and `tagAllowlist` predicates.
- * Returns `false` when `spaceIds` or `allowedKinds` is an empty array.
+ * Returns `false` when `spaceIds`, `allowedKinds`, `tags`, or `tagAllowlist` is an empty array
+ * (fail-closed: an empty allow-slice matches no row, never every row).
  */
 export function buildSqlDocumentScopePushdown(
   whereClauses: string[],
@@ -144,6 +148,8 @@ export function buildSqlDocumentScopePushdown(
 ): boolean {
   if (filter?.spaceIds !== undefined && filter.spaceIds.length === 0) return false;
   if (filter?.allowedKinds !== undefined && filter.allowedKinds.length === 0) return false;
+  if (filter?.tags !== undefined && filter.tags.length === 0) return false;
+  if (filter?.tagAllowlist !== undefined && filter.tagAllowlist.length === 0) return false;
 
   if (filter?.spaceIds && filter.spaceIds.length > 0) {
     whereClauses.push(`${columns.spaceIdCol} IN (${filter.spaceIds.map(() => "?").join(", ")})`);

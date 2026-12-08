@@ -66,7 +66,8 @@ export function isUnrestrictedAdmin(principal: Principal): boolean {
   return (
     principal.scope.permission === "admin" &&
     principal.scope.spaceIds === "*" &&
-    (principal.scope.tagAllowlist === undefined || principal.scope.tagAllowlist.length === 0) &&
+    // `tagAllowlist: []` is the documented deny-all scope, never "unrestricted".
+    principal.scope.tagAllowlist === undefined &&
     principal.scope.allowedKinds === undefined
   );
 }
@@ -106,7 +107,9 @@ export function buildScopeFilter(principal: Principal, allSpaces: readonly Space
   const tagAllowlist = principal.scope.tagAllowlist;
   const isEmpty =
     (spaceIds !== undefined && spaceIds.length === 0) ||
-    (allowedKinds !== undefined && allowedKinds.length === 0);
+    (allowedKinds !== undefined && allowedKinds.length === 0) ||
+    // Empty tag allowlist means "deny every document", so the scan must short-circuit to zero rows.
+    (tagAllowlist !== undefined && tagAllowlist.length === 0);
   return { spaceIds, allowedKinds, tagAllowlist, isEmpty };
 }
 
@@ -201,12 +204,21 @@ export function assertScope(
   }
 }
 
+/**
+ * Enforces unrestricted workspace administration. Mirrors `isUnrestrictedAdmin` exactly: an admin
+ * token that is narrowed by `tagAllowlist` (including the deny-all `[]`) or `allowedKinds` is NOT
+ * unrestricted and must fail closed, otherwise admin-only read surfaces (audit logs, token list,
+ * orphan attachments) would leak out-of-scope document bodies and metadata.
+ */
 export function assertAdminPrincipal(
   principal: Principal,
   allSpaces: readonly Pick<Space, "id" | "parentId">[],
 ): void {
-  if (principal.scope.permission !== "admin" || principal.scope.spaceIds !== "*") {
-    throw new InkadeError("FORBIDDEN", "Admin permission across all spaces is required");
+  if (!isUnrestrictedAdmin(principal)) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      "Unrestricted admin permission across all spaces is required",
+    );
   }
   assertScope(principal.scope, "admin", { spaceId: "*", resourceType: "space" }, allSpaces);
 }

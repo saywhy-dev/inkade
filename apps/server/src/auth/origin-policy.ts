@@ -168,23 +168,54 @@ function matchesSingleOriginPattern(
   }
 }
 
+/**
+ * True when `origin` points at the local machine (loopback host).
+ */
+export function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
 export function buildCorsOriginAllowlist(options: {
   readonly baseURL?: string | undefined;
   readonly appOrigin?: string | undefined;
   readonly trustedOrigins?: readonly string[] | undefined;
   readonly corsOrigins?: readonly string[] | undefined;
   readonly envCorsOrigins?: string | undefined;
+  /**
+   * Forces loopback HTTP(S) origins into the allowlist even when a non-loopback production
+   * `appOrigin`/`baseURL` is configured. Defaults to `true` for local/loopback deployments and
+   * `false` once an explicit remote production origin is configured.
+   */
+  readonly allowLoopbackOrigins?: boolean | undefined;
 }): readonly string[] {
-  const result = new Set<string>(DEFAULT_LOOPBACK_CORS_ORIGINS);
-  for (const configuredOrigin of [
+  const explicitOrigins = [
     options.baseURL,
     options.appOrigin,
     process.env.INKADE_BASE_URL,
     process.env.INKADE_APP_ORIGIN,
-  ]) {
-    const extracted = tryExtractOrigin(configuredOrigin);
-    if (extracted) result.add(extracted);
+  ]
+    .map((configuredOrigin) => tryExtractOrigin(configuredOrigin))
+    .filter((origin): origin is string => origin !== null);
+
+  // A deployed public origin must not silently keep trusting `http://localhost:*` (any local
+  // process could then drive a credentialed cross-origin request against the public server).
+  const hasRemoteProductionOrigin = explicitOrigins.some((origin) => !isLoopbackOrigin(origin));
+  const includeLoopbackOrigins = options.allowLoopbackOrigins ?? !hasRemoteProductionOrigin;
+
+  const result = new Set<string>();
+  if (includeLoopbackOrigins) {
+    for (const origin of DEFAULT_LOOPBACK_CORS_ORIGINS) result.add(origin);
+  } else {
+    // Native desktop/mobile shells (Tauri, Android asset host) are unforgeable custom schemes and
+    // must keep working when the app talks to a remote production server.
+    for (const origin of TRUSTED_NATIVE_SHELL_ORIGINS) result.add(origin);
   }
+  for (const extracted of explicitOrigins) result.add(extracted);
   for (const origin of options.trustedOrigins ?? []) {
     if (origin.trim()) result.add(origin.trim());
   }
