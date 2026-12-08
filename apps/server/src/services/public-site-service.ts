@@ -1,5 +1,4 @@
 import {
-  assertGovernanceAllowed,
   InkadeError,
   isDocumentSavedView,
   publicSiteSlugSchema,
@@ -15,7 +14,11 @@ import {
 } from "@inkade/core";
 import { BoundedLruCache } from "../lib/bounded-cache.ts";
 import type { Principal } from "../types.ts";
-import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertPrincipalGovernanceAllowed,
+  getAllWorkspaceSpaces,
+} from "./scope-guard.ts";
 import {
   exportPublicSiteZipOp,
   generatePublicFeedXmlCachedOp,
@@ -101,7 +104,7 @@ export class PublicSiteService {
     principal: Principal,
     input: CreatePublicSiteInput,
   ): Promise<PublicSite> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "public_site.create");
+    assertPrincipalGovernanceAllowed(principal, "public_site.create");
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertAdminPrincipal(principal, allSpaces);
     await this.validateSourceTarget(principal.workspaceId, input.sourceType, input.sourceId, allSpaces);
@@ -120,7 +123,7 @@ export class PublicSiteService {
     siteId: PublicSiteId,
     input: UpdatePublicSiteInput,
   ): Promise<PublicSite> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "public_site.update");
+    assertPrincipalGovernanceAllowed(principal, "public_site.update");
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertAdminPrincipal(principal, allSpaces);
 
@@ -152,7 +155,7 @@ export class PublicSiteService {
   }
 
   async deletePublicSite(principal: Principal, siteId: PublicSiteId): Promise<void> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "public_site.delete");
+    assertPrincipalGovernanceAllowed(principal, "public_site.delete");
     const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
     assertAdminPrincipal(principal, allSpaces);
     await this.repos.publicSiteRepo.deletePublicSite(principal.workspaceId, siteId);

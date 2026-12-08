@@ -220,7 +220,18 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/sdk", "@inkade/sdk/*"],
+                    source: ["@inkade/core"],
+                  },
+                },
+              },
+            },
+            {
+              from: { element: { type: "sync-engine" }, file: { categories: ["test"] } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: ["@inkade/sdk", "@inkade/sdk/*"],
                   },
                 },
               },

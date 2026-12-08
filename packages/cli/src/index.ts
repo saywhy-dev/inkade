@@ -2,6 +2,7 @@
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { runAuthSubcommand } from "./auth-reset.ts";
 import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
 import { runHookCommand } from "./hook.ts";
 import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
@@ -29,6 +30,9 @@ const CLI_VALUE_FLAGS = new Set([
   "--session",
   "--workspace",
   "--toolsets",
+  "--email",
+  "--password",
+  "--db",
 ]);
 
 function hasStringJsonFlag(argv: readonly string[]): boolean {
@@ -64,6 +68,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliArgs {
       session: { type: "string" },
       workspace: { type: "string" },
       toolsets: { type: "string" },
+      email: { type: "string" },
+      password: { type: "string" },
+      db: { type: "string" },
       help: { type: "boolean", short: "h" },
       json: { type: hasStringJsonFlag(argv) ? "string" : "boolean" },
     },
@@ -297,15 +304,19 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
       return report.ok ? 0 : 1;
     }
 
+    case "auth":
+      return runAuthSubcommand(parsed.positionals, parsed.flags, { stdout, env });
+
     default: {
       stdout.write(
-        "Usage: inkade <mcp|hook|watch|profile|doctor> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--json]\n",
+        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;
     }
   }
 }
 
+export * from "./auth-reset.ts";
 export * from "./doctor.ts";
 export * from "./profiles.ts";
 export * from "./local-discovery.ts";

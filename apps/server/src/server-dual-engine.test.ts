@@ -229,11 +229,13 @@ describe("DocumentService dual-engine guards", () => {
       kind: "user" as const,
       userId: workspace!.ownerUserId,
       workspaceId: outlineDoc.workspaceId,
+      workspaceRole: "owner" as const,
       scope: {
         permission: "admin" as const,
         spaceIds: "*" as const,
         includeDescendants: true,
         denyHardDelete: false,
+        allowGovernanceMutation: true,
       },
       actorType: "human" as const,
       actorId: workspace!.ownerUserId,

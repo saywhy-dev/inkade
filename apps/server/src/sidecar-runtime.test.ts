@@ -607,7 +607,8 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
         const html = await res.text();
         expect(html).toContain('<base href="/inkade/" />');
         expect(html.match(/<base\b/gi)).toHaveLength(1);
-        expect(html).toContain('window.__INKADE_BASE_PATH__="/inkade"');
+        expect(html).toContain('<meta name="inkade-base-path" content="/inkade" />');
+        expect(html).not.toContain("window.__INKADE_BASE_PATH__");
       } finally {
         app.close();
       }

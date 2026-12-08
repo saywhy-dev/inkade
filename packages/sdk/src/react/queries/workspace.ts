@@ -17,13 +17,15 @@ import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   executeQueryWithReplicaFallback,
+  requireInkadeClient,
+  usePrimeQueryFromReplica,
+} from "../replica/replica-fallback.ts";
+import {
   readReplicaSavedViews,
   readReplicaSpaces,
   readReplicaTemplates,
-  readReplicaWorkspaceSummary,
-  requireInkadeClient,
-  usePrimeQueryFromReplica,
-} from "../sync-query-bridge.ts";
+} from "../replica/replica-readers.ts";
+import { readReplicaWorkspaceSummary } from "../replica/replica-summary.ts";
 import { applyBaseOptions, nullableStringKey, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const workspaceQueryOptions = {

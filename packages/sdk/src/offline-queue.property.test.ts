@@ -20,7 +20,7 @@ import {
   MemoryOfflineCacheBackend,
   type OfflineMutationPayload,
   type OfflineQueuedMutation,
-} from "./offline-queue.ts";
+} from "./offline.ts";
 import { apiErrorResponse, jsonResponse, makeTestDocument } from "./test-helpers.ts";
 
 const PBT_SYNC = { seed: 42, numRuns: 100 } as const;

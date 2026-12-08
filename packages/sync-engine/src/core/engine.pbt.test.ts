@@ -13,7 +13,7 @@ import {
   type SpaceId,
   type SyncPushMutationResult,
 } from "@inkade/core";
-import type { LocalOutboxStore, OutboxMutationRecord } from "../types.ts";
+import type { LocalOutboxStore, OutboxMutationRecord } from "../types/index.ts";
 import {
   enqueueWithCompaction,
   MemoryOutboxStore,

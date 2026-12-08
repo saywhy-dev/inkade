@@ -3,9 +3,13 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
 import type { Hono } from "hono";
 import { sanitizeForwardedPrefix } from "../lib/forwarded-origin.ts";
-import { safeJsonForInlineScript } from "../lib/inline-script.ts";
 import type { ServerLogger } from "../logger.ts";
 import type { InkadeAppEnv } from "../types.ts";
+import {
+  injectSpaHeadHtml,
+  resolvePublicPageSeoMeta,
+  type PublicSeoServices,
+} from "./public-seo-meta.ts";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -23,18 +27,6 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".txt": "text/plain; charset=utf-8",
   ".webmanifest": "application/manifest+json",
 };
-
-function injectHtmlBaseAndPrefix(html: string, prefix: string): string {
-  const baseHref = prefix ? `${prefix}/` : "/";
-  const stripped = html.replace(/<base\b[^>]*>\s*/gi, "");
-  const injection = `<base href="${baseHref}" /><script>window.__INKADE_BASE_PATH__=${safeJsonForInlineScript(prefix)};</script>`;
-  const headMatch = /<head[^>]*>/i.exec(stripped);
-  if (!headMatch) {
-    return `${injection}${stripped}`;
-  }
-  const insertAt = headMatch.index + headMatch[0].length;
-  return `${stripped.slice(0, insertAt)}${injection}${stripped.slice(insertAt)}`;
-}
 
 const SIDECAR_FALLBACK_HTML = `<!doctype html>
 <html lang="en">
@@ -93,6 +85,7 @@ export interface RegisterStaticSpaOptions {
   readonly webDistDir?: string | undefined;
   readonly configuredBasePath: string;
   readonly logger: ServerLogger;
+  readonly publicSeoServices?: PublicSeoServices | undefined;
 }
 
 /**
@@ -116,7 +109,7 @@ export function registerStaticSpaRoutes(
     if (disableStatic && !options.webDistDir) {
       return;
     }
-    app.get("*", (c) => {
+    app.get("*", async (c) => {
       const reqPrefix = sanitizeForwardedPrefix(
         c.req.header("x-forwarded-prefix") ?? options.configuredBasePath,
       );
@@ -124,7 +117,12 @@ export function registerStaticSpaRoutes(
       if (isNonSpaEndpoint(reqPath) || extname(reqPath) !== "") {
         return c.notFound();
       }
-      return new Response(injectHtmlBaseAndPrefix(SIDECAR_FALLBACK_HTML, reqPrefix), {
+      const seoMeta = await resolvePublicPageSeoMeta(
+        reqPath,
+        options.publicSeoServices,
+        options.logger,
+      );
+      return new Response(injectSpaHeadHtml(SIDECAR_FALLBACK_HTML, reqPrefix, seoMeta), {
         status: 200,
         headers: {
           "content-type": "text/html; charset=utf-8",
@@ -181,8 +179,11 @@ export function registerStaticSpaRoutes(
         : isMutableShellFile
           ? "no-cache"
           : "public, max-age=3600";
+      const seoMeta = isHtml
+        ? await resolvePublicPageSeoMeta(reqPath, options.publicSeoServices, options.logger)
+        : null;
       const body = isHtml
-        ? injectHtmlBaseAndPrefix(bytes.toString("utf8"), reqPrefix)
+        ? injectSpaHeadHtml(bytes.toString("utf8"), reqPrefix, seoMeta)
         : new Uint8Array(bytes);
       return new Response(body, {
         status: 200,

@@ -43,6 +43,13 @@
       "when": 1796377600000,
       "tag": "0005_sync_engine",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796377700000,
+      "tag": "0006_multi_workspace_saas",
+      "breakpoints": true
     }
   ]
 }

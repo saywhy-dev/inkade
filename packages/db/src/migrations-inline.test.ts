@@ -65,7 +65,7 @@ describe("Compile-Time Inline Drizzle Migrations & Safe Backup/Rollback", () => 
     }
   });
 
-  test("inline migrations create all 47 tables + search_fts FTS5 identically to Drizzle migrate() and are 2-way interoperable", () => {
+  test("inline migrations create all 49 tables + search_fts FTS5 identically to Drizzle migrate() and are 2-way interoperable", () => {
     const dir = mkdtempSync(join(tmpdir(), "inkade-inline-mig-"));
     try {
       const inlineDbPath = join(dir, "inline.db");
@@ -84,9 +84,11 @@ describe("Compile-Time Inline Drizzle Migrations & Safe Backup/Rollback", () => 
       const inlineTables = getUserTables(inlineBundle.sqlite);
       const drizzleTables = getUserTables(drizzleBundle.sqlite);
       expect(inlineTables).toEqual(drizzleTables);
-      // 42 core/auth tables + 5 sync tables + search_fts virtual table = 48 entries in sqlite_master type='table'
+      // 42 core/auth tables + 5 sync tables + 2 multi-workspace SaaS tables + search_fts virtual table = 50 entries
       expect(inlineTables).toContain("search_fts");
-      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(47);
+      expect(inlineTables).toContain("workspace_members");
+      expect(inlineTables).toContain("workspace_invitations");
+      expect(inlineTables.filter((t) => t !== "search_fts")).toHaveLength(49);
 
       const inlineMigs = inlineBundle.sqlite
         .query<{ hash: string; created_at: number }, []>(

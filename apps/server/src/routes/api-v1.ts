@@ -1,7 +1,8 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { embedCommandInputSchema } from "@inkade/core";
-import type { StorageDialect, TokenRuleRepo } from "@inkade/db";
+import type { StorageDialect, TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../application/dispatcher.ts";
+import type { InkadeAuth } from "../auth/better-auth.ts";
 import {
   authorizeEmbedMessageTarget,
   resolveAuthorizedEmbedSessionId,
@@ -12,6 +13,7 @@ import type { SseHub } from "../realtime/sse-hub.ts";
 import type { InkadeServices } from "../services/index.ts";
 import type { InkadeAppEnv } from "../types.ts";
 import { zValidate } from "./validation.ts";
+import { registerAccountRoutes } from "./v1/account.ts";
 import { registerAdminRoutes } from "./v1/admin.ts";
 import { registerAiRoutes } from "./v1/ai.ts";
 import { registerArtifactRoutes } from "./v1/artifacts.ts";
@@ -43,10 +45,16 @@ import { registerSpaceRoutes } from "./v1/spaces.ts";
 import { registerSyncRoutes } from "./v1/sync.ts";
 import { registerTaskRoutes } from "./v1/tasks.ts";
 import { registerThreadRoutes } from "./v1/threads.ts";
+import {
+  registerPublicInvitationRoutes,
+  registerWorkspaceSaasRoutes,
+} from "./v1/workspaces.ts";
 
 export interface ApiV1RouterDeps {
   readonly dialect: StorageDialect;
   readonly tokenRuleRepo: TokenRuleRepo;
+  readonly workspaceRepo: WorkspaceRepo;
+  readonly auth: InkadeAuth;
   readonly embedTickets: EmbedTicketManager;
   readonly sseHub: SseHub;
   readonly services: InkadeServices;
@@ -64,6 +72,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
     services,
     embedTickets: deps.embedTickets,
   });
+  registerPublicInvitationRoutes(router, services);
   registerPublicIngestRoutes(router, services);
 
   router.use("*", deps.principalMiddleware);
@@ -123,6 +132,8 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
     dispatcher,
     embedTickets: deps.embedTickets,
   });
+  registerWorkspaceSaasRoutes(router, services, deps.auth);
+  registerAccountRoutes(router, services, deps.auth);
   registerSpaceRoutes(router, services, dispatcher);
   registerDocumentRoutes(router, services, dispatcher);
   registerHighlightRoutes(router, services, dispatcher);
@@ -148,6 +159,7 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerRealtimeRoutes(router, {
     sseHub: deps.sseHub,
     tokenRuleRepo: deps.tokenRuleRepo,
+    workspaceRepo: deps.workspaceRepo,
     embedTickets: deps.embedTickets,
     services,
     dispatcher,

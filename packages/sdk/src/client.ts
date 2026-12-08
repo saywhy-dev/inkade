@@ -1,20 +1,13 @@
 import {
-  type FetchCredentials,
-  type FetchLike,
   type InkadeClientConfig,
   type InkadeConnectionConfig,
   InkadeHttpTransport,
 } from "./http-transport.ts";
 import {
-  type AuditLogsResource,
   type AttachmentsResource,
-  type CleanupOrphanAttachmentsResponse,
-  type CreateTokenResponse,
-  type ListAuditLogsParams,
+  type AuditLogsResource,
   type ScopeRulesResource,
   type TokensResource,
-  type UploadAttachmentInput,
-  type UploadAttachmentResponse,
   type WorkspaceResource,
   createAttachmentsResource,
   createAuditLogsResource,
@@ -22,74 +15,41 @@ import {
   createTokensResource,
   createWorkspaceResource,
 } from "./resources/admin.ts";
+import { type AiResource, createAiResource } from "./resources/ai.ts";
+import { type ArtifactsResource, createArtifactsResource } from "./resources/artifacts.ts";
 import {
-  type AiResource,
-  type AiRewriteStreamOptions,
-  type AskStreamMetaEvent,
-  type AskStreamOptions,
-  type AskStreamResult,
-  createAiResource,
-} from "./resources/ai.ts";
+  type AuthResource,
+  type BootstrapResource,
+  createAuthResource,
+  createBootstrapResource,
+} from "./resources/bootstrap.ts";
+import { type BriefingsResource, createBriefingsResource } from "./resources/briefings.ts";
+import { type CalendarResource, createCalendarResource } from "./resources/calendar.ts";
 import {
-  type ArtifactsResource,
-  type CreateDocumentArtifactResponse,
-  type DeleteDocumentArtifactResponse,
-  type UpdateDocumentArtifactResponse,
-  createArtifactsResource,
-} from "./resources/artifacts.ts";
-import {
-  type ApplyTemplateResponse,
   type ClipsResource,
-  type HighlightCommentsResponse,
-  type HighlightsResource,
-  type IngestClipUrlResponse,
   type SavedViewsResource,
   type ShareLinksResource,
   type TemplatesResource,
   type ViewsResource,
   createClipsResource,
-  createHighlightsResource,
   createSavedViewsResource,
   createShareLinksResource,
   createTemplatesResource,
   createViewsResource,
 } from "./resources/clips.ts";
 import {
-  type AuthResource,
-  type BootstrapResource,
-  type BootstrapResponse,
-  type EmbedChannelAckResponse,
-  type HealthResponse,
-  type SetupOwnerInput,
-  type SetupOwnerResponse,
-  type WhoAmIScopeResponse,
-  createAuthResource,
-  createBootstrapResource,
-} from "./resources/bootstrap.ts";
-import {
   type ConnectResource,
   type ContextPacksResource,
-  type GetContextPackOptions,
   createConnectResource,
   createContextPacksResource,
 } from "./resources/context-packs.ts";
+import { type DocumentsResource, createDocumentsResource } from "./resources/documents.ts";
+import { type HighlightsResource, createHighlightsResource } from "./resources/highlights.ts";
 import {
-  type DailyOutlineResponse,
-  type DocumentsResource,
-  type LinkDocumentTargetResponse,
-  type ListDocumentsParams,
-  type RevisionDiffResponse,
-  type UpdateViewerContextResponse,
-  createDocumentsResource,
-} from "./resources/documents.ts";
-import {
-  type AudioTranscribeMultipartInput,
-  type ImportMultipartInput,
   type ImportResource,
   type IngestAudioResource,
   type PdfResource,
   type RssFeedsResource,
-  type UploadPdfMultipartInput,
   type WebhooksResource,
   createImportResource,
   createIngestAudioResource,
@@ -97,18 +57,8 @@ import {
   createRssFeedsResource,
   createWebhooksResource,
 } from "./resources/ingest-pdf.ts";
-import {
-  type MaintenanceResource,
-  createMaintenanceResource,
-} from "./resources/maintenance.ts";
-import {
-  type CreateMirrorNodeResponse,
-  type OutlineNodesResource,
-  type PromoteOutlineNodeInput,
-  type PromoteOutlineNodeResponse,
-  type WorkspaceOutlineNodeMatchDto,
-  createOutlineNodesResource,
-} from "./resources/outline.ts";
+import { type MaintenanceResource, createMaintenanceResource } from "./resources/maintenance.ts";
+import { type OutlineNodesResource, createOutlineNodesResource } from "./resources/outline.ts";
 import { type PreferencesResource, createPreferencesResource } from "./resources/preferences.ts";
 import { type PublicSitesResource, createPublicSitesResource } from "./resources/public-sites.ts";
 import {
@@ -116,121 +66,150 @@ import {
   type SyncTicketResponse,
   createRealtimeResource,
 } from "./resources/realtime.ts";
-import { type CalendarResource, type SyncCalendarSubscriptionResponse, createCalendarResource } from "./resources/calendar.ts";
-import {
-  type BriefingsResource,
-  type ListBriefingJobsResponse,
-  type ListBriefingRunsParams,
-  createBriefingsResource,
-} from "./resources/briefings.ts";
 import { type SearchResource, createSearchResource } from "./resources/search.ts";
 import { type SpacesResource, createSpacesResource } from "./resources/spaces.ts";
+import { type SyncResource, createSyncResource } from "./resources/sync.ts";
+import { type TasksResource, createTasksResource } from "./resources/tasks.ts";
+import { type ThreadBindingsResource, createThreadBindingsResource } from "./resources/threads.ts";
 import {
-  type SyncOversizeEntityResponse,
-  type SyncRequestOptions,
-  type SyncResource,
-  createSyncResource,
-} from "./resources/sync.ts";
-import {
-  type BatchUpdateTasksResponse,
-  type CreateTaskResponse,
-  type ListTasksParams,
-  type TasksResource,
-  type UpdateTaskResponse,
-  createTasksResource,
-} from "./resources/tasks.ts";
-import {
-  type ListThreadBindingsParams,
-  type ThreadBindingsResource,
-  createThreadBindingsResource,
-} from "./resources/threads.ts";
+  type AccountResource,
+  type InvitationsResource,
+  type WorkspacesResource,
+  createAccountResource,
+  createInvitationsResource,
+  createWorkspacesResource,
+} from "./resources/workspaces.ts";
 
+export type {
+  FetchCredentials,
+  FetchLike,
+  InkadeClientConfig,
+  InkadeConnectionConfig,
+} from "./http-transport.ts";
+export type {
+  AttachmentsResource,
+  AuditLogsResource,
+  CleanupOrphanAttachmentsResponse,
+  CreateTokenResponse,
+  ListAuditLogsParams,
+  ScopeRulesResource,
+  TokensResource,
+  UploadAttachmentInput,
+  UploadAttachmentResponse,
+  WorkspaceResource,
+} from "./resources/admin.ts";
 export type {
   AiResource,
   AiRewriteStreamOptions,
-  ApplyTemplateResponse,
-  ArtifactsResource,
   AskStreamMetaEvent,
   AskStreamOptions,
   AskStreamResult,
-  AttachmentsResource,
-  AudioTranscribeMultipartInput,
-  AuditLogsResource,
+} from "./resources/ai.ts";
+export type {
+  ArtifactsResource,
+  CreateDocumentArtifactResponse,
+  DeleteDocumentArtifactResponse,
+  UpdateDocumentArtifactResponse,
+} from "./resources/artifacts.ts";
+export type {
+  AuthEmailSessionResponse,
+  AuthEmailSignInInput,
+  AuthEmailSignUpInput,
   AuthResource,
-  BatchUpdateTasksResponse,
   BootstrapResource,
   BootstrapResponse,
-  CalendarResource,
-  CleanupOrphanAttachmentsResponse,
-  ClipsResource,
-  ConnectResource,
-  ContextPacksResource,
-  CreateDocumentArtifactResponse,
-  CreateMirrorNodeResponse,
-  CreateTaskResponse,
-  CreateTokenResponse,
-  DailyOutlineResponse,
-  DeleteDocumentArtifactResponse,
-  DocumentsResource,
   EmbedChannelAckResponse,
-  FetchCredentials,
-  FetchLike,
-  GetContextPackOptions,
   HealthResponse,
-  HighlightCommentsResponse,
-  HighlightsResource,
-  ImportMultipartInput,
-  ImportResource,
-  IngestAudioResource,
-  IngestClipUrlResponse,
-  InkadeClientConfig,
-  InkadeConnectionConfig,
-  LinkDocumentTargetResponse,
-  ListAuditLogsParams,
-  ListDocumentsParams,
-  ListTasksParams,
-  ListThreadBindingsParams,
-  MaintenanceResource,
-  OutlineNodesResource,
-  PdfResource,
-  PreferencesResource,
+  SetupOwnerInput,
+  SetupOwnerResponse,
+  WhoAmIScopeResponse,
+} from "./resources/bootstrap.ts";
+export type {
   BriefingsResource,
   ListBriefingJobsResponse,
   ListBriefingRunsParams,
+} from "./resources/briefings.ts";
+export type { CalendarResource, SyncCalendarSubscriptionResponse } from "./resources/calendar.ts";
+export type {
+  ApplyTemplateResponse,
+  ClipsResource,
+  IngestClipUrlResponse,
+  SavedViewsResource,
+  ShareLinksResource,
+  TemplatesResource,
+  ViewsResource,
+} from "./resources/clips.ts";
+export type {
+  ConnectResource,
+  ContextPacksResource,
+  GetContextPackOptions,
+} from "./resources/context-packs.ts";
+export type {
+  DailyOutlineResponse,
+  DocumentsResource,
+  LinkDocumentTargetResponse,
+  ListDocumentsParams,
+  RevisionDiffResponse,
+  UpdateViewerContextResponse,
+} from "./resources/documents.ts";
+export type { HighlightCommentsResponse, HighlightsResource } from "./resources/highlights.ts";
+export type {
+  AudioTranscribeMultipartInput,
+  ImportMultipartInput,
+  ImportResource,
+  IngestAudioResource,
+  PdfResource,
+  RssFeedsResource,
+  UploadPdfMultipartInput,
+  WebhooksResource,
+} from "./resources/ingest-pdf.ts";
+export type { MaintenanceResource } from "./resources/maintenance.ts";
+export type {
+  CreateMirrorNodeResponse,
+  OutlineBatchRequestOptions,
+  OutlineNodesResource,
   PromoteOutlineNodeInput,
   PromoteOutlineNodeResponse,
-  PublicSitesResource,
-  RealtimeResource,
-  RevisionDiffResponse,
-  RssFeedsResource,
-  SavedViewsResource,
-  ScopeRulesResource,
-  SearchResource,
-  SetupOwnerInput,
-  SetupOwnerResponse,
-  ShareLinksResource,
-  SpacesResource,
-  SyncCalendarSubscriptionResponse,
-  SyncOversizeEntityResponse,
-  SyncRequestOptions,
-  SyncResource,
-  SyncTicketResponse,
-  TasksResource,
-  TemplatesResource,
-  ThreadBindingsResource,
-  TokensResource,
-  UpdateDocumentArtifactResponse,
-  UpdateTaskResponse,
-  UpdateViewerContextResponse,
-  UploadAttachmentInput,
-  UploadAttachmentResponse,
-  UploadPdfMultipartInput,
-  ViewsResource,
-  WebhooksResource,
-  WhoAmIScopeResponse,
   WorkspaceOutlineNodeMatchDto,
-  WorkspaceResource,
-};
+} from "./resources/outline.ts";
+export type { PreferencesResource } from "./resources/preferences.ts";
+export type { PublicSitesResource } from "./resources/public-sites.ts";
+export type { RealtimeResource, SyncTicketResponse } from "./resources/realtime.ts";
+export type { SearchResource } from "./resources/search.ts";
+export type { SpacesResource } from "./resources/spaces.ts";
+export type { SyncOversizeEntityResponse, SyncRequestOptions, SyncResource } from "./resources/sync.ts";
+export type {
+  BatchUpdateTasksResponse,
+  CreateTaskResponse,
+  ListTasksParams,
+  TasksResource,
+  UpdateTaskResponse,
+} from "./resources/tasks.ts";
+export type { ListThreadBindingsParams, ThreadBindingsResource } from "./resources/threads.ts";
+export type {
+  AcceptWorkspaceInvitationResponse,
+  AccountResource,
+  ChangePasswordRequestInput,
+  ChangePasswordResponse,
+  CreateWorkspaceInput,
+  CreateWorkspaceInvitationRequestInput,
+  CreateWorkspaceInvitationResponse,
+  CreateWorkspaceResponse,
+  DeleteWorkspaceResponse,
+  InvitationsResource,
+  ListAccountSessionsResponse,
+  ListWorkspaceInvitationsResponse,
+  ListWorkspaceMembersResponse,
+  ListWorkspacesResponse,
+  PreviewWorkspaceInvitationResponse,
+  RemoveWorkspaceMemberResponse,
+  RevokeAccountSessionResponse,
+  RevokeWorkspaceInvitationResponse,
+  UpdateWorkspaceInput,
+  UpdateWorkspaceMemberRoleResponse,
+  UpdateWorkspaceResponse,
+  WorkspacesResource,
+} from "./resources/workspaces.ts";
 
 /**
  * Typed HTTP API client composed from domain resource clients over `InkadeHttpTransport`.
@@ -241,6 +220,9 @@ export class InkadeClient {
   readonly artifacts: ArtifactsResource;
   readonly bootstrap: BootstrapResource;
   readonly auth: AuthResource;
+  readonly workspaces: WorkspacesResource;
+  readonly invitations: InvitationsResource;
+  readonly account: AccountResource;
   readonly spaces: SpacesResource;
   readonly documents: DocumentsResource;
   readonly outlineNodes: OutlineNodesResource;
@@ -279,6 +261,9 @@ export class InkadeClient {
     this.artifacts = createArtifactsResource(this.transport);
     this.bootstrap = createBootstrapResource(this.transport);
     this.auth = createAuthResource(this.transport);
+    this.workspaces = createWorkspacesResource(this.transport);
+    this.invitations = createInvitationsResource(this.transport);
+    this.account = createAccountResource(this.transport);
     this.spaces = createSpacesResource(this.transport);
     this.documents = createDocumentsResource(this.transport);
     this.outlineNodes = createOutlineNodesResource(this.transport);
@@ -316,7 +301,9 @@ export class InkadeClient {
   /**
    * Issues a short-lived single-use WebSocket sync ticket for the given document.
    */
-  requestSyncTicket(docId: Parameters<RealtimeResource["requestSyncTicket"]>[0]): Promise<SyncTicketResponse> {
+  requestSyncTicket(
+    docId: Parameters<RealtimeResource["requestSyncTicket"]>[0],
+  ): Promise<SyncTicketResponse> {
     return this.realtime.requestSyncTicket(docId);
   }
 

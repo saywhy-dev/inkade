@@ -16,6 +16,7 @@ import {
   SelectValue,
 } from "../control-ui/adapters/inkade-select.tsx";
 import { isInkadeSkinId, type InkadeSkinId } from "../control-ui/skin-ids.ts";
+import { preloadControlUiSkinCss } from "../control-ui/skin-loader.ts";
 import { SKIN_DEFAULT_ICON_PACKS } from "../icons/icon-packs-meta.ts";
 import type { InkadeIconPackPreference } from "../icons/icon-types.ts";
 import { preloadIconPack } from "../icons/packs.tsx";
@@ -130,6 +131,39 @@ export interface SkinSelectControlProps {
   readonly disabled?: boolean | undefined;
 }
 
+function SkinOptionItem({
+  skinId,
+  label,
+  tag,
+  onPreview,
+}: {
+  readonly skinId: InkadeSkinId;
+  readonly label: string;
+  readonly tag: string;
+  readonly onPreview: (skinId: InkadeSkinId) => void;
+}): React.ReactElement {
+  const meta = INKADE_SKIN_META[skinId];
+  return (
+    <SelectItem
+      className="h-9 min-h-9 py-0 font-sans text-xs leading-tight"
+      data-skin-option={skinId}
+      onFocus={() => onPreview(skinId)}
+      onPointerEnter={() => onPreview(skinId)}
+      value={skinId}
+    >
+      <span className="flex w-full min-w-0 items-center gap-2">
+        <span
+          aria-hidden="true"
+          className="size-2.5 shrink-0 rounded-full border border-border/80"
+          style={meta.swatch}
+        />
+        <span className="truncate font-medium">{label}</span>
+        <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">{tag}</span>
+      </span>
+    </SelectItem>
+  );
+}
+
 export function SkinSelectControl({
   value,
   previewValue = null,
@@ -152,36 +186,11 @@ export function SkinSelectControl({
 
   const previewSkin = (skinId: InkadeSkinId): void => {
     if (disabled) return;
+    preloadControlUiSkinCss(skinId);
     if (iconPackPreference === "auto") {
       preloadIconPack(SKIN_DEFAULT_ICON_PACKS[skinId]);
     }
     onPreviewChange?.(skinId === value ? null : skinId);
-  };
-
-  const renderSkinOption = (skinId: InkadeSkinId): React.ReactElement => {
-    const meta = INKADE_SKIN_META[skinId];
-    return (
-      <SelectItem
-        className="h-9 min-h-9 py-0 font-sans text-xs leading-tight"
-        data-skin-option={skinId}
-        key={skinId}
-        onFocus={() => previewSkin(skinId)}
-        onPointerEnter={() => previewSkin(skinId)}
-        value={skinId}
-      >
-        <span className="flex w-full min-w-0 items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="size-2.5 shrink-0 rounded-full border border-border/80"
-            style={meta.swatch}
-          />
-          <span className="truncate font-medium">{t(meta.labelKey)}</span>
-          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground">
-            {t(meta.tagKey)}
-          </span>
-        </span>
-      </SelectItem>
-    );
   };
 
   const effectiveSkinId = previewValue ?? value;
@@ -211,6 +220,7 @@ export function SkinSelectControl({
         }}
         onValueChange={(nextValue) => {
           if (isInkadeSkinId(nextValue)) {
+            preloadControlUiSkinCss(nextValue);
             onChange(nextValue);
           }
         }}
@@ -244,12 +254,28 @@ export function SkinSelectControl({
         >
           <SelectGroup>
             <SelectGroupLabel>{t("settings.uiSkinGroupStandard")}</SelectGroupLabel>
-            {STANDARD_SKIN_IDS.map((skinId) => renderSkinOption(skinId))}
+            {STANDARD_SKIN_IDS.map((skinId) => (
+              <SkinOptionItem
+                key={skinId}
+                label={t(INKADE_SKIN_META[skinId].labelKey)}
+                onPreview={previewSkin}
+                skinId={skinId}
+                tag={t(INKADE_SKIN_META[skinId].tagKey)}
+              />
+            ))}
           </SelectGroup>
           <SelectSeparator />
           <SelectGroup>
             <SelectGroupLabel>{t("settings.uiSkinGroupExpressive")}</SelectGroupLabel>
-            {EXPRESSIVE_SKIN_IDS.map((skinId) => renderSkinOption(skinId))}
+            {EXPRESSIVE_SKIN_IDS.map((skinId) => (
+              <SkinOptionItem
+                key={skinId}
+                label={t(INKADE_SKIN_META[skinId].labelKey)}
+                onPreview={previewSkin}
+                skinId={skinId}
+                tag={t(INKADE_SKIN_META[skinId].tagKey)}
+              />
+            ))}
           </SelectGroup>
         </SelectPopup>
       </Select>

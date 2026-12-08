@@ -8,6 +8,9 @@ import type {
   DocumentTemplate,
   HighlightColor,
   HighlightId,
+  MobileCanvasSelectionState,
+  MobileCanvasTrigger,
+  MobileEditorCommand,
   ReaderFontFamilyPref,
   ReaderMeasurePref,
   ReaderPaperModePref,
@@ -44,6 +47,37 @@ export type BlockTurnIntoTarget =
 export type ImageWidthPreset = "sm" | "md" | "lg" | "full";
 export type ImageAlignPreset = "left" | "center" | "right";
 
+export interface ArticleSelectionRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface ExecuteArticleCommandOptions {
+  readonly preserveBlur?: boolean | undefined;
+  readonly savedSelection?: ArticleSelectionRange | null | undefined;
+}
+
+export interface ArticleTriggerInsertInput {
+  readonly text: string;
+  readonly replaceFrom?: number | undefined;
+  readonly replaceTo?: number | undefined;
+  readonly activeTrigger?: MobileCanvasTrigger | null | undefined;
+}
+
+export interface ArticleFindMatchReport {
+  readonly current: number;
+  readonly total: number;
+}
+
+export interface ArticleFindOptions {
+  readonly caseSensitive?: boolean | undefined;
+  readonly scrollBehavior?: ScrollBehavior | undefined;
+}
+
+export interface ArticleImeSuppressionOptions {
+  readonly suppressContentEditable?: boolean | undefined;
+}
+
 export interface ArticleEditorHandle {
   readonly focusStart: () => void;
   readonly focusEnd: () => void;
@@ -56,6 +90,24 @@ export interface ArticleEditorHandle {
     range: { readonly from: number; readonly to: number },
     target: string,
   ) => void;
+  readonly executeCommand?: (
+    command: MobileEditorCommand,
+    payload?: Readonly<Record<string, unknown>>,
+    options?: ExecuteArticleCommandOptions,
+  ) => boolean;
+  readonly getSelectionState?: (isDirty?: boolean) => MobileCanvasSelectionState;
+  readonly getSelectionRange?: () => ArticleSelectionRange | null;
+  readonly setSelectionRange?: (range: ArticleSelectionRange) => boolean;
+  readonly detectActiveTrigger?: () => MobileCanvasTrigger | null;
+  readonly insertAtTrigger?: (input: ArticleTriggerInsertInput) => boolean;
+  readonly setFindQuery?: (query: string, options?: ArticleFindOptions) => ArticleFindMatchReport;
+  readonly stepFindMatch?: (direction: "next" | "prev") => ArticleFindMatchReport;
+  readonly clearFind?: () => void;
+  readonly setImeSuppressed?: (
+    suppressed: boolean,
+    options?: ArticleImeSuppressionOptions,
+  ) => void;
+  readonly subscribeSelectionChange?: (listener: () => void) => () => void;
 }
 
 export interface ArticleEditorProps {

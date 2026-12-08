@@ -17,7 +17,7 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      expect(migrations1).toHaveLength(6);
+      expect(migrations1).toHaveLength(7);
 
       const highlightColumns = bundle1.sqlite
         .query<{ name: string }, []>("PRAGMA table_info(document_highlights)")
@@ -54,6 +54,8 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
       for (const tbl of [
         "users",
         "workspaces",
+        "workspace_members",
+        "workspace_invitations",
         "spaces",
         "documents",
         "outline_nodes",

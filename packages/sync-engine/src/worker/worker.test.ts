@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asSpaceId } from "@inkade/core";
-import type { SyncSearchDocInput } from "../types.ts";
+import type { SyncSearchDocInput } from "../types/index.ts";
 import {
   attachSearchWorkerHost,
   createInProcessSearchIndex,

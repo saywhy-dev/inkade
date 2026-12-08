@@ -1,3 +1,5 @@
+@import "./theme.css";
+
 [data-skin="rig"] {
   --rig-chamfer: 9px;
 }

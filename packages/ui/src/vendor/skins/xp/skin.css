@@ -1,3 +1,4 @@
+@import "./theme.css";
 @import "../retro-system-font.css";
 
 @import "./xp-controls.css";
@@ -311,9 +312,25 @@
 
 @layer components {
   [data-skin="xp"] :where([data-control-family="chat-message"][data-slot="header"][data-role="assistant"][data-state="streaming"]) {
-    @apply progress-sweep;
     --progress-sweep-color: var(--foreground);
     --progress-sweep-fade: 0.8;
+    background-image: repeating-linear-gradient(
+      90deg,
+      var(--progress-sweep-color, var(--primary)) 0 var(--progress-sweep-block, 8px),
+      oklch(from var(--progress-sweep-color, var(--primary)) l c h / var(--progress-sweep-fade, 0.4)) var(--progress-sweep-block, 8px)
+        var(--progress-sweep-step, 12px)
+    );
+    background-size: 200% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    text-shadow: none;
+    animation: cui-progress-sweep calc(var(--duration-slow) * 12) linear infinite;
+
+    @media (forced-colors: active) {
+      -webkit-text-fill-color: currentColor;
+    }
   }
 }
 

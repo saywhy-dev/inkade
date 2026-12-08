@@ -283,6 +283,11 @@ export {
   type InkadeSkin,
 } from "./control-ui/skin.tsx";
 export {
+  isControlUiSkinLoaded,
+  loadControlUiSkinCss,
+  preloadControlUiSkinCss,
+} from "./control-ui/skin-loader.ts";
+export {
   AlertDialog,
   AlertDialogClose,
   AlertDialogContent,

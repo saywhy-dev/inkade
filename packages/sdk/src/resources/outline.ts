@@ -41,6 +41,10 @@ export interface WorkspaceOutlineNodeMatchDto {
   readonly documentKind: DocumentKind;
 }
 
+export interface OutlineBatchRequestOptions {
+  readonly keepalive?: boolean | undefined;
+}
+
 /**
  * `batchOutlineNodesInputSchema` hard-caps a batch at 500 operations server-side; stay well under it
  * so retries and boundary cases never trip the schema.
@@ -109,17 +113,84 @@ function rewriteOutlineBatchOp(
 function requestOutlineBatch(
   transport: InkadeHttpTransport,
   input: BatchOutlineNodesRequestInput,
+  options?: OutlineBatchRequestOptions,
 ): Promise<BatchOutlineNodesResult> {
   return transport.requestJson<BatchOutlineNodesResult>("/api/v1/outline-nodes/batch", {
     method: "POST",
     body: JSON.stringify(input),
+    ...(options?.keepalive ? { keepalive: true } : {}),
   });
+}
+
+async function executeOutlineBatch(
+  transport: InkadeHttpTransport,
+  input: BatchOutlineNodesRequestInput,
+  options?: OutlineBatchRequestOptions,
+): Promise<BatchOutlineNodesResult> {
+  const operations = input.operations;
+  if (operations.length <= MAX_OUTLINE_BATCH_OPS) {
+    return requestOutlineBatch(transport, input, options);
+  }
+
+  const chunks: BatchOutlineNodesRequestInput["operations"][] = [];
+  for (let i = 0; i < operations.length; i += MAX_OUTLINE_BATCH_OPS) {
+    chunks.push(operations.slice(i, i + MAX_OUTLINE_BATCH_OPS));
+  }
+
+  const tempIdMap: Record<string, OutlineNodeId> = {};
+  const created: OutlineNode[] = [];
+  const updated: OutlineNode[] = [];
+  const moved: OutlineNode[] = [];
+  const deletedIds: OutlineNodeId[] = [];
+  let documentId: DocumentId | null = null;
+  let nodes: readonly OutlineNode[] = [];
+
+  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+    const chunkInput: BatchOutlineNodesRequestInput = {
+      ...(input.documentId !== undefined ? { documentId: input.documentId } : {}),
+      operations: chunks[chunkIndex]!.map((op) => rewriteOutlineBatchOp(op, tempIdMap)),
+    };
+    try {
+      const result = await requestOutlineBatch(transport, chunkInput, options);
+      documentId = result.documentId;
+      Object.assign(tempIdMap, result.tempIdMap);
+      created.push(...result.created);
+      updated.push(...result.updated);
+      moved.push(...result.moved);
+      deletedIds.push(...result.deletedIds);
+      nodes = result.nodes;
+    } catch (error) {
+      throw new OutlineBatchChunkError(
+        `Outline batch chunk ${chunkIndex + 1}/${chunks.length} failed after ${chunkIndex * MAX_OUTLINE_BATCH_OPS} committed operations`,
+        {
+          cause: error,
+          failedChunkIndex: chunkIndex,
+          totalChunks: chunks.length,
+          operationCount: operations.length,
+          partialResult: { documentId, tempIdMap, created, updated, moved, deletedIds, nodes },
+        },
+      );
+    }
+  }
+
+  return {
+    documentId: documentId!,
+    tempIdMap,
+    created,
+    updated,
+    moved,
+    deletedIds,
+    nodes,
+  };
 }
 
 export interface OutlineNodesResource {
   list(documentId: DocumentId): Promise<readonly OutlineNode[]>;
   search(query: string, limit?: number): Promise<readonly WorkspaceOutlineNodeMatchDto[]>;
-  batch(input: BatchOutlineNodesRequestInput): Promise<BatchOutlineNodesResult>;
+  batch(
+    input: BatchOutlineNodesRequestInput,
+    options?: OutlineBatchRequestOptions,
+  ): Promise<BatchOutlineNodesResult>;
   create(input: CreateOutlineNodeInput): Promise<OutlineNode>;
   update(nodeId: OutlineNodeId, input: UpdateOutlineNodeInput): Promise<OutlineNode>;
   delete(nodeId: OutlineNodeId): Promise<readonly OutlineNode[]>;
@@ -145,65 +216,7 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
       return res.matches;
     },
 
-    async batch(input) {
-      const operations = input.operations;
-      if (operations.length <= MAX_OUTLINE_BATCH_OPS) {
-        return requestOutlineBatch(transport, input);
-      }
-
-      const chunks: BatchOutlineNodesRequestInput["operations"][] = [];
-      for (let i = 0; i < operations.length; i += MAX_OUTLINE_BATCH_OPS) {
-        chunks.push(operations.slice(i, i + MAX_OUTLINE_BATCH_OPS));
-      }
-
-      const tempIdMap: Record<string, OutlineNodeId> = {};
-      const created: OutlineNode[] = [];
-      const updated: OutlineNode[] = [];
-      const moved: OutlineNode[] = [];
-      const deletedIds: OutlineNodeId[] = [];
-      let documentId: DocumentId | null = null;
-      let nodes: readonly OutlineNode[] = [];
-
-      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
-        // Pre-order input guarantees every parent reference was created by an earlier op/chunk.
-        const chunkInput: BatchOutlineNodesRequestInput = {
-          ...(input.documentId !== undefined ? { documentId: input.documentId } : {}),
-          operations: chunks[chunkIndex]!.map((op) => rewriteOutlineBatchOp(op, tempIdMap)),
-        };
-        try {
-          const result = await requestOutlineBatch(transport, chunkInput);
-          documentId = result.documentId;
-          Object.assign(tempIdMap, result.tempIdMap);
-          created.push(...result.created);
-          updated.push(...result.updated);
-          moved.push(...result.moved);
-          deletedIds.push(...result.deletedIds);
-          nodes = result.nodes;
-        } catch (error) {
-          throw new OutlineBatchChunkError(
-            `Outline batch chunk ${chunkIndex + 1}/${chunks.length} failed after ${chunkIndex * MAX_OUTLINE_BATCH_OPS} committed operations`,
-            {
-              cause: error,
-              failedChunkIndex: chunkIndex,
-              totalChunks: chunks.length,
-              operationCount: operations.length,
-              partialResult: { documentId, tempIdMap, created, updated, moved, deletedIds, nodes },
-            },
-          );
-        }
-      }
-
-      // Every chunk committed, so the server returned the document id at least once.
-      return {
-        documentId: documentId!,
-        tempIdMap,
-        created,
-        updated,
-        moved,
-        deletedIds,
-        nodes,
-      };
-    },
+    batch: (input, options) => executeOutlineBatch(transport, input, options),
 
     async create(input) {
       const res = await transport.requestJson<{ readonly node: OutlineNode }>(
@@ -225,10 +238,7 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     async update(nodeId, input) {
       const res = await transport.requestJson<{ readonly node: OutlineNode }>(
         `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
+        { method: "PATCH", body: JSON.stringify(input) },
       );
       return res.node;
     },
@@ -244,10 +254,7 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     async move(nodeId, input) {
       const res = await transport.requestJson<{ readonly node: OutlineNode }>(
         `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}/move`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
+        { method: "POST", body: JSON.stringify(input) },
       );
       return res.node;
     },
@@ -255,10 +262,7 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     async rollover(fromDocumentId, toDocumentId) {
       const res = await transport.requestJson<{ readonly nodes: readonly OutlineNode[] }>(
         "/api/v1/outline-nodes/rollover",
-        {
-          method: "POST",
-          body: JSON.stringify({ fromDocumentId, toDocumentId }),
-        },
+        { method: "POST", body: JSON.stringify({ fromDocumentId, toDocumentId }) },
       );
       return res.nodes;
     },
@@ -266,20 +270,14 @@ export function createOutlineNodesResource(transport: InkadeHttpTransport): Outl
     promote(nodeId, input) {
       return transport.requestJson<PromoteOutlineNodeResponse>(
         `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}/promote`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
+        { method: "POST", body: JSON.stringify(input) },
       );
     },
 
     mirror(nodeId, input) {
       return transport.requestJson<CreateMirrorNodeResponse>(
         `/api/v1/outline-nodes/${encodeURIComponent(nodeId)}/mirror`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
+        { method: "POST", body: JSON.stringify(input) },
       );
     },
   };

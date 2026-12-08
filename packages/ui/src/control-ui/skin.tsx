@@ -7,7 +7,7 @@ import type {
   SkinIcons,
 } from "@ctrl-ui/react/skin";
 import { SkinProvider } from "@ctrl-ui/react/skin-provider";
-import React from "react";
+import React, { useEffect } from "react";
 import {
   AlertCircleIcon,
   AlertTriangleIcon,
@@ -91,6 +91,7 @@ import {
   type InkadeSkinId,
   isInkadeSkinId,
 } from "./skin-ids.ts";
+import { loadControlUiSkinCss } from "./skin-loader.ts";
 
 export { DEFAULT_INKADE_SKIN_ID, INKADE_SKIN_IDS, isInkadeSkinId, type InkadeSkinId };
 
@@ -259,6 +260,11 @@ export function InkadeSkinBoundary({
   skin?: InkadeSkin | undefined;
 }): React.ReactElement {
   const { packId } = useIconPack();
+  useEffect(() => {
+    void loadControlUiSkinCss(skin.id).catch(() => {
+      /* Keep base tokens intact if a lazy skin stylesheet fails to load. */
+    });
+  }, [skin.id]);
   return (
     <SkinProvider skin={skin}>
       <div className="contents" data-icon-pack={packId} data-skin={skin.id}>

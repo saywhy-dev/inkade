@@ -9,7 +9,8 @@ import {
   type InkadeEventEnvelopeBase,
 } from "@inkade/core";
 import type { QueryClient } from "@tanstack/react-query";
-import { inkadeInvalidations, inkadeQueryKeys } from "../query-keys.ts";
+import { inkadeInvalidations } from "../query-invalidations.ts";
+import { inkadeQueryKeys } from "../query-keys.ts";
 import { makeTestEventBase } from "../test-helpers.ts";
 import { applyInkadeEventToQueryCache } from "./realtime.ts";
 
@@ -237,6 +238,46 @@ describe("inkadeInvalidations symmetry between mutations and live SSE events", (
     inkadeInvalidations.highlightChanged(wide.client);
     expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "highlights"]));
     expect(sorted(wide.keys)).toContain(JSON.stringify(["inkade", "comment-threads"]));
+    expect(sorted(wide.keys)).toContain(JSON.stringify(inkadeQueryKeys.workspaceHighlightsPrefix()));
+    expect(sorted(scoped.keys)).toContain(
+      JSON.stringify(inkadeQueryKeys.workspaceHighlightsPrefix()),
+    );
+  });
+
+  test("SaaS multi-workspace, account, infinite documents, and unified search invalidations match key prefixes", () => {
+    const ws = recordingClient();
+    inkadeInvalidations.workspacesChanged(ws.client);
+    expect(sorted(ws.keys)).toContain(JSON.stringify(inkadeQueryKeys.workspaces()));
+    expect(sorted(ws.keys)).toContain(JSON.stringify(inkadeQueryKeys.whoami()));
+
+    const members = recordingClient();
+    inkadeInvalidations.workspaceMembersChanged(members.client, "ws_team" as never);
+    expect(sorted(members.keys)).toContain(
+      JSON.stringify(inkadeQueryKeys.workspaceMembers("ws_team" as never)),
+    );
+    expect(sorted(members.keys)).toContain(JSON.stringify(inkadeQueryKeys.workspaces()));
+
+    const invites = recordingClient();
+    inkadeInvalidations.workspaceInvitationsChanged(invites.client, "ws_team" as never, "tok_abc");
+    expect(sorted(invites.keys)).toContain(
+      JSON.stringify(inkadeQueryKeys.workspaceInvitations("ws_team" as never)),
+    );
+    expect(sorted(invites.keys)).toContain(
+      JSON.stringify(inkadeQueryKeys.invitationPreview("tok_abc")),
+    );
+
+    const sessions = recordingClient();
+    inkadeInvalidations.accountSessionsChanged(sessions.client);
+    expect(sorted(sessions.keys)).toEqual([JSON.stringify(inkadeQueryKeys.accountSessions())]);
+
+    const search = recordingClient();
+    inkadeInvalidations.searchIndex(search.client);
+    expect(sorted(search.keys)).toContain(JSON.stringify(inkadeQueryKeys.unifiedSearchPrefix()));
+
+    // Infinite document keys share the ["inkade", "documents"] prefix invalidated by documentChanged.
+    const infiniteKey = inkadeQueryKeys.infiniteDocuments({ kind: "article" });
+    expect(infiniteKey.slice(0, 2)).toEqual([...inkadeQueryKeys.documentsPrefix()]);
+    expect(infiniteKey[3]).toBe("infinite");
   });
 
   test("no module but query-keys.ts writes a raw invalidation or __none__ query sentinel (comment- and string-safe lexical check)", () => {

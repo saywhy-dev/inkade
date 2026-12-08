@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import {
-  assertGovernanceAllowed,
   evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
@@ -34,6 +33,7 @@ import {
   sanitizePublicDocumentProperties,
 } from "./public-view-renderer.ts";
 import {
+  assertPrincipalGovernanceAllowed,
   getAllWorkspaceSpaces,
   iterateDocumentSummaryBatches,
   loadAuthorizedActiveDocument,
@@ -100,7 +100,7 @@ export class ShareService {
     principal: Principal,
     input: CreateShareLinkInput,
   ): Promise<ShareLink> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "share_link.create");
+    assertPrincipalGovernanceAllowed(principal, "share_link.create");
     const { doc } = await loadAuthorizedActiveDocument(
       this.authDeps,
       principal,
@@ -133,7 +133,7 @@ export class ShareService {
   }
 
   async revokeShareLink(principal: Principal, shareLinkId: ShareLinkId): Promise<ShareLink> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "share_link.revoke");
+    assertPrincipalGovernanceAllowed(principal, "share_link.revoke");
     const existing = await this.shareRepo.getShareLinkById(principal.workspaceId, shareLinkId);
     if (!existing) {
       throw new InkadeError("NOT_FOUND", `Share link "${shareLinkId}" not found`);

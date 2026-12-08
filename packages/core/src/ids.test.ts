@@ -4,6 +4,7 @@ import {
   INKADE_MCP_TOOL_NAMES,
   INKADE_TOOL_DEFINITIONS,
   asDocumentId,
+  asWorkspaceInvitationId,
   createId,
   extractSourceDomain,
   idSchema,
@@ -13,6 +14,7 @@ import {
   selectVisibleMcpTools,
   stripLeadingDuplicateTitle,
   todayLocalDateString,
+  workspaceInvitationIdSchema,
   ID_PREFIXES,
   type TokenScope,
 } from "./index.ts";
@@ -27,6 +29,14 @@ describe("@inkade/core ids, dates, markdown & tool definitions", () => {
     const artId = createId(ID_PREFIXES.documentArtifact);
     expect(isPrefixedId(ID_PREFIXES.documentArtifact, artId)).toBe(true);
     expect(artId.startsWith("art_")).toBe(true);
+
+    const invId = createId(ID_PREFIXES.workspaceInvitation);
+    expect(isPrefixedId(ID_PREFIXES.workspaceInvitation, invId)).toBe(true);
+    expect(invId.startsWith("winv_")).toBe(true);
+    expect(parseId(ID_PREFIXES.workspaceInvitation, invId)).toBe(invId);
+    expect(workspaceInvitationIdSchema.parse(invId)).toBe(invId);
+    expect(workspaceInvitationIdSchema.safeParse("ws_wrong").success).toBe(false);
+    expect<string>(asWorkspaceInvitationId("winv_custom")).toBe("winv_custom");
 
     const schema = idSchema(ID_PREFIXES.document);
     expect(schema.parse(docId)).toBe(docId);

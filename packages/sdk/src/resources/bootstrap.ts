@@ -1,15 +1,11 @@
 import type {
-  ApiTokenId,
   EmbedCommandInput,
   EmbedShellEventInput,
   EmbedTicketExchangeResponse,
   EmbedTicketResponse,
-  ScopeEffectiveSummary,
-  Space,
-  TokenScope,
   UserId,
+  WhoAmIResponse,
   Workspace,
-  WorkspaceId,
 } from "@inkade/core";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
@@ -44,16 +40,26 @@ export interface SetupOwnerResponse {
   readonly workspace: Workspace;
 }
 
-export interface WhoAmIScopeResponse {
-  readonly workspaceId: WorkspaceId;
-  readonly serverInstanceId?: string | undefined;
-  readonly principalKind: "token" | "user";
-  readonly tokenId: ApiTokenId | null;
-  readonly tokenName: string;
-  readonly userId: UserId | null;
-  readonly scope: TokenScope;
-  readonly visibleSpaces: readonly Space[];
-  readonly effectiveSummary: ScopeEffectiveSummary;
+export type WhoAmIScopeResponse = WhoAmIResponse;
+
+export interface AuthEmailSignInInput {
+  readonly email: string;
+  readonly password: string;
+}
+
+export interface AuthEmailSignUpInput {
+  readonly email: string;
+  readonly password: string;
+  readonly name: string;
+}
+
+export interface AuthEmailSessionResponse {
+  readonly token?: string | null | undefined;
+  readonly user?: {
+    readonly id: string;
+    readonly email: string;
+    readonly name: string;
+  } | undefined;
 }
 
 export interface BootstrapResource {
@@ -71,10 +77,31 @@ export interface EmbedChannelAckResponse {
 
 export interface AuthResource {
   whoami(): Promise<WhoAmIScopeResponse>;
+  signInEmail(input: AuthEmailSignInInput): Promise<AuthEmailSessionResponse>;
+  signUpEmail(input: AuthEmailSignUpInput): Promise<AuthEmailSessionResponse>;
+  signOut(): Promise<void>;
   createEmbedTicket(): Promise<EmbedTicketResponse>;
   exchangeEmbedTicket(ticket: string): Promise<EmbedTicketExchangeResponse>;
   sendEmbedCommand(input: EmbedCommandInput): Promise<EmbedChannelAckResponse>;
   emitEmbedShellEvent(input: EmbedShellEventInput): Promise<EmbedChannelAckResponse>;
+}
+
+async function postBetterAuthJson(
+  transport: InkadeHttpTransport,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<AuthEmailSessionResponse> {
+  const response = await transport.requestRaw(path, {
+    method: "POST",
+    credentials: "include",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!text.trim()) {
+    return {};
+  }
+  return JSON.parse(text) as AuthEmailSessionResponse;
 }
 
 export function createBootstrapResource(transport: InkadeHttpTransport): BootstrapResource {
@@ -92,6 +119,16 @@ export function createBootstrapResource(transport: InkadeHttpTransport): Bootstr
 export function createAuthResource(transport: InkadeHttpTransport): AuthResource {
   return {
     whoami: () => transport.requestJson<WhoAmIScopeResponse>("/api/v1/whoami"),
+    signInEmail: (input) => postBetterAuthJson(transport, "/api/auth/sign-in/email", { ...input }),
+    signUpEmail: (input) => postBetterAuthJson(transport, "/api/auth/sign-up/email", { ...input }),
+    async signOut() {
+      await transport.requestRaw("/api/auth/sign-out", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({}),
+      });
+    },
     createEmbedTicket: () =>
       transport.requestJson<EmbedTicketResponse>("/api/v1/auth/embed-ticket", {
         method: "POST",

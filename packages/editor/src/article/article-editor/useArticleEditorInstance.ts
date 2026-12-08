@@ -4,7 +4,6 @@ import {
   type DocumentHighlight,
   type HighlightId,
 } from "@inkade/core";
-import { Selection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import type React from "react";
 import { useCallback, useEffect, useImperativeHandle, useRef } from "react";
@@ -13,7 +12,12 @@ import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts
 import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
 import { inkadeHighlightsDecorationKey } from "../extensions/highlights-decoration.ts";
 import type { AdeInlineActionSelection } from "../menus/AdeInlineActionMenu.tsx";
-import type { ArticleEditorHandle } from "../types.ts";
+import type { ArticleEditorHandle, ArticleImeSuppressionOptions } from "../types.ts";
+import { buildArticleEditorHandle } from "./article-editor-handle.ts";
+import {
+  setArticleEditorImeSuppressed,
+  subscribeArticleEditorSelection,
+} from "./article-selection-state.ts";
 import type { ArticleMarkdownEmitter } from "./use-article-editor-sync.ts";
 
 export interface LatestArticleEditorPropsSnapshot {
@@ -128,6 +132,11 @@ export function useArticleEditorInstance({
 
   const onChangeMarkdownRef = useRef(onChangeMarkdown);
   const editorRef = useRef<Editor | null>(null);
+  const imeSuppressionRef = useRef<{
+    suppressed: boolean;
+    options?: ArticleImeSuppressionOptions | undefined;
+  }>({ suppressed: false });
+  const selectionListenersRef = useRef<Set<() => void>>(new Set());
 
   useEffect(() => {
     onChangeMarkdownRef.current = onChangeMarkdown;
@@ -265,6 +274,9 @@ export function useArticleEditorInstance({
     if (editor && editor.isEditable !== !readOnly) {
       editor.setEditable(!readOnly);
     }
+    if (editor && !editor.isDestroyed && imeSuppressionRef.current.suppressed) {
+      setArticleEditorImeSuppressed(editor, true, imeSuppressionRef.current.options);
+    }
   }, [editor, readOnly]);
 
   useEffect(() => {
@@ -272,78 +284,52 @@ export function useArticleEditorInstance({
     editor.view.dispatch(editor.state.tr.setMeta(inkadeHighlightsDecorationKey, true));
   }, [activeHighlightId, editor, highlights, hoveredHighlightId]);
 
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const handleSelectionEvent = (): void => {
+      for (const listener of selectionListenersRef.current) {
+        listener();
+      }
+    };
+    const unsubscribe = subscribeArticleEditorSelection(editor, handleSelectionEvent);
+    if (selectionListenersRef.current.size > 0) {
+      handleSelectionEvent();
+    }
+    return unsubscribe;
+  }, [editor]);
+
+  const applyImeSuppressed = useCallback(
+    (suppressed: boolean, options?: ArticleImeSuppressionOptions): void => {
+      imeSuppressionRef.current = { suppressed, options };
+    },
+    [],
+  );
+
+  const subscribeSelection = useCallback((listener: () => void): (() => void) => {
+    selectionListenersRef.current.add(listener);
+    if (editorRef.current && !editorRef.current.isDestroyed) {
+      listener();
+    }
+    return () => {
+      selectionListenersRef.current.delete(listener);
+    };
+  }, []);
+
   useImperativeHandle(
     ref,
-    () => ({
-      focusStart: () => {
-        if (mode === "source") {
-          const textarea = sourceTextareaRef.current;
-          if (!textarea) return;
-          textarea.focus();
-          textarea.setSelectionRange(0, 0);
-          return;
-        }
-        if (mode === "rich" && editor && !editor.isDestroyed) {
-          const { state, view } = editor;
-          view.dispatch(state.tr.setSelection(Selection.atStart(state.doc)).scrollIntoView());
-          view.focus();
-          if (typeof document !== "undefined" && document.activeElement !== view.dom) {
-            view.dom.focus();
-          }
-        }
-      },
-      focusEnd: () => {
-        if (mode === "source") {
-          const textarea = sourceTextareaRef.current;
-          if (!textarea) return;
-          textarea.focus();
-          const len = textarea.value.length;
-          textarea.setSelectionRange(len, len);
-          return;
-        }
-        if (mode === "rich" && editor && !editor.isDestroyed) {
-          const { state, view } = editor;
-          view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)).scrollIntoView());
-          view.focus();
-          if (typeof document !== "undefined" && document.activeElement !== view.dom) {
-            view.dom.focus();
-          }
-        }
-      },
-      flushMarkdown: () => flushMarkdownRef.current(),
-      hasPendingChanges: () => markdownEmitterRef.current?.isPending() ?? false,
-      getMode: () => mode,
-      setMode: onSwitchMode,
-      toggleToolbar: () => {
-        setShowToolbar((prev) => !prev);
-        editor?.chain().focus().run();
-      },
-      replaceRangeWithWikilink: (range, target) => {
-        if (mode === "rich" && editor && !editor.isDestroyed) {
-          const docSize = editor.state.doc.content.size;
-          const from = Math.max(0, Math.min(range.from, docSize));
-          const to = Math.max(from, Math.min(range.to, docSize));
-          const resolvedFrom = editor.state.doc.resolve(from);
-          const resolvedTo = editor.state.doc.resolve(to);
-          const sameTextblock =
-            resolvedFrom.parent.isTextblock && resolvedFrom.sameParent(resolvedTo);
-          editor
-            .chain()
-            .focus()
-            .insertContentAt(
-              { from, to },
-              sameTextblock
-                ? { type: "inkadeWikilink", attrs: { target } }
-                : {
-                    type: "paragraph",
-                    content: [{ type: "inkadeWikilink", attrs: { target } }],
-                  },
-            )
-            .run();
-        }
-      },
-    }),
-    [editor, flushMarkdownRef, markdownEmitterRef, mode, onSwitchMode, setShowToolbar, sourceTextareaRef],
+    () =>
+      buildArticleEditorHandle({
+        editor,
+        mode,
+        flushMarkdownRef,
+        markdownEmitterRef,
+        sourceTextareaRef,
+        onSwitchMode,
+        setShowToolbar,
+        applyImeSuppressed,
+        subscribeSelection,
+      }),
+    [applyImeSuppressed, editor, flushMarkdownRef, markdownEmitterRef, mode, onSwitchMode, setShowToolbar, sourceTextareaRef, subscribeSelection],
   );
 
   return {

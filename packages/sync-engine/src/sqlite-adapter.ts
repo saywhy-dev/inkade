@@ -7,7 +7,7 @@ export type {
   SyncSearchHit,
   SyncSearchIndex,
   SyncSearchQueryOptions,
-} from "./types.ts";
+} from "./types/index.ts";
 
 export {
   DROP_REPLICA_ZONE_SQL,
@@ -26,9 +26,10 @@ export {
 
 export { SqliteFtsSearchIndex } from "./sqlite/fts-search.ts";
 export { SqliteReplicaStore } from "./sqlite/replica-store.ts";
-export { encodeUint8ArrayToBase64, SqliteOutboxStore } from "./sqlite/outbox-store.ts";
+export { uint8ArrayToBase64 as encodeUint8ArrayToBase64 } from "./core/base64.ts";
+export { SqliteOutboxStore } from "./sqlite/outbox-store.ts";
 
-import type { SqliteExecutor } from "./types.ts";
+import type { SqliteExecutor } from "./types/index.ts";
 import { SqliteFtsSearchIndex } from "./sqlite/fts-search.ts";
 import { SqliteOutboxStore } from "./sqlite/outbox-store.ts";
 import { SqliteReplicaStore } from "./sqlite/replica-store.ts";

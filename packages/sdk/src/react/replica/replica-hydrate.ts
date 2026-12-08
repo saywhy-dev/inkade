@@ -1,0 +1,392 @@
+import type { QueryClient } from "@tanstack/react-query";
+import {
+  isPlainRecord,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentRecord,
+  type DocumentSummary,
+  type OutlineNode,
+} from "@inkade/core";
+import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
+import type { DailyOutlineResponse, ListDocumentsParams, ListTasksParams } from "../../client.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
+import { inkadeQueryKeys } from "../../query-keys.ts";
+import {
+  hasBootstrappedReplica,
+  readReplicaDailyOutline,
+  readReplicaDocument,
+  readReplicaDocuments,
+  readReplicaHighlights,
+  readReplicaOutlineNodes,
+  readReplicaSavedViews,
+  readReplicaSpaces,
+  readReplicaTemplates,
+} from "./replica-readers.ts";
+import { readReplicaWorkspaceSummary } from "./replica-summary.ts";
+import { readReplicaTasks } from "./replica-tasks.ts";
+
+export interface HydrateQueryClientFromReplicaOptions {
+  readonly changedDocumentIds?: readonly DocumentId[] | undefined;
+  readonly online?: boolean | undefined;
+  readonly updatedAt?: number | undefined;
+}
+
+function isDocumentListFilterQueryKey(
+  queryKey: readonly unknown[],
+): queryKey is readonly ["inkade", "documents", ListDocumentsParams] {
+  return queryKey.length === 3 && queryKey[0] === "inkade" && queryKey[1] === "documents" && isPlainRecord(queryKey[2]);
+}
+
+function isInfiniteDocumentListQueryKey(
+  queryKey: readonly unknown[],
+): queryKey is readonly ["inkade", "documents", ListDocumentsParams, "infinite"] {
+  return (
+    queryKey.length === 4 && queryKey[0] === "inkade" && queryKey[1] === "documents" &&
+    isPlainRecord(queryKey[2]) && queryKey[3] === "infinite"
+  );
+}
+
+function isTaskListFilterQueryKey(
+  queryKey: readonly unknown[],
+): queryKey is readonly ["inkade", "tasks", ListTasksParams] {
+  return queryKey.length === 3 && queryKey[0] === "inkade" && queryKey[1] === "tasks" && isPlainRecord(queryKey[2]);
+}
+
+function isTemplateListQueryKey(
+  queryKey: readonly unknown[],
+): queryKey is readonly ["inkade", "templates", { readonly kind?: DocumentKind | undefined }] {
+  return queryKey.length === 3 && queryKey[0] === "inkade" && queryKey[1] === "templates" && isPlainRecord(queryKey[2]);
+}
+
+function shouldOverwriteDaily(
+  isOffline: boolean,
+  existing: DailyOutlineResponse | undefined,
+  nextVersion: number,
+  nextNodeCount: number,
+): boolean {
+  return (
+    isOffline || !existing || nextVersion > existing.document.version ||
+    (nextVersion === existing.document.version && nextNodeCount >= existing.nodes.length)
+  );
+}
+
+function buildInfinitePage(
+  documents: readonly DocumentSummary[],
+  total: number,
+  offset: number,
+  trashedOnly: boolean | undefined,
+): Record<string, unknown> {
+  const nextOffset = offset + documents.length;
+  const hasMore = nextOffset < total;
+  return trashedOnly === true
+    ? { documents, total, hasMore, nextOffset, rewoundToZero: false }
+    : { documents, total, hasMore };
+}
+
+function buildHydratedInfinitePages(
+  filtered: readonly DocumentSummary[],
+  trashedOnly: boolean | undefined,
+  existingData: unknown,
+): { readonly pages: readonly Record<string, unknown>[]; readonly pageParams: readonly number[] } {
+  const existingPages =
+    isPlainRecord(existingData) && Array.isArray(existingData.pages) ? existingData.pages : null;
+  const firstPage = existingPages && isPlainRecord(existingPages[0]) ? existingPages[0] : null;
+  const firstDocs = firstPage && Array.isArray(firstPage.documents) ? firstPage.documents : null;
+  const isPaginated =
+    existingPages !== null &&
+    (existingPages.length > 1 || firstPage?.hasMore === true) &&
+    firstDocs !== null &&
+    firstDocs.length > 0;
+  if (!isPaginated) {
+    return {
+      pages: [buildInfinitePage(filtered, filtered.length, 0, trashedOnly)],
+      pageParams: [0],
+    };
+  }
+  const pageSize = firstDocs.length;
+  const pageCount = Math.max(1, existingPages.length);
+  const pages: Record<string, unknown>[] = [];
+  const pageParams: number[] = [];
+  for (let i = 0; i < pageCount; i += 1) {
+    const offset = i * pageSize;
+    if (i > 0 && offset >= filtered.length) break;
+    pages.push(
+      buildInfinitePage(filtered.slice(offset, offset + pageSize), filtered.length, offset, trashedOnly),
+    );
+    pageParams.push(offset);
+  }
+  return { pages, pageParams };
+}
+
+/**
+ * Refreshes every active/cached `documents` query key (including paginated infinite library keys
+ * and trashed lists) in `QueryClient` from `LocalReplicaStore` without wiping cached data.
+ */
+export async function hydrateDocumentListsFromReplica(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore,
+  options?: {
+    readonly updatedAt?: number | undefined;
+    readonly online?: boolean | undefined;
+  },
+): Promise<void> {
+  const isOffline = options?.online === false;
+  const setDataOpts =
+    options?.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
+  const cachedQueries = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() });
+
+  const defaultList = await readReplicaDocuments(replicaStore, {});
+  queryClient.setQueryData(inkadeQueryKeys.documents({}), defaultList, setDataOpts);
+
+  for (const query of cachedQueries) {
+    if (isDocumentListFilterQueryKey(query.queryKey)) {
+      const filter = query.queryKey[2];
+      if (Object.keys(filter).length === 0) continue;
+      if (!isOffline && filter.trashedOnly === true) continue;
+      const filtered = await readReplicaDocuments(replicaStore, filter);
+      queryClient.setQueryData(query.queryKey, filtered, setDataOpts);
+      continue;
+    }
+    if (isOffline && isInfiniteDocumentListQueryKey(query.queryKey)) {
+      if (query.state.data === undefined && query.state.fetchStatus === "fetching") {
+        continue;
+      }
+      const filter = query.queryKey[2];
+      const filtered = await readReplicaDocuments(replicaStore, filter);
+      queryClient.setQueryData(
+        query.queryKey,
+        buildHydratedInfinitePages(filtered, filter.trashedOnly, query.state.data),
+        setDataOpts,
+      );
+    }
+  }
+}
+
+function collectTargetDocumentIds(
+  queryClient: QueryClient,
+  docEntities: readonly StoredSyncEntity[],
+  changedDocumentIds?: readonly DocumentId[],
+): Set<DocumentId> {
+  const targetDocIds = new Set<DocumentId>();
+  if (changedDocumentIds && changedDocumentIds.length > 0) {
+    for (const id of changedDocumentIds) targetDocIds.add(id);
+    return targetDocIds;
+  }
+  for (const entity of docEntities) targetDocIds.add(entity.entityId as DocumentId);
+  const prefixes = [
+    inkadeQueryKeys.documentPrefix(),
+    inkadeQueryKeys.outlineNodesPrefix(),
+    inkadeQueryKeys.highlightsPrefix(),
+  ];
+  for (const prefix of prefixes) {
+    for (const q of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
+      if (typeof q.queryKey[1] === "string") targetDocIds.add(q.queryKey[1] as DocumentId);
+    }
+  }
+  return targetDocIds;
+}
+
+async function hydrateDocumentDetailsFromReplica(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore,
+  targetDocIds: ReadonlySet<DocumentId>,
+  hasBootstrap: boolean,
+  isOffline: boolean,
+  setDataOpts: { readonly updatedAt: number } | undefined,
+): Promise<void> {
+  for (const docId of targetDocIds) {
+    const doc = await readReplicaDocument(replicaStore, docId);
+    if (doc) {
+      const existingCached = queryClient.getQueryData<DocumentRecord>(
+        inkadeQueryKeys.document(docId),
+      );
+      if (!existingCached || doc.version >= existingCached.version) {
+        queryClient.setQueryData(inkadeQueryKeys.document(docId), doc, setDataOpts);
+      }
+      if (doc.kind === "outline") {
+        const nodes = await readReplicaOutlineNodes(replicaStore, docId);
+        const cachedNodeLen =
+          queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(docId))
+            ?.length ?? 0;
+        const canOverwriteOutline =
+          isOffline ||
+          !existingCached ||
+          doc.version > existingCached.version ||
+          (doc.version === existingCached.version && nodes.length >= cachedNodeLen);
+        if (canOverwriteOutline) {
+          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(docId), nodes, setDataOpts);
+        }
+        if (doc.dailyDate) {
+          const existingDaily = queryClient.getQueryData<DailyOutlineResponse>(
+            inkadeQueryKeys.dailyOutline(doc.dailyDate),
+          );
+          if (shouldOverwriteDaily(isOffline, existingDaily, doc.version, nodes.length)) {
+            queryClient.setQueryData(
+              inkadeQueryKeys.dailyOutline(doc.dailyDate),
+              { document: doc, nodes, created: false },
+              setDataOpts,
+            );
+          }
+        }
+      }
+    }
+    const highlights = await readReplicaHighlights(replicaStore, docId);
+    if (hasBootstrap || highlights.length > 0 || doc !== null) {
+      queryClient.setQueryData(inkadeQueryKeys.highlights(docId), highlights, setDataOpts);
+    }
+  }
+}
+
+async function hydrateDailyAndOfflineDerivedCaches(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore,
+  hasBootstrap: boolean,
+  hasDocs: boolean,
+  isOffline: boolean,
+  setDataOpts: { readonly updatedAt: number } | undefined,
+): Promise<void> {
+  for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.dailyPrefix() })) {
+    const date = q.queryKey[1];
+    if (typeof date !== "string") continue;
+    const daily = await readReplicaDailyOutline(replicaStore, date);
+    if (!daily) continue;
+    const existingDaily = queryClient.getQueryData<DailyOutlineResponse>(q.queryKey);
+    if (shouldOverwriteDaily(isOffline, existingDaily, daily.document.version, daily.nodes.length)) {
+      queryClient.setQueryData(q.queryKey, daily, setDataOpts);
+    }
+  }
+
+  if (!isOffline || (!hasBootstrap && !hasDocs)) return;
+
+  for (const q of queryClient.getQueryCache().findAll({ queryKey: inkadeQueryKeys.tasksPrefix() })) {
+    if (!isTaskListFilterQueryKey(q.queryKey)) continue;
+    const tasks = await readReplicaTasks(replicaStore, q.queryKey[2]);
+    if (tasks !== null) queryClient.setQueryData(q.queryKey, tasks, setDataOpts);
+  }
+  if (queryClient.getQueryCache().find({ queryKey: inkadeQueryKeys.workspaceSummary() })) {
+    const summary = await readReplicaWorkspaceSummary(replicaStore);
+    if (summary !== null) {
+      queryClient.setQueryData(inkadeQueryKeys.workspaceSummary(), summary, setDataOpts);
+    }
+  }
+}
+
+function invalidateOnlineDerivedCaches(
+  queryClient: QueryClient,
+  hasBootstrap: boolean,
+  changedDocumentIds?: readonly DocumentId[],
+): void {
+  const replicaHydratedPrefixes: readonly (readonly unknown[])[] = [
+    inkadeQueryKeys.documentsPrefix(),
+    inkadeQueryKeys.spacesPrefix(),
+    inkadeQueryKeys.savedViews(),
+    inkadeQueryKeys.templatesPrefix(),
+    inkadeQueryKeys.dailyPrefix(),
+    ...(changedDocumentIds ?? []).flatMap((docId) => [
+      inkadeQueryKeys.document(docId),
+      inkadeQueryKeys.outlineNodes(docId),
+      inkadeQueryKeys.highlights(docId),
+    ]),
+  ];
+  for (const queryKey of replicaHydratedPrefixes) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
+  }
+
+  if (changedDocumentIds && changedDocumentIds.length > 0) {
+    for (const documentId of changedDocumentIds) {
+      inkadeInvalidations.graph(queryClient, documentId);
+      inkadeInvalidations.taskChanged(queryClient);
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(documentId) });
+      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.backlinks(documentId) });
+    }
+  } else if (hasBootstrap) {
+    inkadeInvalidations.workspaceCounters(queryClient);
+    inkadeInvalidations.searchIndex(queryClient);
+    inkadeInvalidations.graph(queryClient);
+    inkadeInvalidations.taskChanged(queryClient);
+  }
+}
+
+/**
+ * Pushes fresh data from `LocalReplicaStore` into TanStack `QueryClient` and marks affected
+ * queries stale without wiping cached views when offline.
+ */
+export async function hydrateQueryClientFromReplica(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore,
+  options: HydrateQueryClientFromReplicaOptions = {},
+): Promise<void> {
+  const [meta, spaces, activeSpaces, savedViews, templates, docEntities] = await Promise.all([
+    replicaStore.getMeta(),
+    readReplicaSpaces(replicaStore, { includeArchived: true }),
+    readReplicaSpaces(replicaStore, { includeArchived: false }),
+    readReplicaSavedViews(replicaStore),
+    readReplicaTemplates(replicaStore),
+    replicaStore.listEntities("document"),
+  ]);
+
+  const hasBootstrap = hasBootstrappedReplica(meta);
+  const setDataOpts =
+    options.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
+  const isOffline = options.online === false;
+
+  const setListSafely = <T,>(queryKey: readonly unknown[], value: T): void => {
+    if (isOffline) {
+      queryClient.setQueryData(queryKey, value, setDataOpts);
+      return;
+    }
+    if (queryClient.getQueryData(queryKey) === undefined) {
+      queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });
+    }
+  };
+
+  if (hasBootstrap || spaces.length > 0) {
+    setListSafely(inkadeQueryKeys.spaces(false), activeSpaces);
+    setListSafely(inkadeQueryKeys.spaces(true), spaces);
+  }
+  if (hasBootstrap || savedViews.length > 0) {
+    setListSafely(inkadeQueryKeys.savedViews(), savedViews);
+  }
+  if (hasBootstrap || templates.length > 0) {
+    setListSafely(inkadeQueryKeys.templates(undefined), templates);
+    for (const q of queryClient
+      .getQueryCache()
+      .findAll({ queryKey: inkadeQueryKeys.templatesPrefix() })) {
+      if (!isTemplateListQueryKey(q.queryKey)) continue;
+      const kind = q.queryKey[2].kind;
+      if (kind !== undefined) {
+        setListSafely(q.queryKey, templates.filter((t) => t.kind === kind));
+      }
+    }
+  }
+  if (hasBootstrap || docEntities.length > 0) {
+    await hydrateDocumentListsFromReplica(queryClient, replicaStore, {
+      ...(options.updatedAt !== undefined ? { updatedAt: options.updatedAt } : {}),
+      ...(options.online !== undefined ? { online: options.online } : {}),
+    });
+  }
+
+  const targetDocIds = collectTargetDocumentIds(queryClient, docEntities, options.changedDocumentIds);
+  await hydrateDocumentDetailsFromReplica(
+    queryClient,
+    replicaStore,
+    targetDocIds,
+    hasBootstrap,
+    isOffline,
+    setDataOpts,
+  );
+  await hydrateDailyAndOfflineDerivedCaches(
+    queryClient,
+    replicaStore,
+    hasBootstrap,
+    docEntities.length > 0,
+    isOffline,
+    setDataOpts,
+  );
+
+  if (!isOffline) {
+    invalidateOnlineDerivedCaches(queryClient, hasBootstrap, options.changedDocumentIds);
+  }
+}

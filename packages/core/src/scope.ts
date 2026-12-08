@@ -10,6 +10,7 @@ import {
   type Space,
   type TokenPermission,
   type TokenScope,
+  type WorkspaceRole,
 } from "./types/index.ts";
 
 export interface QuietGovernanceSummary {
@@ -33,6 +34,64 @@ export const PERMISSION_RANK: Readonly<Record<TokenPermission, number>> = {
   write: 3,
   admin: 4,
 };
+
+export const WORKSPACE_ROLE_RANK: Readonly<Record<WorkspaceRole, number>> = {
+  viewer: 1,
+  editor: 2,
+  admin: 3,
+  owner: 4,
+};
+
+const EDITOR_WORKSPACE_SCOPE: TokenScope = {
+  permission: "write",
+  spaceIds: "*",
+  includeDescendants: true,
+  denyHardDelete: true,
+  allowGovernanceMutation: false,
+};
+
+const VIEWER_WORKSPACE_SCOPE: TokenScope = {
+  permission: "read",
+  spaceIds: "*",
+  includeDescendants: true,
+  denyHardDelete: true,
+  allowGovernanceMutation: false,
+};
+
+/**
+ * Maps a tenant workspace membership role onto its effective server-enforced TokenScope.
+ */
+export function resolveScopeForWorkspaceRole(role: WorkspaceRole): TokenScope {
+  switch (role) {
+    case "owner":
+    case "admin":
+      return ADMIN_USER_SCOPE;
+    case "editor":
+      return EDITOR_WORKSPACE_SCOPE;
+    case "viewer":
+      return VIEWER_WORKSPACE_SCOPE;
+    default: {
+      const _exhaustive: never = role;
+      return _exhaustive;
+    }
+  }
+}
+
+/**
+ * Enforces a minimum workspace role threshold, throwing `403 FORBIDDEN` when insufficient.
+ */
+export function assertWorkspaceRole(
+  role: WorkspaceRole,
+  minRole: WorkspaceRole,
+  action: string,
+): void {
+  if (WORKSPACE_ROLE_RANK[role] < WORKSPACE_ROLE_RANK[minRole]) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Workspace role "${role}" cannot perform "${action}" (requires "${minRole}" or higher)`,
+    );
+  }
+}
 
 const ACTION_REQUIRED_RANK: Readonly<Record<ScopeAction, number>> = {
   read: 1,

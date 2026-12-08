@@ -35,6 +35,11 @@ export {
   type InkadeAppearanceBoundaryProps,
 } from "./InkadeAppearanceBoundary.tsx";
 export {
+  isControlUiSkinLoaded,
+  loadControlUiSkinCss,
+  preloadControlUiSkinCss,
+} from "../control-ui/skin-loader.ts";
+export {
   INKADE_SKIN_META,
   SkinSelectControl,
   type SkinMetaEntry,

@@ -32,21 +32,6 @@ export interface ListDocumentsParams extends DocumentListFilter {
   readonly q?: string | undefined;
 }
 
-function buildDocumentsQuery(params: ListDocumentsParams = {}): string {
-  return buildQuery({
-    spaceId: params.spaceId,
-    kind: params.kind,
-    tag: params.tag,
-    pinnedOnly: params.pinnedOnly,
-    includeTrashed: params.includeTrashed,
-    trashedOnly: params.trashedOnly,
-    unreadOnly: params.unreadOnly,
-    q: params.q,
-    limit: params.limit,
-    offset: params.offset,
-  });
-}
-
 export interface DailyOutlineResponse {
   readonly document: DocumentRecord;
   readonly nodes: readonly OutlineNode[];
@@ -144,75 +129,81 @@ export interface DocumentsResource {
   updateViewerContext(input: UpdateViewerContextInput): Promise<UpdateViewerContextResponse>;
 }
 
-export function createDocumentsResource(transport: InkadeHttpTransport): DocumentsResource {
+function buildDocumentsQuery(params: ListDocumentsParams = {}): string {
+  return buildQuery({
+    spaceId: params.spaceId,
+    kind: params.kind,
+    tag: params.tag,
+    pinnedOnly: params.pinnedOnly,
+    includeTrashed: params.includeTrashed,
+    trashedOnly: params.trashedOnly,
+    unreadOnly: params.unreadOnly,
+    q: params.q,
+    limit: params.limit,
+    offset: params.offset,
+  });
+}
+
+function createDocumentCrudMethods(
+  transport: InkadeHttpTransport,
+): Pick<
+  DocumentsResource,
+  | "list"
+  | "listPage"
+  | "get"
+  | "getDaily"
+  | "create"
+  | "scaffold"
+  | "update"
+  | "patchSection"
+  | "trash"
+  | "restore"
+  | "delete"
+  | "markAgentUpdateRead"
+> {
   const listPage = async (
     params: ListDocumentsParams = {},
   ): Promise<PaginatedDocumentListResponse> => {
-    const query = buildDocumentsQuery(params);
     const res = await transport.requestJson<Partial<PaginatedDocumentListResponse>>(
-      `/api/v1/documents${query}`,
+      `/api/v1/documents${buildDocumentsQuery(params)}`,
     );
     const documents = res.documents ?? [];
-    return {
-      documents,
-      total: res.total ?? documents.length,
-      hasMore: Boolean(res.hasMore),
-    };
+    return { documents, total: res.total ?? documents.length, hasMore: Boolean(res.hasMore) };
   };
 
   return {
     async list(params = {}) {
-      const { documents } = await listPage(params);
-      return documents;
+      return (await listPage(params)).documents;
     },
-
     listPage,
-
     async get(documentId) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}`,
       );
       return res.document;
     },
-
-    getDaily(date) {
-      return transport.requestJson<DailyOutlineResponse>(
+    getDaily: (date) =>
+      transport.requestJson<DailyOutlineResponse>(
         `/api/v1/documents/daily/${encodeURIComponent(date)}`,
-      );
-    },
-
+      ),
     async create(input, options) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         "/api/v1/documents",
         {
           method: "POST",
-          body: JSON.stringify({
-            contentMarkdown: "",
-            tags: [],
-            pinned: false,
-            ...input,
-          }),
+          body: JSON.stringify({ contentMarkdown: "", tags: [], pinned: false, ...input }),
           ...(options?.keepalive ? { keepalive: true } : {}),
         },
       );
       return res.document;
     },
-
     async scaffold(input) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         "/api/v1/documents/scaffold",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            tags: [],
-            pinned: false,
-            ...input,
-          }),
-        },
+        { method: "POST", body: JSON.stringify({ tags: [], pinned: false, ...input }) },
       );
       return res.document;
     },
-
     async update(documentId, input, options) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}`,
@@ -224,18 +215,13 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       );
       return res.document;
     },
-
     async patchSection(documentId, input) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/patch-section`,
-        {
-          method: "POST",
-          body: JSON.stringify({ createIfMissing: false, ...input }),
-        },
+        { method: "POST", body: JSON.stringify({ createIfMissing: false, ...input }) },
       );
       return res.document;
     },
-
     async trash(documentId) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/trash`,
@@ -243,7 +229,6 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       );
       return res.document;
     },
-
     async restore(documentId) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/restore`,
@@ -251,14 +236,11 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       );
       return res.document;
     },
-
-    delete(documentId, options) {
-      const query = buildQuery({ hard: options?.hard });
-      return transport.requestJson(`/api/v1/documents/${encodeURIComponent(documentId)}${query}`, {
-        method: "DELETE",
-      });
-    },
-
+    delete: (documentId, options) =>
+      transport.requestJson(
+        `/api/v1/documents/${encodeURIComponent(documentId)}${buildQuery({ hard: options?.hard })}`,
+        { method: "DELETE" },
+      ),
     async markAgentUpdateRead(documentId) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/read-agent-update`,
@@ -266,21 +248,33 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       );
       return res.document;
     },
+  };
+}
 
+function createDocumentRelationMethods(
+  transport: InkadeHttpTransport,
+): Pick<
+  DocumentsResource,
+  | "listRevisions"
+  | "getRevisionDiff"
+  | "restoreRevision"
+  | "listBacklinks"
+  | "unlinkedMentions"
+  | "graph"
+  | "linkTarget"
+  | "related"
+> {
+  return {
     async listRevisions(documentId) {
       const res = await transport.requestJson<{ readonly revisions: readonly DocumentRevision[] }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/revisions`,
       );
       return res.revisions;
     },
-
-    getRevisionDiff(documentId, fromVersion, toVersion) {
-      const query = buildQuery({ from: fromVersion, to: toVersion });
-      return transport.requestJson<RevisionDiffResponse>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/diff${query}`,
-      );
-    },
-
+    getRevisionDiff: (documentId, fromVersion, toVersion) =>
+      transport.requestJson<RevisionDiffResponse>(
+        `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/diff${buildQuery({ from: fromVersion, to: toVersion })}`,
+      ),
     async restoreRevision(documentId, version) {
       const res = await transport.requestJson<{ readonly document: DocumentRecord }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/revisions/${version}/restore`,
@@ -288,69 +282,59 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
       );
       return res.document;
     },
-
     async listBacklinks(documentId) {
       const res = await transport.requestJson<{ readonly backlinks: readonly DocumentLink[] }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/backlinks`,
       );
       return res.backlinks;
     },
-
     async unlinkedMentions(documentId) {
       const res = await transport.requestJson<{ readonly mentions: readonly UnlinkedMentionItem[] }>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/unlinked-mentions`,
       );
       return res.mentions;
     },
-
-    graph(documentId, depth = 2) {
-      const query = buildQuery({ depth });
-      return transport.requestJson<DocumentGraph>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/graph${query}`,
-      );
-    },
-
-    linkTarget(documentId, targetDocumentId) {
-      return transport.requestJson<LinkDocumentTargetResponse>(
+    graph: (documentId, depth = 2) =>
+      transport.requestJson<DocumentGraph>(
+        `/api/v1/documents/${encodeURIComponent(documentId)}/graph${buildQuery({ depth })}`,
+      ),
+    linkTarget: (documentId, targetDocumentId) =>
+      transport.requestJson<LinkDocumentTargetResponse>(
         `/api/v1/documents/${encodeURIComponent(documentId)}/link-target`,
-        {
-          method: "POST",
-          body: JSON.stringify({ targetDocumentId }),
-        },
-      );
-    },
-
+        { method: "POST", body: JSON.stringify({ targetDocumentId }) },
+      ),
     async related(documentId, limit) {
-      const query = buildQuery({ limit });
       const res = await transport.requestJson<{ readonly related: readonly RelatedDocumentHit[] }>(
-        `/api/v1/documents/${encodeURIComponent(documentId)}/related${query}`,
+        `/api/v1/documents/${encodeURIComponent(documentId)}/related${buildQuery({ limit })}`,
       );
       return res.related;
     },
+  };
+}
 
+function createDocumentIoMethods(
+  transport: InkadeHttpTransport,
+): Pick<
+  DocumentsResource,
+  "exportMarkdown" | "exportDocx" | "importDocx" | "getViewerContext" | "updateViewerContext"
+> {
+  return {
     async exportMarkdown(documentId) {
       const response = await transport.requestRaw(
         `/api/v1/documents/${encodeURIComponent(documentId)}/export?format=markdown`,
       );
       return response.text();
     },
-
     async exportDocx(documentId) {
       const response = await transport.requestRaw(
         `/api/v1/documents/${encodeURIComponent(documentId)}/export?format=docx`,
       );
       return new Uint8Array(await response.arrayBuffer());
     },
-
     importDocx(input) {
       if ("file" in input) {
         const fd = buildMultipartBody(
-          {
-            file: {
-              data: input.file,
-              filename: input.filename ?? "document.docx",
-            },
-          },
+          { file: { data: input.file, filename: input.filename ?? "document.docx" } },
           {
             filename: input.filename,
             spaceId: input.spaceId,
@@ -369,16 +353,19 @@ export function createDocumentsResource(transport: InkadeHttpTransport): Documen
         body: JSON.stringify(input),
       });
     },
-
-    getViewerContext() {
-      return transport.requestJson<GetViewerContextResult>("/api/v1/viewer-context");
-    },
-
-    updateViewerContext(input) {
-      return transport.requestJson<UpdateViewerContextResponse>("/api/v1/viewer-context", {
+    getViewerContext: () => transport.requestJson<GetViewerContextResult>("/api/v1/viewer-context"),
+    updateViewerContext: (input) =>
+      transport.requestJson<UpdateViewerContextResponse>("/api/v1/viewer-context", {
         method: "POST",
         body: JSON.stringify(input),
-      });
-    },
+      }),
+  };
+}
+
+export function createDocumentsResource(transport: InkadeHttpTransport): DocumentsResource {
+  return {
+    ...createDocumentCrudMethods(transport),
+    ...createDocumentRelationMethods(transport),
+    ...createDocumentIoMethods(transport),
   };
 }

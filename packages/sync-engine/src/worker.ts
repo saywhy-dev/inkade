@@ -3,7 +3,7 @@ export type {
   SyncSearchHit,
   SyncSearchIndex,
   SyncSearchQueryOptions,
-} from "./types.ts";
+} from "./types/index.ts";
 
 export {
   parseSearchQueryChunks,

@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@inkade/core";
 import { InkadeApiError, isLikelyNetworkError } from "./errors.ts";
 
 export { isLikelyNetworkError };
@@ -99,6 +100,7 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 export interface InkadeClientConfig {
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | typeof fetch | undefined;
 }
@@ -106,8 +108,15 @@ export interface InkadeClientConfig {
 export interface InkadeConnectionConfig {
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch: FetchLike;
+}
+
+function normalizeWorkspaceId(raw: WorkspaceId | string | null | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function buildQuery(
@@ -129,12 +138,14 @@ export function buildQuery(
 export class InkadeHttpTransport {
   private readonly baseUrl: string;
   private readonly token: string | undefined;
+  private readonly workspaceId: string | undefined;
   private readonly credentials: FetchCredentials | undefined;
   private readonly fetchFn: FetchLike;
 
   constructor(config: InkadeClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
     this.token = config.token;
+    this.workspaceId = normalizeWorkspaceId(config.workspaceId);
     this.credentials = config.credentials;
     this.fetchFn = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
   }
@@ -146,6 +157,7 @@ export class InkadeHttpTransport {
     return {
       baseUrl: this.baseUrl,
       token: this.token,
+      workspaceId: this.workspaceId,
       credentials: this.credentials,
       fetch: this.fetchFn,
     };
@@ -155,6 +167,9 @@ export class InkadeHttpTransport {
     const headers = new Headers(init.headers);
     if (this.token && !headers.has("authorization")) {
       headers.set("authorization", `Bearer ${this.token}`);
+    }
+    if (this.workspaceId && !headers.has("x-inkade-workspace")) {
+      headers.set("X-Inkade-Workspace", this.workspaceId);
     }
 
     const resolvedCredentials = init.credentials ?? this.credentials;

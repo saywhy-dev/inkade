@@ -35,11 +35,13 @@ function makeOwnerPrincipal(): Principal {
     actorType: "human",
     actorId: DEFAULT_LOCAL_OWNER_ID,
     workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceRole: "owner",
     scope: {
       permission: "admin",
       spaceIds: "*",
       includeDescendants: true,
       denyHardDelete: false,
+      allowGovernanceMutation: true,
     },
   };
 }

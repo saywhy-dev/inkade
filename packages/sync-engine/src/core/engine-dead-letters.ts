@@ -1,0 +1,208 @@
+import { isPlainRecord, sha256Hex, type SyncMutationOp } from "@inkade/core";
+import type { OutboxMutationRecord } from "../types/index.ts";
+import { extractReferencedAttachmentIds } from "./attachment-refs.ts";
+import type { DiscardDeadLetterOptions, EngineRuntimeContext } from "./engine-types.ts";
+
+async function pruneDiscardedOptimisticEntity(
+  ctx: EngineRuntimeContext,
+  op: SyncMutationOp,
+): Promise<void> {
+  if (op.kind === "document.create") {
+    const existing = await ctx.replicaStore.getEntity("document", op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      await ctx.replicaStore.deleteByRoot("document", op.entityId);
+      if (ctx.searchIndex) {
+        await ctx.searchIndex.removeDocuments([op.entityId]);
+      }
+    }
+    return;
+  }
+  if (op.kind === "space.upsert") {
+    const existing = await ctx.replicaStore.getEntity("space", op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      await ctx.replicaStore.deleteByRoot("space", op.entityId);
+    }
+    return;
+  }
+  if (op.kind === "highlight.create") {
+    const existing = await ctx.replicaStore.getEntity("document_highlight", op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      await ctx.replicaStore.deleteEntity("document_highlight", op.entityId);
+    }
+    return;
+  }
+  if (op.kind === "highlight_comment.create") {
+    const existing = await ctx.replicaStore.getEntity("highlight_comment", op.entityId);
+    if (existing && existing.syncSeq === 0) {
+      await ctx.replicaStore.deleteEntity("highlight_comment", op.entityId);
+    }
+    return;
+  }
+  if (op.kind === "daily.append") {
+    const existing = await ctx.replicaStore.getEntity("outline_node", op.nodeId);
+    if (existing && existing.syncSeq === 0) {
+      await ctx.replicaStore.deleteEntity("outline_node", op.nodeId);
+    }
+  }
+}
+
+export async function retryDeadLetter(
+  ctx: EngineRuntimeContext,
+  mutationId: string,
+): Promise<void> {
+  await ctx.serializeOutboxOp(async () => {
+    const deadLetters = await ctx.outboxStore.listDeadLetters();
+    const target = deadLetters.find((d) => d.mutationId === mutationId);
+    if (!target) {
+      throw new Error(`Dead letter ${mutationId} not found`);
+    }
+    const remainingDeadIds = new Set(
+      deadLetters.filter((d) => d.mutationId !== mutationId).map((d) => d.mutationId),
+    );
+    const nowIso = ctx.nowIso();
+
+    await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+      await tx.deleteDeadLetter(mutationId);
+      const retriedRecord: OutboxMutationRecord = {
+        mutationId: target.mutationId,
+        clientId: target.clientId,
+        clientSeq: target.clientSeq,
+        partitionKey: target.partitionKey,
+        dependsOn: target.dependsOn,
+        op: target.op,
+        status: "pending",
+        retryCount: 0,
+        nextRetryAt: 0,
+        createdAt: target.failedAt,
+        updatedAt: nowIso,
+        lastErrorCode: null,
+        lastErrorMessage: null,
+      };
+      await tx.putMutation(retriedRecord);
+
+      const all = await tx.getAllMutations();
+      const blockedSet = new Set<string>();
+      for (const m of all) {
+        if (m.status === "blocked_by_dependency") {
+          blockedSet.add(m.mutationId);
+        }
+      }
+      // Unblock dependents iteratively if none of their dependencies remain dead/blocked.
+      let changed = true;
+      while (changed) {
+        changed = false;
+        for (const m of all) {
+          if (!blockedSet.has(m.mutationId)) continue;
+          const stillBlocked = m.dependsOn.some(
+            (depId) => remainingDeadIds.has(depId) || blockedSet.has(depId),
+          );
+          if (!stillBlocked) {
+            blockedSet.delete(m.mutationId);
+            await tx.putMutation({
+              ...m,
+              status: "pending",
+              lastErrorCode: null,
+              lastErrorMessage: null,
+              updatedAt: nowIso,
+            });
+            changed = true;
+          }
+        }
+      }
+    });
+  });
+  await ctx.refreshState();
+  ctx.schedulePushOrPoke();
+}
+
+export async function discardDeadLetter(
+  ctx: EngineRuntimeContext,
+  mutationId: string,
+  options?: DiscardDeadLetterOptions,
+): Promise<void> {
+  const dependentAction = options?.dependentAction ?? "drop";
+  const discardedTarget = await ctx.serializeOutboxOp(async () => {
+    const deadLetters = await ctx.outboxStore.listDeadLetters();
+    const target = deadLetters.find((d) => d.mutationId === mutationId);
+    if (!target) {
+      return null;
+    }
+    const nowIso = ctx.nowIso();
+
+    await ctx.outboxStore.runAtomicOutboxTx(async (tx) => {
+      await tx.deleteDeadLetter(mutationId);
+      const all = await tx.getAllMutations();
+      const affectedIds = new Set<string>([mutationId]);
+      let expanded = true;
+      while (expanded) {
+        expanded = false;
+        for (const m of all) {
+          if (affectedIds.has(m.mutationId)) continue;
+          if (m.dependsOn.some((dep) => affectedIds.has(dep))) {
+            affectedIds.add(m.mutationId);
+            expanded = true;
+          }
+        }
+      }
+      affectedIds.delete(mutationId);
+
+      for (const m of all) {
+        if (!affectedIds.has(m.mutationId)) continue;
+        if (m.status !== "blocked_by_dependency") continue;
+        if (dependentAction === "drop") {
+          await tx.deleteMutation(m.mutationId);
+        } else {
+          const nextDeps = m.dependsOn.filter((dep) => dep !== mutationId);
+          await tx.putMutation({
+            ...m,
+            dependsOn: nextDeps,
+            status: "pending",
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            updatedAt: nowIso,
+          });
+        }
+      }
+    });
+    return target;
+  });
+
+  if (discardedTarget) {
+    await pruneDiscardedOptimisticEntity(ctx, discardedTarget.op);
+  }
+  await ctx.refreshState();
+}
+
+export async function rollbackMergeReview(
+  ctx: EngineRuntimeContext,
+  reviewId: string,
+): Promise<OutboxMutationRecord> {
+  const reviews = await ctx.outboxStore.listMergeReviews();
+  const review = reviews.find((r) => r.id === reviewId);
+  if (!review) {
+    throw new Error(`Merge review ${reviewId} not found`);
+  }
+  const replicaDoc = await ctx.replicaStore.getEntity<Record<string, unknown>>(
+    "document",
+    review.documentId,
+  );
+  const replicaVersion =
+    replicaDoc?.version ??
+    (isPlainRecord(replicaDoc?.data) && typeof replicaDoc.data.version === "number"
+      ? replicaDoc.data.version
+      : undefined);
+  const currentVersion = replicaVersion ?? review.mergedVersion;
+  const refs = extractReferencedAttachmentIds(review.baseContentMarkdown);
+
+  const mutation = await ctx.enqueueMutation({
+    kind: "document.update_content",
+    entityId: review.documentId,
+    baseVersion: currentVersion,
+    contentMarkdown: review.baseContentMarkdown,
+    contentSha256: sha256Hex(review.baseContentMarkdown),
+    ...(refs.length > 0 ? { referencedAttachmentIds: refs } : {}),
+  });
+  await ctx.outboxStore.dismissMergeReview(reviewId);
+  await ctx.refreshState();
+  return mutation;
+}

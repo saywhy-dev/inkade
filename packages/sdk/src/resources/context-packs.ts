@@ -22,6 +22,7 @@ export interface ContextPacksResource {
 
 export interface ConnectResource {
   status(): Promise<ConnectPingStatus>;
+  downloadPluginsArchive(): Promise<Uint8Array>;
 }
 
 export function createContextPacksResource(transport: InkadeHttpTransport): ContextPacksResource {
@@ -79,6 +80,11 @@ export function createConnectResource(transport: InkadeHttpTransport): ConnectRe
   return {
     status() {
       return transport.requestJson<ConnectPingStatus>("/api/v1/connect/status");
+    },
+
+    async downloadPluginsArchive() {
+      const response = await transport.requestRaw("/api/v1/connect/plugins/archive");
+      return new Uint8Array(await response.arrayBuffer());
     },
   };
 }

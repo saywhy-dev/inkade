@@ -158,5 +158,6 @@ export * from "./mcp/index.ts";
 export * from "./wake.ts";
 export * from "./template-vars.ts";
 export * from "./scope-rules.ts";
+export * from "./projections/index.ts";
 export * from "./sync/index.ts";
 export * from "./utils/index.ts";

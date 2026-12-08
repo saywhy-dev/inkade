@@ -22,7 +22,7 @@ import {
   retryDeadLetterMutation,
   type OfflineMutationBackend,
   type OfflineQueuedMutation,
-} from "./offline-queue.ts";
+} from "./offline.ts";
 import { apiErrorResponse, jsonResponse, makeTestDocument } from "./test-helpers.ts";
 
 describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection", () => {

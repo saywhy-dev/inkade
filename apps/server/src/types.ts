@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import type { ApiTokenId, TokenScope, UserId, WorkspaceId } from "@inkade/core";
+import type { ApiTokenId, TokenScope, UserId, WorkspaceId, WorkspaceRole } from "@inkade/core";
 import type { InkadeSqliteDb, SqliteDatabaseBundle } from "@inkade/db";
 import type { ExecutionContext } from "./application/execution-context.ts";
 import type { DnsResolver, FetchFn } from "./lib/ssrf-fetch.ts";
@@ -20,6 +20,7 @@ export type Principal =
       readonly kind: "user";
       readonly userId: UserId;
       readonly workspaceId: WorkspaceId;
+      readonly workspaceRole: WorkspaceRole;
       readonly scope: TokenScope;
       readonly actorType: "human";
       readonly actorId: UserId;
@@ -30,6 +31,8 @@ export interface AppVariables {
   workspaceId: WorkspaceId;
   execCtx: ExecutionContext;
   embedSessionId?: string | null | undefined;
+  authSessionId?: string | null | undefined;
+  authUserEmail?: string | null | undefined;
 }
 
 export interface InkadeAppEnv {

@@ -27,7 +27,7 @@ export interface InkadeSdkProviderProps {
 
 function getClientIdentityKey(client: InkadeClient): string {
   const cfg = client.getConnectionConfig();
-  return `${cfg.baseUrl}\0${cfg.token ?? ""}`;
+  return `${cfg.baseUrl}\0${cfg.token ?? ""}\0${cfg.workspaceId ?? ""}`;
 }
 
 function InkadeSdkCacheIsolation({

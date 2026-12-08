@@ -16,11 +16,10 @@ import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   executeQueryWithReplicaFallback,
-  readReplicaDocument,
-  readReplicaDocuments,
   requireInkadeClient,
   usePrimeQueryFromReplica,
-} from "../sync-query-bridge.ts";
+} from "../replica/replica-fallback.ts";
+import { readReplicaDocument, readReplicaDocuments } from "../replica/replica-readers.ts";
 import {
   applyBaseOptions,
   nullableIdQuery,

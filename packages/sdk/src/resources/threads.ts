@@ -44,6 +44,74 @@ export interface ThreadBindingsResource {
   ackWakeEvent(wakeId: WakeEventId, input?: AckWakeEventInput): Promise<WakeEnvelope>;
 }
 
+function createWakeBridgeMethods(
+  transport: InkadeHttpTransport,
+): Pick<
+  ThreadBindingsResource,
+  | "heartbeatBridgeSession"
+  | "listBridgeSessions"
+  | "pollWakeEvents"
+  | "waitWakeEvents"
+  | "ackWakeEvent"
+> {
+  return {
+    async heartbeatBridgeSession(input) {
+      const res = await transport.requestJson<{ readonly session: BridgeSessionRecord }>(
+        "/api/v1/wake/sessions/heartbeat",
+        { method: "POST", body: JSON.stringify(input) },
+      );
+      return res.session;
+    },
+
+    async listBridgeSessions(params = {}) {
+      const query = buildQuery({
+        status: params.status,
+        harnessName: params.harnessName,
+        adeKind: params.adeKind,
+        includeOffline: params.includeOffline,
+      });
+      const res = await transport.requestJson<{
+        readonly sessions: readonly BridgeSessionRecord[];
+      }>(`/api/v1/wake/sessions${query}`);
+      return res.sessions;
+    },
+
+    async pollWakeEvents(input = {}) {
+      const res = await transport.requestJson<{ readonly wakes: readonly WakeEnvelope[] }>(
+        "/api/v1/wake/poll",
+        { method: "POST", body: JSON.stringify(input) },
+      );
+      return res.wakes;
+    },
+
+    async waitWakeEvents(input = {}, options) {
+      const query = buildQuery({
+        adeKind: input.adeKind,
+        externalThreadId: input.externalThreadId,
+        workspacePath: input.workspacePath,
+        bindingId: input.bindingId,
+        documentId: input.documentId,
+        limit: input.limit,
+        timeoutMs: input.timeoutMs,
+        markDelivered: input.markDelivered,
+      });
+      const res = await transport.requestJson<{ readonly wakes: readonly WakeEnvelope[] }>(
+        `/api/v1/wake/wait${query}`,
+        options?.signal ? { signal: options.signal } : {},
+      );
+      return res.wakes;
+    },
+
+    async ackWakeEvent(wakeId, input = {}) {
+      const res = await transport.requestJson<{ readonly wake: WakeEnvelope }>(
+        `/api/v1/wake/${encodeURIComponent(wakeId)}/ack`,
+        { method: "POST", body: JSON.stringify(input) },
+      );
+      return res.wake;
+    },
+  };
+}
+
 export function createThreadBindingsResource(
   transport: InkadeHttpTransport,
 ): ThreadBindingsResource {
@@ -89,10 +157,7 @@ export function createThreadBindingsResource(
     async update(bindingId, input) {
       const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
         `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}`,
-        {
-          method: "PATCH",
-          body: JSON.stringify(input),
-        },
+        { method: "PATCH", body: JSON.stringify(input) },
       );
       return res.binding;
     },
@@ -100,10 +165,7 @@ export function createThreadBindingsResource(
     async claim(bindingId, input) {
       const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
         `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/claim`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
+        { method: "POST", body: JSON.stringify(input) },
       );
       return res.binding;
     },
@@ -111,10 +173,7 @@ export function createThreadBindingsResource(
     async approve(bindingId, input) {
       const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
         `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/approve`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
+        { method: "POST", body: JSON.stringify(input) },
       );
       return res.binding;
     },
@@ -122,10 +181,7 @@ export function createThreadBindingsResource(
     async steer(bindingId, input) {
       const res = await transport.requestJson<{ readonly binding: AdeThreadBinding }>(
         `/api/v1/thread-bindings/${encodeURIComponent(bindingId)}/steer`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
+        { method: "POST", body: JSON.stringify(input) },
       );
       return res.binding;
     },
@@ -137,68 +193,6 @@ export function createThreadBindingsResource(
       );
     },
 
-    async heartbeatBridgeSession(input) {
-      const res = await transport.requestJson<{ readonly session: BridgeSessionRecord }>(
-        "/api/v1/wake/sessions/heartbeat",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
-      return res.session;
-    },
-
-    async listBridgeSessions(params = {}) {
-      const query = buildQuery({
-        status: params.status,
-        harnessName: params.harnessName,
-        adeKind: params.adeKind,
-        includeOffline: params.includeOffline,
-      });
-      const res = await transport.requestJson<{
-        readonly sessions: readonly BridgeSessionRecord[];
-      }>(`/api/v1/wake/sessions${query}`);
-      return res.sessions;
-    },
-
-    async pollWakeEvents(input = {}) {
-      const res = await transport.requestJson<{ readonly wakes: readonly WakeEnvelope[] }>(
-        "/api/v1/wake/poll",
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
-      return res.wakes;
-    },
-
-    async waitWakeEvents(input = {}, options) {
-      const query = buildQuery({
-        adeKind: input.adeKind,
-        externalThreadId: input.externalThreadId,
-        workspacePath: input.workspacePath,
-        bindingId: input.bindingId,
-        documentId: input.documentId,
-        limit: input.limit,
-        timeoutMs: input.timeoutMs,
-        markDelivered: input.markDelivered,
-      });
-      const res = await transport.requestJson<{ readonly wakes: readonly WakeEnvelope[] }>(
-        `/api/v1/wake/wait${query}`,
-        options?.signal ? { signal: options.signal } : {},
-      );
-      return res.wakes;
-    },
-
-    async ackWakeEvent(wakeId, input = {}) {
-      const res = await transport.requestJson<{ readonly wake: WakeEnvelope }>(
-        `/api/v1/wake/${encodeURIComponent(wakeId)}/ack`,
-        {
-          method: "POST",
-          body: JSON.stringify(input),
-        },
-      );
-      return res.wake;
-    },
+    ...createWakeBridgeMethods(transport),
   };
 }

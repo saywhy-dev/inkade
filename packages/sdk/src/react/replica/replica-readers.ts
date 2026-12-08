@@ -1,0 +1,348 @@
+import {
+  deduplicateTags,
+  extractExcerpt,
+  isPlainRecord,
+  markdownToPlainText,
+  normalizeTagKey,
+  type DocumentHighlight,
+  type DocumentId,
+  type DocumentKind,
+  type DocumentRecord,
+  type DocumentSummary,
+  type DocumentTemplate,
+  type OutlineNode,
+  type SavedView,
+  type Space,
+} from "@inkade/core";
+import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
+import type { DailyOutlineResponse, ListDocumentsParams } from "../../client.ts";
+
+export interface ReadReplicaDocumentsParams extends ListDocumentsParams {
+  readonly dailyDate?: string | undefined;
+  readonly pinned?: boolean | undefined;
+  readonly trashed?: boolean | undefined;
+}
+
+export interface ReadReplicaSpacesOptions {
+  readonly includeArchived?: boolean | undefined;
+}
+
+export function compareLexicalAsc(a: string, b: string): number {
+  if (a < b) return -1;
+  if (a > b) return 1;
+  return 0;
+}
+
+export function compareLexicalDesc(a: string, b: string): number {
+  if (a > b) return -1;
+  if (a < b) return 1;
+  return 0;
+}
+
+export function isStoredDocumentRecord(data: unknown): data is DocumentRecord {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.spaceId === "string" &&
+    typeof data.kind === "string" &&
+    typeof data.title === "string"
+  );
+}
+
+export function isStoredOutlineNode(data: unknown): data is OutlineNode {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.documentId === "string" &&
+    typeof data.orderKey === "string"
+  );
+}
+
+function isStoredSpace(data: unknown): data is Space {
+  if (!isPlainRecord(data)) return false;
+  return typeof data.id === "string" && typeof data.name === "string";
+}
+
+function isStoredHighlight(data: unknown): data is DocumentHighlight {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.documentId === "string" &&
+    typeof data.quote === "string"
+  );
+}
+
+function isStoredSavedView(data: unknown): data is SavedView {
+  if (!isPlainRecord(data)) return false;
+  return typeof data.id === "string" && typeof data.name === "string";
+}
+
+function isStoredTemplate(data: unknown): data is DocumentTemplate {
+  if (!isPlainRecord(data)) return false;
+  return (
+    typeof data.id === "string" &&
+    typeof data.name === "string" &&
+    typeof data.kind === "string"
+  );
+}
+
+export function hasBootstrappedReplica(
+  meta: { readonly bootstrapComplete?: boolean; readonly bootstrapPhase?: string } | null,
+): boolean {
+  return (
+    meta?.bootstrapComplete === true ||
+    meta?.bootstrapPhase === "hot" ||
+    meta?.bootstrapPhase === "full"
+  );
+}
+
+function buildDocumentSummary(doc: DocumentRecord): DocumentSummary {
+  const { contentMarkdown: _md, contentText: _txt, ...rest } = doc;
+  const fallbackExcerpt =
+    typeof doc.excerpt === "string" && doc.excerpt.length > 0
+      ? doc.excerpt
+      : extractExcerpt(doc.contentMarkdown ?? "");
+  return {
+    ...rest,
+    excerpt: fallbackExcerpt,
+    tags: Array.isArray(doc.tags) ? deduplicateTags(doc.tags) : [],
+  };
+}
+
+function matchesDocumentSearchQuery(doc: DocumentRecord, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return true;
+  if (doc.title.toLowerCase().includes(q)) return true;
+  if (doc.slug.toLowerCase().includes(q)) return true;
+  if ((doc.excerpt ?? "").toLowerCase().includes(q)) return true;
+  if ((doc.contentText ?? "").toLowerCase().includes(q)) return true;
+  if (Array.isArray(doc.tags)) {
+    for (const tag of doc.tags) {
+      if (typeof tag === "string" && tag.toLowerCase().includes(q)) return true;
+    }
+  }
+  return false;
+}
+
+function matchesDocumentListFilter(
+  doc: DocumentRecord,
+  params: ReadReplicaDocumentsParams,
+  normalizedTag: string | null,
+): boolean {
+  if (doc.visibility === "system_hidden" || doc.visibility === "tasks_inbox") return false;
+  const isTrashed = typeof doc.trashedAt === "string" && doc.trashedAt.length > 0;
+  const wantTrashed = params.trashed ?? params.trashedOnly;
+  if (wantTrashed === true && !isTrashed) return false;
+  if (wantTrashed === false && isTrashed) return false;
+  if (wantTrashed === undefined && !params.includeTrashed && isTrashed) return false;
+  if (params.spaceId !== undefined && doc.spaceId !== params.spaceId) return false;
+  if (params.kind !== undefined && doc.kind !== params.kind) return false;
+  if (normalizedTag !== null) {
+    const tags = Array.isArray(doc.tags)
+      ? doc.tags.filter((t): t is string => typeof t === "string")
+      : [];
+    if (!tags.some((t) => normalizeTagKey(t) === normalizedTag)) return false;
+  }
+  const wantPinned = params.pinnedOnly ?? params.pinned;
+  if (wantPinned === true && !doc.pinned) return false;
+  if (wantPinned === false && doc.pinned) return false;
+  if (params.unreadOnly && !doc.unreadAgentUpdate && !doc.triage?.markedUnread) return false;
+  if (params.dailyDate !== undefined && doc.dailyDate !== params.dailyDate) return false;
+  if (params.q && !matchesDocumentSearchQuery(doc, params.q)) return false;
+  return true;
+}
+
+function sortDocumentRecords(
+  docs: readonly DocumentRecord[],
+  trashedOnly: boolean | undefined,
+): DocumentRecord[] {
+  return [...docs].sort((a, b) => {
+    if (trashedOnly) {
+      const trashCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
+      return trashCmp !== 0 ? trashCmp : compareLexicalAsc(a.id, b.id);
+    }
+    const updatedCmp = compareLexicalDesc(a.updatedAt, b.updatedAt);
+    if (updatedCmp !== 0) return updatedCmp;
+    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+    return compareLexicalAsc(a.id, b.id);
+  });
+}
+
+/**
+ * Reads and filters document summaries from `LocalReplicaStore` matching server list semantics.
+ */
+export async function readReplicaDocuments(
+  replicaStore: LocalReplicaStore,
+  params: ReadReplicaDocumentsParams = {},
+): Promise<DocumentSummary[]> {
+  const entities = await replicaStore.listEntities("document", {
+    ...(params.spaceId !== undefined ? { spaceId: params.spaceId } : {}),
+  });
+  const normalizedTag = params.tag !== undefined ? normalizeTagKey(params.tag) : null;
+  const matched: DocumentRecord[] = [];
+  for (const entity of entities) {
+    if (isStoredDocumentRecord(entity.data) && matchesDocumentListFilter(entity.data, params, normalizedTag)) {
+      matched.push(entity.data);
+    }
+  }
+  const sorted = sortDocumentRecords(matched, params.trashedOnly);
+  const offset = params.offset !== undefined && params.offset > 0 ? params.offset : 0;
+  const end = params.limit !== undefined && params.limit >= 0 ? offset + params.limit : undefined;
+  return sorted.slice(offset, end).map(buildDocumentSummary);
+}
+
+/** Reads a full `DocumentRecord` from `LocalReplicaStore` by `documentId`. */
+export async function readReplicaDocument(
+  replicaStore: LocalReplicaStore,
+  documentId: DocumentId,
+): Promise<DocumentRecord | null> {
+  const entity = await replicaStore.getEntity("document", documentId);
+  if (!entity || !isStoredDocumentRecord(entity.data)) return null;
+  const doc = entity.data;
+  const contentMarkdown = typeof doc.contentMarkdown === "string" ? doc.contentMarkdown : "";
+  const contentText =
+    typeof doc.contentText === "string" ? doc.contentText : markdownToPlainText(contentMarkdown);
+  const excerpt =
+    typeof doc.excerpt === "string" && doc.excerpt.length > 0
+      ? doc.excerpt
+      : extractExcerpt(contentMarkdown);
+  return { ...doc, contentMarkdown, contentText, excerpt };
+}
+
+/** Reads spaces from `LocalReplicaStore`, optionally including archived spaces. */
+export async function readReplicaSpaces(
+  replicaStore: LocalReplicaStore,
+  options: ReadReplicaSpacesOptions = {},
+): Promise<Space[]> {
+  const entities = await replicaStore.listEntities("space");
+  const spaces: Space[] = [];
+  for (const entity of entities) {
+    if (!isStoredSpace(entity.data)) continue;
+    const isArchived =
+      typeof entity.data.archivedAt === "string" && entity.data.archivedAt.length > 0;
+    if (!options.includeArchived && isArchived) continue;
+    spaces.push(entity.data);
+  }
+  return [...spaces].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    const createdCmp = compareLexicalAsc(a.createdAt, b.createdAt);
+    return createdCmp !== 0 ? createdCmp : compareLexicalAsc(a.id, b.id);
+  });
+}
+
+/** Reads active outline nodes for a document sorted by `(orderKey ASC, id ASC)`. */
+export async function readReplicaOutlineNodes(
+  replicaStore: LocalReplicaStore,
+  documentId: DocumentId,
+): Promise<OutlineNode[]> {
+  const entities = await replicaStore.listEntities("outline_node", { documentId });
+  const nodes: OutlineNode[] = [];
+  for (const entity of entities) {
+    if (isStoredOutlineNode(entity.data) && entity.data.deletedAt === null) {
+      nodes.push(entity.data);
+    }
+  }
+  return [...nodes].sort((a, b) => {
+    const orderCmp = compareLexicalAsc(a.orderKey, b.orderKey);
+    return orderCmp !== 0 ? orderCmp : compareLexicalAsc(a.id, b.id);
+  });
+}
+
+/** Reads document highlights from `LocalReplicaStore` (optionally scoped to `documentId`). */
+export async function readReplicaHighlights(
+  replicaStore: LocalReplicaStore,
+  documentId?: DocumentId,
+): Promise<DocumentHighlight[]> {
+  const entities = await replicaStore.listEntities(
+    "document_highlight",
+    documentId !== undefined ? { documentId } : undefined,
+  );
+  const highlights: DocumentHighlight[] = [];
+  for (const entity of entities) {
+    if (isStoredHighlight(entity.data)) highlights.push(entity.data);
+  }
+  return [...highlights].sort((a, b) => {
+    const createdCmp = compareLexicalDesc(a.createdAt, b.createdAt);
+    return createdCmp !== 0 ? createdCmp : compareLexicalAsc(a.id, b.id);
+  });
+}
+
+/** Reads saved views from `LocalReplicaStore` sorted by `(sortOrder ASC, createdAt ASC)`. */
+export async function readReplicaSavedViews(replicaStore: LocalReplicaStore): Promise<SavedView[]> {
+  const entities = await replicaStore.listEntities("saved_view");
+  const views: SavedView[] = [];
+  for (const entity of entities) {
+    if (isStoredSavedView(entity.data)) views.push(entity.data);
+  }
+  return [...views].sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    const createdCmp = compareLexicalAsc(a.createdAt, b.createdAt);
+    return createdCmp !== 0 ? createdCmp : compareLexicalAsc(a.id, b.id);
+  });
+}
+
+/** Reads document templates from `LocalReplicaStore`, optionally filtered by `kind`. */
+export async function readReplicaTemplates(
+  replicaStore: LocalReplicaStore,
+  kind?: DocumentKind,
+): Promise<DocumentTemplate[]> {
+  const entities = await replicaStore.listEntities("document_template");
+  const templates: DocumentTemplate[] = [];
+  for (const entity of entities) {
+    if (!isStoredTemplate(entity.data)) continue;
+    if (kind !== undefined && entity.data.kind !== kind) continue;
+    templates.push(entity.data);
+  }
+  return [...templates].sort((a, b) => {
+    if (a.isDefaultDaily !== b.isDefaultDaily) return a.isDefaultDaily ? -1 : 1;
+    const nameCmp = compareLexicalAsc(a.name, b.name);
+    return nameCmp !== 0 ? nameCmp : compareLexicalAsc(a.id, b.id);
+  });
+}
+
+/** Resolves a Daily outline document and its nodes for `YYYY-MM-DD` from `LocalReplicaStore`. */
+export async function readReplicaDailyOutline(
+  replicaStore: LocalReplicaStore,
+  date: string,
+): Promise<DailyOutlineResponse | null> {
+  const entities = await replicaStore.listEntities("document");
+  let matchedDoc: DocumentRecord | null = null;
+  for (const entity of entities) {
+    if (!isStoredDocumentRecord(entity.data)) continue;
+    const doc = entity.data;
+    if (doc.dailyDate === date && doc.trashedAt === null && doc.kind === "outline") {
+      matchedDoc = await readReplicaDocument(replicaStore, doc.id);
+      break;
+    }
+  }
+  if (!matchedDoc) return null;
+  const nodes = await readReplicaOutlineNodes(replicaStore, matchedDoc.id);
+  return { document: matchedDoc, nodes, created: false };
+}
+
+/** Helper to build a `StoredSyncEntity` preserving monotonic `syncSeq` and `version`. */
+export function buildReplicaEntityRecord<T>(
+  entityType: StoredSyncEntity["entityType"],
+  entityId: string,
+  data: T,
+  meta: {
+    readonly existing?: StoredSyncEntity | null | undefined;
+    readonly spaceId?: StoredSyncEntity["spaceId"] | undefined;
+    readonly documentId?: StoredSyncEntity["documentId"] | undefined;
+    readonly version?: number | null | undefined;
+    readonly updatedAt: string;
+  },
+): StoredSyncEntity<T> {
+  return {
+    key: `${entityType}:${entityId}`,
+    entityType,
+    entityId,
+    spaceId: meta.spaceId !== undefined ? meta.spaceId : (meta.existing?.spaceId ?? null),
+    documentId:
+      meta.documentId !== undefined ? meta.documentId : (meta.existing?.documentId ?? null),
+    syncSeq: meta.existing?.syncSeq ?? 0,
+    version: meta.version !== undefined ? meta.version : (meta.existing?.version ?? null),
+    updatedAt: meta.updatedAt,
+    data,
+  };
+}

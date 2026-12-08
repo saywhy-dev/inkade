@@ -1,5 +1,4 @@
 import {
-  assertGovernanceAllowed,
   evaluateScopeAccess,
   summarizeEffectiveScope,
   type ApiTokenId,
@@ -11,12 +10,23 @@ import {
   type UpdateApiTokenInput,
   type UserId,
   type WorkspaceId,
+  type WorkspaceMembershipSummary,
+  type WorkspaceRole,
 } from "@inkade/core";
-import type { SpaceRepo, TokenRuleRepo } from "@inkade/db";
+import {
+  DEFAULT_LOCAL_OWNER_ID,
+  type SpaceRepo,
+  type TokenRuleRepo,
+  type WorkspaceRepo,
+} from "@inkade/db";
 import { generateRawApiToken, sha256Hex } from "../auth/tokens.ts";
 import type { SseHub } from "../realtime/sse-hub.ts";
 import type { Principal } from "../types.ts";
-import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertPrincipalGovernanceAllowed,
+  getAllWorkspaceSpaces,
+} from "./scope-guard.ts";
 import { publishWorkspaceEntityChanged } from "../realtime/entity-events.ts";
 
 export interface WhoAmIScopeResult {
@@ -28,6 +38,8 @@ export interface WhoAmIScopeResult {
   readonly scope: TokenScope;
   readonly visibleSpaces: readonly Space[];
   readonly effectiveSummary: ScopeEffectiveSummary;
+  readonly workspaceRole?: WorkspaceRole | undefined;
+  readonly workspaces?: readonly WorkspaceMembershipSummary[] | undefined;
 }
 
 export interface CreateApiTokenResult {
@@ -47,6 +59,7 @@ export class TokenService {
     private readonly tokenRuleRepo: TokenRuleRepo,
     private readonly spaceRepo: SpaceRepo,
     private readonly sseHub: SseHub,
+    private readonly workspaceRepo?: WorkspaceRepo,
   ) {}
 
   onTokenChanged(listener: TokenChangeListener): () => void {
@@ -85,6 +98,32 @@ export class TokenService {
         ).allowed,
     );
 
+    let workspaces: readonly WorkspaceMembershipSummary[] | undefined;
+    if (principal.kind === "user" && this.workspaceRepo) {
+      const listed = await this.workspaceRepo.listWorkspacesForUser(principal.userId);
+      if (listed.length > 0 || principal.userId !== DEFAULT_LOCAL_OWNER_ID) {
+        workspaces = listed;
+      } else {
+        const ws = await this.workspaceRepo.getWorkspaceById(principal.workspaceId);
+        if (ws) {
+          const members = await this.workspaceRepo.listWorkspaceMembers(ws.id);
+          workspaces = [
+            {
+              workspaceId: ws.id,
+              slug: ws.slug,
+              name: ws.name,
+              role: principal.workspaceRole,
+              ownerUserId: ws.ownerUserId,
+              memberCount: Math.max(1, members.length),
+              createdAt: ws.createdAt,
+            },
+          ];
+        } else {
+          workspaces = [];
+        }
+      }
+    }
+
     return {
       workspaceId: principal.workspaceId,
       principalKind: principal.kind,
@@ -94,6 +133,12 @@ export class TokenService {
       scope: principal.scope,
       visibleSpaces,
       effectiveSummary: summarizeEffectiveScope(principal.scope, allSpaces),
+      ...(principal.kind === "user"
+        ? {
+            workspaceRole: principal.workspaceRole,
+            ...(workspaces !== undefined ? { workspaces } : {}),
+          }
+        : {}),
     };
   }
 
@@ -110,7 +155,7 @@ export class TokenService {
     principal: Principal,
     input: CreateApiTokenInput,
   ): Promise<CreateApiTokenResult> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "token.create");
+    assertPrincipalGovernanceAllowed(principal, "token.create");
     const allSpaces = await getAllWorkspaceSpaces(
       this.spaceRepo,
       principal.workspaceId,
@@ -139,7 +184,7 @@ export class TokenService {
     tokenId: ApiTokenId,
     input: UpdateApiTokenInput,
   ): Promise<ApiTokenRecord> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "token.update");
+    assertPrincipalGovernanceAllowed(principal, "token.update");
     const allSpaces = await getAllWorkspaceSpaces(
       this.spaceRepo,
       principal.workspaceId,
@@ -158,7 +203,7 @@ export class TokenService {
   }
 
   async revokeToken(principal: Principal, tokenId: ApiTokenId): Promise<ApiTokenRecord> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "token.revoke");
+    assertPrincipalGovernanceAllowed(principal, "token.revoke");
     const allSpaces = await getAllWorkspaceSpaces(
       this.spaceRepo,
       principal.workspaceId,

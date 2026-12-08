@@ -9,7 +9,7 @@ import type {
   SyncSearchHit,
   SyncSearchIndex,
   SyncSearchQueryOptions,
-} from "../types.ts";
+} from "../types/index.ts";
 import { utf8Length } from "../core/utf8.ts";
 import { parseSearchQueryChunks, tokenizeSyncText } from "./tokenizer.ts";
 

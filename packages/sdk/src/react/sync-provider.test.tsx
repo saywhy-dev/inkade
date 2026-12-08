@@ -59,6 +59,7 @@ import {
 } from "./queries/index.ts";
 import { startInkadeRealtimeSyncSubscription, useInkadeRealtimeSync } from "./realtime.ts";
 import {
+  createActiveEditorRebaseRegistry,
   useLocalFirstCreateDocument,
   useLocalFirstDailyAppend,
   useLocalFirstHighlightMutations,
@@ -68,34 +69,34 @@ import {
   useLocalFirstSaveDocumentContent,
   useLocalFirstSpaceMutations,
   useLocalFirstTrashRestoreDocument,
-  type UseLocalFirstHighlightMutationsResult,
-  type UseLocalFirstSpaceMutationsResult,
-} from "./sync-hooks.ts";
-import {
-  createActiveEditorRebaseRegistry,
-  SyncEngineProvider,
-  useOptionalSyncEngine,
-  useRegisterActiveEditorRebase,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncDiagnostics,
-  useSyncEngine,
-  useSyncEngineState,
   useSyncMergeReviews,
   type ActiveEditorRebaseHandler,
+  type UseLocalFirstHighlightMutationsResult,
+  type UseLocalFirstSpaceMutationsResult,
+} from "./sync/index.ts";
+import {
+  SyncEngineProvider,
+  useOptionalSyncEngine,
+  useRegisterActiveEditorRebase,
+  useSyncEngine,
+  useSyncEngineState,
   type SyncEngineContextValue,
 } from "./sync-provider.tsx";
 import {
   executeQueryWithReplicaFallback,
-  hydrateQueryClientFromReplica,
   isOfflineOrNetworkFailure,
+} from "./replica/replica-fallback.ts";
+import { hydrateQueryClientFromReplica } from "./replica/replica-hydrate.ts";
+import {
   readReplicaDailyOutline,
   readReplicaDocument,
   readReplicaDocuments,
-  readReplicaHighlightComments,
   readReplicaHighlights,
   readReplicaOutlineNodes,
-} from "./sync-query-bridge.ts";
+} from "./replica/replica-readers.ts";
 
 interface MinimalRoot {
   render(element: React.ReactNode): void;
@@ -1321,7 +1322,9 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
       });
     });
 
-    const replicaCommentsAfterDelete = await readReplicaHighlightComments(replicaStore, highlightId);
+    const replicaCommentsAfterDelete = (
+      await replicaStore.listEntities<{ readonly highlightId?: string }>("highlight_comment")
+    ).filter((e) => e.data?.highlightId === highlightId);
     expect(replicaCommentsAfterDelete).toHaveLength(0);
     await hydrateQueryClientFromReplica(queryClient, replicaStore, { online: false });
     const cachedHighlights = queryClient.getQueryData<readonly DocumentHighlight[]>(

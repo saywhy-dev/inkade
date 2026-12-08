@@ -1,4 +1,4 @@
-import type { LeaderElectionEvent, LeaderElector } from "../types.ts";
+import type { LeaderElectionEvent, LeaderElector } from "../types/index.ts";
 
 export const LEADER_LOCK_PREFIX = "inkade_sync_leader_" as const;
 export const LEADER_CHANNEL_PREFIX = "inkade_sync_bc_" as const;

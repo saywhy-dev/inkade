@@ -5,7 +5,7 @@ import type {
   SyncSearchHit,
   SyncSearchIndex,
   SyncSearchQueryOptions,
-} from "../types.ts";
+} from "../types/index.ts";
 import { augmentTextForSqliteFts, buildSqliteFtsQueryPlan } from "./fts-tokenizer.ts";
 import { ensureSqliteSyncSchema } from "./schema.ts";
 import {

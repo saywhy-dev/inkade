@@ -7,7 +7,8 @@ import type {
   DocumentRecord,
 } from "@inkade/core";
 import type { LinkDocumentTargetResponse } from "../../client.ts";
-import { inkadeInvalidations, inkadeQueryKeys } from "../../query-keys.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
+import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface DeleteDocumentMutationVariables {

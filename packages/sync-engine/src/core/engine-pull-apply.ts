@@ -1,0 +1,249 @@
+import {
+  asAttachmentId,
+  asDocumentId,
+  asSpaceId,
+  isPlainRecord,
+  sha256Hex,
+  type DocumentId,
+  type SyncPullEntityRecord,
+} from "@inkade/core";
+import type {
+  EntityDeleteRef,
+  ReplicaSyncMeta,
+  StoredSyncEntity,
+  SyncSearchDocInput,
+} from "../types/index.ts";
+import {
+  buildSearchDocInputFromRecord,
+  extractErrorMessage,
+  isQuotaExceededError,
+  isSessionExpiredError,
+  isTokenRevokedError,
+  KNOWN_ENTITY_TYPES,
+} from "./engine-helpers.ts";
+import type { EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
+
+async function collectDeletePullEntry(
+  ctx: EngineRuntimeContext,
+  entry: Extract<SyncPullEntityRecord, { op: "del" }>,
+  deletes: EntityDeleteRef[],
+  searchDeletes: DocumentId[],
+): Promise<void> {
+  const existing = await ctx.replicaStore.getEntity(entry.entityType, entry.entityId);
+  if (
+    existing &&
+    entry.syncSeq > 0 &&
+    existing.syncSeq > 0 &&
+    entry.syncSeq < existing.syncSeq
+  ) {
+    return;
+  }
+  deletes.push({ entityType: entry.entityType, entityId: entry.entityId });
+  if (entry.entityType === "document") {
+    searchDeletes.push(asDocumentId(entry.entityId));
+  } else if (entry.entityType === "space") {
+    const docsInSpace = await ctx.replicaStore.listEntities("document", {
+      spaceId: asSpaceId(entry.entityId),
+    });
+    for (const d of docsInSpace) {
+      searchDeletes.push(asDocumentId(d.entityId));
+    }
+  }
+}
+
+async function fetchAndVerifyOversizeEntity(
+  ctx: EngineRuntimeContext,
+  entry: Extract<SyncPullEntityRecord, { op: "put"; oversize: true }>,
+): Promise<unknown> {
+  const oversizePayload = await ctx.callWithTimeout((signal) =>
+    ctx.transport.getOversizeEntity(entry.entityType, entry.entityId, { signal }),
+  );
+  const serialized = JSON.stringify(oversizePayload.data) ?? "null";
+  const computedSha = sha256Hex(serialized).toLowerCase();
+  const expectedSha = entry.contentSha256.toLowerCase();
+  if (
+    computedSha !== expectedSha ||
+    oversizePayload.contentSha256.toLowerCase() !== expectedSha
+  ) {
+    throw new Error(
+      `Oversize entity SHA-256 mismatch for ${entry.entityType}:${entry.entityId}`,
+    );
+  }
+  return oversizePayload.data;
+}
+
+export async function hydratePullEntries(
+  ctx: EngineRuntimeContext,
+  entries: readonly SyncPullEntityRecord[],
+): Promise<EngineHydratedPullBatch> {
+  const puts: StoredSyncEntity[] = [];
+  const deletes: EntityDeleteRef[] = [];
+  const searchUpserts: SyncSearchDocInput[] = [];
+  const searchDeletes: DocumentId[] = [];
+  const nowIso = ctx.nowIso();
+
+  for (const entry of entries) {
+    if (!KNOWN_ENTITY_TYPES.has(entry.entityType)) {
+      continue;
+    }
+
+    if (entry.op === "del") {
+      await collectDeletePullEntry(ctx, entry, deletes, searchDeletes);
+      continue;
+    }
+
+    let resolvedData: unknown;
+    let oversizeFlag: boolean | undefined;
+    let contentSha256: string | undefined;
+    let byteSize: number | undefined;
+
+    if (entry.oversize === true) {
+      resolvedData = await fetchAndVerifyOversizeEntity(ctx, entry);
+      oversizeFlag = true;
+      contentSha256 = entry.contentSha256;
+      byteSize = entry.byteSize;
+    } else {
+      resolvedData = entry.data;
+    }
+
+    const dataRec = isPlainRecord(resolvedData) ? resolvedData : null;
+    const version = dataRec && typeof dataRec.version === "number" ? dataRec.version : null;
+    const updatedAt =
+      dataRec && typeof dataRec.updatedAt === "string" ? dataRec.updatedAt : nowIso;
+    const spaceId =
+      entry.spaceId ??
+      (dataRec && typeof dataRec.spaceId === "string" ? asSpaceId(dataRec.spaceId) : null);
+    let documentId = entry.documentId ?? null;
+    if (documentId === null) {
+      if (entry.entityType === "document") {
+        documentId = asDocumentId(entry.entityId);
+      } else if (dataRec && typeof dataRec.documentId === "string") {
+        documentId = asDocumentId(dataRec.documentId);
+      }
+    }
+
+    puts.push({
+      key: `${entry.entityType}:${entry.entityId}`,
+      entityType: entry.entityType,
+      entityId: entry.entityId,
+      spaceId,
+      documentId,
+      syncSeq: entry.syncSeq,
+      version,
+      updatedAt,
+      data: resolvedData,
+      ...(oversizeFlag !== undefined ? { oversize: oversizeFlag } : {}),
+      ...(contentSha256 !== undefined ? { contentSha256 } : {}),
+      ...(byteSize !== undefined ? { byteSize } : {}),
+    });
+
+    if (entry.entityType === "document" && dataRec) {
+      const docInput = buildSearchDocInputFromRecord(dataRec);
+      if (docInput) {
+        searchUpserts.push(docInput);
+      }
+    }
+  }
+
+  return { puts, deletes, searchUpserts, searchDeletes };
+}
+
+export async function applyWithQuotaDegradation(
+  ctx: EngineRuntimeContext,
+  fn: () => Promise<void>,
+): Promise<void> {
+  try {
+    await fn();
+    return;
+  } catch (err1) {
+    if (!isQuotaExceededError(err1)) throw err1;
+    ctx.state.quotaDegradedLevel = 1;
+    await ctx.replicaStore.clearSearchIndexChunks();
+    if (ctx.searchIndex) {
+      await ctx.searchIndex.clear();
+    }
+    await ctx.onQuotaDegraded?.(1, err1);
+    await ctx.recordDiagnostic("warn", "storage", "Quota exceeded at level 1: cleared search index");
+
+    try {
+      await fn();
+      return;
+    } catch (err2) {
+      if (!isQuotaExceededError(err2)) throw err2;
+      ctx.state.quotaDegradedLevel = 2;
+      await ctx.onQuotaDegraded?.(2, err2);
+      await ctx.recordDiagnostic("warn", "storage", "Quota exceeded at level 2: triggered attachment eviction");
+
+      try {
+        await fn();
+        return;
+      } catch (err3) {
+        if (!isQuotaExceededError(err3)) throw err3;
+        ctx.state.quotaDegradedLevel = 3;
+        ctx.state.phase = "degraded_quota";
+        ctx.state.lastError = extractErrorMessage(err3);
+        await ctx.onQuotaDegraded?.(3, err3);
+        await ctx.recordDiagnostic("error", "storage", "Quota exceeded at level 3: entered degraded_quota mode");
+        throw err3;
+      }
+    }
+  }
+}
+
+export async function applyHydratedPullBatch(
+  ctx: EngineRuntimeContext,
+  hydrated: EngineHydratedPullBatch,
+  metaUpdate?: Partial<ReplicaSyncMeta>,
+): Promise<void> {
+  await applyWithQuotaDegradation(ctx, async () => {
+    await ctx.replicaStore.applyEntriesMonotonic(hydrated.puts, hydrated.deletes, metaUpdate);
+  });
+  if (ctx.searchIndex) {
+    if (hydrated.searchDeletes.length > 0) {
+      await ctx.searchIndex.removeDocuments(hydrated.searchDeletes);
+    }
+    if (hydrated.searchUpserts.length > 0) {
+      await ctx.searchIndex.upsertDocuments(hydrated.searchUpserts);
+    }
+  }
+  if (ctx.onAttachmentMetaReady) {
+    for (const put of hydrated.puts) {
+      if (put.entityType === "attachment_meta") {
+        ctx.onAttachmentMetaReady(asAttachmentId(put.entityId));
+      }
+    }
+  }
+}
+
+export async function handleAuthError(
+  ctx: EngineRuntimeContext,
+  err: unknown,
+): Promise<boolean> {
+  const message = extractErrorMessage(err);
+  if (isTokenRevokedError(err)) {
+    ctx.state.phase = "revoked";
+    ctx.state.lastError = message;
+    ctx.clearTimers();
+    await ctx.replicaStore.clearAll();
+    if (ctx.searchIndex) {
+      await ctx.searchIndex.clear();
+    }
+    await ctx.onRevokedCleanup?.();
+    await ctx.recordDiagnostic("error", "auth", `Token revoked: ${message}`);
+    await ctx.onAuthAction?.({ kind: "token_revoked", message });
+    await ctx.refreshState();
+    return true;
+  }
+
+  if (isSessionExpiredError(err)) {
+    ctx.state.phase = "paused_session_expired";
+    ctx.state.lastError = message;
+    ctx.stopFallbackPullTimer();
+    await ctx.recordDiagnostic("warn", "auth", `Session expired: ${message}`);
+    await ctx.onAuthAction?.({ kind: "session_expired", message });
+    await ctx.refreshState();
+    return true;
+  }
+
+  return false;
+}

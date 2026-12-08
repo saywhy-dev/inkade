@@ -189,6 +189,30 @@ export class SseHub {
     };
   }
 
+  /**
+   * Immediately terminates active SSE connections for a user removed from a workspace.
+   */
+  revokeUserSubscribers(workspaceId: WorkspaceId, userId: UserId): void {
+    for (const [id, sub] of this.subscribers) {
+      if (sub.workspaceId === workspaceId && sub.userId === userId && !sub.tokenId) {
+        this.subscribers.delete(id);
+        sub.onRevoked?.();
+      }
+    }
+  }
+
+  /**
+   * Immediately terminates all active SSE connections bound to a deleted workspace.
+   */
+  revokeWorkspaceSubscribers(workspaceId: WorkspaceId): void {
+    for (const [id, sub] of this.subscribers) {
+      if (sub.workspaceId === workspaceId) {
+        this.subscribers.delete(id);
+        sub.onRevoked?.();
+      }
+    }
+  }
+
   getEventsSince(lastSeq: number, workspaceId: WorkspaceId): InkadeEvent[] {
     return this.buffer.filter((evt) => evt.workspaceId === workspaceId && evt.seq > lastSeq);
   }

@@ -1,0 +1,176 @@
+import type {
+  AttachmentId,
+  DocumentId,
+  DocumentKind,
+  SpaceId,
+  SyncMutationOp,
+} from "@inkade/core";
+import type {
+  ActiveEditorRebaseBridge,
+  EntityDeleteRef,
+  LeaderElector,
+  LocalOutboxStore,
+  LocalReplicaStore,
+  OutboxMutationRecord,
+  ReplicaSyncMeta,
+  StoredSyncEntity,
+  SyncAuthAction,
+  SyncDiagnosticLevel,
+  SyncDiagnosticPhase,
+  SyncEnginePhase,
+  SyncEngineState,
+  SyncSearchDocInput,
+  SyncSearchIndex,
+  SyncTransport,
+} from "../types/index.ts";
+import type { AttachmentSyncManager } from "./attachment-gc.ts";
+
+export interface SyncEngineOptions {
+  readonly clientId?: string | undefined;
+  readonly namespace: string;
+  readonly replicaStore: LocalReplicaStore;
+  readonly outboxStore: LocalOutboxStore;
+  readonly transport: SyncTransport;
+  readonly leaderElector?: LeaderElector | undefined;
+  readonly searchIndex?: SyncSearchIndex | undefined;
+  readonly editorRebaseBridge?: ActiveEditorRebaseBridge | undefined;
+  readonly onAuthAction?: ((action: SyncAuthAction) => void | Promise<void>) | undefined;
+  readonly onRevokedCleanup?: (() => void | Promise<void>) | undefined;
+  readonly onQuotaDegraded?:
+    | ((level: 0 | 1 | 2 | 3, error: unknown) => void | Promise<void>)
+    | undefined;
+  readonly onAttachmentMetaReady?: ((attachmentId: AttachmentId) => void) | undefined;
+  readonly now?: (() => number) | undefined;
+  readonly localDebounceMs?: number | undefined;
+  readonly requestTimeoutMs?: number | undefined;
+  readonly fallbackPullIntervalMs?: number | undefined;
+  readonly checksumCooldownMs?: number | undefined;
+  readonly isAttachmentInUndoStack?: ((id: AttachmentId) => boolean) | undefined;
+  readonly initialOnline?: boolean | undefined;
+}
+
+export interface EnqueueDraftContentInput {
+  readonly documentId: DocumentId;
+  readonly baseVersion: number;
+  readonly contentMarkdown: string;
+  readonly referencedAttachmentIds?: readonly AttachmentId[] | undefined;
+}
+
+export interface StageOfflineAttachmentInput {
+  readonly documentId: DocumentId | null;
+  readonly filename: string;
+  readonly mimeType: string;
+  readonly bytes: Uint8Array;
+}
+
+export interface StageOfflineAttachmentResult {
+  readonly attachmentId: AttachmentId;
+  readonly downloadUrl: string;
+  readonly sha256: string;
+}
+
+export interface ResolveConflictDuplicateInput {
+  readonly spaceId: SpaceId;
+  readonly title: string;
+  readonly kind: DocumentKind;
+}
+
+export interface DiscardDeadLetterOptions {
+  readonly dependentAction?: "drop" | "unblock" | undefined;
+}
+
+export interface VerifyReplicaResult {
+  readonly verifiedAt: string;
+  readonly lastSeq: number;
+  readonly syncEpoch: string;
+  readonly driftedBuckets: number;
+  readonly repaired: boolean;
+}
+
+export type SyncEngineOperationErrorCode =
+  | "OFFLINE"
+  | "REPLICA_NOT_BOOTSTRAPPED"
+  | "NOT_LEADER"
+  | "PENDING_MUTATIONS"
+  | "REPLICA_STALE"
+  | "RATE_LIMITED";
+
+export interface PendingDraftEntry {
+  readonly documentId: DocumentId;
+  readonly baseVersion: number;
+  readonly contentMarkdown: string;
+  readonly referencedAttachmentIds: readonly AttachmentId[];
+}
+
+export interface EngineHydratedPullBatch {
+  readonly puts: StoredSyncEntity[];
+  readonly deletes: EntityDeleteRef[];
+  readonly searchUpserts: SyncSearchDocInput[];
+  readonly searchDeletes: DocumentId[];
+}
+
+export interface EngineCachedCounts {
+  pendingCount: number;
+  inFlightCount: number;
+  conflictCount: number;
+  deadLetterCount: number;
+  pendingBlobCount: number;
+  mergeReviewCount: number;
+}
+
+export interface EngineMutableState {
+  started: boolean;
+  online: boolean;
+  phase: SyncEnginePhase;
+  isLeader: boolean;
+  currentPushBatchSize: number;
+  lastSyncAt: string | null;
+  lastError: string | null;
+  quotaDegradedLevel: 0 | 1 | 2 | 3;
+  cachedMeta: ReplicaSyncMeta | null;
+  cachedStateSnapshot: SyncEngineState | null;
+  cachedCounts: EngineCachedCounts;
+  stopController: AbortController;
+  onlineController: AbortController;
+}
+
+export interface EngineRuntimeContext {
+  readonly clientId: string;
+  readonly namespace: string;
+  readonly replicaStore: LocalReplicaStore;
+  readonly outboxStore: LocalOutboxStore;
+  readonly transport: SyncTransport;
+  readonly leaderElector: LeaderElector;
+  readonly searchIndex: SyncSearchIndex | undefined;
+  readonly editorRebaseBridge: ActiveEditorRebaseBridge | undefined;
+  readonly onAuthAction: ((action: SyncAuthAction) => void | Promise<void>) | undefined;
+  readonly onRevokedCleanup: (() => void | Promise<void>) | undefined;
+  readonly onQuotaDegraded:
+    | ((level: 0 | 1 | 2 | 3, error: unknown) => void | Promise<void>)
+    | undefined;
+  readonly onAttachmentMetaReady: ((attachmentId: AttachmentId) => void) | undefined;
+  readonly now: () => number;
+  readonly localDebounceMs: number;
+  readonly requestTimeoutMs: number;
+  readonly fallbackPullIntervalMs: number;
+  readonly checksumCooldownMs: number;
+  readonly isAttachmentInUndoStack: ((id: AttachmentId) => boolean) | undefined;
+  readonly attachmentManager: AttachmentSyncManager;
+  readonly state: EngineMutableState;
+  canHitNetwork(): boolean;
+  nowIso(): string;
+  serializeOutboxOp<T>(fn: () => Promise<T>): Promise<T>;
+  recordDiagnostic(
+    level: SyncDiagnosticLevel,
+    phase: SyncDiagnosticPhase,
+    message: string,
+    detail?: Readonly<Record<string, unknown>>,
+  ): Promise<void>;
+  refreshState(): Promise<void>;
+  clearTimers(): void;
+  stopFallbackPullTimer(): void;
+  schedulePushOrPoke(): void;
+  flushLocalDraftsNow(): Promise<void>;
+  enqueueMutation(op: SyncMutationOp): Promise<OutboxMutationRecord>;
+  callWithTimeout<T>(fn: (signal: AbortSignal) => Promise<T>): Promise<T>;
+}

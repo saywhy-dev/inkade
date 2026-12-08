@@ -19,7 +19,7 @@ import {
   type InkadeToHostMessage,
 } from "@inkade/core";
 import type { FetchLike } from "./http-transport.ts";
-import { subscribeInkadeEvents } from "./sse.ts";
+import { subscribeInkadeEvents, type InkadeSseSubscription } from "./sse.ts";
 
 export interface EmbedMessageEventLike {
   readonly data: unknown;
@@ -57,12 +57,8 @@ export interface InkadeEmbedHostOptions {
   readonly onStatusChange?: ((payload: InkadeStatusChangedPayload) => void) | undefined;
   readonly onSaveStateChange?: ((payload: InkadeSaveStateChangedPayload) => void) | undefined;
   readonly onPlaceChange?: ((payload: InkadePlaceChangedPayload) => void) | undefined;
-  readonly onSpawnThread?: (
-    payload: InkadeRequestSpawnThreadPayload,
-  ) => unknown;
-  readonly onOpenThread?: (
-    payload: InkadeRequestOpenThreadPayload,
-  ) => unknown;
+  readonly onSpawnThread?: (payload: InkadeRequestSpawnThreadPayload) => unknown;
+  readonly onOpenThread?: (payload: InkadeRequestOpenThreadPayload) => unknown;
   readonly onCopy?: ((text: string) => Promise<boolean | void> | boolean | void) | undefined;
   readonly onOpenUrl?: ((url: string) => Promise<void> | void) | undefined;
   readonly serverBaseUrl?: string | undefined;
@@ -79,6 +75,11 @@ export interface InkadeEmbedHostController {
   readonly setTheme: (theme: EmbedHostTheme) => void;
   readonly setContext: (context: EmbedProjectContext) => void;
   readonly destroy: () => void;
+}
+
+function parseHttpOrigin(raw: string): string | null {
+  const parsed = tryParseOrigin(raw);
+  return parsed?.hostname ? parsed.origin : null;
 }
 
 /**
@@ -104,11 +105,6 @@ function inferTargetOrigin(iframe: EmbedIframeLike | null, explicitOrigin?: stri
   );
 }
 
-function parseHttpOrigin(raw: string): string | null {
-  const parsed = tryParseOrigin(raw);
-  return parsed?.hostname ? parsed.origin : null;
-}
-
 function resolveHostWindow(explicit?: EmbedHostWindowLike): EmbedHostWindowLike | null {
   if (explicit) return explicit;
   const g = globalThis as unknown as {
@@ -124,17 +120,158 @@ function resolveHostWindow(explicit?: EmbedHostWindowLike): EmbedHostWindowLike 
   return null;
 }
 
+function buildHostHelloPayload(
+  options: InkadeEmbedHostOptions,
+  override?: Partial<Omit<HostHelloPayload, "hostId">>,
+): HostHelloPayload {
+  const theme = override?.theme ?? options.theme;
+  const hostName = override?.hostName ?? options.hostName;
+  const cssVars = override?.cssVars ?? options.cssVars;
+  const projectContext = override?.projectContext ?? options.projectContext;
+  return {
+    hostId: options.hostId,
+    capabilities: [...(override?.capabilities ?? options.capabilities ?? [])],
+    ...(hostName ? { hostName } : {}),
+    ...(theme ? { theme } : {}),
+    ...(cssVars ? { cssVars: { ...cssVars } } : {}),
+    ...(projectContext ? { projectContext } : {}),
+  };
+}
+
+function relayHostMessageViaHttp(
+  fetchFn: FetchLike,
+  serverBaseUrl: string,
+  options: InkadeEmbedHostOptions,
+  message: HostToInkadeMessage,
+): void {
+  const headers = new Headers();
+  headers.set("content-type", "application/json");
+  if (options.authToken) {
+    headers.set("authorization", `Bearer ${options.authToken}`);
+  }
+  void fetchFn(`${serverBaseUrl}/api/v1/embed/command`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      ...(options.embedSessionId ? { embedSessionId: options.embedSessionId } : {}),
+      message,
+    }),
+  }).catch((err) => {
+    options.onRelayError?.(err);
+  });
+}
+
+async function resolveEmbedHostRequest(
+  requestId: string,
+  fn: (() => unknown) | undefined,
+  unsupportedLabel: string,
+  reply: (requestId: string, result: unknown, ok?: boolean, error?: string) => void,
+): Promise<void> {
+  if (!fn) {
+    reply(requestId, undefined, false, unsupportedLabel);
+    return;
+  }
+  try {
+    const result = await fn();
+    reply(requestId, result ?? { handled: true }, true);
+  } catch (err) {
+    reply(requestId, undefined, false, err instanceof Error ? err.message : String(err));
+  }
+}
+
+function dispatchInkadeMessage(
+  msg: InkadeToHostMessage,
+  options: InkadeEmbedHostOptions,
+  sendHello: () => void,
+  reply: (requestId: string, result: unknown, ok?: boolean, error?: string) => void,
+): void {
+  switch (msg.type) {
+    case "inkade.ready":
+      sendHello();
+      options.onReady?.(msg.payload);
+      return;
+    case "inkade.route_changed":
+      options.onRouteChange?.(msg.payload);
+      return;
+    case "inkade.status_changed":
+      options.onStatusChange?.(msg.payload);
+      return;
+    case "inkade.save_state_changed":
+      options.onSaveStateChange?.(msg.payload);
+      return;
+    case "inkade.place_changed":
+      options.onPlaceChange?.(msg.payload);
+      return;
+    case "inkade.request.spawn_thread":
+      void resolveEmbedHostRequest(
+        msg.requestId,
+        options.onSpawnThread ? () => options.onSpawnThread?.(msg.payload) : undefined,
+        "spawn_thread capability not configured on host",
+        reply,
+      );
+      return;
+    case "inkade.request.open_thread":
+      void resolveEmbedHostRequest(
+        msg.requestId,
+        options.onOpenThread ? () => options.onOpenThread?.(msg.payload) : undefined,
+        "open_thread capability not configured on host",
+        reply,
+      );
+      return;
+    case "inkade.request.copy":
+      void resolveEmbedHostRequest(
+        msg.requestId,
+        options.onCopy ? () => options.onCopy?.(msg.payload.text) : undefined,
+        "copy_clipboard capability not configured on host",
+        reply,
+      );
+      return;
+    case "inkade.request.open_url":
+      void resolveEmbedHostRequest(
+        msg.requestId,
+        options.onOpenUrl ? () => options.onOpenUrl?.(msg.payload.url) : undefined,
+        "open_external_url capability not configured on host",
+        reply,
+      );
+      return;
+  }
+}
+
+function createEmbedSseRelaySubscription(
+  serverBaseUrl: string | undefined,
+  options: InkadeEmbedHostOptions,
+  fetchFn: FetchLike,
+  isDestroyed: () => boolean,
+  onMessage: (msg: InkadeToHostMessage) => void,
+): InkadeSseSubscription | null {
+  if (!serverBaseUrl || !options.authToken) return null;
+  return subscribeInkadeEvents(
+    { baseUrl: serverBaseUrl, token: options.authToken, fetch: fetchFn },
+    {
+      onEvent: (event) => {
+        if (isDestroyed() || event.type !== "embed.shell_event") return;
+        if (event.payload.direction !== "inkade_to_host") return;
+        if (
+          options.embedSessionId &&
+          event.payload.embedSessionId &&
+          event.payload.embedSessionId !== options.embedSessionId
+        ) {
+          return;
+        }
+        onMessage(event.payload.message);
+      },
+    },
+  );
+}
+
 export function createInkadeEmbedHost(
   iframe: EmbedIframeLike | null,
   options: InkadeEmbedHostOptions,
 ): InkadeEmbedHostController {
-  // Only a framed document has a postMessage target; the SSE relay mode (`iframe === null`)
-  // has no parent window to listen to and must not register a message listener at all.
   const targetOrigin = iframe ? inferTargetOrigin(iframe, options.targetOrigin) : null;
   const hostWindow = iframe ? resolveHostWindow(options.hostWindow) : null;
   const serverBaseUrl = options.serverBaseUrl ? normalizeBaseUrl(options.serverBaseUrl) : undefined;
-  const fetchFn: FetchLike =
-    options.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const fetchFn: FetchLike = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
   let destroyed = false;
 
   const post = (message: HostToInkadeMessage): void => {
@@ -145,46 +282,15 @@ export function createInkadeEmbedHost(
       return;
     }
     if (serverBaseUrl && (options.authToken || options.embedSessionId)) {
-      const headers = new Headers();
-      headers.set("content-type", "application/json");
-      if (options.authToken) {
-        headers.set("authorization", `Bearer ${options.authToken}`);
-      }
-      void fetchFn(`${serverBaseUrl}/api/v1/embed/command`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          ...(options.embedSessionId ? { embedSessionId: options.embedSessionId } : {}),
-          message,
-        }),
-      }).catch((err) => {
-        options.onRelayError?.(err);
-      });
+      relayHostMessageViaHttp(fetchFn, serverBaseUrl, options, message);
     }
-  };
-
-  const buildHelloPayload = (
-    override?: Partial<Omit<HostHelloPayload, "hostId">>,
-  ): HostHelloPayload => {
-    const theme = override?.theme ?? options.theme;
-    const hostName = override?.hostName ?? options.hostName;
-    const cssVars = override?.cssVars ?? options.cssVars;
-    const projectContext = override?.projectContext ?? options.projectContext;
-    return {
-      hostId: options.hostId,
-      capabilities: [...(override?.capabilities ?? options.capabilities ?? [])],
-      ...(hostName ? { hostName } : {}),
-      ...(theme ? { theme } : {}),
-      ...(cssVars ? { cssVars: { ...cssVars } } : {}),
-      ...(projectContext ? { projectContext } : {}),
-    };
   };
 
   const sendHello = (override?: Partial<Omit<HostHelloPayload, "hostId">>): void => {
     post({
       protocol: INKADE_EMBED_PROTOCOL,
       type: "host.hello",
-      payload: buildHelloPayload(override),
+      payload: buildHostHelloPayload(options, override),
     });
   };
 
@@ -201,147 +307,41 @@ export function createInkadeEmbedHost(
     });
   };
 
-  const handleRequest = async (
-    requestId: string,
-    fn: (() => unknown) | undefined,
-    unsupportedLabel: string,
-  ): Promise<void> => {
-    if (!fn) {
-      reply(requestId, undefined, false, unsupportedLabel);
-      return;
-    }
-    try {
-      const result = await fn();
-      reply(requestId, result ?? { handled: true }, true);
-    } catch (err) {
-      reply(requestId, undefined, false, err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleInkadeMessage = (msg: InkadeToHostMessage): void => {
-    switch (msg.type) {
-      case "inkade.ready":
-        sendHello();
-        options.onReady?.(msg.payload);
-        break;
-      case "inkade.route_changed":
-        options.onRouteChange?.(msg.payload);
-        break;
-      case "inkade.status_changed":
-        options.onStatusChange?.(msg.payload);
-        break;
-      case "inkade.save_state_changed":
-        options.onSaveStateChange?.(msg.payload);
-        break;
-      case "inkade.place_changed":
-        options.onPlaceChange?.(msg.payload);
-        break;
-      case "inkade.request.spawn_thread":
-        void handleRequest(
-          msg.requestId,
-          options.onSpawnThread ? () => options.onSpawnThread?.(msg.payload) : undefined,
-          "spawn_thread capability not configured on host",
-        );
-        break;
-      case "inkade.request.open_thread":
-        void handleRequest(
-          msg.requestId,
-          options.onOpenThread ? () => options.onOpenThread?.(msg.payload) : undefined,
-          "open_thread capability not configured on host",
-        );
-        break;
-      case "inkade.request.copy":
-        void handleRequest(
-          msg.requestId,
-          options.onCopy ? () => options.onCopy?.(msg.payload.text) : undefined,
-          "copy_clipboard capability not configured on host",
-        );
-        break;
-      case "inkade.request.open_url":
-        void handleRequest(
-          msg.requestId,
-          options.onOpenUrl ? () => options.onOpenUrl?.(msg.payload.url) : undefined,
-          "open_external_url capability not configured on host",
-        );
-        break;
-    }
-  };
+  const handleInkadeMessage = (msg: InkadeToHostMessage): void =>
+    dispatchInkadeMessage(msg, options, () => sendHello(), reply);
 
   const onMessage = (event: EmbedMessageEventLike): void => {
     if (destroyed || !targetOrigin) return;
-    if (iframe?.contentWindow && event.source && event.source !== iframe.contentWindow) {
-      return;
-    }
-    if (event.origin && event.origin !== targetOrigin) {
-      return;
-    }
-
+    if (iframe?.contentWindow && event.source && event.source !== iframe.contentWindow) return;
+    if (event.origin && event.origin !== targetOrigin) return;
     const msg = parseInkadeToHostMessage(event.data);
-    if (!msg) return;
-    handleInkadeMessage(msg);
+    if (msg) handleInkadeMessage(msg);
   };
 
   const onIframeLoad = (): void => {
     sendHello();
   };
 
-  hostWindow?.addEventListener("message", onMessage);  iframe?.addEventListener?.("load", onIframeLoad);
-  const sseSub =
-    serverBaseUrl && options.authToken
-      ? subscribeInkadeEvents(
-          {
-            baseUrl: serverBaseUrl,
-            token: options.authToken,
-            fetch: fetchFn,
-          },
-          {
-            onEvent: (event) => {
-              if (destroyed || event.type !== "embed.shell_event") return;
-              if (event.payload.direction !== "inkade_to_host") return;
-              if (
-                options.embedSessionId &&
-                event.payload.embedSessionId &&
-                event.payload.embedSessionId !== options.embedSessionId
-              ) {
-                return;
-              }
-              handleInkadeMessage(event.payload.message);
-            },
-          },
-        )
-      : null;
+  hostWindow?.addEventListener("message", onMessage);
+  iframe?.addEventListener?.("load", onIframeLoad);
+  const sseSub = createEmbedSseRelaySubscription(
+    serverBaseUrl,
+    options,
+    fetchFn,
+    () => destroyed,
+    handleInkadeMessage,
+  );
   sendHello();
 
   return {
     sendHello,
-    navigate: (path) => {
-      post({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "host.navigate",
-        payload: { path },
-      });
-    },
-    gotoAnchor: (payload) => {
-      post({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "host.goto_anchor",
-        payload,
-      });
-    },
-    setTheme: (theme) => {
-      post({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "host.theme_changed",
-        payload: { theme },
-      });
-    },
-    setContext: (context) => {
-      post({
-        protocol: INKADE_EMBED_PROTOCOL,
-        type: "host.context_changed",
-        payload: context,
-      });
-    },
+    navigate: (path) => post({ protocol: INKADE_EMBED_PROTOCOL, type: "host.navigate", payload: { path } }),
+    gotoAnchor: (payload) =>
+      post({ protocol: INKADE_EMBED_PROTOCOL, type: "host.goto_anchor", payload }),
+    setTheme: (theme) =>
+      post({ protocol: INKADE_EMBED_PROTOCOL, type: "host.theme_changed", payload: { theme } }),
+    setContext: (context) =>
+      post({ protocol: INKADE_EMBED_PROTOCOL, type: "host.context_changed", payload: context }),
     destroy: () => {
       if (destroyed) return;
       destroyed = true;
