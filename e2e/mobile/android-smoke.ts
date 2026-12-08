@@ -1,0 +1,282 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import {
+  createAdbDriver,
+  detectFatalLogcatEntries,
+  waitForUiNode,
+  type AdbDriver,
+  type FatalLogcatEntry,
+  type UiNode,
+} from "./adb-driver.ts";
+import {
+  startAndSeedMobileSmokeServer,
+  type RunningMobileSmokeServer,
+} from "./smoke-seed.ts";
+
+const APP_PACKAGE = "app.inkade.mobile";
+const DEFAULT_OUT_DIR = "test-results/android-smoke";
+
+interface SmokeCliOptions {
+  readonly serial?: string | undefined;
+  readonly apk?: string | undefined;
+  readonly outDir: string;
+  readonly skipInstall: boolean;
+}
+
+interface SmokeStepResult {
+  readonly name: string;
+  readonly status: "passed" | "failed";
+  readonly nodeCount: number;
+  readonly screenshotPath: string;
+  readonly durationMs: number;
+  readonly error?: string | undefined;
+}
+
+interface AndroidSmokeReport {
+  readonly status: "passed" | "failed";
+  readonly packageName: string;
+  readonly serial: string | undefined;
+  readonly serverUrl: string;
+  readonly startedAt: string;
+  readonly finishedAt: string;
+  readonly durationMs: number;
+  readonly seeded: RunningMobileSmokeServer["seeded"];
+  readonly steps: readonly SmokeStepResult[];
+  readonly fatalLogcatCount: number;
+  readonly fatalLogcatEntries: readonly FatalLogcatEntry[];
+}
+
+function parseCliArgs(argv: readonly string[]): SmokeCliOptions {
+  let serial: string | undefined;
+  let apk: string | undefined;
+  let outDir = DEFAULT_OUT_DIR;
+  let skipInstall = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === "--serial" && argv[i + 1]) { serial = argv[i + 1]; i += 1; }
+    else if (arg === "--apk" && argv[i + 1]) { apk = argv[i + 1]; i += 1; }
+    else if (arg === "--out-dir" && argv[i + 1]) { outDir = argv[i + 1]!; i += 1; }
+    else if (arg === "--skip-install") skipInstall = true;
+  }
+  return { serial, apk, outDir: resolve(outDir), skipInstall };
+}
+
+const hasId = (node: UiNode, id: string): boolean =>
+  node.resourceId === id || node.resourceId.endsWith(`/${id}`);
+
+const matchesLabel = (node: UiNode, pattern: RegExp): boolean =>
+  pattern.test(node.text) || pattern.test(node.contentDesc);
+
+async function runStep(
+  driver: AdbDriver,
+  outDir: string,
+  name: string,
+  screenshotName: string,
+  action: () => Promise<readonly UiNode[]>,
+): Promise<SmokeStepResult> {
+  const startedAt = performance.now();
+  const screenshotPath = join(outDir, screenshotName);
+  try {
+    const nodes = await action();
+    if (nodes.length === 0) throw new Error(`Accessibility tree was empty on screen "${name}".`);
+    driver.captureScreenshot(screenshotPath);
+    return { name, status: "passed", nodeCount: nodes.length, screenshotPath, durationMs: Math.round(performance.now() - startedAt) };
+  } catch (error) {
+    try { driver.captureScreenshot(screenshotPath); } catch { /* keep root cause */ }
+    return {
+      name,
+      status: "failed",
+      nodeCount: 0,
+      screenshotPath,
+      durationMs: Math.round(performance.now() - startedAt),
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
+async function authenticateViaConnectScreen(
+  driver: AdbDriver,
+  serverUrl: string,
+  mode: "token" | "local-auto",
+  token?: string,
+): Promise<readonly UiNode[]> {
+  await waitForUiNode(
+    driver,
+    (n) => hasId(n, "connect-auth-mode-segmented") || n.className === "android.widget.EditText",
+    { label: "connect screen" },
+  );
+  const modeBtnId = mode === "token" ? "connect-auth-mode-token" : "connect-auth-mode-local-auto";
+  const modeBtn = driver.dumpUiNodes().find((n) => hasId(n, modeBtnId));
+  if (modeBtn) driver.tapNode(modeBtn);
+
+  const editNodes = driver.dumpUiNodes().filter((n) => n.className === "android.widget.EditText");
+  const urlInput = editNodes[0];
+  if (!urlInput) throw new Error("Server URL EditText not found on Connect screen.");
+  driver.tapNode(urlInput);
+  driver.typeText(serverUrl, { clearFirst: true });
+
+  if (mode === "token") {
+    const tokenInput = editNodes[1] ?? driver.dumpUiNodes().filter((n) => n.className === "android.widget.EditText")[1];
+    if (!tokenInput || !token) throw new Error("API Token EditText not found on Connect screen.");
+    driver.tapNode(tokenInput);
+    driver.typeText(token, { clearFirst: true });
+  }
+
+  let connectBtn = driver.dumpUiNodes().find((n) => matchesLabel(n, /Verify & Connect|验证并连接/));
+  if (!connectBtn) {
+    driver.pressKey("KEYCODE_BACK");
+    connectBtn = await waitForUiNode(driver, (n) => matchesLabel(n, /Verify & Connect|验证并连接/), { label: "Connect CTA" });
+  }
+  driver.tapNode(connectBtn);
+  await waitForUiNode(driver, (n) => hasId(n, "tab-btn-daily") || hasId(n, "tabs-capture-fab"), {
+    timeoutMs: 20_000,
+    label: "Daily tab after auth",
+  });
+  return driver.dumpUiNodes();
+}
+
+async function openTab(driver: AdbDriver, tabId: string, deepLink: string, expectedId: string): Promise<readonly UiNode[]> {
+  const tabBtn = driver.dumpUiNodes().find((n) => hasId(n, tabId));
+  if (tabBtn) driver.tapNode(tabBtn);
+  else driver.openDeepLink(deepLink, APP_PACKAGE);
+  await waitForUiNode(driver, (n) => hasId(n, expectedId), { label: expectedId });
+  return driver.dumpUiNodes();
+}
+
+async function runCoreSurfaceSteps(
+  driver: AdbDriver,
+  smokeServer: RunningMobileSmokeServer,
+  outDir: string,
+): Promise<SmokeStepResult[]> {
+  const { seeded, baseUrl } = smokeServer;
+  return [
+    await runStep(driver, outDir, "connect-scoped-token", "01-connect-daily.png", async () => {
+      await waitForUiNode(driver, (n) => hasId(n, "connect-auth-mode-segmented"), { timeoutMs: 20_000, label: "Connect screen" });
+      driver.captureScreenshot(join(outDir, "00-connect.png"));
+      return authenticateViaConnectScreen(driver, baseUrl, "token", seeded.scopedToken);
+    }),
+    await runStep(driver, outDir, "tab-daily", "02-daily.png", async () => {
+      driver.openDeepLink("inkade://daily", APP_PACKAGE);
+      await waitForUiNode(driver, (n) => hasId(n, "tab-btn-daily"), { label: "Daily tab" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "tab-inbox", "03-inbox.png", () => openTab(driver, "tab-btn-inbox", "inkade://inbox", "inbox-header")),
+    await runStep(driver, outDir, "tab-library", "04-library.png", () => openTab(driver, "tab-btn-library", "inkade://library", "library-header")),
+    await runStep(driver, outDir, "tab-threads", "05-threads.png", () => openTab(driver, "tab-btn-threads", "inkade://threads", "threads-header")),
+    await runStep(driver, outDir, "screen-tasks", "06-tasks.png", async () => {
+      driver.openDeepLink("inkade://tasks", APP_PACKAGE);
+      await waitForUiNode(driver, (n) => hasId(n, "tasks-header"), { label: "Tasks header" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "screen-search", "07-search.png", async () => {
+      driver.openDeepLink("inkade://search?q=Architecture", APP_PACKAGE);
+      await waitForUiNode(driver, (n) => n.className === "android.widget.EditText", { label: "Search input" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "screen-capture", "08-capture.png", async () => {
+      driver.openDeepLink("inkade://capture?target=inbox&text=Android+E2E+Capture", APP_PACKAGE);
+      await waitForUiNode(driver, (n) => matchesLabel(n, /Save Capture|立即保存|Quick Capture|极速快记/), { label: "Capture composer" });
+      return driver.dumpUiNodes();
+    }),
+  ];
+}
+
+async function runDocumentAndSettingsSteps(
+  driver: AdbDriver,
+  smokeServer: RunningMobileSmokeServer,
+  outDir: string,
+): Promise<SmokeStepResult[]> {
+  const { seeded, baseUrl } = smokeServer;
+  return [
+    await runStep(driver, outDir, "doc-detail-read", "09-doc-read.png", async () => {
+      driver.openDeepLink(`inkade://doc/${seeded.articleId}`, APP_PACKAGE);
+      await waitForUiNode(driver, (n) => hasId(n, "doc-read-header") || hasId(n, "doc-header-edit-btn"), { timeoutMs: 20_000, label: "Read header" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "doc-detail-edit", "10-doc-edit.png", async () => {
+      driver.tapNode(await waitForUiNode(driver, (n) => hasId(n, "doc-header-edit-btn"), { label: "Edit btn" }));
+      await waitForUiNode(driver, (n) => hasId(n, "doc-edit-header") || hasId(n, "doc-edit-done-btn"), { timeoutMs: 15_000, label: "Edit header" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "doc-revisions-sheet", "11-doc-revisions.png", async () => {
+      driver.tapNode(await waitForUiNode(driver, (n) => hasId(n, "doc-edit-more-btn"), { label: "More btn" }));
+      driver.tapNode(await waitForUiNode(driver, (n) => hasId(n, "doc-more-revisions-btn"), { label: "Revisions row" }));
+      await waitForUiNode(driver, (n) => hasId(n, "doc-revisions-sheet") || hasId(n, "doc-revision-row-v2"), { label: "Revisions sheet" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "settings-dark-light-theme", "12-settings-light.png", async () => {
+      driver.openDeepLink("inkade://settings", APP_PACKAGE);
+      driver.tapNode(await waitForUiNode(driver, (n) => matchesLabel(n, /^(Dark|暗色)$/), { label: "Dark pill" }));
+      driver.captureScreenshot(join(outDir, "12a-settings-dark.png"));
+      driver.tapNode(await waitForUiNode(driver, (n) => matchesLabel(n, /^(Light|浅色)$/), { label: "Light pill" }));
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "shell-diagnostics", "13-shell-diagnostics.png", async () => {
+      driver.openDeepLink("inkade://shell", APP_PACKAGE);
+      await waitForUiNode(driver, (n) => matchesLabel(n, /Switch Server|切换服务器/), { label: "Shell switch server" });
+      return driver.dumpUiNodes();
+    }),
+    await runStep(driver, outDir, "settings-workspace-switcher", "14-settings-workspace-switcher.png", async () => {
+      driver.tapNode(await waitForUiNode(driver, (n) => matchesLabel(n, /Switch Server|切换服务器/), { label: "Switch server" }));
+      await authenticateViaConnectScreen(driver, baseUrl, "local-auto");
+      driver.openDeepLink("inkade://settings?section=workspace", APP_PACKAGE);
+      const isSecondWs = (n: UiNode): boolean =>
+        hasId(n, `settings-workspace-row-${seeded.secondWorkspaceId}`) || matchesLabel(n, new RegExp(seeded.secondWorkspaceName));
+      let wsRow = driver.dumpUiNodes().find(isSecondWs);
+      if (!wsRow) {
+        driver.swipe({ x: 540, y: 1700 }, { x: 540, y: 600 }, 300);
+        wsRow = await waitForUiNode(driver, isSecondWs, { timeoutMs: 15_000, label: "2nd workspace row" });
+      }
+      driver.tapNode(wsRow);
+      return driver.dumpUiNodes();
+    }),
+  ];
+}
+
+async function main(): Promise<void> {
+  const cli = parseCliArgs(process.argv.slice(2));
+  mkdirSync(cli.outDir, { recursive: true });
+  const startedIso = new Date().toISOString();
+  const startedMs = performance.now();
+  const driver = createAdbDriver({ serial: cli.serial });
+  const smokeServer = await startAndSeedMobileSmokeServer();
+
+  try {
+    driver.setupReversePort(smokeServer.port);
+    if (!cli.skipInstall && cli.apk && existsSync(cli.apk)) driver.installApk(cli.apk);
+    driver.clearAppData(APP_PACKAGE);
+    driver.clearLogcat();
+    driver.launchApp(APP_PACKAGE);
+
+    const steps = [
+      ...(await runCoreSurfaceSteps(driver, smokeServer, cli.outDir)),
+      ...(await runDocumentAndSettingsSteps(driver, smokeServer, cli.outDir)),
+    ];
+    const fatalLogcatEntries = detectFatalLogcatEntries(driver.readLogcat(), APP_PACKAGE);
+    const allPassed = steps.every((s) => s.status === "passed") && fatalLogcatEntries.length === 0;
+    const report: AndroidSmokeReport = {
+      status: allPassed ? "passed" : "failed",
+      packageName: APP_PACKAGE,
+      serial: driver.serial,
+      serverUrl: smokeServer.baseUrl,
+      startedAt: startedIso,
+      finishedAt: new Date().toISOString(),
+      durationMs: Math.round(performance.now() - startedMs),
+      seeded: smokeServer.seeded,
+      steps,
+      fatalLogcatCount: fatalLogcatEntries.length,
+      fatalLogcatEntries,
+    };
+    writeFileSync(join(cli.outDir, "report.json"), `${JSON.stringify(report, null, 2)}\n`, "utf8");
+    const passed = steps.filter((s) => s.status === "passed").length;
+    console.log(`[android-smoke] ${report.status.toUpperCase()} (${passed}/${steps.length} steps, ${fatalLogcatEntries.length} fatal crashes) -> ${join(cli.outDir, "report.json")}`);
+    if (!allPassed) process.exitCode = 1;
+  } finally {
+    driver.removeReversePort(smokeServer.port);
+    await smokeServer.stop();
+  }
+}
+
+if (import.meta.main) {
+  await main();
+}

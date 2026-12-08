@@ -265,4 +265,62 @@ describe("@inkade/mobile credentials storage", () => {
     expect(kv.map.size).toBe(0);
     expect(await loadCredentials({ secureStore, kv })).toBeNull();
   });
+
+  test("allows empty-string token on local-auto without SecureStore and supports default adapters", async () => {
+    const kv = createMemoryKv();
+    await saveCredentials(
+      {
+        baseUrl: "http://127.0.0.1:3456",
+        authMode: "local-auto",
+        token: "",
+      },
+      { secureStore: null, kv },
+    );
+    expect(kv.map.size).toBe(1);
+    expect(await loadCredentials({ secureStore: null, kv })).toEqual({
+      baseUrl: "http://127.0.0.1:3456",
+      authMode: "local-auto",
+    });
+
+    await clearCredentials();
+    try {
+      await saveCredentials({
+        baseUrl: "http://127.0.0.1:3456/",
+        authMode: "local-auto",
+      });
+      expect(await loadCredentials()).toEqual({
+        baseUrl: "http://127.0.0.1:3456",
+        authMode: "local-auto",
+      });
+    } finally {
+      await clearCredentials();
+    }
+    expect(await loadCredentials()).toBeNull();
+  });
+
+  test("fails closed and scrubs legacy KV token without migrating when SecureStore read throws", async () => {
+    const kv = createMemoryKv();
+    kv.setItemSync(
+      MOBILE_KV_KEYS.credentials,
+      JSON.stringify({
+        baseUrl: "https://legacy.inkade.app",
+        authMode: "token",
+        token: "tok_legacy_read_locked",
+      }),
+    );
+
+    let setCalls = 0;
+    const readFailingStore: SecureStoreLike = {
+      getItemAsync: () => Promise.reject(new Error("Keychain read locked")),
+      setItemAsync: () => {
+        setCalls += 1;
+        return Promise.resolve();
+      },
+      deleteItemAsync: () => Promise.resolve(),
+    };
+
+    expect(await loadCredentials({ secureStore: readFailingStore, kv })).toBeNull();
+    expect(setCalls).toBe(0);
+    expect(kv.map.size).toBe(0);
+  });
 });

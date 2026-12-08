@@ -383,4 +383,254 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
     expect(typeof syncTransport.pull).toBe("function");
     expect(typeof syncTransport.uploadAttachment).toBe("function");
   });
+
+  test("classifies AbortError, TimeoutError, non-network errors, retryable/client HTTP statuses, and 401 payload variants", async () => {
+    let behavior:
+      | { readonly kind: "throw"; readonly error: Error }
+      | { readonly kind: "response"; readonly status: number; readonly body: string } = {
+      kind: "response",
+      status: 200,
+      body: "{}",
+    };
+    const authErrors: MobileBridgeAuthError[] = [];
+
+    const transport = createMobileHttpTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => "tok_edge",
+      offlinePauseThreshold: 2,
+      onAuthError: (err) => {
+        authErrors.push(err);
+      },
+      fetchImpl: () => {
+        if (behavior.kind === "throw") {
+          return Promise.reject(behavior.error);
+        }
+        return Promise.resolve(
+          new Response(behavior.body, {
+            status: behavior.status,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    });
+
+    // AbortError & TimeoutError with non-keyword messages still count as retryable abort/timeout failures
+    const abortErr = new Error("Cancelled by caller");
+    abortErr.name = "AbortError";
+    behavior = { kind: "throw", error: abortErr };
+    await transport.fetch("/api/v1/health").catch(() => undefined);
+    expect(transport.getFetchStatus()).toBe("retrying");
+
+    transport.resetFetchStatus("idle");
+    const timeoutErr = new Error("Deadline exceeded");
+    timeoutErr.name = "TimeoutError";
+    behavior = { kind: "throw", error: timeoutErr };
+    await transport.fetch("/api/v1/health").catch(() => undefined);
+    expect(transport.getFetchStatus()).toBe("retrying");
+
+    // Non-network, non-abort generic Error resets circuit to idle instead of retrying
+    transport.resetFetchStatus("idle");
+    behavior = { kind: "throw", error: new Error("Bad payload") };
+    await transport.fetch("/api/v1/health").catch(() => undefined);
+    expect(transport.getFetchStatus()).toBe("idle");
+
+    // 408, 429, and exact-boundary 500 trigger retrying; 404 resets failures back to idle
+    for (const status of [408, 429, 500]) {
+      transport.resetFetchStatus("idle");
+      behavior = { kind: "response", status, body: JSON.stringify({ message: `Status ${status}` }) };
+      const res = await transport.fetch("/api/v1/health");
+      expect(res.status).toBe(status);
+      expect(transport.getFetchStatus()).toBe("retrying");
+    }
+
+    behavior = { kind: "response", status: 404, body: JSON.stringify({ message: "Missing" }) };
+    const notFound = await transport.fetch("/api/v1/health");
+    expect(notFound.status).toBe(404);
+    expect(transport.getFetchStatus()).toBe("idle");
+
+    // 401 top-level message fallback (no .error envelope)
+    behavior = {
+      kind: "response",
+      status: 401,
+      body: JSON.stringify({ message: "Top-level auth failure" }),
+    };
+    await transport.fetch("/api/v1/whoami");
+    expect(authErrors[0]).toEqual({
+      kind: "session_expired",
+      status: 401,
+      code: "HTTP_ERROR",
+      message: "Top-level auth failure",
+    });
+
+    // 401 non-string top-level message falls back to default HTTP message
+    behavior = {
+      kind: "response",
+      status: 401,
+      body: JSON.stringify({ message: 42 }),
+    };
+    await transport.fetch("/api/v1/whoami");
+    expect(authErrors[1]).toEqual({
+      kind: "session_expired",
+      status: 401,
+      code: "HTTP_ERROR",
+      message: "Request failed with status 401",
+    });
+
+    // 401 empty string error code normalizes to SESSION_EXPIRED
+    behavior = {
+      kind: "response",
+      status: 401,
+      body: JSON.stringify({ error: { code: "", message: "Empty code" } }),
+    };
+    await transport.fetch("/api/v1/whoami");
+    expect(authErrors[2]).toEqual({
+      kind: "session_expired",
+      status: 401,
+      code: "SESSION_EXPIRED",
+      message: "Empty code",
+    });
+  });
+
+  test("preserves Request inputs, null body omission, header precedence, native body types, FormData fallback, and TextEncoder polyfill", async () => {
+    const seenFetchCalls: Array<{
+      readonly url: string;
+      readonly init: RequestInit | undefined;
+      readonly headers: Headers;
+    }> = [];
+
+    const transport = createMobileHttpTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => null,
+      getWorkspaceId: () => "ws_default",
+      fetchImpl: (input, init) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        seenFetchCalls.push({ url, init, headers: new Headers(init?.headers) });
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { "content-type": "application/json" },
+          }),
+        );
+      },
+    });
+
+    // Request instance preserves method & custom headers; explicit workspace header overrides default; null token omits Authorization
+    const req = new Request("https://notes.example.com/api/v1/items", {
+      method: "PATCH",
+      headers: {
+        "x-custom": "yes",
+        "x-inkade-workspace": "ws_override",
+      },
+    });
+    await transport.fetch(req);
+    expect(seenFetchCalls[0]?.init?.method).toBe("PATCH");
+    expect(seenFetchCalls[0]?.headers.get("x-custom")).toBe("yes");
+    expect(seenFetchCalls[0]?.headers.get("authorization")).toBeNull();
+    expect(seenFetchCalls[0]?.headers.get("x-inkade-workspace")).toBe("ws_override");
+
+    // Explicit null body omits `body` property in fetch init, and null workspace omits header
+    const noWsCalls: Array<{ readonly init: RequestInit | undefined; readonly headers: Headers }> = [];
+    const noWsTransport = createMobileHttpTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => null,
+      getWorkspaceId: () => null,
+      fetchImpl: (_input, init) => {
+        noWsCalls.push({ init, headers: new Headers(init?.headers) });
+        return Promise.resolve(new Response(null, { status: 204 }));
+      },
+    });
+    await noWsTransport.fetch("/api/v1/noop", { method: "POST", body: null });
+    expect(noWsCalls[0]?.init).toBeDefined();
+    expect("body" in (noWsCalls[0]?.init ?? {})).toBe(false);
+    expect(noWsCalls[0]?.headers.get("x-inkade-workspace")).toBeNull();
+
+    // Native request encodes URLSearchParams and Blob, skips unknown ReadableStream body, and works without globalThis.TextEncoder
+    const nativePayloads: Array<string | undefined> = [];
+    const okJsonBase64 = encodeUint8ArrayToBase64(new TextEncoder().encode('{"ok":true}'));
+    const nativeTransport = createMobileHttpTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => "tok_native_bodies",
+      performNativeRequest: (input) => {
+        nativePayloads.push(input.bodyBase64);
+        return Promise.resolve({
+          status: 200,
+          headers: { "content-type": "application/json" },
+          bodyBase64: okJsonBase64,
+        });
+      },
+    });
+
+    await nativeTransport.fetch("/api/v1/form", {
+      method: "POST",
+      body: new URLSearchParams({ a: "1", b: "two" }),
+    });
+    expect(new TextDecoder().decode(decodeBase64ToUint8Array(nativePayloads[0]!))).toBe("a=1&b=two");
+
+    await nativeTransport.fetch("/api/v1/blob", {
+      method: "POST",
+      body: new Blob(["blob-payload"]),
+    });
+    expect(new TextDecoder().decode(decodeBase64ToUint8Array(nativePayloads[1]!))).toBe("blob-payload");
+
+    await nativeTransport.fetch("/api/v1/stream", {
+      method: "POST",
+      body: new ReadableStream(),
+    });
+    expect(nativePayloads[2]).toBeUndefined();
+
+    // TextEncoder unavailable -> pure UTF-8 fallback still encodes multibyte string body
+    const prevTextEncoderDesc = Object.getOwnPropertyDescriptor(globalThis, "TextEncoder");
+    Object.defineProperty(globalThis, "TextEncoder", {
+      configurable: true,
+      writable: true,
+      value: undefined,
+    });
+    try {
+      await nativeTransport.fetch("/api/v1/utf8", {
+        method: "POST",
+        body: "墨迹-polyfill",
+      });
+    } finally {
+      if (prevTextEncoderDesc) {
+        Object.defineProperty(globalThis, "TextEncoder", prevTextEncoderDesc);
+      }
+    }
+    expect(new TextDecoder().decode(decodeBase64ToUint8Array(nativePayloads[3]!))).toBe("墨迹-polyfill");
+
+    // FormData bypasses performNativeRequest and routes through global fetch fallback
+    let nativeFormCalls = 0;
+    let globalFetchCalls = 0;
+    const prevFetch = globalThis.fetch;
+    Reflect.set(globalThis, "fetch", () => {
+      globalFetchCalls += 1;
+      return Promise.resolve(
+        new Response(JSON.stringify({ via: "fetch" }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    });
+    try {
+      const formTransport = createMobileHttpTransport({
+        getServerBaseUrl: () => "https://notes.example.com",
+        getSecureToken: () => "tok_form",
+        performNativeRequest: () => {
+          nativeFormCalls += 1;
+          return Promise.resolve({
+            status: 200,
+            headers: { "content-type": "application/json" },
+            bodyBase64: "",
+          });
+        },
+      });
+      const form = new FormData();
+      form.append("title", "upload");
+      const formRes = await formTransport.fetch("/api/v1/upload", { method: "POST", body: form });
+      expect(await formRes.json()).toEqual({ via: "fetch" });
+      expect(nativeFormCalls).toBe(0);
+      expect(globalFetchCalls).toBe(1);
+    } finally {
+      Reflect.set(globalThis, "fetch", prevFetch);
+    }
+  });
 });

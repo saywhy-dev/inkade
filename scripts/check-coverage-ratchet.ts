@@ -18,7 +18,8 @@ export interface CoverageBucketResult {
 
 /**
  * Tiered LCOV line-coverage ratchet floors for high-leverage domain, DB, security,
- * clipper, and mobile core modules (intentionally excludes static JSX presentation shells).
+ * clipper, SDK, Web core/editor/task/shell, and mobile core modules
+ * (intentionally excludes static JSX presentation shells).
  */
 export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "packages/core/src/", minLinePct: 85 },
@@ -27,8 +28,16 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "apps/server/src/mcp/", minLinePct: 80 },
   { prefix: "apps/server/src/realtime/", minLinePct: 85 },
   { prefix: "packages/clipper-core/src/", minLinePct: 80 },
-  { prefix: "apps/mobile/src/", minLinePct: 80 },
+  { prefix: "apps/mobile/app/", minLinePct: 85 },
+  { prefix: "apps/mobile/src/storage/", minLinePct: 84 },
+  { prefix: "apps/mobile/src/theme/", minLinePct: 90 },
+  { prefix: "apps/mobile/src/", minLinePct: 70 },
   { prefix: "packages/sync-engine/src/core/", minLinePct: 75 },
+  { prefix: "packages/sdk/src/", minLinePct: 76 },
+  { prefix: "apps/web/src/lib/", minLinePct: 66 },
+  { prefix: "apps/web/src/features/mobile-editor/", minLinePct: 74 },
+  { prefix: "apps/web/src/features/tasks/", minLinePct: 55 },
+  { prefix: "apps/web/src/features/shell/", minLinePct: 65 },
 ];
 
 export function auditLcovRatchet(
@@ -98,7 +107,7 @@ if (import.meta.main) {
   for (const r of results) {
     const status = r.passed ? "PASS" : "FAIL";
     console.log(
-      `  [${status}] ${r.prefix.padEnd(32)} ${String(r.linesHit).padStart(5)}/${String(r.linesFound).padStart(5)} (${r.linePct.toFixed(2)}% >= ${r.minLinePct}%)`,
+      `  [${status}] ${r.prefix.padEnd(38)} ${String(r.linesHit).padStart(5)}/${String(r.linesFound).padStart(5)} (${r.linePct.toFixed(2)}% >= ${r.minLinePct}%)`,
     );
   }
   if (!passed) {

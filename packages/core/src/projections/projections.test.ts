@@ -207,6 +207,53 @@ describe("projections/inbox-rules", () => {
     ]);
     expect(projected[2]?.sourceHost).toBe("example.com");
   });
+
+  test("handles whitespace triage fields, empty trashedAt, and deterministic updatedAt/id tie-breaking", () => {
+    const nowMs = Date.parse("2026-12-08T10:00:00.000Z");
+
+    expect(
+      getDocumentInboxSnoozedUntil(
+        makeDoc({ triage: { archived: false, snoozedUntil: "   ", markedUnread: false } }),
+      ),
+    ).toBeNull();
+    expect(
+      getDocumentInboxSnoozedUntil(
+        makeDoc({
+          triage: { archived: false, snoozedUntil: "  2026-12-09T09:00:00.000Z  ", markedUnread: false },
+        }),
+      ),
+    ).toBe("2026-12-09T09:00:00.000Z");
+    expect(isInboxSnoozeActive("   ", nowMs)).toBe(false);
+    expect(isInboxSnoozeActive("", nowMs)).toBe(false);
+
+    const emptyTrashedInboxDoc = makeDoc({
+      id: asDocumentId("doc_empty_trash"),
+      spaceId: SPC_INBOX,
+      trashedAt: "",
+    });
+    expect(isInboxEligibleDocument(emptyTrashedInboxDoc, SPC_INBOX, nowMs)).toBe(true);
+
+    const tieAlpha = makeDoc({
+      id: asDocumentId("doc_tie_a"),
+      spaceId: SPC_INBOX,
+      updatedAt: "2026-12-08T09:00:00.000Z",
+    });
+    const tieZeta = makeDoc({
+      id: asDocumentId("doc_tie_z"),
+      spaceId: SPC_INBOX,
+      updatedAt: "2026-12-08T09:00:00.000Z",
+    });
+    expect(
+      projectInboxDocuments([tieZeta, tieAlpha], { inboxSpaceId: SPC_INBOX, nowMs }).map(
+        (item) => item.doc.id,
+      ),
+    ).toEqual([asDocumentId("doc_tie_a"), asDocumentId("doc_tie_z")]);
+    expect(
+      projectInboxDocuments([tieAlpha, tieZeta], { inboxSpaceId: SPC_INBOX, nowMs }).map(
+        (item) => item.doc.id,
+      ),
+    ).toEqual([asDocumentId("doc_tie_a"), asDocumentId("doc_tie_z")]);
+  });
 });
 
 describe("projections/library-projection", () => {

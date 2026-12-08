@@ -41,6 +41,7 @@
     "check:mcp-ssot": "bun run scripts/check-mcp-ssot.ts",
     "check:coverage": "bun run scripts/check-coverage-ratchet.ts",
     "check:health": "bun run scripts/check-code-health.ts",
+    "check:health:strict": "bun run scripts/check-code-health.ts --strict-frontend",
     "check:knip": "bunx knip --include files,dependencies,unlisted,binaries,unresolved",
     "check:knip:all": "bunx knip",
     "check:deps": "bunx depcruise packages apps --config .dependency-cruiser.cjs --output-type err-long",

@@ -119,7 +119,7 @@ module.exports = {
       comment:
         "Apps must stay decoupled (only apps/web may consume apps/desktop bridge).",
       from: {
-        path: "^apps/(server|clipper|desktop|mobile)/src/",
+        path: "^apps/(server|clipper|desktop|mobile)/(?:src|app)/",
         pathNot: "\\.(test|spec)\\.(ts|tsx)$",
       },
       to: {
@@ -295,6 +295,51 @@ module.exports = {
       },
       to: {
         path: ["^packages/db/", "^apps/server/src/(?:services|routes)/"],
+      },
+    },
+    {
+      name: "mobile-data-layer-no-ui-or-app",
+      severity: "error",
+      comment:
+        "Mobile data/storage/api/store layers must stay decoupled from Expo Router routes, UI components, editor views, and feature screens.",
+      from: {
+        path: "^apps/mobile/src/(?:storage|api|store)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^apps/mobile/app/",
+          "^apps/mobile/src/(?:components|editor|features)/",
+        ],
+      },
+    },
+    {
+      name: "mobile-primitives-no-features-or-app",
+      severity: "error",
+      comment:
+        "Mobile shared UI primitives and theme tokens must not reverse-import feature slices or Expo Router route files.",
+      from: {
+        path: "^apps/mobile/src/(?:components|theme)/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: [
+          "^apps/mobile/app/",
+          "^apps/mobile/src/features/",
+        ],
+      },
+    },
+    {
+      name: "mobile-app-routes-no-direct-sqlite-store",
+      severity: "error",
+      comment:
+        "Expo Router screen shells under apps/mobile/app/ must access sync storage through apps/mobile/src/api or feature hooks rather than importing sync-sqlite-store directly.",
+      from: {
+        path: "^apps/mobile/app/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^apps/mobile/src/storage/sync-sqlite-store\\.ts$",
       },
     },
   ],

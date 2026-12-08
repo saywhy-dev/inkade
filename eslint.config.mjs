@@ -608,6 +608,7 @@ export default [
       "apps/web/src/**/*.{ts,tsx}",
       "apps/clipper/src/**/*.{ts,tsx}",
       "apps/desktop/src/**/*.{ts,tsx}",
+      "apps/mobile/app/**/*.{ts,tsx}",
       "apps/mobile/src/**/*.{ts,tsx}",
     ],
     ignores: [

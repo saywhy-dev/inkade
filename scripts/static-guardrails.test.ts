@@ -2,7 +2,11 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { buildHealthReport, SIZE_EXEMPT_FILES } from "./check-code-health.ts";
+import {
+  auditStrictFrontendHealth,
+  buildHealthReport,
+  SIZE_EXEMPT_FILES,
+} from "./check-code-health.ts";
 import { auditLcovRatchet, DEFAULT_COVERAGE_THRESHOLDS } from "./check-coverage-ratchet.ts";
 import { auditCssTokens } from "./check-css-tokens.ts";
 import { auditIcons } from "./check-icons.ts";
@@ -408,7 +412,12 @@ export const docStrings = [
     ]);
   });
 
-  test("check-coverage-ratchet enforces all 7 core LCOV floors and fails on under-covered or missing buckets", () => {
+  test("check-coverage-ratchet enforces all configured core LCOV floors and fails on under-covered or missing buckets", () => {
+    expect(DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "packages/sdk/src/")).toBe(true);
+    expect(DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/web/src/lib/")).toBe(true);
+    expect(
+      DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/web/src/features/mobile-editor/"),
+    ).toBe(true);
     const passingLcov = DEFAULT_COVERAGE_THRESHOLDS.map(
       (t) => `SF:${t.prefix}sample.ts\nLF:100\nLH:90\nend_of_record\n`,
     ).join("");
@@ -616,5 +625,107 @@ export const SKIN_DEFAULT_ICON_PACKS = { inkade: "solar-linear", linear: "lucide
     expect(failed.some((e) => e.includes('missing semantic key "search"'))).toBe(true);
     expect(failed.some((e) => e.includes("must not statically import lazy icon packs"))).toBe(true);
     expect(failed.some((e) => e.includes("BadIconUsage.tsx"))).toBe(true);
+  });
+
+  test("check-motion audits React Native Animated useNativeDriver and LayoutAnimation reduced-motion wrappers", () => {
+    const repo = createTempRepo();
+    seedValidCssTokensRepo(repo);
+
+    // Positive controls: explicit useNativeDriver: true, documented useNativeDriver: false,
+    // and reduced-motion-guarded LayoutAnimation.configureNext (both early-return and negated if).
+    writeRepoFile(
+      repo,
+      "apps/mobile/src/components/GoodRnMotion.tsx",
+      `import { Animated, LayoutAnimation } from "react-native";
+export function runGoodMotion(v: Animated.Value, reducedMotion: boolean) {
+  Animated.timing(v, { toValue: 1, duration: 120, useNativeDriver: true }).start();
+  Animated.spring(v, {
+    toValue: 2,
+    useNativeDriver: false, // width layout interpolation cannot run on native driver
+  }).start();
+  if (!reducedMotion) {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+  }
+}
+export function runEarlyReturnLayout(reducedMotion: boolean) {
+  if (reducedMotion) return;
+  LayoutAnimation.configureNext(LayoutAnimation.Presets.spring);
+}
+`,
+    );
+    expect(auditMotion(repo).violations).toEqual([]);
+
+    // Negative controls: missing useNativeDriver, undocumented useNativeDriver: false,
+    // and unguarded LayoutAnimation.configureNext in both apps/mobile/app and apps/mobile/src.
+    writeRepoFile(
+      repo,
+      "apps/mobile/app/BadScreenMotion.tsx",
+      `import { Animated, LayoutAnimation } from "react-native";
+export function runBadScreenMotion(v: Animated.Value) {
+  Animated.timing(v, { toValue: 1, duration: 150 }).start();
+  Animated.spring(v, { toValue: 0, useNativeDriver: false }).start();
+  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+}
+`,
+    );
+
+    const failed = auditMotion(repo);
+    expect(failed.violations.map((v) => `${v.file}:${v.rule}`)).toEqual([
+      "apps/mobile/app/BadScreenMotion.tsx:rn-animated-use-native-driver",
+      "apps/mobile/app/BadScreenMotion.tsx:rn-animated-native-driver-false-comment",
+      "apps/mobile/app/BadScreenMotion.tsx:rn-layout-animation-reduced-motion",
+    ]);
+  });
+
+  test("check-code-health --strict-frontend enforces converged workspace ceilings and <=220L mobile route shells", () => {
+    const repo = createTempRepo();
+
+    // Positive control: small frontend modules + backend file >400L (outside strict-frontend scope)
+    writeRepoFile(repo, "apps/web/src/CleanCard.tsx", "export const CleanCard = () => null;\n");
+    writeRepoFile(repo, "apps/mobile/app/clean.tsx", `${"const x = 1;\n".repeat(120)}export default x;\n`);
+    writeRepoFile(repo, "apps/server/src/services/big-backend.ts", `${"export const a = 1;\n".repeat(450)}`);
+
+    const cleanAudit = auditStrictFrontendHealth(buildHealthReport(repo));
+    expect(cleanAudit.passed).toBe(true);
+    expect(cleanAudit.diagnostics).toEqual([]);
+
+    // Seed all 4 strict-frontend violation classes:
+    // 1. Oversized file (>400L) in packages/sdk/
+    writeRepoFile(repo, "packages/sdk/src/bloated.ts", `${"export const v = 1;\n".repeat(410)}`);
+    // 2. Oversized function (>120L) in packages/sync-engine/
+    writeRepoFile(
+      repo,
+      "packages/sync-engine/src/big-fn.ts",
+      `export function giantSync() {\n${"  const n = 1;\n".repeat(125)}  return 0;\n}\n`,
+    );
+    // 3. Oversized hooks (>8) in apps/web/
+    writeRepoFile(
+      repo,
+      "apps/web/src/many-hooks.tsx",
+      `export function ManyHooks() {
+  useState(1); useState(2); useState(3); useState(4); useState(5);
+  useEffect(() => {}, []); useEffect(() => {}, []); useEffect(() => {}, []); useEffect(() => {}, []);
+  return null;
+}
+`,
+    );
+    // 4. Oversized Expo Router route shell (>220L, even though <=400L) in apps/mobile/app/
+    writeRepoFile(
+      repo,
+      "apps/mobile/app/bloated-route.tsx",
+      `${"const row = 1;\n".repeat(225)}export default row;\n`,
+    );
+
+    const badAudit = auditStrictFrontendHealth(buildHealthReport(repo));
+    expect(badAudit.passed).toBe(false);
+    expect(badAudit.oversizedFiles.map((f) => f.file)).toEqual(["packages/sdk/src/bloated.ts"]);
+    expect(badAudit.oversizedFunctions.map((f) => `${f.file}::${f.name}`)).toEqual([
+      "packages/sync-engine/src/big-fn.ts::giantSync",
+    ]);
+    expect(badAudit.oversizedHooks.map((f) => f.file)).toEqual(["apps/web/src/many-hooks.tsx"]);
+    expect(badAudit.oversizedMobileRouteShells.map((f) => f.file)).toEqual([
+      "apps/mobile/app/bloated-route.tsx",
+    ]);
+    expect(badAudit.diagnostics).toHaveLength(4);
   });
 });

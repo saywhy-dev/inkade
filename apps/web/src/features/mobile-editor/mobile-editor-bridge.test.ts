@@ -33,8 +33,12 @@ import {
 } from "./mobile-editor-mappers.ts";
 import {
   applyMobileCanvasTheme,
+  clampMobileFontScale,
+  DEFAULT_MOBILE_CANVAS_THEME,
   extractTocHeadings,
   MOBILE_PRELOAD_DOC_ID,
+  parseInitialThemeFromSearch,
+  postMobileCanvasMessage,
   registerMobileCanvasBridge,
   resolveMobileCanvasSkinId,
 } from "./mobile-editor-protocol.ts";
@@ -65,12 +69,110 @@ describe("extractTocHeadings", () => {
     ]);
   });
 
-  test("preserves H1 when title does not match leading heading", () => {
-    const headings = extractTocHeadings("# Overview\n\n## Details", "Different Title");
+  test("preserves H1 when title does not match leading heading and filters empty-slug headings", () => {
+    const headings = extractTocHeadings("# Overview\n\n## !!!\n\n## Details", "Different Title");
     expect(headings).toEqual([
       { id: "overview", level: 1, text: "Overview" },
       { id: "details", level: 2, text: "Details" },
     ]);
+  });
+});
+
+describe("mobile-editor-protocol helpers", () => {
+  test("postMobileCanvasMessage reports delivery success and failure across sinks and ReactNativeWebView", () => {
+    const delivered: string[] = [];
+    expect(
+      postMobileCanvasMessage(
+        { kind: "ready", documentId: "doc_1" },
+        { postMessage: (payload) => delivered.push(payload) },
+      ),
+    ).toBe(true);
+    expect(delivered).toHaveLength(1);
+    expect(JSON.parse(delivered[0]!)).toEqual({ kind: "ready", documentId: "doc_1" });
+
+    expect(
+      postMobileCanvasMessage(
+        { kind: "ready", documentId: "doc_1" },
+        {
+          postMessage: () => {
+            throw new Error("sink failed");
+          },
+        },
+      ),
+    ).toBe(false);
+
+    // Without DOM window, posting without an explicit sink returns false cleanly
+    expect(typeof window).toBe("undefined");
+    expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toBe(false);
+
+    const dom = installWebDomHarness({ locale: "en-US" });
+    try {
+      // Missing ReactNativeWebView / non-function postMessage returns false
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toBe(false);
+      window.ReactNativeWebView = {};
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toBe(false);
+
+      // Working ReactNativeWebView.postMessage returns true
+      const webViewPayloads: string[] = [];
+      window.ReactNativeWebView = {
+        postMessage: (data: string) => webViewPayloads.push(data),
+      };
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_2" })).toBe(true);
+      expect(JSON.parse(webViewPayloads[0]!)).toEqual({ kind: "ready", documentId: "doc_2" });
+
+      // Throwing ReactNativeWebView.postMessage is swallowed and returns false
+      window.ReactNativeWebView = {
+        postMessage: () => {
+          throw new Error("webview torn down");
+        },
+      };
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_2" })).toBe(false);
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  test("resolveMobileCanvasSkinId, clampMobileFontScale, and parseInitialThemeFromSearch enforce defaults and bounds", () => {
+    expect(
+      resolveMobileCanvasSkinId({
+        ...DEFAULT_MOBILE_CANVAS_THEME,
+        uiSkinId: "non-existent-skin" as typeof DEFAULT_MOBILE_CANVAS_THEME.uiSkinId,
+      }),
+    ).toBe("inkade");
+
+    expect(clampMobileFontScale(undefined)).toBe(1);
+    expect(clampMobileFontScale(Number.NaN)).toBe(1);
+    expect(clampMobileFontScale(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(clampMobileFontScale(0.5)).toBe(0.8);
+    expect(clampMobileFontScale(2.4)).toBe(1.6);
+
+    expect(parseInitialThemeFromSearch(undefined)).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+    expect(parseInitialThemeFromSearch("")).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+    expect(
+      parseInitialThemeFromSearch(
+        "?surface=dark&accent=sage&paper=sepia&font=serif&size=lg&typeset=relaxed&motion=reduced-pulse&skin=linear&scale=1.35",
+      ),
+    ).toEqual({
+      surface: "dark",
+      accent: "sage",
+      paperMode: "sepia",
+      readerFont: "serif",
+      fontSize: "lg",
+      typeset: "relaxed",
+      motionProfile: "reduced-pulse",
+      uiSkinId: "linear",
+      fontScale: 1.35,
+    });
+
+    expect(
+      parseInitialThemeFromSearch("?surface=invalid&accent=unknown&skin=invalid&scale=not-a-number"),
+    ).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+
+    expect(parseInitialThemeFromSearch("?surface=dark-dimmed")).toEqual({
+      ...DEFAULT_MOBILE_CANVAS_THEME,
+      surface: "dark-dimmed",
+      fontScale: 1,
+    });
   });
 });
 
