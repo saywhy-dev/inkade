@@ -10,7 +10,9 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import {
+  ANY_HOST_KIND,
   harnessWakeProfileSchema,
+  isNeutralHostKind,
   normalizeBaseUrl,
   normalizeHostKind,
   SHIPPED_HARNESS_WAKE_PROFILES,
@@ -20,6 +22,23 @@ import {
 export function getDefaultHarnessesConfigDir(homeDir: string = homedir()): string {
   return join(homeDir, ".config", "inkade", "harnesses");
 }
+
+/**
+ * Neutral host-agnostic profile used by `inkade mcp|hook|watch` when `--harness` is omitted
+ * (or explicitly `any`). Generic auto-discovery resolves the target from `local-server.json`,
+ * env vars, `--url`, or the default connection profile; the generic profile only supplies
+ * neutral bridge metadata (host header, wake dialect, idle-wake policy).
+ */
+export const GENERIC_HARNESS_PROFILE: HarnessWakeProfile = {
+  name: ANY_HOST_KIND,
+  title: "Any",
+  agentName: "Any",
+  level: "L3",
+  markers: [],
+  hookDialect: "claude-code",
+  wakesIdle: false,
+  source: "shipped",
+};
 
 export interface LoadHarnessProfileOptions {
   readonly configDir?: string | undefined;
@@ -135,12 +154,16 @@ export function resolveHarnessProfile(
   harnessName: string,
   options?: LoadHarnessProfileOptions,
 ): HarnessWakeProfile {
-  const normalized = normalizeHostKind(harnessName);
+  const requested = harnessName.trim().toLowerCase();
+  if (isNeutralHostKind(requested)) {
+    return GENERIC_HARNESS_PROFILE;
+  }
+  const normalized = normalizeHostKind(requested);
   const profiles = loadAllHarnessProfiles(options);
   const found = profiles.find((p) => p.name === normalized);
   if (!found) {
     throw new Error(
-      `Unknown harness "${harnessName}". Known harnesses: ${profiles.map((p) => p.name).join(", ")}`,
+      `Unknown harness "${harnessName}". Known harnesses: ${profiles.map((p) => p.name).join(", ")}. Omit --harness (or pass --harness any) for generic auto-discovery.`,
     );
   }
   return found;

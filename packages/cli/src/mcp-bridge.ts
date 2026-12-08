@@ -233,9 +233,16 @@ export interface ForwardMcpLineOptions {
   readonly fetchImpl?: BridgeFetchLike | undefined;
 }
 
+export interface ForwardMcpResult {
+  readonly responses: readonly string[];
+  readonly mcpSessionId?: string | undefined;
+  /** Set only when the request never reached the upstream server (transport/network failure). */
+  readonly transportError?: string | undefined;
+}
+
 export async function forwardMcpJsonRpcLine(
   options: ForwardMcpLineOptions,
-): Promise<{ readonly responses: readonly string[]; readonly mcpSessionId?: string | undefined }> {
+): Promise<ForwardMcpResult> {
   const trimmed = options.line.trim();
   if (!trimmed) {
     return { responses: [], mcpSessionId: options.mcpSessionId };
@@ -315,6 +322,7 @@ export async function forwardMcpJsonRpcLine(
     return {
       responses: errResp ? [errResp] : [],
       mcpSessionId: options.mcpSessionId,
+      transportError: message,
     };
   }
 }
@@ -335,12 +343,55 @@ export interface RunMcpBridgeOptions {
   readonly toolsets?: string | undefined;
   readonly input?: NodeJS.ReadableStream | undefined;
   readonly output?: McpBridgeWritableLike | undefined;
+  /** Diagnostics channel only; never receives JSON-RPC payloads. */
+  readonly stderr?: McpBridgeWritableLike | undefined;
   readonly fetchImpl?: BridgeFetchLike | undefined;
   readonly discoveryPath?: string | undefined;
   readonly env?: Readonly<Record<string, string | undefined>> | undefined;
   readonly homeDir?: string | undefined;
   readonly isPidAlive?: IsPidAliveFn | undefined;
   readonly discoveryTimeoutMs?: number | undefined;
+  readonly healthTimeoutMs?: number | undefined;
+}
+
+const DEFAULT_MCP_BRIDGE_HEALTH_TIMEOUT_MS = 1500 as const;
+
+/**
+ * One-line OBS-2 diagnostic for the degenerate case where the bridge never completed a
+ * JSON-RPC handshake because the resolved Inkade server is unreachable. Written to stderr
+ * so the stdout JSON-RPC channel stays byte-clean. Returns `null` when the server is up
+ * (or when it answers at all), in which case the bridge stays silent.
+ */
+async function buildUnreachableServerWarning(options: {
+  readonly baseUrl: string;
+  readonly lastTransportError?: string | undefined;
+  readonly fetchImpl?: BridgeFetchLike | undefined;
+  readonly healthTimeoutMs?: number | undefined;
+}): Promise<string | null> {
+  const fetchFn: BridgeFetchLike =
+    options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.healthTimeoutMs ?? DEFAULT_MCP_BRIDGE_HEALTH_TIMEOUT_MS,
+  );
+  timer.unref?.();
+  let detail = options.lastTransportError;
+  try {
+    const res = await fetchFn(`${options.baseUrl}/api/v1/health`, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (res.ok) return null;
+    detail = `HTTP ${res.status}`;
+  } catch (err) {
+    detail = err instanceof Error ? err.message : String(err);
+  } finally {
+    clearTimeout(timer);
+  }
+  const reason = detail?.trim() || "connection failed";
+  return `inkade mcp: warning: Inkade server at ${options.baseUrl} is unreachable (${reason}); no MCP handshake completed. Start Inkade or run \`inkade doctor\`.`;
 }
 
 export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> {
@@ -360,6 +411,8 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
   const sidecarSecret = options.sidecarSecret ?? target.sidecarSecret;
   const rl = createInterface({ input, crlfDelay: Infinity });
   let mcpSessionId: string | undefined;
+  let successfulForwards = 0;
+  let lastTransportError: string | undefined;
 
   for await (const line of rl) {
     const res = await forwardMcpJsonRpcLine({
@@ -375,8 +428,25 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
       fetchImpl: options.fetchImpl,
     });
     mcpSessionId = res.mcpSessionId;
+    if (res.transportError) {
+      lastTransportError = res.transportError;
+    } else {
+      successfulForwards += 1;
+    }
     for (const payload of res.responses) {
       output.write(`${payload}\n`);
+    }
+  }
+
+  if (successfulForwards === 0) {
+    const warning = await buildUnreachableServerWarning({
+      baseUrl,
+      lastTransportError,
+      fetchImpl: options.fetchImpl,
+      healthTimeoutMs: options.healthTimeoutMs,
+    });
+    if (warning) {
+      (options.stderr ?? process.stderr).write(`${warning}\n`);
     }
   }
 }

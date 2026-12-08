@@ -137,6 +137,39 @@ export interface CliIo {
   readonly isPidAlive?: IsPidAliveFn | undefined;
 }
 
+/**
+ * Binds the lifetime of a long-running `inkade watch` bridge to its stdin when stdin is not
+ * an interactive TTY (supervisor / piped / `/dev/null`). Closing stdin then shuts the bridge
+ * down gracefully with exit code 0, matching the Sidecar's own stdin-EOF lifecycle.
+ */
+export function watchStdinLifetime(
+  stream: NodeJS.ReadableStream,
+  onClose: () => void,
+): () => void {
+  if ((stream as { readonly isTTY?: boolean }).isTTY === true) {
+    return () => {};
+  }
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    onClose();
+  };
+  if ((stream as { readonly readableEnded?: boolean }).readableEnded === true) {
+    close();
+    return () => {};
+  }
+  stream.once("end", close);
+  stream.once("close", close);
+  stream.once("error", close);
+  stream.resume();
+  return () => {
+    stream.off("end", close);
+    stream.off("close", close);
+    stream.off("error", close);
+  };
+}
+
 export async function runCli(argv: readonly string[], io?: CliIo): Promise<number> {
   const stdout = io?.stdout ?? process.stdout;
   const env = io?.env ?? process.env;
@@ -175,6 +208,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         toolsets: toolsetsFlag,
         input: io?.stdin,
         output: stdout,
+        stderr: io?.stderr ?? process.stderr,
         fetchImpl: io?.fetchImpl,
       });
       return 0;
@@ -227,6 +261,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
       const onSignal = () => controller.abort();
       process.once("SIGINT", onSignal);
       process.once("SIGTERM", onSignal);
+      const detachStdin = watchStdinLifetime(io?.stdin ?? process.stdin, onSignal);
       try {
         const watcher = startWatchBridge({
           baseUrl: target.baseUrl,
@@ -241,6 +276,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         });
         await watcher.done;
       } finally {
+        detachStdin();
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);
       }
@@ -309,7 +345,8 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
     default: {
       stdout.write(
-        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n",
+        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n" +
+          "       --harness defaults to \"any\" (generic auto-discovery via local-server.json / env / --url).\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;
     }

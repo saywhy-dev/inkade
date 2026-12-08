@@ -7,10 +7,13 @@ import {
   discoverLocalSidecarServer,
   parseLocalServerDiscoveryPayload,
   resolveDefaultLocalServerDiscoveryPath,
+  resolveHarnessProfile,
   resolveMcpTargetBaseUrl,
   runCli,
+  runDoctor,
   runMcpBridge,
   startWatchBridge,
+  watchStdinLifetime,
 } from "./index.ts";
 import { SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME } from "@inkade/core";
 
@@ -487,5 +490,229 @@ describe("CLI inkade mcp local sidecar auto-discovery", () => {
       id: 8,
       result: { remote: true },
     });
+  });
+});
+
+describe("CLI generic harness auto-discovery (P1-07) & MCP unreachable diagnostics (OBS-2)", () => {
+  function captureStream(): { readonly text: () => string; readonly write: (chunk: string) => boolean } {
+    let buffer = "";
+    return {
+      write: (chunk: string) => {
+        buffer += chunk;
+        return true;
+      },
+      text: () => buffer,
+    };
+  }
+
+  function endedStdin(): PassThrough {
+    const stdin = new PassThrough();
+    stdin.end();
+    return stdin;
+  }
+
+  test("omitted / neutral --harness resolves the generic profile while unknown names still fail", () => {
+    const generic = resolveHarnessProfile("any");
+    expect(generic.name).toBe("any");
+    expect(generic.wakesIdle).toBe(false);
+    expect(generic.markers).toEqual([]);
+    expect(resolveHarnessProfile("  ANY ").name).toBe("any");
+    expect(resolveHarnessProfile("generic").name).toBe("any");
+    expect(resolveHarnessProfile("claude-code").name).toBe("claude-code");
+
+    expect(() => resolveHarnessProfile("bogus")).toThrow(/Unknown harness "bogus"/);
+    expect(() => resolveHarnessProfile("bogus")).toThrow(/Omit --harness/);
+    // Not a valid host slug and not a known harness: must never silently become "any".
+    expect(() => resolveHarnessProfile("invalid host!")).toThrow(/Unknown harness/);
+  });
+
+  test("inkade mcp / hook without --harness (and with --harness any) auto-discover the sidecar", async () => {
+    const dir = makeTempDir("inkade-cli-generic-");
+    const xdgDir = join(dir, "xdg");
+    mkdirSync(join(xdgDir, "inkade"), { recursive: true });
+    const sidecar = startLiveSidecarMock();
+    writeFileSync(
+      join(xdgDir, "inkade", "local-server.json"),
+      JSON.stringify({
+        url: sidecar.url,
+        port: sidecar.port,
+        pid: process.pid,
+        serverInstanceId: "srv_generic_any",
+        dataDir: join(dir, "data"),
+        updatedAt: "2026-12-07T02:00:00.000Z",
+      }),
+    );
+
+    const mcpIn = new PassThrough();
+    let mcpOut = "";
+    mcpIn.end(`${JSON.stringify({ jsonrpc: "2.0", id: 11, method: "initialize" })}\n`);
+    const mcpExit = await runCli(["mcp"], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      stdin: mcpIn,
+      stdout: {
+        write: (chunk) => {
+          mcpOut += chunk;
+        },
+      },
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(mcpExit).toBe(0);
+    expect(JSON.parse(mcpOut.trim())).toEqual({
+      jsonrpc: "2.0",
+      id: 11,
+      result: { sidecar: true },
+    });
+    expect(sidecar.seenHeaders.at(-1)?.["x-inkade-host"]).toBe("any");
+
+    // Explicit `--harness any` is identical to omitting the flag.
+    const anyIn = new PassThrough();
+    let anyOut = "";
+    anyIn.end(`${JSON.stringify({ jsonrpc: "2.0", id: 12, method: "initialize" })}\n`);
+    const anyExit = await runCli(["mcp", "--harness", "any"], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      stdin: anyIn,
+      stdout: {
+        write: (chunk) => {
+          anyOut += chunk;
+        },
+      },
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(anyExit).toBe(0);
+    expect(JSON.parse(anyOut.trim())).toEqual({
+      jsonrpc: "2.0",
+      id: 12,
+      result: { sidecar: true },
+    });
+    expect(sidecar.seenHeaders.at(-1)?.["x-inkade-host"]).toBe("any");
+
+    const hookIn = new PassThrough();
+    let hookOut = "";
+    hookIn.end("{}");
+    const hookExit = await runCli(["hook", "SessionStart"], {
+      env: { XDG_CONFIG_HOME: xdgDir },
+      stdin: hookIn,
+      stdout: {
+        write: (chunk) => {
+          hookOut += chunk;
+        },
+      },
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(hookExit).toBe(0);
+    expect(JSON.parse(hookOut.trim())).toEqual({});
+
+    // Unknown harness names still surface a hard failure with the known list.
+    let unknownHarnessError: unknown;
+    try {
+      await runCli(["mcp", "--harness", "bogus", "--url", sidecar.url], {
+        stdin: endedStdin(),
+      });
+    } catch (err) {
+      unknownHarnessError = err;
+    }
+    expect(unknownHarnessError).toBeInstanceOf(Error);
+    expect((unknownHarnessError as Error).message).toContain(
+      'Unknown harness "bogus". Known harnesses: claude-code',
+    );
+    expect((unknownHarnessError as Error).message).toContain("Omit --harness");
+  });
+
+  test("inkade watch without --harness exits 0 when a supervised stdin reaches EOF", async () => {
+    const dir = makeTempDir("inkade-cli-watch-");
+    const sidecar = startLiveSidecarMock();
+    const stderr = captureStream();
+
+    const exitCode = await runCli(["watch", "--url", sidecar.url], {
+      env: { XDG_CONFIG_HOME: join(dir, "xdg") },
+      stdin: endedStdin(),
+      stderr,
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(exitCode).toBe(0);
+    expect(stderr.text()).toBe("");
+  });
+
+  test("watchStdinLifetime never binds to an interactive TTY stdin", async () => {
+    const tty = new PassThrough();
+    Object.defineProperty(tty, "isTTY", { value: true, configurable: true });
+    let closed = 0;
+    const detach = watchStdinLifetime(tty, () => {
+      closed += 1;
+    });
+    tty.resume();
+    tty.end();
+    await Bun.sleep(10);
+    expect(closed).toBe(0);
+    detach();
+  });
+
+  test("inkade mcp prints one stderr diagnostic (stdout stays clean) when the server is unreachable", async () => {
+    const stderr = captureStream();
+    let stdoutText = "";
+    const fetchCalls: string[] = [];
+    const exitCode = await runCli(["mcp", "--url", "http://127.0.0.1:1", "--token", "ink_secret"], {
+      stdin: endedStdin(),
+      stdout: {
+        write: (chunk) => {
+          stdoutText += chunk;
+        },
+      },
+      stderr,
+      fetchImpl: (input) => {
+        fetchCalls.push(
+          typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url,
+        );
+        return Promise.reject(new Error("ECONNREFUSED"));
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stdoutText).toBe("");
+    const warning = stderr.text();
+    expect(warning.split("\n").filter(Boolean)).toHaveLength(1);
+    expect(warning).toContain("inkade mcp: warning:");
+    expect(warning).toContain("http://127.0.0.1:1 is unreachable");
+    expect(warning).toContain("no MCP handshake completed");
+    expect(warning).not.toContain("ink_secret");
+    expect(fetchCalls).toEqual(["http://127.0.0.1:1/api/v1/health"]);
+  });
+
+  test("inkade mcp stays silent on stderr when the resolved server is reachable", async () => {
+    const dir = makeTempDir("inkade-cli-quiet-");
+    const sidecar = startLiveSidecarMock();
+    const stderr = captureStream();
+    const exitCode = await runCli(["mcp", "--url", sidecar.url], {
+      env: { XDG_CONFIG_HOME: join(dir, "xdg") },
+      stdin: endedStdin(),
+      stderr,
+      isPidAlive: (pid) => pid === process.pid,
+    });
+    expect(exitCode).toBe(0);
+    expect(stderr.text()).toBe("");
+  });
+});
+
+describe("CLI doctor generic harness scope", () => {
+  test("--harness any reports a generic pass instead of an unknown harness", async () => {
+    const dir = makeTempDir("inkade-cli-doctor-any-");
+    const sidecar = startLiveSidecarMock();
+    const report = await runDoctor({
+      harness: "any",
+      url: sidecar.url,
+      configDir: join(dir, "harnesses"),
+      fetchImpl: (input, init) => globalThis.fetch(input, init),
+    });
+    const harnessCheck = report.checks.find((check) => check.id === "harness_profile");
+    expect(harnessCheck?.status).toBe("pass");
+    expect(report.targetHarness).toBeNull();
+
+    const unknown = await runDoctor({
+      harness: "bogus",
+      url: sidecar.url,
+      configDir: join(dir, "harnesses"),
+      fetchImpl: (input, init) => globalThis.fetch(input, init),
+    });
+    expect(unknown.checks.find((check) => check.id === "harness_profile")?.status).toBe("fail");
   });
 });

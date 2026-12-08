@@ -1,5 +1,10 @@
 import TurndownService from "turndown";
 import { pickBestSrcsetCandidate } from "./dom-utils.ts";
+import {
+  decodeHtmlEntities,
+  sanitizeMarkdownTitle,
+  sanitizeMarkdownUrl,
+} from "./html-safety.ts";
 
 function getChildrenArray(node: Node): Element[] {
   const result: Element[] = [];
@@ -178,6 +183,36 @@ function escapeMarkdownAlt(raw: string): string {
 }
 
 /**
+ * Renders a sanitized `<a>` as a Markdown link, degrading unsafe destinations to plain text.
+ * A page can never smuggle `javascript:` / `vbscript:` / `data:text/html` into the note.
+ */
+function renderSafeMarkdownLink(content: string, node: Element): string {
+  const rawHref = node.getAttribute("href");
+  const href = rawHref ? sanitizeMarkdownUrl(rawHref, "link") : null;
+  const text = content.trim();
+  if (!href) return text;
+  if (!text) return href;
+  const title = sanitizeMarkdownTitle(node.getAttribute("title"));
+  return title ? `[${text}](${href} "${title}")` : `[${text}](${href})`;
+}
+
+/** Resolves the effective image source of a lazy-loaded `<img>`, or `null` when unsafe. */
+function resolveSafeImageSource(img: Element): string | null {
+  const lazyCandidate =
+    img.getAttribute("data-original") ??
+    img.getAttribute("data-actualsrc") ??
+    img.getAttribute("data-src") ??
+    pickBestSrcsetCandidate(img.getAttribute("srcset"));
+  const rawSrc = img.getAttribute("src");
+  const src =
+    lazyCandidate && (!rawSrc || isSpacerOrDataPlaceholder(rawSrc))
+      ? lazyCandidate.trim()
+      : (rawSrc?.trim() || lazyCandidate?.trim() || "");
+  if (!src || isBlankTrackingPixel(src)) return null;
+  return sanitizeMarkdownUrl(src, "image");
+}
+
+/**
  * Creates a clean, MIT-licensed Turndown instance enhanced with GFM tables,
  * strikethrough, task lists, LaTeX/KaTeX math preservation, lazy/srcset images,
  * fenced code language detection, and figure captions.
@@ -245,25 +280,21 @@ export function createInkadeTurndownService(): TurndownService {
     },
   });
 
+  td.addRule("inkadeLink", {
+    filter: "a",
+    replacement(content, node) {
+      return renderSafeMarkdownLink(content, node);
+    },
+  });
+
   td.addRule("inkadeImage", {
     filter: "img",
     replacement(_content, node) {
       const img = node as Element;
-      const lazyCandidate =
-        img.getAttribute("data-original") ??
-        img.getAttribute("data-actualsrc") ??
-        img.getAttribute("data-src") ??
-        pickBestSrcsetCandidate(img.getAttribute("srcset"));
-      const rawSrc = img.getAttribute("src");
-      const src =
-        lazyCandidate && (!rawSrc || isSpacerOrDataPlaceholder(rawSrc))
-          ? lazyCandidate.trim()
-          : (rawSrc?.trim() || lazyCandidate?.trim() || "");
-      if (!src || src.toLowerCase().startsWith("javascript:") || isBlankTrackingPixel(src)) {
-        return "";
-      }
+      const src = resolveSafeImageSource(img);
+      if (!src) return "";
       const alt = escapeMarkdownAlt(img.getAttribute("alt") ?? "");
-      const title = img.getAttribute("title")?.replace(/"/g, '\\"').trim();
+      const title = sanitizeMarkdownTitle(img.getAttribute("title"));
       return title ? `![${alt}](${src} "${title}")` : `![${alt}](${src})`;
     },
   });
@@ -295,31 +326,18 @@ export function createInkadeTurndownService(): TurndownService {
   return td;
 }
 
-function decodeBasicHtmlEntities(raw: string): string {
-  return raw
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#(\d+);/g, (_m, code: string) => {
-      const n = Number.parseInt(code, 10);
-      return Number.isFinite(n) && n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : "";
-    });
-}
-
 /**
  * Pure-JS HTML-to-Markdown fallback used only when the host document enforces
  * Trusted Types (`require-trusted-types-for 'script'`) and blocks Turndown's string parser.
+ * Exported so the hardened URL allowlist is directly testable.
  */
-function fallbackTrustedTypesHtmlToMarkdown(html: string): string {
+export function fallbackTrustedTypesHtmlToMarkdown(html: string): string {
   let text = html
     .replace(/<(script|style|noscript|template|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, "")
     .replace(/<!--[\s\S]*?-->/g, "");
   text = text
     .replace(/<pre\b[^>]*>\s*<code\b[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi, (_m, code: string) => {
-      return `\n\n\`\`\`\n${decodeBasicHtmlEntities(code.replace(/<[^>]+>/g, "")).trim()}\n\`\`\`\n\n`;
+      return `\n\n\`\`\`\n${decodeHtmlEntities(code.replace(/<[^>]+>/g, "")).trim()}\n\`\`\`\n\n`;
     })
     .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_m, level: string, inner: string) => {
       const hashes = "#".repeat(Number(level));
@@ -327,11 +345,14 @@ function fallbackTrustedTypesHtmlToMarkdown(html: string): string {
     })
     .replace(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, label: string) => {
       const cleanLabel = label.replace(/<[^>]+>/g, "").trim();
-      return cleanLabel ? `[${cleanLabel}](${href})` : href;
+      const safeHref = sanitizeMarkdownUrl(href, "link");
+      if (!safeHref) return cleanLabel;
+      return cleanLabel ? `[${cleanLabel}](${safeHref})` : safeHref;
     })
     .replace(/<img\b[^>]*>/gi, (tag) => {
-      const src = /\bsrc=["']([^"']+)["']/i.exec(tag)?.[1] ?? "";
+      const rawSrc = /\bsrc=["']([^"']+)["']/i.exec(tag)?.[1] ?? "";
       const alt = /\balt=["']([^"']*)["']/i.exec(tag)?.[1] ?? "";
+      const src = rawSrc ? sanitizeMarkdownUrl(rawSrc, "image") : null;
       return src ? `![${escapeMarkdownAlt(alt)}](${src})` : "";
     })
     .replace(/<(strong|b)\b[^>]*>([\s\S]*?)<\/\1>/gi, "**$2**")
@@ -351,7 +372,7 @@ function fallbackTrustedTypesHtmlToMarkdown(html: string): string {
     .replace(/<\/(p|div|section|article|header|footer|ul|ol|tr|table)>/gi, "\n\n")
     .replace(/<[^>]+>/g, "");
 
-  return decodeBasicHtmlEntities(text)
+  return decodeHtmlEntities(text)
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();

@@ -1,6 +1,7 @@
 import { Liquid } from "liquidjs";
 import { formatMarkdownBlockquote } from "../dom-utils.ts";
 import { htmlToInkadeMarkdown } from "../markdown.ts";
+import { sanitizeWikilinkScalar } from "./sanitize.ts";
 
 export function stringifyTemplateValue(value: unknown): string {
   if (value === null || value === undefined) return "";
@@ -59,6 +60,13 @@ function formatDateToken(raw: unknown, fmtArg?: unknown): string {
 
 type LiquidFilterImpl = (...args: unknown[]) => unknown;
 
+/**
+ * Characters that make an Obsidian wikilink target invalid or mis-targeting:
+ * `[[ ]]` delimiters, `|` alias separator, `#` heading anchor, `^` block reference,
+ * raw angle brackets, and line breaks.
+ */
+const WIKILINK_UNSAFE_TARGET_RE = /[[\]|#^>\r\n]/;
+
 export const INKADE_LIQUID_FILTERS: Readonly<Record<string, LiquidFilterImpl>> = {
   trim: (val) => stringifyTemplateValue(val).trim(),
   lower: (val) => stringifyTemplateValue(val).toLowerCase(),
@@ -103,9 +111,14 @@ export const INKADE_LIQUID_FILTERS: Readonly<Record<string, LiquidFilterImpl>> =
     return quoted ? `> [!${kind}]\n${quoted}` : "";
   },
   wikilink: (val) => {
-    const s = stringifyTemplateValue(val).trim();
-    if (!s) return "";
-    return s.startsWith("[[") && s.endsWith("]]") ? s : `[[${s}]]`;
+    const raw = stringifyTemplateValue(val).trim();
+    if (!raw) return "";
+    const inner = raw.startsWith("[[") && raw.endsWith("]]") ? raw.slice(2, -2) : raw;
+    const safe = sanitizeWikilinkScalar(inner);
+    if (!safe) return "";
+    // Degrade to plain text when the target can never be a valid wikilink, instead of
+    // emitting a dangling or mis-targeting link into an external Markdown host.
+    return WIKILINK_UNSAFE_TARGET_RE.test(safe) ? safe : `[[${safe}]]`;
   },
   slug: (val) =>
     stringifyTemplateValue(val)
