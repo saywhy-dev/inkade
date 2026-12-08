@@ -539,6 +539,15 @@ test.describe("Inkade V5 Enterprise Upgrade & Blind-Spot Suite (Phase 30-35)", (
     expect(typeof faviconUrl === "string" ? faviconUrl : "").toContain("favicon.png");
     expect(typeof coverImageUrl === "string" ? coverImageUrl : "").toContain("hero.png");
 
+    // Fulfill fixture PNG assets deterministically so fast NXDOMAIN DNS never races ClipFavicon onError
+    const transparentPng = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
+      "base64",
+    );
+    await page.route("https://e2e-fixture.inkade.test/*.png", (route) =>
+      route.fulfill({ status: 200, contentType: "image/png", body: transparentPng }),
+    );
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/library");
     await expect(page.getByText(articleTitle).first()).toBeVisible();

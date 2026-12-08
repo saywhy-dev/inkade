@@ -116,3 +116,29 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 - `bun run --cwd apps/clipper build` & `apps/clipper/scripts/verify-bundles.ts`: **PASS** (`chrome/firefox/root: OK`, `content-loader.js=2.7KB`, `content-page-ui.js=1432.7KB`)
 - Android 15 Release APK (`apps/mobile/android/app/build/outputs/apk/release/app-release.apk`, 112M) on `emulator-5556` (`g1scan -read-only -port 5556 -gpu host`, physical phone `833d282b` untouched): **`repro-d1.sh` exit=0 (`uniq=179`), `/docs/new` cold-start (`uniq=102`), `repro-d2.sh` exit=0 (`overlap=0px`, 46px clearance), 3/3 screenshots visual QA PASS**, emulator cleanly shut down (`adb devices` empty)
 - Revert / Re-Seed Fault Proofs: **8/8 PROVEN** (`RP-1..RP-8`: every reverted fix caused its permanent test to fail `exit=1` and returned `exit=0` with byte-identical SHA-256 upon restore)
+
+---
+
+## 7. Gate 5 · Native-First Enterprise Mobile Workspace (`feat/mobile-native-first`, `2026-12-08`)
+
+- **Branch**: `feat/mobile-native-first` (off `main@51b7c9b9`)
+- **Living Spec & Architecture Plan**: `docs/z2o/specs/mobile-native-first.md`, `docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`
+- **Release Artifact**: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (`51 MiB`, `arm64-v8a` Release APK, Hermes + bundled `web-dist`, zero Metro, zero legacy `app/web.tsx`)
+- **Emulator Target**: Isolated Android 15 AVD `g1scan` (`-read-only -port 5556 -gpu host`; physical phone `833d282b` untouched; cleanly shut down after every run)
+
+### 7.1 Carrier Matrix Verdict
+
+| Carrier | Verdict | Build Mode | Evidence Summary |
+| :--- | :--- | :--- | :--- |
+| **`mobile_android`** | **PASSED** | `release-apk-arm64` (`51 MiB`) | **4-round adversarial UI/UX & live bug-hunt convergence**: Round 1 (25 screens + spec review) → Round 2 (31 screens + 25/25 functional assertions + caught `P1-Live-Scroll` & Dark `LegendList` `P0-1`) → Round 3 (32/32 screens, touch-swipe `+1480px` proven, mounted Dark Mode repaint proven) → Round 4 targeted 6-screen sign-off: **`PASS (0 P0 / 0 P1 / 0 P2)` across all 32/32 screens**, **0 crashes / 0 JS errors / 0 SQLite errors / 0 app Chromium errors** across 47,442+ logcat lines. |
+| **`web_desktop` & `web_mobile_390`** | **PASSED** | `production-dist` | Bare chromeless `/mobile-editor/$docId` lazy chunk (`33 KB`) + mobile browser PWA `16px` prose parity; `check-web-bundle-budget.ts` PASS; **103/103 Playwright E2E PASS** (including zero-exemption WCAG 2.1 AA a11y gates). |
+| **`packages/core` & `packages/editor`** | **PASSED** | Workspace unit + static gates | 7 zero-DOM modules + canonical `appearance-tokens.ts` + Bridge v2 (`outline_batch`, `dispatch_selection.intent`) extracted into `@inkade/core` with 0 duplicate files in `@inkade/editor`; `check:static` **9/9 PASS**, `typecheck` **3/3 PASS**, `lint` **0 errors**, `bun run test` **1,700/1,700 PASS** (369 files + 4 isolated perf suites). |
+| **`mobile_ios`** | **BLOCKED** | `static-and-unit-only` | Host Xcode iOS Simulator runtime (`SimRuntime.iOS-18-6`) unavailable on this machine; iOS-safe Swift/JS contracts, `Platform.select` fonts, and 44pt touch target helpers unit-tested (`121+` mobile tests). |
+
+### 7.2 Key Real-Device Functional & Adversarial Fixes Proven Live (Rounds 1 → 4)
+1. **Clean-Install Auth Gate (`P0-Live-1`)**: Bare `inkade://` on fresh install routes via `/` -> `/connect` (`leakedToDaily=false`), guarded by `(tabs)/_layout.tsx`.
+2. **Dual-Engine Outline Integrity (`Spec P0-1` & `Live P1`)**: Fixed `useOutlineEditorView.ts` live `readOnly` toggle (`setProps({ editable })` + `OutlineItemNodeView.syncReadOnly()`), wired `outline_batch` via `useLocalFirstOutlineBatch`, verified on real Android 15 that editing + indenting `Q4 Mobile Release Outline` preserves **4/4 original `nodeId`s and attached `AdeThreadBinding` anchors** on Server A (`docVer=4`).
+3. **Android 15 WebView Touch-Swipe Scrolling (`P1-Live-Scroll`)**: Added `nestedScrollEnabled` / `scrollEnabled` on `EditorCanvasWebView` and eliminated CSS double-scroll-container trap in `apps/web/src/index.css`; verified real finger swipe (`input swipe 540 1650 540 650 350`) scrolls **`+1480px`** while `DocumentQuickViewCard` auto-hides cleanly on scroll and 3-column Markdown tables fit without clipping.
+4. **Mounted Tab Dark Mode Repaint (`P0-1`)**: Added `extraData` across all `<LegendList>` instances and extracted theme-reactive row components (`ThreadBindingCard`, `InboxTriageRow`, `LibraryDocumentRow`, `SearchResultRow`, `TaskListRowItem`); verified instant Dark Mode repaint across all mounted tabs without app restart (`92.3%–93.5%` dark pixels, 0 white card bleed, 0-delta-E `#141517` Article Reader & Quick Capture).
+5. **Enterprise Native Craft (`0 P0 / 0 P1 / 0 P2` across 32/32 screens)**: Opaque `MobileRow` swipe surface (0 tray bleed), docked 4-button auto-hiding reader bar, live Thread Approval Sheet (`拒绝` + `批准并应用` -> `POST /api/v1/thread-bindings/:id/approve` 200 + soft-wrapped diff + duplicate fence stripped), `MobileUndoToast` safe Undo order (stays on `/doc/[docId]`), Hermes deterministic Chinese dates, 0dp `KeyboardStickyView` (`forwardRef`-fixed) toolbar seam above Gboard, Android 15 gesture-bar safe-area shields (`y2=2337`), inset rounded accent pills (0 corner hooks), slab-free inline code/wikilinks/tags, and read-only outline halo guard.
+6. **Offline Resilience, Share Intent & Multi-Principal Isolation**: True Airplane Mode (`airplane_mode_on=1`) + `am force-stop` cold relaunch into offline Daily (single top inset banner `离线 · 今日`, 0 double void), local SQLite FTS5 search (`3` hits), offline Quick Capture -> automatic reconnect Outbox flush (`2,013ms`), Android `ACTION_SEND` Share Intent prefill, and Server A → Server B principal switch with **0 leaked Server A results**.

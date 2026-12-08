@@ -136,20 +136,25 @@ gates:
         build_mode: release-apk-arm64
         gpu_mode: host
         gui_launched: true
-        screen_coverage: "4/4 native screens + 6/6 populated WebView routes"
+        branch: feat/mobile-native-first
+        screen_coverage: "32/32 native & Editor-Only surfaces (Connect, Daily, Inbox, Library/Highlights/Trash, Tasks, Search, Capture, Threads/Approval, Article Read/Edit/Mermaid/Table, Outline Read/Edit, Sheets, Settings, Dark Mode, Airplane Mode Offline)"
         matrix_verified:
+          - clean-install-auth-gate
           - light
-          - dark-os-toggle
-          - ime-open
+          - dark-mounted-tab-repaint
+          - ime-open-0dp-sticky-seam
+          - article-touch-swipe-scroll
+          - outline-batch-nodeid-preservation
+          - live-thread-approval-api
+          - swipe-triage-and-undo-stay
           - share-intent
           - offline-fts5-search
-          - offline-outbox-capture
-          - touch-targets-44dp
+          - offline-outbox-capture-and-flush
+          - touch-targets-48dp-android-gesture-bar-safe-area
           - airplane-mode-cold-relaunch
-          - mermaid-katex-autofit-webview
-          - oversize-share-intent
+          - mermaid-shiki-table-webview-0-delta-e
           - multi-server-zero-leak-isolation
-        visual_qa: "Round 6 human-like live audit 16/16 PASS + 13/13 screenshots PASS (0 P0 / 0 P1 / 0 P2)"
+        visual_qa: "4-round adversarial UI/UX convergence: 32/32 Android 15 Release APK screenshots PASS (0 P0 / 0 P1 / 0 P2), 25/25 live functional & Gate 5 assertions PASS, 0 logcat crashes"
       mobile_ios:
         status: blocked
         build_mode: static-and-unit-only
