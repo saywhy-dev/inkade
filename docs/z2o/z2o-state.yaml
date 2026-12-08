@@ -136,12 +136,13 @@ gates:
         build_mode: release-apk-arm64
         gpu_mode: host
         gui_launched: true
-        branch: feat/mobile-native-first
-        screen_coverage: "32/32 V1 native & Editor-Only surfaces + 17/17 V2 competitor-inspired UX surfaces (Daily Resurfacing & 12-week Heatmap, Inbox Inset Swipe Tiles & 4-Button Clip Triage Dock, Library 2px Flush Progress & Micro-Indicators, Threads 3-State Scope Shield & Host Avatar Hierarchy, Reader Task Ring/In-Note Find/Stats Bento/Related Filter, Bear 4x6 Format Matrix w/ Bridge v2 IME Suppression, Trailing Outline [••• N] Pill, Dual-Layer Quick Capture, Dark Underline Highlights & Bright Mermaid)"
+        branch: feat/mobile-borderless-craft
+        screen_coverage: "32/32 V1 + 17/17 V2 + 18/18 Style 1 Borderless Paper & Air surfaces (Light #FFFFFF & Amie Dark #151618 borderless canvases, 6-6-6 optical gutter dots, underline tabs, zero-card Threads & ThreadDetailSheet, bare coral Today flags, single-line collapsed AI Quick View, honest inline annotations count, borderless Mermaid & code blocks w/ true-circle zoom, Bear 4x6 Format Matrix w/ Bridge v2 IME suppression & protruding S̶ strike, Highlights without FAB, Settings scroll divider)"
         matrix_verified:
           - clean-install-auth-gate
           - light
           - dark-mounted-tab-repaint
+          - style1-borderless-paper-and-amie-dark
           - ime-open-0dp-sticky-seam
           - bridge-v2-ime-suppression-format-matrix
           - article-touch-swipe-scroll
@@ -156,7 +157,7 @@ gates:
           - airplane-mode-cold-relaunch
           - mermaid-shiki-table-webview-0-delta-e
           - multi-server-zero-leak-isolation
-        visual_qa: "V1 4-round convergence (32/32 screens 0 P0/0 P1/0 P2) + V2 3-round convergence (17/17 Android 15 Release APK screens PASS: 0 P0 / 0 P1 / 0 P2; P0-1 mInputShown true->false->false proven; 0 logcat crashes; full CI 1745/1745 unit + 103/103 Playwright E2E + 9/9 static gates)"
+        visual_qa: "Style 1 4-round anti-AI-slop self-loop convergence: 18/18 Android 15 Release APK screens PASS (0 P0 / 0 P1 / 0 P2; Zero-AI-Slop Human Authenticity 9.4/10; 0 app crashes; full CI 1750/1750 unit + 103/103 Playwright E2E + 9/9 static gates)"
       mobile_ios:
         status: blocked
         build_mode: static-and-unit-only

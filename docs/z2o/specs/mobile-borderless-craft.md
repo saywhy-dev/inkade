@@ -1,6 +1,7 @@
 # Living Spec · Style 1 Borderless Paper & Air Mobile Craft (`mobile-borderless-craft`)
 
 - **Approved Visual Direction**: **Style 1 · 纯粹无框白纸** (anchored on real shipped **Things 3**, **Apple Notes**, and **Amie iOS** dark mode; approved by user on `2026-12-08`)
+- **Gate**: `G5_verify_compound` **PASSED** (`18/18` Android 15 Release APK screens `PASS (0 P0 / 0 P1 / 0 P2)`, Zero-AI-Slop Human Authenticity **`9.4 / 10`**, `1,750/1,750` unit, `103/103` Playwright E2E + WCAG AA, `9/9` static gates; `mobile_ios` honestly `blocked` pending Xcode host)
 - **Branch**: `feat/mobile-borderless-craft` (off `main@c15c3e31`)
 - **Upstream References**: `docs/z2o/specs/mobile-native-first.md`, `docs/DEVELOPMENT-STANDARDS.md` §5, `ew-impeccable/reference/craft-floor.md`
 

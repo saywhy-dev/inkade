@@ -169,3 +169,31 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 - `bun run test:e2e`: **103/103 PASS** (`2.6m`, including zero-exemption WCAG 2.1 AA contrast & ARIA gates across 10 Control UI skins and Clipper real-extension E2E)
 - `bun run scripts/check-web-bundle-budget.ts`: **PASS** (`0` hard guardrail violations)
 - **`mobile_ios` Carrier Status**: Remains honestly `blocked` pending macOS Xcode iOS Simulator runtime / physical device host (`SimRuntime.iOS-18-6` unavailable); native OS Home-Screen Widgets (`M-P2-3`) remain Wave 3 backlog requiring dedicated native widget extensions.
+
+---
+
+## 9. Gate 5 · Style 1 Borderless Paper & Air Anti-AI-Slop Mobile Refactor (`feat/mobile-borderless-craft`, `2026-12-08`)
+
+- **Branch & Commits**: `feat/mobile-borderless-craft` off `main@c15c3e31` (`ad8cb909` full borderless refactor → `67cd0d4f` Round 2 P0/P1/P2 sweep → `04c019fd` Round 3 3-P2 polish → `0d2e08ad` Round 4 `corner-shape: round` Mermaid circle fix)
+- **Living Spec & Design Anchors**: `docs/z2o/specs/mobile-borderless-craft.md`, anchored on real shipped Things 3, Apple Notes, and Amie iOS dark-mode patterns under `ew-impeccable/craft-floor.md` + `oil-ui` anti-AI-slop rules.
+- **Release Artifact**: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (`51 MiB`, `arm64-v8a` Release APK with synced `web-dist`)
+- **Emulator Target**: Isolated Android 15 AVD `g1scan` (`-read-only -port 5556 -gpu host`; physical phone `833d282b` untouched; cleanly terminated after every round, `adb devices` empty)
+
+### 9.1 4-Round Self-Loop Convergence Trajectory (`7.4/10` → `9.4/10`)
+
+| Round | Scope | Live Functional Verdict | Independent `ux-adversary` Visual Verdict | Human Authenticity | Key Defects Closed |
+| :--- | :--- | :--- | :--- | :---: | :--- |
+| **Style 1 Round 1** (`ad8cb909`) | Full 17-screen Light + Dark Android 15 suite (`s1-01..s1-17`) | 17/17 PASS, 0 crashes (35,306 logcat lines), 0-delta-E `#FFFFFF` / `#151618` WebView, P0-1 `mInputShown: true→false→false` | `NEEDS_POLISH (1 P0 / 5 P1 / 7 P2)` | `7.4–7.8 / 10` | Surfaced Daily local `+` FAB occluding `换一批`, `ThreadDetailSheet` leftover gray cards & checkmark on pending step, redundant Library `[↗] 任务` chip, Reader `批注 10` vs actual `4`, non-Mermaid code block border, hollow `B` / `"干"` strike icon, heatmap red-on-blue clash, dark FAB blue halo, Settings scroll divider & haptics placement |
+| **Style 1 Round 2** (`67cd0d4f`) | 15 refreshed screens (14 updated + new `s1-18-library-highlights.png`) | 15/15 PASS, 0 crashes (33,249 logcat lines) | `NEEDS_POLISH (0 P0 / 0 P1 / 3 P2)` | `9.0–9.3 / 10` | Closed ALL P0 & P1 defects (`P0-1`, `P1-1..P1-5`) and 7/7 Round 1 P2s; surfaced Android bold `S` line-through invisibility, Reader Mermaid `44×44` zoom colliding with `SQLite FTS5`, and global `+` FAB over read-only Library Highlights timestamp |
+| **Style 1 Round 3** (`04c019fd`) | 4 targeted screens (`s1-08,11,16,18`) | 4/4 PASS, 0 crashes (17,802 logcat lines) | `NEEDS_POLISH (0 P0 / 0 P1 / 1 P2)` | `9.1 / 10` (`s1-11`/`s1-18` `9.4/10`) | Closed `S̶` protruding horizontal bar (`42×5px` over `23px` `S`), read-only Highlights FAB hidden (`0` blue px), and `+92px` clearance above `SQLite FTS5`; surfaced Control UI `corner-shape: superellipse(1.5)` + `backdrop-filter` flattening Read Mode zoom button into squircle |
+| **Style 1 Round 4** (`0d2e08ad`) | 2 targeted screens (`s1-08,16`) | 2/2 PASS, 0 app crashes (15,857 logcat lines), exact circle geometry `inset/r = 0.2911 / 0.2937` vs ideal `0.2929` | **`PASS (0 P0 / 0 P1 / 0 P2)`** (**18/18 total PASS**) | **`9.4 / 10`** | Overrode Control UI `corner-shape: round !important; border-radius: 50% !important;` and removed redundant `backdrop-filter`; verified true circular zoom button in both Light and Dark Reader |
+
+### 9.2 Final Full Repo CI Gate Sweep (`0d2e08ad`)
+
+- `bun run check:static`: **9/9 PASS** (`6.56s`, `4,460` symmetric `zh-CN`/`en-US` i18n keys, `0` unused keys)
+- `bun run typecheck`: **3/3 PASS** (`5.20s`, `workspaces`, `scripts`, `e2e`)
+- `bun run lint`: **PASS** (full uncached ESLint, 0 errors, 0 warnings)
+- `bun run test`: **1,750 pass, 0 fail** across `373/373` files (`24.58s`, 6 parallel shards + 4 isolated perf suites)
+- `bun run test:e2e`: **103/103 PASS** (`2.6m`, zero-exemption WCAG 2.1 AA contrast & ARIA gates + Clipper real extension E2E)
+- `bun run scripts/check-web-bundle-budget.ts`: **PASS** (`0` hard guardrail violations)
+- **`mobile_ios` Carrier Status**: Remains honestly `blocked` pending macOS Xcode iOS Simulator runtime / physical device host.
