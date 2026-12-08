@@ -66,6 +66,7 @@ Never import `apps/*` from `packages/*`.
 | Web bundle & PWA precache stay observable without blocking high-impact features (dynamic advisory baseline + accident guardrail) | `scripts/check-web-bundle-budget.ts` + `apps/web/vite.config.ts` (`CacheFirst` runtime caching) | `bun run scripts/check-web-bundle-budget.ts` (`[WARN]` advisory, `[FAIL]` accident guardrail only) |
 | Clipper Runtime Split: injected content scripts stay strictly lean (`content-loader.js <= 15 KB`, `content-page-ui.js` decoupled from `defuddle`/editor/icon packs), while extension-owned local pages (`popup`/`sidepanel`/`options`) share `@inkade/ui/appearance`, canonical `control-ui.css` (10 skins + 5 icon packs), and lightweight `@inkade/editor/{render,composer,template}` subpaths | `packages/ui/src/control-ui/control-ui.css` + `packages/ui/src/appearance/` + `packages/editor/src/template/` | `apps/clipper/scripts/verify-bundles.ts` |
 | Zero unresolved/unlisted deps, runtime cycles, or cross-layer dependency leaks; unused files/deps stay observable (`warn`, non-blocking) | `knip.json` + `.dependency-cruiser.cjs` | `bun run check:knip` (`unlisted`/`unresolved`/`binaries` `[FAIL]`, `files`/`dependencies`/`devDependencies` `[WARN]`) + `bun run check:deps` (CI blocking) |
+| Web ↔ Native-First Mobile Parity & Co-Verification: changes to shared Markdown/triggers/outline/diff/theme/deep-link/Bridge v2/editor CSS MUST update both Web and `apps/mobile`, rebuild + `sync:web-dist` into APK assets, and pass synchronized Web + Mobile verification (including Android 15 emulator smoke + visual QA for UI/editor changes) | `packages/core/src/{mobile-bridge,theme/appearance-tokens,markdown,triggers,outline}`, `apps/web/src/features/mobile-editor`, `docs/DEVELOPMENT-STANDARDS.md` §5 | `bun run check:static` + `bun run typecheck` + `bun run test` + `bun run test:e2e` + `bun run --cwd apps/mobile sync:web-dist` + Android Release APK live check |
 | WCAG 2.1 AA contrast & ARIA anti-rot gates across core routes and Control UI skins | `e2e/a11y-contrast-gates.spec.ts` (`@axe-core/playwright`, E2E-only) | `bun run test:e2e:a11y` (part of `bun run test:e2e` CI) |
 
 ## Web Bundle & Caching Policy (Dynamic Budget)
@@ -125,5 +126,5 @@ bun run db:reset        # Drop and recreate clean Drizzle SQLite baseline schema
 - Technology ADRs: `docs/TECH-STACK.md`
 - Self-hosting & deployment runbook: `docs/DEPLOYMENT.md`
 - Open host integration guide: `docs/INTEGRATION-GUIDE.md`
-- Design system & architecture docs: `docs/UX-DESIGN-SYSTEM.md`, `docs/CLIPPER-ARCHITECTURE.md`
-- Update `docs/` whenever changing core data models, scope semantics, or ADE adapter contracts.
+- Design system & architecture docs: `docs/UX-DESIGN-SYSTEM.md`, `docs/CLIPPER-ARCHITECTURE.md`, `docs/MOBILE-NATIVE-ARCHITECTURE-PLAN.md`
+- Update `docs/` whenever changing core data models, scope semantics, Web ↔ Mobile parity contracts, or ADE adapter contracts.

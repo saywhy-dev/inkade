@@ -94,3 +94,37 @@
   - **覆盖率棘轮（`bun run check:coverage`）**：Core / DB Repositories / Server Auth / Server Realtime `>= 85%`，MCP / Clipper Core / Mobile `>= 80%`；
   - **AST 变异测试（`bun run test:mutation`）**：针对 11 个安全与核心算法模块（`scope.ts`、`scope-rules.ts`、`markdown-tasks.ts`、`ssrf-fetch.ts`、`safe-unzip.ts`、`principal.ts`、`embed-ticket.ts`、`sdk/offline-queue.ts`、`clipper/offline-queue.ts`、`offline-queue-policy.ts`、`ade-kit/steering.ts`）强制 `>= 85%` 变异击杀率；
   - **端到端工艺与无障碍门禁**：`bun run test:e2e` 与 `bun run test:e2e:a11y` 验证布局不变式及 WCAG 2.1 AA 合规。
+
+---
+
+## 5. Web ↔ Native-First Mobile 双向同步开发与同步验证规范
+
+> Inkade 采用 **“共享核心 + 分层原生壳 + 离线内置 `Editor-Only` 裸画布”** 架构：Web（含 Desktop Tauri / 移动浏览器 PWA）与 React Native（`apps/mobile`）必须长期保持领域模型、语法解析、外观令牌、交互契约与交付质量的严格对称，**严禁单端演进导致另一端默默漂移或回潮**。
+
+### 5.1 变更联动触发矩阵（改动一方，必检并同步另一方）
+
+| 变更来源 | 必须同步联动的目标位置 | 禁止的反模式 |
+| :--- | :--- | :--- |
+| **Markdown / 双链 / 标签 / 块引用 / 触发词 / Diff 语法**（`packages/core/src/{markdown,triggers,outline,track-changes}`） | 同步验证 Web `packages/editor` 与 Mobile `NativeInlineMarkdown` / `NativeRichText`（`enriched-markdown-adapter.ts`）解析及渲染行为 | 禁止在 `packages/editor` 或 `apps/mobile` 内私有拷贝分词器或正则 |
+| **正文富文本渲染或双引擎编辑能力**（`packages/editor/src/{article,outline,reader}`、`apps/web/src/index.css`） | 同步检查裸画布 `apps/web/src/features/mobile-editor/**` 与 `html[data-mobile-editor="true"]` 样式（16.5px 排版、0-Delta-E、大纲缩进与只读光环、Mermaid/Shiki/表格适配），并**必须**重新执行 `bun run --filter @inkade/web build && bun run --cwd apps/mobile sync:web-dist` 刷新内嵌产物 | 禁止只改桌面 Web 编辑器 CSS 导致移动裸画布滚动被吞、拖拽手柄外露或表格截断 |
+| **Bridge v2 通信协议与编辑命令**（`packages/core/src/mobile-bridge.ts`） | 同批次双端对齐 `apps/web/src/features/mobile-editor/{mobile-editor-protocol,useMobileEditorBridge,MobileEditorCanvasPage}` 与 `apps/mobile/src/editor/{editor-canvas-protocol,EditorCanvasWebView,useDocumentDetailController}`；大纲编辑强制走 `outline_batch`（保 `nodeId`） | 禁止仅在一端新增/修改消息字段，或把大纲降级成 `save_markdown` 全量覆盖 |
+| **主题 / Surface / Accent / 10 套皮肤 / 字体排版**（`packages/core/src/theme/appearance-tokens.ts`、`packages/ui/src/theme/tokens-surfaces.css`） | 同步校验 `appearance-tokens.test.ts` 与 CSS 令牌 100% 数值一致，核对 `apps/mobile/src/theme/tokens.ts`、`AppearanceSwatches.tsx`、`html[data-mobile-editor="true"]` 0-Delta-E 衔接，以及所有 `<LegendList>` 的 `extraData` 暗色重绘 | 禁止单端硬编码色值或遗漏 `<LegendList extraData>` 导致切暗色白卡冻结 |
+| **路由、深链 Query 参数与认证/隔离边界**（`packages/core/src/deep-link.ts`、`apps/server/src/routes/v1/**`） | 同步核对 Web 路由（`apps/web/src/router*`）与 Mobile 深链映射（`apps/mobile/app/+native-intent.tsx`、`src/shell/web-shell-bridge.ts`、各页面 `useLocalSearchParams`）及跨主账号/跨服务器本地库清理 | 禁止新增深链参数或 API 路径只在 Web 接通、Mobile 忽略或漏清本地 SQLite/KV |
+| **多端用户可见文案与功能操作**（`packages/i18n/src/locales/{zh-CN,en-US}/**`、核心功能如审批/撤销/剪藏/任务） | `zh-CN` / `en-US` 键与插值 100% 对称（`check:i18n` 0 未使用键）；若 Web 与 Mobile 共享核心业务动作（如线程审批、回收站恢复、搜索筛选），需在对应端同步提供原生入口或在 `docs/z2o/specs/` 显式记录裁剪边界 | 禁止硬编码中英文字符串或只给单端补齐审批/恢复闭环 |
+| **离线同步与多端数据契约**（`packages/sync-engine`、`packages/sdk/src/react/sync-*`、`apps/server/src/services/sync/`） | 同步验证 Web（Dexie/IndexedDB）与 Mobile（`expo-sqlite` + `apps/mobile/src/api/mobile-sync-runtime.ts`）冷启断网、Outbox 恢复冲刷与冲突解决 | 禁止假设只有浏览器端存在副本或把浏览器全局对象泄漏进 `@inkade/sync-engine` 根入口 |
+
+### 5.2 强制同步验证清单（双端改动交接门槛）
+
+凡涉及 `packages/core`、`packages/editor`、`packages/sdk`、`packages/sync-engine`、`packages/i18n`、`apps/web/src/features/mobile-editor`、`apps/web/src/index.css` 或 `apps/mobile/**` 的改动，合并前必须按变更半径执行以下同步验证：
+
+1. **静态与编译双端门禁（必跑）**：
+   - `bun run check:static`（9/9：含 `check:i18n`、`check:deps`、`check:css-tokens`、`check:licenses`）
+   - `bun run typecheck`（3/3：覆盖全 workspace 含 `@inkade/mobile`）
+   - `bun run lint`（改动验证期可用 `bun run lint:changed`，合入前跑全仓无缓存 `bun run lint`）
+2. **跨端自动化回归（必跑）**：
+   - `bun run test`（全仓分片单测 + 4 项性能基准，覆盖 `packages/core`、`packages/editor`、`apps/web/src/features/mobile-editor`、`apps/mobile`）
+   - `bun run test:e2e`（Web 桌面 + 移动浏览器 `390×844` + 零豁免 WCAG AA + Clipper 扩展回归）
+3. **Mobile 内嵌产物同步与真机/模拟器闭环（凡触及 `apps/mobile`、`packages/editor`、`apps/web/src/features/mobile-editor`、`apps/web/src/index.css` 或 `packages/core/src/{mobile-bridge,theme}` 必跑）**：
+   - 刷新内嵌资源并构建实机包：`bun run --filter @inkade/web build && bun run scripts/check-web-bundle-budget.ts && bun run --cwd apps/mobile sync:web-dist && (cd apps/mobile/android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a)`
+   - 在隔离 Android 15 模拟器（`-read-only -gpu host`，严禁触碰物理测试机）实测受影响的真机流（冷启动鉴权、浅/暗色实时切换、键盘 0dp 贴合、文章手指触控滚动、大纲 `outline_batch` `nodeId` 保留、飞行模式离线冷启与 Outbox 冲刷、logcat 0 崩溃），并对变更页面执行独立视觉检查（`0 P0 / 0 P1`）。
+   - iOS 若当前宿主机缺少 Xcode Simulator 运行时，须在验收记录中诚实标注 `mobile_ios: blocked`，并在具备 Xcode 环境时补齐实机/模拟器回归。
