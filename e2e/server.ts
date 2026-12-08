@@ -156,10 +156,14 @@ async function main(): Promise<void> {
     return fetch(input, init);
   };
 
+  const localAutoAuth = process.env.INKADE_LOCAL_AUTO_AUTH !== "false";
+  const allowSignup = process.env.INKADE_ALLOW_SIGNUP === "true";
+
   const instance = createInkadeApp({
     dbPath: join(tempDir, "inkade-e2e.db"),
     dataDir: tempDir,
-    localAutoAuth: true,
+    localAutoAuth,
+    allowSignup,
     authSecret: "inkade-playwright-e2e-secret-min-32-characters",
     webDistDir,
     clipperResolveDns: resolveFixtureDns,

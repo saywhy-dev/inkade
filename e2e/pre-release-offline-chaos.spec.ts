@@ -15,6 +15,14 @@ async function waitForSyncQuiet(page: import("@playwright/test").Page, timeout =
 }
 
 async function waitForSwPrewarmAndControl(page: import("@playwright/test").Page): Promise<void> {
+  const expectedPrewarmCount = await page.evaluate(async () => {
+    const res = await fetch("/prewarm-manifest.json", { credentials: "same-origin" });
+    if (!res.ok) return 0;
+    const json = (await res.json()) as { readonly urls?: readonly string[] } | null;
+    return Array.isArray(json?.urls) ? json.urls.length : 0;
+  });
+  expect(expectedPrewarmCount).toBeGreaterThanOrEqual(35);
+
   await expect
     .poll(
       async () =>
@@ -26,7 +34,7 @@ async function waitForSwPrewarmAndControl(page: import("@playwright/test").Page)
         }),
       { timeout: 25_000 },
     )
-    .toBeGreaterThanOrEqual(35);
+    .toBeGreaterThanOrEqual(expectedPrewarmCount);
 
   const hasController = await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) return false;

@@ -43,7 +43,8 @@ const ATTACHMENT_DOWNLOAD_RE = /\/api\/v1\/attachments\/(att_[A-Za-z0-9_-]+)\/do
 const LAZY_ASSET_PATH_RE = /\/assets\/.*\.(?:js|css|woff2)$/;
 const NAV_FEED_PATH_RE = /^\/site\/[^/]+\/feed\.xml$/;
 const SAFE_NAMESPACE_RE = /^[A-Za-z0-9_-]{1,64}$/;
-const MAX_PREWARM_URLS = 128;
+const MAX_PREWARM_URLS = 320;
+const PREWARM_CONCURRENCY = 6;
 
 let inMemoryNamespace: string | null | undefined = undefined;
 
@@ -280,9 +281,9 @@ async function handleAttachmentDownload(
 
 async function prewarmLazyUrls(urls: readonly unknown[]): Promise<void> {
   const cache = await swSelf.caches.open(LAZY_ASSETS_CACHE);
-  let count = 0;
+  const targets: string[] = [];
   for (const rawUrl of urls) {
-    if (count >= MAX_PREWARM_URLS) break;
+    if (targets.length >= MAX_PREWARM_URLS) break;
     if (typeof rawUrl !== "string") continue;
     let parsed: URL;
     try {
@@ -293,17 +294,30 @@ async function prewarmLazyUrls(urls: readonly unknown[]): Promise<void> {
     if (parsed.origin !== swSelf.location.origin || !LAZY_ASSET_PATH_RE.test(parsed.pathname)) {
       continue;
     }
-    count += 1;
-    try {
-      if (await cache.match(parsed.href)) continue;
-      const response = await fetch(new Request(parsed.href, { credentials: "same-origin" }));
-      if (response.ok && response.status === 200) {
-        await cache.put(parsed.href, response);
-      }
-    } catch {
-      // Idle pre-warming is strictly best-effort and must never abort remaining chunks.
-    }
+    targets.push(parsed.href);
   }
+
+  let cursor = 0;
+  const worker = async (): Promise<void> => {
+    while (cursor < targets.length) {
+      const idx = cursor;
+      cursor += 1;
+      const href = targets[idx];
+      if (!href) continue;
+      try {
+        if (await cache.match(href)) continue;
+        const response = await fetch(new Request(href, { credentials: "same-origin" }));
+        if (response.ok && response.status === 200) {
+          await cache.put(href, response);
+        }
+      } catch {
+        // Idle pre-warming is strictly best-effort and must never abort remaining chunks.
+      }
+    }
+  };
+
+  const workerCount = Math.min(PREWARM_CONCURRENCY, targets.length);
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
 }
 
 function isNavigationExcludedPath(pathname: string, scopePrefix: string): boolean {
@@ -359,7 +373,7 @@ registerRoute(
     plugins: [
       toStrategyPlugin(new CacheableResponsePlugin({ statuses: [0, 200] })),
       toStrategyPlugin(
-        new ExpirationPlugin({ maxEntries: 240, maxAgeSeconds: 30 * 24 * 60 * 60 }),
+        new ExpirationPlugin({ maxEntries: 400, maxAgeSeconds: 30 * 24 * 60 * 60 }),
       ),
     ],
   }),

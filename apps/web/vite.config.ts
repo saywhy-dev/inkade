@@ -21,7 +21,7 @@ function devCspRelaxPlugin(): PluginOption {
 }
 
 const CORE_PREWARM_CHUNK_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
+  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|OfflineSyncSettings|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
   /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker)/;
 
