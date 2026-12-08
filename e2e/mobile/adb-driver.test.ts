@@ -17,7 +17,7 @@ const SAMPLE_UIAUTOMATOR_XML = `<?xml version='1.0' encoding='UTF-8' standalone=
 <hierarchy rotation="0">
   <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="app.inkade.mobile" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" bounds="[0,0][1080,2400]">
     <node index="0" text="Verify &amp; Connect" resource-id="app.inkade.mobile:id/connect-submit-btn" class="android.widget.Button" package="app.inkade.mobile" content-desc="Verify &amp; Connect &lt;primary&gt;" checkable="false" checked="false" clickable="true" enabled="true" bounds="[80,1200][1000,1340]" />
-    <node index="1" text="Dark" resource-id="settings-surface-dark" class="android.view.ViewGroup" package="app.inkade.mobile" content-desc="Dark" checkable="true" checked="true" clickable="true" enabled="true" bounds="[100,400][300,500]" />
+    <node index="1" text="Dark" resource-id="settings-surface-dark" class="android.view.ViewGroup" package="app.inkade.mobile" content-desc="Dark" checkable="true" checked="true" clickable="true" enabled="true" selected="true" bounds="[100,400][300,500]" />
     <node index="2" text="Invalid Bounds" resource-id="bad-node" class="android.widget.TextView" package="app.inkade.mobile" content-desc="" clickable="false" checked="false" bounds="[500,500][100,200]" />
   </node>
 </hierarchy>`;
@@ -61,11 +61,13 @@ describe("adb-driver pure parsers & deterministic waits", () => {
       center: { x: 540, y: 1270 },
       clickable: true,
       checked: false,
+      selected: false,
     });
 
     const dark = nodes[2]!;
     expect(dark.resourceId).toBe("settings-surface-dark");
     expect(dark.checked).toBe(true);
+    expect(dark.selected).toBe(true);
     expect(dark.clickable).toBe(true);
     expect(dark.center).toEqual({ x: 200, y: 450 });
   });
@@ -129,6 +131,7 @@ describe("adb-driver pure parsers & deterministic waits", () => {
       center: { x: 100, y: 2275 },
       clickable: true,
       checked: false,
+      selected: false,
     };
 
     let calls = 0;

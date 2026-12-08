@@ -284,6 +284,10 @@ export function createMobileHttpTransport(options: MobileHttpTransportOptions): 
     circuit.transition("fetching");
 
     const rawToken = await options.getSecureToken();
+    if (meta.signal?.aborted) {
+      circuit.transition("idle");
+      throw createAbortError();
+    }
     const cleanToken = typeof rawToken === "string" && rawToken.trim().length > 0 ? rawToken.trim() : null;
     if (cleanToken) meta.headers.authorization = `Bearer ${cleanToken}`;
     const rawWs = options.getWorkspaceId?.();
@@ -302,7 +306,11 @@ export function createMobileHttpTransport(options: MobileHttpTransportOptions): 
       });
       return await applyHttpOutcome(rawResponse, circuit, options.onAuthError);
     } catch (error) {
-      recordFailure(circuit, error, options.isOnline);
+      if (meta.signal?.aborted) {
+        circuit.transition("idle");
+      } else {
+        recordFailure(circuit, error, options.isOnline);
+      }
       throw error;
     } finally {
       clearTimeout(timeoutId);

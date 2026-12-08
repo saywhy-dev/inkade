@@ -7,7 +7,7 @@
 ## 1. 架构与代码洁癖十条红线
 
 1. **单一真源（SSOT）**：
-   - 领域实体 Schema、Branded IDs（`ID_PREFIXES` 共 39 个实体前缀）、Scope 权限裁决（`scope.ts` / `scope-rules.ts`）、日期与深链契约（`dates.ts` / `deep-link.ts`）统一收敛于 [`packages/core`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/packages/core/src/index.ts)。
+   - 领域实体 Schema、Branded IDs（`ID_PREFIXES` 共 40 个实体前缀）、多工作区 RBAC（`WorkspaceRole` / `resolveScopeForWorkspaceRole`）、Scope 权限裁决（`scope.ts` / `scope-rules.ts`）、10 域共享投影规则（`projections/*`）、日期与深链契约（`dates.ts` / `deep-link.ts`）统一收敛于 [`packages/core`](../packages/core/src/index.ts)。
    - MCP 工具元数据、Server 6 模块处理器（`apps/server/src/mcp/handlers/*.ts`）、插件模板占位符与 `*Id` 参数前缀由 `check:mcp-ssot` 强制 1:1 对齐。
    - 设计令牌（`packages/ui/src/theme/tokens.css`）、Skin 列表（`INKADE_SKIN_IDS`）与国际化词典（`@inkade/i18n` `zh-CN` / `en-US`）严禁手工拷贝多份。
 2. **Pure Core / ViewModel 与 IO 隔离**：
@@ -18,17 +18,21 @@
    - 外部输入（REST JSON、`:id` 路径参数、URL Query、MCP 参数、WebSocket 帧、剪切板/网页提取内容）必须在系统边界通过 Zod Schema 或 `normalizers.ts` 解析清洗后才进入核心领域函数。
    - 服务端 `routes/v1/**` 中所有带 `:id` / `:docId` 等路径参数的路由必须挂载 `zValidate("param", ...)` 中间件（`inkade-arch/require-zod-route-params`）。
    - 外部抓取统一走 `apps/server/src/lib/ssrf-fetch.ts`（DNS Pinning + 云元数据 IP 拦截），`@inkade/db` 内严禁硬编码 `/api/v1/` 路由字面量（`inkade-arch/no-http-path-in-db`）。
-4. **文件与函数规模阈值（Structural Zeroing）**：
-   - 源码文件建议控制在 `<= 400` 行，函数/组件 `<= 120` 行，单文件 `useState + useEffect` 总数 `<= 8`（由 `bun run check:health` 通过 TypeScript AST 度量）。
+4. **文件与函数规模阈值（Structural Zeroing · CI 强阻断）**：
+   - 源码文件控制在 `<= 400` 行，函数/组件 `<= 120` 行，单文件 `useState + useEffect` 总数 `<= 8`；移动端路由壳（`apps/mobile/app/**`）额外约束 `<= 220` 行（仅作声明式路由与组合层）。
+   - `bun run check:health:strict`（`scripts/check-code-health.ts --strict-frontend`）已纳入 `bun run check:static` **CI 强阻断门禁**，对 `packages/sync-engine`、`packages/sdk`、`apps/web`、`apps/mobile` 锁定 `0` 超限文件 / `0` 超限函数 / `0` 超限 Hooks，防止巨石回潮。
    - 仅纯声明式映射表或聚合总装文件允许列入 `scripts/check-code-health.ts` 的 `SIZE_EXEMPT_FILES`（目前仅 `sqlite.ts`、`dispatcher.ts`、`services/index.ts`），且脚本会校验豁免清单不存在过期条目。
 5. **配置驱动 UI（Two-Layer Config UI）**：
    - 同质化表单行、设置项（如 `apps/web/src/pages/settings/descriptors.ts` 的 `PreferenceSettingDescriptor`）与命令菜单条目（`workspace-commands.ts`、`VIEW_DISPLAY_WIDTH_CONTROL`）通过声明式配置描述驱动渲染与搜索。
    - 禁止在 JSX 中使用内联 IIFE `{(() => ...)()}`（`inkade-arch/no-jsx-iife`），禁止在业务界面手写原生 `<input>` / `<select>` / 原生 date-color-time Picker（`inkade-arch/no-native-form-controls`）。
 6. **编译期穷尽注册表扩展（开闭原则）**：
    - 扩展文档引擎能力、收件箱分类、离线队列动作或 ADE 插件格式时，统一添加到类型收窄的策略字典（`DOCUMENT_KIND_CAPABILITIES`、`OFFLINE_ACTION_REGISTRY`、`inbox-kind-registry.ts`、`MCP_FORMAT_BUILDERS` / `HOOK_FORMAT_BUILDERS`），避免跨文件散布重复的 `kind === ...` `if/else` 链。
-7. **严格单向依赖 DAG 与 Repository Ports**：
-   - `@inkade/core` / `@inkade/i18n`（零内依）→ `@inkade/db` / `@inkade/sdk` / `@inkade/sync-engine` / `@inkade/ui` → `@inkade/editor` 内部 5 层严格单向 DAG（`markdown -> core -> render -> composer -> article`）→ `apps/*`。
-   - `apps/server` 保持 Transport → Auth/Scope → Service → `@inkade/db` 窄接口 Ports（含 `SyncRepo` 同事务写入 `sync_changelog` / `sync_entity_checksums`；Route 与 Service 禁止直导 `drizzle-orm`）；纯编解码库归属 `apps/server/src/lib/`，Service 层不得直接依赖重型解析包（`.dependency-cruiser.cjs`）。
+7. **严格单向依赖 DAG、单传输栈、单轨 Local-First 与 Repository Ports**：
+   - `@inkade/core` / `@inkade/i18n`（零内依）→ `@inkade/db` / `@inkade/sync-engine` → `@inkade/sdk`（单向依赖 `core + sync-engine`，严禁 `sync-engine -> sdk` 反向导入） / `@inkade/ui` → `@inkade/editor` 内部 5 层严格单向 DAG（`markdown -> core -> render -> composer -> article`）→ `apps/*`。
+   - `apps/mobile` 内部同样受 `.dependency-cruiser.cjs` 守护单向分层：`src/{api,storage,sync}` 禁止依赖 UI/`app/**`；`src/components/native` 禁止依赖业务 `features/**` 或 `app/**`；`app/**` 路由壳禁止直连底层 `sync-sqlite-store.ts`。
+   - **单传输栈 & 单轨 Local-First 写路径**：Web 业务代码 0 裸 `fetch`；Mobile 统一经 `apps/mobile/src/api/mobile-http-transport.ts` 驱动 `InkadeClient` 与 `createSdkSyncTransport`（已彻底拆除旧 `native-http-bridge.ts` 僵尸 RPC 与 `window.fetch` 劫持）；双端所有同步实体写操作一律走 `@inkade/sdk/react` `useLocalFirst*`，严禁“在线直连 REST / 离线另建旁路 Outbox”。
+   - **Fail-Closed 凭证与对称登出**：Mobile `credentials.ts` 严禁在 Keychain/Keystore 不可用时静默明文降级到 SQLite（抛出 `SecureStorageUnavailableError`）；Web 与 Mobile 登出必须先尽最大努力调用服务端会话退出或 Token 吊销，再全量清空本地凭证、QueryCache、SQLite/Dexie 副本与用户态 KV。
+   - `apps/server` 保持 Transport → Auth/Tenant Scope → Service → `@inkade/db` 窄接口 Ports（含 `SyncRepo` 同事务写入 `sync_changelog` / `sync_entity_checksums`；Route 与 Service 禁止直导 `drizzle-orm`）；纯编解码库归属 `apps/server/src/lib/`，Service 层不得直接依赖重型解析包（`.dependency-cruiser.cjs`）。
    - `@inkade/sdk/offline*` 与 `@inkade/sync-engine` 保持严格分层：`@inkade/sdk/offline*` 零 `yjs`/`idb`/`lib0` 依赖（`sdk-offline-zero-heavy-deps`）；`@inkade/sync-engine` 根入口 `./` 与 `./sqlite-adapter` 严禁依赖浏览器 `dexie` 或 `minisearch`（`sync-engine-layer-purity`、`sync-engine-root-and-sqlite-no-dexie-or-minisearch`），且遵循 ADR-SYNC-002 零 Shim 彻底退役 Yjs，严禁残留 `inkade-yjs:` 等旧键。
    - **离线引擎与 PWA 双防线不变量**：客户端必须物理隔离 `inkade_replica_<namespaceHash>`（可重建缓存）与 `inkade_outbox_<namespaceHash>`（受保护待推送账本，自愈重置只可删 `inkade_replica_*`），写入副本强制执行单调版本守护（`incomingVersion >= current.version`）；Web PWA 强制使用 `strategies: "injectManifest"` + `registerType: "prompt"`（禁止 `autoUpdate` 破坏编辑流），由 `scripts/check-web-bundle-budget.ts` 校验。
 8. **判别联合建模与禁止魔法哨兵**：
@@ -56,8 +60,9 @@
 | **状态、存储与控制流** | 无魔法哨兵、无裸 `localStorage`/`clipper` 键、无 `.slice(0, 10)` 切日期、无未处理异步/静默 `catch`、无深层三元 | `inkade-arch/no-raw-sentinel-literals`、`no-raw-storage-or-undo`、`no-raw-clipper-keys`、`no-inline-iso-slice`、`no-unhandled-mutate-async`、`no-silent-catch`、`no-deep-ternary` + 局部 `no-nested-ternary` | `OptionalSelect`；`lib/storage.ts` & `area.ts`；`formatLocalIsoDate`；显式处理或在 `catch` 内加简明 `/* 原因 */` |
 | **MCP 与协议 SSOT** | 36 工具 100% 键对称、全参数 `.describe()`、`ID_PREFIXES` 唯一且 `*Id` 描述无漂移、`manifest`/`SKILL.template` 对齐 | `bun run check:mcp-ssot`（含于 `check:static`）+ `apps/server/src/mcp/drift-guard.test.ts` | 修改工具先改 `packages/core/src/mcp/tools/*` 与 `ID_PREFIXES` 单一真源 |
 | **i18n / Token / 动效 / 依赖** | 双语 key/插值 100% 对称 + `JSXText`/RN 无障碍/Toast 无裸文案；Skin 不覆盖 L1 `--inkade-*`；动效令牌化；100% 宽松协议；无未解析/失联依赖 | `check:i18n` + `inkade-i18n/no-hardcoded-ui-string`、`check:css-tokens`、`check:motion`、`check:licenses`、`check:knip`、`check:test-hygiene` | `t("...")`；`packages/ui/src/theme/tokens.css` 语义令牌；`OptionalSelect` |
-| **构建产物与同步真相门禁** | PWA 强制 `injectManifest` + `registerType: "prompt"`；重引擎按需懒加载防泄漏；设置页零 `inkade-yjs:` 残留 | `scripts/check-web-bundle-budget.ts` + `OfflineSyncSettings` 静态/DOM 回归 | 更新 SW 用 `INKADE_SKIP_WAITING` 提示横幅；重建副本只清 `inkade_replica_*` |
-| **核心与 UI 回归防线** | 核心目录 LCOV 覆盖率达标；安全/核心引擎 AST 变异击杀率 `>= 85%`；WCAG 2.1 AA 与离线混沌门禁全绿 | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e:a11y`、`e2e/offline-sync-chaos.spec.ts` | 在对应领域 `*.test.ts` 与 `*.property.test.ts` 补充边界与反向契约测试 |
+| **构建产物与同步真相门禁** | PWA 强制 `injectManifest` + `registerType: "prompt"`；Web 首屏 0 WARN/0 FAIL（9 皮肤懒加载）；独立 `dist-mobile-editor <= 7 MiB` 且 0 桌面 chunk；设置页零 `inkade-yjs:` 残留 | `scripts/check-web-bundle-budget.ts` + `bun run build:mobile-editor && bun run verify:mobile-editor` + `OfflineSyncSettings` 回归 | 更新 SW 用 `INKADE_SKIP_WAITING` 提示横幅；刷新移动编辑器走 `sync:web-dist` |
+| **模块健康与双端护栏对等** | `sync-engine`/`sdk`/`web`/`mobile` 0 超 400L 文件 / 0 超 120L 函数 / 0 超 8 Hooks；`apps/mobile/app/**` <= 220L 且全量纳入 ESLint/depcruise/RN 动效审核 | `bun run check:health:strict`（含于 `check:static` 10/10）+ `check:motion`（Web+RN AST） | 超过阈值先拆纯模块与展示组件，路由文件仅保留薄组合壳 |
+| **核心与 UI 回归防线** | 16 核心目录 LCOV 覆盖率棘轮（含 `apps/mobile/app/`、`packages/sdk/src/`、`apps/web/src/*`）；20 目标 AST 变异击杀率 `>= 85%`（含 4 个前端/移动状态机）；11 屏 RN 组件测试、Web+`mobile-editor` E2E、WCAG 2.1 AA、可复跑 Android E2E 与 `macos-15` iOS CI | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e`、`e2e/mobile/android-smoke.ts`、`.github/workflows/mobile-ios-smoke.yml` | 在对应领域 `*.test.ts`、`*.property.test.ts` 与 `apps/mobile/app/__tests__/*.test.tsx` 补充行为与边界测试 |
 
 ---
 
@@ -76,13 +81,14 @@
 ## 4. 标准化测试架构规范
 
 - **测试命名与反考古纪律**：测试文件一律以领域能力命名（`*.test.ts` / `*.property.test.ts` / `e2e/*.spec.ts`），严禁 `pr99-*`、`phase12-*`、`w4-*`、`hygiene-*`、`*-v2` 等战役/临时命名（由 `check:test-hygiene` 阻断）。
-- **六套共享测试夹具（直接复用，严禁手写重复 Mock / 环境变量污染）**：
-  1. **DB SQLite 夹具**：[`packages/db/src/test-helpers/sqlite-harness.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/packages/db/src/test-helpers/sqlite-harness.ts)（`createTestSqliteContext`、`withTestDb`）。
-  2. **SDK 构造夹具**：[`packages/sdk/src/test-helpers.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/packages/sdk/src/test-helpers.ts)（`makeTestDocument`、`makeTestEventBase`、`FIXED_TEST_ISO`）。
-  3. **Editor JSDOM + Base UI 兼容夹具**：[`packages/editor/src/test-utils/dom-env.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/packages/editor/src/test-utils/dom-env.ts) 与全局 [`scripts/test-preload.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/scripts/test-preload.ts)。
-  4. **Server 集成与错误断言夹具**：[`apps/server/src/test/harness.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/apps/server/src/test/harness.ts)（`startTestServer`、`createCookieFetch`、`makeOwnerPrincipal`、`registerAutoCleanup`、`expectInkadeError`）。
-  5. **Web DOM 与异步条件夹具**：[`apps/web/src/test-utils/dom-harness.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/apps/web/src/test-utils/dom-harness.ts)（`dom-harness`、`waitForCondition`）。
-  6. **Clipper WebExtension 内存夹具**：[`apps/clipper/src/test-helpers/mock-webext.ts`](file:///Users/euanguo/Documents/projects/personal/inkade-worktrees/hyg-w4-gates-docs/apps/clipper/src/test-helpers/mock-webext.ts)（`installWebExtMock`、`createMemoryStorageArea`）。
+- **七套共享测试夹具（直接复用，严禁手写重复 Mock / 环境变量污染）**：
+  1. **DB SQLite 夹具**：[`packages/db/src/test-helpers/sqlite-harness.ts`](../packages/db/src/test-helpers/sqlite-harness.ts)（`createTestSqliteContext`、`withTestDb`）。
+  2. **SDK 构造夹具**：[`packages/sdk/src/test-helpers.ts`](../packages/sdk/src/test-helpers.ts)（`makeTestDocument`、`makeTestEventBase`、`FIXED_TEST_ISO`）。
+  3. **Editor JSDOM + Base UI 兼容夹具**：[`packages/editor/src/test-utils/dom-env.ts`](../packages/editor/src/test-utils/dom-env.ts) 与全局 [`scripts/test-preload.ts`](../scripts/test-preload.ts)。
+  4. **Server 集成与错误断言夹具**：[`apps/server/src/test/harness.ts`](../apps/server/src/test/harness.ts)（`startTestServer`、`createCookieFetch`、`makeOwnerPrincipal`、`registerAutoCleanup`、`expectInkadeError`）。
+  5. **Web DOM 与异步条件夹具**：[`apps/web/src/test-utils/dom-harness.ts`](../apps/web/src/test-utils/dom-harness.ts)（`dom-harness`、`waitForCondition`）。
+  6. **Clipper WebExtension 内存夹具**：[`apps/clipper/src/test-helpers/mock-webext.ts`](../apps/clipper/src/test-helpers/mock-webext.ts)（`installWebExtMock`、`createMemoryStorageArea`）。
+  7. **Mobile Headless RN 屏幕测试夹具**：[`apps/mobile/src/test-utils/screen-harness.tsx`](../apps/mobile/src/test-utils/screen-harness.tsx)（零新增第三方测试库，覆盖全 11 个原生页面真实组件渲染与交互断言）。
 - **测试防腐红线**（由 `eslint.config.mjs` 与 `check:test-hygiene` 双重拦截）：
   - 严禁 `.only()` 提交；
   - 严禁单元测试使用 `Bun.spawnSync(["bun", "-e", ...])` 拉起子进程（改用进程内夹具与 `test-preload.ts`）；
@@ -91,9 +97,9 @@
   - CPU 敏感性能测试统一在 `bun run test` Phase B 串行执行，避免并行抖动。
 - **质量递增四层防线**：
   - **属性基测试（`fast-check` `*.property.test.ts`）**：覆盖 Scope 交集与安全边界、Markdown GFM 任务双向编辑、离线队列状态机、排序分片与 Deep Link 解析；
-  - **覆盖率棘轮（`bun run check:coverage`）**：Core / DB Repositories / Server Auth / Server Realtime `>= 85%`，MCP / Clipper Core / Mobile `>= 80%`；
-  - **AST 变异测试（`bun run test:mutation`）**：针对 11 个安全与核心算法模块（`scope.ts`、`scope-rules.ts`、`markdown-tasks.ts`、`ssrf-fetch.ts`、`safe-unzip.ts`、`principal.ts`、`embed-ticket.ts`、`sdk/offline-queue.ts`、`clipper/offline-queue.ts`、`offline-queue-policy.ts`、`ade-kit/steering.ts`）强制 `>= 85%` 变异击杀率；
-  - **端到端工艺与无障碍门禁**：`bun run test:e2e` 与 `bun run test:e2e:a11y` 验证布局不变式及 WCAG 2.1 AA 合规。
+  - **覆盖率棘轮（`bun run check:coverage`）**：**16 个核心目录 LCOV 棘轮**（含 `packages/core`、`packages/db/src/repositories`、`packages/sdk/src/`、`packages/sync-engine/src/core/`、`apps/server/src/{auth,mcp,realtime}`、`packages/clipper-core`、`apps/web/src/{lib,features/mobile-editor,features/tasks,features/shell}`、`apps/mobile/app/` 与 `apps/mobile/src/{,storage,theme}`）；
+  - **AST 变异测试（`bun run test:mutation`）**：针对 **20 个安全、同步与前端/移动状态机模块**（含 `inbox-rules.ts`、`credentials.ts`、`mobile-http-transport.ts`、`mobile-editor-protocol.ts` 等）强制 `>= 85%` 变异击杀率；
+  - **端到端工艺、无障碍与多端烟测门禁**：`bun run test:e2e`（含 `multi-workspace-saas-and-release-gates`、`mobile-editor-bridge`、`a11y-contrast-gates` 零豁免 WCAG 2.1 AA）、可复跑 Android 实机/模拟器套件 `e2e/mobile/android-smoke.ts` 与 `.github/workflows/mobile-ios-smoke.yml`（`macos-15` Xcode iOS Simulator CI）。
 
 ---
 
@@ -106,7 +112,7 @@
 | 变更来源 | 必须同步联动的目标位置 | 禁止的反模式 |
 | :--- | :--- | :--- |
 | **Markdown / 双链 / 标签 / 块引用 / 触发词 / Diff 语法**（`packages/core/src/{markdown,triggers,outline,track-changes}`） | 同步验证 Web `packages/editor` 与 Mobile `NativeInlineMarkdown` / `NativeRichText`（`enriched-markdown-adapter.ts`）解析及渲染行为 | 禁止在 `packages/editor` 或 `apps/mobile` 内私有拷贝分词器或正则 |
-| **正文富文本渲染或双引擎编辑能力**（`packages/editor/src/{article,outline,reader}`、`apps/web/src/index.css`） | 同步检查裸画布 `apps/web/src/features/mobile-editor/**` 与 `html[data-mobile-editor="true"]` 样式（16.5px 排版、0-Delta-E、大纲缩进与只读光环、Mermaid/Shiki/表格适配），并**必须**重新执行 `bun run --filter @inkade/web build && bun run --cwd apps/mobile sync:web-dist` 刷新内嵌产物 | 禁止只改桌面 Web 编辑器 CSS 导致移动裸画布滚动被吞、拖拽手柄外露或表格截断 |
+| **正文富文本渲染或双引擎编辑能力**（`packages/editor/src/{article,outline,reader}`、`apps/web/src/index.css`） | 同步检查独立轻量裸画布 `apps/web/src/features/mobile-editor/**` 与 `html[data-mobile-editor="true"]` 样式（16.5px 排版、0-Delta-E、大纲缩进与只读光环、Mermaid/Shiki/表格适配），并**必须**重新执行 `bun run build:mobile-editor && bun run verify:mobile-editor && bun run --cwd apps/mobile sync:web-dist` 刷新内嵌产物（<= 7 MiB，0 桌面 chunk） | 禁止只改桌面 Web 编辑器 CSS 导致移动裸画布滚动被吞、拖拽手柄外露或表格截断 |
 | **Bridge v2 通信协议与编辑命令**（`packages/core/src/mobile-bridge.ts`） | 同批次双端对齐 `apps/web/src/features/mobile-editor/{mobile-editor-protocol,useMobileEditorBridge,MobileEditorCanvasPage}` 与 `apps/mobile/src/editor/{editor-canvas-protocol,EditorCanvasWebView,useDocumentDetailController}`；大纲编辑强制走 `outline_batch`（保 `nodeId`） | 禁止仅在一端新增/修改消息字段，或把大纲降级成 `save_markdown` 全量覆盖 |
 | **主题 / Surface / Accent / 10 套皮肤 / 字体排版**（`packages/core/src/theme/appearance-tokens.ts`、`packages/ui/src/theme/tokens-surfaces.css`） | 同步校验 `appearance-tokens.test.ts` 与 CSS 令牌 100% 数值一致，核对 `apps/mobile/src/theme/tokens.ts`、`AppearanceSwatches.tsx`、`html[data-mobile-editor="true"]` 0-Delta-E 衔接，以及所有 `<LegendList>` 的 `extraData` 暗色重绘 | 禁止单端硬编码色值或遗漏 `<LegendList extraData>` 导致切暗色白卡冻结 |
 | **路由、深链 Query 参数与认证/隔离边界**（`packages/core/src/deep-link.ts`、`apps/server/src/routes/v1/**`） | 同步核对 Web 路由（`apps/web/src/router*`）与 Mobile 深链映射（`apps/mobile/app/+native-intent.tsx`、`src/shell/web-shell-bridge.ts`、各页面 `useLocalSearchParams`）及跨主账号/跨服务器本地库清理 | 禁止新增深链参数或 API 路径只在 Web 接通、Mobile 忽略或漏清本地 SQLite/KV |
@@ -118,13 +124,13 @@
 凡涉及 `packages/core`、`packages/editor`、`packages/sdk`、`packages/sync-engine`、`packages/i18n`、`apps/web/src/features/mobile-editor`、`apps/web/src/index.css` 或 `apps/mobile/**` 的改动，合并前必须按变更半径执行以下同步验证：
 
 1. **静态与编译双端门禁（必跑）**：
-   - `bun run check:static`（9/9：含 `check:i18n`、`check:deps`、`check:css-tokens`、`check:licenses`）
+   - `bun run check:static`（10/10：含 `check:i18n`、`check:deps`、`check:css-tokens`、`check:licenses`、`check:motion` [Web+RN]、`check:health:strict`）
    - `bun run typecheck`（3/3：覆盖全 workspace 含 `@inkade/mobile`）
    - `bun run lint`（改动验证期可用 `bun run lint:changed`，合入前跑全仓无缓存 `bun run lint`）
 2. **跨端自动化回归（必跑）**：
-   - `bun run test`（全仓分片单测 + 4 项性能基准，覆盖 `packages/core`、`packages/editor`、`apps/web/src/features/mobile-editor`、`apps/mobile`）
-   - `bun run test:e2e`（Web 桌面 + 移动浏览器 `390×844` + 零豁免 WCAG AA + Clipper 扩展回归）
+   - `bun run test`（全仓分片单测 + 4 项性能基准，覆盖 `packages/core`、`packages/editor`、`apps/web/src/features/mobile-editor`、`apps/mobile` 含 11 屏 RN 组件渲染测试）
+   - `bun run test:e2e`（Web 桌面 + 多工作区 SaaS + `mobile-editor` Bridge + 移动浏览器 `390×844` + 零豁免 WCAG AA + Clipper 扩展回归）
 3. **Mobile 内嵌产物同步与真机/模拟器闭环（凡触及 `apps/mobile`、`packages/editor`、`apps/web/src/features/mobile-editor`、`apps/web/src/index.css` 或 `packages/core/src/{mobile-bridge,theme}` 必跑）**：
-   - 刷新内嵌资源并构建实机包：`bun run --filter @inkade/web build && bun run scripts/check-web-bundle-budget.ts && bun run --cwd apps/mobile sync:web-dist && (cd apps/mobile/android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a)`
-   - 在隔离 Android 15 模拟器（`-read-only -gpu host`，严禁触碰物理测试机）实测受影响的真机流（冷启动鉴权、浅/暗色实时切换、键盘 0dp 贴合、文章手指触控滚动、大纲 `outline_batch` `nodeId` 保留、飞行模式离线冷启与 Outbox 冲刷、logcat 0 崩溃），并对变更页面执行独立视觉检查（`0 P0 / 0 P1`）。
-   - iOS 若当前宿主机缺少 Xcode Simulator 运行时，须在验收记录中诚实标注 `mobile_ios: blocked`，并在具备 Xcode 环境时补齐实机/模拟器回归。
+   - 刷新独立移动编辑器产物并构建实机包：`bun run build:web && bun run scripts/check-web-bundle-budget.ts && bun run build:mobile-editor && bun run verify:mobile-editor && bun run --cwd apps/mobile sync:web-dist && (cd apps/mobile/android && ./gradlew assembleRelease)`
+   - 在隔离 Android 15 模拟器（严禁触碰物理测试机）运行 `bun run e2e/mobile/android-smoke.ts --apk apps/mobile/android/app/build/outputs/apk/release/app-release.apk` 验证全链路 14 步（含 Scoped Token 鉴权、4 主 Tab、Tasks/Search/Capture、Read/Edit/Revisions Sheet、Dark/Light 实时切肤、Shell 诊断、多工作区切换与 0 logcat 崩溃），并对截图执行委托式视觉检查（`0 P0 / 0 P1`）。
+   - iOS 侧本地执行 `bun run --cwd apps/mobile export:ios`，并由 `.github/workflows/mobile-ios-smoke.yml` 在 `macos-15` GitHub Actions 运行 Xcode iOS Simulator 冒烟；若本机缺少 Xcode Simulator 运行时，须在本地验收记录中诚实标注。

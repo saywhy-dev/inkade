@@ -97,10 +97,7 @@ export function TabsStatusBanners({
         <View
           style={{
             paddingTop: topInset,
-            backgroundColor:
-              offlineBanner.tone === "destructive"
-                ? theme.colors.destructiveSubtle
-                : theme.colors.warningSubtle,
+            backgroundColor: theme.colors.subtleSurface,
           }}
         >
           <OfflineStatusBar

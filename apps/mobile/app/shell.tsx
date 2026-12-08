@@ -80,7 +80,10 @@ export default function NativeShellModalScreen(): React.ReactElement {
     <KeyboardAvoidingView
       style={[
         styles.container,
-        { backgroundColor: theme.colors.ground, paddingBottom: keyboardInset },
+        {
+          backgroundColor: theme.colors.ground,
+          paddingBottom: keyboardInset > 0 ? keyboardInset : insets.bottom,
+        },
       ]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >

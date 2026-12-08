@@ -25,6 +25,7 @@ export interface UiNode {
   readonly center: UiPoint;
   readonly clickable: boolean;
   readonly checked: boolean;
+  readonly selected: boolean;
 }
 export interface UiAutomatorSource { dumpUiNodes(): readonly UiNode[] | Promise<readonly UiNode[]>; }
 export interface AdbDriver extends UiAutomatorSource {
@@ -102,6 +103,7 @@ export function parseUiAutomatorNodes(xml: string): UiNode[] {
       center: parsedBounds.center,
       clickable: attrs.get("clickable") === "true",
       checked: attrs.get("checked") === "true",
+      selected: attrs.get("selected") === "true",
     });
   }
   return nodes;
@@ -251,9 +253,9 @@ export function createAdbDriver(options: AdbDriverOptions = {}): AdbDriver {
       if (text.length > 0) exec(["shell", "input", "text", escapeAdbInputText(text)]);
     },
     openDeepLink: (uri, pkg) => {
-      const args = ["shell", "am", "start", "-W", "-a", "android.intent.action.VIEW", "-d", uri];
-      if (pkg) args.push(pkg);
-      exec(args);
+      const quotedUri = `'${uri.replace(/'/g, "'\\''")}'`;
+      const pkgPart = pkg ? ` ${pkg}` : "";
+      exec(["shell", `am start -W -a android.intent.action.VIEW -d ${quotedUri}${pkgPart}`]);
     },
     launchApp: (pkg, activity = ".MainActivity") => { exec(["shell", "am", "start", "-W", "-n", `${pkg}/${activity}`]); },
     forceStopApp: (pkg) => { exec(["shell", "am", "force-stop", pkg]); },

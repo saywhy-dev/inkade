@@ -633,4 +633,52 @@ describe("@inkade/mobile unified mobile-http-transport", () => {
       Reflect.set(globalThis, "fetch", prevFetch);
     }
   });
+
+  test("caller-initiated AbortController cancellation resets fetchStatus to idle without tripping offline_paused", async () => {
+    const controller = new AbortController();
+    const transport = createMobileHttpTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => "tok_abort",
+      offlinePauseThreshold: 1,
+      fetchImpl: (_input, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => {
+            const err = new Error("Aborted by caller navigation");
+            err.name = "AbortError";
+            reject(err);
+          });
+          queueMicrotask(() => controller.abort());
+        }),
+    });
+
+    let caughtError: unknown = null;
+    try {
+      await transport.fetch("/api/v1/documents", { signal: controller.signal });
+    } catch (error) {
+      caughtError = error;
+    }
+    expect(caughtError).toBeInstanceOf(Error);
+    expect((caughtError as Error).message).toBe("Aborted by caller navigation");
+    expect(transport.getFetchStatus()).toBe("idle");
+
+    // Also covers abort arriving while awaiting getSecureToken()
+    const midTokenController = new AbortController();
+    const midTokenTransport = createMobileHttpTransport({
+      getServerBaseUrl: () => "https://notes.example.com",
+      getSecureToken: () => {
+        midTokenController.abort();
+        return Promise.resolve("tok_abort");
+      },
+      offlinePauseThreshold: 1,
+      fetchImpl: () => Promise.resolve(new Response("ok")),
+    });
+    let midErr: unknown = null;
+    try {
+      await midTokenTransport.fetch("/api/v1/documents", { signal: midTokenController.signal });
+    } catch (error) {
+      midErr = error;
+    }
+    expect(midErr).toBeInstanceOf(Error);
+    expect(midTokenTransport.getFetchStatus()).toBe("idle");
+  });
 });

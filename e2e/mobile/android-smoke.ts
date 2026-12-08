@@ -94,20 +94,47 @@ async function runStep(
   }
 }
 
+function dismissAndroidAutofillIfPresent(driver: AdbDriver): void {
+  const nodes = driver.dumpUiNodes();
+  const declineBtn = nodes.find(
+    (n) => hasId(n, "autofill_save_no") || matchesLabel(n, /^(Never|No thanks|Not now|暂不|永不|取消)$/i),
+  );
+  if (declineBtn) {
+    driver.tapNode(declineBtn);
+    return;
+  }
+  if (nodes.some((n) => hasId(n, "autofill_save") || hasId(n, "save_credential"))) {
+    driver.pressKey("KEYCODE_BACK");
+  }
+}
+
 async function authenticateViaConnectScreen(
   driver: AdbDriver,
   serverUrl: string,
   mode: "token" | "local-auto",
   token?: string,
 ): Promise<readonly UiNode[]> {
-  await waitForUiNode(
+  await waitForUiNode(driver, (n) => hasId(n, "connect-auth-mode-segmented"), {
+    timeoutMs: 20_000,
+    label: "connect screen",
+  });
+  const modeLabelPattern = mode === "token" ? /^(API\s*)?(Token|令牌(认证)?)$/i : /^(Local(\s+Auto)?|本地(免密|自动))$/i;
+  const modeBtn = await waitForUiNode(
     driver,
-    (n) => hasId(n, "connect-auth-mode-segmented") || n.className === "android.widget.EditText",
-    { label: "connect screen" },
+    (n) =>
+      hasId(n, `connect-auth-mode-${mode}`) ||
+      hasId(n, `connect-auth-mode-segmented-${mode}`) ||
+      (n.clickable && matchesLabel(n, modeLabelPattern)),
+    { label: `auth mode ${mode}` },
   );
-  const modeBtnId = mode === "token" ? "connect-auth-mode-token" : "connect-auth-mode-local-auto";
-  const modeBtn = driver.dumpUiNodes().find((n) => hasId(n, modeBtnId));
-  if (modeBtn) driver.tapNode(modeBtn);
+  driver.tapNode(modeBtn);
+  if (mode === "local-auto") {
+    await waitForUiNode(
+      driver,
+      (n) => hasId(n, "connect-auth-mode-local-auto") && n.selected,
+      { timeoutMs: 8_000, label: "local-auto selected" },
+    );
+  }
 
   const editNodes = driver.dumpUiNodes().filter((n) => n.className === "android.widget.EditText");
   const urlInput = editNodes[0];
@@ -128,10 +155,25 @@ async function authenticateViaConnectScreen(
     connectBtn = await waitForUiNode(driver, (n) => matchesLabel(n, /Verify & Connect|验证并连接/), { label: "Connect CTA" });
   }
   driver.tapNode(connectBtn);
-  await waitForUiNode(driver, (n) => hasId(n, "tab-btn-daily") || hasId(n, "tabs-capture-fab"), {
-    timeoutMs: 20_000,
-    label: "Daily tab after auth",
-  });
+  dismissAndroidAutofillIfPresent(driver);
+  await waitForUiNode(
+    {
+      dumpUiNodes: () => {
+        const current = driver.dumpUiNodes();
+        if (current.some((n) => hasId(n, "autofill_save") || hasId(n, "save_credential"))) {
+          const noBtn = current.find((n) => hasId(n, "autofill_save_no"));
+          if (noBtn) driver.tapNode(noBtn);
+          else driver.pressKey("KEYCODE_BACK");
+        }
+        return current;
+      },
+    },
+    (n) => hasId(n, "tab-btn-daily") || hasId(n, "tabs-capture-fab"),
+    {
+      timeoutMs: 20_000,
+      label: "Daily tab after auth",
+    },
+  );
   return driver.dumpUiNodes();
 }
 
@@ -199,16 +241,53 @@ async function runDocumentAndSettingsSteps(
       return driver.dumpUiNodes();
     }),
     await runStep(driver, outDir, "doc-revisions-sheet", "11-doc-revisions.png", async () => {
-      driver.tapNode(await waitForUiNode(driver, (n) => hasId(n, "doc-edit-more-btn"), { label: "More btn" }));
+      driver.tapNode(
+        await waitForUiNode(driver, (n) => hasId(n, "doc-edit-more-btn") || hasId(n, "doc-header-more-btn"), {
+          label: "More btn",
+        }),
+      );
       driver.tapNode(await waitForUiNode(driver, (n) => hasId(n, "doc-more-revisions-btn"), { label: "Revisions row" }));
-      await waitForUiNode(driver, (n) => hasId(n, "doc-revisions-sheet") || hasId(n, "doc-revision-row-v2"), { label: "Revisions sheet" });
+      await waitForUiNode(
+        driver,
+        (n) => hasId(n, "doc-revision-row-v2") || hasId(n, "doc-revision-row-v1"),
+        { timeoutMs: 15_000, label: "Hydrated revision rows" },
+      );
       return driver.dumpUiNodes();
     }),
     await runStep(driver, outDir, "settings-dark-light-theme", "12-settings-light.png", async () => {
+      driver.pressKey("KEYCODE_BACK");
       driver.openDeepLink("inkade://settings", APP_PACKAGE);
-      driver.tapNode(await waitForUiNode(driver, (n) => matchesLabel(n, /^(Dark|暗色)$/), { label: "Dark pill" }));
+      const isDarkPill = (n: UiNode): boolean => hasId(n, "settings-surface-dark") || (n.clickable && matchesLabel(n, /^(Dark|暗色)$/));
+      const isLightPill = (n: UiNode): boolean => hasId(n, "settings-surface-light") || (n.clickable && matchesLabel(n, /^(Light|浅色)$/));
+      const darkPill = await waitForUiNode(driver, isDarkPill, { timeoutMs: 15_000, label: "Dark pill" });
+      driver.tapNode(darkPill);
+      await waitForUiNode(
+        {
+          dumpUiNodes: () => {
+            const current = driver.dumpUiNodes();
+            const dark = current.find(isDarkPill);
+            if (dark && !dark.selected) driver.tapNode(dark);
+            return current;
+          },
+        },
+        (n) => isDarkPill(n) && n.selected,
+        { timeoutMs: 12_000, intervalMs: 600, label: "Dark surface selected" },
+      );
       driver.captureScreenshot(join(outDir, "12a-settings-dark.png"));
-      driver.tapNode(await waitForUiNode(driver, (n) => matchesLabel(n, /^(Light|浅色)$/), { label: "Light pill" }));
+      const lightPill = await waitForUiNode(driver, isLightPill, { timeoutMs: 10_000, label: "Light pill" });
+      driver.tapNode(lightPill);
+      await waitForUiNode(
+        {
+          dumpUiNodes: () => {
+            const current = driver.dumpUiNodes();
+            const light = current.find(isLightPill);
+            if (light && !light.selected) driver.tapNode(light);
+            return current;
+          },
+        },
+        (n) => isLightPill(n) && n.selected,
+        { timeoutMs: 12_000, intervalMs: 600, label: "Light surface selected" },
+      );
       return driver.dumpUiNodes();
     }),
     await runStep(driver, outDir, "shell-diagnostics", "13-shell-diagnostics.png", async () => {
@@ -228,6 +307,11 @@ async function runDocumentAndSettingsSteps(
         wsRow = await waitForUiNode(driver, isSecondWs, { timeoutMs: 15_000, label: "2nd workspace row" });
       }
       driver.tapNode(wsRow);
+      await waitForUiNode(
+        driver,
+        (n) => hasId(n, `settings-workspace-row-${seeded.secondWorkspaceId}`) && n.selected,
+        { timeoutMs: 12_000, label: "2nd workspace selected" },
+      );
       return driver.dumpUiNodes();
     }),
   ];
@@ -242,6 +326,7 @@ async function main(): Promise<void> {
   const smokeServer = await startAndSeedMobileSmokeServer();
 
   try {
+    driver.exec(["shell", "settings", "put", "secure", "autofill_service", "null"], true);
     driver.setupReversePort(smokeServer.port);
     if (!cli.skipInstall && cli.apk && existsSync(cli.apk)) driver.installApk(cli.apk);
     driver.clearAppData(APP_PACKAGE);

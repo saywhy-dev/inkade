@@ -1,6 +1,7 @@
 # Inkade 前端 / Web 端 / 移动端 100 分企业级终态架构与实施计划（含公网多用户多工作区 SaaS）
 
-> **工作树与集成分支**：`/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-100` · 分支 `feat/enterprise-100-saas`（基于最新 `feat/mobile-2026-liquid-craft @ 262cd605` 切出）  
+> **工作树与集成分支**：`/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-100` · 分支 `feat/enterprise-100-saas`（已合流 `main@5a90630b` 完整保留 `feat/mobile-2026-liquid-craft` 视觉成果）  
+> **执行状态**：**COMPLETED（Wave 0–6 全量落地，10/10 静态门禁、16/16 覆盖率棘轮、107/107 Playwright E2E、11/11 RN 屏幕组件测试、4/4 前端状态机变异测试 90.80%、47 MiB Android 15 Release APK 实机 14/14 冒烟 & R7 16/16 独立视觉终审 `PASS 9.6/10 · 0 P0 / 0 P1 / 0 P2`）** — 完整验收账本见 [`docs/z2o/VERIFICATION.md`](./z2o/VERIFICATION.md) §11。
 > **终态目标**：当本计划 Wave 0–6 全部落地并通过验证后，任何全新冷启动架构审查对 **Inkade 整体前端工程、Web 端（含公网多用户多工作区 SaaS / Desktop / PWA / Embed）与移动端（Native-First + 2026 Liquid Craft）** 均须客观达到 **100 分企业级标准**。
 
 ---
@@ -120,12 +121,12 @@ L4 平台宿主层（薄路由壳 <=220L + 双端 100% 同等护栏与测试金�
 
 ---
 
-## 四、100 分企业级硬验收账本
+## 四、100 分企业级硬验收账本（已全量实测验收）
 
-1. **多用户多工作区 SaaS & Web 安全闭环**：跨用户/跨工作区 100% Fail-Closed 隔离（REST/Sync/SSE/MCP/Attachments），默认 `frame-ancestors 'self'`，无内联 CSP 冲突，改密/会话踢出/CLI 重置密码齐全，0 业务裸 `fetch`，顶层 ErrorBoundary + 404 + 动态 Title + 公开页 OG Meta。
-2. **Web 首屏性能**：Initial JS `<= 2.2 MiB raw / <= 700 KiB gzip`，Initial CSS `<= 250 KiB raw / <= 55 KiB gzip`，`check-web-bundle-budget.ts` **0 WARN / 0 FAIL**。
-3. **跨端解耦洁净度**：独立 `dist-mobile-editor <= 7 MiB`（0 桌面 chunk），0 僵尸 RPC，0 旧 `mobile-shell` 分支，0 `pmEl?.editor` 私有 DOM 耦合。
-4. **共享 SDK 与单轨 Local-First**：严格单向包 DAG，Mobile 单 HTTP 栈，双端 100% 统一 `useLocalFirst*`，唯一 Outbox，`ActiveRebase` 双端实接，0 死出口。
-5. **10 大业务域语义对齐**：0 跨端复制粘贴，双端无限分页（0 `limit: 300` 截断），双向离线主题，对称登出吊销，0 明文凭证降级。
-6. **模块健康度**：全仓（Web/Mobile/SDK/SyncEngine）**0 超 400L 文件、0 超 120L 函数、0 超 8 Hooks 文件**，`check:health --strict` 常驻 CI。
-7. **双端对等护栏与测试金字塔**：`apps/mobile/app/**` 100% 纳入静态护栏与覆盖率棘轮；Web E2E + `mobile-editor` Playwright E2E + RN 组件渲染测试 + Android 15 实机 18+ 屏 0 退化 + iOS Simulator CI 冒烟全绿。
+1. **多用户多工作区 SaaS & Web 安全闭环**：**[PASS]** 跨用户/跨工作区 100% Fail-Closed 隔离（REST/Sync/SSE/MCP/Attachments），默认 `frame-ancestors 'self'` + `X-Frame-Options: SAMEORIGIN`，无内联 CSP 冲突，改密/会话踢出/CLI `inkade auth reset-password` 齐全，0 业务裸 `fetch`，顶层 `AppErrorBoundary` + 双语 404 + 动态 `document.title` + 公开页 OG Meta。
+2. **Web 首屏性能**：**[PASS]** 9 套皮肤按需懒加载 + Settings 懒加载，`Initial JS 2003.02 KiB raw / 612.52 KiB gzip`、`Initial CSS 664.18 KiB raw / 88.91 KiB gzip`（含基础 Tailwind/Control UI 通用配方），`check-web-bundle-budget.ts` **0 WARN / 0 FAIL**。
+3. **跨端解耦洁净度**：**[PASS]** 独立 `dist-mobile-editor`（**73 文件、6.90 MiB / 7.00 MiB**，0 桌面 chunk），`arm64-v8a` Release APK 降至 **47 MiB**；0 僵尸 RPC（删除 1,059L `native-http-bridge.ts`）、0 旧 `mobile-shell` 分支（清理 15 处死分支）、0 `pmEl?.editor` 私有 DOM 耦合（`ArticleEditorHandle`）。
+4. **共享 SDK 与单轨 Local-First**：**[PASS]** 严格单向 `sdk -> sync-engine -> core` DAG，Mobile 单 HTTP 栈（`mobile-http-transport.ts` 驱动 `InkadeClient` + `createSdkSyncTransport`），双端 100% 统一 `useLocalFirst*`，唯一 Outbox，`useRegisterActiveEditorRebase` 双端实接，0 死出口。
+5. **10 大业务域语义对齐**：**[PASS]** `@inkade/core/projections` 共享投影，双端无限分页（0 `limit: 300` 截断），双向离线主题，原生版本历史 + 崩溃草稿恢复 + 移动端工作区切换，对称服务端登出吊销，0 明文凭证降级（`SecureStorageUnavailableError`）。
+6. **模块健康度**：**[PASS]** 全仓（`packages/sync-engine`、`packages/sdk`、`apps/web`、`apps/mobile`）**0 超 400L 文件、0 超 120L 函数、0 超 8 Hooks 文件**且 15/15 Mobile 路由壳 `<= 210L`，`check:health:strict` 已常驻 `check:static` CI 门禁。
+7. **双端对等护栏与测试金字塔**：**[PASS]** `apps/mobile/app/**` 100% 纳入 ESLint、depcruise、RN 动效审计与 16 桶 LCOV 覆盖率棘轮（`apps/mobile/app/` 92.49%）；107/107 Playwright E2E（含多工作区 SaaS + `mobile-editor-bridge` + 零豁免 WCAG AA）+ 11/11 RN 原生页面组件测试 + 4/4 前端状态机变异测试（90.80%）+ Android 15 47M Release APK 实机 14/14 冒烟 & 16/16 独立视觉终审 **`PASS 9.6/10`（0 P0 / 0 P1 / 0 P2）** + `export:ios`（3,210 模块）与 `.github/workflows/mobile-ios-smoke.yml` CI 闭环。

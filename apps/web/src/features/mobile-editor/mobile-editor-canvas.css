@@ -481,9 +481,11 @@ html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-canva
   scrollbar-width: none;
 }
 
-html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-canvas="true"] svg {
+html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-canvas="true"] svg,
+html[data-mobile-editor="true"] [data-mermaid-card="editor"] > :not([data-mermaid-header="true"]) svg {
   width: 100% !important;
   max-width: 100% !important;
+  max-height: none !important;
   height: auto !important;
   display: block;
 }
@@ -504,13 +506,6 @@ html[data-mobile-editor="true"] [data-mermaid-card="editor"] > :not([data-mermai
   padding-inline: 16px;
   box-sizing: border-box;
   scrollbar-width: none;
-}
-
-html[data-mobile-editor="true"] [data-mermaid-canvas="true"] svg,
-html[data-mobile-editor="true"] [data-mermaid-card="editor"] svg {
-  max-width: none !important;
-  max-height: none !important;
-  height: auto !important;
 }
 
 html.dark [data-mermaid-canvas="true"] :is(.flowchart-link, path.path, .edgePath .path, .arrowheadPath),
