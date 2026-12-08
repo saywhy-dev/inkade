@@ -201,6 +201,11 @@ function useDailyDeferNodeHandler(
         queryClient.setQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(sourceDate), (prev) =>
           prev ? { ...prev, nodes: sourceResult.nodes } : prev,
         );
+        if (syncCtx?.engine) {
+          if (syncCtx.engine.getState().online) {
+            await syncCtx.engine.syncNow();
+          }
+        }
         invalidateTargetAndWorkspace();
         void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(sourceDate) });
         inkadeNotifier.success(t("outline.deferredSuccessToast", { date: targetDate }));

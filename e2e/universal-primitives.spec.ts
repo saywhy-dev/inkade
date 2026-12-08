@@ -354,15 +354,33 @@ test.describe("Universal Knowledge Primitives (G1-G6) E2E", () => {
     await expect(qcSubmitBtn).toBeEnabled();
     const [qcCreateRes] = await Promise.all([
       page.waitForResponse(
-        (res) => res.url().endsWith("/api/v1/documents") && res.request().method() === "POST",
+        (res) =>
+          (res.url().endsWith("/api/v1/documents") || res.url().endsWith("/api/v1/sync/push")) &&
+          res.request().method() === "POST",
       ),
       qcSubmitBtn.click(),
     ]);
-    expect(qcCreateRes.status(), await qcCreateRes.text()).toBe(201);
-    const qcCreatedBody = (await qcCreateRes.json()) as {
+    expect([200, 201], await qcCreateRes.text()).toContain(qcCreateRes.status());
+
+    let persistedId: string | null = null;
+    await expect
+      .poll(async () => {
+        const listRes = await apiJson<{
+          readonly documents: ReadonlyArray<{ readonly id: string; readonly title: string }>;
+        }>(request, "GET", "/api/v1/documents?limit=100");
+        if (listRes.status !== 200) return false;
+        const match = listRes.body.documents.find((d) => d.title.includes(captureText));
+        if (match) persistedId = match.id;
+        return Boolean(match);
+      })
+      .toBe(true);
+
+    expect(persistedId).toBeTruthy();
+    seeder.trackDocument(persistedId!);
+    const qcDocRes = await apiJson<{
       readonly document: { readonly id: string; readonly contentMarkdown: string };
-    };
-    seeder.trackDocument(qcCreatedBody.document.id);
-    expect(qcCreatedBody.document.contentMarkdown).toContain(captureText);
+    }>(request, "GET", `/api/v1/documents/${encodeURIComponent(persistedId!)}`);
+    expect(qcDocRes.status).toBe(200);
+    expect(qcDocRes.body.document.contentMarkdown).toContain(captureText);
   });
 });

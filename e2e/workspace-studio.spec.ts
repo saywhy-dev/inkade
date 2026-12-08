@@ -397,7 +397,10 @@ test.describe("Phase 16E: V3 Studio Upgrade Verification", () => {
     if ((await reviewedToggle.getAttribute("aria-pressed")) !== "true") {
       await Promise.all([
         page.waitForResponse(
-          (res) => res.url().includes("/api/v1/documents/") && res.request().method() === "PATCH",
+          (res) =>
+            ((res.url().includes("/api/v1/documents/") && res.request().method() === "PATCH") ||
+              (res.url().endsWith("/api/v1/sync/push") && res.request().method() === "POST")) &&
+            res.status() === 200,
         ),
         reviewedToggle.click(),
       ]);

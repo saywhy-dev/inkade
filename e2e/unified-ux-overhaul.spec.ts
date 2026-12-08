@@ -326,16 +326,18 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
     const triageCard = page.getByTestId("inbox-triage-note-card");
     await expect(triageCard).toBeVisible();
-    const triagePatchPromise = page.waitForResponse(
+    const triageSyncPromise = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${clipDoc.id}`) &&
-        res.request().method() === "PATCH",
+        ((res.url().includes(`/api/v1/documents/${clipDoc.id}`) &&
+          res.request().method() === "PATCH") ||
+          (res.url().endsWith("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.status() === 200,
     );
     const triageInput = triageCard.locator(".ProseMirror");
     await triageInput.click();
     await page.keyboard.insertText(`私人审阅备注-${suffix}`);
     await triageInput.blur();
-    const triagePatchRes = await triagePatchPromise;
+    const triagePatchRes = await triageSyncPromise;
     expect(triagePatchRes.status()).toBe(200);
     await expect(triageCard.getByText("已自动保存")).toBeVisible();
 
@@ -348,15 +350,17 @@ test.describe("Unified Creation, Composer, Rendering Parity & Overhaul Flows", (
 
     // Click queue row to ensure focus leaves composer, then press m followed by 1
     await clipRow.click();
-    const movePatchPromise = page.waitForResponse(
+    const moveSyncPromise = page.waitForResponse(
       (res) =>
-        res.url().includes(`/api/v1/documents/${clipDoc.id}`) &&
-        res.request().method() === "PATCH",
+        ((res.url().includes(`/api/v1/documents/${clipDoc.id}`) &&
+          res.request().method() === "PATCH") ||
+          (res.url().endsWith("/api/v1/sync/push") && res.request().method() === "POST")) &&
+        res.status() === 200,
     );
     await page.keyboard.press("m");
     await expect(page.locator('[role="menu"]').first()).toBeVisible();
     await page.keyboard.press("1");
-    const moveRes = await movePatchPromise;
+    const moveRes = await moveSyncPromise;
     expect(moveRes.status()).toBe(200);
     await expect(page.getByText("已移动至目标 Space").first()).toBeVisible();
   });

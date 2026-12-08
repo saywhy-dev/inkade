@@ -212,6 +212,33 @@ function applyDeleteOp(
   state.normalizedOps.push({ ...rawOp, nodeId });
 }
 
+async function loadMergedOutlineNodesForBatch(
+  queryClient: ReturnType<typeof useQueryClient>,
+  replicaStore: ReturnType<typeof useOptionalSyncEngine> extends infer T
+    ? T extends { readonly replicaStore?: infer R }
+      ? R
+      : never
+    : never,
+  vars: LocalFirstOutlineBatchInput,
+): Promise<OutlineNode[]> {
+  const byId = new Map<OutlineNodeId, OutlineNode>();
+  const cachedDaily = vars.dailyDate
+    ? queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(vars.dailyDate))?.nodes
+    : undefined;
+  const cachedOutline = queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(vars.documentId));
+  for (const node of cachedDaily ?? []) byId.set(node.id, node);
+  for (const node of cachedOutline ?? []) byId.set(node.id, node);
+  if (replicaStore) {
+    for (const node of await readReplicaOutlineNodes(replicaStore, vars.documentId)) {
+      const prev = byId.get(node.id);
+      if (!prev || node.updatedAt >= prev.updatedAt) {
+        byId.set(node.id, node);
+      }
+    }
+  }
+  return [...byId.values()];
+}
+
 /** Local-first outline batch mutation hook with deterministic IDs, optimistic replica write, and outbox enqueue. */
 export function useLocalFirstOutlineBatch(
   options?: InkadeMutationOptions<LocalFirstOutlineBatchResult, LocalFirstOutlineBatchInput>,
@@ -244,9 +271,7 @@ export function useLocalFirstOutlineBatch(
       const doc = replicaStore
         ? await readReplicaDocument(replicaStore, vars.documentId)
         : (queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(vars.documentId)) ?? null);
-      const existingNodes = replicaStore
-        ? await readReplicaOutlineNodes(replicaStore, vars.documentId)
-        : [...(queryClient.getQueryData<readonly OutlineNode[]>(inkadeQueryKeys.outlineNodes(vars.documentId)) ?? [])];
+      const existingNodes = await loadMergedOutlineNodesForBatch(queryClient, replicaStore, vars);
 
       const existingEntitiesById = new Map<OutlineNodeId, StoredSyncEntity>();
       if (replicaStore) {
