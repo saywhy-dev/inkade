@@ -1,22 +1,10 @@
-import { QueryClient } from "@tanstack/react-query";
-import { normalizeBaseUrl } from "@inkade/core";
+import { asWorkspaceId, type WorkspaceId } from "@inkade/core";
 import { t as inkadeT } from "@inkade/i18n";
-import {
-  InkadeClient,
-  inkadeQueryKeys,
-  type FetchLike,
-} from "@inkade/sdk";
-import {
-  createActiveEditorRebaseRegistry,
-  type ActiveEditorRebaseRegistry,
-} from "@inkade/sdk/react";
-import {
-  computeSyncNamespace,
-  createSdkSyncTransport,
-  type SyncTransport,
-} from "@inkade/sync-engine";
+import { inkadeQueryKeys, type WhoAmIScopeResponse } from "@inkade/sdk";
+import { computeSyncNamespace } from "@inkade/sync-engine";
 import { clearOfflineShellWebViewStorage } from "../../modules/inkade-offline-shell/index.ts";
-import { loadCredentials, type MobileAuthMode } from "../storage/credentials.ts";
+import { clearCredentials } from "../storage/credentials.ts";
+import { purgeMobileUserKvData } from "../storage/session-purge.ts";
 import {
   getSharedMobileSyncStores,
   purgeAllMobileSyncStores,
@@ -25,184 +13,33 @@ import {
 import { useAppStore } from "../store/app-store.ts";
 import { clearCachedWhoami } from "../store/whoami-cache.ts";
 import {
-  createMobileHttpTransport,
-  type MobileHttpTransportController,
-} from "./mobile-http-transport.ts";
+  createActiveMobileSyncTransport,
+  createConfiguredInkadeClient,
+  createDisconnectedInkadeClient,
+  DISCONNECTED_MOBILE_BASE_URL,
+  getSharedMobileHttpTransport,
+  mobileEditorRebaseRegistry,
+  mobileQueryClient,
+  registerMobileTokenRevokedHandler,
+  resetSharedMobileHttpTransport,
+  restoreSharedMobileHttpTransport,
+  snapshotSharedMobileHttpTransport,
+} from "./mobile-client-factory.ts";
 import {
   createOfflineSyncController,
   type ActiveMobileSyncSession,
   type OfflineSyncController,
 } from "./offline-sync-controller.ts";
 
-export const DISCONNECTED_MOBILE_BASE_URL = "http://inkade.disconnected.invalid";
-
-export const mobileQueryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      networkMode: "offlineFirst",
-      staleTime: 15_000,
-      gcTime: 1000 * 60 * 60 * 24,
-      retry: 1,
-    },
-    mutations: {
-      networkMode: "offlineFirst",
-    },
-  },
-});
-
-export const mobileEditorRebaseRegistry: ActiveEditorRebaseRegistry =
-  createActiveEditorRebaseRegistry();
-
-const disconnectedFetch: FetchLike = () =>
-  Promise.reject(new TypeError("Inkade server is not configured"));
-
-/**
- * Safe fallback `InkadeClient` used by `<InkadeSdkProvider>` before a server connection is
- * established so React SDK hooks never throw on unconfigured screens or emit stray network calls.
- */
-export function createDisconnectedInkadeClient(): InkadeClient {
-  return new InkadeClient({
-    baseUrl: DISCONNECTED_MOBILE_BASE_URL,
-    fetch: disconnectedFetch,
-  });
-}
-
-let cachedSharedTransportKey: string | null = null;
-let cachedSharedTransport: MobileHttpTransportController | null = null;
-
-function buildTransportCacheKey(
-  baseUrl?: string | null,
-  authMode?: MobileAuthMode | null,
-  token?: string | null,
-  workspaceId?: string | null,
-): string {
-  if (!baseUrl || baseUrl === DISCONNECTED_MOBILE_BASE_URL || !authMode) {
-    return "unconfigured";
-  }
-  return `${normalizeBaseUrl(baseUrl)}|${authMode}|${authMode === "token" ? (token ?? "") : ""}|${workspaceId ?? ""}`;
-}
-
-async function resolveMobileSecureToken(
-  explicitAuthMode?: MobileAuthMode,
-  explicitToken?: string | null,
-): Promise<string | null> {
-  if (explicitAuthMode === "local-auto") {
-    return null;
-  }
-  if (explicitAuthMode === "token" && explicitToken && explicitToken.trim().length > 0) {
-    return explicitToken.trim();
-  }
-  const creds = await loadCredentials().catch(() => null);
-  if (creds?.authMode === "token" && creds.token) {
-    return creds.token;
-  }
-  const conn = useAppStore.getState().connection;
-  if (
-    (conn.status === "connected" || conn.status === "connecting") &&
-    conn.authMode === "token"
-  ) {
-    return conn.token;
-  }
-  return null;
-}
-
-/**
- * Returns the single shared `MobileHttpTransportController` for the active connection key so
- * React Query `InkadeClient` calls and `SyncEngine` share one Lie-Fi circuit breaker, Keychain
- * Bearer injection path, native OkHttp/URLSession stack, and 401 stratification pipeline.
- */
-export function getSharedMobileHttpTransport(
-  explicitBaseUrl?: string,
-  explicitAuthMode?: MobileAuthMode,
-  explicitToken?: string | null,
-  explicitWorkspaceId?: string | null,
-): MobileHttpTransportController {
-  const conn = useAppStore.getState().connection;
-  const activeConn = conn.status === "connected" || conn.status === "connecting" ? conn : null;
-  const resolvedBaseUrl = explicitBaseUrl ?? activeConn?.baseUrl ?? null;
-  const resolvedAuthMode = explicitAuthMode ?? activeConn?.authMode ?? null;
-  const resolvedToken = explicitToken !== undefined ? explicitToken : (activeConn?.token ?? null);
-
-  const key = buildTransportCacheKey(
-    resolvedBaseUrl,
-    resolvedAuthMode,
-    resolvedToken,
-    explicitWorkspaceId,
-  );
-  if (cachedSharedTransport && cachedSharedTransportKey === key) {
-    return cachedSharedTransport;
-  }
-
-  cachedSharedTransportKey = key;
-  cachedSharedTransport = createMobileHttpTransport({
-    getServerBaseUrl: () => {
-      if (explicitBaseUrl && explicitBaseUrl !== DISCONNECTED_MOBILE_BASE_URL) {
-        return explicitBaseUrl;
-      }
-      const latest = useAppStore.getState().connection;
-      return latest.status === "connected" || latest.status === "connecting"
-        ? latest.baseUrl
-        : null;
-    },
-    getSecureToken: () => resolveMobileSecureToken(explicitAuthMode, explicitToken),
-    ...(explicitWorkspaceId ? { getWorkspaceId: () => explicitWorkspaceId } : {}),
-    isOnline: () => useAppStore.getState().isOnline,
-    onFetchStatusChange: (status) => {
-      useAppStore.getState().setFetchStatus(status);
-    },
-    onAuthError: (authErr) => {
-      if (useAppStore.getState().connection.status !== "connected") {
-        return;
-      }
-      if (authErr.kind === "token_revoked") {
-        void purgeMobileLocalSessionData();
-      }
-      useAppStore.getState().showToast({
-        message:
-          authErr.kind === "token_revoked"
-            ? inkadeT("sync.authRevokedTitle")
-            : inkadeT("sync.authExpiredTitle"),
-        tone: "error",
-      });
-    },
-  });
-  return cachedSharedTransport;
-}
-
-export function createConfiguredInkadeClient(
-  baseUrl: string,
-  authMode: MobileAuthMode,
-  token?: string | null,
-  workspaceId?: string | null,
-): InkadeClient {
-  const httpTransport = getSharedMobileHttpTransport(baseUrl, authMode, token, workspaceId);
-  return new InkadeClient({
-    baseUrl,
-    ...(authMode === "token" && token ? { token } : {}),
-    ...(workspaceId ? { workspaceId } : {}),
-    preferJsonAttachmentUpload: true,
-    fetch: httpTransport.fetch,
-  });
-}
-
-/**
- * Creates the active mobile `SyncTransport` by wrapping the unified `InkadeClient` with
- * `@inkade/sync-engine`'s `createSdkSyncTransport` (zero duplicated `/api/v1/sync/*` code).
- */
-export function createActiveMobileSyncTransport(
-  explicitBaseUrl?: string,
-  explicitAuthMode?: MobileAuthMode,
-  explicitToken?: string | null,
-  explicitWorkspaceId?: string | null,
-): SyncTransport {
-  const conn = useAppStore.getState().connection;
-  const activeConn = conn.status === "connected" || conn.status === "connecting" ? conn : null;
-  const baseUrl = explicitBaseUrl ?? activeConn?.baseUrl ?? DISCONNECTED_MOBILE_BASE_URL;
-  const authMode: MobileAuthMode = explicitAuthMode ?? activeConn?.authMode ?? "token";
-  const token = explicitToken !== undefined ? explicitToken : (activeConn?.token ?? null);
-  const client = createConfiguredInkadeClient(baseUrl, authMode, token, explicitWorkspaceId);
-  return createSdkSyncTransport(client);
-}
+export {
+  createActiveMobileSyncTransport,
+  createConfiguredInkadeClient,
+  createDisconnectedInkadeClient,
+  DISCONNECTED_MOBILE_BASE_URL,
+  getSharedMobileHttpTransport,
+  mobileEditorRebaseRegistry,
+  mobileQueryClient,
+};
 
 export function resolveMobileSyncNamespace(): string {
   const state = useAppStore.getState();
@@ -210,6 +47,7 @@ export function resolveMobileSyncNamespace(): string {
     return "default";
   }
   const { baseUrl, whoami } = state.connection;
+  const workspaceId = state.activeWorkspaceId ?? whoami.workspaceId;
   const principalId =
     whoami.principalKind === "user"
       ? `user:${whoami.userId ?? ""}`
@@ -217,7 +55,7 @@ export function resolveMobileSyncNamespace(): string {
   return computeSyncNamespace({
     serverOrigin: baseUrl,
     serverInstanceId: whoami.serverInstanceId ?? null,
-    workspaceId: whoami.workspaceId,
+    workspaceId,
     principalId,
   });
 }
@@ -316,19 +154,176 @@ export function flushOfflineQueueNow(silent = false): Promise<void> {
 
 /**
  * Wipes every local user-scoped persistence layer (active SyncEngine, SQLite replica/outbox/FTS5,
+ * reading progress, theme preferences, active workspace ID, crash drafts, cached whoami,
  * WebView WebStorage/cookies, React Query cache, and cached transport) on sign-out, account/server
  * switch, or 401/403 token revocation.
  */
 export async function purgeMobileLocalSessionData(): Promise<void> {
   const activeNamespace = resolveMobileSyncNamespace();
   await disposeMobileSyncSession();
-  cachedSharedTransport = null;
-  cachedSharedTransportKey = null;
+  resetSharedMobileHttpTransport();
   clearCachedWhoami();
+  purgeMobileUserKvData();
+  useAppStore.getState().setActiveWorkspaceId(null);
   mobileQueryClient.clear();
   mobileQueryClient.getMutationCache().clear();
   await Promise.all([
     purgeAllMobileSyncStores([activeNamespace]).catch(() => undefined),
     clearOfflineShellWebViewStorage().catch(() => undefined),
   ]);
+}
+
+registerMobileTokenRevokedHandler(() => {
+  void purgeMobileLocalSessionData();
+});
+
+export interface SwitchMobileWorkspaceOptions {
+  readonly clientFactory?: typeof createConfiguredInkadeClient | undefined;
+  readonly controller?: OfflineSyncController | undefined;
+  readonly triggerPull?: boolean | undefined;
+}
+
+/**
+ * Switches the active mobile workspace by validating membership via `GET /api/v1/whoami` with
+ * `X-Inkade-Workspace`, then rotating transport, disposing the prior `SyncEngine`, clearing
+ * React Query caches, initializing the target workspace's `SyncNamespace`, and triggering a pull.
+ * On 403 or network error, leaves the previous workspace connection and caches completely intact.
+ */
+export async function switchMobileWorkspace(
+  workspaceId: WorkspaceId,
+  options?: SwitchMobileWorkspaceOptions,
+): Promise<boolean> {
+  const state = useAppStore.getState();
+  if (state.connection.status !== "connected") {
+    return false;
+  }
+  const cleanTarget = typeof workspaceId === "string" ? workspaceId.trim() : "";
+  if (!cleanTarget) {
+    return false;
+  }
+
+  const targetWorkspaceId = asWorkspaceId(cleanTarget);
+  const prevConnection = state.connection;
+  const prevTransportSnapshot = snapshotSharedMobileHttpTransport();
+  const makeClient = options?.clientFactory ?? createConfiguredInkadeClient;
+
+  let nextWhoami: WhoAmIScopeResponse;
+  try {
+    const probeClient = makeClient(
+      prevConnection.baseUrl,
+      prevConnection.authMode,
+      prevConnection.token,
+      targetWorkspaceId,
+    );
+    nextWhoami = await probeClient.auth.whoami();
+  } catch {
+    restoreSharedMobileHttpTransport(prevTransportSnapshot);
+    return false;
+  }
+
+  const latestConn = useAppStore.getState().connection;
+  if (
+    latestConn.status !== "connected" ||
+    latestConn.baseUrl !== prevConnection.baseUrl ||
+    latestConn.authMode !== prevConnection.authMode ||
+    latestConn.token !== prevConnection.token
+  ) {
+    restoreSharedMobileHttpTransport(prevTransportSnapshot);
+    return false;
+  }
+
+  const activeController = options?.controller ?? mobileOfflineSyncController;
+  await activeController.disposeSession();
+  prevTransportSnapshot.transport?.resetFetchStatus("idle");
+  resetSharedMobileHttpTransport();
+  mobileQueryClient.clear();
+  mobileQueryClient.getMutationCache().clear();
+
+  useAppStore.getState().setActiveWorkspaceId(nextWhoami.workspaceId);
+  useAppStore.getState().setConnectionReady({
+    baseUrl: prevConnection.baseUrl,
+    authMode: prevConnection.authMode,
+    ...(prevConnection.token ? { token: prevConnection.token } : {}),
+    whoami: nextWhoami,
+  });
+
+  try {
+    const nextSession = await activeController.ensureActiveSession();
+    if (nextSession && options?.triggerPull !== false) {
+      await activeController.flushOfflineQueueNow(true);
+    }
+  } catch (syncErr) {
+    console.warn("[mobile-sync] workspace sync re-initialization failed", syncErr);
+  }
+
+  return true;
+}
+
+const DEFAULT_SIGN_OUT_REVOKE_TIMEOUT_MS = 3_000;
+
+export interface SignOutMobileSessionOptions {
+  readonly revokeTimeoutMs?: number | undefined;
+  readonly clientFactory?: typeof createConfiguredInkadeClient | undefined;
+  readonly clearCredentialsFn?: (() => Promise<void>) | undefined;
+}
+
+async function runBestEffortWithTimeout(
+  task: () => Promise<unknown>,
+  timeoutMs: number,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const guarded = Promise.resolve()
+    .then(task)
+    .catch(() => undefined);
+  try {
+    await Promise.race([
+      guarded,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
+ * Pure runtime implementation for signing out of the active mobile session: performs best-effort
+ * bounded server-side revocation (`tokens.revoke` or `auth.signOut`), clears stored credentials
+ * and all user-scoped KV/SQLite/WebView/query caches, resets store state, and invokes `onSignedOut`.
+ */
+export async function executeSignOutMobileSession(
+  onSignedOut: () => void,
+  options?: SignOutMobileSessionOptions,
+): Promise<void> {
+  const state = useAppStore.getState();
+  const conn = state.connection;
+  if (conn.status === "connected") {
+    const workspaceId = state.activeWorkspaceId ?? conn.whoami.workspaceId;
+    const makeClient = options?.clientFactory ?? createConfiguredInkadeClient;
+    const timeoutMs = options?.revokeTimeoutMs ?? DEFAULT_SIGN_OUT_REVOKE_TIMEOUT_MS;
+    if (conn.whoami.principalKind === "token" && conn.whoami.tokenId) {
+      const tokenId = conn.whoami.tokenId;
+      await runBestEffortWithTimeout(
+        () => makeClient(conn.baseUrl, conn.authMode, conn.token, workspaceId).tokens.revoke(tokenId),
+        timeoutMs,
+      );
+    } else if (conn.whoami.principalKind === "user") {
+      await runBestEffortWithTimeout(
+        () => makeClient(conn.baseUrl, conn.authMode, conn.token, workspaceId).auth.signOut(),
+        timeoutMs,
+      );
+    }
+  }
+
+  try {
+    await (options?.clearCredentialsFn ?? clearCredentials)();
+  } catch {
+    // Proceed clearing session even if credential cleanup fails.
+  }
+  await purgeMobileLocalSessionData();
+  useAppStore.getState().clearConnection();
+  onSignedOut();
 }

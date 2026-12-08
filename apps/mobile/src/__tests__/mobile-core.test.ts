@@ -20,6 +20,7 @@ import {
 } from "@inkade/sdk";
 import {
   createSdkSyncTransport,
+  enqueueWithCompaction,
   SingleTabLeaderElector,
   SyncEngine,
   type SyncAuthAction,
@@ -60,7 +61,6 @@ import { isMobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { writeKvString } from "../storage/kv.ts";
 import {
-  captureOfflineNoteToSharedOutbox,
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
   formatSyncDeadLetterAsMarkdown,
@@ -456,14 +456,57 @@ describe("apps/mobile thin-shell core logic", () => {
       serverInstanceId: "srv_sql",
     });
 
-    const captured = await captureOfflineNoteToSharedOutbox(stores, {
-      target: "inbox",
+    const docId = asDocumentId("doc_sql_replay_1");
+    const nowIso = "2026-12-06T00:00:00.000Z";
+    const mutation = await enqueueWithCompaction(stores.outboxStore, {
       clientId: "cli_mobile_test",
-      workspaceId: asWorkspaceId("ws_1"),
-      spaceId: asSpaceId("spc_inbox"),
-      title: "Updated Title",
-      contentMarkdown: "Captured offline note body",
+      nowIso,
+      nowMs: Date.parse(nowIso),
+      op: {
+        kind: "document.create",
+        entityId: docId,
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Updated Title",
+          contentMarkdown: "Captured offline note body",
+          tags: [],
+        },
+      },
     });
+    await stores.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docId}`,
+        entityType: "document",
+        entityId: docId,
+        spaceId: asSpaceId("spc_inbox"),
+        documentId: docId,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: nowIso,
+        data: {
+          id: docId,
+          workspaceId: asWorkspaceId("ws_1"),
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          visibility: "user",
+          title: "Updated Title",
+          slug: "updated-title",
+          dailyDate: null,
+          contentMarkdown: "Captured offline note body",
+          contentText: "Captured offline note body",
+          excerpt: "Captured offline note body",
+          tags: [],
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      },
+    ]);
 
     const httpTransport = createMobileHttpTransport({
       getServerBaseUrl: () => "http://127.0.0.1:3456",
@@ -478,10 +521,10 @@ describe("apps/mobile thin-shell core logic", () => {
             serverCurrentSeq: 2,
             results: [
               {
-                mutationId: captured.mutation.mutationId,
+                mutationId: mutation.mutationId,
                 status: "applied",
                 entityType: "document",
-                entityId: captured.documentId,
+                entityId: docId,
                 newVersion: 1,
                 syncSeq: 2,
               },
@@ -536,19 +579,25 @@ describe("apps/mobile thin-shell core logic", () => {
     await engine.stop();
 
     expect(await stores.outboxStore.listMutations()).toEqual([]);
-    expect(await stores.replicaStore.getEntity("document", captured.documentId)).not.toBeNull();
+    expect(await stores.replicaStore.getEntity("document", docId)).not.toBeNull();
     expect(normalizeServerBaseUrl("https://notes.example.com///")).toBe("https://notes.example.com");
     expect(normalizeServerBaseUrl("ftp://bad.host")).toBeNull();
   });
 
   test("preserves outbox mutations across replica selfHealReset and isolates namespaces", async () => {
     const { stores } = await createInMemoryMobileStores("ns_alpha");
-    await captureOfflineNoteToSharedOutbox(stores, {
-      target: "daily",
+    const nowIso = "2026-12-06T01:00:00.000Z";
+    await enqueueWithCompaction(stores.outboxStore, {
       clientId: "cli_alpha",
-      workspaceId: asWorkspaceId("ws_1"),
-      date: "2026-12-06",
-      contentMarkdown: "Keep me across replica reset",
+      nowIso,
+      nowMs: Date.parse(nowIso),
+      op: {
+        kind: "daily.append",
+        entityId: "daily:2026-12-06",
+        date: "2026-12-06",
+        nodeId: asOutlineNodeId("nod_alpha_keep"),
+        input: { contentMarkdown: "Keep me across replica reset" },
+      },
     });
 
     await stores.replicaStore.selfHealReset();

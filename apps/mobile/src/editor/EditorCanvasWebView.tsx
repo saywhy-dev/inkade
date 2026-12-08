@@ -180,6 +180,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
 
     const sendMessage = useCallback(
       (message: MobileHostToCanvasMessage): void => {
+        if (message.kind === "document_update") {
+          lastCanvasMarkdownRef.current = message.markdown;
+        }
         if (!canvasReadyRef.current || !webViewRef.current) {
           pendingMessagesRef.current = [...pendingMessagesRef.current.slice(-24), message];
           return;

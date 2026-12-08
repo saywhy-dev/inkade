@@ -1,11 +1,12 @@
 import { LOCALE_STORAGE_KEY } from "@inkade/i18n";
 
 /**
- * Single Source of Truth for all 14 local KV / SecureStore keys in `apps/mobile`.
+ * Single Source of Truth for all local KV / SecureStore keys in `apps/mobile`.
  */
 export const MOBILE_KV_KEYS = {
   credentials: "inkade.mobile.credentials.v1",
   readingProgress: "inkade.mobile.readingProgress.v1",
+  activeWorkspaceId: "inkade.mobile.activeWorkspaceId",
   locale: "inkade:mobile:locale",
   haptics: "inkade:mobile:haptics",
   whoamiCache: "inkade:mobile:whoami-cache",
@@ -19,6 +20,29 @@ export const MOBILE_KV_KEYS = {
   typeset: "inkade:mobile:typeset",
   motionProfile: "inkade:mobile:motion-profile",
 } as const;
+
+/**
+ * Prefix namespaces for dynamic/user-scoped mobile KV entries wiped on sign-out or session purge.
+ */
+export const MOBILE_KV_PREFIXES = {
+  readingProgress: "inkade.mobile.readingProgress",
+  crashDraft: "inkade.mobile.crashDraft:",
+  themeLegacy: "inkade.mobile.theme.",
+} as const;
+
+/**
+ * Exact set of persisted user theme preference KV keys (mirrors `THEME_PREF_SPECS`).
+ */
+export const MOBILE_THEME_PREF_KV_KEYS = [
+  MOBILE_KV_KEYS.surface,
+  MOBILE_KV_KEYS.accent,
+  MOBILE_KV_KEYS.uiSkin,
+  MOBILE_KV_KEYS.paper,
+  MOBILE_KV_KEYS.readerFont,
+  MOBILE_KV_KEYS.readerFontSize,
+  MOBILE_KV_KEYS.typeset,
+  MOBILE_KV_KEYS.motionProfile,
+] as const;
 
 /**
  * Shared `localStorage` keys bridged into the embedded `@inkade/web` WebView.

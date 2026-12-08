@@ -1,24 +1,26 @@
-import { useInkadePreferences } from "@inkade/sdk/react";
-import { useEffect, useRef } from "react";
+import type { UserPreferencesPatch } from "@inkade/core";
+import { usePreferencesBidirectionalSync } from "@inkade/sdk/react";
+import { useEffect, useMemo, useRef } from "react";
+import { AppState } from "react-native";
 import { useAppStore } from "../store/app-store.ts";
-import {
-  buildPreferencesSyncPrincipalKey,
-  computeRemoteThemePrefPatch,
-  shouldResetLocalPrefOverrides,
-} from "./preferences-sync-logic.ts";
+import { createMobilePreferencesStorageAdapter } from "./preferences-sync-adapter.ts";
+import { buildPreferencesSyncPrincipalKey } from "./preferences-sync-logic.ts";
 import { useMobileTheme } from "./ThemeProvider.tsx";
 
 export interface UseMobilePreferencesSyncResult {
   readonly isSyncEnabled: boolean;
   readonly isLoading: boolean;
   readonly remoteUpdatedAt: string | null;
+  readonly isSyncing: boolean;
+  readonly hasPendingPatch: boolean;
+  readonly flushPendingPatch: () => Promise<void>;
 }
 
 /**
- * Safely subscribes to `@inkade/sdk/react` `useInkadePreferences()` when connected & online,
- * syncing appearance and typography preferences (`surfaceTheme`, `accentPreset`, `uiSkinId`,
- * `readerFont`, `readerFontSize`, `readerPaper`, `typesetPreset`, `motionProfile`) without
- * clobbering local overrides during offline cold start.
+ * Subscribes to `@inkade/sdk/react` `usePreferencesBidirectionalSync` bridging
+ * `MobileThemeContext` / `theme-prefs.ts` as its `PreferencesStorageAdapter`.
+ * Persists offline theme/accent/skin/font/paper edits across restarts and flushes
+ * automatically on `isOnline` reconnect and `AppState` active transitions.
  */
 export function useMobilePreferencesSync(): UseMobilePreferencesSyncResult {
   const connection = useAppStore((s) => s.connection);
@@ -36,67 +38,105 @@ export function useMobilePreferencesSync(): UseMobilePreferencesSyncResult {
         })
       : null;
 
-  const { prefs, applyRemoteThemePrefs, getLocallyOverriddenKeys, clearLocallyOverriddenKeys } =
-    useMobileTheme();
-  const lastAppliedUpdatedAtRef = useRef<string | null>(null);
-  const lastPrincipalKeyRef = useRef<string | null>(principalKey);
-
-  const query = useInkadePreferences({
-    enabled: isSyncEnabled,
-    staleTime: 60_000,
-  });
-
-  useEffect(() => {
-    const prevPrincipalKey = lastPrincipalKeyRef.current;
-    const principalChanged = prevPrincipalKey !== principalKey;
-    if (principalChanged) {
-      lastPrincipalKeyRef.current = principalKey;
-      lastAppliedUpdatedAtRef.current = null;
-      clearLocallyOverriddenKeys();
-    }
-
-    if (!isConnected) {
-      lastAppliedUpdatedAtRef.current = null;
-      return;
-    }
-
-    const prevAppliedUpdatedAt = lastAppliedUpdatedAtRef.current;
-    const result = computeRemoteThemePrefPatch({
-      isConnected,
-      isOnline,
-      remoteRecord: query.data,
-      currentPrefs: prefs,
-      lastAppliedUpdatedAt: prevAppliedUpdatedAt,
-      locallyOverriddenKeys: getLocallyOverriddenKeys(),
-    });
-    lastAppliedUpdatedAtRef.current = result.nextAppliedUpdatedAt;
-    if (result.shouldApply) {
-      applyRemoteThemePrefs(result.patch);
-    }
-    if (
-      shouldResetLocalPrefOverrides({
-        prevPrincipalKey,
-        nextPrincipalKey: principalKey,
-        prevAppliedUpdatedAt,
-        nextAppliedUpdatedAt: result.nextAppliedUpdatedAt,
-      })
-    ) {
-      clearLocallyOverriddenKeys();
-    }
-  }, [
+  const {
+    pendingPreferencesPatch,
     applyRemoteThemePrefs,
     clearLocallyOverriddenKeys,
-    getLocallyOverriddenKeys,
-    isConnected,
+    clearPendingPreferencesPatch,
+  } = useMobileTheme();
+
+  const pendingPatchRef = useRef<UserPreferencesPatch | null>(pendingPreferencesPatch);
+  const lastForwardedPatchRef = useRef<UserPreferencesPatch | null>(null);
+  const syncEnabledRef = useRef(isSyncEnabled);
+
+  useEffect(() => {
+    pendingPatchRef.current = pendingPreferencesPatch;
+  }, [pendingPreferencesPatch]);
+
+  useEffect(() => {
+    syncEnabledRef.current = isSyncEnabled;
+  }, [isSyncEnabled]);
+
+  const adapter = useMemo(
+    () =>
+      createMobilePreferencesStorageAdapter({
+        principalKey,
+        getPendingPatch: () => pendingPatchRef.current,
+        applyRemoteThemePrefs,
+        clearLocallyOverriddenKeys,
+        onHydratedPendingPatch: (hydratedPatch) => {
+          lastForwardedPatchRef.current = hydratedPatch;
+        },
+        onFlushedSnapshot: () => {
+          const flushed = lastForwardedPatchRef.current;
+          lastForwardedPatchRef.current = null;
+          clearPendingPreferencesPatch(flushed);
+        },
+        onPrincipalReset: () => {
+          lastForwardedPatchRef.current = null;
+          clearLocallyOverriddenKeys();
+          clearPendingPreferencesPatch();
+        },
+      }),
+    [
+      applyRemoteThemePrefs,
+      clearLocallyOverriddenKeys,
+      clearPendingPreferencesPatch,
+      principalKey,
+    ],
+  );
+
+  const {
+    isHydrated,
+    isSyncing,
+    updatedAt,
+    pendingPatch,
+    updatePreferences,
+    flushPendingPatch,
+  } = usePreferencesBidirectionalSync({
+    adapter,
+    enabled: isConnected,
     isOnline,
-    prefs,
+    debounceMs: 500,
+    staleTime: 60_000,
     principalKey,
-    query.data,
-  ]);
+  });
+
+  const flushRef = useRef(flushPendingPatch);
+  useEffect(() => {
+    flushRef.current = flushPendingPatch;
+  }, [flushPendingPatch]);
+
+  useEffect(() => {
+    if (!isHydrated || !pendingPreferencesPatch) return;
+    if (pendingPreferencesPatch === lastForwardedPatchRef.current) return;
+    lastForwardedPatchRef.current = pendingPreferencesPatch;
+    void updatePreferences(pendingPreferencesPatch);
+  }, [isHydrated, pendingPreferencesPatch, updatePreferences]);
+
+  useEffect(() => {
+    if (isHydrated && isSyncEnabled && (pendingPatch || pendingPatchRef.current)) {
+      void flushRef.current();
+    }
+  }, [isHydrated, isSyncEnabled, pendingPatch]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active" && syncEnabledRef.current) {
+        void flushRef.current();
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   return {
     isSyncEnabled,
-    isLoading: query.isLoading,
-    remoteUpdatedAt: query.data?.updatedAt ?? null,
+    isLoading: !isHydrated || isSyncing,
+    remoteUpdatedAt: updatedAt,
+    isSyncing,
+    hasPendingPatch: pendingPatch !== null,
+    flushPendingPatch: async () => {
+      await flushRef.current();
+    },
   };
 }

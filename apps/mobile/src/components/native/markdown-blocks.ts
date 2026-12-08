@@ -222,6 +222,67 @@ function finalizeBlockquote(quoteLines: readonly string[]): NativeMarkdownBlock 
   };
 }
 
+function consumeFencedCodeBlock(
+  lines: readonly string[],
+  startIndex: number,
+  fenceMatch: RegExpExecArray,
+): { readonly block: NativeMarkdownBlock; readonly nextIndex: number } {
+  const marker = fenceMatch[1]!;
+  const fenceChar = marker[0] as "`" | "~";
+  const fenceLen = marker.length;
+  const language = (fenceMatch[2] ?? "").trim().split(/\s+/)[0] ?? "";
+  const codeLines: string[] = [];
+  let i = startIndex + 1;
+  while (i < lines.length) {
+    const nextLine = lines[i] ?? "";
+    if (isClosingFence(nextLine, fenceChar, fenceLen)) {
+      i += 1;
+      break;
+    }
+    codeLines.push(nextLine);
+    i += 1;
+  }
+  return { block: { kind: "code", language, code: codeLines.join("\n") }, nextIndex: i };
+}
+
+function consumeListBlock(
+  lines: readonly string[],
+  startIndex: number,
+  ordered: boolean,
+  firstMatch: RegExpExecArray,
+): { readonly block: NativeMarkdownBlock; readonly nextIndex: number } {
+  const items: NativeMarkdownListItem[] = ordered
+    ? [{ checked: null, ordinal: Number.parseInt(firstMatch[1]!, 10), text: firstMatch[2] ?? "" }]
+    : [parseUnorderedListItem(firstMatch[1] ?? "")];
+  let i = startIndex + 1;
+  while (i < lines.length) {
+    const line = lines[i] ?? "";
+    if (ordered) {
+      const m = ORDERED_ITEM_RE.exec(line);
+      if (!m?.[1]) break;
+      items.push({ checked: null, ordinal: Number.parseInt(m[1], 10), text: m[2] ?? "" });
+    } else {
+      const m = UNORDERED_ITEM_RE.exec(line);
+      if (!m) break;
+      items.push(parseUnorderedListItem(m[1] ?? ""));
+    }
+    i += 1;
+  }
+  return { block: { kind: "list", ordered, items }, nextIndex: i };
+}
+
+function isBlockBoundaryLine(line: string): boolean {
+  return (
+    !line.trim() ||
+    FENCE_OPEN_RE.test(line) ||
+    HR_RE.test(line) ||
+    HEADING_RE.test(line) ||
+    BLOCKQUOTE_RE.test(line) ||
+    UNORDERED_ITEM_RE.test(line) ||
+    ORDERED_ITEM_RE.test(line)
+  );
+}
+
 /**
  * Splits a Markdown document into block-level nodes (`heading`, `paragraph`, `blockquote`,
  * `code`, `list`, `hr`) for the zero-WebView pure-RN fallback renderer and Bun unit tests.
@@ -242,22 +303,9 @@ export function splitMarkdownBlocks(markdown: string): NativeMarkdownBlock[] {
 
     const fenceMatch = FENCE_OPEN_RE.exec(line);
     if (fenceMatch?.[1]) {
-      const marker = fenceMatch[1];
-      const fenceChar = marker[0] as "`" | "~";
-      const fenceLen = marker.length;
-      const language = (fenceMatch[2] ?? "").trim().split(/\s+/)[0] ?? "";
-      const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length) {
-        const nextLine = lines[i] ?? "";
-        if (isClosingFence(nextLine, fenceChar, fenceLen)) {
-          i += 1;
-          break;
-        }
-        codeLines.push(nextLine);
-        i += 1;
-      }
-      blocks.push({ kind: "code", language, code: codeLines.join("\n") });
+      const res = consumeFencedCodeBlock(lines, i, fenceMatch);
+      blocks.push(res.block);
+      i = res.nextIndex;
       continue;
     }
 
@@ -291,58 +339,24 @@ export function splitMarkdownBlocks(markdown: string): NativeMarkdownBlock[] {
 
     const ulMatch = UNORDERED_ITEM_RE.exec(line);
     if (ulMatch) {
-      const items: NativeMarkdownListItem[] = [parseUnorderedListItem(ulMatch[1] ?? "")];
-      i += 1;
-      while (i < lines.length) {
-        const nextUl = UNORDERED_ITEM_RE.exec(lines[i] ?? "");
-        if (!nextUl) break;
-        items.push(parseUnorderedListItem(nextUl[1] ?? ""));
-        i += 1;
-      }
-      blocks.push({ kind: "list", ordered: false, items });
+      const res = consumeListBlock(lines, i, false, ulMatch);
+      blocks.push(res.block);
+      i = res.nextIndex;
       continue;
     }
 
     const olMatch = ORDERED_ITEM_RE.exec(line);
     if (olMatch?.[1]) {
-      const items: NativeMarkdownListItem[] = [
-        {
-          checked: null,
-          ordinal: Number.parseInt(olMatch[1], 10),
-          text: olMatch[2] ?? "",
-        },
-      ];
-      i += 1;
-      while (i < lines.length) {
-        const nextOl = ORDERED_ITEM_RE.exec(lines[i] ?? "");
-        if (!nextOl?.[1]) break;
-        items.push({
-          checked: null,
-          ordinal: Number.parseInt(nextOl[1], 10),
-          text: nextOl[2] ?? "",
-        });
-        i += 1;
-      }
-      blocks.push({ kind: "list", ordered: true, items });
+      const res = consumeListBlock(lines, i, true, olMatch);
+      blocks.push(res.block);
+      i = res.nextIndex;
       continue;
     }
 
     const paraLines: string[] = [line.trim()];
     i += 1;
-    while (i < lines.length) {
-      const nextLine = lines[i] ?? "";
-      if (
-        !nextLine.trim() ||
-        FENCE_OPEN_RE.test(nextLine) ||
-        HR_RE.test(nextLine) ||
-        HEADING_RE.test(nextLine) ||
-        BLOCKQUOTE_RE.test(nextLine) ||
-        UNORDERED_ITEM_RE.test(nextLine) ||
-        ORDERED_ITEM_RE.test(nextLine)
-      ) {
-        break;
-      }
-      paraLines.push(nextLine.trim());
+    while (i < lines.length && !isBlockBoundaryLine(lines[i] ?? "")) {
+      paraLines.push((lines[i] ?? "").trim());
       i += 1;
     }
     blocks.push({ kind: "paragraph", text: paraLines.join(" ") });

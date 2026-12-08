@@ -6,17 +6,9 @@ import { HighlighterIcon } from "@solar-icons/react-native/linear/highlighter";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import {
-  MobileBottomSheet,
-  MobileChip,
-  MobileRow,
-} from "../../components/native/index.ts";
+import { MobileBottomSheet, MobileChip, MobileRow } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import type {
-  LibraryKindFilter,
-  LibrarySortMode,
-  LibraryViewMode,
-} from "./library-helpers.ts";
+import type { LibraryKindFilter, LibrarySortMode, LibraryViewMode } from "./library-helpers.ts";
 
 export interface LibraryViewSheetProps {
   readonly visible: boolean;
@@ -54,6 +46,73 @@ const KIND_OPTIONS: readonly {
   { value: "outline", labelKey: "mobile.library.kindOutline" },
   { value: "clip", labelKey: "mobile.library.kindClip" },
 ];
+
+function LibraryDocumentFilterSections({
+  sortMode,
+  kindFilter,
+  onSelectSortMode,
+  onSelectKindFilter,
+}: {
+  readonly sortMode: LibrarySortMode;
+  readonly kindFilter: LibraryKindFilter;
+  readonly onSelectSortMode: (next: LibrarySortMode) => void;
+  readonly onSelectKindFilter: (next: LibraryKindFilter) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const labelStyle = [
+    styles.sectionLabel,
+    {
+      fontSize: theme.typography.caption.fontSize,
+      lineHeight: theme.typography.caption.lineHeight,
+      color: theme.colors.mutedForeground,
+    },
+  ];
+
+  return (
+    <>
+      <View style={styles.section}>
+        <Text
+          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+          style={labelStyle}
+        >
+          {t("mobile.common.sort")}
+        </Text>
+        <View style={styles.chipsWrap}>
+          {SORT_OPTIONS.map((opt) => (
+            <MobileChip
+              key={opt.value}
+              testID={`library-sort-${opt.value}`}
+              label={t(opt.labelKey)}
+              selected={sortMode === opt.value}
+              onPress={() => onSelectSortMode(opt.value)}
+            />
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <Text
+          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+          style={labelStyle}
+        >
+          {t("mobile.common.filter")}
+        </Text>
+        <View style={styles.chipsWrap}>
+          {KIND_OPTIONS.map((opt) => (
+            <MobileChip
+              key={opt.value}
+              testID={`library-kind-${opt.value}`}
+              label={t(opt.labelKey)}
+              selected={kindFilter === opt.value}
+              onPress={() => onSelectKindFilter(opt.value)}
+            />
+          ))}
+        </View>
+      </View>
+    </>
+  );
+}
 
 export function LibraryViewSheet({
   visible,
@@ -127,63 +186,13 @@ export function LibraryViewSheet({
             );
           })}
         </View>
-
         {viewMode === "documents" ? (
-          <>
-            <View style={styles.section}>
-              <Text
-                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                style={[
-                  styles.sectionLabel,
-                  {
-                    fontSize: theme.typography.caption.fontSize,
-                    lineHeight: theme.typography.caption.lineHeight,
-                    color: theme.colors.mutedForeground,
-                  },
-                ]}
-              >
-                {t("mobile.common.sort")}
-              </Text>
-              <View style={styles.chipsWrap}>
-                {SORT_OPTIONS.map((opt) => (
-                  <MobileChip
-                    key={opt.value}
-                    testID={`library-sort-${opt.value}`}
-                    label={t(opt.labelKey)}
-                    selected={sortMode === opt.value}
-                    onPress={() => onSelectSortMode(opt.value)}
-                  />
-                ))}
-              </View>
-            </View>
-
-            <View style={styles.section}>
-              <Text
-                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                style={[
-                  styles.sectionLabel,
-                  {
-                    fontSize: theme.typography.caption.fontSize,
-                    lineHeight: theme.typography.caption.lineHeight,
-                    color: theme.colors.mutedForeground,
-                  },
-                ]}
-              >
-                {t("mobile.common.filter")}
-              </Text>
-              <View style={styles.chipsWrap}>
-                {KIND_OPTIONS.map((opt) => (
-                  <MobileChip
-                    key={opt.value}
-                    testID={`library-kind-${opt.value}`}
-                    label={t(opt.labelKey)}
-                    selected={kindFilter === opt.value}
-                    onPress={() => onSelectKindFilter(opt.value)}
-                  />
-                ))}
-              </View>
-            </View>
-          </>
+          <LibraryDocumentFilterSections
+            sortMode={sortMode}
+            kindFilter={kindFilter}
+            onSelectSortMode={onSelectSortMode}
+            onSelectKindFilter={onSelectKindFilter}
+          />
         ) : null}
       </View>
     </MobileBottomSheet>
@@ -191,22 +200,9 @@ export function LibraryViewSheet({
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: 20,
-    paddingBottom: 20,
-  },
-  modeList: {
-    overflow: "hidden",
-  },
-  section: {
-    gap: 10,
-  },
-  sectionLabel: {
-    fontWeight: "700",
-  },
-  chipsWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
+  body: { gap: 20, paddingBottom: 20 },
+  modeList: { overflow: "hidden" },
+  section: { gap: 10 },
+  sectionLabel: { fontWeight: "700" },
+  chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

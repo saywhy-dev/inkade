@@ -1,45 +1,24 @@
 import {
-  formatLocalIsoDate,
-  isValidDailyDate,
-  parseIsoToLocalCalendarDate,
-  resolveDocumentDisplayTitle,
-  shiftLocalCalendarDate,
-  stripLeadingDuplicateExcerptTitle,
+  buildDailyActivityGrid,
+  extractLocalIsoDate,
+  selectResurfacingCandidates,
+  type DailyActivityCell,
+  type DailyActivityFallbackDoc,
+  type DailyActivityGrid,
+  type DailyActivityWeekColumn,
+  type DailyHeatmapIntensityLevel,
   type DocumentId,
   type DocumentSummary,
   type RelatedDocumentHit,
 } from "@inkade/core";
 
-export type HeatmapIntensityLevel = 0 | 1 | 2 | 3 | 4;
+export { buildDailyActivityGrid, extractLocalIsoDate, selectResurfacingCandidates };
 
-export interface DailyHeatmapDocInput {
-  readonly dailyDate?: string | null | undefined;
-  readonly createdAt?: string | null | undefined;
-  readonly updatedAt?: string | null | undefined;
-  readonly trashedAt?: string | null | undefined;
-}
-
-export interface HeatmapDayCell {
-  readonly isoDate: string;
-  readonly count: number;
-  readonly level: HeatmapIntensityLevel;
-  readonly isToday: boolean;
-  readonly isFuture: boolean;
-  readonly dayOfWeek: number;
-}
-
-export interface HeatmapWeekColumn {
-  readonly weekIndex: number;
-  readonly days: readonly HeatmapDayCell[];
-}
-
-export interface DailyHeatmapGrid {
-  readonly weeks: readonly HeatmapWeekColumn[];
-  readonly activeDays: number;
-  readonly maxCount: number;
-  readonly startDate: string;
-  readonly endDate: string;
-}
+export type HeatmapIntensityLevel = DailyHeatmapIntensityLevel;
+export type DailyHeatmapDocInput = DailyActivityFallbackDoc;
+export type HeatmapDayCell = DailyActivityCell;
+export type HeatmapWeekColumn = DailyActivityWeekColumn;
+export type DailyHeatmapGrid = DailyActivityGrid;
 
 export interface ResurfacingCandidate {
   readonly documentId: DocumentId;
@@ -54,105 +33,24 @@ export interface ResurfacingBatchResult {
   readonly canShuffle: boolean;
 }
 
-const HEATMAP_WEEKS_COUNT = 12;
-const DAYS_PER_WEEK = 7;
-
 /**
- * Extracts a local `YYYY-MM-DD` calendar date from either a plain ISO date string or an ISO timestamp.
- */
-export function extractLocalIsoDate(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (isValidDailyDate(trimmed)) return trimmed;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return formatLocalIsoDate(parsed);
-}
-
-function resolveHeatmapLevel(count: number): HeatmapIntensityLevel {
-  if (count <= 0) return 0;
-  if (count === 1) return 1;
-  if (count === 2) return 2;
-  if (count <= 4) return 3;
-  return 4;
-}
-
-/**
- * Builds a Flomo-inspired 12-week x 7-day Sunday-first activity heatmap ending on the week
- * containing `todayIso`, counting non-trashed synced document creation/update/daily activity.
+ * Builds a 12-week x 7-day Sunday-first activity heatmap via `@inkade/core`'s `buildDailyActivityGrid`.
  */
 export function build12WeekHeatmapGrid(
   docs: readonly DailyHeatmapDocInput[],
   todayIso: string,
 ): DailyHeatmapGrid {
-  const todayDate = parseIsoToLocalCalendarDate(todayIso);
-  const normalizedToday = formatLocalIsoDate(todayDate);
-  const currentWeekSunday = shiftLocalCalendarDate(todayDate, -todayDate.getDay());
-  const gridStart = shiftLocalCalendarDate(currentWeekSunday, -(HEATMAP_WEEKS_COUNT - 1) * DAYS_PER_WEEK);
-
-  const countsByDate = new Map<string, number>();
-  for (const doc of docs) {
-    if (doc.trashedAt !== null && doc.trashedAt !== undefined) continue;
-    const docDates = new Set<string>();
-    const daily = extractLocalIsoDate(doc.dailyDate);
-    if (daily) docDates.add(daily);
-    const created = extractLocalIsoDate(doc.createdAt);
-    if (created) docDates.add(created);
-    const updated = extractLocalIsoDate(doc.updatedAt);
-    if (updated) docDates.add(updated);
-
-    for (const dateKey of docDates) {
-      countsByDate.set(dateKey, (countsByDate.get(dateKey) ?? 0) + 1);
-    }
-  }
-
-  const weeks: HeatmapWeekColumn[] = [];
-  let activeDays = 0;
-  let maxCount = 0;
-
-  for (let weekIndex = 0; weekIndex < HEATMAP_WEEKS_COUNT; weekIndex += 1) {
-    const days: HeatmapDayCell[] = [];
-    for (let dayOfWeek = 0; dayOfWeek < DAYS_PER_WEEK; dayOfWeek += 1) {
-      const offset = weekIndex * DAYS_PER_WEEK + dayOfWeek;
-      const date = shiftLocalCalendarDate(gridStart, offset);
-      const isoDate = formatLocalIsoDate(date);
-      const isFuture = isoDate > normalizedToday;
-      const count = isFuture ? 0 : (countsByDate.get(isoDate) ?? 0);
-      if (count > 0) {
-        activeDays += 1;
-        if (count > maxCount) maxCount = count;
-      }
-      days.push({
-        isoDate,
-        count,
-        level: resolveHeatmapLevel(count),
-        isToday: isoDate === normalizedToday,
-        isFuture,
-        dayOfWeek,
-      });
-    }
-    weeks.push({ weekIndex, days });
-  }
-
-  const startDate = weeks[0]?.days[0]?.isoDate ?? normalizedToday;
-  const lastWeek = weeks[weeks.length - 1];
-  const endDate = lastWeek?.days[lastWeek.days.length - 1]?.isoDate ?? normalizedToday;
-
-  return {
-    weeks,
-    activeDays,
-    maxCount,
-    startDate,
-    endDate,
-  };
+  return buildDailyActivityGrid({
+    todayIso,
+    fallbackDocs: docs,
+    weeksCount: 12,
+    weekStartsOn: 0,
+  });
 }
 
 /**
- * Builds the calm Daily Resurfacing candidate pool from semantic related hits + older synced notes,
- * resolving each candidate's original creation date (`YYYY-MM-DD`), stripping duplicate leading
- * titles from excerpts, and preferring genuinely older historical notes over same-day notes
- * (falling back to same-day notes only when zero older historical notes exist).
+ * Builds the calm Daily Resurfacing candidate pool via `@inkade/core`'s `selectResurfacingCandidates`,
+ * prioritizing semantic related hits first and ordering historical fallback notes chronologically.
  */
 export function buildResurfacingCandidates(input: {
   readonly relatedHits: readonly RelatedDocumentHit[];
@@ -161,85 +59,38 @@ export function buildResurfacingCandidates(input: {
   readonly todayIso: string;
   readonly untitledLabel: string;
 }): readonly ResurfacingCandidate[] {
-  const docById = new Map<string, DocumentSummary>();
-  for (const doc of input.workspaceDocs) {
-    docById.set(doc.id, doc);
-  }
+  const ranked = selectResurfacingCandidates({
+    dateKey: input.todayIso,
+    docs: input.workspaceDocs,
+    relatedHits: input.relatedHits,
+    excludeDocumentId: input.excludeDocumentId,
+    untitledLabel: input.untitledLabel,
+    preferHistorical: true,
+  });
 
-  const seen = new Set<string>();
-  const historicalCandidates: ResurfacingCandidate[] = [];
-  const sameDayFallbackCandidates: ResurfacingCandidate[] = [];
+  const docById = new Map<DocumentId, DocumentSummary>(input.workspaceDocs.map((d) => [d.id, d]));
+  const relatedOrder = new Map<DocumentId, number>();
+  input.relatedHits.forEach((hit, idx) => {
+    if (!relatedOrder.has(hit.documentId)) relatedOrder.set(hit.documentId, idx);
+  });
 
-  const pushCandidate = (
-    candidate: ResurfacingCandidate,
-    createdDateIso: string | null,
-    updatedDateIso: string | null,
-  ): void => {
-    const isSameDay = createdDateIso === input.todayIso || updatedDateIso === input.todayIso;
-    if (isSameDay) {
-      sameDayFallbackCandidates.push(candidate);
-    } else {
-      historicalCandidates.push(candidate);
-    }
-  };
+  const ordered = [...ranked].sort((a, b) => {
+    const relA = relatedOrder.get(a.documentId);
+    const relB = relatedOrder.get(b.documentId);
+    if (relA !== undefined && relB !== undefined) return relA - relB;
+    if (relA !== undefined) return -1;
+    if (relB !== undefined) return 1;
+    const createdA = docById.get(a.documentId)?.createdAt ?? a.createdAtIso;
+    const createdB = docById.get(b.documentId)?.createdAt ?? b.createdAtIso;
+    return createdA.localeCompare(createdB);
+  });
 
-  for (const hit of input.relatedHits) {
-    if (hit.documentId === input.excludeDocumentId || seen.has(hit.documentId)) continue;
-    const matchedDoc = docById.get(hit.documentId);
-    if (matchedDoc && (matchedDoc.trashedAt !== null || matchedDoc.dailyDate === input.todayIso)) {
-      continue;
-    }
-    seen.add(hit.documentId);
-    const createdDateIso =
-      extractLocalIsoDate(matchedDoc?.createdAt) ??
-      extractLocalIsoDate(matchedDoc?.dailyDate) ??
-      extractLocalIsoDate(hit.updatedAt);
-    const updatedDateIso =
-      extractLocalIsoDate(matchedDoc?.updatedAt) ?? extractLocalIsoDate(hit.updatedAt);
-    const title = hit.title.trim() || input.untitledLabel;
-    pushCandidate(
-      {
-        documentId: hit.documentId,
-        title,
-        excerpt: stripLeadingDuplicateExcerptTitle(hit.excerpt, title),
-        createdAtIso: createdDateIso ?? input.todayIso,
-      },
-      createdDateIso,
-      updatedDateIso,
-    );
-  }
-
-  const olderWorkspaceDocs = input.workspaceDocs
-    .filter((doc) => {
-      if (doc.trashedAt !== null) return false;
-      if (doc.id === input.excludeDocumentId || seen.has(doc.id)) return false;
-      if (doc.dailyDate === input.todayIso) return false;
-      return true;
-    })
-    .slice()
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-
-  for (const doc of olderWorkspaceDocs) {
-    seen.add(doc.id);
-    const createdDateIso =
-      extractLocalIsoDate(doc.dailyDate) ??
-      extractLocalIsoDate(doc.createdAt) ??
-      extractLocalIsoDate(doc.updatedAt);
-    const updatedDateIso = extractLocalIsoDate(doc.updatedAt);
-    const title = resolveDocumentDisplayTitle(doc, input.untitledLabel);
-    pushCandidate(
-      {
-        documentId: doc.id,
-        title,
-        excerpt: stripLeadingDuplicateExcerptTitle(doc.excerpt, title),
-        createdAtIso: createdDateIso ?? input.todayIso,
-      },
-      createdDateIso,
-      updatedDateIso,
-    );
-  }
-
-  return historicalCandidates.length > 0 ? historicalCandidates : sameDayFallbackCandidates;
+  return ordered.map((candidate) => ({
+    documentId: candidate.documentId,
+    title: candidate.title,
+    excerpt: candidate.excerpt,
+    createdAtIso: candidate.createdAtIso,
+  }));
 }
 
 /**
@@ -265,29 +116,20 @@ export function selectResurfacingBatch(
   const kept: ResurfacingCandidate[] = [];
   const rotatable: ResurfacingCandidate[] = [];
   for (const item of eligible) {
-    if (options.keptIds.has(item.documentId)) {
-      kept.push(item);
-    } else {
-      rotatable.push(item);
-    }
+    if (options.keptIds.has(item.documentId)) kept.push(item);
+    else rotatable.push(item);
   }
 
   const pinned = kept.slice(0, maxItems);
   const remainingSlots = Math.max(0, maxItems - pinned.length);
 
   if (remainingSlots === 0 || rotatable.length === 0) {
-    return {
-      visible: pinned,
-      totalEligible: eligible.length,
-      canShuffle: false,
-    };
+    return { visible: pinned, totalEligible: eligible.length, canShuffle: false };
   }
 
   const safeStep = Math.max(0, Math.floor(options.shuffleStep));
   const startOffset =
-    rotatable.length > remainingSlots
-      ? (safeStep * remainingSlots) % rotatable.length
-      : 0;
+    rotatable.length > remainingSlots ? (safeStep * remainingSlots) % rotatable.length : 0;
 
   const picked: ResurfacingCandidate[] = [...pinned];
   for (let i = 0; i < Math.min(remainingSlots, rotatable.length); i += 1) {

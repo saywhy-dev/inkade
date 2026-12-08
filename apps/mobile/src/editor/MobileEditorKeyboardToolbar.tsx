@@ -71,11 +71,7 @@ function renderToolbarIcon(
   const size = 20;
   switch (id) {
     case "formatMatrix":
-      return (
-        <Text maxFontSizeMultiplier={1.15} style={[styles.aaGlyph, { color }]}>
-          {aaGlyph}
-        </Text>
-      );
+      return <Text maxFontSizeMultiplier={1.15} style={[styles.aaGlyph, { color }]}>{aaGlyph}</Text>;
     case "blockMenu":
       return <AddSquareIcon size={size} color={color} />;
     case "wikilink":
@@ -91,17 +87,9 @@ function renderToolbarIcon(
     case "code":
       return <CodeIcon size={size} color={color} />;
     case "bold":
-      return (
-        <Text maxFontSizeMultiplier={1.15} style={[styles.boldGlyph, { color }]}>
-          B
-        </Text>
-      );
+      return <Text maxFontSizeMultiplier={1.15} style={[styles.boldGlyph, { color }]}>B</Text>;
     case "italic":
-      return (
-        <Text maxFontSizeMultiplier={1.15} style={[styles.italicGlyph, { color }]}>
-          I
-        </Text>
-      );
+      return <Text maxFontSizeMultiplier={1.15} style={[styles.italicGlyph, { color }]}>I</Text>;
     case "undo":
       return <UndoLeftRoundIcon size={size} color={color} />;
     case "redo":
@@ -119,6 +107,78 @@ function renderToolbarIcon(
     case "dismissKeyboard":
       return <KeyboardOffIcon size={size} color={color} />;
   }
+}
+
+function ToolbarScrollItem({
+  item,
+  aaGlyph,
+  onPress,
+}: {
+  readonly item: EditorToolbarItemSpec;
+  readonly aaGlyph: string;
+  readonly onPress: (item: EditorToolbarItemSpec) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const iconColor = item.active ? theme.colors.actionTint : theme.colors.foreground;
+  const activeBg = item.active ? theme.colors.actionTintSubtle : "transparent";
+
+  return (
+    <Pressable
+      testID={`editor-toolbar-${item.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={t(item.labelKey)}
+      accessibilityState={{ selected: item.active, disabled: item.disabled }}
+      disabled={item.disabled}
+      hitSlop={{ top: 4, bottom: 4, left: 1, right: 1 }}
+      onPress={() => onPress(item)}
+      style={({ pressed }) => [
+        styles.toolBtn,
+        {
+          borderRadius: theme.radii.control,
+          backgroundColor: pressed ? theme.colors.subtleSurface : activeBg,
+          opacity: item.disabled ? 0.34 : 1,
+        },
+      ]}
+    >
+      {renderToolbarIcon(item.id, iconColor, aaGlyph)}
+    </Pressable>
+  );
+}
+
+function ToolbarPinnedDismiss({
+  item,
+  aaGlyph,
+  onPress,
+}: {
+  readonly item: EditorToolbarItemSpec;
+  readonly aaGlyph: string;
+  readonly onPress: (item: EditorToolbarItemSpec) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  return (
+    <View style={styles.pinnedRightSlot}>
+      <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
+      <Pressable
+        testID="editor-toolbar-dismissKeyboard"
+        accessibilityRole="button"
+        accessibilityLabel={t(item.labelKey)}
+        hitSlop={4}
+        onPress={() => onPress(item)}
+        style={({ pressed }) => [
+          styles.dismissBtn,
+          {
+            borderRadius: theme.radii.control,
+            backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+          },
+        ]}
+      >
+        {renderToolbarIcon("dismissKeyboard", theme.colors.statusIconForeground, aaGlyph)}
+      </Pressable>
+    </View>
+  );
 }
 
 export function MobileEditorKeyboardToolbar({
@@ -139,7 +199,6 @@ export function MobileEditorKeyboardToolbar({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const isKeyboardOpen = keyboardVisible ?? measuredKeyboardHeight > 0;
-  const showPinnedDismiss = isKeyboardOpen || formatMatrixOpen;
   const spec = useMemo(
     () => resolveEditorToolbarSpec(docKind, selection, { formatMatrixOpen }),
     [docKind, formatMatrixOpen, selection],
@@ -154,7 +213,6 @@ export function MobileEditorKeyboardToolbar({
     usesNativeSticky: StickyView !== null,
   });
   const aaGlyph = t("mobile.doc.typographyGlyph");
-  const matrixDockedBelow = formatMatrixOpen && !isKeyboardOpen;
 
   const handlePressItem = (item: EditorToolbarItemSpec): void => {
     if (item.disabled) return;
@@ -172,9 +230,7 @@ export function MobileEditorKeyboardToolbar({
       onOpenTrigger(item.triggerKind ?? "slash");
       return;
     }
-    if (item.command) {
-      onExecCommand(item.command);
-    }
+    if (item.command) onExecCommand(item.command);
   };
 
   const barContent = (
@@ -186,7 +242,7 @@ export function MobileEditorKeyboardToolbar({
           backgroundColor: theme.colors.canvas,
           borderTopColor: theme.colors.hairline,
           borderTopWidth: StyleSheet.hairlineWidth,
-          paddingBottom: matrixDockedBelow ? 4 : insets.bottom + 4,
+          paddingBottom: formatMatrixOpen && !isKeyboardOpen ? 4 : insets.bottom + 4,
         },
       ]}
     >
@@ -197,65 +253,19 @@ export function MobileEditorKeyboardToolbar({
         contentContainerStyle={styles.scrollContent}
         style={styles.scrollWrap}
       >
-        {spec.scrollableItems.map((item) => {
-          const iconColor = item.active ? theme.colors.actionTint : theme.colors.foreground;
-          const activeBg = item.active ? theme.colors.actionTintSubtle : "transparent";
-          return (
-            <Pressable
-              key={item.id}
-              testID={`editor-toolbar-${item.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={t(item.labelKey)}
-              accessibilityState={{ selected: item.active, disabled: item.disabled }}
-              disabled={item.disabled}
-              hitSlop={{ top: 4, bottom: 4, left: 1, right: 1 }}
-              onPress={() => handlePressItem(item)}
-              style={({ pressed }) => [
-                styles.toolBtn,
-                {
-                  borderRadius: theme.radii.control,
-                  backgroundColor: pressed ? theme.colors.subtleSurface : activeBg,
-                  opacity: item.disabled ? 0.34 : 1,
-                },
-              ]}
-            >
-              {renderToolbarIcon(item.id, iconColor, aaGlyph)}
-            </Pressable>
-          );
-        })}
+        {spec.scrollableItems.map((item) => (
+          <ToolbarScrollItem key={item.id} item={item} aaGlyph={aaGlyph} onPress={handlePressItem} />
+        ))}
       </ScrollView>
-
-      {showPinnedDismiss ? (
-        <View style={styles.pinnedRightSlot}>
-          <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-
-          <Pressable
-            testID="editor-toolbar-dismissKeyboard"
-            accessibilityRole="button"
-            accessibilityLabel={t(spec.dismissItem.labelKey)}
-            hitSlop={4}
-            onPress={() => handlePressItem(spec.dismissItem)}
-            style={({ pressed }) => [
-              styles.dismissBtn,
-              {
-                borderRadius: theme.radii.control,
-                backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
-              },
-            ]}
-          >
-            {renderToolbarIcon("dismissKeyboard", theme.colors.statusIconForeground, aaGlyph)}
-          </Pressable>
-        </View>
+      {isKeyboardOpen || formatMatrixOpen ? (
+        <ToolbarPinnedDismiss item={spec.dismissItem} aaGlyph={aaGlyph} onPress={handlePressItem} />
       ) : null}
     </View>
   );
 
   if (StickyView && dockState.toolbarUseSticky) {
     return (
-      <StickyView
-        offset={{ closed: 0, opened: insets.bottom }}
-        style={styles.stickyRoot}
-      >
+      <StickyView offset={{ closed: 0, opened: insets.bottom }} style={styles.stickyRoot}>
         {barContent}
       </StickyView>
     );
@@ -276,12 +286,8 @@ export function MobileEditorKeyboardToolbar({
 }
 
 const styles = StyleSheet.create({
-  stickyRoot: {
-    width: "100%",
-  },
-  fallbackRoot: {
-    width: "100%",
-  },
+  stickyRoot: { width: "100%" },
+  fallbackRoot: { width: "100%" },
   bar: {
     flexDirection: "row",
     alignItems: "center",
@@ -290,32 +296,11 @@ const styles = StyleSheet.create({
     paddingRight: 6,
     minHeight: 54,
   },
-  scrollWrap: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    paddingRight: 12,
-  },
-  toolBtn: {
-    minWidth: 46,
-    height: 42,
-    paddingHorizontal: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  aaGlyph: {
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: "700",
-  },
-  boldGlyph: {
-    fontSize: 16,
-    lineHeight: 20,
-    fontWeight: "800",
-  },
+  scrollWrap: { flex: 1 },
+  scrollContent: { flexDirection: "row", alignItems: "center", gap: 3, paddingRight: 12 },
+  toolBtn: { minWidth: 46, height: 42, paddingHorizontal: 8, alignItems: "center", justifyContent: "center" },
+  aaGlyph: { fontSize: 16, lineHeight: 20, fontWeight: "700" },
+  boldGlyph: { fontSize: 16, lineHeight: 20, fontWeight: "800" },
   italicGlyph: {
     fontSize: 16,
     lineHeight: 20,
@@ -323,21 +308,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     fontFamily: Platform.select({ ios: "Georgia", android: "serif", default: "serif" }),
   },
-  pinnedRightSlot: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexShrink: 0,
-  },
-  divider: {
-    width: 1,
-    height: 24,
-    marginLeft: 6,
-    marginRight: 4,
-  },
-  dismissBtn: {
-    minWidth: 44,
-    height: 42,
-    alignItems: "center",
-    justifyContent: "center",
-  },
+  pinnedRightSlot: { flexDirection: "row", alignItems: "center", flexShrink: 0 },
+  divider: { width: 1, height: 24, marginLeft: 6, marginRight: 4 },
+  dismissBtn: { minWidth: 44, height: 42, alignItems: "center", justifyContent: "center" },
 });

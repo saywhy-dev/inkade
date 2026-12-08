@@ -14,6 +14,122 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 
+function InboxSyncStatusRows({
+  isOnline,
+  effectivePendingCount,
+  conflictCount,
+  effectiveDeadLetterCount,
+  hapticsEnabled,
+}: {
+  readonly isOnline: boolean;
+  readonly effectivePendingCount: number;
+  readonly conflictCount: number;
+  readonly effectiveDeadLetterCount: number;
+  readonly hapticsEnabled: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  return (
+    <View style={styles.rowsSection}>
+      <MobileRow
+        surface="canvas"
+        title={t("mobile.settings.networkStatusLabel")}
+        trailing={
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[
+              styles.metricValue,
+              { color: isOnline ? theme.colors.success : theme.colors.warning },
+            ]}
+          >
+            {isOnline ? t("mobile.settings.networkOnline") : t("mobile.settings.networkOffline")}
+          </Text>
+        }
+      />
+      <MobileRow
+        surface="canvas"
+        title={t("sync.metricPendingOutbox")}
+        trailing={
+          <Text
+            maxFontSizeMultiplier={1.25}
+            style={[styles.metricValue, { color: theme.colors.foreground }]}
+          >
+            {t("mobile.settings.pendingCount", { count: effectivePendingCount })}
+          </Text>
+        }
+      />
+      <MobileRow
+        testID="inbox-sync-conflicts-row"
+        surface="canvas"
+        title={t("mobile.settings.conflicts")}
+        leading={
+          <DangerTriangleIcon
+            size={20}
+            color={conflictCount > 0 ? theme.colors.destructive : theme.colors.statusIconForeground}
+          />
+        }
+        trailing={
+          <View style={styles.trailingGroup}>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[
+                styles.metricValue,
+                { color: conflictCount > 0 ? theme.colors.destructive : theme.colors.mutedForeground },
+              ]}
+            >
+              {String(conflictCount)}
+            </Text>
+            <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
+          </View>
+        }
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          router.push("/settings?section=conflicts");
+        }}
+      />
+      <MobileRow
+        testID="inbox-sync-deadletter-row"
+        surface="canvas"
+        title={t("mobile.offline.deadLetterSectionLabel")}
+        leading={
+          <SettingsIcon
+            size={20}
+            color={
+              effectiveDeadLetterCount > 0
+                ? theme.colors.destructive
+                : theme.colors.statusIconForeground
+            }
+          />
+        }
+        trailing={
+          <View style={styles.trailingGroup}>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[
+                styles.metricValue,
+                {
+                  color:
+                    effectiveDeadLetterCount > 0
+                      ? theme.colors.destructive
+                      : theme.colors.mutedForeground,
+                },
+              ]}
+            >
+              {t("mobile.offline.deadLetterCount", { count: effectiveDeadLetterCount })}
+            </Text>
+            <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
+          </View>
+        }
+        onPress={() => {
+          void triggerSelectionHaptic(hapticsEnabled);
+          router.push("/shell");
+        }}
+      />
+    </View>
+  );
+}
+
 export function InboxSyncPanel(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -29,123 +145,19 @@ export function InboxSyncPanel(): React.ReactElement {
     deadLetterMutationCount,
     syncState?.deadLetterCount ?? 0,
   );
-  const effectivePendingCount = Math.max(
-    pendingMutationCount,
-    syncState?.pendingCount ?? 0,
-  );
+  const effectivePendingCount = Math.max(pendingMutationCount, syncState?.pendingCount ?? 0);
   const hasIssues = conflictCount > 0 || effectiveDeadLetterCount > 0;
-
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
     <ScrollView contentContainerStyle={styles.content}>
-      <View style={styles.rowsSection}>
-        <MobileRow
-          surface="canvas"
-          title={t("mobile.settings.networkStatusLabel")}
-          trailing={
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[
-                styles.metricValue,
-                { color: isOnline ? theme.colors.success : theme.colors.warning },
-              ]}
-            >
-              {isOnline
-                ? t("mobile.settings.networkOnline")
-                : t("mobile.settings.networkOffline")}
-            </Text>
-          }
-        />
-        <MobileRow
-          surface="canvas"
-          title={t("sync.metricPendingOutbox")}
-          trailing={
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.metricValue, { color: theme.colors.foreground }]}
-            >
-              {t("mobile.settings.pendingCount", { count: effectivePendingCount })}
-            </Text>
-          }
-        />
-        <MobileRow
-          testID="inbox-sync-conflicts-row"
-          surface="canvas"
-          title={t("mobile.settings.conflicts")}
-          leading={
-            <DangerTriangleIcon
-              size={20}
-              color={
-                conflictCount > 0
-                  ? theme.colors.destructive
-                  : theme.colors.statusIconForeground
-              }
-            />
-          }
-          trailing={
-            <View style={styles.trailingGroup}>
-              <Text
-                maxFontSizeMultiplier={1.25}
-                style={[
-                  styles.metricValue,
-                  {
-                    color:
-                      conflictCount > 0
-                        ? theme.colors.destructive
-                        : theme.colors.mutedForeground,
-                  },
-                ]}
-              >
-                {String(conflictCount)}
-              </Text>
-              <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
-            </View>
-          }
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            router.push("/settings?section=conflicts");
-          }}
-        />
-        <MobileRow
-          testID="inbox-sync-deadletter-row"
-          surface="canvas"
-          title={t("mobile.offline.deadLetterSectionLabel")}
-          leading={
-            <SettingsIcon
-              size={20}
-              color={
-                effectiveDeadLetterCount > 0
-                  ? theme.colors.destructive
-                  : theme.colors.statusIconForeground
-              }
-            />
-          }
-          trailing={
-            <View style={styles.trailingGroup}>
-              <Text
-                maxFontSizeMultiplier={1.25}
-                style={[
-                  styles.metricValue,
-                  {
-                    color:
-                      effectiveDeadLetterCount > 0
-                        ? theme.colors.destructive
-                        : theme.colors.mutedForeground,
-                  },
-                ]}
-              >
-                {t("mobile.offline.deadLetterCount", { count: effectiveDeadLetterCount })}
-              </Text>
-              <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
-            </View>
-          }
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            router.push("/shell");
-          }}
-        />
-      </View>
+      <InboxSyncStatusRows
+        isOnline={isOnline}
+        effectivePendingCount={effectivePendingCount}
+        conflictCount={conflictCount}
+        effectiveDeadLetterCount={effectiveDeadLetterCount}
+        hapticsEnabled={hapticsEnabled}
+      />
 
       {isOnline && effectivePendingCount > 0 ? (
         <View style={{ paddingHorizontal: theme.spacing.screenX }}>
@@ -190,25 +202,15 @@ export function InboxSyncPanel(): React.ReactElement {
 }
 
 const styles = StyleSheet.create({
-  content: {
-    gap: 16,
-    paddingTop: 4,
-    paddingBottom: 96,
-  },
-  rowsSection: {
-    width: "100%",
-  },
+  content: { gap: 16, paddingTop: 4, paddingBottom: 96 },
+  rowsSection: { width: "100%" },
   metricValue: {
     fontSize: 14.5,
     lineHeight: 20,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
-  trailingGroup: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
+  trailingGroup: { flexDirection: "row", alignItems: "center", gap: 6 },
   syncBtn: {
     minHeight: 48,
     flexDirection: "row",
@@ -217,9 +219,5 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 16,
   },
-  syncBtnLabel: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "600",
-  },
+  syncBtnLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
 });

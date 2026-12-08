@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { asApiTokenId, asSpaceId, asWorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
+import { MOBILE_KV_KEYS } from "../storage/keys.ts";
+import { readKvString } from "../storage/kv.ts";
 import { useAppStore } from "./app-store.ts";
 import { loadCachedWhoami } from "./whoami-cache.ts";
 
@@ -91,5 +93,18 @@ describe("@inkade/mobile app-store state machine & whoami cache", () => {
     useAppStore.getState().setBundledShellOrigin(null);
     expect(useAppStore.getState().bundledShellResolved).toBe(true);
     expect(useAppStore.getState().bundledShellOrigin).toBeNull();
+  });
+
+  test("persists activeWorkspaceId to KV and clears it on clearConnection", () => {
+    expect(useAppStore.getState().activeWorkspaceId).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.activeWorkspaceId)).toBeNull();
+
+    useAppStore.getState().setActiveWorkspaceId(asWorkspaceId("ws_team_alpha"));
+    expect(useAppStore.getState().activeWorkspaceId).toBe(asWorkspaceId("ws_team_alpha"));
+    expect(readKvString(MOBILE_KV_KEYS.activeWorkspaceId)).toBe("ws_team_alpha");
+
+    useAppStore.getState().clearConnection();
+    expect(useAppStore.getState().activeWorkspaceId).toBeNull();
+    expect(readKvString(MOBILE_KV_KEYS.activeWorkspaceId)).toBeNull();
   });
 });

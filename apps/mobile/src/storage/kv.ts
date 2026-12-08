@@ -2,6 +2,7 @@ export interface KvDriver {
   getItemSync(key: string): string | null;
   setItemSync(key: string, value: string): void;
   removeItemSync(key: string): boolean;
+  getAllKeysSync?(): string[];
 }
 
 class MemoryKvDriver implements KvDriver {
@@ -14,6 +15,9 @@ class MemoryKvDriver implements KvDriver {
   }
   removeItemSync(key: string): boolean {
     return this.store.delete(key);
+  }
+  getAllKeysSync(): string[] {
+    return [...this.store.keys()];
   }
 }
 
@@ -70,4 +74,31 @@ export function readKvBoolean(key: string, defaultValue: boolean): boolean {
 
 export function writeKvBoolean(key: string, value: boolean): void {
   writeKvString(key, value ? "true" : "false");
+}
+
+export function listKvKeys(): string[] {
+  const keys = new Set<string>(memoryFallback.getAllKeysSync());
+  try {
+    const driver = resolveDriver();
+    if (driver !== memoryFallback && typeof driver.getAllKeysSync === "function") {
+      for (const key of driver.getAllKeysSync()) {
+        keys.add(key);
+      }
+    }
+  } catch {
+    // Fall back to in-memory keys when SQLite KV enumeration is unavailable.
+  }
+  return [...keys];
+}
+
+export function removeKvKeysByPrefix(prefix: string): number {
+  let removed = 0;
+  for (const key of listKvKeys()) {
+    if (key.startsWith(prefix)) {
+      removeKvKey(key);
+      memoryFallback.removeItemSync(key);
+      removed += 1;
+    }
+  }
+  return removed;
 }

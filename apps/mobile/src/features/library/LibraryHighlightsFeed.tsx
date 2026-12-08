@@ -32,6 +32,53 @@ interface HighlightFeedCardProps {
   readonly hapticsEnabled: boolean;
 }
 
+function HighlightCardMetaRow({
+  space,
+  docTitle,
+  relativeTime,
+}: {
+  readonly space: Space | undefined;
+  readonly docTitle: string;
+  readonly relativeTime: string;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+  const captionStyle = {
+    fontSize: theme.typography.caption.fontSize,
+    lineHeight: theme.typography.caption.lineHeight,
+  };
+
+  return (
+    <View style={styles.metaRow}>
+      {space ? (
+        <View style={styles.metaItem}>
+          <View style={[styles.spaceDot, { backgroundColor: resolveSpaceColor(space.color) }]} />
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[captionStyle, { color: theme.colors.mutedForeground }]}
+          >
+            {space.name}
+          </Text>
+        </View>
+      ) : null}
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+        style={[styles.docTitleMeta, captionStyle, { color: theme.colors.recessedForeground }]}
+      >
+        {docTitle}
+      </Text>
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+        style={[theme.typography.tabularNums, captionStyle, { color: theme.colors.mutedForeground }]}
+      >
+        {relativeTime}
+      </Text>
+    </View>
+  );
+}
+
 function HighlightFeedCard({
   item,
   space,
@@ -62,9 +109,7 @@ function HighlightFeedCard({
           styles.rowBody,
           {
             paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: pressed
-              ? theme.colors.subtleSurface
-              : theme.colors.canvas,
+            backgroundColor: pressed ? theme.colors.subtleSurface : theme.colors.canvas,
           },
         ]}
       >
@@ -80,12 +125,7 @@ function HighlightFeedCard({
           ]}
         >
           <View style={styles.quoteRow}>
-            <View
-              style={[
-                styles.quoteSwatchDot,
-                { backgroundColor: palette.border },
-              ]}
-            />
+            <View style={[styles.quoteSwatchDot, { backgroundColor: palette.border }]} />
             <View style={styles.quoteTextWrap}>
               <NativeInlineMarkdown
                 text={item.quote}
@@ -108,66 +148,13 @@ function HighlightFeedCard({
           </View>
         ) : null}
 
-        <View style={styles.metaRow}>
-          {space ? (
-            <View style={styles.metaItem}>
-              <View
-                style={[
-                  styles.spaceDot,
-                  { backgroundColor: resolveSpaceColor(space.color) },
-                ]}
-              />
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                style={{
-                  fontSize: theme.typography.caption.fontSize,
-                  lineHeight: theme.typography.caption.lineHeight,
-                  color: theme.colors.mutedForeground,
-                }}
-              >
-                {space.name}
-              </Text>
-            </View>
-          ) : null}
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[
-              styles.docTitleMeta,
-              {
-                fontSize: theme.typography.caption.fontSize,
-                lineHeight: theme.typography.caption.lineHeight,
-                color: theme.colors.recessedForeground,
-              },
-            ]}
-          >
-            {docTitle}
-          </Text>
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[
-              theme.typography.tabularNums,
-              {
-                fontSize: theme.typography.caption.fontSize,
-                lineHeight: theme.typography.caption.lineHeight,
-                color: theme.colors.mutedForeground,
-              },
-            ]}
-          >
-            {relativeTime}
-          </Text>
-        </View>
+        <HighlightCardMetaRow space={space} docTitle={docTitle} relativeTime={relativeTime} />
       </Pressable>
 
       <View
         style={[
           styles.hairline,
-          {
-            marginLeft: theme.spacing.screenX,
-            backgroundColor: theme.colors.hairline,
-          },
+          { marginLeft: theme.spacing.screenX, backgroundColor: theme.colors.hairline },
         ]}
       />
     </View>
@@ -219,7 +206,6 @@ export function LibraryHighlightsFeed({
   if (feed.isPending && feed.items.length === 0) {
     return <MobileEmptyState variant="loading" />;
   }
-
   if (feed.isError && feed.items.length === 0) {
     return <MobileEmptyState variant="error" onAction={() => void feed.refetch()} />;
   }
@@ -241,9 +227,7 @@ export function LibraryHighlightsFeed({
           selected={selectedColor === null}
           onPress={() => setSelectedColor(null)}
         />
-
         {HIGHLIGHT_COLORS.map((color) => {
-          const active = selectedColor === color;
           const swatch = theme.colors.highlights[color];
           const colorLabel = t(resolveHighlightColorLabelKey(color));
           return (
@@ -253,10 +237,8 @@ export function LibraryHighlightsFeed({
               label={colorLabel}
               accessibilityLabel={colorLabel}
               dotColor={swatch.border}
-              selected={active}
-              onPress={() => {
-                setSelectedColor((prev) => (prev === color ? null : color));
-              }}
+              selected={selectedColor === color}
+              onPress={() => setSelectedColor((prev) => (prev === color ? null : color))}
             />
           );
         })}
@@ -284,73 +266,20 @@ export function LibraryHighlightsFeed({
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  colorFilterScroll: {
-    flexGrow: 0,
-    flexShrink: 0,
-  },
-  colorFilterRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingBottom: 10,
-  },
-  listContent: {
-    paddingTop: 2,
-  },
-  rowWrapper: {
-    width: "100%",
-  },
-  rowBody: {
-    paddingVertical: 14,
-    gap: 10,
-  },
-  quoteBlock: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  quoteRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-  },
-  quoteSwatchDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-    marginTop: 8,
-    flexShrink: 0,
-  },
-  quoteTextWrap: {
-    flex: 1,
-    minWidth: 0,
-  },
-  noteWrap: {
-    paddingLeft: 4,
-  },
-  hairline: {
-    height: StyleSheet.hairlineWidth,
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  metaItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    flexShrink: 0,
-  },
-  spaceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  docTitleMeta: {
-    flex: 1,
-    fontWeight: "500",
-  },
+  root: { flex: 1 },
+  colorFilterScroll: { flexGrow: 0, flexShrink: 0 },
+  colorFilterRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingBottom: 10 },
+  listContent: { paddingTop: 2 },
+  rowWrapper: { width: "100%" },
+  rowBody: { paddingVertical: 14, gap: 10 },
+  quoteBlock: { paddingHorizontal: 12, paddingVertical: 10 },
+  quoteRow: { flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  quoteSwatchDot: { width: 7, height: 7, borderRadius: 3.5, marginTop: 8, flexShrink: 0 },
+  quoteTextWrap: { flex: 1, minWidth: 0 },
+  noteWrap: { paddingLeft: 4 },
+  hairline: { height: StyleSheet.hairlineWidth },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  metaItem: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 },
+  spaceDot: { width: 7, height: 7, borderRadius: 3.5 },
+  docTitleMeta: { flex: 1, fontWeight: "500" },
 });

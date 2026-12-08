@@ -14,6 +14,7 @@ import {
   formatMonthYearLabel,
   formatWeekdayShort,
   shiftCalendarMonth,
+  type DailyCalendarCell,
   type DailyHeatmapDocInput,
 } from "./daily-helpers.ts";
 
@@ -28,6 +29,129 @@ export interface DailyDatePickerSheetProps {
 
 const WEEKDAY_INDICES = [0, 1, 2, 3, 4, 5, 6] as const;
 
+function DailyMonthGridView({
+  weekdayLabels,
+  cells,
+  onPickDate,
+}: {
+  readonly weekdayLabels: readonly string[];
+  readonly cells: readonly DailyCalendarCell[];
+  readonly onPickDate: (isoDate: string) => void;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+
+  return (
+    <>
+      <View style={styles.weekdayRow}>
+        {weekdayLabels.map((label, idx) => (
+          <View key={`wk-${idx}`} style={styles.weekdayCell}>
+            <Text
+              maxFontSizeMultiplier={1.2}
+              style={[styles.weekdayText, { color: theme.colors.mutedForeground }]}
+            >
+              {label}
+            </Text>
+          </View>
+        ))}
+      </View>
+
+      <View style={styles.grid}>
+        {cells.map((cell) => {
+          let textColor = theme.colors.foreground;
+          if (cell.isSelected) textColor = theme.colors.actionTintOnSolid;
+          else if (!cell.inCurrentMonth) textColor = theme.colors.mutedForeground;
+          else if (cell.isToday) textColor = theme.colors.todayFlag;
+
+          const cellOpacity = cell.inCurrentMonth ? 1 : 0.48;
+          return (
+            <Pressable
+              key={cell.isoDate}
+              accessibilityRole="button"
+              accessibilityLabel={cell.isoDate}
+              accessibilityState={{ selected: cell.isSelected }}
+              onPress={() => onPickDate(cell.isoDate)}
+              style={({ pressed }) => [styles.dayCell, { opacity: pressed ? 0.72 : cellOpacity }]}
+            >
+              <View
+                style={[
+                  styles.dayCircle,
+                  {
+                    borderRadius: theme.radii.pill === 0 ? 0 : 18,
+                    backgroundColor: cell.isSelected ? theme.colors.actionTint : "transparent",
+                  },
+                ]}
+              >
+                <Text
+                  maxFontSizeMultiplier={1.2}
+                  style={[
+                    styles.dayText,
+                    theme.typography.tabularNums,
+                    { color: textColor, fontWeight: cell.isSelected || cell.isToday ? "700" : "500" },
+                  ]}
+                >
+                  {String(cell.dayOfMonth)}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.todayDot,
+                  {
+                    backgroundColor:
+                      cell.isToday && !cell.isSelected ? theme.colors.todayFlag : "transparent",
+                  },
+                ]}
+              />
+            </Pressable>
+          );
+        })}
+      </View>
+    </>
+  );
+}
+
+function DailyMonthHeader({
+  monthTitle,
+  onShiftMonth,
+}: {
+  readonly monthTitle: string;
+  readonly onShiftMonth: (delta: number) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  return (
+    <View style={styles.monthHeader}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("daily.prevMonth")}
+        onPress={() => onShiftMonth(-1)}
+        style={({ pressed }) => [
+          styles.monthNavBtn,
+          { borderRadius: theme.radii.control },
+          pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+        ]}
+      >
+        <AltArrowLeftIcon size={20} color={theme.colors.statusIconForeground} />
+      </Pressable>
+      <Text maxFontSizeMultiplier={1.25} style={[styles.monthTitle, { color: theme.colors.foreground }]}>
+        {monthTitle}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("daily.nextMonth")}
+        onPress={() => onShiftMonth(1)}
+        style={({ pressed }) => [
+          styles.monthNavBtn,
+          { borderRadius: theme.radii.control },
+          pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+        ]}
+      >
+        <AltArrowRightIcon size={20} color={theme.colors.statusIconForeground} />
+      </Pressable>
+    </View>
+  );
+}
+
 export function DailyDatePickerSheet({
   visible,
   selectedDate,
@@ -38,16 +162,13 @@ export function DailyDatePickerSheet({
 }: DailyDatePickerSheetProps): React.ReactElement {
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
-  const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   const initialDate = useMemo(() => parseIsoToLocalCalendarDate(selectedDate), [selectedDate]);
-  const [cursor, setCursor] = useState<{ readonly year: number; readonly monthIndex0: number }>(
-    () => ({
-      year: initialDate.getFullYear(),
-      monthIndex0: initialDate.getMonth(),
-    }),
-  );
+  const [cursor, setCursor] = useState(() => ({
+    year: initialDate.getFullYear(),
+    monthIndex0: initialDate.getMonth(),
+  }));
 
   useEffect(() => {
     if (!visible) return;
@@ -64,17 +185,14 @@ export function DailyDatePickerSheet({
     () => formatLocalIsoDate(shiftLocalCalendarDate(todayRef, 1)),
     [todayRef],
   );
-
   const cells = useMemo(
     () => buildMonthCalendarGrid(cursor.year, cursor.monthIndex0, selectedDate, todayDate),
     [cursor.monthIndex0, cursor.year, selectedDate, todayDate],
   );
-
   const monthTitle = useMemo(
     () => formatMonthYearLabel(cursor.year, cursor.monthIndex0, locale),
     [cursor.monthIndex0, cursor.year, locale],
   );
-
   const weekdayLabels = useMemo(
     () => WEEKDAY_INDICES.map((idx) => formatWeekdayShort(idx, locale)),
     [locale],
@@ -85,7 +203,6 @@ export function DailyDatePickerSheet({
     onSelectDate(isoDate);
     onClose();
   };
-
   const handleShiftMonth = (delta: number): void => {
     void triggerSelectionHaptic(hapticsEnabled);
     setCursor((prev) => shiftCalendarMonth(prev.year, prev.monthIndex0, delta));
@@ -116,117 +233,8 @@ export function DailyDatePickerSheet({
             onPress={() => handlePickDate(tomorrowIso)}
           />
         </View>
-
-        <View style={styles.monthHeader}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("daily.prevMonth")}
-            onPress={() => handleShiftMonth(-1)}
-            style={({ pressed }) => [
-              styles.monthNavBtn,
-              { borderRadius: theme.radii.control },
-              pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-            ]}
-          >
-            <AltArrowLeftIcon size={20} color={theme.colors.statusIconForeground} />
-          </Pressable>
-
-          <Text
-            maxFontSizeMultiplier={1.25}
-            style={[styles.monthTitle, { color: theme.colors.foreground }]}
-          >
-            {monthTitle}
-          </Text>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("daily.nextMonth")}
-            onPress={() => handleShiftMonth(1)}
-            style={({ pressed }) => [
-              styles.monthNavBtn,
-              { borderRadius: theme.radii.control },
-              pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-            ]}
-          >
-            <AltArrowRightIcon size={20} color={theme.colors.statusIconForeground} />
-          </Pressable>
-        </View>
-
-        <View style={styles.weekdayRow}>
-          {weekdayLabels.map((label, idx) => (
-            <View key={`wk-${idx}`} style={styles.weekdayCell}>
-              <Text
-                maxFontSizeMultiplier={1.2}
-                style={[styles.weekdayText, { color: theme.colors.mutedForeground }]}
-              >
-                {label}
-              </Text>
-            </View>
-          ))}
-        </View>
-
-        <View style={styles.grid}>
-          {cells.map((cell) => {
-            let textColor = theme.colors.foreground;
-            if (cell.isSelected) {
-              textColor = theme.colors.actionTintOnSolid;
-            } else if (!cell.inCurrentMonth) {
-              textColor = theme.colors.mutedForeground;
-            } else if (cell.isToday) {
-              textColor = theme.colors.todayFlag;
-            }
-
-            const cellOpacity = cell.inCurrentMonth ? 1 : 0.48;
-
-            return (
-              <Pressable
-                key={cell.isoDate}
-                accessibilityRole="button"
-                accessibilityLabel={cell.isoDate}
-                accessibilityState={{ selected: cell.isSelected }}
-                onPress={() => handlePickDate(cell.isoDate)}
-                style={({ pressed }) => [
-                  styles.dayCell,
-                  { opacity: pressed ? 0.72 : cellOpacity },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.dayCircle,
-                    {
-                      borderRadius: theme.radii.pill === 0 ? 0 : 18,
-                      backgroundColor: cell.isSelected ? theme.colors.actionTint : "transparent",
-                    },
-                  ]}
-                >
-                  <Text
-                    maxFontSizeMultiplier={1.2}
-                    style={[
-                      styles.dayText,
-                      theme.typography.tabularNums,
-                      {
-                        color: textColor,
-                        fontWeight: cell.isSelected || cell.isToday ? "700" : "500",
-                      },
-                    ]}
-                  >
-                    {String(cell.dayOfMonth)}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    styles.todayDot,
-                    {
-                      backgroundColor:
-                        cell.isToday && !cell.isSelected ? theme.colors.todayFlag : "transparent",
-                    },
-                  ]}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-
+        <DailyMonthHeader monthTitle={monthTitle} onShiftMonth={handleShiftMonth} />
+        <DailyMonthGridView weekdayLabels={weekdayLabels} cells={cells} onPickDate={handlePickDate} />
         <DailyActivityHeatmap
           docs={documents ?? []}
           selectedDate={selectedDate}
@@ -239,70 +247,17 @@ export function DailyDatePickerSheet({
 }
 
 const styles = StyleSheet.create({
-  body: {
-    gap: 14,
-    paddingBottom: 12,
-  },
-  quickJumpRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  monthHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  monthNavBtn: {
-    minWidth: 44,
-    minHeight: 44,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  monthTitle: {
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: "600",
-  },
-  weekdayRow: {
-    flexDirection: "row",
-    alignItems: "center",
-  },
-  weekdayCell: {
-    flex: 1,
-    alignItems: "center",
-    paddingVertical: 4,
-  },
-  weekdayText: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "600",
-  },
-  grid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-  },
-  dayCell: {
-    width: "14.2857%",
-    minHeight: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 2,
-  },
-  dayCircle: {
-    width: 36,
-    height: 36,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  todayDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-  },
-  dayText: {
-    fontSize: 15,
-    lineHeight: 19,
-  },
+  body: { gap: 14, paddingBottom: 12 },
+  quickJumpRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 8 },
+  monthHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  monthNavBtn: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  monthTitle: { fontSize: 16, lineHeight: 22, fontWeight: "600" },
+  weekdayRow: { flexDirection: "row", alignItems: "center" },
+  weekdayCell: { flex: 1, alignItems: "center", paddingVertical: 4 },
+  weekdayText: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
+  grid: { flexDirection: "row", flexWrap: "wrap" },
+  dayCell: { width: "14.2857%", minHeight: 48, alignItems: "center", justifyContent: "center", gap: 2 },
+  dayCircle: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
+  todayDot: { width: 4, height: 4, borderRadius: 2 },
+  dayText: { fontSize: 15, lineHeight: 19 },
 });

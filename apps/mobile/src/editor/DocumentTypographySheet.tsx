@@ -49,63 +49,177 @@ export interface DocumentTypographySheetProps {
   readonly onThemeChange?: ((theme: MobileCanvasThemePayload) => void) | undefined;
 }
 
-export function DocumentTypographySheet({
-  visible,
-  onClose,
-  onThemeChange,
-}: DocumentTypographySheetProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const {
-    theme,
-    prefs,
-    setFontSize,
-    setPaperMode,
-    setSurfacePreference,
-    setUiSkinId,
-  } = useMobileTheme();
-  const systemScheme = useColorScheme();
-  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+function usePersistRemotePreferences() {
   const connectionStatus = useAppStore((s) => s.connection.status);
   const isOnline = useAppStore((s) => s.isOnline);
   const sdkCtx = useOptionalInkadeSdkContext();
   const queryClient = useQueryClient();
 
-  const persistRemotePatch = useCallback(
+  return useCallback(
     (patch: UserPreferencesPatch): void => {
-      if (connectionStatus !== "connected" || !isOnline || !sdkCtx?.client) {
-        return;
-      }
+      if (connectionStatus !== "connected" || !isOnline || !sdkCtx?.client) return;
       void sdkCtx.client.preferences
         .update(patch)
-        .then((record) => {
-          queryClient.setQueryData(inkadeQueryKeys.preferences(), record);
-        })
+        .then((record) => queryClient.setQueryData(inkadeQueryKeys.preferences(), record))
         .catch(() => {
           /* Local KV already saved; server preferences will reconcile on next online session. */
         });
     },
     [connectionStatus, isOnline, queryClient, sdkCtx],
   );
+}
+
+function TypographySampleBanner(): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const proseMetrics = useMemo(() => resolveReaderProseMetrics(theme), [theme]);
+  const sampleBg =
+    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.subtleSurface;
+
+  return (
+    <View
+      style={[
+        styles.sampleBanner,
+        { backgroundColor: sampleBg, borderRadius: theme.radii.card },
+      ]}
+    >
+      <View
+        style={[
+          styles.glyphBadge,
+          { backgroundColor: theme.colors.actionTintSubtle, borderRadius: theme.radii.control },
+        ]}
+      >
+        <Text
+          maxFontSizeMultiplier={1.25}
+          style={[
+            styles.glyphSample,
+            { color: theme.colors.actionTint, fontSize: Math.round(proseMetrics.fontSize * 1.15) },
+          ]}
+        >
+          {t("mobile.doc.typographyGlyph")}
+        </Text>
+      </View>
+      <Text
+        numberOfLines={2}
+        style={{
+          flex: 1,
+          fontSize: proseMetrics.fontSize,
+          lineHeight: proseMetrics.lineHeight,
+          color: theme.colors.paper.foreground,
+          ...(proseMetrics.fontFamily ? { fontFamily: proseMetrics.fontFamily } : {}),
+        }}
+      >
+        {t("settings.paperPreviewSample")}
+      </Text>
+    </View>
+  );
+}
+
+function TypographySection({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+  return (
+    <View style={styles.section}>
+      <Text
+        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+        style={[styles.sectionLabel, { color: theme.colors.mutedForeground }]}
+      >
+        {label}
+      </Text>
+      {children}
+    </View>
+  );
+}
+
+function TypographySkinGrid({
+  activeSkinId,
+  onSelectSkin,
+}: {
+  readonly activeSkinId: UiSkinId;
+  readonly onSelectSkin: (skin: UiSkinId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const skinPreviews = useMemo(() => buildSkinSwatchPreviews(theme.isDark), [theme.isDark]);
+  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
+
+  return (
+    <View style={styles.skinGrid}>
+      {skinPreviews.map((swatch) => {
+        const selected = activeSkinId === swatch.id;
+        return (
+          <Pressable
+            key={swatch.id}
+            accessibilityRole="button"
+            accessibilityLabel={t(resolveSkinNameKey(swatch.id))}
+            accessibilityState={{ selected }}
+            onPress={() => onSelectSkin(swatch.id)}
+            style={({ pressed }) => [
+              styles.skinCard,
+              {
+                backgroundColor: selected
+                  ? theme.colors.actionTintSubtle
+                  : theme.colors.subtleSurface,
+                borderColor: selected ? theme.colors.actionTint : "transparent",
+                borderWidth: selected ? 1.5 : 0,
+                borderRadius: theme.radii.card,
+                opacity: pressed ? 0.84 : 1,
+                transform: [{ scale: pressed ? pressScale : 1 }],
+              },
+            ]}
+          >
+            <SkinSwatchGraphic swatch={swatch} />
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[
+                styles.skinName,
+                {
+                  color: selected ? theme.colors.actionTint : theme.colors.foreground,
+                  fontWeight: selected ? "700" : "600",
+                },
+              ]}
+            >
+              {t(resolveSkinNameKey(swatch.id))}
+            </Text>
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.skinTag, { color: theme.colors.mutedForeground }]}
+            >
+              {t(resolveSkinTagKey(swatch.id))}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function DocumentTypographySheet({
+  visible,
+  onClose,
+  onThemeChange,
+}: DocumentTypographySheetProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme, prefs, setFontSize, setPaperMode, setSurfacePreference, setUiSkinId } =
+    useMobileTheme();
+  const systemScheme = useColorScheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const persistRemotePatch = usePersistRemotePreferences();
 
   const currentCanvasPayload = useMemo(() => buildThemePayloadFromMobileTheme(theme), [theme]);
-  const skinPreviews = useMemo(() => buildSkinSwatchPreviews(theme.isDark), [theme.isDark]);
-  const proseMetrics = useMemo(() => resolveReaderProseMetrics(theme), [theme]);
-
   const fontSizeOptions = useMemo(
-    () =>
-      FONT_SIZE_OPTIONS.map((size) => ({
-        value: size,
-        label: t(resolveFontSizeLabelKey(size)),
-      })),
+    () => FONT_SIZE_OPTIONS.map((size) => ({ value: size, label: t(resolveFontSizeLabelKey(size)) })),
     [t],
   );
-
   const paperOptions = useMemo(
-    () =>
-      PAPER_OPTIONS.map((paper) => ({
-        value: paper,
-        label: t(resolvePaperLabelKey(paper)),
-      })),
+    () => PAPER_OPTIONS.map((paper) => ({ value: paper, label: t(resolvePaperLabelKey(paper)) })),
     [t],
   );
 
@@ -135,10 +249,6 @@ export function DocumentTypographySheet({
     persistRemotePatch(buildUiSkinPreferencesPatch(nextSkin));
   };
 
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
-  const sampleBg =
-    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.subtleSurface;
-
   return (
     <MobileBottomSheet
       visible={visible}
@@ -148,58 +258,8 @@ export function DocumentTypographySheet({
       testID="doc-typography-sheet"
     >
       <View style={styles.sections}>
-        <View
-          style={[
-            styles.sampleBanner,
-            {
-              backgroundColor: sampleBg,
-              borderRadius: theme.radii.card,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.glyphBadge,
-              {
-                backgroundColor: theme.colors.actionTintSubtle,
-                borderRadius: theme.radii.control,
-              },
-            ]}
-          >
-            <Text
-              maxFontSizeMultiplier={1.25}
-              style={[
-                styles.glyphSample,
-                {
-                  color: theme.colors.actionTint,
-                  fontSize: Math.round(proseMetrics.fontSize * 1.15),
-                },
-              ]}
-            >
-              {t("mobile.doc.typographyGlyph")}
-            </Text>
-          </View>
-          <Text
-            numberOfLines={2}
-            style={{
-              flex: 1,
-              fontSize: proseMetrics.fontSize,
-              lineHeight: proseMetrics.lineHeight,
-              color: theme.colors.paper.foreground,
-              ...(proseMetrics.fontFamily ? { fontFamily: proseMetrics.fontFamily } : {}),
-            }}
-          >
-            {t("settings.paperPreviewSample")}
-          </Text>
-        </View>
-
-        <View style={styles.section}>
-          <Text
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[styles.sectionLabel, { color: theme.colors.mutedForeground }]}
-          >
-            {t(MOBILE_NATIVE_I18N_KEYS.settings.fontSize)}
-          </Text>
+        <TypographySampleBanner />
+        <TypographySection label={t(MOBILE_NATIVE_I18N_KEYS.settings.fontSize)}>
           <MobileSegmentedControl
             variant="pill"
             options={fontSizeOptions}
@@ -207,15 +267,8 @@ export function DocumentTypographySheet({
             onChange={handleFontSizeChange}
             accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.settings.fontSize)}
           />
-        </View>
-
-        <View style={styles.section}>
-          <Text
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[styles.sectionLabel, { color: theme.colors.mutedForeground }]}
-          >
-            {t(MOBILE_NATIVE_I18N_KEYS.settings.paper)}
-          </Text>
+        </TypographySection>
+        <TypographySection label={t(MOBILE_NATIVE_I18N_KEYS.settings.paper)}>
           <MobileSegmentedControl
             variant="pill"
             options={paperOptions}
@@ -223,128 +276,27 @@ export function DocumentTypographySheet({
             onChange={handlePaperChange}
             accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.settings.paper)}
           />
-        </View>
-
-        <View style={styles.section}>
-          <Text
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[styles.sectionLabel, { color: theme.colors.mutedForeground }]}
-          >
-            {t(MOBILE_NATIVE_I18N_KEYS.settings.surface)}
-          </Text>
+        </TypographySection>
+        <TypographySection label={t(MOBILE_NATIVE_I18N_KEYS.settings.surface)}>
           <SurfacePillSelector value={prefs.surface} onChange={handleSurfaceChange} />
-        </View>
-
-        <View style={styles.section}>
-          <Text
-            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[styles.sectionLabel, { color: theme.colors.mutedForeground }]}
-          >
-            {t(MOBILE_NATIVE_I18N_KEYS.settings.skin)}
-          </Text>
-          <View style={styles.skinGrid}>
-            {skinPreviews.map((swatch) => {
-              const selected = prefs.uiSkinId === swatch.id;
-              return (
-                <Pressable
-                  key={swatch.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(resolveSkinNameKey(swatch.id))}
-                  accessibilityState={{ selected }}
-                  onPress={() => handleSkinChange(swatch.id)}
-                  style={({ pressed }) => [
-                    styles.skinCard,
-                    {
-                      backgroundColor: selected
-                        ? theme.colors.actionTintSubtle
-                        : theme.colors.subtleSurface,
-                      borderColor: selected ? theme.colors.actionTint : "transparent",
-                      borderWidth: selected ? 1.5 : 0,
-                      borderRadius: theme.radii.card,
-                      opacity: pressed ? 0.84 : 1,
-                      transform: [{ scale: pressed ? pressScale : 1 }],
-                    },
-                  ]}
-                >
-                  <SkinSwatchGraphic swatch={swatch} />
-
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.2}
-                    style={[
-                      styles.skinName,
-                      {
-                        color: selected ? theme.colors.actionTint : theme.colors.foreground,
-                        fontWeight: selected ? "700" : "600",
-                      },
-                    ]}
-                  >
-                    {t(resolveSkinNameKey(swatch.id))}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={1.2}
-                    style={[styles.skinTag, { color: theme.colors.mutedForeground }]}
-                  >
-                    {t(resolveSkinTagKey(swatch.id))}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
+        </TypographySection>
+        <TypographySection label={t(MOBILE_NATIVE_I18N_KEYS.settings.skin)}>
+          <TypographySkinGrid activeSkinId={prefs.uiSkinId} onSelectSkin={handleSkinChange} />
+        </TypographySection>
       </View>
     </MobileBottomSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  sections: {
-    gap: 18,
-    paddingBottom: 14,
-  },
-  sampleBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 12,
-    gap: 12,
-  },
-  glyphBadge: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  glyphSample: {
-    fontWeight: "700",
-  },
-  section: {
-    gap: 8,
-  },
-  sectionLabel: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: "600",
-    letterSpacing: 0.2,
-  },
-  skinGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  skinCard: {
-    width: "48%",
-    padding: 10,
-    gap: 6,
-    minHeight: 104,
-  },
-  skinName: {
-    fontSize: 14.5,
-    lineHeight: 19,
-  },
-  skinTag: {
-    fontSize: 13,
-    lineHeight: 17,
-  },
+  sections: { gap: 18, paddingBottom: 14 },
+  sampleBanner: { flexDirection: "row", alignItems: "center", padding: 12, gap: 12 },
+  glyphBadge: { width: 48, height: 48, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  glyphSample: { fontWeight: "700" },
+  section: { gap: 8 },
+  sectionLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600", letterSpacing: 0.2 },
+  skinGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  skinCard: { width: "48%", padding: 10, gap: 6, minHeight: 104 },
+  skinName: { fontSize: 14.5, lineHeight: 19 },
+  skinTag: { fontSize: 13, lineHeight: 17 },
 });

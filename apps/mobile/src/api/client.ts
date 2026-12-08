@@ -5,13 +5,7 @@ import * as Network from "expo-network";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { AppState } from "react-native";
 import { triggerOutcomeHaptic } from "../lib/haptics.ts";
-import { clearCredentials } from "../storage/credentials.ts";
-import {
-  captureOfflineNoteToSharedOutbox,
-  type CaptureOfflineNoteInput,
-  type CaptureOfflineNoteResult,
-  type MobileSharedSyncStores,
-} from "../storage/sync-sqlite-store.ts";
+import type { MobileSharedSyncStores } from "../storage/sync-sqlite-store.ts";
 import { useAppStore } from "../store/app-store.ts";
 import {
   createActiveMobileSyncTransport,
@@ -20,6 +14,7 @@ import {
   DISCONNECTED_MOBILE_BASE_URL,
   disposeMobileSyncSession,
   ensureActiveMobileSyncSession,
+  executeSignOutMobileSession,
   flushOfflineQueueNow,
   getActiveMobileSyncSession,
   getActiveMobileSyncStores,
@@ -32,6 +27,9 @@ import {
   resolveMobileSyncNamespace,
   setMobileSyncOnline,
   subscribeMobileSyncSession,
+  switchMobileWorkspace,
+  type SignOutMobileSessionOptions,
+  type SwitchMobileWorkspaceOptions,
 } from "./mobile-sync-runtime.ts";
 import { countOfflineMutationBuckets } from "./offline-sync-controller.ts";
 
@@ -57,19 +55,24 @@ export {
   resolveMobileSyncNamespace,
   setMobileSyncOnline,
   subscribeMobileSyncSession,
+  switchMobileWorkspace,
+  type SignOutMobileSessionOptions,
+  type SwitchMobileWorkspaceOptions,
 };
 
 export function useInkadeClient(): InkadeClient | null {
   const connection = useAppStore((s) => s.connection);
+  const activeWorkspaceId = useAppStore((s) => s.activeWorkspaceId);
   const connected = connection.status === "connected" ? connection : null;
   const baseUrl = connected?.baseUrl ?? null;
   const authMode = connected?.authMode ?? null;
   const token = connected?.token ?? null;
+  const workspaceId = activeWorkspaceId ?? connected?.whoami.workspaceId ?? null;
 
   return useMemo(() => {
     if (!baseUrl || !authMode) return null;
-    return createConfiguredInkadeClient(baseUrl, authMode, token);
-  }, [baseUrl, authMode, token]);
+    return createConfiguredInkadeClient(baseUrl, authMode, token, workspaceId);
+  }, [baseUrl, authMode, token, workspaceId]);
 }
 
 export async function refreshPendingMutationCount(
@@ -84,16 +87,6 @@ export async function refreshPendingMutationCount(
   useAppStore.getState().setPendingMutationCount(pendingCount);
   useAppStore.getState().setDeadLetterMutationCount(deadLetterCount);
   return pendingCount;
-}
-
-export async function captureOfflineNote(
-  input: CaptureOfflineNoteInput,
-  storesProvider: () => Promise<MobileSharedSyncStores> = getActiveMobileSyncStores,
-): Promise<CaptureOfflineNoteResult> {
-  const stores = await storesProvider();
-  const result = await captureOfflineNoteToSharedOutbox(stores, input);
-  await refreshPendingMutationCount(() => Promise.resolve(stores));
-  return result;
 }
 
 async function resolveDeadLetterEngine(
@@ -166,20 +159,15 @@ export async function discardMobileDeadLetterMutation(
 }
 
 /**
- * Signs out of the current mobile server session, clears stored credentials and query cache,
- * resets store state + toast timers, and navigates back to `/connect`.
+ * Signs out of the current mobile server session: performs best-effort bounded server-side
+ * revocation (`tokens.revoke` or `auth.signOut`), clears stored credentials and all user-scoped
+ * KV/SQLite/WebView/query caches, resets store state + toast timers, and navigates to `/connect`.
  */
 export async function signOutMobileSession(
   onSignedOut: () => void = () => router.replace("/connect"),
+  options?: SignOutMobileSessionOptions,
 ): Promise<void> {
-  try {
-    await clearCredentials();
-  } catch {
-    // Proceed clearing session even if credential cleanup fails.
-  }
-  await purgeMobileLocalSessionData();
-  useAppStore.getState().clearConnection();
-  onSignedOut();
+  await executeSignOutMobileSession(onSignedOut, options);
 }
 
 /**

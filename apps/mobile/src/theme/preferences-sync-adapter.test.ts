@@ -1,0 +1,169 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { cloneDefaultUserPreferences, type UserPreferencesPatch } from "@inkade/core";
+import { MOBILE_KV_KEYS } from "../storage/keys.ts";
+import { removeKvKey, writeKvString } from "../storage/kv.ts";
+import {
+  clearMobilePreferencesSyncMeta,
+  createMobilePreferencesStorageAdapter,
+  extractThemePrefsFromUserPreferences,
+  persistMergedPendingPreferencesPatch,
+  readMobilePreferencesSyncMeta,
+  readPersistedPendingPreferencesPatch,
+  themePrefFieldToPatch,
+  themePrefsToUserPreferences,
+} from "./preferences-sync-adapter.ts";
+import { readAllThemePrefs, type ThemePrefsState } from "./theme-prefs.ts";
+
+function cleanupKv(): void {
+  clearMobilePreferencesSyncMeta();
+  removeKvKey(MOBILE_KV_KEYS.surface);
+  removeKvKey(MOBILE_KV_KEYS.accent);
+  removeKvKey(MOBILE_KV_KEYS.uiSkin);
+  removeKvKey(MOBILE_KV_KEYS.paper);
+  removeKvKey(MOBILE_KV_KEYS.readerFont);
+  removeKvKey(MOBILE_KV_KEYS.readerFontSize);
+}
+
+describe("Mobile bidirectional preferences sync storage adapter", () => {
+  afterEach(() => {
+    cleanupKv();
+  });
+
+  test("maps local theme fields to canonical patches and round-trips UserPreferences", () => {
+    expect(themePrefFieldToPatch("surface", "system")).toEqual({
+      appearance: { themePreference: "system" },
+    });
+    expect(themePrefFieldToPatch("surface", "dark-dimmed")).toEqual({
+      appearance: { themePreference: "dark", surfaceTheme: "dark-dimmed" },
+    });
+    expect(themePrefFieldToPatch("accent", "terracotta")).toEqual({
+      appearance: { accentPreset: "terracotta" },
+    });
+    expect(themePrefFieldToPatch("uiSkinId", "linear")).toEqual({
+      appearance: { uiSkinId: "linear" },
+    });
+    expect(themePrefFieldToPatch("paper", "sepia")).toEqual({ reader: { paper: "sepia" } });
+    expect(themePrefFieldToPatch("readerFont", "serif")).toEqual({ reader: { fontFamily: "serif" } });
+    expect(themePrefFieldToPatch("fontSize", "lg")).toEqual({ reader: { fontSize: "lg" } });
+    expect(themePrefFieldToPatch("typeset", "relaxed")).toBeNull();
+    expect(themePrefFieldToPatch("motionProfile", "reduced-pulse")).toBeNull();
+
+    const prefs: ThemePrefsState = {
+      surface: "dark-dimmed",
+      accent: "indigo",
+      uiSkinId: "modern-apple",
+      paper: "sepia",
+      readerFont: "mono",
+      fontSize: "lg",
+      typeset: "standard",
+      motionProfile: "comfort",
+    };
+    const projected = themePrefsToUserPreferences(prefs);
+    const extracted = extractThemePrefsFromUserPreferences(projected);
+    expect(extracted).toEqual({
+      surface: "dark-dimmed",
+      accent: "indigo",
+      uiSkinId: "modern-apple",
+      paper: "sepia",
+      readerFont: "mono",
+      fontSize: "lg",
+    });
+  });
+
+  test("coalesces offline pending patches in KV across restarts and clears on flush", async () => {
+    writeKvString(MOBILE_KV_KEYS.surface, "dark");
+    writeKvString(MOBILE_KV_KEYS.accent, "sage");
+    persistMergedPendingPreferencesPatch({
+      appearance: { themePreference: "dark", surfaceTheme: "dark" },
+    });
+    persistMergedPendingPreferencesPatch({
+      appearance: { accentPreset: "sage" },
+      reader: { paper: "sepia" },
+    });
+
+    expect(readPersistedPendingPreferencesPatch()).toEqual({
+      appearance: { themePreference: "dark", surfaceTheme: "dark", accentPreset: "sage" },
+      reader: { paper: "sepia" },
+    });
+
+    const appliedPatches: Partial<ThemePrefsState>[] = [];
+    const hydratedPatches: (UserPreferencesPatch | null)[] = [];
+    let flushedCount = 0;
+    let resetCount = 0;
+
+    const adapter = createMobilePreferencesStorageAdapter({
+      principalKey: "https://a.test|token|t1|ws_1|usr_1",
+      readThemePrefs: readAllThemePrefs,
+      getPendingPatch: () => null,
+      applyRemoteThemePrefs: (p) => appliedPatches.push(p),
+      clearLocallyOverriddenKeys: () => undefined,
+      onHydratedPendingPatch: (p) => {
+        hydratedPatches.push(p);
+      },
+      onFlushedSnapshot: () => {
+        flushedCount += 1;
+      },
+      onPrincipalReset: () => {
+        resetCount += 1;
+      },
+    });
+
+    const snapshot = await adapter.readLocal();
+    expect(snapshot?.pendingPatch).toEqual({
+      appearance: { themePreference: "dark", surfaceTheme: "dark", accentPreset: "sage" },
+      reader: { paper: "sepia" },
+    });
+    expect(hydratedPatches[0]).toEqual(snapshot?.pendingPatch ?? null);
+    expect(resetCount).toBe(0);
+
+    // Unflushed local snapshot must not re-apply remote theme patch
+    adapter.applyLocal?.(snapshot!);
+    expect(appliedPatches).toHaveLength(0);
+
+    // Server flush clears pendingPatch and reconciles remote preferences
+    const serverPrefs = {
+      ...cloneDefaultUserPreferences(),
+      appearance: {
+        ...cloneDefaultUserPreferences().appearance,
+        themePreference: "dark" as const,
+        surfaceTheme: "dark" as const,
+        accentPreset: "sage" as const,
+        uiSkinId: "linear" as const,
+      },
+    };
+    await adapter.writeLocal({
+      preferences: serverPrefs,
+      updatedAt: "2026-12-08T12:00:00.000Z",
+      pendingPatch: null,
+    });
+    adapter.applyLocal?.({
+      preferences: serverPrefs,
+      updatedAt: "2026-12-08T12:00:00.000Z",
+      pendingPatch: null,
+    });
+
+    expect(flushedCount).toBe(1);
+    expect(readMobilePreferencesSyncMeta()?.pendingPatch).toBeNull();
+    expect(readMobilePreferencesSyncMeta()?.updatedAt).toBe("2026-12-08T12:00:00.000Z");
+    expect(appliedPatches).toHaveLength(1);
+    expect(appliedPatches[0]?.uiSkinId).toBe("linear");
+
+    // Switching principal resets stored sync meta cleanly
+    const adapterNextPrincipal = createMobilePreferencesStorageAdapter({
+      principalKey: "https://a.test|token|t2|ws_2|usr_2",
+      readThemePrefs: readAllThemePrefs,
+      getPendingPatch: () => null,
+      applyRemoteThemePrefs: () => undefined,
+      clearLocallyOverriddenKeys: () => undefined,
+      onHydratedPendingPatch: () => undefined,
+      onFlushedSnapshot: () => undefined,
+      onPrincipalReset: () => {
+        resetCount += 1;
+      },
+    });
+    const nextSnap = await adapterNextPrincipal.readLocal();
+    expect(resetCount).toBe(1);
+    expect(nextSnap?.updatedAt).toBeNull();
+    expect(nextSnap?.pendingPatch).toBeNull();
+  });
+});

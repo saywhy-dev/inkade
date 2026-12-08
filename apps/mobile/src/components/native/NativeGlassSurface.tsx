@@ -190,6 +190,100 @@ export function resolveNativeGlassFallbackStyle(input: {
   };
 }
 
+interface GlassRenderCommon {
+  readonly resolvedRadius: number;
+  readonly isDark: boolean;
+  readonly surfaceRim: string;
+  readonly strong: boolean;
+  readonly intensity: number;
+  readonly interactive: boolean;
+  readonly style?: StyleProp<ViewStyle> | undefined;
+  readonly contentStyle?: StyleProp<ViewStyle> | undefined;
+  readonly testID?: string | undefined;
+  readonly children?: React.ReactNode | undefined;
+}
+
+function renderIosBlurSurface(
+  BlurView: NonNullable<ReturnType<typeof resolveNativeGlassAdapter>["BlurView"]>,
+  common: GlassRenderCommon,
+): React.ReactElement {
+  const iosTint = common.isDark ? "systemChromeMaterialDark" : "systemChromeMaterialLight";
+  return (
+    <View
+      testID={common.testID}
+      style={[
+        styles.iosShadow,
+        {
+          shadowOpacity: common.isDark ? 0.34 : 0.12,
+          borderRadius: common.resolvedRadius,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderColor: common.surfaceRim,
+        },
+        common.style,
+        common.contentStyle,
+      ]}
+    >
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          { borderRadius: common.resolvedRadius, overflow: "hidden" },
+        ]}
+      >
+        <BlurView
+          tint={iosTint}
+          intensity={common.strong ? 80 : 68}
+          style={StyleSheet.absoluteFill}
+        />
+      </View>
+      {common.children}
+    </View>
+  );
+}
+
+function renderAndroidBlurSurface(
+  BlurView: NonNullable<ReturnType<typeof resolveNativeGlassAdapter>["BlurView"]>,
+  effectiveBlurTarget: NativeBlurTargetRef,
+  common: GlassRenderCommon,
+): React.ReactElement {
+  const androidBlur = resolveAndroidBlurSurfaceMetrics(common.isDark, common.strong);
+  return (
+    <View
+      testID={common.testID}
+      style={[
+        {
+          borderRadius: common.resolvedRadius,
+          borderWidth: androidBlur.borderWidth,
+          borderColor: androidBlur.borderColor,
+          elevation: androidBlur.elevation,
+          overflow: "hidden",
+        },
+        common.style,
+        common.contentStyle,
+      ]}
+    >
+      <View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          { borderRadius: common.resolvedRadius, overflow: "hidden" },
+        ]}
+      >
+        <BlurView
+          blurTarget={effectiveBlurTarget}
+          blurMethod="dimezisBlurViewSdk31Plus"
+          tint={common.isDark ? "dark" : "light"}
+          intensity={common.intensity}
+          blurReductionFactor={3}
+          style={[StyleSheet.absoluteFill, { borderRadius: common.resolvedRadius }]}
+        />
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: androidBlur.scrimColor }]} />
+      </View>
+      {common.children}
+    </View>
+  );
+}
+
 export function NativeGlassSurface({
   borderRadius,
   interactive = false,
@@ -207,15 +301,26 @@ export function NativeGlassSurface({
 
   const resolvedRadius = theme.radii.pill === 0 ? 0 : (borderRadius ?? theme.radii.control);
   const effectiveBlurTarget = blurTarget !== undefined ? blurTarget : contextBlurTarget;
-  const hasLiveBlurTarget = Boolean(effectiveBlurTarget?.current);
-
   const backend = resolveNativeGlassBackend({
     platformOs: Platform.OS,
     liquidGlassAvailable: adapter.isLiquidGlassAvailable(),
-    hasBlurTarget: hasLiveBlurTarget,
+    hasBlurTarget: Boolean(effectiveBlurTarget?.current),
     hasGlassView: Boolean(adapter.GlassView),
     hasBlurView: Boolean(adapter.BlurView),
   });
+
+  const common: GlassRenderCommon = {
+    resolvedRadius,
+    isDark: theme.isDark,
+    surfaceRim: theme.colors.surfaceRim,
+    strong,
+    intensity,
+    interactive,
+    style,
+    contentStyle,
+    testID,
+    children,
+  };
 
   if (backend === "ios-liquid-glass" && adapter.GlassView) {
     const GlassView = adapter.GlassView;
@@ -225,14 +330,7 @@ export function NativeGlassSurface({
         glassEffectStyle="regular"
         isInteractive={interactive}
         colorScheme={theme.isDark ? "dark" : "light"}
-        style={[
-          {
-            borderRadius: resolvedRadius,
-            overflow: "hidden",
-          },
-          style,
-          contentStyle,
-        ]}
+        style={[{ borderRadius: resolvedRadius, overflow: "hidden" }, style, contentStyle]}
       >
         {children}
       </GlassView>
@@ -240,85 +338,11 @@ export function NativeGlassSurface({
   }
 
   if (backend === "ios-blur" && adapter.BlurView) {
-    const BlurView = adapter.BlurView;
-    const iosTint = theme.isDark ? "systemChromeMaterialDark" : "systemChromeMaterialLight";
-    return (
-      <View
-        testID={testID}
-        style={[
-          styles.iosShadow,
-          {
-            shadowOpacity: theme.isDark ? 0.34 : 0.12,
-            borderRadius: resolvedRadius,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: theme.colors.surfaceRim,
-          },
-          style,
-          contentStyle,
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              borderRadius: resolvedRadius,
-              overflow: "hidden",
-            },
-          ]}
-        >
-          <BlurView
-            tint={iosTint}
-            intensity={strong ? 80 : 68}
-            style={StyleSheet.absoluteFill}
-          />
-        </View>
-        {children}
-      </View>
-    );
+    return renderIosBlurSurface(adapter.BlurView, common);
   }
 
   if (backend === "android-blur" && adapter.BlurView && effectiveBlurTarget) {
-    const BlurView = adapter.BlurView;
-    const androidBlur = resolveAndroidBlurSurfaceMetrics(theme.isDark, strong);
-    return (
-      <View
-        testID={testID}
-        style={[
-          {
-            borderRadius: resolvedRadius,
-            borderWidth: androidBlur.borderWidth,
-            borderColor: androidBlur.borderColor,
-            elevation: androidBlur.elevation,
-            overflow: "hidden",
-          },
-          style,
-          contentStyle,
-        ]}
-      >
-        <View
-          pointerEvents="none"
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              borderRadius: resolvedRadius,
-              overflow: "hidden",
-            },
-          ]}
-        >
-          <BlurView
-            blurTarget={effectiveBlurTarget}
-            blurMethod="dimezisBlurViewSdk31Plus"
-            tint={theme.isDark ? "dark" : "light"}
-            intensity={intensity}
-            blurReductionFactor={3}
-            style={[StyleSheet.absoluteFill, { borderRadius: resolvedRadius }]}
-          />
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: androidBlur.scrimColor }]} />
-        </View>
-        {children}
-      </View>
-    );
+    return renderAndroidBlurSurface(adapter.BlurView, effectiveBlurTarget, common);
   }
 
   const fallbackStyle = resolveNativeGlassFallbackStyle({
@@ -334,14 +358,7 @@ export function NativeGlassSurface({
   return (
     <View
       testID={testID}
-      style={[
-        fallbackStyle,
-        {
-          borderRadius: resolvedRadius,
-        },
-        style,
-        contentStyle,
-      ]}
+      style={[fallbackStyle, { borderRadius: resolvedRadius }, style, contentStyle]}
     >
       {children}
     </View>

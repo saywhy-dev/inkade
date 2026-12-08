@@ -7,13 +7,17 @@ import { runInNewContext } from "node:vm";
 import {
   asAttachmentId,
   asDocumentId,
+  asOutlineNodeId,
   asSpaceId,
   asWorkspaceId,
   sha256Hex,
   type AttachmentRecord,
+  type DocumentId,
+  type SpaceId,
+  type WorkspaceId,
 } from "@inkade/core";
 import { InkadeApiError, InkadeClient, type FetchLike } from "@inkade/sdk";
-import { createSdkSyncTransport } from "@inkade/sync-engine";
+import { createSdkSyncTransport, enqueueWithCompaction } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import {
   clearOfflineShellWebViewStorage,
@@ -40,7 +44,6 @@ import {
   resolveWebViewShellEntry,
 } from "../shell/web-shell-bridge.ts";
 import {
-  captureOfflineNoteToSharedOutbox,
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
   formatSyncDeadLetterAsMarkdown,
@@ -113,12 +116,81 @@ async function createSharedBunStores(
   return createMobileSharedSyncStores(executor, namespace);
 }
 
+async function seedLocalFirstInboxDoc(
+  stores: MobileSharedSyncStores,
+  input: {
+    readonly documentId: DocumentId;
+    readonly clientId: string;
+    readonly workspaceId: WorkspaceId;
+    readonly spaceId: SpaceId;
+    readonly title: string;
+    readonly contentMarkdown: string;
+    readonly tags?: readonly string[] | undefined;
+    readonly sourceUrl?: string | undefined;
+  },
+): Promise<DocumentId> {
+  const nowIso = "2026-12-07T00:00:00.000Z";
+  const tags = input.tags ? [...input.tags] : [];
+  await enqueueWithCompaction(stores.outboxStore, {
+    clientId: input.clientId,
+    nowIso,
+    nowMs: Date.parse(nowIso),
+    op: {
+      kind: "document.create",
+      entityId: input.documentId,
+      input: {
+        spaceId: input.spaceId,
+        kind: "clip",
+        title: input.title,
+        contentMarkdown: input.contentMarkdown,
+        tags,
+        ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+      },
+    },
+  });
+  await stores.replicaStore.applyEntriesMonotonic([
+    {
+      key: `document:${input.documentId}`,
+      entityType: "document",
+      entityId: input.documentId,
+      spaceId: input.spaceId,
+      documentId: input.documentId,
+      syncSeq: 0,
+      version: 1,
+      updatedAt: nowIso,
+      data: {
+        id: input.documentId,
+        workspaceId: input.workspaceId,
+        spaceId: input.spaceId,
+        kind: "clip",
+        visibility: "user",
+        title: input.title,
+        slug: input.documentId,
+        dailyDate: null,
+        contentMarkdown: input.contentMarkdown,
+        contentText: input.contentMarkdown,
+        excerpt: input.contentMarkdown.slice(0, 240),
+        tags,
+        ...(input.sourceUrl ? { sourceUrl: input.sourceUrl } : {}),
+        version: 1,
+        pinned: false,
+        unreadAgentUpdate: false,
+        lastEditedByType: "human",
+        trashedAt: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      },
+    },
+  ]);
+  return input.documentId;
+}
+
 describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
-  test("shared Dual-Zone expo-sqlite shares native Quick Capture writes, replica reads, and CJK/English/camelCase FTS5 search", async () => {
+  test("shared Dual-Zone expo-sqlite shares local-first writes, replica reads, and CJK/English/camelCase FTS5 search", async () => {
     const stores = await createSharedBunStores();
 
-    const capturedInbox = await captureOfflineNoteToSharedOutbox(stores, {
-      target: "inbox",
+    const inboxDocId = await seedLocalFirstInboxDoc(stores, {
+      documentId: asDocumentId("doc_offline_bridge_1"),
       clientId: "cli_native_capture",
       workspaceId: asWorkspaceId("ws_1"),
       spaceId: asSpaceId("spc_research"),
@@ -129,49 +201,88 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
       sourceUrl: "https://example.com/mobile-offline",
     });
 
-    const capturedDaily = await captureOfflineNoteToSharedOutbox(stores, {
-      target: "daily",
+    const dailyDocId = asDocumentId("doc_daily_20261207");
+    const dailyNowIso = "2026-12-07T01:00:00.000Z";
+    await enqueueWithCompaction(stores.outboxStore, {
       clientId: "cli_native_capture",
-      workspaceId: asWorkspaceId("ws_1"),
-      date: "2026-12-07",
-      contentMarkdown: "Verify offline Daily entry indexing #offline",
-      checked: false,
+      nowIso: dailyNowIso,
+      nowMs: Date.parse(dailyNowIso),
+      op: {
+        kind: "daily.append",
+        entityId: "daily:2026-12-07",
+        date: "2026-12-07",
+        nodeId: asOutlineNodeId("nod_daily_offline_1"),
+        input: { contentMarkdown: "Verify offline Daily entry indexing #offline", checked: false },
+      },
     });
+    await stores.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${dailyDocId}`,
+        entityType: "document",
+        entityId: dailyDocId,
+        spaceId: asSpaceId("spc_daily"),
+        documentId: dailyDocId,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: dailyNowIso,
+        data: {
+          id: dailyDocId,
+          workspaceId: asWorkspaceId("ws_1"),
+          spaceId: asSpaceId("spc_daily"),
+          kind: "outline",
+          visibility: "user",
+          title: "2026-12-07",
+          slug: "daily-2026-12-07",
+          dailyDate: "2026-12-07",
+          contentMarkdown: "- Verify offline Daily entry indexing #offline",
+          contentText: "Verify offline Daily entry indexing #offline",
+          excerpt: "Verify offline Daily entry indexing #offline",
+          tags: [],
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          createdAt: dailyNowIso,
+          updatedAt: dailyNowIso,
+        },
+      },
+    ]);
 
     const outboxList = await stores.outboxStore.listMutations();
     expect(outboxList.map((m) => m.op.kind)).toEqual(["document.create", "daily.append"]);
 
-    // Replica immediately exposes documents captured by native Quick Capture with zero network.
-    const replicaDoc = await stores.replicaStore.getEntity("document", capturedInbox.documentId);
+    // Replica immediately exposes local-first documents with zero network.
+    const replicaDoc = await stores.replicaStore.getEntity("document", inboxDocId);
     expect(replicaDoc).toMatchObject({
-      entityId: capturedInbox.documentId,
+      entityId: inboxDocId,
       spaceId: "spc_research",
     });
 
     // CJK, English, and camelCase token FTS5 search.
     const cjkHits = await queryMobileOfflineSearch(stores, "离线同步");
-    expect(cjkHits.map((h) => h.id)).toContain(capturedInbox.documentId);
+    expect(cjkHits.map((h) => h.id)).toContain(inboxDocId);
     expect(cjkHits[0]?.title).toContain("MobileOfflineBridge");
 
     const camelHits = await queryMobileOfflineSearch(stores, "Bridge");
-    expect(camelHits.map((h) => h.id)).toContain(capturedInbox.documentId);
+    expect(camelHits.map((h) => h.id)).toContain(inboxDocId);
 
     const englishHits = await queryMobileOfflineSearch(stores, "WKURLSchemeHandler");
-    expect(englishHits.map((h) => h.id)).toContain(capturedInbox.documentId);
+    expect(englishHits.map((h) => h.id)).toContain(inboxDocId);
 
     const dailyHits = await queryMobileOfflineSearch(stores, "airplane");
-    expect(dailyHits.map((h) => h.id)).toContain(capturedInbox.documentId);
+    expect(dailyHits.map((h) => h.id)).toContain(inboxDocId);
     expect(
       (await queryMobileOfflineSearch(stores, "Daily")).map((h) => h.id),
-    ).toContain(capturedDaily.documentId);
+    ).toContain(dailyDocId);
     expect(sha256Hex("HypernovaKeyword")).toHaveLength(64);
   });
 
-  test("replicaStore.selfHealReset() rebuilds replica & FTS5 while preserving native Quick Capture Outbox intact", async () => {
+  test("replicaStore.selfHealReset() rebuilds replica & FTS5 while preserving Outbox intact", async () => {
     const stores = await createSharedBunStores("ns_self_heal");
 
-    const captured = await captureOfflineNoteToSharedOutbox(stores, {
-      target: "inbox",
+    const docId = await seedLocalFirstInboxDoc(stores, {
+      documentId: asDocumentId("doc_self_heal_1"),
       clientId: "cli_capture",
       workspaceId: asWorkspaceId("ws_1"),
       spaceId: asSpaceId("spc_inbox"),
@@ -182,7 +293,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     const fakeBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
     await stores.outboxStore.putPendingBlob({
       attachmentId: asAttachmentId("att_offline_1"),
-      documentId: captured.documentId,
+      documentId: docId,
       filename: "diagram.png",
       mimeType: "image/png",
       byteSize: fakeBytes.byteLength,
@@ -197,11 +308,11 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
       mutationId: "mut_dead_keep",
       clientId: "cli_capture",
       clientSeq: 9,
-      partitionKey: `doc:${captured.documentId}`,
+      partitionKey: `doc:${docId}`,
       dependsOn: [],
       op: {
         kind: "document.patch_meta",
-        entityId: captured.documentId,
+        entityId: docId,
         patch: { title: "Conflict Metadata" },
       },
       errorCode: "FORBIDDEN",
@@ -215,7 +326,7 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
     await stores.replicaStore.selfHealReset();
 
     // Replica & FTS5 are reset cleanly for fresh pull, while Outbox / DeadLetters / PendingBlobs survive 100%.
-    expect(await stores.replicaStore.getEntity("document", captured.documentId)).toBeNull();
+    expect(await stores.replicaStore.getEntity("document", docId)).toBeNull();
     expect(await queryMobileOfflineSearch(stores, "Precious")).toEqual([]);
     expect(await stores.outboxStore.listMutations()).toHaveLength(1);
     expect(await stores.outboxStore.listDeadLetters()).toHaveLength(1);
@@ -800,8 +911,8 @@ class MainApplication : Application(), ReactApplication {
 
     const nsA = "ns_purge_account_a";
     const storesA = await getSharedMobileSyncStores(nsA);
-    const captured = await captureOfflineNoteToSharedOutbox(storesA, {
-      target: "inbox",
+    const docIdA = await seedLocalFirstInboxDoc(storesA, {
+      documentId: asDocumentId("doc_account_a_secret"),
       clientId: "cli_mobile_a",
       workspaceId: asWorkspaceId("ws_a"),
       spaceId: asSpaceId("spc_a"),
@@ -810,14 +921,14 @@ class MainApplication : Application(), ReactApplication {
       tags: ["secret"],
     });
     expect((await storesA.outboxStore.listMutations()).length).toBeGreaterThanOrEqual(1);
-    expect(await storesA.replicaStore.getEntity("document", captured.documentId)).not.toBeNull();
+    expect(await storesA.replicaStore.getEntity("document", docIdA)).not.toBeNull();
     expect((await queryMobileOfflineSearch(storesA, "AlphaSecret99")).length).toBeGreaterThanOrEqual(1);
 
     // Purge all mobile sync stores as invoked on signOutMobileSession / server switch
     await purgeAllMobileSyncStores([nsA]);
 
     expect(await storesA.outboxStore.listMutations()).toEqual([]);
-    expect(await storesA.replicaStore.getEntity("document", captured.documentId)).toBeNull();
+    expect(await storesA.replicaStore.getEntity("document", docIdA)).toBeNull();
     expect(await queryMobileOfflineSearch(storesA, "AlphaSecret99")).toEqual([]);
 
     // Persisted registry purge: even if caller only passes Account B's namespace, Account A's
@@ -825,8 +936,8 @@ class MainApplication : Application(), ReactApplication {
     const nsPrev = "ns_registry_prev_account";
     const nsNext = "ns_registry_next_account";
     const prevStores = await getSharedMobileSyncStores(nsPrev);
-    const prevCaptured = await captureOfflineNoteToSharedOutbox(prevStores, {
-      target: "inbox",
+    const prevDocId = await seedLocalFirstInboxDoc(prevStores, {
+      documentId: asDocumentId("doc_prev_account_secret"),
       clientId: "cli_prev",
       workspaceId: asWorkspaceId("ws_prev"),
       spaceId: asSpaceId("spc_prev"),
@@ -837,7 +948,7 @@ class MainApplication : Application(), ReactApplication {
     expect(await queryMobileOfflineSearch(prevStores, "RegistryPersistedSecret42")).toHaveLength(1);
 
     await purgeAllMobileSyncStores([nsNext]);
-    expect(await prevStores.replicaStore.getEntity("document", prevCaptured.documentId)).toBeNull();
+    expect(await prevStores.replicaStore.getEntity("document", prevDocId)).toBeNull();
     expect(await prevStores.outboxStore.listMutations()).toEqual([]);
     expect(await queryMobileOfflineSearch(prevStores, "RegistryPersistedSecret42")).toEqual([]);
   });
