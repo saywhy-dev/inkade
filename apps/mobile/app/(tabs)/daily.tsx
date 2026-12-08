@@ -31,12 +31,12 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import {
   MobileHeader,
   type MobileHeaderAction,
 } from "../../src/components/native/index.ts";
 import { useActiveKeyboardHeight } from "../../src/editor/useActiveKeyboardHeight.ts";
-import { KeyboardStickyAdapter } from "../../src/features/capture/KeyboardStickyAdapter.tsx";
 import { DailyDatePickerSheet } from "../../src/features/daily/DailyDatePickerSheet.tsx";
 import { DailyFocusTasksCard } from "../../src/features/daily/DailyFocusTasksCard.tsx";
 import { DailyOutlineStream } from "../../src/features/daily/DailyOutlineStream.tsx";
@@ -55,7 +55,10 @@ import {
   triggerOutcomeHaptic,
   triggerSelectionHaptic,
 } from "../../src/lib/haptics.ts";
-import { FLOATING_DOCK_HEIGHT } from "../../src/shell/FloatingCapsuleTabBar.tsx";
+import {
+  computeFloatingDockClearance,
+  FLOATING_DOCK_HEIGHT,
+} from "../../src/shell/FloatingCapsuleTabBar.tsx";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../src/theme/tokens.ts";
@@ -260,15 +263,18 @@ export default function NativeDailyTabScreen(): React.ReactElement {
 
   const canSubmit = draftText.trim().length > 0 && !dailyAppend.isPending;
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
-  const appendBottomPadding =
-    keyboardHeight > 0 ? 8 : Math.max(insets.bottom, 10) + FLOATING_DOCK_HEIGHT + 16;
+  const appendBottomOffset =
+    keyboardHeight > 0
+      ? keyboardHeight
+      : Math.max(insets.bottom, 10) + FLOATING_DOCK_HEIGHT + 12;
   const showFloatingJumpToday = !isViewingToday && keyboardHeight === 0;
-  let scrollBottomPadding = 24;
-  if (keyboardHeight > 0) {
-    scrollBottomPadding = keyboardHeight + 24;
-  } else if (showFloatingJumpToday) {
-    scrollBottomPadding = 68;
-  }
+  const baseScrollBottomPadding =
+    keyboardHeight > 0
+      ? keyboardHeight + 80
+      : computeFloatingDockClearance(insets.bottom) + 74;
+  const scrollBottomPadding = showFloatingJumpToday
+    ? baseScrollBottomPadding + 44
+    : baseScrollBottomPadding;
 
   useEffect(() => {
     const target = canSubmit ? 1 : 0.86;
@@ -408,6 +414,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           <DailyFocusTasksCard
             selectedDate={selectedDate}
             todayDate={todayIso}
+            isViewingToday={isViewingToday}
             onOpenTasks={() => router.push("/tasks")}
             onOpenDocument={handleOpenDocument}
           />
@@ -415,6 +422,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           <DailyOutlineStream
             documentId={dailyDoc?.id}
             selectedDate={selectedDate}
+            isViewingToday={isViewingToday}
             nodes={dailyNodes}
             isLoading={dailyQuery.isLoading}
             onOpenFullEdit={handleOpenDocument}
@@ -444,6 +452,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
               styles.jumpTodayPill,
               {
                 left: theme.spacing.screenX,
+                bottom: appendBottomOffset + 64,
                 backgroundColor: theme.isDark ? theme.colors.elevatedSurface : "#181A20",
                 borderRadius: sharpRadii ? 0 : 999,
                 borderColor: theme.colors.surfaceRim,
@@ -464,14 +473,40 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         ) : null}
       </View>
 
-      <KeyboardStickyAdapter offset={{ closed: 0, opened: 0 }}>
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.appendOverlay,
+          {
+            bottom: appendBottomOffset,
+          },
+        ]}
+      >
+        <View pointerEvents="none" style={styles.appendTopFade}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id="inkade-daily-append-top-fade" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0%" stopColor={theme.colors.canvas} stopOpacity="0" />
+                <Stop offset="100%" stopColor={theme.colors.canvas} stopOpacity="1" />
+              </LinearGradient>
+            </Defs>
+            <Rect
+              x="0"
+              y="0"
+              width="100%"
+              height="100%"
+              fill="url(#inkade-daily-append-top-fade)"
+            />
+          </Svg>
+        </View>
+
         <View
           style={[
             styles.appendBar,
             {
               backgroundColor: theme.colors.canvas,
               paddingHorizontal: theme.spacing.screenX,
-              paddingBottom: appendBottomPadding,
+              paddingBottom: keyboardHeight > 0 ? 8 : 6,
             },
           ]}
         >
@@ -528,7 +563,11 @@ export default function NativeDailyTabScreen(): React.ReactElement {
               onChangeText={setDraftText}
               onFocus={() => setIsAppendFocused(true)}
               onBlur={() => setIsAppendFocused(false)}
-              placeholder={t("mobile.daily.quickAppendPlaceholder")}
+              placeholder={
+                isViewingToday
+                  ? t("mobile.daily.quickAppendPlaceholder")
+                  : t("mobile.daily.quickAppendDayPlaceholder")
+              }
               placeholderTextColor={theme.colors.mutedForeground}
               cursorColor={theme.colors.actionTint}
               keyboardAppearance={theme.isDark ? "dark" : "light"}
@@ -563,7 +602,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             </Animated.View>
           </View>
         </View>
-      </KeyboardStickyAdapter>
+      </View>
 
       <DailyDatePickerSheet
         visible={pickerVisible}
@@ -628,14 +667,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   scrollContent: {
-    paddingTop: 14,
+    paddingTop: 16,
     paddingBottom: 24,
     gap: 24,
   },
   jumpTodayPill: {
     position: "absolute",
-    bottom: 10,
-    zIndex: 20,
+    zIndex: 25,
     minHeight: 36,
     paddingHorizontal: 14,
     paddingVertical: 8,
@@ -654,6 +692,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontWeight: "600",
+  },
+  appendOverlay: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    zIndex: 30,
+  },
+  appendTopFade: {
+    width: "100%",
+    height: 16,
   },
   appendBar: {
     flexDirection: "row",

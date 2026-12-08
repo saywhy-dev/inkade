@@ -7,6 +7,7 @@ import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import React from "react";
 import { Keyboard, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import { NativeGlassSurface } from "../components/native/index.ts";
 import { KeyboardStickyAdapter } from "../features/capture/KeyboardStickyAdapter.tsx";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
@@ -67,8 +68,27 @@ export function DocumentInNoteFindBar({
     counterColor = theme.colors.actionTint;
   }
 
+  const surfaceBg =
+    theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+  const bottomFadeHeight = Math.max(insets.bottom, 10) + 86;
+
   return (
-    <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }} style={styles.stickyRoot}>
+    <View pointerEvents="box-none" style={styles.root}>
+      <View pointerEvents="none" style={[styles.bottomFadeWrap, { height: bottomFadeHeight }]}>
+        <Svg width="100%" height="100%">
+          <Defs>
+            <LinearGradient id="inkade-find-bar-fade" x1="0" y1="0" x2="0" y2="1">
+              <Stop offset="0%" stopColor={surfaceBg} stopOpacity="0" />
+              <Stop offset="45%" stopColor={surfaceBg} stopOpacity="0.85" />
+              <Stop offset="78%" stopColor={surfaceBg} stopOpacity="1" />
+              <Stop offset="100%" stopColor={surfaceBg} stopOpacity="1" />
+            </LinearGradient>
+          </Defs>
+          <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-find-bar-fade)" />
+        </Svg>
+      </View>
+
+      <KeyboardStickyAdapter offset={{ closed: 0, opened: insets.bottom }} style={styles.stickyRoot}>
       <NativeGlassSurface
         testID={testID ?? "doc-in-note-find-bar"}
         borderRadius={22}
@@ -205,11 +225,22 @@ export function DocumentInNoteFindBar({
           <CloseIcon size={19} color={theme.colors.statusIconForeground} />
         </Pressable>
       </NativeGlassSurface>
-    </KeyboardStickyAdapter>
+      </KeyboardStickyAdapter>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    width: "100%",
+    position: "relative",
+  },
+  bottomFadeWrap: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
   stickyRoot: {
     width: "100%",
   },

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
+import { enUS, zhCN } from "@inkade/i18n";
 import React from "react";
 import { buildMobileTheme, MOBILE_TABULAR_NUMS_STYLE } from "../../theme/tokens.ts";
 import {
@@ -147,6 +148,123 @@ describe("Native primitives polish contracts", () => {
     expect(adapter.GlassView).toBeNull();
     expect(adapter.BlurView).toBeNull();
     expect(adapter.BlurTargetView).toBeNull();
+  });
+
+  test("NativeGlassSurface tunes Android blur scrims and eliminates Android elevation grey-ring bleed on fallback glass", async () => {
+    void mock.module("react-native", () => ({
+      Platform: { OS: "android" },
+      StyleSheet: {
+        hairlineWidth: 0.5,
+        absoluteFill: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0 },
+        create: <T extends Record<string, unknown>>(styles: T): T => styles,
+      },
+      View: "View",
+    }));
+    void mock.module("../../theme/ThemeProvider.tsx", () => ({
+      useMobileTheme: () => ({
+        theme: buildMobileTheme({ preference: "light", accentPreset: "indigo" }),
+      }),
+    }));
+
+    const {
+      resolveAndroidBlurScrim,
+      resolveAndroidBlurSurfaceMetrics,
+      resolveNativeGlassFallbackStyle,
+    } = await import("./NativeGlassSurface.tsx");
+
+    // Tuned luminous translucent Android BlurView scrims (light & dark, regular & strong)
+    expect(resolveAndroidBlurScrim(false, false)).toBe("rgba(244, 246, 250, 0.44)");
+    expect(resolveAndroidBlurScrim(false, true)).toBe("rgba(244, 246, 250, 0.56)");
+    expect(resolveAndroidBlurScrim(true, false)).toBe("rgba(18, 20, 26, 0.36)");
+    expect(resolveAndroidBlurScrim(true, true)).toBe("rgba(18, 20, 26, 0.48)");
+
+    // Android BlurView capsule uses 1px specular rim and zero elevation to prevent grey outline bleed
+    expect(resolveAndroidBlurSurfaceMetrics(false, true)).toEqual({
+      scrimColor: "rgba(244, 246, 250, 0.56)",
+      borderWidth: 1,
+      borderColor: "rgba(15, 23, 42, 0.11)",
+      elevation: 0,
+    });
+    expect(resolveAndroidBlurSurfaceMetrics(true, false)).toEqual({
+      scrimColor: "rgba(18, 20, 26, 0.36)",
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.12)",
+      elevation: 0,
+    });
+
+    const light = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
+    const dark = buildMobileTheme({ preference: "dark", accentPreset: "indigo" });
+
+    // Android translucent-fallback uses crisp opaque-tinted surfaces + 1px rim + elevation: 0 (zero grey bleed)
+    const androidLightFallback = resolveNativeGlassFallbackStyle({
+      platformOs: "android",
+      isDark: false,
+      strong: false,
+      glassTint: light.colors.glassTint,
+      glassTintStrong: light.colors.glassTintStrong,
+      surfaceRim: light.colors.surfaceRim,
+      hairlineWidth: 0.5,
+    });
+    expect(androidLightFallback).toEqual({
+      backgroundColor: "#F6F7FA",
+      borderWidth: 1,
+      borderColor: "rgba(15, 23, 42, 0.10)",
+      elevation: 0,
+      overflow: "hidden",
+    });
+
+    const androidDarkFallback = resolveNativeGlassFallbackStyle({
+      platformOs: "android",
+      isDark: true,
+      strong: true,
+      glassTint: dark.colors.glassTint,
+      glassTintStrong: dark.colors.glassTintStrong,
+      surfaceRim: dark.colors.surfaceRim,
+      hairlineWidth: 0.5,
+    });
+    expect(androidDarkFallback).toEqual({
+      backgroundColor: "#181A20",
+      borderWidth: 1,
+      borderColor: "rgba(255, 255, 255, 0.12)",
+      elevation: 0,
+      overflow: "hidden",
+    });
+
+    // iOS retains soft translucent shadow and hairline rim; non-iOS/non-Android omits both
+    const iosLightFallback = resolveNativeGlassFallbackStyle({
+      platformOs: "ios",
+      isDark: false,
+      strong: true,
+      glassTint: light.colors.glassTint,
+      glassTintStrong: light.colors.glassTintStrong,
+      surfaceRim: light.colors.surfaceRim,
+      hairlineWidth: 0.5,
+    });
+    expect(iosLightFallback.backgroundColor).toBe(light.colors.glassTintStrong);
+    expect(iosLightFallback.shadowColor).toBe("#000000");
+    expect(iosLightFallback.shadowOpacity).toBe(0.1);
+    expect(iosLightFallback.elevation).toBeUndefined();
+
+    const webFallback = resolveNativeGlassFallbackStyle({
+      platformOs: "web",
+      isDark: true,
+      strong: false,
+      glassTint: dark.colors.glassTint,
+      glassTintStrong: dark.colors.glassTintStrong,
+      surfaceRim: dark.colors.surfaceRim,
+      hairlineWidth: 0.5,
+    });
+    expect(webFallback.shadowOpacity).toBeUndefined();
+    expect(webFallback.elevation).toBeUndefined();
+  });
+
+  test("Daily non-today i18n labels stay symmetric across zh-CN and en-US catalogs", () => {
+    expect(zhCN.mobile.daily.dayFocusTasks).toBe("当日聚焦任务");
+    expect(enUS.mobile.daily.dayFocusTasks).toBe("Day's Focus Tasks");
+    expect(zhCN.mobile.daily.dayStream).toBe("当日记录流");
+    expect(enUS.mobile.daily.dayStream).toBe("Day's Stream");
+    expect(zhCN.mobile.daily.quickAppendDayPlaceholder).toBe("向当日追加一条记录…");
+    expect(enUS.mobile.daily.quickAppendDayPlaceholder).toBe("Append a note for this day…");
   });
 
   test("MobileSegmentedControl resolves underline, concentric pill, and chips filter geometry", () => {

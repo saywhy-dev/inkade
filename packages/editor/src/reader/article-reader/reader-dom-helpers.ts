@@ -294,6 +294,7 @@ export function wrapTextRangeWithMark(
     const localStart = Math.max(0, matchStart - seg.start);
     const localEnd = Math.min(seg.end - seg.start, matchEnd - seg.start);
     if (localEnd <= localStart) continue;
+    if ((seg.node.data ?? "").slice(localStart, localEnd).trim().length === 0) continue;
 
     try {
       const prevLen = seg.node.length;

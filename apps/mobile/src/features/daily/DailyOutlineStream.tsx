@@ -25,6 +25,7 @@ import { flattenDailyOutlineNodes, type FlattenedDailyOutlineRow } from "./daily
 export interface DailyOutlineStreamProps {
   readonly documentId: DocumentId | undefined;
   readonly selectedDate: string;
+  readonly isViewingToday?: boolean | undefined;
   readonly nodes: readonly OutlineNode[];
   readonly isLoading: boolean;
   readonly onOpenFullEdit: (documentId: DocumentId) => void;
@@ -37,6 +38,7 @@ const INDENT_STEP_PX = 16;
 export function DailyOutlineStream({
   documentId,
   selectedDate,
+  isViewingToday = true,
   nodes,
   isLoading,
   onOpenFullEdit,
@@ -66,17 +68,21 @@ export function DailyOutlineStream({
     [activeFocusRootId, nodes],
   );
 
+  const streamTitle = isViewingToday
+    ? t("mobile.daily.todayStream")
+    : t("mobile.daily.dayStream");
+
   const breadcrumbs = useMemo(
     () =>
       activeFocusRootId
         ? getOutlineBreadcrumbs(
             nodes,
             activeFocusRootId,
-            t("mobile.daily.todayStream"),
+            streamTitle,
             t("common.untitled"),
           )
         : [],
-    [activeFocusRootId, nodes, t],
+    [activeFocusRootId, nodes, streamTitle, t],
   );
 
   const handleToggleNodeTodo = async (node: OutlineNode): Promise<void> => {
@@ -121,7 +127,7 @@ export function DailyOutlineStream({
           maxFontSizeMultiplier={1.25}
           style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}
         >
-          {t("mobile.daily.todayStream")}
+          {streamTitle}
         </Text>
 
         {documentId ? (

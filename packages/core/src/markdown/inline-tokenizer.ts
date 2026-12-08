@@ -1,6 +1,7 @@
 import { isSafeExportHref, isSafeExternalDeepLink } from "../url.ts";
 import {
   INKADE_CITATION_REGEX,
+  isCssHexColorLiteral,
   parseWikilinkInner,
   type ParsedWikilink,
 } from "./syntax-wikilink.ts";
@@ -303,7 +304,7 @@ export function tokenizeInlineMarkdown(
       const prevChar = i > 0 ? src[i - 1] : undefined;
       if (prevChar === undefined || TAG_BOUNDARY_BEFORE_RE.test(prevChar)) {
         const tagMatch = TAG_BODY_RE.exec(src.slice(i + 1));
-        if (tagMatch?.[1]) {
+        if (tagMatch?.[1] && !isCssHexColorLiteral(tagMatch[1])) {
           flushPlain();
           tokens.push({ kind: "tag", tag: tagMatch[1] });
           i += 1 + tagMatch[1].length;

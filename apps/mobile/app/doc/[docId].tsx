@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import React, { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Defs, LinearGradient, Rect, Stop, Svg } from "react-native-svg";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileEmptyState,
@@ -143,8 +144,13 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   });
   const readHiddenBottomClearance =
     ctrl.mode === "read" && !ctrl.findOpen && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
+  const isCollapsedReadChrome = ctrl.mode === "read" && ctrl.chromeHidden && !ctrl.findOpen;
+  const statusBarHeight = Math.max(insets.top, 24);
+  const topDissolveHeight = statusBarHeight + 18;
+  const topDissolveStatusStop = `${Math.round((statusBarHeight / topDissolveHeight) * 100)}%`;
+  const topDissolveMidStop = `${Math.round(((statusBarHeight + 9) / topDissolveHeight) * 100)}%`;
 
-  const renderTopChrome = (): React.ReactElement => {
+  const renderTopChrome = (): React.ReactElement | null => {
     if (ctrl.mode === "edit") {
       return (
         <>
@@ -169,25 +175,8 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       );
     }
 
-    if (ctrl.chromeHidden && !ctrl.findOpen) {
-      return (
-        <Pressable
-          testID="doc-chrome-reveal-zone"
-          accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.readMode)}
-          onPress={() => ctrl.setChromeHidden(false)}
-          style={[
-            styles.revealStrip,
-            {
-              height: insets.top + 48,
-              paddingTop: insets.top,
-              backgroundColor: surfaceBg,
-            },
-          ]}
-        >
-          <View style={[styles.revealPill, { backgroundColor: theme.colors.mutedForeground }]} />
-        </Pressable>
-      );
+    if (isCollapsedReadChrome) {
+      return null;
     }
 
     return (
@@ -363,6 +352,35 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         </View>
       </NativeGlassCanvasHost>
 
+      {isCollapsedReadChrome ? (
+        <View pointerEvents="box-none" style={styles.collapsedTopOverlay}>
+          <View
+            pointerEvents="none"
+            style={[styles.collapsedTopFade, { height: topDissolveHeight }]}
+          >
+            <Svg width="100%" height="100%">
+              <Defs>
+                <LinearGradient id="inkade-doc-top-dissolve" x1="0" y1="0" x2="0" y2="1">
+                  <Stop offset="0%" stopColor={surfaceBg} stopOpacity="1" />
+                  <Stop offset={topDissolveStatusStop} stopColor={surfaceBg} stopOpacity="0.96" />
+                  <Stop offset={topDissolveMidStop} stopColor={surfaceBg} stopOpacity="0.48" />
+                  <Stop offset="100%" stopColor={surfaceBg} stopOpacity="0" />
+                </LinearGradient>
+              </Defs>
+              <Rect x="0" y="0" width="100%" height="100%" fill="url(#inkade-doc-top-dissolve)" />
+            </Svg>
+          </View>
+
+          <Pressable
+            testID="doc-chrome-reveal-zone"
+            accessibilityRole="button"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.doc.readMode)}
+            onPress={() => ctrl.setChromeHidden(false)}
+            style={[styles.revealZone, { height: statusBarHeight + 10 }]}
+          />
+        </View>
+      ) : null}
+
       {renderEditBottomDock()}
 
       <DocumentTocSheet
@@ -453,6 +471,21 @@ const styles = StyleSheet.create({
     bottom: 0,
     zIndex: 40,
   },
-  revealStrip: { alignItems: "center", justifyContent: "center" },
-  revealPill: { width: 40, height: 4, borderRadius: 2, opacity: 0.45 },
+  collapsedTopOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 45,
+  },
+  collapsedTopFade: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  revealZone: {
+    width: "100%",
+    backgroundColor: "transparent",
+  },
 });

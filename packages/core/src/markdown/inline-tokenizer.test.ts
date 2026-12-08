@@ -46,6 +46,27 @@ describe("packages/core inline-tokenizer & syntax-wikilink", () => {
     expect(tokens).toContainEqual({ kind: "citation", index: 2 });
   });
 
+  it("treats 3/6/8-digit CSS hex color literals as plain text instead of inline tags", () => {
+    const tokens = tokenizeInlineMarkdown(
+      "OLED #0B0C0E, card (#14161B), white #FFFFFF, short #fff, alpha #0B0C0EFF, real #design-system and #技术调研",
+    );
+
+    const tagTokens = tokens.filter((t) => t.kind === "tag");
+    expect(tagTokens).toEqual([
+      { kind: "tag", tag: "design-system" },
+      { kind: "tag", tag: "技术调研" },
+    ]);
+    const joinedText = tokens
+      .filter((t) => t.kind === "text")
+      .map((t) => t.value)
+      .join("");
+    expect(joinedText).toContain("#0B0C0E");
+    expect(joinedText).toContain("#14161B");
+    expect(joinedText).toContain("#FFFFFF");
+    expect(joinedText).toContain("#fff");
+    expect(joinedText).toContain("#0B0C0EFF");
+  });
+
   it("never breaks snake_case identifiers into underscore emphasis", () => {
     const tokens = tokenizeInlineMarkdown("Check sync_engine_state and _italic_ and __bold__.");
     expect(tokens).toContainEqual({ kind: "text", value: "Check sync_engine_state and " });
