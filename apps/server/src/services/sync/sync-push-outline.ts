@@ -18,6 +18,7 @@ import type {
   RevisionLinkRepo,
   SearchFtsRepo,
   SpaceRepo,
+  SyncRepo,
   TransactionRunner,
   WorkspaceRepo,
 } from "@inkade/db";
@@ -36,6 +37,7 @@ import {
 
 export interface SyncOutlineHandlerDeps {
   readonly tx: TransactionRunner;
+  readonly syncRepo: SyncRepo;
   readonly spaceRepo: SpaceRepo;
   readonly documentRepo: DocumentRepo;
   readonly outlineRepo: OutlineRepo;
@@ -79,6 +81,37 @@ async function loadDocumentNodeMap(
 ): Promise<Map<string, OutlineNode>> {
   const nodes = await outlineRepo.listOutlineNodes(documentId, { includeDeleted: true });
   return new Map(nodes.map((node) => [node.id, node]));
+}
+
+/**
+ * Records the document's own `put` changelog + checksum entry after an outline-node mutation.
+ *
+ * Outline mutations (`outline.batch` / `daily.append`) bump `documents.version` through
+ * `recordOutlinePostMutationRevisionSync`, but only the touched `outline_node` rows enter
+ * `sync_changelog` / `sync_entity_checksums`. Without this entry the document's
+ * `entity_seq` never advances, so the push response could not echo a seq that matches the
+ * server-side bucket checksum and clients would drift forever (and other clients would never
+ * learn the new document version).
+ */
+async function recordOutlineDocumentSyncChange(
+  deps: SyncOutlineHandlerDeps,
+  doc: DocumentRecord,
+): Promise<void> {
+  if (doc.trashedAt !== null) {
+    return;
+  }
+  await deps.syncRepo.recordChanges(doc.workspaceId, [
+    {
+      entityType: "document",
+      entityId: doc.id,
+      op: "put",
+      documentId: doc.id,
+      spaceId: doc.spaceId,
+      kind: doc.kind,
+      visibility: doc.visibility ?? null,
+      occurredAt: doc.updatedAt,
+    },
+  ]);
 }
 
 function findNearestAliveAncestorId(
@@ -648,6 +681,9 @@ async function handleOutlineBatch(
       ts: new Date().toISOString(),
     });
     latestDoc = await deps.documentRepo.getDocumentById(workspaceId, doc.id);
+    if (latestDoc) {
+      await recordOutlineDocumentSyncChange(deps, latestDoc);
+    }
   }
 
   return {
@@ -710,6 +746,9 @@ async function handleDailyAppend(
   );
 
   const refreshed = await deps.documentRepo.getDocumentById(workspaceId, dailyDoc.id);
+  if (refreshed) {
+    await recordOutlineDocumentSyncChange(deps, refreshed);
+  }
   return {
     status: "applied",
     canonicalEntityId: dailyDoc.id,

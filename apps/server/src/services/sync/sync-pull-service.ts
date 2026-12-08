@@ -60,8 +60,13 @@ const pullCursorSchema = z.discriminatedUnion("kind", [
     mode: z.enum(["bootstrap_hot", "bootstrap_full"]),
     snapshotSeq: z.number().int().min(0),
     syncEpoch: z.string().min(1),
+    // Informational only: index of the next candidate in the snapshot that produced the cursor.
+    // Never used as the resume anchor when a stable keyset anchor is present.
     offset: z.number().int().min(0),
-    afterSeq: z.number().int().min(0).optional(),
+    // Stable keyset anchor (last consumed `(entity_type, entity_id)`), survives plan-cache loss,
+    // server restarts and concurrent writes that re-sequence `entity_seq`.
+    afterEntityType: z.enum(SYNC_ENTITY_TYPES).optional(),
+    afterEntityId: z.string().min(1).max(200).optional(),
   }),
   z.object({
     kind: z.literal("delta"),
@@ -73,6 +78,8 @@ const pullCursorSchema = z.discriminatedUnion("kind", [
     syncEpoch: z.string().min(1),
     entityType: z.enum(SYNC_ENTITY_TYPES),
     offset: z.number().int().min(0),
+    // Stable keyset anchor inside the bucket (entity ids are unique per entity type).
+    afterEntityId: z.string().min(1).max(200).optional(),
   }),
   z.object({
     kind: z.literal("cvr"),
@@ -84,6 +91,52 @@ const pullCursorSchema = z.discriminatedUnion("kind", [
 ]);
 
 type SyncPullCursor = z.infer<typeof pullCursorSchema>;
+
+interface EntityKeysetAnchor {
+  readonly entityType: SyncEntityType;
+  readonly entityId: string;
+}
+
+/**
+ * Deterministic total order over `(entity_type, entity_id)`.
+ *
+ * Entity ids are ASCII (`doc_…`, `nod_…`, base62), so JS UTF-16 code-unit comparison and SQLite's
+ * default BINARY collation agree — the same order the repository emits and this service paginates.
+ */
+function compareEntityKey(
+  a: { readonly entityType: string; readonly entityId: string },
+  b: { readonly entityType: string; readonly entityId: string },
+): number {
+  if (a.entityType !== b.entityType) {
+    return a.entityType < b.entityType ? -1 : 1;
+  }
+  if (a.entityId === b.entityId) {
+    return 0;
+  }
+  return a.entityId < b.entityId ? -1 : 1;
+}
+
+/**
+ * Keyset resume: index of the first candidate whose key is strictly greater than the anchor.
+ * Binary search, so it works even when the anchor entity itself has been deleted or re-sequenced.
+ */
+function findKeysetResumeIndex(
+  sorted: readonly { readonly entityType: string; readonly entityId: string }[],
+  anchor: EntityKeysetAnchor,
+): number {
+  let lo = 0;
+  let hi = sorted.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const cand = sorted[mid]!;
+    if (compareEntityKey(cand, anchor) <= 0) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
 
 type PullPlanItem =
   | {
@@ -304,6 +357,35 @@ function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScopeFilter)
   return true;
 }
 
+/**
+ * Decides whether an un-hydratable `put` changelog row must be turned into a content-free
+ * `del` tombstone for a scoped principal.
+ *
+ * A scoped token that already replicated a document keeps it forever when the document leaves the
+ * token's space scope: the `put` row no longer hydrates, the row is silently skipped, `scopeHash`
+ * is unchanged so CVR never runs, and the full document body survives on the device until some
+ * unrelated checksum repair happens to touch it.
+ *
+ * Safety: the emitted tombstone carries only `entityType + entityId + syncSeq` (no title, body,
+ * space, kind or tag metadata), is restricted to `document` roots (children are cascaded locally by
+ * `LocalReplicaStore` tombstone semantics), and is only produced for rows inside the same workspace.
+ * Documents excluded purely by `allowedKinds` / `tagAllowlist` while still inside an allowed space
+ * stay fail-closed: a changelog row has no previous kind/tag snapshot, so emitting an id there
+ * could leak the existence of a document the token never had access to.
+ */
+function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
+  if (row.op !== "put" || row.entityType !== "document") {
+    return false;
+  }
+  if (isZeroSpaceScope(scope) || scope.allowedSpaceIds === "*") {
+    return false;
+  }
+  if (row.spaceId === null) {
+    return false;
+  }
+  return !scope.allowedSpaceIds.includes(asSpaceId(row.spaceId));
+}
+
 function cvrPutTierRank(entityType: SyncEntityType): number {
   if (entityType === "space") return 0;
   if (entityType === "space_property_schema") return 1;
@@ -463,12 +545,10 @@ export class SyncPullService {
     readonly entries: SyncPullEntityRecord[];
     readonly nextOffset: number;
     readonly hasMore: boolean;
-    readonly lastEmittedSyncSeq: number | undefined;
   }> {
     const entries: SyncPullEntityRecord[] = [];
     let accumulatedBytes = 0;
     let cursorIdx = startOffset;
-    let lastEmittedSyncSeq: number | undefined;
 
     while (cursorIdx < items.length) {
       const chunk = items.slice(cursorIdx, cursorIdx + HYDRATE_CHUNK_SIZE);
@@ -507,13 +587,11 @@ export class SyncPullService {
             entries,
             nextOffset: cursorIdx,
             hasMore: true,
-            lastEmittedSyncSeq,
           };
         }
 
         entries.push(record);
         accumulatedBytes += recordBytes;
-        lastEmittedSyncSeq = cand.syncSeq;
         cursorIdx += 1;
       }
     }
@@ -522,7 +600,6 @@ export class SyncPullService {
       entries,
       nextOffset: cursorIdx,
       hasMore: false,
-      lastEmittedSyncSeq,
     };
   }
 
@@ -559,7 +636,7 @@ export class SyncPullService {
     let snapshotSeq: number;
     let state: SyncWorkspaceStateRecord;
     let candidates: readonly SyncBootstrapCandidate[];
-    let startOffset = 0;
+    let resumeAnchor: EntityKeysetAnchor | null = null;
 
     if (!req.cursor) {
       const snapshot = await this.deps.syncRepo.getBootstrapSnapshot(wsId, ctx.scopeFilter, {
@@ -589,6 +666,15 @@ export class SyncPullService {
       }
 
       snapshotSeq = cursor.snapshotSeq;
+      if (
+        cursor.afterEntityType !== undefined &&
+        cursor.afterEntityId !== undefined
+      ) {
+        resumeAnchor = {
+          entityType: cursor.afterEntityType,
+          entityId: cursor.afterEntityId,
+        };
+      }
       const cached = this.bootstrapCache.get(cacheKey);
       if (
         cached &&
@@ -597,26 +683,25 @@ export class SyncPullService {
         nowMs - cached.createdAt <= PLAN_TTL_MS
       ) {
         candidates = cached.candidates;
-        startOffset = cursor.offset;
       } else {
+        // Plan cache miss (server restart, multi-replica LB, 15 min TTL, 32-entry eviction).
+        // Rebuild the snapshot and resume from the stable keyset anchor — never from a raw offset,
+        // which would silently skip the entity at the boundary of the re-sequenced candidate list.
         const snapshot = await this.deps.syncRepo.getBootstrapSnapshot(wsId, ctx.scopeFilter, {
           mode,
           bucketFilter: req.bucketFilter,
         });
-        if (mode === "bootstrap_full" && cursor.afterSeq !== undefined) {
-          const afterSeq = cursor.afterSeq;
-          candidates = snapshot.candidates.filter(
-            (c) => c.syncSeq > afterSeq && c.syncSeq <= snapshotSeq,
-          );
-          startOffset = 0;
-        } else {
-          candidates = snapshot.candidates;
-          startOffset = cursor.offset;
-        }
+        candidates = snapshot.candidates;
       }
     }
 
-    const planItems: PullPlanItem[] = candidates.map((c) => ({
+    const orderedCandidates = [...candidates].sort(compareEntityKey);
+    // A cursor without a keyset anchor (issued by a pre-keyset server) restarts the snapshot from
+    // the beginning: re-delivered puts are idempotent, whereas a raw offset could silently skip.
+    const startOffset =
+      resumeAnchor !== null ? findKeysetResumeIndex(orderedCandidates, resumeAnchor) : 0;
+
+    const planItems: PullPlanItem[] = orderedCandidates.map((c) => ({
       op: "put",
       entityType: c.entityType,
       entityId: c.entityId,
@@ -647,18 +732,22 @@ export class SyncPullService {
           createdAt: nowMs,
           principalKey: ctx.scopeFilter.principalKey,
           scopeHash: ctx.scopeHash,
-          candidates,
+          candidates: orderedCandidates,
         },
         nowMs,
       );
+      const lastConsumed = planItems[packed.nextOffset - 1];
       const nextCursor = encodeCursor({
         kind: "bootstrap",
         mode,
         snapshotSeq,
         syncEpoch: state.syncEpoch,
         offset: packed.nextOffset,
-        ...(mode === "bootstrap_full" && packed.lastEmittedSyncSeq !== undefined
-          ? { afterSeq: packed.lastEmittedSyncSeq }
+        ...(lastConsumed !== undefined
+          ? {
+              afterEntityType: lastConsumed.entityType,
+              afterEntityId: lastConsumed.entityId,
+            }
           : {}),
       });
       return {
@@ -788,6 +877,18 @@ export class SyncPullService {
           const item = hydratedMap.get(entityLookupKey(row.entityType, row.entityId));
           if (item) {
             record = toHydratedPullRecord(item);
+          } else if (isScopeRevokedDocumentPut(row, ctx.scopeFilter)) {
+            // Scope revocation: the entity left the token's space scope (moved space / revoked
+            // space). Emit a content-free tombstone so the client drops its out-of-scope replica
+            // and local FTS entry immediately instead of waiting for a checksum sweep.
+            record = {
+              entityType: row.entityType,
+              entityId: row.entityId,
+              op: "del",
+              syncSeq: row.syncSeq,
+              spaceId: null,
+              documentId: asDocumentId(row.entityId),
+            };
           }
         }
 
@@ -853,7 +954,7 @@ export class SyncPullService {
     },
   ): Promise<SyncPullResponse> {
     const filter = req.bucketFilter!;
-    let startOffset = 0;
+    let resumeAfterEntityId: string | null = null;
     if (req.cursor) {
       const cursor = decodeCursor(req.cursor);
       if (cursor.kind !== "bucket" || cursor.entityType !== filter.entityType) {
@@ -862,7 +963,7 @@ export class SyncPullService {
       if (cursor.syncEpoch !== state.syncEpoch) {
         return this.buildRebootstrapResponse(ctx, state, "epoch_mismatch");
       }
-      startOffset = cursor.offset;
+      resumeAfterEntityId = cursor.afterEntityId ?? null;
     }
 
     if (isZeroSpaceScope(ctx.scopeFilter)) {
@@ -880,7 +981,17 @@ export class SyncPullService {
     }
 
     const candidates = await this.deps.syncRepo.listEntityIdsInBuckets(wsId, ctx.scopeFilter, filter);
-    const planItems: PullPlanItem[] = candidates.map((c) => ({
+    // Deterministic `(entity_type, entity_id)` ordering never drifts when a bucket member is
+    // written mid-pagination (its `entity_seq` moves, but its keyset position does not).
+    const orderedCandidates = [...candidates].sort(compareEntityKey);
+    const bucketStartOffset =
+      resumeAfterEntityId !== null
+        ? findKeysetResumeIndex(orderedCandidates, {
+            entityType: filter.entityType,
+            entityId: resumeAfterEntityId,
+          })
+        : 0;
+    const planItems: PullPlanItem[] = orderedCandidates.map((c) => ({
       op: "put",
       entityType: c.entityType,
       entityId: c.entityId,
@@ -890,11 +1001,12 @@ export class SyncPullService {
       wsId,
       ctx.scopeFilter,
       planItems,
-      startOffset,
+      bucketStartOffset,
       ctx.maxBytes,
     );
 
     if (packed.hasMore) {
+      const lastConsumed = planItems[packed.nextOffset - 1];
       return {
         protocolVersion: ctx.protocolVersion,
         serverInstanceId: ctx.serverInstanceId,
@@ -908,6 +1020,7 @@ export class SyncPullService {
           syncEpoch: state.syncEpoch,
           entityType: filter.entityType,
           offset: packed.nextOffset,
+          ...(lastConsumed !== undefined ? { afterEntityId: lastConsumed.entityId } : {}),
         }),
         appliedSeq: req.lastSyncSeq,
       };

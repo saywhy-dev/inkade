@@ -179,6 +179,21 @@ export interface SyncRepo {
     filter: SyncPullBucketFilter,
   ): Promise<readonly SyncBootstrapCandidate[]>;
 
+  /**
+   * Returns the authoritative `sync_entity_checksums.entity_seq` for one entity, or `null` when
+   * the entity has no checksum row (deleted / never synced / hidden system entity).
+   *
+   * Push responses must echo this value as `result.syncSeq` so a client replica stores exactly the
+   * seq the server hashes into its bucket checksums (`xxhash64(entityId:entity_seq)`); using the
+   * workspace-global `currentSeq` instead drifts forever whenever a mutation writes more than one
+   * entity (e.g. `outline.batch` -> N nodes + the document).
+   */
+  getEntityChecksumSeq(
+    workspaceId: string,
+    entityType: SyncEntityType,
+    entityId: string,
+  ): Promise<number | null>;
+
   hydrateEntitiesForSync(
     workspaceId: string,
     scope: SyncScopeFilter,

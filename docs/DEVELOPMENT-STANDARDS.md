@@ -134,3 +134,15 @@
    - 刷新独立移动编辑器产物并构建实机包：`bun run build:web && bun run scripts/check-web-bundle-budget.ts && bun run build:mobile-editor && bun run verify:mobile-editor && bun run --cwd apps/mobile sync:web-dist && (cd apps/mobile/android && ./gradlew assembleRelease)`
    - 在隔离 Android 15 模拟器（严禁触碰物理测试机）运行 `bun run e2e/mobile/android-smoke.ts --apk apps/mobile/android/app/build/outputs/apk/release/app-release.apk` 验证全链路 14 步（含 Scoped Token 鉴权、4 主 Tab、Tasks/Search/Capture、Read/Edit/Revisions Sheet、Dark/Light 实时切肤、Shell 诊断、多工作区切换与 0 logcat 崩溃），并对截图执行委托式视觉检查（`0 P0 / 0 P1`）。
    - iOS 侧本地执行 `bun run --cwd apps/mobile export:ios`，并由 `.github/workflows/mobile-ios-smoke.yml` 在 `macos-15` GitHub Actions 运行 Xcode iOS Simulator 冒烟；若本机缺少 Xcode Simulator 运行时，须在本地验收记录中诚实标注。
+
+### 5.3 离线同步状态机不变量（Wave 1 · W1-B 沉淀）
+
+以下 7 条是「客户端副本 == 服务端权威」的**永久不变量**，任何触及 `apps/server/src/services/sync/**`、`packages/db/src/repositories/sqlite/sync.repo.ts`、`packages/sync-engine/**` 或 `apps/server/src/{realtime,routes/v1/realtime.ts}` 的改动都必须保持：
+
+1. **双引擎写守卫对齐**：`document.update_content`（Sync Push）与 REST/MCP `DocumentService.updateDocument` 必须同样拒绝 `kind === "outline"` 的正文覆写（`VALIDATION_ERROR`），禁止出现「写入被接受为 merged 但节点一字未变、留下 `outline_snapshot_json = null` 非法 revision + 脏 FTS」的静默丢失。
+2. **`result.syncSeq` 必须是实体自身 `entity_seq`**：Push 响应回填的是 `sync_entity_checksums.entity_seq`（按 op 推断的实体），不是工作区全局 `currentSeq`。多实体写入（`outline.batch` 的 N 节点 + 文档、`document.patch_meta` 的回链重命名）必须在同事务内为**文档自身**写入 `put` changelog/checksum，否则客户端本地 `syncSeq` 与服务端桶哈希（`xxhash64(entityId:entity_seq)`）永久失配且 `verifyAndRepairReplica` 无法收敛。
+3. **分页只允许确定性键集游标**：`bootstrap_hot` / `bootstrap_full` / `bucketFilter` 一律以稳定 `(entity_type, entity_id)` 键集锚点续传（cursor 里的 `offset` 仅供观测/向后兼容），禁止在计划缓存丢失（服务端重启、多副本 LB、15min TTL、32 条淘汰）后把裸 offset 套用到重新排序的候选列表上。
+4. **桶内排序不得随写入漂移**：`listEntityIdsInBuckets` / `getBootstrapSnapshot` 一律 `ORDER BY entity_type ASC, entity_id ASC`，禁止按会随更新变化的 `entity_seq` 排序分页。
+5. **越界必须下发 tombstone**：scoped token 的 delta pull 遇到「已复制文档移出允许 space」时必须下发**无内容泄露**的 `del`（仅 `entityType + entityId + syncSeq`，`spaceId = null`），客户端当轮即清副本与本地 FTS，禁止依赖 15 分钟后的 checksum 对账；纯 `allowedKinds` / `tagAllowlist` 收窄仍 fail-closed（changelog 无历史 kind/tag 快照）。
+6. **副本 tombstone 必须级联**：`LocalReplicaStore.applyEntriesMonotonic` 的 `document` / `space` / `document_highlight` 删除必须在同一事务内级联子实体，Memory / SQLite(Mobile) / IndexedDB(Web) 三实现语义 100% 一致。
+7. **SSE 重放零丢事件 + 显式 gap**：`/events` 必须「先订阅进暂存队列 → 再异步过滤 live 重放窗口 → 按 seq 去重冲刷」，环形缓冲按 `workspaceId` 独立分区，`lastEventId` 落后于本工作区已淘汰水位时主动下发 `sync.gap` 帧。

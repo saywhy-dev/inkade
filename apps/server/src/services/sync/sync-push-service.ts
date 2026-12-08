@@ -5,6 +5,7 @@ import {
   type OutlineNodeId,
   type SavedViewId,
   type SpaceId,
+  type SyncEntityType,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushErrorCode,
@@ -342,6 +343,38 @@ function mapMutationErrorToRejectedResult(
 const APPLIED_MUTATION_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const APPLIED_MUTATION_PRUNE_INTERVAL_MS = 60 * 60 * 1000;
 
+/**
+ * Mirrors `inferSyncEntityTypeFromOp` in `@inkade/sync-engine` (client-side): the entity a
+ * mutation settles into on the client replica. Used to echo the *entity's own* `entity_seq`
+ * back as `result.syncSeq` instead of the workspace-global `currentSeq`.
+ */
+const RESULT_ENTITY_TYPE_BY_OP_KIND = {
+  "document.create": "document",
+  "document.update_content": "document",
+  "document.patch_meta": "document",
+  "document.trash": "document",
+  "document.restore": "document",
+  "markdown_task.patch": "document",
+  "outline.batch": "document",
+  "daily.append": "document",
+  "highlight.create": "document_highlight",
+  "highlight.patch": "document_highlight",
+  "highlight.delete": "document_highlight",
+  "highlight_comment.create": "highlight_comment",
+  "highlight_comment.delete": "highlight_comment",
+  "space.upsert": "space",
+  "space.archive": "space",
+  "space.delete": "space",
+  "space_property_schema.upsert": "space_property_schema",
+  "document_template.upsert": "document_template",
+  "document_template.delete": "document_template",
+  "saved_view.upsert": "saved_view",
+  "saved_view.delete": "saved_view",
+  "preferences.patch": "user_preferences",
+  "pdf_annotation.upsert": "document_asset",
+  "pdf_annotation.delete": "document_asset",
+} as const satisfies Record<SyncMutationOp["kind"], SyncEntityType>;
+
 function buildScopedIdempotencyClientKey(principal: Principal, clientId: string): string {
   const actorKey = resolvePrincipalActorKey(principal);
   const scopeHash = computeScopeHash(principal.scope);
@@ -466,6 +499,12 @@ export class SyncPushService {
       }
 
       const postMutationState = await this.deps.syncRepo.ensureWorkspaceState(workspaceId);
+      const resultSyncSeq = await this.resolveResultSyncSeq(
+        workspaceId,
+        rewrittenOp,
+        handled,
+        postMutationState.currentSeq,
+      );
       const result: SyncPushMutationResult = {
         mutationId: envelope.mutationId,
         status: handled.status,
@@ -477,7 +516,7 @@ export class SyncPushService {
           : {}),
         ...(handled.newVersion !== undefined ? { newVersion: handled.newVersion } : {}),
         ...(handled.status === "applied" || handled.status === "merged"
-          ? { syncSeq: postMutationState.currentSeq }
+          ? { syncSeq: resultSyncSeq }
           : {}),
         ...(handled.conflict !== undefined ? { conflict: handled.conflict } : {}),
         ...(handled.mergeReview !== undefined ? { mergeReview: handled.mergeReview } : {}),
@@ -508,6 +547,47 @@ export class SyncPushService {
         mutated: handled.mutated,
       };
     });
+  }
+
+  /**
+   * Resolves the seq the client must store on the settled replica entity.
+   *
+   * The client hashes `xxhash64(entityId:local.syncSeq)` into its local bucket checksums, and the
+   * server hashes `xxhash64(entityId:sync_entity_checksums.entity_seq)`. Echoing the
+   * workspace-global `currentSeq` (the last written row of the batch) is only accidentally correct
+   * for single-entity mutations; multi-entity mutations such as `outline.batch` (N nodes + the
+   * document) or `document.patch_meta` with backlink renames leave the returned entity with an
+   * older seq, which makes bucket verification drift forever and never converge.
+   */
+  private async resolveResultSyncSeq(
+    workspaceId: string,
+    op: SyncMutationOp,
+    handled: SyncOpHandledResult,
+    fallbackCurrentSeq: number,
+  ): Promise<number> {
+    const entityType = RESULT_ENTITY_TYPE_BY_OP_KIND[op.kind];
+    const entityId = handled.canonicalEntityId ?? handled.canonicalDocumentId;
+    if (entityId !== undefined) {
+      const entitySeq = await this.deps.syncRepo.getEntityChecksumSeq(
+        workspaceId,
+        entityType,
+        entityId,
+      );
+      if (entitySeq !== null) {
+        return entitySeq;
+      }
+      if (entityType !== "document" && handled.canonicalDocumentId !== undefined) {
+        const documentSeq = await this.deps.syncRepo.getEntityChecksumSeq(
+          workspaceId,
+          "document",
+          handled.canonicalDocumentId,
+        );
+        if (documentSeq !== null) {
+          return documentSeq;
+        }
+      }
+    }
+    return fallbackCurrentSeq;
   }
 
   private dispatchOperation(
