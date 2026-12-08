@@ -99,7 +99,17 @@ function renderSwipeActionGroup(
 ): React.ReactElement {
   const tile = resolveSwipeTileMetrics(theme);
   return (
-    <View style={[styles.swipeTray, { backgroundColor: theme.colors.ground }]}>
+    <View
+      style={[
+        styles.swipeTray,
+        {
+          backgroundColor: theme.colors.ground,
+          paddingHorizontal: tile.trayPaddingHorizontal,
+          paddingVertical: tile.trayPaddingVertical,
+          gap: tile.trayGap,
+        },
+      ]}
+    >
       {actions.map((action) => {
         const colors = resolveSwipeColors(theme, action.tone);
         return (
@@ -198,7 +208,8 @@ export function MobileRow({
   const minHeight =
     density === "card" ? theme.spacing.cardRowMinHeight : theme.spacing.rowMinHeight;
   const visibleMeta = (meta ?? []).slice(0, 3);
-  const visibleMicroIndicators = (microIndicators ?? []).slice(0, 2);
+  const visibleMicroIndicators = (microIndicators ?? []).slice(0, 3);
+  const hasLeading = Boolean(leading);
   const progressBar = resolveRowReadingProgressBar(readingProgress);
   const interactive = Boolean(onPress || onLongPress) && !disabled;
   const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
@@ -313,7 +324,13 @@ export function MobileRow({
           testID={testID ? `${testID}-reading-progress` : undefined}
           style={[
             styles.readingProgressTrack,
-            { left: theme.spacing.screenX },
+            {
+              left: hasLeading ? theme.spacing.screenX + 20 : theme.spacing.screenX,
+              right: theme.spacing.screenX,
+              height: progressBar.height,
+              borderRadius: progressBar.borderRadius,
+              backgroundColor: theme.colors.border,
+            },
           ]}
         >
           <View
@@ -425,13 +442,13 @@ const styles = StyleSheet.create({
   },
   readingProgressTrack: {
     position: "absolute",
-    right: 0,
-    bottom: 0,
-    height: 1.5,
+    bottom: 2,
+    height: 2,
+    borderRadius: 1,
     overflow: "hidden",
   },
   readingProgressFill: {
-    height: 1.5,
+    height: 2,
     borderRadius: 1,
   },
   swipeTray: {

@@ -8,7 +8,7 @@ const MAX_MERMAID_SVG_CACHE = 200;
 const mermaidSvgCache = new BoundedLruCache<string, string>(MAX_MERMAID_SVG_CACHE);
 
 export function buildMermaidCacheKey(chart: string, theme: "light" | "dark"): string {
-  return `v3:${theme}\0${chart.trim()}`;
+  return `v4:${theme}\0${chart.trim()}`;
 }
 
 export function getCachedMermaidSvg(key: string): string | undefined {
@@ -138,11 +138,12 @@ const DARK_MERMAID_CONFIG: MermaidConfig = {
     tertiaryColor: "#181a20",
     tertiaryTextColor: "#e4e4e7",
     tertiaryBorderColor: "#4b5263",
-    lineColor: "#a1a1aa",
+    lineColor: "#d4d4d8",
+    arrowheadColor: "#d4d4d8",
     textColor: "#f4f4f5",
     mainBkg: "#262a34",
     nodeBkg: "#262a34",
-    nodeBorder: "#636c7e",
+    nodeBorder: "#717a8c",
     clusterBkg: "#1a1c22",
     clusterBorder: "#4b5263",
     edgeLabelBackground: "#1e2026",
@@ -150,12 +151,12 @@ const DARK_MERMAID_CONFIG: MermaidConfig = {
     titleColor: "#f4f4f5",
     nodeTextColor: "#f4f4f5",
     actorBkg: "#262a34",
-    actorBorder: "#636c7e",
+    actorBorder: "#717a8c",
     actorTextColor: "#f4f4f5",
     signalColor: "#d4d4d8",
     signalTextColor: "#f4f4f5",
     labelBoxBkgColor: "#262a34",
-    labelBoxBorderColor: "#636c7e",
+    labelBoxBorderColor: "#717a8c",
     labelTextColor: "#f4f4f5",
     noteBkgColor: "#2e2a1f",
     noteBorderColor: "#a16207",
@@ -163,11 +164,15 @@ const DARK_MERMAID_CONFIG: MermaidConfig = {
   },
   themeCSS: [
     ".edgeLabel span, .edgeLabel p, .edgeLabel text, .nodeLabel, .label, text.messageText, .actor tspan { color: #f4f4f5 !important; fill: #f4f4f5 !important; }",
-    ".edgeLabel rect, .edgeLabel .labelBkg { fill: #1e2026 !important; background-color: #1e2026 !important; opacity: 0.96 !important; }",
-    ".arrowheadPath, .flowchart-link { stroke: #a1a1aa !important; }",
-    ".marker { fill: #a1a1aa !important; stroke: #a1a1aa !important; }",
+    ".edgeLabel rect, .edgeLabel .labelBkg { fill: #1e2026 !important; background-color: #1e2026 !important; stroke: #52525b !important; opacity: 0.98 !important; }",
+    ".arrowheadPath, .flowchart-link, path.path, .edgePath .path, .messageLine0, .messageLine1 { stroke: #d4d4d8 !important; }",
+    ".marker, marker path { fill: #d4d4d8 !important; stroke: #d4d4d8 !important; }",
   ].join(" "),
 };
+
+export function getMermaidThemeConfig(theme: "light" | "dark"): MermaidConfig {
+  return theme === "dark" ? DARK_MERMAID_CONFIG : LIGHT_MERMAID_CONFIG;
+}
 
 function normalizeMermaidSvgIntrinsicSize(svgMarkup: string): string {
   if (!svgMarkup || typeof DOMParser === "undefined") return svgMarkup;

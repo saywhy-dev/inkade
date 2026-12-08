@@ -49,6 +49,7 @@ export interface EditorCanvasWebViewHandle {
   ) => void;
   readonly scrollToHeading: (headingId: string) => void;
   readonly setMode: (mode: MobileCanvasMode) => void;
+  readonly setImeSuppressed: (suppressed: boolean) => void;
   readonly syncTheme: (theme: MobileCanvasThemePayload) => void;
   readonly findSetQuery: (query: string) => void;
   readonly findStep: (direction: "next" | "prev") => void;
@@ -228,6 +229,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         },
         scrollToHeading: (headingId) => sendMessage({ kind: "scroll_to_heading", headingId }),
         setMode: (nextMode) => sendMessage({ kind: "set_mode", mode: nextMode }),
+        setImeSuppressed: (suppressed) => sendMessage({ kind: "set_ime_suppressed", suppressed }),
         syncTheme: (nextTheme) => sendMessage({ kind: "theme_change", theme: nextTheme }),
         findSetQuery: (query) => sendMessage({ kind: "find_set_query", query }),
         findStep: (direction) => sendMessage({ kind: "find_step", direction }),

@@ -1,11 +1,17 @@
 import type {
+  DocumentId,
   DocumentKind,
   DocumentSummary,
   Space,
   SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
+import {
+  useInkadeDocuments,
+  useInkadeSpaces,
+  useInkadeTasks,
+  useInkadeThreadBindings,
+} from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
@@ -35,6 +41,7 @@ import { LibraryDocumentRow } from "../../src/features/library/LibraryDocumentRo
 import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlightsFeed.tsx";
 import { LibraryTrashList } from "../../src/features/library/LibraryTrashList.tsx";
 import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.tsx";
+import { useMobileHighlightsFeed } from "../../src/features/library/useMobileHighlightsFeed.ts";
 import { NativeTasksList } from "../../src/features/tasks/NativeTasksList.tsx";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../../src/lib/view-models.ts";
@@ -124,6 +131,41 @@ export default function LibraryTabScreen(): React.ReactElement {
     },
     { enabled: isConnected && viewMode === "documents" },
   );
+  const threadsQuery = useInkadeThreadBindings(
+    {},
+    { enabled: isConnected && viewMode === "documents" },
+  );
+  const highlightsFeed = useMobileHighlightsFeed({
+    enabled: isConnected && viewMode === "documents",
+  });
+  const openTasksQuery = useInkadeTasks(
+    { status: "open", limit: 300 },
+    { enabled: isConnected && viewMode === "documents" },
+  );
+
+  const linkedThreadDocIds = useMemo(() => {
+    const ids = new Set<DocumentId>();
+    for (const binding of threadsQuery.data ?? []) {
+      ids.add(binding.documentId);
+    }
+    return ids;
+  }, [threadsQuery.data]);
+
+  const highlightedDocIds = useMemo(() => {
+    const ids = new Set<DocumentId>();
+    for (const item of highlightsFeed.items) {
+      ids.add(item.documentId);
+    }
+    return ids;
+  }, [highlightsFeed.items]);
+
+  const taskDocIds = useMemo(() => {
+    const ids = new Set<DocumentId>();
+    for (const task of openTasksQuery.data ?? []) {
+      ids.add(task.document.id);
+    }
+    return ids;
+  }, [openTasksQuery.data]);
 
   const activeSpaces = useMemo(
     () => selectActiveSpaces(spacesQuery.data ?? []),
@@ -209,8 +251,14 @@ export default function LibraryTabScreen(): React.ReactElement {
 
   const themeExtraData = buildThemeListExtraData(theme);
   const listExtraData = useMemo(
-    () => ({ themeKey: themeExtraData, readingProgressMap }),
-    [readingProgressMap, themeExtraData],
+    () => ({
+      themeKey: themeExtraData,
+      readingProgressMap,
+      linkedThreadDocIds,
+      highlightedDocIds,
+      taskDocIds,
+    }),
+    [highlightedDocIds, linkedThreadDocIds, readingProgressMap, taskDocIds, themeExtraData],
   );
 
   const renderDocRow = useCallback(
@@ -222,9 +270,21 @@ export default function LibraryTabScreen(): React.ReactElement {
         locale={i18n.language}
         hapticsEnabled={hapticsEnabled}
         readingProgress={readingProgressMap[doc.id]}
+        hasLinkedThreads={linkedThreadDocIds.has(doc.id)}
+        hasHighlights={highlightedDocIds.has(doc.id)}
+        hasTasks={taskDocIds.has(doc.id)}
       />
     ),
-    [hapticsEnabled, i18n.language, kindLabels, readingProgressMap, spaceById],
+    [
+      hapticsEnabled,
+      highlightedDocIds,
+      i18n.language,
+      kindLabels,
+      linkedThreadDocIds,
+      readingProgressMap,
+      spaceById,
+      taskDocIds,
+    ],
   );
 
   const renderDocumentsSurface = (): React.ReactElement => {

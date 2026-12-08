@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
+  buildInboxRowMetaDescriptors,
   computeTomorrowMorningIso,
   formatInboxExcerptPreview,
   isInboxSnoozeActive,
@@ -52,5 +53,29 @@ describe("Inbox excerpt preview normalization & 1-tap triage helpers", () => {
       expect(zhCN.mobile.inbox[key].trim().length).toBeGreaterThan(0);
       expect(enUS.mobile.inbox[key].trim().length).toBeGreaterThan(0);
     }
+  });
+
+  test("omits redundant Unread text from Inbox row metadata when leading unread dot is visible (<=3 total signals)", () => {
+    const unreadClipMeta = buildInboxRowMetaDescriptors({
+      isUnread: true,
+      sourceHost: "developer.apple.com",
+      spaceName: "Inbox",
+      relativeTime: "5m ago",
+      kindLabel: "Clip",
+    });
+    // Leading unread dot (1) + 2 meta items (source, time) = 3 visual signals total; no "Unread" text.
+    expect(unreadClipMeta.map((item) => item.key)).toEqual(["source", "time"]);
+    expect(unreadClipMeta.map((item) => item.label)).not.toContain(zhCN.common.unread);
+    expect(unreadClipMeta.map((item) => item.label)).not.toContain(enUS.common.unread);
+
+    const readArticleMeta = buildInboxRowMetaDescriptors({
+      isUnread: false,
+      sourceHost: null,
+      spaceName: "Inbox",
+      relativeTime: "1h ago",
+      kindLabel: "Article",
+    });
+    // No leading dot + 3 meta items (space, time, kind) = 3 visual signals total.
+    expect(readArticleMeta.map((item) => item.key)).toEqual(["space", "time", "kind"]);
   });
 });

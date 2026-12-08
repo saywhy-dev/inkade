@@ -236,7 +236,10 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                 fontWeight: "700",
                 minWidth: 18,
                 height: 18,
-                lineHeight: 18,
+                borderRadius: 9,
+                lineHeight: 14,
+                borderWidth: 2,
+                borderColor: theme.colors.card,
               },
             }}
           >

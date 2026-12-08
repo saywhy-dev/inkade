@@ -297,8 +297,6 @@ describe("resolveEditorToolbarSpec dual-mode ergonomic layout", () => {
         "code",
         "bold",
         "italic",
-        "undo",
-        "redo",
       ]);
       expect(spec.dismissItem.id).toBe("dismissKeyboard");
       expect(spec.dismissItem.pinnedRight).toBe(true);
@@ -312,8 +310,6 @@ describe("resolveEditorToolbarSpec dual-mode ergonomic layout", () => {
         "code",
         "bold",
         "italic",
-        "undo",
-        "redo",
         "dismissKeyboard",
       ]);
 

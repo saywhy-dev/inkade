@@ -16,7 +16,11 @@ import { MobileRow, type MobileRowMetaItem } from "../../components/native/index
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
-import { formatInboxExcerptPreview, type MobileInboxItem } from "./inbox-helpers.ts";
+import {
+  buildInboxRowMetaDescriptors,
+  formatInboxExcerptPreview,
+  type MobileInboxItem,
+} from "./inbox-helpers.ts";
 
 export interface InboxTriageRowProps {
   readonly item: MobileInboxItem;
@@ -48,39 +52,43 @@ export function InboxTriageRow({
   const { doc, isClip, isUnread, sourceHost } = item;
   const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
   const cleanedSubtitle = formatInboxExcerptPreview(doc.excerpt, title);
-  const meta: MobileRowMetaItem[] = [];
-
-  if (sourceHost) {
-    meta.push({
-      key: "source",
-      label: sourceHost,
-      tone: "accent",
-      icon: <LinkRoundIcon size={13} color={theme.colors.mutedForeground} />,
-    });
-  } else if (space) {
-    meta.push({
-      key: "space",
-      label: space.name,
-      icon: (
-        <View
-          style={[
-            styles.spaceDot,
-            { backgroundColor: resolveSpaceColor(space.color) },
-          ]}
-        />
-      ),
-    });
-  }
-
-  meta.push({
-    key: "time",
-    label: formatRelativeTime(doc.updatedAt, { locale }),
+  const descriptors = buildInboxRowMetaDescriptors({
+    isUnread,
+    sourceHost,
+    spaceName: space?.name,
+    relativeTime: formatRelativeTime(doc.updatedAt, { locale }),
+    kindLabel,
   });
 
-  meta.push({
-    key: "badge",
-    label: isUnread ? t("common.unread") : kindLabel,
-    tone: isUnread ? "accent" : "default",
+  const meta: MobileRowMetaItem[] = descriptors.map((desc) => {
+    if (desc.key === "source") {
+      return {
+        key: desc.key,
+        label: desc.label,
+        tone: desc.tone,
+        icon: <LinkRoundIcon size={13} color={theme.colors.mutedForeground} />,
+      };
+    }
+    if (desc.key === "space" && space) {
+      return {
+        key: desc.key,
+        label: desc.label,
+        tone: desc.tone,
+        icon: (
+          <View
+            style={[
+              styles.spaceDot,
+              { backgroundColor: resolveSpaceColor(space.color) },
+            ]}
+          />
+        ),
+      };
+    }
+    return {
+      key: desc.key,
+      label: desc.label,
+      tone: desc.tone,
+    };
   });
 
   return (

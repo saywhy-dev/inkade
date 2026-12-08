@@ -32,6 +32,7 @@ import {
   detectArticleTriggerFromEditor,
   findArticleTipTapEditor,
   readArticleSelectionState,
+  type ArticleSelectionRange,
 } from "./mobile-editor-article-commands.ts";
 import { createMobileFindController } from "./mobile-editor-find.ts";
 import { dispatchMobileHostMessage } from "./mobile-editor-host-dispatch.ts";
@@ -74,6 +75,7 @@ export interface MobileEditorBridgeController {
   readonly tocHeadings: readonly MobileCanvasTocHeading[];
   readonly focusRootId: OutlineNodeId | null;
   readonly isDirty: boolean;
+  readonly imeSuppressed: boolean;
   readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
   readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
   readonly outlineEditorRef: React.RefObject<ProseMirrorOutlineEditorHandle | null>;
@@ -108,6 +110,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   );
   const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [imeSuppressed, setImeSuppressedState] = useState(false);
   const [liveMarkdown, setLiveMarkdown] = useState("");
   const [localOutlineNodes, setLocalOutlineNodes] = useState<readonly OutlineNode[]>([]);
 
@@ -119,6 +122,8 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   const scrollTrackerRef = useRef(createScrollDirectionTracker());
   const findControllerRef = useRef(createMobileFindController());
   const activeTriggerRef = useRef<MobileCanvasTrigger | null>(null);
+  const imeSuppressedRef = useRef<boolean>(false);
+  const lastArticleSelectionRef = useRef<ArticleSelectionRange | null>(null);
   const lastSelectionJsonRef = useRef<string>("");
   const lastTriggerJsonRef = useRef<string>("");
   const lastTocJsonRef = useRef<string>("");
@@ -297,6 +302,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     documentKind: state.documentKind,
     mode: state.mode,
     hasReceivedDocument: state.hasReceivedDocument,
+    imeSuppressed,
     highlights,
     tocHeadings,
     canvasRootRef,
@@ -385,12 +391,18 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     [scheduleSelectionAndTriggerEmit],
   );
 
+  const setImeSuppressed = useCallback((suppressed: boolean): void => {
+    imeSuppressedRef.current = suppressed;
+    setImeSuppressedState(suppressed);
+  }, []);
+
   const resetTransientBridgeCursors = useCallback((): void => {
     lastSelectionJsonRef.current = "";
     lastTriggerJsonRef.current = "";
     lastTocJsonRef.current = "";
     lastProgressEmittedRef.current = -1;
     activeTriggerRef.current = null;
+    lastArticleSelectionRef.current = null;
     scrollTrackerRef.current.reset(0);
     if (typeof window !== "undefined") {
       window.scrollTo?.(0, 0);
@@ -434,6 +446,12 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
         clearActiveTrigger,
         handleFocusRootChange,
         scheduleSelectionAndTriggerEmit,
+        imeSuppressed: imeSuppressedRef.current,
+        setImeSuppressed,
+        getLastArticleSelection: () => lastArticleSelectionRef.current,
+        setLastArticleSelection: (selection) => {
+          lastArticleSelectionRef.current = selection;
+        },
       });
     },
     [
@@ -443,6 +461,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
       handleFocusRootChange,
       resetTransientBridgeCursors,
       scheduleSelectionAndTriggerEmit,
+      setImeSuppressed,
     ],
   );
 
@@ -511,6 +530,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     tocHeadings,
     focusRootId,
     isDirty,
+    imeSuppressed,
     canvasRootRef,
     articleEditorRef,
     outlineEditorRef,

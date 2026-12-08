@@ -28,8 +28,28 @@ export type VirtualThreadRow =
       readonly binding: AdeThreadBinding;
     };
 
-export function hasLiveAsk(binding: AdeThreadBinding): boolean {
+export type ThreadScopePosture = "read_only" | "approval_gated" | "writable";
+
+export function hasLiveAsk(binding: Pick<AdeThreadBinding, "pendingApproval">): boolean {
   return Boolean(binding.pendingApproval && binding.pendingApproval.decision == null);
+}
+
+export function resolveThreadScopePosture(options: {
+  readonly scopePermission: string | undefined;
+  readonly isReadOnly?: boolean | undefined;
+  readonly binding: Pick<AdeThreadBinding, "status" | "pendingApproval">;
+}): ThreadScopePosture | null {
+  const { scopePermission, isReadOnly = false, binding } = options;
+  if (isReadOnly || scopePermission === "read") {
+    return "read_only";
+  }
+  if (!scopePermission) {
+    return null;
+  }
+  if (hasLiveAsk(binding) || binding.status === "waiting_input") {
+    return "approval_gated";
+  }
+  return "writable";
 }
 
 export function matchesAskView(

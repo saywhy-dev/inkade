@@ -361,7 +361,7 @@ export function MobileBottomSheet({
             {scrollable ? (
               <ScrollView
                 keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
+                showsVerticalScrollIndicator={true}
                 contentContainerStyle={[
                   styles.scrollBody,
                   {

@@ -10,6 +10,7 @@ import {
 } from "@inkade/core";
 import {
   build12WeekHeatmapGrid,
+  buildMonthCalendarGrid,
   buildResurfacingCandidates,
   flattenDailyOutlineNodes,
   formatDailyHeaderDate,
@@ -59,6 +60,29 @@ describe("daily-helpers Hermes-safe localized date formatting", () => {
     // 2026-12-08 is a Tuesday
     expect(formatDailyHeaderDate("2026-12-08", "zh-CN")).toBe("12月8日 · 周二");
     expect(formatDailyHeaderDate("2026-12-08", "en-US")).toBe("Dec 8 · Tue");
+  });
+
+  test("emits exact needed week rows (28, 35, or 42 cells) in buildMonthCalendarGrid", () => {
+    // Dec 2026 starts on Tue (offset 2) + 31 days = 33 -> 35 cells (5 rows, no trailing empty 6th row)
+    const dec2026 = buildMonthCalendarGrid(2026, 11, "2026-12-08", "2026-12-08");
+    expect(dec2026).toHaveLength(35);
+    expect(dec2026.filter((c) => c.inCurrentMonth)).toHaveLength(31);
+    expect(dec2026.find((c) => c.isoDate === "2026-12-08")?.isSelected).toBe(true);
+
+    // Feb 2026 starts on Sun (offset 0) + 28 days = 28 -> 28 cells (4 rows)
+    const feb2026 = buildMonthCalendarGrid(2026, 1, "2026-02-14", "2026-02-14");
+    expect(feb2026).toHaveLength(28);
+    expect(feb2026.filter((c) => c.inCurrentMonth)).toHaveLength(28);
+
+    // Aug 2026 starts on Sat (offset 6) + 31 days = 37 -> 42 cells (6 rows when truly spanned)
+    const aug2026 = buildMonthCalendarGrid(2026, 7, "2026-08-31", "2026-08-15");
+    expect(aug2026).toHaveLength(42);
+    expect(aug2026.filter((c) => c.inCurrentMonth)).toHaveLength(31);
+
+    // Leap Feb 2024 starts on Thu (offset 4) + 29 days = 33 -> 35 cells with Feb 29 included
+    const leapFeb = buildMonthCalendarGrid(2024, 1, "2024-02-29", "2024-02-15");
+    expect(leapFeb).toHaveLength(35);
+    expect(leapFeb.find((c) => c.isoDate === "2024-02-29")?.inCurrentMonth).toBe(true);
   });
 });
 
@@ -248,5 +272,65 @@ describe("daily-helpers resurfacing shuffle, keep & snooze triage", () => {
     });
     expect(allSnoozed.visible).toEqual([]);
     expect(allSnoozed.canShuffle).toBe(false);
+  });
+
+  test("strips duplicate leading titles and prefers historical notes over same-day notes (falling back only when zero older notes exist)", () => {
+    const todayIso = "2026-12-08";
+    const historicalDoc = makeSummary("doc_old", {
+      title: "Offline Sync ADR",
+      excerpt: "# Offline Sync ADR\nDeterministic LWW merge strategy",
+      createdAt: "2026-10-01",
+      updatedAt: "2026-10-03",
+    });
+    const sameDayCreated = makeSummary("doc_new_today", {
+      title: "Fresh Idea",
+      excerpt: "Fresh Idea: Brand new note created today",
+      createdAt: "2026-12-08",
+      updatedAt: "2026-12-08",
+    });
+    const sameDayUpdated = makeSummary("doc_edited_today", {
+      title: "Active Spec",
+      excerpt: "Active Spec — edited earlier today",
+      createdAt: "2026-11-01",
+      updatedAt: "2026-12-08",
+    });
+    const todayDaily = makeSummary("doc_daily", {
+      dailyDate: "2026-12-08",
+      createdAt: "2026-12-08",
+      updatedAt: "2026-12-08",
+    });
+
+    const mixed = buildResurfacingCandidates({
+      relatedHits: [],
+      workspaceDocs: [historicalDoc, sameDayCreated, sameDayUpdated, todayDaily],
+      excludeDocumentId: todayDaily.id,
+      todayIso,
+      untitledLabel: "Untitled",
+    });
+    expect(mixed).toEqual([
+      {
+        documentId: asDocumentId("doc_old"),
+        title: "Offline Sync ADR",
+        excerpt: "Deterministic LWW merge strategy",
+        createdAtIso: "2026-10-01",
+      },
+    ]);
+
+    // When zero historical notes exist, fall back cleanly to same-day non-daily notes
+    const fallbackOnly = buildResurfacingCandidates({
+      relatedHits: [],
+      workspaceDocs: [sameDayCreated, todayDaily],
+      excludeDocumentId: todayDaily.id,
+      todayIso,
+      untitledLabel: "Untitled",
+    });
+    expect(fallbackOnly).toEqual([
+      {
+        documentId: asDocumentId("doc_new_today"),
+        title: "Fresh Idea",
+        excerpt: "Brand new note created today",
+        createdAtIso: "2026-12-08",
+      },
+    ]);
   });
 });

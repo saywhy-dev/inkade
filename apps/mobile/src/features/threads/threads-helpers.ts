@@ -412,13 +412,14 @@ export type ThreadStatusBadgeKind =
 export interface ThreadTitleHierarchy {
   readonly emphasized: boolean;
   readonly fontWeight: "600" | "500";
-  readonly tone: "foreground" | "subtle";
+  readonly tone: "foreground" | "recessed";
 }
 
-export type ThreadScopePosture = "read_only" | "writable";
+export type ThreadScopePosture = "read_only" | "approval_gated" | "writable";
 
 export type ThreadScopePostureLabelKey =
   | "mobile.threads.scopeReadOnly"
+  | "mobile.threads.scopeApprovalGated"
   | "mobile.threads.scopeWritable";
 
 export interface ThreadScopeSummary {
@@ -482,14 +483,39 @@ export function resolveThreadTitleHierarchy(
   return {
     emphasized: false,
     fontWeight: "500",
-    tone: "subtle",
+    tone: "recessed",
   };
 }
 
 /**
- * Resolves the Craft-style Scope Permission Shield summary for `ThreadDetailSheet`:
- * read-only when token is read-only or awaiting approval review; writable when actively executing
- * or applying approved writes; paired with the resolved active space title or All Spaces fallback.
+ * Classifies a thread's effective 3-state scope posture matching Web parity:
+ * - `"read_only"` ONLY when token permission is genuinely `"read"`.
+ * - `"approval_gated"` when token is writable and the thread has an undecided pending approval or is waiting for input.
+ * - `"writable"` otherwise.
+ */
+export function resolveThreadScopePosture(
+  binding: AdeThreadBinding,
+  tokenPermission?: TokenPermission | null,
+): ThreadScopePosture {
+  if (tokenPermission === "read") {
+    return "read_only";
+  }
+  if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
+    return "approval_gated";
+  }
+  return "writable";
+}
+
+function resolveScopePostureLabelKey(posture: ThreadScopePosture): ThreadScopePostureLabelKey {
+  if (posture === "read_only") return "mobile.threads.scopeReadOnly";
+  if (posture === "approval_gated") return "mobile.threads.scopeApprovalGated";
+  return "mobile.threads.scopeWritable";
+}
+
+/**
+ * Resolves the Craft-style 3-state Scope Permission Shield summary for `ThreadDetailSheet`:
+ * read-only ONLY when token is read-only; approval-gated write when writable and awaiting approval;
+ * writable otherwise; paired with the resolved active space title or All Spaces fallback.
  */
 export function resolveThreadScopeSummary(
   binding: AdeThreadBinding,
@@ -507,25 +533,11 @@ export function resolveThreadScopeSummary(
     spaceTitle = activeSpaces[0]!.name;
   }
 
-  const isReadOnlyToken = options.tokenPermission === "read";
-  const isAwaitingReview =
-    hasPendingActionableApproval(binding) ||
-    binding.status === "waiting_input" ||
-    binding.pendingApproval?.decision === "denied";
-  const isExecutingWrite =
-    binding.status === "running" ||
-    binding.status === "queued" ||
-    binding.pendingApproval?.decision === "approved";
-
-  const posture: ThreadScopePosture =
-    !isReadOnlyToken && !isAwaitingReview && isExecutingWrite ? "writable" : "read_only";
+  const posture = resolveThreadScopePosture(binding, options.tokenPermission);
 
   return {
     posture,
-    postureLabelKey:
-      posture === "writable"
-        ? "mobile.threads.scopeWritable"
-        : "mobile.threads.scopeReadOnly",
+    postureLabelKey: resolveScopePostureLabelKey(posture),
     spaceTitle,
     spaceFallbackKey: "mobile.threads.scopeAllSpaces",
   };

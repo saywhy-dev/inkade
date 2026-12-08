@@ -140,7 +140,7 @@ export class OutlineItemNodeView implements NodeView {
     this.collapsedPill.setAttribute("data-outline-collapsed-pill", "true");
     this.collapsedPill.setAttribute("data-touch-expand", "true");
     this.collapsedPill.className =
-      "inkade-outline-collapsed-pill inline-flex shrink-0 cursor-pointer items-center rounded-full border border-border/80 bg-muted/75 px-1.5 py-0 text-[10px] leading-4 font-medium tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:bg-brand-subtle hover:text-brand-subtle-foreground";
+      "inkade-outline-collapsed-pill inline-flex min-h-6 shrink-0 cursor-pointer items-center justify-center rounded-full border border-border/80 bg-muted/75 px-[9px] py-0.5 text-[12.5px] leading-none font-medium tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:bg-brand-subtle hover:text-brand-subtle-foreground";
     this.collapsedPill.addEventListener("mousedown", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -272,7 +272,9 @@ export class OutlineItemNodeView implements NodeView {
       isMirrored ? "size-1.5 rotate-45 rounded-[1px] bg-teal-500" : cn("size-1.5 rounded-full", dotToneClass),
     );
 
-    if (attrs.collapsed && hiddenCount > 0) {
+    const showCollapsedPill = attrs.collapsed && hiddenCount > 0;
+    this.dom.setAttribute("data-has-collapsed-pill", showCollapsedPill ? "true" : "false");
+    if (showCollapsedPill) {
       this.collapsedPill.textContent = translate("outline.hiddenDescendantsBadge", {
         count: hiddenCount,
       });
@@ -282,8 +284,8 @@ export class OutlineItemNodeView implements NodeView {
       this.collapsedPill.title = hiddenTitle;
       this.collapsedPill.setAttribute("aria-label", hiddenTitle);
       this.collapsedPill.setAttribute("data-hidden-count", String(hiddenCount));
-      if (this.collapsedPill.parentNode !== this.gutter) {
-        this.gutter.insertBefore(this.collapsedPill, this.todoBtn);
+      if (this.collapsedPill.parentNode !== this.dom) {
+        this.dom.appendChild(this.collapsedPill);
       }
     } else if (this.collapsedPill.parentNode) {
       this.collapsedPill.remove();
@@ -331,16 +333,13 @@ export class OutlineItemNodeView implements NodeView {
       this.guideBtn.classList.remove("flex");
     }
 
-    const digitWidth = attrs.collapsed && hiddenCount > 0 ? String(hiddenCount).length * 6 : 0;
     let gutterBase = isReadOnly ? 34 : 52;
     let todoExtra = attrs.checked !== null ? 22 : 0;
-    let badgeExtra = attrs.collapsed && hiddenCount > 0 ? 32 + digitWidth : 0;
     if (isMobileCanvas) {
       gutterBase = 38;
       todoExtra = attrs.checked !== null ? 27 : 0;
-      badgeExtra = attrs.collapsed && hiddenCount > 0 ? 36 + digitWidth : 0;
     }
-    const contentPad = gutterBase + todoExtra + badgeExtra + 10;
+    const contentPad = gutterBase + todoExtra + 10;
     this.dom.style.setProperty("--inkade-content-pad", `${contentPad}px`);
     this.contentDOM.style.paddingLeft = `${contentPad}px`;
   }

@@ -171,7 +171,7 @@ export function DailyResurfacingStrip({
           accessibilityLabel={t("mobile.daily.resurfaceShuffle")}
           accessibilityState={{ disabled: !batch.canShuffle }}
           disabled={!batch.canShuffle}
-          hitSlop={8}
+          hitSlop={6}
           onPress={handleShuffle}
           style={({ pressed }) => [
             styles.shufflePill,
@@ -228,25 +228,13 @@ export function DailyResurfacingStrip({
                       pressed ? { opacity: 0.72 } : undefined,
                     ]}
                   >
-                    <View style={styles.cardTitleRow}>
-                      <Text
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.25}
-                        style={[styles.cardTitle, { color: theme.colors.foreground }]}
-                      >
-                        {item.title}
-                      </Text>
-                      <View style={styles.dateBadge}>
-                        <CalendarDateIcon size={12.5} color={theme.colors.mutedForeground} />
-                        <Text
-                          numberOfLines={1}
-                          maxFontSizeMultiplier={1.15}
-                          style={[styles.dateText, { color: theme.colors.mutedForeground }]}
-                        >
-                          {item.createdAtIso}
-                        </Text>
-                      </View>
-                    </View>
+                    <Text
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.25}
+                      style={[styles.cardTitle, { color: theme.colors.foreground }]}
+                    >
+                      {item.title}
+                    </Text>
 
                     {item.excerpt.length > 0 ? (
                       <Text
@@ -260,64 +248,77 @@ export function DailyResurfacingStrip({
                   </Pressable>
 
                   <View style={styles.triageRow}>
-                    <Pressable
-                      testID={`daily-resurface-keep-${item.documentId}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={t("mobile.daily.resurfaceKeep")}
-                      accessibilityState={{ selected: isKept }}
-                      hitSlop={6}
-                      onPress={() => handleToggleKeep(item.documentId)}
-                      style={({ pressed }) => [
-                        styles.triagePill,
-                        {
-                          backgroundColor: isKept ? theme.colors.subtle : theme.colors.muted,
-                          borderColor: isKept ? theme.colors.primary : "transparent",
-                          borderWidth: isKept ? StyleSheet.hairlineWidth : 0,
-                          borderRadius: theme.radii.pill,
-                          opacity: pressed ? 0.75 : 1,
-                        },
-                      ]}
-                    >
-                      {isKept ? (
-                        <CheckIcon size={13} color={theme.colors.primary} />
-                      ) : (
-                        <PinIcon size={13} color={theme.colors.mutedForeground} />
-                      )}
+                    <View style={styles.dateBadge}>
+                      <CalendarDateIcon size={14} color={theme.colors.mutedForeground} />
                       <Text
                         numberOfLines={1}
                         maxFontSizeMultiplier={1.15}
-                        style={[
-                          styles.triageLabel,
-                          { color: isKept ? theme.colors.primary : theme.colors.mutedForeground },
+                        style={[styles.dateText, { color: theme.colors.mutedForeground }]}
+                      >
+                        {item.createdAtIso}
+                      </Text>
+                    </View>
+
+                    <View style={styles.triageActions}>
+                      <Pressable
+                        testID={`daily-resurface-keep-${item.documentId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={t("mobile.daily.resurfaceKeep")}
+                        accessibilityState={{ selected: isKept }}
+                        hitSlop={6}
+                        onPress={() => handleToggleKeep(item.documentId)}
+                        style={({ pressed }) => [
+                          styles.triagePill,
+                          {
+                            backgroundColor: isKept ? theme.colors.primarySubtle : theme.colors.muted,
+                            borderColor: isKept ? theme.colors.primary : "transparent",
+                            borderWidth: isKept ? StyleSheet.hairlineWidth : 0,
+                            borderRadius: theme.radii.pill,
+                            opacity: pressed ? 0.75 : 1,
+                          },
                         ]}
                       >
-                        {t("mobile.daily.resurfaceKeep")}
-                      </Text>
-                    </Pressable>
+                        {isKept ? (
+                          <CheckIcon size={14} color={theme.colors.primary} />
+                        ) : (
+                          <PinIcon size={14} color={theme.colors.mutedForeground} />
+                        )}
+                        <Text
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.15}
+                          style={[
+                            styles.triageLabel,
+                            { color: isKept ? theme.colors.primary : theme.colors.mutedForeground },
+                          ]}
+                        >
+                          {t("mobile.daily.resurfaceKeep")}
+                        </Text>
+                      </Pressable>
 
-                    <Pressable
-                      testID={`daily-resurface-snooze-${item.documentId}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={t("mobile.daily.resurfaceSnooze")}
-                      hitSlop={6}
-                      onPress={() => handleSnooze(item.documentId)}
-                      style={({ pressed }) => [
-                        styles.triagePill,
-                        {
-                          backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.muted,
-                          borderRadius: theme.radii.pill,
-                        },
-                      ]}
-                    >
-                      <SleepingIcon size={13} color={theme.colors.mutedForeground} />
-                      <Text
-                        numberOfLines={1}
-                        maxFontSizeMultiplier={1.15}
-                        style={[styles.triageLabel, { color: theme.colors.mutedForeground }]}
+                      <Pressable
+                        testID={`daily-resurface-snooze-${item.documentId}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={t("mobile.daily.resurfaceSnooze")}
+                        hitSlop={6}
+                        onPress={() => handleSnooze(item.documentId)}
+                        style={({ pressed }) => [
+                          styles.triagePill,
+                          {
+                            backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.muted,
+                            borderRadius: theme.radii.pill,
+                          },
+                        ]}
                       >
-                        {t("mobile.daily.resurfaceSnooze")}
-                      </Text>
-                    </Pressable>
+                        <SleepingIcon size={14} color={theme.colors.mutedForeground} />
+                        <Text
+                          numberOfLines={1}
+                          maxFontSizeMultiplier={1.15}
+                          style={[styles.triageLabel, { color: theme.colors.mutedForeground }]}
+                        >
+                          {t("mobile.daily.resurfaceSnooze")}
+                        </Text>
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
               );
@@ -361,15 +362,15 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   shufflePill: {
-    minHeight: 32,
-    paddingHorizontal: 10,
+    minHeight: 36,
+    paddingHorizontal: 11,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 5,
   },
   shuffleText: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "600",
   },
   list: {
@@ -381,21 +382,14 @@ const styles = StyleSheet.create({
   cardRow: {
     paddingHorizontal: 14,
     paddingVertical: 12,
-    gap: 8,
+    gap: 10,
   },
   cardBody: {
     gap: 4,
   },
-  cardTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-  },
   cardTitle: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 22,
     fontWeight: "600",
   },
   dateBadge: {
@@ -405,31 +399,36 @@ const styles = StyleSheet.create({
     flexShrink: 0,
   },
   dateText: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "500",
     fontVariant: ["tabular-nums"],
   },
   cardExcerpt: {
-    fontSize: 13.5,
-    lineHeight: 19,
+    fontSize: 14,
+    lineHeight: 21,
   },
   triageRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "flex-end",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  triageActions: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
   },
   triagePill: {
-    minHeight: 32,
-    paddingHorizontal: 10,
+    minHeight: 36,
+    paddingHorizontal: 11,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 5,
   },
   triageLabel: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "600",
   },
 });

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
-import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
-import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
+import { AltArrowUpIcon } from "@solar-icons/react-native/linear/alt-arrow-up";
 import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
@@ -90,6 +90,7 @@ export function DocumentInNoteFindBar({
             placeholderTextColor={theme.colors.mutedForeground}
             accessibilityLabel={t("mobile.doc.findPlaceholder")}
             cursorColor={theme.colors.primary}
+            keyboardAppearance={theme.isDark ? "dark" : "light"}
             autoFocus
             autoCapitalize="none"
             autoCorrect={false}
@@ -155,7 +156,7 @@ export function DocumentInNoteFindBar({
             },
           ]}
         >
-          <AltArrowLeftIcon size={20} color={theme.colors.foreground} />
+          <AltArrowUpIcon size={20} color={theme.colors.foreground} />
         </Pressable>
 
         <Pressable
@@ -177,7 +178,7 @@ export function DocumentInNoteFindBar({
             },
           ]}
         >
-          <AltArrowRightIcon size={20} color={theme.colors.foreground} />
+          <AltArrowDownIcon size={20} color={theme.colors.foreground} />
         </Pressable>
 
         <Pressable
@@ -224,18 +225,18 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
+    fontSize: 16,
+    lineHeight: 22,
     paddingVertical: 8,
   },
   counter: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   clearBtn: {
-    minWidth: 32,
+    minWidth: 36,
     minHeight: 36,
     alignItems: "center",
     justifyContent: "center",

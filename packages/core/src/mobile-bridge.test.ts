@@ -195,6 +195,14 @@ describe("packages/core mobile-bridge", () => {
     expect(parseMobileHostMessage(findClose)).toEqual(findClose);
     expect(parseMobileHostMessage({ kind: "find_step", direction: "first" })).toBeNull();
     expect(parseMobileHostMessage({ kind: "find_set_query", query: 42 })).toBeNull();
+
+    // WebView IME suppression host-to-canvas messages (Aa Format Matrix vs Android Gboard)
+    const suppressOn: MobileHostToCanvasMessage = { kind: "set_ime_suppressed", suppressed: true };
+    const suppressOff: MobileHostToCanvasMessage = { kind: "set_ime_suppressed", suppressed: false };
+    expect(parseMobileHostMessage(JSON.stringify(suppressOn))).toEqual(suppressOn);
+    expect(parseMobileHostMessage(suppressOff)).toEqual(suppressOff);
+    expect(parseMobileHostMessage({ kind: "set_ime_suppressed" })).toBeNull();
+    expect(parseMobileHostMessage({ kind: "set_ime_suppressed", suppressed: "true" })).toBeNull();
   });
 
   test("parses valid canvas-to-host v1 & v2 messages and rejects malformed payloads", () => {

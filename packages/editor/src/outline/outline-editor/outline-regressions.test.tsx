@@ -620,21 +620,37 @@ describe("Outline editor regression guards", () => {
       const parentEl = container.querySelector<HTMLElement>('[data-node-id="nod_col_parent"]');
       const leafEl = container.querySelector<HTMLElement>('[data-node-id="nod_col_leaf"]');
       expect(parentEl?.getAttribute("data-collapsed")).toBe("true");
+      expect(parentEl?.getAttribute("data-has-collapsed-pill")).toBe("true");
       expect(leafEl?.querySelector('[data-outline-collapsed-pill="true"]')).toBeNull();
+      expect(leafEl?.getAttribute("data-has-collapsed-pill")).toBe("false");
+
+      // Collapsed pill sits outside the left gutter so collapsed and expanded siblings align vertically
+      expect(
+        parentEl?.querySelector('[data-outline-gutter="true"] [data-outline-collapsed-pill="true"]'),
+      ).toBeNull();
+      const parentContent = parentEl?.querySelector<HTMLElement>(".inkade-pm-content");
+      const leafContent = leafEl?.querySelector<HTMLElement>(".inkade-pm-content");
+      expect(parentEl?.style.getPropertyValue("--inkade-content-pad")).toBe(
+        leafEl?.style.getPropertyValue("--inkade-content-pad"),
+      );
+      expect(parentContent?.style.paddingLeft).toBe(leafContent?.style.paddingLeft);
 
       const pill = parentEl?.querySelector<HTMLButtonElement>('[data-outline-collapsed-pill="true"]');
       expect(pill).not.toBeNull();
+      expect(pill?.parentElement).toBe(parentEl);
       expect(pill?.textContent).toBe("••• 2");
       expect(pill?.contentEditable).toBe("false");
       expect(pill?.getAttribute("aria-label")).toContain("2");
 
-      // Clicking the [••• N] pill expands the node and removes the pill cleanly
+      // Clicking the [••• N] pill expands the node and removes the pill cleanly without shifting left padding
       act(() => {
         pill?.click();
       });
 
       expect(parentEl?.getAttribute("data-collapsed")).toBe("false");
+      expect(parentEl?.getAttribute("data-has-collapsed-pill")).toBe("false");
       expect(parentEl?.querySelector('[data-outline-collapsed-pill="true"]')).toBeNull();
+      expect(parentContent?.style.paddingLeft).toBe(leafContent?.style.paddingLeft);
 
       await waitForCondition(() => capturedBatches.length >= 1, {
         label: "collapsed pill click expand batch",

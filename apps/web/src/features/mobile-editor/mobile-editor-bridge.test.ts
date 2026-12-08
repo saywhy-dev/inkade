@@ -17,7 +17,12 @@ import {
   type WebDomHarness,
 } from "../../test-utils/dom-harness.ts";
 import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
-import { scrollToHeadingInContainer } from "./mobile-editor-article-commands.ts";
+import {
+  executeArticleCommand,
+  findArticleTipTapEditor,
+  scrollToHeadingInContainer,
+} from "./mobile-editor-article-commands.ts";
+import { executeOutlineCommand } from "./mobile-editor-outline-commands.ts";
 import {
   applyOutlineBatchOpsLocally,
   toMobileCanvasOutlineNodes,
@@ -806,6 +811,259 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       { kind: "find_matches", current: 2, total: 2 },
       { kind: "find_matches", current: 0, total: 0 },
     ]);
+
+    activeRoot = null;
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
+  });
+
+  test("set_ime_suppressed and preserveBlur keep ProseMirror blurred with inputmode=none across Article & Outline commands and restore inputmode on unsuppress", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    prevNodeFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = window.NodeFilter;
+    window.scrollTo = () => undefined;
+    const posted: MobileCanvasToHostMessage[] = [];
+    window.ReactNativeWebView = {
+      postMessage(raw: string) {
+        const parsed = parseMobileCanvasMessage(raw);
+        if (parsed) posted.push(parsed);
+      },
+    };
+
+    const queryClient = new QueryClient();
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:1" });
+    const root = createRoot(harness.container);
+    activeRoot = root;
+
+    await act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(InkadeSdkProvider, {
+            client,
+            queryClient,
+            children: React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "init",
+        documentId: "doc_ime_1",
+        title: "IME Suppression Spec",
+        documentKind: "article",
+        markdown: "Hello Android Gboard world.",
+        version: 1,
+        theme: {
+          surface: "dark",
+          accent: "indigo",
+          paperMode: "default",
+          readerFont: "sans",
+          fontSize: "base",
+        },
+        mode: "edit",
+        bindings: [],
+        highlights: [],
+      });
+      await Promise.resolve();
+    });
+
+    const canvasRoot = harness.container.querySelector<HTMLElement>(
+      '[data-slot="mobile-editor-canvas"]',
+    );
+    const articlePm = harness.container.querySelector<HTMLElement>(".ProseMirror");
+    const editor = findArticleTipTapEditor(canvasRoot);
+    expect(canvasRoot).not.toBeNull();
+    expect(articlePm).not.toBeNull();
+    expect(editor).not.toBeNull();
+    if (!articlePm || !editor) {
+      throw new Error("Expected mounted article ProseMirror editor");
+    }
+
+    // Select "Android" (positions 7..14 inside first paragraph) and focus before opening Format Matrix
+    await act(async () => {
+      editor.chain().setTextSelection?.({ from: 7, to: 14 }).run();
+      articlePm.focus();
+      await Promise.resolve();
+    });
+    let blurCalls = 0;
+    const origPmBlur = articlePm.blur.bind(articlePm);
+    articlePm.blur = () => {
+      blurCalls += 1;
+      origPmBlur();
+    };
+
+    await act(async () => {
+      const ok = window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "set_ime_suppressed",
+        suppressed: true,
+      });
+      expect(ok).toBe(true);
+      await Promise.resolve();
+    });
+
+    expect(canvasRoot?.getAttribute("data-ime-suppressed")).toBe("true");
+    expect(articlePm.getAttribute("inputmode")).toBe("none");
+    expect(blurCalls).toBeGreaterThanOrEqual(1);
+
+    // Simulate WebView collapsing selection on blur before a Format Matrix tile tap
+    await act(async () => {
+      editor.chain().setTextSelection?.({ from: 1, to: 1 }).run();
+      await Promise.resolve();
+    });
+
+    // Instrument focus calls: NONE may fire while IME is suppressed or preserveBlur is true
+    let focusCalls = 0;
+    const origPmFocus = articlePm.focus.bind(articlePm);
+    articlePm.focus = () => {
+      focusCalls += 1;
+      origPmFocus();
+    };
+    const origViewFocus = editor.view.focus.bind(editor.view);
+    (editor.view as { focus: () => void }).focus = () => {
+      focusCalls += 1;
+      origViewFocus();
+    };
+    const origChain = editor.chain.bind(editor);
+    (editor as { chain: typeof editor.chain }).chain = () => {
+      const ch = origChain();
+      const origChFocus = ch.focus.bind(ch);
+      (ch as { focus: typeof ch.focus }).focus = () => {
+        focusCalls += 1;
+        return origChFocus();
+      };
+      return ch;
+    };
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "bold",
+        payload: { preserveBlur: true },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "toggle_highlight",
+        payload: { color: "amber", preserveBlur: true },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "insert_date",
+        payload: { date: "2026-12-08" },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "backspace",
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "insert_newline",
+      });
+      await Promise.resolve();
+    });
+
+    expect(focusCalls).toBe(0);
+    expect(articlePm?.getAttribute("inputmode")).toBe("none");
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now", requestId: "ime_article" });
+      await Promise.resolve();
+    });
+    const savedArticle = [...posted].reverse().find((m) => m.kind === "save_markdown");
+    expect(savedArticle?.kind === "save_markdown" && savedArticle.markdown).toContain("2026-12-0");
+
+    // Explicit exec_command("blur") blurs active element as well
+    const externalInput = document.createElement("input");
+    document.body.appendChild(externalInput);
+    externalInput.focus();
+    let externalBlurred = false;
+    const origExtBlur = externalInput.blur.bind(externalInput);
+    externalInput.blur = () => {
+      externalBlurred = true;
+      origExtBlur();
+    };
+    executeArticleCommand(editor, "blur");
+    expect(externalBlurred).toBe(true);
+    externalInput.remove();
+
+    // Switching to an Outline document while IME is still suppressed propagates inputmode="none" to the new ProseMirror node
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "document_update",
+        documentId: "doc_ime_outline",
+        title: "IME Outline",
+        documentKind: "outline",
+        markdown: "",
+        version: 1,
+        outlineNodes: [
+          {
+            id: "nod_ime_1",
+            documentId: "doc_ime_outline",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "Bullet item",
+            checked: null,
+            collapsed: false,
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+
+    const outlinePm = harness.container.querySelector<HTMLElement>(
+      '[data-slot="mobile-outline-stage"] .ProseMirror',
+    );
+    expect(outlinePm).not.toBeNull();
+    expect(outlinePm?.getAttribute("inputmode")).toBe("none");
+
+    let outlineFocusCalls = 0;
+    const origOutlineFocus = outlinePm!.focus.bind(outlinePm!);
+    outlinePm!.focus = () => {
+      outlineFocusCalls += 1;
+      origOutlineFocus();
+    };
+    await act(async () => {
+      executeOutlineCommand({
+        container: canvasRoot,
+        command: "indent",
+        payload: { preserveBlur: true },
+        outlineNodes: [],
+        focusRootId: null,
+        onZoomToNode: () => {},
+        undoAriaLabel: "Undo",
+        redoAriaLabel: "Redo",
+      });
+      executeOutlineCommand({
+        container: canvasRoot,
+        command: "insert_newline",
+        preserveBlur: true,
+        outlineNodes: [],
+        focusRootId: null,
+        onZoomToNode: () => {},
+        undoAriaLabel: "Undo",
+        redoAriaLabel: "Redo",
+      });
+      await Promise.resolve();
+    });
+    expect(outlineFocusCalls).toBe(0);
+
+    // Unsuppressing restores inputmode and clears data-ime-suppressed
+    await act(async () => {
+      const ok = window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "set_ime_suppressed",
+        suppressed: false,
+      });
+      expect(ok).toBe(true);
+      await Promise.resolve();
+    });
+    expect(canvasRoot?.getAttribute("data-ime-suppressed")).toBeNull();
+    expect(outlinePm?.getAttribute("inputmode")).toBeNull();
 
     activeRoot = null;
     await act(async () => {

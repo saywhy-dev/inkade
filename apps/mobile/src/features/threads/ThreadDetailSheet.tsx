@@ -25,6 +25,7 @@ import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../../theme/tokens.ts";
 import { ThreadDiffPreview } from "./ThreadDiffPreview.tsx";
 import {
   buildThreadDiffViewModel,
@@ -32,7 +33,56 @@ import {
   resolveThreadScopeSummary,
   resolveThreadStatusLabelKey,
   stripDiffCodeFences,
+  type ThreadScopePosture,
 } from "./threads-helpers.ts";
+
+interface ScopeShieldVisuals {
+  readonly backgroundColor: string;
+  readonly borderColor: string;
+  readonly foregroundColor: string;
+  readonly useWarningIcon: boolean;
+}
+
+function resolveScopeShieldVisuals(
+  posture: ThreadScopePosture,
+  theme: MobileTheme,
+): ScopeShieldVisuals {
+  if (posture === "approval_gated") {
+    return {
+      backgroundColor: theme.colors.warningSubtle,
+      borderColor: theme.colors.warning,
+      foregroundColor: theme.colors.warning,
+      useWarningIcon: true,
+    };
+  }
+  if (posture === "writable") {
+    return {
+      backgroundColor: theme.colors.infoSubtle,
+      borderColor: theme.colors.info,
+      foregroundColor: theme.colors.info,
+      useWarningIcon: false,
+    };
+  }
+  return {
+    backgroundColor: theme.colors.muted,
+    borderColor: theme.colors.border,
+    foregroundColor: theme.colors.recessedForeground,
+    useWarningIcon: false,
+  };
+}
+
+function resolveScopePostureLabel(
+  posture: ThreadScopePosture,
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+): string {
+  if (posture === "read_only") {
+    return t("mobile.threads.scopeReadOnly");
+  }
+  if (posture === "approval_gated") {
+    return t("mobile.threads.scopeApprovalGated");
+  }
+  return t("mobile.threads.scopeWritable");
+}
 
 export interface ThreadDetailSheetProps {
   readonly binding: AdeThreadBinding | null;
@@ -91,6 +141,13 @@ export function ThreadDetailSheet({
   }, [binding?.lastSummary, diffModel]);
 
   const canRespondApproval = Boolean(binding && hasPendingActionableApproval(binding));
+  const isReadOnlyScope = scopeSummary?.posture === "read_only";
+  const scopeShieldVisuals = scopeSummary
+    ? resolveScopeShieldVisuals(scopeSummary.posture, theme)
+    : null;
+  const scopeShieldText = scopeSummary
+    ? `${resolveScopePostureLabel(scopeSummary.posture, t)} · ${scopeSummary.spaceTitle ?? t("mobile.threads.scopeAllSpaces")}`
+    : null;
   const statusTone = binding ? theme.colors.ade[binding.status] : theme.colors.ade.queued;
   const statusLabel = binding ? t(resolveThreadStatusLabelKey(binding.status)) : "";
   const relativeSynced = binding
@@ -108,6 +165,7 @@ export function ThreadDetailSheet({
   const handleApprovalDecision = useCallback(
     async (decision: "approved" | "denied"): Promise<void> => {
       if (!binding || !binding.pendingApproval || submittingDecision !== null) return;
+      if (decision === "approved" && isReadOnlyScope) return;
       const client = sdkCtx?.client;
       if (!client) {
         showToast({ message: t("mobile.offline.bannerOffline"), tone: "warning" });
@@ -145,7 +203,17 @@ export function ThreadDetailSheet({
         setSubmittingDecision(null);
       }
     },
-    [binding, hapticsEnabled, onBindingUpdated, queryClient, sdkCtx?.client, showToast, submittingDecision, t],
+    [
+      binding,
+      hapticsEnabled,
+      isReadOnlyScope,
+      onBindingUpdated,
+      queryClient,
+      sdkCtx?.client,
+      showToast,
+      submittingDecision,
+      t,
+    ],
   );
 
   const renderFooter = (): React.ReactNode => {
@@ -191,17 +259,26 @@ export function ThreadDetailSheet({
               testID="thread-approve-apply-btn"
               accessibilityRole="button"
               accessibilityLabel={t("mobile.threads.approveAndApply")}
-              accessibilityState={{ disabled: isBusy }}
-              disabled={isBusy}
+              accessibilityState={{ disabled: isBusy || isReadOnlyScope }}
+              disabled={isBusy || isReadOnlyScope}
               onPress={() => void handleApprovalDecision("approved")}
-              style={({ pressed }) => [
-                styles.approvalActionBtn,
-                {
-                  backgroundColor: theme.colors.primary,
-                  borderRadius: theme.radii.control,
-                  opacity: isBusy || pressed ? 0.82 : 1,
-                },
-              ]}
+              style={({ pressed }) => {
+                const approveDisabled = isBusy || isReadOnlyScope;
+                let opacity = 1;
+                if (isReadOnlyScope) {
+                  opacity = 0.45;
+                } else if (approveDisabled || pressed) {
+                  opacity = 0.82;
+                }
+                return [
+                  styles.approvalActionBtn,
+                  {
+                    backgroundColor: isReadOnlyScope ? theme.colors.muted : theme.colors.primary,
+                    borderRadius: theme.radii.control,
+                    opacity,
+                  },
+                ];
+              }}
             >
               {submittingDecision === "approved" ? (
                 <ActivityIndicator size="small" color={theme.colors.onPrimary} />
@@ -209,7 +286,14 @@ export function ThreadDetailSheet({
                 <Text
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.2}
-                  style={[styles.approvalActionText, { color: theme.colors.onPrimary }]}
+                  style={[
+                    styles.approvalActionText,
+                    {
+                      color: isReadOnlyScope
+                        ? theme.colors.mutedForeground
+                        : theme.colors.onPrimary,
+                    },
+                  ]}
                 >
                   {t("mobile.threads.approveAndApply")}
                 </Text>
@@ -305,48 +389,33 @@ export function ThreadDetailSheet({
               </Text>
             </View>
 
-            {scopeSummary ? (
+            {scopeShieldVisuals && scopeShieldText ? (
               <View
                 testID="thread-scope-shield-pill"
                 style={[
                   styles.scopeShieldPill,
                   {
-                    backgroundColor:
-                      scopeSummary.posture === "writable"
-                        ? theme.colors.infoSubtle
-                        : theme.colors.muted,
-                    borderColor:
-                      scopeSummary.posture === "writable"
-                        ? theme.colors.info
-                        : theme.colors.border,
+                    backgroundColor: scopeShieldVisuals.backgroundColor,
+                    borderColor: scopeShieldVisuals.borderColor,
                     borderWidth: theme.borderWidth,
                     borderRadius: theme.radii.pill,
                   },
                 ]}
               >
-                {scopeSummary.posture === "writable" ? (
-                  <ShieldWarningIcon size={14} color={theme.colors.info} />
+                {scopeShieldVisuals.useWarningIcon ? (
+                  <ShieldWarningIcon size={14} color={scopeShieldVisuals.foregroundColor} />
                 ) : (
-                  <ShieldCheckIcon size={14} color={theme.colors.subtleText} />
+                  <ShieldCheckIcon size={14} color={scopeShieldVisuals.foregroundColor} />
                 )}
                 <Text
                   numberOfLines={1}
                   maxFontSizeMultiplier={1.15}
                   style={[
                     styles.scopeShieldText,
-                    {
-                      color:
-                        scopeSummary.posture === "writable"
-                          ? theme.colors.info
-                          : theme.colors.subtleText,
-                    },
+                    { color: scopeShieldVisuals.foregroundColor },
                   ]}
                 >
-                  {`${
-                    scopeSummary.posture === "writable"
-                      ? t("mobile.threads.scopeWritable")
-                      : t("mobile.threads.scopeReadOnly")
-                  } · ${scopeSummary.spaceTitle ?? t("mobile.threads.scopeAllSpaces")}`}
+                  {scopeShieldText}
                 </Text>
               </View>
             ) : null}

@@ -170,25 +170,48 @@ export function filterLibraryHighlights(
   });
 }
 
-export type LibraryRowMicroIndicatorKind = "pinned" | "clip" | "outline";
+export type LibraryRowMicroIndicatorKind =
+  | "pinned"
+  | "threads"
+  | "highlights"
+  | "tasks"
+  | "clip"
+  | "outline";
+
+export interface LibraryRowRelationFlags {
+  readonly hasLinkedThreads?: boolean | undefined;
+  readonly hasHighlights?: boolean | undefined;
+  readonly hasTasks?: boolean | undefined;
+}
 
 /**
- * Resolves up to 2 subtle 12px trailing micro-indicators for a Library document row
- * (pinned star/pin + non-article document kind glyph) without adding metadata clutter.
+ * Resolves up to 3 crisp 15px trailing micro-indicators for a Library document row
+ * (pinned, linked threads, highlights, open tasks, and non-article document kind)
+ * without adding metadata text clutter.
  */
 export function resolveLibraryRowMicroIndicators(
   doc: DocumentSummary,
+  relations?: LibraryRowRelationFlags,
 ): readonly LibraryRowMicroIndicatorKind[] {
   const indicators: LibraryRowMicroIndicatorKind[] = [];
   if (doc.pinned) {
     indicators.push("pinned");
+  }
+  if (relations?.hasLinkedThreads) {
+    indicators.push("threads");
+  }
+  if (relations?.hasHighlights) {
+    indicators.push("highlights");
+  }
+  if (relations?.hasTasks) {
+    indicators.push("tasks");
   }
   if (doc.kind === "clip") {
     indicators.push("clip");
   } else if (doc.kind === "outline") {
     indicators.push("outline");
   }
-  return indicators.slice(0, 2);
+  return indicators.slice(0, 3);
 }
 
 /**

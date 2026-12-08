@@ -26,6 +26,7 @@ import {
   MobileEditorFormatMatrix,
   MobileEditorKeyboardToolbar,
   OutlineZoomBreadcrumbStrip,
+  resolveEditBottomDockState,
   resolveKeyboardStickyView,
   useActiveKeyboardHeight,
   useDocumentDetailController,
@@ -135,12 +136,14 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     Math.min(ctrl.relatedDocs.length, MAX_RELATED_RESURFACING_ITEMS);
   const surfaceBg = theme.colors.paper.background || theme.colors.background;
   const showReadSyncPill = ctrl.headerSync.status !== "synced";
-  const editKeyboardMarginBottom =
-    ((ctrl.mode === "edit" && !ctrl.formatMatrixOpen) || ctrl.findOpen) &&
-    usesNativeSticky &&
-    keyboardHeight > 0
-      ? Math.max(0, keyboardHeight - insets.bottom)
-      : 0;
+  const editDockState = resolveEditBottomDockState({
+    mode: ctrl.mode,
+    findOpen: ctrl.findOpen,
+    formatMatrixOpen: ctrl.formatMatrixOpen,
+    keyboardHeight,
+    insetBottom: insets.bottom,
+    usesNativeSticky,
+  });
   const readHiddenBottomClearance =
     ctrl.mode === "read" && !ctrl.findOpen && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
 
@@ -177,7 +180,11 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           onPress={() => ctrl.setChromeHidden(false)}
           style={[
             styles.revealStrip,
-            { paddingTop: Math.max(insets.top, 8), backgroundColor: surfaceBg },
+            {
+              height: insets.top + 48,
+              paddingTop: insets.top,
+              backgroundColor: surfaceBg,
+            },
           ]}
         >
           <View style={[styles.revealPill, { backgroundColor: theme.colors.border }]} />
@@ -191,6 +198,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         {...(showReadSyncPill
           ? { syncStatus: ctrl.headerSync.status, syncLabel: t(ctrl.headerSync.labelKey) }
           : {})}
+        findOpen={ctrl.findOpen}
         completedTasks={ctrl.taskCounts.completed}
         totalTasks={ctrl.taskCounts.total}
         onBack={ctrl.handleNavigateBack}
@@ -238,28 +246,31 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           keyboardVisible={keyboardHeight > 0}
           formatMatrixOpen={ctrl.formatMatrixOpen}
           onToggleFormatMatrix={ctrl.handleToggleFormatMatrix}
-          onExecCommand={(cmd, payload) => ctrl.canvasRef.current?.execCommand(cmd, payload)}
-          onOpenTrigger={(triggerKind) => {
-            ctrl.handleCloseFormatMatrix();
-            ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });
-          }}
-          onDismissKeyboard={() => {
-            ctrl.handleCloseFormatMatrix();
-            ctrl.canvasRef.current?.execCommand("blur");
-          }}
-        />
-        <MobileEditorFormatMatrix
-          visible={ctrl.formatMatrixOpen}
-          selection={ctrl.selectionState}
           onExecCommand={(cmd, payload) => {
-            lastMatrixCommandAtRef.current = Date.now();
+            if (ctrl.formatMatrixOpen) {
+              lastMatrixCommandAtRef.current = Date.now();
+              ctrl.handleFormatMatrixCommand(cmd, payload);
+              return;
+            }
             ctrl.canvasRef.current?.execCommand(cmd, payload);
           }}
           onOpenTrigger={(triggerKind) => {
             ctrl.handleCloseFormatMatrix();
             ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });
           }}
-          onClose={ctrl.handleCloseFormatMatrix}
+          onDismissKeyboard={ctrl.handleDismissEditorKeyboard}
+        />
+        <MobileEditorFormatMatrix
+          visible={editDockState.showFormatMatrix}
+          selection={ctrl.selectionState}
+          onExecCommand={(cmd, payload) => {
+            lastMatrixCommandAtRef.current = Date.now();
+            ctrl.handleFormatMatrixCommand(cmd, payload);
+          }}
+          onOpenTrigger={(triggerKind) => {
+            ctrl.handleCloseFormatMatrix();
+            ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });
+          }}
         />
       </>
     );
@@ -287,7 +298,9 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       <View
         style={[
           styles.canvasWrap,
-          editKeyboardMarginBottom > 0 ? { marginBottom: editKeyboardMarginBottom } : undefined,
+          editDockState.canvasMarginBottom > 0
+            ? { marginBottom: editDockState.canvasMarginBottom }
+            : undefined,
           readHiddenBottomClearance > 0 ? { paddingBottom: readHiddenBottomClearance } : undefined,
         ]}
       >
@@ -424,6 +437,6 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   canvasWrap: { flex: 1 },
-  revealStrip: { alignItems: "center", justifyContent: "center", paddingBottom: 6 },
+  revealStrip: { alignItems: "center", justifyContent: "center" },
   revealPill: { width: 40, height: 4, borderRadius: 2, opacity: 0.45 },
 });

@@ -259,39 +259,43 @@ export default function CaptureModalScreen(): React.ReactElement {
           </Text>
         </View>
 
-        <Pressable
-          testID="capture-save-btn"
-          accessibilityRole="button"
-          accessibilityLabel={
-            submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
-          }
-          accessibilityState={{ disabled: !canSave }}
-          disabled={!canSave}
-          hitSlop={6}
-          onPress={() => void handleSubmit()}
-          style={({ pressed }) => [
-            styles.saveBtn,
-            {
-              backgroundColor: canSave ? theme.colors.primary : theme.colors.muted,
-              borderRadius: theme.radii.pill,
-              opacity: pressed ? 0.82 : 1,
-            },
-          ]}
-        >
-          {submitting ? (
-            <ActivityIndicator size="small" color={theme.colors.onPrimary} />
-          ) : (
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={[
-                styles.saveBtnText,
-                { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
-              ]}
-            >
-              {t("mobile.common.save")}
-            </Text>
-          )}
-        </Pressable>
+        {form.target === "clip" ? (
+          <Pressable
+            testID="capture-save-btn"
+            accessibilityRole="button"
+            accessibilityLabel={
+              submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
+            }
+            accessibilityState={{ disabled: !canSave }}
+            disabled={!canSave}
+            hitSlop={6}
+            onPress={() => void handleSubmit()}
+            style={({ pressed }) => [
+              styles.saveBtn,
+              {
+                backgroundColor: canSave ? theme.colors.primary : theme.colors.muted,
+                borderRadius: theme.radii.pill,
+                opacity: pressed ? 0.82 : 1,
+              },
+            ]}
+          >
+            {submitting ? (
+              <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+            ) : (
+              <Text
+                maxFontSizeMultiplier={1.2}
+                style={[
+                  styles.saveBtnText,
+                  { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
+                ]}
+              >
+                {t("mobile.common.save")}
+              </Text>
+            )}
+          </Pressable>
+        ) : (
+          <View style={styles.headerSpacer} />
+        )}
       </View>
 
       {form.target === "clip" ? (
@@ -444,6 +448,7 @@ export default function CaptureModalScreen(): React.ReactElement {
                   placeholder={t("mobile.capture.titlePlaceholder")}
                   placeholderTextColor={theme.colors.mutedForeground}
                   cursorColor={theme.colors.primary}
+                  keyboardAppearance={theme.isDark ? "dark" : "light"}
                   style={[
                     styles.metaInput,
                     {
@@ -467,6 +472,7 @@ export default function CaptureModalScreen(): React.ReactElement {
                 placeholder={t("mobile.capture.tagsPlaceholder")}
                 placeholderTextColor={theme.colors.mutedForeground}
                 cursorColor={theme.colors.primary}
+                keyboardAppearance={theme.isDark ? "dark" : "light"}
                 autoCapitalize="none"
                 style={[
                   styles.metaInput,
@@ -493,6 +499,7 @@ export default function CaptureModalScreen(): React.ReactElement {
               placeholder={t("mobile.capture.urlPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
               cursorColor={theme.colors.primary}
+              keyboardAppearance={theme.isDark ? "dark" : "light"}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -554,6 +561,7 @@ export default function CaptureModalScreen(): React.ReactElement {
             }
             placeholderTextColor={theme.colors.mutedForeground}
             cursorColor={theme.colors.primary}
+            keyboardAppearance={theme.isDark ? "dark" : "light"}
             multiline
             autoFocus={!hasIncomingUrl && !hasIncomingText}
             textAlignVertical="top"
@@ -641,6 +649,10 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 22,
     fontWeight: "600",
+  },
+  headerSpacer: {
+    minWidth: 56,
+    minHeight: 48,
   },
   saveBtn: {
     minWidth: 64,

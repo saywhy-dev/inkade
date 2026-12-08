@@ -248,6 +248,10 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     mode: mobileCanvasModeSchema,
   }),
   z.object({
+    kind: z.literal("set_ime_suppressed"),
+    suppressed: z.boolean(),
+  }),
+  z.object({
     kind: z.literal("exec_command"),
     command: mobileEditorCommandSchema,
     payload: z.record(z.string(), z.unknown()).optional(),

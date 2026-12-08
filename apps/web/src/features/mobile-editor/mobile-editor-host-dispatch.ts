@@ -15,6 +15,7 @@ import {
   findArticleTipTapEditor,
   insertTextAtArticleTrigger,
   scrollToHeadingInContainer,
+  type ArticleSelectionRange,
 } from "./mobile-editor-article-commands.ts";
 import type { MobileFindController } from "./mobile-editor-find.ts";
 import { toMobileCanvasOutlineNodes } from "./mobile-editor-mappers.ts";
@@ -24,6 +25,7 @@ import {
 } from "./mobile-editor-outline-commands.ts";
 import {
   applyMobileCanvasTheme,
+  syncProseMirrorImeSuppression,
   type DirtySaveGuard,
   type MobileCanvasDocumentState,
   type ScrollDirectionTracker,
@@ -56,6 +58,10 @@ export interface HostMessageDispatchContext {
   readonly clearActiveTrigger: () => void;
   readonly handleFocusRootChange: (nextRootId: OutlineNodeId | null) => void;
   readonly scheduleSelectionAndTriggerEmit: () => void;
+  readonly imeSuppressed: boolean;
+  readonly setImeSuppressed: (suppressed: boolean) => void;
+  readonly getLastArticleSelection: () => ArticleSelectionRange | null;
+  readonly setLastArticleSelection: (selection: ArticleSelectionRange | null) => void;
 }
 
 export function dispatchMobileHostMessage(
@@ -170,8 +176,35 @@ export function dispatchMobileHostMessage(
       return;
     }
 
+    case "set_ime_suppressed": {
+      const articleEditor = findArticleTipTapEditor(ctx.canvasRoot);
+      if (msg.suppressed) {
+        if (articleEditor) {
+          const { from, to } = articleEditor.state.selection;
+          ctx.setLastArticleSelection({ from, to });
+        }
+        ctx.setImeSuppressed(true);
+        syncProseMirrorImeSuppression(ctx.canvasRoot, true);
+        articleEditor?.commands.blur();
+        if (ctx.canvasRoot) {
+          for (const pm of ctx.canvasRoot.querySelectorAll<HTMLElement>(".ProseMirror")) {
+            pm.blur();
+          }
+        }
+        if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+          document.activeElement.blur();
+        }
+      } else {
+        ctx.setImeSuppressed(false);
+        syncProseMirrorImeSuppression(ctx.canvasRoot, false);
+        ctx.setLastArticleSelection(null);
+      }
+      return;
+    }
+
     case "exec_command": {
       if (!ctx.state.hasReceivedDocument) return;
+      const preserveBlur = ctx.imeSuppressed || msg.payload?.preserveBlur === true;
       if (ctx.state.documentKind === "outline") {
         executeOutlineCommand({
           container: ctx.canvasRoot,
@@ -183,14 +216,18 @@ export function dispatchMobileHostMessage(
           outlineHandle: ctx.outlineHandle,
           undoAriaLabel: ctx.undoAriaLabel,
           redoAriaLabel: ctx.redoAriaLabel,
+          preserveBlur,
         });
       } else {
-        executeArticleCommand(
-          findArticleTipTapEditor(ctx.canvasRoot),
-          msg.command,
-          ctx.articleHandle,
-          msg.payload,
-        );
+        const articleEditor = findArticleTipTapEditor(ctx.canvasRoot);
+        executeArticleCommand(articleEditor, msg.command, ctx.articleHandle, msg.payload, {
+          preserveBlur,
+          savedSelection: ctx.getLastArticleSelection(),
+        });
+        if (preserveBlur && articleEditor && !articleEditor.isDestroyed) {
+          const { from, to } = articleEditor.state.selection;
+          ctx.setLastArticleSelection({ from, to });
+        }
       }
       ctx.scheduleSelectionAndTriggerEmit();
       return;

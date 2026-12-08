@@ -4,6 +4,7 @@ import {
   parseIsoToLocalCalendarDate,
   resolveDocumentDisplayTitle,
   shiftLocalCalendarDate,
+  stripLeadingDuplicateExcerptTitle,
   type DocumentId,
   type DocumentSummary,
   type RelatedDocumentHit,
@@ -149,7 +150,9 @@ export function build12WeekHeatmapGrid(
 
 /**
  * Builds the calm Daily Resurfacing candidate pool from semantic related hits + older synced notes,
- * resolving each candidate's original creation date (`YYYY-MM-DD`) and excluding today's note / trash.
+ * resolving each candidate's original creation date (`YYYY-MM-DD`), stripping duplicate leading
+ * titles from excerpts, and preferring genuinely older historical notes over same-day notes
+ * (falling back to same-day notes only when zero older historical notes exist).
  */
 export function buildResurfacingCandidates(input: {
   readonly relatedHits: readonly RelatedDocumentHit[];
@@ -164,24 +167,46 @@ export function buildResurfacingCandidates(input: {
   }
 
   const seen = new Set<string>();
-  const candidates: ResurfacingCandidate[] = [];
+  const historicalCandidates: ResurfacingCandidate[] = [];
+  const sameDayFallbackCandidates: ResurfacingCandidate[] = [];
+
+  const pushCandidate = (
+    candidate: ResurfacingCandidate,
+    createdDateIso: string | null,
+    updatedDateIso: string | null,
+  ): void => {
+    const isSameDay = createdDateIso === input.todayIso || updatedDateIso === input.todayIso;
+    if (isSameDay) {
+      sameDayFallbackCandidates.push(candidate);
+    } else {
+      historicalCandidates.push(candidate);
+    }
+  };
 
   for (const hit of input.relatedHits) {
     if (hit.documentId === input.excludeDocumentId || seen.has(hit.documentId)) continue;
     const matchedDoc = docById.get(hit.documentId);
-    if (matchedDoc && matchedDoc.trashedAt !== null) continue;
+    if (matchedDoc && (matchedDoc.trashedAt !== null || matchedDoc.dailyDate === input.todayIso)) {
+      continue;
+    }
     seen.add(hit.documentId);
-    const createdAtIso =
+    const createdDateIso =
       extractLocalIsoDate(matchedDoc?.createdAt) ??
       extractLocalIsoDate(matchedDoc?.dailyDate) ??
-      extractLocalIsoDate(hit.updatedAt) ??
-      input.todayIso;
-    candidates.push({
-      documentId: hit.documentId,
-      title: hit.title.trim() || input.untitledLabel,
-      excerpt: hit.excerpt.trim(),
-      createdAtIso,
-    });
+      extractLocalIsoDate(hit.updatedAt);
+    const updatedDateIso =
+      extractLocalIsoDate(matchedDoc?.updatedAt) ?? extractLocalIsoDate(hit.updatedAt);
+    const title = hit.title.trim() || input.untitledLabel;
+    pushCandidate(
+      {
+        documentId: hit.documentId,
+        title,
+        excerpt: stripLeadingDuplicateExcerptTitle(hit.excerpt, title),
+        createdAtIso: createdDateIso ?? input.todayIso,
+      },
+      createdDateIso,
+      updatedDateIso,
+    );
   }
 
   const olderWorkspaceDocs = input.workspaceDocs
@@ -196,20 +221,25 @@ export function buildResurfacingCandidates(input: {
 
   for (const doc of olderWorkspaceDocs) {
     seen.add(doc.id);
-    const createdAtIso =
+    const createdDateIso =
       extractLocalIsoDate(doc.dailyDate) ??
       extractLocalIsoDate(doc.createdAt) ??
-      extractLocalIsoDate(doc.updatedAt) ??
-      input.todayIso;
-    candidates.push({
-      documentId: doc.id,
-      title: resolveDocumentDisplayTitle(doc, input.untitledLabel),
-      excerpt: doc.excerpt.trim(),
-      createdAtIso,
-    });
+      extractLocalIsoDate(doc.updatedAt);
+    const updatedDateIso = extractLocalIsoDate(doc.updatedAt);
+    const title = resolveDocumentDisplayTitle(doc, input.untitledLabel);
+    pushCandidate(
+      {
+        documentId: doc.id,
+        title,
+        excerpt: stripLeadingDuplicateExcerptTitle(doc.excerpt, title),
+        createdAtIso: createdDateIso ?? input.todayIso,
+      },
+      createdDateIso,
+      updatedDateIso,
+    );
   }
 
-  return candidates;
+  return historicalCandidates.length > 0 ? historicalCandidates : sameDayFallbackCandidates;
 }
 
 /**

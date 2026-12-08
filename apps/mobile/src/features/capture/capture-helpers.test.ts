@@ -56,4 +56,26 @@ describe("capture-helpers dual-layer toolbar editing operations", () => {
       });
     }
   });
+
+  test("triggers and completes [[ wikilink insertion cleanly", () => {
+    const inserted = insertTriggerPrefix("See", { start: 3, end: 3 }, "[[");
+    expect(inserted).toEqual({
+      text: "See [[",
+      selection: { start: 6, end: 6 },
+    });
+
+    const detected = detectCaptureTrigger("See [[Arc", 9);
+    expect(detected).toEqual({
+      kind: "wikilink",
+      query: "Arc",
+      rangeFrom: 4,
+      rangeTo: 9,
+    });
+    if (detected) {
+      expect(applyTriggerSuggestion("See [[Arc", detected, "Architecture")).toEqual({
+        text: "See [[Architecture]] ",
+        selection: { start: 21, end: 21 },
+      });
+    }
+  });
 });

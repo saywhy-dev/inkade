@@ -99,7 +99,8 @@ export function shiftCalendarMonth(
 }
 
 /**
- * Builds a 6-week (42-cell) Sunday-first month calendar grid for the native date picker sheet.
+ * Builds an exact-row (28, 35, or 42-cell) Sunday-first month calendar grid for the native date
+ * picker sheet, emitting only the week rows actually spanned by the target month.
  */
 export function buildMonthCalendarGrid(
   year: number,
@@ -109,10 +110,12 @@ export function buildMonthCalendarGrid(
 ): readonly DailyCalendarCell[] {
   const firstOfMonth = new Date(year, monthIndex0, 1);
   const startOffset = firstOfMonth.getDay();
+  const daysInMonth = new Date(year, monthIndex0 + 1, 0).getDate();
+  const totalCells = Math.ceil((startOffset + daysInMonth) / 7) * 7;
   const gridStart = new Date(year, monthIndex0, 1 - startOffset);
   const cells: DailyCalendarCell[] = [];
 
-  for (let index = 0; index < 42; index += 1) {
+  for (let index = 0; index < totalCells; index += 1) {
     const date = new Date(
       gridStart.getFullYear(),
       gridStart.getMonth(),

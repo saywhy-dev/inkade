@@ -54,7 +54,7 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
     }
   });
 
-  test("resolves subtle Library document row micro-indicators capped at 2 glyphs", () => {
+  test("resolves Library document row micro-indicators (pinned, threads, highlights, tasks, kind) capped at 3 glyphs", () => {
     const base = {
       id: asDocumentId("doc_1"),
       workspaceId: asWorkspaceId("ws_1"),
@@ -80,5 +80,26 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
     expect(resolveLibraryRowMicroIndicators(article)).toEqual([]);
     expect(resolveLibraryRowMicroIndicators(pinnedClip)).toEqual(["pinned", "clip"]);
     expect(resolveLibraryRowMicroIndicators(outline)).toEqual(["outline"]);
+
+    expect(
+      resolveLibraryRowMicroIndicators(article, {
+        hasLinkedThreads: true,
+        hasHighlights: true,
+        hasTasks: true,
+      }),
+    ).toEqual(["threads", "highlights", "tasks"]);
+
+    expect(
+      resolveLibraryRowMicroIndicators(pinnedClip, {
+        hasLinkedThreads: true,
+        hasHighlights: true,
+        hasTasks: true,
+      }),
+    ).toEqual(["pinned", "threads", "highlights"]);
+
+    for (const key of ["hasLinkedThreads", "hasHighlights", "hasTasks"] as const) {
+      expect(zhCN.mobile.library[key].trim().length).toBeGreaterThan(0);
+      expect(enUS.mobile.library[key].trim().length).toBeGreaterThan(0);
+    }
   });
 });

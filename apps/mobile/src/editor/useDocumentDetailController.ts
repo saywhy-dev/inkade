@@ -11,6 +11,7 @@ import {
   type MobileCanvasTocHeading,
   type MobileCanvasTrigger,
   type MobileCanvasTriggerKind,
+  type MobileEditorCommand,
   type MobileSelectionIntent,
   type ParsedOutlineBatchOperation,
   type SpaceId,
@@ -50,6 +51,12 @@ import {
   resolveQuickViewVisibleForScroll,
   shouldHideReaderChrome,
 } from "./editor-canvas-mappers.ts";
+import {
+  closeFormatMatrixWithImeRestore,
+  dismissEditorKeyboardAndMatrix,
+  execFormatMatrixCommand,
+  openFormatMatrixWithImeDismiss,
+} from "./editor-canvas-protocol.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 
 export type ActiveDocumentSheet =
@@ -142,6 +149,7 @@ export function useDocumentDetailController(
     setFindOpen(false);
     setFindQuery("");
     setFindMatches({ current: 0, total: 0 });
+    closeFormatMatrixWithImeRestore(canvasRef.current);
     setFormatMatrixOpen(false);
   }, [documentId, flushPendingReadingProgress, initialMode]);
 
@@ -280,6 +288,7 @@ export function useDocumentDetailController(
   const handleOpenFind = useCallback((): void => {
     setActiveSheet(null);
     setChromeHidden(false);
+    closeFormatMatrixWithImeRestore(canvasRef.current);
     setFormatMatrixOpen(false);
     setFindOpen(true);
   }, []);
@@ -304,18 +313,32 @@ export function useDocumentDetailController(
   );
 
   const handleToggleFormatMatrix = useCallback((): void => {
-    setFormatMatrixOpen((prev) => {
-      const next = !prev;
-      if (next) {
-        Keyboard.dismiss();
-      }
-      return next;
-    });
-  }, []);
+    const next = !formatMatrixOpen;
+    if (next) {
+      openFormatMatrixWithImeDismiss(canvasRef.current, () => Keyboard.dismiss());
+      setFormatMatrixOpen(true);
+      return;
+    }
+    closeFormatMatrixWithImeRestore(canvasRef.current);
+    setFormatMatrixOpen(false);
+  }, [formatMatrixOpen]);
 
   const handleCloseFormatMatrix = useCallback((): void => {
+    closeFormatMatrixWithImeRestore(canvasRef.current);
     setFormatMatrixOpen(false);
   }, []);
+
+  const handleDismissEditorKeyboard = useCallback((): void => {
+    dismissEditorKeyboardAndMatrix(canvasRef.current, () => Keyboard.dismiss());
+    setFormatMatrixOpen(false);
+  }, []);
+
+  const handleFormatMatrixCommand = useCallback(
+    (command: MobileEditorCommand, payload?: Readonly<Record<string, unknown>>): void => {
+      execFormatMatrixCommand(canvasRef.current, command, payload);
+    },
+    [],
+  );
 
   const handleEnterEditMode = useCallback((): void => {
     if (findOpen) {
@@ -326,6 +349,7 @@ export function useDocumentDetailController(
     }
     setChromeHidden(false);
     setQuickViewScrollVisible(false);
+    closeFormatMatrixWithImeRestore(canvasRef.current);
     setFormatMatrixOpen(false);
     setMode("edit");
     canvasRef.current?.setMode("edit");
@@ -334,8 +358,7 @@ export function useDocumentDetailController(
 
   const handleExitEditMode = useCallback((): void => {
     canvasRef.current?.flushNow("done_edit");
-    canvasRef.current?.execCommand("blur");
-    Keyboard.dismiss();
+    dismissEditorKeyboardAndMatrix(canvasRef.current, () => Keyboard.dismiss());
     setActiveSheet(null);
     setFormatMatrixOpen(false);
     setMode("read");
@@ -356,7 +379,7 @@ export function useDocumentDetailController(
         return true;
       }
       if (formatMatrixOpen) {
-        setFormatMatrixOpen(false);
+        handleCloseFormatMatrix();
         return true;
       }
       if (mode === "edit") {
@@ -366,7 +389,15 @@ export function useDocumentDetailController(
       return false;
     });
     return () => sub.remove();
-  }, [activeSheet, findOpen, formatMatrixOpen, handleCloseFind, handleExitEditMode, mode]);
+  }, [
+    activeSheet,
+    findOpen,
+    formatMatrixOpen,
+    handleCloseFind,
+    handleCloseFormatMatrix,
+    handleExitEditMode,
+    mode,
+  ]);
 
   const handleSaveMarkdown = useCallback(
     (payload: {
@@ -732,6 +763,8 @@ export function useDocumentDetailController(
     handleFindMatches,
     handleToggleFormatMatrix,
     handleCloseFormatMatrix,
+    handleDismissEditorKeyboard,
+    handleFormatMatrixCommand,
     handleOpenLibraryView,
     handleScrollProgress,
     handleSaveMarkdown,

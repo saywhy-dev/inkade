@@ -187,6 +187,18 @@ export function computeDocumentInspectorStats(
 }
 
 /**
+ * Formats integer inspector KPI counts (words, characters) with locale grouping (e.g. `1,250`).
+ */
+export function formatInspectorCount(value: number, locale?: string): string {
+  const safe = Number.isFinite(value) ? Math.max(0, Math.round(value)) : 0;
+  try {
+    return new Intl.NumberFormat(locale || undefined).format(safe);
+  } catch {
+    return new Intl.NumberFormat().format(safe);
+  }
+}
+
+/**
  * Pure formatter for the in-note find match counter (`"3/7"` vs no-matches vs empty query).
  */
 export function formatInNoteFindCounter(

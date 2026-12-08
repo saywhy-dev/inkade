@@ -365,6 +365,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
               placeholder={t("mobile.daily.quickAppendPlaceholder")}
               placeholderTextColor={theme.colors.mutedForeground}
               cursorColor={theme.colors.primary}
+              keyboardAppearance={theme.isDark ? "dark" : "light"}
               returnKeyType="send"
               onFocus={() => setInputFocused(true)}
               onBlur={() => setInputFocused(false)}
@@ -437,8 +438,8 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   stripWeekday: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
   },
   stripDayPill: {
     width: 40,

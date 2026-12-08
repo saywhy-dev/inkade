@@ -1,7 +1,6 @@
 import type { MobileCanvasBreadcrumbItem } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
-import { CheckIcon } from "@solar-icons/react-native/linear/check";
 import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
 import { UndoRightRoundIcon } from "@solar-icons/react-native/linear/undo-right-round";
@@ -57,23 +56,23 @@ export function DocumentEditHeader({
         testID="doc-edit-done-btn"
         accessibilityRole="button"
         accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.done)}
+        hitSlop={4}
         onPress={() => {
           void triggerSelectionHaptic(hapticsEnabled);
           onDone();
         }}
         style={({ pressed }) => [
-          styles.donePill,
+          styles.doneTextBtn,
           {
-            backgroundColor: theme.colors.primary,
-            borderRadius: theme.radii.pill,
-            opacity: pressed ? 0.85 : 1,
+            borderRadius: theme.radii.control,
+            backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
           },
         ]}
       >
-        <CheckIcon size={17} color={theme.colors.onPrimary} />
         <Text
+          numberOfLines={1}
           maxFontSizeMultiplier={1.25}
-          style={[styles.doneLabel, { color: theme.colors.onPrimary }]}
+          style={[styles.doneLabel, { color: theme.colors.primary }]}
         >
           {t(MOBILE_NATIVE_I18N_KEYS.common.done)}
         </Text>
@@ -103,6 +102,7 @@ export function DocumentEditHeader({
           accessibilityLabel={t("outline.undo")}
           accessibilityState={{ disabled: !canUndo }}
           disabled={!canUndo}
+          hitSlop={4}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onUndo();
@@ -122,6 +122,7 @@ export function DocumentEditHeader({
           accessibilityLabel={t("outline.redo")}
           accessibilityState={{ disabled: !canRedo }}
           disabled={!canRedo}
+          hitSlop={4}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onRedo();
@@ -139,6 +140,7 @@ export function DocumentEditHeader({
           testID="doc-edit-more-btn"
           accessibilityRole="button"
           accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
+          hitSlop={4}
           onPress={() => {
             void triggerSelectionHaptic(hapticsEnabled);
             onOpenMore();
@@ -238,18 +240,18 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
     gap: 10,
   },
-  donePill: {
+  doneTextBtn: {
     minHeight: 44,
-    paddingHorizontal: 14,
-    flexDirection: "row",
+    paddingHorizontal: 10,
+    marginLeft: -6,
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    flexShrink: 0,
   },
-  doneLabel: { fontSize: 15, lineHeight: 20, fontWeight: "600" },
+  doneLabel: { fontSize: 16, lineHeight: 21, fontWeight: "700" },
   editTitleBlock: { flex: 1, minWidth: 0, gap: 1 },
   editDocTitle: { fontSize: 15.5, lineHeight: 20, fontWeight: "600" },
-  editSyncLabel: { fontSize: 12.5, lineHeight: 16 },
+  editSyncLabel: { fontSize: 13, lineHeight: 17 },
   editActions: { flexDirection: "row", alignItems: "center", gap: 2, marginRight: -6 },
   headerIconBtn: { minWidth: 44, minHeight: 48, alignItems: "center", justifyContent: "center" },
   breadcrumbBar: { borderBottomWidth: StyleSheet.hairlineWidth },

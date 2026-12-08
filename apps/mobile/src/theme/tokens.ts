@@ -96,6 +96,26 @@ export interface MobileSpacingTokens {
   readonly touchTarget: number;
 }
 
+export interface MobileThemeColors extends SurfacePalette, AccentPalette {
+  readonly primarySubtle: string;
+  readonly recessedForeground: string;
+  readonly destructive: string;
+  readonly destructiveSubtle: string;
+  readonly info: string;
+  readonly infoSubtle: string;
+  readonly success: string;
+  readonly successSubtle: string;
+  readonly warning: string;
+  readonly warningSubtle: string;
+  readonly paper: PaperPalette;
+  readonly ade: Readonly<
+    Record<AdeThreadStatus, { readonly dot: string; readonly bg: string; readonly text: string }>
+  >;
+  readonly highlights: Readonly<
+    Record<HighlightColor, { readonly bg: string; readonly border: string }>
+  >;
+}
+
 export interface MobileTheme {
   readonly preference: SurfacePreference;
   readonly surface: MobileSurfaceTheme;
@@ -115,25 +135,7 @@ export interface MobileTheme {
   readonly radii: MobileRadiiTokens;
   readonly spacing: MobileSpacingTokens;
   readonly isDark: boolean;
-  readonly colors: SurfacePalette &
-    AccentPalette & {
-      readonly primarySubtle: string;
-      readonly destructive: string;
-      readonly destructiveSubtle: string;
-      readonly info: string;
-      readonly infoSubtle: string;
-      readonly success: string;
-      readonly successSubtle: string;
-      readonly warning: string;
-      readonly warningSubtle: string;
-      readonly paper: PaperPalette;
-      readonly ade: Readonly<
-        Record<AdeThreadStatus, { readonly dot: string; readonly bg: string; readonly text: string }>
-      >;
-      readonly highlights: Readonly<
-        Record<HighlightColor, { readonly bg: string; readonly border: string }>
-      >;
-    };
+  readonly colors: MobileThemeColors;
 }
 
 export const SURFACE_PALETTES: Readonly<Record<MobileSurfaceTheme, SurfacePalette>> =
@@ -232,6 +234,24 @@ export function getMinTouchTarget(os: string): number {
 }
 
 const MOBILE_DARK_GROUND_WARM = "#111215";
+const MOBILE_RECESSED_FOREGROUND_LIGHT = "#4b5058";
+const MOBILE_RECESSED_FOREGROUND_DARK = "#a8adb8";
+
+export type NativeColorSchemeOverride = "light" | "dark" | "unspecified";
+
+/**
+ * Resolves the React Native `Appearance.setColorScheme` override so Android 15 system IME
+ * (Gboard) and OS chrome stay synchronized with in-app Dark/Light mode without latching
+ * `"system"` preference when the user switches back to follow-OS mode.
+ */
+export function resolveNativeColorSchemeOverride(
+  theme: Pick<MobileTheme, "preference" | "isDark" | "skin">,
+): NativeColorSchemeOverride {
+  if (theme.preference === "system" && !theme.skin.forceLightMode) {
+    return "unspecified";
+  }
+  return theme.isDark ? "dark" : "light";
+}
 
 export function buildThemeListExtraData(theme: Pick<MobileTheme, "surface" | "accentPreset" | "uiSkinId">): string {
   return `${theme.surface}:${theme.accentPreset}:${theme.uiSkinId}`;
@@ -303,6 +323,9 @@ export function buildMobileTheme(input: {
       ...palette,
       ...accent,
       primarySubtle: accent.subtle,
+      recessedForeground: palette.isDark
+        ? MOBILE_RECESSED_FOREGROUND_DARK
+        : MOBILE_RECESSED_FOREGROUND_LIGHT,
       destructive: palette.isDark ? "#fca5a5" : "#b91c1c",
       destructiveSubtle: palette.isDark ? "rgba(248, 113, 113, 0.16)" : "rgba(185, 28, 28, 0.09)",
       info: palette.isDark ? "#60a5fa" : "#1d4ed8",

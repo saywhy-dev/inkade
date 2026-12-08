@@ -178,3 +178,57 @@ export function formatTabBadge(count: number): string | number | undefined {
   if (count > 99) return "99+";
   return Math.floor(count);
 }
+
+export type InboxRowMetaSignalKey = "source" | "space" | "time" | "kind";
+
+export interface InboxRowMetaDescriptor {
+  readonly key: InboxRowMetaSignalKey;
+  readonly label: string;
+  readonly tone: "default" | "accent";
+}
+
+/**
+ * Builds concise Things 3-density metadata items for an Inbox triage row:
+ * - When `isUnread` is true (leading unread dot visible), omits any redundant "Unread" text label
+ *   so leading dot + metadata stay strictly `<= 3` visual signals.
+ * - When `isUnread` is false, appends the document kind label for up to 3 total signals.
+ */
+export function buildInboxRowMetaDescriptors(input: {
+  readonly isUnread: boolean;
+  readonly sourceHost: string | null;
+  readonly spaceName: string | undefined;
+  readonly relativeTime: string;
+  readonly kindLabel: string;
+}): readonly InboxRowMetaDescriptor[] {
+  const meta: InboxRowMetaDescriptor[] = [];
+
+  if (input.sourceHost) {
+    meta.push({
+      key: "source",
+      label: input.sourceHost,
+      tone: "accent",
+    });
+  } else if (input.spaceName) {
+    meta.push({
+      key: "space",
+      label: input.spaceName,
+      tone: "default",
+    });
+  }
+
+  meta.push({
+    key: "time",
+    label: input.relativeTime,
+    tone: "default",
+  });
+
+  if (!input.isUnread) {
+    meta.push({
+      key: "kind",
+      label: input.kindLabel,
+      tone: "default",
+    });
+  }
+
+  return meta.slice(0, input.isUnread ? 2 : 3);
+}

@@ -172,9 +172,9 @@ describe("Wave 3 Daily helpers: date strip, month calendar, focus tasks & outlin
     expect(strip[6]?.isoDate).toBe("2027-01-03");
   });
 
-  test("builds 42-cell Sunday-first calendar grid and handles leap years and month shifts", () => {
+  test("builds exact-week Sunday-first calendar grid and handles leap years and month shifts", () => {
     const leapFeb = buildMonthCalendarGrid(2024, 1, "2024-02-29", "2024-02-15");
-    expect(leapFeb).toHaveLength(42);
+    expect(leapFeb).toHaveLength(35);
     const feb29 = leapFeb.find((cell) => cell.isoDate === "2024-02-29");
     expect(feb29).toBeDefined();
     expect(feb29?.inCurrentMonth).toBe(true);

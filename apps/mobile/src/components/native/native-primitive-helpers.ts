@@ -88,7 +88,7 @@ export function formatDocumentExcerptPreview(
 
   const lines = stripped
     .replace(/\r\n?/g, "\n")
-    .split("\n")
+    .split(/\n|\s+#{2,6}\s+/)
     .map((line) => line.replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ").trim())
     .filter((line) => line.length > 0);
 
@@ -277,7 +277,7 @@ export function resolveBottomSheetOuterBottomPadding(input: {
   if (!input.scrollable) {
     return Math.max(input.insetBottom, 16);
   }
-  return Math.max(input.insetBottom, 0);
+  return Math.max(input.insetBottom, 12) + 8;
 }
 
 /**
@@ -355,6 +355,9 @@ export interface MobileSwipeTileMetrics {
   readonly borderRadius: number;
   readonly marginVertical: number;
   readonly marginHorizontal: number;
+  readonly trayPaddingHorizontal: number;
+  readonly trayPaddingVertical: number;
+  readonly trayGap: number;
   readonly minWidth: number;
   readonly minHeight: number;
   readonly labelFontSize: number;
@@ -365,12 +368,14 @@ export interface RowReadingProgressBarSpec {
   readonly visible: true;
   readonly percent: number;
   readonly widthPercent: `${number}%`;
-  readonly height: 1.5;
+  readonly height: 2;
   readonly borderRadius: number;
 }
 
 /**
  * Resolves Linear + Readwise Reader-style inset rounded swipe tile geometry for `MobileRow`.
+ * Uses uniform container padding & gap on the swipe tray (`8dp` outer & inner gutters, `6dp`
+ * vertical padding) with zero per-tile horizontal margins so multi-tile trays never double gutters.
  * Respects zero-radius retro skins (`theme.radii.pill === 0`) while keeping standard skins at 12dp.
  */
 export function resolveSwipeTileMetrics(
@@ -378,8 +383,11 @@ export function resolveSwipeTileMetrics(
 ): MobileSwipeTileMetrics {
   return {
     borderRadius: theme.radii.pill === 0 ? 0 : 12,
-    marginVertical: 4,
-    marginHorizontal: 6,
+    marginVertical: 0,
+    marginHorizontal: 0,
+    trayPaddingHorizontal: 8,
+    trayPaddingVertical: 6,
+    trayGap: 8,
     minWidth: 74,
     minHeight: 48,
     labelFontSize: 13,
@@ -388,7 +396,7 @@ export function resolveSwipeTileMetrics(
 }
 
 /**
- * Resolves the 1.5px bottom-hairline reading progress overlay bar for `MobileRow`.
+ * Resolves the 2px bottom-hairline reading progress overlay bar for `MobileRow`.
  * Returns `null` outside `(0.05, 0.98)` so untouched or completed items stay visually silent.
  */
 export function resolveRowReadingProgressBar(
@@ -402,7 +410,7 @@ export function resolveRowReadingProgressBar(
     visible: true,
     percent,
     widthPercent: `${percent}%`,
-    height: 1.5,
+    height: 2,
     borderRadius: 1,
   };
 }

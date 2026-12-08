@@ -4,6 +4,7 @@ import {
   buildMermaidCacheKey,
   fitMountedMermaidSvgViewBox,
   getCachedMermaidSvg,
+  getMermaidThemeConfig,
   sanitizeMermaidSvg,
   setCachedMermaidSvg,
 } from "./mermaid-theme.ts";
@@ -76,6 +77,16 @@ describe("mermaid SVG LRU cache", () => {
     expect(getCachedMermaidSvg(firstKey)).toBeUndefined();
     const lastKey = buildMermaidCacheKey("graph TD\nLRU_200-->B", "light");
     expect(getCachedMermaidSvg(lastKey)).toBe("<svg>200</svg>");
+  });
+
+  test("dark Mermaid theme uses high-contrast #d4d4d8 edges/arrowheads and crisp edge labels", () => {
+    const darkConfig = getMermaidThemeConfig("dark");
+    const vars = darkConfig.themeVariables as Record<string, unknown> | undefined;
+    expect(vars?.lineColor).toBe("#d4d4d8");
+    expect(vars?.arrowheadColor).toBe("#d4d4d8");
+    expect(vars?.textColor).toBe("#f4f4f5");
+    expect(darkConfig.themeCSS).toContain("#d4d4d8");
+    expect(darkConfig.themeCSS).toContain("#f4f4f5");
   });
 });
 

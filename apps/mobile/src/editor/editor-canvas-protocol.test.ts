@@ -13,6 +13,7 @@ import {
   countDocumentChecklistTasks,
   filterRelatedByHideSameTag,
   formatInNoteFindCounter,
+  formatInspectorCount,
 } from "./document-inspector-helpers.ts";
 import {
   QUICK_VIEW_HIDE_SCROLL_Y,
@@ -20,8 +21,14 @@ import {
   resolveQuickViewVisibleForScroll,
 } from "./editor-canvas-mappers.ts";
 import {
+  closeFormatMatrixWithImeRestore,
+  dismissEditorKeyboardAndMatrix,
   dispatchMobileCanvasToHostMessage,
+  execFormatMatrixCommand,
+  openFormatMatrixWithImeDismiss,
+  resolveEditBottomDockState,
   resolveEditorToolbarSpec,
+  type FormatMatrixCanvasBridge,
 } from "./editor-canvas-protocol.ts";
 import {
   isValidKeyboardStickyComponent,
@@ -303,21 +310,103 @@ describe("editor-canvas-protocol V2 find_matches, open_library_view, and structu
       "code",
       "bold",
       "italic",
-      "undo",
-      "redo",
     ]);
     expect(articleSpec.scrollableItems.find((i) => i.id === "formatMatrix")?.active).toBe(false);
     expect(articleSpec.scrollableItems.find((i) => i.id === "heading")?.active).toBe(true);
     expect(articleSpec.scrollableItems.find((i) => i.id === "heading")?.command).toBe("heading3");
     expect(articleSpec.scrollableItems.find((i) => i.id === "bold")?.active).toBe(true);
     expect(articleSpec.scrollableItems.find((i) => i.id === "code")?.active).toBe(true);
-    expect(articleSpec.scrollableItems.find((i) => i.id === "undo")?.disabled).toBe(false);
-    expect(articleSpec.scrollableItems.find((i) => i.id === "redo")?.disabled).toBe(true);
 
     for (const item of [...outlineSpec.items, ...articleSpec.items]) {
       expect(typeof lookupNestedKey(zhCN, item.labelKey)).toBe("string");
       expect(typeof lookupNestedKey(enUS, item.labelKey)).toBe("string");
     }
+  });
+});
+
+describe("editor-canvas-protocol P0-1 Format Matrix IME suppression & bottom dock layout", () => {
+  test("suppresses WebView IME, blurs, and dismisses keyboard on open; preserves blur on commands; restores IME on close/dismiss", () => {
+    const events: string[] = [];
+    const bridge: FormatMatrixCanvasBridge = {
+      setImeSuppressed: (suppressed) => {
+        events.push(`ime:${suppressed ? "suppressed" : "restored"}`);
+      },
+      execCommand: (command, payload) => {
+        events.push(`cmd:${command}:${JSON.stringify(payload ?? null)}`);
+      },
+    };
+    const dismissKeyboard = (): void => {
+      events.push("keyboard:dismiss");
+    };
+
+    openFormatMatrixWithImeDismiss(bridge, dismissKeyboard);
+    expect(events).toEqual(["ime:suppressed", "cmd:blur:null", "keyboard:dismiss"]);
+
+    events.length = 0;
+    execFormatMatrixCommand(bridge, "bold");
+    execFormatMatrixCommand(bridge, "toggle_highlight", { color: "amber" });
+    expect(events).toEqual([
+      'cmd:bold:{"preserveBlur":true}',
+      'cmd:toggle_highlight:{"color":"amber","preserveBlur":true}',
+    ]);
+
+    events.length = 0;
+    closeFormatMatrixWithImeRestore(bridge);
+    expect(events).toEqual(["ime:restored"]);
+
+    events.length = 0;
+    dismissEditorKeyboardAndMatrix(bridge, dismissKeyboard);
+    expect(events).toEqual(["ime:restored", "cmd:blur:null", "keyboard:dismiss"]);
+  });
+
+  test("keeps edit toolbar lifted above keyboard during Gboard dismissal transition and docks matrix once keyboardHeight reaches 0", () => {
+    // Transition frame: user tapped Aa while Gboard (320px) is animating down
+    const dismissing = resolveEditBottomDockState({
+      mode: "edit",
+      findOpen: false,
+      formatMatrixOpen: true,
+      keyboardHeight: 320,
+      insetBottom: 24,
+      usesNativeSticky: true,
+    });
+    expect(dismissing).toEqual({
+      canvasMarginBottom: 296,
+      showFormatMatrix: false,
+      toolbarUseSticky: true,
+      toolbarFallbackMarginBottom: 0,
+    });
+
+    // Settled frame: keyboard dismissed (height === 0), matrix renders flush beneath toolbar
+    const matrixOpenSettled = resolveEditBottomDockState({
+      mode: "edit",
+      findOpen: false,
+      formatMatrixOpen: true,
+      keyboardHeight: 0,
+      insetBottom: 24,
+      usesNativeSticky: true,
+    });
+    expect(matrixOpenSettled).toEqual({
+      canvasMarginBottom: 0,
+      showFormatMatrix: true,
+      toolbarUseSticky: false,
+      toolbarFallbackMarginBottom: 0,
+    });
+
+    // Fallback non-sticky host keeps toolbar marginBottom lifted while keyboardHeight > 0
+    const fallbackDismissing = resolveEditBottomDockState({
+      mode: "edit",
+      findOpen: false,
+      formatMatrixOpen: true,
+      keyboardHeight: 300,
+      insetBottom: 20,
+      usesNativeSticky: false,
+    });
+    expect(fallbackDismissing).toEqual({
+      canvasMarginBottom: 0,
+      showFormatMatrix: false,
+      toolbarUseSticky: false,
+      toolbarFallbackMarginBottom: 280,
+    });
   });
 });
 
@@ -444,5 +533,9 @@ describe("document-inspector-helpers task ring, stats bento, find counter & hide
       kind: "matches",
       text: "1/4",
     });
+
+    expect(formatInspectorCount(1250, "en-US")).toBe("1,250");
+    expect(formatInspectorCount(-5, "en-US")).toBe("0");
+    expect(formatInspectorCount(Number.NaN, "en-US")).toBe("0");
   });
 });

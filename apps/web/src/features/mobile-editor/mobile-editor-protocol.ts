@@ -67,6 +67,31 @@ export function isPreloadDocId(docId: string | undefined): boolean {
   return !docId || docId === MOBILE_PRELOAD_DOC_ID || docId === "preload";
 }
 
+/**
+ * Applies or clears `inputmode="none"` on all ProseMirror editors inside the mobile canvas
+ * and toggles `data-ime-suppressed` on the canvas root so soft keyboards (e.g. Android Gboard)
+ * stay suppressed while native overlays like the Aa Format Matrix are open.
+ */
+export function syncProseMirrorImeSuppression(
+  container: HTMLElement | null,
+  suppressed: boolean,
+): void {
+  if (!container) return;
+  if (suppressed) {
+    container.dataset.imeSuppressed = "true";
+  } else {
+    delete container.dataset.imeSuppressed;
+  }
+  const pmNodes = container.querySelectorAll<HTMLElement>(".ProseMirror");
+  for (const pm of pmNodes) {
+    if (suppressed) {
+      pm.setAttribute("inputmode", "none");
+    } else {
+      pm.removeAttribute("inputmode");
+    }
+  }
+}
+
 export function createInitialCanvasDocumentState(
   initialDocId: string,
 ): MobileCanvasDocumentState {

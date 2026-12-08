@@ -63,6 +63,8 @@ export const mobileZhCN = {
     resurfaceSnooze: "暂缓 7 天",
     heatmapTitle: "近 12 周记录热力",
     heatmapActiveDays: "活跃 {{count}} 天",
+    heatmapLess: "少",
+    heatmapMore: "多",
   },
   inbox: {
     tabAll: "全部",
@@ -108,6 +110,9 @@ export const mobileZhCN = {
     taskNotesPlaceholder: "添加任务备注或上下文…",
     trashEmpty: "废纸篓为空",
     restore: "恢复",
+    hasLinkedThreads: "有关联协同线程",
+    hasHighlights: "有高亮批注",
+    hasTasks: "有待办任务",
   },
   threads: {
     filterWaiting: "待确认",
@@ -124,6 +129,7 @@ export const mobileZhCN = {
     approvalApplied: "已批准并应用变更",
     approvalRejected: "已拒绝此变更请求",
     scopeReadOnly: "只读作用域",
+    scopeApprovalGated: "需审批写入",
     scopeWritable: "可写作用域",
     scopeAllSpaces: "全部空间",
   },
@@ -177,6 +183,7 @@ export const mobileZhCN = {
     statsReadTime: "阅读时长",
     hideSameTag: "隐藏同标签笔记",
     tasksRemaining: "剩余 {{count}} 项待办",
+    tasksProgress: "已完成 {{completed}} / {{total}} 项待办",
   },
   editor: {
     formatMatrixTitle: "排版与插入",

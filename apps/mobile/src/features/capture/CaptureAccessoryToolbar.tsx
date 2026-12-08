@@ -2,9 +2,9 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
 import { EyeIcon } from "@solar-icons/react-native/linear/eye";
 import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
+import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { Pen2Icon } from "@solar-icons/react-native/linear/pen-2";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
-import { TextBoldIcon } from "@solar-icons/react-native/linear/text-bold";
 import React from "react";
 import {
   ActivityIndicator,
@@ -67,9 +67,9 @@ interface FormatIconItem {
 /**
  * Linear + Flomo inspired Dual-Layer Sticky Quick Capture dock sitting flush (0dp seam)
  * above the soft keyboard:
- * - Upper slim pill row: Space dot pill (hidden when `target === "daily"`), `#` tag quick-browse,
- *   and destination target toggles cleanly reachable by thumb.
- * - Lower 5-icon formatting strip (`#`, Bold, `☑`, Quote, Preview) + right-aligned primary Save pill.
+ * - Upper slim pill row: destination target toggles cleanly separated from Space dot pill
+ *   (hidden when `target === "daily"`) and `#` tag quick-browse.
+ * - Lower 5-icon formatting strip (`[[`, Bold, `☑`, Quote, Preview) + right-aligned primary Save pill.
  */
 export function CaptureAccessoryToolbar({
   target,
@@ -100,17 +100,24 @@ export function CaptureAccessoryToolbar({
 
   const formatItems: readonly FormatIconItem[] = [
     {
-      key: "tag",
-      label: t("mobile.doc.toolbarTag"),
+      key: "wikilink",
+      label: t("mobile.doc.toolbarLink"),
       disabled: isPreview,
-      icon: <HashtagIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
-      onPress: () => fire(() => onCommand("tag")),
+      icon: <LinkIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
+      onPress: () => fire(() => onCommand("wikilink")),
     },
     {
       key: "bold",
       label: t("mobile.doc.toolbarBold"),
       disabled: isPreview,
-      icon: <TextBoldIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
+      icon: (
+        <Text
+          maxFontSizeMultiplier={1.15}
+          style={[styles.boldGlyph, { color: isPreview ? mutedIconColor : iconColor }]}
+        >
+          B
+        </Text>
+      ),
       onPress: () => fire(() => onCommand("bold")),
     },
     {
@@ -172,6 +179,10 @@ export function CaptureAccessoryToolbar({
             />
           ))}
 
+          <View
+            style={[styles.pillSeparator, { backgroundColor: theme.colors.border }]}
+          />
+
           {target !== "daily" ? (
             <MobileChip
               testID="capture-dock-space-pill"
@@ -231,14 +242,14 @@ export function CaptureAccessoryToolbar({
         </View>
 
         <Pressable
-          testID="capture-dock-save-btn"
+          testID="capture-save-btn"
           accessibilityRole="button"
           accessibilityLabel={
             submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
           }
           accessibilityState={{ disabled: !canSave }}
           disabled={!canSave}
-          hitSlop={6}
+          hitSlop={4}
           onPress={onSubmit}
           style={({ pressed }) => [
             styles.savePill,
@@ -282,12 +293,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  pillSeparator: {
+    width: 1,
+    height: 18,
+    marginHorizontal: 2,
+  },
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 10,
-    paddingVertical: 6,
+    paddingVertical: 4,
     gap: 8,
   },
   iconsRow: {
@@ -297,14 +313,19 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   toolBtn: {
-    width: 44,
-    height: 44,
+    minWidth: 44,
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center",
   },
+  boldGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: "800",
+  },
   savePill: {
-    minWidth: 72,
-    minHeight: 44,
+    minWidth: 76,
+    minHeight: 48,
     paddingHorizontal: 18,
     alignItems: "center",
     justifyContent: "center",

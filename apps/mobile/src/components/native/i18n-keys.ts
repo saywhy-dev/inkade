@@ -93,6 +93,9 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     taskNotesPlaceholder: "mobile.library.taskNotesPlaceholder",
     trashEmpty: "mobile.library.trashEmpty",
     restore: "mobile.library.restore",
+    hasLinkedThreads: "mobile.library.hasLinkedThreads",
+    hasHighlights: "mobile.library.hasHighlights",
+    hasTasks: "mobile.library.hasTasks",
   },
   threads: {
     filterWaiting: "mobile.threads.filterWaiting",
@@ -105,6 +108,7 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     noThreads: "mobile.threads.noThreads",
     openLinkedDoc: "mobile.threads.openLinkedDoc",
     scopeReadOnly: "mobile.threads.scopeReadOnly",
+    scopeApprovalGated: "mobile.threads.scopeApprovalGated",
     scopeWritable: "mobile.threads.scopeWritable",
     scopeAllSpaces: "mobile.threads.scopeAllSpaces",
   },

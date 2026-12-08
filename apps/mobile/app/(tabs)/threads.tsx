@@ -222,7 +222,7 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
               label={adeFilter}
               selected
               tone="accent"
-              icon={<CloseIcon size={14} color={theme.colors.subtleText} />}
+              icon={<CloseIcon size={14} color={theme.colors.onPrimary} />}
               onPress={() => setAdeFilter(null)}
             />
           ) : null}

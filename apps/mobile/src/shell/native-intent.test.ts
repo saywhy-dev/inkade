@@ -62,7 +62,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     });
   });
 
-  test("hides global + FAB on Daily tab, Library trash view, and whenever the soft keyboard is visible", () => {
+  test("hides global + FAB on Daily tab, Threads tab, Library trash view, and whenever the soft keyboard is visible", () => {
     expect(
       shouldShowTabsFloatingFab({
         segments: ["(tabs)", "daily"],
@@ -74,6 +74,20 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
       shouldShowTabsFloatingFab({
         segments: ["(tabs)"],
         pathname: "/",
+        keyboardVisible: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowTabsFloatingFab({
+        segments: ["(tabs)", "threads"],
+        pathname: "/threads",
+        keyboardVisible: false,
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowTabsFloatingFab({
+        segments: ["(tabs)", "threads"],
+        pathname: "/(tabs)/threads",
         keyboardVisible: false,
       }),
     ).toBe(false);
@@ -123,7 +137,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
       setActiveLibraryView(null);
     }
 
-    for (const tab of ["inbox", "library", "threads"] as const) {
+    for (const tab of ["inbox", "library"] as const) {
       expect(
         shouldShowTabsFloatingFab({
           segments: ["(tabs)", tab],

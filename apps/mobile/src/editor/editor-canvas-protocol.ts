@@ -1,6 +1,7 @@
 import {
   parseMobileCanvasMessage,
   type DocumentKind,
+  type MobileCanvasMode,
   type MobileCanvasSelectionState,
   type MobileCanvasThemePayload,
   type MobileCanvasToHostMessage,
@@ -263,9 +264,9 @@ export interface ResolveEditorToolbarOptions {
 /**
  * Resolves the dual-mode structure-first mobile keyboard accessory toolbar specification:
  * - Outline mode (Notion Mobile + Bear priority): outdent, indent, moveUp, moveDown,
- *   checkbox, fold/zoom, wikilink, slash, Aa format matrix toggle + right-pinned dismiss.
- * - Article / Clip mode: Aa format matrix toggle, slash, wikilink, heading, checklist,
- *   blockquote, code, bold, italic, undo, redo + right-pinned dismiss.
+ *   checkbox, fold/zoom, wikilink, block insert, Aa format matrix toggle + right-pinned dismiss.
+ * - Article / Clip mode: Aa format matrix toggle, block insert, wikilink, heading, checklist,
+ *   blockquote, code, bold, italic + right-pinned dismiss (undo/redo live in DocumentEditHeader).
  */
 export function resolveEditorToolbarSpec(
   docKind: DocumentKind,
@@ -367,28 +368,100 @@ export function resolveEditorToolbarSpec(
     makeCommandItem("code", "format", K.toolbarCode, "code", activeMarks.has("code")),
     makeCommandItem("bold", "format", K.toolbarBold, "bold", activeMarks.has("bold")),
     makeCommandItem("italic", "format", K.toolbarItalic, "italic", activeMarks.has("italic")),
-    makeCommandItem(
-      "undo",
-      "format",
-      "outline.undo",
-      "undo",
-      false,
-      selection ? !selection.canUndo : false,
-    ),
-    makeCommandItem(
-      "redo",
-      "format",
-      "outline.redo",
-      "redo",
-      false,
-      selection ? !selection.canRedo : false,
-    ),
   ];
   return {
     mode: "article",
     scrollableItems,
     dismissItem,
     items: [...scrollableItems, dismissItem],
+  };
+}
+
+export interface FormatMatrixCanvasBridge {
+  readonly setImeSuppressed: (suppressed: boolean) => void;
+  readonly execCommand: (
+    command: MobileEditorCommand,
+    payload?: Readonly<Record<string, unknown>>,
+  ) => void;
+}
+
+/**
+ * Suppresses Android/iOS WebView IME (`inputmode="none"`), blurs active editor nodes,
+ * and dismisses the native software keyboard before revealing the Bear Format Matrix.
+ */
+export function openFormatMatrixWithImeDismiss(
+  canvas: FormatMatrixCanvasBridge | null | undefined,
+  dismissKeyboard: () => void,
+): void {
+  canvas?.setImeSuppressed(true);
+  canvas?.execCommand("blur");
+  dismissKeyboard();
+}
+
+/**
+ * Restores WebView IME inputability when closing the Bear Format Matrix.
+ */
+export function closeFormatMatrixWithImeRestore(
+  canvas: FormatMatrixCanvasBridge | null | undefined,
+): void {
+  canvas?.setImeSuppressed(false);
+}
+
+/**
+ * Cleanly restores IME suppression state, blurs the WebView editor, and dismisses the soft keyboard.
+ */
+export function dismissEditorKeyboardAndMatrix(
+  canvas: FormatMatrixCanvasBridge | null | undefined,
+  dismissKeyboard: () => void,
+): void {
+  canvas?.setImeSuppressed(false);
+  canvas?.execCommand("blur");
+  dismissKeyboard();
+}
+
+/**
+ * Executes a Bear Format Matrix command while preserving WebView blur so Android Gboard never re-opens.
+ */
+export function execFormatMatrixCommand(
+  canvas: FormatMatrixCanvasBridge | null | undefined,
+  command: MobileEditorCommand,
+  payload?: Readonly<Record<string, unknown>>,
+): void {
+  canvas?.execCommand(command, { ...(payload ?? {}), preserveBlur: true });
+}
+
+export interface EditBottomDockState {
+  readonly canvasMarginBottom: number;
+  readonly showFormatMatrix: boolean;
+  readonly toolbarUseSticky: boolean;
+  readonly toolbarFallbackMarginBottom: number;
+}
+
+/**
+ * Coordinates Edit Mode bottom dock geometry across Gboard dismissal transitions so the toolbar
+ * never drops behind a dismissing software keyboard for even 1 frame, and the Bear Format Matrix
+ * docks cleanly beneath the toolbar once `keyboardHeight === 0`.
+ */
+export function resolveEditBottomDockState(input: {
+  readonly mode: MobileCanvasMode;
+  readonly findOpen: boolean;
+  readonly formatMatrixOpen: boolean;
+  readonly keyboardHeight: number;
+  readonly insetBottom: number;
+  readonly usesNativeSticky: boolean;
+}): EditBottomDockState {
+  const keyboardOpen = input.keyboardHeight > 0;
+  const liftedOffset = keyboardOpen ? Math.max(0, input.keyboardHeight - input.insetBottom) : 0;
+  const needsKeyboardLift = (input.mode === "edit" || input.findOpen) && keyboardOpen;
+  const showFormatMatrix = input.mode === "edit" && input.formatMatrixOpen && !keyboardOpen;
+  const toolbarUseSticky = input.usesNativeSticky && (!input.formatMatrixOpen || keyboardOpen);
+  const toolbarFallbackMarginBottom = !toolbarUseSticky && keyboardOpen ? liftedOffset : 0;
+
+  return {
+    canvasMarginBottom: needsKeyboardLift && input.usesNativeSticky ? liftedOffset : 0,
+    showFormatMatrix,
+    toolbarUseSticky,
+    toolbarFallbackMarginBottom,
   };
 }
 

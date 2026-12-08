@@ -79,12 +79,6 @@ export function useThreadsWorkspace({
   const whoamiQuery = useInkadeWhoami();
 
   const scopePermission = whoamiQuery.data?.scope.permission;
-  let scopeMode: "readonly" | "writable" | null = null;
-  if (isReadOnly || scopePermission === "read") {
-    scopeMode = "readonly";
-  } else if (scopePermission) {
-    scopeMode = "writable";
-  }
 
   const availableHostKinds = useMemo(() => {
     const kinds = new Set<AdeKind>();
@@ -270,7 +264,8 @@ export function useThreadsWorkspace({
   return {
     t,
     navigation,
-    scopeMode,
+    isReadOnly,
+    scopePermission,
     updatePreferences,
     canvasWidth,
     viewMode,

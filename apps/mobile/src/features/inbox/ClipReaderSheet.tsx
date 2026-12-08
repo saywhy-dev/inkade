@@ -263,10 +263,11 @@ const styles = StyleSheet.create({
   triageDock: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 8,
+    gap: 6,
   },
   dockBtn: {
     flex: 1,
+    minWidth: 0,
     minHeight: 56,
     paddingVertical: 8,
     paddingHorizontal: 4,
@@ -275,8 +276,8 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   dockLabel: {
-    fontSize: 12.5,
-    lineHeight: 15,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: "600",
     textAlign: "center",
   },

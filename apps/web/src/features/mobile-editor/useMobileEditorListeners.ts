@@ -13,6 +13,7 @@ import {
 import {
   isPreloadDocId,
   postMobileCanvasMessage,
+  syncProseMirrorImeSuppression,
   type ScrollDirectionTracker,
 } from "./mobile-editor-protocol.ts";
 
@@ -23,6 +24,7 @@ export interface UseMobileEditorListenersOptions {
   readonly documentKind: DocumentKind;
   readonly mode: MobileCanvasMode;
   readonly hasReceivedDocument: boolean;
+  readonly imeSuppressed: boolean;
   readonly highlights: readonly DocumentHighlight[];
   readonly tocHeadings: readonly MobileCanvasTocHeading[];
   readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
@@ -44,6 +46,7 @@ export function useMobileEditorListeners({
   documentKind,
   mode,
   hasReceivedDocument,
+  imeSuppressed,
   highlights,
   tocHeadings,
   canvasRootRef,
@@ -69,6 +72,21 @@ export function useMobileEditorListeners({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [onFlushBeforeBackground]);
+
+  // Keep `inputmode="none"` synced onto existing and newly mounted `.ProseMirror` editors while IME is suppressed.
+  useEffect(() => {
+    const container = canvasRootRef.current;
+    if (!container) return;
+    syncProseMirrorImeSuppression(container, imeSuppressed);
+    if (!imeSuppressed || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      syncProseMirrorImeSuppression(container, true);
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, imeSuppressed, mode]);
 
   // Annotate read-mode highlight marks that carry a note so CSS renders an unobtrusive note dot.
   useEffect(() => {

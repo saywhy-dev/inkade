@@ -18,6 +18,7 @@ import {
   filterAndSortThreadBindings,
   findThreadBindingByDeepLink,
   hasPendingActionableApproval,
+  resolveThreadScopePosture,
   resolveThreadScopeSummary,
   resolveThreadStatusBadgeKind,
   resolveThreadTitleHierarchy,
@@ -180,16 +181,16 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
     expect(resolveThreadTitleHierarchy(completedReadBinding)).toEqual({
       emphasized: false,
       fontWeight: "500",
-      tone: "subtle",
+      tone: "recessed",
     });
     expect(resolveThreadTitleHierarchy(archivedBinding)).toEqual({
       emphasized: false,
       fontWeight: "500",
-      tone: "subtle",
+      tone: "recessed",
     });
   });
 
-  test("resolveThreadScopeSummary distinguishes read-only review vs writable execution and resolves space context", () => {
+  test("resolveThreadScopePosture & resolveThreadScopeSummary expose truthful 3-state posture (read_only / approval_gated / writable)", () => {
     const makeSpace = (id: string, name: string, archivedAt: string | null = null): Space => ({
       id: asSpaceId(id),
       workspaceId: asWorkspaceId("ws_1"),
@@ -218,6 +219,7 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       },
     });
     const running = makeBinding("th_scope_run", "running");
+    const completedPlain = makeBinding("th_scope_plain", "completed");
     const approvedDone = makeBinding("th_scope_ok", "completed", {
       pendingApproval: {
         id: asApprovalId("apr_ok"),
@@ -237,13 +239,32 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       },
     });
 
-    // Awaiting approval review -> read-only posture; multiple spaces without docSpaceId -> All Spaces fallback
+    // Writable token + waiting/undecided pending approval -> approval_gated (never misleading read_only)
+    expect(resolveThreadScopePosture(waiting, "write")).toBe("approval_gated");
     expect(resolveThreadScopeSummary(waiting, [research, product, archived])).toEqual({
-      posture: "read_only",
-      postureLabelKey: "mobile.threads.scopeReadOnly",
+      posture: "approval_gated",
+      postureLabelKey: "mobile.threads.scopeApprovalGated",
       spaceTitle: null,
       spaceFallbackKey: "mobile.threads.scopeAllSpaces",
     });
+
+    // Read-only token ALWAYS resolves to read_only (even with waiting_input / pending approval or running)
+    expect(resolveThreadScopePosture(waiting, "read")).toBe("read_only");
+    expect(
+      resolveThreadScopeSummary(waiting, [research], {
+        tokenPermission: "read",
+      }),
+    ).toEqual({
+      posture: "read_only",
+      postureLabelKey: "mobile.threads.scopeReadOnly",
+      spaceTitle: "Research",
+      spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+    });
+    expect(
+      resolveThreadScopeSummary(running, [research], {
+        tokenPermission: "read",
+      }).posture,
+    ).toBe("read_only");
 
     // Executing thread -> writable posture; exact documentSpaceId resolves its space title
     expect(
@@ -265,19 +286,18 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
       spaceFallbackKey: "mobile.threads.scopeAllSpaces",
     });
 
-    // Read-only token overrides running posture cleanly
-    expect(
-      resolveThreadScopeSummary(running, [research], {
-        tokenPermission: "read",
-      }).posture,
-    ).toBe("read_only");
-
-    // Approved vs denied historical threads
+    // Completed / historical threads under writable token stay truthfully writable
+    expect(resolveThreadScopeSummary(completedPlain, [research]).posture).toBe("writable");
     expect(resolveThreadScopeSummary(approvedDone, [research]).posture).toBe("writable");
-    expect(resolveThreadScopeSummary(deniedDone, [research]).posture).toBe("read_only");
+    expect(resolveThreadScopeSummary(deniedDone, [research]).posture).toBe("writable");
 
-    // Verify all 3 scope shield i18n keys exist symmetrically in zh-CN & en-US
-    for (const key of ["scopeReadOnly", "scopeWritable", "scopeAllSpaces"] as const) {
+    // Verify all 4 scope shield i18n keys exist symmetrically in zh-CN & en-US
+    for (const key of [
+      "scopeReadOnly",
+      "scopeApprovalGated",
+      "scopeWritable",
+      "scopeAllSpaces",
+    ] as const) {
       expect(zhCN.mobile.threads[key].trim().length).toBeGreaterThan(0);
       expect(enUS.mobile.threads[key].trim().length).toBeGreaterThan(0);
     }

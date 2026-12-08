@@ -22,12 +22,51 @@ import {
   MoreHorizontalIcon,
   SendAltIcon,
   ShieldCheckIcon,
+  ShieldWarningIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { formatShortId } from "../shared/formatters.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { BINDING_ACTION_DESCRIPTORS, type BindingActionDescriptor } from "./thread-binding-actions.ts";
+import {
+  resolveThreadScopePosture,
+  type ThreadScopePosture,
+} from "./thread-projections.ts";
 import type { ThreadsWorkspaceState } from "./useThreadsWorkspace.ts";
+
+const SCOPE_SHIELD_CONFIG: Readonly<
+  Record<
+    ThreadScopePosture,
+    {
+      readonly variant: "secondary" | "warning" | "outline";
+      readonly labelKey:
+        | "mobile.threads.scopeReadOnly"
+        | "mobile.threads.scopeApprovalGated"
+        | "mobile.threads.scopeWritable";
+      readonly Icon: typeof LockIcon;
+      readonly iconClassName: string;
+    }
+  >
+> = {
+  read_only: {
+    variant: "secondary",
+    labelKey: "mobile.threads.scopeReadOnly",
+    Icon: LockIcon,
+    iconClassName: "size-3",
+  },
+  approval_gated: {
+    variant: "warning",
+    labelKey: "mobile.threads.scopeApprovalGated",
+    Icon: ShieldWarningIcon,
+    iconClassName: "size-3 text-warning-text",
+  },
+  writable: {
+    variant: "outline",
+    labelKey: "mobile.threads.scopeWritable",
+    Icon: ShieldCheckIcon,
+    iconClassName: "size-3 text-success-text",
+  },
+};
 
 export interface ThreadBindingCardProps {
   readonly binding: AdeThreadBinding;
@@ -43,7 +82,8 @@ export function ThreadBindingCard({
   const {
     t,
     navigation,
-    scopeMode,
+    isReadOnly,
+    scopePermission,
     docMap,
     steeringDraftById,
     setSteeringDraftById,
@@ -68,6 +108,12 @@ export function ThreadBindingCard({
       (!binding.pendingApproval.decision || recentApprovalIds.has(binding.id)),
   );
   const isDetail = variant === "detail";
+  const scopePosture = resolveThreadScopePosture({
+    scopePermission,
+    isReadOnly,
+    binding,
+  });
+  const scopeShield = scopePosture ? SCOPE_SHIELD_CONFIG[scopePosture] : null;
 
   const invokeBindingAction = (action: BindingActionDescriptor): void => {
     if (action.patch) {
@@ -100,24 +146,16 @@ export function ThreadBindingCard({
               onOpenInAde={(item) => openBindingInHostOrTab(item)}
               onUnbind={(item) => deleteBindingMutation.mutate(item.id)}
             />
-            {scopeMode ? (
+            {scopePosture && scopeShield ? (
               <Badge
                 className="gap-1"
-                data-scope-mode={scopeMode}
+                data-scope-mode={scopePosture}
                 data-testid="thread-scope-shield"
                 size="sm"
-                variant={scopeMode === "readonly" ? "secondary" : "outline"}
+                variant={scopeShield.variant}
               >
-                {scopeMode === "readonly" ? (
-                  <LockIcon aria-hidden="true" className="size-3" />
-                ) : (
-                  <ShieldCheckIcon aria-hidden="true" className="size-3 text-success-text" />
-                )}
-                <span>
-                  {scopeMode === "readonly"
-                    ? t("mobile.threads.scopeReadOnly")
-                    : t("mobile.threads.scopeWritable")}
-                </span>
+                <scopeShield.Icon aria-hidden="true" className={scopeShield.iconClassName} />
+                <span>{t(scopeShield.labelKey)}</span>
               </Badge>
             ) : null}
           </div>

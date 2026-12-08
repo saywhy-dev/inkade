@@ -43,6 +43,9 @@ interface TipTapTransactionLike {
 interface TipTapChainLike {
   readonly focus: () => TipTapChainLike;
   readonly blur: () => TipTapChainLike;
+  readonly setTextSelection?: (
+    position: number | { readonly from: number; readonly to: number },
+  ) => TipTapChainLike;
   readonly toggleBold: () => TipTapChainLike;
   readonly toggleItalic: () => TipTapChainLike;
   readonly toggleStrike: () => TipTapChainLike;
@@ -129,10 +132,82 @@ export function findArticleTipTapEditor(
   return editor;
 }
 
+export interface ArticleSelectionRange {
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface ExecuteArticleCommandOptions {
+  readonly preserveBlur?: boolean | undefined;
+  readonly savedSelection?: ArticleSelectionRange | null | undefined;
+}
+
+function shouldRestoreArticleSelection(
+  editor: TipTapEditorLike,
+  savedSelection: ArticleSelectionRange | null | undefined,
+): savedSelection is ArticleSelectionRange {
+  if (!savedSelection) return false;
+  const docSize = editor.state.doc.content.size;
+  if (
+    savedSelection.from < 0 ||
+    savedSelection.to < savedSelection.from ||
+    savedSelection.to > docSize
+  ) {
+    return false;
+  }
+  const current = editor.state.selection;
+  if (current.from === savedSelection.from && current.to === savedSelection.to) {
+    return false;
+  }
+  if (current.empty && savedSelection.to > savedSelection.from) {
+    return true;
+  }
+  return current.empty && current.from <= 1 && savedSelection.from > 1;
+}
+
+function startArticleChain(
+  editor: TipTapEditorLike,
+  preserveBlur: boolean,
+  savedSelection?: ArticleSelectionRange | null,
+): TipTapChainLike {
+  const chain = editor.chain();
+  if (!preserveBlur) {
+    return chain.focus();
+  }
+  if (
+    typeof chain.setTextSelection === "function" &&
+    shouldRestoreArticleSelection(editor, savedSelection)
+  ) {
+    return chain.setTextSelection({ from: savedSelection.from, to: savedSelection.to });
+  }
+  return chain;
+}
+
+function restoreSelectionIfNeededBeforeDirectTx(
+  editor: TipTapEditorLike,
+  preserveBlur: boolean,
+  savedSelection?: ArticleSelectionRange | null,
+): void {
+  if (!preserveBlur || !shouldRestoreArticleSelection(editor, savedSelection)) return;
+  const chain = editor.chain();
+  if (typeof chain.setTextSelection === "function") {
+    chain.setTextSelection({ from: savedSelection.from, to: savedSelection.to }).run();
+  }
+}
+
+function blurDocumentActiveElement(): void {
+  if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+    document.activeElement.blur();
+  }
+}
+
 function moveArticleTopLevelBlock(
   editor: TipTapEditorLike,
   direction: "up" | "down",
+  preserveBlur: boolean,
+  savedSelection?: ArticleSelectionRange | null,
 ): boolean {
+  restoreSelectionIfNeededBeforeDirectTx(editor, preserveBlur, savedSelection);
   const { state, view } = editor;
   const { $from } = state.selection;
   if ($from.depth < 1) return false;
@@ -154,7 +229,9 @@ function moveArticleTopLevelBlock(
     tr = tr.insert(afterNextPos, currentNode).delete(currentPos, currentPos + currentNode.nodeSize);
   }
   view.dispatch(tr.scrollIntoView());
-  view.focus();
+  if (!preserveBlur) {
+    view.focus();
+  }
   return true;
 }
 
@@ -170,12 +247,19 @@ function isSafeLinkHref(raw: string): boolean {
   return isSafeExternalUrl(trimmed);
 }
 
-function executeArticleBackspace(editor: TipTapEditorLike): boolean {
+function executeArticleBackspace(
+  editor: TipTapEditorLike,
+  preserveBlur: boolean,
+  savedSelection?: ArticleSelectionRange | null,
+): boolean {
+  restoreSelectionIfNeededBeforeDirectTx(editor, preserveBlur, savedSelection);
   const { state, view } = editor;
   const { selection } = state;
   if (!selection.empty) {
     view.dispatch(state.tr.deleteSelection().scrollIntoView());
-    view.focus();
+    if (!preserveBlur) {
+      view.focus();
+    }
     return true;
   }
 
@@ -189,11 +273,13 @@ function executeArticleBackspace(editor: TipTapEditorLike): boolean {
     const step = isSurrogatePair ? 2 : 1;
     const delFrom = Math.max($from.start(), selection.from - step);
     view.dispatch(state.tr.delete(delFrom, selection.from).scrollIntoView());
-    view.focus();
+    if (!preserveBlur) {
+      view.focus();
+    }
     return true;
   }
 
-  const chain = editor.chain().focus();
+  const chain = startArticleChain(editor, preserveBlur, savedSelection);
   if (typeof chain.joinBackward === "function") {
     return chain.joinBackward().run();
   }
@@ -203,8 +289,11 @@ function executeArticleBackspace(editor: TipTapEditorLike): boolean {
 function executeArticleEditLink(
   editor: TipTapEditorLike,
   payload?: Readonly<Record<string, unknown>>,
+  preserveBlur = false,
+  savedSelection?: ArticleSelectionRange | null,
 ): boolean {
-  const chain = editor.chain().focus();
+  restoreSelectionIfNeededBeforeDirectTx(editor, preserveBlur, savedSelection);
+  const chain = startArticleChain(editor, preserveBlur, savedSelection);
   const rawHref = typeof payload?.href === "string" ? payload.href.trim() : undefined;
   const remove = payload?.remove === true || rawHref === "";
   if (remove) {
@@ -264,64 +353,71 @@ export function executeArticleCommand(
   command: MobileEditorCommand,
   fallbackHandle?: ArticleEditorHandle | null,
   payload?: Readonly<Record<string, unknown>>,
+  options?: ExecuteArticleCommandOptions,
 ): boolean {
   if (!editor || editor.isDestroyed) {
     if (command === "focus") {
       fallbackHandle?.focusEnd();
       return Boolean(fallbackHandle);
     }
+    if (command === "blur") {
+      blurDocumentActiveElement();
+      return true;
+    }
     return false;
   }
 
+  const preserveBlur = Boolean(options?.preserveBlur || payload?.preserveBlur === true);
+  const savedSelection = options?.savedSelection;
+  const chain = (): TipTapChainLike => startArticleChain(editor, preserveBlur, savedSelection);
+
   switch (command) {
     case "bold":
-      return editor.chain().focus().toggleBold().run();
+      return chain().toggleBold().run();
     case "italic":
-      return editor.chain().focus().toggleItalic().run();
+      return chain().toggleItalic().run();
     case "strike":
-      return editor.chain().focus().toggleStrike().run();
+      return chain().toggleStrike().run();
     case "code":
-      return editor.chain().focus().toggleCode().run();
+      return chain().toggleCode().run();
     case "heading1":
-      return editor.chain().focus().toggleHeading({ level: 1 }).run();
+      return chain().toggleHeading({ level: 1 }).run();
     case "heading2":
-      return editor.chain().focus().toggleHeading({ level: 2 }).run();
+      return chain().toggleHeading({ level: 2 }).run();
     case "heading3":
-      return editor.chain().focus().toggleHeading({ level: 3 }).run();
+      return chain().toggleHeading({ level: 3 }).run();
     case "bulletList":
-      return editor.chain().focus().toggleBulletList().run();
+      return chain().toggleBulletList().run();
     case "orderedList":
-      return editor.chain().focus().toggleOrderedList().run();
+      return chain().toggleOrderedList().run();
     case "taskList":
-      return editor.chain().focus().toggleTaskList().run();
+      return chain().toggleTaskList().run();
     case "blockquote":
-      return editor.chain().focus().toggleBlockquote().run();
+      return chain().toggleBlockquote().run();
     case "codeBlock":
-      return editor.chain().focus().toggleCodeBlock().run();
+      return chain().toggleCodeBlock().run();
     case "horizontalRule":
     case "insert_divider":
-      return editor.chain().focus().setHorizontalRule().run();
+      return chain().setHorizontalRule().run();
     case "insert_date": {
       const rawDate =
         typeof payload?.date === "string" && payload.date.trim()
           ? payload.date.trim()
           : todayLocalDateString();
       if (payload?.asWikilink === true) {
-        return editor
-          .chain()
-          .focus()
+        return chain()
           .insertContent([
             { type: "inkadeWikilink", attrs: { target: rawDate } },
             { type: "text", text: " " },
           ])
           .run();
       }
-      return editor.chain().focus().insertContent(rawDate).run();
+      return chain().insertContent(rawDate).run();
     }
     case "insert_table": {
-      const chain = editor.chain().focus();
-      if (typeof chain.insertTable !== "function") return false;
-      return chain
+      const tableChain = chain();
+      if (typeof tableChain.insertTable !== "function") return false;
+      return tableChain
         .insertTable({
           rows: clampTableDimension(payload?.rows, 3),
           cols: clampTableDimension(payload?.cols, 3),
@@ -331,9 +427,7 @@ export function executeArticleCommand(
     }
     case "insert_callout": {
       const kind = normalizeCalloutKind(typeof payload?.kind === "string" ? payload.kind : "note");
-      return editor
-        .chain()
-        .focus()
+      return chain()
         .insertContent({
           type: "inkadeCallout",
           attrs: { kind },
@@ -343,7 +437,7 @@ export function executeArticleCommand(
     }
     case "toggle_highlight": {
       if (payload?.clear === true || payload?.color === null) {
-        return editor.chain().focus().unsetMark("inkadeHighlight").run();
+        return chain().unsetMark("inkadeHighlight").run();
       }
       const explicitColor = typeof payload?.color === "string" ? payload.color : undefined;
       const color = normalizeHighlightColor(explicitColor);
@@ -351,53 +445,54 @@ export function executeArticleCommand(
         ? editor.isActive("inkadeHighlight", { color })
         : editor.isActive("inkadeHighlight");
       if (isAlreadyActive) {
-        return editor.chain().focus().unsetMark("inkadeHighlight").run();
+        return chain().unsetMark("inkadeHighlight").run();
       }
-      return editor.chain().focus().setMark("inkadeHighlight", { color }).run();
+      return chain().setMark("inkadeHighlight", { color }).run();
     }
     case "backspace":
-      return executeArticleBackspace(editor);
+      return executeArticleBackspace(editor, preserveBlur, savedSelection);
     case "insert_newline": {
-      const chain = editor.chain().focus();
-      if (payload?.hard === true && typeof chain.setHardBreak === "function") {
-        return chain.setHardBreak().run();
+      const newlineChain = chain();
+      if (payload?.hard === true && typeof newlineChain.setHardBreak === "function") {
+        return newlineChain.setHardBreak().run();
       }
       if (editor.isActive("codeBlock")) {
-        return chain.insertContent("\n").run();
+        return newlineChain.insertContent("\n").run();
       }
-      return chain.splitBlock().run();
+      return newlineChain.splitBlock().run();
     }
     case "edit_link":
-      return executeArticleEditLink(editor, payload);
+      return executeArticleEditLink(editor, payload, preserveBlur, savedSelection);
     case "indent":
       if (editor.can().sinkListItem("taskItem")) {
-        return editor.chain().focus().sinkListItem("taskItem").run();
+        return chain().sinkListItem("taskItem").run();
       }
       if (editor.can().sinkListItem("listItem")) {
-        return editor.chain().focus().sinkListItem("listItem").run();
+        return chain().sinkListItem("listItem").run();
       }
       return false;
     case "outdent":
       if (editor.can().liftListItem("taskItem")) {
-        return editor.chain().focus().liftListItem("taskItem").run();
+        return chain().liftListItem("taskItem").run();
       }
       if (editor.can().liftListItem("listItem")) {
-        return editor.chain().focus().liftListItem("listItem").run();
+        return chain().liftListItem("listItem").run();
       }
       return false;
     case "moveUp":
-      return moveArticleTopLevelBlock(editor, "up");
+      return moveArticleTopLevelBlock(editor, "up", preserveBlur, savedSelection);
     case "moveDown":
-      return moveArticleTopLevelBlock(editor, "down");
+      return moveArticleTopLevelBlock(editor, "down", preserveBlur, savedSelection);
     case "undo":
-      return editor.chain().focus().undo().run();
+      return chain().undo().run();
     case "redo":
-      return editor.chain().focus().redo().run();
+      return chain().redo().run();
     case "focus":
       return editor.commands.focus();
     case "blur": {
       const ok = editor.commands.blur();
       editor.view.dom.blur();
+      blurDocumentActiveElement();
       return ok;
     }
     case "zoomIn":

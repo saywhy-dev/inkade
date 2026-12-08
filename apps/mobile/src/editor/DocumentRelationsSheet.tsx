@@ -1,5 +1,6 @@
 import {
   resolveDocumentDisplayTitle,
+  stripLeadingDuplicateExcerptTitle,
   type DocumentHighlight,
   type DocumentId,
   type DocumentLink,
@@ -31,6 +32,7 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import {
   computeDocumentInspectorStats,
   filterRelatedByHideSameTag,
+  formatInspectorCount,
   type DocumentInspectorStats,
 } from "./document-inspector-helpers.ts";
 
@@ -79,7 +81,7 @@ export function DocumentRelationsSheet({
   onDeleteHighlight,
   onClose,
 }: DocumentRelationsSheetProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
+  const { t, i18n } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [activeTab, setActiveTab] = useState<DocumentRelationsTab>(initialTab);
@@ -258,6 +260,7 @@ export function DocumentRelationsSheet({
             <MobileRow
               key={link.id}
               surface="popover"
+              style={styles.topAlignedRow}
               title={sourceTitle}
               subtitle={
                 link.contextSnippet.trim() ? (
@@ -269,7 +272,11 @@ export function DocumentRelationsSheet({
                   />
                 ) : undefined
               }
-              leading={<LinkIcon size={18} color={theme.colors.primary} />}
+              leading={
+                <View style={styles.topAlignedLeading}>
+                  <LinkIcon size={18} color={theme.colors.primary} />
+                </View>
+              }
               showDivider={idx < backlinks.length - 1}
               onPress={() => {
                 void triggerSelectionHaptic(hapticsEnabled);
@@ -312,7 +319,8 @@ export function DocumentRelationsSheet({
             setHideSameTag(next);
           }}
           accessibilityLabel={t("mobile.doc.hideSameTag")}
-          trackColor={{ false: theme.colors.muted, true: theme.colors.primary }}
+          thumbColor={theme.isDark ? "#f4f4f5" : "#ffffff"}
+          trackColor={{ false: theme.colors.border, true: theme.colors.primary }}
         />
       </View>
 
@@ -322,29 +330,48 @@ export function DocumentRelationsSheet({
         <View style={styles.edgeToEdge}>
           {filteredRelated.map((item, idx) => {
             const percent = Math.round(Math.max(0, Math.min(1, item.similarity)) * 100);
+            const resolvedTitle = item.title || t("common.untitled");
+            const cleanedExcerpt = stripLeadingDuplicateExcerptTitle(item.excerpt, resolvedTitle);
             return (
               <MobileRow
                 key={item.documentId}
                 surface="popover"
-                title={item.title || t("common.untitled")}
+                style={styles.topAlignedRow}
+                title={resolvedTitle}
                 subtitle={
-                  item.excerpt.trim() ? (
+                  cleanedExcerpt.length > 0 ? (
                     <NativeInlineMarkdown
-                      text={item.excerpt}
+                      text={cleanedExcerpt}
                       variant="secondary"
                       color={theme.colors.mutedForeground}
                       numberOfLines={2}
                     />
                   ) : undefined
                 }
-                meta={[
-                  {
-                    key: "sim",
-                    label: t("inspector.relatedSimilarity", { percent }),
-                    tone: "accent",
-                  },
-                ]}
-                leading={<StarsMinimalisticIcon size={18} color={theme.colors.primary} />}
+                leading={
+                  <View style={styles.topAlignedLeading}>
+                    <StarsMinimalisticIcon size={18} color={theme.colors.primary} />
+                  </View>
+                }
+                trailing={
+                  <View
+                    style={[
+                      styles.similarityPill,
+                      {
+                        backgroundColor: theme.colors.muted,
+                        borderRadius: theme.radii.pill,
+                      },
+                    ]}
+                  >
+                    <Text
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={1.15}
+                      style={[styles.similarityPillText, { color: theme.colors.mutedForeground }]}
+                    >
+                      {t("inspector.relatedSimilarity", { percent })}
+                    </Text>
+                  </View>
+                }
                 showDivider={idx < filteredRelated.length - 1}
                 onPress={() => {
                   void triggerSelectionHaptic(hapticsEnabled);
@@ -386,7 +413,7 @@ export function DocumentRelationsSheet({
               maxFontSizeMultiplier={1.25}
               style={[styles.bentoValue, { color: theme.colors.foreground }]}
             >
-              {String(stats.wordCount)}
+              {formatInspectorCount(stats.wordCount, i18n.language)}
             </Text>
           </View>
 
@@ -412,7 +439,7 @@ export function DocumentRelationsSheet({
               maxFontSizeMultiplier={1.25}
               style={[styles.bentoValue, { color: theme.colors.foreground }]}
             >
-              {String(stats.charCount)}
+              {formatInspectorCount(stats.charCount, i18n.language)}
             </Text>
           </View>
         </View>
@@ -437,11 +464,11 @@ export function DocumentRelationsSheet({
               {t("mobile.doc.statsReadTime")}
             </Text>
             <Text
-              numberOfLines={2}
-              maxFontSizeMultiplier={1.2}
-              style={[styles.bentoValueCompact, { color: theme.colors.foreground }]}
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.25}
+              style={[styles.bentoValue, { color: theme.colors.foreground }]}
             >
-              {t("reader.readingTime", { minutes: stats.readingMinutes })}
+              {t("clipper.popupMetaReadMinutes", { minutes: stats.readingMinutes })}
             </Text>
           </View>
 
@@ -556,13 +583,14 @@ const styles = StyleSheet.create({
   },
   bentoCard: {
     flex: 1,
-    padding: 14,
-    gap: 6,
-    justifyContent: "space-between",
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    gap: 4,
+    justifyContent: "flex-start",
   },
   bentoLabel: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: "600",
   },
   bentoValue: {
@@ -571,15 +599,26 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },
-  bentoValueCompact: {
-    fontSize: 17,
-    lineHeight: 23,
-    fontWeight: "700",
+  bentoMeta: {
+    fontSize: 13,
+    lineHeight: 18,
     fontVariant: ["tabular-nums"],
   },
-  bentoMeta: {
-    fontSize: 12,
-    lineHeight: 16,
+  topAlignedRow: {
+    alignItems: "flex-start",
+  },
+  topAlignedLeading: {
+    marginTop: 2,
+  },
+  similarityPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    marginTop: 1,
+  },
+  similarityPillText: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   taskBarTrack: {

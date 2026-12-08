@@ -8,7 +8,6 @@ import { ArrowLeftDownIcon } from "@solar-icons/react-native/linear/arrow-left-d
 import { BackspaceIcon } from "@solar-icons/react-native/linear/backspace";
 import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
-import { CloseIcon } from "@solar-icons/react-native/linear/close";
 import { CodeIcon } from "@solar-icons/react-native/linear/code";
 import { InfoCircleIcon } from "@solar-icons/react-native/linear/info-circle";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
@@ -63,7 +62,6 @@ export interface MobileEditorFormatMatrixProps {
     payload?: Readonly<Record<string, unknown>>,
   ) => void;
   readonly onOpenTrigger: (kind: "wikilink" | "tag" | "slash") => void;
-  readonly onClose: () => void;
   readonly testID?: string | undefined;
 }
 
@@ -92,7 +90,7 @@ function MatrixTile({
 
   let bgColor = theme.colors.card;
   if (active) {
-    bgColor = theme.colors.subtle;
+    bgColor = theme.colors.primarySubtle;
   } else if (zone === "outer") {
     bgColor = theme.colors.muted;
   } else if (zone === "accent") {
@@ -100,11 +98,13 @@ function MatrixTile({
   }
 
   let borderColor = theme.colors.border;
-  if (active || zone === "accent") {
+  if (zone === "accent") {
     borderColor = theme.colors.primary;
+  } else if (active) {
+    borderColor = "transparent";
   }
 
-  const captionColor = zone === "accent" ? theme.colors.onPrimary : theme.colors.mutedForeground;
+  const captionColor = zone === "accent" ? theme.colors.onPrimary : theme.colors.foreground;
 
   return (
     <Pressable
@@ -122,11 +122,11 @@ function MatrixTile({
           opacity = 0.78;
         }
         return [
-          styles.tile,
+          caption ? styles.labeledTile : styles.tile,
           {
             backgroundColor: bgColor,
             borderColor,
-            borderWidth: active ? Math.max(1, theme.borderWidth) : StyleSheet.hairlineWidth,
+            borderWidth: active ? 0 : StyleSheet.hairlineWidth,
             borderRadius: theme.radii.control,
             opacity,
           },
@@ -137,7 +137,7 @@ function MatrixTile({
       {caption ? (
         <Text
           numberOfLines={1}
-          maxFontSizeMultiplier={1.1}
+          maxFontSizeMultiplier={1.15}
           style={[styles.tileCaption, { color: active ? theme.colors.primary : captionColor }]}
         >
           {caption}
@@ -148,15 +148,15 @@ function MatrixTile({
 }
 
 /**
- * Bear 2 inspired 4x6 color-zoned touch format matrix docked flush at the bottom of Edit Mode.
- * Outer structure/action keys sit on a soft shaded surface while inner formatting keys stay crisp.
+ * Bear 2 inspired color-zoned touch format matrix docked flush beneath the keyboard toolbar
+ * in Edit Mode. Eliminates redundant close headers and microscopic captions while giving
+ * insert blocks 13px labels and each highlight swatch a generous >= 44x44dp touch target.
  */
 export function MobileEditorFormatMatrix({
   visible,
   selection,
   onExecCommand,
   onOpenTrigger,
-  onClose,
   testID,
 }: MobileEditorFormatMatrixProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
@@ -187,6 +187,7 @@ export function MobileEditorFormatMatrix({
   return (
     <View
       testID={testID ?? "editor-format-matrix"}
+      accessibilityLabel={t("mobile.editor.formatMatrixTitle")}
       style={[
         styles.container,
         {
@@ -196,37 +197,8 @@ export function MobileEditorFormatMatrix({
         },
       ]}
     >
-      <View style={styles.headerStrip}>
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={1.2}
-          style={[styles.headerTitle, { color: theme.colors.mutedForeground }]}
-        >
-          {t("mobile.editor.formatMatrixTitle")}
-        </Text>
-        <Pressable
-          testID="editor-format-matrix-close"
-          accessibilityRole="button"
-          accessibilityLabel={t("mobile.common.close")}
-          hitSlop={8}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onClose();
-          }}
-          style={({ pressed }) => [
-            styles.closeBtn,
-            {
-              borderRadius: theme.radii.control,
-              backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
-            },
-          ]}
-        >
-          <CloseIcon size={18} color={theme.colors.mutedForeground} />
-        </Pressable>
-      </View>
-
       <View style={styles.grid}>
-        {/* Row 1: Headings & Structure */}
+        {/* Row 1: Headings & Inline Styles */}
         <View style={styles.row}>
           <MatrixTile
             testID="format-matrix-h1"
@@ -274,39 +246,6 @@ export function MobileEditorFormatMatrix({
           </MatrixTile>
 
           <MatrixTile
-            testID="format-matrix-table"
-            label={t("mobile.editor.insertTable")}
-            caption={t("mobile.editor.insertTable")}
-            zone="outer"
-            onPress={() => fireCommand("insert_table")}
-          >
-            <TableIcon size={18} color={theme.colors.foreground} />
-          </MatrixTile>
-
-          <MatrixTile
-            testID="format-matrix-callout"
-            label={t("mobile.editor.insertCallout")}
-            caption={t("mobile.editor.insertCallout")}
-            zone="outer"
-            onPress={() => fireCommand("insert_callout", { kind: "note" })}
-          >
-            <InfoCircleIcon size={18} color={theme.colors.foreground} />
-          </MatrixTile>
-
-          <MatrixTile
-            testID="format-matrix-divider"
-            label={t("mobile.editor.insertDivider")}
-            caption={t("mobile.editor.insertDivider")}
-            zone="outer"
-            onPress={() => fireCommand("insert_divider")}
-          >
-            <MinusIcon size={18} color={theme.colors.foreground} />
-          </MatrixTile>
-        </View>
-
-        {/* Row 2: Inline Styles */}
-        <View style={styles.row}>
-          <MatrixTile
             testID="format-matrix-bold"
             label={t("mobile.doc.toolbarBold")}
             zone="inner"
@@ -335,41 +274,9 @@ export function MobileEditorFormatMatrix({
           >
             <TextCrossIcon size={19} color={iconColor(activeMarks.has("strike"))} />
           </MatrixTile>
-
-          <MatrixTile
-            testID="format-matrix-code"
-            label={t("mobile.doc.toolbarCode")}
-            zone="inner"
-            active={activeMarks.has("code")}
-            onPress={() => fireCommand("code")}
-          >
-            <CodeIcon size={19} color={iconColor(activeMarks.has("code"))} />
-          </MatrixTile>
-
-          <MatrixTile
-            testID="format-matrix-wikilink"
-            label={t("mobile.doc.toolbarLink")}
-            zone="outer"
-            onPress={() => {
-              void triggerSelectionHaptic(hapticsEnabled);
-              onOpenTrigger("wikilink");
-            }}
-          >
-            <LinkIcon size={19} color={theme.colors.foreground} />
-          </MatrixTile>
-
-          <MatrixTile
-            testID="format-matrix-date"
-            label={t("mobile.editor.insertDate")}
-            caption={t("mobile.editor.insertDate")}
-            zone="outer"
-            onPress={() => fireCommand("insert_date")}
-          >
-            <CalendarDateIcon size={18} color={theme.colors.foreground} />
-          </MatrixTile>
         </View>
 
-        {/* Row 3: Lists & 4-Color Highlight Swatches */}
+        {/* Row 2: Lists, Quote, Code & Wikilink */}
         <View style={styles.row}>
           <MatrixTile
             testID="format-matrix-bulletList"
@@ -411,59 +318,128 @@ export function MobileEditorFormatMatrix({
             <QuoteIcon size={19} color={iconColor(activeBlock === "blockquote")} />
           </MatrixTile>
 
-          <View
-            testID="format-matrix-highlight-group"
-            style={[
-              styles.highlightGroup,
-              {
-                backgroundColor: theme.colors.card,
-                borderColor: theme.colors.border,
-                borderRadius: theme.radii.control,
-              },
-            ]}
+          <MatrixTile
+            testID="format-matrix-code"
+            label={t("mobile.doc.toolbarCode")}
+            zone="inner"
+            active={activeMarks.has("code")}
+            onPress={() => fireCommand("code")}
           >
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.05}
-              style={[styles.highlightCaption, { color: theme.colors.mutedForeground }]}
-            >
-              {t("mobile.editor.highlightColor")}
-            </Text>
-            <View style={styles.highlightDotsRow}>
-              {FORMAT_MATRIX_HIGHLIGHT_COLORS.map((color) => {
-                const swatch = theme.colors.highlights[color];
-                const colorLabel = t(HIGHLIGHT_COLOR_LABEL_KEYS[color]);
-                return (
-                  <Pressable
-                    key={color}
-                    testID={`format-matrix-highlight-${color}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${t("mobile.editor.highlightColor")} ${colorLabel}`}
-                    hitSlop={6}
-                    onPress={() => fireCommand("toggle_highlight", { color })}
-                    style={({ pressed }) => [
-                      styles.highlightDotBtn,
-                      { opacity: pressed ? 0.7 : 1 },
+            <CodeIcon size={19} color={iconColor(activeMarks.has("code"))} />
+          </MatrixTile>
+
+          <MatrixTile
+            testID="format-matrix-wikilink"
+            label={t("mobile.doc.toolbarLink")}
+            zone="outer"
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onOpenTrigger("wikilink");
+            }}
+          >
+            <LinkIcon size={19} color={theme.colors.foreground} />
+          </MatrixTile>
+        </View>
+
+        {/* Row 3: Insert Blocks with crisp 13px labels */}
+        <View style={styles.row}>
+          <MatrixTile
+            testID="format-matrix-table"
+            label={t("mobile.editor.insertTable")}
+            caption={t("mobile.editor.insertTable")}
+            zone="outer"
+            onPress={() => fireCommand("insert_table")}
+          >
+            <TableIcon size={16} color={theme.colors.foreground} />
+          </MatrixTile>
+
+          <MatrixTile
+            testID="format-matrix-callout"
+            label={t("mobile.editor.insertCallout")}
+            caption={t("mobile.editor.insertCallout")}
+            zone="outer"
+            onPress={() => fireCommand("insert_callout", { kind: "note" })}
+          >
+            <InfoCircleIcon size={16} color={theme.colors.foreground} />
+          </MatrixTile>
+
+          <MatrixTile
+            testID="format-matrix-divider"
+            label={t("mobile.editor.insertDivider")}
+            caption={t("mobile.editor.insertDivider")}
+            zone="outer"
+            onPress={() => fireCommand("insert_divider")}
+          >
+            <MinusIcon size={16} color={theme.colors.foreground} />
+          </MatrixTile>
+
+          <MatrixTile
+            testID="format-matrix-date"
+            label={t("mobile.editor.insertDate")}
+            caption={t("mobile.editor.insertDate")}
+            zone="outer"
+            onPress={() => fireCommand("insert_date")}
+          >
+            <CalendarDateIcon size={16} color={theme.colors.foreground} />
+          </MatrixTile>
+        </View>
+
+        {/* Row 4: Dedicated 4-Color Highlight Swatch Strip (>= 44x44dp touch targets) */}
+        <View
+          testID="format-matrix-highlight-group"
+          style={[
+            styles.highlightRow,
+            {
+              backgroundColor: theme.colors.card,
+              borderColor: theme.colors.border,
+              borderRadius: theme.radii.control,
+            },
+          ]}
+        >
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.15}
+            style={[styles.highlightLabel, { color: theme.colors.mutedForeground }]}
+          >
+            {t("mobile.editor.highlightColor")}
+          </Text>
+          <View style={styles.highlightSwatches}>
+            {FORMAT_MATRIX_HIGHLIGHT_COLORS.map((color) => {
+              const swatch = theme.colors.highlights[color];
+              const colorLabel = t(HIGHLIGHT_COLOR_LABEL_KEYS[color]);
+              return (
+                <Pressable
+                  key={color}
+                  testID={`format-matrix-highlight-${color}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t("mobile.editor.highlightColor")} ${colorLabel}`}
+                  hitSlop={4}
+                  onPress={() => fireCommand("toggle_highlight", { color })}
+                  style={({ pressed }) => [
+                    styles.highlightSwatchBtn,
+                    {
+                      borderRadius: theme.radii.control,
+                      backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.highlightDotOuter,
+                      { backgroundColor: swatch.bg, borderColor: swatch.border },
                     ]}
                   >
                     <View
-                      style={[
-                        styles.highlightDotOuter,
-                        { backgroundColor: swatch.bg, borderColor: swatch.border },
-                      ]}
-                    >
-                      <View
-                        style={[styles.highlightDotInner, { backgroundColor: swatch.border }]}
-                      />
-                    </View>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      style={[styles.highlightDotInner, { backgroundColor: swatch.border }]}
+                    />
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
-        {/* Row 4: Key Loop (Outdent, Indent, Undo, Redo, Backspace, Newline) */}
+        {/* Row 5: Key Loop (Outdent, Indent, Undo, Redo, Backspace, Newline) */}
         <View style={styles.row}>
           <MatrixTile
             testID="format-matrix-outdent"
@@ -508,21 +484,19 @@ export function MobileEditorFormatMatrix({
           <MatrixTile
             testID="format-matrix-backspace"
             label={t("mobile.editor.backspace")}
-            caption={t("mobile.editor.backspace")}
             zone="outer"
             onPress={() => fireCommand("backspace")}
           >
-            <BackspaceIcon size={18} color={theme.colors.foreground} />
+            <BackspaceIcon size={19} color={theme.colors.foreground} />
           </MatrixTile>
 
           <MatrixTile
             testID="format-matrix-newline"
             label={t("mobile.editor.newline")}
-            caption={t("mobile.editor.newline")}
             zone="accent"
             onPress={() => fireCommand("insert_newline")}
           >
-            <ArrowLeftDownIcon size={18} color={theme.colors.onPrimary} />
+            <ArrowLeftDownIcon size={19} color={theme.colors.onPrimary} />
           </MatrixTile>
         </View>
       </View>
@@ -535,26 +509,7 @@ const styles = StyleSheet.create({
     width: "100%",
     borderTopWidth: StyleSheet.hairlineWidth,
     paddingHorizontal: 10,
-    paddingTop: 6,
-    gap: 6,
-  },
-  headerStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 4,
-    minHeight: 34,
-  },
-  headerTitle: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "600",
-  },
-  closeBtn: {
-    minWidth: 44,
-    minHeight: 34,
-    alignItems: "center",
-    justifyContent: "center",
+    paddingTop: 8,
   },
   grid: {
     gap: 6,
@@ -566,12 +521,21 @@ const styles = StyleSheet.create({
   },
   tile: {
     flex: 1,
-    minHeight: 48,
-    paddingHorizontal: 2,
+    minHeight: 46,
+    paddingHorizontal: 4,
     paddingVertical: 4,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
+  },
+  labeledTile: {
+    flex: 1,
+    minHeight: 46,
+    paddingHorizontal: 6,
+    paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
   },
   headingGlyph: {
     fontSize: 15,
@@ -579,48 +543,52 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   tileCaption: {
-    fontSize: 10.5,
-    lineHeight: 13,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "500",
-    textAlign: "center",
+    flexShrink: 1,
   },
-  highlightGroup: {
-    flex: 2.15,
+  highlightRow: {
     minHeight: 48,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    justifyContent: "center",
-    gap: 3,
-  },
-  highlightCaption: {
-    fontSize: 10,
-    lineHeight: 12,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  highlightDotsRow: {
+    paddingLeft: 12,
+    paddingRight: 6,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-around",
+    justifyContent: "space-between",
+    gap: 8,
   },
-  highlightDotBtn: {
-    minWidth: 26,
-    minHeight: 26,
+  highlightLabel: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "600",
+    flexShrink: 0,
+  },
+  highlightSwatches: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 4,
+  },
+  highlightSwatchBtn: {
+    flex: 1,
+    minWidth: 44,
+    minHeight: 44,
     alignItems: "center",
     justifyContent: "center",
   },
   highlightDotOuter: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
     borderWidth: 1.5,
     alignItems: "center",
     justifyContent: "center",
   },
   highlightDotInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+    width: 11,
+    height: 11,
+    borderRadius: 5.5,
   },
 });

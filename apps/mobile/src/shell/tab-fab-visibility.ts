@@ -44,8 +44,9 @@ export function subscribeActiveLibraryView(listener: () => void): () => void {
 /**
  * Determines whether the global `+` capture FAB should be shown over the bottom tab bar.
  * Hides while the soft keyboard is visible, on the `daily` tab (which has its own sticky
- * Quick-Append composer), and when the Library tab is displaying `trash`, showing cleanly
- * on `inbox`, non-trash `library`, and `threads`.
+ * Quick-Append composer), on the `threads` tab (Agent coordination & approval inbox where
+ * a capture FAB would occlude thread cards), and when the Library tab is displaying `trash`,
+ * showing cleanly on `inbox` and non-trash `library`.
  */
 export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean {
   if (input.keyboardVisible) {
@@ -56,12 +57,14 @@ export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput)
 
   if (
     lastSegment === "daily" ||
+    lastSegment === "threads" ||
     cleanPath === "" ||
     cleanPath === "/" ||
     cleanPath === "/daily" ||
     cleanPath === "/(tabs)" ||
     cleanPath === "/(tabs)/daily" ||
-    cleanPath.endsWith("/daily")
+    cleanPath.endsWith("/daily") ||
+    cleanPath.endsWith("/threads")
   ) {
     return false;
   }
@@ -71,10 +74,5 @@ export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput)
     return normalizeLibraryView(input.libraryView) !== "trash";
   }
 
-  return (
-    lastSegment === "inbox" ||
-    lastSegment === "threads" ||
-    cleanPath.endsWith("/inbox") ||
-    cleanPath.endsWith("/threads")
-  );
+  return lastSegment === "inbox" || cleanPath.endsWith("/inbox");
 }

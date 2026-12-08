@@ -154,10 +154,13 @@ describe("Native primitives polish contracts", () => {
     });
   });
 
-  test("MobileBottomSheet shields insets.bottom on outer container when !footer and keeps modest tail padding", () => {
+  test("MobileBottomSheet shields insets.bottom + 8dp breathing room on scrollable sheets without footer", () => {
     expect(
       resolveBottomSheetOuterBottomPadding({ insetBottom: 24, hasFooter: false, scrollable: true }),
-    ).toBe(24);
+    ).toBe(32);
+    expect(
+      resolveBottomSheetOuterBottomPadding({ insetBottom: 0, hasFooter: false, scrollable: true }),
+    ).toBe(20);
     expect(
       resolveBottomSheetOuterBottomPadding({ insetBottom: 0, hasFooter: false, scrollable: false }),
     ).toBe(16);
@@ -212,6 +215,9 @@ describe("Native primitives polish contracts", () => {
     expect(
       formatDocumentExcerptPreview("## Intro\nFirst sentence.\nSecond sentence.", "Other"),
     ).toBe("Intro · First sentence. Second sentence.");
+    expect(
+      formatDocumentExcerptPreview("Intro summary ## Next Section Body text", "Other"),
+    ).toBe("Intro summary · Next Section Body text");
     expect(formatDocumentExcerptPreview("Same Title", "Same Title")).toBeUndefined();
   });
 
@@ -295,15 +301,18 @@ describe("Native primitives polish contracts", () => {
     });
   });
 
-  test("MobileRow inset rounded swipe tiles enforce rounded pill metrics, >=48dp height, and >=13pt 600 labels", () => {
+  test("MobileRow inset rounded swipe tiles use uniform tray spacing (8dp gutters, 0 tile horizontal margin)", () => {
     const inkadeTheme = buildMobileTheme({ preference: "light", uiSkinId: "inkade" });
     const win98Theme = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
 
     const standardTile = resolveSwipeTileMetrics(inkadeTheme);
     expect(standardTile).toEqual({
       borderRadius: 12,
-      marginVertical: 4,
-      marginHorizontal: 6,
+      marginVertical: 0,
+      marginHorizontal: 0,
+      trayPaddingHorizontal: 8,
+      trayPaddingVertical: 6,
+      trayGap: 8,
       minWidth: 74,
       minHeight: 48,
       labelFontSize: 13,
@@ -312,13 +321,16 @@ describe("Native primitives polish contracts", () => {
 
     const retroTile = resolveSwipeTileMetrics(win98Theme);
     expect(retroTile.borderRadius).toBe(0);
-    expect(retroTile.marginVertical).toBe(4);
-    expect(retroTile.marginHorizontal).toBe(6);
+    expect(retroTile.marginVertical).toBe(0);
+    expect(retroTile.marginHorizontal).toBe(0);
+    expect(retroTile.trayPaddingHorizontal).toBe(8);
+    expect(retroTile.trayPaddingVertical).toBe(6);
+    expect(retroTile.trayGap).toBe(8);
     expect(retroTile.minHeight).toBeGreaterThanOrEqual(48);
     expect(retroTile.labelFontSize).toBeGreaterThanOrEqual(13);
   });
 
-  test("MobileRow 1.5px reading progress bar strictly respects isVisibleReadingProgress (0.05 < p < 0.98) bounds", () => {
+  test("MobileRow 2px reading progress bar strictly respects isVisibleReadingProgress (0.05 < p < 0.98) bounds", () => {
     for (const hidden of [undefined, -0.1, 0, 0.02, 0.05, 0.98, 0.99, 1, Number.NaN]) {
       expect(resolveRowReadingProgressBar(hidden)).toBeNull();
     }
@@ -328,7 +340,7 @@ describe("Native primitives polish contracts", () => {
       visible: true,
       percent: 6,
       widthPercent: "6%",
-      height: 1.5,
+      height: 2,
       borderRadius: 1,
     });
 
@@ -337,7 +349,7 @@ describe("Native primitives polish contracts", () => {
       visible: true,
       percent: 42,
       widthPercent: "42%",
-      height: 1.5,
+      height: 2,
       borderRadius: 1,
     });
 
@@ -346,7 +358,7 @@ describe("Native primitives polish contracts", () => {
       visible: true,
       percent: 97,
       widthPercent: "97%",
-      height: 1.5,
+      height: 2,
       borderRadius: 1,
     });
   });

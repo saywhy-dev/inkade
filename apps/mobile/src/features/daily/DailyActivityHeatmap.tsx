@@ -26,6 +26,8 @@ const LEVEL_FILL_OPACITY: Readonly<Record<HeatmapIntensityLevel, number>> = {
   4: 1,
 };
 
+const HEATMAP_LEGEND_LEVELS: readonly HeatmapIntensityLevel[] = [0, 1, 2, 3, 4] as const;
+
 /**
  * Flomo-inspired compact 12-week x 7-day rounded-square activity heatmap.
  * Outlines today's cell in a crisp high-contrast stroke and jumps to any tapped day.
@@ -85,6 +87,9 @@ export function DailyActivityHeatmap({
               } else if (isSelected) {
                 strokeColor = theme.colors.primary;
                 strokeWidth = 1.5;
+              } else if (cell.level === 0) {
+                strokeColor = theme.colors.border;
+                strokeWidth = StyleSheet.hairlineWidth;
               }
 
               return (
@@ -136,6 +141,53 @@ export function DailyActivityHeatmap({
           </View>
         ))}
       </View>
+
+      <View testID="daily-heatmap-legend" style={styles.legendRow}>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.legendLabel, { color: theme.colors.mutedForeground }]}
+        >
+          {t("mobile.daily.heatmapLess")}
+        </Text>
+        <View style={styles.legendSwatches}>
+          {HEATMAP_LEGEND_LEVELS.map((level) => {
+            const fillOpacity = LEVEL_FILL_OPACITY[level];
+            return (
+              <View
+                key={`legend-${level}`}
+                style={[
+                  styles.legendCell,
+                  {
+                    backgroundColor: theme.colors.muted,
+                    borderColor: level === 0 ? theme.colors.border : "transparent",
+                    borderWidth: level === 0 ? StyleSheet.hairlineWidth : 0,
+                  },
+                ]}
+              >
+                {fillOpacity > 0 ? (
+                  <View
+                    style={[
+                      styles.cellFill,
+                      {
+                        backgroundColor: theme.colors.primary,
+                        opacity: fillOpacity,
+                      },
+                    ]}
+                  />
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.15}
+          style={[styles.legendLabel, { color: theme.colors.mutedForeground }]}
+        >
+          {t("mobile.daily.heatmapMore")}
+        </Text>
+      </View>
     </View>
   );
 }
@@ -143,8 +195,8 @@ export function DailyActivityHeatmap({
 const styles = StyleSheet.create({
   section: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 14,
-    gap: 10,
+    paddingTop: 12,
+    gap: 8,
   },
   headerRow: {
     flexDirection: "row",
@@ -153,28 +205,30 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   title: {
-    fontSize: 13.5,
-    lineHeight: 18,
+    fontSize: 14,
+    lineHeight: 19,
     fontWeight: "600",
   },
   activeDays: {
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "600",
     fontVariant: ["tabular-nums"],
   },
   columnsRow: {
     flexDirection: "row",
     alignItems: "stretch",
-    gap: 4,
+    gap: 3,
   },
   weekColumn: {
     flex: 1,
-    gap: 4,
+    alignItems: "center",
+    gap: 3,
   },
   cell: {
     width: "100%",
-    aspectRatio: 1,
+    maxWidth: 18,
+    height: 15,
     borderRadius: 3,
     overflow: "hidden",
     position: "relative",
@@ -185,5 +239,29 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+  },
+  legendRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 6,
+    paddingTop: 2,
+  },
+  legendLabel: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: "500",
+  },
+  legendSwatches: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  legendCell: {
+    width: 12,
+    height: 12,
+    borderRadius: 3,
+    overflow: "hidden",
+    position: "relative",
   },
 });

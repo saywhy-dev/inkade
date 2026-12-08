@@ -17,7 +17,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, Platform, useColorScheme } from "react-native";
+import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-native";
 import { writeKvString } from "../storage/kv.ts";
 import {
   readAllThemePrefs,
@@ -27,6 +27,7 @@ import {
 } from "./theme-prefs.ts";
 import {
   buildMobileTheme,
+  resolveNativeColorSchemeOverride,
   type MobileTheme,
   type SurfacePreference,
   type UiSkinId,
@@ -102,6 +103,18 @@ export function InkadeMobileThemeProvider({
       /* native root background sync is best-effort */
     });
   }, [theme.colors.ground]);
+
+  const nativeColorScheme = resolveNativeColorSchemeOverride(theme);
+  useEffect(() => {
+    if (typeof Appearance?.setColorScheme !== "function") {
+      return;
+    }
+    try {
+      Appearance.setColorScheme(nativeColorScheme);
+    } catch {
+      /* native Appearance override may be unsupported in headless tests or older runtimes */
+    }
+  }, [nativeColorScheme, theme.isDark]);
 
   const createPrefSetter = useCallback(
     <K extends ThemePrefKey>(field: K) =>

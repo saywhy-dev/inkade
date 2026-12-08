@@ -4,6 +4,7 @@ import type {
   MobileEditorCommand,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { AddSquareIcon } from "@solar-icons/react-native/linear/add-square";
 import { ArrowDownIcon } from "@solar-icons/react-native/linear/arrow-down";
 import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
@@ -15,7 +16,6 @@ import { ListCollapseIcon } from "@solar-icons/react-native/linear/list-collapse
 import { ListIndentDecreaseIcon } from "@solar-icons/react-native/linear/list-indent-decrease";
 import { ListIndentIncreaseIcon } from "@solar-icons/react-native/linear/list-indent-increase";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
-import { SlashSquareIcon } from "@solar-icons/react-native/linear/slash-square";
 import { TextBoldIcon } from "@solar-icons/react-native/linear/text-bold";
 import { TextHeadingIcon } from "@solar-icons/react-native/linear/text-heading";
 import { TextItalicIcon } from "@solar-icons/react-native/linear/text-italic";
@@ -35,6 +35,7 @@ import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import {
+  resolveEditBottomDockState,
   resolveEditorToolbarSpec,
   type EditorToolbarItemId,
   type EditorToolbarItemSpec,
@@ -77,7 +78,7 @@ function renderToolbarIcon(
         </Text>
       );
     case "blockMenu":
-      return <SlashSquareIcon size={size} color={color} />;
+      return <AddSquareIcon size={size} color={color} />;
     case "wikilink":
       return <LinkIcon size={size} color={color} />;
     case "tag":
@@ -132,20 +133,28 @@ export function MobileEditorKeyboardToolbar({
 
   const isKeyboardOpen = keyboardVisible ?? measuredKeyboardHeight > 0;
   const showPinnedDismiss = isKeyboardOpen || formatMatrixOpen;
-  const touchSize = Math.max(48, theme.spacing.touchTarget);
   const spec = useMemo(
     () => resolveEditorToolbarSpec(docKind, selection, { formatMatrixOpen }),
     [docKind, formatMatrixOpen, selection],
   );
   const StickyView = resolveKeyboardStickyView();
+  const dockState = resolveEditBottomDockState({
+    mode: "edit",
+    findOpen: false,
+    formatMatrixOpen,
+    keyboardHeight: isKeyboardOpen ? Math.max(measuredKeyboardHeight, 1) : 0,
+    insetBottom: insets.bottom,
+    usesNativeSticky: StickyView !== null,
+  });
   const aaGlyph = t("mobile.doc.typographyGlyph");
+  const matrixDockedBelow = formatMatrixOpen && !isKeyboardOpen;
 
   const handlePressItem = (item: EditorToolbarItemSpec): void => {
     if (item.disabled) return;
     void triggerSelectionHaptic(hapticsEnabled);
     if (item.kind === "dismiss") {
-      Keyboard.dismiss();
       onDismissKeyboard();
+      Keyboard.dismiss();
       return;
     }
     if (item.kind === "formatMatrix") {
@@ -170,7 +179,7 @@ export function MobileEditorKeyboardToolbar({
           backgroundColor: theme.colors.popover || theme.colors.card,
           borderTopColor: theme.colors.border,
           borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
-          paddingBottom: formatMatrixOpen ? 4 : insets.bottom + 4,
+          paddingBottom: matrixDockedBelow ? 4 : insets.bottom + 4,
         },
       ]}
     >
@@ -183,8 +192,7 @@ export function MobileEditorKeyboardToolbar({
       >
         {spec.scrollableItems.map((item) => {
           const iconColor = item.active ? theme.colors.primary : theme.colors.foreground;
-          const activeBg = item.active ? theme.colors.subtle : "transparent";
-          const activeBorder = item.active ? theme.colors.primary : "transparent";
+          const activeBg = item.active ? theme.colors.primarySubtle : "transparent";
           return (
             <Pressable
               key={item.id}
@@ -193,16 +201,13 @@ export function MobileEditorKeyboardToolbar({
               accessibilityLabel={t(item.labelKey)}
               accessibilityState={{ selected: item.active, disabled: item.disabled }}
               disabled={item.disabled}
+              hitSlop={{ top: 4, bottom: 4, left: 1, right: 1 }}
               onPress={() => handlePressItem(item)}
               style={({ pressed }) => [
                 styles.toolBtn,
                 {
-                  minWidth: touchSize,
-                  minHeight: touchSize,
                   borderRadius: theme.radii.control,
                   backgroundColor: pressed ? theme.colors.surfaceActive : activeBg,
-                  borderColor: activeBorder,
-                  borderWidth: item.active ? Math.max(1, theme.borderWidth) : 0,
                   opacity: item.disabled ? 0.34 : 1,
                 },
               ]}
@@ -215,18 +220,17 @@ export function MobileEditorKeyboardToolbar({
 
       {showPinnedDismiss ? (
         <View style={styles.pinnedRightSlot}>
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+          <View style={[styles.divider, { backgroundColor: theme.colors.input }]} />
 
           <Pressable
             testID="editor-toolbar-dismissKeyboard"
             accessibilityRole="button"
             accessibilityLabel={t(spec.dismissItem.labelKey)}
+            hitSlop={4}
             onPress={() => handlePressItem(spec.dismissItem)}
             style={({ pressed }) => [
               styles.dismissBtn,
               {
-                minWidth: touchSize,
-                minHeight: touchSize,
                 borderRadius: theme.radii.control,
                 backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
               },
@@ -239,7 +243,7 @@ export function MobileEditorKeyboardToolbar({
     </View>
   );
 
-  if (StickyView && !formatMatrixOpen) {
+  if (StickyView && dockState.toolbarUseSticky) {
     return (
       <StickyView
         offset={{ closed: 0, opened: insets.bottom }}
@@ -254,8 +258,8 @@ export function MobileEditorKeyboardToolbar({
     <View
       style={[
         styles.fallbackRoot,
-        !formatMatrixOpen
-          ? { marginBottom: Math.max(0, measuredKeyboardHeight - insets.bottom) }
+        dockState.toolbarFallbackMarginBottom > 0
+          ? { marginBottom: dockState.toolbarFallbackMarginBottom }
           : undefined,
       ]}
     >
@@ -277,7 +281,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
     paddingLeft: 8,
     paddingRight: 6,
-    minHeight: 56,
+    minHeight: 54,
   },
   scrollWrap: {
     flex: 1,
@@ -285,13 +289,13 @@ const styles = StyleSheet.create({
   scrollContent: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
-    paddingRight: 8,
+    gap: 3,
+    paddingRight: 12,
   },
   toolBtn: {
-    minWidth: 48,
-    minHeight: 48,
-    paddingHorizontal: 10,
+    minWidth: 46,
+    height: 42,
+    paddingHorizontal: 8,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -308,11 +312,12 @@ const styles = StyleSheet.create({
   divider: {
     width: 1,
     height: 24,
-    marginHorizontal: 4,
+    marginLeft: 6,
+    marginRight: 4,
   },
   dismissBtn: {
-    minWidth: 48,
-    minHeight: 48,
+    minWidth: 44,
+    height: 42,
     alignItems: "center",
     justifyContent: "center",
   },

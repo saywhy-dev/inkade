@@ -62,7 +62,7 @@ function resolveHostAvatarColors(
   if (tone === "slate") {
     return {
       bg: theme.colors.muted,
-      fg: theme.colors.subtleText,
+      fg: theme.colors.recessedForeground,
       border: theme.colors.border,
     };
   }
@@ -82,7 +82,7 @@ function renderStatusMicroBadge(
           { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
         ]}
       >
-        <BoldDangerCircleIcon size={13} color={theme.colors.warning} />
+        <BoldDangerCircleIcon size={11} color={theme.colors.warning} />
       </View>
     );
   }
@@ -106,7 +106,7 @@ function renderStatusMicroBadge(
           { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
         ]}
       >
-        <BoldCheckCircleIcon size={13} color={theme.colors.success} />
+        <BoldCheckCircleIcon size={11} color={theme.colors.success} />
       </View>
     );
   }
@@ -118,7 +118,7 @@ function renderStatusMicroBadge(
           { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
         ]}
       >
-        <BoldCloseCircleIcon size={13} color={theme.colors.destructive} />
+        <BoldCloseCircleIcon size={11} color={theme.colors.destructive} />
       </View>
     );
   }
@@ -162,8 +162,9 @@ export function ThreadBindingCard({
   const titleColor =
     titleHierarchy.tone === "foreground"
       ? theme.colors.foreground
-      : theme.colors.subtleText;
-  const avatarRadius = theme.radii.pill === 0 ? 0 : 9;
+      : theme.colors.recessedForeground;
+  const avatarRadius = theme.radii.pill === 0 ? 0 : 10;
+  const diffBadgeRadius = theme.radii.pill === 0 ? 0 : 10;
 
   let previewSummary = "";
   if (item.lastSummary) {
@@ -200,7 +201,7 @@ export function ThreadBindingCard({
         />
       ) : null}
 
-      <View style={[styles.cardBody, showAccentStrip ? styles.cardBodyWithStrip : undefined]}>
+      <View style={styles.cardBody}>
         <View style={styles.cardTopRow}>
           <View style={styles.topLeftGroup}>
             <View
@@ -307,6 +308,7 @@ export function ThreadBindingCard({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={t("mobile.threads.diffReview")}
+              hitSlop={6}
               onPress={handleOpen}
               style={({ pressed }) => [
                 styles.diffBadgeCta,
@@ -316,7 +318,7 @@ export function ThreadBindingCard({
                     : theme.colors.subtle,
                   borderColor: pendingApproval ? theme.colors.warning : theme.colors.border,
                   borderWidth: theme.borderWidth,
-                  borderRadius: theme.radii.pill,
+                  borderRadius: diffBadgeRadius,
                   opacity: pressed ? 0.78 : 1,
                 },
               ]}
@@ -347,18 +349,18 @@ const styles = StyleSheet.create({
   },
   accentStrip: {
     position: "absolute",
-    left: 6,
+    left: 5,
     top: 12,
     bottom: 12,
-    width: 3.5,
+    width: 3,
     borderRadius: 2,
   },
   cardBody: {
-    padding: 14,
+    paddingTop: 14,
+    paddingRight: 14,
+    paddingBottom: 14,
+    paddingLeft: 16,
     gap: 10,
-  },
-  cardBodyWithStrip: {
-    paddingLeft: 18,
   },
   cardTopRow: {
     flexDirection: "row",
@@ -374,16 +376,16 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   hostAvatar: {
-    width: 28,
-    height: 28,
+    width: 34,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
     flexShrink: 0,
   },
   hostAvatarInitials: {
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 13,
+    lineHeight: 16,
     fontWeight: "700",
     letterSpacing: 0.3,
   },
@@ -391,10 +393,10 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: -4,
     bottom: -4,
-    width: 14,
-    height: 14,
-    borderRadius: 7,
-    borderWidth: 1.5,
+    width: 15,
+    height: 15,
+    borderRadius: 8,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -436,8 +438,8 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   statusPillText: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 17,
     fontWeight: "600",
   },
   timeText: {
@@ -470,14 +472,14 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   diffBadgeCta: {
-    minHeight: 48,
-    paddingHorizontal: 14,
+    minHeight: 38,
+    paddingHorizontal: 12,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   diffBadgeText: {
-    fontSize: 13.5,
+    fontSize: 13,
     lineHeight: 18,
     fontWeight: "600",
   },

@@ -165,6 +165,7 @@ export function MobileEditorCanvasPage({
           "inkade-mobile-canvas min-h-svh w-full max-w-full bg-background text-foreground",
           isSepia && "inkade-paper-sepia",
         )}
+        data-ime-suppressed={bridge.imeSuppressed ? "true" : undefined}
         data-mobile-canvas-prewarm={isPrewarming ? "true" : "false"}
         data-mobile-canvas-ready="true"
         data-mobile-document-id={state.documentId}

@@ -87,8 +87,8 @@ function CircularProgressRing({
 }
 
 /**
- * Craft-inspired inline title task progress ring pill (`◔ N`, tabular-nums) rendered inline in
- * the Read Mode header when a document has checklist tasks (zero extra vertical row).
+ * Craft-inspired inline title task progress ring pill (`◔ completed/total`, tabular-nums) rendered
+ * inline in the Read Mode header when a document has checklist tasks (zero extra vertical row).
  */
 export function DocumentTaskRingBadge({
   completed,
@@ -112,9 +112,9 @@ export function DocumentTaskRingBadge({
     <Pressable
       testID={testID ?? "doc-title-task-ring"}
       accessibilityRole={onPress ? "button" : "text"}
-      accessibilityLabel={t("mobile.doc.tasksRemaining", { count: remaining })}
+      accessibilityLabel={t("mobile.doc.tasksProgress", { completed, total })}
       disabled={!onPress}
-      hitSlop={8}
+      hitSlop={7}
       onPress={
         onPress
           ? () => {
@@ -143,7 +143,7 @@ export function DocumentTaskRingBadge({
         maxFontSizeMultiplier={1.15}
         style={[styles.countText, { color: accentColor }]}
       >
-        {String(remaining)}
+        {`${completed}/${total}`}
       </Text>
     </Pressable>
   );
@@ -154,8 +154,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    minHeight: 30,
-    paddingHorizontal: 9,
+    minHeight: 34,
+    paddingHorizontal: 10,
     gap: 5,
     borderWidth: StyleSheet.hairlineWidth,
   },
@@ -199,8 +199,8 @@ const styles = StyleSheet.create({
     left: 0,
   },
   countText: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
   },

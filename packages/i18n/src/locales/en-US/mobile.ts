@@ -63,6 +63,8 @@ export const mobileEnUS = {
     resurfaceSnooze: "Snooze",
     heatmapTitle: "12-Week Activity",
     heatmapActiveDays: "{{count}} active days",
+    heatmapLess: "Less",
+    heatmapMore: "More",
   },
   inbox: {
     tabAll: "All",
@@ -108,6 +110,9 @@ export const mobileEnUS = {
     taskNotesPlaceholder: "Add notes or context for this task…",
     trashEmpty: "Trash is empty",
     restore: "Restore",
+    hasLinkedThreads: "Linked agent threads",
+    hasHighlights: "Has highlights",
+    hasTasks: "Has tasks",
   },
   threads: {
     filterWaiting: "Waiting",
@@ -124,6 +129,7 @@ export const mobileEnUS = {
     approvalApplied: "Approval applied",
     approvalRejected: "Approval rejected",
     scopeReadOnly: "Read-only",
+    scopeApprovalGated: "Approval-Gated Write",
     scopeWritable: "Writable",
     scopeAllSpaces: "All spaces",
   },
@@ -177,6 +183,7 @@ export const mobileEnUS = {
     statsReadTime: "Read time",
     hideSameTag: "Hide same-tag notes",
     tasksRemaining: "{{count}} task(s) left",
+    tasksProgress: "{{completed}} of {{total}} tasks done",
   },
   editor: {
     formatMatrixTitle: "Format & Insert",

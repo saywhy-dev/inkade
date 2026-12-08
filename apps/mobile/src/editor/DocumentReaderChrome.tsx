@@ -28,6 +28,7 @@ export interface DocumentReadHeaderProps {
   readonly title: string;
   readonly syncStatus?: MobileHeaderSyncStatus | undefined;
   readonly syncLabel?: string | undefined;
+  readonly findOpen?: boolean | undefined;
   readonly completedTasks: number;
   readonly totalTasks: number;
   readonly onBack: () => void;
@@ -57,6 +58,7 @@ export function DocumentReadHeader({
   title,
   syncStatus,
   syncLabel,
+  findOpen = false,
   completedTasks,
   totalTasks,
   onBack,
@@ -145,21 +147,33 @@ export function DocumentReadHeader({
             testID="doc-header-find-btn"
             accessibilityRole="button"
             accessibilityLabel={t("mobile.doc.findInDoc")}
+            accessibilityState={{ selected: findOpen }}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               onOpenFind();
             }}
-            style={({ pressed }) => [
-              styles.readActionBtn,
-              {
-                minWidth: actionSize,
-                minHeight: actionSize,
-                borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
-              },
-              pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
-            ]}
+            style={({ pressed }) => {
+              let bgColor = "transparent";
+              if (pressed) {
+                bgColor = theme.colors.surfaceActive;
+              } else if (findOpen) {
+                bgColor = theme.colors.primarySubtle;
+              }
+              return [
+                styles.readActionBtn,
+                {
+                  minWidth: actionSize,
+                  minHeight: actionSize,
+                  borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
+                  backgroundColor: bgColor,
+                },
+              ];
+            }}
           >
-            <MagnifierIcon size={20} color={theme.colors.foreground} />
+            <MagnifierIcon
+              size={20}
+              color={findOpen ? theme.colors.primary : theme.colors.foreground}
+            />
           </Pressable>
 
           <Pressable
@@ -306,7 +320,7 @@ export function DocumentReaderFloatingBar({
         style={({ pressed }) => [
           styles.dockBtn,
           {
-            backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.subtle,
+            backgroundColor: pressed ? theme.colors.surfaceActive : "transparent",
             borderRadius: theme.radii.control,
           },
         ]}
@@ -502,8 +516,8 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   dockLabel: {
-    fontSize: 12.5,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     fontWeight: "500",
     textAlign: "center",
   },
