@@ -1,5 +1,10 @@
 import { resolveDynamicLookup, type DynamicLookupContext } from "./dynamic-lookup.ts";
 import { normalizeFilterSegmentForLiquid } from "./filters.ts";
+import {
+  neutralizeRawHtmlTags,
+  sanitizeInlineScalar,
+  sanitizeVariableValue,
+} from "./sanitize.ts";
 
 export interface PreparedLiquidTemplate {
   readonly source: string;
@@ -61,20 +66,57 @@ function replaceInlineDynamicTokens(expr: string, registerDynamic: (raw: string)
   return out + expr.slice(cursor).replace(INLINE_DYNAMIC_TOKEN_RE, (full) => registerDynamic(full));
 }
 
-function normalizeOutputInner(inner: string, registerDynamic: (raw: string) => string): string {
+function normalizeOutputInner(
+  inner: string,
+  registerDynamic: (raw: string) => string,
+  wikilinkWrapped = false,
+): string {
   const trimmed = inner.trim();
+  // A bare string literal is Inkade's deferred AI-prompt shorthand. When it carries a
+  // standard Liquid filter pipeline (`{{ 'hello' | append: ' world' }}`) it is a normal
+  // expression and must render through LiquidJS — filters are never silently dropped.
   const promptMatch = /^(?:"((?:[^"\\]|\\.)+)"|'((?:[^'\\]|\\.)+)')(?:\s*\|([\s\S]+))?$/.exec(trimmed);
-  if (promptMatch) {
+  if (!wikilinkWrapped && promptMatch && promptMatch[3] === undefined) {
     const literal = promptMatch[1] !== undefined ? `"${promptMatch[1]}"` : `'${promptMatch[2] ?? ""}'`;
     return `{% inkade_prompt ${literal} %}`;
   }
   const segments = splitTopLevelPipes(trimmed);
   const baseExpr = (segments[0] ?? "").trim();
   const normalizedBase = DYNAMIC_PREFIX_RE.test(baseExpr) ? registerDynamic(baseExpr) : baseExpr;
-  const normalizedFilters = segments.slice(1).map((seg) => normalizeFilterSegmentForLiquid(seg)).filter(Boolean);
+  const normalizedFilters = segments
+    .slice(1)
+    .map((seg) => normalizeFilterSegmentForLiquid(seg))
+    .filter(Boolean);
+  if (wikilinkWrapped) {
+    normalizedFilters.push("wikilink");
+  }
   return normalizedFilters.length > 0
     ? `{{ ${normalizedBase} | ${normalizedFilters.join(" | ")} }}`
     : `{{ ${normalizedBase} }}`;
+}
+
+interface WikilinkWrapperMatch {
+  /** Characters to drop from the already-emitted output (`[[` plus any padding). */
+  readonly stripFromOut: number;
+  /** Characters to skip after the closing `}}` (`]]` plus any padding). */
+  readonly skipAfterTag: number;
+}
+
+/**
+ * Detects `[[{{ expr }}]]` so the wikilink delimiters can be produced by the `wikilink`
+ * filter instead of being interpolated literally: a page title can then never close the
+ * wikilink early (`Innocent [[Fake]]`), and an invalid target degrades to plain text.
+ */
+function matchWikilinkWrapper(
+  emitted: string,
+  template: string,
+  tagEndIdx: number,
+): WikilinkWrapperMatch | null {
+  const open = /\[\[\s*$/.exec(emitted);
+  if (!open) return null;
+  const close = /^\s*\]\]/.exec(template.slice(tagEndIdx + 2));
+  if (!close) return null;
+  return { stripFromOut: open[0].length, skipAfterTag: close[0].length };
 }
 
 function normalizeTagInner(
@@ -131,6 +173,27 @@ function findMatchingDelimiter(template: string, startIdx: number, closeSeq: "}}
   return -1;
 }
 
+function sanitizeDynamicLookupValue(key: string, value: unknown): unknown {
+  // `selectorHtml:` intentionally returns inner HTML (consumed through `| markdown`, which
+  // runs the URL-allowlisted Markdown pipeline), so it stays raw by contract.
+  if (key.startsWith("selectorHtml:")) return value;
+  if (key.startsWith("selector:")) {
+    if (typeof value === "string") return neutralizeRawHtmlTags(value);
+    if (Array.isArray(value)) {
+      return (value as unknown[]).map((item) => sanitizeVariableValue(item));
+    }
+    return value;
+  }
+  // `meta:` and `schema:` are page metadata scalars.
+  if (typeof value === "string") return sanitizeInlineScalar(value);
+  if (Array.isArray(value)) {
+    return (value as unknown[]).map((item) =>
+      typeof item === "string" ? sanitizeInlineScalar(item) : item,
+    );
+  }
+  return value;
+}
+
 /** Rewrites Inkade template shorthands (AI prompts, colon filters, `!` negation, dynamic lookups) to standard LiquidJS. */
 export function prepareLiquidTemplate(
   template: string,
@@ -145,7 +208,7 @@ export function prepareLiquidTemplate(
     if (existing) return existing;
     const varName = `__inkade_dyn_${dynCounter++}`;
     dynamicByExpr.set(key, varName);
-    dynamicScope[varName] = resolveDynamicLookup(key, ctx);
+    dynamicScope[varName] = sanitizeDynamicLookupValue(key, resolveDynamicLookup(key, ctx));
     return varName;
   };
 
@@ -156,8 +219,19 @@ export function prepareLiquidTemplate(
     if (template.startsWith("{{", i)) {
       const endIdx = findMatchingDelimiter(template, i + 2, "}}");
       if (endIdx !== -1) {
-        out += normalizeOutputInner(template.slice(i + 2, endIdx), registerDynamic);
-        i = endIdx + 2;
+        const wrapper = matchWikilinkWrapper(out, template, endIdx);
+        const normalized = normalizeOutputInner(
+          template.slice(i + 2, endIdx),
+          registerDynamic,
+          wrapper !== null,
+        );
+        if (wrapper) {
+          out = out.slice(0, out.length - wrapper.stripFromOut);
+          i = endIdx + 2 + wrapper.skipAfterTag;
+        } else {
+          i = endIdx + 2;
+        }
+        out += normalized;
         continue;
       }
     }
