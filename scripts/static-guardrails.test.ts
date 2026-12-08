@@ -418,6 +418,7 @@ export const docStrings = [
     expect(
       DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/web/src/features/mobile-editor/"),
     ).toBe(true);
+    expect(DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/mobile/app/")).toBe(true);
     const passingLcov = DEFAULT_COVERAGE_THRESHOLDS.map(
       (t) => `SF:${t.prefix}sample.ts\nLF:100\nLH:90\nend_of_record\n`,
     ).join("");
@@ -425,8 +426,8 @@ export const docStrings = [
     expect(passRes.passed).toBe(true);
     expect(passRes.results).toHaveLength(DEFAULT_COVERAGE_THRESHOLDS.length);
 
-    // Drop packages/core/src/ below 85% and omit apps/mobile/src/ completely
-    const failingLcov = DEFAULT_COVERAGE_THRESHOLDS.filter((t) => t.prefix !== "apps/mobile/src/")
+    // Drop packages/core/src/ below 85% and omit apps/mobile/app/ completely
+    const failingLcov = DEFAULT_COVERAGE_THRESHOLDS.filter((t) => t.prefix !== "apps/mobile/app/")
       .map((t) => {
         const lh = t.prefix === "packages/core/src/" ? 70 : 90;
         return `SF:${t.prefix}sample.ts\nLF:100\nLH:${lh}\nend_of_record\n`;
@@ -435,7 +436,7 @@ export const docStrings = [
     const failRes = auditLcovRatchet(failingLcov);
     expect(failRes.passed).toBe(false);
     const failedPrefixes = failRes.results.filter((r) => !r.passed).map((r) => r.prefix);
-    expect(failedPrefixes).toEqual(["packages/core/src/", "apps/mobile/src/"]);
+    expect(failedPrefixes).toEqual(["packages/core/src/", "apps/mobile/app/"]);
   });
 
   test("run-mutation-tests AST collector extracts executable mutants, applies patches cleanly, and ignores non-executable/for-loop noise", () => {

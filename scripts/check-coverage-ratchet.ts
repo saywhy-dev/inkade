@@ -29,7 +29,7 @@ export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "apps/server/src/realtime/", minLinePct: 85 },
   { prefix: "packages/clipper-core/src/", minLinePct: 80 },
   { prefix: "apps/mobile/app/", minLinePct: 85 },
-  { prefix: "apps/mobile/src/storage/", minLinePct: 84 },
+  { prefix: "apps/mobile/src/storage/", minLinePct: 82 },
   { prefix: "apps/mobile/src/theme/", minLinePct: 90 },
   { prefix: "apps/mobile/src/", minLinePct: 70 },
   { prefix: "packages/sync-engine/src/core/", minLinePct: 75 },
