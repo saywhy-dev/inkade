@@ -99,7 +99,7 @@ describe("Mobile native theme tokens, typography ladder & 10-skin parity", () =>
     expect(iosTheme.typography.caption.fontSize).toBe(13);
 
     // Ergonomic spacing and platform touch targets
-    expect(iosTheme.spacing.screenX).toBe(16);
+    expect(iosTheme.spacing.screenX).toBe(18);
     expect(iosTheme.spacing.sectionGap).toBe(20);
     expect(iosTheme.spacing.rowMinHeight).toBe(56);
     expect(iosTheme.spacing.cardRowMinHeight).toBe(72);

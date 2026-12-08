@@ -94,6 +94,7 @@ describe("Mobile recessedForeground token & system appearance override", () => {
         expect(colors.canvas).toBe(expectedCanvas[surface]);
         expect(colors.subtleSurface).toBe(expectedSubtleSurface[surface]);
         expect(colors.hairline).toBe(theme.isDark ? "#26282E" : "#EBECEF");
+        expect(theme.spacing.screenX).toBe(18);
 
         // WCAG AA secondary metadata >= 4.8:1 (strictly >= 5.0:1 on default surfaces)
         expect(contrastRatio(colors.mutedForeground, colors.canvas)).toBeGreaterThanOrEqual(4.8);

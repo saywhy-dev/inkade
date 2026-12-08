@@ -2,6 +2,7 @@ import {
   formatHostDisplayName,
   formatRelativeTime,
   type AdeThreadBinding,
+  type AgentStepStatus,
   type DocumentId,
   type Space,
   type SpaceId,
@@ -11,6 +12,7 @@ import { inkadeInvalidations } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
+import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { ShieldCheckIcon } from "@solar-icons/react-native/linear/shield-check";
 import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
@@ -37,7 +39,6 @@ import {
 } from "./threads-helpers.ts";
 
 interface ScopeShieldVisuals {
-  readonly backgroundColor: string;
   readonly foregroundColor: string;
   readonly useWarningIcon: boolean;
 }
@@ -48,23 +49,36 @@ function resolveScopeShieldVisuals(
 ): ScopeShieldVisuals {
   if (posture === "approval_gated") {
     return {
-      backgroundColor: theme.colors.warningSubtle,
       foregroundColor: theme.colors.warning,
       useWarningIcon: true,
     };
   }
   if (posture === "writable") {
     return {
-      backgroundColor: theme.colors.actionTintSubtle,
       foregroundColor: theme.colors.actionTint,
       useWarningIcon: false,
     };
   }
   return {
-    backgroundColor: theme.colors.subtleSurface,
     foregroundColor: theme.colors.recessedForeground,
     useWarningIcon: false,
   };
+}
+
+function renderProgressStepIcon(
+  status: AgentStepStatus,
+  theme: MobileTheme,
+): React.ReactElement {
+  if (status === "completed") {
+    return <CheckCircleIcon size={16} color={theme.colors.success} />;
+  }
+  if (status === "failed") {
+    return <CloseCircleIcon size={16} color={theme.colors.destructive} />;
+  }
+  if (status === "running") {
+    return <ClockCircleIcon size={16} color={theme.colors.warning} />;
+  }
+  return <ClockCircleIcon size={16} color={theme.colors.statusIconForeground} />;
 }
 
 function resolveScopePostureLabel(
@@ -213,139 +227,103 @@ export function ThreadDetailSheet({
   );
 
   const renderFooter = (): React.ReactNode => {
-    if (!binding) return undefined;
+    if (!binding || !canRespondApproval) return undefined;
     const isBusy = submittingDecision !== null;
     const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
-    if (canRespondApproval) {
-      return (
-        <View style={styles.footerStack}>
-          <View style={styles.approvalActionsRow}>
-            <Pressable
-              testID="thread-reject-approval-btn"
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.threads.rejectApproval")}
-              accessibilityState={{ disabled: isBusy }}
-              disabled={isBusy}
-              onPress={() => void handleApprovalDecision("denied")}
-              style={({ pressed }) => [
-                styles.approvalActionBtn,
+    return (
+      <View style={styles.approvalActionsRow}>
+        <Pressable
+          testID="thread-reject-approval-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.threads.rejectApproval")}
+          accessibilityState={{ disabled: isBusy }}
+          disabled={isBusy}
+          onPress={() => void handleApprovalDecision("denied")}
+          style={({ pressed }) => [
+            styles.approvalActionBtn,
+            {
+              backgroundColor: theme.colors.destructiveSubtle,
+              borderRadius: theme.radii.control,
+              opacity: isBusy ? 0.5 : 1,
+              transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
+            },
+          ]}
+        >
+          {submittingDecision === "denied" ? (
+            <ActivityIndicator size="small" color={theme.colors.destructive} />
+          ) : (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.approvalActionText, { color: theme.colors.destructive }]}
+            >
+              {t("mobile.threads.rejectApproval")}
+            </Text>
+          )}
+        </Pressable>
+
+        <Pressable
+          testID="thread-approve-apply-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.threads.approveAndApply")}
+          accessibilityState={{ disabled: isBusy || isReadOnlyScope }}
+          disabled={isBusy || isReadOnlyScope}
+          onPress={() => void handleApprovalDecision("approved")}
+          style={({ pressed }) => {
+            const approveDisabled = isBusy || isReadOnlyScope;
+            let opacity = 1;
+            if (isReadOnlyScope) {
+              opacity = 0.45;
+            } else if (isBusy) {
+              opacity = 0.72;
+            }
+            return [
+              styles.approvalActionBtn,
+              {
+                backgroundColor: isReadOnlyScope
+                  ? theme.colors.subtleSurface
+                  : theme.colors.actionTint,
+                borderRadius: theme.radii.control,
+                opacity,
+                transform: [{ scale: pressed && !approveDisabled ? pressScale : 1 }],
+              },
+            ];
+          }}
+        >
+          {submittingDecision === "approved" ? (
+            <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
+          ) : (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[
+                styles.approvalActionText,
                 {
-                  backgroundColor: theme.colors.destructiveSubtle,
-                  borderRadius: theme.radii.control,
-                  opacity: isBusy ? 0.5 : 1,
-                  transform: [{ scale: pressed && !isBusy ? pressScale : 1 }],
+                  color: isReadOnlyScope
+                    ? theme.colors.mutedForeground
+                    : theme.colors.actionTintOnSolid,
                 },
               ]}
             >
-              {submittingDecision === "denied" ? (
-                <ActivityIndicator size="small" color={theme.colors.destructive} />
-              ) : (
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={[styles.approvalActionText, { color: theme.colors.destructive }]}
-                >
-                  {t("mobile.threads.rejectApproval")}
-                </Text>
-              )}
-            </Pressable>
-
-            <Pressable
-              testID="thread-approve-apply-btn"
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.threads.approveAndApply")}
-              accessibilityState={{ disabled: isBusy || isReadOnlyScope }}
-              disabled={isBusy || isReadOnlyScope}
-              onPress={() => void handleApprovalDecision("approved")}
-              style={({ pressed }) => {
-                const approveDisabled = isBusy || isReadOnlyScope;
-                let opacity = 1;
-                if (isReadOnlyScope) {
-                  opacity = 0.45;
-                } else if (isBusy) {
-                  opacity = 0.72;
-                }
-                return [
-                  styles.approvalActionBtn,
-                  {
-                    backgroundColor: isReadOnlyScope
-                      ? theme.colors.subtleSurface
-                      : theme.colors.actionTint,
-                    borderRadius: theme.radii.control,
-                    opacity,
-                    transform: [{ scale: pressed && !approveDisabled ? pressScale : 1 }],
-                  },
-                ];
-              }}
-            >
-              {submittingDecision === "approved" ? (
-                <ActivityIndicator size="small" color={theme.colors.actionTintOnSolid} />
-              ) : (
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={[
-                    styles.approvalActionText,
-                    {
-                      color: isReadOnlyScope
-                        ? theme.colors.mutedForeground
-                        : theme.colors.actionTintOnSolid,
-                    },
-                  ]}
-                >
-                  {t("mobile.threads.approveAndApply")}
-                </Text>
-              )}
-            </Pressable>
-          </View>
-
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.threads.openLinkedDoc")}
-            onPress={handleOpenLinkedDoc}
-            style={({ pressed }) => [
-              styles.secondaryDocBtn,
-              {
-                backgroundColor: theme.colors.subtleSurface,
-                borderRadius: theme.radii.control,
-                transform: [{ scale: pressed ? pressScale : 1 }],
-              },
-            ]}
-          >
-            <DocumentTextIcon size={17} color={theme.colors.statusIconForeground} />
-            <Text
-              maxFontSizeMultiplier={1.2}
-              style={[styles.secondaryDocLabel, { color: theme.colors.foreground }]}
-            >
-              {t("mobile.threads.openLinkedDoc")}
+              {t("mobile.threads.approveAndApply")}
             </Text>
-          </Pressable>
-        </View>
-      );
-    }
-
-    return (
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t("mobile.threads.openLinkedDoc")}
-        onPress={handleOpenLinkedDoc}
-        style={({ pressed }) => [
-          styles.openDocBtn,
-          {
-            backgroundColor: theme.colors.actionTint,
-            borderRadius: theme.radii.control,
-            transform: [{ scale: pressed ? pressScale : 1 }],
-          },
-        ]}
-      >
-        <DocumentTextIcon size={18} color={theme.colors.actionTintOnSolid} />
-        <Text style={[styles.openDocLabel, { color: theme.colors.actionTintOnSolid }]}>
-          {t("mobile.threads.openLinkedDoc")}
-        </Text>
-      </Pressable>
+          )}
+        </Pressable>
+      </View>
     );
   };
+
+  const metaLineText = binding
+    ? [statusLabel, formatHostDisplayName(binding.adeKind), relativeSynced]
+        .filter((part) => part.length > 0)
+        .join(" · ")
+    : "";
+  const progressSteps = binding?.progressSteps ?? [];
+  const hasSteps = progressSteps.length > 0;
+  const hasPrecedingBody = Boolean(
+    binding?.pendingApproval || diffModel || cleanedSummary.length > 0,
+  );
 
   return (
     <MobileBottomSheet
@@ -358,81 +336,72 @@ export function ThreadDetailSheet({
     >
       {binding ? (
         <View style={styles.body}>
-          <View style={styles.metaStrip}>
-            <View
-              style={[
-                styles.statusPill,
-                {
-                  backgroundColor: statusTone.bg,
-                  borderRadius: theme.radii.pill,
-                },
-              ]}
-            >
+          <View style={styles.metaBlock}>
+            <View style={styles.metaLineRow}>
               <View style={[styles.statusDot, { backgroundColor: statusTone.dot }]} />
-              <Text style={[styles.statusText, { color: statusTone.text }]}>{statusLabel}</Text>
-            </View>
-
-            <View
-              style={[
-                styles.hostPill,
-                {
-                  backgroundColor: theme.colors.subtleSurface,
-                  borderRadius: theme.radii.pill,
-                },
-              ]}
-            >
-              <Text style={[styles.hostText, { color: theme.colors.mutedForeground }]}>
-                {formatHostDisplayName(binding.adeKind)}
-              </Text>
-            </View>
-
-            {scopeShieldVisuals && scopeShieldText ? (
-              <View
-                testID="thread-scope-shield-pill"
-                style={[
-                  styles.scopeShieldPill,
-                  {
-                    backgroundColor: scopeShieldVisuals.backgroundColor,
-                    borderRadius: theme.radii.pill,
-                  },
-                ]}
-              >
-                {scopeShieldVisuals.useWarningIcon ? (
-                  <ShieldWarningIcon size={14} color={scopeShieldVisuals.foregroundColor} />
-                ) : (
-                  <ShieldCheckIcon size={14} color={scopeShieldVisuals.foregroundColor} />
-                )}
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.15}
-                  style={[
-                    styles.scopeShieldText,
-                    { color: scopeShieldVisuals.foregroundColor },
-                  ]}
-                >
-                  {scopeShieldText}
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.timeBadge}>
-              <ClockCircleIcon size={14} color={theme.colors.statusIconForeground} />
               <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.2}
                 style={[
-                  styles.timeText,
+                  styles.metaLineText,
                   theme.typography.tabularNums,
                   { color: theme.colors.mutedForeground },
                 ]}
               >
-                {relativeSynced}
+                {metaLineText}
               </Text>
             </View>
+
+            <View style={styles.scopeActionRow}>
+              {scopeShieldVisuals && scopeShieldText ? (
+                <View testID="thread-scope-shield-pill" style={styles.scopeStrip}>
+                  {scopeShieldVisuals.useWarningIcon ? (
+                    <ShieldWarningIcon size={14} color={scopeShieldVisuals.foregroundColor} />
+                  ) : (
+                    <ShieldCheckIcon size={14} color={scopeShieldVisuals.foregroundColor} />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.15}
+                    style={[
+                      styles.scopeShieldText,
+                      { color: scopeShieldVisuals.foregroundColor },
+                    ]}
+                  >
+                    {scopeShieldText}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Pressable
+                testID="thread-open-linked-doc-btn"
+                accessibilityRole="button"
+                accessibilityLabel={t("mobile.threads.openLinkedDoc")}
+                hitSlop={8}
+                onPress={handleOpenLinkedDoc}
+                style={({ pressed }) => [
+                  styles.openDocInlineLink,
+                  { opacity: pressed ? 0.6 : 1 },
+                ]}
+              >
+                <DocumentTextIcon size={14} color={theme.colors.actionTint} />
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.2}
+                  style={[styles.openDocInlineLabel, { color: theme.colors.actionTint }]}
+                >
+                  {t("mobile.threads.openLinkedDoc")}
+                </Text>
+              </Pressable>
+            </View>
           </View>
+
+          <View style={[styles.hairline, { backgroundColor: theme.colors.hairline }]} />
 
           {binding.pendingApproval ? (
             <View
               style={[
-                styles.approvalCard,
+                styles.approvalPrompt,
                 {
                   backgroundColor: theme.colors.warningSubtle,
                   borderRadius: theme.radii.control,
@@ -465,15 +434,7 @@ export function ThreadDetailSheet({
           ) : null}
 
           {cleanedSummary.length > 0 ? (
-            <View
-              style={[
-                styles.summaryCard,
-                {
-                  backgroundColor: theme.colors.subtleSurface,
-                  borderRadius: theme.radii.control,
-                },
-              ]}
-            >
+            <View style={styles.summarySection}>
               <NativeRichText markdown={cleanedSummary} usePaperPalette={false} compact />
             </View>
           ) : null}
@@ -484,38 +445,34 @@ export function ThreadDetailSheet({
             </Text>
           ) : null}
 
-          {binding.progressSteps && binding.progressSteps.length > 0 ? (
-            <View
-              style={[
-                styles.stepsCard,
-                {
-                  backgroundColor: theme.colors.subtleSurface,
-                  borderRadius: theme.radii.control,
-                },
-              ]}
-            >
-              {binding.progressSteps.map((step) => {
-                const isDone = step.status === "completed";
-                return (
-                  <View key={step.id} style={styles.stepRow}>
-                    <CheckCircleIcon
-                      size={16}
-                      color={isDone ? theme.colors.success : theme.colors.statusIconForeground}
-                    />
-                    <Text
-                      style={[
-                        styles.stepText,
-                        {
-                          color: isDone ? theme.colors.foreground : theme.colors.mutedForeground,
-                        },
-                      ]}
-                    >
-                      {step.label}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
+          {hasSteps ? (
+            <>
+              {hasPrecedingBody ? (
+                <View style={[styles.hairline, { backgroundColor: theme.colors.hairline }]} />
+              ) : null}
+              <View style={styles.stepsList}>
+                {progressSteps.map((step) => {
+                  const isDone = step.status === "completed";
+                  return (
+                    <View key={step.id} style={styles.stepRow}>
+                      {renderProgressStepIcon(step.status, theme)}
+                      <Text
+                        style={[
+                          styles.stepText,
+                          {
+                            color: isDone
+                              ? theme.colors.foreground
+                              : theme.colors.mutedForeground,
+                          },
+                        ]}
+                      >
+                        {step.label}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+            </>
           ) : null}
         </View>
       ) : null}
@@ -525,67 +482,69 @@ export function ThreadDetailSheet({
 
 const styles = StyleSheet.create({
   body: {
-    gap: 14,
-    paddingBottom: 16,
+    gap: 12,
+    paddingBottom: 12,
   },
-  metaStrip: {
+  metaBlock: {
+    gap: 6,
+  },
+  metaLineRow: {
     flexDirection: "row",
     alignItems: "center",
+    gap: 7,
+  },
+  statusDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    flexShrink: 0,
+  },
+  metaLineText: {
+    flex: 1,
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontWeight: "500",
+  },
+  scopeActionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     flexWrap: "wrap",
     gap: 8,
   },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  statusDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  statusText: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: "600",
-  },
-  hostPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  hostText: {
-    fontSize: 13,
-    lineHeight: 17,
-    fontWeight: "500",
-  },
-  scopeShieldPill: {
+  scopeStrip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
     flexShrink: 1,
   },
   scopeShieldText: {
     fontSize: 13,
-    lineHeight: 17,
+    lineHeight: 18,
     fontWeight: "600",
     flexShrink: 1,
   },
-  timeBadge: {
+  openDocInlineLink: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
+    minHeight: 32,
+    marginLeft: "auto",
+    justifyContent: "flex-end",
+    flexShrink: 0,
   },
-  timeText: {
-    fontSize: 13,
-    lineHeight: 17,
+  openDocInlineLabel: {
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontWeight: "600",
   },
-  approvalCard: {
-    padding: 12,
-    gap: 6,
+  hairline: {
+    height: StyleSheet.hairlineWidth,
+  },
+  approvalPrompt: {
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 3,
   },
   approvalTitle: {
     fontSize: 14.5,
@@ -600,16 +559,16 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 19,
   },
-  summaryCard: {
-    padding: 14,
+  summarySection: {
+    paddingVertical: 2,
   },
   emptySummary: {
     fontSize: 14.5,
     lineHeight: 20,
   },
-  stepsCard: {
-    padding: 12,
+  stepsList: {
     gap: 8,
+    paddingVertical: 2,
   },
   stepRow: {
     flexDirection: "row",
@@ -620,9 +579,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 14,
     lineHeight: 20,
-  },
-  footerStack: {
-    gap: 10,
   },
   approvalActionsRow: {
     flexDirection: "row",
@@ -641,31 +597,5 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontWeight: "700",
     textAlign: "center",
-  },
-  secondaryDocBtn: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-  },
-  secondaryDocLabel: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: "600",
-  },
-  openDocBtn: {
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    paddingHorizontal: 16,
-  },
-  openDocLabel: {
-    fontSize: 15.5,
-    lineHeight: 20,
-    fontWeight: "600",
   },
 });

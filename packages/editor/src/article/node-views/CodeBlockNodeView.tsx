@@ -110,6 +110,7 @@ export function CodeBlockNodeView({
         <div
           className="not-typeset flex flex-wrap items-center justify-between gap-2 border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
           contentEditable={false}
+          data-code-header="true"
           data-mermaid-header={isMermaid ? "true" : undefined}
         >
           <div className="flex items-center gap-2">

@@ -17,6 +17,7 @@ import {
   resolveBottomSheetSurfaceColor,
   resolveChipColors,
   resolveChipDotStyle,
+  resolveFloatingFabShadow,
   resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderBorderVisible,
   resolveMobileHeaderTopPadding,
@@ -447,17 +448,38 @@ describe("Native primitives polish contracts", () => {
     expect(shouldRenderRowDivider(false, false)).toBe(false);
   });
 
-  test("MobileRow unread dot lives strictly inside the outer left screen margin gutter without indenting row text", () => {
+  test("MobileRow unread dot uses 6-6-6 optical symmetry inside 18dp screen margin gutter without indenting row text", () => {
     const theme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dot = resolveRowUnreadDotLayout();
+    expect(theme.spacing.screenX).toBe(18);
     expect(dot).toEqual({
-      size: 7,
-      borderRadius: 3.5,
-      left: 5,
+      size: 6,
+      borderRadius: 3,
+      left: 6,
       top: 19,
     });
-    // Dot lies completely inside [0, screenX) so read and unread rows share one straight left text axis.
-    expect(dot.left + dot.size).toBeLessThan(theme.spacing.screenX);
+    // Exact 6dp screen edge — 6dp dot — 6dp gap inside screenX: 18 so read and unread rows share one straight left text axis.
+    expect(theme.spacing.screenX - (dot.left + dot.size)).toBe(6);
+  });
+
+  test("MobileFloatingFab uses neutral dark shadow without blue neon glow halo in dark mode", () => {
+    const darkMono = buildMobileTheme({ preference: "dark", accentPreset: "mono" });
+    const lightMono = buildMobileTheme({ preference: "light", accentPreset: "mono" });
+
+    expect(resolveFloatingFabShadow(darkMono)).toEqual({
+      shadowColor: "#000000",
+      shadowOpacity: 0.28,
+      shadowRadius: 10,
+      elevation: 4,
+    });
+    expect(resolveFloatingFabShadow(darkMono).shadowColor).not.toBe(darkMono.colors.actionTint);
+
+    expect(resolveFloatingFabShadow(lightMono)).toEqual({
+      shadowColor: lightMono.colors.actionTint,
+      shadowOpacity: 0.28,
+      shadowRadius: 14,
+      elevation: 6,
+    });
   });
 
   test("Mobile typography exposes canonical tabular-nums token for aligned counts and timestamps", () => {

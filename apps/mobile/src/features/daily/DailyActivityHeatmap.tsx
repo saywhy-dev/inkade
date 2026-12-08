@@ -82,7 +82,7 @@ export function DailyActivityHeatmap({
               let strokeColor = "transparent";
               let strokeWidth = 0;
               if (cell.isToday) {
-                strokeColor = theme.colors.todayFlag;
+                strokeColor = theme.colors.foreground;
                 strokeWidth = 1.5;
               } else if (isSelected) {
                 strokeColor = theme.colors.actionTint;
@@ -91,6 +91,34 @@ export function DailyActivityHeatmap({
                 strokeColor = theme.colors.hairline;
                 strokeWidth = StyleSheet.hairlineWidth;
               }
+
+              const fillOverlay =
+                fillOpacity > 0 ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.cellFill,
+                      {
+                        backgroundColor: theme.colors.actionTint,
+                        opacity: fillOpacity,
+                      },
+                    ]}
+                  />
+                ) : null;
+
+              const cellContent = cell.isToday ? (
+                <View
+                  pointerEvents="none"
+                  style={[
+                    styles.todayCellInner,
+                    { backgroundColor: theme.colors.subtleSurface },
+                  ]}
+                >
+                  {fillOverlay}
+                </View>
+              ) : (
+                fillOverlay
+              );
 
               return (
                 <Pressable
@@ -114,8 +142,11 @@ export function DailyActivityHeatmap({
                     }
                     return [
                       styles.cell,
+                      cell.isToday ? styles.todayCell : undefined,
                       {
-                        backgroundColor: theme.colors.subtleSurface,
+                        backgroundColor: cell.isToday
+                          ? theme.colors.canvas
+                          : theme.colors.subtleSurface,
                         borderColor: strokeColor,
                         borderWidth: strokeWidth,
                         opacity: cellOpacity,
@@ -123,18 +154,7 @@ export function DailyActivityHeatmap({
                     ];
                   }}
                 >
-                  {fillOpacity > 0 ? (
-                    <View
-                      pointerEvents="none"
-                      style={[
-                        styles.cellFill,
-                        {
-                          backgroundColor: theme.colors.actionTint,
-                          opacity: fillOpacity,
-                        },
-                      ]}
-                    />
-                  ) : null}
+                  {cellContent}
                 </Pressable>
               );
             })}
@@ -230,6 +250,16 @@ const styles = StyleSheet.create({
     maxWidth: 18,
     height: 15,
     borderRadius: 3,
+    overflow: "hidden",
+    position: "relative",
+  },
+  todayCell: {
+    padding: 1.5,
+  },
+  todayCellInner: {
+    flex: 1,
+    width: "100%",
+    borderRadius: 1.5,
     overflow: "hidden",
     position: "relative",
   },

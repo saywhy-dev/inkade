@@ -280,6 +280,7 @@ export function CaptureAccessoryToolbar({
                   color: canSave
                     ? theme.colors.actionTintOnSolid
                     : theme.colors.mutedForeground,
+                  opacity: canSave ? 1 : 0.45,
                 },
               ]}
             >

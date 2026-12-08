@@ -16,7 +16,6 @@ import { LegendList } from "@legendapp/list/react-native";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { SquareArrowRightUpIcon } from "@solar-icons/react-native/linear/square-arrow-right-up";
 import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
@@ -393,23 +392,6 @@ export default function LibraryTabScreen(): React.ReactElement {
         ))}
       </ScrollView>
 
-      {viewMode === "tasks" ? (
-        <View
-          style={[
-            styles.tasksJumpStrip,
-            { paddingHorizontal: theme.spacing.screenX },
-          ]}
-        >
-          <MobileChip
-            testID="library-open-full-tasks"
-            label={t("mobile.library.viewTasks")}
-            tone="accent"
-            icon={<SquareArrowRightUpIcon size={15} color={theme.colors.actionTint} />}
-            onPress={() => router.push("/tasks")}
-          />
-        </View>
-      ) : null}
-
       <View style={styles.content}>
         {viewMode === "documents" ? renderDocumentsSurface() : null}
         {viewMode === "highlights" ? (
@@ -460,11 +442,6 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingBottom: 12,
     alignItems: "center",
-  },
-  tasksJumpStrip: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingBottom: 8,
   },
   content: {
     flex: 1,

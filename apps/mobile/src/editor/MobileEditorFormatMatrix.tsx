@@ -17,13 +17,10 @@ import { ListUnorderedIcon } from "@solar-icons/react-native/linear/list-unorder
 import { MinusIcon } from "@solar-icons/react-native/linear/minus";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
 import { TableIcon } from "@solar-icons/react-native/linear/table";
-import { TextBoldIcon } from "@solar-icons/react-native/linear/text-bold";
-import { TextCrossIcon } from "@solar-icons/react-native/linear/text-cross";
-import { TextItalicIcon } from "@solar-icons/react-native/linear/text-italic";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
 import { UndoRightRoundIcon } from "@solar-icons/react-native/linear/undo-right-round";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Path, Svg } from "react-native-svg";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
@@ -282,7 +279,12 @@ export function MobileEditorFormatMatrix({
             active={activeMarks.has("bold")}
             onPress={() => fireCommand("bold")}
           >
-            <TextBoldIcon size={19} color={iconColor(activeMarks.has("bold"))} />
+            <Text
+              maxFontSizeMultiplier={1.15}
+              style={[styles.boldGlyph, { color: iconColor(activeMarks.has("bold")) }]}
+            >
+              B
+            </Text>
           </MatrixTile>
 
           <MatrixTile
@@ -292,7 +294,12 @@ export function MobileEditorFormatMatrix({
             active={activeMarks.has("italic")}
             onPress={() => fireCommand("italic")}
           >
-            <TextItalicIcon size={19} color={iconColor(activeMarks.has("italic"))} />
+            <Text
+              maxFontSizeMultiplier={1.15}
+              style={[styles.italicGlyph, { color: iconColor(activeMarks.has("italic")) }]}
+            >
+              I
+            </Text>
           </MatrixTile>
 
           <MatrixTile
@@ -302,7 +309,12 @@ export function MobileEditorFormatMatrix({
             active={activeMarks.has("strike")}
             onPress={() => fireCommand("strike")}
           >
-            <TextCrossIcon size={19} color={iconColor(activeMarks.has("strike"))} />
+            <Text
+              maxFontSizeMultiplier={1.15}
+              style={[styles.strikeGlyph, { color: iconColor(activeMarks.has("strike")) }]}
+            >
+              S
+            </Text>
           </MatrixTile>
         </View>
 
@@ -582,6 +594,24 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 19,
     fontWeight: "700",
+  },
+  boldGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: "800",
+  },
+  italicGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontStyle: "italic",
+    fontWeight: "600",
+    fontFamily: Platform.select({ ios: "Georgia", android: "serif", default: "serif" }),
+  },
+  strikeGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: "700",
+    textDecorationLine: "line-through",
   },
   tileCaption: {
     fontSize: 13,

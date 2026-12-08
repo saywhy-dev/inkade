@@ -16,6 +16,7 @@ export interface DocumentEditHeaderProps {
   readonly title: string;
   readonly canUndo: boolean;
   readonly canRedo: boolean;
+  readonly formatMatrixOpen?: boolean | undefined;
   readonly syncLabel: string;
   readonly onDone: () => void;
   readonly onUndo: () => void;
@@ -27,6 +28,7 @@ export function DocumentEditHeader({
   title,
   canUndo,
   canRedo,
+  formatMatrixOpen = false,
   syncLabel,
   onDone,
   onUndo,
@@ -40,6 +42,7 @@ export function DocumentEditHeader({
 
   const surfaceBg =
     theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
+  const dividerColor = theme.isDark ? "#26282E" : "#E4E6EB";
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
@@ -51,8 +54,8 @@ export function DocumentEditHeader({
           paddingTop: Math.max(insets.top + 8, 14),
           paddingHorizontal: theme.spacing.screenX,
           backgroundColor: surfaceBg,
-          borderBottomColor: theme.colors.hairline,
-          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: dividerColor,
+          borderBottomWidth: 1,
         },
       ]}
     >
@@ -102,45 +105,49 @@ export function DocumentEditHeader({
       </View>
 
       <View style={styles.editActions}>
-        <Pressable
-          testID="doc-edit-undo-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("outline.undo")}
-          accessibilityState={{ disabled: !canUndo }}
-          disabled={!canUndo}
-          hitSlop={4}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onUndo();
-          }}
-          style={({ pressed }) => [
-            styles.headerIconBtn,
-            { opacity: canUndo ? 1 : 0.34, borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-          ]}
-        >
-          <UndoLeftRoundIcon size={20} color={theme.colors.foreground} />
-        </Pressable>
+        {!formatMatrixOpen ? (
+          <>
+            <Pressable
+              testID="doc-edit-undo-btn"
+              accessibilityRole="button"
+              accessibilityLabel={t("outline.undo")}
+              accessibilityState={{ disabled: !canUndo }}
+              disabled={!canUndo}
+              hitSlop={4}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onUndo();
+              }}
+              style={({ pressed }) => [
+                styles.headerIconBtn,
+                { opacity: canUndo ? 1 : 0.34, borderRadius: theme.radii.control },
+                pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+              ]}
+            >
+              <UndoLeftRoundIcon size={20} color={theme.colors.foreground} />
+            </Pressable>
 
-        <Pressable
-          testID="doc-edit-redo-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t("outline.redo")}
-          accessibilityState={{ disabled: !canRedo }}
-          disabled={!canRedo}
-          hitSlop={4}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onRedo();
-          }}
-          style={({ pressed }) => [
-            styles.headerIconBtn,
-            { opacity: canRedo ? 1 : 0.34, borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-          ]}
-        >
-          <UndoRightRoundIcon size={20} color={theme.colors.foreground} />
-        </Pressable>
+            <Pressable
+              testID="doc-edit-redo-btn"
+              accessibilityRole="button"
+              accessibilityLabel={t("outline.redo")}
+              accessibilityState={{ disabled: !canRedo }}
+              disabled={!canRedo}
+              hitSlop={4}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onRedo();
+              }}
+              style={({ pressed }) => [
+                styles.headerIconBtn,
+                { opacity: canRedo ? 1 : 0.34, borderRadius: theme.radii.control },
+                pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+              ]}
+            >
+              <UndoRightRoundIcon size={20} color={theme.colors.foreground} />
+            </Pressable>
+          </>
+        ) : null}
 
         <Pressable
           testID="doc-edit-more-btn"

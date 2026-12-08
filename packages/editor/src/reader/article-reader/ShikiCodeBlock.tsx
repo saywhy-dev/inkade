@@ -67,8 +67,14 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
   };
 
   return (
-    <div className="my-5 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground">
-      <div className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80">
+    <div
+      className="my-5 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground"
+      data-slot="code-block-card"
+    >
+      <div
+        className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80"
+        data-code-header="true"
+      >
         <span className="font-mono font-medium text-foreground/80">{displayLanguage}</span>
         <Button onClick={() => void handleCopy()} size="xs" variant="ghost">
           {copied ? <CheckIcon className="text-success-text" /> : <CopyIcon />}

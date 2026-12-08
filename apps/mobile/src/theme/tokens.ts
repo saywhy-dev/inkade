@@ -411,7 +411,7 @@ export function buildMobileTheme(input: {
   const paper = resolvePaperPalette(paperMode, palette);
   const radii = resolveSkinRadii(skin);
   const spacing: MobileSpacingTokens = {
-    screenX: 16,
+    screenX: 18,
     sectionGap: 20,
     rowMinHeight: Math.max(56, MOBILE_TYPOGRAPHY_SCALE.minRowHeight),
     cardRowMinHeight: Math.max(72, MOBILE_TYPOGRAPHY_SCALE.minCardRowHeight),

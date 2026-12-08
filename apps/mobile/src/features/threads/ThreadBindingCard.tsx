@@ -9,7 +9,10 @@ import { CloseCircleIcon } from "@solar-icons/react-native/linear/close-circle";
 import { RefreshIcon } from "@solar-icons/react-native/linear/refresh";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { NativeInlineMarkdown } from "../../components/native/index.ts";
+import {
+  NativeInlineMarkdown,
+  resolveRowUnreadDotLayout,
+} from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -111,6 +114,7 @@ export function ThreadBindingCard({
   };
 
   const statusGlyph = renderStatusGlyph(badgeKind, theme);
+  const unreadDotLayout = resolveRowUnreadDotLayout();
 
   return (
     <View style={[styles.wrapper, { backgroundColor: theme.colors.canvas }]}>
@@ -230,7 +234,13 @@ export function ThreadBindingCard({
           testID={`thread-unread-dot-${item.id}`}
           style={[
             styles.gutterDot,
-            { backgroundColor: theme.colors.actionTint },
+            {
+              left: unreadDotLayout.left,
+              width: unreadDotLayout.size,
+              height: unreadDotLayout.size,
+              borderRadius: unreadDotLayout.borderRadius,
+              backgroundColor: theme.colors.actionTint,
+            },
           ]}
         />
       ) : null}
@@ -259,11 +269,7 @@ const styles = StyleSheet.create({
   },
   gutterDot: {
     position: "absolute",
-    left: 5,
-    top: 21,
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
+    top: 22,
   },
   headerRow: {
     flexDirection: "row",

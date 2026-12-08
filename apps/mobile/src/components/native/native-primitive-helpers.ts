@@ -425,10 +425,43 @@ export interface RowReadingProgressTrackInsets {
 }
 
 export interface RowUnreadDotLayoutSpec {
-  readonly size: 7;
-  readonly borderRadius: 3.5;
-  readonly left: 5;
+  readonly size: 6;
+  readonly borderRadius: 3;
+  readonly left: 6;
   readonly top: 19;
+}
+
+export interface FloatingFabShadowSpec {
+  readonly shadowColor: string;
+  readonly shadowOpacity: number;
+  readonly shadowRadius: number;
+  readonly elevation: number;
+}
+
+/**
+ * Resolves `MobileFloatingFab` drop-shadow parameters:
+ * uses a subtle neutral `#000000` shadow in dark mode so the Magic Plus FAB never exhibits a
+ * colored neon outer halo on Amie Dark canvases.
+ */
+export function resolveFloatingFabShadow(
+  theme: Pick<MobileTheme, "isDark"> & {
+    readonly colors: Pick<MobileTheme["colors"], "actionTint">;
+  },
+): FloatingFabShadowSpec {
+  if (theme.isDark) {
+    return {
+      shadowColor: "#000000",
+      shadowOpacity: 0.28,
+      shadowRadius: 10,
+      elevation: 4,
+    };
+  }
+  return {
+    shadowColor: theme.colors.actionTint,
+    shadowOpacity: 0.28,
+    shadowRadius: 14,
+    elevation: 6,
+  };
 }
 
 /**
@@ -456,14 +489,15 @@ export function resolveSwipeTileMetrics(
 
 /**
  * Resolves the Apple Mail / Readwise Reader outer margin gutter unread dot geometry for `MobileRow`.
- * Positioned strictly inside `[0, screenX)` (`7×7px`, `left: 5`, centered with title line 1)
- * so read and unread rows share an identical vertical left text axis with `0px` horizontal shift.
+ * Positioned strictly inside `[0, screenX)` (`6×6px`, `left: 6`, `6dp edge — 6dp dot — 6dp gap`
+ * optical symmetry inside `screenX: 18`, centered with title line 1) so read and unread rows
+ * share an identical vertical left text axis with `0px` horizontal shift.
  */
 export function resolveRowUnreadDotLayout(): RowUnreadDotLayoutSpec {
   return {
-    size: 7,
-    borderRadius: 3.5,
-    left: 5,
+    size: 6,
+    borderRadius: 3,
+    left: 6,
     top: 19,
   };
 }

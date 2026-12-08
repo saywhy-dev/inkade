@@ -23,7 +23,16 @@ import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { useMutation } from "@tanstack/react-query";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   flushOfflineQueueNow,
@@ -113,6 +122,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
   const [skinSheetOpen, setSkinSheetOpen] = useState(false);
   const [conflictSheetOpen, setConflictSheetOpen] = useState(false);
   const [conflictRowFocused, setConflictRowFocused] = useState(highlightConflicts);
+  const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
     if (!highlightConflicts) {
@@ -246,6 +256,11 @@ export default function NativeSettingsScreen(): React.ReactElement {
     setSectionOffsets((prev) => (prev[sectionKey] === y ? prev : { ...prev, [sectionKey]: y }));
   }, []);
 
+  const handleScroll = useCallback((evt: NativeSyntheticEvent<NativeScrollEvent>): void => {
+    const nextScrolled = evt.nativeEvent.contentOffset.y > 4;
+    setScrolled((prev) => (prev === nextScrolled ? prev : nextScrolled));
+  }, []);
+
   const handleBack = (): void => {
     if (router.canGoBack()) {
       router.back();
@@ -260,10 +275,13 @@ export default function NativeSettingsScreen(): React.ReactElement {
         variant="detail"
         title={t("mobile.settings.title")}
         onBack={handleBack}
+        bordered={scrolled}
       />
 
       <ScrollView
         ref={scrollRef}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={[
           styles.scrollContent,
           {
@@ -288,8 +306,6 @@ export default function NativeSettingsScreen(): React.ReactElement {
               <SurfacePillSelector value={prefs.surface} onChange={handleSelectSurface} />
             </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.settings.accent")}
@@ -306,8 +322,6 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 ))}
               </View>
             </View>
-
-            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <Pressable
               accessibilityRole="button"
@@ -340,8 +354,6 @@ export default function NativeSettingsScreen(): React.ReactElement {
                 <AltArrowRightIcon size={18} color={theme.colors.statusIconForeground} />
               </View>
             </Pressable>
-
-            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
 
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
@@ -380,8 +392,6 @@ export default function NativeSettingsScreen(): React.ReactElement {
               </View>
             </View>
 
-            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-
             <View style={styles.fieldGroup}>
               <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
                 {t("mobile.settings.paper")}
@@ -397,10 +407,48 @@ export default function NativeSettingsScreen(): React.ReactElement {
           </View>
         </View>
 
-        <View style={[styles.sectionRule, { backgroundColor: theme.colors.hairline }]} />
+        <View
+          style={[
+            styles.section,
+            styles.sectionSpaced,
+            { borderTopColor: theme.colors.hairline },
+          ]}
+          onLayout={(evt) => recordSectionY("haptics", evt.nativeEvent.layout.y)}
+        >
+          <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
+            {t("mobile.settings.hapticsSection")}
+          </Text>
+
+          <View style={styles.sectionBody}>
+            <View style={styles.switchRow}>
+              <View style={styles.switchInfo}>
+                <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
+                  {t("mobile.settings.hapticsLabel")}
+                </Text>
+                <Text style={[styles.switchDesc, { color: theme.colors.mutedForeground }]}>
+                  {t("mobile.settings.hapticsDesc")}
+                </Text>
+              </View>
+              <Switch
+                value={hapticsEnabled}
+                onValueChange={setHapticsEnabled}
+                thumbColor={theme.isDark ? "#f4f4f5" : "#ffffff"}
+                ios_backgroundColor={theme.isDark ? "#2c2f36" : "#d4d7de"}
+                trackColor={{
+                  true: theme.colors.actionTint,
+                  false: theme.isDark ? "#2c2f36" : "#d4d7de",
+                }}
+              />
+            </View>
+          </View>
+        </View>
 
         <View
-          style={styles.section}
+          style={[
+            styles.section,
+            styles.sectionSpaced,
+            { borderTopColor: theme.colors.hairline },
+          ]}
           onLayout={(evt) => recordSectionY("sync", evt.nativeEvent.layout.y)}
         >
           <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
@@ -483,36 +531,15 @@ export default function NativeSettingsScreen(): React.ReactElement {
               label={t("mobile.offline.syncNow")}
               onPress={() => void flushOfflineQueueNow(false)}
             />
-
-            <View style={[styles.divider, { backgroundColor: theme.colors.hairline }]} />
-
-            <View style={styles.switchRow}>
-              <View style={styles.switchInfo}>
-                <Text style={[styles.fieldTitle, { color: theme.colors.foreground }]}>
-                  {t("mobile.settings.hapticsLabel")}
-                </Text>
-                <Text style={[styles.switchDesc, { color: theme.colors.mutedForeground }]}>
-                  {t("mobile.settings.hapticsDesc")}
-                </Text>
-              </View>
-              <Switch
-                value={hapticsEnabled}
-                onValueChange={setHapticsEnabled}
-                thumbColor={theme.isDark ? "#f4f4f5" : "#ffffff"}
-                ios_backgroundColor={theme.isDark ? "#2c2f36" : "#d4d7de"}
-                trackColor={{
-                  true: theme.colors.actionTint,
-                  false: theme.isDark ? "#2c2f36" : "#d4d7de",
-                }}
-              />
-            </View>
           </View>
         </View>
 
-        <View style={[styles.sectionRule, { backgroundColor: theme.colors.hairline }]} />
-
         <View
-          style={styles.section}
+          style={[
+            styles.section,
+            styles.sectionSpaced,
+            { borderTopColor: theme.colors.hairline },
+          ]}
           onLayout={(evt) => recordSectionY("connection", evt.nativeEvent.layout.y)}
         >
           <Text style={[styles.sectionTitle, { color: theme.colors.mutedForeground }]}>
@@ -580,37 +607,37 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: 12,
-    gap: 18,
   },
   section: {
-    gap: 12,
+    gap: 14,
+  },
+  sectionSpaced: {
+    marginTop: 28,
+    paddingTop: 20,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   sectionTitle: {
     fontSize: 13.5,
     lineHeight: 18,
-    fontWeight: "600",
+    fontWeight: "700",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   },
   sectionBody: {
-    gap: 14,
-  },
-  sectionRule: {
-    height: StyleSheet.hairlineWidth,
+    gap: 18,
   },
   fieldGroup: {
     gap: 10,
   },
   fieldTitle: {
-    fontSize: 15,
+    fontSize: 14.5,
     lineHeight: 20,
-    fontWeight: "600",
+    fontWeight: "500",
   },
   chipWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
   },
   linkRow: {
     minHeight: 54,

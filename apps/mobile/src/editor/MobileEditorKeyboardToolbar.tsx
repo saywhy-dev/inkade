@@ -16,14 +16,13 @@ import { ListCollapseIcon } from "@solar-icons/react-native/linear/list-collapse
 import { ListIndentDecreaseIcon } from "@solar-icons/react-native/linear/list-indent-decrease";
 import { ListIndentIncreaseIcon } from "@solar-icons/react-native/linear/list-indent-increase";
 import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
-import { TextBoldIcon } from "@solar-icons/react-native/linear/text-bold";
 import { TextHeadingIcon } from "@solar-icons/react-native/linear/text-heading";
-import { TextItalicIcon } from "@solar-icons/react-native/linear/text-italic";
 import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-round";
 import { UndoRightRoundIcon } from "@solar-icons/react-native/linear/undo-right-round";
 import React, { useMemo } from "react";
 import {
   Keyboard,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -92,9 +91,17 @@ function renderToolbarIcon(
     case "code":
       return <CodeIcon size={size} color={color} />;
     case "bold":
-      return <TextBoldIcon size={size} color={color} />;
+      return (
+        <Text maxFontSizeMultiplier={1.15} style={[styles.boldGlyph, { color }]}>
+          B
+        </Text>
+      );
     case "italic":
-      return <TextItalicIcon size={size} color={color} />;
+      return (
+        <Text maxFontSizeMultiplier={1.15} style={[styles.italicGlyph, { color }]}>
+          I
+        </Text>
+      );
     case "undo":
       return <UndoLeftRoundIcon size={size} color={color} />;
     case "redo":
@@ -303,6 +310,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 20,
     fontWeight: "700",
+  },
+  boldGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: "800",
+  },
+  italicGlyph: {
+    fontSize: 16,
+    lineHeight: 20,
+    fontStyle: "italic",
+    fontWeight: "600",
+    fontFamily: Platform.select({ ios: "Georgia", android: "serif", default: "serif" }),
   },
   pinnedRightSlot: {
     flexDirection: "row",

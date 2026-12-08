@@ -6,6 +6,7 @@ import {
   useLocalFirstDailyAppend,
   useSyncEngineState,
 } from "@inkade/sdk/react";
+import { AddIcon } from "@solar-icons/react-native/linear/add";
 import { ArrowUpIcon } from "@solar-icons/react-native/linear/arrow-up";
 import { CalendarIcon } from "@solar-icons/react-native/linear/calendar";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
@@ -23,7 +24,6 @@ import {
 } from "react-native";
 import {
   MobileChip,
-  MobileFloatingFab,
   MobileHeader,
   type MobileHeaderAction,
 } from "../../src/components/native/index.ts";
@@ -40,7 +40,11 @@ import {
   resolveMobileSyncDotStatus,
 } from "../../src/features/daily/daily-helpers.ts";
 import { formatErrorMessage } from "../../src/lib/errors.ts";
-import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../../src/lib/haptics.ts";
+import {
+  triggerImpactHaptic,
+  triggerOutcomeHaptic,
+  triggerSelectionHaptic,
+} from "../../src/lib/haptics.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
@@ -65,7 +69,6 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   const [selectedDate, setSelectedDate] = useState<string>(() => validParamDate ?? todayIso);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [draftText, setDraftText] = useState("");
-  const [inputFocused, setInputFocused] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const keyboardHeight = useActiveKeyboardHeight();
 
@@ -171,7 +174,6 @@ export default function NativeDailyTabScreen(): React.ReactElement {
   }, [dailyAppend, dailyDoc?.id, draftText, hapticsEnabled, selectedDate, showToast, t]);
 
   const canSubmit = draftText.trim().length > 0 && !dailyAppend.isPending;
-  const showMagicPlusFab = keyboardHeight === 0 && !inputFocused;
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
 
   return (
@@ -295,7 +297,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
           styles.scrollContent,
           {
             paddingHorizontal: theme.spacing.screenX,
-            paddingBottom: keyboardHeight > 0 ? keyboardHeight + 24 : 92,
+            paddingBottom: keyboardHeight > 0 ? keyboardHeight + 24 : 28,
           },
         ]}
         refreshControl={
@@ -331,15 +333,6 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         />
       </ScrollView>
 
-      {showMagicPlusFab ? (
-        <MobileFloatingFab
-          testID="daily-open-full-capture-btn"
-          bottomOffset={76}
-          onPress={() => router.push("/capture?target=daily")}
-          onLongPress={() => router.push("/capture?target=daily&voice=1")}
-        />
-      ) : null}
-
       <KeyboardStickyAdapter offset={{ closed: 0, opened: 0 }}>
         <View
           style={[
@@ -351,6 +344,34 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             },
           ]}
         >
+          <Pressable
+            testID="daily-open-full-capture-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.capture.title")}
+            accessibilityHint={t("mobile.capture.quickHint")}
+            hitSlop={4}
+            delayLongPress={380}
+            onPress={() => {
+              void triggerImpactHaptic(hapticsEnabled, "light");
+              router.push("/capture?target=daily");
+            }}
+            onLongPress={() => {
+              void triggerImpactHaptic(hapticsEnabled, "medium");
+              router.push("/capture?target=daily&voice=1");
+            }}
+            style={({ pressed }) => [
+              styles.captureBtn,
+              {
+                backgroundColor: pressed ? theme.colors.subtleSurface : "transparent",
+                borderRadius: theme.radii.pill === 0 ? 0 : 22,
+                opacity: pressed ? 0.8 : 1,
+                transform: [{ scale: pressed ? pressScale : 1 }],
+              },
+            ]}
+          >
+            <AddIcon size={22} color={theme.colors.actionTint} />
+          </Pressable>
+
           <View
             style={[
               styles.appendInputWrap,
@@ -368,8 +389,6 @@ export default function NativeDailyTabScreen(): React.ReactElement {
               cursorColor={theme.colors.actionTint}
               keyboardAppearance={theme.isDark ? "dark" : "light"}
               returnKeyType="send"
-              onFocus={() => setInputFocused(true)}
-              onBlur={() => setInputFocused(false)}
               onSubmitEditing={() => void handleQuickAppend()}
               style={[styles.appendInput, { color: theme.colors.foreground }]}
             />
@@ -470,7 +489,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingTop: 14,
-    paddingBottom: 92,
+    paddingBottom: 28,
     gap: 22,
   },
   appendBar: {
@@ -479,6 +498,14 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingVertical: 8,
     borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  captureBtn: {
+    width: 44,
+    height: 44,
+    marginLeft: -6,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   appendInputWrap: {
     flex: 1,

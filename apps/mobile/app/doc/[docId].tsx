@@ -22,7 +22,6 @@ import {
   DocumentTriggerSheet,
   DocumentTypographySheet,
   EditorCanvasWebView,
-  MAX_RELATED_RESURFACING_ITEMS,
   MobileEditorFormatMatrix,
   MobileEditorKeyboardToolbar,
   OutlineZoomBreadcrumbStrip,
@@ -130,10 +129,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     ctrl.mode === "edit" &&
     (zoomBreadcrumb.length > 1 ||
       (zoomBreadcrumb.length === 1 && zoomBreadcrumb[0]?.id !== "__root__"));
-  const relationsCount =
-    ctrl.highlights.length +
-    ctrl.backlinks.length +
-    Math.min(ctrl.relatedDocs.length, MAX_RELATED_RESURFACING_ITEMS);
+  const annotationsCount = ctrl.highlights.length;
   const surfaceBg =
     theme.paperMode === "sepia" ? theme.colors.paper.background : theme.colors.canvas;
   const showReadSyncPill = ctrl.headerSync.status !== "synced";
@@ -156,6 +152,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
             title={ctrl.displayTitle}
             canUndo={Boolean(ctrl.selectionState?.canUndo)}
             canRedo={Boolean(ctrl.selectionState?.canRedo)}
+            formatMatrixOpen={ctrl.formatMatrixOpen}
             syncLabel={t(ctrl.headerSync.labelKey)}
             onDone={ctrl.handleExitEditMode}
             onUndo={() => ctrl.canvasRef.current?.execCommand("undo")}
@@ -229,7 +226,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       return (
         <DocumentReaderFloatingBar
           visible={!ctrl.chromeHidden}
-          relationsCount={relationsCount}
+          annotationsCount={annotationsCount}
           onOpenToc={() => ctrl.setActiveSheet({ kind: "toc" })}
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}

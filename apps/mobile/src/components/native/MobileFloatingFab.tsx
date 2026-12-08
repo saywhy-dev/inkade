@@ -5,6 +5,7 @@ import { Animated, Pressable, StyleSheet } from "react-native";
 import { triggerImpactHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { resolveFloatingFabShadow } from "./native-primitive-helpers.ts";
 
 export interface MobileFloatingFabProps {
   readonly onPress: () => void;
@@ -35,6 +36,7 @@ export function MobileFloatingFab({
   const resolvedLabel = accessibilityLabel ?? t("mobile.capture.title");
   const resolvedHint = accessibilityHint ?? t("mobile.capture.quickHint");
   const fabRadius = theme.radii.pill === 0 ? 0 : FAB_SIZE / 2;
+  const fabShadow = resolveFloatingFabShadow(theme);
 
   const animateScale = (toValue: number) => {
     if (disabled || theme.effectiveReducedMotion) {
@@ -71,8 +73,10 @@ export function MobileFloatingFab({
           bottom: bottomOffset,
           borderRadius: fabRadius,
           backgroundColor: theme.colors.actionTint,
-          shadowColor: theme.colors.actionTint,
-          shadowOpacity: theme.isDark ? 0.35 : 0.28,
+          shadowColor: fabShadow.shadowColor,
+          shadowOpacity: fabShadow.shadowOpacity,
+          shadowRadius: fabShadow.shadowRadius,
+          elevation: fabShadow.elevation,
           opacity: disabled ? 0.45 : 1,
           transform: [{ scale: pressScale }],
         },
@@ -104,9 +108,7 @@ const styles = StyleSheet.create({
     width: FAB_SIZE,
     height: FAB_SIZE,
     zIndex: 60,
-    shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
   },
   fabPressable: {
     width: FAB_SIZE,

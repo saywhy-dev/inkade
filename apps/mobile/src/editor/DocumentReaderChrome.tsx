@@ -309,7 +309,7 @@ export function DocumentQuickViewCard({
 
 export interface DocumentReaderFloatingBarProps {
   readonly visible: boolean;
-  readonly relationsCount: number;
+  readonly annotationsCount: number;
   readonly onOpenToc: () => void;
   readonly onOpenRelations: () => void;
   readonly onOpenTypography: () => void;
@@ -322,7 +322,7 @@ export interface DocumentReaderFloatingBarProps {
  */
 export function DocumentReaderFloatingBar({
   visible,
-  relationsCount,
+  annotationsCount,
   onOpenToc,
   onOpenRelations,
   onOpenTypography,
@@ -337,7 +337,7 @@ export function DocumentReaderFloatingBar({
 
   const surfaceBg = resolveReaderSurfaceBg(theme);
   const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
-  const formattedCount = relationsCount > 99 ? "99+" : String(relationsCount);
+  const formattedCount = annotationsCount > 99 ? "99+" : String(annotationsCount);
 
   return (
     <View
@@ -445,7 +445,7 @@ export function DocumentReaderFloatingBar({
         >
           {t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab)}
         </Text>
-        {relationsCount > 0 ? (
+        {annotationsCount > 0 ? (
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.15}
