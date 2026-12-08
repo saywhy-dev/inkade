@@ -1,6 +1,7 @@
 import { asSpaceId, DOCUMENT_KINDS, type Space, type SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useLocalFirstSpaceMutations } from "@inkade/sdk/react";
 import {
   Button,
   Dialog,
@@ -27,13 +28,12 @@ import {
   SpaceIconPicker,
 } from "@inkade/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useEffect, useMemo } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useForm, useWatch, type UseFormReturn } from "react-hook-form";
 import { z } from "zod";
 import { inkadeNotifier } from "../features/shell/notifier.ts";
-import { getInkadeClient } from "../lib/api.ts";
 import {
   getDocumentKindLabels,
   getDocumentKindOptions,
@@ -48,6 +48,102 @@ export interface CreateSpaceDialogProps {
   readonly defaultParentId?: SpaceId | null | undefined;
 }
 
+interface SpaceFormValues {
+  name: string;
+  parentId: string | null;
+  defaultKind: (typeof DOCUMENT_KINDS)[number];
+  icon: string;
+  color: string;
+}
+
+function CreateSpaceFormFields({
+  form,
+  watchedIcon,
+  watchedColor,
+  watchedDefaultKind,
+  parentOptions,
+}: {
+  readonly form: UseFormReturn<SpaceFormValues>;
+  readonly watchedIcon: string;
+  readonly watchedColor: string;
+  readonly watchedDefaultKind: SpaceFormValues["defaultKind"];
+  readonly parentOptions: readonly { readonly value: SpaceId; readonly label: string }[];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const kindOptionLabels = useMemo(() => getDocumentKindLabels(t, "detailed"), [t]);
+  const kindOptions = useMemo(() => getDocumentKindOptions(t, "detailed"), [t]);
+  const colorLabels = useMemo(() => getSpaceColorLabels(t), [t]);
+
+  return (
+    <DialogPanel className="flex flex-col gap-4">
+      <FormField
+        control={form.control}
+        name="name"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("dialogs.spaceNameLabel")}</FormLabel>
+            <FormControl>
+              <Input autoFocus placeholder={t("dialogs.spaceNamePlaceholder")} {...field} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <SpaceIconPicker
+        color={watchedColor}
+        colorLabel={t("dialogs.spaceColorLabel")}
+        colorLabels={colorLabels}
+        icon={watchedIcon}
+        iconLabel={t("dialogs.spaceIconLabel")}
+        onColorChange={(next) => form.setValue("color", next)}
+        onIconChange={(next) => form.setValue("icon", next)}
+      />
+      <FormField
+        control={form.control}
+        name="parentId"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("dialogs.parentSpaceLabel")}</FormLabel>
+            <FormControl>
+              <OptionalSelect<SpaceId>
+                emptyLabel={t("dialogs.noParentSpace")}
+                onValueChange={(val) => field.onChange(val)}
+                options={parentOptions}
+                value={field.value ? asSpaceId(field.value) : null}
+              />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+      <FormField
+        control={form.control}
+        name="defaultKind"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("dialogs.defaultKindLabel")}</FormLabel>
+            <Select onValueChange={(val) => field.onChange(val ?? "article")} value={field.value}>
+              <FormControl>
+                <SelectTrigger>
+                  <SelectValue>{kindOptionLabels[watchedDefaultKind]}</SelectValue>
+                </SelectTrigger>
+              </FormControl>
+              <SelectPopup>
+                {kindOptions.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+    </DialogPanel>
+  );
+}
+
 export function CreateSpaceDialog({
   open,
   onOpenChange,
@@ -57,6 +153,7 @@ export function CreateSpaceDialog({
 }: CreateSpaceDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
+  const { upsert } = useLocalFirstSpaceMutations();
 
   const schema = useMemo(
     () =>
@@ -69,26 +166,15 @@ export function CreateSpaceDialog({
       }),
     [t],
   );
-  type FormValues = z.infer<typeof schema>;
 
-  const form = useForm<FormValues>({
+  const form = useForm<SpaceFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      name: "",
-      parentId: defaultParentId,
-      defaultKind: "article",
-      icon: "Folder",
-      color: "indigo",
-    },
+    defaultValues: { name: "", parentId: defaultParentId, defaultKind: "article", icon: "Folder", color: "indigo" },
   });
 
   const watchedIcon = useWatch({ control: form.control, name: "icon" });
   const watchedColor = useWatch({ control: form.control, name: "color" });
   const watchedDefaultKind = useWatch({ control: form.control, name: "defaultKind" });
-
-  const kindOptionLabels = useMemo(() => getDocumentKindLabels(t, "detailed"), [t]);
-  const kindOptions = useMemo(() => getDocumentKindOptions(t, "detailed"), [t]);
-  const colorLabels = useMemo(() => getSpaceColorLabels(t), [t]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,56 +187,9 @@ export function CreateSpaceDialog({
             icon: editingSpace.icon ?? "Folder",
             color: editingSpace.color ?? "indigo",
           }
-        : {
-            name: "",
-            parentId: defaultParentId,
-            defaultKind: "article",
-            icon: "Folder",
-            color: "indigo",
-          },
+        : { name: "", parentId: defaultParentId, defaultKind: "article", icon: "Folder", color: "indigo" },
     );
   }, [open, editingSpace, defaultParentId, form]);
-
-  const mutation = useMutation({
-    mutationFn: async (values: FormValues) => {
-      const client = getInkadeClient();
-      const resolvedParent = values.parentId ? asSpaceId(values.parentId) : null;
-      const resolvedIcon = values.icon.trim() || undefined;
-      const resolvedColor = values.color.trim() || undefined;
-      if (editingSpace) {
-        return client.spaces.update(editingSpace.id, {
-          name: values.name.trim(),
-          parentId: resolvedParent,
-          defaultKind: values.defaultKind,
-          icon: resolvedIcon ?? null,
-          color: resolvedColor ?? null,
-        });
-      }
-      return client.spaces.create({
-        name: values.name.trim(),
-        parentId: resolvedParent,
-        defaultKind: values.defaultKind,
-        ...(resolvedIcon ? { icon: resolvedIcon } : {}),
-        ...(resolvedColor ? { color: resolvedColor } : {}),
-      });
-    },
-    onSuccess: (space) => {
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "spaces"] });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-      inkadeNotifier.success(
-        editingSpace ? t("dialogs.spaceUpdated") : t("dialogs.spaceCreated"),
-        space.name,
-      );
-      onOpenChange(false);
-    },
-    onError: (err) => {
-      inkadeNotifier.error(
-        editingSpace ? t("dialogs.spaceUpdateFailed") : t("dialogs.spaceCreateFailed"),
-        err,
-      );
-    },
-  });
 
   const parentOptions = useMemo(
     () =>
@@ -160,7 +199,28 @@ export function CreateSpaceDialog({
     [editingSpace?.id, spaces],
   );
 
-  const handleSubmit = form.handleSubmit((values) => mutation.mutate(values));
+  const handleSubmit = form.handleSubmit(async (values) => {
+    const resolvedParent = values.parentId ? asSpaceId(values.parentId) : null;
+    const resolvedIcon = values.icon.trim() || null;
+    const resolvedColor = values.color.trim() || null;
+    try {
+      const { space } = await upsert.mutateAsync({
+        ...(editingSpace ? { spaceId: editingSpace.id } : {}),
+        input: {
+          name: values.name.trim(),
+          parentId: resolvedParent,
+          defaultKind: values.defaultKind,
+          icon: resolvedIcon,
+          color: resolvedColor,
+        },
+      });
+      await Promise.all(inkadeInvalidations.spaceChanged(queryClient, space.id));
+      inkadeNotifier.success(editingSpace ? t("dialogs.spaceUpdated") : t("dialogs.spaceCreated"), space.name);
+      onOpenChange(false);
+    } catch (err) {
+      inkadeNotifier.error(editingSpace ? t("dialogs.spaceUpdateFailed") : t("dialogs.spaceCreateFailed"), err);
+    }
+  });
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
@@ -174,81 +234,18 @@ export function CreateSpaceDialog({
         </DialogHeader>
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>
-            <DialogPanel className="flex flex-col gap-4">
-              <FormField
-                control={form.control}
-                name="name"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("dialogs.spaceNameLabel")}</FormLabel>
-                    <FormControl>
-                      <Input autoFocus placeholder={t("dialogs.spaceNamePlaceholder")} {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <SpaceIconPicker
-                color={watchedColor}
-                colorLabel={t("dialogs.spaceColorLabel")}
-                colorLabels={colorLabels}
-                icon={watchedIcon}
-                iconLabel={t("dialogs.spaceIconLabel")}
-                onColorChange={(next) => form.setValue("color", next)}
-                onIconChange={(next) => form.setValue("icon", next)}
-              />
-
-              <FormField
-                control={form.control}
-                name="parentId"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("dialogs.parentSpaceLabel")}</FormLabel>
-                    <FormControl>
-                      <OptionalSelect<SpaceId>
-                        emptyLabel={t("dialogs.noParentSpace")}
-                        onValueChange={(val) => field.onChange(val)}
-                        options={parentOptions}
-                        value={field.value ? asSpaceId(field.value) : null}
-                      />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="defaultKind"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("dialogs.defaultKindLabel")}</FormLabel>
-                    <Select onValueChange={(val) => field.onChange(val ?? "article")} value={field.value}>
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue>{kindOptionLabels[watchedDefaultKind]}</SelectValue>
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectPopup>
-                        {kindOptions.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </SelectItem>
-                        ))}
-                      </SelectPopup>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </DialogPanel>
-
+            <CreateSpaceFormFields
+              form={form}
+              parentOptions={parentOptions}
+              watchedColor={watchedColor}
+              watchedDefaultKind={watchedDefaultKind}
+              watchedIcon={watchedIcon}
+            />
             <DialogFooter>
               <Button onClick={() => onOpenChange(false)} type="button" variant="outline">
                 {t("common.cancel")}
               </Button>
-              <Button className="active:scale-[0.985] transition-[transform,colors]" loading={mutation.isPending} type="submit">
+              <Button className="active:scale-[0.985] transition-[transform,colors]" loading={upsert.isPending} type="submit">
                 {editingSpace ? t("common.save") : t("common.create")}
               </Button>
             </DialogFooter>

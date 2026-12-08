@@ -5,18 +5,13 @@ import type {
   HighlightId,
   OutlineNodeId,
   TocEntry,
-  UpdateViewerContextInput,
 } from "@inkade/core";
-import { useInkadeClient } from "@inkade/sdk/react";
 import type React from "react";
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-import { useDebounceCallback } from "usehooks-ts";
-import {
-  computeDocumentReadingStats,
-  extractDocumentHeadings,
-} from "../shell/daily-studio.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { computeDocumentReadingStats, extractDocumentHeadings } from "../shell/daily-studio.ts";
 import { type ActiveHeadingStore, scrollContainerToElement } from "./active-heading-store.ts";
+import { useDocumentFocusScroll } from "./useDocumentFocusScroll.ts";
+import { useDocumentViewerTelemetry } from "./useDocumentViewerTelemetry.ts";
 
 export interface UseDocumentTocAndScrollOptions {
   readonly documentId?: DocumentId | undefined;
@@ -42,36 +37,41 @@ export interface UseDocumentTocAndScrollOptions {
   readonly activeHeadingStore: ActiveHeadingStore;
 }
 
-export function useDocumentTocAndScroll({
-  documentId,
-  doc,
-  editing,
-  isReadOnly,
-  isDirty,
-  autosaveStatus,
-  draftMarkdown,
-  focusNodeId,
-  focusHeading,
-  focusHighlightId,
-  activeHighlights,
-  highlightedNodeId,
-  setHighlightedNodeId,
-  activeHighlightId,
-  setActiveHighlightId,
-  shareViewerContext,
-  selectedReaderQuote,
-  showAgentDiff,
-  primaryScrollRef,
-  tocJumpLockUntilRef,
-  activeHeadingStore,
-}: UseDocumentTocAndScrollOptions) {
-  const client = useInkadeClient();
+function resolveScrolledHeadingSlug(container: HTMLDivElement, toc: readonly TocEntry[]): string | null {
+  const containerTop = container.getBoundingClientRect().top;
+  let currentSlug: string | null = toc[0]?.slug ?? null;
+  const headingEls = container.querySelectorAll<HTMLElement>(
+    "h1[id], h2[id], h3[id], .ProseMirror h1, .ProseMirror h2, .ProseMirror h3",
+  );
+  for (const el of headingEls) {
+    if (el.getBoundingClientRect().top - containerTop <= 140) {
+      if (el.id) {
+        currentSlug = el.id;
+      } else {
+        const text = (el.textContent ?? "").trim().toLowerCase();
+        const matched = toc.find((entry) => entry.text.trim().toLowerCase() === text);
+        if (matched) currentSlug = matched.slug;
+      }
+    }
+  }
+  if (container.scrollTop > 0 && container.scrollHeight - (container.scrollTop + container.clientHeight) <= 8) {
+    currentSlug = toc[toc.length - 1]?.slug ?? currentSlug;
+  }
+  return currentSlug;
+}
 
-  const toc = useMemo(() => {
-    if (!doc) return [];
-    return extractDocumentHeadings(editing ? draftMarkdown : doc.contentMarkdown, doc.title, 3);
-  }, [doc, editing, draftMarkdown]);
+export function useDocumentTocAndScroll(options: UseDocumentTocAndScrollOptions) {
+  const {
+    documentId, doc, editing, isReadOnly, isDirty, autosaveStatus, draftMarkdown,
+    focusNodeId, focusHeading, focusHighlightId, activeHighlights, highlightedNodeId,
+    setHighlightedNodeId, activeHighlightId, setActiveHighlightId, shareViewerContext,
+    selectedReaderQuote, showAgentDiff, primaryScrollRef, tocJumpLockUntilRef, activeHeadingStore,
+  } = options;
 
+  const toc = useMemo(
+    () => (doc ? extractDocumentHeadings(editing ? draftMarkdown : doc.contentMarkdown, doc.title, 3) : []),
+    [doc, editing, draftMarkdown],
+  );
   const readingStats = useMemo(
     () => computeDocumentReadingStats(editing ? draftMarkdown : (doc?.contentMarkdown ?? "")),
     [editing, draftMarkdown, doc?.contentMarkdown],
@@ -79,9 +79,7 @@ export function useDocumentTocAndScroll({
 
   const scrollToHeading = useCallback(
     (entry: TocEntry) => {
-      if (typeof performance !== "undefined") {
-        tocJumpLockUntilRef.current = performance.now() + 1000;
-      }
+      if (typeof performance !== "undefined") tocJumpLockUntilRef.current = performance.now() + 1000;
       activeHeadingStore.set(entry.slug);
       const container = primaryScrollRef.current;
       if (!container) return;
@@ -90,11 +88,8 @@ export function useDocumentTocAndScroll({
         scrollContainerToElement(container, byId, "start", 20);
         return;
       }
-      const pmHeadings = container.querySelectorAll<HTMLElement>(
-        ".ProseMirror h1, .ProseMirror h2, .ProseMirror h3",
-      );
       const normalized = entry.text.trim().toLowerCase();
-      for (const el of pmHeadings) {
+      for (const el of container.querySelectorAll<HTMLElement>(".ProseMirror h1, .ProseMirror h2, .ProseMirror h3")) {
         if ((el.textContent ?? "").trim().toLowerCase() === normalized) {
           scrollContainerToElement(container, el, "start", 20);
           return;
@@ -107,66 +102,16 @@ export function useDocumentTocAndScroll({
   const scrollToHighlight = useCallback(
     (highlightId: HighlightId) => {
       const container = primaryScrollRef.current;
-      const el = container?.querySelector<HTMLElement>(
-        `mark[data-highlight-id="${CSS.escape(highlightId)}"]`,
-      );
+      const el = container?.querySelector<HTMLElement>(`mark[data-highlight-id="${CSS.escape(highlightId)}"]`);
       scrollContainerToElement(container, el ?? null, "center");
     },
     [primaryScrollRef],
   );
 
-  useEffect(() => {
-    setHighlightedNodeId(focusNodeId ?? null);
-    if (!focusNodeId) return;
-    const timer = setTimeout(() => {
-      setHighlightedNodeId((curr) => (curr === focusNodeId ? null : curr));
-    }, 3500);
-    return () => clearTimeout(timer);
-  }, [documentId, focusNodeId, setHighlightedNodeId]);
-
-  const appliedFocusHeadingRef = useRef<string | null>(null);
-  useEffect(() => {
-    appliedFocusHeadingRef.current = null;
-  }, [documentId, focusHeading]);
-
-  useEffect(() => {
-    if (!focusHeading || toc.length === 0) return;
-    const key = `${documentId}:${focusHeading}`;
-    if (appliedFocusHeadingRef.current === key) return;
-    const leaf =
-      focusHeading
-        .split(/\s*[>/]\s*/)
-        .filter(Boolean)
-        .at(-1)
-        ?.trim()
-        .toLowerCase() ?? focusHeading.trim().toLowerCase();
-    const matched = toc.find(
-      (entry) =>
-        entry.slug.toLowerCase() === leaf || entry.text.trim().toLowerCase() === leaf,
-    );
-    if (!matched) return;
-    appliedFocusHeadingRef.current = key;
-    const timer = setTimeout(() => scrollToHeading(matched), 120);
-    return () => clearTimeout(timer);
-  }, [documentId, focusHeading, scrollToHeading, toc]);
-
-  const appliedFocusHighlightRef = useRef<string | null>(null);
-  useEffect(() => {
-    appliedFocusHighlightRef.current = null;
-    setActiveHighlightId(focusHighlightId ?? null);
-  }, [documentId, focusHighlightId, setActiveHighlightId]);
-
-  useEffect(() => {
-    if (!focusHighlightId || !documentId || activeHighlights.length === 0) return;
-    const key = `${documentId}:${focusHighlightId}`;
-    if (appliedFocusHighlightRef.current === key) return;
-    const exists = activeHighlights.some((h) => h.id === focusHighlightId);
-    if (!exists) return;
-    appliedFocusHighlightRef.current = key;
-    setActiveHighlightId(focusHighlightId);
-    const timer = setTimeout(() => scrollToHighlight(focusHighlightId), 120);
-    return () => clearTimeout(timer);
-  }, [activeHighlights, documentId, focusHighlightId, scrollToHighlight, setActiveHighlightId]);
+  useDocumentFocusScroll({
+    documentId, focusNodeId, focusHeading, focusHighlightId, toc, activeHighlights,
+    scrollToHeading, scrollToHighlight, setHighlightedNodeId, setActiveHighlightId,
+  });
 
   const activeHeadingSlug = useSyncExternalStore(
     (listener) => activeHeadingStore.subscribe(listener),
@@ -174,103 +119,11 @@ export function useDocumentTocAndScroll({
     () => activeHeadingStore.getSnapshot(),
   );
 
-  useEffect(() => {
-    const state = isReadOnly
-      ? "readonly"
-      : autosaveStatus === "saving"
-        ? "saving"
-        : isDirty || autosaveStatus === "unsaved"
-          ? "unsaved"
-          : "saved";
-    useWorkspaceShellStore.getState().setReportedSaveState({
-      state,
-      leaveLosesWork: !isReadOnly && (isDirty || state === "saving" || state === "unsaved"),
-    });
-  }, [autosaveStatus, isDirty, isReadOnly]);
-
-  useEffect(() => {
-    if (!doc) return;
-    useWorkspaceShellStore.getState().setReportedPlace({
-      documentId: doc.id,
-      ...(activeHeadingSlug ? { headingSlug: activeHeadingSlug } : {}),
-      ...(highlightedNodeId ? { nodeId: highlightedNodeId } : {}),
-      ...(activeHighlightId ? { highlightId: activeHighlightId } : {}),
-    });
-  }, [activeHeadingSlug, activeHighlightId, doc, highlightedNodeId]);
-
-  const viewerContextWasSharedRef = useRef(false);
-  const dispatchViewerContext = useCallback(
-    (payload: UpdateViewerContextInput) => {
-      void client.documents.updateViewerContext(payload).catch(() => { /* best-effort viewer telemetry */ });
-    },
-    [client.documents],
-  );
-  const sendViewerContext = useDebounceCallback(dispatchViewerContext, 500);
-
-  useEffect(() => {
-    if (!shareViewerContext || !doc) {
-      sendViewerContext.cancel();
-      if (viewerContextWasSharedRef.current) {
-        viewerContextWasSharedRef.current = false;
-        void client.documents
-          .updateViewerContext({ documentId: null, viewMode: "reader" })
-          .catch(() => { /* best-effort cleanup on unmount */ });
-      }
-      return;
-    }
-
-    viewerContextWasSharedRef.current = true;
-    const activeHl = activeHighlightId
-      ? activeHighlights.find((h) => h.id === activeHighlightId) ?? null
-      : null;
-    const payload: UpdateViewerContextInput = {
-      documentId: doc.id,
-      viewMode:
-        doc.kind === "outline"
-          ? "outline"
-          : showAgentDiff
-            ? "diff"
-            : editing
-              ? "editor"
-              : "reader",
-      headingSlug: activeHeadingSlug ?? null,
-      activeNodeId: highlightedNodeId ?? null,
-      selectedQuote: selectedReaderQuote ?? activeHl?.quote ?? null,
-      selectedHighlightId: activeHighlightId ?? null,
-    };
-    sendViewerContext(payload);
-
-    const keepAliveTimer = window.setInterval(() => {
-      void client.documents.updateViewerContext(payload).catch(() => { /* best-effort viewer telemetry */ });
-    }, 15_000);
-    return () => {
-      window.clearInterval(keepAliveTimer);
-    };
-  }, [
-    activeHeadingSlug,
-    activeHighlightId,
-    activeHighlights,
-    client.documents,
-    doc,
-    editing,
-    highlightedNodeId,
-    selectedReaderQuote,
-    sendViewerContext,
-    shareViewerContext,
-    showAgentDiff,
-  ]);
-
-  useEffect(() => {
-    return () => {
-      sendViewerContext.cancel();
-      if (viewerContextWasSharedRef.current) {
-        viewerContextWasSharedRef.current = false;
-        void client.documents
-          .updateViewerContext({ documentId: null, viewMode: "reader" })
-          .catch(() => { /* best-effort cleanup on unmount */ });
-      }
-    };
-  }, [client.documents, sendViewerContext]);
+  useDocumentViewerTelemetry({
+    doc, editing, isReadOnly, isDirty, autosaveStatus, activeHeadingSlug,
+    highlightedNodeId, activeHighlightId, activeHighlights, shareViewerContext,
+    selectedReaderQuote, showAgentDiff,
+  });
 
   useEffect(() => {
     const container = primaryScrollRef.current;
@@ -279,35 +132,9 @@ export function useDocumentTocAndScroll({
       return;
     }
     const updateActiveFromScroll = () => {
-      if (typeof performance !== "undefined" && performance.now() < tocJumpLockUntilRef.current) {
-        return;
-      }
-      const containerTop = container.getBoundingClientRect().top;
-      let currentSlug: string | null = toc[0]?.slug ?? null;
-      const headingEls = container.querySelectorAll<HTMLElement>(
-        "h1[id], h2[id], h3[id], .ProseMirror h1, .ProseMirror h2, .ProseMirror h3",
-      );
-      for (const el of headingEls) {
-        const rect = el.getBoundingClientRect();
-        if (rect.top - containerTop <= 140) {
-          if (el.id) {
-            currentSlug = el.id;
-          } else {
-            const text = (el.textContent ?? "").trim().toLowerCase();
-            const matched = toc.find((entry) => entry.text.trim().toLowerCase() === text);
-            if (matched) currentSlug = matched.slug;
-          }
-        }
-      }
-      if (
-        container.scrollTop > 0 &&
-        container.scrollHeight - (container.scrollTop + container.clientHeight) <= 8
-      ) {
-        currentSlug = toc[toc.length - 1]?.slug ?? currentSlug;
-      }
-      activeHeadingStore.set(currentSlug);
+      if (typeof performance !== "undefined" && performance.now() < tocJumpLockUntilRef.current) return;
+      activeHeadingStore.set(resolveScrolledHeadingSlug(container, toc));
     };
-
     let rafId = 0;
     const onScroll = () => {
       if (rafId !== 0) return;
@@ -331,10 +158,5 @@ export function useDocumentTocAndScroll({
     };
   }, [activeHeadingStore, doc?.id, toc, editing, documentId, primaryScrollRef, tocJumpLockUntilRef]);
 
-  return {
-    toc,
-    readingStats,
-    scrollToHeading,
-    scrollToHighlight,
-  };
+  return { toc, readingStats, scrollToHeading, scrollToHighlight };
 }

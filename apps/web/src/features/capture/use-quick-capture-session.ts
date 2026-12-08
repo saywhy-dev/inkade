@@ -1,24 +1,78 @@
 import { asSpaceId, DEFAULT_SERVER_URL, normalizeBaseUrl, type Space, type SpaceId } from "@inkade/core";
 import { toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
-import { createInkadeClient } from "@inkade/sdk";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createInkadeClient, type WhoAmIScopeResponse } from "@inkade/sdk";
+import type React from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getStoredBearerToken, TOKEN_STORAGE_KEY } from "../../lib/api.ts";
 import { hasActiveOverlayInDom, isImeEvent } from "../../lib/shortcuts.ts";
 import { readStorageString } from "../../lib/storage.ts";
 import { normalizeCaptureServerUrl, resolveDefaultInboxSpaceId } from "./quick-capture-core.ts";
 import {
-  createQuickCaptureOfflineBackend,
-  flushQuickCaptureOfflineQueue,
+  clearCachedCaptureWhoami,
   QUICK_CAPTURE_STORAGE_KEYS,
   readCachedCaptureSpaces,
+  readCachedCaptureWhoami,
   readQuickCaptureConnection,
   saveQuickCaptureConnection,
   saveQuickCaptureSpaceId,
   writeCachedCaptureSpaces,
-} from "./quick-capture-offline.ts";
+  writeCachedCaptureWhoami,
+} from "./quick-capture-storage.ts";
 
-export function useQuickCapturePageSession(onStatusMessage: (status: { readonly kind: "success" | "error"; readonly text: string }) => void, formatFlushedStatus: (count: number) => string) {
-  const [connState, setConnState] = useState(() => {
+export interface QuickCaptureConnectionState {
+  readonly serverUrl: string;
+  readonly token: string;
+  readonly spaceId: SpaceId | "";
+  readonly showSettings: boolean;
+}
+
+function applyQuickCaptureStorageEvent(
+  event: StorageEvent,
+  setConnState: React.Dispatch<React.SetStateAction<QuickCaptureConnectionState>>,
+  setSessionData: React.Dispatch<
+    React.SetStateAction<{
+      readonly spaces: readonly Space[];
+      readonly whoami: WhoAmIScopeResponse | null;
+    }>
+  >,
+): void {
+  if (event.key === null) {
+    writeCachedCaptureSpaces([]);
+    clearCachedCaptureWhoami();
+    setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
+    setSessionData({ spaces: [], whoami: null });
+    return;
+  }
+  if (event.key === QUICK_CAPTURE_STORAGE_KEYS.token || event.key === TOKEN_STORAGE_KEY) {
+    const desktopToken = (
+      event.key === QUICK_CAPTURE_STORAGE_KEYS.token
+        ? (event.newValue ?? readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.token) ?? "")
+        : (readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.token) ?? "")
+    ).trim();
+    const authToken = (
+      event.key === TOKEN_STORAGE_KEY
+        ? (event.newValue ?? getStoredBearerToken() ?? "")
+        : (getStoredBearerToken() ?? "")
+    ).trim();
+    if (!desktopToken && !authToken) {
+      writeCachedCaptureSpaces([]);
+      clearCachedCaptureWhoami();
+      setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
+      setSessionData({ spaces: [], whoami: null });
+    } else if (desktopToken) {
+      setConnState((prev) => ({ ...prev, token: desktopToken }));
+    }
+  }
+  if (event.key === QUICK_CAPTURE_STORAGE_KEYS.spaceId) {
+    const nextSpace = (
+      event.newValue ?? readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.spaceId) ?? ""
+    ).trim();
+    setConnState((prev) => ({ ...prev, spaceId: nextSpace ? asSpaceId(nextSpace) : "" }));
+  }
+}
+
+export function useQuickCapturePageSession() {
+  const [connState, setConnState] = useState<QuickCaptureConnectionState>(() => {
     const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
     return { ...initial, showSettings: !initial.token };
   });
@@ -27,15 +81,18 @@ export function useQuickCapturePageSession(onStatusMessage: (status: { readonly 
     spaceIdRef.current = connState.spaceId;
   });
 
-  const [spacesState, setSpacesState] = useState<{
+  const [sessionData, setSessionData] = useState<{
     readonly spaces: readonly Space[];
-    readonly pendingOfflineCount: number;
-  }>(() => ({
-    spaces: readQuickCaptureConnection(DEFAULT_SERVER_URL).token ? readCachedCaptureSpaces() : [],
-    pendingOfflineCount: 0,
-  }));
+    readonly whoami: WhoAmIScopeResponse | null;
+  }>(() => {
+    const initial = readQuickCaptureConnection(DEFAULT_SERVER_URL);
+    if (!initial.token) return { spaces: [], whoami: null };
+    return {
+      spaces: readCachedCaptureSpaces(),
+      whoami: readCachedCaptureWhoami(initial.serverUrl, initial.token),
+    };
+  });
 
-  const offlineBackend = useMemo(() => createQuickCaptureOfflineBackend(), []);
   const client = useMemo(
     () =>
       createInkadeClient({
@@ -45,41 +102,9 @@ export function useQuickCapturePageSession(onStatusMessage: (status: { readonly 
     [connState.serverUrl, connState.token],
   );
 
-  const refreshPendingOfflineCount = useCallback(async () => {
-    const items = await offlineBackend.listMutations();
-    setSpacesState((prev) => ({ ...prev, pendingOfflineCount: items.length }));
-  }, [offlineBackend]);
-
-  const flushOfflineQueue = useCallback(async () => {
-    if (!connState.serverUrl.trim() || !connState.token.trim()) return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    const pending = await offlineBackend.listMutations();
-    if (pending.length === 0) {
-      setSpacesState((prev) => ({ ...prev, pendingOfflineCount: 0 }));
-      return;
-    }
-    try {
-      const res = await flushQuickCaptureOfflineQueue(offlineBackend, client);
-      await refreshPendingOfflineCount();
-      if (res.applied.length > 0) {
-        onStatusMessage({ kind: "success", text: formatFlushedStatus(res.applied.length) });
-      }
-    } catch (err) {
-      console.warn("[quick-capture] offline queue flush deferred", err);
-    }
-  }, [client, connState.serverUrl, connState.token, formatFlushedStatus, offlineBackend, onStatusMessage, refreshPendingOfflineCount]);
-
-  useEffect(() => {
-    void refreshPendingOfflineCount();
-    void flushOfflineQueue();
-    const onOnline = () => void flushOfflineQueue();
-    window.addEventListener("online", onOnline);
-    return () => window.removeEventListener("online", onOnline);
-  }, [flushOfflineQueue, refreshPendingOfflineCount]);
-
   useEffect(() => {
     if (!connState.serverUrl.trim() || !connState.token.trim()) {
-      setSpacesState((prev) => ({ ...prev, spaces: [] }));
+      setSessionData({ spaces: [], whoami: null });
       return;
     }
     let cancelled = false;
@@ -88,8 +113,9 @@ export function useQuickCapturePageSession(onStatusMessage: (status: { readonly 
         const whoami = await client.auth.whoami();
         if (cancelled) return;
         const visible = whoami.visibleSpaces.filter((s) => s.archivedAt === null);
-        setSpacesState((prev) => ({ ...prev, spaces: visible }));
+        setSessionData({ spaces: visible, whoami });
         writeCachedCaptureSpaces(visible);
+        writeCachedCaptureWhoami(connState.serverUrl, connState.token, whoami);
         if (!spaceIdRef.current && visible[0]) {
           const defaultId = resolveDefaultInboxSpaceId(visible) ?? visible[0].id;
           setConnState((prev) => ({ ...prev, spaceId: defaultId }));
@@ -106,35 +132,7 @@ export function useQuickCapturePageSession(onStatusMessage: (status: { readonly 
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (event.key === null) {
-        writeCachedCaptureSpaces([]);
-        setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
-        setSpacesState((prev) => ({ ...prev, spaces: [] }));
-        return;
-      }
-      if (event.key === QUICK_CAPTURE_STORAGE_KEYS.token || event.key === TOKEN_STORAGE_KEY) {
-        const desktopToken = (
-          event.key === QUICK_CAPTURE_STORAGE_KEYS.token
-            ? (event.newValue ?? readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.token) ?? "")
-            : (readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.token) ?? "")
-        ).trim();
-        const authToken = (
-          event.key === TOKEN_STORAGE_KEY
-            ? (event.newValue ?? getStoredBearerToken() ?? "")
-            : (getStoredBearerToken() ?? "")
-        ).trim();
-        if (!desktopToken && !authToken) {
-          writeCachedCaptureSpaces([]);
-          setConnState((prev) => ({ ...prev, token: "", spaceId: "", showSettings: true }));
-          setSpacesState((prev) => ({ ...prev, spaces: [] }));
-        } else if (desktopToken) {
-          setConnState((prev) => ({ ...prev, token: desktopToken }));
-        }
-      }
-      if (event.key === QUICK_CAPTURE_STORAGE_KEYS.spaceId) {
-        const nextSpace = (event.newValue ?? readStorageString(window.localStorage, QUICK_CAPTURE_STORAGE_KEYS.spaceId) ?? "").trim();
-        setConnState((prev) => ({ ...prev, spaceId: nextSpace ? asSpaceId(nextSpace) : "" }));
-      }
+      applyQuickCaptureStorageEvent(event, setConnState, setSessionData);
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || isImeEvent(event) || hasActiveOverlayInDom()) return;
@@ -167,11 +165,9 @@ export function useQuickCapturePageSession(onStatusMessage: (status: { readonly 
   return {
     connState,
     setConnState,
-    spaces: spacesState.spaces,
-    pendingOfflineCount: spacesState.pendingOfflineCount,
+    spaces: sessionData.spaces,
+    whoami: sessionData.whoami,
     client,
-    offlineBackend,
-    refreshPendingOfflineCount,
     persistConnection,
     selectSpaceId,
   };

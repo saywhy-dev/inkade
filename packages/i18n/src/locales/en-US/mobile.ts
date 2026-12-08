@@ -1,6 +1,5 @@
 export const mobileEnUS = {
   shell: {
-    openShellControls: "Mobile Shell & Server",
     title: "Mobile Shell & Connection",
     subtitle: "Native credentials, offline capture queue & sync controls",
     openQuickCapture: "Open Native Quick Capture",

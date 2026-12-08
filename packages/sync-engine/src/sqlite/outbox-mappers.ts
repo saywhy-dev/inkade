@@ -1,0 +1,212 @@
+import type {
+  AttachmentId,
+  DocumentId,
+  HighlightId,
+  SyncEntityType,
+  SyncMutationOp,
+} from "@inkade/core";
+import { utf8Encode } from "../core/utf8.ts";
+import type {
+  AutoMergeReviewRecord,
+  DeadLetterRecord,
+  LocalPendingBlobRecord,
+  LocalPendingBlobStatus,
+  OutboxMutationRecord,
+  OutboxMutationStatus,
+  SyncConflictDetail,
+  SyncDiagnosticEntry,
+  SyncDiagnosticLevel,
+  SyncDiagnosticPhase,
+} from "../types/index.ts";
+import { isSqlitePlainRecord, parseJsonUnknown } from "./tx.ts";
+
+export interface OutboxMutationRow {
+  readonly mutation_id: string;
+  readonly client_id: string;
+  readonly client_seq: number;
+  readonly partition_key: string;
+  readonly depends_on_json: string;
+  readonly op_json: string;
+  readonly status: OutboxMutationStatus;
+  readonly retry_count: number;
+  readonly next_retry_at: number;
+  readonly created_at: string;
+  readonly updated_at: string;
+  readonly derived_from_mutation_id: string | null;
+  readonly sent_content_snapshot: string | null;
+  readonly last_error_code: string | null;
+  readonly last_error_message: string | null;
+  readonly conflict_detail_json: string | null;
+}
+
+export interface DeadLetterRow {
+  readonly mutation_id: string;
+  readonly client_id: string;
+  readonly client_seq: number;
+  readonly partition_key: string;
+  readonly depends_on_json: string;
+  readonly op_json: string;
+  readonly error_code: string;
+  readonly error_message: string;
+  readonly failed_at: string;
+  readonly retryable: number;
+}
+
+export interface PendingBlobRow {
+  readonly attachment_id: string;
+  readonly document_id: string | null;
+  readonly filename: string;
+  readonly mime_type: string;
+  readonly byte_size: number;
+  readonly sha256: string;
+  readonly bytes_blob: unknown;
+  readonly status: LocalPendingBlobStatus;
+  readonly created_at: string;
+  readonly orphaned_at: string | null;
+  readonly last_error: string | null;
+}
+
+export interface DiagnosticRow {
+  readonly id: string;
+  readonly timestamp: string;
+  readonly level: SyncDiagnosticLevel;
+  readonly phase: SyncDiagnosticPhase;
+  readonly message: string;
+  readonly detail_json: string | null;
+}
+
+export interface MergeReviewRow {
+  readonly id: string;
+  readonly document_id: string;
+  readonly base_version: number;
+  readonly merged_version: number;
+  readonly base_content_markdown: string;
+  readonly merged_content_markdown: string;
+  readonly orphaned_highlight_ids_json: string;
+  readonly merged_at: string;
+  readonly dismissed: number;
+}
+
+export interface AliasRow {
+  readonly entity_type: SyncEntityType;
+  readonly client_entity_id: string;
+  readonly canonical_entity_id: string;
+}
+
+export function normalizeBlobBytes(raw: unknown): Uint8Array {
+  if (raw instanceof Uint8Array) {
+    return new Uint8Array(raw);
+  }
+  if (raw instanceof ArrayBuffer) {
+    return new Uint8Array(raw);
+  }
+  if (Array.isArray(raw)) {
+    return new Uint8Array(raw.map((v) => Number(v) & 0xff));
+  }
+  if (typeof raw === "string") {
+    return utf8Encode(raw);
+  }
+  return new Uint8Array(0);
+}
+
+export function mapOutboxMutationRow(row: OutboxMutationRow): OutboxMutationRecord {
+  const dependsOnParsed = parseJsonUnknown(row.depends_on_json);
+  const dependsOn = Array.isArray(dependsOnParsed)
+    ? dependsOnParsed.filter((v): v is string => typeof v === "string")
+    : [];
+  const op = parseJsonUnknown(row.op_json) as SyncMutationOp;
+  const conflictDetail =
+    row.conflict_detail_json !== null
+      ? (parseJsonUnknown(row.conflict_detail_json) as SyncConflictDetail)
+      : null;
+
+  return {
+    mutationId: row.mutation_id,
+    clientId: row.client_id,
+    clientSeq: Number(row.client_seq),
+    partitionKey: row.partition_key,
+    dependsOn,
+    op,
+    status: row.status,
+    retryCount: Number(row.retry_count),
+    nextRetryAt: Number(row.next_retry_at),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    ...(row.derived_from_mutation_id !== null
+      ? { derivedFromMutationId: row.derived_from_mutation_id }
+      : {}),
+    ...(row.sent_content_snapshot !== null
+      ? { sentContentSnapshot: row.sent_content_snapshot }
+      : {}),
+    ...(row.last_error_code !== null ? { lastErrorCode: row.last_error_code } : {}),
+    ...(row.last_error_message !== null ? { lastErrorMessage: row.last_error_message } : {}),
+    ...(conflictDetail !== null ? { conflictDetail } : {}),
+  };
+}
+
+export function mapDeadLetterRow(row: DeadLetterRow): DeadLetterRecord {
+  const dependsOnParsed = parseJsonUnknown(row.depends_on_json);
+  const dependsOn = Array.isArray(dependsOnParsed)
+    ? dependsOnParsed.filter((v): v is string => typeof v === "string")
+    : [];
+  const op = parseJsonUnknown(row.op_json) as SyncMutationOp;
+
+  return {
+    mutationId: row.mutation_id,
+    clientId: row.client_id,
+    clientSeq: Number(row.client_seq),
+    partitionKey: row.partition_key,
+    dependsOn,
+    op,
+    errorCode: row.error_code,
+    errorMessage: row.error_message,
+    failedAt: row.failed_at,
+    retryable: Boolean(row.retryable),
+  };
+}
+
+export function mapPendingBlobRow(row: PendingBlobRow): LocalPendingBlobRecord {
+  return {
+    attachmentId: row.attachment_id as AttachmentId,
+    documentId: row.document_id !== null ? (row.document_id as DocumentId) : null,
+    filename: row.filename,
+    mimeType: row.mime_type,
+    byteSize: Number(row.byte_size),
+    sha256: row.sha256,
+    bytes: normalizeBlobBytes(row.bytes_blob),
+    status: row.status,
+    createdAt: row.created_at,
+    orphanedAt: row.orphaned_at,
+    ...(row.last_error !== null ? { lastError: row.last_error } : {}),
+  };
+}
+
+export function mapDiagnosticRow(row: DiagnosticRow): SyncDiagnosticEntry {
+  const parsedDetail = row.detail_json !== null ? parseJsonUnknown(row.detail_json) : null;
+  return {
+    id: row.id,
+    timestamp: row.timestamp,
+    level: row.level,
+    phase: row.phase,
+    message: row.message,
+    ...(isSqlitePlainRecord(parsedDetail) ? { detail: parsedDetail } : {}),
+  };
+}
+
+export function mapMergeReviewRow(row: MergeReviewRow): AutoMergeReviewRecord {
+  const parsedIds = parseJsonUnknown(row.orphaned_highlight_ids_json);
+  const orphanedHighlightIds = Array.isArray(parsedIds)
+    ? parsedIds.filter((v): v is HighlightId => typeof v === "string")
+    : [];
+  return {
+    id: row.id,
+    documentId: row.document_id as DocumentId,
+    baseVersion: Number(row.base_version),
+    mergedVersion: Number(row.merged_version),
+    baseContentMarkdown: row.base_content_markdown,
+    mergedContentMarkdown: row.merged_content_markdown,
+    orphanedHighlightIds,
+    mergedAt: row.merged_at,
+    dismissed: Boolean(row.dismissed),
+  };
+}

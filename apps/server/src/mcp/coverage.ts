@@ -158,6 +158,23 @@ export const REST_ROUTE_MCP_COVERAGE = {
   "POST /api/v1/auth/embed-ticket/exchange": { status: "rest_only", reason: "Embed ticket exchange for scoped session" },
   "GET /api/v1/whoami": REST_OP_MCP_COVERAGE.whoami_scope,
 
+  // Multi-workspace SaaS tenant governance, invitations & account security
+  "GET /api/v1/workspaces": { status: "rest_only", reason: "Multi-workspace SaaS tenant switcher for authenticated human users" },
+  "POST /api/v1/workspaces": { status: "rest_only", reason: "Human workspace provisioning in Web/Mobile/Desktop UI" },
+  "PATCH /api/v1/workspaces/:id": { status: "rest_only", reason: "Workspace owner/admin rename governance UI" },
+  "DELETE /api/v1/workspaces/:id": { status: "rest_only", reason: "Workspace owner deletion governance UI" },
+  "GET /api/v1/workspaces/:id/members": { status: "rest_only", reason: "Workspace membership roster UI" },
+  "PATCH /api/v1/workspaces/:id/members/:userId": { status: "rest_only", reason: "Workspace member RBAC governance UI" },
+  "DELETE /api/v1/workspaces/:id/members/:userId": { status: "rest_only", reason: "Workspace member removal and self-leave governance UI" },
+  "GET /api/v1/workspaces/:id/invitations": { status: "rest_only", reason: "Workspace invitation audit and management UI" },
+  "POST /api/v1/workspaces/:id/invitations": { status: "rest_only", reason: "Workspace invitation issuance UI" },
+  "DELETE /api/v1/workspaces/:id/invitations/:invitationId": { status: "rest_only", reason: "Workspace invitation revocation UI" },
+  "GET /api/v1/invitations/:token": { status: "rest_only", reason: "Public unauthenticated workspace invitation preview page" },
+  "POST /api/v1/invitations/:token/accept": { status: "rest_only", reason: "Authenticated human invitation acceptance flow" },
+  "GET /api/v1/account/sessions": { status: "rest_only", reason: "User active authentication session management UI" },
+  "DELETE /api/v1/account/sessions/:sessionId": { status: "rest_only", reason: "User active session revocation security UI" },
+  "POST /api/v1/account/change-password": { status: "rest_only", reason: "User credential password rotation security UI" },
+
   // Workspace overview & spaces / templates / views / public sites
   "GET /api/v1/workspace/summary": { status: "exposed", mcpTool: "list_spaces", note: "Agent reads spaces + document stats via list_spaces / list_documents" },
   "GET /api/v1/workspace/storage-buckets": { status: "rest_only", reason: "Owner UI storage & cleanup telemetry" },

@@ -40,12 +40,10 @@ export interface SpaceSchemaEditorProps {
   readonly onSave: (fields: readonly PropertyFieldDefinition[]) => Promise<void> | void;
 }
 
-export function SpaceSchemaEditor({
-  fields,
-  saving = false,
-  readOnly = false,
-  onSave,
-}: SpaceSchemaEditorProps): React.ReactElement {
+function useSpaceSchemaDraftController(
+  fields: readonly PropertyFieldDefinition[],
+  onSave: (fields: readonly PropertyFieldDefinition[]) => Promise<void> | void,
+) {
   const { t } = useInkadeTranslation();
   const [drafts, setDrafts] = useState<readonly EditableFieldDraft[]>(() =>
     fields.map((f, idx) => toDraft(f, idx)),
@@ -55,28 +53,12 @@ export function SpaceSchemaEditor({
   const prevFieldsRef = useRef<readonly PropertyFieldDefinition[]>(fields);
 
   useEffect(() => {
-    if (prevFieldsRef.current === fields) {
-      return;
-    }
+    if (prevFieldsRef.current === fields) return;
     prevFieldsRef.current = fields;
     setDrafts(fields.map((f, idx) => toDraft(f, idx)));
     setRowErrors({});
     touchedKeyIdsRef.current.clear();
   }, [fields]);
-
-  const typeLabels: Readonly<Record<PropertyFieldType, string>> = useMemo(
-    () => ({
-      text: t("schema.types.text"),
-      number: t("schema.types.number"),
-      select: t("schema.types.select"),
-      multi_select: t("schema.types.multi_select"),
-      date: t("schema.types.date"),
-      checkbox: t("schema.types.checkbox"),
-      url: t("schema.types.url"),
-      relation_doc: t("schema.types.relation_doc"),
-    }),
-    [t],
-  );
 
   const clearRowError = (localId: string): void => {
     setRowErrors((prev) => {
@@ -97,6 +79,26 @@ export function SpaceSchemaEditor({
     });
   };
 
+  const handleChangeDraft = (idx: number, prevDraft: EditableFieldDraft, nextDraft: EditableFieldDraft): void => {
+    let resolved = nextDraft;
+    if (resolved.key !== prevDraft.key) {
+      touchedKeyIdsRef.current.add(prevDraft.localId);
+    } else if (
+      resolved.label !== prevDraft.label &&
+      !touchedKeyIdsRef.current.has(prevDraft.localId)
+    ) {
+      resolved = { ...resolved, key: trySanitizeFieldKey(resolved.label) };
+    }
+    clearRowError(prevDraft.localId);
+    setDrafts((prev) => prev.map((item, i) => (i === idx ? resolved : item)));
+  };
+
+  const handleRemoveDraft = (idx: number, localId: string): void => {
+    touchedKeyIdsRef.current.delete(localId);
+    clearRowError(localId);
+    setDrafts((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleAddField = (): void => {
     setDrafts((prev) => [...prev, createEmptyFieldDraft(prev.length)]);
   };
@@ -108,13 +110,54 @@ export function SpaceSchemaEditor({
       return;
     }
     setRowErrors({});
-    const normalized = drafts.map((d, idx) => toFieldDefinition(d, idx));
     try {
-      await onSave(normalized);
+      await onSave(drafts.map((d, idx) => toFieldDefinition(d, idx)));
     } catch {
       // Failure toast is handled by the caller's mutation onError handler.
     }
   };
+
+  return {
+    drafts,
+    rowErrors,
+    handleReorder,
+    handleChangeDraft,
+    handleRemoveDraft,
+    handleAddField,
+    handleSave,
+  };
+}
+
+export function SpaceSchemaEditor({
+  fields,
+  saving = false,
+  readOnly = false,
+  onSave,
+}: SpaceSchemaEditorProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    drafts,
+    rowErrors,
+    handleReorder,
+    handleChangeDraft,
+    handleRemoveDraft,
+    handleAddField,
+    handleSave,
+  } = useSpaceSchemaDraftController(fields, onSave);
+
+  const typeLabels: Readonly<Record<PropertyFieldType, string>> = useMemo(
+    () => ({
+      text: t("schema.types.text"),
+      number: t("schema.types.number"),
+      select: t("schema.types.select"),
+      multi_select: t("schema.types.multi_select"),
+      date: t("schema.types.date"),
+      checkbox: t("schema.types.checkbox"),
+      url: t("schema.types.url"),
+      relation_doc: t("schema.types.relation_doc"),
+    }),
+    [t],
+  );
 
   return (
     <div className="flex flex-col gap-3" data-testid="space-schema-editor">
@@ -130,20 +173,8 @@ export function SpaceSchemaEditor({
               error={rowErrors[draft.localId]}
               index={idx}
               key={draft.localId}
-              onChange={(next) => {
-                if (next.key !== draft.key) {
-                  touchedKeyIdsRef.current.add(draft.localId);
-                } else if (next.label !== draft.label && !touchedKeyIdsRef.current.has(draft.localId)) {
-                  next = { ...next, key: trySanitizeFieldKey(next.label) };
-                }
-                clearRowError(draft.localId);
-                setDrafts((prev) => prev.map((item, i) => (i === idx ? next : item)));
-              }}
-              onRemove={() => {
-                touchedKeyIdsRef.current.delete(draft.localId);
-                clearRowError(draft.localId);
-                setDrafts((prev) => prev.filter((_, i) => i !== idx));
-              }}
+              onChange={(next) => handleChangeDraft(idx, draft, next)}
+              onRemove={() => handleRemoveDraft(idx, draft.localId)}
               onReorder={handleReorder}
               readOnly={readOnly}
               typeLabels={typeLabels}
@@ -158,12 +189,7 @@ export function SpaceSchemaEditor({
             <PlusIcon className="size-3.5" />
             <span>{t("schema.addFieldButton")}</span>
           </Button>
-          <Button
-            loading={saving}
-            onClick={() => void handleSave()}
-            size="xs"
-            type="button"
-          >
+          <Button loading={saving} onClick={() => void handleSave()} size="xs" type="button">
             <SaveIcon className="size-3.5" />
             <span>{t("schema.saveSchemaButton")}</span>
           </Button>
@@ -191,14 +217,13 @@ export function SpaceSchemaDialog({
   readOnly = false,
 }: SpaceSchemaDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const notifier = inkadeNotifier;
   const schemaQuery = useInkadeSpaceSchema(open ? spaceId : undefined, templateId);
   const upsertMutation = useUpsertSpaceSchemaMutation({
     onSuccess: () => {
-      notifier.success(t("schema.savedToast"));
+      inkadeNotifier.success(t("schema.savedToast"));
       onOpenChange(false);
     },
-    onError: (err) => notifier.error(t("schema.saveFailedToast"), err),
+    onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
   });
 
   return (
@@ -216,10 +241,12 @@ export function SpaceSchemaDialog({
         <DialogPanel className="max-h-[70vh] overflow-y-auto">
           <SpaceSchemaEditor
             fields={schemaQuery.data?.fields ?? EMPTY_SCHEMA_FIELDS}
-            onSave={async (fields) => {
+            onSave={async (nextFields) => {
               await upsertMutation.mutateAsync({
                 spaceId,
-                input: templateId ? { templateId, fields: [...fields] } : { fields: [...fields] },
+                input: templateId
+                  ? { templateId, fields: [...nextFields] }
+                  : { fields: [...nextFields] },
               });
             }}
             readOnly={readOnly}

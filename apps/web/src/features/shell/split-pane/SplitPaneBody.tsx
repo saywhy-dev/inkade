@@ -1,4 +1,5 @@
 import type {
+  BatchOutlineNodesResult,
   DocumentId,
   DocumentRecord,
   DocumentSummary,
@@ -6,16 +7,15 @@ import type {
   OutlineNode,
   ReaderMeasurePref,
   Space,
-  BatchOutlineNodesResult,
 } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { DocumentFindBar } from "@inkade/editor/core";
+import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader, type ArticleReaderProps } from "@inkade/editor/reader";
+import { useInkadeTranslation } from "@inkade/i18n";
+import type { DailyOutlineResponse } from "@inkade/sdk";
 import { Skeleton } from "@inkade/ui";
 import { Columns2Icon } from "@inkade/ui/icons";
 import type React from "react";
-import type { DailyOutlineResponse } from "@inkade/sdk";
 import { DocumentDetailSkeleton, OutlineTreeSkeleton } from "../ViewSkeletons.tsx";
 
 type SplitArtifactActions = NonNullable<ArticleReaderProps["artifactActions"]>;
@@ -60,54 +60,91 @@ export interface SplitPaneBodyProps {
   readonly onOpenSecuritySettings: () => void;
 }
 
-export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
+function resolveSplitOutlineSurface(props: SplitPaneBodyProps): SplitOutlineSurface | null {
   const {
     splitMode,
     splitDocId,
     isPrimaryDailyToday,
     primaryDocumentId,
     splitDailyData,
-    splitDailyPending,
     splitDocData,
-    splitDocPending,
     splitDocNodes,
     splitDocNodesPending,
-    findOpen,
-    readerContentRef,
-    workspaceDocs,
-    spaces,
-    readerFont,
-    readerMeasure,
-    effectiveTheme,
   } = props;
 
-  const outlineSurface: SplitOutlineSurface | null =
+  if (
     splitMode === "daily" &&
     !isPrimaryDailyToday &&
     !(primaryDocumentId && splitDailyData?.document.id === primaryDocumentId) &&
     splitDailyData
-      ? {
-          documentId: splitDailyData.document.id,
-          nodes: splitDailyData.nodes,
-          rootTitle: splitDailyData.document.title,
-          onBatchMutate: props.onBatchDaily,
-        }
-      : splitMode === "doc" && splitDocId && splitDocData?.kind === "outline" && !splitDocNodesPending
-        ? {
-            documentId: splitDocData.id,
-            nodes: splitDocNodes ?? [],
-            rootTitle: splitDocData.title,
-            onBatchMutate: props.onBatchDoc,
-          }
-        : null;
+  ) {
+    return {
+      documentId: splitDailyData.document.id,
+      nodes: splitDailyData.nodes,
+      rootTitle: splitDailyData.document.title,
+      onBatchMutate: props.onBatchDaily,
+    };
+  }
+
+  if (splitMode === "doc" && splitDocId && splitDocData?.kind === "outline" && !splitDocNodesPending) {
+    return {
+      documentId: splitDocData.id,
+      nodes: splitDocNodes ?? [],
+      rootTitle: splitDocData.title,
+      onBatchMutate: props.onBatchDoc,
+    };
+  }
+
+  return null;
+}
+
+function SplitArticlePaneContent({
+  props,
+  doc,
+}: {
+  readonly props: SplitPaneBodyProps;
+  readonly doc: DocumentRecord;
+}): React.ReactElement {
+  return (
+    <div className="relative" ref={props.readerContentRef}>
+      <DocumentFindBar
+        canReplace={false}
+        containerRef={props.readerContentRef}
+        onClose={() => props.onFindOpenChange(false)}
+        open={props.findOpen}
+      />
+      <ArticleReader
+        artifactActions={{
+          onIssueArtifactTicket: props.onIssueArtifactTicket,
+          onSubmitArtifactComment: props.onSubmitArtifactComment,
+        }}
+        document={doc}
+        enableKeyboardNav={false}
+        navigationActions={{
+          onOpenSecuritySettings: props.onOpenSecuritySettings,
+          onOpenWikilink: props.onOpenWikilink,
+        }}
+        readerFont={props.readerFont}
+        readerMeasure={props.readerMeasure}
+        showToc={false}
+        spaces={props.spaces}
+        theme={props.effectiveTheme}
+        workspaceDocs={props.workspaceDocs}
+      />
+    </div>
+  );
+}
+
+export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const outlineSurface = resolveSplitOutlineSurface(props);
 
   if (outlineSurface) {
     return (
       <div className="flex flex-col gap-3">
         <ProseMirrorOutlineEditor
           documentId={outlineSurface.documentId}
-          findOpen={findOpen}
+          findOpen={props.findOpen}
           nodes={outlineSurface.nodes}
           onBatchMutate={outlineSurface.onBatchMutate}
           onCopyBlockLink={props.onCopyBlockLink}
@@ -118,21 +155,24 @@ export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
           onOpenMirroredSource={props.onOpenMirroredSource}
           onSearchWorkspaceNodes={props.onSearchWorkspaceNodes}
           rootTitle={outlineSurface.rootTitle}
-          workspaceDocs={workspaceDocs}
+          workspaceDocs={props.workspaceDocs}
         />
       </div>
     );
   }
 
-  if (splitMode === "daily") {
-    if (isPrimaryDailyToday || (primaryDocumentId && splitDailyData?.document.id === primaryDocumentId)) {
+  if (props.splitMode === "daily") {
+    if (
+      props.isPrimaryDailyToday ||
+      (props.primaryDocumentId && props.splitDailyData?.document.id === props.primaryDocumentId)
+    ) {
       return (
         <p className="p-6 text-center text-xs text-muted-foreground">
           {t("editor.splitPaneDuplicateDailyHint")}
         </p>
       );
     }
-    if (splitDailyPending) {
+    if (props.splitDailyPending) {
       return (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between border-b pb-2">
@@ -146,10 +186,10 @@ export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
     return <></>;
   }
 
-  if (splitDocId) {
-    if (splitDocPending) return <DocumentDetailSkeleton compact />;
-    if (!splitDocData) return <></>;
-    if (splitDocData.kind === "outline") {
+  if (props.splitDocId) {
+    if (props.splitDocPending) return <DocumentDetailSkeleton compact />;
+    if (!props.splitDocData) return <></>;
+    if (props.splitDocData.kind === "outline") {
       return (
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between border-b pb-2">
@@ -159,34 +199,7 @@ export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
         </div>
       );
     }
-    return (
-      <div className="relative" ref={readerContentRef}>
-        <DocumentFindBar
-          canReplace={false}
-          containerRef={readerContentRef}
-          onClose={() => props.onFindOpenChange(false)}
-          open={findOpen}
-        />
-        <ArticleReader
-          artifactActions={{
-            onIssueArtifactTicket: props.onIssueArtifactTicket,
-            onSubmitArtifactComment: props.onSubmitArtifactComment,
-          }}
-          document={splitDocData}
-          enableKeyboardNav={false}
-          navigationActions={{
-            onOpenSecuritySettings: props.onOpenSecuritySettings,
-            onOpenWikilink: props.onOpenWikilink,
-          }}
-          readerFont={readerFont}
-          readerMeasure={readerMeasure}
-          showToc={false}
-          spaces={spaces}
-          theme={effectiveTheme}
-          workspaceDocs={workspaceDocs}
-        />
-      </div>
-    );
+    return <SplitArticlePaneContent doc={props.splitDocData} props={props} />;
   }
 
   return (

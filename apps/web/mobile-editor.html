@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN" data-mobile-editor="true">
+  <head>
+    <meta charset="UTF-8" />
+    <base href="/" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' blob: https: http:; font-src 'self' data:; connect-src 'self' https: http: ws: wss:; worker-src 'self' blob:; frame-src 'self' blob: https: http:; object-src 'none'; base-uri 'self'"
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover"
+    />
+    <title>Inkade Mobile Editor</title>
+    <style>
+      html,
+      body,
+      #root {
+        margin: 0;
+        min-height: 100%;
+        background-color: #ffffff;
+      }
+      html[data-surface="light-dimmed"],
+      html[data-surface="light-dimmed"] body,
+      html[data-surface="light-dimmed"] #root {
+        background-color: #fbfaf7;
+      }
+      html[data-paper="sepia"]:not(.dark),
+      html[data-paper="sepia"]:not(.dark) body,
+      html[data-paper="sepia"]:not(.dark) #root {
+        background-color: #fbf8f1;
+      }
+      html.dark,
+      html.dark body,
+      html.dark #root {
+        background-color: #0b0c0e;
+      }
+      html.dark[data-surface="dark-dimmed"],
+      html.dark[data-surface="dark-dimmed"] body,
+      html.dark[data-surface="dark-dimmed"] #root {
+        background-color: #111318;
+      }
+      html.dark[data-paper="sepia"],
+      html.dark[data-paper="sepia"] body,
+      html.dark[data-paper="sepia"] #root {
+        background-color: #161411;
+      }
+    </style>
+  </head>
+  <body class="bg-background text-foreground antialiased">
+    <div id="root"></div>
+    <script type="module" src="./src/mobile-editor-main.tsx"></script>
+  </body>
+</html>

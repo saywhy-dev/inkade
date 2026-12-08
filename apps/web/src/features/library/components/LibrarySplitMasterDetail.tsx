@@ -21,6 +21,116 @@ import { LibrarySortControls } from "../LibrarySharedControls.tsx";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import { LibraryActiveFilterBadges } from "./LibraryStatusWidgets.tsx";
 
+function LibrarySplitPaneBanners({
+  state,
+}: {
+  readonly state: LibraryWorkspaceState;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    activeSavedView,
+    hiddenEmptyDailyCount,
+    setTagFilter,
+    updateDisplayOptions,
+    displayOptions,
+    pinnedOnly,
+    showEmptyDailiesPill,
+    tagFilter,
+    unreadOnly,
+    hasExtraFilters,
+    handleResetFilters,
+    isSavedViewModified,
+    saveViewLayoutMutation,
+  } = state;
+
+  return (
+    <>
+      <LibraryActiveFilterBadges
+        activeSavedView={activeSavedView}
+        hiddenEmptyDailyCount={hiddenEmptyDailyCount}
+        onClearTag={() => setTagFilter(null)}
+        onToggleEmptyDailies={() =>
+          updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
+        }
+        pinnedOnly={pinnedOnly}
+        showEmptyDailies={displayOptions.showEmptyDailies}
+        showEmptyDailiesPill={showEmptyDailiesPill}
+        tagFilter={tagFilter}
+        unreadOnly={unreadOnly}
+      />
+      {hasExtraFilters && (
+        <Button className="w-full justify-center" onClick={handleResetFilters} size="xs" variant="ghost">
+          {t("library.clearFilters")}
+        </Button>
+      )}
+      {activeSavedView && isSavedViewModified && (
+        <Button
+          className="w-full justify-center"
+          loading={saveViewLayoutMutation.isPending}
+          onClick={() => saveViewLayoutMutation.mutate()}
+          size="xs"
+          variant="secondary"
+        >
+          <BookmarkCheckIcon />
+          {t("library.saveViewLayout")}
+        </Button>
+      )}
+    </>
+  );
+}
+
+function LibrarySplitDetailSection({
+  state,
+}: {
+  readonly state: LibraryWorkspaceState;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    selectedDocId,
+    setSelectedDocId,
+    listPaneHidden,
+    handleToggleListPane,
+    isReadOnly,
+    spaces,
+    allDocs,
+    docsQuery,
+  } = state;
+
+  if (selectedDocId) {
+    return (
+      <div className="h-full min-h-0 flex-1 overflow-hidden">
+        <DocumentDetailView
+          documentId={selectedDocId}
+          embeddedInList
+          key={selectedDocId}
+          listPaneHidden={listPaneHidden}
+          onBackToList={() => setSelectedDocId(null)}
+          onToggleListPane={handleToggleListPane}
+          readonly={isReadOnly}
+          spaces={spaces}
+          workspaceDocs={allDocs}
+        />
+      </div>
+    );
+  }
+  if (docsQuery.isPending) return <DocumentDetailSkeleton />;
+
+  return (
+    <Empty className="h-full py-20">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <FileTextIcon />
+        </EmptyMedia>
+        <EmptyTitle>{t("library.selectDocTitle")}</EmptyTitle>
+        <EmptyDescription>
+          {t("library.selectDocDescPrefix")} <code className="font-mono">E</code>{" "}
+          {t("library.selectDocDescSuffix")}
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
 export function LibrarySplitMasterDetail({
   state,
   scrollToDocIdRef,
@@ -30,36 +140,24 @@ export function LibrarySplitMasterDetail({
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const {
-    isReadOnly,
     sortBy,
     setSortBy,
     sortDir,
     setSortDir,
     selectedDocId,
-    setSelectedDocId,
     kindFilter,
     setKindFilter,
     searchText,
     setSearchText,
     tagFilter,
-    setTagFilter,
     pinnedOnly,
     unreadOnly,
     listPaneHidden,
-    handleToggleListPane,
     kindLabels,
-    displayOptions,
-    updateDisplayOptions,
-    docsQuery,
-    spaces,
-    allDocs,
     activeSavedView,
-    hiddenEmptyDailyCount,
     hasExtraFilters,
     isSavedViewModified,
     showEmptyDailiesPill,
-    handleResetFilters,
-    saveViewLayoutMutation,
   } = state;
 
   const hasPaneBanners =
@@ -74,49 +172,7 @@ export function LibrarySplitMasterDetail({
     <div className="flex min-h-0 flex-1 flex-col md:flex-row">
       {!listPaneHidden && (
         <MasterListPane
-          banners={
-            hasPaneBanners ? (
-              <>
-                <LibraryActiveFilterBadges
-                  activeSavedView={activeSavedView}
-                  hiddenEmptyDailyCount={hiddenEmptyDailyCount}
-                  onClearTag={() => setTagFilter(null)}
-                  onToggleEmptyDailies={() =>
-                    updateDisplayOptions({ showEmptyDailies: !displayOptions.showEmptyDailies })
-                  }
-                  pinnedOnly={pinnedOnly}
-                  showEmptyDailies={displayOptions.showEmptyDailies}
-                  showEmptyDailiesPill={showEmptyDailiesPill}
-                  tagFilter={tagFilter}
-                  unreadOnly={unreadOnly}
-                />
-
-                {hasExtraFilters && (
-                  <Button
-                    className="w-full justify-center"
-                    onClick={handleResetFilters}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    {t("library.clearFilters")}
-                  </Button>
-                )}
-
-                {activeSavedView && isSavedViewModified && (
-                  <Button
-                    className="w-full justify-center"
-                    loading={saveViewLayoutMutation.isPending}
-                    onClick={() => saveViewLayoutMutation.mutate()}
-                    size="xs"
-                    variant="secondary"
-                  >
-                    <BookmarkCheckIcon />
-                    {t("library.saveViewLayout")}
-                  </Button>
-                )}
-              </>
-            ) : undefined
-          }
+          banners={hasPaneBanners ? <LibrarySplitPaneBanners state={state} /> : undefined}
           defaultWidth={288}
           desktopBreakpoint="md"
           header={
@@ -176,36 +232,7 @@ export function LibrarySplitMasterDetail({
           selectedDocId ? "flex flex-col" : "hidden md:flex md:flex-col"
         }`}
       >
-        {selectedDocId ? (
-          <div className="h-full min-h-0 flex-1 overflow-hidden">
-            <DocumentDetailView
-              documentId={selectedDocId}
-              embeddedInList
-              key={selectedDocId}
-              listPaneHidden={listPaneHidden}
-              onBackToList={() => setSelectedDocId(null)}
-              onToggleListPane={handleToggleListPane}
-              readonly={isReadOnly}
-              spaces={spaces}
-              workspaceDocs={allDocs}
-            />
-          </div>
-        ) : docsQuery.isPending ? (
-          <DocumentDetailSkeleton />
-        ) : (
-          <Empty className="h-full py-20">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <FileTextIcon />
-              </EmptyMedia>
-              <EmptyTitle>{t("library.selectDocTitle")}</EmptyTitle>
-              <EmptyDescription>
-                {t("library.selectDocDescPrefix")} <code className="font-mono">E</code>{" "}
-                {t("library.selectDocDescSuffix")}
-              </EmptyDescription>
-            </EmptyHeader>
-          </Empty>
-        )}
+        <LibrarySplitDetailSection state={state} />
       </section>
     </div>
   );

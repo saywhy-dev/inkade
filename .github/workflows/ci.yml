@@ -20,26 +20,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Check permissive licenses
-        run: bun run check:licenses
-
-      - name: Check i18n symmetry
-        run: bun run check:i18n
-
-      - name: Check UI motion rules
-        run: bun run check:motion
-
-      - name: Check CSS tokens & semantic hygiene
-        run: bun run check:css-tokens
-
-      - name: Check test hygiene & anti-rot rules
-        run: bun run check:test-hygiene
-
-      - name: Check Knip (unresolved/unlisted error, unused files/deps warn)
-        run: bun run check:knip
-
-      - name: Check dependency graph & architecture boundaries (dependency-cruiser)
-        run: bun run check:deps
+      - name: Run all static governance gates (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps)
+        run: bun run check:static
 
       - name: Lint
         run: bun run lint
@@ -64,6 +46,9 @@ jobs:
       - name: Build web, plugins, and CLI
         run: bun run build:plugins && bun run build:web && bun run --filter @inkade/cli build
 
+      - name: Build and verify standalone mobile editor bundle
+        run: bun run build:mobile-editor && bun run verify:mobile-editor
+
       - name: Check web bundle budget
         run: bun run scripts/check-web-bundle-budget.ts
 
@@ -87,8 +72,8 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      - name: Build web and clipper extension
-        run: bun run build:web && bun run --filter @inkade/clipper build
+      - name: Build web, standalone mobile editor, and clipper extension
+        run: bun run build:web && bun run build:mobile-editor && bun run --filter @inkade/clipper build
 
       - name: Install Playwright Chromium
         run: bunx playwright install chromium --with-deps
@@ -105,3 +90,15 @@ jobs:
             test-results/
             playwright-report/
           retention-days: 7
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Validate Dockerfile build (builder + runner)
+        run: docker build --progress=plain -t inkade:ci-check .

@@ -1,5 +1,6 @@
 import {
   formatPropertyScalar,
+  isEmptyDailyDocument,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type DocumentRecord,
@@ -52,15 +53,7 @@ export function formatDocumentPriorityLabel(
   return t(getTaskPriorityLabelKey(priority, true));
 }
 
-export function isEmptyDailyDocument(doc: DocumentSummary): boolean {
-  if (!doc.dailyDate || doc.pinned || doc.unreadAgentUpdate || doc.tags.length > 0) {
-    return false;
-  }
-  const stripped = doc.excerpt
-    .replace(/^#?\s*\d{4}-\d{2}-\d{2}[^\n]*\n*/u, "")
-    .trim();
-  return stripped.length === 0;
-}
+export { isEmptyDailyDocument };
 
 export interface AdeSummary {
   readonly total: number;

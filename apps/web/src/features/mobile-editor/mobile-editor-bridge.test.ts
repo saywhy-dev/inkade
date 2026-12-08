@@ -7,6 +7,7 @@ import {
   type MobileCanvasToHostMessage,
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
 import { createInkadeClient } from "@inkade/sdk";
 import { InkadeSdkProvider } from "@inkade/sdk/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -18,10 +19,13 @@ import {
 } from "../../test-utils/dom-harness.ts";
 import { MobileEditorCanvasPage } from "./MobileEditorCanvasPage.tsx";
 import {
+  detectArticleTriggerFromHandle,
   executeArticleCommand,
-  findArticleTipTapEditor,
+  insertTextAtArticleTrigger,
+  readArticleSelectionState,
   scrollToHeadingInContainer,
 } from "./mobile-editor-article-commands.ts";
+import { createDirtySaveGuard, createScrollDirectionTracker } from "./mobile-editor-guards.ts";
 import { executeOutlineCommand } from "./mobile-editor-outline-commands.ts";
 import {
   applyOutlineBatchOpsLocally,
@@ -29,10 +33,12 @@ import {
 } from "./mobile-editor-mappers.ts";
 import {
   applyMobileCanvasTheme,
-  createDirtySaveGuard,
-  createScrollDirectionTracker,
+  clampMobileFontScale,
+  DEFAULT_MOBILE_CANVAS_THEME,
   extractTocHeadings,
   MOBILE_PRELOAD_DOC_ID,
+  parseInitialThemeFromSearch,
+  postMobileCanvasMessage,
   registerMobileCanvasBridge,
   resolveMobileCanvasSkinId,
 } from "./mobile-editor-protocol.ts";
@@ -63,12 +69,110 @@ describe("extractTocHeadings", () => {
     ]);
   });
 
-  test("preserves H1 when title does not match leading heading", () => {
-    const headings = extractTocHeadings("# Overview\n\n## Details", "Different Title");
+  test("preserves H1 when title does not match leading heading and filters empty-slug headings", () => {
+    const headings = extractTocHeadings("# Overview\n\n## !!!\n\n## Details", "Different Title");
     expect(headings).toEqual([
       { id: "overview", level: 1, text: "Overview" },
       { id: "details", level: 2, text: "Details" },
     ]);
+  });
+});
+
+describe("mobile-editor-protocol helpers", () => {
+  test("postMobileCanvasMessage reports delivery success and failure across sinks and ReactNativeWebView", () => {
+    const delivered: string[] = [];
+    expect(
+      postMobileCanvasMessage(
+        { kind: "ready", documentId: "doc_1" },
+        { postMessage: (payload) => delivered.push(payload) },
+      ),
+    ).toBe(true);
+    expect(delivered).toHaveLength(1);
+    expect(JSON.parse(delivered[0]!)).toEqual({ kind: "ready", documentId: "doc_1" });
+
+    expect(
+      postMobileCanvasMessage(
+        { kind: "ready", documentId: "doc_1" },
+        {
+          postMessage: () => {
+            throw new Error("sink failed");
+          },
+        },
+      ),
+    ).toBe(false);
+
+    // Without DOM window, posting without an explicit sink returns false cleanly
+    expect(typeof window).toBe("undefined");
+    expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toBe(false);
+
+    const dom = installWebDomHarness({ locale: "en-US" });
+    try {
+      // Missing ReactNativeWebView / non-function postMessage returns false
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toBe(false);
+      window.ReactNativeWebView = {};
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_1" })).toBe(false);
+
+      // Working ReactNativeWebView.postMessage returns true
+      const webViewPayloads: string[] = [];
+      window.ReactNativeWebView = {
+        postMessage: (data: string) => webViewPayloads.push(data),
+      };
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_2" })).toBe(true);
+      expect(JSON.parse(webViewPayloads[0]!)).toEqual({ kind: "ready", documentId: "doc_2" });
+
+      // Throwing ReactNativeWebView.postMessage is swallowed and returns false
+      window.ReactNativeWebView = {
+        postMessage: () => {
+          throw new Error("webview torn down");
+        },
+      };
+      expect(postMobileCanvasMessage({ kind: "ready", documentId: "doc_2" })).toBe(false);
+    } finally {
+      dom.cleanup();
+    }
+  });
+
+  test("resolveMobileCanvasSkinId, clampMobileFontScale, and parseInitialThemeFromSearch enforce defaults and bounds", () => {
+    expect(
+      resolveMobileCanvasSkinId({
+        ...DEFAULT_MOBILE_CANVAS_THEME,
+        uiSkinId: "non-existent-skin" as typeof DEFAULT_MOBILE_CANVAS_THEME.uiSkinId,
+      }),
+    ).toBe("inkade");
+
+    expect(clampMobileFontScale(undefined)).toBe(1);
+    expect(clampMobileFontScale(Number.NaN)).toBe(1);
+    expect(clampMobileFontScale(Number.POSITIVE_INFINITY)).toBe(1);
+    expect(clampMobileFontScale(0.5)).toBe(0.8);
+    expect(clampMobileFontScale(2.4)).toBe(1.6);
+
+    expect(parseInitialThemeFromSearch(undefined)).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+    expect(parseInitialThemeFromSearch("")).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+    expect(
+      parseInitialThemeFromSearch(
+        "?surface=dark&accent=sage&paper=sepia&font=serif&size=lg&typeset=relaxed&motion=reduced-pulse&skin=linear&scale=1.35",
+      ),
+    ).toEqual({
+      surface: "dark",
+      accent: "sage",
+      paperMode: "sepia",
+      readerFont: "serif",
+      fontSize: "lg",
+      typeset: "relaxed",
+      motionProfile: "reduced-pulse",
+      uiSkinId: "linear",
+      fontScale: 1.35,
+    });
+
+    expect(
+      parseInitialThemeFromSearch("?surface=invalid&accent=unknown&skin=invalid&scale=not-a-number"),
+    ).toEqual(DEFAULT_MOBILE_CANVAS_THEME);
+
+    expect(parseInitialThemeFromSearch("?surface=dark-dimmed")).toEqual({
+      ...DEFAULT_MOBILE_CANVAS_THEME,
+      surface: "dark-dimmed",
+      fontScale: 1,
+    });
   });
 });
 
@@ -172,6 +276,69 @@ describe("applyOutlineBatchOpsLocally", () => {
     );
     expect(result.tempIdMap["temp_1"]).toBeDefined();
     expect(result.nodes.length).toBe(3);
+  });
+});
+
+describe("ArticleEditorHandle mobile command delegation", () => {
+  test("delegates commands, trigger detection/insertion, and selection state exclusively to ArticleEditorHandle", () => {
+    const calls: string[] = [];
+    const stubHandle: ArticleEditorHandle = {
+      focusStart: () => {
+        calls.push("focusStart");
+      },
+      focusEnd: () => {
+        calls.push("focusEnd");
+      },
+      flushMarkdown: () => "# Draft",
+      hasPendingChanges: () => false,
+      getMode: () => "rich",
+      setMode: () => {},
+      toggleToolbar: () => {},
+      replaceRangeWithWikilink: () => {},
+      executeCommand: (command, payload, options) => {
+        const color = typeof payload?.color === "string" ? payload.color : "";
+        calls.push(`cmd:${command}:${Boolean(options?.preserveBlur)}:${color}`);
+        return true;
+      },
+      getSelectionState: (isDirty) => ({
+        activeMarks: ["bold"],
+        activeBlock: "heading2",
+        isOutline: false,
+        canIndent: false,
+        canOutdent: false,
+        canMoveUp: false,
+        canMoveDown: false,
+        canUndo: true,
+        canRedo: false,
+        zoomBreadcrumb: [],
+        isDirty: Boolean(isDirty),
+      }),
+      detectActiveTrigger: () => ({
+        kind: "wikilink",
+        query: "Spec",
+        from: 2,
+        to: 8,
+      }),
+      insertAtTrigger: (input) => {
+        calls.push(`insert:${input.text}:${input.activeTrigger?.kind ?? "none"}`);
+        return true;
+      },
+    };
+
+    expect(
+      executeArticleCommand(stubHandle, "toggle_highlight", { color: "amber" }, { preserveBlur: true }),
+    ).toBe(true);
+    expect(
+      insertTextAtArticleTrigger(stubHandle, {
+        text: "[[Spec]]",
+        activeTrigger: { kind: "wikilink", query: "Spec", from: 2, to: 8 },
+      }),
+    ).toBe(true);
+    expect(readArticleSelectionState(stubHandle, true).activeMarks).toEqual(["bold"]);
+    expect(readArticleSelectionState(null, false).activeMarks).toEqual([]);
+    expect(detectArticleTriggerFromHandle(stubHandle)?.kind).toBe("wikilink");
+    expect(detectArticleTriggerFromHandle(null)).toBeNull();
+    expect(calls).toEqual(["cmd:toggle_highlight:true:amber", "insert:[[Spec]]:wikilink"]);
   });
 });
 
@@ -383,14 +550,8 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "edit" });
       await Promise.resolve();
     });
-    const pmEl = harness.container.querySelector<
-      HTMLElement & {
-        editor?: {
-          commands: { insertContent: (text: string) => boolean };
-        };
-      }
-    >(".ProseMirror");
-    expect(pmEl?.editor).toBeDefined();
+    const pmEl = harness.container.querySelector<HTMLElement>(".ProseMirror");
+    expect(pmEl).not.toBeNull();
 
     await act(async () => {
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "bold" });
@@ -878,17 +1039,14 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       '[data-slot="mobile-editor-canvas"]',
     );
     const articlePm = harness.container.querySelector<HTMLElement>(".ProseMirror");
-    const editor = findArticleTipTapEditor(canvasRoot);
     expect(canvasRoot).not.toBeNull();
     expect(articlePm).not.toBeNull();
-    expect(editor).not.toBeNull();
-    if (!articlePm || !editor) {
+    if (!articlePm) {
       throw new Error("Expected mounted article ProseMirror editor");
     }
 
-    // Select "Android" (positions 7..14 inside first paragraph) and focus before opening Format Matrix
+    // Focus editor before opening Format Matrix
     await act(async () => {
-      editor.chain().setTextSelection?.({ from: 7, to: 14 }).run();
       articlePm.focus();
       await Promise.resolve();
     });
@@ -912,61 +1070,55 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     expect(articlePm.getAttribute("inputmode")).toBe("none");
     expect(blurCalls).toBeGreaterThanOrEqual(1);
 
-    // Simulate WebView collapsing selection on blur before a Format Matrix tile tap
-    await act(async () => {
-      editor.chain().setTextSelection?.({ from: 1, to: 1 }).run();
-      await Promise.resolve();
-    });
-
     // Instrument focus calls: NONE may fire while IME is suppressed or preserveBlur is true
     let focusCalls = 0;
+    const origProtoFocus = Reflect.get(window.HTMLElement.prototype, "focus");
     const origPmFocus = articlePm.focus.bind(articlePm);
     articlePm.focus = () => {
       focusCalls += 1;
       origPmFocus();
     };
-    const origViewFocus = editor.view.focus.bind(editor.view);
-    (editor.view as { focus: () => void }).focus = () => {
-      focusCalls += 1;
-      origViewFocus();
-    };
-    const origChain = editor.chain.bind(editor);
-    (editor as { chain: typeof editor.chain }).chain = () => {
-      const ch = origChain();
-      const origChFocus = ch.focus.bind(ch);
-      (ch as { focus: typeof ch.focus }).focus = () => {
+    window.HTMLElement.prototype.focus = function instrumentedFocus(
+      this: HTMLElement,
+      options?: FocusOptions,
+    ): void {
+      if (this === articlePm || articlePm.contains(this)) {
         focusCalls += 1;
-        return origChFocus();
-      };
-      return ch;
+      }
+      origProtoFocus.call(this, options);
     };
 
-    await act(async () => {
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "bold",
-        payload: { preserveBlur: true },
+    try {
+      await act(async () => {
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "bold",
+          payload: { preserveBlur: true },
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "toggle_highlight",
+          payload: { color: "amber", preserveBlur: true },
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "insert_date",
+          payload: { date: "2026-12-08" },
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "backspace",
+        });
+        window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+          kind: "exec_command",
+          command: "insert_newline",
+        });
+        await Promise.resolve();
       });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "toggle_highlight",
-        payload: { color: "amber", preserveBlur: true },
-      });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "insert_date",
-        payload: { date: "2026-12-08" },
-      });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "backspace",
-      });
-      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
-        kind: "exec_command",
-        command: "insert_newline",
-      });
-      await Promise.resolve();
-    });
+    } finally {
+      window.HTMLElement.prototype.focus = origProtoFocus;
+      articlePm.focus = origPmFocus;
+    }
 
     expect(focusCalls).toBe(0);
     expect(articlePm?.getAttribute("inputmode")).toBe("none");
@@ -988,7 +1140,10 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       externalBlurred = true;
       origExtBlur();
     };
-    executeArticleCommand(editor, "blur");
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "blur" });
+      await Promise.resolve();
+    });
     expect(externalBlurred).toBe(true);
     externalInput.remove();
 

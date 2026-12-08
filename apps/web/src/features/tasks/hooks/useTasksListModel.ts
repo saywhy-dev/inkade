@@ -1,10 +1,11 @@
-import type {
-  OutlineNodeId,
-  Space,
-  SpaceId,
-  TaskPriority,
-  TaskSourceEngine,
-  WorkspaceTaskItem,
+import {
+  getTaskProjectionRowKey,
+  type OutlineNodeId,
+  type Space,
+  type SpaceId,
+  type TaskPriority,
+  type TaskSourceEngine,
+  type WorkspaceTaskItem,
 } from "@inkade/core";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
@@ -49,39 +50,9 @@ export interface UseTasksListModelOptions {
   readonly recentlyCompletedIds: ReadonlySet<OutlineNodeId>;
 }
 
-export function useTasksListModel({
-  t,
-  todayStr,
-  spaces,
-  viewMode,
-  groupFilter,
-  statusFilter,
-  showCompletedInAll,
-  priorityFilter,
-  sourceEngineFilter,
-  spaceFilter,
-  tagFilter,
-  searchQuery,
-  recentlyCompletedIds,
-}: UseTasksListModelOptions) {
+function useInfiniteTasksPages(taskFilter: ListTasksParams) {
   const client = useInkadeClient();
   const syncCtx = useOptionalSyncEngine();
-
-  const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
-  const docsQuery = useInkadeDocuments({ limit: 150 });
-  const workspaceDocs = useMemo(
-    () => (docsQuery.data ?? []).filter((d) => d.trashedAt === null),
-    [docsQuery.data],
-  );
-
-  const taskFilter = useMemo<ListTasksParams>(
-    () => ({
-      status: "all",
-      ...(spaceFilter !== null ? { spaceId: spaceFilter } : {}),
-      ...(tagFilter ? { tag: tagFilter } : {}),
-    }),
-    [spaceFilter, tagFilter],
-  );
 
   const tasksQuery = useInfiniteQuery({
     queryKey: [...inkadeQueryKeys.tasks(taskFilter), "infinite"] as const,
@@ -115,7 +86,7 @@ export function useTasksListModel({
     const deduped = new Map<string, WorkspaceTaskItem>();
     for (const page of pages) {
       for (const item of page.tasks) {
-        const key = item.taskId ?? item.node.id;
+        const key = getTaskProjectionRowKey(item);
         if (!deduped.has(key)) deduped.set(key, item);
       }
     }
@@ -127,6 +98,42 @@ export function useTasksListModel({
     if (!pages || pages.length === 0) return allTasks.length;
     return pages[pages.length - 1]?.total ?? allTasks.length;
   }, [allTasks.length, tasksQuery.data]);
+
+  return { tasksQuery, allTasks, totalTasksCount };
+}
+
+export function useTasksListModel({
+  t,
+  todayStr,
+  spaces,
+  viewMode,
+  groupFilter,
+  statusFilter,
+  showCompletedInAll,
+  priorityFilter,
+  sourceEngineFilter,
+  spaceFilter,
+  tagFilter,
+  searchQuery,
+  recentlyCompletedIds,
+}: UseTasksListModelOptions) {
+  const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
+  const docsQuery = useInkadeDocuments({ limit: 150 });
+  const workspaceDocs = useMemo(
+    () => (docsQuery.data ?? []).filter((d) => d.trashedAt === null),
+    [docsQuery.data],
+  );
+
+  const taskFilter = useMemo<ListTasksParams>(
+    () => ({
+      status: "all",
+      ...(spaceFilter !== null ? { spaceId: spaceFilter } : {}),
+      ...(tagFilter ? { tag: tagFilter } : {}),
+    }),
+    [spaceFilter, tagFilter],
+  );
+
+  const { tasksQuery, allTasks, totalTasksCount } = useInfiniteTasksPages(taskFilter);
 
   const stats = useMemo(() => computeTasksStats(allTasks, todayStr), [allTasks, todayStr]);
   const kpiGroups = useMemo(() => buildTaskKpiGroups(stats, t), [stats, t]);
@@ -144,16 +151,7 @@ export function useTasksListModel({
         searchQuery,
         recentlyCompletedIds,
       }),
-    [
-      allTasks,
-      groupFilter,
-      priorityFilter,
-      recentlyCompletedIds,
-      searchQuery,
-      sourceEngineFilter,
-      statusFilter,
-      todayStr,
-    ],
+    [allTasks, groupFilter, priorityFilter, recentlyCompletedIds, searchQuery, sourceEngineFilter, statusFilter, todayStr],
   );
 
   const bucketedGroups = useMemo(

@@ -1,0 +1,241 @@
+import {
+  asSpaceId,
+  isPlainRecord,
+  truncateText,
+  type DocumentId,
+  type DocumentRecord,
+  type OutlineNodeId,
+  type SpaceId,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { inkadeInvalidations, inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
+import {
+  useInkadeClient,
+  useInkadeMutation,
+  useLocalFirstCreateDocument,
+  useLocalFirstDailyAppend,
+  useLocalFirstOutlineBatch,
+  useOptionalSyncEngine,
+  useSyncEngineState,
+} from "@inkade/sdk/react";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useCallback, useState } from "react";
+import {
+  inferCaptureTitle,
+  parseCaptureTags,
+  prepareDailyCapture,
+  resolveDailyCaptureSuffix,
+  resolveDrawerTargetSpaceId,
+  type DrawerCaptureSubmission,
+} from "../features/capture/quick-capture-core.ts";
+import { clearQuickCaptureDraft } from "../features/capture/quick-capture-storage.ts";
+import { getTodayDailyDate } from "../features/shell/dates.ts";
+import { inkadeNotifier } from "../features/shell/notifier.ts";
+
+export interface UseQuickCaptureMutationsParams {
+  readonly defaultInboxSpaceId: SpaceId;
+  readonly defaultWritableSpaceId: SpaceId;
+  readonly ingestSpaceId: SpaceId | "";
+  readonly getValues: () => DrawerCaptureSubmission;
+  readonly onIngested: (res: { readonly document: DocumentRecord; readonly mirroredImages: number }) => void;
+  readonly onAudioTranscribed: (text: string) => void;
+  readonly onClose: () => void;
+}
+
+export async function resolveExistingDailyDocumentId(params: {
+  readonly todayDate: string;
+  readonly queryClient: QueryClient;
+  readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly isOffline: boolean;
+}): Promise<DocumentId | null> {
+  const { todayDate, queryClient, syncCtx, client, isOffline } = params;
+  const cached = queryClient.getQueryData<DailyOutlineResponse>(inkadeQueryKeys.dailyOutline(todayDate));
+  if (cached?.document.id) return cached.document.id;
+  if (syncCtx?.replicaStore) {
+    const docs = await syncCtx.replicaStore.listEntities<DocumentRecord>("document");
+    for (const entity of docs) {
+      if (
+        isPlainRecord(entity.data) &&
+        entity.data.dailyDate === todayDate &&
+        entity.data.trashedAt === null &&
+        entity.data.kind === "outline"
+      ) {
+        return entity.data.id;
+      }
+    }
+  }
+  if (isOffline) return null;
+  const daily = await client.documents.getDaily(todayDate);
+  return daily.document.id;
+}
+
+export function isCaptureCurrentlyOffline(online: boolean | undefined): boolean {
+  return online === false || (typeof navigator !== "undefined" && navigator.onLine === false);
+}
+
+async function executeLocalFirstDrawerCapture(ctx: {
+  readonly values: DrawerCaptureSubmission;
+  readonly trimmed: string;
+  readonly todayDate: string;
+  readonly isOffline: boolean;
+  readonly defaultInboxSpaceId: SpaceId;
+  readonly defaultWritableSpaceId: SpaceId;
+  readonly defaultTitle: string;
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly queryClient: QueryClient;
+  readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
+  readonly localFirstCreateDoc: ReturnType<typeof useLocalFirstCreateDocument>;
+  readonly localFirstDailyAppend: ReturnType<typeof useLocalFirstDailyAppend>;
+  readonly localFirstOutlineBatch: ReturnType<typeof useLocalFirstOutlineBatch>;
+}): Promise<{ readonly mode: "daily" | "doc"; readonly docId: DocumentId | null; readonly nodeId: OutlineNodeId | null; readonly title: string }> {
+  const { values, trimmed, todayDate, isOffline, client, queryClient, syncCtx } = ctx;
+  if (values.target === "daily") {
+    const isTodo = values.captureAsTodo || values.markForAde;
+    const prepared = prepareDailyCapture({
+      markdown: trimmed,
+      suffixMarkdown: resolveDailyCaptureSuffix(values),
+      isTodo,
+      tempIdPrefix: "qc_",
+    });
+    if (prepared.isMultiLineStructured) {
+      const dailyDocId = await resolveExistingDailyDocumentId({ todayDate, queryClient, syncCtx, client, isOffline });
+      if (dailyDocId) {
+        const res = await ctx.localFirstOutlineBatch.mutateAsync({
+          documentId: dailyDocId,
+          dailyDate: todayDate,
+          operations: prepared.batchOperations,
+        });
+        return {
+          mode: "daily",
+          docId: res.documentId,
+          nodeId: prepared.firstTempId ? (res.tempIdMap[prepared.firstTempId] ?? null) : null,
+          title: truncateText(trimmed, 80),
+        };
+      }
+    }
+    const appended = await ctx.localFirstDailyAppend.mutateAsync({
+      date: todayDate,
+      input: { contentMarkdown: prepared.singleLineMarkdown, checked: isTodo ? false : null },
+    });
+    return { mode: "daily", docId: appended.documentId, nodeId: appended.node.id, title: truncateText(trimmed, 80) };
+  }
+
+  const targetSpaceId = resolveDrawerTargetSpaceId(values, ctx.defaultInboxSpaceId, ctx.defaultWritableSpaceId);
+  const title = inferCaptureTitle(trimmed, undefined, ctx.defaultTitle, 72);
+  const created = await ctx.localFirstCreateDoc.mutateAsync({
+    spaceId: targetSpaceId,
+    kind: values.target === "space" ? "article" : "clip",
+    title,
+    contentMarkdown: trimmed,
+    tags: parseCaptureTags(values.tagsText, trimmed),
+    ...(values.sourceUrl.trim() ? { sourceUrl: values.sourceUrl.trim() } : {}),
+  });
+  return { mode: "doc", docId: created.document.id, nodeId: null, title };
+}
+
+export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams) {
+  const { t } = useInkadeTranslation();
+  const client = useInkadeClient();
+  const queryClient = useQueryClient();
+  const syncCtx = useOptionalSyncEngine();
+  const syncState = useSyncEngineState();
+  const localFirstCreateDoc = useLocalFirstCreateDocument();
+  const localFirstDailyAppend = useLocalFirstDailyAppend();
+  const localFirstOutlineBatch = useLocalFirstOutlineBatch();
+  const [submitPending, setSubmitPending] = useState(false);
+
+  const isOffline = isCaptureCurrentlyOffline(syncState?.online);
+
+  const ingestUrlMutation = useInkadeMutation(
+    {
+      mutationFn: async (sdkClient, urlToIngest: string) => {
+        if (isCaptureCurrentlyOffline(syncCtx?.engine?.getState().online)) {
+          throw new Error(t("sync.statusOffline"));
+        }
+        const { text, tagsText, target, spaceId } = params.getValues();
+        const fallbackSpaceId =
+          target === "space" && spaceId.trim()
+            ? asSpaceId(spaceId.trim())
+            : params.ingestSpaceId || params.defaultInboxSpaceId;
+        return sdkClient.clips.ingestUrl({
+          url: urlToIngest,
+          spaceId: fallbackSpaceId,
+          tags: parseCaptureTags(tagsText, text),
+          mirrorImages: true,
+          saveHtmlSnapshot: true,
+        });
+      },
+      onSuccessInvalidate: ({ data, queryClient: qc }) =>
+        inkadeInvalidations.documentChanged(qc, { documentId: data.document.id, kind: data.document.kind }),
+    },
+    {
+      onSuccess: (res) => {
+        params.onIngested(res);
+        inkadeNotifier.success(t("dialogs.ingestSuccessTitle"), res.document.title);
+      },
+      onError: (err) => inkadeNotifier.error(t("dialogs.ingestFailed"), err),
+    },
+  );
+
+  const transcribeAudioMutation = useInkadeMutation(
+    {
+      mutationFn: (sdkClient, vars: { readonly file: File; readonly target: "daily" | "clip" }) =>
+        sdkClient.ingestAudio.transcribe({
+          file: vars.file,
+          filename: vars.file.name,
+          target: vars.target,
+          spaceId: params.defaultInboxSpaceId,
+        }),
+      onSuccessInvalidate: ({ queryClient: qc }) => inkadeInvalidations.documentChanged(qc),
+    },
+    {
+      onSuccess: (res) => {
+        params.onAudioTranscribed(res.text);
+        inkadeNotifier.success(t("ingestHub.audioSuccessToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("ingestHub.audioFailedToast"), err),
+    },
+  );
+
+  const submitCapture = useCallback(
+    async (values: DrawerCaptureSubmission) => {
+      const trimmed = values.text.trim();
+      if (!trimmed) {
+        inkadeNotifier.error(t("dialogs.quickCaptureFailed"), new Error(t("dialogs.quickCaptureEmptyError")));
+        return;
+      }
+      setSubmitPending(true);
+      try {
+        const result = await executeLocalFirstDrawerCapture({
+          values, trimmed, todayDate: getTodayDailyDate(), isOffline,
+          defaultInboxSpaceId: params.defaultInboxSpaceId, defaultWritableSpaceId: params.defaultWritableSpaceId,
+          defaultTitle: t("dialogs.defaultCaptureTitle"), client, queryClient, syncCtx,
+          localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch,
+        });
+        const desc = values.markForAde ? t("dialogs.queuedForAdeHint") : undefined;
+        let successTitle = t("dialogs.savedToInbox");
+        if (isOffline) successTitle = t("desktop.offlineQueuedStatus");
+        else if (result.mode === "daily") successTitle = t("dialogs.appendedToDaily");
+        inkadeNotifier.success(successTitle, desc);
+        if (values.markForAde && result.docId && !isOffline) {
+          await client.threadBindings.upsert({
+            documentId: result.docId, nodeId: result.nodeId, adeKind: "any",
+            externalThreadId: `thr_pending_${Date.now().toString(36)}`, title: result.title,
+            status: "queued", lastSummary: truncateText(trimmed, 240), unreadResult: false,
+          });
+          await Promise.all(inkadeInvalidations.threadBindingChanged(queryClient));
+        }
+        clearQuickCaptureDraft();
+        params.onClose();
+      } catch (err) {
+        inkadeNotifier.error(t("dialogs.quickCaptureFailed"), err);
+      } finally {
+        setSubmitPending(false);
+      }
+    },
+    [client, isOffline, localFirstCreateDoc, localFirstDailyAppend, localFirstOutlineBatch, params, queryClient, syncCtx, t],
+  );
+
+  return { ingestUrlMutation, transcribeAudioMutation, submitPending, submitCapture };
+}

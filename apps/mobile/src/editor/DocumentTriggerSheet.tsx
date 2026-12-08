@@ -35,11 +35,7 @@ export interface DocumentTriggerSheetProps {
   readonly trigger: MobileCanvasTrigger | null;
   readonly currentDocumentId: DocumentId;
   readonly workspaceDocs: readonly DocumentSummary[];
-  readonly onInsertText: (
-    text: string,
-    replaceFrom?: number,
-    replaceTo?: number,
-  ) => void;
+  readonly onInsertText: (text: string, replaceFrom?: number, replaceTo?: number) => void;
   readonly onExecCommand: (command: MobileEditorCommand) => void;
   readonly onClose: () => void;
 }
@@ -67,6 +63,12 @@ interface SlashBlockOption {
     | "editor.slashDividerDesc";
 }
 
+interface DocCandidate {
+  readonly id: string;
+  readonly title: string;
+  readonly subtitle: string;
+}
+
 const SLASH_BLOCK_OPTIONS: readonly SlashBlockOption[] = [
   { id: "h1", command: "heading1", titleKey: "editor.slashHeading1", descKey: "editor.slashHeading1Desc" },
   { id: "h2", command: "heading2", titleKey: "editor.slashHeading2", descKey: "editor.slashHeading2Desc" },
@@ -78,43 +80,153 @@ const SLASH_BLOCK_OPTIONS: readonly SlashBlockOption[] = [
   { id: "divider", command: "horizontalRule", titleKey: "editor.slashDivider", descKey: "editor.slashDividerDesc" },
 ];
 
-function resolveTriggerSheetTitleKey(
-  kind: MobileCanvasTriggerKind,
-):
-  | typeof MOBILE_NATIVE_I18N_KEYS.doc.triggerLinkTitle
-  | typeof MOBILE_NATIVE_I18N_KEYS.doc.triggerTagTitle
-  | typeof MOBILE_NATIVE_I18N_KEYS.doc.triggerBlockTitle {
+function resolveTriggerSheetTitleKey(kind: MobileCanvasTriggerKind) {
   if (kind === "tag") return MOBILE_NATIVE_I18N_KEYS.doc.triggerTagTitle;
   if (kind === "slash") return MOBILE_NATIVE_I18N_KEYS.doc.triggerBlockTitle;
   return MOBILE_NATIVE_I18N_KEYS.doc.triggerLinkTitle;
 }
 
 function renderBlockOptionIcon(command: MobileEditorCommand, color: string): React.ReactElement {
-  const size = 20;
   switch (command) {
     case "heading1":
     case "heading2":
     case "heading3":
-      return <TextHeadingIcon size={size} color={color} />;
+      return <TextHeadingIcon size={20} color={color} />;
     case "taskList":
-      return <ChecklistMinimalisticIcon size={size} color={color} />;
+      return <ChecklistMinimalisticIcon size={20} color={color} />;
     case "bulletList":
-      return <ListUnorderedIcon size={size} color={color} />;
+      return <ListUnorderedIcon size={20} color={color} />;
     case "blockquote":
-      return <QuoteIcon size={size} color={color} />;
+      return <QuoteIcon size={20} color={color} />;
     case "codeBlock":
-      return <CodeSquareIcon size={size} color={color} />;
+      return <CodeSquareIcon size={20} color={color} />;
     case "horizontalRule":
-      return <MinusIcon size={size} color={color} />;
+      return <MinusIcon size={20} color={color} />;
     default:
-      return <DocumentTextIcon size={size} color={color} />;
+      return <DocumentTextIcon size={20} color={color} />;
   }
 }
 
-interface DocCandidate {
-  readonly id: string;
-  readonly title: string;
-  readonly subtitle: string;
+function buildDocCandidates(
+  currentDocumentId: DocumentId,
+  offlineHits: readonly { readonly id: string; readonly title: string; readonly excerpt: string }[],
+  workspaceDocs: readonly DocumentSummary[],
+  query: string,
+  untitledLabel: string,
+): readonly DocCandidate[] {
+  const seen = new Set<string>();
+  const out: DocCandidate[] = [];
+  const lowered = query.trim().toLowerCase();
+
+  for (const hit of offlineHits) {
+    if (hit.id === currentDocumentId || seen.has(hit.id)) continue;
+    seen.add(hit.id);
+    out.push({ id: hit.id, title: hit.title.trim() || untitledLabel, subtitle: hit.excerpt.trim() });
+  }
+
+  for (const doc of workspaceDocs) {
+    if (doc.trashedAt !== null || doc.id === currentDocumentId || seen.has(doc.id)) continue;
+    const title = resolveDocumentDisplayTitle(doc, untitledLabel);
+    const matchesQuery =
+      !lowered ||
+      title.toLowerCase().includes(lowered) ||
+      doc.slug.toLowerCase().includes(lowered) ||
+      doc.tags.some((tag) => tag.toLowerCase().includes(lowered));
+    if (!matchesQuery) continue;
+    seen.add(doc.id);
+    out.push({ id: doc.id, title, subtitle: doc.excerpt.trim() });
+    if (out.length >= 24) break;
+  }
+  return out;
+}
+
+function buildTagCandidates(workspaceDocs: readonly DocumentSummary[], query: string): readonly string[] {
+  const counts = new Map<string, number>();
+  for (const doc of workspaceDocs) {
+    if (doc.trashedAt !== null) continue;
+    for (const rawTag of doc.tags) {
+      const clean = rawTag.replace(/^#/, "").trim();
+      if (clean) counts.set(clean, (counts.get(clean) ?? 0) + 1);
+    }
+  }
+  const lowered = query.replace(/^#/, "").trim().toLowerCase();
+  return [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([tag]) => tag)
+    .filter((tag) => !lowered || tag.toLowerCase().includes(lowered))
+    .slice(0, 24);
+}
+
+function TriggerDocCandidatesList({
+  candidates,
+  onSelect,
+}: {
+  readonly candidates: readonly DocCandidate[];
+  readonly onSelect: (candidate: DocCandidate) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  if (candidates.length === 0) {
+    return <MobileEmptyState compact title={t("editor.noMatchingDocs")} />;
+  }
+  return (
+    <View style={styles.list}>
+      {candidates.map((item, idx) => (
+        <MobileRow
+          key={item.id}
+          surface="popover"
+          title={item.title}
+          subtitle={item.subtitle || undefined}
+          leading={<DocumentTextIcon size={18} color={theme.colors.actionTint} />}
+          showDivider={idx < candidates.length - 1}
+          onPress={() => onSelect(item)}
+        />
+      ))}
+    </View>
+  );
+}
+
+function TriggerTagCandidatesList({
+  cleanTagQuery,
+  tagCandidates,
+  onSelectTag,
+}: {
+  readonly cleanTagQuery: string;
+  readonly tagCandidates: readonly string[];
+  readonly onSelectTag: (tag: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const showCreateRow =
+    cleanTagQuery.length > 0 &&
+    !tagCandidates.some((tag) => tag.toLowerCase() === cleanTagQuery.toLowerCase());
+
+  return (
+    <View style={styles.list}>
+      {showCreateRow ? (
+        <MobileRow
+          surface="popover"
+          title={t("outline.tagMenuEmpty", { tag: cleanTagQuery })}
+          leading={<HashtagIcon size={18} color={theme.colors.actionTint} />}
+          showDivider={tagCandidates.length > 0}
+          onPress={() => onSelectTag(cleanTagQuery)}
+        />
+      ) : null}
+      {tagCandidates.map((tag, idx) => (
+        <MobileRow
+          key={tag}
+          surface="popover"
+          title={`#${tag}`}
+          leading={<HashtagIcon size={18} color={theme.colors.statusIconForeground} />}
+          showDivider={idx < tagCandidates.length - 1}
+          onPress={() => onSelectTag(tag)}
+        />
+      ))}
+      {!showCreateRow && tagCandidates.length === 0 ? (
+        <MobileEmptyState compact title={t("mobile.common.empty")} />
+      ) : null}
+    </View>
+  );
 }
 
 export function DocumentTriggerSheet({
@@ -130,128 +242,43 @@ export function DocumentTriggerSheet({
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-
   const [query, setQuery] = useState(trigger?.query ?? "");
 
   useEffect(() => {
-    if (visible) {
-      setQuery(trigger?.query ?? "");
-    }
+    if (visible) setQuery(trigger?.query ?? "");
   }, [trigger?.query, visible]);
 
   const isDocLinkMode = kind === "wikilink" || kind === "mention" || kind === "blockref";
-  const ftsQuery = visible && isDocLinkMode ? query.trim() : "";
-  const offlineSearch = useOfflineSearch(ftsQuery, 15);
-
+  const offlineSearch = useOfflineSearch(visible && isDocLinkMode ? query.trim() : "", 15);
   const untitledLabel = t("common.untitled");
 
-  const docCandidates = useMemo<readonly DocCandidate[]>(() => {
-    if (!isDocLinkMode) return [];
-    const seen = new Set<string>();
-    const out: DocCandidate[] = [];
-    const lowered = query.trim().toLowerCase();
-
-    for (const hit of offlineSearch.results) {
-      if (hit.id === currentDocumentId || seen.has(hit.id)) continue;
-      seen.add(hit.id);
-      out.push({
-        id: hit.id,
-        title: hit.title.trim() || untitledLabel,
-        subtitle: hit.excerpt.trim(),
-      });
-    }
-
-    for (const doc of workspaceDocs) {
-      if (doc.trashedAt !== null || doc.id === currentDocumentId || seen.has(doc.id)) continue;
-      const title = resolveDocumentDisplayTitle(doc, untitledLabel);
-      if (
-        lowered &&
-        !title.toLowerCase().includes(lowered) &&
-        !doc.slug.toLowerCase().includes(lowered) &&
-        !doc.tags.some((tag) => tag.toLowerCase().includes(lowered))
-      ) {
-        continue;
-      }
-      seen.add(doc.id);
-      out.push({
-        id: doc.id,
-        title,
-        subtitle: doc.excerpt.trim(),
-      });
-      if (out.length >= 24) break;
-    }
-
-    return out;
-  }, [currentDocumentId, isDocLinkMode, offlineSearch.results, query, untitledLabel, workspaceDocs]);
-
-  const tagCandidates = useMemo<readonly string[]>(() => {
-    if (kind !== "tag") return [];
-    const counts = new Map<string, number>();
-    for (const doc of workspaceDocs) {
-      if (doc.trashedAt !== null) continue;
-      for (const rawTag of doc.tags) {
-        const clean = rawTag.replace(/^#/, "").trim();
-        if (!clean) continue;
-        counts.set(clean, (counts.get(clean) ?? 0) + 1);
-      }
-    }
-    const lowered = query.replace(/^#/, "").trim().toLowerCase();
-    return [...counts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([tag]) => tag)
-      .filter((tag) => !lowered || tag.toLowerCase().includes(lowered))
-      .slice(0, 24);
-  }, [kind, query, workspaceDocs]);
-
-  const cleanTagQuery = query.replace(/^#/, "").replace(/\s+/g, "-").trim();
-  const showCreateTagRow =
-    kind === "tag" &&
-    cleanTagQuery.length > 0 &&
-    !tagCandidates.some((tag) => tag.toLowerCase() === cleanTagQuery.toLowerCase());
+  const docCandidates = useMemo(
+    () =>
+      isDocLinkMode
+        ? buildDocCandidates(currentDocumentId, offlineSearch.results, workspaceDocs, query, untitledLabel)
+        : [],
+    [currentDocumentId, isDocLinkMode, offlineSearch.results, query, untitledLabel, workspaceDocs],
+  );
+  const tagCandidates = useMemo(
+    () => (kind === "tag" ? buildTagCandidates(workspaceDocs, query) : []),
+    [kind, query, workspaceDocs],
+  );
 
   const handleSelectDoc = (candidate: DocCandidate): void => {
     void triggerSelectionHaptic(hapticsEnabled);
     onInsertText(`[[${candidate.title}]] `, trigger?.from, trigger?.to);
     onClose();
   };
-
   const handleSelectTag = (tag: string): void => {
     void triggerSelectionHaptic(hapticsEnabled);
     onInsertText(`#${tag} `, trigger?.from, trigger?.to);
     onClose();
   };
-
   const handleSelectBlock = (command: MobileEditorCommand): void => {
     void triggerSelectionHaptic(hapticsEnabled);
-    if (trigger && trigger.kind === "slash") {
-      onInsertText("", trigger.from, trigger.to);
-    }
+    if (trigger && trigger.kind === "slash") onInsertText("", trigger.from, trigger.to);
     onExecCommand(command);
     onClose();
-  };
-
-  const searchPlaceholder =
-    kind === "tag" ? t("document.addTagPlaceholder") : t("editor.filterWorkspaceDocs");
-
-  const renderDocCandidates = (): React.ReactElement => {
-    if (docCandidates.length === 0) {
-      return <MobileEmptyState compact title={t("editor.noMatchingDocs")} />;
-    }
-    return (
-      <View style={styles.list}>
-        {docCandidates.map((item, idx) => (
-          <MobileRow
-            key={item.id}
-            surface="popover"
-            title={item.title}
-            subtitle={item.subtitle || undefined}
-            leading={<DocumentTextIcon size={18} color={theme.colors.actionTint} />}
-            showDivider={idx < docCandidates.length - 1}
-            onPress={() => handleSelectDoc(item)}
-          />
-        ))}
-      </View>
-    );
   };
 
   return (
@@ -266,17 +293,14 @@ export function DocumentTriggerSheet({
         <View
           style={[
             styles.searchBox,
-            {
-              backgroundColor: theme.colors.subtleSurface,
-              borderRadius: theme.radii.control,
-            },
+            { backgroundColor: theme.colors.subtleSurface, borderRadius: theme.radii.control },
           ]}
         >
           <MagnifierIcon size={18} color={theme.colors.statusIconForeground} />
           <TextInput
             value={query}
             onChangeText={setQuery}
-            placeholder={searchPlaceholder}
+            placeholder={kind === "tag" ? t("document.addTagPlaceholder") : t("editor.filterWorkspaceDocs")}
             placeholderTextColor={theme.colors.mutedForeground}
             cursorColor={theme.colors.actionTint}
             keyboardAppearance={theme.isDark ? "dark" : "light"}
@@ -287,35 +311,14 @@ export function DocumentTriggerSheet({
         </View>
       ) : null}
 
-      {isDocLinkMode ? renderDocCandidates() : null}
-
+      {isDocLinkMode ? <TriggerDocCandidatesList candidates={docCandidates} onSelect={handleSelectDoc} /> : null}
       {kind === "tag" ? (
-        <View style={styles.list}>
-          {showCreateTagRow ? (
-            <MobileRow
-              surface="popover"
-              title={t("outline.tagMenuEmpty", { tag: cleanTagQuery })}
-              leading={<HashtagIcon size={18} color={theme.colors.actionTint} />}
-              showDivider={tagCandidates.length > 0}
-              onPress={() => handleSelectTag(cleanTagQuery)}
-            />
-          ) : null}
-          {tagCandidates.map((tag, idx) => (
-            <MobileRow
-              key={tag}
-              surface="popover"
-              title={`#${tag}`}
-              leading={<HashtagIcon size={18} color={theme.colors.statusIconForeground} />}
-              showDivider={idx < tagCandidates.length - 1}
-              onPress={() => handleSelectTag(tag)}
-            />
-          ))}
-          {!showCreateTagRow && tagCandidates.length === 0 ? (
-            <MobileEmptyState compact title={t("mobile.common.empty")} />
-          ) : null}
-        </View>
+        <TriggerTagCandidatesList
+          cleanTagQuery={query.replace(/^#/, "").replace(/\s+/g, "-").trim()}
+          tagCandidates={tagCandidates}
+          onSelectTag={handleSelectTag}
+        />
       ) : null}
-
       {kind === "slash" ? (
         <View style={styles.list}>
           {SLASH_BLOCK_OPTIONS.map((opt, idx) => (
@@ -344,13 +347,6 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 8,
   },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    lineHeight: 20,
-    paddingVertical: 8,
-  },
-  list: {
-    marginHorizontal: -16,
-  },
+  searchInput: { flex: 1, fontSize: 15, lineHeight: 20, paddingVertical: 8 },
+  list: { marginHorizontal: -16 },
 });

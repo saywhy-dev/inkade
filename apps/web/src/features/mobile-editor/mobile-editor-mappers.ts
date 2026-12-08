@@ -177,6 +177,59 @@ export function toMobileCanvasOutlineNodes(
   }));
 }
 
+function createLocalOutlineNode(
+  documentId: DocumentId,
+  nodeMap: Map<OutlineNodeId, OutlineNode>,
+  op: Extract<OutlineBatchOperation, { readonly op: "create" }>,
+  resolveRef: (ref: string | null | undefined) => OutlineNodeId | null,
+  tempIdMap: Record<string, OutlineNodeId>,
+  nowIso: string,
+): OutlineNode {
+  const id = createId(ID_PREFIXES.outlineNode);
+  if (op.tempId) tempIdMap[op.tempId] = id;
+  const parentNodeId = resolveRef(op.parentNodeId);
+  const siblings = [...nodeMap.values()].filter(
+    (n) => n.deletedAt === null && n.parentNodeId === parentNodeId,
+  );
+  const lastOrderKey = siblings.at(-1)?.orderKey ?? null;
+  const orderKey = op.orderKey ?? createOrderKeysBetween(lastOrderKey, null, 1)[0] ?? "a0";
+  return {
+    id,
+    documentId,
+    parentNodeId,
+    orderKey,
+    contentMarkdown: op.contentMarkdown,
+    contentText: op.contentMarkdown,
+    ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
+    checked: op.checked ?? null,
+    collapsed: op.collapsed ?? false,
+    authorType: op.authorType ?? "human",
+    authorId: null,
+    sourceBindingId: op.sourceBindingId ? asThreadBindingId(op.sourceBindingId) : null,
+    ...(op.mirrorOfNodeId !== undefined ? { mirrorOfNodeId: resolveRef(op.mirrorOfNodeId) } : {}),
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    deletedAt: null,
+  };
+}
+
+function markOutlineSubtreeDeleted(
+  nodeMap: Map<OutlineNodeId, OutlineNode>,
+  rootId: OutlineNodeId,
+  nowIso: string,
+  deletedIds: OutlineNodeId[],
+): void {
+  const target = nodeMap.get(rootId);
+  if (!target || target.deletedAt !== null) return;
+  nodeMap.set(rootId, { ...target, deletedAt: nowIso, updatedAt: nowIso });
+  deletedIds.push(rootId);
+  for (const candidate of nodeMap.values()) {
+    if (candidate.deletedAt === null && candidate.parentNodeId === rootId) {
+      markOutlineSubtreeDeleted(nodeMap, candidate.id, nowIso, deletedIds);
+    }
+  }
+}
+
 /**
  * Applies `OutlineBatchOperation[]` optimistically in-memory while preserving every
  * existing `nodeId`, used when the bare canvas runs offline without an RPC bridge.
@@ -201,35 +254,8 @@ export function applyOutlineBatchOpsLocally(
 
   for (const op of operations) {
     if (op.op === "create") {
-      const id = createId(ID_PREFIXES.outlineNode);
-      if (op.tempId) tempIdMap[op.tempId] = id;
-      const parentNodeId = resolveRef(op.parentNodeId);
-      const siblings = [...nodeMap.values()].filter(
-        (n) => n.deletedAt === null && n.parentNodeId === parentNodeId,
-      );
-      const lastOrderKey = siblings.at(-1)?.orderKey ?? null;
-      const orderKey = op.orderKey ?? createOrderKeysBetween(lastOrderKey, null, 1)[0] ?? "a0";
-      const nextNode: OutlineNode = {
-        id,
-        documentId,
-        parentNodeId,
-        orderKey,
-        contentMarkdown: op.contentMarkdown,
-        contentText: op.contentMarkdown,
-        ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
-        checked: op.checked ?? null,
-        collapsed: op.collapsed ?? false,
-        authorType: op.authorType ?? "human",
-        authorId: null,
-        sourceBindingId: op.sourceBindingId ? asThreadBindingId(op.sourceBindingId) : null,
-        ...(op.mirrorOfNodeId !== undefined
-          ? { mirrorOfNodeId: resolveRef(op.mirrorOfNodeId) }
-          : {}),
-        createdAt: nowIso,
-        updatedAt: nowIso,
-        deletedAt: null,
-      };
-      nodeMap.set(id, nextNode);
+      const nextNode = createLocalOutlineNode(documentId, nodeMap, op, resolveRef, tempIdMap, nowIso);
+      nodeMap.set(nextNode.id, nextNode);
       created.push(nextNode);
       continue;
     }
@@ -266,21 +292,8 @@ export function applyOutlineBatchOpsLocally(
       continue;
     }
 
-    if (op.op === "delete") {
-      const existing = nodeMap.get(op.nodeId);
-      if (!existing) continue;
-      const markSubtreeDeleted = (rootId: OutlineNodeId): void => {
-        const target = nodeMap.get(rootId);
-        if (!target || target.deletedAt !== null) return;
-        nodeMap.set(rootId, { ...target, deletedAt: nowIso, updatedAt: nowIso });
-        deletedIds.push(rootId);
-        for (const candidate of nodeMap.values()) {
-          if (candidate.deletedAt === null && candidate.parentNodeId === rootId) {
-            markSubtreeDeleted(candidate.id);
-          }
-        }
-      };
-      markSubtreeDeleted(op.nodeId);
+    if (op.op === "delete" && nodeMap.has(op.nodeId)) {
+      markOutlineSubtreeDeleted(nodeMap, op.nodeId, nowIso, deletedIds);
     }
   }
 

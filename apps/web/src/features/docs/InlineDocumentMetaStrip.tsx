@@ -41,6 +41,52 @@ export interface InlineDocumentMetaStripProps {
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
 }
 
+function InlineMetaSpaceSelect({
+  spaceId,
+  currentSpace,
+  activeSpaces,
+  onChangeSpace,
+}: {
+  readonly spaceId: SpaceId;
+  readonly currentSpace: Space | null;
+  readonly activeSpaces: readonly Space[];
+  readonly onChangeSpace: (spaceId: SpaceId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <Select<string>
+      onValueChange={(nextSpaceId) => {
+        if (nextSpaceId && nextSpaceId !== spaceId) onChangeSpace(nextSpaceId as SpaceId);
+      }}
+      value={spaceId}
+    >
+      <SelectTrigger
+        aria-label={t("document.metaChangeSpaceAria")}
+        className="h-6 w-auto max-w-[160px] shrink-0 gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75"
+        data-testid="doc-meta-space-select"
+        size="sm"
+      >
+        <SelectValue>
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            {currentSpace ? <SpaceIcon color={currentSpace.color} icon={currentSpace.icon} size="xs" /> : null}
+            <span className="truncate">{currentSpace?.name ?? spaceId}</span>
+          </span>
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup>
+        {activeSpaces.map((space) => (
+          <SelectItem key={space.id} value={space.id}>
+            <span className="inline-flex items-center gap-1.5">
+              <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+              <span>{space.name}</span>
+            </span>
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+}
+
 /**
  * Quiet V9 inline metadata bar rendered cleanly under the document hero title.
  * Stays <= 36px at rest and collapses to null in read-only or public surfaces.
@@ -59,23 +105,12 @@ export function InlineDocumentMetaStrip({
   const { t } = useInkadeTranslation();
   const [schemaOpen, setSchemaOpen] = useState(false);
 
-  const currentSpace = useMemo(
-    () => activeSpaces.find((s) => s.id === doc.spaceId) ?? null,
-    [activeSpaces, doc.spaceId],
-  );
-
+  const currentSpace = useMemo(() => activeSpaces.find((s) => s.id === doc.spaceId) ?? null, [activeSpaces, doc.spaceId]);
   const visiblePropsCount = useMemo(() => {
-    const schemaCount = spaceSchemaFields.length;
-    const customCount = Object.keys(doc.properties ?? {}).filter(
-      (key) => !INTERNAL_HIDDEN_PROPERTY_KEYS.has(key),
-    ).length;
-    return Math.max(schemaCount, customCount);
+    const customCount = Object.keys(doc.properties ?? {}).filter((key) => !INTERNAL_HIDDEN_PROPERTY_KEYS.has(key)).length;
+    return Math.max(spaceSchemaFields.length, customCount);
   }, [doc.properties, spaceSchemaFields.length]);
-
-  const missingRequiredCount = useMemo(
-    () => getMissingRequiredSchemaFields(doc, spaceSchemaFields).length,
-    [doc, spaceSchemaFields],
-  );
+  const missingRequiredCount = useMemo(() => getMissingRequiredSchemaFields(doc, spaceSchemaFields).length, [doc, spaceSchemaFields]);
 
   if (isReadOnly) return null;
 
@@ -87,59 +122,14 @@ export function InlineDocumentMetaStrip({
         data-testid="inline-document-meta-strip"
       >
         {activeSpaces.length > 0 && (
-          <Select<string>
-            onValueChange={(nextSpaceId) => {
-              if (nextSpaceId && nextSpaceId !== doc.spaceId) {
-                onChangeSpace(nextSpaceId as SpaceId);
-              }
-            }}
-            value={doc.spaceId}
-          >
-            <SelectTrigger
-              aria-label={t("document.metaChangeSpaceAria")}
-              className="h-6 w-auto max-w-[160px] shrink-0 gap-1 border-transparent bg-muted/45 px-2 text-xs font-medium text-foreground/85 shadow-none hover:border-border/60 hover:bg-muted/75"
-              data-testid="doc-meta-space-select"
-              size="sm"
-            >
-              <SelectValue>
-                <span className="inline-flex min-w-0 items-center gap-1.5">
-                  {currentSpace ? (
-                    <SpaceIcon color={currentSpace.color} icon={currentSpace.icon} size="xs" />
-                  ) : null}
-                  <span className="truncate">{currentSpace?.name ?? doc.spaceId}</span>
-                </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {activeSpaces.map((space) => (
-                <SelectItem key={space.id} value={space.id}>
-                  <span className="inline-flex items-center gap-1.5">
-                    <SpaceIcon color={space.color} icon={space.icon} size="xs" />
-                    <span>{space.name}</span>
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          <InlineMetaSpaceSelect activeSpaces={activeSpaces} currentSpace={currentSpace} onChangeSpace={onChangeSpace} spaceId={doc.spaceId} />
         )}
-
-        <InlineTagPillEditor
-          addButtonTestId="doc-meta-add-tag-btn"
-          inputTestId="doc-meta-tag-input"
-          listTestId="doc-meta-tags"
-          onUpdateTags={onUpdateTags}
-          tags={doc.tags}
-          variant="strip"
-        />
-
+        <InlineTagPillEditor addButtonTestId="doc-meta-add-tag-btn" inputTestId="doc-meta-tag-input" listTestId="doc-meta-tags" onUpdateTags={onUpdateTags} tags={doc.tags} variant="strip" />
         {(visiblePropsCount > 0 || missingRequiredCount > 0) && (
           <CollapsibleTrigger
             render={
               <Button
-                className={cn(
-                  "h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground",
-                  schemaOpen && "bg-accent text-accent-foreground",
-                )}
+                className={cn("h-6 shrink-0 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground", schemaOpen && "bg-accent text-accent-foreground")}
                 data-testid="doc-meta-props-toggle"
                 size="xs"
                 type="button"
@@ -147,39 +137,15 @@ export function InlineDocumentMetaStrip({
               />
             }
           >
-            <span>
-              {visiblePropsCount > 0
-                ? t("document.metaSchemaBadgeCount", { count: visiblePropsCount })
-                : t("document.metaSchemaToggle")}
-            </span>
-            {missingRequiredCount > 0 && (
-              <Badge size="sm" variant="warning">
-                {missingRequiredCount}
-              </Badge>
-            )}
-            <ChevronDownIcon
-              className={cn(
-                "size-3 transition-transform duration-[var(--duration-fast)]",
-                schemaOpen && "rotate-180",
-              )}
-            />
+            <span>{visiblePropsCount > 0 ? t("document.metaSchemaBadgeCount", { count: visiblePropsCount }) : t("document.metaSchemaToggle")}</span>
+            {missingRequiredCount > 0 && <Badge size="sm" variant="warning">{missingRequiredCount}</Badge>}
+            <ChevronDownIcon className={cn("size-3 transition-transform duration-[var(--duration-fast)]", schemaOpen && "rotate-180")} />
           </CollapsibleTrigger>
         )}
       </div>
-
       <CollapsibleContent>
-        <div
-          className="mt-2 rounded-lg border border-border/60 bg-muted/20 p-3"
-          data-testid="doc-meta-schema-panel"
-        >
-          <InspectorSchemaPropertiesSection
-            doc={doc}
-            isReadOnly={isReadOnly}
-            onOpenDocument={onOpenDocument}
-            onUpdateProps={onUpdateProps}
-            schemaFields={spaceSchemaFields}
-            workspaceDocs={workspaceDocs}
-          />
+        <div className="mt-2 rounded-lg border border-border/60 bg-muted/20 p-3" data-testid="doc-meta-schema-panel">
+          <InspectorSchemaPropertiesSection doc={doc} isReadOnly={isReadOnly} onOpenDocument={onOpenDocument} onUpdateProps={onUpdateProps} schemaFields={spaceSchemaFields} workspaceDocs={workspaceDocs} />
         </div>
       </CollapsibleContent>
     </Collapsible>

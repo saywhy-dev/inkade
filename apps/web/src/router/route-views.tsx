@@ -43,7 +43,14 @@ export const LazyInboxView = lazyNamed(
   "InboxView",
 );
 export const LazyTrashPage = lazyNamed(() => import("../pages/TrashPage.tsx"), "TrashPage");
-export { SettingsPage as LazySettingsPage } from "../pages/SettingsPage.tsx";
+export const LazySettingsPage = lazyNamed(
+  () => import("../pages/SettingsPage.tsx"),
+  "SettingsPage",
+);
+export const LazyInviteAcceptPage = lazyNamed(
+  () => import("../pages/InviteAcceptPage.tsx"),
+  "InviteAcceptPage",
+);
 export const LazyPublicSharePage = lazyNamed(
   () => import("../pages/PublicSharePage.tsx"),
   "PublicSharePage",

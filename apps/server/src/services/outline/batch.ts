@@ -278,7 +278,7 @@ export async function restoreRevisionSnapshotOp(
       changeSummary,
       spaceRepo: deps.repos.spaceRepo,
       scope: principal.scope,
-      enforceWriteScope: principal.kind === "token",
+      enforceWriteScope: principal.scope.permission !== "admin" || principal.scope.spaceIds !== "*",
       onMirrorSynced: (siblingDoc, syncedNode) => {
         syncedMirrors.push({ siblingDoc, syncedNode });
       },

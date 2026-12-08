@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  useInkadeDocuments,
+  useInfiniteInkadeDocuments,
   useLocalFirstTrashRestoreDocument,
 } from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
@@ -26,10 +26,7 @@ import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts"
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
-import {
-  buildDocumentMetaSignals,
-  filterAndSortLibraryDocuments,
-} from "./library-helpers.ts";
+import { buildDocumentMetaSignals, filterAndSortLibraryDocuments } from "./library-helpers.ts";
 
 interface TrashDocumentRowProps {
   readonly doc: DocumentSummary;
@@ -57,7 +54,6 @@ function TrashDocumentRow({
     locale,
     timestampIso: doc.trashedAt ?? doc.updatedAt,
   });
-
   const meta: MobileRowMetaItem[] = signals.map((sig) => ({
     key: sig.key,
     label: sig.label,
@@ -104,67 +100,18 @@ function TrashDocumentRow({
   );
 }
 
-export interface LibraryTrashListProps {
-  readonly spaceId: SpaceId | null;
-  readonly spaceById: ReadonlyMap<SpaceId, Space>;
-  readonly bottomPadding?: number | undefined;
-}
-
 interface TrashUndoState {
   readonly message: string;
   readonly tone: "success" | "error";
   readonly onUndo?: (() => void | Promise<void>) | undefined;
 }
 
-export function LibraryTrashList({
-  spaceId,
-  spaceById,
-  bottomPadding = 96,
-}: LibraryTrashListProps): React.ReactElement {
-  const { t, i18n } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  const isConnected = useAppStore((s) => s.connection.status === "connected");
-  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-
-  const trashQuery = useInkadeDocuments(
-    {
-      trashedOnly: true,
-      ...(spaceId ? { spaceId } : {}),
-      limit: 200,
-    },
-    { enabled: isConnected },
-  );
+function useTrashRestoreUndo(hapticsEnabled: boolean) {
+  const { t } = useInkadeTranslation();
   const trashRestore = useLocalFirstTrashRestoreDocument();
-  const [refreshing, setRefreshing] = useState(false);
   const [undoToast, setUndoToast] = useState<TrashUndoState | null>(null);
 
-  const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
-    () => ({
-      article: t("mobile.library.kindArticle"),
-      outline: t("mobile.library.kindOutline"),
-      clip: t("mobile.library.kindClip"),
-    }),
-    [t],
-  );
-
-  const docs = useMemo(
-    () =>
-      filterAndSortLibraryDocuments(trashQuery.data ?? [], {
-        spaceId,
-        trashed: true,
-        untitledFallback: t("document.untitledPlaceholder"),
-      }),
-    [spaceId, t, trashQuery.data],
-  );
-
-  const handleRefresh = useCallback(() => {
-    setRefreshing(true);
-    void trashQuery.refetch().finally(() => {
-      setRefreshing(false);
-    });
-  }, [trashQuery]);
-
-  const handleRestore = useCallback(
+  const restoreDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
       void triggerImpactHaptic(hapticsEnabled, "light");
       try {
@@ -183,22 +130,67 @@ export function LibraryTrashList({
         });
       } catch {
         void triggerOutcomeHaptic(hapticsEnabled, "error");
-        setUndoToast({
-          message: t("trash.restoreFailed"),
-          tone: "error",
-        });
+        setUndoToast({ message: t("trash.restoreFailed"), tone: "error" });
       }
     },
     [hapticsEnabled, t, trashRestore],
   );
 
+  return { undoToast, setUndoToast, restoreDoc };
+}
+
+export interface LibraryTrashListProps {
+  readonly spaceId: SpaceId | null;
+  readonly spaceById: ReadonlyMap<SpaceId, Space>;
+  readonly bottomPadding?: number | undefined;
+}
+
+export function LibraryTrashList({
+  spaceId,
+  spaceById,
+  bottomPadding = 96,
+}: LibraryTrashListProps): React.ReactElement {
+  const { t, i18n } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const trashQuery = useInfiniteInkadeDocuments(
+    { trashedOnly: true, ...(spaceId ? { spaceId } : {}) },
+    { enabled: isConnected },
+  );
+  const { undoToast, setUndoToast, restoreDoc } = useTrashRestoreUndo(hapticsEnabled);
+
+  const kindLabels = useMemo<Readonly<Record<DocumentKind, string>>>(
+    () => ({
+      article: t("mobile.library.kindArticle"),
+      outline: t("mobile.library.kindOutline"),
+      clip: t("mobile.library.kindClip"),
+    }),
+    [t],
+  );
+  const docs = useMemo(
+    () =>
+      filterAndSortLibraryDocuments(trashQuery.documents, {
+        spaceId,
+        trashed: true,
+        untitledFallback: t("document.untitledPlaceholder"),
+      }),
+    [spaceId, t, trashQuery.documents],
+  );
+
+  const handleRefresh = useCallback(() => {
+    setRefreshing(true);
+    void trashQuery.refetch().finally(() => setRefreshing(false));
+  }, [trashQuery]);
+
   const handleRestorePress = useCallback(
     (doc: DocumentSummary) => {
-      void handleRestore(doc);
+      void restoreDoc(doc);
     },
-    [handleRestore],
+    [restoreDoc],
   );
-  const themeExtraData = buildThemeListExtraData(theme);
 
   const renderTrashRow = useCallback(
     ({ item: doc }: { readonly item: DocumentSummary }) => (
@@ -213,10 +205,7 @@ export function LibraryTrashList({
     [handleRestorePress, i18n.language, kindLabels, spaceById],
   );
 
-  if (trashQuery.isPending && docs.length === 0) {
-    return <MobileEmptyState variant="loading" />;
-  }
-
+  if (trashQuery.isPending && docs.length === 0) return <MobileEmptyState variant="loading" />;
   if (trashQuery.isError && docs.length === 0) {
     return <MobileEmptyState variant="error" onAction={() => void trashQuery.refetch()} />;
   }
@@ -225,12 +214,18 @@ export function LibraryTrashList({
     <View style={styles.root}>
       <LegendList
         data={docs}
-        extraData={themeExtraData}
+        extraData={buildThemeListExtraData(theme)}
         keyExtractor={(item) => item.id}
         estimatedItemSize={86}
         recycleItems
         refreshing={refreshing}
         onRefresh={handleRefresh}
+        onEndReachedThreshold={0.4}
+        onEndReached={() => {
+          if (trashQuery.hasNextPage && !trashQuery.isFetchingNextPage) {
+            void trashQuery.fetchNextPage();
+          }
+        }}
         renderItem={renderTrashRow}
         contentContainerStyle={{ paddingBottom: bottomPadding }}
         ListEmptyComponent={
@@ -241,7 +236,6 @@ export function LibraryTrashList({
           />
         }
       />
-
       <MobileUndoToast
         visible={Boolean(undoToast)}
         message={undoToast?.message ?? ""}
@@ -255,14 +249,8 @@ export function LibraryTrashList({
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-  },
-  spaceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
+  root: { flex: 1 },
+  spaceDot: { width: 7, height: 7, borderRadius: 3.5 },
   restoreBtn: {
     minHeight: 44,
     paddingHorizontal: 12,
@@ -271,9 +259,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 5,
   },
-  restoreLabel: {
-    fontSize: 13.5,
-    lineHeight: 18,
-    fontWeight: "600",
-  },
+  restoreLabel: { fontSize: 13.5, lineHeight: 18, fontWeight: "600" },
 });

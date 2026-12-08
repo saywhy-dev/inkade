@@ -80,6 +80,169 @@ export interface ViewDisplayPopoverProps {
   readonly footerActions?: readonly ViewDisplayActionItem[] | undefined;
 }
 
+function ViewDisplayWidthSection({
+  widthControl,
+  hasAboveWidth,
+}: {
+  readonly widthControl: ViewDisplayWidthControl;
+  readonly hasAboveWidth: boolean;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (widthControl.kind === "none") return null;
+
+  if (widthControl.kind === "canvas") {
+    return (
+      <div
+        className={cn(
+          "hidden items-center justify-between gap-2 sm:flex",
+          hasAboveWidth && "border-t border-[var(--inkade-divider)] pt-2.5",
+        )}
+      >
+        <span className="text-[11px] font-medium text-muted-foreground">
+          {t("display.sectionCanvasWidth")}
+        </span>
+        <SegmentedControl data-testid="view-display-canvas-width" size="sm">
+          <SegmentedControlItem
+            data-value="fluid"
+            onClick={() => widthControl.onChange("fluid")}
+            pressed={widthControl.value === "fluid"}
+          >
+            {t("display.canvasFluid")}
+          </SegmentedControlItem>
+          <SegmentedControlItem
+            data-value="centered"
+            onClick={() => widthControl.onChange("centered")}
+            pressed={widthControl.value === "centered"}
+          >
+            {t("display.canvasCentered")}
+          </SegmentedControlItem>
+        </SegmentedControl>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={cn(
+        "hidden flex-col gap-1.5 sm:flex",
+        hasAboveWidth && "border-t border-[var(--inkade-divider)] pt-2.5",
+      )}
+    >
+      <span className="text-[11px] font-medium text-muted-foreground">
+        {t("display.sectionReaderMeasure")}
+      </span>
+      <SegmentedControl className="w-full" data-testid="view-display-reader-measure" size="sm">
+        {READER_MEASURE_OPTIONS.map((opt) => (
+          <SegmentedControlItem
+            className="flex-1 justify-center px-1.5"
+            data-value={opt.value}
+            key={opt.value}
+            onClick={() => widthControl.onChange(opt.value)}
+            pressed={widthControl.value === opt.value}
+          >
+            {t(opt.labelKey)}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </div>
+  );
+}
+
+function ViewDisplayTogglesAndDensity({
+  toggles,
+  densityValue,
+  onDensityChange,
+  hasTopSections,
+}: {
+  readonly toggles?: readonly ViewDisplayToggleItem[] | undefined;
+  readonly densityValue?: "compact" | "comfortable" | undefined;
+  readonly onDensityChange?: ((next: "compact" | "comfortable") => void) | undefined;
+  readonly hasTopSections: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const hasToggles = Boolean(toggles && toggles.length > 0);
+  const hasDensity = Boolean(densityValue && onDensityChange);
+
+  return (
+    <>
+      {hasToggles && toggles ? (
+        <div
+          className={cn(
+            "flex flex-col gap-2",
+            hasTopSections && "border-t border-[var(--inkade-divider)] pt-2.5",
+          )}
+        >
+          {toggles.map((item) => (
+            <label
+              className="flex cursor-pointer items-center justify-between gap-2 text-xs text-foreground"
+              key={item.key}
+            >
+              <span>{item.label}</span>
+              <Switch
+                aria-label={item.label}
+                checked={item.checked}
+                onCheckedChange={(checked) => item.onCheckedChange(Boolean(checked))}
+              />
+            </label>
+          ))}
+        </div>
+      ) : null}
+
+      {hasDensity && onDensityChange ? (
+        <div
+          className={cn(
+            "flex items-center justify-between gap-2",
+            (hasTopSections || hasToggles) && "border-t border-[var(--inkade-divider)] pt-2.5",
+          )}
+        >
+          <span className="text-[11px] font-medium text-muted-foreground">
+            {t("display.sectionDensity")}
+          </span>
+          <SegmentedControl size="sm">
+            <SegmentedControlItem
+              onClick={() => onDensityChange("compact")}
+              pressed={densityValue === "compact"}
+            >
+              {t("display.densityCompact")}
+            </SegmentedControlItem>
+            <SegmentedControlItem
+              onClick={() => onDensityChange("comfortable")}
+              pressed={densityValue === "comfortable"}
+            >
+              {t("display.densityComfortable")}
+            </SegmentedControlItem>
+          </SegmentedControl>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function ViewDisplayFooterActions({
+  footerActions,
+}: {
+  readonly footerActions: readonly ViewDisplayActionItem[];
+}): React.ReactElement {
+  return (
+    <>
+      <Separator />
+      <div className="flex flex-col gap-1">
+        {footerActions.map((action) => (
+          <button
+            className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            key={action.key}
+            onClick={action.onClick}
+            type="button"
+          >
+            {action.icon}
+            <span>{action.label}</span>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+
 /**
  * Unified Linear-style Display popover consolidating layout switching, grouping,
  * visible fields, density, width governance, and secondary workspace actions.
@@ -110,7 +273,6 @@ export function ViewDisplayPopover({
   const hasGroupBy = Boolean(groupByOptions && groupByOptions.length > 0 && onGroupByChange);
   const hasToggles = Boolean(toggles && toggles.length > 0);
   const hasDensity = Boolean(densityValue && onDensityChange);
-  const hasFooterActions = Boolean(footerActions && footerActions.length > 0);
   const resolvedAriaLabel = triggerAriaLabel ?? t("display.triggerAria");
   const hasAboveWidth = hasLayout || hasGroupBy || hasToggles || hasDensity;
 
@@ -175,135 +337,16 @@ export function ViewDisplayPopover({
             </div>
           ) : null}
 
-          {hasToggles && toggles ? (
-            <div
-              className={cn(
-                "flex flex-col gap-2",
-                (hasLayout || hasGroupBy) && "border-t border-[var(--inkade-divider)] pt-2.5",
-              )}
-            >
-              {toggles.map((item) => (
-                <label
-                  className="flex cursor-pointer items-center justify-between gap-2 text-xs text-foreground"
-                  key={item.key}
-                >
-                  <span>{item.label}</span>
-                  <Switch
-                    aria-label={item.label}
-                    checked={item.checked}
-                    onCheckedChange={(checked) => item.onCheckedChange(Boolean(checked))}
-                  />
-                </label>
-              ))}
-            </div>
-          ) : null}
-
-          {hasDensity && onDensityChange ? (
-            <div
-              className={cn(
-                "flex items-center justify-between gap-2",
-                (hasLayout || hasGroupBy || hasToggles) &&
-                  "border-t border-[var(--inkade-divider)] pt-2.5",
-              )}
-            >
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {t("display.sectionDensity")}
-              </span>
-              <SegmentedControl size="sm">
-                <SegmentedControlItem
-                  onClick={() => onDensityChange("compact")}
-                  pressed={densityValue === "compact"}
-                >
-                  {t("display.densityCompact")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  onClick={() => onDensityChange("comfortable")}
-                  pressed={densityValue === "comfortable"}
-                >
-                  {t("display.densityComfortable")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-            </div>
-          ) : null}
-
-          {widthControl.kind === "canvas" ? (
-            <div
-              className={cn(
-                "hidden items-center justify-between gap-2 sm:flex",
-                hasAboveWidth && "border-t border-[var(--inkade-divider)] pt-2.5",
-              )}
-            >
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {t("display.sectionCanvasWidth")}
-              </span>
-              <SegmentedControl data-testid="view-display-canvas-width" size="sm">
-                <SegmentedControlItem
-                  data-value="fluid"
-                  onClick={() => widthControl.onChange("fluid")}
-                  pressed={widthControl.value === "fluid"}
-                >
-                  {t("display.canvasFluid")}
-                </SegmentedControlItem>
-                <SegmentedControlItem
-                  data-value="centered"
-                  onClick={() => widthControl.onChange("centered")}
-                  pressed={widthControl.value === "centered"}
-                >
-                  {t("display.canvasCentered")}
-                </SegmentedControlItem>
-              </SegmentedControl>
-            </div>
-          ) : null}
-
-          {widthControl.kind === "reader-measure" ? (
-            <div
-              className={cn(
-                "hidden flex-col gap-1.5 sm:flex",
-                hasAboveWidth && "border-t border-[var(--inkade-divider)] pt-2.5",
-              )}
-            >
-              <span className="text-[11px] font-medium text-muted-foreground">
-                {t("display.sectionReaderMeasure")}
-              </span>
-              <SegmentedControl
-                className="w-full"
-                data-testid="view-display-reader-measure"
-                size="sm"
-              >
-                {READER_MEASURE_OPTIONS.map((opt) => (
-                  <SegmentedControlItem
-                    className="flex-1 justify-center px-1.5"
-                    data-value={opt.value}
-                    key={opt.value}
-                    onClick={() => widthControl.onChange(opt.value)}
-                    pressed={widthControl.value === opt.value}
-                  >
-                    {t(opt.labelKey)}
-                  </SegmentedControlItem>
-                ))}
-              </SegmentedControl>
-            </div>
-          ) : null}
-
+          <ViewDisplayTogglesAndDensity
+            densityValue={densityValue}
+            hasTopSections={hasLayout || hasGroupBy}
+            onDensityChange={onDensityChange}
+            toggles={toggles}
+          />
+          <ViewDisplayWidthSection hasAboveWidth={hasAboveWidth} widthControl={widthControl} />
           {extraContent}
-
-          {hasFooterActions && footerActions ? (
-            <>
-              <Separator />
-              <div className="flex flex-col gap-1">
-                {footerActions.map((action) => (
-                  <button
-                    className="flex h-7 w-full cursor-pointer items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-                    key={action.key}
-                    onClick={action.onClick}
-                    type="button"
-                  >
-                    {action.icon}
-                    <span>{action.label}</span>
-                  </button>
-                ))}
-              </div>
-            </>
+          {footerActions && footerActions.length > 0 ? (
+            <ViewDisplayFooterActions footerActions={footerActions} />
           ) : null}
         </div>
       </PopoverPopup>

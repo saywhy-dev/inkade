@@ -19,6 +19,77 @@ import { TasksBoardView } from "../TasksBoardView.tsx";
 import { TasksVirtualList } from "../TasksVirtualList.tsx";
 import type { TasksWorkspaceState } from "../useTasksWorkspace.ts";
 
+function TasksLoadingSkeleton(): React.ReactElement {
+  return (
+    <div aria-busy="true" className="min-h-0 flex-1 overflow-y-auto pb-4">
+      <div className="flex flex-col gap-2.5">
+        {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
+          <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5" key={idx}>
+            <div className="flex items-start gap-3">
+              <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
+              <div className="min-w-0 flex-1">
+                <Skeleton className={`h-4 max-w-full ${wClass}`} />
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  <Skeleton className="h-5 w-20 rounded-md" />
+                  <Skeleton className="h-5 w-24 rounded-full" />
+                  <Skeleton className="h-4 w-14 rounded-full" />
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function TasksErrorState({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
+  return (
+    <div className="flex min-h-0 flex-1 items-center justify-center p-6">
+      <Empty
+        className="w-full max-w-md rounded-xl border border-destructive/30 bg-card py-12"
+        data-testid="tasks-error-state"
+        role="alert"
+      >
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <AlertTriangleIcon className="text-destructive-text" />
+          </EmptyMedia>
+          <EmptyTitle>{state.t("document.loadFailedTitle")}</EmptyTitle>
+          <EmptyDescription>{state.t("document.loadFailedDesc")}</EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <Button onClick={() => void state.tasksQuery.refetch()} size="sm" variant="outline">
+            {state.t("common.retry")}
+          </Button>
+        </EmptyContent>
+      </Empty>
+    </div>
+  );
+}
+
+function TasksPaginationFooter({
+  state,
+  className,
+}: {
+  readonly state: TasksWorkspaceState;
+  readonly className: string;
+}): React.ReactElement | null {
+  if (!state.hasMoreTasks) return null;
+  return (
+    <WorkspacePaginationFooter
+      className={className}
+      hasMore
+      isFetchingNextPage={state.tasksQuery.isFetchingNextPage}
+      loadMoreLabel={state.t("tasks.loadMore")}
+      loadingMoreLabel={state.t("tasks.loadingMore")}
+      onLoadMore={() => void state.tasksQuery.fetchNextPage()}
+      summaryText={state.t("tasks.loadedOfTotal", { loaded: state.allTasksCount, total: state.totalTasksCount })}
+      testId="tasks-pagination-footer"
+    />
+  );
+}
+
 export function TasksWorkspaceContent({
   state,
   scrollToNodeIdRef,
@@ -26,103 +97,20 @@ export function TasksWorkspaceContent({
   readonly state: TasksWorkspaceState;
   readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
 }): React.ReactElement {
-  const {
-    t,
-    isReadOnly,
-    todayStr,
-    viewMode,
-    boardGroupBy,
-    setBoardGroupBy,
-    tagFilter,
-    setTagFilter,
-    setDispatchTarget,
-    selectedBatchIds,
-    setDetailNodeId,
-    tasksQuery,
-    isTasksPending,
-    allTasksCount,
-    totalTasksCount,
-    hasMoreTasks,
-    spaceById,
-    filteredTasks,
-    handleJumpToContext,
-    toggleTodoMutation,
-    toggleSubtaskMutation,
-    quickAddMutation,
-    updateScheduleMutation,
-    markBindingReadMutation,
-  } = state;
+  if (state.isTasksPending) return <TasksLoadingSkeleton />;
+  if (state.tasksQuery.isError && state.allTasksCount === 0) return <TasksErrorState state={state} />;
 
-  const renderPaginationFooter = (className: string) =>
-    hasMoreTasks ? (
-      <WorkspacePaginationFooter
-        className={className}
-        hasMore
-        isFetchingNextPage={tasksQuery.isFetchingNextPage}
-        loadMoreLabel={t("tasks.loadMore")}
-        loadingMoreLabel={t("tasks.loadingMore")}
-        onLoadMore={() => void tasksQuery.fetchNextPage()}
-        summaryText={t("tasks.loadedOfTotal", { loaded: allTasksCount, total: totalTasksCount })}
-        testId="tasks-pagination-footer"
-      />
-    ) : null;
+  const schedulePendingNodeId = state.updateScheduleMutation.isPending
+    ? state.updateScheduleMutation.variables?.item.node.id
+    : null;
 
-  if (isTasksPending) {
-    return (
-      <div aria-busy="true" className="min-h-0 flex-1 overflow-y-auto pb-4">
-        <div className="flex flex-col gap-2.5">
-          {["w-3/4", "w-2/3", "w-4/5", "w-3/5"].map((wClass, idx) => (
-            <div className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3.5" key={idx}>
-              <div className="flex items-start gap-3">
-                <Skeleton className="mt-0.5 size-4 shrink-0 rounded-sm" />
-                <div className="min-w-0 flex-1">
-                  <Skeleton className={`h-4 max-w-full ${wClass}`} />
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                    <Skeleton className="h-5 w-20 rounded-md" />
-                    <Skeleton className="h-5 w-24 rounded-full" />
-                    <Skeleton className="h-4 w-14 rounded-full" />
-                  </div>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-
-  if (tasksQuery.isError && allTasksCount === 0) {
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <Empty
-          className="w-full max-w-md rounded-xl border border-destructive/30 bg-card py-12"
-          data-testid="tasks-error-state"
-          role="alert"
-        >
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <AlertTriangleIcon className="text-destructive-text" />
-            </EmptyMedia>
-            <EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle>
-            <EmptyDescription>{t("document.loadFailedDesc")}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button onClick={() => void tasksQuery.refetch()} size="sm" variant="outline">
-              {t("common.retry")}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      </div>
-    );
-  }
-
-  if (viewMode === "board") {
+  if (state.viewMode === "board") {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
         <TasksBoardView
-          activeTagFilter={tagFilter || undefined}
-          groupBy={boardGroupBy}
-          onClickTag={(tag) => setTagFilter((prev) => (prev === tag ? "" : tag))}
+          activeTagFilter={state.tagFilter || undefined}
+          groupBy={state.boardGroupBy}
+          onClickTag={(tag) => state.setTagFilter((prev) => (prev === tag ? "" : tag))}
           onDispatchAde={(item) =>
             dispatchOrOpenThreadDialog(
               {
@@ -131,49 +119,55 @@ export function TasksWorkspaceContent({
                 nodeId: item.node.id,
                 excerpt: item.node.contentText || item.node.contentMarkdown,
               },
-              setDispatchTarget,
+              state.setDispatchTarget,
             )
           }
-          onGroupByChange={setBoardGroupBy}
-          onJumpToContext={handleJumpToContext}
-          onMarkBindingRead={(b) => markBindingReadMutation.mutate(b.id)}
+          onGroupByChange={state.setBoardGroupBy}
+          onJumpToContext={state.handleJumpToContext}
+          onMarkBindingRead={(b) => state.markBindingReadMutation.mutate(b.id)}
           onOpenBinding={(b) => openBindingInHostOrTab(b)}
-          onOpenDetail={(item) => setDetailNodeId(item.node.id)}
-          onQuickAddToColumn={isReadOnly ? undefined : (opts) => quickAddMutation.mutate({ ...opts })}
-          onToggleComplete={(item, nextChecked) => toggleTodoMutation.mutate({ node: item.node, nextChecked })}
-          onToggleSubtask={(subtaskId, nextChecked) => toggleSubtaskMutation.mutate({ subtaskId, nextChecked })}
-          onUpdateSchedule={(item, patch) => updateScheduleMutation.mutate({ item, patch })}
-          readonly={isReadOnly}
-          schedulePendingNodeId={updateScheduleMutation.isPending ? updateScheduleMutation.variables?.item.node.id : null}
-          spacesById={spaceById}
-          tasks={filteredTasks}
-          todayDate={todayStr}
+          onOpenDetail={(item) => state.setDetailNodeId(item.node.id)}
+          onQuickAddToColumn={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
+          onToggleComplete={(item, nextChecked) =>
+            state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+          }
+          onToggleSubtask={(subtaskId, nextChecked) =>
+            state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
+          }
+          onUpdateSchedule={(item, patch) => state.updateScheduleMutation.mutate({ item, patch })}
+          readonly={state.isReadOnly}
+          schedulePendingNodeId={schedulePendingNodeId}
+          spacesById={state.spaceById}
+          tasks={state.filteredTasks}
+          todayDate={state.todayStr}
         />
-        {renderPaginationFooter("shrink-0 py-2")}
+        <TasksPaginationFooter className="shrink-0 py-2" state={state} />
       </div>
     );
   }
 
-  if (viewMode === "agenda") {
+  if (state.viewMode === "agenda") {
     return (
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-3 lg:overflow-hidden">
         <TasksAgendaView
-          onJumpToContext={handleJumpToContext}
-          onOpenDetail={(item) => setDetailNodeId(item.node.id)}
-          onQuickAddToSlot={isReadOnly ? undefined : (opts) => quickAddMutation.mutate({ ...opts })}
-          onToggleComplete={(item, nextChecked) => toggleTodoMutation.mutate({ node: item.node, nextChecked })}
-          onUpdateSchedule={(item, patch) => updateScheduleMutation.mutate({ item, patch })}
-          readonly={isReadOnly}
-          schedulePendingNodeId={updateScheduleMutation.isPending ? updateScheduleMutation.variables?.item.node.id : null}
-          spacesById={spaceById}
-          tasks={filteredTasks}
-          todayDate={todayStr}
+          onJumpToContext={state.handleJumpToContext}
+          onOpenDetail={(item) => state.setDetailNodeId(item.node.id)}
+          onQuickAddToSlot={state.isReadOnly ? undefined : (opts) => state.quickAddMutation.mutate({ ...opts })}
+          onToggleComplete={(item, nextChecked) =>
+            state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+          }
+          onUpdateSchedule={(item, patch) => state.updateScheduleMutation.mutate({ item, patch })}
+          readonly={state.isReadOnly}
+          schedulePendingNodeId={schedulePendingNodeId}
+          spacesById={state.spaceById}
+          tasks={state.filteredTasks}
+          todayDate={state.todayStr}
         />
       </div>
     );
   }
 
-  if (filteredTasks.length === 0) {
+  if (state.filteredTasks.length === 0) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto pb-6">
         <Empty className="rounded-xl border border-dashed py-12">
@@ -181,8 +175,8 @@ export function TasksWorkspaceContent({
             <EmptyMedia variant="icon">
               <CheckSquareIcon />
             </EmptyMedia>
-            <EmptyTitle>{t("tasks.emptyTitle")}</EmptyTitle>
-            <EmptyDescription>{t("tasks.emptyDesc")}</EmptyDescription>
+            <EmptyTitle>{state.t("tasks.emptyTitle")}</EmptyTitle>
+            <EmptyDescription>{state.t("tasks.emptyDesc")}</EmptyDescription>
           </EmptyHeader>
         </Empty>
       </div>
@@ -190,9 +184,9 @@ export function TasksWorkspaceContent({
   }
 
   return (
-    <div className={cn("min-h-0 flex-1 overflow-y-auto pb-6", selectedBatchIds.size > 0 && "pb-20")}>
+    <div className={cn("min-h-0 flex-1 overflow-y-auto pb-6", state.selectedBatchIds.size > 0 && "pb-20")}>
       <TasksVirtualList scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
-      {renderPaginationFooter("mt-3 pt-3")}
+      <TasksPaginationFooter className="mt-3 pt-3" state={state} />
     </div>
   );
 }

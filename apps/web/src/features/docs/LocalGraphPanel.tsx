@@ -3,20 +3,6 @@
 import type { DocumentGraph, DocumentGraphNode, DocumentId, Space } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  forceCenter,
-  forceCollide,
-  forceLink,
-  forceManyBody,
-  forceSimulation,
-  type SimulationLinkDatum,
-  type SimulationNodeDatum,
-} from "d3-force";
-import { RotateCcwIcon, StructureIcon, ZoomInIcon, ZoomOutIcon } from "@inkade/ui/icons";
-import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Badge,
-  Button,
   cn,
   Empty,
   EmptyHeader,
@@ -27,6 +13,24 @@ import {
   SEMANTIC_PALETTE,
   type SpaceColorName,
 } from "@inkade/ui";
+import { StructureIcon } from "@inkade/ui/icons";
+import {
+  forceCenter,
+  forceCollide,
+  forceLink,
+  forceManyBody,
+  forceSimulation,
+  type SimulationLinkDatum,
+  type SimulationNodeDatum,
+} from "d3-force";
+import type React from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  LOCAL_GRAPH_SVG_HEIGHT,
+  LOCAL_GRAPH_SVG_WIDTH,
+  LocalGraphHeaderBar,
+  LocalGraphSvgCanvas,
+} from "./LocalGraphCanvas.tsx";
 
 export interface GraphSimNode extends SimulationNodeDatum {
   readonly id: DocumentId;
@@ -72,13 +76,13 @@ export function buildLocalGraphSimulationData(
 
   const nodes: GraphSimNode[] = graph.nodes.map((n, index) => {
     const spaceColor = spaceColorMap.get(n.spaceId) as SpaceColorName | undefined;
-    const colorHex =
-      (spaceColor && SEMANTIC_PALETTE[spaceColor]?.oklchBase) ??
-      (n.kind === "outline"
+    const fallbackColor =
+      n.kind === "outline"
         ? SEMANTIC_PALETTE.indigo.oklchBase
         : n.kind === "clip"
           ? SEMANTIC_PALETTE.teal.oklchBase
-          : SEMANTIC_PALETTE.amber.oklchBase);
+          : SEMANTIC_PALETTE.amber.oklchBase;
+    const colorHex = (spaceColor && SEMANTIC_PALETTE[spaceColor]?.oklchBase) ?? fallbackColor;
     const isCenter = n.id === graph.centerDocumentId;
     const angle = (index / total) * Math.PI * 2;
     const radius = isCenter ? 0 : 48 + n.depth * 32;
@@ -121,8 +125,49 @@ export interface LocalGraphPanelProps {
   readonly className?: string | undefined;
 }
 
-const SVG_WIDTH = 340;
-const SVG_HEIGHT = 270;
+function collectConnectedIds(links: readonly GraphSimLink[], hoveredId: string | null): ReadonlySet<string> {
+  const connected = new Set<string>();
+  if (!hoveredId) return connected;
+  connected.add(hoveredId);
+  for (const link of links) {
+    const s = typeof link.source === "object" ? link.source.id : String(link.source);
+    const tgt = typeof link.target === "object" ? link.target.id : String(link.target);
+    if (s === hoveredId) connected.add(tgt);
+    if (tgt === hoveredId) connected.add(s);
+  }
+  return connected;
+}
+
+function LocalGraphEmptyState({
+  depth,
+  onDepthChange,
+  className,
+}: {
+  readonly depth: 1 | 2;
+  readonly onDepthChange?: ((depth: 1 | 2) => void) | undefined;
+  readonly className?: string | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className={cn("rounded-lg border border-border bg-card p-3", className)}>
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-semibold text-foreground">{t("reader.graphTitle")}</span>
+        {onDepthChange && (
+          <SegmentedControl size="sm">
+            <SegmentedControlItem onClick={() => onDepthChange(1)} pressed={depth === 1}>{t("reader.graphDepth1")}</SegmentedControlItem>
+            <SegmentedControlItem onClick={() => onDepthChange(2)} pressed={depth === 2}>{t("reader.graphDepth2")}</SegmentedControlItem>
+          </SegmentedControl>
+        )}
+      </div>
+      <Empty className="py-5" density="compact">
+        <EmptyHeader>
+          <EmptyMedia variant="icon"><StructureIcon /></EmptyMedia>
+          <EmptyTitle>{t("reader.graphEmpty")}</EmptyTitle>
+        </EmptyHeader>
+      </Empty>
+    </div>
+  );
+}
 
 export function LocalGraphPanel({
   graph,
@@ -132,7 +177,6 @@ export function LocalGraphPanel({
   onSelectDocument,
   className,
 }: LocalGraphPanelProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
   const [zoom, setZoom] = useState(1);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [tickCount, setTickCount] = useState(0);
@@ -140,7 +184,7 @@ export function LocalGraphPanel({
   const svgRef = useRef<SVGSVGElement>(null);
 
   const simData = useMemo(() => {
-    const data = buildLocalGraphSimulationData(graph, spaces, SVG_WIDTH, SVG_HEIGHT);
+    const data = buildLocalGraphSimulationData(graph, spaces, LOCAL_GRAPH_SVG_WIDTH, LOCAL_GRAPH_SVG_HEIGHT);
     const sim = forceSimulation<GraphSimNode>(data.nodes)
       .force(
         "link",
@@ -149,257 +193,65 @@ export function LocalGraphPanel({
           .distance((d) => ((d.source as GraphSimNode).isCenter ? 68 : 88)),
       )
       .force("charge", forceManyBody().strength(-160))
-      .force("center", forceCenter(SVG_WIDTH / 2, SVG_HEIGHT / 2))
+      .force("center", forceCenter(LOCAL_GRAPH_SVG_WIDTH / 2, LOCAL_GRAPH_SVG_HEIGHT / 2))
       .force("collide", forceCollide<GraphSimNode>(22))
       .stop();
-
-    for (let i = 0; i < 90; i++) {
-      sim.tick();
-    }
-
+    for (let i = 0; i < 90; i++) sim.tick();
     return { ...data, sim };
   }, [graph, spaces]);
 
   useEffect(() => {
     setTickCount((c) => c + 1);
-    return () => {
-      simData.sim.stop();
-    };
+    return () => { simData.sim.stop(); };
   }, [simData]);
 
   const toSvgCoords = (clientX: number, clientY: number): { x: number; y: number } => {
     const svg = svgRef.current;
-    if (!svg) return { x: SVG_WIDTH / 2, y: SVG_HEIGHT / 2 };
+    if (!svg) return { x: LOCAL_GRAPH_SVG_WIDTH / 2, y: LOCAL_GRAPH_SVG_HEIGHT / 2 };
     const rect = svg.getBoundingClientRect();
-    const scaleX = SVG_WIDTH / Math.max(1, rect.width);
-    const scaleY = SVG_HEIGHT / Math.max(1, rect.height);
-    const rawX = (clientX - rect.left) * scaleX;
-    const rawY = (clientY - rect.top) * scaleY;
-    // Account for centered zoom transform
+    const rawX = (clientX - rect.left) * (LOCAL_GRAPH_SVG_WIDTH / Math.max(1, rect.width));
+    const rawY = (clientY - rect.top) * (LOCAL_GRAPH_SVG_HEIGHT / Math.max(1, rect.height));
     return {
-      x: SVG_WIDTH / 2 + (rawX - SVG_WIDTH / 2) / zoom,
-      y: SVG_HEIGHT / 2 + (rawY - SVG_HEIGHT / 2) / zoom,
+      x: LOCAL_GRAPH_SVG_WIDTH / 2 + (rawX - LOCAL_GRAPH_SVG_WIDTH / 2) / zoom,
+      y: LOCAL_GRAPH_SVG_HEIGHT / 2 + (rawY - LOCAL_GRAPH_SVG_HEIGHT / 2) / zoom,
     };
   };
 
   if (graph.nodes.length <= 1 && graph.edges.length === 0) {
-    return (
-      <div className={cn("rounded-lg border border-border bg-card p-3", className)}>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-foreground">{t("reader.graphTitle")}</span>
-          {onDepthChange && (
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                onClick={() => onDepthChange(1)}
-                pressed={depth === 1}
-              >
-                {t("reader.graphDepth1")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onDepthChange(2)}
-                pressed={depth === 2}
-              >
-                {t("reader.graphDepth2")}
-              </SegmentedControlItem>
-            </SegmentedControl>
-          )}
-        </div>
-        <Empty className="py-5" density="compact">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <StructureIcon />
-            </EmptyMedia>
-            <EmptyTitle>{t("reader.graphEmpty")}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      </div>
-    );
-  }
-
-  const connectedToHovered = new Set<string>();
-  if (hoveredId) {
-    connectedToHovered.add(hoveredId);
-    for (const link of simData.links) {
-      const s = typeof link.source === "object" ? link.source.id : String(link.source);
-      const tgt = typeof link.target === "object" ? link.target.id : String(link.target);
-      if (s === hoveredId) connectedToHovered.add(tgt);
-      if (tgt === hoveredId) connectedToHovered.add(s);
-    }
+    return <LocalGraphEmptyState className={className} depth={depth} onDepthChange={onDepthChange} />;
   }
 
   return (
-    <div
-      className={cn(
-        "flex flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground",
-        className,
-      )}
-      data-tick={tickCount}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 px-3 py-2">
-        <div className="flex items-center gap-1.5">
-          <StructureIcon className="size-3.5 text-primary" />
-          <span className="text-xs font-semibold">{t("reader.graphTitle")}</span>
-          <Badge size="sm" variant="outline">
-            {simData.nodes.length}
-          </Badge>
-        </div>
-
-        <div className="flex items-center gap-1">
-          {onDepthChange && (
-            <SegmentedControl size="sm">
-              <SegmentedControlItem
-                onClick={() => onDepthChange(1)}
-                pressed={depth === 1}
-              >
-                {t("reader.graphDepth1")}
-              </SegmentedControlItem>
-              <SegmentedControlItem
-                onClick={() => onDepthChange(2)}
-                pressed={depth === 2}
-              >
-                {t("reader.graphDepth2")}
-              </SegmentedControlItem>
-            </SegmentedControl>
-          )}
-          <Button
-            aria-label={t("reader.graphZoomOut")}
-            onClick={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(2))))}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <ZoomOutIcon />
-          </Button>
-          <Button
-            aria-label={t("reader.graphZoomIn")}
-            onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(2))))}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <ZoomInIcon />
-          </Button>
-          <Button
-            aria-label={t("reader.graphReset")}
-            onClick={() => setZoom(1)}
-            size="icon-xs"
-            variant="ghost"
-          >
-            <RotateCcwIcon />
-          </Button>
-        </div>
-      </div>
-
-      <div className="overflow-hidden bg-background/50">
-        <svg
-          className="block h-[270px] w-full select-none touch-none"
-          onPointerMove={(e) => {
-            const node = draggingNodeRef.current;
-            if (!node) return;
-            const pt = toSvgCoords(e.clientX, e.clientY);
-            node.fx = pt.x;
-            node.fy = pt.y;
-            node.x = pt.x;
-            node.y = pt.y;
-            simData.sim.tick();
-            setTickCount((c) => c + 1);
-          }}
-          onPointerUp={() => {
-            const node = draggingNodeRef.current;
-            if (node) {
-              node.fx = null;
-              node.fy = null;
-              draggingNodeRef.current = null;
-            }
-          }}
-          onWheel={(e) => {
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.1 : -0.1;
-            setZoom((z) => Math.min(2.2, Math.max(0.6, Number((z + delta).toFixed(2)))));
-          }}
-          ref={svgRef}
-          viewBox={`0 0 ${SVG_WIDTH} ${SVG_HEIGHT}`}
-        >
-          <g
-            transform={`translate(${SVG_WIDTH / 2}, ${SVG_HEIGHT / 2}) scale(${zoom}) translate(${-SVG_WIDTH / 2}, ${-SVG_HEIGHT / 2})`}
-          >
-            {/* Edges */}
-            {simData.links.map((link) => {
-              const s = link.source as GraphSimNode;
-              const tgt = link.target as GraphSimNode;
-              const isHighlighted =
-                !hoveredId ||
-                (s.id === hoveredId || tgt.id === hoveredId);
-              return (
-                <line
-                  key={link.id}
-                  stroke="currentColor"
-                  strokeOpacity={isHighlighted ? 0.35 : 0.1}
-                  strokeWidth={isHighlighted ? 1.5 : 1}
-                  x1={s.x ?? SVG_WIDTH / 2}
-                  x2={tgt.x ?? SVG_WIDTH / 2}
-                  y1={s.y ?? SVG_HEIGHT / 2}
-                  y2={tgt.y ?? SVG_HEIGHT / 2}
-                />
-              );
-            })}
-
-            {/* Nodes */}
-            {simData.nodes.map((node) => {
-              const x = node.x ?? SVG_WIDTH / 2;
-              const y = node.y ?? SVG_HEIGHT / 2;
-              const radius = node.isCenter ? 9 : Math.min(8, 5 + node.degree * 0.6);
-              const dimmed = Boolean(hoveredId && !connectedToHovered.has(node.id));
-              return (
-                <g
-                  className="cursor-pointer"
-                  key={node.id}
-                  onClick={() => {
-                    if (!node.isCenter) {
-                      onSelectDocument?.(node.id);
-                    }
-                  }}
-                  onMouseEnter={() => setHoveredId(node.id)}
-                  onMouseLeave={() => setHoveredId(null)}
-                  onPointerDown={(e) => {
-                    e.stopPropagation();
-                    draggingNodeRef.current = node;
-                    node.fx = x;
-                    node.fy = y;
-                  }}
-                  opacity={dimmed ? 0.3 : 1}
-                  transform={`translate(${x}, ${y})`}
-                >
-                  {node.isCenter && (
-                    <circle
-                      fill="none"
-                      r={radius + 4}
-                      stroke="var(--primary)"
-                      strokeOpacity={0.65}
-                      strokeWidth={1.75}
-                    />
-                  )}
-                  <circle
-                    fill={node.colorHex}
-                    r={radius}
-                    stroke="var(--background)"
-                    strokeWidth={1.5}
-                  />
-                  <text
-                    className="fill-foreground text-[9px] font-medium pointer-events-none"
-                    dx={radius + 4}
-                    dy={3}
-                    paintOrder="stroke"
-                    stroke="var(--background)"
-                    strokeLinejoin="round"
-                    strokeWidth={3.5}
-                  >
-                    {node.title.length > 18 ? `${node.title.slice(0, 17)}…` : node.title}
-                  </text>
-                </g>
-              );
-            })}
-          </g>
-        </svg>
-      </div>
+    <div className={cn("flex flex-col overflow-hidden rounded-lg border border-border bg-card text-card-foreground", className)} data-tick={tickCount}>
+      <LocalGraphHeaderBar
+        depth={depth} nodeCount={simData.nodes.length} onDepthChange={onDepthChange}
+        onResetZoom={() => setZoom(1)}
+        onZoomIn={() => setZoom((z) => Math.min(2.2, Number((z + 0.2).toFixed(2))))}
+        onZoomOut={() => setZoom((z) => Math.max(0.6, Number((z - 0.2).toFixed(2))))}
+      />
+      <LocalGraphSvgCanvas
+        connectedToHovered={collectConnectedIds(simData.links, hoveredId)}
+        hoveredId={hoveredId} links={simData.links} nodes={simData.nodes} onHoverNode={setHoveredId}
+        onPointerMove={(e) => {
+          const node = draggingNodeRef.current;
+          if (!node) return;
+          const pt = toSvgCoords(e.clientX, e.clientY);
+          node.fx = pt.x; node.fy = pt.y; node.x = pt.x; node.y = pt.y;
+          simData.sim.tick();
+          setTickCount((c) => c + 1);
+        }}
+        onPointerUp={() => {
+          const node = draggingNodeRef.current;
+          if (node) { node.fx = null; node.fy = null; draggingNodeRef.current = null; }
+        }}
+        onSelectDocument={onSelectDocument}
+        onStartDragNode={(node, x, y) => { draggingNodeRef.current = node; node.fx = x; node.fy = y; }}
+        onWheel={(e) => {
+          e.preventDefault();
+          setZoom((z) => Math.min(2.2, Math.max(0.6, Number((z + (e.deltaY < 0 ? 0.1 : -0.1)).toFixed(2)))));
+        }}
+        svgRef={svgRef} zoom={zoom}
+      />
     </div>
   );
 }

@@ -10,6 +10,7 @@ import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   createUndoToastTimerController,
   resolveUndoToastRadii,
+  type UndoToastTimerController,
 } from "./native-primitive-helpers.ts";
 
 export type MobileUndoToastTone = "default" | "success" | "warning" | "error";
@@ -45,6 +46,55 @@ function resolveToneHapticOutcome(tone: MobileUndoToastTone): "success" | "warni
   return "success";
 }
 
+function useUndoToastPresentation(args: {
+  readonly visible: boolean;
+  readonly message: string;
+  readonly durationMs: number;
+  readonly tone: MobileUndoToastTone;
+  readonly hapticsEnabled: boolean;
+  readonly reducedMotion: boolean;
+  readonly quickDurationMs: number;
+  readonly onDismiss: () => void;
+}): {
+  readonly opacity: Animated.Value;
+  readonly translateY: Animated.Value;
+  readonly timerController: UndoToastTimerController;
+} {
+  const { visible, message, durationMs, tone, hapticsEnabled, reducedMotion, quickDurationMs, onDismiss } = args;
+  const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
+  const translateY = useRef(new Animated.Value(visible ? 0 : 18)).current;
+  const timerController = useMemo(() => createUndoToastTimerController(), []);
+  const onDismissRef = useRef(onDismiss);
+  useLayoutEffect(() => {
+    onDismissRef.current = onDismiss;
+  });
+
+  useEffect(() => {
+    if (!visible) {
+      timerController.cancel();
+      return;
+    }
+    void triggerOutcomeHaptic(hapticsEnabled, resolveToneHapticOutcome(tone));
+
+    if (reducedMotion) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+    } else {
+      opacity.setValue(0);
+      translateY.setValue(18);
+      Animated.parallel([
+        Animated.timing(opacity, { toValue: 1, duration: quickDurationMs, useNativeDriver: true }),
+        Animated.spring(translateY, { toValue: 0, damping: 22, stiffness: 280, useNativeDriver: true }),
+      ]).start();
+    }
+
+    timerController.schedule(durationMs, () => onDismissRef.current());
+    return () => timerController.cancel();
+  }, [durationMs, hapticsEnabled, message, opacity, quickDurationMs, reducedMotion, timerController, tone, translateY, visible]);
+
+  return { opacity, translateY, timerController };
+}
+
 export function MobileUndoToast({
   visible,
   message,
@@ -61,60 +111,16 @@ export function MobileUndoToast({
   const insets = useSafeAreaInsets();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
-  const opacity = useRef(new Animated.Value(visible ? 1 : 0)).current;
-  const translateY = useRef(new Animated.Value(visible ? 0 : 18)).current;
-  const timerController = useMemo(() => createUndoToastTimerController(), []);
-  const onDismissRef = useRef(onDismiss);
-  useLayoutEffect(() => {
-    onDismissRef.current = onDismiss;
-  });
-
-  useEffect(() => {
-    if (!visible) {
-      timerController.cancel();
-      return;
-    }
-    void triggerOutcomeHaptic(hapticsEnabled, resolveToneHapticOutcome(tone));
-
-    if (theme.effectiveReducedMotion) {
-      opacity.setValue(1);
-      translateY.setValue(0);
-    } else {
-      opacity.setValue(0);
-      translateY.setValue(18);
-      Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: theme.motion.quick,
-          useNativeDriver: true,
-        }),
-        Animated.spring(translateY, {
-          toValue: 0,
-          damping: 22,
-          stiffness: 280,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    }
-
-    timerController.schedule(durationMs, () => {
-      onDismissRef.current();
-    });
-    return () => {
-      timerController.cancel();
-    };
-  }, [
-    durationMs,
-    hapticsEnabled,
-    message,
-    opacity,
-    theme.effectiveReducedMotion,
-    theme.motion.quick,
-    timerController,
-    tone,
-    translateY,
+  const { opacity, translateY, timerController } = useUndoToastPresentation({
     visible,
-  ]);
+    message,
+    durationMs,
+    tone,
+    hapticsEnabled,
+    reducedMotion: theme.effectiveReducedMotion,
+    quickDurationMs: theme.motion.quick,
+    onDismiss,
+  });
 
   if (!visible) return null;
 
@@ -128,10 +134,7 @@ export function MobileUndoToast({
       pointerEvents="box-none"
       style={[
         styles.wrapper,
-        {
-          bottom: Math.max(insets.bottom, 12) + bottomOffset,
-          paddingHorizontal: theme.spacing.screenX,
-        },
+        { bottom: Math.max(insets.bottom, 12) + bottomOffset, paddingHorizontal: theme.spacing.screenX },
       ]}
     >
       <Animated.View
@@ -152,11 +155,7 @@ export function MobileUndoToast({
         ]}
       >
         <View style={[styles.dot, { backgroundColor: resolveToneDotColor(theme, tone) }]} />
-        <Text
-          numberOfLines={2}
-          maxFontSizeMultiplier={1.25}
-          style={[styles.message, { color: textColor }]}
-        >
+        <Text numberOfLines={2} maxFontSizeMultiplier={1.25} style={[styles.message, { color: textColor }]}>
           {message}
         </Text>
 
@@ -191,13 +190,7 @@ export function MobileUndoToast({
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    zIndex: 120,
-    alignItems: "center",
-  },
+  wrapper: { position: "absolute", left: 0, right: 0, zIndex: 120, alignItems: "center" },
   toast: {
     width: "100%",
     maxWidth: 480,
@@ -214,18 +207,8 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  dot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    flexShrink: 0,
-  },
-  message: {
-    flex: 1,
-    fontSize: 14.5,
-    lineHeight: 20,
-    fontWeight: "500",
-  },
+  dot: { width: 8, height: 8, borderRadius: 4, flexShrink: 0 },
+  message: { flex: 1, fontSize: 14.5, lineHeight: 20, fontWeight: "500" },
   undoBtn: {
     minHeight: 44,
     minWidth: 44,
@@ -236,9 +219,5 @@ const styles = StyleSheet.create({
     gap: 5,
     backgroundColor: "rgba(255, 255, 255, 0.14)",
   },
-  undoLabel: {
-    fontSize: 14,
-    lineHeight: 18,
-    fontWeight: "600",
-  },
+  undoLabel: { fontSize: 14, lineHeight: 18, fontWeight: "600" },
 });

@@ -42,6 +42,154 @@ export interface LibraryHighlightsModeProps {
   ) => void;
 }
 
+function buildHighlightsReviewMarkdown(
+  selectedItems: readonly WorkspaceHighlightItem[],
+  locale: "zh-CN" | "en-US",
+  untitledFallback: string,
+): string {
+  const byDoc = new Map<string, WorkspaceHighlightItem[]>();
+  for (const item of selectedItems) {
+    const list = byDoc.get(item.documentId) ?? [];
+    list.push(item);
+    byDoc.set(item.documentId, list);
+  }
+  return [...byDoc.values()]
+    .map((docItems) =>
+      formatHighlightsReviewMarkdown({
+        docTitle: docItems[0]?.documentTitle ?? untitledFallback,
+        items: docItems.map((highlight) => ({ highlight })),
+        locale,
+      }),
+    )
+    .join("\n\n---\n\n");
+}
+
+function HighlightsFeedBody({
+  items,
+  isPending,
+  isError,
+  quotingId,
+  isReadOnly,
+  selectedIds,
+  spaceById,
+  onRetry,
+  onOpenDocument,
+  onQuoteToDaily,
+  onReopen,
+  onResolve,
+  onToggleSelect,
+}: {
+  readonly items: readonly WorkspaceHighlightItem[];
+  readonly isPending: boolean;
+  readonly isError: boolean;
+  readonly quotingId: HighlightId | null;
+  readonly isReadOnly: boolean;
+  readonly selectedIds: ReadonlySet<HighlightId>;
+  readonly spaceById: ReadonlyMap<SpaceId, Space>;
+  readonly onRetry: () => void;
+  readonly onOpenDocument: LibraryHighlightsModeProps["onOpenDocument"];
+  readonly onQuoteToDaily: (item: WorkspaceHighlightItem) => void;
+  readonly onReopen: (highlightId: HighlightId, documentId: DocumentId) => void;
+  readonly onResolve: (highlightId: HighlightId, documentId: DocumentId) => void;
+  readonly onToggleSelect: (id: HighlightId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  if (isPending) {
+    return (
+      <div className="flex flex-col gap-3">
+        {Array.from({ length: 4 }).map((_, idx) => (
+          <div className="rounded-xl border border-border bg-card p-4" key={idx}>
+            <Skeleton className="mb-2 h-4 w-3/4" />
+            <Skeleton className="h-3 w-1/2" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (isError && items.length === 0) return <LibraryErrorState onRetry={onRetry} />;
+  if (items.length === 0) {
+    return (
+      <Empty className="rounded-xl border border-dashed py-14">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <BookmarkIcon />
+          </EmptyMedia>
+          <EmptyTitle>{t("library.highlightsEmptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("library.highlightsEmptyDesc")}</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    );
+  }
+
+  return (
+    <>
+      {items.map((item) => (
+        <HighlightFeedCard
+          isQuoting={quotingId === item.id}
+          isReadOnly={isReadOnly}
+          isSelected={selectedIds.has(item.id)}
+          item={item}
+          key={item.id}
+          onOpenDocument={onOpenDocument}
+          onQuoteToDaily={onQuoteToDaily}
+          onReopen={onReopen}
+          onResolve={onResolve}
+          onToggleSelect={onToggleSelect}
+          space={spaceById.get(item.spaceId)}
+        />
+      ))}
+    </>
+  );
+}
+
+function HighlightsBulkBar({
+  selectedCount,
+  onClear,
+  onSynthesize,
+  onCopy,
+}: {
+  readonly selectedCount: number;
+  readonly onClear: () => void;
+  readonly onSynthesize: () => void;
+  readonly onCopy: () => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (selectedCount === 0) return null;
+
+  return (
+    <FloatingBulkActionBar
+      clearLabel={t("library.clearSelection")}
+      onClear={onClear}
+      selectedLabel={t("library.highlightsSelectedCount", { count: selectedCount })}
+      testId="highlights-bulk-bar"
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button
+          data-testid="highlights-bulk-ask-btn"
+          onClick={onSynthesize}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          <SparklesIcon className="size-3.5 text-primary" />
+          <span>{t("library.highlightsBulkAsk", { count: selectedCount })}</span>
+        </Button>
+        <Button
+          data-testid="highlights-bulk-copy-btn"
+          onClick={onCopy}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          <CopyIcon className="size-3.5" />
+          <span>{t("library.highlightsBulkCopy")}</span>
+        </Button>
+      </div>
+    </FloatingBulkActionBar>
+  );
+}
+
 export function LibraryHighlightsMode({
   activeSpaceId,
   tagFilter,
@@ -57,20 +205,13 @@ export function LibraryHighlightsMode({
 
   const spaceById = useMemo(() => new Map(spaces.map((s) => [s.id, s])), [spaces]);
   const { items, total, isPending, isError, refetch, resolveHighlight, reopenHighlight } =
-    useLibraryHighlightsFeed({
-      activeSpaceId,
-      tagFilter,
-      colorFilter,
-      statusFilter,
-      searchText,
-    });
+    useLibraryHighlightsFeed({ activeSpaceId, tagFilter, colorFilter, statusFilter, searchText });
   const quoteToDailyMutation = useQuoteHighlightToDailyMutation();
 
   const selectedItems = useMemo(
     () => items.filter((item) => selectedIds.has(item.id)),
     [items, selectedIds],
   );
-
   const toggleSelect = useCallback((id: HighlightId) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -83,22 +224,10 @@ export function LibraryHighlightsMode({
   const handleCopySelectedMarkdown = useCallback(async () => {
     if (selectedItems.length === 0) return;
     const locale: "zh-CN" | "en-US" = i18n.language.startsWith("en") ? "en-US" : "zh-CN";
-    const byDoc = new Map<string, WorkspaceHighlightItem[]>();
-    for (const item of selectedItems) {
-      const list = byDoc.get(item.documentId) ?? [];
-      list.push(item);
-      byDoc.set(item.documentId, list);
-    }
-    const sections = [...byDoc.values()].map((docItems) =>
-      formatHighlightsReviewMarkdown({
-        docTitle: docItems[0]?.documentTitle ?? t("common.untitled"),
-        items: docItems.map((highlight) => ({ highlight })),
-        locale,
-      }),
-    );
+    const markdown = buildHighlightsReviewMarkdown(selectedItems, locale, t("common.untitled"));
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       try {
-        await navigator.clipboard.writeText(sections.join("\n\n---\n\n"));
+        await navigator.clipboard.writeText(markdown);
         inkadeNotifier.success(t("library.highlightsCopiedToast", { count: selectedItems.length }));
       } catch (err) {
         inkadeNotifier.error(t("controlUi.copyFailed"), err);
@@ -108,16 +237,15 @@ export function LibraryHighlightsMode({
 
   const handleSynthesizeSelected = useCallback(() => {
     if (selectedItems.length === 0) return;
-    const docIds = [...new Set(selectedItems.map((item) => item.documentId))];
     useWorkspaceShellStore.getState().openAskWithScope({
       contextMode: "documents",
-      selectedDocIds: docIds,
+      selectedDocIds: [...new Set(selectedItems.map((item) => item.documentId))],
       highlightIds: selectedItems.map((item) => asHighlightId(item.id)),
       strictGrounded: true,
     });
   }, [selectedItems]);
 
-  const quotingId = quoteToDailyMutation.isPending ? quoteToDailyMutation.variables?.id : null;
+  const quotingId = quoteToDailyMutation.isPending ? (quoteToDailyMutation.variables?.id ?? null) : null;
 
   return (
     <div
@@ -136,82 +264,30 @@ export function LibraryHighlightsMode({
 
       <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-3 p-4 lg:p-6">
-          {isPending ? (
-            <div className="flex flex-col gap-3">
-              {Array.from({ length: 4 }).map((_, idx) => (
-                <div className="rounded-xl border border-border bg-card p-4" key={idx}>
-                  <Skeleton className="mb-2 h-4 w-3/4" />
-                  <Skeleton className="h-3 w-1/2" />
-                </div>
-              ))}
-            </div>
-          ) : isError && items.length === 0 ? (
-            <LibraryErrorState onRetry={refetch} />
-          ) : items.length === 0 ? (
-            <Empty className="rounded-xl border border-dashed py-14">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <BookmarkIcon />
-                </EmptyMedia>
-                <EmptyTitle>{t("library.highlightsEmptyTitle")}</EmptyTitle>
-                <EmptyDescription>{t("library.highlightsEmptyDesc")}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
-          ) : (
-            items.map((item) => (
-              <HighlightFeedCard
-                isQuoting={quotingId === item.id}
-                isReadOnly={isReadOnly}
-                isSelected={selectedIds.has(item.id)}
-                item={item}
-                key={item.id}
-                onOpenDocument={onOpenDocument}
-                onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)}
-                onReopen={(highlightId, documentId) =>
-                  reopenHighlight({ highlightId, documentId })
-                }
-                onResolve={(highlightId, documentId) =>
-                  resolveHighlight({ highlightId, documentId })
-                }
-                onToggleSelect={toggleSelect}
-                space={spaceById.get(item.spaceId)}
-              />
-            ))
-          )}
+          <HighlightsFeedBody
+            isError={isError}
+            isPending={isPending}
+            isReadOnly={isReadOnly}
+            items={items}
+            onOpenDocument={onOpenDocument}
+            onQuoteToDaily={(target) => quoteToDailyMutation.mutate(target)}
+            onReopen={(highlightId, documentId) => reopenHighlight({ highlightId, documentId })}
+            onResolve={(highlightId, documentId) => resolveHighlight({ highlightId, documentId })}
+            onRetry={refetch}
+            onToggleSelect={toggleSelect}
+            quotingId={quotingId}
+            selectedIds={selectedIds}
+            spaceById={spaceById}
+          />
         </div>
       </ScrollArea>
 
-      {selectedItems.length > 0 && (
-        <FloatingBulkActionBar
-          clearLabel={t("library.clearSelection")}
-          onClear={() => setSelectedIds(new Set())}
-          selectedLabel={t("library.highlightsSelectedCount", { count: selectedItems.length })}
-          testId="highlights-bulk-bar"
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              data-testid="highlights-bulk-ask-btn"
-              onClick={handleSynthesizeSelected}
-              size="xs"
-              type="button"
-              variant="outline"
-            >
-              <SparklesIcon className="size-3.5 text-primary" />
-              <span>{t("library.highlightsBulkAsk", { count: selectedItems.length })}</span>
-            </Button>
-            <Button
-              data-testid="highlights-bulk-copy-btn"
-              onClick={() => void handleCopySelectedMarkdown()}
-              size="xs"
-              type="button"
-              variant="ghost"
-            >
-              <CopyIcon className="size-3.5" />
-              <span>{t("library.highlightsBulkCopy")}</span>
-            </Button>
-          </div>
-        </FloatingBulkActionBar>
-      )}
+      <HighlightsBulkBar
+        onClear={() => setSelectedIds(new Set())}
+        onCopy={() => void handleCopySelectedMarkdown()}
+        onSynthesize={handleSynthesizeSelected}
+        selectedCount={selectedItems.length}
+      />
     </div>
   );
 }

@@ -7,7 +7,7 @@ import {
 } from "@inkade/core";
 import type { WorkspaceOutlineSearchMatch } from "@inkade/editor";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
+import { InkadeApiError, inkadeInvalidations, inkadeQueryKeys } from "@inkade/sdk";
 import { useInkadeClient } from "@inkade/sdk/react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -56,19 +56,9 @@ export function useOutlineMirrorActions({
           parentNodeId: placement.parentNodeId ?? null,
           ...(placement.afterNodeId ? { afterNodeId: placement.afterNodeId } : {}),
         });
-        const invalidations: Array<Promise<void>> = [
-          queryClient.invalidateQueries({
-            queryKey: inkadeQueryKeys.outlineNodes(placement.targetDocumentId),
-          }),
-          queryClient.invalidateQueries({
-            queryKey: [...inkadeQueryKeys.all, "daily"],
-          }),
-          queryClient.invalidateQueries({
-            queryKey: [...inkadeQueryKeys.all, "tasks"],
-          }),
-          queryClient.invalidateQueries({
-            queryKey: inkadeQueryKeys.workspaceSummary(),
-          }),
+        const invalidations: unknown[] = [
+          ...inkadeInvalidations.outlineChanged(queryClient, placement.targetDocumentId),
+          queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
         ];
         if (documentId) {
           invalidations.push(

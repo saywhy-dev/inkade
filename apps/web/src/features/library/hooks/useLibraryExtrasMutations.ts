@@ -1,15 +1,17 @@
 import {
   todayLocalDateString,
+  type ContextPack,
   type DocumentId,
   type HighlightId,
+  type SavedView,
   type SavedViewFilter,
   type SpaceId,
+  type UploadPdfWorkspaceResult,
   type WorkspaceHighlightItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useInkadeMutation, useLocalFirstDailyAppend } from "@inkade/sdk/react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
 export interface SaveContextPackInput {
@@ -19,115 +21,125 @@ export interface SaveContextPackInput {
 
 export function useSaveContextPackMutation(onAfterSave?: () => void) {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: ({ name, docIds }: SaveContextPackInput) =>
-      client.contextPacks.create({
-        name,
-        description: t("library.bulkSaveContextPackDesc", { count: docIds.length }),
-        rules: {
-          pinnedDocIds: [...docIds],
-          excludeSystem: true,
-        },
-      }),
-    onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.contextPacks() });
-      inkadeNotifier.success(t("library.bulkSavedContextPackToast", { slug: created.slug }));
-      onAfterSave?.();
+  return useInkadeMutation<ContextPack, SaveContextPackInput>(
+    {
+      mutationFn: (client, { name, docIds }) =>
+        client.contextPacks.create({
+          name,
+          description: t("library.bulkSaveContextPackDesc", { count: docIds.length }),
+          rules: {
+            pinnedDocIds: [...docIds],
+            excludeSystem: true,
+          },
+        }),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.contextPackChanged(queryClient),
     },
-    onError: (err) => inkadeNotifier.error(t("connect.packSaveFailedToast"), err),
-  });
+    {
+      onSuccess: (created) => {
+        inkadeNotifier.success(t("library.bulkSavedContextPackToast", { slug: created.slug }));
+        onAfterSave?.();
+      },
+      onError: (err) => inkadeNotifier.error(t("connect.packSaveFailedToast"), err),
+    },
+  );
 }
 
 export function useUploadLibraryPdfMutation(onOpened: (docId: DocumentId) => void) {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: ({
-      file,
-      spaceId,
-    }: {
-      readonly file: File;
-      readonly spaceId?: SpaceId | undefined;
-    }) =>
-      client.pdf.upload({
-        file,
-        filename: file.name,
-        ...(spaceId ? { spaceId } : {}),
-      }),
-    onSuccess: async (res) => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-        queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "view-query"] }),
-        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      ]);
-      inkadeNotifier.success(t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }));
-      onOpened(res.document.id);
+  return useInkadeMutation<
+    UploadPdfWorkspaceResult,
+    { readonly file: File; readonly spaceId?: SpaceId | undefined }
+  >(
+    {
+      mutationFn: (client, { file, spaceId }) =>
+        client.pdf.upload({
+          file,
+          filename: file.name,
+          ...(spaceId ? { spaceId } : {}),
+        }),
+      onSuccessInvalidate: ({ data, queryClient }) => [
+        ...inkadeInvalidations.documentChanged(queryClient, {
+          documentId: data.document.id,
+          kind: data.document.kind,
+        }),
+        ...inkadeInvalidations.pdfAssetChanged(queryClient, {
+          assetId: data.asset.id,
+          documentId: data.document.id,
+        }),
+      ],
     },
-    onError: (err) => inkadeNotifier.error(t("pdfStudy.uploadPdfFailedToast"), err),
-  });
+    {
+      onSuccess: (res) => {
+        inkadeNotifier.success(t("pdfStudy.uploadPdfSuccessToast", { pages: res.asset.pageCount }));
+        onOpened(res.document.id);
+      },
+      onError: (err) => inkadeNotifier.error(t("pdfStudy.uploadPdfFailedToast"), err),
+    },
+  );
 }
 
 export function useQuoteHighlightToDailyMutation() {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
+  const dailyAppend = useLocalFirstDailyAppend();
 
-  return useMutation<
+  return useInkadeMutation<
     { readonly today: string; readonly highlightId: HighlightId },
-    unknown,
     WorkspaceHighlightItem
-  >({
-    mutationFn: async (item) => {
-      const today = todayLocalDateString();
-      const daily = await client.documents.getDaily(today);
-      const note = item.noteMarkdown.trim();
-      const markdown = `> ${item.quote.trim()}\n— [[${item.documentTitle}]]${note ? `\n\n${note}` : ""}`;
-      await client.outlineNodes.create({
-        documentId: daily.document.id,
-        parentNodeId: null,
-        contentMarkdown: markdown,
-      });
-      return { today, highlightId: item.id };
+  >(
+    {
+      mutationFn: async (_client, item) => {
+        const today = todayLocalDateString();
+        const note = item.noteMarkdown.trim();
+        const markdown = `> ${item.quote.trim()}\n— [[${item.documentTitle}]]${note ? `\n\n${note}` : ""}`;
+        await dailyAppend.mutateAsync({
+          date: today,
+          input: {
+            parentNodeId: null,
+            contentMarkdown: markdown,
+          },
+        });
+        return { today, highlightId: item.id };
+      },
     },
-    onSuccess: ({ today }) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(today) });
-      inkadeNotifier.success(t("document.excerptedToDaily"), today);
+    {
+      networkMode: "always",
+      onSuccess: ({ today }) => {
+        inkadeNotifier.success(t("document.excerptedToDaily"), today);
+      },
+      onError: (err) => inkadeNotifier.error(t("document.excerptFailed"), err),
     },
-    onError: (err) => inkadeNotifier.error(t("document.excerptFailed"), err),
-  });
+  );
 }
 
 export function useSaveBoardViewMutation() {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: ({
-      groupLabel,
-      groupByField,
-      filter,
-    }: {
+  return useInkadeMutation<
+    SavedView,
+    {
       readonly groupLabel: string;
       readonly groupByField: string;
       readonly filter: SavedViewFilter;
-    }) =>
-      client.savedViews.create({
-        name: t("board.saveAsViewName", { field: groupLabel }),
-        icon: "KanbanSquare",
-        displayMode: "board",
-        groupByField,
-        filter,
-      }),
-    onSuccess: (created) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
-      inkadeNotifier.success(t("nav.savedViewCreated"), created.name);
+    }
+  >(
+    {
+      mutationFn: (client, { groupLabel, groupByField, filter }) =>
+        client.savedViews.create({
+          name: t("board.saveAsViewName", { field: groupLabel }),
+          icon: "KanbanSquare",
+          displayMode: "board",
+          groupByField,
+          filter,
+        }),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.savedViewChanged(queryClient),
     },
-    onError: (err) => inkadeNotifier.error(t("nav.savedViewCreateFailed"), err),
-  });
+    {
+      onSuccess: (created) => {
+        inkadeNotifier.success(t("nav.savedViewCreated"), created.name);
+      },
+      onError: (err) => inkadeNotifier.error(t("nav.savedViewCreateFailed"), err),
+    },
+  );
 }

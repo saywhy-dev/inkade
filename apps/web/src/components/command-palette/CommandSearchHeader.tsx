@@ -27,6 +27,68 @@ export interface CommandSearchHeaderProps {
   readonly activeFilters: readonly CommandPaletteFilterChip[];
 }
 
+function CommandQuickFilterChips({
+  spaces,
+  selectedSpaceId,
+  onToggleSpace,
+  availableTags,
+  selectedTag,
+  onToggleTag,
+}: Pick<
+  CommandSearchHeaderProps,
+  "spaces" | "selectedSpaceId" | "onToggleSpace" | "availableTags" | "selectedTag" | "onToggleTag"
+>): React.ReactElement {
+  return (
+    <div
+      className="flex items-center gap-1 overflow-x-auto border-b border-border/50 px-3.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      data-testid="command-quick-filter-chips"
+    >
+      {onToggleSpace &&
+        spaces.slice(0, 6).map((space) => {
+          const active = selectedSpaceId === space.id;
+          return (
+            <button
+              aria-pressed={active}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                active
+                  ? "border-primary/45 bg-primary/12 text-primary"
+                  : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+              key={space.id}
+              onClick={() => onToggleSpace(space.id)}
+              type="button"
+            >
+              <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+              <span className="max-w-24 truncate">{space.name}</span>
+            </button>
+          );
+        })}
+
+      {onToggleTag &&
+        availableTags.slice(0, 5).map((tag) => {
+          const active = selectedTag?.toLowerCase() === tag.toLowerCase();
+          return (
+            <button
+              aria-pressed={active}
+              className={cn(
+                "inline-flex shrink-0 cursor-pointer items-center rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
+                active
+                  ? "border-primary/45 bg-primary/12 text-primary"
+                  : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+              key={`qtag:${tag}`}
+              onClick={() => onToggleTag(tag)}
+              type="button"
+            >
+              #{tag}
+            </button>
+          );
+        })}
+    </div>
+  );
+}
+
 export function CommandSearchHeader({
   query,
   onQueryChange,
@@ -94,20 +156,11 @@ export function CommandSearchHeader({
             title={t("command.toggleSearchModeTitle")}
             type="button"
           >
-            {searchMode === "hybrid" ? (
-              <SparklesIcon className="size-3" />
-            ) : (
-              <SearchIcon className="size-3" />
-            )}
-            <span>
-              {searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}
-            </span>
+            {searchMode === "hybrid" ? <SparklesIcon className="size-3" /> : <SearchIcon className="size-3" />}
+            <span>{searchMode === "hybrid" ? t("command.modeHybrid") : t("command.modeKeyword")}</span>
             <span className="sr-only"> — {t("command.toggleSearchModeAria")}</span>
             {onSearchModeChange && (
-              <Kbd
-                aria-hidden="true"
-                className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex"
-              >
+              <Kbd aria-hidden="true" className="hidden h-4 min-w-0 px-1 text-[10px] text-foreground sm:inline-flex">
                 ⌘⇧K
               </Kbd>
             )}
@@ -116,61 +169,20 @@ export function CommandSearchHeader({
       </div>
 
       {hasQuickFilterBar && (
-        <div
-          className="flex items-center gap-1 overflow-x-auto border-b border-border/50 px-3.5 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          data-testid="command-quick-filter-chips"
-        >
-          {onToggleSpace &&
-            spaces.slice(0, 6).map((space) => {
-              const active = selectedSpaceId === space.id;
-              return (
-                <button
-                  aria-pressed={active}
-                  className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
-                    active
-                      ? "border-primary/45 bg-primary/12 text-primary"
-                      : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                  key={space.id}
-                  onClick={() => onToggleSpace(space.id)}
-                  type="button"
-                >
-                  <SpaceIcon color={space.color} icon={space.icon} size="xs" />
-                  <span className="max-w-24 truncate">{space.name}</span>
-                </button>
-              );
-            })}
-
-          {onToggleTag &&
-            availableTags.slice(0, 5).map((tag) => {
-              const active = selectedTag?.toLowerCase() === tag.toLowerCase();
-              return (
-                <button
-                  aria-pressed={active}
-                  className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors",
-                    active
-                      ? "border-primary/45 bg-primary/12 text-primary"
-                      : "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground",
-                  )}
-                  key={`qtag:${tag}`}
-                  onClick={() => onToggleTag(tag)}
-                  type="button"
-                >
-                  #{tag}
-                </button>
-              );
-            })}
-        </div>
+        <CommandQuickFilterChips
+          availableTags={availableTags}
+          onToggleSpace={onToggleSpace}
+          onToggleTag={onToggleTag}
+          selectedSpaceId={selectedSpaceId}
+          selectedTag={selectedTag}
+          spaces={spaces}
+        />
       )}
 
       {activeFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-1.5 px-3.5 pt-1.5 pb-1">
           {activeFilters.map((chip) => (
-            <Badge key={chip.key} size="sm" variant="info">
-              {chip.label}
-            </Badge>
+            <Badge key={chip.key} size="sm" variant="info">{chip.label}</Badge>
           ))}
         </div>
       )}
@@ -181,9 +193,7 @@ export function CommandSearchHeader({
           data-testid="command-semantic-fallback-warning"
           role="status"
         >
-          <Badge size="sm" variant="secondary">
-            {t("command.modeKeyword")}
-          </Badge>
+          <Badge size="sm" variant="secondary">{t("command.modeKeyword")}</Badge>
           <span className="min-w-0 truncate">{semanticFallbackError}</span>
         </div>
       )}

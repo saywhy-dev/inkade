@@ -2,9 +2,10 @@
 
 import type { AuditLogId, AuditLogRecord } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { Button, cn } from "@inkade/ui";
 import { LockIcon, RotateCcwIcon } from "@inkade/ui/icons";
 import type * as React from "react";
-import { Button, cn } from "@inkade/ui";
+import { formatIsoFullTimestamp, formatShortId } from "../shared/formatters.ts";
 
 export type AgentLedgerCascadeStatus = "target" | "downstream_review" | "none";
 
@@ -39,9 +40,6 @@ const IRREVERSIBLE_REASON_KEY_MAP: Readonly<Record<string, IrreversibleReasonI18
   "tool invocation failed": "settings.ledgerReasonToolFailed",
 };
 
-/**
- * Maps known backend English irreversible-reason literals to localized `@inkade/i18n` keys.
- */
 export function resolveIrreversibleReasonKey(
   reason: string | null | undefined,
 ): IrreversibleReasonI18nKey | null {
@@ -59,8 +57,6 @@ export interface AgentLedgerRowProps {
   readonly className?: string | undefined;
 }
 
-import { formatIsoFullTimestamp, formatShortId } from "../shared/formatters.ts";
-
 function resolveLedgerDotClass(options: {
   readonly cascadeStatus: AgentLedgerCascadeStatus;
   readonly canRollback: boolean;
@@ -72,18 +68,107 @@ function resolveLedgerDotClass(options: {
   return "bg-muted-foreground/50";
 }
 
-/**
- * Formats an audit log timestamp into a fixed tabular timestamp string.
- */
 export function formatLedgerTimestamp(iso: string): string {
   if (!iso) return "—";
   return formatIsoFullTimestamp(iso);
 }
 
-/**
- * Neutral hairline audit ledger row displaying actor, action, compact monospace diff preview,
- * irreversible status or hover-cascading revision restore trigger.
- */
+function AgentLedgerDiffPreview({
+  diffPreview,
+  cascadeStatus,
+}: {
+  readonly diffPreview: NonNullable<AuditLogRecord["diffPreview"]>;
+  readonly cascadeStatus: AgentLedgerCascadeStatus;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex min-h-6 items-center justify-between gap-2 pl-3.5 text-[11px]">
+      <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        {diffPreview.oldSnippet ? (
+          <code className="max-w-48 truncate rounded-md bg-destructive/10 px-1.5 py-0.5 font-mono text-[10.5px] text-destructive-text line-through">
+            {diffPreview.oldSnippet}
+          </code>
+        ) : null}
+        {diffPreview.oldSnippet && diffPreview.newSnippet ? (
+          <span aria-hidden="true" className="shrink-0 text-muted-foreground">
+            →
+          </span>
+        ) : null}
+        {diffPreview.newSnippet ? (
+          <code className="max-w-48 truncate rounded-md bg-success/10 px-1.5 py-0.5 font-mono text-[10.5px] text-success-text">
+            {diffPreview.newSnippet}
+          </code>
+        ) : null}
+      </div>
+
+      {cascadeStatus === "downstream_review" ? (
+        <span className="inline-flex shrink-0 items-center gap-1.5">
+          <span
+            className="inline-flex items-center rounded-md border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-text"
+            data-slot="agent-ledger-cascade-badge"
+          >
+            {t("settings.ledgerCascadeBadge")}
+          </span>
+          <span className="hidden text-[11px] text-muted-foreground xl:inline">
+            {t("settings.ledgerCascadeHint")}
+          </span>
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function AgentLedgerActionControl({
+  entry,
+  canRollback,
+  cascadeStatus,
+  restoreLabel,
+  irreversibleLabel,
+  rollingBack,
+  onHoverRollback,
+  onRollback,
+}: {
+  readonly entry: AuditLogRecord;
+  readonly canRollback: boolean;
+  readonly cascadeStatus: AgentLedgerCascadeStatus;
+  readonly restoreLabel: string;
+  readonly irreversibleLabel: string;
+  readonly rollingBack: boolean;
+  readonly onHoverRollback?: ((auditLogId: AuditLogId | null) => void) | undefined;
+  readonly onRollback?: ((entry: AuditLogRecord) => void) | undefined;
+}): React.ReactElement {
+  if (!canRollback) {
+    return (
+      <span
+        className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border bg-muted/40 px-2 text-[11px] text-muted-foreground"
+        data-slot="agent-ledger-irreversible"
+        title={irreversibleLabel}
+      >
+        <LockIcon className="size-3 shrink-0" />
+        <span className="max-w-56 truncate">{irreversibleLabel}</span>
+      </span>
+    );
+  }
+  return (
+    <Button
+      className={cn(cascadeStatus === "target" && "border-foreground/50")}
+      data-slot="agent-ledger-rollback"
+      disabled={rollingBack}
+      loading={rollingBack}
+      onBlur={() => onHoverRollback?.(null)}
+      onClick={() => onRollback?.(entry)}
+      onFocus={() => onHoverRollback?.(entry.id)}
+      onMouseEnter={() => onHoverRollback?.(entry.id)}
+      onMouseLeave={() => onHoverRollback?.(null)}
+      size="xs"
+      variant="outline"
+    >
+      <RotateCcwIcon className="size-3" />
+      <span>{restoreLabel}</span>
+    </Button>
+  );
+}
+
 export function AgentLedgerRow({
   entry,
   cascadeStatus = "none",
@@ -95,20 +180,17 @@ export function AgentLedgerRow({
 }: AgentLedgerRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const canRollback = Boolean(entry.reversible && entry.beforeRevisionId);
-
   const actorLabel =
     entry.tokenName ??
     (entry.principalKind === "user"
       ? t("settings.ledgerPrincipalUser")
       : entry.transport.toUpperCase());
-
   const contextLabel = documentLabel ?? entry.summary ?? entry.resource;
   const restoreLabel = rollingBack
     ? t("settings.ledgerRestoring")
     : entry.beforeRevisionId
       ? t("settings.ledgerRestoreToRev", { rev: formatShortId(entry.beforeRevisionId) })
       : t("settings.ledgerRestoreAction");
-
   const reasonKey = resolveIrreversibleReasonKey(entry.irreversibleReason);
   const irreversibleLabel = reasonKey
     ? t(reasonKey)
@@ -116,18 +198,15 @@ export function AgentLedgerRow({
       (entry.decision === "denied"
         ? t("settings.decisionDenied")
         : t("settings.ledgerIrreversibleFallback"));
-
-  const hasDiffPreview = Boolean(
-    entry.diffPreview && (entry.diffPreview.oldSnippet || entry.diffPreview.newSnippet),
-  );
+  const diffPreview = entry.diffPreview;
+  const hasDiffPreview = Boolean(diffPreview && (diffPreview.oldSnippet || diffPreview.newSnippet));
 
   return (
     <div
       className={cn(
         "flex flex-col gap-1.5 border-b border-border px-3.5 py-2.5 transition-colors duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)] last:border-b-0",
         cascadeStatus === "target" && "bg-muted/55",
-        cascadeStatus === "downstream_review" &&
-          "bg-warning/[0.06] dark:bg-warning/[0.08]",
+        cascadeStatus === "downstream_review" && "bg-warning/[0.06] dark:bg-warning/[0.08]",
         cascadeStatus === "none" && "bg-card hover:bg-muted/30",
         className,
       )}
@@ -142,11 +221,7 @@ export function AgentLedgerRow({
             aria-hidden="true"
             className={cn(
               "size-1.5 shrink-0 rounded-full",
-              resolveLedgerDotClass({
-                cascadeStatus,
-                canRollback,
-                decision: entry.decision,
-              }),
+              resolveLedgerDotClass({ cascadeStatus, canRollback, decision: entry.decision }),
             )}
           />
           <span className="inline-flex shrink-0 items-center rounded-md border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-foreground">
@@ -167,75 +242,24 @@ export function AgentLedgerRow({
               {t("settings.ledgerCascadeBadge")}
             </span>
           ) : null}
-
           <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
             {formatLedgerTimestamp(entry.createdAt)}
           </span>
-
-          {canRollback ? (
-            <Button
-              className={cn(cascadeStatus === "target" && "border-foreground/50")}
-              data-slot="agent-ledger-rollback"
-              disabled={rollingBack}
-              loading={rollingBack}
-              onBlur={() => onHoverRollback?.(null)}
-              onClick={() => onRollback?.(entry)}
-              onFocus={() => onHoverRollback?.(entry.id)}
-              onMouseEnter={() => onHoverRollback?.(entry.id)}
-              onMouseLeave={() => onHoverRollback?.(null)}
-              size="xs"
-              variant="outline"
-            >
-              <RotateCcwIcon className="size-3" />
-              <span>{restoreLabel}</span>
-            </Button>
-          ) : (
-            <span
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border bg-muted/40 px-2 text-[11px] text-muted-foreground"
-              data-slot="agent-ledger-irreversible"
-              title={irreversibleLabel}
-            >
-              <LockIcon className="size-3 shrink-0" />
-              <span className="max-w-56 truncate">{irreversibleLabel}</span>
-            </span>
-          )}
+          <AgentLedgerActionControl
+            canRollback={canRollback}
+            cascadeStatus={cascadeStatus}
+            entry={entry}
+            irreversibleLabel={irreversibleLabel}
+            onHoverRollback={onHoverRollback}
+            onRollback={onRollback}
+            restoreLabel={restoreLabel}
+            rollingBack={rollingBack}
+          />
         </div>
       </div>
 
-      {hasDiffPreview ? (
-        <div className="flex min-h-6 items-center justify-between gap-2 pl-3.5 text-[11px]">
-          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {entry.diffPreview?.oldSnippet ? (
-              <code className="max-w-48 truncate rounded-md bg-destructive/10 px-1.5 py-0.5 font-mono text-[10.5px] text-destructive-text line-through">
-                {entry.diffPreview.oldSnippet}
-              </code>
-            ) : null}
-            {entry.diffPreview?.oldSnippet && entry.diffPreview?.newSnippet ? (
-              <span aria-hidden="true" className="shrink-0 text-muted-foreground">
-                →
-              </span>
-            ) : null}
-            {entry.diffPreview?.newSnippet ? (
-              <code className="max-w-48 truncate rounded-md bg-success/10 px-1.5 py-0.5 font-mono text-[10.5px] text-success-text">
-                {entry.diffPreview.newSnippet}
-              </code>
-            ) : null}
-          </div>
-
-          {cascadeStatus === "downstream_review" ? (
-            <span className="inline-flex shrink-0 items-center gap-1.5">
-              <span
-                className="inline-flex items-center rounded-md border border-warning/25 bg-warning/10 px-1.5 py-0.5 text-[10.5px] font-medium text-warning-text"
-                data-slot="agent-ledger-cascade-badge"
-              >
-                {t("settings.ledgerCascadeBadge")}
-              </span>
-              <span className="hidden text-[11px] text-muted-foreground xl:inline">
-                {t("settings.ledgerCascadeHint")}
-              </span>
-            </span>
-          ) : null}
-        </div>
+      {hasDiffPreview && diffPreview ? (
+        <AgentLedgerDiffPreview cascadeStatus={cascadeStatus} diffPreview={diffPreview} />
       ) : null}
     </div>
   );

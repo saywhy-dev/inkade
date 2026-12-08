@@ -1,4 +1,4 @@
-import type { SqliteExecutor } from "../types.ts";
+import type { SqliteExecutor } from "../types/index.ts";
 
 export const OUTBOX_ZONE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS local_outbox_mutations (

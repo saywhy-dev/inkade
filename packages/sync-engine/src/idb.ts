@@ -4,18 +4,18 @@ export {
   type DexieIdbDependencies,
   type DexieStoreOptions,
 } from "./idb/dexie-options.ts";
+export { DexieOutboxStore } from "./idb/outbox-db.ts";
 export {
   buildOutboxDatabaseName,
-  DexieOutboxStore,
   MAX_SYNC_DIAGNOSTICS_ENTRIES,
   OUTBOX_DB_PREFIX,
-} from "./idb/outbox-db.ts";
+} from "./idb/outbox-schema.ts";
+export { DexieReplicaStore } from "./idb/replica-db.ts";
 export {
   buildReplicaDatabaseName,
-  DexieReplicaStore,
   makeReplicaEntityKey,
   REPLICA_DB_PREFIX,
-} from "./idb/replica-db.ts";
+} from "./idb/replica-helpers.ts";
 export {
   DEFAULT_MAX_WARM_DOCS,
   isQuotaExceededError,
@@ -67,4 +67,4 @@ export type {
   SyncDiagnosticPhase,
   SyncNamespaceInput,
   SyncNamespaceMeta,
-} from "./types.ts";
+} from "./types/index.ts";

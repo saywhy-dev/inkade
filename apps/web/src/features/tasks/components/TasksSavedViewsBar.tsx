@@ -5,6 +5,80 @@ import { BookmarkIcon, CloseIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
 
+function TasksSaveViewPopover({
+  createSavedViewPending,
+  onCreateSavedView,
+}: {
+  readonly createSavedViewPending: boolean;
+  readonly onCreateSavedView: (name: string) => Promise<void>;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const [savePopoverOpen, setSavePopoverOpen] = useState(false);
+  const [saveNameDraft, setSaveNameDraft] = useState("");
+  const [saveViewFailed, setSaveViewFailed] = useState(false);
+
+  return (
+    <Popover onOpenChange={setSavePopoverOpen} open={savePopoverOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            aria-label={t("tasks.saveViewBtn")}
+            data-testid="tasks-save-view-trigger"
+            size="xs"
+            type="button"
+            variant="outline"
+          />
+        }
+      >
+        <BookmarkIcon className="size-3.5" />
+        <span className="hidden lg:inline">{t("tasks.saveViewBtn")}</span>
+      </PopoverTrigger>
+      <PopoverPopup align="start" className="w-64" viewportClassName="p-3">
+        <form
+          className="flex flex-col gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const clean = saveNameDraft.trim();
+            if (!clean || createSavedViewPending) return;
+            setSaveViewFailed(false);
+            void onCreateSavedView(clean)
+              .then(() => {
+                setSaveNameDraft("");
+                setSavePopoverOpen(false);
+              })
+              .catch(() => setSaveViewFailed(true));
+          }}
+        >
+          <Input
+            autoFocus
+            onChange={(e) => {
+              setSaveNameDraft(e.target.value);
+              if (saveViewFailed) setSaveViewFailed(false);
+            }}
+            placeholder={t("tasks.saveViewNamePlaceholder")}
+            size="sm"
+            value={saveNameDraft}
+          />
+          {saveViewFailed && (
+            <p className="text-[11px] text-destructive-text" role="alert">
+              {t("tasks.savedViewActionFailed")}
+            </p>
+          )}
+          <Button
+            disabled={!saveNameDraft.trim() || createSavedViewPending}
+            loading={createSavedViewPending}
+            size="xs"
+            type="submit"
+            variant="default"
+          >
+            {t("tasks.saveViewConfirm")}
+          </Button>
+        </form>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
 export function TasksSavedViewsBar({
   savedViews,
   activeSavedViewId,
@@ -23,9 +97,6 @@ export function TasksSavedViewsBar({
   readonly onDeleteSavedView?: ((id: SavedViewId) => void) | undefined;
 }): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const [savePopoverOpen, setSavePopoverOpen] = useState(false);
-  const [saveNameDraft, setSaveNameDraft] = useState("");
-  const [saveViewFailed, setSaveViewFailed] = useState(false);
 
   if ((!onSelectSavedView && isReadOnly) || (savedViews.length === 0 && !onCreateSavedView)) {
     return null;
@@ -81,64 +152,10 @@ export function TasksSavedViewsBar({
         </div>
       )}
       {!isReadOnly && onCreateSavedView && (
-        <Popover onOpenChange={setSavePopoverOpen} open={savePopoverOpen}>
-          <PopoverTrigger
-            render={
-              <Button
-                aria-label={t("tasks.saveViewBtn")}
-                data-testid="tasks-save-view-trigger"
-                size="xs"
-                type="button"
-                variant="outline"
-              />
-            }
-          >
-            <BookmarkIcon className="size-3.5" />
-            <span className="hidden lg:inline">{t("tasks.saveViewBtn")}</span>
-          </PopoverTrigger>
-          <PopoverPopup align="start" className="w-64" viewportClassName="p-3">
-            <form
-              className="flex flex-col gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const clean = saveNameDraft.trim();
-                if (!clean || createSavedViewPending) return;
-                setSaveViewFailed(false);
-                void onCreateSavedView(clean)
-                  .then(() => {
-                    setSaveNameDraft("");
-                    setSavePopoverOpen(false);
-                  })
-                  .catch(() => setSaveViewFailed(true));
-              }}
-            >
-              <Input
-                autoFocus
-                onChange={(e) => {
-                  setSaveNameDraft(e.target.value);
-                  if (saveViewFailed) setSaveViewFailed(false);
-                }}
-                placeholder={t("tasks.saveViewNamePlaceholder")}
-                size="sm"
-                value={saveNameDraft}
-              />
-              {saveViewFailed && (
-                <p className="text-[11px] text-destructive-text" role="alert">
-                  {t("tasks.savedViewActionFailed")}
-                </p>
-              )}
-              <Button
-                disabled={!saveNameDraft.trim() || createSavedViewPending}
-                loading={createSavedViewPending}
-                size="xs"
-                type="submit"
-                variant="default"
-              >
-                {t("tasks.saveViewConfirm")}
-              </Button>
-            </form>
-          </PopoverPopup>
-        </Popover>
+        <TasksSaveViewPopover
+          createSavedViewPending={createSavedViewPending}
+          onCreateSavedView={onCreateSavedView}
+        />
       )}
     </div>
   );

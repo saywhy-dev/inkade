@@ -13,12 +13,11 @@ import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   executeQueryWithReplicaFallback,
-  readReplicaDailyOutline,
-  readReplicaOutlineNodes,
-  readReplicaTasks,
   requireInkadeClient,
   usePrimeQueryFromReplica,
-} from "../sync-query-bridge.ts";
+} from "../replica/replica-fallback.ts";
+import { readReplicaDailyOutline, readReplicaOutlineNodes } from "../replica/replica-readers.ts";
+import { readReplicaTasks } from "../replica/replica-tasks.ts";
 import {
   applyBaseOptions,
   pickDefinedTaskFilter,

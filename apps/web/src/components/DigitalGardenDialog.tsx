@@ -56,6 +56,26 @@ export interface DigitalGardenDialogProps {
   readonly presetSource?: DigitalGardenPresetSource | null | undefined;
 }
 
+function collectGardenAvailableFields(
+  schemas: ReturnType<typeof useInkadeSpaceSchemas>["data"],
+  sourceType: PublicSiteSourceType,
+  sourceId: string,
+): Array<{ readonly key: string; readonly label: string }> {
+  const seen = new Set<string>();
+  const fields: Array<{ readonly key: string; readonly label: string }> = [];
+  for (const schema of schemas ?? []) {
+    if (sourceType === "space" && sourceId && schema.spaceId !== sourceId) continue;
+    if (!schema.spaceId) continue;
+    for (const field of schema.fields) {
+      if (!seen.has(field.key)) {
+        seen.add(field.key);
+        fields.push({ key: field.key, label: field.label });
+      }
+    }
+  }
+  return fields;
+}
+
 export function DigitalGardenDialog({
   open,
   onOpenChange,
@@ -97,23 +117,10 @@ export function DigitalGardenDialog({
     );
   }, [activeSpaces, matchedExistingSite, open, presetSource, savedViews]);
 
-  const availableFields = useMemo(() => {
-    const seen = new Set<string>();
-    const fields: Array<{ readonly key: string; readonly label: string }> = [];
-    for (const schema of schemasQuery.data ?? []) {
-      if (formState.sourceType === "space" && formState.sourceId && schema.spaceId !== formState.sourceId) {
-        continue;
-      }
-      if (!schema.spaceId) continue;
-      for (const field of schema.fields) {
-        if (!seen.has(field.key)) {
-          seen.add(field.key);
-          fields.push({ key: field.key, label: field.label });
-        }
-      }
-    }
-    return fields;
-  }, [formState.sourceId, formState.sourceType, schemasQuery.data]);
+  const availableFields = useMemo(
+    () => collectGardenAvailableFields(schemasQuery.data, formState.sourceType, formState.sourceId),
+    [formState.sourceId, formState.sourceType, schemasQuery.data],
+  );
 
   const createMutation = useCreatePublicSiteMutation({
     onSuccess: (created) => {
@@ -145,63 +152,35 @@ export function DigitalGardenDialog({
     event.preventDefault();
     if (!formState.title.trim() || !formState.sourceId.trim()) return;
     const payload = {
-      title: formState.title.trim(),
-      subtitle: formState.subtitle.trim(),
+      title: formState.title.trim(), subtitle: formState.subtitle.trim(),
       slug: (formState.slug.trim() || slugifyTitle(formState.title)).toLowerCase(),
       sourceType: formState.sourceType,
-      sourceId:
-        formState.sourceType === "space"
-          ? asSpaceId(formState.sourceId)
-          : asSavedViewId(formState.sourceId),
-      exposedFields: [...formState.exposedFields],
-      enableRss: formState.enableRss,
-      enabled: formState.enabled,
+      sourceId: formState.sourceType === "space" ? asSpaceId(formState.sourceId) : asSavedViewId(formState.sourceId),
+      exposedFields: [...formState.exposedFields], enableRss: formState.enableRss, enabled: formState.enabled,
     };
-    if (matchedExistingSite) {
-      updateMutation.mutate({ siteId: matchedExistingSite.id, input: payload });
-    } else {
-      createMutation.mutate(payload);
-    }
+    if (matchedExistingSite) updateMutation.mutate({ siteId: matchedExistingSite.id, input: payload });
+    else createMutation.mutate(payload);
   };
 
-  const targetChoices =
-    formState.sourceType === "space"
-      ? activeSpaces.map((s) => ({ id: s.id, name: s.name }))
-      : savedViews.map((v) => ({ id: v.id, name: v.name }));
+  const targetChoices = formState.sourceType === "space"
+    ? activeSpaces.map((s) => ({ id: s.id, name: s.name }))
+    : savedViews.map((v) => ({ id: v.id, name: v.name }));
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogPopup className="max-w-lg">
         <form onSubmit={handleSubmit}>
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <GlobeIcon className="size-4 text-primary" />
-              <span>{t("garden.modalTitle")}</span>
-            </DialogTitle>
+            <DialogTitle className="flex items-center gap-2"><GlobeIcon className="size-4 text-primary" /><span>{t("garden.modalTitle")}</span></DialogTitle>
             <DialogDescription>{t("garden.modalSubtitle")}</DialogDescription>
           </DialogHeader>
-
           <DialogPanel className="flex flex-col gap-4 py-3">
             {matchedExistingSite ? <DigitalGardenStatusBanner site={matchedExistingSite} /> : null}
-            <DigitalGardenFormFields
-              availableFields={availableFields}
-              formState={formState}
-              matchedExistingSite={matchedExistingSite}
-              onPatch={(patch) => setFormState((prev) => ({ ...prev, ...patch }))}
-              onSwitchSourceType={handleSwitchSourceType}
-              targetChoices={targetChoices}
-            />
+            <DigitalGardenFormFields availableFields={availableFields} formState={formState} matchedExistingSite={matchedExistingSite} onPatch={(patch) => setFormState((prev) => ({ ...prev, ...patch }))} onSwitchSourceType={handleSwitchSourceType} targetChoices={targetChoices} />
           </DialogPanel>
-
           <DialogFooter>
             <Button onClick={() => onOpenChange(false)} type="button" variant="ghost">{t("garden.cancel")}</Button>
-            <Button
-              disabled={!formState.title.trim() || !formState.sourceId.trim()}
-              loading={createMutation.isPending || updateMutation.isPending}
-              type="submit"
-            >
-              {t("garden.saveSubmit")}
-            </Button>
+            <Button disabled={!formState.title.trim() || !formState.sourceId.trim()} loading={createMutation.isPending || updateMutation.isPending} type="submit">{t("garden.saveSubmit")}</Button>
           </DialogFooter>
         </form>
       </DialogPopup>

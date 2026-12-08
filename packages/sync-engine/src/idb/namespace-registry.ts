@@ -4,7 +4,7 @@ import type {
   OutboxMutationRecord,
   SyncNamespaceInput,
   SyncNamespaceMeta,
-} from "../types.ts";
+} from "../types/index.ts";
 
 export interface KeyValueStorageLike {
   getItem(key: string): string | null;

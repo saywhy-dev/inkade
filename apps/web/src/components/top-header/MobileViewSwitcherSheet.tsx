@@ -33,6 +33,58 @@ export interface MobileViewSwitcherSheetProps {
 
 const MOBILE_SWITCHER_SPECS = WORKSPACE_NAV_ITEMS.filter((item) => item.inMobileSwitcher);
 
+function MobileSwitcherActivityButton({
+  exceptionsCount,
+  recentBatchesCount,
+  onClose,
+}: {
+  readonly exceptionsCount: number;
+  readonly recentBatchesCount: number;
+  readonly onClose: () => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const navigate = useNavigate();
+  if (exceptionsCount > 0) {
+    return (
+      <Button
+        className="justify-between"
+        onClick={() => {
+          onClose();
+          void navigate({ to: "/inbox", search: { tab: "exceptions" } });
+        }}
+        size="sm"
+        variant="outline"
+      >
+        <span className="inline-flex items-center gap-2">
+          <span className="size-2 rounded-full bg-warning" />
+          <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
+        </span>
+        <ChevronRightIcon className="size-4" />
+      </Button>
+    );
+  }
+  if (recentBatchesCount > 0) {
+    return (
+      <Button
+        className="justify-between"
+        onClick={() => {
+          onClose();
+          void navigate({ to: "/threads" });
+        }}
+        size="sm"
+        variant="outline"
+      >
+        <span className="inline-flex items-center gap-2">
+          <span className="size-2 rounded-full bg-success/80" />
+          <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
+        </span>
+        <ChevronRightIcon className="size-4" />
+      </Button>
+    );
+  }
+  return null;
+}
+
 export function MobileViewSwitcherSheet({
   open,
   pathname,
@@ -47,48 +99,6 @@ export function MobileViewSwitcherSheet({
   const { t } = useInkadeTranslation();
   const navigate = useNavigate();
   const realtimeVisual = resolveRealtimeIndicator(realtimeState, 0, t);
-
-  const renderActivityButton = (): React.ReactElement | null => {
-    if (exceptionsCount > 0) {
-      return (
-        <Button
-          className="justify-between"
-          onClick={() => {
-            onOpenChange(false);
-            void navigate({ to: "/inbox", search: { tab: "exceptions" } });
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <span className="inline-flex items-center gap-2">
-            <span className="size-2 rounded-full bg-warning" />
-            <span>{t("reviewCenter.quietActivityExceptions", { count: exceptionsCount })}</span>
-          </span>
-          <ChevronRightIcon className="size-4" />
-        </Button>
-      );
-    }
-    if (recentBatchesCount > 0) {
-      return (
-        <Button
-          className="justify-between"
-          onClick={() => {
-            onOpenChange(false);
-            void navigate({ to: "/threads" });
-          }}
-          size="sm"
-          variant="outline"
-        >
-          <span className="inline-flex items-center gap-2">
-            <span className="size-2 rounded-full bg-success/80" />
-            <span>{t("reviewCenter.quietActivityBatches", { count: recentBatchesCount })}</span>
-          </span>
-          <ChevronRightIcon className="size-4" />
-        </Button>
-      );
-    }
-    return null;
-  };
 
   return (
     <Drawer onOpenChange={onOpenChange} open={open} position="bottom">
@@ -155,7 +165,11 @@ export function MobileViewSwitcherSheet({
               )}
             </div>
 
-            {renderActivityButton()}
+            <MobileSwitcherActivityButton
+              exceptionsCount={exceptionsCount}
+              onClose={() => onOpenChange(false)}
+              recentBatchesCount={recentBatchesCount}
+            />
           </div>
         </DrawerPanel>
       </DrawerPopup>

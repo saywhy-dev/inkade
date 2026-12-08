@@ -8,7 +8,7 @@ import type {
   SendHighlightToAgentInput,
   SendHighlightToAgentResult,
 } from "@inkade/core";
-import { inkadeInvalidations } from "../../query-keys.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface AddHighlightCommentVariables {

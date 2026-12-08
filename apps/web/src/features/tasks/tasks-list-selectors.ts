@@ -1,8 +1,8 @@
 import {
   classifyTaskBucket,
   extractInlineTags,
+  groupProjectionTasksByBucket,
   type OutlineNodeId,
-  type TaskBucket,
   type TaskPriority,
   type TaskSourceEngine,
   type WorkspaceTaskItem,
@@ -132,24 +132,37 @@ export function groupTasksIntoBuckets(options: {
   readonly todayStr: string;
 }): TasksBucketedGroups {
   const { filteredTasks, recentlyCompletedIds, statusFilter, todayStr } = options;
-  const buckets: Record<TaskBucket, WorkspaceTaskItem[]> = {
-    overdue: [],
-    today: [],
-    tomorrow: [],
-    week: [],
-    upcoming: [],
-    anytime: [],
-    completed: [],
-  };
-  for (const item of filteredTasks) {
-    const checked = recentlyCompletedIds.has(item.node.id) && statusFilter === "open" ? false : item.node.checked;
-    const bucket = classifyTaskBucket(
-      { checked, scheduledDate: item.node.scheduledDate ?? null, dueDate: item.node.dueDate ?? null },
-      todayStr,
-    );
-    buckets[bucket].push(item);
+  if (statusFilter !== "open" || recentlyCompletedIds.size === 0) {
+    const projected = groupProjectionTasksByBucket(filteredTasks, todayStr);
+    return {
+      overdue: [...projected.overdue],
+      today: [...projected.today],
+      tomorrow: [...projected.tomorrow],
+      week: [...projected.week],
+      upcoming: [...projected.upcoming],
+      anytime: [...projected.anytime],
+      completed: [...projected.completed],
+    };
   }
-  return buckets;
+  const originalByProxy = new Map<WorkspaceTaskItem, WorkspaceTaskItem>();
+  const normalized = filteredTasks.map((item) => {
+    if (!recentlyCompletedIds.has(item.node.id)) return item;
+    const proxy: WorkspaceTaskItem = { ...item, node: { ...item.node, checked: false } };
+    originalByProxy.set(proxy, item);
+    return proxy;
+  });
+  const projected = groupProjectionTasksByBucket(normalized, todayStr);
+  const unwrap = (list: readonly WorkspaceTaskItem[]): WorkspaceTaskItem[] =>
+    list.map((entry) => originalByProxy.get(entry) ?? entry);
+  return {
+    overdue: unwrap(projected.overdue),
+    today: unwrap(projected.today),
+    tomorrow: unwrap(projected.tomorrow),
+    week: unwrap(projected.week),
+    upcoming: unwrap(projected.upcoming),
+    anytime: unwrap(projected.anytime),
+    completed: unwrap(projected.completed),
+  };
 }
 
 export function buildVisibleOrderedTasks(options: {

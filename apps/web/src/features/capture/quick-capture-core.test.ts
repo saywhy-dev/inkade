@@ -1,6 +1,6 @@
 import "../../test-utils/bootstrap-dom.ts";
 import { afterEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asOutlineNodeId, asSpaceId, asWorkspaceId } from "@inkade/core";
+import { asDocumentId, asOutlineNodeId, asSpaceId } from "@inkade/core";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { makeTestDoc, makeTestNode, makeTestSpace } from "../../test-utils/factories.ts";
 import {
@@ -10,16 +10,18 @@ import {
   ingestDroppedFileWithHandlers,
   isCaptureHttpUrl,
   parseCaptureTags,
+  prepareDailyCapture,
   type QuickCaptureGateway,
 } from "./quick-capture-core.ts";
 import {
-  createQuickCaptureOfflineBackend,
-  enqueueOfflineQuickCaptureMutation,
+  clearQuickCaptureDraft,
   QUICK_CAPTURE_STORAGE_KEYS,
   readCachedCaptureSpaces,
-} from "./quick-capture-offline.ts";
+  readQuickCaptureDraft,
+  writeQuickCaptureDraft,
+} from "./quick-capture-storage.ts";
 
-describe("quick-capture-core & offline Zod storage boundary", () => {
+describe("quick-capture-core & storage Zod boundary", () => {
   let harness: WebDomHarness | null = null;
 
   afterEach(() => {
@@ -45,6 +47,27 @@ describe("quick-capture-core & offline Zod storage boundary", () => {
     expect(isCaptureHttpUrl("ftp://example.com")).toBe(false);
     expect(extractUrlHostname("https://www.inkade.dev/docs")).toBe("inkade.dev");
     expect(extractUrlHostname("not-a-url")).toBeNull();
+  });
+
+  it("prepares single-line vs multi-line structured daily capture payloads cleanly", () => {
+    const single = prepareDailyCapture({
+      markdown: "Single thought",
+      suffixMarkdown: " #inbox",
+      isTodo: true,
+    });
+    expect(single.isMultiLineStructured).toBe(false);
+    expect(single.singleLineMarkdown).toBe("Single thought #inbox");
+    expect(single.isTodo).toBe(true);
+
+    const multi = prepareDailyCapture({
+      markdown: "- Root item\n  - Child item",
+      suffixMarkdown: " #sprint",
+      isTodo: true,
+      tempIdPrefix: "t_",
+    });
+    expect(multi.isMultiLineStructured).toBe(true);
+    expect(multi.batchOperations.length).toBeGreaterThanOrEqual(2);
+    expect(multi.firstTempId).toBeDefined();
   });
 
   it("returns typed primaryNodeId | null for structured vs single-line daily outline capture", async () => {
@@ -93,7 +116,7 @@ describe("quick-capture-core & offline Zod storage boundary", () => {
     expect(multi.primaryNodeId).toBeNull();
   });
 
-  it("validates cached spaces and queued offline mutations with Zod schemas", async () => {
+  it("validates cached spaces and form drafts with Zod schemas (zero legacy offline queue key)", () => {
     harness = installWebDomHarness({ locale: "en-US" });
     window.localStorage.setItem(
       QUICK_CAPTURE_STORAGE_KEYS.cachedSpaces,
@@ -108,22 +131,18 @@ describe("quick-capture-core & offline Zod storage boundary", () => {
     );
     expect(readCachedCaptureSpaces().map((s) => s.id)).toEqual([asSpaceId("spc_valid")]);
 
-    window.localStorage.setItem(
-      QUICK_CAPTURE_STORAGE_KEYS.offlineQueue,
-      JSON.stringify([{ kind: "corrupted_entry" }]),
-    );
-    const backend = createQuickCaptureOfflineBackend();
-    expect(await backend.listMutations()).toEqual([]);
-
-    await enqueueOfflineQuickCaptureMutation(backend, {
-      kind: "daily_append",
-      workspaceId: asWorkspaceId("ws_default"),
-      date: "2026-12-06",
-      input: { contentMarkdown: "Offline note" },
+    writeQuickCaptureDraft({
+      target: "inbox",
+      spaceId: validSpace.id,
+      text: "Draft thought",
+      sourceUrl: "",
+      tagsText: "tag1",
+      captureAsTodo: false,
+      markForAde: false,
     });
-    const list = await backend.listMutations();
-    expect(list).toHaveLength(1);
-    expect(list[0]?.kind).toBe("daily_append");
+    expect(readQuickCaptureDraft()?.text).toBe("Draft thought");
+    clearQuickCaptureDraft();
+    expect(readQuickCaptureDraft()).toBeNull();
   });
 
   it("dispatches dropzone ingest handlers cleanly by file type and rejects unsupported types", async () => {

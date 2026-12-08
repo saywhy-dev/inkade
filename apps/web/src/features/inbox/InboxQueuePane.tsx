@@ -1,32 +1,25 @@
-import { formatRelativeTime } from "@inkade/core";
-import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeTranslation } from "@inkade/i18n";
 import {
-  Badge,
   Button,
-  cn,
-  DocumentKindIcon,
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
   GlideHighlight,
   Input,
   ScrollArea,
   SegmentedControl,
   SegmentedControlItem,
-  TagList,
 } from "@inkade/ui";
-import { AlertTriangleIcon, ClockIcon, InboxIcon, SearchIcon } from "@inkade/ui/icons";
+import { SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useRef } from "react";
-import { ClipFavicon } from "../shared/clip-media.tsx";
-import { MasterListBody, MasterListPane, MasterListRow } from "../shell/MasterListPane.tsx";
+import { MasterListBody, MasterListPane } from "../shell/MasterListPane.tsx";
 import { LibraryListSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useListVirtualizer } from "../shell/use-list-virtualizer.ts";
 import type { UnifiedInboxCounts } from "./inbox-engine.ts";
-import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
+import {
+  type InboxFilterTabDescriptor,
+  InboxQueueAskBar,
+  InboxQueueEmptyState,
+  InboxQueueRowItem,
+} from "./InboxQueueRowItem.tsx";
 import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
 
 export interface InboxQueuePaneProps {
@@ -50,32 +43,43 @@ export interface InboxQueuePaneProps {
   readonly scrollToIndexRef: React.MutableRefObject<((index: number) => void) | null>;
 }
 
-export function InboxQueuePane({
-  selectedItemId,
-  activeTab,
-  onChangeTab,
-  filterText,
-  onChangeFilterText,
-  tabCounts,
-  filteredItems,
-  snoozedCount,
-  exitingItemIds,
-  isLoading,
-  isError = false,
-  onRetry,
-  onSelectItem,
-  approvePending = false,
-  onApproveItem,
-  scrollToIndexRef,
-}: InboxQueuePaneProps): React.ReactElement {
+function buildInboxFilterTabs(
+  t: ReturnType<typeof useInkadeTranslation>["t"],
+  tabCounts: UnifiedInboxCounts,
+): readonly InboxFilterTabDescriptor[] {
+  return [
+    { id: "exceptions", label: t("inbox.tabExceptionsShort"), fullLabel: t("inbox.tabExceptions"), count: tabCounts.exceptions },
+    { id: "digest", label: t("inbox.tabDigestShort"), fullLabel: t("inbox.tabDigest"), count: tabCounts.digest },
+    { id: "clips", label: t("inbox.tabClipsShort"), fullLabel: t("inbox.tabClips"), count: tabCounts.clips },
+    { id: "snoozed", label: t("inbox.tabSnoozedShort"), fullLabel: t("inbox.tabSnoozed"), count: tabCounts.snoozed },
+  ];
+}
+
+function InboxQueueScrollContent({
+  props,
+  filterTabs,
+  scrollViewportRef,
+}: {
+  readonly props: InboxQueuePaneProps;
+  readonly filterTabs: readonly InboxFilterTabDescriptor[];
+  readonly scrollViewportRef: React.RefObject<HTMLDivElement | null>;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const { locale } = useInkadeLocale();
-  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
-  const selectedItem = filteredItems.find((item) => item.id === selectedItemId);
-  const selectedApproval =
-    selectedItem?.kind === "blocking_question" ? selectedItem.binding.pendingApproval : null;
-  const liveApproval =
-    selectedApproval && selectedApproval.decision == null ? selectedApproval : null;
+  const {
+    filteredItems,
+    isLoading,
+    isError = false,
+    onRetry,
+    activeTab,
+    filterText,
+    snoozedCount,
+    exitingItemIds,
+    selectedItemId,
+    onSelectItem,
+    onChangeTab,
+    onChangeFilterText,
+    scrollToIndexRef,
+  } = props;
 
   const virtualizer = useListVirtualizer({
     count: filteredItems.length,
@@ -87,338 +91,144 @@ export function InboxQueuePane({
   });
 
   useEffect(() => {
-    scrollToIndexRef.current = (index: number) => {
-      virtualizer.scrollToIndex(index, { align: "auto" });
-    };
+    scrollToIndexRef.current = (index: number) => virtualizer.scrollToIndex(index, { align: "auto" });
     return () => {
       scrollToIndexRef.current = null;
     };
   }, [scrollToIndexRef, virtualizer]);
 
-  const filterTabs: ReadonlyArray<{
-    readonly id: InboxFilterTab;
-    readonly label: string;
-    readonly fullLabel: string;
-    readonly count: number;
-  }> = [
-    {
-      id: "exceptions",
-      label: t("inbox.tabExceptionsShort"),
-      fullLabel: t("inbox.tabExceptions"),
-      count: tabCounts.exceptions,
-    },
-    {
-      id: "digest",
-      label: t("inbox.tabDigestShort"),
-      fullLabel: t("inbox.tabDigest"),
-      count: tabCounts.digest,
-    },
-    {
-      id: "clips",
-      label: t("inbox.tabClipsShort"),
-      fullLabel: t("inbox.tabClips"),
-      count: tabCounts.clips,
-    },
-    {
-      id: "snoozed",
-      label: t("inbox.tabSnoozedShort"),
-      fullLabel: t("inbox.tabSnoozed"),
-      count: tabCounts.snoozed,
-    },
-  ];
-
-  const virtualItems = virtualizer.getVirtualItems();
   const activeTabLabel = filterTabs.find((tab) => tab.id === activeTab)?.fullLabel ?? activeTab;
   const firstNonEmptyOtherTab = !filterText.trim()
     ? filterTabs.find((tab) => tab.id !== activeTab && tab.count > 0)
     : undefined;
 
   return (
+    <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
+      {isLoading ? (
+        <MasterListBody>
+          <LibraryListSkeleton rows={5} />
+        </MasterListBody>
+      ) : filteredItems.length === 0 ? (
+        <InboxQueueEmptyState
+          activeTab={activeTab}
+          activeTabLabel={activeTabLabel}
+          filterText={filterText}
+          firstNonEmptyOtherTab={firstNonEmptyOtherTab}
+          isError={isError}
+          onChangeFilterText={onChangeFilterText}
+          onChangeTab={onChangeTab}
+          onRetry={onRetry}
+          snoozedCount={snoozedCount}
+        />
+      ) : (
+        <MasterListBody>
+          {isError ? (
+            <div
+              className="mb-2 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs"
+              role="alert"
+            >
+              <span className="text-destructive-text">{t("inbox.loadFailedTitle")}</span>
+              {onRetry ? (
+                <Button onClick={onRetry} size="xs" variant="outline">
+                  {t("common.retry")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          <GlideHighlight
+            className="relative w-full"
+            highlightClassName="rounded-md bg-muted/45"
+            mode="pointer"
+            style={{ height: `${virtualizer.getTotalSize()}px` }}
+          >
+            {virtualizer.getVirtualItems().map((virtualRow) => {
+              const item = filteredItems[virtualRow.index];
+              if (!item) return null;
+              return (
+                <InboxQueueRowItem
+                  index={virtualRow.index}
+                  isExiting={exitingItemIds.has(item.id)}
+                  isSelected={selectedItemId === item.id}
+                  item={item}
+                  key={item.id}
+                  measureElement={virtualizer.measureElement}
+                  onSelectItem={onSelectItem}
+                  start={virtualRow.start}
+                />
+              );
+            })}
+          </GlideHighlight>
+        </MasterListBody>
+      )}
+      {!isLoading && filteredItems.length > 0 ? (
+        <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">
+          {t("inbox.queueEndSummary", { count: filteredItems.length })}
+        </p>
+      ) : null}
+    </ScrollArea>
+  );
+}
+
+export function InboxQueuePane(props: InboxQueuePaneProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const scrollViewportRef = useRef<HTMLDivElement | null>(null);
+  const selectedItem = props.filteredItems.find((item) => item.id === props.selectedItemId);
+  const selectedApproval =
+    selectedItem?.kind === "blocking_question" ? selectedItem.binding.pendingApproval : null;
+  const liveApproval = selectedApproval && selectedApproval.decision == null ? selectedApproval : null;
+  const filterTabs = buildInboxFilterTabs(t, props.tabCounts);
+
+  return (
     <MasterListPane
       defaultWidth={360}
       desktopBreakpoint="md"
       footer={
-        liveApproval && selectedItem && onApproveItem ? (
-          <div
-            className="flex flex-col gap-1.5 border-t border-border/70 bg-background px-3 py-2.5"
-            data-slot="inbox-ask-bar"
-          >
-            <p className="line-clamp-1 text-xs font-medium text-foreground">
-              {liveApproval.question || liveApproval.action}
-            </p>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(liveApproval.options ?? []).slice(0, 4).map((option, index) => (
-                <Button
-                  disabled={approvePending}
-                  key={option}
-                  onClick={() => onApproveItem(selectedItem, "approved", option)}
-                  size="xs"
-                  type="button"
-                  variant="outline"
-                >
-                  <span className="font-mono text-[10px] opacity-60">{index + 1}</span>
-                  {option}
-                </Button>
-              ))}
-              <Button
-                disabled={approvePending}
-                onClick={() => onApproveItem(selectedItem, "denied")}
-                size="xs"
-                type="button"
-                variant="ghost"
-              >
-                {t("agentControl.denyAction")}
-              </Button>
-            </div>
-          </div>
+        liveApproval && selectedItem && props.onApproveItem ? (
+          <InboxQueueAskBar
+            approvePending={props.approvePending ?? false}
+            liveApproval={liveApproval}
+            onApproveItem={props.onApproveItem}
+            selectedItem={selectedItem}
+          />
         ) : undefined
       }
       header={
         <Input
           className="min-w-0 flex-1"
-          onChange={(e) => onChangeFilterText(e.target.value)}
+          onChange={(e) => props.onChangeFilterText(e.target.value)}
           placeholder={t("inbox.filterPlaceholder")}
           size="xs"
           startAddon={<SearchIcon />}
-          value={filterText}
+          value={props.filterText}
         />
       }
-      hideOnMobileWhenSelected={Boolean(selectedItemId)}
+      hideOnMobileWhenSelected={Boolean(props.selectedItemId)}
       maxWidth={480}
       minWidth={272}
       pane="inboxList"
       resizeAriaLabel={t("inbox.resizeQueueAria")}
       secondaryFilters={
-        <SegmentedControl
-          aria-label={t("inbox.filterTabsAria")}
-          className="w-full"
-          role="tablist"
-          size="sm"
-        >
-          {filterTabs.map((tab) => {
-            const selected = activeTab === tab.id;
-            return (
-              <SegmentedControlItem
-                aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
-                aria-selected={selected}
-                className="min-w-0 flex-1 justify-center gap-1 px-1.5"
-                key={tab.id}
-                onClick={() => onChangeTab(tab.id)}
-                pressed={selected}
-                role="tab"
-                title={tab.fullLabel}
-              >
-                <span className="truncate">{tab.label}</span>
-                {tab.count > 0 && (
-                  <span className="shrink-0 font-mono text-[10px] tabular-nums">
-                    {tab.count}
-                  </span>
-                )}
-              </SegmentedControlItem>
-            );
-          })}
+        <SegmentedControl aria-label={t("inbox.filterTabsAria")} className="w-full" role="tablist" size="sm">
+          {filterTabs.map((tab) => (
+            <SegmentedControlItem
+              aria-label={tab.count > 0 ? `${tab.fullLabel} ${tab.count}` : tab.fullLabel}
+              aria-selected={props.activeTab === tab.id}
+              className="min-w-0 flex-1 justify-center gap-1 px-1.5"
+              key={tab.id}
+              onClick={() => props.onChangeTab(tab.id)}
+              pressed={props.activeTab === tab.id}
+              role="tab"
+              title={tab.fullLabel}
+            >
+              <span className="truncate">{tab.label}</span>
+              {tab.count > 0 && <span className="shrink-0 font-mono text-[10px] tabular-nums">{tab.count}</span>}
+            </SegmentedControlItem>
+          ))}
         </SegmentedControl>
       }
       testId="inbox-list-pane"
     >
-      <ScrollArea className="min-h-0 flex-1" scrollFade viewportRef={scrollViewportRef}>
-        {isLoading ? (
-          <MasterListBody>
-            <LibraryListSkeleton rows={5} />
-          </MasterListBody>
-        ) : isError && filteredItems.length === 0 ? (
-          <Empty className="py-8" density="compact" role="alert">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <AlertTriangleIcon className="text-destructive-text" />
-              </EmptyMedia>
-              <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
-              <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
-            </EmptyHeader>
-            {onRetry ? (
-              <EmptyContent>
-                <Button onClick={onRetry} size="sm" variant="outline">
-                  {t("common.retry")}
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        ) : filteredItems.length === 0 ? (
-          <Empty className="py-8" density="compact">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <InboxIcon />
-              </EmptyMedia>
-              <EmptyTitle>
-                {firstNonEmptyOtherTab
-                  ? t("inbox.emptyBucketTitle", { tab: activeTabLabel })
-                  : activeTab === "exceptions" && !filterText && snoozedCount > 0
-                    ? t("inbox.inboxZeroTitle")
-                    : t("inbox.inboxZeroFilteredTitle")}
-              </EmptyTitle>
-              <EmptyDescription>
-                {firstNonEmptyOtherTab
-                  ? t("inbox.emptyBucketDesc")
-                  : activeTab === "exceptions" && !filterText && snoozedCount > 0
-                    ? t("inbox.inboxZeroDesc")
-                    : t("inbox.inboxZeroFilteredDesc")}
-              </EmptyDescription>
-            </EmptyHeader>
-            {firstNonEmptyOtherTab ? (
-              <EmptyContent>
-                <Button
-                  onClick={() => onChangeTab(firstNonEmptyOtherTab.id)}
-                  size="sm"
-                  variant="outline"
-                >
-                  {t("inbox.switchToBucketBtn", {
-                    tab: firstNonEmptyOtherTab.label,
-                    count: firstNonEmptyOtherTab.count,
-                  })}
-                </Button>
-              </EmptyContent>
-            ) : filterText || activeTab !== "exceptions" ? (
-              <EmptyContent>
-                <Button
-                  onClick={() => {
-                    onChangeFilterText("");
-                    onChangeTab("exceptions");
-                  }}
-                  size="sm"
-                  variant="outline"
-                >
-                  {t("inbox.clearFilter")}
-                </Button>
-              </EmptyContent>
-            ) : null}
-          </Empty>
-        ) : (
-          <MasterListBody>
-            {isError ? (
-              <div
-                className="mb-2 flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-xs"
-                role="alert"
-              >
-                <span className="text-destructive-text">{t("inbox.loadFailedTitle")}</span>
-                {onRetry ? (
-                  <Button onClick={onRetry} size="xs" variant="outline">
-                    {t("common.retry")}
-                  </Button>
-                ) : null}
-              </div>
-            ) : null}
-            <GlideHighlight
-              className="relative w-full"
-              highlightClassName="rounded-md bg-muted/45"
-              mode="pointer"
-              style={{ height: `${virtualizer.getTotalSize()}px` }}
-            >
-              {virtualItems.map((virtualRow) => {
-                const item = filteredItems[virtualRow.index];
-                if (!item) return null;
-                const isSelected = selectedItemId === item.id;
-                const isExiting = exitingItemIds.has(item.id);
-                const vm = toInboxQueueRowViewModel(item, t);
-
-                return (
-                  <MasterListRow
-                    as="button"
-                    className={cn(
-                      "absolute top-0 left-0 z-10 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
-                      isExiting && "pointer-events-none -translate-x-2 opacity-0",
-                    )}
-                    data-glide-item
-                    data-inbox-kind={item.kind}
-                    data-index={virtualRow.index}
-                    density="comfortable"
-                    elementRef={virtualizer.measureElement}
-                    glideManaged
-                    key={item.id}
-                    onClick={() => onSelectItem(item.id)}
-                    selected={isSelected && !isExiting}
-                    style={{ transform: `translateY(${virtualRow.start}px)` }}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          aria-hidden="true"
-                          className={cn("size-1.5 shrink-0 rounded-full", vm.dotClassName)}
-                        />
-                        {vm.docKind ? <DocumentKindIcon kind={vm.docKind} size="xs" /> : null}
-                        <span
-                          className={cn(
-                            "truncate text-xs text-foreground",
-                            item.unread ? "font-semibold" : "font-medium",
-                          )}
-                        >
-                          {item.title}
-                        </span>
-                      </div>
-                      <span className="shrink-0 font-mono text-[10px] text-foreground/70 tabular-nums">
-                        {formatRelativeTime(item.sortAt, { locale })}
-                      </span>
-                    </div>
-
-                    {vm.subtitle && (
-                      <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>
-                    )}
-
-                    <div className="flex items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
-                      <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-foreground/85">
-                        {vm.kindLabel}
-                      </span>
-                      {vm.domain && (
-                        <>
-                          <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">
-                            ·
-                          </span>
-                          <span
-                            className="inline-flex min-w-0 max-w-44 items-center gap-1"
-                            title={t("inbox.clipDomainAria", { domain: vm.domain })}
-                          >
-                            <ClipFavicon
-                              className="size-3.5"
-                              domain={vm.domain}
-                              faviconUrl={vm.faviconUrl}
-                            />
-                            <span className="truncate">{vm.domain}</span>
-                          </span>
-                        </>
-                      )}
-                      {item.snoozedUntil && (
-                        <Badge className="shrink-0" size="sm" variant="outline">
-                          <ClockIcon className="size-2.5" />
-                          <span>
-                            {t("inbox.snoozedUntilBadge", {
-                              until: formatSnoozeUntilShort(item.snoozedUntil),
-                            })}
-                          </span>
-                        </Badge>
-                      )}
-                    </div>
-
-                    {vm.tags.length > 0 && (
-                      <div className="pl-3.5">
-                        <TagList
-                          formatOverflow={(count) => t("library.moreTagsCount", { count })}
-                          maxFallbackVisible={3}
-                          size="sm"
-                          tags={vm.tags}
-                        />
-                      </div>
-                    )}
-                  </MasterListRow>
-                );
-              })}
-            </GlideHighlight>
-          </MasterListBody>
-        )}
-        {!isLoading && filteredItems.length > 0 ? (
-          <p className="px-4 py-4 text-center text-[11px] text-muted-foreground">
-            {t("inbox.queueEndSummary", { count: filteredItems.length })}
-          </p>
-        ) : null}
-      </ScrollArea>
+      <InboxQueueScrollContent filterTabs={filterTabs} props={props} scrollViewportRef={scrollViewportRef} />
     </MasterListPane>
   );
 }

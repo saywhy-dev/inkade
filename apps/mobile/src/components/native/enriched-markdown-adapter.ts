@@ -105,40 +105,14 @@ export function preprocessInkadeMarkdownForEnriched(markdown: string): string {
   });
 }
 
-/**
- * Builds the `react-native-enriched-markdown` `MarkdownStyle` mapped directly from `MobileTheme`
- * using Inkade's 16.5pt / 1.65 prose ladder and surface/paper/accent palette.
- */
-export function buildEnrichedMarkdownStyle(
-  theme: MobileTheme,
-  options: BuildEnrichedMarkdownStyleOptions = {},
-): MarkdownStyle {
-  const usePaper = options.usePaperPalette ?? true;
-  const compact = Boolean(options.compact);
-  const textColor = usePaper ? theme.colors.paper.foreground : theme.colors.foreground;
-  const mutedColor = usePaper ? theme.colors.paper.mutedForeground : theme.colors.mutedForeground;
-  const blockquoteColor = resolveBlockquoteTextColor(theme, usePaper);
-  const inlinePalette = resolveInlineMarkdownSpanPalette(theme);
-  const borderColor = usePaper ? theme.colors.paper.border : theme.colors.borderOverlay;
-  const codeBg = usePaper ? theme.colors.paper.code : theme.colors.code;
-  const prose = resolveReaderProseMetrics(theme, {
-    compact,
-    platformOs: options.platformOs,
-  });
-  const monoFont = resolvePlatformMonoFont(options.platformOs);
-  const codeFontSize = Math.max(13.5, prose.fontSize - 1.5);
-  const blockCodeFontSize = Math.max(13.5, prose.fontSize - 2);
-  const familyPatch = prose.fontFamily ? { fontFamily: prose.fontFamily } : {};
-
+function buildHeadingStyles(
+  prose: ReaderProseMetrics,
+  compact: boolean,
+  textColor: string,
+  mutedColor: string,
+  familyPatch: { readonly fontFamily?: string },
+): Pick<MarkdownStyle, "h1" | "h2" | "h3" | "h4" | "h5" | "h6"> {
   return {
-    paragraph: {
-      fontSize: prose.fontSize,
-      lineHeight: prose.lineHeight,
-      color: textColor,
-      marginTop: 0,
-      marginBottom: compact ? 8 : 12,
-      ...familyPatch,
-    },
     h1: {
       fontSize: Math.round(prose.fontSize * (compact ? 1.4 : 1.58)),
       lineHeight: Math.round(prose.fontSize * (compact ? 1.82 : 2.05)),
@@ -193,6 +167,24 @@ export function buildEnrichedMarkdownStyle(
       marginBottom: compact ? 3 : 4,
       ...familyPatch,
     },
+  };
+}
+
+function buildBlockAndTableStyles(args: {
+  readonly theme: MobileTheme;
+  readonly prose: ReaderProseMetrics;
+  readonly compact: boolean;
+  readonly textColor: string;
+  readonly mutedColor: string;
+  readonly blockquoteColor: string;
+  readonly borderColor: string;
+  readonly codeBg: string;
+  readonly monoFont: string;
+  readonly familyPatch: { readonly fontFamily?: string };
+}): Pick<MarkdownStyle, "blockquote" | "list" | "codeBlock" | "thematicBreak" | "taskList" | "table"> {
+  const { theme, prose, compact, textColor, mutedColor, blockquoteColor, borderColor, codeBg, monoFont, familyPatch } = args;
+  const blockCodeFontSize = Math.max(13.5, prose.fontSize - 2);
+  return {
     blockquote: {
       fontSize: prose.fontSize,
       lineHeight: prose.lineHeight,
@@ -218,13 +210,6 @@ export function buildEnrichedMarkdownStyle(
       marginBottom: compact ? 8 : 12,
       ...familyPatch,
     },
-    code: {
-      fontFamily: monoFont,
-      fontSize: codeFontSize,
-      color: theme.colors.codeForeground,
-      backgroundColor: inlinePalette.codeBackgroundColor ?? "transparent",
-      borderColor: "transparent",
-    },
     codeBlock: {
       fontFamily: monoFont,
       fontSize: blockCodeFontSize,
@@ -237,34 +222,6 @@ export function buildEnrichedMarkdownStyle(
       padding: compact ? 10 : 12,
       marginTop: compact ? 6 : 8,
       marginBottom: compact ? 10 : 14,
-    },
-    link: {
-      color: theme.colors.primary,
-      underline: true,
-    },
-    linkVariants: {
-      "^wikilink:": {
-        color: inlinePalette.wikilinkColor,
-        underline: true,
-      },
-      "^blockref:": {
-        color: inlinePalette.blockrefColor,
-        underline: false,
-      },
-      "^tag:": {
-        color: inlinePalette.tagColor,
-        underline: false,
-      },
-    },
-    strong: {
-      color: textColor,
-    },
-    em: {
-      color: textColor,
-    },
-    highlight: {
-      color: textColor,
-      backgroundColor: theme.colors.highlights.amber.bg,
     },
     thematicBreak: {
       color: borderColor,
@@ -295,6 +252,68 @@ export function buildEnrichedMarkdownStyle(
       marginTop: compact ? 6 : 8,
       marginBottom: compact ? 10 : 14,
     },
+  };
+}
+
+/**
+ * Builds the `react-native-enriched-markdown` `MarkdownStyle` mapped directly from `MobileTheme`
+ * using Inkade's 16.5pt / 1.65 prose ladder and surface/paper/accent palette.
+ */
+export function buildEnrichedMarkdownStyle(
+  theme: MobileTheme,
+  options: BuildEnrichedMarkdownStyleOptions = {},
+): MarkdownStyle {
+  const usePaper = options.usePaperPalette ?? true;
+  const compact = Boolean(options.compact);
+  const textColor = usePaper ? theme.colors.paper.foreground : theme.colors.foreground;
+  const mutedColor = usePaper ? theme.colors.paper.mutedForeground : theme.colors.mutedForeground;
+  const blockquoteColor = resolveBlockquoteTextColor(theme, usePaper);
+  const inlinePalette = resolveInlineMarkdownSpanPalette(theme);
+  const borderColor = usePaper ? theme.colors.paper.border : theme.colors.borderOverlay;
+  const codeBg = usePaper ? theme.colors.paper.code : theme.colors.code;
+  const prose = resolveReaderProseMetrics(theme, { compact, platformOs: options.platformOs });
+  const monoFont = resolvePlatformMonoFont(options.platformOs);
+  const codeFontSize = Math.max(13.5, prose.fontSize - 1.5);
+  const familyPatch = prose.fontFamily ? { fontFamily: prose.fontFamily } : {};
+
+  return {
+    paragraph: {
+      fontSize: prose.fontSize,
+      lineHeight: prose.lineHeight,
+      color: textColor,
+      marginTop: 0,
+      marginBottom: compact ? 8 : 12,
+      ...familyPatch,
+    },
+    ...buildHeadingStyles(prose, compact, textColor, mutedColor, familyPatch),
+    ...buildBlockAndTableStyles({
+      theme,
+      prose,
+      compact,
+      textColor,
+      mutedColor,
+      blockquoteColor,
+      borderColor,
+      codeBg,
+      monoFont,
+      familyPatch,
+    }),
+    code: {
+      fontFamily: monoFont,
+      fontSize: codeFontSize,
+      color: theme.colors.codeForeground,
+      backgroundColor: inlinePalette.codeBackgroundColor ?? "transparent",
+      borderColor: "transparent",
+    },
+    link: { color: theme.colors.primary, underline: true },
+    linkVariants: {
+      "^wikilink:": { color: inlinePalette.wikilinkColor, underline: true },
+      "^blockref:": { color: inlinePalette.blockrefColor, underline: false },
+      "^tag:": { color: inlinePalette.tagColor, underline: false },
+    },
+    strong: { color: textColor },
+    em: { color: textColor },
+    highlight: { color: textColor, backgroundColor: theme.colors.highlights.amber.bg },
   };
 }
 

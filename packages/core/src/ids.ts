@@ -41,6 +41,7 @@ export const ID_PREFIXES = {
   documentArtifact: "art",
   pdfAnnotation: "ann",
   sandbox: "sbx",
+  workspaceInvitation: "winv",
 } as const;
 
 export type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];
@@ -91,6 +92,7 @@ export type HighlightCommentId = BrandedId<typeof ID_PREFIXES.highlightComment>;
 export type DocumentArtifactId = BrandedId<typeof ID_PREFIXES.documentArtifact>;
 export type PdfAnnotationId = BrandedId<typeof ID_PREFIXES.pdfAnnotation>;
 export type SandboxId = BrandedId<typeof ID_PREFIXES.sandbox>;
+export type WorkspaceInvitationId = BrandedId<typeof ID_PREFIXES.workspaceInvitation>;
 
 export const SYSTEM_SPACE_ID = "_system" as const;
 export const SYSTEM_SPACE_ID_PREFIX = "spc__system" as const;
@@ -252,6 +254,7 @@ export const highlightCommentIdSchema = idSchema(ID_PREFIXES.highlightComment);
 export const documentArtifactIdSchema = idSchema(ID_PREFIXES.documentArtifact);
 export const pdfAnnotationIdSchema = idSchema(ID_PREFIXES.pdfAnnotation);
 export const sandboxIdSchema = idSchema(ID_PREFIXES.sandbox);
+export const workspaceInvitationIdSchema = idSchema(ID_PREFIXES.workspaceInvitation);
 export const asDocumentChunkId = makeAsId(ID_PREFIXES.documentChunk);
 export const asContextPackId = makeAsId(ID_PREFIXES.contextPack);
 export const asDocumentAssetId = makeAsId(ID_PREFIXES.documentAsset);
@@ -266,6 +269,7 @@ export const asHighlightCommentId = makeAsId(ID_PREFIXES.highlightComment);
 export const asDocumentArtifactId = makeAsId(ID_PREFIXES.documentArtifact);
 export const asPdfAnnotationId = makeAsId(ID_PREFIXES.pdfAnnotation);
 export const asSandboxId = makeAsId(ID_PREFIXES.sandbox);
+export const asWorkspaceInvitationId = makeAsId(ID_PREFIXES.workspaceInvitation);
 
 /**
  * Classifies an actor identifier coming from human users (which may originate from external auth

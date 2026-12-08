@@ -1,0 +1,359 @@
+import {
+  stripLeadingDuplicateExcerptTitle,
+  type DocumentHighlight,
+  type DocumentId,
+  type DocumentLink,
+  type HighlightId,
+  type RelatedDocumentHit,
+} from "@inkade/core";
+import { useInkadeTranslation } from "@inkade/i18n";
+import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
+import { LinkIcon } from "@solar-icons/react-native/linear/link";
+import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
+import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
+import React from "react";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import {
+  MobileEmptyState,
+  MobileRow,
+  NativeInlineMarkdown,
+  NativeRichText,
+} from "../components/native/index.ts";
+import { triggerSelectionHaptic } from "../lib/haptics.ts";
+import { useAppStore } from "../store/app-store.ts";
+import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+
+function HighlightAnnotationCard({
+  hl,
+  isFocused,
+  onToggleResolveHighlight,
+  onDeleteHighlight,
+}: {
+  readonly hl: DocumentHighlight;
+  readonly isFocused: boolean;
+  readonly onToggleResolveHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
+  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  const swatch = theme.colors.highlights[hl.color] ?? theme.colors.highlights.amber;
+  const isResolved = hl.status === "resolved";
+
+  return (
+    <View
+      style={[
+        styles.highlightCard,
+        {
+          backgroundColor: isFocused
+            ? theme.colors.actionTintSubtle
+            : theme.colors.subtleSurface,
+          borderColor: theme.colors.surfaceRim,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: theme.radii.card,
+        },
+      ]}
+    >
+      <View
+        style={[
+          styles.quoteBox,
+          { backgroundColor: swatch.bg, borderRadius: theme.radii.control },
+        ]}
+      >
+        <View style={[styles.quoteSwatchDot, { backgroundColor: swatch.border }]} />
+        <View style={styles.quoteContent}>
+          <NativeInlineMarkdown text={hl.quote} variant="prose" selectable />
+        </View>
+      </View>
+
+      {hl.noteMarkdown.trim().length > 0 ? (
+        <View style={styles.noteWrap}>
+          <NativeRichText markdown={hl.noteMarkdown} usePaperPalette={false} />
+        </View>
+      ) : null}
+
+      <View style={styles.highlightFooter}>
+        {isResolved ? (
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[styles.resolvedBadge, { color: theme.colors.success }]}
+          >
+            {t("reader.commentResolvedBadge")}
+          </Text>
+        ) : (
+          <View />
+        )}
+
+        <View style={styles.highlightActions}>
+          {onToggleResolveHighlight ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isResolved ? t("reader.reopenThread") : t("reader.resolveThread")
+              }
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onToggleResolveHighlight(hl);
+              }}
+              style={styles.iconBtn}
+            >
+              <CheckCircleIcon
+                size={18}
+                color={isResolved ? theme.colors.success : theme.colors.statusIconForeground}
+              />
+            </Pressable>
+          ) : null}
+
+          {onDeleteHighlight ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("reader.deleteHighlight")}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                onDeleteHighlight(hl.id);
+              }}
+              style={styles.iconBtn}
+            >
+              <TrashBinMinimalisticIcon size={18} color={theme.colors.destructive} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    </View>
+  );
+}
+
+export function AnnotationsTabView({
+  highlights,
+  focusedHighlightId,
+  onToggleResolveHighlight,
+  onDeleteHighlight,
+}: {
+  readonly highlights: readonly DocumentHighlight[];
+  readonly focusedHighlightId?: string | null | undefined;
+  readonly onToggleResolveHighlight?: ((highlight: DocumentHighlight) => void) | undefined;
+  readonly onDeleteHighlight?: ((highlightId: HighlightId) => void) | undefined;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (highlights.length === 0) {
+    return <MobileEmptyState compact title={t("mobile.library.highlightsEmpty")} />;
+  }
+  return (
+    <View style={styles.cardsGap}>
+      {highlights.map((hl) => (
+        <HighlightAnnotationCard
+          key={hl.id}
+          hl={hl}
+          isFocused={focusedHighlightId === hl.id}
+          onToggleResolveHighlight={onToggleResolveHighlight}
+          onDeleteHighlight={onDeleteHighlight}
+        />
+      ))}
+    </View>
+  );
+}
+
+export function BacklinksTabView({
+  backlinks,
+  docTitleById,
+  onClose,
+  onNavigateDocument,
+}: {
+  readonly backlinks: readonly DocumentLink[];
+  readonly docTitleById: ReadonlyMap<string, string>;
+  readonly onClose: () => void;
+  readonly onNavigateDocument: (documentId: DocumentId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  if (backlinks.length === 0) {
+    return (
+      <MobileEmptyState
+        compact
+        title={t("reader.backlinksEmptyTitle")}
+        description={t("reader.backlinksEmptyDesc")}
+      />
+    );
+  }
+
+  return (
+    <View style={styles.edgeToEdge}>
+      {backlinks.map((link, idx) => {
+        const sourceTitle =
+          docTitleById.get(link.sourceDocumentId) ?? link.targetSlugOrTitle ?? t("common.untitled");
+        return (
+          <MobileRow
+            key={link.id}
+            surface="popover"
+            style={styles.topAlignedRow}
+            title={sourceTitle}
+            subtitle={
+              link.contextSnippet.trim() ? (
+                <NativeInlineMarkdown
+                  text={link.contextSnippet}
+                  variant="secondary"
+                  color={theme.colors.mutedForeground}
+                  numberOfLines={2}
+                />
+              ) : undefined
+            }
+            leading={
+              <View style={styles.topAlignedLeading}>
+                <LinkIcon size={18} color={theme.colors.actionTint} />
+              </View>
+            }
+            showDivider={idx < backlinks.length - 1}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onClose();
+              onNavigateDocument(link.sourceDocumentId);
+            }}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
+export function RelatedDocsTabView({
+  filteredRelated,
+  hideSameTag,
+  onChangeHideSameTag,
+  onClose,
+  onNavigateDocument,
+}: {
+  readonly filteredRelated: readonly RelatedDocumentHit[];
+  readonly hideSameTag: boolean;
+  readonly onChangeHideSameTag: (next: boolean) => void;
+  readonly onClose: () => void;
+  readonly onNavigateDocument: (documentId: DocumentId) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  return (
+    <View style={styles.relatedTabBody}>
+      <View
+        testID="doc-related-hide-same-tag-row"
+        style={[
+          styles.hideSameTagRow,
+          {
+            backgroundColor: theme.colors.subtleSurface,
+            borderColor: theme.colors.surfaceRim,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderRadius: theme.radii.control,
+          },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.25}
+          style={[styles.hideSameTagLabel, { color: theme.colors.foreground }]}
+        >
+          {t("mobile.doc.hideSameTag")}
+        </Text>
+        <Switch
+          testID="doc-related-hide-same-tag-switch"
+          value={hideSameTag}
+          onValueChange={(next) => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onChangeHideSameTag(next);
+          }}
+          accessibilityLabel={t("mobile.doc.hideSameTag")}
+          thumbColor="#ffffff"
+          trackColor={{ false: theme.colors.hairline, true: theme.colors.actionTint }}
+        />
+      </View>
+
+      {filteredRelated.length === 0 ? (
+        <MobileEmptyState compact title={t("inspector.relatedDocsEmpty")} />
+      ) : (
+        <View style={styles.edgeToEdge}>
+          {filteredRelated.map((item, idx) => {
+            const percent = Math.round(Math.max(0, Math.min(1, item.similarity)) * 100);
+            const resolvedTitle = item.title || t("common.untitled");
+            const cleanedExcerpt = stripLeadingDuplicateExcerptTitle(item.excerpt, resolvedTitle);
+            return (
+              <MobileRow
+                key={item.documentId}
+                surface="popover"
+                style={styles.topAlignedRow}
+                title={resolvedTitle}
+                subtitle={
+                  cleanedExcerpt.length > 0 ? (
+                    <NativeInlineMarkdown
+                      text={cleanedExcerpt}
+                      variant="secondary"
+                      color={theme.colors.mutedForeground}
+                      numberOfLines={2}
+                    />
+                  ) : undefined
+                }
+                leading={
+                  <View style={styles.topAlignedLeading}>
+                    <StarsMinimalisticIcon size={18} color={theme.colors.actionTint} />
+                  </View>
+                }
+                trailing={
+                  <Text
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={1.15}
+                    style={[
+                      styles.similarityText,
+                      theme.typography.tabularNums,
+                      { color: theme.colors.mutedForeground },
+                    ]}
+                  >
+                    {t("inspector.relatedSimilarity", { percent })}
+                  </Text>
+                }
+                showDivider={idx < filteredRelated.length - 1}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  onClose();
+                  onNavigateDocument(item.documentId);
+                }}
+              />
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  edgeToEdge: { marginHorizontal: -16 },
+  relatedTabBody: { gap: 12 },
+  hideSameTagRow: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  hideSameTagLabel: { flex: 1, fontSize: 14.5, lineHeight: 20, fontWeight: "500" },
+  topAlignedRow: { alignItems: "flex-start" },
+  topAlignedLeading: { marginTop: 2 },
+  similarityText: { fontSize: 13, lineHeight: 18, fontWeight: "600", marginTop: 2 },
+  cardsGap: { gap: 12, paddingBottom: 8 },
+  highlightCard: { padding: 12, gap: 10 },
+  quoteBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  quoteSwatchDot: { width: 8, height: 8, borderRadius: 4, marginTop: 7, flexShrink: 0 },
+  quoteContent: { flex: 1 },
+  noteWrap: { paddingHorizontal: 2 },
+  highlightFooter: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  resolvedBadge: { fontSize: 13, lineHeight: 17, fontWeight: "600" },
+  highlightActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  iconBtn: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center" },
+});

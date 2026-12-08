@@ -16,13 +16,13 @@ import {
   FormMessage,
   Input,
 } from "@inkade/ui";
+import { useInkadeMutation } from "@inkade/sdk/react";
 import { SparklesIcon } from "@inkade/ui/icons";
-import { useMutation } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { getInkadeClient, setStoredBearerToken } from "../../lib/api.ts";
+import { setStoredBearerToken } from "../../lib/api.ts";
 import { AuthEntrySplitLayout } from "./AuthEntrySplitLayout.tsx";
 
 export interface FirstRunSetupViewProps {
@@ -46,29 +46,18 @@ export function FirstRunSetupView({ onComplete }: FirstRunSetupViewProps): React
 
   const form = useForm<SetupFormValues>({
     resolver: zodResolver(schema),
-    defaultValues: {
-      name: "",
-      email: "",
-      password: "",
-    },
+    defaultValues: { name: "", email: "", password: "" },
   });
 
-  const setupMutation = useMutation({
-    mutationFn: async (values: SetupFormValues) =>
-      getInkadeClient().bootstrap.setupOwner({
-        name: values.name.trim(),
-        email: values.email.trim(),
-        password: values.password,
-      }),
-    onSuccess: () => {
-      setStoredBearerToken(null);
-      onComplete();
+  const setupMutation = useInkadeMutation(
+    {
+      mutationFn: (client, values: SetupFormValues) =>
+        client.bootstrap.setupOwner({ name: values.name.trim(), email: values.email.trim(), password: values.password }),
     },
-  });
+    { onSuccess: () => { setStoredBearerToken(null); onComplete(); } },
+  );
 
-  const handleSubmit = form.handleSubmit((values) => {
-    setupMutation.mutate(values);
-  });
+  const handleSubmit = form.handleSubmit((values) => setupMutation.mutate(values));
 
   return (
     <AuthEntrySplitLayout

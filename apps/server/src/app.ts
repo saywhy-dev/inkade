@@ -65,6 +65,13 @@ export interface InkadeAppInstance {
   close(): void;
 }
 
+function resolveDefaultXFrameOptions(frameAncestors: string): "SAMEORIGIN" | "DENY" | null {
+  const tokens = frameAncestors.split(/\s+/).filter(Boolean);
+  if (tokens.length === 1 && tokens[0] === "'self'") return "SAMEORIGIN";
+  if (tokens.length === 1 && tokens[0] === "'none'") return "DENY";
+  return null;
+}
+
 export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeAppInstance {
   const dbPath = options.dbPath ?? process.env.INKADE_DB_PATH ?? "./data/inkade.db";
   const dataDir = resolve(options.dataDir ?? process.env.INKADE_DATA_DIR ?? "./data");
@@ -175,6 +182,9 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const lastTouchedByTokenId = new Map<string, number>();
   const principalDeps = {
     tokenRuleRepo: repos.tokenRule,
+    workspaceRepo: repos.workspace,
+    provisionPersonalWorkspace: (user: Parameters<typeof services.workspaceSaas.provisionPersonalWorkspaceForUser>[0]) =>
+      services.workspaceSaas.provisionPersonalWorkspaceForUser(user),
     auth,
     embedTickets,
     lastTouchedByTokenId,
@@ -184,6 +194,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const principalMiddleware = createPrincipalMiddleware(principalDeps);
 
   const app = new Hono<InkadeAppEnv>();
+  const effectiveFrameAncestors = frameAncestorsRaw || "'self'";
+  const defaultXFrameOptions = resolveDefaultXFrameOptions(effectiveFrameAncestors);
   app.use("*", createRequestLoggerMiddleware(logger));
   app.use("*", createSandboxIsolationMiddleware(runtimeConfig, { sidecarSecret }));
   app.use("*", async (c, next) => {
@@ -195,17 +207,14 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       if (!c.res.headers.has("referrer-policy")) {
         c.header("Referrer-Policy", "strict-origin-when-cross-origin");
       }
+      if (!c.res.headers.has("content-security-policy")) {
+        c.header("Content-Security-Policy", `frame-ancestors ${effectiveFrameAncestors}`);
+      }
+      if (defaultXFrameOptions !== null && !c.res.headers.has("x-frame-options")) {
+        c.header("X-Frame-Options", defaultXFrameOptions);
+      }
     }
   });
-
-  if (frameAncestorsRaw) {
-    app.use("*", async (c, next) => {
-      await next();
-      if (c.req.path !== "/sandbox" && !c.req.path.startsWith("/sandbox/")) {
-        c.header("Content-Security-Policy", `frame-ancestors ${frameAncestorsRaw}`);
-      }
-    });
-  }
 
   const honoCors = cors({
     origin: (origin) => (isAllowedCorsOrigin(origin, corsAllowlist) ? origin : ""),
@@ -410,6 +419,8 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
   const apiV1 = createApiV1Router({
     dialect: repos.dialect,
     tokenRuleRepo: repos.tokenRule,
+    workspaceRepo: repos.workspace,
+    auth,
     embedTickets,
     sseHub,
     services,
@@ -445,6 +456,10 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
     webDistDir: options.webDistDir,
     configuredBasePath,
     logger,
+    publicSeoServices: {
+      share: services.share,
+      publicSite: services.publicSite,
+    },
   });
 
   function fetchHandler(req: Request): Promise<Response>;

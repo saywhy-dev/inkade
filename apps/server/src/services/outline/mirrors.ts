@@ -59,7 +59,7 @@ export async function syncMirrorClusterOp(
     actorId: principal.actorId,
     spaceRepo: deps.repos.spaceRepo,
     scope: principal.scope,
-    enforceWriteScope: principal.kind === "token",
+    enforceWriteScope: principal.scope.permission !== "admin" || principal.scope.spaceIds !== "*",
     onSynced: (siblingDoc, synced) => {
       if (sourceDocumentId && siblingDoc.id === sourceDocumentId) {
         syncedSourceDocument = true;

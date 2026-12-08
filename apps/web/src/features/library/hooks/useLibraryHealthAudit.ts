@@ -2,14 +2,15 @@ import type {
   AuditBatchId,
   SpaceId,
   WorkspaceHealthAction,
+  WorkspaceHealthApplyResult,
   WorkspaceHealthFinding,
   WorkspaceHealthIssueKind,
+  WorkspaceHealthScanResult,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useInkadeMutation, useRollbackAuditBatchMutation } from "@inkade/sdk/react";
+import { useEffect, useRef, useState } from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 
 export interface HealthFindingKindMeta {
@@ -50,7 +51,7 @@ export const HEALTH_ACTION_LABEL_KEYS: Readonly<
   create_topic_toc: "healthAudit.actionCreateToc",
 };
 
-/** React Query scan, apply, and rollback orchestration for workspace health audit. */
+/** SDK-backed scan, apply, and rollback orchestration for workspace health audit. */
 export function useLibraryHealthAudit({
   open,
   spaceId,
@@ -59,78 +60,86 @@ export function useLibraryHealthAudit({
   readonly spaceId?: SpaceId | undefined;
 }) {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
   const [lastBatch, setLastBatch] = useState<{
     readonly batchId: AuditBatchId;
     readonly summary: string;
   } | null>(null);
+  const [scanState, setScanState] = useState<{
+    readonly scopeKey: string;
+    readonly result: WorkspaceHealthScanResult;
+  } | null>(null);
+  const lastRequestedScopeRef = useRef<string | null>(null);
+  const scopeKey = spaceId ?? "workspace";
 
-  const auditQueryKey = [...inkadeQueryKeys.all, "health-audit", spaceId ?? "workspace"] as const;
-
-  const scanQuery = useQuery({
-    queryKey: auditQueryKey,
-    queryFn: () =>
-      client.maintenance.scanHealth({
-        ...(spaceId ? { spaceId } : {}),
-        staleDays: 90,
-      }),
-    enabled: open,
-  });
+  const scanMutation = useInkadeMutation<WorkspaceHealthScanResult, SpaceId | undefined>(
+    {
+      mutationFn: (client, targetSpaceId) =>
+        client.maintenance.scanHealth({
+          ...(targetSpaceId ? { spaceId: targetSpaceId } : {}),
+          staleDays: 90,
+        }),
+    },
+    {
+      onSuccess: (result, targetSpaceId) => {
+        setScanState({ scopeKey: targetSpaceId ?? "workspace", result });
+      },
+      onError: (err) => inkadeNotifier.error(t("healthAudit.scanFailedToast"), err),
+    },
+  );
+  const { mutate: triggerScan, isPending: isScanning } = scanMutation;
 
   useEffect(() => {
-    if (open && scanQuery.isError) {
-      inkadeNotifier.error(t("healthAudit.scanFailedToast"), scanQuery.error);
+    if (!open) {
+      lastRequestedScopeRef.current = null;
+      return;
     }
-  }, [open, scanQuery.error, scanQuery.errorUpdatedAt, scanQuery.isError, t]);
+    if (lastRequestedScopeRef.current === scopeKey) return;
+    lastRequestedScopeRef.current = scopeKey;
+    triggerScan(spaceId);
+  }, [open, scopeKey, spaceId, triggerScan]);
 
-  const invalidateAfterAuditChange = async () => {
-    await Promise.all([
-      queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] }),
-      queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "view-query"] }),
-      queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() }),
-      queryClient.invalidateQueries({ queryKey: auditQueryKey }),
-    ]);
-  };
-
-  const applyMutation = useMutation({
-    mutationFn: (finding: WorkspaceHealthFinding) =>
-      client.maintenance.applyHealthAction({
-        action: finding.suggestedAction,
-        spaceId: finding.spaceId,
-        documentIds: finding.documents.map((d) => d.id),
-        ...(finding.primaryDocumentId ? { primaryDocumentId: finding.primaryDocumentId } : {}),
-        ...(finding.suggestedTocTitle ? { tocTitle: finding.suggestedTocTitle } : {}),
-        ...(finding.tag ? { tag: finding.tag } : {}),
-      }),
-    onSuccess: async (res) => {
-      setLastBatch({ batchId: res.batchId, summary: res.summary });
-      await invalidateAfterAuditChange();
-      inkadeNotifier.success(t("healthAudit.applySuccessToast"), res.summary);
+  const applyMutation = useInkadeMutation<WorkspaceHealthApplyResult, WorkspaceHealthFinding>(
+    {
+      mutationFn: (client, finding) =>
+        client.maintenance.applyHealthAction({
+          action: finding.suggestedAction,
+          spaceId: finding.spaceId,
+          documentIds: finding.documents.map((d) => d.id),
+          ...(finding.primaryDocumentId ? { primaryDocumentId: finding.primaryDocumentId } : {}),
+          ...(finding.suggestedTocTitle ? { tocTitle: finding.suggestedTocTitle } : {}),
+          ...(finding.tag ? { tag: finding.tag } : {}),
+        }),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.documentChanged(queryClient),
     },
-    onError: (err) => inkadeNotifier.error(t("healthAudit.applyFailedToast"), err),
-  });
+    {
+      onSuccess: (res) => {
+        setLastBatch({ batchId: res.batchId, summary: res.summary });
+        triggerScan(spaceId);
+        inkadeNotifier.success(t("healthAudit.applySuccessToast"), res.summary);
+      },
+      onError: (err) => inkadeNotifier.error(t("healthAudit.applyFailedToast"), err),
+    },
+  );
 
-  const rollbackMutation = useMutation({
-    mutationFn: (batchId: AuditBatchId) => client.auditLogs.rollbackBatch(batchId),
-    onSuccess: async () => {
+  const rollbackMutation = useRollbackAuditBatchMutation({
+    onSuccess: () => {
       setLastBatch(null);
-      await invalidateAfterAuditChange();
+      triggerScan(spaceId);
       inkadeNotifier.success(t("healthAudit.undoSuccessToast"));
     },
     onError: (err) => inkadeNotifier.error(t("healthAudit.undoFailedToast"), err),
   });
 
   return {
-    scanResult: scanQuery.data ?? null,
-    isScanning: scanQuery.isFetching,
-    rescan: () => void scanQuery.refetch(),
+    scanResult: scanState?.scopeKey === scopeKey ? scanState.result : null,
+    isScanning,
+    rescan: () => triggerScan(spaceId),
     lastBatch,
     applyingFindingId: applyMutation.isPending ? (applyMutation.variables?.id ?? null) : null,
     applyFinding: (finding: WorkspaceHealthFinding) => applyMutation.mutate(finding),
     isRollingBack: rollbackMutation.isPending,
     rollbackLastBatch: () => {
-      if (lastBatch) rollbackMutation.mutate(lastBatch.batchId);
+      if (lastBatch) rollbackMutation.mutate({ batchId: lastBatch.batchId });
     },
   };
 }

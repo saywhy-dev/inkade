@@ -54,28 +54,11 @@
 @import "@ctrl-ui/react/styles/recipes/code.css";
 @import "@ctrl-ui/react/styles/recipes/code-diff.css";
 
-/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
-/* Multi-skin CSS: inkade default skin + 9 switchable pure-CSS skins without external runtime deps. */
+/* Default `inkade` skin only; non-default skins load lazily via `./skin-loader.ts` (or opt-in `./all-skins.css`). */
 @import "./inkade-skin.css";
-@import "../vendor/skins/minimal/theme.css";
-@import "../vendor/skins/modern-apple/theme.css";
-@import "../vendor/skins/modern-apple/skin.css";
-@import "../vendor/skins/linear/theme.css";
-@import "../vendor/skins/linear/skin.css";
-@import "../vendor/skins/sketch/theme.css";
-@import "../vendor/skins/sketch/skin.css";
-@import "../vendor/skins/cuicui/theme.css";
-@import "../vendor/skins/cuicui/skin.css";
-@import "../vendor/skins/mastra/theme.css";
-@import "../vendor/skins/mastra/skin.css";
-@import "../vendor/skins/rig/theme.css";
-@import "../vendor/skins/rig/skin.css";
-@import "../vendor/skins/xp/theme.css";
-@import "../vendor/skins/xp/skin.css";
-@import "../vendor/skins/windows-98/theme.css";
-@import "../vendor/skins/windows-98/skin.css";
 @import "./control-ui-base.css";
 
+/* Scan the hoisted package dist (packages/ui/node_modules) for CU utility classes. */
 @source "../../node_modules/@ctrl-ui/react/dist";
 @source not "../../node_modules/@ctrl-ui/react/dist/docs";
 
@@ -282,18 +265,19 @@
   display: none;
 }
 
-/* Subtle Web sidebar surface separation for skins whose upstream sidebar equals background/transparent. */
-[data-skin="cuicui"][data-skin] {
+/* Subtle Web sidebar surface separation for skins whose upstream sidebar equals background/transparent.
+ * Tripled [data-skin] specificity stays load-order-independent when skin CSS chunks load lazily. */
+[data-skin="cuicui"][data-skin][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 3%, var(--background));
 }
-.dark [data-skin="cuicui"][data-skin] {
+.dark [data-skin="cuicui"][data-skin][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
 }
 
-[data-skin="modern-apple"][data-skin] {
+[data-skin="modern-apple"][data-skin][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 3.5%, var(--background));
 }
-.dark [data-skin="modern-apple"][data-skin] {
+.dark [data-skin="modern-apple"][data-skin][data-skin] {
   --sidebar: color-mix(in oklab, var(--foreground) 4.5%, var(--background));
 }
 

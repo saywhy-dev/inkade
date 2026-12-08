@@ -1,20 +1,28 @@
-import {
-  stripTagPrefix,
-  type DocumentId,
-  type DocumentSummary,
-  type SavedView,
-  type SavedViewDisplayMode,
-  type SavedViewFilter,
-  type SavedViewSortRule,
-  type SpaceId,
-  type TaskPriority,
+import type {
+  DocumentId,
+  DocumentRecord,
+  DocumentSummary,
+  SavedView,
+  SavedViewDisplayMode,
+  SavedViewFilter,
+  SavedViewSortRule,
+  SpaceId,
+  TaskPriority,
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useCallback } from "react";
+import { inkadeInvalidations } from "@inkade/sdk";
+import {
+  useInkadeMutation,
+  useLocalFirstPatchDocumentMeta,
+  useOptionalSyncEngine,
+} from "@inkade/sdk/react";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import {
+  buildLibraryPropertiesPatch,
+  buildLibraryTagsDiffPatch,
+  runLibraryWriteWithLocalFallback,
+} from "./hooks/library-mutation-helpers.ts";
+import { useLibraryBulkMutations } from "./hooks/useLibraryBulkMutations.ts";
 
 export interface UseLibraryMutationsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -25,6 +33,7 @@ export interface UseLibraryMutationsOptions {
   readonly currentVisibleColumns?: readonly string[] | null | undefined;
   readonly currentColumnWidths?: Readonly<Record<string, number>> | null | undefined;
   readonly currentSortRules?: readonly SavedViewSortRule[] | null | undefined;
+  readonly allDocs?: readonly DocumentSummary[] | undefined;
   readonly selectedDocs: readonly DocumentSummary[];
   readonly selectedDocId: DocumentId | null;
   readonly studioDocId: DocumentId | null;
@@ -35,245 +44,213 @@ export interface UseLibraryMutationsOptions {
   readonly onBulkTagApplied: () => void;
 }
 
-export function useLibraryMutations({
-  t,
-  activeSavedView,
-  currentViewFilterSnapshot,
-  currentDisplayMode,
-  currentGroupByField,
-  currentVisibleColumns,
-  currentColumnWidths,
-  currentSortRules,
-  selectedDocs,
-  selectedDocId,
-  studioDocId,
-  onClearSelection,
-  onClearSelectedDoc,
-  onClearStudioDoc,
-  onClearPriorityEditor,
-  onBulkTagApplied,
-}: UseLibraryMutationsOptions) {
-  const client = useInkadeClient();
-  const notifier = inkadeNotifier;
-  const queryClient = useQueryClient();
+function useSaveViewLayoutMutation(options: UseLibraryMutationsOptions) {
+  const {
+    t,
+    activeSavedView,
+    currentViewFilterSnapshot,
+    currentDisplayMode,
+    currentGroupByField,
+    currentVisibleColumns,
+    currentColumnWidths,
+    currentSortRules,
+  } = options;
 
-  const invalidateDocsQueries = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "documents"] });
-    void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "view-query"] });
-    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-  }, [queryClient]);
+  return useInkadeMutation<SavedView | null, void>(
+    {
+      mutationFn: async (client) => {
+        if (!activeSavedView) return null;
+        return client.savedViews.update(activeSavedView.id, {
+          filter: currentViewFilterSnapshot,
+          ...(currentDisplayMode !== undefined ? { displayMode: currentDisplayMode } : {}),
+          ...(currentGroupByField !== undefined ? { groupByField: currentGroupByField } : {}),
+          ...(currentVisibleColumns !== undefined
+            ? { visibleColumns: currentVisibleColumns ? [...currentVisibleColumns] : null }
+            : {}),
+          ...(currentColumnWidths !== undefined
+            ? { columnWidths: currentColumnWidths ? { ...currentColumnWidths } : null }
+            : {}),
+          ...(currentSortRules !== undefined
+            ? { sortRules: currentSortRules ? [...currentSortRules] : null }
+            : {}),
+        });
+      },
+      onSuccessInvalidate: ({ data, queryClient }) =>
+        data ? inkadeInvalidations.savedViewChanged(queryClient) : [],
+    },
+    {
+      onSuccess: (updated) => {
+        if (updated) inkadeNotifier.success(t("library.viewLayoutSaved"), updated.name);
+      },
+      onError: (err) => inkadeNotifier.error(t("library.viewLayoutSaveFailed"), err),
+    },
+  );
+}
 
-  const saveViewLayoutMutation = useMutation({
-    mutationFn: async () => {
-      if (!activeSavedView) return null;
-      return client.savedViews.update(activeSavedView.id, {
-        filter: currentViewFilterSnapshot,
-        ...(currentDisplayMode !== undefined ? { displayMode: currentDisplayMode } : {}),
-        ...(currentGroupByField !== undefined ? { groupByField: currentGroupByField } : {}),
-        ...(currentVisibleColumns !== undefined
-          ? {
-              visibleColumns: currentVisibleColumns ? [...currentVisibleColumns] : null,
-            }
-          : {}),
-        ...(currentColumnWidths !== undefined
-          ? { columnWidths: currentColumnWidths ? { ...currentColumnWidths } : null }
-          : {}),
-        ...(currentSortRules !== undefined
-          ? { sortRules: currentSortRules ? [...currentSortRules] : null }
-          : {}),
-      });
-    },
-    onSuccess: (updated) => {
-      if (!updated) return;
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.savedViews() });
-      notifier.success(t("library.viewLayoutSaved"), updated.name);
-    },
-    onError: (err) => notifier.error(t("library.viewLayoutSaveFailed"), err),
-  });
+function useLibraryQuickCoreMutations(
+  t: UseLibraryMutationsOptions["t"],
+  allDocs: readonly DocumentSummary[],
+) {
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
 
-  const quickUpdatePropertiesMutation = useMutation({
-    mutationFn: ({
-      docId,
-      properties,
-    }: {
-      readonly docId: DocumentId;
-      readonly properties: Record<string, unknown> | null;
-    }) => client.documents.update(docId, { properties }),
-    onSuccess: (_updated, variables) => {
-      invalidateDocsQueries();
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.docId) });
-      notifier.success(t("library.quickEditCellSaved"));
-    },
-    onError: (err) => notifier.error(t("library.quickEditCellFailed"), err),
-  });
-
-  const togglePinMutation = useMutation({
-    mutationFn: ({ docId, pinned }: { readonly docId: DocumentId; readonly pinned: boolean }) =>
-      client.documents.update(docId, { pinned }),
-    onSuccess: (_updated, variables) => {
-      invalidateDocsQueries();
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.docId) });
-      notifier.success(t("library.pinUpdated"));
-    },
-    onError: (err) => notifier.error(t("library.pinFailed"), err),
-  });
-
-  const quickMoveSpaceMutation = useMutation({
-    mutationFn: ({
-      docId,
-      spaceId: targetSpaceId,
-    }: {
-      readonly docId: DocumentId;
-      readonly spaceId: SpaceId;
-    }) => client.documents.update(docId, { spaceId: targetSpaceId }),
-    onSuccess: (_updated, variables) => {
-      invalidateDocsQueries();
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.docId) });
-      notifier.success(t("document.movedSpace"));
-    },
-    onError: (err) => notifier.error(t("document.moveSpaceFailed"), err),
-  });
-
-  const quickUpdateTagsMutation = useMutation({
-    mutationFn: ({
-      docId,
-      tags,
-    }: {
-      readonly docId: DocumentId;
-      readonly tags: readonly string[];
-    }) => client.documents.update(docId, { tags: [...tags] }),
-    onSuccess: (_updated, variables) => {
-      invalidateDocsQueries();
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.docId) });
-      notifier.success(t("library.tagsUpdatedToast"));
-    },
-    onError: (err) => notifier.error(t("library.tagsUpdateFailed"), err),
-  });
-
-  const quickUpdatePriorityMutation = useMutation({
-    mutationFn: ({
-      doc,
-      priority,
-    }: {
-      readonly doc: DocumentSummary;
-      readonly priority: TaskPriority;
-    }) => {
-      const nextProps: Record<string, unknown> = { ...(doc.properties ?? {}) };
-      if (priority === "none") {
-        delete nextProps["priority"];
-      } else {
-        nextProps["priority"] = priority;
-      }
-      return client.documents.update(doc.id, { properties: nextProps });
-    },
-    onSuccess: (_updated, variables) => {
-      onClearPriorityEditor();
-      invalidateDocsQueries();
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(variables.doc.id) });
-      notifier.success(t("library.priorityUpdatedToast"));
-    },
-    onError: (err) => notifier.error(t("library.priorityUpdateFailed"), err),
-  });
-
-  const bulkMoveSpaceMutation = useMutation({
-    mutationFn: async (targetSpaceId: SpaceId) => {
-      const targets = selectedDocs;
-      await Promise.all(
-        targets.map((doc) =>
-          client.documents.update(doc.id, { spaceId: targetSpaceId }),
-        ),
-      );
-      return targets.length;
-    },
-    onSuccess: (count) => {
-      onClearSelection();
-      invalidateDocsQueries();
-      notifier.success(t("library.bulkMovedToast", { count }));
-    },
-    onError: (err) => notifier.error(t("library.bulkActionFailed"), err),
-  });
-
-  const bulkAddTagMutation = useMutation({
-    mutationFn: async (rawTag: string) => {
-      const cleanTag = stripTagPrefix(rawTag);
-      if (!cleanTag) return { cleanTag: "", count: 0 };
-      const targets = selectedDocs;
-      await Promise.all(
-        targets.map((doc) => {
-          if (doc.tags.includes(cleanTag)) return Promise.resolve(doc);
-          return client.documents.update(doc.id, {
-            tags: [...doc.tags, cleanTag],
-          });
+  const quickUpdatePropertiesMutation = useInkadeMutation<
+    DocumentRecord | null,
+    { readonly docId: DocumentId; readonly properties: Record<string, unknown> | null }
+  >(
+    {
+      mutationFn: (client, { docId, properties }) =>
+        runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.update(docId, { properties }),
+          runLocalFirst: async () => {
+            const prevProps = allDocs.find((d) => d.id === docId)?.properties;
+            const propertiesPatch = buildLibraryPropertiesPatch(prevProps, properties);
+            return (await localPatchMeta.mutateAsync({ documentId: docId, propertiesPatch })).document;
+          },
         }),
-      );
-      return { cleanTag, count: targets.length };
+      onSuccessInvalidate: ({ variables, queryClient }) =>
+        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
-    onSuccess: ({ cleanTag, count }) => {
-      if (!cleanTag) return;
-      onBulkTagApplied();
-      onClearSelection();
-      invalidateDocsQueries();
-      notifier.success(t("library.bulkTaggedToast", { tag: cleanTag, count }));
+    {
+      networkMode: "always",
+      onSuccess: () => inkadeNotifier.success(t("library.quickEditCellSaved")),
+      onError: (err) => inkadeNotifier.error(t("library.quickEditCellFailed"), err),
     },
-    onError: (err) => notifier.error(t("library.bulkActionFailed"), err),
-  });
+  );
 
-  const bulkPinMutation = useMutation({
-    mutationFn: async (nextPinned: boolean) => {
-      const targets = selectedDocs;
-      await Promise.all(
-        targets.map((doc) =>
-          client.documents.update(doc.id, { pinned: nextPinned }),
-        ),
-      );
-      return targets.length;
+  const togglePinMutation = useInkadeMutation<
+    DocumentRecord | null,
+    { readonly docId: DocumentId; readonly pinned: boolean }
+  >(
+    {
+      mutationFn: (client, { docId, pinned }) =>
+        runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.update(docId, { pinned }),
+          runLocalFirst: async () =>
+            (await localPatchMeta.mutateAsync({ documentId: docId, pinned })).document,
+        }),
+      onSuccessInvalidate: ({ variables, queryClient }) =>
+        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
-    onSuccess: (count) => {
-      onClearSelection();
-      invalidateDocsQueries();
-      notifier.success(t("library.bulkPinnedToast", { count }));
+    {
+      networkMode: "always",
+      onSuccess: () => inkadeNotifier.success(t("library.pinUpdated")),
+      onError: (err) => inkadeNotifier.error(t("library.pinFailed"), err),
     },
-    onError: (err) => notifier.error(t("library.bulkActionFailed"), err),
-  });
+  );
 
-  const bulkTrashMutation = useMutation({
-    mutationFn: async () => {
-      const ids = selectedDocs.map((d) => d.id);
-      await Promise.all(ids.map((id) => client.documents.trash(id)));
-      return ids;
+  const quickMoveSpaceMutation = useInkadeMutation<
+    DocumentRecord | null,
+    { readonly docId: DocumentId; readonly spaceId: SpaceId }
+  >(
+    {
+      mutationFn: (client, { docId, spaceId: targetSpaceId }) =>
+        runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.update(docId, { spaceId: targetSpaceId }),
+          runLocalFirst: async () =>
+            (await localPatchMeta.mutateAsync({ documentId: docId, spaceId: targetSpaceId })).document,
+        }),
+      onSuccessInvalidate: ({ variables, queryClient }) =>
+        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
-    onSuccess: (ids) => {
-      const idSet = new Set(ids);
-      onClearSelection();
-      if (selectedDocId && idSet.has(selectedDocId)) {
-        onClearSelectedDoc();
-      }
-      if (studioDocId && idSet.has(studioDocId)) {
-        onClearStudioDoc();
-      }
-      invalidateDocsQueries();
-      notifier.withUndo({
-        title: t("library.bulkTrashedToast", { count: ids.length }),
-        onUndo: async () => {
-          await Promise.all(ids.map((id) => client.documents.restore(id)));
-          invalidateDocsQueries();
-          notifier.success(t("library.bulkRestoredToast", { count: ids.length }));
-        },
-      });
+    {
+      networkMode: "always",
+      onSuccess: () => inkadeNotifier.success(t("document.movedSpace")),
+      onError: (err) => inkadeNotifier.error(t("document.moveSpaceFailed"), err),
     },
-    onError: (err) => notifier.error(t("library.bulkActionFailed"), err),
-  });
+  );
+
+  return { quickUpdatePropertiesMutation, togglePinMutation, quickMoveSpaceMutation };
+}
+
+function useLibraryQuickTagAndPriorityMutations(
+  t: UseLibraryMutationsOptions["t"],
+  allDocs: readonly DocumentSummary[],
+  onClearPriorityEditor: () => void,
+) {
+  const syncCtx = useOptionalSyncEngine();
+  const localPatchMeta = useLocalFirstPatchDocumentMeta();
+
+  const quickUpdateTagsMutation = useInkadeMutation<
+    DocumentRecord | null,
+    { readonly docId: DocumentId; readonly tags: readonly string[] }
+  >(
+    {
+      mutationFn: (client, { docId, tags }) =>
+        runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.update(docId, { tags: [...tags] }),
+          runLocalFirst: async () => {
+            const prevTags = allDocs.find((d) => d.id === docId)?.tags ?? [];
+            const diff = buildLibraryTagsDiffPatch(prevTags, tags);
+            return (await localPatchMeta.mutateAsync({ documentId: docId, ...diff })).document;
+          },
+        }),
+      onSuccessInvalidate: ({ variables, queryClient }) =>
+        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
+    },
+    {
+      networkMode: "always",
+      onSuccess: () => inkadeNotifier.success(t("library.tagsUpdatedToast")),
+      onError: (err) => inkadeNotifier.error(t("library.tagsUpdateFailed"), err),
+    },
+  );
+
+  const quickUpdatePriorityMutation = useInkadeMutation<
+    DocumentRecord | null,
+    { readonly doc: DocumentSummary; readonly priority: TaskPriority }
+  >(
+    {
+      mutationFn: (client, { doc, priority }) => {
+        const nextProps: Record<string, unknown> = { ...(doc.properties ?? {}) };
+        if (priority === "none") delete nextProps["priority"];
+        else nextProps["priority"] = priority;
+        return runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+          engine: syncCtx?.engine,
+          runOnline: () => client.documents.update(doc.id, { properties: nextProps }),
+          runLocalFirst: async () =>
+            (
+              await localPatchMeta.mutateAsync({
+                documentId: doc.id,
+                propertiesPatch: { priority: priority === "none" ? null : priority },
+              })
+            ).document,
+        });
+      },
+      onSuccessInvalidate: ({ variables, queryClient }) =>
+        inkadeInvalidations.documentChanged(queryClient, { documentId: variables.doc.id }),
+    },
+    {
+      networkMode: "always",
+      onSuccess: () => {
+        onClearPriorityEditor();
+        inkadeNotifier.success(t("library.priorityUpdatedToast"));
+      },
+      onError: (err) => inkadeNotifier.error(t("library.priorityUpdateFailed"), err),
+    },
+  );
+
+  return { quickUpdateTagsMutation, quickUpdatePriorityMutation };
+}
+
+export function useLibraryMutations(options: UseLibraryMutationsOptions) {
+  const allDocs = options.allDocs ?? [];
+  const saveViewLayoutMutation = useSaveViewLayoutMutation(options);
+  const quickCore = useLibraryQuickCoreMutations(options.t, allDocs);
+  const quickMeta = useLibraryQuickTagAndPriorityMutations(
+    options.t,
+    allDocs,
+    options.onClearPriorityEditor,
+  );
+  const bulk = useLibraryBulkMutations(options);
 
   return {
     saveViewLayoutMutation,
-    quickUpdatePropertiesMutation,
-    togglePinMutation,
-    quickMoveSpaceMutation,
-    quickUpdateTagsMutation,
-    quickUpdatePriorityMutation,
-    bulkMoveSpaceMutation,
-    bulkAddTagMutation,
-    bulkPinMutation,
-    bulkTrashMutation,
+    ...quickCore,
+    ...quickMeta,
+    ...bulk,
   };
 }

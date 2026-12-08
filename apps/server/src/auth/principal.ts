@@ -2,11 +2,18 @@ import type { MiddlewareHandler } from "hono";
 import {
   ADMIN_USER_SCOPE,
   asUserId,
+  ID_PREFIXES,
   InkadeError,
+  isPrefixedId,
+  resolveScopeForWorkspaceRole,
+  safeDecodeUriComponent,
   type TokenScope,
+  type UserId,
   type WorkspaceId,
+  type WorkspaceMembershipSummary,
+  type WorkspaceRole,
 } from "@inkade/core";
-import type { TokenRuleRepo } from "@inkade/db";
+import { DEFAULT_LOCAL_OWNER_ID, type TokenRuleRepo, type WorkspaceRepo } from "@inkade/db";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
 import { assertEmbedPrincipalActive } from "./embed-session-guard.ts";
@@ -14,7 +21,28 @@ import type { EmbedTicketManager } from "./embed-ticket.ts";
 import { sha256Hex } from "./tokens.ts";
 
 const LAST_USED_TOUCH_INTERVAL_MS = 30_000;
+const WORKSPACE_COOKIE_NAME = "inkade_workspace_id";
 const defaultLastTouchedByTokenId = new Map<string, number>();
+
+function parseCookieValue(cookieHeader: string | null, cookieName: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(";")) {
+    const eqIdx = part.indexOf("=");
+    if (eqIdx <= 0) continue;
+    if (part.slice(0, eqIdx).trim() !== cookieName) continue;
+    const raw = part.slice(eqIdx + 1).trim();
+    if (!raw) return null;
+    const decoded = safeDecodeUriComponent(raw).trim();
+    return decoded.length > 0 ? decoded : null;
+  }
+  return null;
+}
+
+export function extractRequestedWorkspaceId(req: Request): string | null {
+  const fromHeader = req.headers.get("x-inkade-workspace")?.trim();
+  if (fromHeader) return fromHeader;
+  return parseCookieValue(req.headers.get("cookie"), WORKSPACE_COOKIE_NAME);
+}
 
 function shouldTouchLastUsed(
   lastTouchedByTokenId: Map<string, number> | undefined,
@@ -34,8 +62,18 @@ function shouldTouchLastUsed(
   return true;
 }
 
+export interface WorkspaceProvisionRequest {
+  readonly userId: UserId;
+  readonly name?: string | null | undefined;
+  readonly email?: string | null | undefined;
+}
+
 export interface PrincipalResolverDeps {
   readonly tokenRuleRepo: TokenRuleRepo;
+  readonly workspaceRepo?: WorkspaceRepo | undefined;
+  readonly provisionPersonalWorkspace?:
+    | ((user: WorkspaceProvisionRequest) => Promise<WorkspaceMembershipSummary>)
+    | undefined;
   readonly auth: InkadeAuth;
   readonly embedTickets?: EmbedTicketManager | undefined;
   readonly lastTouchedByTokenId?: Map<string, number> | undefined;
@@ -46,6 +84,8 @@ export interface PrincipalResolverDeps {
 export interface PrincipalResolutionResult {
   readonly principal: Principal;
   readonly embedSessionId?: string | null | undefined;
+  readonly authSessionId?: string | null | undefined;
+  readonly authUserEmail?: string | null | undefined;
 }
 
 export function parseBearerHeader(authorization: string | null | undefined): string | null {
@@ -84,6 +124,7 @@ export async function resolvePrincipalContextFromRequest(
       const activePrincipal = await assertEmbedPrincipalActive(
         details.principal,
         deps.tokenRuleRepo,
+        deps.workspaceRepo,
       );
       return {
         principal: activePrincipal,
@@ -125,17 +166,7 @@ export async function resolvePrincipalContextFromRequest(
 
   const sessionResult = await deps.auth.api.getSession({ headers: req.headers });
   if (sessionResult?.user) {
-    const userId = asUserId(sessionResult.user.id);
-    return {
-      principal: {
-        kind: "user",
-        userId,
-        workspaceId: deps.defaultWorkspaceId,
-        scope: ADMIN_USER_SCOPE,
-        actorType: "human",
-        actorId: userId,
-      },
-    };
+    return resolveAuthenticatedUserPrincipal(req, sessionResult, deps);
   }
 
   if (
@@ -155,6 +186,7 @@ export async function resolvePrincipalContextFromRequest(
       const activePrincipal = await assertEmbedPrincipalActive(
         embedSession.principal,
         deps.tokenRuleRepo,
+        deps.workspaceRepo,
       );
       return {
         principal: activePrincipal,
@@ -164,17 +196,7 @@ export async function resolvePrincipalContextFromRequest(
   }
 
   if (deps.localAutoAuth) {
-    const ownerId = asUserId("usr_local_owner");
-    return {
-      principal: {
-        kind: "user",
-        userId: ownerId,
-        workspaceId: deps.defaultWorkspaceId,
-        scope: ADMIN_USER_SCOPE,
-        actorType: "human",
-        actorId: ownerId,
-      },
-    };
+    return resolveLocalAutoAuthPrincipal(req, deps);
   }
 
   const rawCookieHeader = req.headers.get("cookie");
@@ -185,16 +207,132 @@ export async function resolvePrincipalContextFromRequest(
   throw new InkadeError("UNAUTHORIZED", "Authentication required");
 }
 
+async function resolveAuthenticatedUserPrincipal(
+  req: Request,
+  sessionResult: NonNullable<Awaited<ReturnType<InkadeAuth["api"]["getSession"]>>>,
+  deps: PrincipalResolverDeps,
+): Promise<PrincipalResolutionResult> {
+  const workspaceRepo = deps.workspaceRepo;
+  if (!workspaceRepo) {
+    throw new InkadeError(
+      "INTERNAL_ERROR",
+      "Workspace repository is required for user session authentication",
+    );
+  }
+
+  const userId = asUserId(sessionResult.user.id);
+  let memberships = await workspaceRepo.listWorkspacesForUser(userId);
+  if (memberships.length === 0) {
+    const defaultWs = await workspaceRepo.getWorkspaceById(deps.defaultWorkspaceId);
+    const realMemberCount = defaultWs
+      ? await workspaceRepo.countRealWorkspaceMembers(deps.defaultWorkspaceId)
+      : 1;
+    if (defaultWs && realMemberCount === 0) {
+      await workspaceRepo.claimWorkspaceOwnerIfUnset(deps.defaultWorkspaceId, userId);
+      memberships = await workspaceRepo.listWorkspacesForUser(userId);
+    }
+    if (memberships.length === 0) {
+      if (!deps.provisionPersonalWorkspace) {
+        throw new InkadeError("INTERNAL_ERROR", "Workspace auto-provisioning is not configured");
+      }
+      const provisioned = await deps.provisionPersonalWorkspace({
+        userId,
+        name: sessionResult.user.name,
+        email: sessionResult.user.email,
+      });
+      memberships = [provisioned];
+    }
+  }
+
+  const requestedWorkspaceId = extractRequestedWorkspaceId(req);
+  let selected: WorkspaceMembershipSummary | undefined;
+  if (requestedWorkspaceId !== null) {
+    selected = memberships.find((m) => m.workspaceId === requestedWorkspaceId);
+    if (!selected) {
+      throw new InkadeError("FORBIDDEN", "Access to requested workspace is forbidden");
+    }
+  } else {
+    selected = memberships[0];
+    if (!selected) {
+      throw new InkadeError("FORBIDDEN", "No accessible workspace found for user");
+    }
+  }
+
+  return {
+    principal: {
+      kind: "user",
+      userId,
+      workspaceId: selected.workspaceId,
+      workspaceRole: selected.role,
+      scope: resolveScopeForWorkspaceRole(selected.role),
+      actorType: "human",
+      actorId: userId,
+    },
+    authSessionId: sessionResult.session?.id ?? null,
+    authUserEmail: sessionResult.user.email ?? null,
+  };
+}
+
+async function resolveLocalAutoAuthPrincipal(
+  req: Request,
+  deps: PrincipalResolverDeps,
+): Promise<PrincipalResolutionResult> {
+  const ownerId = DEFAULT_LOCAL_OWNER_ID;
+  const requestedWorkspaceId = extractRequestedWorkspaceId(req);
+  let workspaceId = deps.defaultWorkspaceId;
+  let workspaceRole: WorkspaceRole = "owner";
+  let scope: TokenScope = ADMIN_USER_SCOPE;
+
+  if (
+    requestedWorkspaceId !== null &&
+    isPrefixedId(ID_PREFIXES.workspace, requestedWorkspaceId) &&
+    requestedWorkspaceId !== deps.defaultWorkspaceId
+  ) {
+    const membership = deps.workspaceRepo
+      ? await deps.workspaceRepo.getWorkspaceMembership(requestedWorkspaceId, ownerId)
+      : null;
+    if (!membership) {
+      throw new InkadeError("FORBIDDEN", "Access to requested workspace is forbidden");
+    }
+    workspaceId = membership.workspaceId;
+    workspaceRole = membership.role;
+    scope = resolveScopeForWorkspaceRole(membership.role);
+  }
+
+  return {
+    principal: {
+      kind: "user",
+      userId: ownerId,
+      workspaceId,
+      workspaceRole,
+      scope,
+      actorType: "human",
+      actorId: ownerId,
+    },
+  };
+}
+
 /**
- * Re-evaluates the current scope for a long-lived subscriber (e.g. SSE) so hot scope edits
- * and token revocations apply immediately to subsequent events.
+ * Re-evaluates the current scope for a long-lived subscriber (e.g. SSE) so hot scope edits,
+ * workspace role changes, member removals, and token revocations apply immediately.
  */
 export async function resolveCurrentPrincipalScope(
   principal: Principal,
   tokenRuleRepo: TokenRuleRepo,
+  workspaceRepo?: WorkspaceRepo,
 ): Promise<TokenScope | null> {
   if (principal.kind === "user") {
-    return ADMIN_USER_SCOPE;
+    if (principal.userId === DEFAULT_LOCAL_OWNER_ID || !workspaceRepo) {
+      return resolveScopeForWorkspaceRole(principal.workspaceRole);
+    }
+    const membership = await workspaceRepo.getWorkspaceMembership(
+      principal.workspaceId,
+      principal.userId,
+    );
+    if (!membership) {
+      return null;
+    }
+    return resolveScopeForWorkspaceRole(membership.role);
   }
 
   const latest = await tokenRuleRepo.getApiTokenById(principal.workspaceId, principal.tokenId);
@@ -210,10 +348,12 @@ export function createPrincipalMiddleware(
   deps: PrincipalResolverDeps,
 ): MiddlewareHandler<InkadeAppEnv> {
   return async (c, next) => {
-    const { principal, embedSessionId } = await resolvePrincipalContextFromRequest(c.req.raw, deps);
-    c.set("principal", principal);
-    c.set("workspaceId", principal.workspaceId);
-    c.set("embedSessionId", embedSessionId ?? null);
+    const resolved = await resolvePrincipalContextFromRequest(c.req.raw, deps);
+    c.set("principal", resolved.principal);
+    c.set("workspaceId", resolved.principal.workspaceId);
+    c.set("embedSessionId", resolved.embedSessionId ?? null);
+    c.set("authSessionId", resolved.authSessionId ?? null);
+    c.set("authUserEmail", resolved.authUserEmail ?? null);
     await next();
   };
 }

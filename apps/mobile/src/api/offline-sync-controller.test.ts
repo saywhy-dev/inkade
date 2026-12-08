@@ -7,8 +7,14 @@ import {
   type SyncPushResponse,
   type SyncPullResponse,
 } from "@inkade/core";
-import type { FetchLike, WhoAmIScopeResponse } from "@inkade/sdk";
-import { SyncEngine, type DeadLetterRecord, type OutboxMutationRecord } from "@inkade/sync-engine";
+import { InkadeClient, type FetchLike, type WhoAmIScopeResponse } from "@inkade/sdk";
+import {
+  createSdkSyncTransport,
+  SyncEngine,
+  type DeadLetterRecord,
+  type OutboxMutationRecord,
+  type SyncTransport,
+} from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import {
   createExpoSqliteExecutor,
@@ -18,11 +24,30 @@ import {
   type MobileSharedSyncStores,
 } from "../storage/sync-sqlite-store.ts";
 import { createOfflineFallbackWhoami } from "../store/whoami-cache.ts";
-import { createMobileNativeSyncTransport } from "./native-http-bridge.ts";
+import { createMobileHttpTransport } from "./mobile-http-transport.ts";
 import {
   countOfflineMutationBuckets,
   createOfflineSyncController,
 } from "./offline-sync-controller.ts";
+
+function createTestSyncTransport(
+  baseUrl: string,
+  token: string | null | undefined,
+  fetchImpl: FetchLike,
+): SyncTransport {
+  const http = createMobileHttpTransport({
+    getServerBaseUrl: () => baseUrl,
+    getSecureToken: () => token ?? null,
+    fetchImpl,
+  });
+  return createSdkSyncTransport(
+    new InkadeClient({
+      baseUrl,
+      preferJsonAttachmentUpload: true,
+      fetch: http.fetch,
+    }),
+  );
+}
 
 const TEST_WHOAMI: WhoAmIScopeResponse = createOfflineFallbackWhoami("token");
 
@@ -170,11 +195,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
         whoami: TEST_WHOAMI,
       }),
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
-          fetchImpl: slowFetch,
-        }),
+        createTestSyncTransport(baseUrl, token, slowFetch),
       setSyncState: (syncing, pending, dead) => {
         syncTransitions.push({ syncing, pending, dead });
       },
@@ -341,11 +362,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
         whoami: TEST_WHOAMI,
       }),
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
-          fetchImpl: mockFetch,
-        }),
+        createTestSyncTransport(baseUrl, token, mockFetch),
       setSyncState: (syncing, pending, dead) => {
         syncTransitions.push({ syncing, pending, dead });
       },
@@ -465,11 +482,7 @@ describe("@inkade/mobile offline-sync-controller", () => {
         whoami: TEST_WHOAMI,
       }),
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
-          fetchImpl: okFetch,
-        }),
+        createTestSyncTransport(baseUrl, token, okFetch),
       setSyncState: (syncing) => {
         syncHistory.push(syncing);
       },

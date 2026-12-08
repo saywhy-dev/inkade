@@ -20,7 +20,7 @@ import type {
   DeadLetterRecord,
   OutboxMutationRecord,
   StoredSyncEntity,
-} from "../types.ts";
+} from "../types/index.ts";
 
 function createBunSqliteExecutor(db: Database, useTransactionHook = false): SqliteExecutor {
   const executor: SqliteExecutor = {

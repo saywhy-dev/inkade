@@ -13,6 +13,7 @@ import {
   parseTagListInput,
   type Space,
   type SpaceId,
+  type SyncOutlineBatchOperation,
   truncateText,
 } from "@inkade/core";
 import type { InkadeClient } from "@inkade/sdk";
@@ -84,50 +85,81 @@ export interface AppendDailyCaptureResult {
   readonly isTodo: boolean;
 }
 
-export async function appendDailyOutlineCapture(
-  client: QuickCaptureGateway,
-  params: AppendDailyCaptureParams,
-): Promise<AppendDailyCaptureResult> {
+export interface PreparedDailyCapture {
+  readonly isMultiLineStructured: boolean;
+  readonly isTodo: boolean;
+  readonly singleLineMarkdown: string;
+  readonly batchOperations: readonly SyncOutlineBatchOperation[];
+  readonly firstTempId: string | undefined;
+}
+
+export function prepareDailyCapture(params: {
+  readonly markdown: string;
+  readonly suffixMarkdown?: string | undefined;
+  readonly isTodo?: boolean | undefined;
+  readonly tempIdPrefix?: string | undefined;
+}): PreparedDailyCapture {
   const trimmed = params.markdown.trim();
   const isTodo = Boolean(params.isTodo);
-  const daily = await client.documents.getDaily(params.dailyDate);
+  const suffix = params.suffixMarkdown ?? "";
   const parsedEntries = parseIndentedMarkdownToOutlineEntries(trimmed);
   const isMultiLineStructured =
     parsedEntries.length > 1 ||
     (parsedEntries.length === 1 &&
       ((parsedEntries[0]?.children.length ?? 0) > 0 || trimmed.includes("\n")));
-  const suffix = params.suffixMarkdown ?? "";
+  if (!isMultiLineStructured) {
+    return {
+      isMultiLineStructured: false,
+      isTodo,
+      singleLineMarkdown: `${trimmed}${suffix}`,
+      batchOperations: [],
+      firstTempId: undefined,
+    };
+  }
+  const rawOps = buildOutlineBatchOpsFromMarkdown(trimmed, {
+    tempIdPrefix: params.tempIdPrefix ?? "qc_",
+  });
+  let patchedFirstRoot = false;
+  const batchOperations = rawOps.map((op) => {
+    if (op.op !== "create" || op.parentNodeId !== null || patchedFirstRoot) return op;
+    patchedFirstRoot = true;
+    return {
+      ...op,
+      contentMarkdown: `${op.contentMarkdown}${suffix}`,
+      ...(isTodo && op.checked === undefined ? { checked: false } : {}),
+    };
+  });
+  const firstCreate = batchOperations.find((op) => op.op === "create");
+  const firstTempId = firstCreate && firstCreate.op === "create" ? firstCreate.tempId : undefined;
+  return {
+    isMultiLineStructured: true,
+    isTodo,
+    singleLineMarkdown: `${trimmed}${suffix}`,
+    batchOperations,
+    firstTempId,
+  };
+}
+
+export async function appendDailyOutlineCapture(
+  client: QuickCaptureGateway,
+  params: AppendDailyCaptureParams,
+): Promise<AppendDailyCaptureResult> {
+  const prepared = prepareDailyCapture(params);
+  const daily = await client.documents.getDaily(params.dailyDate);
 
   let primaryNodeId: OutlineNodeId | null = null;
-  if (isMultiLineStructured) {
-    const rawOps = buildOutlineBatchOpsFromMarkdown(trimmed, {
-      tempIdPrefix: params.tempIdPrefix ?? "qc_",
-    });
-    let patchedFirstRoot = false;
-    const finalOps = rawOps.map((op) => {
-      if (op.op !== "create" || op.parentNodeId !== null || patchedFirstRoot) {
-        return op;
-      }
-      patchedFirstRoot = true;
-      return {
-        ...op,
-        contentMarkdown: `${op.contentMarkdown}${suffix}`,
-        ...(isTodo && op.checked === undefined ? { checked: false } : {}),
-      };
-    });
+  if (prepared.isMultiLineStructured) {
     const res = await client.outlineNodes.batch({
       documentId: daily.document.id,
-      operations: finalOps,
+      operations: [...prepared.batchOperations],
     });
-    const firstCreate = finalOps.find((op) => op.op === "create");
-    const firstTempId = firstCreate && firstCreate.op === "create" ? firstCreate.tempId : undefined;
-    primaryNodeId = firstTempId ? (res.tempIdMap[firstTempId] ?? null) : null;
+    primaryNodeId = prepared.firstTempId ? (res.tempIdMap[prepared.firstTempId] ?? null) : null;
   } else {
     const node = await client.outlineNodes.create({
       documentId: daily.document.id,
       parentNodeId: null,
-      contentMarkdown: `${trimmed}${suffix}`,
-      checked: isTodo ? false : null,
+      contentMarkdown: prepared.singleLineMarkdown,
+      checked: prepared.isTodo ? false : null,
     });
     primaryNodeId = node.id;
   }
@@ -136,7 +168,7 @@ export async function appendDailyOutlineCapture(
     documentId: daily.document.id,
     dailyDate: params.dailyDate,
     primaryNodeId,
-    isTodo,
+    isTodo: prepared.isTodo,
   };
 }
 
@@ -292,79 +324,24 @@ export interface DrawerCaptureSubmission {
   readonly markForAde: boolean;
 }
 
-export async function submitDrawerQuickCapture(
-  client: QuickCaptureGateway,
-  params: {
-    readonly values: DrawerCaptureSubmission;
-    readonly defaultInboxSpaceId: SpaceId;
-    readonly defaultWritableSpaceId: SpaceId;
-    readonly todayDate: string;
-    readonly defaultTitle: string;
-    readonly emptyErrorMessage: string;
-  },
-): Promise<{ readonly mode: "daily" | "inbox" | "space"; readonly today: string; readonly isTodo: boolean }> {
-  const { values, defaultInboxSpaceId, defaultWritableSpaceId, todayDate, defaultTitle, emptyErrorMessage } = params;
+export function resolveDailyCaptureSuffix(values: Pick<DrawerCaptureSubmission, "text" | "tagsText" | "sourceUrl">): string {
   const trimmed = values.text.trim();
-  if (!trimmed) throw new Error(emptyErrorMessage);
-
   const inlineSet = new Set(parseCaptureTags("", trimmed).map((item) => item.toLowerCase()));
-  const manualTags = parseCaptureTags(values.tagsText);
-  const extraTagsForDaily = manualTags.filter((tagItem) => !inlineSet.has(tagItem.toLowerCase()));
-  const mergedTags = parseCaptureTags(values.tagsText, trimmed);
+  const extraTags = parseCaptureTags(values.tagsText).filter((item) => !inlineSet.has(item.toLowerCase()));
+  const tagSuffix = extraTags.length > 0 ? ` ${extraTags.map((i) => `#${i}`).join(" ")}` : "";
+  const urlSuffix = values.sourceUrl.trim() ? ` (${values.sourceUrl.trim()})` : "";
+  return `${urlSuffix}${tagSuffix}`;
+}
 
-  if (values.target === "daily") {
-    const tagSuffix = extraTagsForDaily.length > 0 ? ` ${extraTagsForDaily.map((i) => `#${i}`).join(" ")}` : "";
-    const urlSuffix = values.sourceUrl.trim() ? ` (${values.sourceUrl.trim()})` : "";
-    const isTodo = values.captureAsTodo || values.markForAde;
-    const capture = await appendDailyOutlineCapture(client, {
-      markdown: trimmed,
-      dailyDate: todayDate,
-      suffixMarkdown: `${urlSuffix}${tagSuffix}`,
-      isTodo,
-      tempIdPrefix: "qc_",
-    });
-    if (values.markForAde) {
-      const guardedNodeId: OutlineNodeId | null = capture.primaryNodeId ?? null;
-      await client.threadBindings.upsert({
-        documentId: capture.documentId,
-        nodeId: guardedNodeId,
-        adeKind: "any",
-        externalThreadId: `thr_pending_${Date.now().toString(36)}`,
-        title: truncateText(trimmed, 80),
-        status: "queued",
-        lastSummary: trimmed,
-        unreadResult: false,
-      });
-    }
-    return { mode: "daily", today: todayDate, isTodo };
-  }
-
-  let targetSpaceId = defaultInboxSpaceId;
+export function resolveDrawerTargetSpaceId(
+  values: Pick<DrawerCaptureSubmission, "target" | "spaceId">,
+  defaultInboxSpaceId: SpaceId,
+  defaultWritableSpaceId: SpaceId,
+): SpaceId {
   if (values.target === "space") {
-    targetSpaceId = values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
+    return values.spaceId.trim() ? asSpaceId(values.spaceId.trim()) : defaultWritableSpaceId;
   }
-  const title = inferCaptureTitle(trimmed, undefined, defaultTitle, 72);
-  const doc = await createCapturedDocument(client, {
-    spaceId: targetSpaceId,
-    kind: values.target === "space" ? "article" : "clip",
-    title,
-    contentMarkdown: trimmed,
-    tags: mergedTags,
-    sourceUrl: values.sourceUrl,
-  });
-  if (values.markForAde) {
-    await client.threadBindings.upsert({
-      documentId: doc.id,
-      nodeId: null,
-      adeKind: "any",
-      externalThreadId: `thr_pending_${Date.now().toString(36)}`,
-      title,
-      status: "queued",
-      lastSummary: truncateText(trimmed, 240),
-      unreadResult: false,
-    });
-  }
-  return { mode: values.target, today: todayDate, isTodo: false };
+  return defaultInboxSpaceId;
 }
 
 export async function uploadQuickCaptureAttachment(

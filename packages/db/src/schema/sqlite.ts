@@ -44,6 +44,7 @@ import {
   WAKE_DELIVERY_STATUSES,
   WAKE_REASONS,
   WAKE_SENDER_KINDS,
+  WORKSPACE_ROLES,
 } from "@inkade/core";
 
 const OUTLINE_NODE_AUTHOR_TYPES = ["human", "agent"] as const;
@@ -1208,4 +1209,42 @@ export const syncEntityChecksums = sqliteTable(
     ),
     index("idx_sync_checksums_doc").on(table.workspaceId, table.documentId),
   ],
+);
+
+export const workspaceMembers = sqliteTable(
+  "workspace_members",
+  {
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    role: text("role", { enum: WORKSPACE_ROLES }).notNull().default("editor"),
+    joinedAt: text("joined_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.userId] }),
+    index("idx_workspace_members_user").on(table.userId, table.workspaceId),
+  ],
+);
+
+export const workspaceInvitations = sqliteTable(
+  "workspace_invitations",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role", { enum: WORKSPACE_ROLES }).notNull().default("editor"),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenPrefix: text("token_prefix").notNull(),
+    invitedByUserId: text("invited_by_user_id").notNull(),
+    expiresAt: text("expires_at").notNull(),
+    acceptedAt: text("accepted_at"),
+    acceptedByUserId: text("accepted_by_user_id"),
+    revokedAt: text("revoked_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("idx_workspace_invitations_ws").on(table.workspaceId, table.createdAt)],
 );

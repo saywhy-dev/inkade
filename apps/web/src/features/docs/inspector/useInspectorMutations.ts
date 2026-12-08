@@ -1,4 +1,5 @@
 import type {
+  AdeThreadBinding,
   DocumentId,
   DocumentRecord,
   DocumentRevision,
@@ -6,8 +7,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInkadeMutation } from "@inkade/sdk/react";
 import type React from "react";
 import { inkadeNotifier } from "../../shell/notifier.ts";
 import { useDocumentMetaMutations } from "../useDocumentMetaMutations.ts";
@@ -32,8 +32,6 @@ export function useInspectorMutations({
   setSelectedRevision,
 }: UseInspectorMutationsOptions) {
   const { t } = useInkadeTranslation();
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
 
   const {
     updatePropsMutation,
@@ -47,51 +45,56 @@ export function useInspectorMutations({
     shareExpiry,
   });
 
-  const markReadMutation = useMutation({
-    mutationFn: (bindingId: ThreadBindingId) =>
-      client.threadBindings.update(bindingId, { unreadResult: false }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: inkadeQueryKeys.threadBindingsPrefix(),
-      });
+  const markReadMutation = useInkadeMutation<AdeThreadBinding, ThreadBindingId>(
+    {
+      mutationFn: (client, bindingId) => client.threadBindings.update(bindingId, { unreadResult: false }),
+      onSuccessInvalidate: ({ queryClient }) => [
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() }),
+      ],
     },
-    onError: (err) => inkadeNotifier.error(t("inspector.markReadFailed"), err),
-  });
+    { onError: (err) => inkadeNotifier.error(t("inspector.markReadFailed"), err) },
+  );
 
-  const unbindMutation = useMutation({
-    mutationFn: (bindingId: ThreadBindingId) => client.threadBindings.delete(bindingId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({
-        queryKey: inkadeQueryKeys.threadBindingsPrefix(),
-      });
-      inkadeNotifier.success(t("inspector.unboundThread"));
+  const unbindMutation = useInkadeMutation<unknown, ThreadBindingId>(
+    {
+      mutationFn: (client, bindingId) => client.threadBindings.delete(bindingId),
+      onSuccessInvalidate: ({ queryClient }) => [
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.threadBindingsPrefix() }),
+      ],
     },
-    onError: (err) => inkadeNotifier.error(t("inspector.unbindFailed"), err),
-  });
+    {
+      onSuccess: () => inkadeNotifier.success(t("inspector.unboundThread")),
+      onError: (err) => inkadeNotifier.error(t("inspector.unbindFailed"), err),
+    },
+  );
 
-  const restoreMutation = useMutation({
-    mutationFn: (version: number) => {
-      if (!docId) throw new Error("Missing docId");
-      return client.documents.restoreRevision(docId, version);
+  const restoreMutation = useInkadeMutation<DocumentRecord, number>(
+    {
+      mutationFn: (client, version) => {
+        if (!docId) return Promise.reject(new Error("Missing docId"));
+        return client.documents.restoreRevision(docId, version);
+      },
+      onSuccessInvalidate: ({ data: restored, queryClient }) => [
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(restored.id) }),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(restored.id) }),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(restored.id) }),
+        ...(doc?.dailyDate
+          ? [queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.dailyOutline(doc.dailyDate) })]
+          : []),
+        queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() }),
+      ],
     },
-    onSuccess: (restored) => {
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.document(restored.id) });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.revisions(restored.id) });
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.outlineNodes(restored.id) });
-      if (doc?.dailyDate) {
-        void queryClient.invalidateQueries({
-          queryKey: inkadeQueryKeys.dailyOutline(doc.dailyDate),
-        });
-      }
-      void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-      setSelectedRevision(null);
-      inkadeNotifier.success(
-        t("inspector.restoredToVersion", { version: restored.version }),
-        t("inspector.restoredSnapshotDesc"),
-      );
+    {
+      onSuccess: (restored) => {
+        setSelectedRevision(null);
+        inkadeNotifier.success(
+          t("inspector.restoredToVersion", { version: restored.version }),
+          t("inspector.restoredSnapshotDesc"),
+        );
+      },
+      onError: (err) => inkadeNotifier.error(t("inspector.restoreRevisionFailed"), err),
     },
-    onError: (err) => inkadeNotifier.error(t("inspector.restoreRevisionFailed"), err),
-  });
+  );
 
   const { linkMentionMutation } = useLinkMentionMutation({
     doc,

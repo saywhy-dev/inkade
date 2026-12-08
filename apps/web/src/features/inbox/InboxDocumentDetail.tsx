@@ -87,95 +87,30 @@ export interface InboxDocumentDetailProps {
     | ((doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>)
     | undefined;
   readonly onTrash: (docId: DocumentId) => void;
-  readonly onIssueArtifactTicket?:
-    | ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>)
-    | undefined;
+  readonly onIssueArtifactTicket?: ((artifactId: DocumentArtifactId) => Promise<ArtifactSandboxTicket>) | undefined;
   readonly onSubmitArtifactComment?:
     | ((artifactId: DocumentArtifactId, input: SubmitArtifactCommentInput) => Promise<SendHighlightToAgentResult>)
     | undefined;
   readonly onOpenSecuritySettings?: (() => void) | undefined;
 }
 
-export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.ReactElement {
-  useKatexStylesheet();
+function InboxDocumentBodySection({
+  props,
+  inlineEditing,
+  canEditInline,
+  isDigest,
+  closeInlineEditing,
+}: {
+  readonly props: InboxDocumentDetailProps;
+  readonly inlineEditing: boolean;
+  readonly canEditInline: boolean;
+  readonly isDigest: boolean;
+  readonly closeInlineEditing: () => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const doc = props.item.doc;
-  const [inlineEditState, setInlineEditState] = useState<{
-    readonly docId: DocumentId;
-    readonly open: boolean;
-  }>({ docId: doc.id, open: false });
-  const inlineEditing = inlineEditState.docId === doc.id && inlineEditState.open;
-  const closeInlineEditing = () => setInlineEditState({ docId: doc.id, open: false });
-
-  const isDigest = props.item.kind === "digest";
-  const isReadOnly = props.isReadOnly === true;
-  const canEditInline = Boolean(
-    !isReadOnly && props.fullDoc && props.fullDoc.kind !== "outline" && props.onSaveQuickEdit,
-  );
-  const canArchiveClip =
-    !isReadOnly && !isInboxArchivedDoc(doc) && (doc.spaceId === props.inboxSpaceId || doc.kind === "clip");
-  const activeBatchConflict =
-    isDigest &&
-    props.item.batchId &&
-    props.rollbackConflictPrompt?.batchId === props.item.batchId &&
-    props.rollbackConflictPrompt.conflicts.length > 0
-      ? props.rollbackConflictPrompt
-      : null;
-
-  const backButton = (
-    <Button className="md:hidden" onClick={props.onBackToQueue} size="xs" variant="ghost">
-      <ArrowLeftIcon />
-      {t("inbox.backToQueue")}
-    </Button>
-  );
-  const openFullDocButton = (
-    <Button
-      className="shrink-0 whitespace-nowrap"
-      data-testid="inbox-open-full-doc-btn"
-      onClick={() => props.onOpenDocument(doc.id)}
-      size="xs"
-      variant="ghost"
-    >
-      <span>{t("inbox.openFullDoc")}</span>
-    </Button>
-  );
-  const quickEditButton = canEditInline ? (
-    <Button
-      aria-label={t("inbox.quickEdit")}
-      aria-pressed={inlineEditing}
-      onClick={() =>
-        setInlineEditState((prev) => ({ docId: doc.id, open: prev.docId === doc.id ? !prev.open : true }))
-      }
-      size="xs"
-      title={t("inbox.quickEdit")}
-      variant={inlineEditing ? "secondary" : "ghost"}
-    >
-      <DocumentTextIcon />
-      <span className="hidden 2xl:inline">{t("inbox.quickEdit")}</span>
-    </Button>
-  ) : null;
-  const moveToSpaceMenu = !isReadOnly ? (
-    <InboxMoveToSpaceMenu
-      doc={doc}
-      moveMenuOpen={props.moveMenuOpen}
-      onMoveMenuOpenChange={props.onMoveMenuOpenChange}
-      onMoveToSpace={props.onMoveToSpace}
-      targetSpaces={props.targetSpaces}
-    />
-  ) : null;
-  const quickNoteSection = !isReadOnly ? (
-    <InboxTriageQuickNoteSection
-      allDocs={props.allDocs}
-      doc={doc}
-      fullDoc={props.fullDoc}
-      key={doc.id}
-      onSaveTriageNote={props.onSaveTriageNote}
-      pending={props.triageNotePending ?? false}
-      spaces={props.spaces}
-    />
-  ) : null;
-  const bodySection =
-    inlineEditing && props.fullDoc && canEditInline ? (
+  if (inlineEditing && props.fullDoc && canEditInline) {
+    return (
       <InboxInlineQuickEditPanel
         allDocs={props.allDocs}
         fullDoc={props.fullDoc}
@@ -189,7 +124,10 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
         pending={props.quickUpdatePending ?? false}
         spaces={props.spaces}
       />
-    ) : props.fullDoc ? (
+    );
+  }
+  if (props.fullDoc) {
+    return (
       <ArticleReader
         agentActions={{
           onAskAgent: (anchor) =>
@@ -219,12 +157,11 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
         theme={props.effectiveTheme}
         workspaceDocs={props.allDocs}
       />
-    ) : props.detailError && !props.fullDoc ? (
-      <Empty
-        className="rounded-xl border border-destructive/30 py-12"
-        data-testid="inbox-detail-error-state"
-        role="alert"
-      >
+    );
+  }
+  if (props.detailError) {
+    return (
+      <Empty className="rounded-xl border border-destructive/30 py-12" data-testid="inbox-detail-error-state" role="alert">
         <EmptyHeader>
           <EmptyMedia variant="icon">
             <AlertTriangleIcon className="text-destructive-text" />
@@ -240,9 +177,67 @@ export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.Reac
           </EmptyContent>
         ) : null}
       </Empty>
-    ) : (
-      <TrackChangesSkeleton />
     );
+  }
+  return <TrackChangesSkeleton />;
+}
+
+export function InboxDocumentDetail(props: InboxDocumentDetailProps): React.ReactElement {
+  useKatexStylesheet();
+  const { t } = useInkadeTranslation();
+  const doc = props.item.doc;
+  const [inlineEditState, setInlineEditState] = useState<{ readonly docId: DocumentId; readonly open: boolean }>({
+    docId: doc.id,
+    open: false,
+  });
+  const inlineEditing = inlineEditState.docId === doc.id && inlineEditState.open;
+  const closeInlineEditing = () => setInlineEditState({ docId: doc.id, open: false });
+
+  const isDigest = props.item.kind === "digest";
+  const isReadOnly = props.isReadOnly === true;
+  const canEditInline = Boolean(!isReadOnly && props.fullDoc && props.fullDoc.kind !== "outline" && props.onSaveQuickEdit);
+  const canArchiveClip = !isReadOnly && !isInboxArchivedDoc(doc) && (doc.spaceId === props.inboxSpaceId || doc.kind === "clip");
+  const activeBatchConflict =
+    isDigest &&
+    props.item.batchId &&
+    props.rollbackConflictPrompt?.batchId === props.item.batchId &&
+    props.rollbackConflictPrompt.conflicts.length > 0
+      ? props.rollbackConflictPrompt
+      : null;
+
+  const backButton = (
+    <Button className="md:hidden" onClick={props.onBackToQueue} size="xs" variant="ghost">
+      <ArrowLeftIcon />
+      {t("inbox.backToQueue")}
+    </Button>
+  );
+  const openFullDocButton = (
+    <Button className="shrink-0 whitespace-nowrap" data-testid="inbox-open-full-doc-btn" onClick={() => props.onOpenDocument(doc.id)} size="xs" variant="ghost">
+      <span>{t("inbox.openFullDoc")}</span>
+    </Button>
+  );
+  const quickEditButton = canEditInline ? (
+    <Button
+      aria-label={t("inbox.quickEdit")}
+      aria-pressed={inlineEditing}
+      onClick={() => setInlineEditState((prev) => ({ docId: doc.id, open: prev.docId === doc.id ? !prev.open : true }))}
+      size="xs"
+      title={t("inbox.quickEdit")}
+      variant={inlineEditing ? "secondary" : "ghost"}
+    >
+      <DocumentTextIcon />
+      <span className="hidden 2xl:inline">{t("inbox.quickEdit")}</span>
+    </Button>
+  ) : null;
+  const moveToSpaceMenu = !isReadOnly ? (
+    <InboxMoveToSpaceMenu doc={doc} moveMenuOpen={props.moveMenuOpen} onMoveMenuOpenChange={props.onMoveMenuOpenChange} onMoveToSpace={props.onMoveToSpace} targetSpaces={props.targetSpaces} />
+  ) : null;
+  const quickNoteSection = !isReadOnly ? (
+    <InboxTriageQuickNoteSection allDocs={props.allDocs} doc={doc} fullDoc={props.fullDoc} key={doc.id} onSaveTriageNote={props.onSaveTriageNote} pending={props.triageNotePending ?? false} spaces={props.spaces} />
+  ) : null;
+  const bodySection = (
+    <InboxDocumentBodySection canEditInline={canEditInline} closeInlineEditing={closeInlineEditing} inlineEditing={inlineEditing} isDigest={isDigest} props={props} />
+  );
 
   if (props.item.kind === "digest") {
     return (

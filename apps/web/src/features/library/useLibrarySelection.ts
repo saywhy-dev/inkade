@@ -11,6 +11,115 @@ import { useLibraryStudioNavigation } from "./hooks/useLibraryStudioNavigation.t
 import { processLibraryKeyDown } from "./library-keyboard.ts";
 import type { LibraryViewUrlState } from "./types.ts";
 
+function useLibrarySelectionSync({
+  isUrlSearchControlled,
+  urlDocId,
+  viewMode,
+  isMdUp,
+  filteredDocs,
+  selectedDocId,
+  activeCursorDocId,
+  studioDocId,
+  setLocalSelectedDocId,
+  setStudioDocId,
+  setActiveCursorDocId,
+}: {
+  readonly isUrlSearchControlled: boolean;
+  readonly urlDocId: DocumentId | undefined;
+  readonly viewMode: LibraryViewMode;
+  readonly isMdUp: boolean;
+  readonly filteredDocs: readonly DocumentSummary[];
+  readonly selectedDocId: DocumentId | null;
+  readonly activeCursorDocId: DocumentId | null;
+  readonly studioDocId: DocumentId | null;
+  readonly setLocalSelectedDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly setStudioDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+  readonly setActiveCursorDocId: React.Dispatch<React.SetStateAction<DocumentId | null>>;
+}): void {
+  const prevUrlDocRef = useRef<DocumentId | undefined>(urlDocId);
+
+  useEffect(() => {
+    const prevUrlDoc = prevUrlDocRef.current;
+    prevUrlDocRef.current = urlDocId;
+    if (!isUrlSearchControlled || prevUrlDoc === urlDocId) return;
+    setLocalSelectedDocId(urlDocId ?? null);
+    if (viewMode !== "list") setStudioDocId(urlDocId ?? null);
+  }, [isUrlSearchControlled, setLocalSelectedDocId, setStudioDocId, urlDocId, viewMode]);
+
+  useEffect(() => {
+    if (filteredDocs.length === 0) {
+      setLocalSelectedDocId(null);
+      setStudioDocId(null);
+      setActiveCursorDocId(null);
+      return;
+    }
+    if (viewMode === "list") {
+      if (!selectedDocId || !filteredDocs.some((d) => d.id === selectedDocId)) {
+        setLocalSelectedDocId(isMdUp ? (filteredDocs[0]?.id ?? null) : null);
+      }
+      return;
+    }
+    if (!activeCursorDocId || !filteredDocs.some((d) => d.id === activeCursorDocId)) {
+      setActiveCursorDocId(filteredDocs[0]?.id ?? null);
+    }
+    if (
+      studioDocId &&
+      !filteredDocs.some((d) => d.id === studioDocId) &&
+      !getUnsavedNavigationBlocker().shouldBlock
+    ) {
+      setStudioDocId(null);
+    }
+  }, [
+    activeCursorDocId,
+    filteredDocs,
+    isMdUp,
+    selectedDocId,
+    setActiveCursorDocId,
+    setLocalSelectedDocId,
+    setStudioDocId,
+    studioDocId,
+    viewMode,
+  ]);
+}
+
+function useLibraryBulkSelection(
+  allDocs: readonly DocumentSummary[],
+  filteredDocs: readonly DocumentSummary[],
+) {
+  const [selectedDocIds, setSelectedDocIds] = useState<ReadonlySet<DocumentId>>(() => new Set());
+  const selectedDocs = useMemo(
+    () => allDocs.filter((d) => d.trashedAt === null && selectedDocIds.has(d.id)),
+    [allDocs, selectedDocIds],
+  );
+  const toggleDocSelection = useCallback((docId: DocumentId) => {
+    setSelectedDocIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(docId)) next.delete(docId);
+      else next.add(docId);
+      return next;
+    });
+  }, []);
+  const toggleSelectAllVisible = useCallback(() => {
+    setSelectedDocIds((prev) => {
+      const visibleIds = filteredDocs.map((d) => d.id);
+      if (visibleIds.length === 0) return prev;
+      return visibleIds.every((id) => prev.has(id)) ? new Set() : new Set(visibleIds);
+    });
+  }, [filteredDocs]);
+  return { selectedDocIds, setSelectedDocIds, selectedDocs, toggleDocSelection, toggleSelectAllVisible };
+}
+
+function useLibrarySplitControl() {
+  const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
+  const globalSplitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
+  const splitDocId = splitOpen ? globalSplitDocId : null;
+  const setSplitDocId = useCallback((nextId: DocumentId | null): void => {
+    if (nextId) useWorkspaceShellStore.getState().openSplitDocument(nextId);
+    else useWorkspaceTabsStore.getState().closeSplit();
+  }, []);
+  return { splitDocId, setSplitDocId };
+}
+
 /** Manages library document selection, bulk selection, Studio doc-switch interception, and keyboard navigation. */
 export function useLibrarySelection({
   isUrlSearchControlled,
@@ -49,26 +158,12 @@ export function useLibrarySelection({
     () => urlState?.doc ?? null,
   );
   const [activeCursorDocId, setActiveCursorDocId] = useState<DocumentId | null>(null);
-  const [selectedDocIds, setSelectedDocIds] = useState<ReadonlySet<DocumentId>>(() => new Set());
   const [studioDocId, setStudioDocId] = useState<DocumentId | null>(() =>
     viewMode !== "list" ? (urlState?.doc ?? null) : null,
   );
-  const splitOpen = useWorkspaceTabsStore((s) => s.splitOpen);
-  const globalSplitDocId = useWorkspaceTabsStore((s) => s.splitDocId);
-  const splitDocId = splitOpen ? globalSplitDocId : null;
-  const setSplitDocId = useCallback((nextId: DocumentId | null): void => {
-    if (nextId) {
-      useWorkspaceShellStore.getState().openSplitDocument(nextId);
-    } else {
-      useWorkspaceTabsStore.getState().closeSplit();
-    }
-  }, []);
-  const prevUrlDocRef = useRef<DocumentId | undefined>(urlState?.doc);
+  const { splitDocId, setSplitDocId } = useLibrarySplitControl();
   const itemRefs = useRef<Map<DocumentId, HTMLElement>>(new Map());
-
-  const selectedDocId = isUrlSearchControlled
-    ? (urlState?.doc ?? localSelectedDocId)
-    : localSelectedDocId;
+  const selectedDocId = isUrlSearchControlled ? (urlState?.doc ?? localSelectedDocId) : localSelectedDocId;
 
   const setSelectedDocId = useCallback(
     (next: DocumentId | null) => {
@@ -83,130 +178,40 @@ export function useLibrarySelection({
     [isUrlSearchControlled, onUrlStateChange, urlState?.doc],
   );
 
-  useEffect(() => {
-    const prevUrlDoc = prevUrlDocRef.current;
-    prevUrlDocRef.current = urlState?.doc;
-    if (!isUrlSearchControlled || prevUrlDoc === urlState?.doc) return;
-    setLocalSelectedDocId(urlState?.doc ?? null);
-    if (viewMode !== "list") setStudioDocId(urlState?.doc ?? null);
-  }, [isUrlSearchControlled, urlState?.doc, viewMode]);
+  useLibrarySelectionSync({
+    isUrlSearchControlled, urlDocId: urlState?.doc, viewMode, isMdUp, filteredDocs,
+    selectedDocId, activeCursorDocId, studioDocId, setLocalSelectedDocId, setStudioDocId, setActiveCursorDocId,
+  });
 
-  useEffect(() => {
-    if (filteredDocs.length === 0) {
-      setLocalSelectedDocId(null);
-      setStudioDocId(null);
-      setActiveCursorDocId(null);
-      return;
-    }
-    if (viewMode === "list") {
-      if (!selectedDocId || !filteredDocs.some((d) => d.id === selectedDocId)) {
-        setLocalSelectedDocId(isMdUp ? (filteredDocs[0]?.id ?? null) : null);
-      }
-    } else {
-      if (!activeCursorDocId || !filteredDocs.some((d) => d.id === activeCursorDocId)) {
-        setActiveCursorDocId(filteredDocs[0]?.id ?? null);
-      }
-      if (
-        studioDocId &&
-        !filteredDocs.some((d) => d.id === studioDocId) &&
-        !getUnsavedNavigationBlocker().shouldBlock
-      ) {
-        setStudioDocId(null);
-      }
-    }
-  }, [activeCursorDocId, filteredDocs, isMdUp, selectedDocId, studioDocId, viewMode]);
-
-  const selectedDocs = useMemo(
-    () => allDocs.filter((d) => d.trashedAt === null && selectedDocIds.has(d.id)),
-    [allDocs, selectedDocIds],
-  );
-  const toggleDocSelection = useCallback((docId: DocumentId) => {
-    setSelectedDocIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(docId)) next.delete(docId);
-      else next.add(docId);
-      return next;
-    });
-  }, []);
-  const toggleSelectAllVisible = useCallback(() => {
-    setSelectedDocIds((prev) => {
-      const visibleIds = filteredDocs.map((d) => d.id);
-      if (visibleIds.length === 0) return prev;
-      return visibleIds.every((id) => prev.has(id)) ? new Set() : new Set(visibleIds);
-    });
-  }, [filteredDocs]);
-
+  const bulk = useLibraryBulkSelection(allDocs, filteredDocs);
   const studioNav = useLibraryStudioNavigation({
-    isUrlSearchControlled,
-    urlState,
-    onUrlStateChange,
-    onSelectDocument,
-    setViewMode,
-    isLgUp,
-    selectedDocId,
-    setSelectedDocId,
-    setLocalSelectedDocId,
-    setActiveCursorDocId,
-    studioDocId,
-    setStudioDocId,
-    setSplitDocId,
+    isUrlSearchControlled, urlState, onUrlStateChange, onSelectDocument, setViewMode, isLgUp,
+    selectedDocId, setSelectedDocId, setLocalSelectedDocId, setActiveCursorDocId,
+    studioDocId, setStudioDocId, setSplitDocId,
   });
 
   const handleListKeyDown = useCallback(
     (event: KeyboardEvent) =>
       processLibraryKeyDown({
-        event,
-        studioDocId,
-        bulkTagPopoverOpen,
-        displayPopoverOpen,
-        selectedDocIds,
-        filteredDocs,
-        viewMode,
-        selectedDocId,
-        activeCursorDocId,
-        scrollToDocIdRef,
-        itemRefs,
-        setBulkTagPopoverOpen,
-        setDisplayPopoverOpen,
-        setSelectedDocIds,
-        setSelectedDocId,
-        setActiveCursorDocId,
-        toggleDocSelection,
+        event, studioDocId, bulkTagPopoverOpen, displayPopoverOpen,
+        selectedDocIds: bulk.selectedDocIds, filteredDocs, viewMode, selectedDocId,
+        activeCursorDocId, scrollToDocIdRef, itemRefs, setBulkTagPopoverOpen,
+        setDisplayPopoverOpen, setSelectedDocIds: bulk.setSelectedDocIds, setSelectedDocId,
+        setActiveCursorDocId, toggleDocSelection: bulk.toggleDocSelection,
         handleOpenStudioDoc: studioNav.handleOpenStudioDoc,
       }),
     [
-      activeCursorDocId,
-      bulkTagPopoverOpen,
-      displayPopoverOpen,
-      filteredDocs,
-      scrollToDocIdRef,
-      selectedDocId,
-      selectedDocIds,
-      setBulkTagPopoverOpen,
-      setDisplayPopoverOpen,
-      setSelectedDocId,
-      studioDocId,
-      studioNav.handleOpenStudioDoc,
-      toggleDocSelection,
-      viewMode,
+      activeCursorDocId, bulk.selectedDocIds, bulk.setSelectedDocIds, bulk.toggleDocSelection,
+      bulkTagPopoverOpen, displayPopoverOpen, filteredDocs, scrollToDocIdRef, selectedDocId,
+      setBulkTagPopoverOpen, setDisplayPopoverOpen, setSelectedDocId, studioDocId,
+      studioNav.handleOpenStudioDoc, viewMode,
     ],
   );
   useEventListener("keydown", handleListKeyDown);
 
   return {
-    selectedDocId,
-    setSelectedDocId,
-    activeCursorDocId,
-    selectedDocIds,
-    setSelectedDocIds,
-    selectedDocs,
-    studioDocId,
-    setStudioDocId,
-    splitDocId,
-    setSplitDocId,
-    itemRefs,
-    toggleDocSelection,
-    toggleSelectAllVisible,
-    ...studioNav,
+    selectedDocId, setSelectedDocId, activeCursorDocId,
+    studioDocId, setStudioDocId, splitDocId, setSplitDocId, itemRefs,
+    ...bulk, ...studioNav,
   };
 }

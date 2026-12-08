@@ -27,6 +27,59 @@ export interface CredentialsStorageAdapters {
   readonly kv?: KvDriver | undefined;
 }
 
+/**
+ * Thrown when saving secret credentials (`authMode === "token"` or any non-empty Bearer token)
+ * while encrypted device SecureStore is unavailable or throws, preventing plaintext SQLite KV leaks.
+ */
+export class SecureStorageUnavailableError extends Error {
+  readonly code = "SECURE_STORAGE_UNAVAILABLE" as const;
+
+  constructor(
+    message = "Encrypted device SecureStore is unavailable; refusing to store credentials in plaintext KV.",
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+    this.name = "SecureStorageUnavailableError";
+  }
+}
+
+function requiresSecureStorage(credentials: StoredConnectionCredentials): boolean {
+  return (
+    credentials.authMode === "token" ||
+    (typeof credentials.token === "string" && credentials.token.length > 0)
+  );
+}
+
+function serializeCredentials(credentials: StoredConnectionCredentials): string {
+  return JSON.stringify({
+    baseUrl: normalizeBaseUrl(credentials.baseUrl),
+    authMode: credentials.authMode,
+    ...(credentials.token ? { token: credentials.token } : {}),
+  });
+}
+
+function readCredentialFromKv(adapters?: CredentialsStorageAdapters): string | null {
+  return adapters?.kv
+    ? adapters.kv.getItemSync(MOBILE_KV_KEYS.credentials)
+    : readKvString(MOBILE_KV_KEYS.credentials);
+}
+
+function writeCredentialToKv(serialized: string, adapters?: CredentialsStorageAdapters): void {
+  if (adapters?.kv) {
+    adapters.kv.setItemSync(MOBILE_KV_KEYS.credentials, serialized);
+  } else {
+    writeKvString(MOBILE_KV_KEYS.credentials, serialized);
+  }
+}
+
+function removeCredentialFromKv(adapters?: CredentialsStorageAdapters): void {
+  if (adapters?.kv) {
+    adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
+  } else {
+    removeKvKey(MOBILE_KV_KEYS.credentials);
+  }
+}
+
 async function resolveSecureStore(): Promise<SecureStoreLike | null> {
   try {
     const mod = (await import("expo-secure-store")) as SecureStoreLike & {
@@ -74,52 +127,72 @@ async function resolveSecureStoreFor(
 export async function loadCredentials(
   adapters?: CredentialsStorageAdapters,
 ): Promise<StoredConnectionCredentials | null> {
-  let raw: string | null = null;
   const secure = await resolveSecureStoreFor(adapters);
+  let secureOperational = secure !== null;
   if (secure) {
     try {
-      raw = await secure.getItemAsync(MOBILE_KV_KEYS.credentials);
+      const secureRaw = await secure.getItemAsync(MOBILE_KV_KEYS.credentials);
+      if (secureRaw) {
+        const parsed = parseStoredCredentialsJson(secureRaw);
+        if (parsed) return parsed;
+      }
     } catch {
-      raw = null;
+      secureOperational = false;
     }
   }
-  if (!raw) {
-    raw = adapters?.kv
-      ? adapters.kv.getItemSync(MOBILE_KV_KEYS.credentials)
-      : readKvString(MOBILE_KV_KEYS.credentials);
+
+  const kvRaw = readCredentialFromKv(adapters);
+  if (!kvRaw) return null;
+  const parsedKv = parseStoredCredentialsJson(kvRaw);
+  if (!parsedKv) return null;
+
+  if (!requiresSecureStorage(parsedKv)) {
+    return parsedKv;
   }
-  if (!raw) return null;
-  return parseStoredCredentialsJson(raw);
+
+  // Legacy plaintext token record discovered in KV: migrate into SecureStore when available,
+  // or scrub immediately and fail closed if encrypted SecureStore is unavailable.
+  if (secure && secureOperational) {
+    try {
+      await secure.setItemAsync(MOBILE_KV_KEYS.credentials, serializeCredentials(parsedKv));
+      removeCredentialFromKv(adapters);
+      return parsedKv;
+    } catch {
+      removeCredentialFromKv(adapters);
+      return null;
+    }
+  }
+
+  removeCredentialFromKv(adapters);
+  return null;
 }
 
 export async function saveCredentials(
   credentials: StoredConnectionCredentials,
   adapters?: CredentialsStorageAdapters,
 ): Promise<void> {
-  const serialized = JSON.stringify({
-    baseUrl: normalizeBaseUrl(credentials.baseUrl),
-    authMode: credentials.authMode,
-    ...(credentials.token ? { token: credentials.token } : {}),
-  });
+  const needsSecure = requiresSecureStorage(credentials);
+  const serialized = serializeCredentials(credentials);
   const secure = await resolveSecureStoreFor(adapters);
+
   if (secure) {
     try {
       await secure.setItemAsync(MOBILE_KV_KEYS.credentials, serialized);
-      if (adapters?.kv) {
-        adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
-      } else {
-        removeKvKey(MOBILE_KV_KEYS.credentials);
-      }
+      removeCredentialFromKv(adapters);
       return;
-    } catch {
-      // Fall back to KV store when SecureStore fails at runtime.
+    } catch (err) {
+      if (needsSecure) {
+        throw new SecureStorageUnavailableError(
+          "Encrypted device SecureStore write failed; refusing to store token in plaintext KV.",
+          { cause: err },
+        );
+      }
     }
+  } else if (needsSecure) {
+    throw new SecureStorageUnavailableError();
   }
-  if (adapters?.kv) {
-    adapters.kv.setItemSync(MOBILE_KV_KEYS.credentials, serialized);
-  } else {
-    writeKvString(MOBILE_KV_KEYS.credentials, serialized);
-  }
+
+  writeCredentialToKv(serialized, adapters);
 }
 
 export async function clearCredentials(adapters?: CredentialsStorageAdapters): Promise<void> {
@@ -127,9 +200,5 @@ export async function clearCredentials(adapters?: CredentialsStorageAdapters): P
   if (secure) {
     await secure.deleteItemAsync(MOBILE_KV_KEYS.credentials).catch(() => { /* best-effort SecureStore key cleanup */ });
   }
-  if (adapters?.kv) {
-    adapters.kv.removeItemSync(MOBILE_KV_KEYS.credentials);
-  } else {
-    removeKvKey(MOBILE_KV_KEYS.credentials);
-  }
+  removeCredentialFromKv(adapters);
 }

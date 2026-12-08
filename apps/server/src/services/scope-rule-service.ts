@@ -1,5 +1,4 @@
 import {
-  assertGovernanceAllowed,
   evaluateScopeAccess,
   InkadeError,
   matchProjectScopeRules,
@@ -11,7 +10,11 @@ import {
 } from "@inkade/core";
 import type { SpaceRepo, TokenRuleRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
-import { assertAdminPrincipal, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertAdminPrincipal,
+  assertPrincipalGovernanceAllowed,
+  getAllWorkspaceSpaces,
+} from "./scope-guard.ts";
 
 export type UpdateProjectScopeRuleInput = {
   readonly [K in keyof ProjectScopeRuleInput]?: ProjectScopeRuleInput[K] | undefined;
@@ -70,7 +73,7 @@ export class ScopeRuleService {
     principal: Principal,
     input: ProjectScopeRuleInput,
   ): Promise<ProjectScopeRule> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "scope_rule.create");
+    assertPrincipalGovernanceAllowed(principal, "scope_rule.create");
     const allSpaces = await getAllWorkspaceSpaces(
       this.spaceRepo,
       principal.workspaceId,
@@ -84,7 +87,7 @@ export class ScopeRuleService {
     ruleId: ProjectRuleId,
     input: UpdateProjectScopeRuleInput,
   ): Promise<ProjectScopeRule> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "scope_rule.update");
+    assertPrincipalGovernanceAllowed(principal, "scope_rule.update");
     const allSpaces = await getAllWorkspaceSpaces(
       this.spaceRepo,
       principal.workspaceId,
@@ -109,7 +112,7 @@ export class ScopeRuleService {
   }
 
   async deleteRule(principal: Principal, ruleId: ProjectRuleId): Promise<void> {
-    assertGovernanceAllowed(principal.kind, principal.scope, "scope_rule.delete");
+    assertPrincipalGovernanceAllowed(principal, "scope_rule.delete");
     const allSpaces = await getAllWorkspaceSpaces(
       this.spaceRepo,
       principal.workspaceId,

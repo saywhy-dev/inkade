@@ -4,7 +4,7 @@ import type {
   SyncSearchHit,
   SyncSearchIndex,
   SyncSearchQueryOptions,
-} from "../types.ts";
+} from "../types/index.ts";
 import {
   createAbortError,
   createInProcessSearchIndex,

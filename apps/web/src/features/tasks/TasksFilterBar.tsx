@@ -19,6 +19,7 @@ import {
 import { CloseIcon, SearchIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMediaQuery } from "usehooks-ts";
+import type { SharedI18nTranslateFn } from "../shared/formatters.ts";
 import { getTaskPriorityLabelKey } from "../shared/task-presenters.ts";
 import { TasksFilterPopover } from "./components/TasksFilterPopover.tsx";
 import { TasksSavedViewsBar } from "./components/TasksSavedViewsBar.tsx";
@@ -60,65 +61,67 @@ export interface TasksFilterBarProps {
   readonly tagFilter: string;
 }
 
-export function TasksFilterBar({
-  activeFilterCount,
-  activeSavedViewId = null,
-  availableTags,
-  createSavedViewPending = false,
-  filterPopoverOpen,
-  groupFilter = "all",
-  isReadOnly = false,
-  onClearAllFilters,
-  onCreateSavedView,
-  onDeleteSavedView,
-  onFilterPopoverOpenChange,
-  onGroupFilterChange,
-  onPriorityFilterChange,
-  onSearchQueryChange,
-  onSelectSavedView,
-  onSourceEngineFilterChange,
-  onSpaceFilterChange,
-  onStatusFilterChange,
-  onTagFilterChange,
-  priorityFilter,
-  savedViews = [],
-  sourceEngineFilter = null,
-  searchQuery,
-  spaceFilter,
-  spaces,
-  statusFilter,
-  tagFilter,
-}: TasksFilterBarProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
+function formatGroupChipLabel(group: TaskGroupFilter, t: SharedI18nTranslateFn): string {
+  switch (group) {
+    case "today":
+      return t("tasks.groupToday");
+    case "overdue":
+      return t("tasks.groupOverdue");
+    case "anytime":
+      return t("tasks.groupAnytime");
+    case "ade":
+      return t("tasks.groupAde");
+    default:
+      return t("tasks.groupAll");
+  }
+}
 
-  const formatGroupChipLabel = (group: TaskGroupFilter): string => {
-    switch (group) {
-      case "today":
-        return t("tasks.groupToday");
-      case "overdue":
-        return t("tasks.groupOverdue");
-      case "anytime":
-        return t("tasks.groupAnytime");
-      case "ade":
-        return t("tasks.groupAde");
-      default:
-        return t("tasks.groupAll");
-    }
-  };
+function formatStatusChipLabel(status: TaskStatusFilter, t: SharedI18nTranslateFn): string {
+  if (status === "open") return t("tasks.statusOpen");
+  if (status === "completed") return t("tasks.statusCompleted");
+  return t("tasks.statusAll");
+}
 
-  const formatStatusChipLabel = (status: TaskStatusFilter): string => {
-    if (status === "open") return t("tasks.statusOpen");
-    if (status === "completed") return t("tasks.statusCompleted");
-    return t("tasks.statusAll");
-  };
-
-  const filterChips: readonly ActiveFilterChipDescriptor[] = [
+function buildActiveFilterChips(
+  params: Pick<
+    TasksFilterBarProps,
+    | "groupFilter"
+    | "statusFilter"
+    | "priorityFilter"
+    | "sourceEngineFilter"
+    | "spaceFilter"
+    | "spaces"
+    | "searchQuery"
+    | "onGroupFilterChange"
+    | "onStatusFilterChange"
+    | "onPriorityFilterChange"
+    | "onSourceEngineFilterChange"
+    | "onSpaceFilterChange"
+    | "onSearchQueryChange"
+  >,
+  t: SharedI18nTranslateFn,
+): readonly ActiveFilterChipDescriptor[] {
+  const {
+    groupFilter = "all",
+    statusFilter,
+    priorityFilter,
+    sourceEngineFilter = null,
+    spaceFilter,
+    spaces,
+    searchQuery,
+    onGroupFilterChange,
+    onStatusFilterChange,
+    onPriorityFilterChange,
+    onSourceEngineFilterChange,
+    onSpaceFilterChange,
+    onSearchQueryChange,
+  } = params;
+  return [
     ...(groupFilter !== "all" && onGroupFilterChange
-      ? [{ id: "group", label: t("tasks.filterChipGroup", { group: formatGroupChipLabel(groupFilter) }), onClear: () => onGroupFilterChange("all") }]
+      ? [{ id: "group", label: t("tasks.filterChipGroup", { group: formatGroupChipLabel(groupFilter, t) }), onClear: () => onGroupFilterChange("all") }]
       : []),
     ...(statusFilter !== "all"
-      ? [{ id: "status", label: t("tasks.filterChipStatus", { status: formatStatusChipLabel(statusFilter) }), onClear: () => onStatusFilterChange("all") }]
+      ? [{ id: "status", label: t("tasks.filterChipStatus", { status: formatStatusChipLabel(statusFilter, t) }), onClear: () => onStatusFilterChange("all") }]
       : []),
     ...(priorityFilter !== null
       ? [{ id: "priority", label: t("tasks.filterChipPriority", { priority: t(getTaskPriorityLabelKey(priorityFilter, true)) }), onClear: () => onPriorityFilterChange(null) }]
@@ -133,8 +136,62 @@ export function TasksFilterBar({
       ? [{ id: "query", label: t("tasks.filterChipQuery", { query: searchQuery.trim() }), onClear: () => onSearchQueryChange("") }]
       : []),
   ];
+}
 
-  const hasActiveChips = filterChips.length > 0 || Boolean(tagFilter);
+function TasksActiveFilterChips({
+  filterChips,
+  cleanTagFilter,
+  onClearTag,
+  onClearAllFilters,
+}: {
+  readonly filterChips: readonly ActiveFilterChipDescriptor[];
+  readonly cleanTagFilter: string;
+  readonly onClearTag: () => void;
+  readonly onClearAllFilters?: (() => void) | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  if (filterChips.length === 0 && !cleanTagFilter) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5" data-testid="tasks-active-filter-chips">
+      {filterChips.map((chip) => (
+        <button
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] text-foreground hover:bg-muted"
+          data-touch-expand="true"
+          key={chip.id}
+          onClick={chip.onClear}
+          type="button"
+        >
+          <span>{chip.label}</span>
+          <CloseIcon className="size-3 text-muted-foreground" />
+        </button>
+      ))}
+      {cleanTagFilter && (
+        <span title={t("tasks.filterChipTag", { tag: cleanTagFilter })}>
+          <TagPill active onClick={onClearTag} size="sm" tag={cleanTagFilter} />
+        </span>
+      )}
+      {onClearAllFilters && (
+        <Button onClick={onClearAllFilters} size="xs" type="button" variant="ghost">
+          {t("tasks.clearFilters")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+export function TasksFilterBar(props: TasksFilterBarProps): React.ReactElement {
+  const {
+    activeFilterCount, activeSavedViewId = null, availableTags, createSavedViewPending = false,
+    filterPopoverOpen, isReadOnly = false, onClearAllFilters, onCreateSavedView, onDeleteSavedView,
+    onFilterPopoverOpenChange, onPriorityFilterChange, onSearchQueryChange, onSelectSavedView,
+    onSourceEngineFilterChange, onSpaceFilterChange, onStatusFilterChange, onTagFilterChange,
+    priorityFilter, savedViews = [], sourceEngineFilter = null, searchQuery, spaceFilter, spaces,
+    statusFilter, tagFilter,
+  } = props;
+  const { t } = useInkadeTranslation();
+  const isSmUp = useMediaQuery(INKADE_MEDIA_QUERIES.sm);
+
+  const filterChips = buildActiveFilterChips(props, t);
   const cleanTagFilter = tagFilter ? stripTagPrefix(tagFilter) : "";
 
   return (
@@ -150,28 +207,16 @@ export function TasksFilterBar({
             value={searchQuery}
           />
           <TasksFilterPopover
-            activeFilterCount={activeFilterCount}
-            availableTags={availableTags}
-            onOpenChange={onFilterPopoverOpenChange}
-            onPriorityFilterChange={onPriorityFilterChange}
-            onSourceEngineFilterChange={onSourceEngineFilterChange}
-            onSpaceFilterChange={onSpaceFilterChange}
-            onTagFilterChange={onTagFilterChange}
-            open={filterPopoverOpen}
-            priorityFilter={priorityFilter}
-            sourceEngineFilter={sourceEngineFilter}
-            spaceFilter={spaceFilter}
-            spaces={spaces}
-            tagFilter={tagFilter}
+            activeFilterCount={activeFilterCount} availableTags={availableTags}
+            onOpenChange={onFilterPopoverOpenChange} onPriorityFilterChange={onPriorityFilterChange}
+            onSourceEngineFilterChange={onSourceEngineFilterChange} onSpaceFilterChange={onSpaceFilterChange}
+            onTagFilterChange={onTagFilterChange} open={filterPopoverOpen} priorityFilter={priorityFilter}
+            sourceEngineFilter={sourceEngineFilter} spaceFilter={spaceFilter} spaces={spaces} tagFilter={tagFilter}
           />
           <TasksSavedViewsBar
-            activeSavedViewId={activeSavedViewId}
-            createSavedViewPending={createSavedViewPending}
-            isReadOnly={isReadOnly}
-            onCreateSavedView={onCreateSavedView}
-            onDeleteSavedView={onDeleteSavedView}
-            onSelectSavedView={onSelectSavedView}
-            savedViews={savedViews}
+            activeSavedViewId={activeSavedViewId} createSavedViewPending={createSavedViewPending}
+            isReadOnly={isReadOnly} onCreateSavedView={onCreateSavedView} onDeleteSavedView={onDeleteSavedView}
+            onSelectSavedView={onSelectSavedView} savedViews={savedViews}
           />
         </div>
 
@@ -184,39 +229,19 @@ export function TasksFilterBar({
                 onClick={() => onStatusFilterChange(status)}
                 pressed={statusFilter === status}
               >
-                {status === "all" ? t("tasks.statusAll") : status === "open" ? t("tasks.statusOpen") : t("tasks.statusCompleted")}
+                {formatStatusChipLabel(status, t)}
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
         </div>
       </div>
 
-      {hasActiveChips && (
-        <div className="flex flex-wrap items-center gap-1.5" data-testid="tasks-active-filter-chips">
-          {filterChips.map((chip) => (
-            <button
-              className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-md border border-border bg-card px-2 text-[11px] text-foreground hover:bg-muted"
-              data-touch-expand="true"
-              key={chip.id}
-              onClick={chip.onClear}
-              type="button"
-            >
-              <span>{chip.label}</span>
-              <CloseIcon className="size-3 text-muted-foreground" />
-            </button>
-          ))}
-          {cleanTagFilter && (
-            <span title={t("tasks.filterChipTag", { tag: cleanTagFilter })}>
-              <TagPill active onClick={() => onTagFilterChange("")} size="sm" tag={cleanTagFilter} />
-            </span>
-          )}
-          {onClearAllFilters && (
-            <Button onClick={onClearAllFilters} size="xs" type="button" variant="ghost">
-              {t("tasks.clearFilters")}
-            </Button>
-          )}
-        </div>
-      )}
+      <TasksActiveFilterChips
+        cleanTagFilter={cleanTagFilter}
+        filterChips={filterChips}
+        onClearAllFilters={onClearAllFilters}
+        onClearTag={() => onTagFilterChange("")}
+      />
     </div>
   );
 }

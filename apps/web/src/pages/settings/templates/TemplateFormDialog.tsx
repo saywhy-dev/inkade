@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { DOCUMENT_KINDS, type DocumentTemplate, type Space } from "@inkade/core";
+import { DOCUMENT_KINDS, type DocumentTemplate, type Space, type SpaceId } from "@inkade/core";
 import { LiquidTemplateEditor } from "@inkade/editor/template";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeSpaceSchema, useUpsertSpaceSchemaMutation } from "@inkade/sdk/react";
@@ -28,7 +28,7 @@ import {
 } from "@inkade/ui";
 import type React from "react";
 import { useEffect, useMemo } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { type UseFormReturn, useForm, useWatch } from "react-hook-form";
 import { getDocumentKindLabel } from "../../../features/shell/document-kind-ui-registry.ts";
 import { inkadeNotifier } from "../../../features/shell/notifier.ts";
 import { SpaceSchemaEditor } from "../../../features/shell/SpaceSchemaEditor.tsx";
@@ -50,6 +50,125 @@ export interface TemplateFormDialogProps {
   readonly onSubmit: (values: TemplateFormSubmitValues) => void;
 }
 
+interface TemplateMetadataFieldsProps {
+  readonly form: UseFormReturn<TemplateFormValues>;
+}
+
+function TemplateMetadataFields({ form }: TemplateMetadataFieldsProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const watchedKind = useWatch({ control: form.control, name: "kind" });
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <FormField
+          control={form.control}
+          name="name"
+          render={({ field }) => (
+            <FormItem className="sm:col-span-2">
+              <FormLabel>{t("settings.templateNameLabel")}</FormLabel>
+              <FormControl>
+                <Input {...field} autoFocus placeholder={t("settings.templateNamePlaceholder")} />
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+        <FormField
+          control={form.control}
+          name="kind"
+          render={({ field }) => (
+            <FormItem>
+              <FormLabel>{t("settings.templateKindLabel")}</FormLabel>
+              <FormControl>
+                <Select onValueChange={(val) => field.onChange(val ?? "article")} value={field.value}>
+                  <SelectTrigger>
+                    <SelectValue>{getDocumentKindLabel(watchedKind, t, "detailed")}</SelectValue>
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {DOCUMENT_KINDS.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {getDocumentKindLabel(k, t, "detailed")}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </FormControl>
+              <FormMessage />
+            </FormItem>
+          )}
+        />
+      </div>
+
+      <FormField
+        control={form.control}
+        name="description"
+        render={({ field }) => (
+          <FormItem>
+            <FormLabel>{t("settings.templateDescLabel")}</FormLabel>
+            <FormControl>
+              <Input {...field} placeholder={t("settings.templateDescPlaceholder")} />
+            </FormControl>
+            <FormMessage />
+          </FormItem>
+        )}
+      />
+
+      <FormField
+        control={form.control}
+        name="isDefaultDaily"
+        render={({ field }) => (
+          <FormItem>
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
+              <div className="space-y-0.5">
+                <div className="text-xs font-medium text-foreground">{t("settings.templateIsDefaultDailyLabel")}</div>
+                <div className="text-[11px] text-muted-foreground">{t("settings.templateIsDefaultDailyDesc")}</div>
+              </div>
+              <FormControl>
+                <Switch aria-label={t("settings.templateIsDefaultDailyLabel")} checked={field.value} onCheckedChange={field.onChange} />
+              </FormControl>
+            </div>
+          </FormItem>
+        )}
+      />
+    </>
+  );
+}
+
+interface TemplateSchemaSectionProps {
+  readonly anchorSpaceId: SpaceId;
+  readonly editingTemplate: DocumentTemplate;
+}
+
+function TemplateSchemaSection({
+  anchorSpaceId,
+  editingTemplate,
+}: TemplateSchemaSectionProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const templateSchemaQuery = useInkadeSpaceSchema(anchorSpaceId, editingTemplate.id);
+  const upsertTemplateSchemaMutation = useUpsertSpaceSchemaMutation({
+    onSuccess: () => inkadeNotifier.success(t("schema.savedToast")),
+    onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
+  });
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-muted/20 p-3">
+      <div>
+        <div className="text-xs font-semibold text-foreground">{t("schema.templateSectionTitle")}</div>
+        <p className="text-[11px] text-muted-foreground">{t("schema.templateSectionDesc")}</p>
+      </div>
+      <SpaceSchemaEditor
+        fields={templateSchemaQuery.data?.fields ?? []}
+        onSave={async (fields) => {
+          await upsertTemplateSchemaMutation.mutateAsync({
+            spaceId: anchorSpaceId,
+            input: { templateId: editingTemplate.id, fields: [...fields] },
+          });
+        }}
+        saving={upsertTemplateSchemaMutation.isPending}
+      />
+    </div>
+  );
+}
+
 export function TemplateFormDialog({
   open,
   onOpenChange,
@@ -60,14 +179,6 @@ export function TemplateFormDialog({
 }: TemplateFormDialogProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const anchorSpaceId = spaces[0]?.id;
-  const templateSchemaQuery = useInkadeSpaceSchema(
-    editingTemplate ? anchorSpaceId : undefined,
-    editingTemplate?.id,
-  );
-  const upsertTemplateSchemaMutation = useUpsertSpaceSchemaMutation({
-    onSuccess: () => inkadeNotifier.success(t("schema.savedToast")),
-    onError: (err) => inkadeNotifier.error(t("schema.saveFailedToast"), err),
-  });
 
   const schema = useMemo(() => createTemplateFormSchema(t), [t]);
   const form = useForm<TemplateFormValues>({
@@ -80,7 +191,6 @@ export function TemplateFormDialog({
     form.reset(toTemplateFormValues(editingTemplate));
   }, [editingTemplate, form, open]);
 
-  const watchedKind = useWatch({ control: form.control, name: "kind" });
   const handleSubmit = form.handleSubmit((values) =>
     onSubmit({
       name: values.name.trim(),
@@ -103,77 +213,7 @@ export function TemplateFormDialog({
         <form noValidate onSubmit={(e) => void handleSubmit(e)}>
           <Form {...form}>
             <DialogPanel className="flex max-h-[70vh] flex-col gap-4 overflow-y-auto">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                <FormField
-                  control={form.control}
-                  name="name"
-                  render={({ field }) => (
-                    <FormItem className="sm:col-span-2">
-                      <FormLabel>{t("settings.templateNameLabel")}</FormLabel>
-                      <FormControl>
-                        <Input {...field} autoFocus placeholder={t("settings.templateNamePlaceholder")} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={form.control}
-                  name="kind"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>{t("settings.templateKindLabel")}</FormLabel>
-                      <FormControl>
-                        <Select onValueChange={(val) => field.onChange(val ?? "article")} value={field.value}>
-                          <SelectTrigger>
-                            <SelectValue>{getDocumentKindLabel(watchedKind, t, "detailed")}</SelectValue>
-                          </SelectTrigger>
-                          <SelectPopup>
-                            {DOCUMENT_KINDS.map((k) => (
-                              <SelectItem key={k} value={k}>
-                                {getDocumentKindLabel(k, t, "detailed")}
-                              </SelectItem>
-                            ))}
-                          </SelectPopup>
-                        </Select>
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-              </div>
-
-              <FormField
-                control={form.control}
-                name="description"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>{t("settings.templateDescLabel")}</FormLabel>
-                    <FormControl>
-                      <Input {...field} placeholder={t("settings.templateDescPlaceholder")} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-
-              <FormField
-                control={form.control}
-                name="isDefaultDaily"
-                render={({ field }) => (
-                  <FormItem>
-                    <div className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5">
-                      <div className="space-y-0.5">
-                        <div className="text-xs font-medium text-foreground">{t("settings.templateIsDefaultDailyLabel")}</div>
-                        <div className="text-[11px] text-muted-foreground">{t("settings.templateIsDefaultDailyDesc")}</div>
-                      </div>
-                      <FormControl>
-                        <Switch aria-label={t("settings.templateIsDefaultDailyLabel")} checked={field.value} onCheckedChange={field.onChange} />
-                      </FormControl>
-                    </div>
-                  </FormItem>
-                )}
-              />
+              <TemplateMetadataFields form={form} />
 
               <FormField
                 control={form.control}
@@ -188,9 +228,7 @@ export function TemplateFormDialog({
                         onChange={field.onChange}
                         placeholder={t("settings.templateContentPlaceholder")}
                         preset="document"
-                        sampleValues={{
-                          space: spaces[0]?.name ?? "Research",
-                        }}
+                        sampleValues={{ space: spaces[0]?.name ?? "Research" }}
                         testId="template-visual-composer"
                         value={field.value}
                       />
@@ -204,22 +242,7 @@ export function TemplateFormDialog({
               />
 
               {editingTemplate && anchorSpaceId ? (
-                <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-muted/20 p-3">
-                  <div>
-                    <div className="text-xs font-semibold text-foreground">{t("schema.templateSectionTitle")}</div>
-                    <p className="text-[11px] text-muted-foreground">{t("schema.templateSectionDesc")}</p>
-                  </div>
-                  <SpaceSchemaEditor
-                    fields={templateSchemaQuery.data?.fields ?? []}
-                    onSave={async (fields) => {
-                      await upsertTemplateSchemaMutation.mutateAsync({
-                        spaceId: anchorSpaceId,
-                        input: { templateId: editingTemplate.id, fields: [...fields] },
-                      });
-                    }}
-                    saving={upsertTemplateSchemaMutation.isPending}
-                  />
-                </div>
+                <TemplateSchemaSection anchorSpaceId={anchorSpaceId} editingTemplate={editingTemplate} />
               ) : null}
             </DialogPanel>
             <DialogFooter>

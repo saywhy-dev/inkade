@@ -7,8 +7,8 @@ import type React from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { resolveDefaultWritableSpaceId } from "../shell/new-doc-draft.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { importDocumentFileByType } from "./document-file-import.ts";
 import type { LocalDraftState } from "./document-draft-persistence.ts";
+import { importDocumentFileByType } from "./document-file-import.ts";
 
 export interface UseDocumentStarterActionsOptions {
   readonly t: ReturnType<typeof useInkadeTranslation>["t"];
@@ -51,13 +51,23 @@ export function useDocumentStarterActions({
   const appliedSeedTemplateKeyRef = useRef<string | null>(null);
 
   const resolveWritableSpaceId = useCallback(
-    (): SpaceId =>
-      resolveDefaultWritableSpaceId(
-        spacesRef.current,
-        principalSpaceIds,
-        localDraftRef.current.spaceId,
-      ),
+    (): SpaceId => resolveDefaultWritableSpaceId(spacesRef.current, principalSpaceIds, localDraftRef.current.spaceId),
     [localDraftRef, principalSpaceIds, spacesRef],
+  );
+
+  const runGuardedStarterTask = useCallback(
+    async (errorMessage: string, task: (spaceId: SpaceId) => Promise<void>): Promise<void> => {
+      if (isReadOnly || starterBusy || materializePromiseRef.current) return;
+      setStarterBusy(true);
+      try {
+        await task(resolveWritableSpaceId());
+      } catch (err) {
+        inkadeNotifier.error(errorMessage, err);
+      } finally {
+        setStarterBusy(false);
+      }
+    },
+    [isReadOnly, materializePromiseRef, resolveWritableSpaceId, starterBusy],
   );
 
   const handleStarterSelectBlankArticle = useCallback(() => {
@@ -71,31 +81,13 @@ export function useDocumentStarterActions({
   }, [outlineEditorRef, setLocalDraft]);
 
   const handleStarterApplyTemplate = useCallback(
-    async (templateId: TemplateId) => {
-      if (isReadOnly || starterBusy || materializePromiseRef.current) return;
-      setStarterBusy(true);
-      try {
-        const res = await client.templates.apply(templateId, { spaceId: resolveWritableSpaceId() });
-        if (res.nodes) {
-          queryClient.setQueryData(inkadeQueryKeys.outlineNodes(res.document.id), res.nodes);
-        }
+    (templateId: TemplateId) =>
+      runGuardedStarterTask(t("document.createDocFailed"), async (spaceId) => {
+        const res = await client.templates.apply(templateId, { spaceId });
+        if (res.nodes) queryClient.setQueryData(inkadeQueryKeys.outlineNodes(res.document.id), res.nodes);
         finalizeCreatedDocument(res.document, res.document.contentMarkdown);
-      } catch (err) {
-        inkadeNotifier.error(t("document.createDocFailed"), err);
-      } finally {
-        setStarterBusy(false);
-      }
-    },
-    [
-      client.templates,
-      finalizeCreatedDocument,
-      isReadOnly,
-      materializePromiseRef,
-      queryClient,
-      resolveWritableSpaceId,
-      starterBusy,
-      t,
-    ],
+      }),
+    [client.templates, finalizeCreatedDocument, queryClient, runGuardedStarterTask, t],
   );
 
   useEffect(() => {
@@ -107,44 +99,24 @@ export function useDocumentStarterActions({
   }, [activeDraftKey, handleStarterApplyTemplate, isDraftRoute, isReadOnly, materializedDocRef, seedTemplateId]);
 
   const handleStarterClipUrl = useCallback(
-    async (rawUrl: string) => {
-      if (isReadOnly || starterBusy || materializePromiseRef.current) return;
+    (rawUrl: string) => {
       const trimmed = rawUrl.trim();
-      if (!trimmed) return;
-      setStarterBusy(true);
-      try {
-        const res = await client.clips.ingestUrl({ url: trimmed, spaceId: resolveWritableSpaceId() });
+      if (!trimmed) return Promise.resolve();
+      return runGuardedStarterTask(t("document.createDocFailed"), async (spaceId) => {
+        const res = await client.clips.ingestUrl({ url: trimmed, spaceId });
         finalizeCreatedDocument(res.document, res.document.contentMarkdown);
-      } catch (err) {
-        inkadeNotifier.error(t("document.createDocFailed"), err);
-      } finally {
-        setStarterBusy(false);
-      }
+      });
     },
-    [client.clips, finalizeCreatedDocument, isReadOnly, materializePromiseRef, resolveWritableSpaceId, starterBusy, t],
+    [client.clips, finalizeCreatedDocument, runGuardedStarterTask, t],
   );
 
   const handleStarterImportFile = useCallback(
-    async (file: File) => {
-      if (isReadOnly || starterBusy || materializePromiseRef.current) return;
-      setStarterBusy(true);
-      try {
-        const imported = await importDocumentFileByType({
-          client,
-          file,
-          spaceId: resolveWritableSpaceId(),
-          t,
-        });
-        if (imported) {
-          finalizeCreatedDocument(imported.document, imported.liveMarkdown);
-        }
-      } catch (err) {
-        inkadeNotifier.error(t("document.starterImportFailed"), err);
-      } finally {
-        setStarterBusy(false);
-      }
-    },
-    [client, finalizeCreatedDocument, isReadOnly, materializePromiseRef, resolveWritableSpaceId, starterBusy, t],
+    (file: File) =>
+      runGuardedStarterTask(t("document.starterImportFailed"), async (spaceId) => {
+        const imported = await importDocumentFileByType({ client, file, spaceId, t });
+        if (imported) finalizeCreatedDocument(imported.document, imported.liveMarkdown);
+      }),
+    [client, finalizeCreatedDocument, runGuardedStarterTask, t],
   );
 
   return {

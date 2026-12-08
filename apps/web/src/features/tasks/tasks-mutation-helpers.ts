@@ -116,8 +116,15 @@ export async function convertTaskNoteToDocument(options: {
   readonly item: WorkspaceTaskItem;
   readonly noteMarkdown: string;
   readonly t: SharedI18nTranslateFn;
+  readonly createArticle?: (input: {
+    readonly spaceId: SpaceId;
+    readonly kind: "article";
+    readonly title: string;
+    readonly contentMarkdown: string;
+  }) => Promise<DocumentRecord>;
+  readonly updateTaskNote?: (item: WorkspaceTaskItem, noteMarkdown: string) => Promise<void>;
 }): Promise<NoteConversionResult> {
-  const { client, spaces, item, noteMarkdown, t } = options;
+  const { client, spaces, item, noteMarkdown, t, createArticle, updateTaskNote } = options;
   const trimmedNote = noteMarkdown.trim();
   if (!trimmedNote) throw new Error(t("validation.required"));
 
@@ -136,33 +143,50 @@ export async function convertTaskNoteToDocument(options: {
     .slice(0, 120);
 
   const untitled = t("common.untitled");
-  const article = await client.documents.create({
+  const articleInput = {
     spaceId: targetSpaceId,
-    kind: "article",
+    kind: "article" as const,
     title: rawTitle || untitled,
     contentMarkdown: trimmedNote,
-  });
+  };
+  const article = createArticle
+    ? await createArticle(articleInput)
+    : await client.documents.create(articleInput);
   const wikilinkSnippet = formatDocumentWikilinkTarget(article, untitled);
-  await client.tasks.update(item.taskId ?? item.node.id, { noteMarkdown: wikilinkSnippet });
+  if (updateTaskNote) {
+    await updateTaskNote(item, wikilinkSnippet);
+  } else {
+    await client.tasks.update(item.taskId ?? item.node.id, { noteMarkdown: wikilinkSnippet });
+  }
   return { article, nextNote: wikilinkSnippet, beforeNote: noteMarkdown, wikilinkSnippet, item };
 }
 
 export async function undoTaskNoteConversion(options: {
   readonly client: InkadeClient;
   readonly result: NoteConversionResult;
+  readonly updateTaskNote?: (item: WorkspaceTaskItem, noteMarkdown: string) => Promise<void>;
+  readonly trashArticle?: (documentId: DocumentId) => Promise<void>;
 }): Promise<void> {
-  const { client, result } = options;
+  const { client, result, updateTaskNote, trashArticle } = options;
   const { article, nextNote, beforeNote, wikilinkSnippet, item } = result;
   const targetId = item.taskId ?? item.node.id;
-  const liveNodes = await client.outlineNodes.list(item.document.id);
+  const liveNodes = await client.outlineNodes.list(item.document.id).catch(() => []);
   const liveNode = liveNodes.find((n) => n.id === item.node.id);
   const currentNote = liveNode?.noteMarkdown ?? nextNote;
   const revertedNote =
     currentNote === nextNote
       ? beforeNote
       : currentNote.replace(wikilinkSnippet, beforeNote).trim();
-  await client.tasks.update(targetId, { noteMarkdown: revertedNote });
-  await client.documents.trash(article.id);
+  if (updateTaskNote) {
+    await updateTaskNote(item, revertedNote);
+  } else {
+    await client.tasks.update(targetId, { noteMarkdown: revertedNote });
+  }
+  if (trashArticle) {
+    await trashArticle(article.id);
+  } else {
+    await client.documents.trash(article.id);
+  }
 }
 
 export function resolveScheduleUpdateToastMessage(

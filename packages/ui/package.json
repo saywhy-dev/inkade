@@ -13,6 +13,7 @@
     "./primitives": "./src/primitives/index.ts",
     "./styles.css": "./src/theme/tokens.css",
     "./control-ui.css": "./src/control-ui/control-ui.css",
+    "./control-ui/all-skins.css": "./src/control-ui/all-skins.css",
     "./composites": "./src/composites/index.ts"
   },
   "dependencies": {

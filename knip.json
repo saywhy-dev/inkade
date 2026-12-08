@@ -55,10 +55,12 @@
       "entry": [
         "app/**/*.{ts,tsx}",
         "plugins/**/*.js",
+        "scripts/**/*.ts",
         "src/**/*.test.{ts,tsx}"
       ],
       "project": [
         "app/**/*.{ts,tsx}",
+        "scripts/**/*.ts",
         "src/**/*.{ts,tsx}"
       ]
     },
@@ -70,6 +72,7 @@
     },
     "apps/web": {
       "entry": [
+        "src/mobile-editor-main.tsx",
         "src/**/*.test.{ts,tsx}"
       ],
       "project": ["src/**/*.{ts,tsx,css}"]

@@ -9,8 +9,10 @@ import {
   applyEmbedDatasetAttributes,
   resolveCurrentEmbedConfig,
 } from "./lib/embed-config.ts";
+import { installGlobalErrorTelemetry } from "./lib/error-telemetry.ts";
 import { registerSafePwa } from "./lib/pwa-update.ts";
 
+installGlobalErrorTelemetry();
 const initialEmbedConfig = resolveCurrentEmbedConfig();
 applyEmbedDatasetAttributes(initialEmbedConfig);
 

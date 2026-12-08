@@ -15,13 +15,16 @@ import {
 } from "@inkade/core";
 import {
   inkadeQueryKeys,
+  InkadeClient,
   type DailyOutlineResponse,
   type FetchLike,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
+import { createSdkSyncTransport, type SyncTransport } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
 import { QueryClient } from "@tanstack/react-query";
 import React from "react";
+import { createMobileHttpTransport } from "../api/mobile-http-transport.ts";
 import {
   createConfiguredInkadeClient,
   createDisconnectedInkadeClient,
@@ -29,7 +32,6 @@ import {
   disposeMobileSyncSession,
   purgeMobileLocalSessionData,
 } from "../api/mobile-sync-runtime.ts";
-import { createMobileNativeSyncTransport } from "../api/native-http-bridge.ts";
 import {
   createOfflineSyncController,
   getMobileConnectionSessionKey,
@@ -103,6 +105,27 @@ function createTestQueryClient(): QueryClient {
   });
 }
 
+function createTestMobileSyncTransport(options: {
+  readonly baseUrl: string;
+  readonly token?: string | null | undefined;
+  readonly isOnline?: (() => boolean) | undefined;
+  readonly fetchImpl?: FetchLike | undefined;
+}): SyncTransport {
+  const http = createMobileHttpTransport({
+    getServerBaseUrl: () => options.baseUrl,
+    getSecureToken: () => options.token ?? null,
+    ...(options.isOnline ? { isOnline: options.isOnline } : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+  return createSdkSyncTransport(
+    new InkadeClient({
+      baseUrl: options.baseUrl,
+      preferJsonAttachmentUpload: true,
+      fetch: http.fetch,
+    }),
+  );
+}
+
 function buildPullResponse(seq: number): SyncPullResponse {
   return {
     protocolVersion: 1,
@@ -166,6 +189,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
     expect(resolvedToken.connectionKey).toBe(getMobileConnectionSessionKey(tokenConnected));
     expect(resolvedToken.client.getConnectionConfig().baseUrl).toBe("https://notes.example.com");
     expect(resolvedToken.client.getConnectionConfig().token).toBe("secret_token_1");
+    expect(resolvedToken.client.getConnectionConfig().preferJsonAttachmentUpload).toBe(true);
 
     const localAutoConnected: ConnectionState = {
       status: "connected",
@@ -296,11 +320,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       getConnection: () => connection,
       getIsOnline: () => online,
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
-          fetchImpl: mockFetch,
-        }),
+        createTestMobileSyncTransport({ baseUrl, token, fetchImpl: mockFetch }),
       setSyncState: () => {
         // Observed through SyncEngine state directly.
       },
@@ -497,9 +517,9 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       getConnection: () => connection,
       getIsOnline: () => false,
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
+        createTestMobileSyncTransport({
+          baseUrl,
+          token,
           isOnline: () => false,
           fetchImpl: () => {
             networkCalls += 1;
@@ -561,11 +581,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       getConnection: () => currentConnection,
       getIsOnline: () => false,
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
-          isOnline: () => false,
-        }),
+        createTestMobileSyncTransport({ baseUrl, token, isOnline: () => false }),
       setSyncState: () => {
         // Tracked via session lifecycle assertions.
       },
@@ -616,11 +632,7 @@ describe("@inkade/mobile MobileSdkSyncProvider & single SyncEngine runtime", () 
       getConnection: () => slowConnection,
       getIsOnline: () => false,
       createTransport: (baseUrl, _authMode, token) =>
-        createMobileNativeSyncTransport({
-          getServerBaseUrl: () => baseUrl,
-          getSecureToken: () => token ?? null,
-          isOnline: () => false,
-        }),
+        createTestMobileSyncTransport({ baseUrl, token, isOnline: () => false }),
       setSyncState: () => {
         // Race verification only.
       },

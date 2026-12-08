@@ -37,9 +37,7 @@ function resolveTaskDateTextColor(
   isCompleted: boolean,
   theme: MobileTheme,
 ): string {
-  if (!isCompleted && (tone === "overdue" || tone === "today")) {
-    return theme.colors.todayFlag;
-  }
+  if (!isCompleted && (tone === "overdue" || tone === "today")) return theme.colors.todayFlag;
   return theme.colors.mutedForeground;
 }
 
@@ -53,91 +51,82 @@ function resolvePriorityDotColor(
   return theme.colors.statusIconForeground;
 }
 
-export function TaskListRowItem({
+function TaskSectionHeaderRow({
   row,
-  todayIso,
-  onSelectTask,
-  onToggleDone,
-  onDeferTomorrow,
-}: TaskListRowItemProps): React.ReactElement {
+}: {
+  readonly row: Extract<MobileTaskListRow, { readonly kind: "header" }>;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const captionStyle = {
+    fontSize: theme.typography.caption.fontSize,
+    lineHeight: theme.typography.caption.lineHeight,
+    fontWeight: "600" as const,
+    color: theme.colors.mutedForeground,
+  };
 
-  if (row.kind === "header") {
-    return (
-      <View
-        style={[
-          styles.sectionHeader,
-          {
-            paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: theme.colors.canvas,
-            borderBottomColor: theme.colors.hairline,
-          },
-        ]}
+  return (
+    <View
+      style={[
+        styles.sectionHeader,
+        {
+          paddingHorizontal: theme.spacing.screenX,
+          backgroundColor: theme.colors.canvas,
+          borderBottomColor: theme.colors.hairline,
+        },
+      ]}
+    >
+      <Text
+        numberOfLines={1}
+        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+        style={captionStyle}
       >
-        <Text
-          numberOfLines={1}
-          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-          style={{
-            fontSize: theme.typography.caption.fontSize,
-            lineHeight: theme.typography.caption.lineHeight,
-            fontWeight: "600",
-            color: theme.colors.mutedForeground,
-          }}
-        >
-          {t(row.titleKey)}
-        </Text>
-        <Text
-          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-          style={[
-            theme.typography.tabularNums,
-            {
-              fontSize: theme.typography.caption.fontSize,
-              lineHeight: theme.typography.caption.lineHeight,
-              fontWeight: "600",
-              color: theme.colors.mutedForeground,
-            },
-          ]}
-        >
-          {String(row.count)}
-        </Text>
-      </View>
-    );
-  }
+        {t(row.titleKey)}
+      </Text>
+      <Text
+        maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+        style={[theme.typography.tabularNums, captionStyle]}
+      >
+        {String(row.count)}
+      </Text>
+    </View>
+  );
+}
 
-  const task = row.item;
-  const isCompleted = task.node.checked === true;
-  const overdue = isTaskOverdue(task, todayIso);
+function TaskRowMetadata({
+  task,
+  rowKey,
+  todayIso,
+  isCompleted,
+}: {
+  readonly task: WorkspaceTaskItem;
+  readonly rowKey: string;
+  readonly todayIso: string;
+  readonly isCompleted: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
   const effectiveDate = getTaskEffectiveDate(task);
   const priorityKey = resolveTaskPriorityLabelKey(task.node.priority);
   const docTitle = resolveDocumentDisplayTitle(
     { title: task.document.title },
     t("document.untitledPlaceholder"),
   );
-
   const dateVisualTone = classifyTaskDateTone(effectiveDate, todayIso, isCompleted);
   const isTodayOrOverdue =
     !isCompleted && (dateVisualTone === "overdue" || dateVisualTone === "today");
   const dateTextColor = resolveTaskDateTextColor(dateVisualTone, isCompleted, theme);
-  const dateLabel =
-    effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
+  const dateLabel = effectiveDate === todayIso ? t("mobile.daily.today") : effectiveDate;
   const priorityTextColor =
     !isCompleted && task.node.priority === "p1"
       ? theme.colors.todayFlag
       : theme.colors.mutedForeground;
-  const microKinds = resolveTaskRowMicroIndicators(task, {
-    hasPriorityMeta: Boolean(priorityKey),
-  });
+  const microKinds = resolveTaskRowMicroIndicators(task, { hasPriorityMeta: Boolean(priorityKey) });
   const microIconColor = isCompleted
     ? theme.colors.mutedForeground
     : theme.colors.statusIconForeground;
 
-  const rowTitle = task.node.contentMarkdown || task.node.contentText;
-  const checkboxLabel = t("tasks.toggleTaskAria", {
-    title: task.node.contentText || task.node.contentMarkdown,
-  });
-
-  const metadataRow = (
+  return (
     <View style={styles.metaRow}>
       <View style={styles.metaItemsGroup}>
         {dateLabel ? (
@@ -147,10 +136,7 @@ export function TaskListRowItem({
             style={[
               theme.typography.tabularNums,
               styles.metaText,
-              {
-                color: dateTextColor,
-                fontWeight: isTodayOrOverdue ? "500" : "400",
-              },
+              { color: dateTextColor, fontWeight: isTodayOrOverdue ? "500" : "400" },
             ]}
           >
             {dateLabel}
@@ -168,13 +154,7 @@ export function TaskListRowItem({
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-              style={[
-                styles.metaText,
-                {
-                  color: priorityTextColor,
-                  fontWeight: "500",
-                },
-              ]}
+              style={[styles.metaText, { color: priorityTextColor, fontWeight: "500" }]}
             >
               {t(priorityKey)}
             </Text>
@@ -183,11 +163,7 @@ export function TaskListRowItem({
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={[
-              styles.metaText,
-              styles.docMetaText,
-              { color: theme.colors.mutedForeground },
-            ]}
+            style={[styles.metaText, styles.docMetaText, { color: theme.colors.mutedForeground }]}
           >
             {docTitle}
           </Text>
@@ -195,41 +171,43 @@ export function TaskListRowItem({
       </View>
 
       {microKinds.length > 0 ? (
-        <View
-          testID={`task-row-${row.key}-micro-indicators`}
-          style={styles.microIndicatorsRow}
-        >
+        <View testID={`task-row-${rowKey}-micro-indicators`} style={styles.microIndicatorsRow}>
           {microKinds.map((kind) => {
             if (kind === "note") {
-              return (
-                <NotesMinimalisticIcon
-                  key="note"
-                  size={13}
-                  color={microIconColor}
-                />
-              );
+              return <NotesMinimalisticIcon key="note" size={13} color={microIconColor} />;
             }
             if (kind === "checklist") {
-              return (
-                <ChecklistMinimalisticIcon
-                  key="checklist"
-                  size={13}
-                  color={microIconColor}
-                />
-              );
+              return <ChecklistMinimalisticIcon key="checklist" size={13} color={microIconColor} />;
             }
-            return (
-              <DocumentTextIcon
-                key="linked_doc"
-                size={13}
-                color={microIconColor}
-              />
-            );
+            return <DocumentTextIcon key="linked_doc" size={13} color={microIconColor} />;
           })}
         </View>
       ) : null}
     </View>
   );
+}
+
+export function TaskListRowItem({
+  row,
+  todayIso,
+  onSelectTask,
+  onToggleDone,
+  onDeferTomorrow,
+}: TaskListRowItemProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  if (row.kind === "header") {
+    return <TaskSectionHeaderRow row={row} />;
+  }
+
+  const task = row.item;
+  const isCompleted = task.node.checked === true;
+  const overdue = isTaskOverdue(task, todayIso);
+  const rowTitle = task.node.contentMarkdown || task.node.contentText;
+  const checkboxLabel = t("tasks.toggleTaskAria", {
+    title: task.node.contentText || task.node.contentMarkdown,
+  });
 
   return (
     <MobileRow
@@ -245,7 +223,14 @@ export function TaskListRowItem({
           style={isCompleted ? styles.completedTitle : undefined}
         />
       }
-      subtitle={metadataRow}
+      subtitle={
+        <TaskRowMetadata
+          task={task}
+          rowKey={row.key}
+          todayIso={todayIso}
+          isCompleted={isCompleted}
+        />
+      }
       leading={
         <MobileTaskCheckbox
           testID={`task-check-${row.key}`}
@@ -273,12 +258,7 @@ export function TaskListRowItem({
                 key: "defer-tomorrow",
                 label: t("mobile.daily.deferTomorrow"),
                 tone: "primary",
-                icon: (
-                  <CalendarMinimalisticIcon
-                    size={20}
-                    color={theme.colors.actionTintOnSolid}
-                  />
-                ),
+                icon: <CalendarMinimalisticIcon size={20} color={theme.colors.actionTintOnSolid} />,
                 onPress: () => onDeferTomorrow(task),
               },
             ]
@@ -311,35 +291,11 @@ const styles = StyleSheet.create({
     gap: 10,
     minWidth: 0,
   },
-  metaText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  docMetaText: {
-    flexShrink: 1,
-  },
-  priorityMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    flexShrink: 0,
-  },
-  priorityDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  microIndicatorsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexShrink: 0,
-  },
-  checkboxLead: {
-    marginLeft: -10,
-    marginVertical: -6,
-  },
-  completedTitle: {
-    textDecorationLine: "line-through",
-  },
+  metaText: { fontSize: 13, lineHeight: 18 },
+  docMetaText: { flexShrink: 1 },
+  priorityMeta: { flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 0 },
+  priorityDot: { width: 6, height: 6, borderRadius: 3 },
+  microIndicatorsRow: { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 0 },
+  checkboxLead: { marginLeft: -10, marginVertical: -6 },
+  completedTitle: { textDecorationLine: "line-through" },
 });

@@ -1,7 +1,7 @@
 import type { Space, SpaceId, SyncMutationOp } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import type { DeadLetterRecord } from "@inkade/sync-engine";
-import type { MobileFetchStatus } from "../api/native-http-bridge.ts";
+import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
 import type { MobileToastItem } from "../store/app-store.ts";
 import type { MobileTheme } from "../theme/tokens.ts";
 

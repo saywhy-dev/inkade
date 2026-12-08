@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import * as ts from "typescript";
-import { walkFiles } from "./lib/fs-walk.ts";
+import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
+import { auditReactNativeMotionSource, RN_MOTION_TARGET_DIRS } from "./lib/rn-motion-audit.ts";
 
 const TARGET_DIRS = [
   "packages/ui/src",
@@ -280,9 +281,22 @@ export function auditMotion(repoRoot: string): MotionAuditResult {
     });
   }
 
+  const rnFiles = walkFiles(RN_MOTION_TARGET_DIRS, {
+    rootDir: repoRoot,
+    extensions: [".ts", ".tsx"],
+    excludeTestFiles: true,
+    excludeDeclarations: true,
+  });
+
+  for (const filePath of rnFiles) {
+    const rel = normalizePosixPath(relative(repoRoot, filePath));
+    const raw = readFileSync(filePath, "utf8");
+    auditReactNativeMotionSource(rel, raw, violations);
+  }
+
   const keyframesVerified = verifyReducedMotionCoverage(repoRoot, cssFiles, violations);
   return {
-    filesScanned: files.length,
+    filesScanned: files.length + rnFiles.length,
     keyframesVerified,
     violations,
   };

@@ -33,6 +33,83 @@ export interface GraphNodeDrawerProps {
   readonly onLinkSemantic: (targetDocumentId: DocumentId) => void;
 }
 
+interface GraphDrawerNeighborsProps {
+  readonly directNeighbors: GraphNodeDrawerProps["directNeighbors"];
+  readonly semanticNeighbors: GraphNodeDrawerProps["semanticNeighbors"];
+  readonly linkPending: boolean;
+  readonly onSelectNode: (nodeId: DocumentId) => void;
+  readonly onLinkSemantic: (targetDocumentId: DocumentId) => void;
+}
+
+function GraphDrawerNeighbors({
+  directNeighbors,
+  semanticNeighbors,
+  linkPending,
+  onSelectNode,
+  onLinkSemantic,
+}: GraphDrawerNeighborsProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <>
+      {directNeighbors.length > 0 ? (
+        <div className="flex flex-col gap-1.5">
+          <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            {t("graph.previewNeighbors")}
+          </div>
+          <div className="flex flex-col gap-1">
+            {directNeighbors.map(({ node, kind }) => (
+              <button
+                className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1 text-left text-xs transition-colors hover:border-border hover:bg-muted/50"
+                key={`${kind}:${node.id}`}
+                onClick={() => onSelectNode(node.id)}
+                type="button"
+              >
+                <span className="truncate font-medium text-foreground">
+                  {node.title.trim() || t("common.untitled")}
+                </span>
+                <Badge size="sm" variant={kind === "mirror" ? "default" : "outline"}>
+                  {kind === "mirror" ? t("graph.legendMirror") : t("graph.legendExplicit")}
+                </Badge>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {semanticNeighbors.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <SparklesIcon className="size-3" />
+            <span>{t("graph.previewSuggestions")}</span>
+          </div>
+          <div className="flex flex-col gap-2">
+            {semanticNeighbors.map(({ node, weight }) => (
+              <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/25 p-2" key={node.id}>
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    className={cn("min-w-0 flex-1 cursor-pointer truncate text-left text-xs font-medium text-foreground hover:underline")}
+                    onClick={() => onSelectNode(node.id)}
+                    type="button"
+                  >
+                    {node.title}
+                  </button>
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
+                    {t("graph.similarityScore", { percent: Math.round(weight * 100) })}
+                  </span>
+                </div>
+                <Button loading={linkPending} onClick={() => onLinkSemantic(node.id)} size="xs" variant="secondary">
+                  <Link2Icon />
+                  <span>{t("graph.linkAction")}</span>
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const {
@@ -109,61 +186,13 @@ export function GraphNodeDrawer(props: GraphNodeDrawerProps): React.ReactElement
             </div>
           ) : null}
 
-          {directNeighbors.length > 0 ? (
-            <div className="flex flex-col gap-1.5">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                {t("graph.previewNeighbors")}
-              </div>
-              <div className="flex flex-col gap-1">
-                {directNeighbors.map(({ node, kind }) => (
-                  <button
-                    className="flex cursor-pointer items-center justify-between gap-2 rounded-md border border-transparent px-2 py-1 text-left text-xs transition-colors hover:border-border hover:bg-muted/50"
-                    key={`${kind}:${node.id}`}
-                    onClick={() => onSelectNode(node.id)}
-                    type="button"
-                  >
-                    <span className="truncate font-medium text-foreground">
-                      {node.title.trim() || t("common.untitled")}
-                    </span>
-                    <Badge size="sm" variant={kind === "mirror" ? "default" : "outline"}>
-                      {kind === "mirror" ? t("graph.legendMirror") : t("graph.legendExplicit")}
-                    </Badge>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {semanticNeighbors.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center gap-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-                <SparklesIcon className="size-3" />
-                <span>{t("graph.previewSuggestions")}</span>
-              </div>
-              <div className="flex flex-col gap-2">
-                {semanticNeighbors.map(({ node, weight }) => (
-                  <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/25 p-2" key={node.id}>
-                    <div className="flex items-center justify-between gap-2">
-                      <button
-                        className={cn("min-w-0 flex-1 cursor-pointer truncate text-left text-xs font-medium text-foreground hover:underline")}
-                        onClick={() => onSelectNode(node.id)}
-                        type="button"
-                      >
-                        {node.title}
-                      </button>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">
-                        {t("graph.similarityScore", { percent: Math.round(weight * 100) })}
-                      </span>
-                    </div>
-                    <Button loading={linkPending} onClick={() => onLinkSemantic(node.id)} size="xs" variant="secondary">
-                      <Link2Icon />
-                      <span>{t("graph.linkAction")}</span>
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
+          <GraphDrawerNeighbors
+            directNeighbors={directNeighbors}
+            linkPending={linkPending}
+            onLinkSemantic={onLinkSemantic}
+            onSelectNode={onSelectNode}
+            semanticNeighbors={semanticNeighbors}
+          />
         </div>
       </ScrollArea>
     </aside>

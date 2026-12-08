@@ -28,6 +28,53 @@ const READER_FONT_MAP = {
   system: "sans",
 } as const;
 
+function usePublicSiteViewModel(slug: string, docSlug: string | undefined, navSearch: string) {
+  const siteQuery = useInkadePublicSite(slug, { enabled: !docSlug });
+  const docQuery = useInkadePublicSiteDoc(slug, docSlug, { enabled: Boolean(docSlug) });
+  const payload = docSlug ? docQuery.data : siteQuery.data;
+  const activeDocument = docSlug ? docQuery.data?.document : siteQuery.data?.activeDocument;
+  const isPending = docSlug ? docQuery.isPending : siteQuery.isPending;
+  const isError = docSlug ? docQuery.isError : siteQuery.isError;
+  const site = payload?.site ?? null;
+
+  const documents = useMemo(() => payload?.documents ?? [], [payload?.documents]);
+  const exposedSpaces = useMemo(() => payload?.spaces ?? [], [payload?.spaces]);
+  const schemaFieldMap = useMemo(
+    () => new Map((payload?.schemaFields ?? []).map((f) => [f.key, f])),
+    [payload?.schemaFields],
+  );
+  const spaceNameMap = useMemo(() => new Map(exposedSpaces.map((s) => [s.id, s.name])), [exposedSpaces]);
+  const filteredDocuments = useMemo(() => {
+    const q = navSearch.trim().toLowerCase();
+    if (!q) return documents;
+    return documents.filter(
+      (doc) => doc.title.toLowerCase().includes(q) || doc.tags.some((tag) => tag.toLowerCase().includes(q)),
+    );
+  }, [documents, navSearch]);
+  const syntheticSpaces = useMemo(() => toPublicSiteSyntheticSpaces(exposedSpaces, site), [exposedSpaces, site]);
+  const syntheticWorkspaceDocs = useMemo(() => documents.map(toPublicSiteDocumentSummary), [documents]);
+  const propertyBadges = useMemo(
+    () =>
+      activeDocument && site
+        ? formatExposedPropertyBadges(activeDocument.properties, site.exposedFields, schemaFieldMap)
+        : [],
+    [activeDocument, schemaFieldMap, site],
+  );
+
+  return {
+    site,
+    documents,
+    filteredDocuments,
+    activeDocument,
+    isPending,
+    isError,
+    spaceNameMap,
+    syntheticSpaces,
+    syntheticWorkspaceDocs,
+    propertyBadges,
+  };
+}
+
 export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.ReactElement {
   useKatexStylesheet();
   const { t } = useInkadeTranslation();
@@ -38,48 +85,18 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
   const [navSearch, setNavSearch] = useState("");
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
-  const siteQuery = useInkadePublicSite(slug, { enabled: !docSlug });
-  const docQuery = useInkadePublicSiteDoc(slug, docSlug, { enabled: Boolean(docSlug) });
-  const payload = docSlug ? docQuery.data : siteQuery.data;
-  const activeDocument = docSlug ? docQuery.data?.document : siteQuery.data?.activeDocument;
-  const isPending = docSlug ? docQuery.isPending : siteQuery.isPending;
-  const isError = docSlug ? docQuery.isError : siteQuery.isError;
-
-  const site = payload?.site ?? null;
-  const documents = useMemo(() => payload?.documents ?? [], [payload?.documents]);
-  const exposedSpaces = useMemo(() => payload?.spaces ?? [], [payload?.spaces]);
-  const schemaFieldMap = useMemo(
-    () => new Map((payload?.schemaFields ?? []).map((f) => [f.key, f])),
-    [payload?.schemaFields],
-  );
-  const spaceNameMap = useMemo(
-    () => new Map(exposedSpaces.map((s) => [s.id, s.name])),
-    [exposedSpaces],
-  );
-
-  const filteredDocuments = useMemo(() => {
-    const q = navSearch.trim().toLowerCase();
-    if (!q) return documents;
-    return documents.filter(
-      (doc) => doc.title.toLowerCase().includes(q) || doc.tags.some((tag) => tag.toLowerCase().includes(q)),
-    );
-  }, [documents, navSearch]);
-
-  const syntheticSpaces = useMemo(
-    () => toPublicSiteSyntheticSpaces(exposedSpaces, site),
-    [exposedSpaces, site],
-  );
-  const syntheticWorkspaceDocs = useMemo(
-    () => documents.map(toPublicSiteDocumentSummary),
-    [documents],
-  );
-  const propertyBadges = useMemo(
-    () =>
-      activeDocument && site
-        ? formatExposedPropertyBadges(activeDocument.properties, site.exposedFields, schemaFieldMap)
-        : [],
-    [activeDocument, schemaFieldMap, site],
-  );
+  const {
+    site,
+    documents,
+    filteredDocuments,
+    activeDocument,
+    isPending,
+    isError,
+    spaceNameMap,
+    syntheticSpaces,
+    syntheticWorkspaceDocs,
+    propertyBadges,
+  } = usePublicSiteViewModel(slug, docSlug, navSearch);
 
   if (isPending) {
     return (

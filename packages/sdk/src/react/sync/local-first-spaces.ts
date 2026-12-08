@@ -1,0 +1,256 @@
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
+import {
+  createClientDeterministicId,
+  ID_PREFIXES,
+  isPlainRecord,
+  slugifyTitle,
+  type CreateSpaceInput,
+  type Space,
+  type SpaceId,
+  type SyncUpsertSpaceInput,
+} from "@inkade/core";
+import type { LocalReplicaStore } from "@inkade/sync-engine";
+import type { InkadeClient } from "../../client.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
+import { inkadeQueryKeys } from "../../query-keys.ts";
+import { useOptionalInkadeSdkContext } from "../provider.tsx";
+import { requireInkadeClient } from "../replica/replica-fallback.ts";
+import { hydrateDocumentListsFromReplica } from "../replica/replica-hydrate.ts";
+import { buildReplicaEntityRecord, readReplicaSpaces } from "../replica/replica-readers.ts";
+import { useOptionalSyncEngine, type SyncEngineContextValue } from "../sync-provider.tsx";
+import { resolveWorkspaceId } from "./sync-hook-helpers.ts";
+
+export interface LocalFirstUpsertSpaceInput {
+  readonly spaceId?: SpaceId | undefined;
+  readonly input: SyncUpsertSpaceInput;
+}
+
+export interface LocalFirstSpaceResult {
+  readonly space: Space;
+  readonly mutationId: string | null;
+}
+
+export interface LocalFirstArchiveSpaceInput {
+  readonly spaceId: SpaceId;
+  readonly archived?: boolean | undefined;
+}
+
+export interface LocalFirstDeleteSpaceInput {
+  readonly spaceId: SpaceId;
+}
+
+export interface UseLocalFirstSpaceMutationsResult {
+  readonly upsert: UseMutationResult<LocalFirstSpaceResult, Error, LocalFirstUpsertSpaceInput>;
+  readonly archive: UseMutationResult<
+    { readonly space: Space | null; readonly mutationId: string | null },
+    Error,
+    LocalFirstArchiveSpaceInput
+  >;
+  readonly remove: UseMutationResult<
+    { readonly mutationId: string | null },
+    Error,
+    LocalFirstDeleteSpaceInput
+  >;
+}
+
+interface SpaceRunnerDeps {
+  readonly syncCtx: SyncEngineContextValue | null;
+  readonly client: InkadeClient | null;
+  readonly queryClient: QueryClient;
+}
+
+async function syncSpaceCaches(
+  queryClient: QueryClient,
+  replicaStore: LocalReplicaStore | null,
+): Promise<void> {
+  if (!replicaStore) return;
+  const [activeSpaces, allSpaces] = await Promise.all([
+    readReplicaSpaces(replicaStore, { includeArchived: false }),
+    readReplicaSpaces(replicaStore, { includeArchived: true }),
+  ]);
+  queryClient.setQueryData(inkadeQueryKeys.spaces(false), activeSpaces);
+  queryClient.setQueryData(inkadeQueryKeys.spaces(true), allSpaces);
+}
+
+async function runUpsertSpace(
+  deps: SpaceRunnerDeps,
+  vars: LocalFirstUpsertSpaceInput,
+): Promise<LocalFirstSpaceResult> {
+  const { syncCtx, client, queryClient } = deps;
+  if (!syncCtx?.engine) {
+    const resolvedClient = requireInkadeClient(client);
+    const space = vars.spaceId
+      ? await resolvedClient.spaces.update(vars.spaceId, vars.input)
+      : await resolvedClient.spaces.create(vars.input as CreateSpaceInput);
+    queryClient.setQueryData(inkadeQueryKeys.space(space.id), space);
+    await Promise.all(inkadeInvalidations.spaceChanged(queryClient, space.id));
+    return { space, mutationId: null };
+  }
+
+  const replicaStore = syncCtx.replicaStore;
+  const spaceId = vars.spaceId ?? createClientDeterministicId(ID_PREFIXES.space);
+  const existingEntity = replicaStore
+    ? await replicaStore.getEntity<Space>("space", spaceId)
+    : null;
+  const existingSpace =
+    existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null;
+  const nowIso = new Date().toISOString();
+
+  let optimisticSpace: Space;
+  if (existingSpace) {
+    const patch = vars.input;
+    optimisticSpace = {
+      ...existingSpace,
+      ...(patch.name !== undefined ? { name: patch.name } : {}),
+      ...(patch.parentId !== undefined ? { parentId: patch.parentId } : {}),
+      ...(patch.slug !== undefined ? { slug: patch.slug } : {}),
+      ...(patch.icon !== undefined ? { icon: patch.icon ?? undefined } : {}),
+      ...(patch.color !== undefined ? { color: patch.color ?? undefined } : {}),
+      ...(patch.defaultKind !== undefined ? { defaultKind: patch.defaultKind ?? undefined } : {}),
+      ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
+      updatedAt: nowIso,
+    };
+  } else {
+    const createInput = vars.input as CreateSpaceInput;
+    const workspaceId = await resolveWorkspaceId(replicaStore, queryClient);
+    const currentSpaces = replicaStore
+      ? await readReplicaSpaces(replicaStore, { includeArchived: true })
+      : [];
+    const name = createInput.name ?? "";
+    optimisticSpace = {
+      id: spaceId,
+      workspaceId,
+      parentId: createInput.parentId ?? null,
+      slug: createInput.slug ?? slugifyTitle(name || "space"),
+      name,
+      ...(createInput.icon !== undefined ? { icon: createInput.icon } : {}),
+      ...(createInput.color !== undefined ? { color: createInput.color } : {}),
+      ...(createInput.defaultKind !== undefined ? { defaultKind: createInput.defaultKind } : {}),
+      sortOrder: createInput.sortOrder ?? currentSpaces.length,
+      archivedAt: null,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  }
+
+  if (replicaStore) {
+    await replicaStore.applyEntriesMonotonic([
+      buildReplicaEntityRecord("space", spaceId, optimisticSpace, {
+        existing: existingEntity,
+        spaceId,
+        documentId: null,
+        version: null,
+        updatedAt: nowIso,
+      }),
+    ]);
+    await syncSpaceCaches(queryClient, replicaStore);
+  }
+  queryClient.setQueryData(inkadeQueryKeys.space(spaceId), optimisticSpace);
+
+  const record = await syncCtx.engine.enqueueMutation({
+    kind: "space.upsert",
+    entityId: spaceId,
+    input: vars.input,
+  });
+  return { space: optimisticSpace, mutationId: record.mutationId };
+}
+
+async function runArchiveSpace(
+  deps: SpaceRunnerDeps,
+  vars: LocalFirstArchiveSpaceInput,
+): Promise<{ readonly space: Space | null; readonly mutationId: string | null }> {
+  const { syncCtx, client, queryClient } = deps;
+  const archived = vars.archived ?? true;
+  if (!syncCtx?.engine) {
+    const space = await requireInkadeClient(client).spaces.archive(vars.spaceId);
+    await Promise.all(inkadeInvalidations.spaceChanged(queryClient, vars.spaceId));
+    return { space, mutationId: null };
+  }
+
+  const replicaStore = syncCtx.replicaStore;
+  const existingEntity = replicaStore
+    ? await replicaStore.getEntity<Space>("space", vars.spaceId)
+    : null;
+  const existingSpace =
+    existingEntity && isPlainRecord(existingEntity.data) ? existingEntity.data : null;
+  const nowIso = new Date().toISOString();
+
+  let updatedSpace: Space | null = existingSpace;
+  if (existingSpace) {
+    updatedSpace = { ...existingSpace, archivedAt: archived ? nowIso : null, updatedAt: nowIso };
+    if (replicaStore) {
+      await replicaStore.applyEntriesMonotonic([
+        buildReplicaEntityRecord("space", vars.spaceId, updatedSpace, {
+          existing: existingEntity,
+          spaceId: vars.spaceId,
+          documentId: null,
+          version: null,
+          updatedAt: nowIso,
+        }),
+      ]);
+      await syncSpaceCaches(queryClient, replicaStore);
+    }
+    queryClient.setQueryData(inkadeQueryKeys.space(vars.spaceId), updatedSpace);
+  }
+
+  const record = await syncCtx.engine.enqueueMutation({
+    kind: "space.archive",
+    entityId: vars.spaceId,
+    archived,
+  });
+  return { space: updatedSpace, mutationId: record.mutationId };
+}
+
+async function runRemoveSpace(
+  deps: SpaceRunnerDeps,
+  vars: LocalFirstDeleteSpaceInput,
+): Promise<{ readonly mutationId: string | null }> {
+  const { syncCtx, queryClient } = deps;
+  if (!syncCtx?.engine) {
+    throw new Error("Direct space deletion requires an active SyncEngine instance");
+  }
+  const replicaStore = syncCtx.replicaStore;
+  if (replicaStore) {
+    await replicaStore.deleteByRoot("space", vars.spaceId);
+    await syncSpaceCaches(queryClient, replicaStore);
+    await hydrateDocumentListsFromReplica(queryClient, replicaStore);
+  }
+  queryClient.removeQueries({ queryKey: inkadeQueryKeys.space(vars.spaceId) });
+
+  const record = await syncCtx.engine.enqueueMutation({
+    kind: "space.delete",
+    entityId: vars.spaceId,
+  });
+  return { mutationId: record.mutationId };
+}
+
+/**
+ * Local-first space lifecycle mutations (`upsert`, `archive`, `remove`) writing optimistically
+ * to `LocalReplicaStore` + `QueryClient` and enqueueing into `SyncEngine`.
+ */
+export function useLocalFirstSpaceMutations(): UseLocalFirstSpaceMutationsResult {
+  const syncCtx = useOptionalSyncEngine();
+  const sdkCtx = useOptionalInkadeSdkContext();
+  const queryClient = useQueryClient();
+  const deps: SpaceRunnerDeps = { syncCtx, client: sdkCtx?.client ?? null, queryClient };
+
+  const upsert = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstUpsertSpaceInput) => runUpsertSpace(deps, vars),
+  });
+  const archive = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstArchiveSpaceInput) => runArchiveSpace(deps, vars),
+  });
+  const remove = useMutation({
+    networkMode: "always",
+    mutationFn: (vars: LocalFirstDeleteSpaceInput) => runRemoveSpace(deps, vars),
+  });
+
+  return { upsert, archive, remove };
+}

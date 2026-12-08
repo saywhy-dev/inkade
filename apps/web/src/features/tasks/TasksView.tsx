@@ -18,7 +18,7 @@ import type {
   TasksViewUrlState,
   TasksWorkspaceMode,
 } from "./types.ts";
-import { useTasksWorkspace } from "./useTasksWorkspace.ts";
+import { useTasksWorkspace, type TasksWorkspaceState } from "./useTasksWorkspace.ts";
 
 export type {
   TaskGroupFilter,
@@ -28,62 +28,134 @@ export type {
   TasksWorkspaceMode,
 };
 
+function TasksViewFilterSection({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
+  return (
+    <TasksFilterBar
+      activeFilterCount={state.activeFilterCount}
+      activeSavedViewId={state.activeSavedViewId}
+      availableTags={state.availableTags}
+      createSavedViewPending={state.createTaskSavedViewMutation.isPending}
+      filterPopoverOpen={state.filterPopoverOpen}
+      groupFilter={state.groupFilter}
+      isReadOnly={state.isReadOnly}
+      onClearAllFilters={state.clearAllTaskFilters}
+      onCreateSavedView={async (name) => {
+        await state.createTaskSavedViewMutation.mutateAsync(name);
+      }}
+      onDeleteSavedView={(id) => state.deleteTaskSavedViewMutation.mutate(id)}
+      onFilterPopoverOpenChange={state.setFilterPopoverOpen}
+      onGroupFilterChange={state.setGroupFilter}
+      onPriorityFilterChange={state.setPriorityFilter}
+      onSearchQueryChange={state.setSearchQuery}
+      onSelectSavedView={state.applyTaskSavedView}
+      onSourceEngineFilterChange={state.setSourceEngineFilter}
+      onSpaceFilterChange={state.setSpaceFilter}
+      onStatusFilterChange={state.setStatusFilter}
+      onTagFilterChange={state.setTagFilter}
+      priorityFilter={state.priorityFilter}
+      savedViews={state.taskSavedViews}
+      searchQuery={state.searchQuery}
+      sourceEngineFilter={state.sourceEngineFilter}
+      spaceFilter={state.spaceFilter}
+      spaces={state.spaces}
+      statusFilter={state.statusFilter}
+      tagFilter={state.tagFilter}
+    />
+  );
+}
+
+function TasksViewOverlays({ state }: { readonly state: TasksWorkspaceState }): React.ReactElement {
+  const { detailItem, isReadOnly, navigation, spaceById, spaces, todayStr, workspaceDocs } = state;
+  return (
+    <>
+      <DispatchAdeDialog onClose={() => state.setDispatchTarget(null)} target={state.dispatchTarget} />
+      <TaskDetailDrawer
+        convertingNoteToDoc={state.convertNoteToDocMutation.isPending}
+        deleting={state.deleteTaskMutation.isPending}
+        item={detailItem}
+        onConvertNoteToDoc={async (item, noteMarkdown) => {
+          const res = await state.convertNoteToDocMutation.mutateAsync({ item, noteMarkdown });
+          return res.nextNote;
+        }}
+        onDelete={async (item) => {
+          await state.deleteTaskMutation.mutateAsync(item);
+        }}
+        onDispatchAde={(item) =>
+          dispatchOrOpenThreadDialog(
+            {
+              documentId: item.document.id,
+              documentTitle: item.document.title,
+              nodeId: item.node.id,
+              excerpt: item.node.contentText || item.node.contentMarkdown,
+            },
+            state.setDispatchTarget,
+          )
+        }
+        onJumpToContext={state.handleJumpToContext}
+        onOpenBinding={(b) => openBindingInHostOrTab(b)}
+        onOpenChange={(open) => {
+          if (!open) state.setDetailNodeId(null);
+        }}
+        onOpenDocument={(docId) => navigation.openDocument(docId)}
+        onSave={async (item, patch) => {
+          await state.updateDetailMutation.mutateAsync({ item, patch });
+        }}
+        onToggleComplete={(item, nextChecked) =>
+          state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
+        }
+        open={detailItem !== null}
+        pending={state.updateDetailMutation.isPending}
+        readonly={isReadOnly}
+        space={detailItem ? spaceById.get(detailItem.document.spaceId) : undefined}
+        spaces={spaces}
+        todayDate={todayStr}
+        workspaceDocs={workspaceDocs}
+      />
+    </>
+  );
+}
+
 export function TasksView(props: TasksViewProps = {}): React.ReactElement {
   const scrollToNodeIdRef = useRef<((nodeId: OutlineNodeId) => void) | null>(null);
   const quickAddFocusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const state = useTasksWorkspace({ ...props, scrollToNodeIdRef });
 
-  useEffect(() => {
-    return () => {
-      if (quickAddFocusTimerRef.current !== null) clearTimeout(quickAddFocusTimerRef.current);
-    };
+  useEffect(() => () => {
+    if (quickAddFocusTimerRef.current !== null) clearTimeout(quickAddFocusTimerRef.current);
   }, []);
 
-  const {
-    navigation,
-    isReadOnly,
-    canvasWidth,
-    todayStr,
-    viewMode,
-    detailItem,
-    selectedBatchIds,
-    spaces,
-    spaceById,
-    workspaceDocs,
-  } = state;
+  const handleToggleQuickAdd = (): void => {
+    state.setQuickAddExpanded((prev) => {
+      const next = !prev;
+      if (next) {
+        if (quickAddFocusTimerRef.current !== null) clearTimeout(quickAddFocusTimerRef.current);
+        quickAddFocusTimerRef.current = setTimeout(() => {
+          quickAddFocusTimerRef.current = null;
+          state.quickAddInputRef.current?.focus();
+        }, 0);
+      }
+      return next;
+    });
+  };
 
   const header = (
     <TasksHeaderBar
       boardGroupBy={state.boardGroupBy}
-      canvasWidth={canvasWidth}
+      canvasWidth={state.canvasWidth}
       groupFilter={state.groupFilter}
-      isReadOnly={isReadOnly}
+      isReadOnly={state.isReadOnly}
       kpiGroups={state.kpiGroups}
       onBoardGroupByChange={state.setBoardGroupBy}
-      onCanvasWidthChange={(next) =>
-        state.updatePreferences({ layout: { workspaceCanvasWidth: next } })
-      }
+      onCanvasWidthChange={(next) => state.updatePreferences({ layout: { workspaceCanvasWidth: next } })}
       onGroupFilterChange={state.setGroupFilter}
       onShowCardDetailsChange={(next) => state.setShowCardDetails(next)}
       onShowCompletedInAllChange={(next) => state.setShowCompletedInAll(next)}
-      onToggleQuickAdd={() =>
-        state.setQuickAddExpanded((prev) => {
-          const next = !prev;
-          if (next) {
-            if (quickAddFocusTimerRef.current !== null) clearTimeout(quickAddFocusTimerRef.current);
-            quickAddFocusTimerRef.current = setTimeout(() => {
-              quickAddFocusTimerRef.current = null;
-              state.quickAddInputRef.current?.focus();
-            }, 0);
-          }
-          return next;
-        })
-      }
+      onToggleQuickAdd={handleToggleQuickAdd}
       onViewModeChange={state.setViewMode}
       quickAddExpanded={state.quickAddExpanded}
       showCardDetails={state.showCardDetails}
       showCompletedInAll={state.showCompletedInAll}
-      viewMode={viewMode}
+      viewMode={state.viewMode}
     />
   );
 
@@ -92,8 +164,8 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
       <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
         <div
           className={`flex min-h-0 w-full flex-1 flex-col gap-2.5 overflow-hidden px-4 pt-3 pb-0 lg:px-6 ${resolveWidthContainerClass(
-            viewMode === "list"
-              ? { kind: "single-column", canvasWidth }
+            state.viewMode === "list"
+              ? { kind: "single-column", canvasWidth: state.canvasWidth }
               : { kind: "board-or-agenda" },
           )}`}
           data-testid="tasks-body-container"
@@ -116,46 +188,15 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
                 quickAddPreset={state.quickAddPreset}
                 selectedLinkDoc={state.quickAddLinkDoc}
                 watchedText={state.watchedQuickAddText}
-                workspaceDocs={workspaceDocs}
+                workspaceDocs={state.workspaceDocs}
               />
             </div>
           )}
 
-          <TasksFilterBar
-            activeFilterCount={state.activeFilterCount}
-            activeSavedViewId={state.activeSavedViewId}
-            availableTags={state.availableTags}
-            createSavedViewPending={state.createTaskSavedViewMutation.isPending}
-            filterPopoverOpen={state.filterPopoverOpen}
-            groupFilter={state.groupFilter}
-            isReadOnly={isReadOnly}
-            onClearAllFilters={state.clearAllTaskFilters}
-            onCreateSavedView={async (name) => {
-              await state.createTaskSavedViewMutation.mutateAsync(name);
-            }}
-            onDeleteSavedView={(id) => state.deleteTaskSavedViewMutation.mutate(id)}
-            onFilterPopoverOpenChange={state.setFilterPopoverOpen}
-            onGroupFilterChange={state.setGroupFilter}
-            onPriorityFilterChange={state.setPriorityFilter}
-            onSearchQueryChange={state.setSearchQuery}
-            onSelectSavedView={state.applyTaskSavedView}
-            onSourceEngineFilterChange={state.setSourceEngineFilter}
-            onSpaceFilterChange={state.setSpaceFilter}
-            onStatusFilterChange={state.setStatusFilter}
-            onTagFilterChange={state.setTagFilter}
-            priorityFilter={state.priorityFilter}
-            savedViews={state.taskSavedViews}
-            searchQuery={state.searchQuery}
-            sourceEngineFilter={state.sourceEngineFilter}
-            spaceFilter={state.spaceFilter}
-            spaces={spaces}
-            statusFilter={state.statusFilter}
-            tagFilter={state.tagFilter}
-          />
-
+          <TasksViewFilterSection state={state} />
           <TasksWorkspaceContent scrollToNodeIdRef={scrollToNodeIdRef} state={state} />
 
-          {!isReadOnly && selectedBatchIds.size > 0 && (
+          {!state.isReadOnly && state.selectedBatchIds.size > 0 && (
             <TasksBulkActionBar
               isPending={state.batchUpdateMutation.isPending}
               onBatchUpdate={(input) => state.batchUpdateMutation.mutate(input)}
@@ -164,57 +205,14 @@ export function TasksView(props: TasksViewProps = {}): React.ReactElement {
                 state.setSelectedBatchIds(new Set(state.visibleOrderedTasks.map((item) => item.node.id)))
               }
               selectedAllCompleted={state.selectedAllCompleted}
-              selectedCount={selectedBatchIds.size}
+              selectedCount={state.selectedBatchIds.size}
               selectedIds={state.selectedIdsArray}
-              todayStr={todayStr}
+              todayStr={state.todayStr}
               visibleOrderedTasks={state.visibleOrderedTasks}
             />
           )}
 
-          <DispatchAdeDialog onClose={() => state.setDispatchTarget(null)} target={state.dispatchTarget} />
-
-          <TaskDetailDrawer
-            convertingNoteToDoc={state.convertNoteToDocMutation.isPending}
-            deleting={state.deleteTaskMutation.isPending}
-            item={detailItem}
-            onConvertNoteToDoc={async (item, noteMarkdown) => {
-              const res = await state.convertNoteToDocMutation.mutateAsync({ item, noteMarkdown });
-              return res.nextNote;
-            }}
-            onDelete={async (item) => {
-              await state.deleteTaskMutation.mutateAsync(item);
-            }}
-            onDispatchAde={(item) =>
-              dispatchOrOpenThreadDialog(
-                {
-                  documentId: item.document.id,
-                  documentTitle: item.document.title,
-                  nodeId: item.node.id,
-                  excerpt: item.node.contentText || item.node.contentMarkdown,
-                },
-                state.setDispatchTarget,
-              )
-            }
-            onJumpToContext={state.handleJumpToContext}
-            onOpenBinding={(b) => openBindingInHostOrTab(b)}
-            onOpenChange={(open) => {
-              if (!open) state.setDetailNodeId(null);
-            }}
-            onOpenDocument={(docId) => navigation.openDocument(docId)}
-            onSave={async (item, patch) => {
-              await state.updateDetailMutation.mutateAsync({ item, patch });
-            }}
-            onToggleComplete={(item, nextChecked) =>
-              state.toggleTodoMutation.mutate({ node: item.node, nextChecked })
-            }
-            open={detailItem !== null}
-            pending={state.updateDetailMutation.isPending}
-            readonly={isReadOnly}
-            space={detailItem ? spaceById.get(detailItem.document.spaceId) : undefined}
-            spaces={spaces}
-            todayDate={todayStr}
-            workspaceDocs={workspaceDocs}
-          />
+          <TasksViewOverlays state={state} />
         </div>
       </div>
     </WorkspaceLayout>

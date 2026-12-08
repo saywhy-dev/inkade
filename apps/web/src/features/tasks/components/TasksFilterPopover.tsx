@@ -35,9 +35,7 @@ export interface TasksFilterPopoverProps {
   readonly onTagFilterChange: (updater: string | ((prev: string) => string)) => void;
 }
 
-export function TasksFilterPopover({
-  open,
-  onOpenChange,
+function TasksFilterPopoverBody({
   activeFilterCount,
   priorityFilter,
   onPriorityFilterChange,
@@ -49,15 +47,11 @@ export function TasksFilterPopover({
   availableTags,
   tagFilter,
   onTagFilterChange,
-}: TasksFilterPopoverProps): React.ReactElement {
+}: Omit<TasksFilterPopoverProps, "open" | "onOpenChange">): React.ReactElement {
   const { t } = useInkadeTranslation();
 
   const priorityOptions = useMemo(
-    () =>
-      TASK_PRIORITIES.map((priority) => ({
-        value: priority,
-        label: t(getTaskPriorityLabelKey(priority, false)),
-      })),
+    () => TASK_PRIORITIES.map((priority) => ({ value: priority, label: t(getTaskPriorityLabelKey(priority, false)) })),
     [t],
   );
   const engineOptions = useMemo(
@@ -68,13 +62,92 @@ export function TasksFilterPopover({
     [t],
   );
   const spaceOptions = useMemo(
-    () =>
-      spaces
-        .filter((s) => s.archivedAt === null)
-        .map((s) => ({ value: s.id, label: s.name })),
+    () => spaces.filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name })),
     [spaces],
   );
 
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-foreground">{t("tasks.filterButton")}</span>
+        {activeFilterCount > 0 && (
+          <button
+            className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              onPriorityFilterChange(null);
+              onSourceEngineFilterChange?.(null);
+              onSpaceFilterChange(null);
+              onTagFilterChange("");
+            }}
+            type="button"
+          >
+            {t("tasks.clearFilters")}
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.priorityLabel")}</span>
+        <FilterSelect<TaskPriority>
+          allLabel={t("tasks.filterPriorityAll")}
+          onValueChange={onPriorityFilterChange}
+          options={priorityOptions}
+          size="sm"
+          value={priorityFilter}
+        />
+      </div>
+
+      {onSourceEngineFilterChange && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.filterSourceHeading")}</span>
+          <FilterSelect<TaskSourceEngine>
+            allLabel={t("tasks.sourceAll")}
+            onValueChange={onSourceEngineFilterChange}
+            options={engineOptions}
+            size="sm"
+            value={sourceEngineFilter}
+          />
+        </div>
+      )}
+
+      <div className="flex flex-col gap-1.5">
+        <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.filterSpaceHeading")}</span>
+        <FilterSelect<SpaceId>
+          allLabel={t("tasks.filterSpaceAll")}
+          onValueChange={onSpaceFilterChange}
+          options={spaceOptions}
+          size="sm"
+          value={spaceFilter}
+        />
+      </div>
+
+      {availableTags.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.filterTagsHeading")}</span>
+          <div className="flex flex-wrap items-center gap-1">
+            {availableTags.map(([tag]) => (
+              <TagPill
+                active={tagFilter === tag}
+                key={tag}
+                onClick={() => onTagFilterChange((prev) => (prev === tag ? "" : tag))}
+                size="sm"
+                tag={tag}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function TasksFilterPopover({
+  open,
+  onOpenChange,
+  activeFilterCount,
+  ...bodyProps
+}: TasksFilterPopoverProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
   return (
     <Popover onOpenChange={onOpenChange} open={open}>
       <PopoverTrigger
@@ -96,77 +169,7 @@ export function TasksFilterPopover({
         )}
       </PopoverTrigger>
       <PopoverPopup align="start" className="w-72" viewportClassName="p-3">
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-foreground">{t("tasks.filterButton")}</span>
-            {activeFilterCount > 0 && (
-              <button
-                className="cursor-pointer text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                onClick={() => {
-                  onPriorityFilterChange(null);
-                  onSourceEngineFilterChange?.(null);
-                  onSpaceFilterChange(null);
-                  onTagFilterChange("");
-                }}
-                type="button"
-              >
-                {t("tasks.clearFilters")}
-              </button>
-            )}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.priorityLabel")}</span>
-            <FilterSelect<TaskPriority>
-              allLabel={t("tasks.filterPriorityAll")}
-              onValueChange={onPriorityFilterChange}
-              options={priorityOptions}
-              size="sm"
-              value={priorityFilter}
-            />
-          </div>
-
-          {onSourceEngineFilterChange && (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.filterSourceHeading")}</span>
-              <FilterSelect<TaskSourceEngine>
-                allLabel={t("tasks.sourceAll")}
-                onValueChange={onSourceEngineFilterChange}
-                options={engineOptions}
-                size="sm"
-                value={sourceEngineFilter}
-              />
-            </div>
-          )}
-
-          <div className="flex flex-col gap-1.5">
-            <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.filterSpaceHeading")}</span>
-            <FilterSelect<SpaceId>
-              allLabel={t("tasks.filterSpaceAll")}
-              onValueChange={onSpaceFilterChange}
-              options={spaceOptions}
-              size="sm"
-              value={spaceFilter}
-            />
-          </div>
-
-          {availableTags.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-muted-foreground">{t("tasks.filterTagsHeading")}</span>
-              <div className="flex flex-wrap items-center gap-1">
-                {availableTags.map(([tag]) => (
-                  <TagPill
-                    active={tagFilter === tag}
-                    key={tag}
-                    onClick={() => onTagFilterChange((prev) => (prev === tag ? "" : tag))}
-                    size="sm"
-                    tag={tag}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        <TasksFilterPopoverBody activeFilterCount={activeFilterCount} {...bodyProps} />
       </PopoverPopup>
     </Popover>
   );

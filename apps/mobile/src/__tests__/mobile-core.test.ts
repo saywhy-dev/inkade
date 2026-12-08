@@ -13,17 +13,20 @@ import {
 } from "@inkade/core";
 import {
   InkadeApiError,
+  InkadeClient,
   isLikelyNetworkError,
   type FetchLike,
   type WhoAmIScopeResponse,
 } from "@inkade/sdk";
 import {
+  createSdkSyncTransport,
+  enqueueWithCompaction,
   SingleTabLeaderElector,
   SyncEngine,
   type SyncAuthAction,
 } from "@inkade/sync-engine";
 import { ensureSqliteSyncSchema } from "@inkade/sync-engine/sqlite-adapter";
-import { createMobileNativeSyncTransport } from "../api/native-http-bridge.ts";
+import { createMobileHttpTransport } from "../api/mobile-http-transport.ts";
 import {
   CAPTURE_TARGETS,
   formatCaptureRoutePath,
@@ -48,7 +51,7 @@ import {
   selectActiveSpaces,
 } from "../lib/view-models.ts";
 import {
-  buildWebShellBootstrapScript,
+  buildMobileEditorBootstrapScript,
   classifyWebViewNavigation,
   mapDeepLinkToShellAction,
   resolveShellRouteUrl,
@@ -58,7 +61,6 @@ import { isMobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
 import { writeKvString } from "../storage/kv.ts";
 import {
-  captureOfflineNoteToSharedOutbox,
   createExpoSqliteExecutor,
   createMobileSharedSyncStores,
   formatSyncDeadLetterAsMarkdown,
@@ -157,12 +159,13 @@ function executeBootstrapInSandbox(
   initialStorage: Record<string, string> = {},
 ): {
   readonly returnValue: unknown;
-  readonly shellPayload: unknown;
+  readonly fetchPreserved: boolean;
   readonly storage: Map<string, string>;
   readonly dataset: Record<string, string>;
 } {
   const storage = new Map<string, string>(Object.entries(initialStorage));
   const dataset: Record<string, string> = {};
+  const originalFetch = () => Promise.resolve(new Response("ok"));
   const localStorage = {
     getItem: (key: string) => storage.get(key) ?? null,
     setItem: (key: string, value: string) => {
@@ -172,7 +175,7 @@ function executeBootstrapInSandbox(
       storage.delete(key);
     },
   };
-  const win: Record<string, unknown> = { localStorage };
+  const win: Record<string, unknown> = { localStorage, fetch: originalFetch };
   const doc = { documentElement: { dataset } };
   const returnValue: unknown = runInNewContext(script, {
     window: win,
@@ -181,7 +184,7 @@ function executeBootstrapInSandbox(
   });
   return {
     returnValue,
-    shellPayload: win["__INKADE_MOBILE_SHELL__"],
+    fetchPreserved: win.fetch === originalFetch,
     storage,
     dataset,
   };
@@ -197,53 +200,38 @@ function hexLuminance(hex: string): number {
 }
 
 describe("apps/mobile thin-shell core logic", () => {
-  test("executes XSS-safe WebView bootstrap script in VM sandbox for token and local-auto modes", () => {
-    const tokenWithScriptTag = "ink_live_123</script><img onerror=alert(1)>";
-    const tokenScript = buildWebShellBootstrapScript({
-      authMode: "token",
-      token: tokenWithScriptTag,
+  test("executes XSS-safe WebView editor bootstrap script in VM sandbox without leaking tokens or hijacking fetch", () => {
+    const adversarialLocale = "zh-CN</script><img onerror=alert(1)>";
+    const androidScript = buildMobileEditorBootstrapScript({
       platform: "android",
-      locale: "zh-CN",
+      locale: adversarialLocale,
     });
-    // Raw script text must escape HTML closing tags so inline injection cannot break out of <script>.
-    expect(tokenScript).not.toContain("</script>");
-    expect(tokenScript).not.toContain("<img");
+    // Raw script text must escape HTML closing tags and never inject tokens or override window.fetch.
+    expect(androidScript).not.toContain("</script>");
+    expect(androidScript).not.toContain("<img");
+    expect(androidScript).not.toContain("window.fetch");
+    expect(androidScript).not.toContain("inkade:auth-token");
 
-    const tokenRun = executeBootstrapInSandbox(tokenScript);
-    expect(tokenRun.returnValue).toBe(true);
-    expect(tokenRun.shellPayload).toEqual({
-      version: 1,
-      platform: "android",
-      authMode: "token",
-      token: tokenWithScriptTag,
-      locale: "zh-CN",
-    });
-    expect(tokenRun.storage.get("inkade:auth-token")).toBe(tokenWithScriptTag);
-    expect(tokenRun.storage.get("inkade:locale")).toBe("zh-CN");
-    expect(tokenRun.dataset).toEqual({
-      mobileShell: "native",
+    const androidRun = executeBootstrapInSandbox(androidScript);
+    expect(androidRun.returnValue).toBe(true);
+    expect(androidRun.fetchPreserved).toBe(true);
+    expect(androidRun.storage.has("inkade:auth-token")).toBe(false);
+    expect(androidRun.storage.get("inkade:locale")).toBe(adversarialLocale);
+    expect(androidRun.dataset).toEqual({
+      mobileEditor: "true",
       mobilePlatform: "android",
     });
 
-    const localAutoScript = buildWebShellBootstrapScript({
-      authMode: "local-auto",
-      token: "ignored_token",
+    const iosScript = buildMobileEditorBootstrapScript({
       platform: "ios",
     });
-    expect(localAutoScript).not.toContain("ignored_token");
-
-    const localAutoRun = executeBootstrapInSandbox(localAutoScript, {
-      "inkade:auth-token": "stale_previous_token",
-    });
-    expect(localAutoRun.returnValue).toBe(true);
-    expect(localAutoRun.shellPayload).toEqual({
-      version: 1,
-      platform: "ios",
-      authMode: "local-auto",
-    });
-    expect(localAutoRun.storage.has("inkade:auth-token")).toBe(false);
-    expect(localAutoRun.dataset).toEqual({
-      mobileShell: "native",
+    const iosRun = executeBootstrapInSandbox(iosScript);
+    expect(iosRun.returnValue).toBe(true);
+    expect(iosRun.fetchPreserved).toBe(true);
+    expect(iosRun.storage.has("inkade:auth-token")).toBe(false);
+    expect(iosRun.storage.has("inkade:locale")).toBe(false);
+    expect(iosRun.dataset).toEqual({
+      mobileEditor: "true",
       mobilePlatform: "ios",
     });
   });
@@ -468,16 +456,59 @@ describe("apps/mobile thin-shell core logic", () => {
       serverInstanceId: "srv_sql",
     });
 
-    const captured = await captureOfflineNoteToSharedOutbox(stores, {
-      target: "inbox",
+    const docId = asDocumentId("doc_sql_replay_1");
+    const nowIso = "2026-12-06T00:00:00.000Z";
+    const mutation = await enqueueWithCompaction(stores.outboxStore, {
       clientId: "cli_mobile_test",
-      workspaceId: asWorkspaceId("ws_1"),
-      spaceId: asSpaceId("spc_inbox"),
-      title: "Updated Title",
-      contentMarkdown: "Captured offline note body",
+      nowIso,
+      nowMs: Date.parse(nowIso),
+      op: {
+        kind: "document.create",
+        entityId: docId,
+        input: {
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          title: "Updated Title",
+          contentMarkdown: "Captured offline note body",
+          tags: [],
+        },
+      },
     });
+    await stores.replicaStore.applyEntriesMonotonic([
+      {
+        key: `document:${docId}`,
+        entityType: "document",
+        entityId: docId,
+        spaceId: asSpaceId("spc_inbox"),
+        documentId: docId,
+        syncSeq: 0,
+        version: 1,
+        updatedAt: nowIso,
+        data: {
+          id: docId,
+          workspaceId: asWorkspaceId("ws_1"),
+          spaceId: asSpaceId("spc_inbox"),
+          kind: "clip",
+          visibility: "user",
+          title: "Updated Title",
+          slug: "updated-title",
+          dailyDate: null,
+          contentMarkdown: "Captured offline note body",
+          contentText: "Captured offline note body",
+          excerpt: "Captured offline note body",
+          tags: [],
+          version: 1,
+          pinned: false,
+          unreadAgentUpdate: false,
+          lastEditedByType: "human",
+          trashedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      },
+    ]);
 
-    const transport = createMobileNativeSyncTransport({
+    const httpTransport = createMobileHttpTransport({
       getServerBaseUrl: () => "http://127.0.0.1:3456",
       getSecureToken: () => "tok_sql",
       fetchImpl: (input) => {
@@ -490,10 +521,10 @@ describe("apps/mobile thin-shell core logic", () => {
             serverCurrentSeq: 2,
             results: [
               {
-                mutationId: captured.mutation.mutationId,
+                mutationId: mutation.mutationId,
                 status: "applied",
                 entityType: "document",
-                entityId: captured.documentId,
+                entityId: docId,
                 newVersion: 1,
                 syncSeq: 2,
               },
@@ -525,6 +556,13 @@ describe("apps/mobile thin-shell core logic", () => {
         );
       },
     });
+    const transport = createSdkSyncTransport(
+      new InkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        preferJsonAttachmentUpload: true,
+        fetch: httpTransport.fetch,
+      }),
+    );
 
     const engine = new SyncEngine({
       namespace: stores.namespace,
@@ -541,19 +579,25 @@ describe("apps/mobile thin-shell core logic", () => {
     await engine.stop();
 
     expect(await stores.outboxStore.listMutations()).toEqual([]);
-    expect(await stores.replicaStore.getEntity("document", captured.documentId)).not.toBeNull();
+    expect(await stores.replicaStore.getEntity("document", docId)).not.toBeNull();
     expect(normalizeServerBaseUrl("https://notes.example.com///")).toBe("https://notes.example.com");
     expect(normalizeServerBaseUrl("ftp://bad.host")).toBeNull();
   });
 
   test("preserves outbox mutations across replica selfHealReset and isolates namespaces", async () => {
     const { stores } = await createInMemoryMobileStores("ns_alpha");
-    await captureOfflineNoteToSharedOutbox(stores, {
-      target: "daily",
+    const nowIso = "2026-12-06T01:00:00.000Z";
+    await enqueueWithCompaction(stores.outboxStore, {
       clientId: "cli_alpha",
-      workspaceId: asWorkspaceId("ws_1"),
-      date: "2026-12-06",
-      contentMarkdown: "Keep me across replica reset",
+      nowIso,
+      nowMs: Date.parse(nowIso),
+      op: {
+        kind: "daily.append",
+        entityId: "daily:2026-12-06",
+        date: "2026-12-06",
+        nodeId: asOutlineNodeId("nod_alpha_keep"),
+        input: { contentMarkdown: "Keep me across replica reset" },
+      },
     });
 
     await stores.replicaStore.selfHealReset();
@@ -1059,11 +1103,18 @@ describe("apps/mobile thin-shell core logic", () => {
       );
     };
 
-    const transport = createMobileNativeSyncTransport({
+    const httpTransport = createMobileHttpTransport({
       getServerBaseUrl: () => "http://127.0.0.1:3456",
       getSecureToken: () => "tok_dl",
       fetchImpl: mockFetch,
     });
+    const transport = createSdkSyncTransport(
+      new InkadeClient({
+        baseUrl: "http://127.0.0.1:3456",
+        preferJsonAttachmentUpload: true,
+        fetch: httpTransport.fetch,
+      }),
+    );
 
     const engine = new SyncEngine({
       namespace: stores.namespace,
@@ -1082,12 +1133,12 @@ describe("apps/mobile thin-shell core logic", () => {
 
     await engine.syncNow();
     expect(authActions.some((a) => a.kind === "session_expired")).toBe(true);
-    expect(transport.getFetchStatus()).toBe("session_expired");
+    expect(httpTransport.getFetchStatus()).toBe("session_expired");
     expect(await stores.outboxStore.listMutations()).toHaveLength(2);
     expect(await stores.outboxStore.listDeadLetters()).toHaveLength(0);
 
     phase = "403_first";
-    transport.resetFetchStatus("idle");
+    httpTransport.resetFetchStatus("idle");
     await engine.resumeAfterRelogin();
     expect(await stores.outboxStore.listMutations()).toHaveLength(0);
     const deadLetters = await stores.outboxStore.listDeadLetters();

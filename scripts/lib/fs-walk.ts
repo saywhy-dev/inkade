@@ -4,6 +4,7 @@ import { join, relative, resolve } from "node:path";
 export const DEFAULT_WALK_IGNORE_DIRS: ReadonlySet<string> = new Set([
   "node_modules",
   "dist",
+  "dist-mobile-editor",
   "web-dist",
   "build",
   "target",

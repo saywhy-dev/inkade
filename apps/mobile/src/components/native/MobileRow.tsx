@@ -1,42 +1,30 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
+  MobileRowDecorations,
+  MobileRowMetaBar,
+  renderMobileRowSwipeActions,
+  type MobileRowMetaItem,
+  type MobileRowMetaTone,
+  type MobileRowMicroIndicator,
+} from "./MobileRowSwipeActions.tsx";
+import {
   resolveRowBackground,
   resolveRowReadingProgressBar,
-  resolveRowReadingProgressTrackInsets,
   resolveRowSurfaceColor,
-  resolveRowUnreadDotLayout,
-  resolveSwipeCircleColors,
-  resolveSwipeTileMetrics,
   shouldRenderRowDivider,
   type MobileRowSurface,
 } from "./native-primitive-helpers.ts";
 import {
   resolveReanimatedSwipeable,
   type MobileSwipeAction,
-  type SwipeableCloseHandle,
 } from "./swipeable-adapter.ts";
 
 export type MobileRowDensity = "default" | "card";
-export type MobileRowMetaTone = "default" | "accent" | "success" | "warning" | "destructive";
-export type { MobileRowSurface };
-
-export interface MobileRowMetaItem {
-  readonly key: string;
-  readonly label: string;
-  readonly icon?: React.ReactNode | undefined;
-  readonly tone?: MobileRowMetaTone | undefined;
-}
-
-export interface MobileRowMicroIndicator {
-  readonly key: string;
-  readonly icon: React.ReactNode;
-  readonly accessibilityLabel?: string | undefined;
-}
+export type { MobileRowMetaItem, MobileRowMetaTone, MobileRowMicroIndicator, MobileRowSurface };
 
 export interface MobileRowProps {
   readonly title: string | React.ReactNode;
@@ -63,109 +51,59 @@ export interface MobileRowProps {
   readonly testID?: string | undefined;
 }
 
-function resolveMetaColor(theme: MobileTheme, tone: MobileRowMetaTone | undefined): string {
-  switch (tone) {
-    case "accent":
-      return theme.colors.actionTint;
-    case "success":
-      return theme.colors.success;
-    case "warning":
-      return theme.colors.warning;
-    case "destructive":
-      return theme.colors.destructive;
-    default:
-      return theme.colors.mutedForeground;
-  }
-}
-
-function renderSwipeIcon(
-  icon: React.ReactNode | undefined,
-  color: string,
-  iconSize: number,
-  fallbackLabel: string,
-): React.ReactNode {
-  if (React.isValidElement<{ readonly color?: string; readonly size?: number }>(icon)) {
-    return React.cloneElement(icon, {
-      color,
-      size: icon.props.size ?? iconSize,
-    });
-  }
-  if (icon !== undefined && icon !== null) {
-    return icon;
-  }
+function renderRowTitle(title: string | React.ReactNode, theme: MobileTheme): React.ReactNode {
+  if (typeof title !== "string") return title;
   return (
     <Text
-      numberOfLines={1}
-      maxFontSizeMultiplier={1.15}
-      style={[styles.swipeFallbackGlyph, { color }]}
+      numberOfLines={2}
+      maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+      style={{
+        fontSize: theme.typography.rowTitle.fontSize,
+        lineHeight: theme.typography.rowTitle.lineHeight,
+        fontWeight: theme.typography.rowTitle.fontWeight,
+        color: theme.colors.foreground,
+      }}
     >
-      {fallbackLabel.slice(0, 1)}
+      {title}
     </Text>
   );
 }
 
-function renderSwipeActionGroup(
-  actions: readonly MobileSwipeAction[],
-  theme: MobileTheme,
-  hapticsEnabled: boolean,
-  closeHandle: SwipeableCloseHandle,
-): React.ReactElement {
-  const metrics = resolveSwipeTileMetrics(theme);
-  const pressScale = theme.effectiveReducedMotion ? 1 : 0.92;
+function wrapRowWithSwipeable(args: {
+  readonly rowBody: React.ReactElement;
+  readonly leftSwipeActions?: readonly MobileSwipeAction[] | undefined;
+  readonly rightSwipeActions?: readonly MobileSwipeAction[] | undefined;
+  readonly theme: MobileTheme;
+  readonly hapticsEnabled: boolean;
+}): React.ReactElement {
+  const { rowBody, leftSwipeActions, rightSwipeActions, theme, hapticsEnabled } = args;
+  const hasLeft = Boolean(leftSwipeActions && leftSwipeActions.length > 0);
+  const hasRight = Boolean(rightSwipeActions && rightSwipeActions.length > 0);
+  if (!hasLeft && !hasRight) return rowBody;
+
+  const Swipeable = resolveReanimatedSwipeable();
+  if (!Swipeable) return rowBody;
+
   return (
-    <View
-      style={[
-        styles.swipeTray,
-        {
-          backgroundColor: theme.colors.canvas,
-          paddingHorizontal: metrics.trayPaddingHorizontal,
-          paddingVertical: metrics.trayPaddingVertical,
-          gap: metrics.trayGap,
-        },
-      ]}
+    <Swipeable
+      friction={2}
+      overshootLeft={false}
+      overshootRight={false}
+      renderLeftActions={
+        hasLeft && leftSwipeActions
+          ? (_progress, _translation, methods) =>
+              renderMobileRowSwipeActions(leftSwipeActions, theme, hapticsEnabled, methods)
+          : undefined
+      }
+      renderRightActions={
+        hasRight && rightSwipeActions
+          ? (_progress, _translation, methods) =>
+              renderMobileRowSwipeActions(rightSwipeActions, theme, hapticsEnabled, methods)
+          : undefined
+      }
     >
-      {actions.map((action) => {
-        const colors = resolveSwipeCircleColors(theme, action.tone);
-        return (
-          <Pressable
-            key={action.key}
-            testID={action.testID}
-            accessibilityRole="button"
-            accessibilityLabel={action.label}
-            onPress={() => {
-              void triggerSelectionHaptic(hapticsEnabled);
-              closeHandle.close();
-              action.onPress();
-            }}
-            style={[
-              styles.swipeActionSlot,
-              {
-                width: metrics.slotSize,
-                minHeight: metrics.slotSize,
-              },
-            ]}
-          >
-            {({ pressed }) => (
-              <View
-                style={[
-                  styles.swipeActionCircle,
-                  {
-                    width: metrics.circleSize,
-                    height: metrics.circleSize,
-                    borderRadius: metrics.borderRadius,
-                    backgroundColor: colors.bg,
-                    opacity: pressed ? 0.78 : 1,
-                    transform: [{ scale: pressed ? pressScale : 1 }],
-                  },
-                ]}
-              >
-                {renderSwipeIcon(action.icon, colors.fg, metrics.iconSize, action.label)}
-              </View>
-            )}
-          </Pressable>
-        );
-      })}
-    </View>
+      {rowBody}
+    </Swipeable>
   );
 }
 
@@ -223,8 +161,6 @@ export function MobileRow({
   const visibleMeta = (meta ?? []).slice(0, 3);
   const visibleMicroIndicators = (microIndicators ?? []).slice(0, 3);
   const progressBar = resolveRowReadingProgressBar(readingProgress);
-  const progressTrackInsets = resolveRowReadingProgressTrackInsets(theme.spacing.screenX);
-  const unreadDotLayout = resolveRowUnreadDotLayout();
   const renderDivider = shouldRenderRowDivider(showDivider, Boolean(progressBar));
   const interactive = Boolean(onPress || onLongPress) && !disabled;
   const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
@@ -260,262 +196,45 @@ export function MobileRow({
         ) : null}
 
         <View style={styles.content}>
-          {typeof title === "string" ? (
-            <Text
-              numberOfLines={2}
-              maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
-              style={{
-                fontSize: theme.typography.rowTitle.fontSize,
-                lineHeight: theme.typography.rowTitle.lineHeight,
-                fontWeight: theme.typography.rowTitle.fontWeight,
-                color: theme.colors.foreground,
-              }}
-            >
-              {title}
-            </Text>
-          ) : (
-            title
-          )}
-
+          {renderRowTitle(title, theme)}
           {renderRowSubtitle(subtitle, theme)}
 
-          {visibleMeta.length > 0 || visibleMicroIndicators.length > 0 ? (
-            <View style={styles.metaRow}>
-              <View style={styles.metaItemsGroup}>
-                {visibleMeta.map((item) => (
-                  <View key={item.key} style={styles.metaItem}>
-                    {item.icon}
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                      style={[
-                        theme.typography.tabularNums,
-                        {
-                          fontSize: theme.typography.caption.fontSize,
-                          lineHeight: theme.typography.caption.lineHeight,
-                          fontWeight: theme.typography.caption.fontWeight,
-                          color: resolveMetaColor(theme, item.tone),
-                        },
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-
-              {visibleMicroIndicators.length > 0 ? (
-                <View
-                  testID={testID ? `${testID}-micro-indicators` : undefined}
-                  style={styles.microIndicatorsRow}
-                >
-                  {visibleMicroIndicators.map((indicator) => (
-                    <View
-                      key={indicator.key}
-                      accessibilityLabel={indicator.accessibilityLabel}
-                      style={styles.microIndicatorItem}
-                    >
-                      {indicator.icon}
-                    </View>
-                  ))}
-                </View>
-              ) : null}
-            </View>
-          ) : null}
+          <MobileRowMetaBar
+            meta={visibleMeta}
+            microIndicators={visibleMicroIndicators}
+            theme={theme}
+            testID={testID}
+          />
         </View>
 
         {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
       </Pressable>
 
-      {unreadDot ? (
-        <View
-          pointerEvents="none"
-          testID={testID ? `${testID}-unread-dot` : undefined}
-          style={[
-            styles.unreadDot,
-            {
-              left: unreadDotLayout.left,
-              top: unreadDotLayout.top,
-              width: unreadDotLayout.size,
-              height: unreadDotLayout.size,
-              borderRadius: unreadDotLayout.borderRadius,
-              backgroundColor: theme.colors.actionTint,
-            },
-          ]}
-        />
-      ) : null}
-
-      {renderDivider ? (
-        <View
-          style={[
-            styles.divider,
-            {
-              marginHorizontal: theme.spacing.screenX,
-              backgroundColor: theme.colors.hairline,
-              opacity: theme.isDark ? 0.85 : 0.72,
-            },
-          ]}
-        />
-      ) : null}
-
-      {progressBar ? (
-        <View
-          pointerEvents="none"
-          testID={testID ? `${testID}-reading-progress` : undefined}
-          style={[
-            styles.readingProgressTrack,
-            {
-              left: progressTrackInsets.left,
-              right: progressTrackInsets.right,
-              bottom: progressTrackInsets.bottom,
-              height: progressBar.height,
-              borderRadius: progressBar.borderRadius,
-              backgroundColor: theme.colors.hairline,
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.readingProgressFill,
-              {
-                width: progressBar.widthPercent,
-                height: progressBar.height,
-                borderRadius: progressBar.borderRadius,
-                backgroundColor: theme.colors.actionTint,
-              },
-            ]}
-          />
-        </View>
-      ) : null}
+      <MobileRowDecorations
+        unreadDot={unreadDot}
+        renderDivider={renderDivider}
+        progressBar={progressBar}
+        theme={theme}
+        testID={testID}
+      />
     </View>
   );
 
-  const hasLeft = Boolean(leftSwipeActions && leftSwipeActions.length > 0);
-  const hasRight = Boolean(rightSwipeActions && rightSwipeActions.length > 0);
-  if (!hasLeft && !hasRight) {
-    return rowBody;
-  }
-
-  const Swipeable = resolveReanimatedSwipeable();
-  if (!Swipeable) {
-    return rowBody;
-  }
-
-  return (
-    <Swipeable
-      friction={2}
-      overshootLeft={false}
-      overshootRight={false}
-      renderLeftActions={
-        hasLeft && leftSwipeActions
-          ? (_progress, _translation, methods) =>
-              renderSwipeActionGroup(leftSwipeActions, theme, hapticsEnabled, methods)
-          : undefined
-      }
-      renderRightActions={
-        hasRight && rightSwipeActions
-          ? (_progress, _translation, methods) =>
-              renderSwipeActionGroup(rightSwipeActions, theme, hapticsEnabled, methods)
-          : undefined
-      }
-    >
-      {rowBody}
-    </Swipeable>
-  );
+  return wrapRowWithSwipeable({
+    rowBody,
+    leftSwipeActions,
+    rightSwipeActions,
+    theme,
+    hapticsEnabled,
+  });
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    width: "100%",
-    position: "relative",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 11,
-    gap: 12,
-  },
-  rowTopAligned: {
-    alignItems: "flex-start",
-  },
-  leading: {
-    flexShrink: 0,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  leadingTopAligned: {
-    marginTop: 2,
-  },
-  content: {
-    flex: 1,
-    gap: 3,
-  },
-  trailing: {
-    flexShrink: 0,
-    alignItems: "flex-end",
-    justifyContent: "center",
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    marginTop: 2,
-  },
-  metaItemsGroup: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  metaItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-  },
-  microIndicatorsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexShrink: 0,
-  },
-  microIndicatorItem: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  unreadDot: {
-    position: "absolute",
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
-  },
-  readingProgressTrack: {
-    position: "absolute",
-    bottom: 0,
-    height: 2,
-    borderRadius: 1,
-    overflow: "hidden",
-  },
-  readingProgressFill: {
-    height: 2,
-    borderRadius: 1,
-  },
-  swipeTray: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  swipeActionSlot: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  swipeActionCircle: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  swipeFallbackGlyph: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
+  wrapper: { width: "100%", position: "relative" },
+  row: { flexDirection: "row", alignItems: "center", paddingVertical: 11, gap: 12 },
+  rowTopAligned: { alignItems: "flex-start" },
+  leading: { flexShrink: 0, alignItems: "center", justifyContent: "center" },
+  leadingTopAligned: { marginTop: 2 },
+  content: { flex: 1, gap: 3 },
+  trailing: { flexShrink: 0, alignItems: "flex-end", justifyContent: "center" },
 });

@@ -24,9 +24,9 @@ import { useInkadeClient, useOptionalInkadeSdkContext } from "../provider.tsx";
 import { useOptionalSyncEngine } from "../sync-provider.tsx";
 import {
   executeQueryWithReplicaFallback,
-  readReplicaHighlights,
   usePrimeQueryFromReplica,
-} from "../sync-query-bridge.ts";
+} from "../replica/replica-fallback.ts";
+import { readReplicaHighlights } from "../replica/replica-readers.ts";
 import { applyBaseOptions, nullableIdQuery, type BaseQueryOptions } from "./query-helpers.ts";
 
 export const collaborationQueryOptions = {

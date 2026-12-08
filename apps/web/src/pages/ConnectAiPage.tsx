@@ -26,10 +26,48 @@ type ConnectTabId = "connect" | "packs" | "diagnostics";
 function readInitialConnectTab(): ConnectTabId {
   if (typeof window === "undefined") return "connect";
   const raw = new URLSearchParams(window.location.search).get("tab");
-  if (raw === "packs" || raw === "diagnostics" || raw === "connect") {
-    return raw;
-  }
+  if (raw === "packs" || raw === "diagnostics" || raw === "connect") return raw;
   return "connect";
+}
+
+function ConnectAiHeader({
+  healthyTools,
+  onOpenDiagnostics,
+}: {
+  readonly healthyTools: number | null;
+  readonly onOpenDiagnostics: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <header className="flex flex-col gap-1.5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <PlugIcon className="size-5 text-primary" duotone />
+          <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
+            {t("connect.pageTitle")}
+          </h1>
+        </div>
+
+        {healthyTools !== null ? (
+          <button
+            className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border border-border/80 bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground"
+            onClick={onOpenDiagnostics}
+            type="button"
+          >
+            <span aria-hidden="true" className="size-2 rounded-full bg-success" />
+            <span>{t("connect.statusHealthy")}</span>
+            <span aria-hidden="true" className="text-muted-foreground/45">
+              ·
+            </span>
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {t("connect.endpointSummaryBadge", { tools: healthyTools })}
+            </span>
+          </button>
+        ) : null}
+      </div>
+      <p className="text-sm text-muted-foreground">{t("connect.pageSubtitle")}</p>
+    </header>
+  );
 }
 
 export function ConnectAiPage(): React.ReactElement {
@@ -41,10 +79,7 @@ export function ConnectAiPage(): React.ReactElement {
   const bridgeSessionsQuery = useInkadeBridgeSessions({ includeOffline: true });
   const { activeDocs: docs } = useActiveWorkspaceDocuments();
 
-  const spaces = useMemo(
-    () => (spacesQuery.data ?? []).filter((s) => !s.archivedAt),
-    [spacesQuery.data],
-  );
+  const spaces = useMemo(() => (spacesQuery.data ?? []).filter((s) => !s.archivedAt), [spacesQuery.data]);
   const isAdmin = (whoamiQuery.data?.scope.permission ?? "admin") === "admin";
   const packsCount = packsQuery.data?.length ?? 0;
   const onlineBridgeCount = useMemo(
@@ -62,11 +97,8 @@ export function ConnectAiPage(): React.ReactElement {
     setActiveTabState(next);
     if (typeof window === "undefined") return;
     const url = new URL(window.location.href);
-    if (next === "connect") {
-      url.searchParams.delete("tab");
-    } else {
-      url.searchParams.set("tab", next);
-    }
+    if (next === "connect") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", next);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
 
@@ -88,53 +120,21 @@ export function ConnectAiPage(): React.ReactElement {
   const activeTokenValue = (manualToken || issuedSecret).trim();
   const baseUrl = useMemo(() => getApiBaseUrl(), []);
   const snippetText = useMemo(
-    () =>
-      buildHostConnectConfig({
-        host: selectedHost,
-        baseUrl,
-        token: activeTokenValue,
-        serverName: serverAlias,
-      }),
+    () => buildHostConnectConfig({ host: selectedHost, baseUrl, token: activeTokenValue, serverName: serverAlias }),
     [activeTokenValue, baseUrl, selectedHost, serverAlias],
   );
 
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col gap-6 px-5 py-7 sm:px-6">
-      <header className="flex flex-col gap-1.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <PlugIcon className="size-5 text-primary" duotone />
-            <h1 className="font-heading text-xl font-semibold tracking-tight text-foreground">
-              {t("connect.pageTitle")}
-            </h1>
-          </div>
-
-          {statusQuery.data?.ok ? (
-            <button
-              className="inline-flex shrink-0 cursor-pointer items-center gap-2 rounded-full border border-border/80 bg-card px-3 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-foreground/20 hover:text-foreground"
-              onClick={() => setActiveTab("diagnostics")}
-              type="button"
-            >
-              <span aria-hidden="true" className="size-2 rounded-full bg-success" />
-              <span>{t("connect.statusHealthy")}</span>
-              <span aria-hidden="true" className="text-muted-foreground/45">
-                ·
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
-                {t("connect.endpointSummaryBadge", { tools: statusQuery.data.totalTools })}
-              </span>
-            </button>
-          ) : null}
-        </div>
-        <p className="text-sm text-muted-foreground">{t("connect.pageSubtitle")}</p>
-      </header>
+      <ConnectAiHeader
+        healthyTools={statusQuery.data?.ok ? statusQuery.data.totalTools : null}
+        onOpenDiagnostics={() => setActiveTab("diagnostics")}
+      />
 
       <Tabs
         className="flex flex-col gap-6"
         onValueChange={(value) => {
-          if (value === "connect" || value === "packs" || value === "diagnostics") {
-            setActiveTab(value);
-          }
+          if (value === "connect" || value === "packs" || value === "diagnostics") setActiveTab(value);
         }}
         value={activeTab}
       >
@@ -146,16 +146,12 @@ export function ConnectAiPage(): React.ReactElement {
             <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="packs" value="packs">
               <span>{t("connect.tabs.contextPacks")}</span>
               {packsCount > 0 ? (
-                <span className="font-mono text-xs tabular-nums text-muted-foreground">
-                  {packsCount}
-                </span>
+                <span className="font-mono text-xs tabular-nums text-muted-foreground">{packsCount}</span>
               ) : null}
             </TabsTab>
             <TabsTab className="gap-1.5 px-0.5 pb-2.5 text-sm font-medium" data-connect-tab="diagnostics" value="diagnostics">
               <span>{t("connect.tabs.bridgeDiagnostics")}</span>
-              {onlineBridgeCount > 0 ? (
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-              ) : null}
+              {onlineBridgeCount > 0 ? <span aria-hidden="true" className="size-1.5 rounded-full bg-success" /> : null}
             </TabsTab>
           </TabsList>
         </div>
@@ -183,11 +179,7 @@ export function ConnectAiPage(): React.ReactElement {
         </TabsPanel>
 
         <TabsPanel value="diagnostics">
-          <BridgeDiagnosticsSection
-            baseUrl={baseUrl}
-            hostLabelMap={hostLabelMap}
-            selectedHost={selectedHost}
-          />
+          <BridgeDiagnosticsSection baseUrl={baseUrl} hostLabelMap={hostLabelMap} selectedHost={selectedHost} />
         </TabsPanel>
       </Tabs>
     </div>

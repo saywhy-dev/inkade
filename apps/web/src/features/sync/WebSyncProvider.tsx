@@ -3,64 +3,42 @@ import {
   createActiveEditorRebaseRegistry,
   hydrateQueryClientFromReplica,
   SyncEngineProvider,
+  useInkadeWhoami,
   useSyncConflicts,
   useSyncDeadLetters,
   useSyncDiagnostics,
   type ActiveEditorRebaseRegistry,
 } from "@inkade/sdk/react";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import {
-  createContext,
   useCallback,
-  useContext,
   useEffect,
   useMemo,
   useState,
   useSyncExternalStore,
 } from "react";
+import { createInkadeAttachmentResolver } from "../../lib/attachment-resolver.ts";
 import {
   isAuthOfflineFallbackActive,
   subscribeAuthOfflineFallback,
 } from "../../lib/auth-reachability.ts";
-import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
 import { shouldDeferTauriSyncStart } from "../../lib/desktop-runtime.ts";
+import { resolveCurrentEmbedConfig } from "../../lib/embed-config.ts";
 import {
   applySafePwaUpdate,
   getPwaUpdateSnapshot,
   subscribePwaUpdate,
-  type PwaUpdateSnapshot,
 } from "../../lib/pwa-update.ts";
-import {
-  createWebSyncRuntime,
-  type WebSyncRuntime,
-  type WebSyncRuntimeSnapshot,
-} from "../../lib/sync-runtime.ts";
-import {
-  createInkadeAttachmentResolver,
-  type InkadeAttachmentResolver,
-} from "../../lib/attachment-resolver.ts";
+import { createWebSyncRuntime, type WebSyncRuntime } from "../../lib/sync-runtime.ts";
 import type { OfflineSyncControlProps } from "./types.ts";
+import {
+  useOptionalWebSyncContext,
+  WebSyncContext,
+  type WebSyncContextValue,
+} from "./web-sync-context.ts";
 
-export interface WebSyncContextValue {
-  readonly runtime: WebSyncRuntime;
-  readonly attachmentResolver: InkadeAttachmentResolver;
-  readonly snapshot: WebSyncRuntimeSnapshot;
-  readonly pwaUpdate: PwaUpdateSnapshot;
-  readonly conflictDrawerOpen: boolean;
-  readonly setConflictDrawerOpen: (open: boolean) => void;
-  readonly safariItpDismissed: boolean;
-  readonly dismissSafariItp: () => void;
-  readonly applyPwaUpdateSafely: () => Promise<void>;
-  readonly triggerSyncNow: () => Promise<void>;
-  readonly verifyAndRepairReplica: () => Promise<void>;
-  readonly rebuildReplicaOnly: () => Promise<void>;
-  readonly exportEscapeZip: () => Promise<void>;
-  readonly exportEscapeMarkdown: () => Promise<void>;
-  readonly requestPersistentStorage: () => Promise<void>;
-}
-
-const WebSyncContext = createContext<WebSyncContextValue | null>(null);
+export { useOptionalWebSyncContext, type WebSyncContextValue };
 
 export interface WebSyncProviderProps {
   readonly client: InkadeClient;
@@ -68,38 +46,32 @@ export interface WebSyncProviderProps {
   readonly children: React.ReactNode;
 }
 
-export function WebSyncProvider({
-  client,
-  queryClient,
-  children,
-}: WebSyncProviderProps): React.ReactElement {
-  const embedConfig = useMemo(() => resolveCurrentEmbedConfig(), []);
-  const rebaseRegistry = useMemo<ActiveEditorRebaseRegistry>(
-    () => createActiveEditorRebaseRegistry(),
-    [],
-  );
+function resolveSyncPrincipalId(whoami: WhoAmIScopeResponse | undefined): string | undefined {
+  if (!whoami) return undefined;
+  return whoami.principalKind === "user"
+    ? `user:${whoami.userId ?? whoami.tokenName}`
+    : `token:${whoami.tokenId ?? whoami.tokenName}`;
+}
 
+function useWebSyncRuntimeLifecycle(
+  client: InkadeClient,
+  queryClient: QueryClient,
+  embed: boolean,
+  rebaseRegistry: ActiveEditorRebaseRegistry,
+): WebSyncRuntime {
   // Subscribe reactively to the verified `whoami` query populated by AuthGate without
   // issuing any extra network request when mounted standalone in unit tests.
-  const cachedWhoamiQuery = useQuery<WhoAmIScopeResponse>({
-    queryKey: inkadeQueryKeys.whoami(),
-    queryFn: () => client.auth.whoami(),
-    enabled: false,
-  });
+  const cachedWhoamiQuery = useInkadeWhoami({ enabled: false });
   const whoami = cachedWhoamiQuery.data;
   const workspaceId = whoami?.workspaceId;
-  const principalId = whoami
-    ? whoami.principalKind === "user"
-      ? `user:${whoami.userId ?? whoami.tokenName}`
-      : `token:${whoami.tokenId ?? whoami.tokenName}`
-    : undefined;
+  const principalId = resolveSyncPrincipalId(whoami);
   const serverInstanceId = whoami?.serverInstanceId ?? null;
 
   const runtime = useMemo(
     () =>
       createWebSyncRuntime({
         client,
-        embed: embedConfig.embed,
+        embed,
         initialOnline:
           (typeof navigator === "undefined" || navigator.onLine !== false) &&
           !isAuthOfflineFallbackActive(),
@@ -113,15 +85,7 @@ export function WebSyncProvider({
           }
         },
       }),
-    [
-      client,
-      embedConfig.embed,
-      principalId,
-      queryClient,
-      rebaseRegistry.bridge,
-      serverInstanceId,
-      workspaceId,
-    ],
+    [client, embed, principalId, queryClient, rebaseRegistry.bridge, serverInstanceId, workspaceId],
   );
 
   const deferSyncStart = shouldDeferTauriSyncStart(client);
@@ -145,42 +109,73 @@ export function WebSyncProvider({
       .catch(() => {
         // Sync runtime records diagnostics and degrades safely offline or when unauthenticated.
       });
-    const onNativeBridgeRefresh = (): void => {
-      void runtime
-        .mirrorFromNativeBridge()
-        .then(async (count) => {
-          if (count > 0) {
-            await hydrateQueryClientFromReplica(queryClient, runtime.replicaStore, {
-              online: runtime.engine.getState().online,
-            });
-          }
-        })
-        .catch(() => undefined);
-    };
     const syncEffectiveOnline = (): void => {
       const browserOnline = typeof navigator === "undefined" || navigator.onLine !== false;
       runtime.engine.setOnline(!isAuthOfflineFallbackActive() && browserOnline);
     };
     const unsubscribeAuthOffline = subscribeAuthOfflineFallback(syncEffectiveOnline);
     syncEffectiveOnline();
-    if (typeof window !== "undefined") {
-      window.addEventListener("inkade:mobile-shell-refresh", onNativeBridgeRefresh);
-    }
     return () => {
       unsubscribeAuthOffline();
-      if (typeof window !== "undefined") {
-        window.removeEventListener("inkade:mobile-shell-refresh", onNativeBridgeRefresh);
-      }
       void runtime.dispose();
     };
   }, [deferSyncStart, queryClient, runtime]);
+
+  return runtime;
+}
+
+function useWebSyncActions(runtime: WebSyncRuntime, queryClient: QueryClient) {
+  const applyPwaUpdateSafely = useCallback(async () => {
+    await applySafePwaUpdate({ flushAndCloseStores: () => runtime.flushAndCloseForUpdate() });
+  }, [runtime]);
+  const triggerSyncNow = useCallback(async () => {
+    await runtime.engine.syncNow();
+  }, [runtime]);
+  const verifyAndRepairReplica = useCallback(async () => {
+    await runtime.engine.verifyAndRepairReplica();
+    await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
+  }, [queryClient, runtime]);
+  const rebuildReplicaOnly = useCallback(async () => {
+    await runtime.engine.rebuildReplicaOnly();
+  }, [runtime]);
+  const exportEscapeZip = useCallback(async () => {
+    await runtime.exportEscapeZip({ download: true });
+  }, [runtime]);
+  const exportEscapeMarkdown = useCallback(async () => {
+    await runtime.exportEscapeMarkdown({ download: true });
+  }, [runtime]);
+  const requestPersistentStorage = useCallback(async () => {
+    await runtime.requestPersistentStorage();
+  }, [runtime]);
+
+  return {
+    applyPwaUpdateSafely,
+    triggerSyncNow,
+    verifyAndRepairReplica,
+    rebuildReplicaOnly,
+    exportEscapeZip,
+    exportEscapeMarkdown,
+    requestPersistentStorage,
+  };
+}
+
+export function WebSyncProvider({
+  client,
+  queryClient,
+  children,
+}: WebSyncProviderProps): React.ReactElement {
+  const embedConfig = useMemo(() => resolveCurrentEmbedConfig(), []);
+  const rebaseRegistry = useMemo<ActiveEditorRebaseRegistry>(
+    () => createActiveEditorRebaseRegistry(),
+    [],
+  );
+  const runtime = useWebSyncRuntimeLifecycle(client, queryClient, embedConfig.embed, rebaseRegistry);
 
   // One resolver per runtime so blob URLs are ref-counted exactly once across the whole app.
   const attachmentResolver = useMemo(
     () => createInkadeAttachmentResolver({ outboxStore: runtime.outboxStore }),
     [runtime.outboxStore],
   );
-
   useEffect(() => () => attachmentResolver.dispose(), [attachmentResolver]);
 
   const snapshot = useSyncExternalStore(
@@ -188,7 +183,6 @@ export function WebSyncProvider({
     useCallback(() => runtime.getSnapshot(), [runtime]),
     useCallback(() => runtime.getSnapshot(), [runtime]),
   );
-
   const pwaUpdate = useSyncExternalStore(
     subscribePwaUpdate,
     getPwaUpdateSnapshot,
@@ -197,41 +191,8 @@ export function WebSyncProvider({
 
   const [conflictDrawerOpen, setConflictDrawerOpen] = useState(false);
   const [safariItpDismissed, setSafariItpDismissed] = useState(false);
-
-  const dismissSafariItp = useCallback(() => {
-    setSafariItpDismissed(true);
-  }, []);
-
-  const applyPwaUpdateSafely = useCallback(async () => {
-    await applySafePwaUpdate({
-      flushAndCloseStores: () => runtime.flushAndCloseForUpdate(),
-    });
-  }, [runtime]);
-
-  const triggerSyncNow = useCallback(async () => {
-    await runtime.engine.syncNow();
-  }, [runtime]);
-
-  const verifyAndRepairReplica = useCallback(async () => {
-    await runtime.engine.verifyAndRepairReplica();
-    await queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
-  }, [queryClient, runtime]);
-
-  const rebuildReplicaOnly = useCallback(async () => {
-    await runtime.engine.rebuildReplicaOnly();
-  }, [runtime]);
-
-  const exportEscapeZip = useCallback(async () => {
-    await runtime.exportEscapeZip({ download: true });
-  }, [runtime]);
-
-  const exportEscapeMarkdown = useCallback(async () => {
-    await runtime.exportEscapeMarkdown({ download: true });
-  }, [runtime]);
-
-  const requestPersistentStorage = useCallback(async () => {
-    await runtime.requestPersistentStorage();
-  }, [runtime]);
+  const dismissSafariItp = useCallback(() => setSafariItpDismissed(true), []);
+  const actions = useWebSyncActions(runtime, queryClient);
 
   const contextValue = useMemo<WebSyncContextValue>(
     () => ({
@@ -243,29 +204,17 @@ export function WebSyncProvider({
       setConflictDrawerOpen,
       safariItpDismissed,
       dismissSafariItp,
-      applyPwaUpdateSafely,
-      triggerSyncNow,
-      verifyAndRepairReplica,
-      rebuildReplicaOnly,
-      exportEscapeZip,
-      exportEscapeMarkdown,
-      requestPersistentStorage,
+      ...actions,
     }),
     [
-      applyPwaUpdateSafely,
+      actions,
       attachmentResolver,
       conflictDrawerOpen,
       dismissSafariItp,
-      exportEscapeMarkdown,
-      exportEscapeZip,
       pwaUpdate,
-      rebuildReplicaOnly,
-      requestPersistentStorage,
       runtime,
       safariItpDismissed,
       snapshot,
-      triggerSyncNow,
-      verifyAndRepairReplica,
     ],
   );
 
@@ -280,10 +229,6 @@ export function WebSyncProvider({
       <WebSyncContext.Provider value={contextValue}>{children}</WebSyncContext.Provider>
     </SyncEngineProvider>
   );
-}
-
-export function useOptionalWebSyncContext(): WebSyncContextValue | null {
-  return useContext(WebSyncContext);
 }
 
 export function useOfflineSyncControlProps(): OfflineSyncControlProps | undefined {

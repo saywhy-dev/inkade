@@ -2,11 +2,11 @@
 
 import type { AgentStepItem, AgentStepSource, AgentStepStatus } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { cn, GridDisclosure, ThinkingIndicator } from "@inkade/ui";
 import { CheckIcon, ChevronDownIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { cn, GridDisclosure, ThinkingIndicator } from "@inkade/ui";
-import { formatElapsedDuration } from "../shared/formatters.ts";
+import { formatElapsedDuration, type SharedI18nTranslateFn } from "../shared/formatters.ts";
 
 const MAX_VISIBLE_SOURCE_PILLS = 3;
 
@@ -31,16 +31,10 @@ const STEP_DURATION_CLASS: Readonly<Record<AgentStepStatus, string>> = {
   failed: "text-destructive-text",
 };
 
-/**
- * Collects unique step sources preserving first-seen order, capped at `maxVisible` pills + overflow count.
- */
 export function collectUniqueStepSources(
   steps: readonly AgentStepItem[],
   maxVisible = MAX_VISIBLE_SOURCE_PILLS,
-): {
-  readonly visible: readonly AgentStepSource[];
-  readonly overflowCount: number;
-} {
+): { readonly visible: readonly AgentStepSource[]; readonly overflowCount: number } {
   const unique: AgentStepSource[] = [];
   const seen = new Set<string>();
   for (const step of steps) {
@@ -50,33 +44,115 @@ export function collectUniqueStepSources(
       const key = `${(src.kind ?? "").trim().toUpperCase()}::${normalizedLabel.toUpperCase()}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      unique.push({
-        label: normalizedLabel,
-        ...(src.kind ? { kind: src.kind } : {}),
-      });
+      unique.push({ label: normalizedLabel, ...(src.kind ? { kind: src.kind } : {}) });
     }
   }
   const safeMax = Math.max(1, maxVisible);
   const visible = unique.slice(0, safeMax);
-  return {
-    visible,
-    overflowCount: Math.max(0, unique.length - visible.length),
-  };
+  return { visible, overflowCount: Math.max(0, unique.length - visible.length) };
 }
 
-/**
- * Returns true only when `collapseOnComplete` is enabled and steps transitioned
- * from an active `running` state to all steps `completed`.
- */
 export function shouldAutoCollapseSteps(
   wasRunning: boolean,
   steps: readonly AgentStepItem[],
   collapseOnComplete: boolean,
 ): boolean {
   if (!collapseOnComplete || !wasRunning || steps.length === 0) return false;
-  const hasRunning = steps.some((s) => s.status === "running");
-  const allCompleted = steps.every((s) => s.status === "completed");
-  return !hasRunning && allCompleted;
+  return !steps.some((s) => s.status === "running") && steps.every((s) => s.status === "completed");
+}
+
+function formatStepDurationLabel(step: AgentStepItem, t: SharedI18nTranslateFn): string {
+  if (step.status === "running") return t("agentControl.stepStatusRunning");
+  if (step.status === "failed" && step.durationMs == null) return t("agentControl.stepStatusFailed");
+  if (step.durationMs == null) return t("agentControl.stepStatusPending");
+  return formatElapsedDuration(step.durationMs, t);
+}
+
+function AgentStepsHeaderButton({
+  expanded,
+  hasRunning,
+  hasFailed,
+  resolvedHeaderLabel,
+  completedCount,
+  totalCount,
+  formattedTotalDuration,
+  visibleSources,
+  overflowCount,
+  onToggle,
+}: {
+  readonly expanded: boolean;
+  readonly hasRunning: boolean;
+  readonly hasFailed: boolean;
+  readonly resolvedHeaderLabel: string;
+  readonly completedCount: number;
+  readonly totalCount: number;
+  readonly formattedTotalDuration: string | null;
+  readonly visibleSources: readonly AgentStepSource[];
+  readonly overflowCount: number;
+  readonly onToggle: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <button
+      aria-expanded={expanded}
+      aria-label={t("agentControl.toggleStepsAria")}
+      className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)] hover:bg-muted/35"
+      onClick={onToggle}
+      type="button"
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        {hasRunning ? (
+          <ThinkingIndicator shimmer={false} size="sm" />
+        ) : hasFailed ? (
+          <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
+        ) : (
+          <span
+            aria-hidden="true"
+            className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-success/12 text-success-text"
+          >
+            <CheckIcon className="size-2.5" />
+          </span>
+        )}
+        <span className="truncate text-xs font-medium text-foreground">{resolvedHeaderLabel}</span>
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+          {t("agentControl.stepsProgressCount", { completed: completedCount, total: totalCount })}
+        </span>
+        {formattedTotalDuration ? (
+          <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/80 sm:inline">
+            {formattedTotalDuration}
+          </span>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {visibleSources.length > 0 ? (
+          <div className="flex items-center" data-slot="agent-steps-sources">
+            {visibleSources.map((src, idx) => (
+              <span
+                className="-ml-1.5 inline-flex items-center rounded-full border-2 border-card bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground/85 first:ml-0"
+                key={`${src.kind ?? "src"}-${src.label}-${idx}`}
+                title={src.label}
+              >
+                {src.label}
+              </span>
+            ))}
+            {overflowCount > 0 ? (
+              <span className="-ml-1.5 inline-flex items-center rounded-full border-2 border-card bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
+                {t("agentControl.hostOverflowCount", { count: overflowCount })}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        <ChevronDownIcon
+          aria-hidden="true"
+          className={cn(
+            "size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
+            expanded && "rotate-180",
+          )}
+        />
+      </div>
+    </button>
+  );
 }
 
 export interface AgentStepsLogProps {
@@ -89,10 +165,6 @@ export interface AgentStepsLogProps {
   readonly className?: string | undefined;
 }
 
-/**
- * Collapsible execution steps drawer with live ThinkingIndicator, unique source pills,
- * tabular-nums step durations, and optional auto-collapse upon completion.
- */
 export function AgentStepsLog({
   steps,
   collapseOnComplete = false,
@@ -122,9 +194,7 @@ export function AgentStepsLog({
     [steps],
   );
 
-  if (steps.length === 0) {
-    return null;
-  }
+  if (steps.length === 0) return null;
 
   const resolvedHeaderLabel =
     statusLabel ??
@@ -136,19 +206,8 @@ export function AgentStepsLog({
           ? t("agentControl.stepsCompleted")
           : t("agentControl.stepsIdle"));
 
-  const formatDurationLabel = (step: AgentStepItem): string => {
-    if (step.status === "running") return t("agentControl.stepStatusRunning");
-    if (step.status === "failed" && step.durationMs == null) {
-      return t("agentControl.stepStatusFailed");
-    }
-    if (step.durationMs == null) return t("agentControl.stepStatusPending");
-    return formatElapsedDuration(step.durationMs, t);
-  };
-
   const formattedTotalDuration =
-    elapsedMs !== undefined && Number.isFinite(elapsedMs)
-      ? formatElapsedDuration(elapsedMs, t)
-      : null;
+    elapsedMs !== undefined && Number.isFinite(elapsedMs) ? formatElapsedDuration(elapsedMs, t) : null;
 
   return (
     <div
@@ -161,71 +220,18 @@ export function AgentStepsLog({
       data-expanded={expanded ? "true" : "false"}
       data-slot="agent-steps-log"
     >
-      <button
-        aria-expanded={expanded}
-        aria-label={t("agentControl.toggleStepsAria")}
-        className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left transition-colors duration-[var(--duration-micro)] ease-[var(--ease-smooth-out)] hover:bg-muted/35"
-        onClick={() => setExpanded((prev) => !prev)}
-        type="button"
-      >
-        <div className="flex min-w-0 items-center gap-2">
-          {hasRunning ? (
-            <ThinkingIndicator shimmer={false} size="sm" />
-          ) : hasFailed ? (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-destructive" />
-          ) : (
-            <span
-              aria-hidden="true"
-              className="inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-success/12 text-success-text"
-            >
-              <CheckIcon className="size-2.5" />
-            </span>
-          )}
-          <span className="truncate text-xs font-medium text-foreground">
-            {resolvedHeaderLabel}
-          </span>
-          <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
-            {t("agentControl.stepsProgressCount", {
-              completed: completedCount,
-              total: steps.length,
-            })}
-          </span>
-          {formattedTotalDuration ? (
-            <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/80 sm:inline">
-              {formattedTotalDuration}
-            </span>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-2">
-          {visibleSources.length > 0 ? (
-            <div className="flex items-center" data-slot="agent-steps-sources">
-              {visibleSources.map((src, idx) => (
-                <span
-                  className="-ml-1.5 inline-flex items-center rounded-full border-2 border-card bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium text-foreground/85 first:ml-0"
-                  key={`${src.kind ?? "src"}-${src.label}-${idx}`}
-                  title={src.label}
-                >
-                  {src.label}
-                </span>
-              ))}
-              {overflowCount > 0 ? (
-                <span className="-ml-1.5 inline-flex items-center rounded-full border-2 border-card bg-muted px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-muted-foreground">
-                  {t("agentControl.hostOverflowCount", { count: overflowCount })}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-
-          <ChevronDownIcon
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 text-muted-foreground transition-transform duration-[var(--duration-quick)] ease-[var(--ease-out-strong)]",
-              expanded && "rotate-180",
-            )}
-          />
-        </div>
-      </button>
+      <AgentStepsHeaderButton
+        completedCount={completedCount}
+        expanded={expanded}
+        formattedTotalDuration={formattedTotalDuration}
+        hasFailed={hasFailed}
+        hasRunning={hasRunning}
+        onToggle={() => setExpanded((prev) => !prev)}
+        overflowCount={overflowCount}
+        resolvedHeaderLabel={resolvedHeaderLabel}
+        totalCount={steps.length}
+        visibleSources={visibleSources}
+      />
 
       <GridDisclosure open={expanded}>
         <ul
@@ -245,19 +251,13 @@ export function AgentStepsLog({
                   className={cn("size-1.5 shrink-0 rounded-full ring-2 ring-card", STEP_DOT_CLASS[step.status])}
                   data-motion-essential={step.status === "running" ? "pulse" : undefined}
                 />
-                <span className={cn("truncate", STEP_LABEL_CLASS[step.status])}>
-                  {step.label}
-                </span>
+                <span className={cn("truncate", STEP_LABEL_CLASS[step.status])}>{step.label}</span>
               </div>
-
               <span
-                className={cn(
-                  "shrink-0 font-mono text-[11px] tabular-nums",
-                  STEP_DURATION_CLASS[step.status],
-                )}
+                className={cn("shrink-0 font-mono text-[11px] tabular-nums", STEP_DURATION_CLASS[step.status])}
                 style={{ fontVariantNumeric: "tabular-nums" }}
               >
-                {formatDurationLabel(step)}
+                {formatStepDurationLabel(step, t)}
               </span>
             </li>
           ))}

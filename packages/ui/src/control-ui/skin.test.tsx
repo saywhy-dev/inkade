@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createRequire } from "node:module";
 import { JSDOM } from "jsdom";
@@ -14,6 +14,11 @@ import {
   InkadeSkinBoundary,
   inkadeSkin,
 } from "./skin.tsx";
+import {
+  isControlUiSkinLoaded,
+  loadControlUiSkinCss,
+  preloadControlUiSkinCss,
+} from "./skin-loader.ts";
 
 const controlUiDir = resolve(import.meta.dir);
 const distUiDir = join(controlUiDir, "../../node_modules/@ctrl-ui/react/dist/ui");
@@ -84,13 +89,15 @@ function readResolvedStylesheet(file: string): string {
 }
 
 describe("Control UI closed stylesheet", () => {
-  it("control-ui.css imports no full bundle, delegates L1 z-index to tokens.css, and carries all 10 skins", () => {
+  it("control-ui.css imports only core recipes + default inkade skin while all-skins.css aggregates the 9 lazy skins", () => {
     const rawCss = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
+    const allSkinsCss = readFileSync(join(controlUiDir, "all-skins.css"), "utf8");
     const css = readResolvedStylesheet("control-ui.css");
     // Split so the Wave 1 static gate (which forbids the literal) stays at 0 hits.
     expect(css).not.toContain(["styles", "index.css"].join("/"));
     expect(rawCss).toContain('@import "./inkade-skin.css"');
     expect(rawCss).toContain('@import "./control-ui-base.css"');
+    expect(rawCss).not.toMatch(/@import\s+["']\.\.\/vendor\/skins\//);
     expect(rawCss.indexOf('"@ctrl-ui/react/styles/theme.css"')).toBe(
       rawCss.indexOf('"@ctrl-ui/react/styles/'),
     );
@@ -124,12 +131,19 @@ describe("Control UI closed stylesheet", () => {
       expect(css).not.toContain(z);
     }
 
-    for (const skin of ["sketch", "cuicui", "mastra", "rig", "xp", "windows-98"]) {
-      expect(css).toContain(`../vendor/skins/${skin}/theme.css`);
+    const lazySkins = INKADE_SKIN_IDS.filter((id) => id !== DEFAULT_INKADE_SKIN_ID);
+    for (const skin of lazySkins) {
+      expect(allSkinsCss).toContain(`@import "../vendor/skins/${skin}/skin.css";`);
+      const skinCssPath = join(controlUiDir, "..", "vendor", "skins", skin, "skin.css");
+      const themeCssPath = join(controlUiDir, "..", "vendor", "skins", skin, "theme.css");
+      expect(existsSync(skinCssPath)).toBe(true);
+      expect(existsSync(themeCssPath)).toBe(true);
+      const skinEntryCss = readFileSync(skinCssPath, "utf8");
+      expect(skinEntryCss).toContain('@import "./theme.css";');
+      expect(skinEntryCss).not.toContain("@apply");
     }
     expect(css).toContain("pointer-events: none");
     expect(css).toContain("[data-ending-style]");
-    expect(css).toContain("../vendor/skins/minimal/theme.css");
     expect(css).toContain('[data-skin="cuicui"][data-skin]');
     expect(css).toContain('[data-skin="modern-apple"][data-skin]');
     expect(skinBlock).toContain("--cui-field-shadow: none;");
@@ -138,6 +152,37 @@ describe("Control UI closed stylesheet", () => {
     expect(skinBlock).toContain("--_field-ring: 0 0 transparent;");
     expect(skinBlock).toContain('[data-field-kind="select"]');
     expect(skinBlock).toContain("outline-style: none;");
+  });
+});
+
+describe("Control UI lazy skin loader", () => {
+  it("treats the default inkade skin as synchronously loaded with zero async import", async () => {
+    expect(isControlUiSkinLoaded(DEFAULT_INKADE_SKIN_ID)).toBe(true);
+    const result = await loadControlUiSkinCss(DEFAULT_INKADE_SKIN_ID);
+    expect(result).toBeUndefined();
+    expect(isControlUiSkinLoaded(DEFAULT_INKADE_SKIN_ID)).toBe(true);
+  });
+
+  it("deduplicates concurrent loads and caches resolved non-default skins", async () => {
+    expect(isControlUiSkinLoaded("linear")).toBe(false);
+    const p1 = loadControlUiSkinCss("linear");
+    const p2 = loadControlUiSkinCss("linear");
+    expect(p1).toBe(p2);
+    await p1;
+    expect(isControlUiSkinLoaded("linear")).toBe(true);
+    const cachedResult = await loadControlUiSkinCss("linear");
+    expect(cachedResult).toBeUndefined();
+  });
+
+  it("preloads skins on demand without throwing and loads every registered skin cleanly", async () => {
+    preloadControlUiSkinCss("cuicui");
+    await loadControlUiSkinCss("cuicui");
+    expect(isControlUiSkinLoaded("cuicui")).toBe(true);
+
+    for (const skinId of ["minimal", "modern-apple", "xp", "windows-98"] as const) {
+      await loadControlUiSkinCss(skinId);
+      expect(isControlUiSkinLoaded(skinId)).toBe(true);
+    }
   });
 });
 
@@ -196,9 +241,41 @@ describe("InkadeSkinBoundary DOM scope", () => {
     });
   });
 
-  it("renders expressive sketch skin cleanly in jsdom without leaking onto <html>", () => {
+  it("renders expressive sketch skin cleanly in jsdom and auto-loads non-default skins on mount and switch", async () => {
     const container = dom.window.document.getElementById("root") as HTMLElement;
     const root = createRoot(container);
+    expect(isControlUiSkinLoaded("mastra")).toBe(false);
+    expect(isControlUiSkinLoaded("rig")).toBe(false);
+    expect(isControlUiSkinLoaded("sketch")).toBe(false);
+
+    const flushSkinLoad = async (skinId: "mastra" | "rig" | "sketch"): Promise<void> => {
+      for (let i = 0; i < 20 && !isControlUiSkinLoaded(skinId); i += 1) {
+        await new Promise((resolveTick) => setTimeout(resolveTick, 5));
+      }
+    };
+
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "mastra" })}>
+          <span data-testid="mastra-child">mastra-ready</span>
+        </InkadeSkinBoundary>,
+      );
+    });
+    await flushSkinLoad("mastra");
+    expect(isControlUiSkinLoaded("mastra")).toBe(true);
+    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("mastra");
+
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "rig" })}>
+          <span data-testid="rig-child">rig-ready</span>
+        </InkadeSkinBoundary>,
+      );
+    });
+    await flushSkinLoad("rig");
+    expect(isControlUiSkinLoaded("rig")).toBe(true);
+    expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("rig");
+
     act(() => {
       root.render(
         <InkadeSkinBoundary skin={createInkadeSkin({ id: "sketch" })}>
@@ -206,7 +283,9 @@ describe("InkadeSkinBoundary DOM scope", () => {
         </InkadeSkinBoundary>,
       );
     });
+    await flushSkinLoad("sketch");
 
+    expect(isControlUiSkinLoaded("sketch")).toBe(true);
     expect(dom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
     expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("sketch");
     expect(container.querySelector('[data-testid="sketch-child"]')?.textContent).toBe("sketch-ready");

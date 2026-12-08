@@ -1,4 +1,4 @@
-import type { LocalReplicaStore, StoredSyncEntity } from "../types.ts";
+import type { LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
 
 export const DEFAULT_MAX_WARM_DOCS = 200 as const;
 

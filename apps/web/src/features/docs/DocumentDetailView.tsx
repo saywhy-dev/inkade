@@ -1,4 +1,4 @@
-import { asDocumentId, type ViewQueryRequestInput } from "@inkade/core";
+import { asDocumentId, type DocumentRecord, type ViewQueryRequestInput } from "@inkade/core";
 import { DocumentFindBar } from "@inkade/editor/core";
 import { useOptionalSyncEngine, useSyncMergeReviews } from "@inkade/sdk/react";
 import { Button, cn, Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle, ScrollArea } from "@inkade/ui";
@@ -11,8 +11,8 @@ import { DailyOutlineView } from "../daily/DailyOutlineView.tsx";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
 import { DispatchAdeDialog } from "../shell/DispatchAdeDialog.tsx";
 import { resolveWidthContainerClass } from "../shell/geometry.ts";
-import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { DocumentDetailSkeleton } from "../shell/ViewSkeletons.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { AutoMergeReviewBanner } from "../sync/index.ts";
 import { ContextualRelatedBadge } from "./ContextualRelatedBadge.tsx";
@@ -27,7 +27,7 @@ import { NewDocStarterStrip } from "./NewDocStarterStrip.tsx";
 import { OutlineTickScrubber } from "./OutlineTickScrubber.tsx";
 import { PresentationModal } from "./PresentationModal.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
-import { useContextualResurfacing } from "./useContextualResurfacing.ts";
+import { useContextualResurfacing, type ContextualResurfacingState } from "./useContextualResurfacing.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
 
 export type { DocumentDetailViewProps };
@@ -37,8 +37,7 @@ function buildHeaderProps(state: DocumentDetailState, part: "bar" | "hero"): Doc
   const doc = state.doc ?? null;
   const capabilities = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities : null;
   return {
-    part,
-    doc,
+    part, doc,
     space: { current: state.spaceObj ?? null, name: state.spaceName, activeSpaces: state.activeSpaces, schemaFields: state.spaceSchemaFields, workspaceDocs: state.workspaceDocs },
     draft: {
       sessionKey: stage.editorSessionKey, isUnmaterialized: Boolean(draft.isDraftRoute && !draft.isMaterializedDraft), titleRef: stage.titleRef,
@@ -88,10 +87,8 @@ function buildHeaderProps(state: DocumentDetailState, part: "bar" | "hero"): Doc
       onMoveSpace: (spaceId) => review.moveSpaceMutation.mutate(spaceId),
       onUpdateTags: (tags) => review.updateTagsMutation.mutate(tags),
       onUpdateProps: (nextProps) => review.updatePropsMutation.mutate(nextProps),
-      onExportMd: () => void review.handleExportMd(),
-      onExportHtml: () => void review.handleExportHtml(),
-      onExportDocx: () => void review.handleExportDocx(),
-      onPrintPdf: review.handlePrintPdf,
+      onExportMd: () => void review.handleExportMd(), onExportHtml: () => void review.handleExportHtml(),
+      onExportDocx: () => void review.handleExportDocx(), onPrintPdf: review.handlePrintPdf,
       onTrash: () => review.trashMutation.mutate(),
     },
   };
@@ -109,10 +106,7 @@ function buildReviewProps(state: DocumentDetailState): DocumentReviewPanelsProps
   };
   return {
     doc, isReadOnly: state.isReadOnly,
-    conflict: {
-      active: review.hasConflict, serverDoc: review.conflictServerDoc, diff: review.conflictDiff,
-      savePending: review.saveMutation.isPending, onKeepMine: review.keepMineConflict, onAcceptServer: review.acceptServerConflict,
-    },
+    conflict: { active: review.hasConflict, serverDoc: review.conflictServerDoc, diff: review.conflictDiff, savePending: review.saveMutation.isPending, onKeepMine: review.keepMineConflict, onAcceptServer: review.acceptServerConflict },
     agentDiff: {
       open: review.showAgentDiff, isPending: review.agentDiffQuery.isPending || review.revisionsQuery.isPending,
       reviewMode: review.reviewMode, previousRevision: review.previousRevision ?? null, latestRevision: review.latestRevision ?? null,
@@ -134,71 +128,37 @@ function buildReviewProps(state: DocumentDetailState): DocumentReviewPanelsProps
   };
 }
 
-export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
-  useKatexStylesheet();
-  const state = useDocumentDetailState(props);
-  const { t, client, navigation, environment, docQuery, doc, draft, stage, review, dialogs } = state;
-  const syncCtx = useOptionalSyncEngine();
-  const mergeReviewsState = useSyncMergeReviews(state.documentId);
-
-  const handleRollbackMergeReview = useCallback(
-    async (reviewId: string) => {
-      if (!syncCtx?.engine) return;
-      await syncCtx.engine.rollbackMergeReview(reviewId);
-      inkadeNotifier.success(t("sync.mergeRollback"));
-    },
-    [syncCtx?.engine, t],
-  );
-
-  const handleDismissMergeReview = useCallback(
-    async (reviewId: string) => {
-      if (!syncCtx?.engine) return;
-      await syncCtx.engine.dismissMergeReview(reviewId);
-    },
-    [syncCtx?.engine],
-  );
-
-  const handleQueryInkadeView = useCallback((spec: ViewQueryRequestInput) => client.views.query(spec), [client]);
-  const handleIssueArtifactTicket = useCallback((id: Parameters<typeof client.artifacts.issueSandboxTicket>[0]) => client.artifacts.issueSandboxTicket(id), [client]);
-  const handleSubmitArtifactComment = useCallback((id: Parameters<typeof client.artifacts.submitComment>[0], input: Parameters<typeof client.artifacts.submitComment>[1]) => client.artifacts.submitComment(id, input), [client]);
-  const handleOpenSecuritySettings = useCallback(() => navigation.openSettings?.("security"), [navigation]);
-
-  const supportsDirectMarkdown = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit : false;
-  const contextualResurfacing = useContextualResurfacing({
-    enabled: Boolean(doc && supportsDirectMarkdown && !stage.pdfAsset && !environment.embed),
-    text: stage.editing ? draft.markdown || doc?.contentMarkdown || "" : doc?.contentMarkdown || "",
-    title: doc?.title,
-    currentDocId: state.documentId,
-    workspaceDocs: state.workspaceDocs,
-  });
-
-  const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement =>
-    state.embeddedInList ? content : (
-      <WorkspaceLayout
-        header={header}
-        paneManaged
-        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} highlights={review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToHeading={stage.scrollToHeading} onScrollToHighlight={stage.scrollToHighlight} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc } } : {})}
-      >{content}</WorkspaceLayout>
-    );
-
-  if (!doc && docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && stage.splitMode !== "closed"} />);
-  if (!doc && docQuery.isError) {
-    return wrapWorkspace(
-      <div className="mx-auto flex max-w-xl flex-col items-center justify-center p-8">
-        <Empty className="w-full rounded-xl border border-dashed py-12">
-          <EmptyHeader><EmptyMedia variant="icon"><AlertTriangleIcon /></EmptyMedia><EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle><EmptyDescription>{docQuery.error instanceof Error ? docQuery.error.message : t("document.loadFailedDesc")}</EmptyDescription></EmptyHeader>
-          <Button onClick={() => void docQuery.refetch()} size="sm">{t("common.retry")}</Button>
-        </Empty>
-      </div>,
-    );
-  }
-  if (!doc) return wrapWorkspace(<div className="p-8 text-center text-sm text-muted-foreground">{t("document.notFoundOrForbidden")}</div>);
-  if (!supportsDirectMarkdown && doc.dailyDate) return <DailyOutlineView date={doc.dailyDate} embedded={state.embeddedInList} hideHeader={state.suppressEmbeddedDailyHeader} readonly={state.isReadOnly} />;
-
+function DocumentDetailBodyContent({
+  state,
+  doc,
+  headerBarProps,
+  supportsDirectMarkdown,
+  contextualResurfacing,
+  mergeReviews,
+  onDismissMergeReview,
+  onRollbackMergeReview,
+  onQueryInkadeView,
+  onIssueArtifactTicket,
+  onSubmitArtifactComment,
+  onOpenSecuritySettings,
+}: {
+  readonly state: DocumentDetailState;
+  readonly doc: DocumentRecord;
+  readonly headerBarProps: DocumentHeaderBarProps;
+  readonly supportsDirectMarkdown: boolean;
+  readonly contextualResurfacing: ContextualResurfacingState;
+  readonly mergeReviews: ReturnType<typeof useSyncMergeReviews>["mergeReviews"];
+  readonly onDismissMergeReview: (reviewId: string) => Promise<void>;
+  readonly onRollbackMergeReview: (reviewId: string) => Promise<void>;
+  readonly onQueryInkadeView: (spec: ViewQueryRequestInput) => ReturnType<DocumentDetailState["client"]["views"]["query"]>;
+  readonly onIssueArtifactTicket: (id: Parameters<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>[0]) => ReturnType<DocumentDetailState["client"]["artifacts"]["issueSandboxTicket"]>;
+  readonly onSubmitArtifactComment: (id: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[0], input: Parameters<DocumentDetailState["client"]["artifacts"]["submitComment"]>[1]) => ReturnType<DocumentDetailState["client"]["artifacts"]["submitComment"]>;
+  readonly onOpenSecuritySettings: () => void;
+}): React.ReactElement {
+  const { t, navigation, environment, draft, stage, review, dialogs } = state;
   const measureClass = stage.pdfAsset ? "max-w-none" : cn(resolveWidthContainerClass({ kind: "reader", measure: stage.readerMeasure }), stage.readerMeasure === "full" && stage.toc.length >= 2 && "xl:pr-16");
-  const headerBarProps = buildHeaderProps(state, "bar");
 
-  return wrapWorkspace(
+  return (
     <div className="flex h-full min-h-0 w-full overflow-hidden">
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">
         {state.embeddedInList && <DocumentHeaderBar {...headerBarProps} />}
@@ -218,24 +178,14 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
                       spaceId={doc.spaceId} templates={dialogs.allTemplatesQuery.data ?? []} userNotesMarkdown={draft.markdown}
                     />
                   )}
-                  {mergeReviewsState.mergeReviews.length > 0 ? (
-                    <AutoMergeReviewBanner
-                      onDismiss={handleDismissMergeReview}
-                      onRollback={handleRollbackMergeReview}
-                      reviews={mergeReviewsState.mergeReviews}
-                    />
-                  ) : null}
+                  {mergeReviews.length > 0 ? <AutoMergeReviewBanner onDismiss={onDismissMergeReview} onRollback={onRollbackMergeReview} reviews={mergeReviews} /> : null}
                   <DocumentReviewPanels {...buildReviewProps(state)} />
                   <div className="relative flex min-w-0 max-w-full items-start gap-4">
                     <div className="min-w-0 max-w-full flex-1" data-reader-font={stage.typographyPrefs.fontFamily} data-reader-measure={stage.typographyPrefs.measure} ref={stage.primaryContentRef} style={{ fontFamily: stage.typographyPrefs.fontFamily === "serif" ? "var(--font-serif)" : stage.typographyPrefs.fontFamily === "mono" ? "var(--font-mono)" : undefined }}>
                       {supportsDirectMarkdown && !stage.editing && <DocumentFindBar canReplace={false} containerRef={stage.primaryContentRef} onClose={() => stage.setFindOpen(false)} open={stage.findOpen} />}
-                      <DocumentDetailStage doc={doc} onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings} onQueryInkadeView={handleQueryInkadeView} onSubmitArtifactComment={handleSubmitArtifactComment} state={state} />
+                      <DocumentDetailStage doc={doc} onIssueArtifactTicket={onIssueArtifactTicket} onOpenSecuritySettings={onOpenSecuritySettings} onQueryInkadeView={onQueryInkadeView} onSubmitArtifactComment={onSubmitArtifactComment} state={state} />
                       {Boolean(state.documentId) && !stage.pdfAsset && (
-                        <EmbeddedDocumentBacklinks
-                          doc={doc} isReadOnly={state.isReadOnly}
-                          onNavigate={(sourceDocumentId, sourceNodeId) => navigation.openDocument(sourceDocumentId, sourceNodeId ? { nodeId: sourceNodeId } : undefined)}
-                          spaces={state.spaces} workspaceDocs={state.workspaceDocs}
-                        />
+                        <EmbeddedDocumentBacklinks doc={doc} isReadOnly={state.isReadOnly} onNavigate={(sourceDocumentId, sourceNodeId) => navigation.openDocument(sourceDocumentId, sourceNodeId ? { nodeId: sourceNodeId } : undefined)} spaces={state.spaces} workspaceDocs={state.workspaceDocs} />
                       )}
                     </div>
                   </div>
@@ -277,9 +227,72 @@ export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactE
       <DocumentShareDialog activeShareLinks={dialogs.activeShareLinks} buildPublicShareUrl={dialogs.buildPublicShareUrl} creatingLink={dialogs.quickShareMutation.isPending} docTitle={doc.title} isPendingLinks={dialogs.shareLinksQuery.isPending} onCreateShareLink={() => dialogs.quickShareMutation.mutate()} onOpenChange={dialogs.setShareOpen} onOpenInspector={() => { dialogs.setShareOpen(false); state.openInspectorTarget("share"); }} onRevokeShareLink={(shareLinkId) => dialogs.revokeShareLinkMutation.mutate(shareLinkId)} open={dialogs.shareOpen} revokingShareLinkId={dialogs.revokeShareLinkMutation.isPending ? (dialogs.revokeShareLinkMutation.variables ?? null) : null} />
       <DispatchAdeDialog onClose={() => dialogs.setDispatchTarget(null)} target={dialogs.dispatchTarget} />
       {supportsDirectMarkdown && (
-        <PresentationModal bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} markdown={stage.editing ? draft.markdown || doc.contentMarkdown : doc.contentMarkdown} onIssueArtifactTicket={handleIssueArtifactTicket} onOpenChange={dialogs.setPresentationOpen} onOpenDocument={(targetId) => { dialogs.setPresentationOpen(false); navigation.openDocument(targetId); }} onOpenSecuritySettings={handleOpenSecuritySettings} onOpenWikilink={(targetSlugOrTitle, event) => { dialogs.setPresentationOpen(false); stage.handleOpenWikilink(targetSlugOrTitle, event); }} onQueryInkadeView={handleQueryInkadeView} onSubmitArtifactComment={handleSubmitArtifactComment} open={dialogs.presentationOpen} spaces={state.spaces} theme={stage.effectiveTheme} title={doc.title} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs} />
+        <PresentationModal bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} markdown={stage.editing ? draft.markdown || doc.contentMarkdown : doc.contentMarkdown} onIssueArtifactTicket={onIssueArtifactTicket} onOpenChange={dialogs.setPresentationOpen} onOpenDocument={(targetId) => { dialogs.setPresentationOpen(false); navigation.openDocument(targetId); }} onOpenSecuritySettings={onOpenSecuritySettings} onOpenWikilink={(targetSlugOrTitle, event) => { dialogs.setPresentationOpen(false); stage.handleOpenWikilink(targetSlugOrTitle, event); }} onQueryInkadeView={onQueryInkadeView} onSubmitArtifactComment={onSubmitArtifactComment} open={dialogs.presentationOpen} spaces={state.spaces} theme={stage.effectiveTheme} title={doc.title} typographyPrefs={stage.typographyPrefs} workspaceDocs={state.workspaceDocs} />
       )}
-    </div>,
+    </div>
+  );
+}
+
+export function DocumentDetailView(props: DocumentDetailViewProps): React.ReactElement {
+  useKatexStylesheet();
+  const state = useDocumentDetailState(props);
+  const { t, client, navigation, environment, docQuery, doc, draft, stage, review } = state;
+  const syncCtx = useOptionalSyncEngine();
+  const mergeReviewsState = useSyncMergeReviews(state.documentId);
+
+  const handleRollbackMergeReview = useCallback(async (reviewId: string) => {
+    if (!syncCtx?.engine) return;
+    await syncCtx.engine.rollbackMergeReview(reviewId);
+    inkadeNotifier.success(t("sync.mergeRollback"));
+  }, [syncCtx?.engine, t]);
+  const handleDismissMergeReview = useCallback(async (reviewId: string) => {
+    if (!syncCtx?.engine) return;
+    await syncCtx.engine.dismissMergeReview(reviewId);
+  }, [syncCtx?.engine]);
+
+  const handleQueryInkadeView = useCallback((spec: ViewQueryRequestInput) => client.views.query(spec), [client]);
+  const handleIssueArtifactTicket = useCallback((id: Parameters<typeof client.artifacts.issueSandboxTicket>[0]) => client.artifacts.issueSandboxTicket(id), [client]);
+  const handleSubmitArtifactComment = useCallback((id: Parameters<typeof client.artifacts.submitComment>[0], input: Parameters<typeof client.artifacts.submitComment>[1]) => client.artifacts.submitComment(id, input), [client]);
+  const handleOpenSecuritySettings = useCallback(() => navigation.openSettings?.("security"), [navigation]);
+
+  const supportsDirectMarkdown = doc ? DOCUMENT_KIND_UI_REGISTRY[doc.kind].capabilities.supportsDirectMarkdownEdit : false;
+  const contextualResurfacing = useContextualResurfacing({
+    enabled: Boolean(doc && supportsDirectMarkdown && !stage.pdfAsset && !environment.embed),
+    text: stage.editing ? draft.markdown || doc?.contentMarkdown || "" : doc?.contentMarkdown || "",
+    title: doc?.title, currentDocId: state.documentId, workspaceDocs: state.workspaceDocs,
+  });
+
+  const wrapWorkspace = (content: React.ReactElement, header?: React.ReactElement): React.ReactElement =>
+    state.embeddedInList ? content : (
+      <WorkspaceLayout
+        header={header} paneManaged
+        {...(doc && state.documentId ? { rightRail: { toc: <DocumentOutlineSidebarPanel bindings={review.bindingsQuery.data ?? EMPTY_BINDINGS} highlights={review.highlightsQuery.data ?? EMPTY_HIGHLIGHTS} onOpenThreadsTab={state.handleOpenThreadsTab} onScrollToHeading={stage.scrollToHeading} onScrollToHighlight={stage.scrollToHighlight} store={stage.activeHeadingStore} toc={stage.toc} />, inspectorDocument: doc } } : {})}
+      >{content}</WorkspaceLayout>
+    );
+
+  if (!doc && docQuery.isPending) return wrapWorkspace(<DocumentDetailSkeleton isSplitOpen={state.isLgUp && stage.splitMode !== "closed"} />);
+  if (!doc && docQuery.isError) {
+    return wrapWorkspace(
+      <div className="mx-auto flex max-w-xl flex-col items-center justify-center p-8">
+        <Empty className="w-full rounded-xl border border-dashed py-12">
+          <EmptyHeader><EmptyMedia variant="icon"><AlertTriangleIcon /></EmptyMedia><EmptyTitle>{t("document.loadFailedTitle")}</EmptyTitle><EmptyDescription>{docQuery.error instanceof Error ? docQuery.error.message : t("document.loadFailedDesc")}</EmptyDescription></EmptyHeader>
+          <Button onClick={() => void docQuery.refetch()} size="sm">{t("common.retry")}</Button>
+        </Empty>
+      </div>,
+    );
+  }
+  if (!doc) return wrapWorkspace(<div className="p-8 text-center text-sm text-muted-foreground">{t("document.notFoundOrForbidden")}</div>);
+  if (!supportsDirectMarkdown && doc.dailyDate) return <DailyOutlineView date={doc.dailyDate} embedded={state.embeddedInList} hideHeader={state.suppressEmbeddedDailyHeader} readonly={state.isReadOnly} />;
+
+  const headerBarProps = buildHeaderProps(state, "bar");
+  return wrapWorkspace(
+    <DocumentDetailBodyContent
+      contextualResurfacing={contextualResurfacing} doc={doc} headerBarProps={headerBarProps}
+      mergeReviews={mergeReviewsState.mergeReviews} onDismissMergeReview={handleDismissMergeReview}
+      onIssueArtifactTicket={handleIssueArtifactTicket} onOpenSecuritySettings={handleOpenSecuritySettings}
+      onQueryInkadeView={handleQueryInkadeView} onRollbackMergeReview={handleRollbackMergeReview}
+      onSubmitArtifactComment={handleSubmitArtifactComment} state={state} supportsDirectMarkdown={supportsDirectMarkdown}
+    />,
     <DocumentHeaderBar {...headerBarProps} />,
   );
 }

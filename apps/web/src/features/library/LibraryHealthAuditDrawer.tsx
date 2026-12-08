@@ -2,6 +2,8 @@ import {
   WORKSPACE_HEALTH_ISSUE_KINDS,
   type DocumentId,
   type SpaceId,
+  type WorkspaceHealthFinding,
+  type WorkspaceHealthScanResult,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -39,6 +41,165 @@ export interface LibraryHealthAuditDrawerProps {
   readonly spaceId?: SpaceId | undefined;
   readonly spaceName?: string | undefined;
   readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+}
+
+function HealthAuditFindingCard({
+  finding,
+  applyingFindingId,
+  onApply,
+  onOpenDocument,
+  onClose,
+}: {
+  readonly finding: WorkspaceHealthFinding;
+  readonly applyingFindingId: string | null;
+  readonly onApply: (finding: WorkspaceHealthFinding) => void;
+  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+  readonly onClose: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const kindMeta = HEALTH_FINDING_KIND_META[finding.kind];
+
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
+      data-testid={`health-finding-${finding.kind}`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge size="sm" variant={kindMeta.badgeVariant}>
+              {t(kindMeta.labelKey)}
+            </Badge>
+            <span className="truncate text-xs font-semibold text-foreground">{finding.title}</span>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">{finding.summary}</p>
+        </div>
+        <Button
+          data-testid={`health-apply-${finding.kind}`}
+          disabled={applyingFindingId !== null}
+          loading={applyingFindingId === finding.id}
+          onClick={() => onApply(finding)}
+          size="xs"
+          type="button"
+          variant="outline"
+        >
+          {finding.suggestedAction === "archive_stale" ? (
+            <ArchiveIcon className="size-3" />
+          ) : (
+            <SparklesIcon className="size-3" />
+          )}
+          <span>{t(HEALTH_ACTION_LABEL_KEYS[finding.suggestedAction])}</span>
+        </Button>
+      </div>
+
+      <ul className="flex flex-col gap-1 border-t border-border/60 pt-2">
+        {finding.documents.slice(0, 6).map((doc) => (
+          <li className="flex items-center justify-between gap-2 text-[11px]" key={doc.id}>
+            <button
+              className="min-w-0 truncate text-left text-foreground hover:text-primary hover:underline"
+              onClick={() => {
+                onOpenDocument?.(doc.id);
+                onClose();
+              }}
+              type="button"
+            >
+              {doc.title}
+            </button>
+            {doc.detail && (
+              <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                {doc.detail}
+              </span>
+            )}
+          </li>
+        ))}
+        {finding.documents.length > 6 && (
+          <li className="text-[10px] text-muted-foreground">
+            {t("healthAudit.moreDocsCount", { count: finding.documents.length - 6 })}
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
+function HealthAuditScanContent({
+  scanResult,
+  isScanning,
+  applyingFindingId,
+  onApplyFinding,
+  onOpenDocument,
+  onClose,
+}: {
+  readonly scanResult: WorkspaceHealthScanResult | null;
+  readonly isScanning: boolean;
+  readonly applyingFindingId: string | null;
+  readonly onApplyFinding: (finding: WorkspaceHealthFinding) => void;
+  readonly onOpenDocument?: ((docId: DocumentId) => void) | undefined;
+  readonly onClose: () => void;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+
+  if (isScanning && !scanResult) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-2 py-16 text-xs text-muted-foreground">
+        <Spinner size="sm" />
+        <span>{t("healthAudit.scanningLabel")}</span>
+      </div>
+    );
+  }
+  if (!scanResult) return null;
+
+  return (
+    <>
+      <div className="grid grid-cols-3 gap-2">
+        {WORKSPACE_HEALTH_ISSUE_KINDS.map((issueKind) => (
+          <div
+            className="rounded-lg border border-border/75 bg-muted/25 px-3 py-2"
+            key={issueKind}
+          >
+            <div className="text-[11px] text-muted-foreground">
+              {t(HEALTH_FINDING_KIND_META[issueKind].labelKey)}
+            </div>
+            <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
+              {scanResult.counts[issueKind]}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <p className="text-[11px] text-muted-foreground">
+        {t("healthAudit.scannedSummary", { count: scanResult.scannedDocumentCount })}
+      </p>
+
+      {scanResult.findings.length === 0 ? (
+        <Empty
+          className="rounded-xl border border-dashed py-12"
+          data-testid="health-audit-clean-empty"
+        >
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CheckCircleIcon className="text-success-text" />
+            </EmptyMedia>
+            <EmptyTitle>{t("healthAudit.allCleanTitle")}</EmptyTitle>
+            <EmptyDescription>{t("healthAudit.allCleanDesc")}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <div className="flex flex-col gap-2.5" data-testid="health-audit-findings-list">
+          {scanResult.findings.map((finding) => (
+            <HealthAuditFindingCard
+              applyingFindingId={applyingFindingId}
+              finding={finding}
+              key={finding.id}
+              onApply={onApplyFinding}
+              onClose={onClose}
+              onOpenDocument={onOpenDocument}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 export function LibraryHealthAuditDrawer({
@@ -116,128 +277,14 @@ export function LibraryHealthAuditDrawer({
 
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex flex-col gap-3 p-4">
-            {isScanning && !scanResult ? (
-              <div className="flex flex-col items-center justify-center gap-2 py-16 text-xs text-muted-foreground">
-                <Spinner size="sm" />
-                <span>{t("healthAudit.scanningLabel")}</span>
-              </div>
-            ) : scanResult ? (
-              <>
-                <div className="grid grid-cols-3 gap-2">
-                  {WORKSPACE_HEALTH_ISSUE_KINDS.map((issueKind) => (
-                    <div
-                      className="rounded-lg border border-border/75 bg-muted/25 px-3 py-2"
-                      key={issueKind}
-                    >
-                      <div className="text-[11px] text-muted-foreground">
-                        {t(HEALTH_FINDING_KIND_META[issueKind].labelKey)}
-                      </div>
-                      <div className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground">
-                        {scanResult.counts[issueKind]}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <p className="text-[11px] text-muted-foreground">
-                  {t("healthAudit.scannedSummary", {
-                    count: scanResult.scannedDocumentCount,
-                  })}
-                </p>
-
-                {scanResult.findings.length === 0 ? (
-                  <Empty
-                    className="rounded-xl border border-dashed py-12"
-                    data-testid="health-audit-clean-empty"
-                  >
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <CheckCircleIcon className="text-success-text" />
-                      </EmptyMedia>
-                      <EmptyTitle>{t("healthAudit.allCleanTitle")}</EmptyTitle>
-                      <EmptyDescription>{t("healthAudit.allCleanDesc")}</EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                ) : (
-                  <div className="flex flex-col gap-2.5" data-testid="health-audit-findings-list">
-                    {scanResult.findings.map((finding) => {
-                      const kindMeta = HEALTH_FINDING_KIND_META[finding.kind];
-                      return (
-                        <div
-                          className="flex flex-col gap-2 rounded-xl border border-border bg-card p-3"
-                          data-testid={`health-finding-${finding.kind}`}
-                          key={finding.id}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <Badge size="sm" variant={kindMeta.badgeVariant}>
-                                  {t(kindMeta.labelKey)}
-                                </Badge>
-                                <span className="truncate text-xs font-semibold text-foreground">
-                                  {finding.title}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-[11px] text-muted-foreground">
-                                {finding.summary}
-                              </p>
-                            </div>
-                            <Button
-                              data-testid={`health-apply-${finding.kind}`}
-                              disabled={applyingFindingId !== null}
-                              loading={applyingFindingId === finding.id}
-                              onClick={() => applyFinding(finding)}
-                              size="xs"
-                              type="button"
-                              variant="outline"
-                            >
-                              {finding.suggestedAction === "archive_stale" ? (
-                                <ArchiveIcon className="size-3" />
-                              ) : (
-                                <SparklesIcon className="size-3" />
-                              )}
-                              <span>{t(HEALTH_ACTION_LABEL_KEYS[finding.suggestedAction])}</span>
-                            </Button>
-                          </div>
-
-                          <ul className="flex flex-col gap-1 border-t border-border/60 pt-2">
-                            {finding.documents.slice(0, 6).map((doc) => (
-                              <li
-                                className="flex items-center justify-between gap-2 text-[11px]"
-                                key={doc.id}
-                              >
-                                <button
-                                  className="min-w-0 truncate text-left text-foreground hover:text-primary hover:underline"
-                                  onClick={() => {
-                                    onOpenDocument?.(doc.id);
-                                    onOpenChange(false);
-                                  }}
-                                  type="button"
-                                >
-                                  {doc.title}
-                                </button>
-                                {doc.detail && (
-                                  <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                                    {doc.detail}
-                                  </span>
-                                )}
-                              </li>
-                            ))}
-                            {finding.documents.length > 6 && (
-                              <li className="text-[10px] text-muted-foreground">
-                                {t("healthAudit.moreDocsCount", {
-                                  count: finding.documents.length - 6,
-                                })}
-                              </li>
-                            )}
-                          </ul>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </>
-            ) : null}
+            <HealthAuditScanContent
+              applyingFindingId={applyingFindingId}
+              isScanning={isScanning}
+              onApplyFinding={applyFinding}
+              onClose={() => onOpenChange(false)}
+              onOpenDocument={onOpenDocument}
+              scanResult={scanResult}
+            />
           </div>
         </ScrollArea>
       </DrawerPopup>

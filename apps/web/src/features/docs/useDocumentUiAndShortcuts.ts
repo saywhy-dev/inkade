@@ -1,31 +1,25 @@
 import {
   stripLeadingDuplicateTitle,
-  type AdeThreadBinding,
-  type AuditBatchId,
-  type BatchRollbackConflict,
   type DocumentId,
   type DocumentRecord,
   type HighlightId,
   type OutlineNodeId,
 } from "@inkade/core";
-import type { MarginaliaStatusFilter } from "@inkade/editor";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { tinykeys } from "tinykeys";
 import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
 import { DOCUMENT_KIND_UI_REGISTRY } from "../shell/document-kind-ui-registry.ts";
-import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
-import { dispatchOrOpenThreadDialog, openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
-import { readStoredNewDocDraft } from "../shell/new-doc-draft.ts";
-import { usePreferencesStore, useUserPreferences } from "../shell/preferences-store.ts";
-import type { InspectorOpenTarget } from "../shell/route-meta.ts";
 import { useScopedFindShortcut } from "../shell/useScopedFindShortcut.ts";
-import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DocumentConflictState } from "./useDocumentDetailMutations.ts";
+import { useDocumentEditorViewState } from "./useDocumentEditorViewState.ts";
+import { useDocumentHighlightFocusState } from "./useDocumentHighlightFocusState.ts";
+import { useDocumentOverlayState } from "./useDocumentOverlayState.ts";
+import { useDocumentReviewState } from "./useDocumentReviewState.ts";
 
 export interface UseDocumentUiStateOptions {
   readonly mode?: "read" | "edit" | undefined;
@@ -46,72 +40,16 @@ export function useDocumentUiState({
   activeDraftKey,
   workspaceScope,
 }: UseDocumentUiStateOptions) {
-  const { preferences: userPrefs, updatePreferences } = useUserPreferences();
-  const [viewModeOverride, setViewModeOverride] = useState<"edit" | "read" | null>(mode ?? null);
-  const [editorMode, setEditorMode] = useState<"rich" | "source">("rich");
-  const showFormatBar = userPrefs.layout.showFormatBar;
-  const setShowFormatBar = useCallback(
-    (next: boolean | ((prev: boolean) => boolean)) => {
-      const current = usePreferencesStore.getState().preferences.layout.showFormatBar;
-      updatePreferences({ layout: { showFormatBar: typeof next === "function" ? next(current) : next } });
-    },
-    [updatePreferences],
-  );
-
-  const [findOpen, setFindOpen] = useState(false);
-  const [highlightedNodeId, setHighlightedNodeId] = useState<OutlineNodeId | null>(focusNodeId ?? null);
-  const [activeHighlightId, setActiveHighlightId] = useState<HighlightId | null>(focusHighlightId ?? null);
-  const [highlightStatusFilter, setHighlightStatusFilter] = useState<MarginaliaStatusFilter>("all");
-  const [shareViewerContext, setShareViewerContext] = useState(false);
-  const [selectedReaderQuote, setSelectedReaderQuote] = useState<string | null>(null);
-  const [showAgentDiff, setShowAgentDiff] = useState(false);
-  const [reviewMode, setReviewMode] = useState<"inline" | "diff">("inline");
-  const [pendingReviewHighlightIds, setPendingReviewHighlightIds] = useState<readonly HighlightId[]>([]);
-  const [undoBatchConflict, setUndoBatchConflict] = useState<{
-    readonly batchId: AuditBatchId;
-    readonly conflicts: readonly BatchRollbackConflict[];
-  } | null>(null);
-  const [quietSessionDocKey, setQuietSessionDocKey] = useState<string | null>(null);
-  const [conflict, setConflict] = useState<DocumentConflictState | null>(null);
-  const [dispatchTarget, setDispatchTarget] = useState<DispatchAdeTarget | null>(null);
-  const [mobileTocOpen, setMobileTocOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
-  const [presentationOpen, setPresentationOpen] = useState(false);
-  const [typographyOpen, setTypographyOpen] = useState(false);
-
-  const [initialMarkdown] = useState(() =>
-    isDraftRoute ? (readStoredNewDocDraft(workspaceScope, activeDraftKey)?.contentMarkdown ?? "") : "",
-  );
-  const [draftMarkdown, setDraftMarkdown] = useState(initialMarkdown);
-  const latestDraftRef = useRef(initialMarkdown);
-  const [isDirty, setIsDirty] = useState(false);
-  const [autosaveStatus, setAutosaveStatus] = useState<"idle" | "saving" | "saved" | "unsaved">("idle");
-  const [syncBacklinks, setSyncBacklinks] = useState(true);
-
-  const openDispatch = useCallback(
-    (target: DispatchAdeTarget) => {
-      if (!isReadOnly) dispatchOrOpenThreadDialog(target, setDispatchTarget);
-    },
-    [isReadOnly],
-  );
-  const openBindingTarget = useCallback((binding: AdeThreadBinding) => openBindingInHostOrTab(binding), []);
-  const openInspectorTarget = useCallback(
-    (target: InspectorOpenTarget = "properties") => useWorkspaceShellStore.getState().openInspectorTab(target),
-    [],
-  );
-  const handleOpenThreadsTab = useCallback(() => openInspectorTarget("threads"), [openInspectorTarget]);
+  const editorView = useDocumentEditorViewState({ mode, isDraftRoute, activeDraftKey, workspaceScope });
+  const highlightFocus = useDocumentHighlightFocusState({ focusNodeId, focusHighlightId });
+  const reviewState = useDocumentReviewState();
+  const overlayState = useDocumentOverlayState(isReadOnly);
 
   return {
-    viewModeOverride, setViewModeOverride, editorMode, setEditorMode, showFormatBar, setShowFormatBar,
-    findOpen, setFindOpen, highlightedNodeId, setHighlightedNodeId, activeHighlightId, setActiveHighlightId,
-    highlightStatusFilter, setHighlightStatusFilter, shareViewerContext, setShareViewerContext,
-    selectedReaderQuote, setSelectedReaderQuote, showAgentDiff, setShowAgentDiff, reviewMode, setReviewMode,
-    pendingReviewHighlightIds, setPendingReviewHighlightIds, undoBatchConflict, setUndoBatchConflict,
-    quietSessionDocKey, setQuietSessionDocKey, conflict, setConflict, dispatchTarget, setDispatchTarget,
-    mobileTocOpen, setMobileTocOpen, shareOpen, setShareOpen, presentationOpen, setPresentationOpen,
-    typographyOpen, setTypographyOpen, draftMarkdown, setDraftMarkdown, latestDraftRef,
-    isDirty, setIsDirty, autosaveStatus, setAutosaveStatus, syncBacklinks, setSyncBacklinks,
-    openDispatch, openBindingTarget, openInspectorTarget, handleOpenThreadsTab,
+    ...editorView,
+    ...highlightFocus,
+    ...reviewState,
+    ...overlayState,
   };
 }
 
@@ -181,18 +119,9 @@ export function useDocumentUiAndShortcuts(options: {
   readonly setViewModeOverride: React.Dispatch<React.SetStateAction<"edit" | "read" | null>>;
 }): void {
   const {
-    doc,
-    effectiveDocumentId,
-    isDraftRoute,
-    isReadOnly,
-    isDirty,
-    hasConflict,
-    showAgentDiff,
-    silentAckDelayMs,
-    silentMarkReadMutate,
-    setQuietSessionDocKey,
-    setFindOpen,
-    setViewModeOverride,
+    doc, effectiveDocumentId, isDraftRoute, isReadOnly, isDirty, hasConflict,
+    showAgentDiff, silentAckDelayMs, silentMarkReadMutate, setQuietSessionDocKey,
+    setFindOpen, setViewModeOverride,
   } = options;
   const quietAutoAckKeyRef = useRef<string | null>(null);
 

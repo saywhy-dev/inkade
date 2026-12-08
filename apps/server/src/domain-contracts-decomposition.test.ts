@@ -96,6 +96,7 @@ function buildOwnerPrincipal(): Principal {
     kind: "user",
     userId: ownerId,
     workspaceId: DEFAULT_WORKSPACE_ID,
+    workspaceRole: "owner",
     scope: ADMIN_USER_SCOPE,
     actorType: "human",
     actorId: ownerId,

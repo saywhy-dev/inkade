@@ -113,6 +113,7 @@ async function buildBackgroundScript(): Promise<void> {
 }
 
 async function buildExtensionUiPages(): Promise<void> {
+  const skinLoaderPath = join(packagesUiDir, "src/control-ui/skin-loader.ts");
   const result = await Bun.build({
     entrypoints: [
       join(rootDir, "src/ui/popup.tsx"),
@@ -125,6 +126,27 @@ async function buildExtensionUiPages(): Promise<void> {
     splitting: true,
     sourcemap: isDev ? "inline" : "none",
     minify: !isDev,
+    plugins: [
+      {
+        // Extension UI pages compile all 10 skins statically into `styles.css` via
+        // `@inkade/ui/control-ui/all-skins.css`. Replace the Vite-oriented lazy CSS
+        // loader with an eager no-op so Bun.build emits zero orphaned skin CSS/JS chunks.
+        name: "clipper-static-skins",
+        setup(build) {
+          build.onLoad({ filter: /control-ui[/\\]skin-loader\.ts$/ }, (args) => {
+            if (resolve(args.path) !== skinLoaderPath) return undefined;
+            return {
+              contents: [
+                "export function isControlUiSkinLoaded() { return true; }",
+                "export function loadControlUiSkinCss() { return Promise.resolve(); }",
+                "export function preloadControlUiSkinCss() {}",
+              ].join("\n"),
+              loader: "js",
+            };
+          });
+        },
+      },
+    ],
     define: {
       "process.env.NODE_ENV": JSON.stringify(isDev ? "development" : "production"),
     },
@@ -191,6 +213,10 @@ async function buildClipperStyles(): Promise<void> {
       "@inkade/ui/control-ui.css": join(
         packagesUiDir,
         "src/control-ui/control-ui.css",
+      ),
+      "@inkade/ui/control-ui/all-skins.css": join(
+        packagesUiDir,
+        "src/control-ui/all-skins.css",
       ),
       "tw-animate-css": join(packagesUiDir, "node_modules/tw-animate-css/dist/tw-animate.css"),
     },

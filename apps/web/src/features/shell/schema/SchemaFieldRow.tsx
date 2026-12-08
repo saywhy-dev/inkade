@@ -39,19 +39,135 @@ export interface SchemaFieldRowProps {
   readonly onReorder: (fromIndex: number, toIndex: number) => void;
 }
 
-export function SchemaFieldRow({
+function resolveSchemaRowBorderClass(error: string | undefined, dragOver: boolean): string {
+  if (error) return "border-destructive/70";
+  if (dragOver) return "border-primary bg-brand-subtle/30";
+  return "border-border/80";
+}
+
+function SchemaFieldTypeOptions({
   draft,
-  error,
-  index,
   readOnly,
-  typeLabels,
   onChange,
-  onRemove,
-  onReorder,
-}: SchemaFieldRowProps): React.ReactElement {
+}: {
+  readonly draft: EditableFieldDraft;
+  readonly readOnly: boolean;
+  readonly onChange: (next: EditableFieldDraft) => void;
+}): React.ReactElement | null {
   const { t } = useInkadeTranslation();
-  const rowRef = useRef<HTMLDivElement>(null);
-  const handleRef = useRef<HTMLButtonElement>(null);
+  const parsedOptions = useMemo(
+    () =>
+      draft.type === "select" || draft.type === "multi_select"
+        ? parseOptionsLines(draft.optionsText)
+        : [],
+    [draft.optionsText, draft.type],
+  );
+
+  if (draft.type === "number") {
+    return (
+      <div className="grid grid-cols-1 gap-2 pl-6 sm:grid-cols-2">
+        <Select<PropertyNumberFormat>
+          disabled={readOnly}
+          onValueChange={(val) => {
+            if (val) onChange({ ...draft, numberFormat: val });
+          }}
+          value={draft.numberFormat}
+        >
+          <SelectTrigger size="sm">
+            <SelectValue>{draft.numberFormat}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {NUMBER_FORMAT_VALUES.map((fmt) => (
+              <SelectItem key={fmt} value={fmt}>
+                {fmt}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <Input
+          disabled={readOnly}
+          onChange={(e) => onChange({ ...draft, numberUnit: e.target.value })}
+          placeholder={t("schema.fieldUnitPlaceholder")}
+          size="sm"
+          value={draft.numberUnit}
+        />
+      </div>
+    );
+  }
+
+  if (draft.type === "select" || draft.type === "multi_select") {
+    return (
+      <div className="flex flex-col gap-1.5 pl-6">
+        <span className="text-[11px] text-muted-foreground">{t("schema.fieldOptionsLabel")}</span>
+        <Textarea
+          className="min-h-16 font-mono text-xs"
+          disabled={readOnly}
+          onChange={(e) => onChange({ ...draft, optionsText: e.target.value })}
+          value={draft.optionsText}
+        />
+        {parsedOptions.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {parsedOptions.map((opt) => (
+              <PropertyOptionPill color={opt.color} key={opt.value} label={opt.label} />
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return null;
+}
+
+function SchemaFieldVisibilitySwitches({
+  draft,
+  readOnly,
+  onChange,
+}: {
+  readonly draft: EditableFieldDraft;
+  readonly readOnly: boolean;
+  readonly onChange: (next: EditableFieldDraft) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div className="flex flex-wrap items-center gap-4 pl-6 text-xs text-muted-foreground">
+      <label className="inline-flex cursor-pointer items-center gap-1.5">
+        <Switch
+          checked={draft.showInTable}
+          disabled={readOnly}
+          onCheckedChange={(checked) => onChange({ ...draft, showInTable: checked })}
+        />
+        <span>{t("schema.showInTableLabel")}</span>
+      </label>
+      <label className="inline-flex cursor-pointer items-center gap-1.5">
+        <Switch
+          checked={draft.showInCard}
+          disabled={readOnly}
+          onCheckedChange={(checked) => onChange({ ...draft, showInCard: checked })}
+        />
+        <span>{t("schema.showInCardLabel")}</span>
+      </label>
+      <label className="inline-flex cursor-pointer items-center gap-1.5">
+        <Switch
+          checked={draft.requiredByAgent}
+          disabled={readOnly}
+          onCheckedChange={(checked) => onChange({ ...draft, requiredByAgent: checked })}
+        />
+        <span>{t("schema.requiredByAgentLabel")}</span>
+      </label>
+    </div>
+  );
+}
+
+function useSchemaFieldRowDnd(args: {
+  readonly rowRef: React.RefObject<HTMLDivElement | null>;
+  readonly handleRef: React.RefObject<HTMLButtonElement | null>;
+  readonly index: number;
+  readonly readOnly: boolean;
+  readonly onReorder: (fromIndex: number, toIndex: number) => void;
+}): boolean {
+  const { rowRef, handleRef, index, readOnly, onReorder } = args;
   const [dragOver, setDragOver] = useState(false);
 
   useEffect(() => {
@@ -73,34 +189,38 @@ export function SchemaFieldRow({
       onDrop: ({ sourceData }) => {
         setDragOver(false);
         const fromIdx = Number(sourceData.index);
-        if (Number.isInteger(fromIdx) && fromIdx !== index) {
-          onReorder(fromIdx, index);
-        }
+        if (Number.isInteger(fromIdx) && fromIdx !== index) onReorder(fromIdx, index);
       },
     });
     return () => {
       cleanDrag?.();
       cleanDrop();
     };
-  }, [index, onReorder, readOnly]);
+  }, [handleRef, index, onReorder, readOnly, rowRef]);
 
-  const parsedOptions = useMemo(
-    () =>
-      draft.type === "select" || draft.type === "multi_select"
-        ? parseOptionsLines(draft.optionsText)
-        : [],
-    [draft.optionsText, draft.type],
-  );
+  return dragOver;
+}
+
+export function SchemaFieldRow({
+  draft,
+  error,
+  index,
+  readOnly,
+  typeLabels,
+  onChange,
+  onRemove,
+  onReorder,
+}: SchemaFieldRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const rowRef = useRef<HTMLDivElement>(null);
+  const handleRef = useRef<HTMLButtonElement>(null);
+  const dragOver = useSchemaFieldRowDnd({ rowRef, handleRef, index, readOnly, onReorder });
 
   return (
     <div
       className={cn(
         "flex flex-col gap-2.5 rounded-xl border bg-background p-3 transition-colors",
-        error
-          ? "border-destructive/70"
-          : dragOver
-            ? "border-primary bg-brand-subtle/30"
-            : "border-border/80",
+        resolveSchemaRowBorderClass(error, dragOver),
       )}
       ref={rowRef}
     >
@@ -139,9 +259,7 @@ export function SchemaFieldRow({
           <Select<PropertyFieldType>
             disabled={readOnly}
             onValueChange={(nextType) => {
-              if (nextType) {
-                onChange({ ...draft, type: nextType });
-              }
+              if (nextType) onChange({ ...draft, type: nextType });
             }}
             value={draft.type}
           >
@@ -171,81 +289,8 @@ export function SchemaFieldRow({
         )}
       </div>
 
-      {draft.type === "number" && (
-        <div className="grid grid-cols-1 gap-2 pl-6 sm:grid-cols-2">
-          <Select<PropertyNumberFormat>
-            disabled={readOnly}
-            onValueChange={(val) => {
-              if (val) onChange({ ...draft, numberFormat: val });
-            }}
-            value={draft.numberFormat}
-          >
-            <SelectTrigger size="sm">
-              <SelectValue>{draft.numberFormat}</SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              {NUMBER_FORMAT_VALUES.map((fmt) => (
-                <SelectItem key={fmt} value={fmt}>
-                  {fmt}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-          <Input
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...draft, numberUnit: e.target.value })}
-            placeholder={t("schema.fieldUnitPlaceholder")}
-            size="sm"
-            value={draft.numberUnit}
-          />
-        </div>
-      )}
-
-      {(draft.type === "select" || draft.type === "multi_select") && (
-        <div className="flex flex-col gap-1.5 pl-6">
-          <span className="text-[11px] text-muted-foreground">{t("schema.fieldOptionsLabel")}</span>
-          <Textarea
-            className="min-h-16 font-mono text-xs"
-            disabled={readOnly}
-            onChange={(e) => onChange({ ...draft, optionsText: e.target.value })}
-            value={draft.optionsText}
-          />
-          {parsedOptions.length > 0 && (
-            <div className="flex flex-wrap gap-1">
-              {parsedOptions.map((opt) => (
-                <PropertyOptionPill color={opt.color} key={opt.value} label={opt.label} />
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="flex flex-wrap items-center gap-4 pl-6 text-xs text-muted-foreground">
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <Switch
-            checked={draft.showInTable}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...draft, showInTable: checked })}
-          />
-          <span>{t("schema.showInTableLabel")}</span>
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <Switch
-            checked={draft.showInCard}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...draft, showInCard: checked })}
-          />
-          <span>{t("schema.showInCardLabel")}</span>
-        </label>
-        <label className="inline-flex cursor-pointer items-center gap-1.5">
-          <Switch
-            checked={draft.requiredByAgent}
-            disabled={readOnly}
-            onCheckedChange={(checked) => onChange({ ...draft, requiredByAgent: checked })}
-          />
-          <span>{t("schema.requiredByAgentLabel")}</span>
-        </label>
-      </div>
+      <SchemaFieldTypeOptions draft={draft} onChange={onChange} readOnly={readOnly} />
+      <SchemaFieldVisibilitySwitches draft={draft} onChange={onChange} readOnly={readOnly} />
       {error && (
         <p className="pl-6 text-xs text-destructive-text" role="alert">
           {error}

@@ -13,7 +13,6 @@ import type {
 } from "@inkade/core";
 import type { ActiveAgentToolCall } from "@inkade/sdk/react";
 import { create } from "zustand";
-import { isNativeMobileShell, postToNativeShell } from "../../lib/mobile-shell.ts";
 import { DEFAULT_SETTINGS_SECTION, type SettingsSectionId } from "../../pages/settings/types.ts";
 import {
   type InspectorFocusSubTarget,
@@ -301,18 +300,6 @@ export const useWorkspaceShellStore = create<WorkspaceShellState>()((set, get) =
     })),
 
   openQuickCapture: (prefill) => {
-    if (
-      isNativeMobileShell() &&
-      postToNativeShell({
-        kind: "open_native_capture",
-        ...(prefill?.target ? { target: prefill.target } : {}),
-        ...(prefill?.text ? { text: prefill.text } : {}),
-        ...(prefill?.sourceUrl ? { url: prefill.sourceUrl } : {}),
-        ...(prefill?.title ? { title: prefill.title } : {}),
-      })
-    ) {
-      return;
-    }
     set({
       mobileNavOpen: false,
       quickCapturePrefill: prefill ?? null,

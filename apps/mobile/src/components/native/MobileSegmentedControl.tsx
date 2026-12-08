@@ -3,7 +3,6 @@ import {
   Animated,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -12,21 +11,20 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../../theme/tokens.ts";
+import {
+  MobileSegmentedChipsTrack,
+  type MobileSegmentedOption,
+} from "./MobileSegmentedChipsTrack.tsx";
 import {
   resolvePillSegmentRadii,
   resolveSegmentedIndicatorMetrics,
   resolveUnderlineIndicatorWidth,
   type MobileSegmentedControlVariant,
+  type PillSegmentRadii,
 } from "./native-primitive-helpers.ts";
 
-export type { MobileSegmentedControlVariant };
-
-export interface MobileSegmentedOption<T extends string> {
-  readonly value: T;
-  readonly label: string;
-  readonly count?: number | undefined;
-  readonly testID?: string | undefined;
-}
+export type { MobileSegmentedControlVariant, MobileSegmentedOption };
 
 export interface MobileSegmentedControlProps<T extends string> {
   readonly options: readonly MobileSegmentedOption<T>[];
@@ -35,6 +33,174 @@ export interface MobileSegmentedControlProps<T extends string> {
   readonly variant?: MobileSegmentedControlVariant | undefined;
   readonly accessibilityLabel?: string | undefined;
   readonly testID?: string | undefined;
+}
+
+function SegmentedActiveIndicator({
+  isUnderline,
+  segmentWidth,
+  underlineBarWidth,
+  indicatorX,
+  pillRadii,
+  pillThumbBg,
+  theme,
+}: {
+  readonly isUnderline: boolean;
+  readonly segmentWidth: number;
+  readonly underlineBarWidth: number;
+  readonly indicatorX: Animated.Value;
+  readonly pillRadii: PillSegmentRadii;
+  readonly pillThumbBg: string;
+  readonly theme: MobileTheme;
+}): React.ReactElement {
+  const pillThumbElevation = theme.isDark ? 0 : 1.5;
+
+  if (isUnderline) {
+    return (
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.underlineIndicatorWrap,
+          { width: segmentWidth, transform: [{ translateX: indicatorX }] },
+        ]}
+      >
+        <View
+          style={[
+            styles.underlineIndicatorBar,
+            { width: underlineBarWidth, backgroundColor: theme.colors.actionTint },
+          ]}
+        />
+      </Animated.View>
+    );
+  }
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.activePill,
+        {
+          top: pillRadii.trackPadding,
+          bottom: pillRadii.trackPadding,
+          left: pillRadii.trackPadding,
+          width: segmentWidth,
+          backgroundColor: pillThumbBg,
+          borderColor: theme.colors.surfaceRim,
+          borderWidth: StyleSheet.hairlineWidth,
+          borderRadius: pillRadii.thumbRadius,
+          transform: [{ translateX: indicatorX }],
+          ...Platform.select({
+            ios: {
+              shadowColor: "#000000",
+              shadowOpacity: theme.isDark ? 0 : 0.08,
+              shadowRadius: 4,
+              shadowOffset: { width: 0, height: 1 },
+            },
+            default: { elevation: pillThumbElevation },
+          }),
+        },
+      ]}
+    />
+  );
+}
+
+function SegmentedOptionButton<T extends string>({
+  option,
+  isSelected,
+  isUnderline,
+  segmentWidth,
+  pillRadii,
+  pillThumbBg,
+  theme,
+  hapticsEnabled,
+  onSelect,
+  onContentLayout,
+}: {
+  readonly option: MobileSegmentedOption<T>;
+  readonly isSelected: boolean;
+  readonly isUnderline: boolean;
+  readonly segmentWidth: number;
+  readonly pillRadii: PillSegmentRadii;
+  readonly pillThumbBg: string;
+  readonly theme: MobileTheme;
+  readonly hapticsEnabled: boolean;
+  readonly onSelect: (next: T) => void;
+  readonly onContentLayout: (optionValue: string, event: LayoutChangeEvent) => void;
+}): React.ReactElement {
+  const showFallback = isSelected && segmentWidth === 0;
+  let labelColor = theme.colors.mutedForeground;
+  if (isSelected) {
+    labelColor = isUnderline ? theme.colors.actionTint : theme.colors.foreground;
+  }
+  return (
+    <Pressable
+      testID={option.testID}
+      accessibilityRole="tab"
+      accessibilityLabel={option.label}
+      accessibilityState={{ selected: isSelected }}
+      hitSlop={4}
+      onPress={() => {
+        if (isSelected) return;
+        void triggerSelectionHaptic(hapticsEnabled);
+        onSelect(option.value);
+      }}
+      style={[
+        styles.segment,
+        isUnderline ? styles.underlineSegment : { borderRadius: pillRadii.thumbRadius },
+        showFallback && isUnderline
+          ? { borderBottomWidth: 2.5, borderBottomColor: theme.colors.actionTint }
+          : undefined,
+        showFallback && !isUnderline
+          ? {
+              backgroundColor: pillThumbBg,
+              borderColor: theme.colors.surfaceRim,
+              borderWidth: StyleSheet.hairlineWidth,
+            }
+          : undefined,
+      ]}
+    >
+      <View
+        style={styles.segmentContent}
+        onLayout={(event) => onContentLayout(option.value, event)}
+      >
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.25}
+          style={[styles.label, { color: labelColor, fontWeight: isSelected ? "600" : "500" }]}
+        >
+          {option.label}
+        </Text>
+        {option.count !== undefined ? (
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.2}
+            style={[styles.count, { color: labelColor, opacity: isSelected ? 0.78 : 0.62 }]}
+          >
+            {String(option.count)}
+          </Text>
+        ) : null}
+      </View>
+    </Pressable>
+  );
+}
+
+function resolveSegmentedTrackStyle(
+  isUnderline: boolean,
+  theme: MobileTheme,
+  pillRadii: PillSegmentRadii,
+) {
+  if (isUnderline) {
+    return {
+      padding: 0,
+      backgroundColor: "transparent",
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: theme.colors.hairline,
+    };
+  }
+  return {
+    padding: pillRadii.trackPadding,
+    backgroundColor: theme.colors.subtleSurface,
+    borderRadius: pillRadii.trackRadius,
+  };
 }
 
 export function MobileSegmentedControl<T extends string>({
@@ -82,101 +248,35 @@ export function MobileSegmentedControl<T extends string>({
     }).start();
   }, [hasSelection, indicatorX, isChips, segmentWidth, targetX, theme.effectiveReducedMotion]);
 
+  if (isChips) {
+    return (
+      <MobileSegmentedChipsTrack
+        options={options}
+        value={value}
+        onChange={onChange}
+        theme={theme}
+        hapticsEnabled={hapticsEnabled}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+      />
+    );
+  }
+
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
-    if (nextWidth !== trackWidth) {
-      setTrackWidth(nextWidth);
-    }
+    if (nextWidth !== trackWidth) setTrackWidth(nextWidth);
   };
 
   const handleContentLayout = (optionValue: string, event: LayoutChangeEvent) => {
     const measured = Math.round(event.nativeEvent.layout.width);
-    setContentWidths((prev) => {
-      if (prev[optionValue] === measured) {
-        return prev;
-      }
-      return { ...prev, [optionValue]: measured };
-    });
-  };
-
-  if (isChips) {
-    const activeChipBg = theme.isDark ? theme.colors.elevatedSurface : "#EFEFF1";
-    const pressScale = theme.effectiveReducedMotion ? 1 : 0.97;
-    return (
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        testID={testID}
-        accessibilityRole="tablist"
-        accessibilityLabel={accessibilityLabel}
-        contentContainerStyle={styles.chipsTrack}
-      >
-        {options.map((option) => {
-          const isSelected = option.value === value;
-          const labelColor = isSelected ? theme.colors.foreground : theme.colors.mutedForeground;
-          return (
-            <Pressable
-              key={option.value}
-              testID={option.testID}
-              accessibilityRole="tab"
-              accessibilityLabel={option.label}
-              accessibilityState={{ selected: isSelected }}
-              hitSlop={6}
-              onPress={() => {
-                if (option.value === value) return;
-                void triggerSelectionHaptic(hapticsEnabled);
-                onChange(option.value);
-              }}
-              style={({ pressed }) => [
-                styles.chipSegment,
-                {
-                  borderRadius: theme.radii.pill,
-                  backgroundColor: isSelected ? activeChipBg : "transparent",
-                  borderColor: isSelected ? theme.colors.surfaceRim : theme.colors.hairline,
-                  borderWidth: StyleSheet.hairlineWidth,
-                  transform: [{ scale: pressed ? pressScale : 1 }],
-                },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.25}
-                style={[
-                  styles.chipLabel,
-                  {
-                    color: labelColor,
-                    fontWeight: isSelected ? "600" : "500",
-                  },
-                ]}
-              >
-                {option.label}
-              </Text>
-              {option.count !== undefined ? (
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={[
-                    styles.count,
-                    {
-                      color: labelColor,
-                      opacity: isSelected ? 0.78 : 0.62,
-                    },
-                  ]}
-                >
-                  {String(option.count)}
-                </Text>
-              ) : null}
-            </Pressable>
-          );
-        })}
-      </ScrollView>
+    setContentWidths((prev) =>
+      prev[optionValue] === measured ? prev : { ...prev, [optionValue]: measured },
     );
-  }
+  };
 
   const selectedContentWidth = hasSelection ? (contentWidths[value] ?? 0) : 0;
   const underlineBarWidth = resolveUnderlineIndicatorWidth(selectedContentWidth, segmentWidth);
   const pillThumbBg = theme.isDark ? theme.colors.elevatedSurface : "#FFFFFF";
-  const pillThumbElevation = theme.isDark ? 0 : 1.5;
 
   return (
     <View
@@ -184,179 +284,41 @@ export function MobileSegmentedControl<T extends string>({
       accessibilityRole="tablist"
       accessibilityLabel={accessibilityLabel}
       onLayout={handleLayout}
-      style={[
-        styles.track,
-        isUnderline
-          ? {
-              padding: 0,
-              backgroundColor: "transparent",
-              borderBottomWidth: StyleSheet.hairlineWidth,
-              borderBottomColor: theme.colors.hairline,
-            }
-          : {
-              padding: pillRadii.trackPadding,
-              backgroundColor: theme.colors.subtleSurface,
-              borderRadius: pillRadii.trackRadius,
-            },
-      ]}
+      style={[styles.track, resolveSegmentedTrackStyle(isUnderline, theme, pillRadii)]}
     >
-      {hasSelection && segmentWidth > 0 && isUnderline ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.underlineIndicatorWrap,
-            {
-              width: segmentWidth,
-              transform: [{ translateX: indicatorX }],
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.underlineIndicatorBar,
-              {
-                width: underlineBarWidth,
-                backgroundColor: theme.colors.actionTint,
-              },
-            ]}
-          />
-        </Animated.View>
-      ) : null}
-
-      {hasSelection && segmentWidth > 0 && !isUnderline ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.activePill,
-            {
-              top: pillRadii.trackPadding,
-              bottom: pillRadii.trackPadding,
-              left: pillRadii.trackPadding,
-              width: segmentWidth,
-              backgroundColor: pillThumbBg,
-              borderColor: theme.colors.surfaceRim,
-              borderWidth: StyleSheet.hairlineWidth,
-              borderRadius: pillRadii.thumbRadius,
-              transform: [{ translateX: indicatorX }],
-              ...Platform.select({
-                ios: {
-                  shadowColor: "#000000",
-                  shadowOpacity: theme.isDark ? 0 : 0.08,
-                  shadowRadius: 4,
-                  shadowOffset: { width: 0, height: 1 },
-                },
-                default: {
-                  elevation: pillThumbElevation,
-                },
-              }),
-            },
-          ]}
+      {hasSelection && segmentWidth > 0 ? (
+        <SegmentedActiveIndicator
+          isUnderline={isUnderline}
+          segmentWidth={segmentWidth}
+          underlineBarWidth={underlineBarWidth}
+          indicatorX={indicatorX}
+          pillRadii={pillRadii}
+          pillThumbBg={pillThumbBg}
+          theme={theme}
         />
       ) : null}
 
-      {options.map((option) => {
-        const isSelected = option.value === value;
-        const showFallbackIndicator = isSelected && segmentWidth === 0;
-        let labelColor = theme.colors.mutedForeground;
-        if (isSelected) {
-          labelColor = isUnderline ? theme.colors.actionTint : theme.colors.foreground;
-        }
-        return (
-          <Pressable
-            key={option.value}
-            testID={option.testID}
-            accessibilityRole="tab"
-            accessibilityLabel={option.label}
-            accessibilityState={{ selected: isSelected }}
-            hitSlop={4}
-            onPress={() => {
-              if (option.value === value) return;
-              void triggerSelectionHaptic(hapticsEnabled);
-              onChange(option.value);
-            }}
-            style={[
-              styles.segment,
-              isUnderline ? styles.underlineSegment : { borderRadius: pillRadii.thumbRadius },
-              showFallbackIndicator && isUnderline
-                ? {
-                    borderBottomWidth: 2.5,
-                    borderBottomColor: theme.colors.actionTint,
-                  }
-                : undefined,
-              showFallbackIndicator && !isUnderline
-                ? {
-                    backgroundColor: pillThumbBg,
-                    borderColor: theme.colors.surfaceRim,
-                    borderWidth: StyleSheet.hairlineWidth,
-                  }
-                : undefined,
-            ]}
-          >
-            <View
-              style={styles.segmentContent}
-              onLayout={(event) => handleContentLayout(option.value, event)}
-            >
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={1.25}
-                style={[
-                  styles.label,
-                  {
-                    color: labelColor,
-                    fontWeight: isSelected ? "600" : "500",
-                  },
-                ]}
-              >
-                {option.label}
-              </Text>
-              {option.count !== undefined ? (
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={[
-                    styles.count,
-                    {
-                      color: labelColor,
-                      opacity: isSelected ? 0.78 : 0.62,
-                    },
-                  ]}
-                >
-                  {String(option.count)}
-                </Text>
-              ) : null}
-            </View>
-          </Pressable>
-        );
-      })}
+      {options.map((option) => (
+        <SegmentedOptionButton
+          key={option.value}
+          option={option}
+          isSelected={option.value === value}
+          isUnderline={isUnderline}
+          segmentWidth={segmentWidth}
+          pillRadii={pillRadii}
+          pillThumbBg={pillThumbBg}
+          theme={theme}
+          hapticsEnabled={hapticsEnabled}
+          onSelect={onChange}
+          onContentLayout={handleContentLayout}
+        />
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  track: {
-    flexDirection: "row",
-    alignItems: "center",
-    position: "relative",
-  },
-  chipsTrack: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 2,
-  },
-  chipSegment: {
-    minHeight: 34,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-  },
-  chipLabel: {
-    fontSize: 13.5,
-    lineHeight: 18,
-  },
+  track: { flexDirection: "row", alignItems: "center", position: "relative" },
   underlineIndicatorWrap: {
     position: "absolute",
     left: 0,
@@ -373,9 +335,7 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 0,
     borderBottomRightRadius: 0,
   },
-  activePill: {
-    position: "absolute",
-  },
+  activePill: { position: "absolute" },
   segment: {
     flex: 1,
     minHeight: 44,
@@ -391,13 +351,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     gap: 5,
   },
-  underlineSegment: {
-    paddingVertical: 10,
-  },
-  label: {
-    fontSize: 14.5,
-    lineHeight: 19,
-  },
+  underlineSegment: { paddingVertical: 10 },
+  label: { fontSize: 14.5, lineHeight: 19 },
   count: {
     fontSize: 12.5,
     lineHeight: 16,

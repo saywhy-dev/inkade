@@ -1,16 +1,13 @@
 "use client";
 
-import { cn } from "@inkade/ui";
-import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useEventListener } from "usehooks-ts";
 import {
   type AdeKind,
   type AgentApprovalDecision,
   type AgentPendingApproval,
   DEFAULT_HOST_KIND,
 } from "@inkade/core";
-import { hasActiveOverlayInDom } from "../../lib/shortcuts.ts";
+import { cn } from "@inkade/ui";
+import type React from "react";
 import { ApprovalAdjustSection } from "./ApprovalAdjustSection.tsx";
 import {
   ApprovalCardHeader,
@@ -18,6 +15,7 @@ import {
   computeRemainingApprovalMs,
   stepApprovalCountdown,
 } from "./ApprovalResolvedRow.tsx";
+import { useApprovalCardState } from "./useApprovalCardState.ts";
 
 export { computeRemainingApprovalMs, stepApprovalCountdown };
 
@@ -50,143 +48,25 @@ export function ApprovalCard({
   variant = "card",
   className,
 }: ApprovalCardProps): React.ReactElement {
-  const [adjusting, setAdjusting] = useState(false);
-  const adjustInputRef = useRef<HTMLInputElement | null>(null);
-  const [adjustNote, setAdjustNote] = useState("");
-  const [adjustError, setAdjustError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (adjusting) {
-      adjustInputRef.current?.focus();
-    }
-  }, [adjusting]);
-  const [isHovered, setIsHovered] = useState(false);
-  const [isFocusedWithin, setIsFocusedWithin] = useState(false);
-  const [localDecision, setLocalDecision] = useState<AgentApprovalDecision | null>(null);
-  const [localNote, setLocalNote] = useState<string | null>(null);
-  const [remainingMs, setRemainingMs] = useState<number | null>(() =>
-    computeRemainingApprovalMs(approval.expiresAt),
-  );
-
-  const isPaused = isHovered || isFocusedWithin;
-  const expired = remainingMs === 0;
-  const hasExpiry = remainingMs !== null && remainingMs > 0;
-  const resolvedDecision = approval.decision ?? localDecision;
-  const resolvedNote = approval.decisionNote ?? localNote;
-
-  const syncedSnapshotRef = useRef({
-    id: approval.id,
-    expiresAt: approval.expiresAt,
-    decision: approval.decision,
-    decisionNote: approval.decisionNote,
-  });
-
-  useEffect(() => {
-    const prev = syncedSnapshotRef.current;
-    if (
-      prev.id === approval.id &&
-      prev.expiresAt === approval.expiresAt &&
-      prev.decision === approval.decision &&
-      prev.decisionNote === approval.decisionNote
-    ) {
-      return;
-    }
-    syncedSnapshotRef.current = {
-      id: approval.id,
-      expiresAt: approval.expiresAt,
-      decision: approval.decision,
-      decisionNote: approval.decisionNote,
-    };
-    setRemainingMs(computeRemainingApprovalMs(approval.expiresAt));
-    if (approval.decision !== undefined) {
-      setLocalDecision(approval.decision ?? null);
-      setLocalNote(approval.decisionNote ?? null);
-    }
-  }, [approval.id, approval.expiresAt, approval.decision, approval.decisionNote]);
-
-  useEffect(() => {
-    if (!hasExpiry || isPaused || resolvedDecision) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setRemainingMs((prev) => {
-        if (prev === null) return null;
-        return stepApprovalCountdown({ remainingMs: prev, paused: false }, 1000).remainingMs;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [hasExpiry, isPaused, resolvedDecision]);
-
-  const commitDecision = useCallback(
-    (decision: AgentApprovalDecision, note?: string) => {
-      if (pending || expired) return;
-      setLocalDecision(decision);
-      setLocalNote(note ?? null);
-      setAdjusting(false);
-      setAdjustNote("");
-      setAdjustError(null);
-      void Promise.resolve(onDecision(decision, note)).catch((_err: unknown) => {
-        setLocalDecision(null);
-        setLocalNote(null);
-      });
-    },
-    [expired, onDecision, pending],
-  );
-
-  const handleUndo = useCallback(() => {
-    if (pending) return;
-    setLocalDecision(null);
-    setLocalNote(null);
-    void onUndo?.();
-  }, [onUndo, pending]);
-
-  const handleApprovalKeyDown = useCallback(
-    (
-      event: {
-        readonly key: string;
-        readonly metaKey: boolean;
-        readonly ctrlKey: boolean;
-        readonly isComposing?: boolean;
-        readonly defaultPrevented: boolean;
-        readonly target: EventTarget | null;
-        preventDefault: () => void;
-      },
-      isGlobalListener: boolean,
-    ) => {
-      if (resolvedDecision) return;
-      if (event.isComposing) return;
-      if (isGlobalListener && !autoFocusShortcuts) return;
-      if (!isGlobalListener && autoFocusShortcuts) return;
-
-      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-        event.preventDefault();
-        const noteValue = adjustNote.trim();
-        commitDecision(adjusting && noteValue ? "adjusted" : "approved", adjusting && noteValue ? noteValue : undefined);
-        return;
-      }
-
-      if (event.key === "Escape") {
-        if (isGlobalListener) {
-          const target = event.target as HTMLElement | null;
-          const isInput =
-            target instanceof HTMLInputElement ||
-            target instanceof HTMLTextAreaElement ||
-            target?.isContentEditable;
-          if (isInput || event.defaultPrevented || hasActiveOverlayInDom()) return;
-        }
-        event.preventDefault();
-        if (adjusting) {
-          setAdjusting(false);
-        } else {
-          commitDecision("denied");
-        }
-      }
-    },
-    [adjustNote, adjusting, autoFocusShortcuts, commitDecision, resolvedDecision],
-  );
-
-  useEventListener("keydown", (event: KeyboardEvent) => {
-    handleApprovalKeyDown(event, true);
+  const {
+    adjustInputRef,
+    adjustState,
+    setAdjustState,
+    isPaused,
+    expired,
+    remainingMs,
+    resolvedDecision,
+    resolvedNote,
+    setInteraction,
+    commitDecision,
+    handleUndo,
+    handleApprovalKeyDown,
+  } = useApprovalCardState({
+    approval,
+    onDecision,
+    onUndo,
+    autoFocusShortcuts,
+    pending,
   });
 
   if (resolvedDecision) {
@@ -215,13 +95,13 @@ export function ApprovalCard({
       data-slot="approval-card"
       onBlur={(e) => {
         if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) {
-          setIsFocusedWithin(false);
+          setInteraction((prev) => ({ ...prev, focusedWithin: false }));
         }
       }}
-      onFocus={() => setIsFocusedWithin(true)}
+      onFocus={() => setInteraction((prev) => ({ ...prev, focusedWithin: true }))}
       onKeyDown={(e) => handleApprovalKeyDown(e, false)}
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
+      onMouseEnter={() => setInteraction((prev) => ({ ...prev, hovered: true }))}
+      onMouseLeave={() => setInteraction((prev) => ({ ...prev, hovered: false }))}
     >
       <ApprovalCardHeader
         adeKind={adeKind}
@@ -233,17 +113,17 @@ export function ApprovalCard({
       />
 
       <ApprovalAdjustSection
-        adjustError={adjustError}
+        adjustError={adjustState.error}
         adjustInputRef={adjustInputRef}
-        adjustNote={adjustNote}
-        adjusting={adjusting}
+        adjustNote={adjustState.note}
+        adjusting={adjustState.adjusting}
         approval={approval}
         expired={expired}
-        onAdjustNoteChange={setAdjustNote}
-        onCancelAdjusting={() => setAdjusting(false)}
+        onAdjustNoteChange={(note) => setAdjustState((prev) => ({ ...prev, note }))}
+        onCancelAdjusting={() => setAdjustState((prev) => ({ ...prev, adjusting: false }))}
         onCommitDecision={commitDecision}
-        onSetAdjustError={setAdjustError}
-        onToggleAdjusting={() => setAdjusting((prev) => !prev)}
+        onSetAdjustError={(error) => setAdjustState((prev) => ({ ...prev, error }))}
+        onToggleAdjusting={() => setAdjustState((prev) => ({ ...prev, adjusting: !prev.adjusting }))}
         pending={pending}
       />
     </div>

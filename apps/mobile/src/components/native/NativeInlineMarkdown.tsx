@@ -71,6 +71,98 @@ interface RenderNodeContext {
   readonly onPressCitation?: ((index: number) => void) | undefined;
 }
 
+function renderInteractiveInlineNode(
+  node: Extract<NativeInlineNode, { readonly kind: "wikilink" | "tag" | "blockref" | "link" | "citation" }>,
+  ctx: RenderNodeContext,
+  key: string,
+): React.ReactNode {
+  switch (node.kind) {
+    case "wikilink": {
+      const label = node.parsed.alias ?? node.parsed.target;
+      return (
+        <Text
+          key={key}
+          accessibilityRole="link"
+          onPress={
+            ctx.onOpenWikilink
+              ? () => ctx.onOpenWikilink?.(node.parsed.target, node.parsed)
+              : undefined
+          }
+          style={[
+            styles.wikilink,
+            {
+              color: ctx.palette.wikilinkColor,
+              ...(ctx.palette.wikilinkUnderline ? { textDecorationLine: "underline" as const } : {}),
+            },
+          ]}
+        >
+          {label}
+        </Text>
+      );
+    }
+    case "tag":
+      return (
+        <Text
+          key={key}
+          accessibilityRole={ctx.onClickTag ? "button" : undefined}
+          onPress={ctx.onClickTag ? () => ctx.onClickTag?.(node.tag) : undefined}
+          style={[styles.tag, { color: ctx.palette.tagColor }]}
+        >
+          {`#${node.tag}`}
+        </Text>
+      );
+    case "blockref":
+      return (
+        <Text
+          key={key}
+          accessibilityRole={ctx.onOpenBlockRef ? "link" : undefined}
+          onPress={ctx.onOpenBlockRef ? () => ctx.onOpenBlockRef?.(node.refId) : undefined}
+          style={[styles.blockref, { color: ctx.palette.blockrefColor }]}
+        >
+          {`((${node.refId}))`}
+        </Text>
+      );
+    case "link": {
+      if (!node.safe) {
+        return <React.Fragment key={key}>{node.label || node.url}</React.Fragment>;
+      }
+      const handleOpenLink = () => {
+        if (ctx.onOpenLink) {
+          ctx.onOpenLink(node.url);
+          return;
+        }
+        void Linking.openURL(node.url).catch(() => {
+          /* Best-effort external URL open on native */
+        });
+      };
+      return (
+        <Text
+          key={key}
+          accessibilityRole="link"
+          onPress={handleOpenLink}
+          style={[
+            ctx.palette.linkUnderline ? styles.link : undefined,
+            { color: ctx.palette.linkColor },
+          ]}
+        >
+          {node.label || node.url}
+        </Text>
+      );
+    }
+    case "citation":
+      return (
+        <Text
+          key={key}
+          accessibilityRole={ctx.onPressCitation ? "button" : undefined}
+          onPress={ctx.onPressCitation ? () => ctx.onPressCitation?.(node.index) : undefined}
+          style={[styles.citation, { color: ctx.palette.citationColor }]}
+        >
+          {`[${node.index}]`}
+        </Text>
+      );
+  }
+}
+
 function renderInlineNodes(
   nodes: readonly NativeInlineNode[],
   ctx: RenderNodeContext,
@@ -81,28 +173,24 @@ function renderInlineNodes(
     switch (node.kind) {
       case "text":
         return <React.Fragment key={key}>{node.value}</React.Fragment>;
-
       case "bold":
         return (
           <Text key={key} style={styles.bold}>
             {renderInlineNodes(node.children, ctx, key)}
           </Text>
         );
-
       case "italic":
         return (
           <Text key={key} style={styles.italic}>
             {renderInlineNodes(node.children, ctx, key)}
           </Text>
         );
-
       case "strike":
         return (
           <Text key={key} style={styles.strike}>
             {renderInlineNodes(node.children, ctx, key)}
           </Text>
         );
-
       case "highlight":
         return (
           <Text
@@ -116,7 +204,6 @@ function renderInlineNodes(
             {renderInlineNodes(node.children, ctx, key)}
           </Text>
         );
-
       case "code":
         return (
           <Text
@@ -134,106 +221,8 @@ function renderInlineNodes(
             {node.value}
           </Text>
         );
-
-      case "wikilink": {
-        const label = node.parsed.alias ?? node.parsed.target;
-        return (
-          <Text
-            key={key}
-            accessibilityRole="link"
-            onPress={
-              ctx.onOpenWikilink
-                ? () => ctx.onOpenWikilink?.(node.parsed.target, node.parsed)
-                : undefined
-            }
-            style={[
-              styles.wikilink,
-              {
-                color: ctx.palette.wikilinkColor,
-                ...(ctx.palette.wikilinkUnderline
-                  ? { textDecorationLine: "underline" as const }
-                  : {}),
-              },
-            ]}
-          >
-            {label}
-          </Text>
-        );
-      }
-
-      case "tag":
-        return (
-          <Text
-            key={key}
-            accessibilityRole={ctx.onClickTag ? "button" : undefined}
-            onPress={ctx.onClickTag ? () => ctx.onClickTag?.(node.tag) : undefined}
-            style={[
-              styles.tag,
-              {
-                color: ctx.palette.tagColor,
-              },
-            ]}
-          >
-            {`#${node.tag}`}
-          </Text>
-        );
-
-      case "blockref":
-        return (
-          <Text
-            key={key}
-            accessibilityRole={ctx.onOpenBlockRef ? "link" : undefined}
-            onPress={ctx.onOpenBlockRef ? () => ctx.onOpenBlockRef?.(node.refId) : undefined}
-            style={[
-              styles.blockref,
-              {
-                color: ctx.palette.blockrefColor,
-              },
-            ]}
-          >
-            {`((${node.refId}))`}
-          </Text>
-        );
-
-      case "link": {
-        if (!node.safe) {
-          return <React.Fragment key={key}>{node.label || node.url}</React.Fragment>;
-        }
-        const handleOpenLink = () => {
-          if (ctx.onOpenLink) {
-            ctx.onOpenLink(node.url);
-            return;
-          }
-          void Linking.openURL(node.url).catch(() => {
-            /* Best-effort external URL open on native */
-          });
-        };
-        return (
-          <Text
-            key={key}
-            accessibilityRole="link"
-            onPress={handleOpenLink}
-            style={[
-              ctx.palette.linkUnderline ? styles.link : undefined,
-              { color: ctx.palette.linkColor },
-            ]}
-          >
-            {node.label || node.url}
-          </Text>
-        );
-      }
-
-      case "citation":
-        return (
-          <Text
-            key={key}
-            accessibilityRole={ctx.onPressCitation ? "button" : undefined}
-            onPress={ctx.onPressCitation ? () => ctx.onPressCitation?.(node.index) : undefined}
-            style={[styles.citation, { color: ctx.palette.citationColor }]}
-          >
-            {`[${node.index}]`}
-          </Text>
-        );
+      default:
+        return renderInteractiveInlineNode(node, ctx, key);
     }
   });
 }

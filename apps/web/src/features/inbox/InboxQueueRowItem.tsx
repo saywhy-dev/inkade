@@ -1,0 +1,260 @@
+import { formatRelativeTime, type AgentPendingApproval } from "@inkade/core";
+import { useInkadeLocale, useInkadeTranslation } from "@inkade/i18n";
+import {
+  Badge,
+  Button,
+  cn,
+  DocumentKindIcon,
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+  TagList,
+} from "@inkade/ui";
+import { AlertTriangleIcon, ClockIcon, InboxIcon } from "@inkade/ui/icons";
+import type React from "react";
+import { ClipFavicon } from "../shared/clip-media.tsx";
+import { MasterListRow } from "../shell/MasterListPane.tsx";
+import { formatSnoozeUntilShort, toInboxQueueRowViewModel } from "./inbox-presenter.ts";
+import type { InboxFilterTab, UnifiedInboxItem } from "./types.ts";
+
+export interface InboxFilterTabDescriptor {
+  readonly id: InboxFilterTab;
+  readonly label: string;
+  readonly fullLabel: string;
+  readonly count: number;
+}
+
+export function InboxQueueAskBar({
+  liveApproval,
+  selectedItem,
+  approvePending,
+  onApproveItem,
+}: {
+  readonly liveApproval: AgentPendingApproval;
+  readonly selectedItem: UnifiedInboxItem;
+  readonly approvePending: boolean;
+  readonly onApproveItem: (item: UnifiedInboxItem, decision: "approved" | "denied", note?: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className="flex flex-col gap-1.5 border-t border-border/70 bg-background px-3 py-2.5"
+      data-slot="inbox-ask-bar"
+    >
+      <p className="line-clamp-1 text-xs font-medium text-foreground">
+        {liveApproval.question || liveApproval.action}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {(liveApproval.options ?? []).slice(0, 4).map((option, index) => (
+          <Button
+            disabled={approvePending}
+            key={option}
+            onClick={() => onApproveItem(selectedItem, "approved", option)}
+            size="xs"
+            type="button"
+            variant="outline"
+          >
+            <span className="font-mono text-[10px] opacity-60">{index + 1}</span>
+            {option}
+          </Button>
+        ))}
+        <Button
+          disabled={approvePending}
+          onClick={() => onApproveItem(selectedItem, "denied")}
+          size="xs"
+          type="button"
+          variant="ghost"
+        >
+          {t("agentControl.denyAction")}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function InboxQueueEmptyState({
+  isError,
+  onRetry,
+  activeTab,
+  activeTabLabel,
+  filterText,
+  snoozedCount,
+  firstNonEmptyOtherTab,
+  onChangeTab,
+  onChangeFilterText,
+}: {
+  readonly isError: boolean;
+  readonly onRetry?: (() => void) | undefined;
+  readonly activeTab: InboxFilterTab;
+  readonly activeTabLabel: string;
+  readonly filterText: string;
+  readonly snoozedCount: number;
+  readonly firstNonEmptyOtherTab?: InboxFilterTabDescriptor | undefined;
+  readonly onChangeTab: (tab: InboxFilterTab) => void;
+  readonly onChangeFilterText: (text: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (isError) {
+    return (
+      <Empty className="py-8" density="compact" role="alert">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <AlertTriangleIcon className="text-destructive-text" />
+          </EmptyMedia>
+          <EmptyTitle>{t("inbox.loadFailedTitle")}</EmptyTitle>
+          <EmptyDescription>{t("inbox.loadFailedDesc")}</EmptyDescription>
+        </EmptyHeader>
+        {onRetry ? (
+          <EmptyContent>
+            <Button onClick={onRetry} size="sm" variant="outline">
+              {t("common.retry")}
+            </Button>
+          </EmptyContent>
+        ) : null}
+      </Empty>
+    );
+  }
+  const isInboxZeroWithSnoozed = activeTab === "exceptions" && !filterText && snoozedCount > 0;
+  return (
+    <Empty className="py-8" density="compact">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <InboxIcon />
+        </EmptyMedia>
+        <EmptyTitle>
+          {firstNonEmptyOtherTab
+            ? t("inbox.emptyBucketTitle", { tab: activeTabLabel })
+            : isInboxZeroWithSnoozed
+              ? t("inbox.inboxZeroTitle")
+              : t("inbox.inboxZeroFilteredTitle")}
+        </EmptyTitle>
+        <EmptyDescription>
+          {firstNonEmptyOtherTab
+            ? t("inbox.emptyBucketDesc")
+            : isInboxZeroWithSnoozed
+              ? t("inbox.inboxZeroDesc")
+              : t("inbox.inboxZeroFilteredDesc")}
+        </EmptyDescription>
+      </EmptyHeader>
+      {firstNonEmptyOtherTab ? (
+        <EmptyContent>
+          <Button onClick={() => onChangeTab(firstNonEmptyOtherTab.id)} size="sm" variant="outline">
+            {t("inbox.switchToBucketBtn", {
+              tab: firstNonEmptyOtherTab.label,
+              count: firstNonEmptyOtherTab.count,
+            })}
+          </Button>
+        </EmptyContent>
+      ) : filterText || activeTab !== "exceptions" ? (
+        <EmptyContent>
+          <Button
+            onClick={() => {
+              onChangeFilterText("");
+              onChangeTab("exceptions");
+            }}
+            size="sm"
+            variant="outline"
+          >
+            {t("inbox.clearFilter")}
+          </Button>
+        </EmptyContent>
+      ) : null}
+    </Empty>
+  );
+}
+
+export function InboxQueueRowItem({
+  item,
+  index,
+  start,
+  isSelected,
+  isExiting,
+  measureElement,
+  onSelectItem,
+}: {
+  readonly item: UnifiedInboxItem;
+  readonly index: number;
+  readonly start: number;
+  readonly isSelected: boolean;
+  readonly isExiting: boolean;
+  readonly measureElement: (el: HTMLElement | null) => void;
+  readonly onSelectItem: (itemId: string) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { locale } = useInkadeLocale();
+  const vm = toInboxQueueRowViewModel(item, t);
+
+  return (
+    <MasterListRow
+      as="button"
+      className={cn(
+        "absolute top-0 left-0 z-10 transition-[opacity,transform,colors] duration-[var(--duration-quick)] ease-[var(--ease-smooth-out)]",
+        isExiting && "pointer-events-none -translate-x-2 opacity-0",
+      )}
+      data-glide-item
+      data-inbox-kind={item.kind}
+      data-index={index}
+      density="comfortable"
+      elementRef={measureElement}
+      glideManaged
+      onClick={() => onSelectItem(item.id)}
+      selected={isSelected && !isExiting}
+      style={{ transform: `translateY(${start}px)` }}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", vm.dotClassName)} />
+          {vm.docKind ? <DocumentKindIcon kind={vm.docKind} size="xs" /> : null}
+          <span className={cn("truncate text-xs text-foreground", item.unread ? "font-semibold" : "font-medium")}>
+            {item.title}
+          </span>
+        </div>
+        <span className="shrink-0 font-mono text-[10px] text-foreground/70 tabular-nums">
+          {formatRelativeTime(item.sortAt, { locale })}
+        </span>
+      </div>
+
+      {vm.subtitle && <p className="line-clamp-1 pl-3.5 text-xs text-foreground/75">{vm.subtitle}</p>}
+
+      <div className="flex items-center gap-1.5 pl-3.5 text-[11px] text-foreground/75">
+        <span className="shrink-0 text-[10px] font-medium uppercase tracking-wide text-foreground/85">
+          {vm.kindLabel}
+        </span>
+        {vm.domain && (
+          <>
+            <span aria-hidden="true" className="shrink-0 text-muted-foreground/45">
+              ·
+            </span>
+            <span
+              className="inline-flex min-w-0 max-w-44 items-center gap-1"
+              title={t("inbox.clipDomainAria", { domain: vm.domain })}
+            >
+              <ClipFavicon className="size-3.5" domain={vm.domain} faviconUrl={vm.faviconUrl} />
+              <span className="truncate">{vm.domain}</span>
+            </span>
+          </>
+        )}
+        {item.snoozedUntil && (
+          <Badge className="shrink-0" size="sm" variant="outline">
+            <ClockIcon className="size-2.5" />
+            <span>{t("inbox.snoozedUntilBadge", { until: formatSnoozeUntilShort(item.snoozedUntil) })}</span>
+          </Badge>
+        )}
+      </div>
+
+      {vm.tags.length > 0 && (
+        <div className="pl-3.5">
+          <TagList
+            formatOverflow={(count) => t("library.moreTagsCount", { count })}
+            maxFallbackVisible={3}
+            size="sm"
+            tags={vm.tags}
+          />
+        </div>
+      )}
+    </MasterListRow>
+  );
+}

@@ -33,6 +33,21 @@ export function useBoundItemMutation<TData, TArg, TVars>(
   return useMemo(() => ({ ...base, mutate, mutateAsync }), [base, mutate, mutateAsync]);
 }
 
+export function useDocIdWrapMutation<TData>(
+  base: UseMutationResult<TData, Error, { readonly docId: DocumentId; readonly itemId: string }>,
+  prefix: "clip" | "rev",
+  resolveDocItemId: (docId: DocumentId, prefix?: "clip" | "rev") => string,
+) {
+  const resolveVars = useCallback(
+    (arg: DocumentId | { readonly docId: DocumentId; readonly itemId?: string | undefined }) => {
+      const docId = typeof arg === "string" ? arg : arg.docId;
+      return { docId, itemId: (typeof arg === "string" ? undefined : arg.itemId) ?? resolveDocItemId(docId, prefix) };
+    },
+    [prefix, resolveDocItemId],
+  );
+  return useBoundItemMutation(base, resolveVars);
+}
+
 /** Provides a stable query invalidation callback across all inbox triage data sources. */
 export function useInboxQueryInvalidator() {
   const queryClient = useQueryClient();

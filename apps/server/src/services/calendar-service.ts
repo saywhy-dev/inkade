@@ -334,7 +334,7 @@ export class CalendarService {
     principal: Principal,
     action: "read" | "write",
   ): Promise<void> {
-    if (principal.kind === "user") return;
+    if (principal.scope.permission === "admin" && principal.scope.spaceIds === "*") return;
     const allSpaces = await getAllWorkspaceSpaces(
       this.repos.spaceRepo,
       principal.workspaceId,

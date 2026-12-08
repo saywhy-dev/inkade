@@ -24,24 +24,7 @@ interface FilterOverrides {
   readonly searchText?: SeededOverride<string> | undefined;
 }
 
-/** Pure-derived library filters, URL reset, server filter pushdown, and schema/document queries. */
-export function useLibraryFilters({
-  spaceId,
-  initialSpaceId,
-  initialTag,
-  initialKind,
-  initialPinnedOnly,
-  initialUnreadOnly,
-  activeViewId,
-  activeSavedView,
-  isSavedViewSession,
-  isUrlSearchControlled,
-  urlState,
-  onUrlStateChange,
-  displayOptions,
-  sortBy,
-  sortDir,
-}: {
+export interface UseLibraryFiltersOptions {
   readonly spaceId?: SpaceId | undefined;
   readonly initialSpaceId?: SpaceId | undefined;
   readonly initialTag?: string | undefined;
@@ -57,45 +40,91 @@ export function useLibraryFilters({
   readonly displayOptions: LibraryDisplayOptions;
   readonly sortBy: DocumentSortField;
   readonly sortDir: SortDirection;
-}) {
-  const navigation = useAppNavigation();
-  const [overrides, setOverrides] = useState<FilterOverrides>({});
+}
 
-  const viewSeed = activeViewId ?? "";
-  const tagSeed = `${viewSeed}:${initialTag ?? ""}`;
-  const spaceProp = spaceId ?? initialSpaceId;
+function resolveKindFilter(
+  options: UseLibraryFiltersOptions,
+  overrides: FilterOverrides,
+  kindSeed: string,
+  savedKind: DocumentKind | undefined,
+): "all" | DocumentKind {
+  if (options.isUrlSearchControlled && options.urlState && "kind" in options.urlState) {
+    return options.urlState.kind ?? "all";
+  }
+  if (overrides.kind?.seed === kindSeed) return overrides.kind.value;
+  return options.initialKind ?? savedKind ?? "all";
+}
+
+function resolveSearchText(
+  options: UseLibraryFiltersOptions,
+  overrides: FilterOverrides,
+  viewSeed: string,
+  savedQuery: string | undefined,
+): string {
+  if (options.isUrlSearchControlled) return options.urlState?.q ?? "";
+  if (overrides.searchText?.seed === viewSeed) return overrides.searchText.value;
+  return options.urlState?.q ?? savedQuery ?? "";
+}
+
+function resolveFilterValues(options: UseLibraryFiltersOptions, overrides: FilterOverrides) {
+  const viewSeed = options.activeViewId ?? "";
+  const tagSeed = `${viewSeed}:${options.initialTag ?? ""}`;
+  const spaceProp = options.spaceId ?? options.initialSpaceId;
   const spaceSeed = `${viewSeed}:${spaceProp ?? ""}`;
-  const kindSeed = `${viewSeed}:${initialKind ?? ""}`;
-  const pinnedSeed = `${viewSeed}:${Boolean(initialPinnedOnly)}`;
-  const unreadSeed = `${viewSeed}:${Boolean(initialUnreadOnly)}`;
-  const savedFilter = isSavedViewSession ? activeSavedView?.filter : undefined;
+  const kindSeed = `${viewSeed}:${options.initialKind ?? ""}`;
+  const pinnedSeed = `${viewSeed}:${Boolean(options.initialPinnedOnly)}`;
+  const unreadSeed = `${viewSeed}:${Boolean(options.initialUnreadOnly)}`;
+  const savedFilter = options.isSavedViewSession ? options.activeSavedView?.filter : undefined;
 
-  const tagFilter =
-    overrides.tag?.seed === tagSeed ? overrides.tag.value : (initialTag ?? savedFilter?.tag ?? null);
-  const spaceFilterId =
-    overrides.spaceId?.seed === spaceSeed
-      ? overrides.spaceId.value
-      : (spaceProp ?? savedFilter?.spaceId);
-  const pinnedOnly =
-    overrides.pinnedOnly?.seed === pinnedSeed
-      ? overrides.pinnedOnly.value
-      : Boolean(initialPinnedOnly) || Boolean(savedFilter?.pinnedOnly);
-  const unreadOnly =
-    overrides.unreadOnly?.seed === unreadSeed
-      ? overrides.unreadOnly.value
-      : Boolean(initialUnreadOnly) || Boolean(savedFilter?.unreadOnly);
-  const kindFilter: "all" | DocumentKind =
-    isUrlSearchControlled && urlState && "kind" in urlState
-      ? (urlState.kind ?? "all")
-      : overrides.kind?.seed === kindSeed
-        ? overrides.kind.value
-        : (initialKind ?? savedFilter?.kind ?? "all");
-  const searchText = isUrlSearchControlled
-    ? (urlState?.q ?? "")
-    : overrides.searchText?.seed === viewSeed
-      ? overrides.searchText.value
-      : (urlState?.q ?? savedFilter?.query ?? "");
+  return {
+    seeds: { viewSeed, tagSeed, spaceSeed, kindSeed, pinnedSeed, unreadSeed },
+    tagFilter:
+      overrides.tag?.seed === tagSeed
+        ? overrides.tag.value
+        : (options.initialTag ?? savedFilter?.tag ?? null),
+    spaceFilterId:
+      overrides.spaceId?.seed === spaceSeed
+        ? overrides.spaceId.value
+        : (spaceProp ?? savedFilter?.spaceId),
+    pinnedOnly:
+      overrides.pinnedOnly?.seed === pinnedSeed
+        ? overrides.pinnedOnly.value
+        : Boolean(options.initialPinnedOnly) || Boolean(savedFilter?.pinnedOnly),
+    unreadOnly:
+      overrides.unreadOnly?.seed === unreadSeed
+        ? overrides.unreadOnly.value
+        : Boolean(options.initialUnreadOnly) || Boolean(savedFilter?.unreadOnly),
+    kindFilter: resolveKindFilter(options, overrides, kindSeed, savedFilter?.kind),
+    searchText: resolveSearchText(options, overrides, viewSeed, savedFilter?.query),
+  };
+}
 
+function buildServerFilter(params: {
+  readonly spaceFilterId: SpaceId | undefined;
+  readonly matchingSpaceIds: ReadonlySet<SpaceId> | null;
+  readonly kindFilter: "all" | DocumentKind;
+  readonly tagFilter: string | null;
+  readonly pinnedOnly: boolean;
+  readonly unreadOnly: boolean;
+  readonly debouncedSearchText: string;
+}): ListDocumentsParams {
+  const canPushSpaceId =
+    Boolean(params.spaceFilterId) &&
+    (!params.matchingSpaceIds || params.matchingSpaceIds.size <= 1);
+  return {
+    ...(canPushSpaceId && params.spaceFilterId ? { spaceId: params.spaceFilterId } : {}),
+    ...(params.kindFilter !== "all" ? { kind: params.kindFilter } : {}),
+    ...(params.tagFilter ? { tag: params.tagFilter } : {}),
+    ...(params.pinnedOnly ? { pinnedOnly: true } : {}),
+    ...(params.unreadOnly ? { unreadOnly: true } : {}),
+    ...(params.debouncedSearchText ? { q: params.debouncedSearchText } : {}),
+  };
+}
+
+function useDebouncedSearchQuery(searchText: string): {
+  readonly effectiveDebouncedSearchText: string;
+  readonly resetDebouncedSearch: () => void;
+} {
   const [debouncedSearchText, setDebouncedSearchText] = useState<string>(() => searchText.trim());
   const effectiveDebouncedSearchText = searchText.trim().length === 0 ? "" : debouncedSearchText;
   useEffect(() => {
@@ -104,91 +133,102 @@ export function useLibraryFilters({
     const timer = window.setTimeout(() => setDebouncedSearchText(trimmed), 250);
     return () => window.clearTimeout(timer);
   }, [debouncedSearchText, searchText]);
+  const resetDebouncedSearch = useCallback(() => setDebouncedSearchText(""), []);
+  return { effectiveDebouncedSearchText, resetDebouncedSearch };
+}
+
+function buildResetOverrides(
+  seeds: ReturnType<typeof resolveFilterValues>["seeds"],
+  spaceId: SpaceId | undefined,
+): FilterOverrides {
+  return {
+    tag: { seed: seeds.tagSeed, value: null },
+    pinnedOnly: { seed: seeds.pinnedSeed, value: false },
+    unreadOnly: { seed: seeds.unreadSeed, value: false },
+    kind: { seed: seeds.kindSeed, value: "all" },
+    searchText: { seed: seeds.viewSeed, value: "" },
+    ...(!spaceId ? { spaceId: { seed: seeds.spaceSeed, value: undefined } } : {}),
+  };
+}
+
+function buildResetUrlPatch(spaceId: SpaceId | undefined): Partial<LibraryViewUrlState> {
+  return {
+    kind: undefined,
+    q: undefined,
+    tag: undefined,
+    pinnedOnly: undefined,
+    unreadOnly: undefined,
+    viewId: undefined,
+    ...(!spaceId ? { spaceId: undefined } : {}),
+  };
+}
+
+/** Pure-derived library filters, URL reset, server filter pushdown, and schema/document queries. */
+export function useLibraryFilters(options: UseLibraryFiltersOptions) {
+  const {
+    spaceId,
+    activeSavedView,
+    isUrlSearchControlled,
+    onUrlStateChange,
+    displayOptions,
+    sortBy,
+    sortDir,
+  } = options;
+  const navigation = useAppNavigation();
+  const [overrides, setOverrides] = useState<FilterOverrides>({});
+
+  const { seeds, tagFilter, spaceFilterId, pinnedOnly, unreadOnly, kindFilter, searchText } =
+    resolveFilterValues(options, overrides);
+  const { effectiveDebouncedSearchText, resetDebouncedSearch } = useDebouncedSearchQuery(searchText);
 
   const setKindFilter = useCallback(
     (next: "all" | DocumentKind) => {
-      setOverrides((prev) => ({ ...prev, kind: { seed: kindSeed, value: next } }));
+      setOverrides((prev) => ({ ...prev, kind: { seed: seeds.kindSeed, value: next } }));
       if (isUrlSearchControlled) onUrlStateChange?.({ kind: next === "all" ? undefined : next });
     },
-    [isUrlSearchControlled, kindSeed, onUrlStateChange],
+    [isUrlSearchControlled, onUrlStateChange, seeds.kindSeed],
   );
   const setSearchText = useCallback(
     (next: string) => {
-      setOverrides((prev) => ({ ...prev, searchText: { seed: viewSeed, value: next } }));
+      setOverrides((prev) => ({ ...prev, searchText: { seed: seeds.viewSeed, value: next } }));
       if (isUrlSearchControlled) onUrlStateChange?.({ q: next.length > 0 ? next : undefined });
     },
-    [isUrlSearchControlled, onUrlStateChange, viewSeed],
+    [isUrlSearchControlled, onUrlStateChange, seeds.viewSeed],
   );
   const setTagFilter = useCallback(
     (next: string | null) => {
-      setOverrides((prev) => ({ ...prev, tag: { seed: tagSeed, value: next } }));
-      if (onUrlStateChange) {
-        onUrlStateChange({ tag: next ?? undefined });
-      }
+      setOverrides((prev) => ({ ...prev, tag: { seed: seeds.tagSeed, value: next } }));
+      onUrlStateChange?.({ tag: next ?? undefined });
     },
-    [onUrlStateChange, tagSeed],
+    [onUrlStateChange, seeds.tagSeed],
   );
 
   const handleResetFilters = (): void => {
-    setOverrides({
-      tag: { seed: tagSeed, value: null },
-      pinnedOnly: { seed: pinnedSeed, value: false },
-      unreadOnly: { seed: unreadSeed, value: false },
-      kind: { seed: kindSeed, value: "all" },
-      searchText: { seed: viewSeed, value: "" },
-      ...(!spaceId ? { spaceId: { seed: spaceSeed, value: undefined } } : {}),
-    });
-    setDebouncedSearchText("");
-    if (onUrlStateChange) {
-      onUrlStateChange({
-        kind: undefined,
-        q: undefined,
-        tag: undefined,
-        pinnedOnly: undefined,
-        unreadOnly: undefined,
-        viewId: undefined,
-        ...(!spaceId ? { spaceId: undefined } : {}),
-      });
-    } else if (!spaceId) {
-      navigation.openLibrary();
-    }
+    setOverrides(buildResetOverrides(seeds, spaceId));
+    resetDebouncedSearch();
+    if (onUrlStateChange) onUrlStateChange(buildResetUrlPatch(spaceId));
+    else if (!spaceId) navigation.openLibrary();
   };
 
   const spacesMeta = useLibrarySpacesMeta(spaceFilterId, activeSavedView);
-  const serverFilter = useMemo<ListDocumentsParams>(() => {
-    const canPushSpaceId =
-      Boolean(spaceFilterId) && (!spacesMeta.matchingSpaceIds || spacesMeta.matchingSpaceIds.size <= 1);
-    return {
-      ...(canPushSpaceId && spaceFilterId ? { spaceId: spaceFilterId } : {}),
-      ...(kindFilter !== "all" ? { kind: kindFilter } : {}),
-      ...(tagFilter ? { tag: tagFilter } : {}),
-      ...(pinnedOnly ? { pinnedOnly: true } : {}),
-      ...(unreadOnly ? { unreadOnly: true } : {}),
-      ...(effectiveDebouncedSearchText ? { q: effectiveDebouncedSearchText } : {}),
-    };
-  }, [
-    effectiveDebouncedSearchText,
-    kindFilter,
-    pinnedOnly,
-    spaceFilterId,
-    spacesMeta.matchingSpaceIds,
-    tagFilter,
-    unreadOnly,
-  ]);
+  const serverFilter = useMemo(
+    () =>
+      buildServerFilter({
+        spaceFilterId,
+        matchingSpaceIds: spacesMeta.matchingSpaceIds,
+        kindFilter,
+        tagFilter,
+        pinnedOnly,
+        unreadOnly,
+        debouncedSearchText: effectiveDebouncedSearchText,
+      }),
+    [effectiveDebouncedSearchText, kindFilter, pinnedOnly, spaceFilterId, spacesMeta.matchingSpaceIds, tagFilter, unreadOnly],
+  );
 
   const hasServerFilterActive = Boolean(
-    spaceFilterId ||
-      kindFilter !== "all" ||
-      tagFilter ||
-      pinnedOnly ||
-      unreadOnly ||
-      effectiveDebouncedSearchText,
+    spaceFilterId || kindFilter !== "all" || tagFilter || pinnedOnly || unreadOnly || effectiveDebouncedSearchText,
   );
-  const { docsQuery, allDocs, allWorkspaceTags } = useLibraryDocsQuery(
-    serverFilter,
-    hasServerFilterActive,
-  );
-
+  const { docsQuery, allDocs, allWorkspaceTags } = useLibraryDocsQuery(serverFilter, hasServerFilterActive);
   const { filteredDocs, hiddenEmptyDailyCount, hasEmptyDailyDocs } = useMemo(
     () =>
       filterAndSortLibraryDocs({
@@ -204,51 +244,19 @@ export function useLibraryFilters({
         sortDir,
         spaceNameById: spacesMeta.spaceNameById,
       }),
-    [
-      allDocs,
-      displayOptions.showEmptyDailies,
-      kindFilter,
-      pinnedOnly,
-      searchText,
-      sortBy,
-      sortDir,
-      spacesMeta.matchingSpaceIds,
-      spacesMeta.spaceNameById,
-      tagFilter,
-      unreadOnly,
-    ],
+    [allDocs, displayOptions.showEmptyDailies, kindFilter, pinnedOnly, searchText, sortBy, sortDir, spacesMeta.matchingSpaceIds, spacesMeta.spaceNameById, tagFilter, unreadOnly],
   );
 
   const hasExtraFilters = Boolean(
-    tagFilter ||
-      pinnedOnly ||
-      unreadOnly ||
-      activeSavedView ||
-      (!spaceId && spaceFilterId) ||
-      kindFilter !== "all" ||
-      searchText.trim().length > 0,
+    tagFilter || pinnedOnly || unreadOnly || activeSavedView || (!spaceId && spaceFilterId) ||
+      kindFilter !== "all" || searchText.trim().length > 0,
   );
 
   return {
-    navigation,
-    kindFilter,
-    setKindFilter,
-    searchText,
-    setSearchText,
-    debouncedSearchText: effectiveDebouncedSearchText,
-    tagFilter,
-    setTagFilter,
-    spaceFilterId,
-    pinnedOnly,
-    unreadOnly,
-    handleResetFilters,
-    hasExtraFilters,
-    docsQuery,
-    allDocs,
-    allWorkspaceTags,
-    filteredDocs,
-    hiddenEmptyDailyCount,
-    hasEmptyDailyDocs,
-    ...spacesMeta,
+    navigation, kindFilter, setKindFilter, searchText, setSearchText,
+    debouncedSearchText: effectiveDebouncedSearchText, tagFilter, setTagFilter,
+    spaceFilterId, pinnedOnly, unreadOnly, handleResetFilters, hasExtraFilters,
+    docsQuery, allDocs, allWorkspaceTags, filteredDocs, hiddenEmptyDailyCount,
+    hasEmptyDailyDocs, ...spacesMeta,
   };
 }

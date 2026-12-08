@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import vm from "node:vm";
 import fc from "fast-check";
 import {
-  buildWebShellBootstrapScript,
+  buildMobileEditorBootstrapScript,
   classifyWebViewNavigation,
   resolveShellRouteUrl,
 } from "./web-shell-bridge.ts";
@@ -98,7 +98,7 @@ describe("@inkade/mobile web-shell-bridge (property-based)", () => {
     );
   });
 
-  test("buildWebShellBootstrapScript parses cleanly in node:vm and never contains </script> closing escape", () => {
+  test("buildMobileEditorBootstrapScript parses cleanly in node:vm, never leaks tokens, and never overrides window.fetch", () => {
     const adversarialStringArb = fc.oneof(
       fc.string({ maxLength: 80 }),
       fc.constantFrom(
@@ -113,26 +113,28 @@ describe("@inkade/mobile web-shell-bridge (property-based)", () => {
 
     fc.assert(
       fc.property(
-        fc.constantFrom("token" as const, "local-auto" as const),
-        fc.option(adversarialStringArb, { nil: null }),
         adversarialStringArb,
         fc.option(adversarialStringArb, { nil: null }),
-        (authMode, token, platform, locale) => {
-          const scriptSource = buildWebShellBootstrapScript({
-            authMode,
-            token,
+        (platform, locale) => {
+          const scriptSource = buildMobileEditorBootstrapScript({
             platform,
             locale,
           });
 
-          // Must never allow closing an inline <script> tag
+          // Must never allow closing an inline <script> tag, inject auth tokens, or hijack fetch
           expect(/<\/script/i.test(scriptSource)).toBe(false);
+          expect(scriptSource).not.toContain("inkade:auth-token");
+          expect(scriptSource).not.toContain("window.fetch");
+          expect(scriptSource).not.toContain("__INKADE_MOBILE_BRIDGE__");
+          expect(scriptSource).not.toContain("__INKADE_MOBILE_SHELL__");
 
           // Must compile and execute cleanly in a fresh VM sandbox without syntax/runtime errors
           const compiled = new vm.Script(scriptSource);
           const storage = new Map<string, string>();
           const dataset: Record<string, string> = {};
+          const originalFetch = () => Promise.resolve(new Response("ok"));
           const sandboxWindow: Record<string, unknown> = {
+            fetch: originalFetch,
             localStorage: {
               setItem: (k: string, v: string) => storage.set(k, v),
               removeItem: (k: string) => storage.delete(k),
@@ -146,23 +148,17 @@ describe("@inkade/mobile web-shell-bridge (property-based)", () => {
           const result: unknown = compiled.runInContext(ctx);
           expect(result).toBe(true);
 
-          const boot = sandboxWindow.__INKADE_MOBILE_SHELL__ as Record<string, unknown>;
-          expect(boot).toBeDefined();
-          expect(boot.platform).toBe(platform);
-          expect(boot.authMode).toBe(authMode);
-          expect(dataset.mobileShell).toBe("native");
+          expect(dataset.mobileEditor).toBe("true");
           expect(dataset.mobilePlatform).toBe(platform);
+          expect(sandboxWindow.fetch).toBe(originalFetch);
+          expect(sandboxWindow.__INKADE_MOBILE_BRIDGE__).toBeUndefined();
+          expect(sandboxWindow.__INKADE_MOBILE_SHELL__).toBeUndefined();
+          expect(storage.has("inkade:auth-token")).toBe(false);
 
-          const expectedToken =
-            authMode === "token" && typeof token === "string" && token.trim().length > 0
-              ? token.trim()
-              : null;
-          if (expectedToken) {
-            expect(boot.token).toBe(expectedToken);
-            expect(storage.get("inkade:auth-token")).toBe(expectedToken);
+          if (locale) {
+            expect(storage.get("inkade:locale")).toBe(locale);
           } else {
-            expect("token" in boot).toBe(false);
-            expect(storage.has("inkade:auth-token")).toBe(false);
+            expect(storage.has("inkade:locale")).toBe(false);
           }
         },
       ),

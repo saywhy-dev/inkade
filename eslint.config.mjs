@@ -33,6 +33,7 @@ export default [
     ignores: [
       "**/node_modules/**",
       "**/dist/**",
+      "**/dist-mobile-editor/**",
       "**/.turbo/**",
       "**/.expo/**",
       "**/.expo-export/**",
@@ -220,7 +221,18 @@ export default [
                 to: {
                   module: {
                     origin: "external",
-                    source: ["@inkade/core", "@inkade/sdk", "@inkade/sdk/*"],
+                    source: ["@inkade/core"],
+                  },
+                },
+              },
+            },
+            {
+              from: { element: { type: "sync-engine" }, file: { categories: ["test"] } },
+              allow: {
+                to: {
+                  module: {
+                    origin: "external",
+                    source: ["@inkade/sdk", "@inkade/sdk/*"],
                   },
                 },
               },
@@ -596,6 +608,7 @@ export default [
       "apps/web/src/**/*.{ts,tsx}",
       "apps/clipper/src/**/*.{ts,tsx}",
       "apps/desktop/src/**/*.{ts,tsx}",
+      "apps/mobile/app/**/*.{ts,tsx}",
       "apps/mobile/src/**/*.{ts,tsx}",
     ],
     ignores: [

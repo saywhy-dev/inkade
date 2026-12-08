@@ -7,11 +7,13 @@ import {
   asUserId,
   asWorkspaceId,
   InkadeError,
+  resolveScopeForWorkspaceRole,
   type CreateDocumentInput,
   type DocumentRecord,
   type InkadeEvent,
   type TokenScope,
   type WorkspaceId,
+  type WorkspaceRole,
 } from "@inkade/core";
 import { DEFAULT_SPACE_IDS, DEFAULT_WORKSPACE_ID } from "@inkade/db";
 import { InkadeApiError, subscribeInkadeEvents } from "@inkade/sdk";
@@ -222,19 +224,17 @@ export function makeOwnerPrincipal(
   overrides: {
     readonly userId?: string | undefined;
     readonly workspaceId?: WorkspaceId | undefined;
+    readonly workspaceRole?: WorkspaceRole | undefined;
   } = {},
 ): Principal {
   const userId = asUserId(overrides.userId ?? "usr_test_owner");
+  const workspaceRole = overrides.workspaceRole ?? "owner";
   return {
     kind: "user",
     userId,
     workspaceId: overrides.workspaceId ?? DEFAULT_WORKSPACE_ID,
-    scope: {
-      permission: "admin",
-      spaceIds: "*",
-      includeDescendants: true,
-      denyHardDelete: false,
-    },
+    workspaceRole,
+    scope: resolveScopeForWorkspaceRole(workspaceRole),
     actorType: "human",
     actorId: userId,
   };

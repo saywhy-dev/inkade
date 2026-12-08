@@ -81,6 +81,7 @@ describe("settings/types helpers", () => {
       "account",
     ]);
     expect(allGrouped[1]?.items.map((i) => i.id)).toEqual([
+      "workspace",
       "spaces",
       "templates",
       "storage",

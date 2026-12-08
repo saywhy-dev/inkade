@@ -56,6 +56,7 @@ const PUBLIC_API_V1_ALLOWLIST = new Set<string>([
   "GET /api/v1/public/shares/:token",
   "GET /api/v1/public/sites/:slug",
   "GET /api/v1/public/sites/:slug/docs/:docSlug",
+  "GET /api/v1/invitations/:token",
   "POST /api/v1/auth/embed-ticket/exchange",
   "POST /api/v1/ingest/:webhookToken",
 ]);
@@ -263,6 +264,7 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       kind: "user",
       userId: asUserId("usr_local_owner"),
       workspaceId: DEFAULT_WORKSPACE_ID,
+      workspaceRole: "owner",
       scope: {
         permission: "admin",
         spaceIds: "*",
@@ -1559,6 +1561,89 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         body: { documentId: secretArticle.id, viewMode: "editor" },
         actors: ALL_ACTORS,
       },
+      {
+        name: "POST /workspaces blocked for API tokens",
+        method: "POST",
+        path: "/api/v1/workspaces",
+        body: { name: "Token Workspace" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /workspaces/:id blocked for API tokens",
+        method: "PATCH",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}`,
+        body: { name: "Renamed By Token" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /workspaces/:id blocked for API tokens",
+        method: "DELETE",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /workspaces/:id/members blocked for API tokens",
+        method: "GET",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}/members`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "PATCH /workspaces/:id/members/:userId blocked for API tokens",
+        method: "PATCH",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}/members/usr_local_owner`,
+        body: { role: "viewer" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /workspaces/:id/members/:userId blocked for API tokens",
+        method: "DELETE",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}/members/usr_local_owner`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /workspaces/:id/invitations blocked for API tokens",
+        method: "GET",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}/invitations`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /workspaces/:id/invitations blocked for API tokens",
+        method: "POST",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}/invitations`,
+        body: { email: "invite@example.com", role: "viewer" },
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /workspaces/:id/invitations/:invitationId blocked for API tokens",
+        method: "DELETE",
+        path: `/api/v1/workspaces/${DEFAULT_WORKSPACE_ID}/invitations/winv_matrix_1`,
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /invitations/:token/accept blocked for API tokens",
+        method: "POST",
+        path: "/api/v1/invitations/winv_matrix_token_123456/accept",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "GET /account/sessions blocked for API tokens",
+        method: "GET",
+        path: "/api/v1/account/sessions",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "DELETE /account/sessions/:sessionId blocked for API tokens",
+        method: "DELETE",
+        path: "/api/v1/account/sessions/ses_matrix_1",
+        actors: ALL_ACTORS,
+      },
+      {
+        name: "POST /account/change-password blocked for API tokens",
+        method: "POST",
+        path: "/api/v1/account/change-password",
+        body: { currentPassword: "OldPassword1!", newPassword: "NewPassword1!" },
+        actors: ALL_ACTORS,
+      },
     ];
 
     const registeredApiV1Routes = instance.app.routes
@@ -2025,6 +2110,18 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         assertClean: (raw) => {
           assertNoSecretLeak(raw);
           expect(raw).not.toContain(spcSecret.id);
+        },
+      },
+      {
+        name: "GET /workspaces returns only token workspace summary without secrets",
+        method: "GET",
+        path: "/api/v1/workspaces",
+        actors: ACTIVE_RESTRICTED,
+        assertClean: (raw) => {
+          assertNoSecretLeak(raw);
+          const parsed = JSON.parse(raw) as { readonly workspaces: readonly { readonly workspaceId: string }[] };
+          expect(parsed.workspaces).toHaveLength(1);
+          expect(parsed.workspaces[0]?.workspaceId).toBe(DEFAULT_WORKSPACE_ID);
         },
       },
       {

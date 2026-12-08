@@ -1,5 +1,5 @@
-import type { InkadeEvent } from "@inkade/core";
-import { createParser } from "eventsource-parser";
+import type { InkadeEvent, WorkspaceId } from "@inkade/core";
+import { createParser, type EventSourceParser } from "eventsource-parser";
 import { InkadeApiError } from "./errors.ts";
 import {
   computeExponentialBackoffMs,
@@ -12,6 +12,7 @@ import {
 export interface InkadeSseConfig {
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | typeof fetch | undefined;
   readonly lastEventId?: string | number | undefined;
@@ -33,6 +34,17 @@ export interface InkadeSseHandlers {
 export interface InkadeSseSubscription {
   unsubscribe(): void;
   readonly lastEventId: string | null;
+}
+
+interface SseLoopState {
+  closed: boolean;
+  lastEventId: string | null;
+  serverRetryDelayMs: number | null;
+  retryAfterMs: number | null;
+  authAttempts: number;
+  activeController: AbortController | null;
+  activeReader: { cancel(): Promise<unknown> } | null;
+  attempt: number;
 }
 
 /**
@@ -79,48 +91,29 @@ function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export function subscribeInkadeEvents(
-  config: InkadeSseConfig,
+function createSseEventParser(
+  state: SseLoopState,
+  maxDelay: number,
   handlers: InkadeSseHandlers,
-): InkadeSseSubscription {
-  const fetchFn: FetchLike = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
-  const baseUrl = normalizeBaseUrl(config.baseUrl);
-  const initialDelay = config.initialRetryDelayMs ?? 500;
-  const maxDelay = config.maxRetryDelayMs ?? 15_000;
-  const maxAuthRetryAttempts = Math.max(0, config.maxAuthRetryAttempts ?? 3);
-
-  let closed = false;
-  let lastEventId: string | null =
-    config.lastEventId !== undefined ? String(config.lastEventId) : null;
-  let serverRetryDelayMs: number | null = null;
-  let retryAfterMs: number | null = null;
-  let authAttempts = 0;
-  let activeController: AbortController | null = null;
-  let activeReader: { cancel(): Promise<unknown> } | null = null;
-  let attempt = 0;
-
-  const loopController = new AbortController();
-
-  const parser = createParser({
+): EventSourceParser {
+  return createParser({
     onId(id) {
-      lastEventId = id || null;
+      state.lastEventId = id || null;
     },
     onRetry(retryMs) {
       if (Number.isFinite(retryMs) && retryMs >= 0) {
-        serverRetryDelayMs = Math.min(retryMs, maxDelay);
+        state.serverRetryDelayMs = Math.min(retryMs, maxDelay);
       }
     },
     onEvent(evt) {
       const rawJson = evt.data.trim();
-      if (!rawJson) {
-        return;
-      }
+      if (!rawJson) return;
       try {
         const parsed = JSON.parse(rawJson) as InkadeEvent;
         if (evt.id !== undefined) {
-          lastEventId = evt.id || null;
+          state.lastEventId = evt.id || null;
         } else if (typeof parsed.seq === "number") {
-          lastEventId = String(parsed.seq);
+          state.lastEventId = String(parsed.seq);
         }
         handlers.onEvent(parsed);
       } catch (error) {
@@ -131,119 +124,180 @@ export function subscribeInkadeEvents(
       handlers.onError?.(error);
     },
   });
+}
 
-  const run = async () => {
-    while (!closed) {
+function buildSseRequestHeaders(config: InkadeSseConfig, lastEventId: string | null): Headers {
+  const headers = new Headers();
+  headers.set("accept", "text/event-stream");
+  if (config.token) {
+    headers.set("authorization", `Bearer ${config.token}`);
+  }
+  const workspaceId = typeof config.workspaceId === "string" ? config.workspaceId.trim() : "";
+  if (workspaceId) {
+    headers.set("X-Inkade-Workspace", workspaceId);
+  }
+  if (lastEventId !== null) {
+    headers.set("last-event-id", lastEventId);
+  }
+  return headers;
+}
+
+async function handleNonOkSseResponse(
+  response: Response,
+  state: SseLoopState,
+  maxDelay: number,
+  maxAuthRetryAttempts: number,
+  handlers: InkadeSseHandlers,
+): Promise<boolean> {
+  const apiErr = await parseApiErrorFromResponse(
+    response,
+    `SSE request failed with status ${response.status}`,
+  );
+  const retryAfter = parseSseRetryAfterMs(response.headers.get("retry-after"));
+  if (retryAfter !== null) {
+    state.retryAfterMs = Math.min(retryAfter, maxDelay);
+  }
+
+  if (response.status === 403) {
+    handlers.onError?.(apiErr);
+    state.closed = true;
+    handlers.onFatal?.(apiErr);
+    return true;
+  }
+
+  if (response.status === 401) {
+    handlers.onError?.(apiErr);
+    state.authAttempts += 1;
+    if (state.authAttempts > maxAuthRetryAttempts) {
+      state.closed = true;
+      handlers.onFatal?.(apiErr);
+      return true;
+    }
+    return false;
+  }
+
+  throw apiErr;
+}
+
+async function consumeSseBodyStream(
+  response: Response,
+  parser: EventSourceParser,
+  state: SseLoopState,
+  handlers: InkadeSseHandlers,
+): Promise<void> {
+  if (!response.body) {
+    throw new Error("SSE response body is empty");
+  }
+
+  state.attempt = 0;
+  state.authAttempts = 0;
+  state.retryAfterMs = null;
+  handlers.onOpen?.();
+
+  const reader = response.body.getReader();
+  state.activeReader = reader;
+  const decoder = new TextDecoder();
+
+  try {
+    while (!state.closed) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      parser.feed(decoder.decode(value, { stream: true }));
+    }
+    const tail = decoder.decode();
+    if (tail) {
+      parser.feed(tail);
+    }
+  } finally {
+    if (state.activeReader === reader) {
+      state.activeReader = null;
+    }
+    reader.releaseLock();
+  }
+}
+
+function nextSseReconnectDelayMs(
+  state: SseLoopState,
+  initialDelay: number,
+  maxDelay: number,
+): number {
+  if (state.retryAfterMs !== null) {
+    const delay = Math.min(state.retryAfterMs, maxDelay);
+    state.retryAfterMs = null;
+    return delay;
+  }
+  return computeExponentialBackoffMs(state.attempt + 1, {
+    initialDelayMs: state.serverRetryDelayMs ?? initialDelay,
+    maxDelayMs: maxDelay,
+  });
+}
+
+export function subscribeInkadeEvents(
+  config: InkadeSseConfig,
+  handlers: InkadeSseHandlers,
+): InkadeSseSubscription {
+  const fetchFn: FetchLike = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+  const baseUrl = normalizeBaseUrl(config.baseUrl);
+  const initialDelay = config.initialRetryDelayMs ?? 500;
+  const maxDelay = config.maxRetryDelayMs ?? 15_000;
+  const maxAuthRetryAttempts = Math.max(0, config.maxAuthRetryAttempts ?? 3);
+
+  const state: SseLoopState = {
+    closed: false,
+    lastEventId: config.lastEventId !== undefined ? String(config.lastEventId) : null,
+    serverRetryDelayMs: null,
+    retryAfterMs: null,
+    authAttempts: 0,
+    activeController: null,
+    activeReader: null,
+    attempt: 0,
+  };
+
+  const loopController = new AbortController();
+  const parser = createSseEventParser(state, maxDelay, handlers);
+
+  const run = async (): Promise<void> => {
+    while (!state.closed) {
       parser.reset();
       const requestController = new AbortController();
-      activeController = requestController;
+      state.activeController = requestController;
       const onLoopAbort = () => requestController.abort();
       loopController.signal.addEventListener("abort", onLoopAbort, { once: true });
 
       try {
-        const headers = new Headers();
-        headers.set("accept", "text/event-stream");
-        if (config.token) {
-          headers.set("authorization", `Bearer ${config.token}`);
-        }
-        if (lastEventId !== null) {
-          headers.set("last-event-id", lastEventId);
-        }
-
-        const fetchInit: RequestInit = {
+        const response = await fetchFn(`${baseUrl}/api/v1/events`, {
           method: "GET",
-          headers,
+          headers: buildSseRequestHeaders(config, state.lastEventId),
           signal: requestController.signal,
           ...(config.credentials !== undefined ? { credentials: config.credentials } : {}),
-        };
-        const response = await fetchFn(`${baseUrl}/api/v1/events`, fetchInit);
-
+        });
         if (!response.ok) {
-          const apiErr = await parseApiErrorFromResponse(
+          const fatal = await handleNonOkSseResponse(
             response,
-            `SSE request failed with status ${response.status}`,
+            state,
+            maxDelay,
+            maxAuthRetryAttempts,
+            handlers,
           );
-          const retryAfter = parseSseRetryAfterMs(response.headers.get("retry-after"));
-          if (retryAfter !== null) {
-            retryAfterMs = Math.min(retryAfter, maxDelay);
-          }
-
-          if (response.status === 403) {
-            handlers.onError?.(apiErr);
-            closed = true;
-            handlers.onFatal?.(apiErr);
-            break;
-          }
-
-          if (response.status === 401) {
-            handlers.onError?.(apiErr);
-            authAttempts += 1;
-            if (authAttempts > maxAuthRetryAttempts) {
-              closed = true;
-              handlers.onFatal?.(apiErr);
-              break;
-            }
-            // transient auth failure: fall through to the backoff reconnect below
-          } else {
-            // Non-auth failures are reported once by the catch block, then retried.
-            throw apiErr;
-          }
+          if (fatal) break;
         } else {
-          if (!response.body) {
-            throw new Error("SSE response body is empty");
-          }
-
-          attempt = 0;
-          authAttempts = 0;
-          retryAfterMs = null;
-          handlers.onOpen?.();
-
-          const reader = response.body.getReader();
-          activeReader = reader;
-          const decoder = new TextDecoder();
-
-          try {
-            while (!closed) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              parser.feed(decoder.decode(value, { stream: true }));
-            }
-            const tail = decoder.decode();
-            if (tail) {
-              parser.feed(tail);
-            }
-          } finally {
-            if (activeReader === reader) {
-              activeReader = null;
-            }
-            reader.releaseLock();
-          }
+          await consumeSseBodyStream(response, parser, state, handlers);
         }
       } catch (error) {
-        if (!closed && !requestController.signal.aborted) {
+        if (!state.closed && !requestController.signal.aborted) {
           handlers.onError?.(error);
         }
       } finally {
         loopController.signal.removeEventListener("abort", onLoopAbort);
-        if (activeController === requestController) {
-          activeController = null;
+        if (state.activeController === requestController) {
+          state.activeController = null;
         }
       }
 
-      if (closed) break;
-
-      let delayMs: number;
-      if (retryAfterMs !== null) {
-        delayMs = Math.min(retryAfterMs, maxDelay);
-        retryAfterMs = null;
-      } else {
-        delayMs = computeExponentialBackoffMs(attempt + 1, {
-          initialDelayMs: serverRetryDelayMs ?? initialDelay,
-          maxDelayMs: maxDelay,
-        });
-      }
-      attempt++;
-      handlers.onReconnect?.(attempt, delayMs);
+      if (state.closed) break;
+      const delayMs = nextSseReconnectDelayMs(state, initialDelay, maxDelay);
+      state.attempt += 1;
+      handlers.onReconnect?.(state.attempt, delayMs);
       await sleepWithAbort(delayMs, loopController.signal);
     }
   };
@@ -257,14 +311,13 @@ export function subscribeInkadeEvents(
   const cleanup = (): void => {
     if (cleaned) return;
     cleaned = true;
-    closed = true;
-    const readerToCancel = activeReader;
-    activeReader = null;
+    state.closed = true;
+    const readerToCancel = state.activeReader;
+    state.activeReader = null;
     if (readerToCancel) {
-      // Unsubscribing can race with an already-aborted response stream; safe to ignore cancel errors.
       void readerToCancel.cancel().catch(() => undefined);
     }
-    activeController?.abort("sse_unsubscribed");
+    state.activeController?.abort("sse_unsubscribed");
     loopController.abort("sse_unsubscribed");
     if (typeof globalEventTarget.removeEventListener === "function") {
       globalEventTarget.removeEventListener("pagehide", cleanup);
@@ -282,7 +335,7 @@ export function subscribeInkadeEvents(
   return {
     unsubscribe: cleanup,
     get lastEventId() {
-      return lastEventId;
+      return state.lastEventId;
     },
   };
 }

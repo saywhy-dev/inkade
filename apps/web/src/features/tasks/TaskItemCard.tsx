@@ -1,5 +1,6 @@
 import {
   analyzeTaskTiming,
+  classifyTaskDateTone,
   extractInlineTags,
   type AdeThreadBinding,
   type OutlineNodeId,
@@ -79,36 +80,52 @@ function resolveTaskCardSurfaceClass({
   return surfaceByMode[compact ? "compact" : "list"][stateKey];
 }
 
-export function TaskItemCard({
-  item,
-  todayDate,
-  space,
-  readonly = false,
-  selected = false,
-  checkedForBatch = false,
-  selectionActive = false,
-  recentlyCompleted = false,
-  activeTagFilter,
-  schedulePopoverOpen,
-  onSchedulePopoverOpenChange,
-  schedulePending = false,
-  compact = false,
-  showDetails = true,
-  draggable = false,
-  isDragging = false,
-  cardRef,
-  onSelectCard,
+function TaskLeadingBatchToggle({
+  cleanTitle,
+  checkedForBatch,
+  nodeId,
   onToggleBatchSelect,
-  onToggleComplete,
-  onToggleSubtask,
-  onUpdateSchedule,
-  onDispatchAde,
-  onJumpToContext,
-  onOpenDetail,
-  onClickTag,
-  onOpenBinding,
-  onMarkBindingRead,
-}: TaskItemCardProps): React.ReactElement {
+}: {
+  readonly cleanTitle: string;
+  readonly checkedForBatch: boolean;
+  readonly nodeId: OutlineNodeId;
+  readonly onToggleBatchSelect: (nodeId: OutlineNodeId, shiftKey: boolean) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="mt-0.5 flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
+      <button
+        aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
+        aria-pressed={checkedForBatch}
+        className="inline-flex size-5 -m-0.5 cursor-pointer items-center justify-center rounded-[5px] focus-visible:outline-2 focus-visible:outline-ring"
+        data-slot="task-batch-select"
+        data-testid="task-batch-select"
+        onClick={(e) => onToggleBatchSelect(nodeId, e.shiftKey)}
+        type="button"
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "inline-flex size-3.5 items-center justify-center rounded-[4px] border transition-[border-color,background-color] duration-[var(--duration-micro)]",
+            checkedForBatch ? "border-primary bg-primary text-primary-foreground" : "border-dashed border-muted-foreground/60 bg-background/80 hover:border-foreground/60",
+          )}
+        >
+          {checkedForBatch && <CheckIcon className="size-2.5 stroke-[3]" />}
+        </span>
+      </button>
+    </div>
+  );
+}
+
+export function TaskItemCard(props: TaskItemCardProps): React.ReactElement {
+  const {
+    item, todayDate, space, readonly = false, selected = false, checkedForBatch = false,
+    selectionActive = false, recentlyCompleted = false, activeTagFilter, schedulePopoverOpen,
+    onSchedulePopoverOpenChange, schedulePending = false, compact = false, showDetails = true,
+    draggable = false, isDragging = false, cardRef, onSelectCard, onToggleBatchSelect,
+    onToggleComplete, onToggleSubtask, onUpdateSchedule, onDispatchAde, onJumpToContext,
+    onOpenDetail, onClickTag, onOpenBinding, onMarkBindingRead,
+  } = props;
   const { t } = useInkadeTranslation();
   const [subtasksExpanded, setSubtasksExpanded] = useState(false);
 
@@ -118,8 +135,9 @@ export function TaskItemCard({
     { checked: item.node.checked, scheduledDate: effectiveScheduledDate, dueDate: item.node.dueDate ?? null },
     todayDate,
   );
-  const isOverdue = !isCompleted && !item.node.rolledOverToDocId && effectiveScheduledDate !== null && effectiveScheduledDate < todayDate;
-  const isToday = effectiveScheduledDate === todayDate;
+  const dateTone = classifyTaskDateTone(effectiveScheduledDate, todayDate, isCompleted);
+  const isOverdue = !item.node.rolledOverToDocId && dateTone === "overdue";
+  const isToday = dateTone === "today";
   const isTomorrow = effectiveScheduledDate === computeDeferTargetDate(todayDate, "tomorrow");
 
   const inlineTags = extractInlineTags(item.node.contentMarkdown);
@@ -134,30 +152,17 @@ export function TaskItemCard({
 
   const metadataRow = (
     <TaskMetaBadges
-      activeTagFilter={activeTagFilter}
-      compact={compact}
-      isOverdue={isOverdue}
-      isToday={isToday}
-      isTomorrow={isTomorrow}
-      item={item}
-      mergedTags={mergedTags}
-      onClickTag={onClickTag}
-      onJumpToContext={onJumpToContext}
-      onMarkBindingRead={onMarkBindingRead}
-      onOpenBinding={onOpenBinding}
-      onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)}
-      showDetails={showDetails}
-      space={space}
-      subtasksCount={subtasks.length}
-      subtasksDone={subtasksDone}
-      subtasksExpanded={subtasksExpanded}
-      timing={timing}
+      activeTagFilter={activeTagFilter} compact={compact} isOverdue={isOverdue} isToday={isToday} isTomorrow={isTomorrow}
+      item={item} mergedTags={mergedTags} onClickTag={onClickTag} onJumpToContext={onJumpToContext}
+      onMarkBindingRead={onMarkBindingRead} onOpenBinding={onOpenBinding}
+      onToggleSubtasks={() => setSubtasksExpanded((prev) => !prev)} showDetails={showDetails} space={space}
+      subtasksCount={subtasks.length} subtasksDone={subtasksDone} subtasksExpanded={subtasksExpanded} timing={timing}
     />
   );
 
-  const subtasksList = subtasksExpanded && subtasks.length > 0 ? (
-    <TaskSubtasksList onToggleSubtask={onToggleSubtask} readonly={readonly} subtasks={subtasks} />
-  ) : null;
+  const subtasksList = subtasksExpanded && subtasks.length > 0
+    ? <TaskSubtasksList onToggleSubtask={onToggleSubtask} readonly={readonly} subtasks={subtasks} />
+    : null;
 
   return (
     <div
@@ -178,27 +183,7 @@ export function TaskItemCard({
     >
       <div className="relative flex items-start gap-2">
         {showLeadingBatch && onToggleBatchSelect && (
-          <div className="mt-0.5 flex shrink-0 items-center" onClick={(e) => e.stopPropagation()}>
-            <button
-              aria-label={t("tasks.selectTaskAria", { title: cleanTitle })}
-              aria-pressed={checkedForBatch}
-              className="inline-flex size-5 -m-0.5 cursor-pointer items-center justify-center rounded-[5px] focus-visible:outline-2 focus-visible:outline-ring"
-              data-slot="task-batch-select"
-              data-testid="task-batch-select"
-              onClick={(e) => onToggleBatchSelect(item.node.id, e.shiftKey)}
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "inline-flex size-3.5 items-center justify-center rounded-[4px] border transition-[border-color,background-color] duration-[var(--duration-micro)]",
-                  checkedForBatch ? "border-primary bg-primary text-primary-foreground" : "border-dashed border-muted-foreground/60 bg-background/80 hover:border-foreground/60",
-                )}
-              >
-                {checkedForBatch && <CheckIcon className="size-2.5 stroke-[3]" />}
-              </span>
-            </button>
-          </div>
+          <TaskLeadingBatchToggle checkedForBatch={checkedForBatch} cleanTitle={cleanTitle} nodeId={item.node.id} onToggleBatchSelect={onToggleBatchSelect} />
         )}
         <div className="mt-0.5 shrink-0" onClick={(e) => e.stopPropagation()}>
           <Checkbox
@@ -221,23 +206,12 @@ export function TaskItemCard({
             {!compact && subtasksList}
           </div>
           <TaskItemRowActions
-            checkedForBatch={checkedForBatch}
-            cleanTitle={cleanTitle}
-            compact={compact}
-            isCompleted={isCompleted}
-            item={item}
-            onDispatchAde={onDispatchAde}
-            onJumpToContext={onJumpToContext}
-            onOpenDetail={onOpenDetail}
-            onSchedulePopoverOpenChange={onSchedulePopoverOpenChange}
-            onToggleBatchSelect={onToggleBatchSelect}
-            onUpdateSchedule={onUpdateSchedule}
-            readonly={readonly}
-            schedulePending={schedulePending}
-            schedulePopoverOpen={schedulePopoverOpen}
-            selectionActive={selectionActive}
-            showHoverActions={showHoverActions}
-            todayDate={todayDate}
+            checkedForBatch={checkedForBatch} cleanTitle={cleanTitle} compact={compact} isCompleted={isCompleted}
+            item={item} onDispatchAde={onDispatchAde} onJumpToContext={onJumpToContext} onOpenDetail={onOpenDetail}
+            onSchedulePopoverOpenChange={onSchedulePopoverOpenChange} onToggleBatchSelect={onToggleBatchSelect}
+            onUpdateSchedule={onUpdateSchedule} readonly={readonly} schedulePending={schedulePending}
+            schedulePopoverOpen={schedulePopoverOpen} selectionActive={selectionActive}
+            showHoverActions={showHoverActions} todayDate={todayDate}
           />
         </div>
       </div>

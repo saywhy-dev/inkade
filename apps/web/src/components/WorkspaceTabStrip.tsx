@@ -40,46 +40,23 @@ function resolveTabDisplayTitle(
   lookedUp: { readonly title: string; readonly kind: DocumentKind } | undefined,
   t: ReturnType<typeof useInkadeTranslation>["t"],
 ): string {
-  if (tab.routeKind === "doc" && lookedUp) {
-    return resolveDocumentDisplayTitle(lookedUp, t("tabs.untitled"));
-  }
-  if (tab.title.trim().length > 0) {
-    return tab.title;
-  }
-  if (tab.routeKind === "doc-new") {
-    return t("tabs.newDraft");
-  }
+  if (tab.routeKind === "doc" && lookedUp) return resolveDocumentDisplayTitle(lookedUp, t("tabs.untitled"));
+  if (tab.title.trim().length > 0) return tab.title;
+  if (tab.routeKind === "doc-new") return t("tabs.newDraft");
   return t("tabs.untitled");
 }
 
-export function WorkspaceTabStrip({
-  enabled,
-  isDesktop,
-  pathname,
-  searchStr,
-  onNavigatePath,
-  onOpenCommandPalette,
-}: WorkspaceTabStripProps): React.ReactElement | null {
+function useWorkspaceTabRouteSync(
+  enabled: boolean,
+  pathname: string,
+  searchStr: string,
+  docLookup: ReadonlyMap<DocumentId, { readonly title: string; readonly kind: DocumentKind }>,
+): void {
   const { t } = useInkadeTranslation();
   const queryClient = useQueryClient();
   const matches = useRouterState({ select: (s) => s.matches });
-  const docsQuery = useActiveWorkspaceDocuments({ enabled });
-  const tabs = useWorkspaceTabsStore((s) => s.tabs);
-  const activeTabId = useWorkspaceTabsStore((s) => s.activeTabId);
-  const closedTabs = useWorkspaceTabsStore((s) => s.closedTabs);
   const openTab = useWorkspaceTabsStore((s) => s.openTab);
   const syncRouteToActiveTab = useWorkspaceTabsStore((s) => s.syncRouteToActiveTab);
-  const activateTab = useWorkspaceTabsStore((s) => s.activateTab);
-  const closeTab = useWorkspaceTabsStore((s) => s.closeTab);
-  const reopenLastClosedTab = useWorkspaceTabsStore((s) => s.reopenLastClosedTab);
-
-  const docLookup = useMemo(() => {
-    const map = new Map<DocumentId, { readonly title: string; readonly kind: DocumentKind }>();
-    for (const doc of docsQuery.allDocs) {
-      map.set(doc.id, { title: doc.title, kind: doc.kind });
-    }
-    return map;
-  }, [docsQuery.allDocs]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -89,9 +66,7 @@ export function WorkspaceTabStrip({
 
     let resolvedTabInput = tabInput;
     if (tabInput.routeKind === "doc" && tabInput.docId && !docLookup.has(tabInput.docId)) {
-      const cachedDoc = queryClient.getQueryData<DocumentRecord>(
-        inkadeQueryKeys.document(tabInput.docId),
-      );
+      const cachedDoc = queryClient.getQueryData<DocumentRecord>(inkadeQueryKeys.document(tabInput.docId));
       if (cachedDoc) {
         resolvedTabInput = {
           ...tabInput,
@@ -101,7 +76,6 @@ export function WorkspaceTabStrip({
       }
     }
 
-    // Wait for matching path + matches snapshot before syncing active doc tab.
     if (tabInput.routeKind === "doc" && tabInput.docId && pathname.startsWith("/docs/")) {
       const { docId: pathDocId } = extractRouteEntityIds({ pathname });
       if (pathDocId && pathDocId !== tabInput.docId) return;
@@ -112,9 +86,7 @@ export function WorkspaceTabStrip({
     const existingTab = store.tabs.find(
       (item) =>
         item.path === resolvedTabInput.path ||
-        (resolvedTabInput.routeKind === "doc" &&
-          resolvedTabInput.docId &&
-          item.docId === resolvedTabInput.docId) ||
+        (resolvedTabInput.routeKind === "doc" && resolvedTabInput.docId && item.docId === resolvedTabInput.docId) ||
         (resolvedTabInput.routeKind !== "doc" &&
           resolvedTabInput.routeKind !== "doc-new" &&
           resolvedTabInput.routeKind !== "other" &&
@@ -129,12 +101,8 @@ export function WorkspaceTabStrip({
     if (
       (resolvedTabInput.routeKind === "doc" || resolvedTabInput.routeKind === "doc-new") &&
       currentActiveTab &&
-      ((currentActiveTab.routeKind === "doc" &&
-        currentActiveTab.docId &&
-        currentActiveTab.docId !== resolvedTabInput.docId) ||
-        (currentActiveTab.routeKind === "doc-new" &&
-          resolvedTabInput.routeKind === "doc-new" &&
-          currentActiveTab.path !== resolvedTabInput.path))
+      ((currentActiveTab.routeKind === "doc" && currentActiveTab.docId && currentActiveTab.docId !== resolvedTabInput.docId) ||
+        (currentActiveTab.routeKind === "doc-new" && resolvedTabInput.routeKind === "doc-new" && currentActiveTab.path !== resolvedTabInput.path))
     ) {
       openTab(resolvedTabInput, { inNewTab: true });
       return;
@@ -142,57 +110,60 @@ export function WorkspaceTabStrip({
 
     syncRouteToActiveTab(resolvedTabInput);
   }, [docLookup, enabled, matches, openTab, pathname, queryClient, searchStr, syncRouteToActiveTab, t]);
+}
 
-  const showStrip = isDesktop && shouldShowWorkspaceTabStrip(enabled, tabs.length);
-  if (!showStrip) {
-    return null;
-  }
+export function WorkspaceTabStrip({
+  enabled,
+  isDesktop,
+  pathname,
+  searchStr,
+  onNavigatePath,
+  onOpenCommandPalette,
+}: WorkspaceTabStripProps): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const docsQuery = useActiveWorkspaceDocuments({ enabled });
+  const tabs = useWorkspaceTabsStore((s) => s.tabs);
+  const activeTabId = useWorkspaceTabsStore((s) => s.activeTabId);
+  const closedTabs = useWorkspaceTabsStore((s) => s.closedTabs);
+  const activateTab = useWorkspaceTabsStore((s) => s.activateTab);
+  const closeTab = useWorkspaceTabsStore((s) => s.closeTab);
+  const reopenLastClosedTab = useWorkspaceTabsStore((s) => s.reopenLastClosedTab);
+
+  const docLookup = useMemo(() => {
+    const map = new Map<DocumentId, { readonly title: string; readonly kind: DocumentKind }>();
+    for (const doc of docsQuery.allDocs) map.set(doc.id, { title: doc.title, kind: doc.kind });
+    return map;
+  }, [docsQuery.allDocs]);
+
+  useWorkspaceTabRouteSync(enabled, pathname, searchStr, docLookup);
+
+  if (!isDesktop || !shouldShowWorkspaceTabStrip(enabled, tabs.length)) return null;
 
   return (
     <Tabs
       className="hidden h-8 shrink-0 flex-row! items-center gap-1 border-b border-border/60 bg-muted/30 px-2 lg:flex print:hidden"
       data-testid="workspace-tab-strip"
-      onValueChange={(id) => {
-        const target = activateTab(id);
-        if (target) {
-          onNavigatePath(target.path);
-        }
-      }}
+      onValueChange={(id) => { const target = activateTab(id); if (target) onNavigatePath(target.path); }}
       value={activeTabId ?? ""}
     >
-      <TabsList
-        aria-label={t("tabs.enableLabel")}
-        className="no-scrollbar min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-        scrollable
-        variant="strip"
-      >
+      <TabsList aria-label={t("tabs.enableLabel")} className="no-scrollbar min-w-0 flex-1 items-center gap-1 overflow-x-auto" scrollable variant="strip">
         {tabs.map((tab) => {
           const isActive = tab.id === activeTabId;
-          const lookedUp = tab.docId ? docLookup.get(tab.docId) : undefined;
-          const displayTitle = resolveTabDisplayTitle(tab, lookedUp, t);
+          const displayTitle = resolveTabDisplayTitle(tab, tab.docId ? docLookup.get(tab.docId) : undefined, t);
           return (
             <TabsTab
               className={cn(
                 "group flex h-6 max-w-[200px] min-w-[96px] shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border pl-2 pr-7 text-xs transition-colors",
-                isActive
-                  ? "border-border/80 bg-background font-medium text-foreground shadow-2xs"
-                  : "border-transparent bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
+                isActive ? "border-border/80 bg-background font-medium text-foreground shadow-2xs" : "border-transparent bg-transparent text-muted-foreground hover:bg-background/60 hover:text-foreground",
               )}
               closeLabel={t("tabs.closeTab")}
               key={tab.id}
-              onClose={() => {
-                const next = closeTab(tab.id);
-                if (isActive && next) {
-                  onNavigatePath(next.path);
-                }
-              }}
+              onClose={() => { const next = closeTab(tab.id); if (isActive && next) onNavigatePath(next.path); }}
               onMouseDown={(event) => {
                 if (event.button === 1) {
                   event.preventDefault();
                   const next = closeTab(tab.id);
-                  if (isActive && next) {
-                    onNavigatePath(next.path);
-                  }
+                  if (isActive && next) onNavigatePath(next.path);
                 }
               }}
               title={displayTitle}
@@ -204,32 +175,17 @@ export function WorkspaceTabStrip({
           );
         })}
       </TabsList>
-
       <div className="flex shrink-0 items-center gap-0.5 pl-1">
         {closedTabs.length > 0 ? (
           <Button
             aria-label={t("tabs.reopenClosedTab")}
-            onClick={() => {
-              const restored = reopenLastClosedTab();
-              if (restored) {
-                onNavigatePath(restored.path);
-              }
-            }}
-            size="icon-xs"
-            title={t("tabs.reopenClosedTab")}
-            variant="ghost"
+            onClick={() => { const restored = reopenLastClosedTab(); if (restored) onNavigatePath(restored.path); }}
+            size="icon-xs" title={t("tabs.reopenClosedTab")} variant="ghost"
           >
             <RotateCcwIcon className="size-3.5" />
           </Button>
         ) : null}
-
-        <Button
-          aria-label={t("tabs.newTab")}
-          onClick={onOpenCommandPalette}
-          size="icon-xs"
-          title={t("tabs.newTab")}
-          variant="ghost"
-        >
+        <Button aria-label={t("tabs.newTab")} onClick={onOpenCommandPalette} size="icon-xs" title={t("tabs.newTab")} variant="ghost">
           <PlusIcon className="size-3.5" />
         </Button>
       </div>

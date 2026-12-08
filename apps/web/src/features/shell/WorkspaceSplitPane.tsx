@@ -1,4 +1,8 @@
-import { inkadeQueryKeys, type DailyOutlineResponse } from "@inkade/sdk";
+import {
+  inkadeInvalidations,
+  inkadeQueryKeys,
+  type DailyOutlineResponse,
+} from "@inkade/sdk";
 import {
   useInkadeClient,
   useInkadeDailyOutline,
@@ -55,28 +59,21 @@ export interface WorkspaceSplitPaneProps {
   readonly onSwapPrimary?: ((targetDocId: DocumentId) => void) | undefined;
 }
 
-export function WorkspaceSplitPane({
-  primaryDocumentId = null,
-  isPrimaryDailyToday = false,
-  splitMode,
-  splitDocId,
-  onChangeSplitMode,
-  onChangeSplitDocId,
-  onClose,
-  onSwapPrimary,
-}: WorkspaceSplitPaneProps): React.ReactElement {
-  useKatexStylesheet();
+function useSplitPaneDataAndBatches(args: {
+  readonly primaryDocumentId: DocumentId | null;
+  readonly splitMode: "doc" | "daily";
+  readonly splitDocId: DocumentId | null;
+}) {
+  const { primaryDocumentId, splitMode, splitDocId } = args;
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
   const queryClient = useQueryClient();
-  const navigation = useAppNavigation();
-  const { effectiveTheme } = useThemePreference();
-  const { typography } = useReaderTypography();
   const today = useMemo(() => getTodayDailyDate(), []);
   const spacesQuery = useInkadeSpaces();
   const allDocsQuery = useInkadeDocuments({ limit: 300 });
   const spaces = spacesQuery.data ?? EMPTY_SPACES;
   const workspaceDocs = allDocsQuery.data ?? EMPTY_DOCS;
+
   const secondaryDocs = useMemo(
     () =>
       workspaceDocs.filter(
@@ -94,6 +91,7 @@ export function WorkspaceSplitPane({
       : undefined,
   );
   const splitDailyQuery = useInkadeDailyOutline(today, { enabled: splitMode === "daily" });
+
   const runSplitBatch = useCallback(
     (
       targetDocId: DocumentId,
@@ -105,8 +103,7 @@ export function WorkspaceSplitPane({
         execute: () => client.outlineNodes.batch({ documentId: targetDocId, operations: [...operations] }),
         applyNodesToCache,
         onPartialOrSuccessInvalidate: () => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.workspaceSummary() });
-          void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "tasks"] });
+          void Promise.all(inkadeInvalidations.taskChanged(queryClient));
         },
         onFullFailureInvalidate: invalidateOnFullFailure,
         onErrorToast: (message, err) => inkadeNotifier.error(message, err),
@@ -114,6 +111,7 @@ export function WorkspaceSplitPane({
       }),
     [client.outlineNodes, queryClient, t],
   );
+
   const handleSplitOutlineBatch = useCallback(
     (operations: readonly OutlineBatchOperation[]) =>
       !splitDocId
@@ -126,6 +124,7 @@ export function WorkspaceSplitPane({
           ),
     [queryClient, runSplitBatch, splitDocId],
   );
+
   const handleSplitDailyBatch = useCallback(
     (operations: readonly OutlineBatchOperation[]) => {
       const targetDocId = splitDailyQuery.data?.document.id;
@@ -142,9 +141,49 @@ export function WorkspaceSplitPane({
     },
     [queryClient, runSplitBatch, splitDailyQuery.data?.document.id, today],
   );
-  const splitMirrorDocumentId =
-    splitMode === "daily" ? splitDailyQuery.data?.document.id : splitDocQuery.data?.id;
-  const splitMirrorActions = useOutlineMirrorActions({ documentId: splitMirrorDocumentId });
+
+  const pickerOptions = useMemo(
+    () =>
+      resolveSplitPickerOptions({
+        secondaryDocs,
+        activeSplitDoc: splitDocQuery.data,
+        primaryDocumentId,
+      }),
+    [primaryDocumentId, secondaryDocs, splitDocQuery.data],
+  );
+
+  return {
+    client,
+    spaces,
+    workspaceDocs,
+    pickerOptions,
+    splitDocQuery,
+    splitDocNodesQuery,
+    splitDailyQuery,
+    handleSplitOutlineBatch,
+    handleSplitDailyBatch,
+  };
+}
+
+function useSplitPaneWikilinkAndSwap(args: {
+  readonly workspaceDocs: readonly DocumentSummary[];
+  readonly primaryDocumentId: DocumentId | null;
+  readonly activeSwapTargetDocId: DocumentId | undefined;
+  readonly onChangeSplitDocId: (docId: DocumentId | null) => void;
+  readonly onChangeSplitMode: (mode: "doc" | "daily") => void;
+  readonly onSwapPrimary?: ((targetDocId: DocumentId) => void) | undefined;
+}) {
+  const {
+    workspaceDocs,
+    primaryDocumentId,
+    activeSwapTargetDocId,
+    onChangeSplitDocId,
+    onChangeSplitMode,
+    onSwapPrimary,
+  } = args;
+  const { t } = useInkadeTranslation();
+  const navigation = useAppNavigation();
+
   const handleOpenWikilink = useCallback(
     (targetSlugOrTitle: string) => {
       const clean = targetSlugOrTitle.trim().toLowerCase();
@@ -164,8 +203,63 @@ export function WorkspaceSplitPane({
     },
     [onChangeSplitDocId, onChangeSplitMode, t, workspaceDocs],
   );
+
+  const handleSwapPrimary = useCallback(() => {
+    if (!activeSwapTargetDocId) return;
+    if (onSwapPrimary) {
+      onSwapPrimary(activeSwapTargetDocId);
+      return;
+    }
+    if (primaryDocumentId && primaryDocumentId !== activeSwapTargetDocId) {
+      useWorkspaceShellStore.getState().openSplitDocument(primaryDocumentId);
+    }
+    navigation.openDocument(activeSwapTargetDocId);
+  }, [activeSwapTargetDocId, navigation, onSwapPrimary, primaryDocumentId]);
+
+  return { navigation, handleOpenWikilink, handleSwapPrimary };
+}
+
+export function WorkspaceSplitPane({
+  primaryDocumentId = null,
+  isPrimaryDailyToday = false,
+  splitMode,
+  splitDocId,
+  onChangeSplitMode,
+  onChangeSplitDocId,
+  onClose,
+  onSwapPrimary,
+}: WorkspaceSplitPaneProps): React.ReactElement {
+  useKatexStylesheet();
+  const { t } = useInkadeTranslation();
+  const { effectiveTheme } = useThemePreference();
+  const { typography } = useReaderTypography();
+
+  const {
+    client,
+    spaces,
+    workspaceDocs,
+    pickerOptions,
+    splitDocQuery,
+    splitDocNodesQuery,
+    splitDailyQuery,
+    handleSplitOutlineBatch,
+    handleSplitDailyBatch,
+  } = useSplitPaneDataAndBatches({ primaryDocumentId, splitMode, splitDocId });
+
+  const splitMirrorDocumentId =
+    splitMode === "daily" ? splitDailyQuery.data?.document.id : splitDocQuery.data?.id;
+  const splitMirrorActions = useOutlineMirrorActions({ documentId: splitMirrorDocumentId });
   const activeSwapTargetDocId =
     splitMode === "doc" ? splitDocQuery.data?.id : splitDailyQuery.data?.document.id;
+  const { navigation, handleOpenWikilink, handleSwapPrimary } = useSplitPaneWikilinkAndSwap({
+    workspaceDocs,
+    primaryDocumentId,
+    activeSwapTargetDocId,
+    onChangeSplitDocId,
+    onChangeSplitMode,
+    onSwapPrimary,
+  });
+
   const paneRef = useRef<HTMLElement>(null);
   const readerContentRef = useRef<HTMLDivElement>(null);
   const [findOpen, setFindOpen] = useState(false);
@@ -173,15 +267,6 @@ export function WorkspaceSplitPane({
     setFindOpen(false);
   }, [splitDocId, splitMode]);
   useScopedFindShortcut({ scope: "nested", containerRef: paneRef, onOpen: () => setFindOpen(true) });
-  const pickerOptions = useMemo(
-    () =>
-      resolveSplitPickerOptions({
-        secondaryDocs,
-        activeSplitDoc: splitDocQuery.data,
-        primaryDocumentId,
-      }),
-    [primaryDocumentId, secondaryDocs, splitDocQuery.data],
-  );
 
   return (
     <aside
@@ -198,17 +283,7 @@ export function WorkspaceSplitPane({
         onChangeSplitDocId={onChangeSplitDocId}
         onChangeSplitMode={onChangeSplitMode}
         onClose={onClose}
-        onSwapPrimary={() => {
-          if (!activeSwapTargetDocId) return;
-          if (onSwapPrimary) {
-            onSwapPrimary(activeSwapTargetDocId);
-            return;
-          }
-          if (primaryDocumentId && primaryDocumentId !== activeSwapTargetDocId) {
-            useWorkspaceShellStore.getState().openSplitDocument(primaryDocumentId);
-          }
-          navigation.openDocument(activeSwapTargetDocId);
-        }}
+        onSwapPrimary={handleSwapPrimary}
         pickerOptions={pickerOptions}
         splitDocId={splitDocId}
         splitMode={splitMode}

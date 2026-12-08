@@ -13,6 +13,7 @@ import {
   asTemplateId,
   asUserId,
   asWorkspaceId,
+  asWorkspaceInvitationId,
   columnWidthsSchema,
   contextPackRulesSchema,
   parseJsonWithSchema,
@@ -33,6 +34,7 @@ import {
   type Space,
   type SpacePropertySchema,
   type Workspace,
+  type WorkspaceInvitation,
 } from "@inkade/core";
 import type {
   calendarEventsCache,
@@ -46,6 +48,7 @@ import type {
   shareLinks,
   spacePropertySchemas,
   spaces,
+  workspaceInvitations,
   workspaces,
 } from "../../../schema/sqlite.ts";
 
@@ -66,6 +69,24 @@ export function mapWorkspaceRow(row: typeof workspaces.$inferSelect): Workspace 
     ownerUserId: asUserId(row.ownerUserId),
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
+  };
+}
+
+export function mapWorkspaceInvitationRow(
+  row: typeof workspaceInvitations.$inferSelect,
+): WorkspaceInvitation {
+  return {
+    id: asWorkspaceInvitationId(row.id),
+    workspaceId: asWorkspaceId(row.workspaceId),
+    email: row.email,
+    role: row.role,
+    tokenPrefix: row.tokenPrefix,
+    invitedByUserId: asUserId(row.invitedByUserId),
+    expiresAt: row.expiresAt,
+    acceptedAt: row.acceptedAt,
+    acceptedByUserId: row.acceptedByUserId ? asUserId(row.acceptedByUserId) : null,
+    revokedAt: row.revokedAt,
+    createdAt: row.createdAt,
   };
 }
 

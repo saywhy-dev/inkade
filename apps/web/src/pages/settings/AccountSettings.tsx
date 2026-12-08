@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeWhoami } from "@inkade/sdk/react";
+import { useInkadeBootstrap, useInkadeWhoami } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -19,14 +19,108 @@ import {
   getPermissionLabel,
 } from "../../features/shell/document-kind-ui-registry.ts";
 import { signOutSession } from "../../lib/api.ts";
+import { AccountChangePasswordCard, AccountSessionsCard } from "./AccountSecurityCards.tsx";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
+
+interface AccountEffectivePermissionsGroupProps {
+  readonly data: NonNullable<ReturnType<typeof useInkadeWhoami>["data"]>;
+  readonly highlightedSettingId: string | null;
+}
+
+function AccountEffectivePermissionsGroup({
+  data,
+  highlightedSettingId,
+}: AccountEffectivePermissionsGroupProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <SettingsGroup
+      description={t("settings.effectivePermissionsDesc")}
+      title={t("settings.effectivePermissionsTitle")}
+    >
+      <SettingRow
+        highlighted={highlightedSettingId === "account-permission"}
+        settingId="account-permission"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <ShieldCheckIcon className="size-4 text-muted-foreground" />
+            <span>{t("scope.permissionLevel")}</span>
+          </span>
+        }
+      >
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Badge size="sm" variant="default">
+            {getPermissionLabel(data.scope.permission, t)}
+          </Badge>
+          {data.scope.spaceIds === "*" ? (
+            <Badge size="sm" variant="info">
+              {t("settings.allSpacesWildcard")}
+            </Badge>
+          ) : (
+            <Badge size="sm" variant="secondary">
+              {t("settings.visibleSpacesCount", { count: data.visibleSpaces.length })}
+            </Badge>
+          )}
+        </div>
+      </SettingRow>
+
+      <SettingRow title={t("settings.allowedKindsLabel")}>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {data.effectiveSummary.allowedKinds ? (
+            data.effectiveSummary.allowedKinds.map((kind) => (
+              <Badge key={kind} size="sm" variant="outline">
+                {getDocumentKindLabel(kind, t)}
+              </Badge>
+            ))
+          ) : (
+            <Badge size="sm" variant="secondary">
+              {t("scope.allKinds")}
+            </Badge>
+          )}
+        </div>
+      </SettingRow>
+
+      <SettingRow title={t("settings.hardDeletePolicyLabel")}>
+        <Badge size="sm" variant={data.effectiveSummary.denyHardDelete ? "warning" : "secondary"}>
+          {data.effectiveSummary.denyHardDelete
+            ? t("settings.hardDeleteBlocked")
+            : t("settings.hardDeleteAllowed")}
+        </Badge>
+      </SettingRow>
+
+      {data.effectiveSummary.tagAllowlist && data.effectiveSummary.tagAllowlist.length > 0 ? (
+        <SettingRow layout="vertical" title={t("scope.tagAllowlistOptional")}>
+          <div className="flex flex-wrap gap-1.5">
+            {data.effectiveSummary.tagAllowlist.map((tag) => (
+              <TagPill key={tag} tag={tag} />
+            ))}
+          </div>
+        </SettingRow>
+      ) : null}
+
+      <SettingRow layout="vertical" title={t("settings.visibleSpacesListLabel")}>
+        <div className="flex flex-wrap gap-1.5">
+          {data.visibleSpaces.map((space) => (
+            <span
+              className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-muted/45 px-2 text-xs font-medium"
+              key={space.id}
+            >
+              <SpaceIcon color={space.color} icon={space.icon} size="xs" />
+              <span>{space.name}</span>
+            </span>
+          ))}
+        </div>
+      </SettingRow>
+    </SettingsGroup>
+  );
+}
 
 export function AccountSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const queryClient = useQueryClient();
 
+  const bootstrapQuery = useInkadeBootstrap();
   const whoamiQuery = useInkadeWhoami();
 
   const handleSignOut = async (): Promise<void> => {
@@ -78,89 +172,15 @@ export function AccountSettings(): React.ReactElement {
             </SettingRow>
           </SettingsGroup>
 
-          <SettingsGroup
-            description={t("settings.effectivePermissionsDesc")}
-            title={t("settings.effectivePermissionsTitle")}
-          >
-            <SettingRow
-              highlighted={highlightedSettingId === "account-permission"}
-              settingId="account-permission"
-              title={
-                <span className="inline-flex items-center gap-2">
-                  <ShieldCheckIcon className="size-4 text-muted-foreground" />
-                  <span>{t("scope.permissionLevel")}</span>
-                </span>
-              }
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Badge size="sm" variant="default">
-                  {getPermissionLabel(data.scope.permission, t)}
-                </Badge>
-                {data.scope.spaceIds === "*" ? (
-                  <Badge size="sm" variant="info">
-                    {t("settings.allSpacesWildcard")}
-                  </Badge>
-                ) : (
-                  <Badge size="sm" variant="secondary">
-                    {t("settings.visibleSpacesCount", {
-                      count: data.visibleSpaces.length,
-                    })}
-                  </Badge>
-                )}
-              </div>
-            </SettingRow>
+          <AccountEffectivePermissionsGroup data={data} highlightedSettingId={highlightedSettingId} />
 
-            <SettingRow title={t("settings.allowedKindsLabel")}>
-              <div className="flex flex-wrap items-center gap-1.5">
-                {data.effectiveSummary.allowedKinds ? (
-                  data.effectiveSummary.allowedKinds.map((kind) => (
-                    <Badge key={kind} size="sm" variant="outline">
-                      {getDocumentKindLabel(kind, t)}
-                    </Badge>
-                  ))
-                ) : (
-                  <Badge size="sm" variant="secondary">
-                    {t("scope.allKinds")}
-                  </Badge>
-                )}
-              </div>
-            </SettingRow>
+          {data.principalKind === "user" && bootstrapQuery.data?.authMode !== "local-auto" ? (
+            <AccountChangePasswordCard highlighted={highlightedSettingId === "account-password"} />
+          ) : null}
 
-            <SettingRow title={t("settings.hardDeletePolicyLabel")}>
-              <Badge
-                size="sm"
-                variant={data.effectiveSummary.denyHardDelete ? "warning" : "secondary"}
-              >
-                {data.effectiveSummary.denyHardDelete
-                  ? t("settings.hardDeleteBlocked")
-                  : t("settings.hardDeleteAllowed")}
-              </Badge>
-            </SettingRow>
-
-            {data.effectiveSummary.tagAllowlist && data.effectiveSummary.tagAllowlist.length > 0 ? (
-              <SettingRow layout="vertical" title={t("scope.tagAllowlistOptional")}>
-                <div className="flex flex-wrap gap-1.5">
-                  {data.effectiveSummary.tagAllowlist.map((tag) => (
-                    <TagPill key={tag} tag={tag} />
-                  ))}
-                </div>
-              </SettingRow>
-            ) : null}
-
-            <SettingRow layout="vertical" title={t("settings.visibleSpacesListLabel")}>
-              <div className="flex flex-wrap gap-1.5">
-                {data.visibleSpaces.map((space) => (
-                  <span
-                    className="inline-flex h-6 items-center gap-1.5 rounded-md border border-border bg-muted/45 px-2 text-xs font-medium"
-                    key={space.id}
-                  >
-                    <SpaceIcon color={space.color} icon={space.icon} size="xs" />
-                    <span>{space.name}</span>
-                  </span>
-                ))}
-              </div>
-            </SettingRow>
-          </SettingsGroup>
+          {data.principalKind === "user" ? (
+            <AccountSessionsCard highlighted={highlightedSettingId === "account-sessions"} />
+          ) : null}
         </>
       ) : null}
 

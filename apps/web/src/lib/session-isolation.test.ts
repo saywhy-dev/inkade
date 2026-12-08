@@ -16,16 +16,20 @@ import {
   type WebDomHarness,
 } from "../test-utils/dom-harness.ts";
 import {
+  ACTIVE_WORKSPACE_ID_KEY,
   DESKTOP_SPACE_ID_KEY,
   DESKTOP_TOKEN_STORAGE_KEY,
   EMBED_SESSION_ID_KEY,
   EMBED_SESSION_TOKEN_KEY,
+  getActiveWorkspaceId,
   getInkadeClient,
+  setActiveWorkspaceId,
   signInWithEmail,
   signOutSession,
   signUpWithEmail,
   subscribeInkadeClient,
   TOKEN_STORAGE_KEY,
+  WORKSPACE_COOKIE_NAME,
 } from "./api.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "../../../..");
@@ -114,6 +118,7 @@ describe("Session isolation & CSP enforcement", () => {
     const env = setupBrowserEnv({
       localInitial: {
         [TOKEN_STORAGE_KEY]: "tok_web_session",
+        [ACTIVE_WORKSPACE_ID_KEY]: "ws_team_alpha",
         [DESKTOP_TOKEN_STORAGE_KEY]: "tok_desktop_secret",
         [DESKTOP_SPACE_ID_KEY]: "spc_tenant_a",
       },
@@ -124,6 +129,10 @@ describe("Session isolation & CSP enforcement", () => {
       fetchMock,
     });
     cleanupEnv = env.cleanup;
+    setActiveWorkspaceId("ws_team_alpha" as never);
+    expect(getActiveWorkspaceId()).toBe("ws_team_alpha" as never);
+    expect(env.harness.document.cookie).toContain(`${WORKSPACE_COOKIE_NAME}=ws_team_alpha`);
+    expect(getInkadeClient().getConnectionConfig().workspaceId).toBe("ws_team_alpha");
 
     const queryClient = new QueryClient({
       defaultOptions: { queries: { staleTime: 15_000 } },
@@ -142,6 +151,9 @@ describe("Session isolation & CSP enforcement", () => {
     expect(calls).toContain("/api/v1/tokens/tok_desktop_1/revoke");
     expect(calls).toContain("/api/auth/sign-out");
     expect(env.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
+    expect(env.localStorage.getItem(ACTIVE_WORKSPACE_ID_KEY)).toBeNull();
+    expect(getActiveWorkspaceId()).toBeNull();
+    expect(env.harness.document.cookie).not.toContain(`${WORKSPACE_COOKIE_NAME}=ws_team_alpha`);
     expect(env.localStorage.getItem(DESKTOP_TOKEN_STORAGE_KEY)).toBeNull();
     expect(env.localStorage.getItem(DESKTOP_SPACE_ID_KEY)).toBeNull();
     expect(env.sessionStorage.getItem(EMBED_SESSION_TOKEN_KEY)).toBeNull();
@@ -150,6 +162,7 @@ describe("Session isolation & CSP enforcement", () => {
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
     expect(clientResetCount).toBeGreaterThanOrEqual(1);
     expect(getInkadeClient().getConnectionConfig().token).toBeUndefined();
+    expect(getInkadeClient().getConnectionConfig().workspaceId).toBeUndefined();
   });
 
   test("signOutSession always clears tokens and QueryClient cache in finally even if network fails", async () => {

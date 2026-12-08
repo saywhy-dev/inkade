@@ -225,6 +225,9 @@ describe("eslint-plugin-inkade-architecture", () => {
       (await lintSnippet("inkade-arch/no-inline-iso-slice", `export const d = new Date().toISOString().slice(0, 10) + isoDate.slice(0, 10);\n`, "apps/web/src/features/daily/BadDate.tsx")).length,
     ).toBe(2);
     expect(
+      (await lintSnippet("inkade-arch/no-inline-iso-slice", `export const d = new Date().toISOString().slice(0, 10);\n`, "apps/mobile/app/BadDate.tsx")).length,
+    ).toBe(1);
+    expect(
       await lintSnippet("inkade-arch/no-inline-iso-slice", `export const b = audit.batchId.slice(0, 10);\n`, "apps/web/src/features/docs/GoodSlice.tsx"),
     ).toEqual([]);
 

@@ -4,25 +4,11 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export function InboxTriageQuickNoteSection({
-  doc,
-  fullDoc,
-  spaces,
-  allDocs,
-  pending,
-  onSaveTriageNote,
-}: {
-  readonly doc: DocumentSummary;
-  readonly fullDoc: DocumentRecord | null;
-  readonly spaces: readonly Space[];
-  readonly allDocs: readonly DocumentSummary[];
-  readonly pending: boolean;
-  readonly onSaveTriageNote?:
-    | ((doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>)
-    | undefined;
-}): React.ReactElement | null {
-  const { t } = useInkadeTranslation();
-  const savedNote = fullDoc?.triage?.noteMarkdown ?? doc.triage?.noteMarkdown ?? "";
+function useInboxTriageNoteDraft(
+  doc: DocumentSummary,
+  savedNote: string,
+  onSaveTriageNote?: (doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>,
+) {
   const [localEdit, setLocalEdit] = useState<{
     readonly docId: string;
     readonly base: string;
@@ -31,9 +17,7 @@ export function InboxTriageQuickNoteSection({
   const [justSaved, setJustSaved] = useState(false);
 
   const draft =
-    localEdit && localEdit.docId === doc.id && localEdit.base === savedNote
-      ? localEdit.value
-      : savedNote;
+    localEdit && localEdit.docId === doc.id && localEdit.base === savedNote ? localEdit.value : savedNote;
 
   const composerRef = useRef<RichMarkdownComposerHandle | null>(null);
   const draftRef = useRef(draft);
@@ -52,14 +36,10 @@ export function InboxTriageQuickNoteSection({
 
   useEffect(() => {
     return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-        debounceTimerRef.current = null;
-      }
-      if (savedBadgeTimerRef.current) {
-        clearTimeout(savedBadgeTimerRef.current);
-        savedBadgeTimerRef.current = null;
-      }
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
+      debounceTimerRef.current = null;
+      savedBadgeTimerRef.current = null;
     };
   }, [doc.id]);
 
@@ -81,9 +61,46 @@ export function InboxTriageQuickNoteSection({
       .catch(() => undefined);
   };
 
-  if (!onSaveTriageNote && !savedNote.trim()) {
-    return null;
-  }
+  const handleChange = (next: string): void => {
+    setLocalEdit({ docId: doc.id, base: savedNote, value: next });
+    draftRef.current = next;
+    if (!onSaveRef.current) return;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      flushNote();
+    }, 500);
+  };
+
+  return { composerRef, draft, justSaved, flushNote, handleChange };
+}
+
+export function InboxTriageQuickNoteSection({
+  doc,
+  fullDoc,
+  spaces,
+  allDocs,
+  pending,
+  onSaveTriageNote,
+}: {
+  readonly doc: DocumentSummary;
+  readonly fullDoc: DocumentRecord | null;
+  readonly spaces: readonly Space[];
+  readonly allDocs: readonly DocumentSummary[];
+  readonly pending: boolean;
+  readonly onSaveTriageNote?:
+    | ((doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>)
+    | undefined;
+}): React.ReactElement | null {
+  const { t } = useInkadeTranslation();
+  const savedNote = fullDoc?.triage?.noteMarkdown ?? doc.triage?.noteMarkdown ?? "";
+  const { composerRef, draft, justSaved, flushNote, handleChange } = useInboxTriageNoteDraft(
+    doc,
+    savedNote,
+    onSaveTriageNote,
+  );
+
+  if (!onSaveTriageNote && !savedNote.trim()) return null;
 
   return (
     <section
@@ -106,16 +123,7 @@ export function InboxTriageQuickNoteSection({
         ariaLabel={t("inbox.triageNoteTitle")}
         minRows={2}
         onBlur={flushNote}
-        onChange={(next) => {
-          setLocalEdit({ docId: doc.id, base: savedNote, value: next });
-          draftRef.current = next;
-          if (!onSaveRef.current) return;
-          if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-          debounceTimerRef.current = setTimeout(() => {
-            debounceTimerRef.current = null;
-            flushNote();
-          }, 500);
-        }}
+        onChange={handleChange}
         onSubmit={flushNote}
         placeholder={t("inbox.triageNotePlaceholder")}
         preset="inline"

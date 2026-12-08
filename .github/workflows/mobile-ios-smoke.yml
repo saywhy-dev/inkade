@@ -1,0 +1,213 @@
+name: Mobile iOS Simulator Smoke
+
+on:
+  push:
+    branches: [main, "feat/**", "refactor/**"]
+    paths:
+      - "apps/mobile/**"
+      - "apps/web/src/features/mobile-editor/**"
+      - "apps/web/vite.mobile-editor.config.ts"
+      - "packages/core/**"
+      - "packages/sdk/**"
+      - "packages/sync-engine/**"
+      - "packages/editor/**"
+      - "packages/i18n/**"
+      - ".github/workflows/mobile-ios-smoke.yml"
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "apps/web/src/features/mobile-editor/**"
+      - "apps/web/vite.mobile-editor.config.ts"
+      - "packages/core/**"
+      - "packages/sdk/**"
+      - "packages/sync-engine/**"
+      - "packages/editor/**"
+      - "packages/i18n/**"
+      - ".github/workflows/mobile-ios-smoke.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-simulator-smoke:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      LANG: en_US.UTF-8
+      LC_ALL: en_US.UTF-8
+      CI: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.3.14"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify Xcode and CocoaPods toolchain
+        run: |
+          xcodebuild -version
+          xcrun simctl list runtimes
+          if ! command -v pod >/dev/null 2>&1; then
+            brew install cocoapods
+          fi
+          pod --version
+
+      - name: Cache CocoaPods and Xcode DerivedData
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            apps/mobile/ios/Pods
+            ${{ runner.temp }}/ios-derived
+          key: ios-smoke-${{ runner.os }}-${{ hashFiles('bun.lock', 'apps/mobile/package.json', 'apps/mobile/app.config.ts') }}
+          restore-keys: |
+            ios-smoke-${{ runner.os }}-
+
+      - name: Install workspace dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build and verify standalone mobile editor bundle
+        run: bun run build:mobile-editor && bun run verify:mobile-editor
+
+      - name: Sync bundled mobile editor dist into apps/mobile/assets/web-dist
+        run: bun run --cwd apps/mobile sync:web-dist
+
+      - name: Typecheck and unit test @inkade/mobile
+        run: bun run --cwd apps/mobile typecheck && bun test apps/mobile/
+
+      - name: Verify Hermes/Metro iOS JS bundle export
+        run: bun run --cwd apps/mobile export:ios
+
+      - name: Expo prebuild and CocoaPods install (iOS)
+        working-directory: apps/mobile
+        run: |
+          npx expo prebuild --platform ios --non-interactive
+          cd ios
+          pod install --repo-update
+
+      - name: Build iOS Simulator Release app bundle
+        working-directory: apps/mobile/ios
+        run: |
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Building workspace=$WORKSPACE scheme=$SCHEME"
+          NODE_BINARY="$(command -v node)" xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "${{ runner.temp }}/ios-derived" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+          APP_PATH=$(find "${{ runner.temp }}/ios-derived/Build/Products/Release-iphonesimulator" -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "Built .app bundle not found in Release-iphonesimulator"
+            exit 1
+          fi
+          if [ ! -f "$APP_PATH/web-dist/index.html" ]; then
+            echo "Bundled web-dist/index.html missing inside $APP_PATH"
+            exit 1
+          fi
+          echo "APP_PATH=$APP_PATH" >> "$GITHUB_ENV"
+
+      - name: Boot iPhone Simulator, launch app.inkade.mobile, assert 0 crashes, and capture screenshot
+        run: |
+          bun -e '
+            import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+            import { homedir } from "node:os";
+            import { join } from "node:path";
+
+            const run = (cmd: string[], allowFail = false): string => {
+              const proc = Bun.spawnSync(cmd, { stdout: "pipe", stderr: "pipe" });
+              const out = Buffer.from(proc.stdout).toString("utf8");
+              const err = Buffer.from(proc.stderr).toString("utf8");
+              if (!allowFail && proc.exitCode !== 0) {
+                throw new Error(`${cmd.join(" ")} failed (${proc.exitCode}): ${err || out}`);
+              }
+              return out;
+            };
+
+            const devicesJson = JSON.parse(run(["xcrun", "simctl", "list", "devices", "available", "-j"])) as {
+              devices: Record<string, Array<{ udid: string; name: string; isAvailable?: boolean }>>;
+            };
+            const iphones = Object.entries(devicesJson.devices)
+              .filter(([runtime]) => runtime.includes("iOS"))
+              .sort((a, b) => b[0].localeCompare(a[0]))
+              .flatMap(([, list]) => list)
+              .filter((d) => d.isAvailable !== false && d.name.startsWith("iPhone"));
+            const target = iphones.find((d) => d.name.includes("16") || d.name.includes("15")) ?? iphones[0];
+            if (!target) throw new Error("No available iPhone Simulator device found.");
+
+            const udid = target.udid;
+            const envFile = process.env.GITHUB_ENV;
+            if (envFile) {
+              const prev = existsSync(envFile) ? await Bun.file(envFile).text() : "";
+              await Bun.write(envFile, `${prev}SIM_UDID=${udid}\n`);
+            }
+            console.log(`Using simulator: ${target.name} (${udid})`);
+
+            const diagDir = join(homedir(), "Library", "Logs", "DiagnosticReports");
+            const listCrashReports = (): Set<string> =>
+              existsSync(diagDir)
+                ? new Set(readdirSync(diagDir).filter((f) => /(Inkade|app\.inkade\.mobile)/i.test(f)))
+                : new Set();
+            const beforeCrashes = listCrashReports();
+
+            run(["xcrun", "simctl", "boot", udid], true);
+            run(["xcrun", "simctl", "bootstatus", udid, "-b"]);
+            run(["xcrun", "simctl", "install", udid, process.env.APP_PATH!]);
+            const launchOut = run(["xcrun", "simctl", "launch", udid, "app.inkade.mobile"]).trim();
+            console.log(`Launched app.inkade.mobile -> ${launchOut}`);
+
+            // Allow cold boot & initial React Native render to settle, then verify process health & zero crash logs.
+            await Bun.sleep(6000);
+            const launchctl = run(["xcrun", "simctl", "spawn", udid, "launchctl", "list"], true);
+            const appLine = launchctl.split(/\r?\n/).find((line) => line.includes("app.inkade.mobile"));
+            if (!appLine || appLine.trim().startsWith("-")) {
+              throw new Error(`app.inkade.mobile is not running after launch check. launchctl line: ${appLine ?? "<missing>"}`);
+            }
+
+            const newCrashes = [...listCrashReports()].filter((f) => !beforeCrashes.has(f));
+            if (newCrashes.length > 0) {
+              throw new Error(`Crash report(s) detected in ${diagDir}: ${newCrashes.join(", ")}`);
+            }
+
+            const artifactDir = join(process.env.RUNNER_TEMP ?? "/tmp", "ios-smoke-artifacts");
+            mkdirSync(artifactDir, { recursive: true });
+            const screenshotPath = join(artifactDir, "ios-smoke-launch.png");
+            run(["xcrun", "simctl", "io", udid, "screenshot", screenshotPath]);
+            const size = statSync(screenshotPath).size;
+            if (size < 1024) {
+              throw new Error(`Captured simulator screenshot too small (${size} bytes): ${screenshotPath}`);
+            }
+            console.log(`Captured iOS Simulator smoke screenshot (${size} bytes): ${screenshotPath}`);
+          '
+
+      - name: Upload iOS Simulator smoke screenshot artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-simulator-smoke-artifacts
+          path: |
+            ${{ runner.temp }}/ios-smoke-artifacts/
+            ~/Library/Logs/DiagnosticReports/*Inkade*
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Shutdown iPhone Simulator
+        if: always()
+        run: |
+          if [ -n "${SIM_UDID:-}" ]; then
+            xcrun simctl shutdown "$SIM_UDID" || true
+          fi

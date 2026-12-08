@@ -42,7 +42,7 @@ import type {
   SyncSearchIndex,
   SyncTransport,
   SyncTransportUploadAttachmentInput,
-} from "../types.ts";
+} from "../types/index.ts";
 import {
   AttachmentSyncManager,
   checkAccountSwitchGuard,

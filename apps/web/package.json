@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vite --port 5173",
     "build": "vite build",
+    "build:mobile-editor": "vite build --config vite.mobile-editor.config.ts",
     "preview": "vite preview --port 4173",
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },

@@ -45,10 +45,31 @@ export {
   unescapeTemplateMustaches,
   type MentionDateCandidate,
 } from "./markdown-utils.ts";
+export {
+  executeArticleEditorCommand,
+  insertTextAtArticleEditorTrigger,
+} from "./article-editor/article-commands.ts";
+export {
+  clearArticleEditorFind,
+  detectArticleEditorTrigger,
+  readArticleEditorSelectionRange,
+  readArticleEditorSelectionState,
+  setArticleEditorFindQuery,
+  setArticleEditorImeSuppressed,
+  setArticleEditorSelectionRange,
+  stepArticleEditorFindMatch,
+  subscribeArticleEditorSelection,
+} from "./article-editor/article-selection-state.ts";
 export type {
   ArticleEditorHandle,
   ArticleEditorProps,
+  ArticleFindMatchReport,
+  ArticleFindOptions,
+  ArticleImeSuppressionOptions,
+  ArticleSelectionRange,
+  ArticleTriggerInsertInput,
   BlockTurnIntoTarget,
+  ExecuteArticleCommandOptions,
   ImageAlignPreset,
   ImageWidthPreset,
   MentionDocumentCandidate,

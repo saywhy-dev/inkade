@@ -1,6 +1,6 @@
 import {
-  classifyTaskBucket,
   formatLocalIsoDate,
+  groupProjectionTasksByBucket,
   parseIsoToLocalCalendarDate,
   parseQuickTaskSyntax,
   shiftLocalCalendarDate,
@@ -56,36 +56,16 @@ export function buildTasksBoardColumns({
     }));
   }
 
-  const overdue: WorkspaceTaskItem[] = [];
-  const anytime: WorkspaceTaskItem[] = [];
-  const today: WorkspaceTaskItem[] = [];
-  const upcomingCombined: WorkspaceTaskItem[] = [];
-
-  for (const item of tasks) {
-    const bucket = classifyTaskBucket(
-      {
-        checked: item.node.checked,
-        scheduledDate: item.node.scheduledDate ?? null,
-        dueDate: item.node.dueDate ?? null,
-      },
-      todayDate,
-    );
-    if (bucket === "overdue") overdue.push(item);
-    else if (bucket === "anytime") anytime.push(item);
-    else if (bucket === "today") today.push(item);
-    else if (bucket === "tomorrow" || bucket === "week" || bucket === "upcoming") {
-      upcomingCombined.push(item);
-    }
-  }
-
+  const buckets = groupProjectionTasksByBucket(tasks, todayDate);
+  const upcomingCombined = [...buckets.tomorrow, ...buckets.week, ...buckets.upcoming];
   const tomorrowDate = shiftDailyDate(todayDate, 1);
   const scheduleCols: BoardColumnDef[] = [];
-  if (overdue.length > 0) {
+  if (buckets.overdue.length > 0) {
     scheduleCols.push({
       id: "schedule:overdue",
       title: t("tasks.bucketOverdue"),
       accentClass: "bg-red-500",
-      items: overdue,
+      items: buckets.overdue,
       droppable: false,
     });
   }
@@ -94,7 +74,7 @@ export function buildTasksBoardColumns({
       id: "schedule:today",
       title: t("tasks.bucketToday"),
       accentClass: "bg-warning",
-      items: today,
+      items: buckets.today,
       droppable: true,
       targetScheduledDate: todayDate,
     },
@@ -110,7 +90,7 @@ export function buildTasksBoardColumns({
       id: "schedule:anytime",
       title: t("tasks.bucketAnytime"),
       accentClass: "bg-muted-foreground/60",
-      items: anytime,
+      items: buckets.anytime,
       droppable: true,
       targetScheduledDate: null,
     },

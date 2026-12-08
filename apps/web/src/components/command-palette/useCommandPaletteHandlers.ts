@@ -28,21 +28,30 @@ export interface UseCommandPaletteHandlersOptions {
   }) => void;
 }
 
+function resolveTabLockSpaceId(
+  entry: CommandPaletteEntry | null,
+  activeSpaces: readonly Space[],
+  resolvedSpace: Space | null,
+  query: string,
+): SpaceId | null {
+  if (entry?.entryType === "action" && entry.action.id.startsWith("go-space:")) {
+    const matched = activeSpaces.find((s) => s.id === entry.action.id.slice("go-space:".length));
+    if (matched) return matched.id;
+  }
+  if (entry?.entryType === "document" && entry.document.spaceId) {
+    if (activeSpaces.some((s) => s.id === entry.document.spaceId)) return entry.document.spaceId;
+  }
+  if (entry?.entryType === "hit" && activeSpaces.some((s) => s.id === entry.hit.spaceId)) {
+    return entry.hit.spaceId;
+  }
+  if (resolvedSpace) return resolvedSpace.id;
+  return matchSpaceByQuery(activeSpaces, query)?.id ?? null;
+}
+
 export function useCommandPaletteHandlers({
-  pathname,
-  isDesktopViewport,
-  query,
-  setQuery,
-  activeSpaces,
-  resolvedSpace,
-  lockedSpaceId,
-  setLockedSpaceId,
-  quickTagFilter,
-  setQuickTagFilter,
-  docById,
-  onBumpRecentVisits,
-  openSplitDocument,
-  openDispatchAdeDialog,
+  pathname, isDesktopViewport, query, setQuery, activeSpaces, resolvedSpace,
+  lockedSpaceId, setLockedSpaceId, quickTagFilter, setQuickTagFilter,
+  docById, onBumpRecentVisits, openSplitDocument, openDispatchAdeDialog,
 }: UseCommandPaletteHandlersOptions) {
   const { t } = useInkadeTranslation();
   const client = useInkadeClient();
@@ -62,11 +71,7 @@ export function useCommandPaletteHandlers({
         }
       }
       if (targetDoc?.kind === "outline" && targetDoc.dailyDate) {
-        void navigate({
-          to: "/daily/$date",
-          params: { date: targetDoc.dailyDate },
-          search: { nodeId: hit.nodeId },
-        });
+        void navigate({ to: "/daily/$date", params: { date: targetDoc.dailyDate }, search: { nodeId: hit.nodeId } });
         return;
       }
     }
@@ -104,57 +109,28 @@ export function useCommandPaletteHandlers({
       } else {
         void navigate({ to: "/docs/$docId", params: { docId: documentId } });
       }
-      openDispatchAdeDialog({
-        documentId,
-        documentTitle: existingDoc?.title ?? title,
-        excerpt: existingDoc?.excerpt || title,
-      });
+      openDispatchAdeDialog({ documentId, documentTitle: existingDoc?.title ?? title, excerpt: existingDoc?.excerpt || title });
     },
     [docById, navigate, openDispatchAdeDialog],
   );
 
   const handleTabAction = useCallback(
     (entry: CommandPaletteEntry | null): boolean => {
-      const lockAndClear = (spaceId: SpaceId): true => {
-        setLockedSpaceId(spaceId);
-        setQuery("");
-        return true;
-      };
-      if (entry?.entryType === "action" && entry.action.id.startsWith("go-space:")) {
-        const matched = activeSpaces.find((s) => s.id === entry.action.id.slice("go-space:".length));
-        if (matched) return lockAndClear(matched.id);
-      }
-      if (entry?.entryType === "document" && entry.document.spaceId) {
-        if (activeSpaces.some((s) => s.id === entry.document.spaceId)) {
-          return lockAndClear(entry.document.spaceId);
-        }
-      }
-      if (entry?.entryType === "hit" && activeSpaces.some((s) => s.id === entry.hit.spaceId)) {
-        return lockAndClear(entry.hit.spaceId);
-      }
-      if (resolvedSpace) return lockAndClear(resolvedSpace.id);
-      const matched = matchSpaceByQuery(activeSpaces, query);
-      return matched ? lockAndClear(matched.id) : false;
+      const targetSpaceId = resolveTabLockSpaceId(entry, activeSpaces, resolvedSpace, query);
+      if (!targetSpaceId) return false;
+      setLockedSpaceId(targetSpaceId);
+      setQuery("");
+      return true;
     },
     [activeSpaces, query, resolvedSpace, setLockedSpaceId, setQuery],
   );
 
   const handleBackspaceEmpty = useCallback((): boolean => {
-    if (quickTagFilter) {
-      setQuickTagFilter(null);
-      return true;
-    }
+    if (quickTagFilter) { setQuickTagFilter(null); return true; }
     if (!lockedSpaceId) return false;
     setLockedSpaceId(null);
     return true;
   }, [lockedSpaceId, quickTagFilter, setLockedSpaceId, setQuickTagFilter]);
 
-  return {
-    handleSelectHit,
-    handleSelectDoc,
-    handleOpenInSplit,
-    handleDispatchAde,
-    handleTabAction,
-    handleBackspaceEmpty,
-  };
+  return { handleSelectHit, handleSelectDoc, handleOpenInSplit, handleDispatchAde, handleTabAction, handleBackspaceEmpty };
 }

@@ -167,6 +167,39 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     minKillRatePct: 85,
     sampleLimit: 40,
   },
+  // Frontend / Mobile state-machine targets: hardened to the standard >= 85% mutation kill floor.
+  {
+    file: "packages/core/src/projections/inbox-rules.ts",
+    tests: [
+      "packages/core/src/projections/projections.test.ts",
+      "apps/mobile/src/__tests__/mobile-native-screens-w1.test.ts",
+    ],
+    minKillRatePct: 85,
+  },
+  {
+    file: "apps/mobile/src/storage/credentials.ts",
+    tests: ["apps/mobile/src/storage/credentials.test.ts"],
+    minKillRatePct: 85,
+  },
+  {
+    file: "apps/mobile/src/api/mobile-http-transport.ts",
+    tests: [
+      "apps/mobile/src/api/mobile-http-transport.test.ts",
+      "apps/mobile/src/__tests__/mobile-security-workspace.test.ts",
+      "apps/mobile/src/storage/runtime-polyfills.test.ts",
+      "apps/mobile/src/__tests__/mobile-core.test.ts",
+      "apps/mobile/src/__tests__/mobile-offline-sync.test.ts",
+    ],
+    minKillRatePct: 85,
+  },
+  {
+    file: "apps/web/src/features/mobile-editor/mobile-editor-protocol.ts",
+    tests: [
+      "apps/web/src/features/mobile-editor/mobile-editor-bridge.test.ts",
+      "apps/web/src/features/mobile-editor/useMobileEditorListeners.test.ts",
+    ],
+    minKillRatePct: 85,
+  },
 ];
 
 const BINARY_MUTATIONS: Readonly<Partial<Record<ts.SyntaxKind, { readonly mutator: string; readonly op: string }>>> = {

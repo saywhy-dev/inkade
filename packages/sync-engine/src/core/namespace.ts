@@ -3,7 +3,7 @@ import type {
   LocalOutboxStore,
   SyncNamespaceInput,
   SyncNamespaceMeta,
-} from "../types.ts";
+} from "../types/index.ts";
 
 export interface LiveNamespaceIdentity {
   readonly serverOrigin: string;

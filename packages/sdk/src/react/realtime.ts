@@ -1,8 +1,9 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { DocumentId, InkadeEvent } from "@inkade/core";
+import type { DocumentId, InkadeEvent, WorkspaceId } from "@inkade/core";
 import { useEffect, useRef, useState } from "react";
 import type { FetchCredentials, FetchLike } from "../client.ts";
-import { ENTITY_INVALIDATION_DISPATCH, inkadeInvalidations } from "../query-keys.ts";
+import { ENTITY_INVALIDATION_DISPATCH } from "../entity-invalidation-dispatch.ts";
+import { inkadeInvalidations } from "../query-invalidations.ts";
 import { subscribeInkadeEvents, type InkadeSseSubscription } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
 import { useOptionalSyncEngine } from "./sync-provider.tsx";
@@ -33,6 +34,7 @@ export interface UseInkadeRealtimeSyncOptions {
   readonly enabled?: boolean | undefined;
   readonly baseUrl?: string | undefined;
   readonly token?: string | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | undefined;
   readonly activeToolStaleMs?: number | undefined;
@@ -165,6 +167,7 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly queryClient: Pick<QueryClient, "invalidateQueries">;
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | undefined;
   readonly initialRetryDelayMs?: number | undefined;
@@ -185,6 +188,7 @@ export function startInkadeRealtimeSyncSubscription({
   queryClient,
   baseUrl,
   token,
+  workspaceId,
   credentials,
   fetch: fetchImpl,
   initialRetryDelayMs,
@@ -203,6 +207,7 @@ export function startInkadeRealtimeSyncSubscription({
     {
       baseUrl,
       ...(token ? { token } : {}),
+      ...(workspaceId ? { workspaceId } : {}),
       ...(credentials !== undefined ? { credentials } : {}),
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
       ...(initialRetryDelayMs !== undefined ? { initialRetryDelayMs } : {}),
@@ -258,6 +263,7 @@ export function useInkadeRealtimeSync(
   const enabled = options.enabled ?? defaults?.enabled ?? true;
   const baseUrl = options.baseUrl ?? defaults?.baseUrl ?? conn?.baseUrl ?? "";
   const token = options.token ?? defaults?.token ?? conn?.token;
+  const workspaceId = options.workspaceId ?? defaults?.workspaceId ?? conn?.workspaceId;
   const credentials = options.credentials ?? defaults?.credentials ?? conn?.credentials;
   const fetchImpl = options.fetch ?? defaults?.fetch ?? conn?.fetch;
   const staleAfterMs = options.activeToolStaleMs ?? DEFAULT_ACTIVE_TOOL_STALE_MS;
@@ -297,6 +303,7 @@ export function useInkadeRealtimeSync(
       queryClient,
       baseUrl,
       token,
+      workspaceId,
       credentials,
       fetch: fetchImpl,
       initialRetryDelayMs: defaults?.initialRetryDelayMs,
@@ -323,6 +330,7 @@ export function useInkadeRealtimeSync(
     fetchImpl,
     queryClient,
     token,
+    workspaceId,
   ]);
 
   return { state, reconnectAttempt, lastEventSeq, activeTools };

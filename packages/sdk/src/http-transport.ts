@@ -1,3 +1,4 @@
+import type { WorkspaceId } from "@inkade/core";
 import { InkadeApiError, isLikelyNetworkError } from "./errors.ts";
 
 export { isLikelyNetworkError };
@@ -92,6 +93,36 @@ export function buildMultipartBody(
   return form;
 }
 
+const BASE64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+/**
+ * Pure-JS RFC 4648 Base64 encoder for `Uint8Array` (Hermes-safe; zero `Buffer`/`btoa`/`Blob` dependency).
+ */
+export function encodeUint8ArrayToBase64(bytes: Uint8Array): string {
+  if (bytes.byteLength === 0) return "";
+  const chunks: string[] = [];
+  const len = bytes.byteLength;
+  for (let i = 0; i < len; i += 3) {
+    const b0 = bytes[i] ?? 0;
+    const hasB1 = i + 1 < len;
+    const hasB2 = i + 2 < len;
+    const b1 = hasB1 ? (bytes[i + 1] ?? 0) : 0;
+    const b2 = hasB2 ? (bytes[i + 2] ?? 0) : 0;
+
+    const c0 = b0 >> 2;
+    const c1 = ((b0 & 0x03) << 4) | (b1 >> 4);
+    const c2 = ((b1 & 0x0f) << 2) | (b2 >> 6);
+    const c3 = b2 & 0x3f;
+
+    chunks.push(
+      `${BASE64_ALPHABET[c0] ?? ""}${BASE64_ALPHABET[c1] ?? ""}${
+        hasB1 ? (BASE64_ALPHABET[c2] ?? "") : "="
+      }${hasB2 ? (BASE64_ALPHABET[c3] ?? "") : "="}`,
+    );
+  }
+  return chunks.join("");
+}
+
 export type FetchCredentials = "omit" | "same-origin" | "include";
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
@@ -99,15 +130,27 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 export interface InkadeClientConfig {
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly workspaceId?: WorkspaceId | string | null | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch?: FetchLike | typeof fetch | undefined;
+  readonly preferJsonAttachmentUpload?: boolean | undefined;
 }
+
+export type InkadeClientOptions = InkadeClientConfig;
 
 export interface InkadeConnectionConfig {
   readonly baseUrl: string;
   readonly token?: string | undefined;
+  readonly workspaceId?: string | undefined;
   readonly credentials?: FetchCredentials | undefined;
   readonly fetch: FetchLike;
+  readonly preferJsonAttachmentUpload?: boolean | undefined;
+}
+
+function normalizeWorkspaceId(raw: WorkspaceId | string | null | undefined): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
 }
 
 export function buildQuery(
@@ -129,14 +172,22 @@ export function buildQuery(
 export class InkadeHttpTransport {
   private readonly baseUrl: string;
   private readonly token: string | undefined;
+  private readonly workspaceId: string | undefined;
   private readonly credentials: FetchCredentials | undefined;
   private readonly fetchFn: FetchLike;
+  private readonly preferJsonAttachmentUpload: boolean;
 
   constructor(config: InkadeClientConfig) {
     this.baseUrl = normalizeBaseUrl(config.baseUrl);
     this.token = config.token;
+    this.workspaceId = normalizeWorkspaceId(config.workspaceId);
     this.credentials = config.credentials;
     this.fetchFn = config.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    this.preferJsonAttachmentUpload = Boolean(config.preferJsonAttachmentUpload);
+  }
+
+  prefersJsonAttachmentUpload(): boolean {
+    return this.preferJsonAttachmentUpload;
   }
 
   /**
@@ -146,8 +197,10 @@ export class InkadeHttpTransport {
     return {
       baseUrl: this.baseUrl,
       token: this.token,
+      workspaceId: this.workspaceId,
       credentials: this.credentials,
       fetch: this.fetchFn,
+      ...(this.preferJsonAttachmentUpload ? { preferJsonAttachmentUpload: true } : {}),
     };
   }
 
@@ -155,6 +208,9 @@ export class InkadeHttpTransport {
     const headers = new Headers(init.headers);
     if (this.token && !headers.has("authorization")) {
       headers.set("authorization", `Bearer ${this.token}`);
+    }
+    if (this.workspaceId && !headers.has("x-inkade-workspace")) {
+      headers.set("X-Inkade-Workspace", this.workspaceId);
     }
 
     const resolvedCredentials = init.credentials ?? this.credentials;
@@ -173,7 +229,8 @@ export class InkadeHttpTransport {
 
   async requestJson<T>(path: string, init: RequestInit = {}): Promise<T> {
     const headers = new Headers(init.headers);
-    if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has("content-type")) {
+    const isFormDataBody = typeof FormData !== "undefined" && init.body instanceof FormData;
+    if (init.body !== undefined && !isFormDataBody && !headers.has("content-type")) {
       headers.set("content-type", "application/json");
     }
     const response = await this.requestRaw(path, { ...init, headers });

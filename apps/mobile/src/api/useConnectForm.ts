@@ -85,7 +85,7 @@ export function useConnectForm() {
     setForm((prev) => ({ ...prev, submitting: true, localError: null }));
     try {
       const tokenOpt = form.authMode === "token" ? cleanToken : undefined;
-      const client = createConfiguredInkadeClient(normalized, form.authMode, tokenOpt);
+      const client = createConfiguredInkadeClient(normalized, form.authMode, tokenOpt, null);
       await client.bootstrap.health();
       const whoami = await client.auth.whoami();
 

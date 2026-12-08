@@ -39,33 +39,18 @@ function openAskForViewScope({
 }): void {
   const store = useWorkspaceShellStore.getState();
   if (activeSavedView) {
-    store.openAskWithScope({
-      contextMode: "savedView",
-      savedViewId: activeSavedView.id,
-      strictGrounded: true,
-    });
+    store.openAskWithScope({ contextMode: "savedView", savedViewId: activeSavedView.id, strictGrounded: true });
     return;
   }
   if (activeSpace) {
-    store.openAskWithScope({
-      contextMode: "space",
-      spaceId: activeSpace.id,
-      strictGrounded: true,
-    });
+    store.openAskWithScope({ contextMode: "space", spaceId: activeSpace.id, strictGrounded: true });
     return;
   }
   if (tagFilter) {
-    store.openAskWithScope({
-      contextMode: "tag",
-      tag: tagFilter,
-      strictGrounded: true,
-    });
+    store.openAskWithScope({ contextMode: "tag", tag: tagFilter, strictGrounded: true });
     return;
   }
-  store.openAskWithScope({
-    contextMode: "all",
-    strictGrounded: true,
-  });
+  store.openAskWithScope({ contextMode: "all", strictGrounded: true });
 }
 
 export interface LibraryToolbarHeaderProps {
@@ -78,41 +63,23 @@ export interface LibraryToolbarHeaderProps {
   readonly onOpenSchemaDialog: () => void;
 }
 
-export function LibraryToolbarHeader({
-  state,
+function LibraryHeaderTitleHeading({
+  activeSavedView,
+  activeSpace,
+  filteredCount,
   surfaceTab,
   onSurfaceTabChange,
-  uploadingPdf,
-  onTriggerPdfUpload,
-  onOpenHealthAudit,
-  onOpenSchemaDialog,
-}: LibraryToolbarHeaderProps): React.ReactElement {
+}: {
+  readonly activeSavedView: SavedView | null;
+  readonly activeSpace: Space | null;
+  readonly filteredCount: number;
+  readonly surfaceTab: "documents" | "highlights";
+  readonly onSurfaceTabChange: (tab: "documents" | "highlights") => void;
+}): React.ReactElement {
   const { t } = useInkadeTranslation();
-  const {
-    navigation,
-    canvasWidth,
-    updatePreferences,
-    isReadOnly,
-    viewMode,
-    displayOptions,
-    displayPopoverOpen,
-    setDisplayPopoverOpen,
-    tagFilter,
-    updateDisplayOptions,
-    activeSavedView,
-    activeSpace,
-    filteredDocs,
-    hasExtraFilters,
-    isSavedViewModified,
-    handleViewModeChange,
-    handleResetFilters,
-    saveViewLayoutMutation,
-  } = state;
+  const headingTitle = activeSavedView?.name ?? activeSpace?.name ?? t("library.title");
 
-  const showActionsMenu =
-    !isReadOnly || (Boolean(activeSavedView) && isSavedViewModified) || hasExtraFilters;
-
-  const titleHeading = (
+  return (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
       {activeSpace && (
         <SpaceIcon color={activeSpace.color} icon={activeSpace.icon} size="sm" withChip />
@@ -123,14 +90,10 @@ export function LibraryToolbarHeader({
           !activeSavedView && !activeSpace && "sr-only md:not-sr-only",
         )}
       >
-        {activeSavedView
-          ? activeSavedView.name
-          : activeSpace
-            ? activeSpace.name
-            : t("library.title")}
+        {headingTitle}
       </h1>
       <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-        {filteredDocs.length}
+        {filteredCount}
       </span>
       <SegmentedControl
         aria-label={t("library.surfaceSwitchAria")}
@@ -155,6 +118,125 @@ export function LibraryToolbarHeader({
       </SegmentedControl>
     </div>
   );
+}
+
+function LibraryHeaderMoreMenu({
+  state,
+  uploadingPdf,
+  onTriggerPdfUpload,
+  onOpenHealthAudit,
+  onOpenSchemaDialog,
+}: {
+  readonly state: LibraryWorkspaceState;
+  readonly uploadingPdf: boolean;
+  readonly onTriggerPdfUpload: () => void;
+  readonly onOpenHealthAudit: () => void;
+  readonly onOpenSchemaDialog: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    isReadOnly,
+    activeSavedView,
+    activeSpace,
+    tagFilter,
+    hasExtraFilters,
+    isSavedViewModified,
+    handleResetFilters,
+    saveViewLayoutMutation,
+  } = state;
+
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <Button
+            aria-label={t("common.moreActions")}
+            size="icon-sm"
+            title={t("common.moreActions")}
+            variant="ghost"
+          />
+        }
+      >
+        <MoreHorizontalIcon />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem
+          data-testid="library-menu-ask-view"
+          onClick={() => openAskForViewScope({ activeSavedView, activeSpace, tagFilter })}
+        >
+          <SparklesIcon />
+          <span>{t("library.askCurrentView")}</span>
+        </MenuItem>
+        {!isReadOnly && (
+          <MenuItem data-testid="library-menu-health-audit" onClick={onOpenHealthAudit}>
+            <ShieldCheckIcon />
+            <span>{t("library.healthAuditMenu")}</span>
+          </MenuItem>
+        )}
+        {!isReadOnly && (
+          <MenuItem disabled={uploadingPdf} onClick={onTriggerPdfUpload}>
+            <FileSendIcon />
+            <span>{t("pdfStudy.uploadPdfBtn")}</span>
+          </MenuItem>
+        )}
+        {activeSpace && !isReadOnly && (
+          <MenuItem onClick={onOpenSchemaDialog}>
+            <DatabaseIcon />
+            <span>{t("library.schemaSettingsButton")}</span>
+          </MenuItem>
+        )}
+        {activeSavedView && isSavedViewModified && (
+          <MenuItem
+            disabled={saveViewLayoutMutation.isPending}
+            onClick={() => saveViewLayoutMutation.mutate()}
+          >
+            <BookmarkCheckIcon />
+            <span>{t("library.saveViewLayout")}</span>
+          </MenuItem>
+        )}
+        {hasExtraFilters && (
+          <>
+            <MenuSeparator />
+            <MenuItem onClick={handleResetFilters}>
+              <span>{t("library.clearFilters")}</span>
+            </MenuItem>
+          </>
+        )}
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+export function LibraryToolbarHeader({
+  state,
+  surfaceTab,
+  onSurfaceTabChange,
+  uploadingPdf,
+  onTriggerPdfUpload,
+  onOpenHealthAudit,
+  onOpenSchemaDialog,
+}: LibraryToolbarHeaderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const {
+    navigation,
+    canvasWidth,
+    updatePreferences,
+    isReadOnly,
+    viewMode,
+    displayOptions,
+    displayPopoverOpen,
+    setDisplayPopoverOpen,
+    updateDisplayOptions,
+    activeSavedView,
+    activeSpace,
+    filteredDocs,
+    hasExtraFilters,
+    isSavedViewModified,
+    handleViewModeChange,
+  } = state;
+
+  const showActionsMenu =
+    !isReadOnly || (Boolean(activeSavedView) && isSavedViewModified) || hasExtraFilters;
 
   return (
     <ViewHeaderBar
@@ -178,69 +260,13 @@ export function LibraryToolbarHeader({
             viewMode={viewMode}
           />
           {showActionsMenu && (
-            <Menu>
-              <MenuTrigger
-                render={
-                  <Button
-                    aria-label={t("common.moreActions")}
-                    size="icon-sm"
-                    title={t("common.moreActions")}
-                    variant="ghost"
-                  />
-                }
-              >
-                <MoreHorizontalIcon />
-              </MenuTrigger>
-              <MenuPopup align="end">
-                <MenuItem
-                  data-testid="library-menu-ask-view"
-                  onClick={() =>
-                    openAskForViewScope({ activeSavedView, activeSpace, tagFilter })
-                  }
-                >
-                  <SparklesIcon />
-                  <span>{t("library.askCurrentView")}</span>
-                </MenuItem>
-                {!isReadOnly && (
-                  <MenuItem
-                    data-testid="library-menu-health-audit"
-                    onClick={onOpenHealthAudit}
-                  >
-                    <ShieldCheckIcon />
-                    <span>{t("library.healthAuditMenu")}</span>
-                  </MenuItem>
-                )}
-                {!isReadOnly && (
-                  <MenuItem disabled={uploadingPdf} onClick={onTriggerPdfUpload}>
-                    <FileSendIcon />
-                    <span>{t("pdfStudy.uploadPdfBtn")}</span>
-                  </MenuItem>
-                )}
-                {activeSpace && !isReadOnly && (
-                  <MenuItem onClick={onOpenSchemaDialog}>
-                    <DatabaseIcon />
-                    <span>{t("library.schemaSettingsButton")}</span>
-                  </MenuItem>
-                )}
-                {activeSavedView && isSavedViewModified && (
-                  <MenuItem
-                    disabled={saveViewLayoutMutation.isPending}
-                    onClick={() => saveViewLayoutMutation.mutate()}
-                  >
-                    <BookmarkCheckIcon />
-                    <span>{t("library.saveViewLayout")}</span>
-                  </MenuItem>
-                )}
-                {hasExtraFilters && (
-                  <>
-                    <MenuSeparator />
-                    <MenuItem onClick={handleResetFilters}>
-                      <span>{t("library.clearFilters")}</span>
-                    </MenuItem>
-                  </>
-                )}
-              </MenuPopup>
-            </Menu>
+            <LibraryHeaderMoreMenu
+              onOpenHealthAudit={onOpenHealthAudit}
+              onOpenSchemaDialog={onOpenSchemaDialog}
+              onTriggerPdfUpload={onTriggerPdfUpload}
+              state={state}
+              uploadingPdf={uploadingPdf}
+            />
           )}
           {!isReadOnly && (
             <Button
@@ -263,7 +289,15 @@ export function LibraryToolbarHeader({
         </div>
       }
       testId="library-header"
-      title={titleHeading}
+      title={
+        <LibraryHeaderTitleHeading
+          activeSavedView={activeSavedView}
+          activeSpace={activeSpace}
+          filteredCount={filteredDocs.length}
+          onSurfaceTabChange={onSurfaceTabChange}
+          surfaceTab={surfaceTab}
+        />
+      }
     />
   );
 }

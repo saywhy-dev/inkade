@@ -24,6 +24,44 @@ export interface DocumentEditHeaderProps {
   readonly onOpenMore: () => void;
 }
 
+function EditHeaderIconButton({
+  testID,
+  label,
+  disabled = false,
+  onPress,
+  children,
+}: {
+  readonly testID: string;
+  readonly label: string;
+  readonly disabled?: boolean | undefined;
+  readonly onPress: () => void;
+  readonly children: React.ReactNode;
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={disabled ? { disabled: true } : undefined}
+      disabled={disabled}
+      hitSlop={4}
+      onPress={() => {
+        void triggerSelectionHaptic(hapticsEnabled);
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.headerIconBtn,
+        { opacity: disabled ? 0.34 : 1, borderRadius: theme.radii.control },
+        pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
+      ]}
+    >
+      {children}
+    </Pressable>
+  );
+}
+
 export function DocumentEditHeader({
   title,
   canUndo,
@@ -70,12 +108,7 @@ export function DocumentEditHeader({
         }}
         style={({ pressed }) => [
           styles.doneTextBtn,
-          pressed
-            ? {
-                opacity: 0.7,
-                transform: [{ scale: pressScale }],
-              }
-            : undefined,
+          pressed ? { opacity: 0.7, transform: [{ scale: pressScale }] } : undefined,
         ]}
       >
         <Text
@@ -107,65 +140,32 @@ export function DocumentEditHeader({
       <View style={styles.editActions}>
         {!formatMatrixOpen ? (
           <>
-            <Pressable
+            <EditHeaderIconButton
               testID="doc-edit-undo-btn"
-              accessibilityRole="button"
-              accessibilityLabel={t("outline.undo")}
-              accessibilityState={{ disabled: !canUndo }}
+              label={t("outline.undo")}
               disabled={!canUndo}
-              hitSlop={4}
-              onPress={() => {
-                void triggerSelectionHaptic(hapticsEnabled);
-                onUndo();
-              }}
-              style={({ pressed }) => [
-                styles.headerIconBtn,
-                { opacity: canUndo ? 1 : 0.34, borderRadius: theme.radii.control },
-                pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-              ]}
+              onPress={onUndo}
             >
               <UndoLeftRoundIcon size={20} color={theme.colors.foreground} />
-            </Pressable>
-
-            <Pressable
+            </EditHeaderIconButton>
+            <EditHeaderIconButton
               testID="doc-edit-redo-btn"
-              accessibilityRole="button"
-              accessibilityLabel={t("outline.redo")}
-              accessibilityState={{ disabled: !canRedo }}
+              label={t("outline.redo")}
               disabled={!canRedo}
-              hitSlop={4}
-              onPress={() => {
-                void triggerSelectionHaptic(hapticsEnabled);
-                onRedo();
-              }}
-              style={({ pressed }) => [
-                styles.headerIconBtn,
-                { opacity: canRedo ? 1 : 0.34, borderRadius: theme.radii.control },
-                pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-              ]}
+              onPress={onRedo}
             >
               <UndoRightRoundIcon size={20} color={theme.colors.foreground} />
-            </Pressable>
+            </EditHeaderIconButton>
           </>
         ) : null}
 
-        <Pressable
+        <EditHeaderIconButton
           testID="doc-edit-more-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
-          hitSlop={4}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onOpenMore();
-          }}
-          style={({ pressed }) => [
-            styles.headerIconBtn,
-            { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.subtleSurface } : undefined,
-          ]}
+          label={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
+          onPress={onOpenMore}
         >
           <MenuDotsIcon size={20} color={theme.colors.statusIconForeground} />
-        </Pressable>
+        </EditHeaderIconButton>
       </View>
     </View>
   );

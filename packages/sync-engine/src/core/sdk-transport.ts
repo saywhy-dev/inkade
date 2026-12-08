@@ -19,7 +19,7 @@ import type {
   SyncTransport,
   SyncTransportUploadAttachmentInput,
   SyncTransportWhoAmI,
-} from "../types.ts";
+} from "../types/index.ts";
 
 export interface SdkSyncClientLike {
   readonly auth?:

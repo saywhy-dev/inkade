@@ -96,6 +96,53 @@ function toggleExposedField(
   return exposedFields.filter((item) => item !== key);
 }
 
+function GardenExposedFieldsAndToggles({
+  formState,
+  availableFields,
+  onPatch,
+}: {
+  readonly formState: GardenFormState;
+  readonly availableFields: ReadonlyArray<{ readonly key: string; readonly label: string }>;
+  readonly onPatch: (patch: Partial<GardenFormState>) => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <>
+      <div className="flex flex-col gap-2">
+        <span className="text-xs font-medium text-foreground">{t("garden.fieldExposedFields")}</span>
+        {availableFields.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t("garden.fieldExposedFieldsEmpty")}</p>
+        ) : (
+          <div className="flex flex-wrap gap-2 rounded-lg border bg-muted/20 p-2.5">
+            {availableFields.map((field) => (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs" key={field.key}>
+                <Checkbox
+                  checked={formState.exposedFields.includes(field.key)}
+                  onCheckedChange={(val) =>
+                    onPatch({ exposedFields: toggleExposedField(formState.exposedFields, field.key, Boolean(val)) })
+                  }
+                />
+                <span>{field.label}</span>
+                <span className="font-mono text-[10px] text-muted-foreground">{field.key}</span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="flex flex-col gap-2 rounded-lg border p-3">
+        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
+          <span>{t("garden.fieldEnableRss")}</span>
+          <Switch aria-label={t("garden.fieldEnableRss")} checked={formState.enableRss} onCheckedChange={(enableRss) => onPatch({ enableRss })} />
+        </label>
+        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
+          <span>{t("garden.fieldEnabled")}</span>
+          <Switch aria-label={t("garden.fieldEnabled")} checked={formState.enabled} onCheckedChange={(enabled) => onPatch({ enabled })} />
+        </label>
+      </div>
+    </>
+  );
+}
+
 export function DigitalGardenFormFields({
   formState,
   matchedExistingSite,
@@ -193,38 +240,11 @@ export function DigitalGardenFormFields({
         />
       </div>
 
-      <div className="flex flex-col gap-2">
-        <span className="text-xs font-medium text-foreground">{t("garden.fieldExposedFields")}</span>
-        {availableFields.length === 0 ? (
-          <p className="text-xs text-muted-foreground">{t("garden.fieldExposedFieldsEmpty")}</p>
-        ) : (
-          <div className="flex flex-wrap gap-2 rounded-lg border bg-muted/20 p-2.5">
-            {availableFields.map((field) => (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border bg-background px-2 py-1 text-xs" key={field.key}>
-                <Checkbox
-                  checked={formState.exposedFields.includes(field.key)}
-                  onCheckedChange={(val) =>
-                    onPatch({ exposedFields: toggleExposedField(formState.exposedFields, field.key, Boolean(val)) })
-                  }
-                />
-                <span>{field.label}</span>
-                <span className="font-mono text-[10px] text-muted-foreground">{field.key}</span>
-              </label>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="flex flex-col gap-2 rounded-lg border p-3">
-        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
-          <span>{t("garden.fieldEnableRss")}</span>
-          <Switch aria-label={t("garden.fieldEnableRss")} checked={formState.enableRss} onCheckedChange={(enableRss) => onPatch({ enableRss })} />
-        </label>
-        <label className="flex cursor-pointer items-center justify-between gap-3 text-xs">
-          <span>{t("garden.fieldEnabled")}</span>
-          <Switch aria-label={t("garden.fieldEnabled")} checked={formState.enabled} onCheckedChange={(enabled) => onPatch({ enabled })} />
-        </label>
-      </div>
+      <GardenExposedFieldsAndToggles
+        availableFields={availableFields}
+        formState={formState}
+        onPatch={onPatch}
+      />
     </>
   );
 }

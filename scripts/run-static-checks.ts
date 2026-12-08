@@ -11,7 +11,8 @@ const results = await runParallelSteps([
   { label: "check:mcp-ssot", cmd: ["bun", "run", "check:mcp-ssot"] },
   { label: "check:knip", cmd: ["bun", "run", "check:knip"] },
   { label: "check:deps", cmd: ["bun", "run", "check:deps"] },
+  { label: "check:health:strict", cmd: ["bun", "run", "check:health:strict"] },
 ]);
 
 const totalSec = ((performance.now() - startedAt) / 1000).toFixed(2);
-reportAndExitIfFailed(results, `[check:static] all 9 static gates completed in ${totalSec}s`);
+reportAndExitIfFailed(results, `[check:static] all 10 static gates completed in ${totalSec}s`);

@@ -41,6 +41,7 @@ export function SurfacePillSelector({
         return (
           <Pressable
             key={surfaceOpt}
+            testID={`settings-surface-${surfaceOpt}`}
             accessibilityRole="button"
             accessibilityLabel={label}
             accessibilityState={{ selected }}

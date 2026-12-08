@@ -1,4 +1,12 @@
 import { withBasePath } from "./base-path.ts";
+import {
+  discoverEditorPrewarmUrls,
+  isBundledNativeOfflineShell,
+  resolveAppRootAssetUrl,
+  scheduleIdleCallback,
+} from "./pwa-prewarm.ts";
+
+export { discoverEditorPrewarmUrls, resolveAppRootAssetUrl };
 
 export interface PwaUpdateSnapshot {
   readonly updateAvailable: boolean;
@@ -44,7 +52,6 @@ export interface ServiceWorkerRegistrationLike {
 }
 
 const ATTACHMENT_CACHE_PREFIX = "inkade-att-";
-const PREWARM_MANIFEST_PATH = "/prewarm-manifest.json";
 const DEFAULT_RELOAD_FALLBACK_MS = 4_000;
 
 let snapshot: PwaUpdateSnapshot = {
@@ -154,85 +161,6 @@ export async function purgeSwAttachmentCache(
   }
 }
 
-function isEditorChunkUrl(href: string): boolean {
-  return /\/assets\/vendor-(?:tiptap|markdown|structured)-[^/]+\.(?:js|css)$/i.test(href);
-}
-
-function isPrewarmManifestAssetUrl(href: string): boolean {
-  return /\/assets\/[^/]+\.(?:js|css)$/i.test(href);
-}
-
-/**
- * Resolves chunk URLs against the app root (`withBasePath("/")` / `document.baseURI` origin), never
- * against `window.location.href`: on nested routes such as `/docs/:id` or `/settings/sync` the
- * latter would resolve `./assets/vendor-tiptap-*.js` to `/docs/assets/...` and 404 the prewarm.
- */
-export function resolveAppRootAssetUrl(raw: string): URL {
-  const basePath = withBasePath("/");
-  const appRoot = `${window.location.origin}${basePath.endsWith("/") ? basePath : `${basePath}/`}`;
-  const resolved = new URL(raw, appRoot);
-  if (resolved.origin !== window.location.origin || basePath === "/") return resolved;
-  if (resolved.pathname.startsWith(basePath)) return resolved;
-  return new URL(`${basePath}${resolved.pathname.replace(/^\/+/, "")}`, window.location.origin);
-}
-
-export async function discoverEditorPrewarmUrls(): Promise<string[]> {
-  if (typeof window === "undefined") return [];
-  const urls = new Set<string>();
-  const addIfPrewarmUrl = (raw: string, allowAnyAsset: boolean): void => {
-    try {
-      const resolved = resolveAppRootAssetUrl(raw);
-      if (
-        resolved.origin === window.location.origin &&
-        (allowAnyAsset ? isPrewarmManifestAssetUrl(resolved.pathname) : isEditorChunkUrl(resolved.pathname))
-      ) {
-        urls.add(resolved.href);
-      }
-    } catch {
-      // Ignore malformed chunk URLs during manifest/DOM discovery.
-    }
-  };
-
-  if (typeof document !== "undefined") {
-    for (const el of document.querySelectorAll("script[src], link[href]")) {
-      const raw = el.getAttribute("src") ?? el.getAttribute("href");
-      if (raw) addIfPrewarmUrl(raw, false);
-    }
-  }
-  if (typeof fetch === "function") {
-    try {
-      const manifestUrl = new URL(withBasePath(PREWARM_MANIFEST_PATH), window.location.origin).href;
-      const res = await fetch(manifestUrl, { credentials: "same-origin" });
-      if (res.ok) {
-        const json = (await res.json()) as { readonly urls?: unknown } | null;
-        if (json && Array.isArray(json.urls)) {
-          for (const item of json.urls) {
-            if (typeof item === "string") addIfPrewarmUrl(item, true);
-          }
-        }
-      }
-    } catch {
-      // Prewarm manifest discovery is best-effort and skipped if offline.
-    }
-  }
-  return [...urls];
-}
-
-function scheduleIdleCallback(cb: () => void): () => void {
-  if (typeof window !== "undefined") {
-    const winWithIdle = window as Window & {
-      requestIdleCallback?: (fn: () => void, opts?: { readonly timeout: number }) => number;
-      cancelIdleCallback?: (id: number) => void;
-    };
-    if (typeof winWithIdle.requestIdleCallback === "function") {
-      const id = winWithIdle.requestIdleCallback(cb, { timeout: 5_000 });
-      return () => winWithIdle.cancelIdleCallback?.(id);
-    }
-  }
-  const timer = setTimeout(cb, 1_500);
-  return () => clearTimeout(timer);
-}
-
 function attachRegistrationListeners(
   reg: ServiceWorkerRegistrationLike,
   sw: ServiceWorkerContainerLike,
@@ -251,28 +179,6 @@ function attachRegistrationListeners(
       }
     });
   });
-}
-
-function isBundledNativeOfflineShell(): boolean {
-  if (typeof window === "undefined") return false;
-  const loc = window.location;
-  if (
-    loc?.hostname === "appassets.androidplatform.net" ||
-    loc?.protocol === "inkade-app:" ||
-    loc?.protocol === "tauri:" ||
-    loc?.hostname === "tauri.localhost"
-  ) {
-    return true;
-  }
-  const win = window as {
-    readonly __INKADE_MOBILE_SHELL__?: { readonly nativeBridge?: boolean | undefined } | undefined;
-    readonly __TAURI__?: unknown;
-    readonly __TAURI_INTERNALS__?: unknown;
-  };
-  return (
-    win.__INKADE_MOBILE_SHELL__?.nativeBridge === true ||
-    Boolean(win.__TAURI__ || win.__TAURI_INTERNALS__)
-  );
 }
 
 export function registerSafePwa(options: RegisterSafePwaOptions = {}): () => void {

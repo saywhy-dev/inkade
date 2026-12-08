@@ -23,6 +23,7 @@ import {
   resolveThreadStatusLabelKey,
   resolveThreadTitleHierarchy,
   stripDiffCodeFences,
+  type ThreadDiffViewModel,
   type ThreadStatusBadgeKind,
 } from "./threads-helpers.ts";
 
@@ -36,22 +37,153 @@ function renderStatusGlyph(
   badgeKind: ThreadStatusBadgeKind,
   theme: MobileTheme,
 ): React.ReactElement | null {
-  if (badgeKind === "running") {
-    return <RefreshIcon size={15} color={theme.colors.actionTint} />;
-  }
+  if (badgeKind === "running") return <RefreshIcon size={15} color={theme.colors.actionTint} />;
   if (badgeKind === "completed") {
     return <CheckCircleIcon size={16} color={theme.colors.statusIconForeground} />;
   }
-  if (badgeKind === "failed") {
-    return <CloseCircleIcon size={16} color={theme.colors.destructive} />;
-  }
+  if (badgeKind === "failed") return <CloseCircleIcon size={16} color={theme.colors.destructive} />;
   return null;
+}
+
+function ThreadCardActionRow({
+  item,
+  diffModel,
+  pendingApproval,
+  onOpen,
+}: {
+  readonly item: AdeThreadBinding;
+  readonly diffModel: ThreadDiffViewModel | null;
+  readonly pendingApproval: boolean;
+  readonly onOpen: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+
+  let actionMetaText = "";
+  if (!diffModel) {
+    if (item.pendingApproval?.action) actionMetaText = item.pendingApproval.action;
+    else if (pendingApproval) actionMetaText = t("mobile.threads.scopeApprovalGated");
+  }
+
+  return (
+    <View style={styles.actionRow}>
+      {diffModel ? (
+        <View
+          style={styles.diffStatsRow}
+          accessibilityLabel={t("sync.mergeDiffStats", {
+            additions: diffModel.additions,
+            deletions: diffModel.deletions,
+          })}
+        >
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[styles.diffStatValue, theme.typography.tabularNums, { color: theme.colors.success }]}
+          >
+            {`+${diffModel.additions}`}
+          </Text>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[styles.diffStatValue, theme.typography.tabularNums, { color: theme.colors.destructive }]}
+          >
+            {`-${diffModel.deletions}`}
+          </Text>
+        </View>
+      ) : (
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+          style={[styles.actionMetaText, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
+        >
+          {actionMetaText}
+        </Text>
+      )}
+
+      <Pressable
+        testID={`thread-review-diff-${item.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.threads.diffReview")}
+        hitSlop={8}
+        onPress={onOpen}
+        style={({ pressed }) => [styles.reviewActionBtn, { opacity: pressed ? 0.6 : 1 }]}
+      >
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[styles.reviewActionLabel, { color: theme.colors.actionTint }]}
+        >
+          {t("mobile.threads.diffReview")}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ThreadCardHeaderRow({
+  item,
+  badgeKind,
+  showUnreadDot,
+  syncedAgo,
+  titleColor,
+  titleWeight,
+}: {
+  readonly item: AdeThreadBinding;
+  readonly badgeKind: ThreadStatusBadgeKind;
+  readonly showUnreadDot: boolean;
+  readonly syncedAgo: string;
+  readonly titleColor: string;
+  readonly titleWeight: "600" | "500";
+}): React.ReactElement {
+  const { theme } = useMobileTheme();
+  return (
+    <View style={styles.headerRow}>
+      <Text
+        numberOfLines={2}
+        maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
+        style={[
+          styles.rowTitle,
+          {
+            color: titleColor,
+            fontSize: theme.typography.rowTitle.fontSize,
+            lineHeight: theme.typography.rowTitle.lineHeight,
+            fontWeight: titleWeight,
+          },
+        ]}
+      >
+        {item.title}
+      </Text>
+      <View style={styles.headerRight}>
+        {showUnreadDot ? (
+          <View
+            pointerEvents="none"
+            testID={`thread-unread-dot-${item.id}`}
+            style={[styles.unreadDot, { backgroundColor: theme.colors.actionTint }]}
+          />
+        ) : null}
+        {renderStatusGlyph(badgeKind, theme)}
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+          style={[styles.timeText, theme.typography.tabularNums, { color: theme.colors.mutedForeground }]}
+        >
+          {syncedAgo}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function resolveThreadPreviewSummary(
+  lastSummary: string | null | undefined,
+  hasDiff: boolean,
+): string {
+  if (!lastSummary) return "";
+  return hasDiff ? stripDiffCodeFences(lastSummary) : lastSummary.trim();
 }
 
 /**
  * Style 1 borderless, edge-to-edge Thread row on pure `canvas` separated by inset `hairline`.
- * Self-subscribes to theme context so `<LegendList recycleItems>` immediately repaints every
- * mounted row when switching surface, accent, or UI skin.
  */
 export function ThreadBindingCard({
   item,
@@ -63,58 +195,30 @@ export function ThreadBindingCard({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
-  const statusLabel = t(resolveThreadStatusLabelKey(item.status));
   const diffModel = buildThreadDiffViewModel(item);
-  const hasDiff = diffModel !== null;
   const pendingApproval = hasPendingActionableApproval(item);
   const badgeKind = resolveThreadStatusBadgeKind(item);
   const titleHierarchy = resolveThreadTitleHierarchy(item);
-  const hostDisplayName = formatHostDisplayName(item.adeKind);
   const syncedAgo = formatRelativeTime(item.lastSyncedAt, { locale });
-  const showUnreadDot =
-    pendingApproval || badgeKind === "waiting_approval" || item.unreadResult;
-  const showActionRow = hasDiff || pendingApproval;
+  const showUnreadDot = pendingApproval || badgeKind === "waiting_approval" || item.unreadResult;
   const titleColor =
     titleHierarchy.tone === "foreground"
       ? theme.colors.foreground
       : theme.colors.recessedForeground;
-
   const metadataLine = buildThreadRowMetadataLine({
-    hostDisplayName,
-    statusLabel,
+    hostDisplayName: formatHostDisplayName(item.adeKind),
+    statusLabel: t(resolveThreadStatusLabelKey(item.status)),
     badgeKind,
     documentLabel: item.documentTitle || item.documentId,
     spaceTitle,
   });
-
-  let previewSummary = "";
-  if (item.lastSummary) {
-    previewSummary = hasDiff
-      ? stripDiffCodeFences(item.lastSummary)
-      : item.lastSummary.trim();
-  }
-
-  let actionMetaText = "";
-  if (!diffModel) {
-    if (item.pendingApproval?.action) {
-      actionMetaText = item.pendingApproval.action;
-    } else if (pendingApproval) {
-      actionMetaText = t("mobile.threads.scopeApprovalGated");
-    }
-  }
-
+  const previewSummary = resolveThreadPreviewSummary(item.lastSummary, diffModel !== null);
+  const isAttentionHost =
+    pendingApproval || badgeKind === "waiting_approval" || badgeKind === "running";
   const handleOpen = (): void => {
     void triggerSelectionHaptic(hapticsEnabled);
     onSelect(item);
   };
-
-  const statusGlyph = renderStatusGlyph(badgeKind, theme);
-  const isAttentionHost =
-    pendingApproval || badgeKind === "waiting_approval" || badgeKind === "running";
-  const agentBadgeRadius = theme.radii.pill === 0 ? 0 : 6;
-  const agentIconColor = isAttentionHost
-    ? theme.colors.actionTint
-    : theme.colors.statusIconForeground;
 
   return (
     <View style={[styles.wrapper, { backgroundColor: theme.colors.canvas }]}>
@@ -127,9 +231,7 @@ export function ThreadBindingCard({
           styles.row,
           {
             paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: pressed
-              ? theme.colors.subtleSurface
-              : theme.colors.canvas,
+            backgroundColor: pressed ? theme.colors.subtleSurface : theme.colors.canvas,
           },
         ]}
       >
@@ -139,72 +241,36 @@ export function ThreadBindingCard({
           style={[
             styles.agentBadge,
             {
-              borderRadius: agentBadgeRadius,
+              borderRadius: theme.radii.pill === 0 ? 0 : 6,
               backgroundColor: theme.colors.subtleSurface,
               borderColor: theme.colors.surfaceRim,
             },
           ]}
         >
-          <StarsMinimalisticIcon size={12} color={agentIconColor} />
+          <StarsMinimalisticIcon
+            size={12}
+            color={isAttentionHost ? theme.colors.actionTint : theme.colors.statusIconForeground}
+          />
         </View>
 
         <View style={styles.bodyCol}>
-          <View style={styles.headerRow}>
-            <Text
-              numberOfLines={2}
-              maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}
-              style={[
-                styles.rowTitle,
-                {
-                  color: titleColor,
-                  fontSize: theme.typography.rowTitle.fontSize,
-                  lineHeight: theme.typography.rowTitle.lineHeight,
-                  fontWeight: titleHierarchy.fontWeight,
-                },
-              ]}
-            >
-              {item.title}
-            </Text>
-
-            <View style={styles.headerRight}>
-              {showUnreadDot ? (
-                <View
-                  pointerEvents="none"
-                  testID={`thread-unread-dot-${item.id}`}
-                  style={[
-                    styles.unreadDot,
-                    { backgroundColor: theme.colors.actionTint },
-                  ]}
-                />
-              ) : null}
-              {statusGlyph}
-              <Text
-                numberOfLines={1}
-                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                style={[
-                  styles.timeText,
-                  theme.typography.tabularNums,
-                  { color: theme.colors.mutedForeground },
-                ]}
-              >
-                {syncedAgo}
-              </Text>
-            </View>
-          </View>
-
+          <ThreadCardHeaderRow
+            item={item}
+            badgeKind={badgeKind}
+            showUnreadDot={showUnreadDot}
+            syncedAgo={syncedAgo}
+            titleColor={titleColor}
+            titleWeight={titleHierarchy.fontWeight}
+          />
           {metadataLine.length > 0 ? (
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={theme.typography.bodySecondary.maxFontSizeMultiplier}
-              style={[
-                styles.metaLine,
-                { color: theme.colors.mutedForeground },
-              ]}
+              style={[styles.metaLine, { color: theme.colors.mutedForeground }]}
             >
               {metadataLine}
             </Text>
           ) : null}
-
           {previewSummary.length > 0 ? (
             <NativeInlineMarkdown
               text={previewSummary}
@@ -213,77 +279,13 @@ export function ThreadBindingCard({
               color={theme.colors.mutedForeground}
             />
           ) : null}
-
-          {showActionRow ? (
-            <View style={styles.actionRow}>
-              {diffModel ? (
-                <View
-                  style={styles.diffStatsRow}
-                  accessibilityLabel={t("sync.mergeDiffStats", {
-                    additions: diffModel.additions,
-                    deletions: diffModel.deletions,
-                  })}
-                >
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                    style={[
-                      styles.diffStatValue,
-                      theme.typography.tabularNums,
-                      { color: theme.colors.success },
-                    ]}
-                  >
-                    {`+${diffModel.additions}`}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                    style={[
-                      styles.diffStatValue,
-                      theme.typography.tabularNums,
-                      { color: theme.colors.destructive },
-                    ]}
-                  >
-                    {`-${diffModel.deletions}`}
-                  </Text>
-                </View>
-              ) : (
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                  style={[
-                    styles.actionMetaText,
-                    theme.typography.tabularNums,
-                    { color: theme.colors.mutedForeground },
-                  ]}
-                >
-                  {actionMetaText}
-                </Text>
-              )}
-
-              <Pressable
-                testID={`thread-review-diff-${item.id}`}
-                accessibilityRole="button"
-                accessibilityLabel={t("mobile.threads.diffReview")}
-                hitSlop={8}
-                onPress={handleOpen}
-                style={({ pressed }) => [
-                  styles.reviewActionBtn,
-                  { opacity: pressed ? 0.6 : 1 },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={1.2}
-                  style={[
-                    styles.reviewActionLabel,
-                    { color: theme.colors.actionTint },
-                  ]}
-                >
-                  {t("mobile.threads.diffReview")}
-                </Text>
-              </Pressable>
-            </View>
+          {diffModel || pendingApproval ? (
+            <ThreadCardActionRow
+              item={item}
+              diffModel={diffModel}
+              pendingApproval={pendingApproval}
+              onOpen={handleOpen}
+            />
           ) : null}
         </View>
       </Pressable>
@@ -303,16 +305,8 @@ export function ThreadBindingCard({
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    width: "100%",
-    position: "relative",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    paddingVertical: 14,
-    gap: 10,
-  },
+  wrapper: { width: "100%", position: "relative" },
+  row: { flexDirection: "row", alignItems: "flex-start", paddingVertical: 14, gap: 10 },
   agentBadge: {
     width: 20,
     height: 20,
@@ -322,41 +316,13 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  bodyCol: {
-    flex: 1,
-    gap: 4,
-  },
-  unreadDot: {
-    width: 6.5,
-    height: 6.5,
-    borderRadius: 3.25,
-    flexShrink: 0,
-  },
-  headerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 10,
-  },
-  rowTitle: {
-    flex: 1,
-    letterSpacing: -0.1,
-  },
-  headerRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingTop: 2,
-    flexShrink: 0,
-  },
-  timeText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  metaLine: {
-    fontSize: 14,
-    lineHeight: 20,
-  },
+  bodyCol: { flex: 1, gap: 4 },
+  unreadDot: { width: 6.5, height: 6.5, borderRadius: 3.25, flexShrink: 0 },
+  headerRow: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 10 },
+  rowTitle: { flex: 1, letterSpacing: -0.1 },
+  headerRight: { flexDirection: "row", alignItems: "center", gap: 6, paddingTop: 2, flexShrink: 0 },
+  timeText: { fontSize: 13, lineHeight: 18 },
+  metaLine: { fontSize: 14, lineHeight: 20 },
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -364,22 +330,9 @@ const styles = StyleSheet.create({
     gap: 12,
     marginTop: 2,
   },
-  actionMetaText: {
-    flex: 1,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  diffStatsRow: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  diffStatValue: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: "600",
-  },
+  actionMetaText: { flex: 1, fontSize: 13, lineHeight: 18 },
+  diffStatsRow: { flex: 1, flexDirection: "row", alignItems: "center", gap: 8 },
+  diffStatValue: { fontSize: 13, lineHeight: 18, fontWeight: "600" },
   reviewActionBtn: {
     minHeight: 36,
     alignItems: "flex-end",
@@ -387,12 +340,6 @@ const styles = StyleSheet.create({
     paddingLeft: 8,
     flexShrink: 0,
   },
-  reviewActionLabel: {
-    fontSize: 14.5,
-    lineHeight: 20,
-    fontWeight: "600",
-  },
-  hairline: {
-    height: StyleSheet.hairlineWidth,
-  },
+  reviewActionLabel: { fontSize: 14.5, lineHeight: 20, fontWeight: "600" },
+  hairline: { height: StyleSheet.hairlineWidth },
 });

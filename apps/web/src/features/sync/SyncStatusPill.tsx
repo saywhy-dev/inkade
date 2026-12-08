@@ -46,16 +46,147 @@ function renderStatusIcon(
       />
     );
   }
-  if (tone === "syncing") {
-    return <Spinner className="size-3 shrink-0" />;
-  }
-  if (!online || phase === "offline") {
-    return <WifiOffIcon className="size-3.5 shrink-0" />;
-  }
-  if (tone === "destructive") {
-    return <AlertCircleIcon className="size-3.5 shrink-0" />;
-  }
+  if (tone === "syncing") return <Spinner className="size-3 shrink-0" />;
+  if (!online || phase === "offline") return <WifiOffIcon className="size-3.5 shrink-0" />;
+  if (tone === "destructive") return <AlertCircleIcon className="size-3.5 shrink-0" />;
   return <AlertTriangleIcon className="size-3.5 shrink-0" />;
+}
+
+function SyncStatusMetricsGrid({
+  state,
+}: {
+  readonly state: SyncStatusPillProps["state"];
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
+      <span className="text-muted-foreground">{t("sync.metricPendingOutbox")}</span>
+      <span className="text-right font-medium tabular-nums text-foreground">
+        {state.pendingCount}
+      </span>
+
+      <span className="text-muted-foreground">{t("sync.metricConflicts")}</span>
+      <span
+        className={cn(
+          "text-right font-medium tabular-nums",
+          state.conflictCount > 0 ? "text-destructive-text" : "text-foreground",
+        )}
+      >
+        {state.conflictCount}
+      </span>
+
+      <span className="text-muted-foreground">{t("sync.metricDeadLetters")}</span>
+      <span
+        className={cn(
+          "text-right font-medium tabular-nums",
+          state.deadLetterCount > 0 ? "text-destructive-text" : "text-foreground",
+        )}
+      >
+        {state.deadLetterCount}
+      </span>
+
+      <span className="text-muted-foreground">{t("sync.metricPendingBlobs")}</span>
+      <span className="text-right font-medium tabular-nums text-foreground">
+        {state.pendingBlobCount}
+      </span>
+
+      <span className="text-muted-foreground">{t("sync.metricLastSync")}</span>
+      <span className="text-right text-[11px] text-muted-foreground">
+        {state.lastSyncAt
+          ? formatTimestamp(state.lastSyncAt, { variant: "short" })
+          : t("sync.neverSynced")}
+      </span>
+    </div>
+  );
+}
+
+interface SyncStatusPopoverActionsProps {
+  readonly state: SyncStatusPillProps["state"];
+  readonly syncingBusy: boolean;
+  readonly exportingEscape: boolean;
+  readonly onSyncNow?: (() => void | Promise<void>) | undefined;
+  readonly onOpenConflicts?: (() => void) | undefined;
+  readonly onExportEscapeZip?: (() => void | Promise<void>) | undefined;
+  readonly onOpenSyncSettings?: (() => void) | undefined;
+}
+
+function SyncStatusPopoverActions({
+  state,
+  syncingBusy,
+  exportingEscape,
+  onSyncNow,
+  onOpenConflicts,
+  onExportEscapeZip,
+  onOpenSyncSettings,
+}: SyncStatusPopoverActionsProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const hasUnsyncedWork =
+    state.pendingCount > 0 ||
+    state.conflictCount > 0 ||
+    state.deadLetterCount > 0 ||
+    state.pendingBlobCount > 0;
+  const syncNowDisabled =
+    syncingBusy ||
+    !state.online ||
+    state.phase === "revoked" ||
+    state.phase === "paused_session_expired";
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      {onSyncNow ? (
+        <Button
+          className="w-full justify-start"
+          disabled={syncNowDisabled}
+          loading={syncingBusy}
+          onClick={() => runSyncCallback(onSyncNow, t("common.unknownError"))}
+          size="xs"
+          variant="outline"
+        >
+          <RefreshIcon className="size-3.5" />
+          <span>{t("sync.actionSyncNow")}</span>
+        </Button>
+      ) : null}
+
+      {state.conflictCount > 0 && onOpenConflicts ? (
+        <Button
+          className="w-full justify-start"
+          onClick={onOpenConflicts}
+          size="xs"
+          variant="destructive-outline"
+        >
+          <AlertCircleIcon className="size-3.5" />
+          <span>{t("sync.actionResolveConflicts", { count: state.conflictCount })}</span>
+        </Button>
+      ) : null}
+
+      {hasUnsyncedWork && onExportEscapeZip ? (
+        <Button
+          className="w-full justify-start"
+          disabled={exportingEscape}
+          loading={exportingEscape}
+          onClick={() => runSyncCallback(onExportEscapeZip, t("common.unknownError"))}
+          size="xs"
+          variant="outline"
+        >
+          <DownloadIcon className="size-3.5" />
+          <span>{t("sync.actionExportEscapeZip")}</span>
+        </Button>
+      ) : null}
+
+      {onOpenSyncSettings ? (
+        <Button
+          className="w-full justify-start"
+          onClick={onOpenSyncSettings}
+          size="xs"
+          variant="ghost"
+        >
+          <SettingsIcon className="size-3.5" />
+          <span>{t("sync.actionOpenSettings")}</span>
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -75,16 +206,6 @@ export function SyncStatusPill({
 }: SyncStatusPillProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const presentation = resolveSyncPillPresentation(state, t);
-  const hasUnsyncedWork =
-    state.pendingCount > 0 ||
-    state.conflictCount > 0 ||
-    state.deadLetterCount > 0 ||
-    state.pendingBlobCount > 0;
-  const syncNowDisabled =
-    syncingBusy ||
-    !state.online ||
-    state.phase === "revoked" ||
-    state.phase === "paused_session_expired";
 
   return (
     <Popover>
@@ -117,9 +238,7 @@ export function SyncStatusPill({
       <PopoverPopup align="end" className="w-76" viewportClassName="p-3">
         <div className="flex flex-col gap-3" data-testid="sync-status-popover">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-foreground">
-              {t("sync.popoverTitle")}
-            </span>
+            <span className="text-xs font-semibold text-foreground">{t("sync.popoverTitle")}</span>
             <div className="flex items-center gap-1">
               <Badge size="sm" variant={state.online ? "success" : "warning"}>
                 {state.online ? t("sync.connectionOnline") : t("sync.connectionOffline")}
@@ -130,44 +249,7 @@ export function SyncStatusPill({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs">
-            <span className="text-muted-foreground">{t("sync.metricPendingOutbox")}</span>
-            <span className="text-right font-medium tabular-nums text-foreground">
-              {state.pendingCount}
-            </span>
-
-            <span className="text-muted-foreground">{t("sync.metricConflicts")}</span>
-            <span
-              className={cn(
-                "text-right font-medium tabular-nums",
-                state.conflictCount > 0 ? "text-destructive-text" : "text-foreground",
-              )}
-            >
-              {state.conflictCount}
-            </span>
-
-            <span className="text-muted-foreground">{t("sync.metricDeadLetters")}</span>
-            <span
-              className={cn(
-                "text-right font-medium tabular-nums",
-                state.deadLetterCount > 0 ? "text-destructive-text" : "text-foreground",
-              )}
-            >
-              {state.deadLetterCount}
-            </span>
-
-            <span className="text-muted-foreground">{t("sync.metricPendingBlobs")}</span>
-            <span className="text-right font-medium tabular-nums text-foreground">
-              {state.pendingBlobCount}
-            </span>
-
-            <span className="text-muted-foreground">{t("sync.metricLastSync")}</span>
-            <span className="text-right text-[11px] text-muted-foreground">
-              {state.lastSyncAt
-                ? formatTimestamp(state.lastSyncAt, { variant: "short" })
-                : t("sync.neverSynced")}
-            </span>
-          </div>
+          <SyncStatusMetricsGrid state={state} />
 
           {state.lastError ? (
             <p className="break-words rounded-md border border-destructive/25 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive-text">
@@ -177,59 +259,15 @@ export function SyncStatusPill({
 
           <Separator />
 
-          <div className="flex flex-col gap-1.5">
-            {onSyncNow ? (
-              <Button
-                className="w-full justify-start"
-                disabled={syncNowDisabled}
-                loading={syncingBusy}
-                onClick={() => runSyncCallback(onSyncNow, t("common.unknownError"))}
-                size="xs"
-                variant="outline"
-              >
-                <RefreshIcon className="size-3.5" />
-                <span>{t("sync.actionSyncNow")}</span>
-              </Button>
-            ) : null}
-
-            {state.conflictCount > 0 && onOpenConflicts ? (
-              <Button
-                className="w-full justify-start"
-                onClick={onOpenConflicts}
-                size="xs"
-                variant="destructive-outline"
-              >
-                <AlertCircleIcon className="size-3.5" />
-                <span>{t("sync.actionResolveConflicts", { count: state.conflictCount })}</span>
-              </Button>
-            ) : null}
-
-            {hasUnsyncedWork && onExportEscapeZip ? (
-              <Button
-                className="w-full justify-start"
-                disabled={exportingEscape}
-                loading={exportingEscape}
-                onClick={() => runSyncCallback(onExportEscapeZip, t("common.unknownError"))}
-                size="xs"
-                variant="outline"
-              >
-                <DownloadIcon className="size-3.5" />
-                <span>{t("sync.actionExportEscapeZip")}</span>
-              </Button>
-            ) : null}
-
-            {onOpenSyncSettings ? (
-              <Button
-                className="w-full justify-start"
-                onClick={onOpenSyncSettings}
-                size="xs"
-                variant="ghost"
-              >
-                <SettingsIcon className="size-3.5" />
-                <span>{t("sync.actionOpenSettings")}</span>
-              </Button>
-            ) : null}
-          </div>
+          <SyncStatusPopoverActions
+            exportingEscape={exportingEscape}
+            onExportEscapeZip={onExportEscapeZip}
+            onOpenConflicts={onOpenConflicts}
+            onOpenSyncSettings={onOpenSyncSettings}
+            onSyncNow={onSyncNow}
+            state={state}
+            syncingBusy={syncingBusy}
+          />
         </div>
       </PopoverPopup>
     </Popover>

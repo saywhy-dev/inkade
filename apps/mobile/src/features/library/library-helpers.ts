@@ -1,15 +1,25 @@
 import {
   asSpaceId,
+  buildMatchingSpaceIds,
   formatRelativeTime,
-  isSystemInternalDocument,
-  resolveDocumentDisplayTitle,
+  isEmptyDailyDocument,
+  projectLibraryDocuments,
+  tagMatchesHierarchyFilter,
   type DocumentKind,
   type DocumentSummary,
   type HighlightColor,
+  type LibraryProjectionSortField,
   type Space,
   type SpaceId,
   type WorkspaceHighlightItem,
 } from "@inkade/core";
+
+export {
+  buildMatchingSpaceIds,
+  isEmptyDailyDocument,
+  projectLibraryDocuments,
+  tagMatchesHierarchyFilter,
+};
 
 export type LibraryViewMode = "documents" | "highlights" | "tasks" | "trash";
 export type LibrarySortMode = "updated" | "created" | "title";
@@ -57,10 +67,13 @@ export function parseLibrarySpaceIdParam(
 }
 
 export interface LibraryDocumentsFilter {
+  readonly spaces?: readonly Pick<Space, "id" | "parentId" | "name">[] | undefined;
   readonly spaceId?: SpaceId | null | undefined;
   readonly kind?: LibraryKindFilter | undefined;
+  readonly tag?: string | null | undefined;
   readonly sort?: LibrarySortMode | undefined;
   readonly trashed?: boolean | undefined;
+  readonly showEmptyDailies?: boolean | undefined;
   readonly untitledFallback?: string | undefined;
 }
 
@@ -75,6 +88,12 @@ export interface DocumentRowMetaSignal {
   readonly dotColor?: string | undefined;
 }
 
+const SORT_MODE_TO_FIELD: Readonly<Record<LibrarySortMode, LibraryProjectionSortField>> = {
+  updated: "updatedAt",
+  created: "createdAt",
+  title: "title",
+};
+
 function compareLexicalAsc(a: string, b: string): number {
   if (a < b) return -1;
   if (a > b) return 1;
@@ -88,63 +107,25 @@ function compareLexicalDesc(a: string, b: string): number {
 }
 
 /**
- * Pure filter & sort pipeline for Library document lists and Trash lists.
- * Always excludes system-internal backing documents (`tasks_inbox`, `system_hidden`).
+ * Pure filter & sort pipeline for Library document lists and Trash lists,
+ * backed directly by `@inkade/core`'s canonical `projectLibraryDocuments`.
  */
 export function filterAndSortLibraryDocuments(
   docs: readonly DocumentSummary[],
   filter: LibraryDocumentsFilter = {},
 ): readonly DocumentSummary[] {
-  const spaceId = filter.spaceId ?? null;
-  const kind = filter.kind ?? "all";
   const sort = filter.sort ?? "updated";
-  const wantTrashed = filter.trashed === true;
-  const untitledFallback = filter.untitledFallback ?? "";
-
-  const matched: DocumentSummary[] = [];
-  for (const doc of docs) {
-    if (isSystemInternalDocument(doc)) {
-      continue;
-    }
-    const isTrashed = typeof doc.trashedAt === "string" && doc.trashedAt.length > 0;
-    if (wantTrashed !== isTrashed) {
-      continue;
-    }
-    if (spaceId && doc.spaceId !== spaceId) {
-      continue;
-    }
-    if (kind !== "all" && doc.kind !== kind) {
-      continue;
-    }
-    matched.push(doc);
-  }
-
-  return matched.sort((a, b) => {
-    if (wantTrashed) {
-      const trashedCmp = compareLexicalDesc(a.trashedAt ?? "", b.trashedAt ?? "");
-      if (trashedCmp !== 0) return trashedCmp;
-      return compareLexicalAsc(a.id, b.id);
-    }
-
-    if (sort === "title") {
-      const titleA = resolveDocumentDisplayTitle(a, untitledFallback);
-      const titleB = resolveDocumentDisplayTitle(b, untitledFallback);
-      const titleCmp = titleA.localeCompare(titleB, undefined, { sensitivity: "base" });
-      if (titleCmp !== 0) return titleCmp;
-      return compareLexicalAsc(a.id, b.id);
-    }
-
-    if (a.pinned !== b.pinned) {
-      return a.pinned ? -1 : 1;
-    }
-
-    const fieldCmp =
-      sort === "created"
-        ? compareLexicalDesc(a.createdAt, b.createdAt)
-        : compareLexicalDesc(a.updatedAt, b.updatedAt);
-    if (fieldCmp !== 0) return fieldCmp;
-    return compareLexicalAsc(a.id, b.id);
-  });
+  return projectLibraryDocuments(docs, {
+    spaces: filter.spaces,
+    spaceId: filter.spaceId ?? null,
+    includeDescendantSpaces: Boolean(filter.spaces),
+    kind: filter.kind ?? "all",
+    tag: filter.tag ?? null,
+    trashed: filter.trashed === true,
+    showEmptyDailies: filter.showEmptyDailies ?? true,
+    sortBy: SORT_MODE_TO_FIELD[sort],
+    untitledFallback: filter.untitledFallback ?? "",
+  }).documents;
 }
 
 /**
@@ -185,32 +166,19 @@ export interface LibraryRowRelationFlags {
 }
 
 /**
- * Resolves up to 3 crisp 15px trailing micro-indicators for a Library document row
- * (pinned, linked threads, highlights, open tasks, and non-article document kind)
- * without adding metadata text clutter.
+ * Resolves up to 3 crisp 15px trailing micro-indicators for a Library document row.
  */
 export function resolveLibraryRowMicroIndicators(
   doc: DocumentSummary,
   relations?: LibraryRowRelationFlags,
 ): readonly LibraryRowMicroIndicatorKind[] {
   const indicators: LibraryRowMicroIndicatorKind[] = [];
-  if (doc.pinned) {
-    indicators.push("pinned");
-  }
-  if (relations?.hasLinkedThreads) {
-    indicators.push("threads");
-  }
-  if (relations?.hasHighlights) {
-    indicators.push("highlights");
-  }
-  if (relations?.hasTasks) {
-    indicators.push("tasks");
-  }
-  if (doc.kind === "clip") {
-    indicators.push("clip");
-  } else if (doc.kind === "outline") {
-    indicators.push("outline");
-  }
+  if (doc.pinned) indicators.push("pinned");
+  if (relations?.hasLinkedThreads) indicators.push("threads");
+  if (relations?.hasHighlights) indicators.push("highlights");
+  if (relations?.hasTasks) indicators.push("tasks");
+  if (doc.kind === "clip") indicators.push("clip");
+  else if (doc.kind === "outline") indicators.push("outline");
   return indicators.slice(0, 3);
 }
 
@@ -250,15 +218,9 @@ export function buildDocumentMetaSignals(
 
   const firstTag = doc.tags[0];
   if (firstTag) {
-    signals.push({
-      key: "tag",
-      label: `#${firstTag}`,
-    });
+    signals.push({ key: "tag", label: `#${firstTag}` });
   } else {
-    signals.push({
-      key: "kind",
-      label: options.kindLabels[doc.kind],
-    });
+    signals.push({ key: "kind", label: options.kindLabels[doc.kind] });
   }
 
   return signals.slice(0, 3);

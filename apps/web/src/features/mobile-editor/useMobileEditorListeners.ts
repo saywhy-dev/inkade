@@ -4,17 +4,14 @@ import type {
   MobileCanvasMode,
   MobileCanvasTocHeading,
 } from "@inkade/core";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
 import { useEffect } from "react";
-import {
-  findArticleTipTapEditor,
-  type TipTapEditorLike,
-} from "./mobile-editor-article-commands.ts";
+import type { ScrollDirectionTracker } from "./mobile-editor-guards.ts";
 import {
   isPreloadDocId,
   postMobileCanvasMessage,
   syncProseMirrorImeSuppression,
-  type ScrollDirectionTracker,
 } from "./mobile-editor-protocol.ts";
 
 const SCROLL_EMIT_THROTTLE_MS = 100;
@@ -54,112 +51,32 @@ export function syncReadModeHighlightNoteDots(
   }
 }
 
-export interface UseMobileEditorListenersOptions {
-  readonly documentId: string;
-  readonly documentKind: DocumentKind;
-  readonly mode: MobileCanvasMode;
-  readonly hasReceivedDocument: boolean;
-  readonly imeSuppressed: boolean;
-  readonly highlights: readonly DocumentHighlight[];
-  readonly tocHeadings: readonly MobileCanvasTocHeading[];
-  readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
-  readonly scrollTrackerRef: React.RefObject<ScrollDirectionTracker>;
-  readonly lastTocJsonRef: React.RefObject<string>;
-  readonly lastProgressEmittedRef: React.RefObject<number>;
-  readonly onFlushBeforeBackground: () => void;
-  readonly onSelectionActivity: () => void;
-  readonly onClearActiveTrigger: () => void;
+function inferScrollCrossingDirection(
+  scrollY: number,
+  lastReportedScrollY: number,
+  lastReportedDirection: "up" | "down" | null,
+): "up" | "down" | null {
+  const crossedQuickView =
+    (scrollY > 24 && lastReportedScrollY <= 24) || (scrollY <= 16 && lastReportedScrollY > 16);
+  const crossedChrome =
+    (scrollY > 48 && lastReportedScrollY <= 48) || (scrollY <= 4 && lastReportedScrollY > 4);
+  const movedEnough =
+    lastReportedDirection !== null && Math.abs(scrollY - lastReportedScrollY) >= 16;
+  if (!crossedQuickView && !crossedChrome && !movedEnough) return null;
+  if (scrollY <= 4 || scrollY < lastReportedScrollY) return "up";
+  if (scrollY > lastReportedScrollY) return "down";
+  return lastReportedDirection ?? "down";
 }
 
-/**
- * Manages DOM & editor lifecycle listeners for the bare mobile canvas:
- * pagehide/visibilitychange flush, TOC emission, throttled read-mode scroll reporting,
- * and TipTap/ProseMirror selection + trigger observers.
- */
-export function useMobileEditorListeners({
-  documentId,
-  documentKind,
-  mode,
-  hasReceivedDocument,
-  imeSuppressed,
-  highlights,
-  tocHeadings,
-  canvasRootRef,
-  scrollTrackerRef,
-  lastTocJsonRef,
-  lastProgressEmittedRef,
-  onFlushBeforeBackground,
-  onSelectionActivity,
-  onClearActiveTrigger,
-}: UseMobileEditorListenersOptions): void {
-  // Flush dirty edits on pagehide or background visibility transition.
-  useEffect(() => {
-    if (typeof window === "undefined" || typeof document === "undefined") return;
-    const handleVisibilityChange = (): void => {
-      if (document.visibilityState === "hidden") {
-        onFlushBeforeBackground();
-      }
-    };
-    window.addEventListener("pagehide", onFlushBeforeBackground);
-    document.addEventListener("visibilitychange", handleVisibilityChange);
-    return () => {
-      window.removeEventListener("pagehide", onFlushBeforeBackground);
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
-    };
-  }, [onFlushBeforeBackground]);
+function useReadModeScrollReporter(params: {
+  readonly documentId: string;
+  readonly hasReceivedDocument: boolean;
+  readonly mode: MobileCanvasMode;
+  readonly scrollTrackerRef: React.RefObject<ScrollDirectionTracker>;
+  readonly lastProgressEmittedRef: React.RefObject<number>;
+}): void {
+  const { documentId, hasReceivedDocument, mode, scrollTrackerRef, lastProgressEmittedRef } = params;
 
-  // Keep `inputmode="none"` synced onto existing and newly mounted `.ProseMirror` editors while IME is suppressed.
-  useEffect(() => {
-    const container = canvasRootRef.current;
-    if (!container) return;
-    syncProseMirrorImeSuppression(container, imeSuppressed);
-    if (!imeSuppressed || typeof MutationObserver === "undefined") return;
-    const observer = new MutationObserver(() => {
-      syncProseMirrorImeSuppression(container, true);
-    });
-    observer.observe(container, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-    };
-  }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, imeSuppressed, mode]);
-
-  // Annotate only the final non-whitespace fragment of each annotated read-mode highlight.
-  useEffect(() => {
-    if (!hasReceivedDocument || documentKind === "outline" || mode !== "read") return;
-    const container = canvasRootRef.current;
-    if (!container) return;
-    syncReadModeHighlightNoteDots(container, highlights);
-    if (typeof MutationObserver === "undefined") return;
-    const observer = new MutationObserver((records) => {
-      const hasMarkMutation = records.some(
-        (record) =>
-          [...record.addedNodes].some(containsHighlightMarkNode) ||
-          [...record.removedNodes].some(containsHighlightMarkNode),
-      );
-      if (hasMarkMutation) {
-        syncReadModeHighlightNoteDots(container, highlights);
-      }
-    });
-    observer.observe(container, { childList: true, subtree: true });
-    return () => {
-      observer.disconnect();
-    };
-  }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, highlights, mode]);
-
-  // Emit TOC updates whenever article headings change.
-  useEffect(() => {
-    if (!hasReceivedDocument || isPreloadDocId(documentId) || documentKind === "outline") return;
-    const serialized = JSON.stringify({ documentId, headings: tocHeadings });
-    if (serialized === lastTocJsonRef.current) return;
-    lastTocJsonRef.current = serialized;
-    postMobileCanvasMessage({
-      kind: "toc_updated",
-      documentId,
-      headings: [...tocHeadings],
-    });
-  }, [documentId, documentKind, hasReceivedDocument, lastTocJsonRef, tocHeadings]);
-
-  // Throttled Read-Mode scroll direction & reading progress reporting.
   useEffect(() => {
     if (typeof window === "undefined" || typeof document === "undefined") return;
     if (!hasReceivedDocument || mode !== "read") return;
@@ -182,38 +99,15 @@ export function useMobileEditorListeners({
         lastProgressEmittedRef.current = sample.progress;
         postMobileCanvasMessage({ kind: "scroll_progress", progress: sample.progress });
       }
-      if (sample.direction !== null) {
-        lastReportedDirection = sample.direction;
+      const nextDirection =
+        sample.direction ??
+        inferScrollCrossingDirection(sample.scrollY, lastReportedScrollY, lastReportedDirection);
+      if (nextDirection !== null) {
+        lastReportedDirection = nextDirection;
         lastReportedScrollY = sample.scrollY;
         postMobileCanvasMessage({
           kind: "scroll_direction",
-          direction: sample.direction,
-          scrollY: sample.scrollY,
-        });
-        return;
-      }
-
-      const crossedQuickView =
-        (sample.scrollY > 24 && lastReportedScrollY <= 24) ||
-        (sample.scrollY <= 16 && lastReportedScrollY > 16);
-      const crossedChrome =
-        (sample.scrollY > 48 && lastReportedScrollY <= 48) ||
-        (sample.scrollY <= 4 && lastReportedScrollY > 4);
-      const movedEnough =
-        lastReportedDirection !== null && Math.abs(sample.scrollY - lastReportedScrollY) >= 16;
-
-      if (crossedQuickView || crossedChrome || movedEnough) {
-        let inferredDirection: "up" | "down" = lastReportedDirection ?? "down";
-        if (sample.scrollY <= 4 || sample.scrollY < lastReportedScrollY) {
-          inferredDirection = "up";
-        } else if (sample.scrollY > lastReportedScrollY) {
-          inferredDirection = "down";
-        }
-        lastReportedDirection = inferredDirection;
-        lastReportedScrollY = sample.scrollY;
-        postMobileCanvasMessage({
-          kind: "scroll_direction",
-          direction: inferredDirection,
+          direction: nextDirection,
           scrollY: sample.scrollY,
         });
       }
@@ -237,13 +131,32 @@ export function useMobileEditorListeners({
     window.addEventListener("scroll", handleScroll, { passive: true });
     return () => {
       window.removeEventListener("scroll", handleScroll);
-      if (throttleTimer !== null) {
-        clearTimeout(throttleTimer);
-      }
+      if (throttleTimer !== null) clearTimeout(throttleTimer);
     };
   }, [documentId, hasReceivedDocument, lastProgressEmittedRef, mode, scrollTrackerRef]);
+}
 
-  // Subscribe to TipTap / ProseMirror selection updates in Edit Mode.
+function useEditSelectionSubscription(params: {
+  readonly documentId: string;
+  readonly documentKind: DocumentKind;
+  readonly mode: MobileCanvasMode;
+  readonly hasReceivedDocument: boolean;
+  readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
+  readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
+  readonly onSelectionActivity: () => void;
+  readonly onClearActiveTrigger: () => void;
+}): void {
+  const {
+    documentId,
+    documentKind,
+    mode,
+    hasReceivedDocument,
+    canvasRootRef,
+    articleEditorRef,
+    onSelectionActivity,
+    onClearActiveTrigger,
+  } = params;
+
   useEffect(() => {
     if (!hasReceivedDocument || mode !== "edit") {
       onClearActiveTrigger();
@@ -269,38 +182,33 @@ export function useMobileEditorListeners({
       };
     }
 
-    let boundEditor: TipTapEditorLike | null = null;
+    let unsubscribe: (() => void) | null = null;
     let rafId: number | null = null;
     let cancelled = false;
 
-    const tryBindEditor = (attemptsRemaining: number): void => {
+    const trySubscribe = (attemptsRemaining: number): void => {
       if (cancelled) return;
-      const found = findArticleTipTapEditor(canvasRootRef.current);
-      if (found) {
-        boundEditor = found;
-        found.on("selectionUpdate", onSelectionActivity);
-        found.on("transaction", onSelectionActivity);
-        onSelectionActivity();
+      const subscribe = articleEditorRef.current?.subscribeSelectionChange;
+      if (subscribe) {
+        unsubscribe = subscribe(onSelectionActivity);
         return;
       }
       if (attemptsRemaining > 0 && typeof requestAnimationFrame === "function") {
-        rafId = requestAnimationFrame(() => tryBindEditor(attemptsRemaining - 1));
+        rafId = requestAnimationFrame(() => trySubscribe(attemptsRemaining - 1));
       }
     };
 
-    tryBindEditor(10);
+    trySubscribe(10);
 
     return () => {
       cancelled = true;
       if (rafId !== null && typeof cancelAnimationFrame === "function") {
         cancelAnimationFrame(rafId);
       }
-      if (boundEditor && !boundEditor.isDestroyed) {
-        boundEditor.off("selectionUpdate", onSelectionActivity);
-        boundEditor.off("transaction", onSelectionActivity);
-      }
+      unsubscribe?.();
     };
   }, [
+    articleEditorRef,
     canvasRootRef,
     documentId,
     documentKind,
@@ -309,4 +217,131 @@ export function useMobileEditorListeners({
     onClearActiveTrigger,
     onSelectionActivity,
   ]);
+}
+
+export interface UseMobileEditorListenersOptions {
+  readonly documentId: string;
+  readonly documentKind: DocumentKind;
+  readonly mode: MobileCanvasMode;
+  readonly hasReceivedDocument: boolean;
+  readonly imeSuppressed: boolean;
+  readonly highlights: readonly DocumentHighlight[];
+  readonly tocHeadings: readonly MobileCanvasTocHeading[];
+  readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
+  readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
+  readonly scrollTrackerRef: React.RefObject<ScrollDirectionTracker>;
+  readonly lastTocJsonRef: React.RefObject<string>;
+  readonly lastProgressEmittedRef: React.RefObject<number>;
+  readonly onFlushBeforeBackground: () => void;
+  readonly onSelectionActivity: () => void;
+  readonly onClearActiveTrigger: () => void;
+}
+
+/**
+ * Manages DOM & editor lifecycle listeners for the bare mobile canvas:
+ * pagehide/visibilitychange flush, TOC emission, throttled read-mode scroll reporting,
+ * highlight note-dot sync, IME suppression, and typed ArticleEditorHandle / Outline observers.
+ */
+export function useMobileEditorListeners(options: UseMobileEditorListenersOptions): void {
+  const {
+    documentId,
+    documentKind,
+    mode,
+    hasReceivedDocument,
+    imeSuppressed,
+    highlights,
+    tocHeadings,
+    canvasRootRef,
+    articleEditorRef,
+    scrollTrackerRef,
+    lastTocJsonRef,
+    lastProgressEmittedRef,
+    onFlushBeforeBackground,
+    onSelectionActivity,
+    onClearActiveTrigger,
+  } = options;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") return;
+    const handleVisibilityChange = (): void => {
+      if (document.visibilityState === "hidden") {
+        onFlushBeforeBackground();
+      }
+    };
+    window.addEventListener("pagehide", onFlushBeforeBackground);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", onFlushBeforeBackground);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [onFlushBeforeBackground]);
+
+  useEffect(() => {
+    const container = canvasRootRef.current;
+    if (!container) return;
+    articleEditorRef.current?.setImeSuppressed?.(imeSuppressed);
+    syncProseMirrorImeSuppression(container, imeSuppressed);
+    if (!imeSuppressed || typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(() => {
+      articleEditorRef.current?.setImeSuppressed?.(true);
+      syncProseMirrorImeSuppression(container, true);
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [articleEditorRef, canvasRootRef, documentId, documentKind, hasReceivedDocument, imeSuppressed, mode]);
+
+  useEffect(() => {
+    if (!hasReceivedDocument || documentKind === "outline" || mode !== "read") return;
+    const container = canvasRootRef.current;
+    if (!container) return;
+    syncReadModeHighlightNoteDots(container, highlights);
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver((records) => {
+      const hasMarkMutation = records.some(
+        (record) =>
+          [...record.addedNodes].some(containsHighlightMarkNode) ||
+          [...record.removedNodes].some(containsHighlightMarkNode),
+      );
+      if (hasMarkMutation) {
+        syncReadModeHighlightNoteDots(container, highlights);
+      }
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    return () => {
+      observer.disconnect();
+    };
+  }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, highlights, mode]);
+
+  useEffect(() => {
+    if (!hasReceivedDocument || isPreloadDocId(documentId) || documentKind === "outline") return;
+    const serialized = JSON.stringify({ documentId, headings: tocHeadings });
+    if (serialized === lastTocJsonRef.current) return;
+    lastTocJsonRef.current = serialized;
+    postMobileCanvasMessage({
+      kind: "toc_updated",
+      documentId,
+      headings: [...tocHeadings],
+    });
+  }, [documentId, documentKind, hasReceivedDocument, lastTocJsonRef, tocHeadings]);
+
+  useReadModeScrollReporter({
+    documentId,
+    hasReceivedDocument,
+    mode,
+    scrollTrackerRef,
+    lastProgressEmittedRef,
+  });
+
+  useEditSelectionSubscription({
+    documentId,
+    documentKind,
+    mode,
+    hasReceivedDocument,
+    canvasRootRef,
+    articleEditorRef,
+    onSelectionActivity,
+    onClearActiveTrigger,
+  });
 }

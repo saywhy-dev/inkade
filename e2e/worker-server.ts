@@ -30,13 +30,20 @@ async function waitForHealth(baseUrl: string, timeoutMs: number): Promise<void> 
   throw new Error(`E2E worker server did not pass health check within ${timeoutMs}ms: ${baseUrl}`);
 }
 
+export interface StartE2eWorkerServerOptions {
+  readonly env?: Readonly<Record<string, string>> | undefined;
+  readonly ignoreExternalBaseUrl?: boolean | undefined;
+}
+
 /**
  * Starts an isolated E2E server instance bound to an ephemeral port (`INKADE_E2E_PORT=0`)
  * with its own SQLite database and temporary directory for a single Playwright worker.
  */
-export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
+export async function startE2eWorkerServer(
+  options: StartE2eWorkerServerOptions = {},
+): Promise<RunningWorkerServer> {
   const externalBaseUrl = process.env.INKADE_E2E_BASE_URL?.trim();
-  if (externalBaseUrl) {
+  if (externalBaseUrl && !options.ignoreExternalBaseUrl) {
     const normalized = externalBaseUrl.replace(/\/+$/, "");
     await waitForHealth(normalized, STARTUP_TIMEOUT_MS);
     return {
@@ -52,6 +59,7 @@ export async function startE2eWorkerServer(): Promise<RunningWorkerServer> {
       ...process.env,
       TZ: "Asia/Shanghai",
       INKADE_E2E_PORT: "0",
+      ...options.env,
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

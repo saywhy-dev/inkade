@@ -1,10 +1,24 @@
+import { asWorkspaceId, type WorkspaceId } from "@inkade/core";
 import type { WhoAmIScopeResponse } from "@inkade/sdk";
 import { create } from "zustand";
-import type { MobileFetchStatus } from "../api/native-http-bridge.ts";
+import type { MobileFetchStatus } from "../api/mobile-http-transport.ts";
 import type { MobileAuthMode } from "../storage/credentials.ts";
 import { MOBILE_KV_KEYS } from "../storage/keys.ts";
-import { readKvBoolean, writeKvBoolean } from "../storage/kv.ts";
+import {
+  readKvBoolean,
+  readKvString,
+  removeKvKey,
+  writeKvBoolean,
+  writeKvString,
+} from "../storage/kv.ts";
 import { clearCachedWhoami, saveCachedWhoami } from "./whoami-cache.ts";
+
+function readStoredActiveWorkspaceId(): WorkspaceId | null {
+  const raw = readKvString(MOBILE_KV_KEYS.activeWorkspaceId);
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? asWorkspaceId(trimmed) : null;
+}
 
 export type ConnectionState =
   | { readonly status: "booting" }
@@ -55,6 +69,7 @@ function clearAllToastTimers(): void {
 
 export interface MobileAppState {
   readonly connection: ConnectionState;
+  readonly activeWorkspaceId: WorkspaceId | null;
   readonly isOnline: boolean;
   readonly fetchStatus: MobileFetchStatus;
   readonly bundledShellOrigin: string | null;
@@ -82,6 +97,7 @@ export interface MobileAppState {
     readonly whoami: WhoAmIScopeResponse;
   }) => void;
   setConnectionError: (message: string) => void;
+  setActiveWorkspaceId: (workspaceId: WorkspaceId | null) => void;
   clearConnection: () => void;
   setIsOnline: (online: boolean) => void;
   setFetchStatus: (status: MobileFetchStatus) => void;
@@ -97,6 +113,7 @@ export interface MobileAppState {
 
 export const useAppStore = create<MobileAppState>((set, get) => ({
   connection: { status: "booting" },
+  activeWorkspaceId: readStoredActiveWorkspaceId(),
   isOnline: true,
   fetchStatus: "idle",
   bundledShellOrigin: null,
@@ -160,11 +177,26 @@ export const useAppStore = create<MobileAppState>((set, get) => ({
     });
   },
 
+  setActiveWorkspaceId: (workspaceId) => {
+    const clean =
+      typeof workspaceId === "string" && workspaceId.trim().length > 0
+        ? asWorkspaceId(workspaceId.trim())
+        : null;
+    if (clean) {
+      writeKvString(MOBILE_KV_KEYS.activeWorkspaceId, clean);
+    } else {
+      removeKvKey(MOBILE_KV_KEYS.activeWorkspaceId);
+    }
+    set({ activeWorkspaceId: clean });
+  },
+
   clearConnection: () => {
     clearAllToastTimers();
     clearCachedWhoami();
+    removeKvKey(MOBILE_KV_KEYS.activeWorkspaceId);
     set({
       connection: { status: "unconfigured" },
+      activeWorkspaceId: null,
       pendingMutationCount: 0,
       deadLetterMutationCount: 0,
       isSyncingQueue: false,

@@ -3,6 +3,7 @@ import {
   asSpaceId,
   documentIdSchema,
   InkadeError,
+  resolveScopeForWorkspaceRole,
   safeDecodeUriComponent,
   spaceIdSchema,
   type DocumentId,
@@ -12,7 +13,7 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
-import type { TokenRuleRepo } from "@inkade/db";
+import { DEFAULT_LOCAL_OWNER_ID, type TokenRuleRepo, type WorkspaceRepo } from "@inkade/db";
 import type { Principal } from "../types.ts";
 import type { EmbedTicketManager } from "./embed-ticket.ts";
 
@@ -23,9 +24,24 @@ import type { EmbedTicketManager } from "./embed-ticket.ts";
 export async function assertEmbedPrincipalActive(
   embedPrincipal: Principal,
   tokenRuleRepo: TokenRuleRepo,
+  workspaceRepo?: WorkspaceRepo,
 ): Promise<Principal> {
   if (embedPrincipal.kind !== "token") {
-    return embedPrincipal;
+    if (embedPrincipal.userId === DEFAULT_LOCAL_OWNER_ID || !workspaceRepo) {
+      return embedPrincipal;
+    }
+    const membership = await workspaceRepo.getWorkspaceMembership(
+      embedPrincipal.workspaceId,
+      embedPrincipal.userId,
+    );
+    if (!membership) {
+      throw new InkadeError("FORBIDDEN", "Workspace membership is no longer active");
+    }
+    return {
+      ...embedPrincipal,
+      workspaceRole: membership.role,
+      scope: resolveScopeForWorkspaceRole(membership.role),
+    };
   }
   const latest = await tokenRuleRepo.getApiTokenById(
     embedPrincipal.workspaceId,

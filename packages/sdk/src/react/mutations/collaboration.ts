@@ -17,7 +17,7 @@ import type {
   UpdatePublicSiteInput,
 } from "@inkade/core";
 import type { SyncCalendarSubscriptionResponse } from "../../client.ts";
-import { inkadeInvalidations } from "../../query-keys.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
 
 export interface UpdateCalendarSubscriptionVariables {

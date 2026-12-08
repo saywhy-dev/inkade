@@ -1,6 +1,8 @@
 import type { DocumentId, Space, SpaceId, TaskScheduleSlot } from "@inkade/core";
 import type { DailyFocusRailTaskEntry } from "./types.ts";
 
+export type { DailyFocusRailTaskEntry };
+
 export interface VisibleScheduleGroup {
   readonly slot: TaskScheduleSlot;
   readonly entries: readonly DailyFocusRailTaskEntry[];

@@ -21,7 +21,7 @@ function devCspRelaxPlugin(): PluginOption {
 }
 
 const CORE_PREWARM_CHUNK_RE =
-  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured)-|(?:DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
+  /(?:^|\/)assets\/(?:vendor-(?:tiptap|markdown|structured|temporal)-|(?:AuthenticatedWorkspaceRoot|DailyOutlineView|DocumentListView|TasksView|InboxView|TrashPage|DocumentWorkspaceHost|DocumentDetailView|DocumentDetailStage|GlobalCommandPalette|SettingsPage|OfflineSyncSettings|AppShell)[^/]*-)[^/]+\.(?:js|css)$/;
 const HEAVY_ON_DEMAND_PREWARM_EXCLUDE_RE =
   /(?:^|\/)assets\/(?:vendor-(?:pdf|graph|tokenizer|shiki-lang-)|pdf\.worker)/;
 
@@ -146,9 +146,6 @@ const plugins: PluginOption[] = [
         "assets/vendor-icons-*.js",
         "assets/vendor-i18n-*.js",
         "assets/vendor-forms-*.js",
-        "assets/vendor-structured-*.js",
-        "assets/vendor-markdown-*.js",
-        "assets/vendor-tiptap-*.js",
         "assets/preload-helper-*.js",
       ],
       globIgnores: [
@@ -169,6 +166,120 @@ const plugins: PluginOption[] = [
     },
   }),
 ];
+
+const VENDOR_CHUNK_RULES: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ["vendor-react", ["node_modules/react/", "node_modules/react-dom/", "node_modules/scheduler/"]],
+  ["vendor-tanstack", ["node_modules/@tanstack/"]],
+  ["vendor-base-ui", ["node_modules/@base-ui/"]],
+  ["vendor-i18n", ["/packages/i18n/src/", "node_modules/i18next", "node_modules/react-i18next"]],
+  ["vendor-forms", ["node_modules/react-hook-form/", "node_modules/@hookform/", "node_modules/zod/"]],
+  ["vendor-tiptap", ["@tiptap/", "node_modules/prosemirror-"]],
+  [
+    "vendor-katex",
+    [
+      "node_modules/katex/",
+      "node_modules/rehype-katex/",
+      "node_modules/remark-math/",
+      "node_modules/micromark-extension-math/",
+      "node_modules/mdast-util-math/",
+    ],
+  ],
+  [
+    "vendor-markdown",
+    [
+      "node_modules/react-markdown/",
+      "node_modules/unified/",
+      "node_modules/remark-",
+      "node_modules/rehype-",
+      "node_modules/mdast-",
+      "node_modules/hast-",
+      "node_modules/micromark",
+    ],
+  ],
+  [
+    "vendor-mermaid",
+    [
+      "node_modules/mermaid/",
+      "node_modules/@mermaid-js/",
+      "node_modules/langium/",
+      "node_modules/chevrotain/",
+    ],
+  ],
+  [
+    "vendor-graph",
+    ["node_modules/sigma/", "node_modules/graphology", "node_modules/@react-sigma/"],
+  ],
+  ["vendor-calendar", ["node_modules/@fullcalendar/"]],
+  [
+    "vendor-temporal",
+    [
+      "node_modules/temporal-polyfill/",
+      "node_modules/rrule-temporal/",
+      "node_modules/chrono-node/",
+    ],
+  ],
+  ["vendor-tokenizer", ["node_modules/gpt-tokenizer/"]],
+  ["vendor-structured", ["node_modules/papaparse/", "node_modules/yaml/"]],
+  ["vendor-pdf", ["node_modules/pdfjs-dist/"]],
+];
+
+function resolveIconManualChunk(normalized: string): string | undefined {
+  if (
+    normalized.includes("/packages/ui/src/icons/packs/lucide.") ||
+    normalized.includes("node_modules/lucide-react/")
+  ) {
+    return "icon-pack-lucide";
+  }
+  if (
+    normalized.includes("/packages/ui/src/icons/packs/phosphor.") ||
+    normalized.includes("node_modules/@phosphor-icons/")
+  ) {
+    return "icon-pack-phosphor";
+  }
+  if (
+    normalized.includes("/packages/ui/src/icons/packs/pixel.") ||
+    normalized.includes("/packages/ui/src/icons/PixelCustomIcons.") ||
+    normalized.includes("node_modules/pixelarticons/")
+  ) {
+    return "icon-pack-pixel";
+  }
+  if (
+    normalized.includes("/packages/ui/src/icons/packs/solar-duotone.") ||
+    (normalized.includes("node_modules/@solar-icons/react/dist/icons/bold-duotone/") &&
+      !/\/bold-duotone\/(?:calendar|chat-square-code|checklist-minimalistic|inbox|library|plug-circle)\./.test(
+        normalized,
+      ))
+  ) {
+    return "icon-pack-solar-duotone";
+  }
+  if (
+    normalized.includes("/packages/ui/src/icons/adapters.") ||
+    normalized.includes("/packages/ui/src/icons/SolarCustomIcons.") ||
+    normalized.includes("/packages/ui/src/icons/packs/solar-linear.") ||
+    normalized.includes("node_modules/@solar-icons/") ||
+    normalized.includes("node_modules/kubai-icons")
+  ) {
+    return "vendor-icons";
+  }
+  return undefined;
+}
+
+function resolveManualChunk(id: string): string | undefined {
+  const normalized = id.replace(/\\/g, "/");
+  if (normalized.includes("vite/preload-helper")) return "preload-helper";
+  const shikiMatch = normalized.match(
+    /\/(?:@shikijs|shiki)\/(?:langs|themes)\/(?:dist\/)?([^/.]+)\./,
+  );
+  if (shikiMatch?.[1]) return `vendor-shiki-${shikiMatch[1]}`;
+  const iconChunk = resolveIconManualChunk(normalized);
+  if (iconChunk) return iconChunk;
+  for (const [chunkName, patterns] of VENDOR_CHUNK_RULES) {
+    if (patterns.some((pattern) => normalized.includes(pattern))) {
+      return chunkName;
+    }
+  }
+  return undefined;
+}
 
 export default defineConfig({
   base: "./",
@@ -196,7 +307,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: false,
+    sourcemap: process.env.INKADE_SOURCEMAP === "hidden" ? "hidden" : false,
     chunkSizeWarningLimit: 600,
     rollupOptions: {
       treeshake: {
@@ -211,8 +322,10 @@ export default defineConfig({
             normalized.endsWith("/packages/core/src/chunking.ts") ||
             normalized.endsWith("/packages/core/src/frontmatter.ts") ||
             normalized.includes("/packages/core/src/markdown/") ||
+            normalized.endsWith("/packages/core/src/markdown-tasks.ts") ||
             normalized.endsWith("/packages/core/src/task-schemas.ts") ||
-            normalized.endsWith("/packages/core/src/tasks.ts")
+            normalized.endsWith("/packages/core/src/tasks.ts") ||
+            normalized.includes("/packages/sdk/src/react/")
           ) {
             return false;
           }
@@ -220,146 +333,7 @@ export default defineConfig({
         },
       },
       output: {
-        manualChunks(id) {
-          const normalized = id.replace(/\\/g, "/");
-          if (normalized.includes("vite/preload-helper")) {
-            return "preload-helper";
-          }
-          const shikiMatch = normalized.match(
-            /\/(?:@shikijs|shiki)\/(?:langs|themes)\/(?:dist\/)?([^/.]+)\./,
-          );
-          if (shikiMatch?.[1]) {
-            return `vendor-shiki-${shikiMatch[1]}`;
-          }
-          if (
-            normalized.includes("node_modules/react/") ||
-            normalized.includes("node_modules/react-dom/") ||
-            normalized.includes("node_modules/scheduler/")
-          ) {
-            return "vendor-react";
-          }
-          if (normalized.includes("node_modules/@tanstack/")) {
-            return "vendor-tanstack";
-          }
-          if (normalized.includes("node_modules/@base-ui/")) {
-            return "vendor-base-ui";
-          }
-          if (
-            normalized.includes("/packages/ui/src/icons/packs/lucide.") ||
-            normalized.includes("node_modules/lucide-react/")
-          ) {
-            return "icon-pack-lucide";
-          }
-          if (
-            normalized.includes("/packages/ui/src/icons/packs/phosphor.") ||
-            normalized.includes("node_modules/@phosphor-icons/")
-          ) {
-            return "icon-pack-phosphor";
-          }
-          if (
-            normalized.includes("/packages/ui/src/icons/packs/pixel.") ||
-            normalized.includes("/packages/ui/src/icons/PixelCustomIcons.") ||
-            normalized.includes("node_modules/pixelarticons/")
-          ) {
-            return "icon-pack-pixel";
-          }
-          if (
-            normalized.includes("/packages/ui/src/icons/packs/solar-duotone.") ||
-            (normalized.includes("node_modules/@solar-icons/react/dist/icons/bold-duotone/") &&
-              !/\/bold-duotone\/(?:calendar|chat-square-code|checklist-minimalistic|inbox|library|plug-circle)\./.test(
-                normalized,
-              ))
-          ) {
-            return "icon-pack-solar-duotone";
-          }
-          if (
-            normalized.includes("/packages/ui/src/icons/adapters.") ||
-            normalized.includes("/packages/ui/src/icons/SolarCustomIcons.") ||
-            normalized.includes("/packages/ui/src/icons/packs/solar-linear.") ||
-            normalized.includes("node_modules/@solar-icons/") ||
-            normalized.includes("node_modules/kubai-icons")
-          ) {
-            return "vendor-icons";
-          }
-          if (
-            normalized.includes("/packages/i18n/src/") ||
-            normalized.includes("node_modules/i18next") ||
-            normalized.includes("node_modules/react-i18next")
-          ) {
-            return "vendor-i18n";
-          }
-          if (
-            normalized.includes("node_modules/react-hook-form/") ||
-            normalized.includes("node_modules/@hookform/") ||
-            normalized.includes("node_modules/zod/")
-          ) {
-            return "vendor-forms";
-          }
-          if (
-            normalized.includes("@tiptap/") ||
-            normalized.includes("node_modules/prosemirror-")
-          ) {
-            return "vendor-tiptap";
-          }
-          if (
-            normalized.includes("node_modules/katex/") ||
-            normalized.includes("node_modules/rehype-katex/") ||
-            normalized.includes("node_modules/remark-math/") ||
-            normalized.includes("node_modules/micromark-extension-math/") ||
-            normalized.includes("node_modules/mdast-util-math/")
-          ) {
-            return "vendor-katex";
-          }
-          if (
-            normalized.includes("node_modules/react-markdown/") ||
-            normalized.includes("node_modules/unified/") ||
-            normalized.includes("node_modules/remark-") ||
-            normalized.includes("node_modules/rehype-") ||
-            normalized.includes("node_modules/mdast-") ||
-            normalized.includes("node_modules/hast-") ||
-            normalized.includes("node_modules/micromark")
-          ) {
-            return "vendor-markdown";
-          }
-          if (
-            normalized.includes("node_modules/mermaid/") ||
-            normalized.includes("node_modules/@mermaid-js/") ||
-            normalized.includes("node_modules/langium/") ||
-            normalized.includes("node_modules/chevrotain/")
-          ) {
-            return "vendor-mermaid";
-          }
-          if (
-            normalized.includes("node_modules/sigma/") ||
-            normalized.includes("node_modules/graphology") ||
-            normalized.includes("node_modules/@react-sigma/")
-          ) {
-            return "vendor-graph";
-          }
-          if (normalized.includes("node_modules/@fullcalendar/")) {
-            return "vendor-calendar";
-          }
-          if (
-            normalized.includes("node_modules/temporal-polyfill/") ||
-            normalized.includes("node_modules/rrule-temporal/") ||
-            normalized.includes("node_modules/chrono-node/")
-          ) {
-            return "vendor-temporal";
-          }
-          if (normalized.includes("node_modules/gpt-tokenizer/")) {
-            return "vendor-tokenizer";
-          }
-          if (
-            normalized.includes("node_modules/papaparse/") ||
-            normalized.includes("node_modules/yaml/")
-          ) {
-            return "vendor-structured";
-          }
-          if (normalized.includes("node_modules/pdfjs-dist/")) {
-            return "vendor-pdf";
-          }
-          return undefined;
-        },
+        manualChunks: resolveManualChunk,
       },
     },
   },

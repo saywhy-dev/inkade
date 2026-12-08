@@ -69,15 +69,75 @@ export interface OnboardingGuideCardProps {
   readonly className?: string | undefined;
 }
 
-export function OnboardingGuideCard({
-  variant = "card",
-  forceVisible = false,
-  onOpenCommandPalette,
-  onOpenSettings,
-  onNavigate,
-  onDismiss,
-  onAfterDismiss,
+function OnboardingSidebarCompact({
   className,
+  progressText,
+  steps,
+  completedSteps,
+  onToggleStep,
+  onDismiss,
+}: {
+  readonly className?: string | undefined;
+  readonly progressText: string;
+  readonly steps: readonly OnboardingStepDescriptor[];
+  readonly completedSteps: ReadonlySet<OnboardingStepId>;
+  readonly onToggleStep: (stepId: OnboardingStepId, done?: boolean) => void;
+  readonly onDismiss: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div
+      className={cn("mx-2.5 mb-2 flex flex-col gap-1.5 rounded-md border border-border/75 bg-background/70 px-2.5 py-2", className)}
+      data-slot="onboarding-guide-card"
+      data-variant="sidebar"
+    >
+      <div className="flex items-center justify-between gap-1.5">
+        <Popover>
+          <PopoverTrigger
+            render={
+              <button
+                aria-label={t("nav.expandOnboardingAria")}
+                className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 rounded text-left text-xs font-medium text-foreground transition-colors hover:text-foreground/80"
+                type="button"
+              />
+            }
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <SparklesIcon className="size-3 shrink-0 text-muted-foreground" />
+              <span className="truncate">{t("library.onboarding.title")}</span>
+            </span>
+            <span className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+              <span>{progressText}</span>
+              <ChevronRightIcon className="size-3" />
+            </span>
+          </PopoverTrigger>
+          <PopoverPopup align="start" className="w-80" side="right" viewportClassName="p-3">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground">{t("library.onboarding.title")}</div>
+                  <div className="text-[11px] text-muted-foreground">{progressText}</div>
+                </div>
+                <Button aria-label={t("library.onboarding.dismissAria")} onClick={onDismiss} size="xs" variant="ghost">
+                  <CloseIcon /><span>{t("library.onboarding.dismiss")}</span>
+                </Button>
+              </div>
+              <OnboardingStepList completedSteps={completedSteps} onToggleStep={onToggleStep} steps={steps} variant="sidebar" />
+            </div>
+          </PopoverPopup>
+        </Popover>
+        <button aria-label={t("library.onboarding.dismissAria")} className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" onClick={onDismiss} type="button">
+          <CloseIcon className="size-3" />
+        </button>
+      </div>
+      <OnboardingProgressBar completedSteps={completedSteps} steps={steps} variant="sidebar" />
+    </div>
+  );
+}
+
+export function OnboardingGuideCard({
+  variant = "card", forceVisible = false, onOpenCommandPalette, onOpenSettings,
+  onNavigate, onDismiss, onAfterDismiss, className,
 }: OnboardingGuideCardProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const [dismissed, setDismissed] = useState<boolean>(readDismissedFlag);
@@ -100,128 +160,38 @@ export function OnboardingGuideCard({
     onAfterDismiss?.();
   }, [onAfterDismiss, onDismiss]);
 
-  const steps = useMemo<readonly OnboardingStepDescriptor[]>(
-    () => [
-      {
-        id: "commandHub",
-        title: t("library.onboarding.stepCommandTitle"),
-        description: t("library.onboarding.stepCommandDesc"),
-        actionLabel: t("library.onboarding.stepCommandAction"),
-        icon: <CommandIcon className="size-3.5 text-primary" />,
-        run: () => {
-          markStepCompleted("commandHub", true);
-          (onOpenCommandPalette ?? defaultOpenCommandPalette)();
-        },
-      },
-      {
-        id: "appearance",
-        title: t("library.onboarding.stepAppearanceTitle"),
-        description: t("library.onboarding.stepAppearanceDesc"),
-        actionLabel: t("library.onboarding.stepAppearanceAction"),
-        icon: <SlidersHorizontalIcon className="size-3.5 text-primary" />,
-        run: () => {
-          markStepCompleted("appearance", true);
-          (onOpenSettings ?? defaultOpenSettings)();
-        },
-      },
-      {
-        id: "dailyFlow",
-        title: t("library.onboarding.stepDailyTitle"),
-        description: t("library.onboarding.stepDailyDesc"),
-        actionLabel: t("library.onboarding.stepDailyAction"),
-        icon: <CalendarIcon className="size-3.5 text-primary" />,
-        run: () => {
-          markStepCompleted("dailyFlow", true);
-          onNavigate?.("/daily");
-        },
-      },
-      {
-        id: "libraryStudio",
-        title: t("library.onboarding.stepLibraryTitle"),
-        description: t("library.onboarding.stepLibraryDesc"),
-        actionLabel: t("library.onboarding.stepLibraryAction"),
-        icon: <Grid2x2Icon className="size-3.5 text-primary" />,
-        run: () => {
-          markStepCompleted("libraryStudio", true);
-          (onNavigate ?? defaultNavigate)("/library");
-        },
-      },
-    ],
-    [t, markStepCompleted, onOpenCommandPalette, onOpenSettings, onNavigate],
-  );
+  const steps = useMemo<readonly OnboardingStepDescriptor[]>(() => [
+    {
+      id: "commandHub", title: t("library.onboarding.stepCommandTitle"), description: t("library.onboarding.stepCommandDesc"),
+      actionLabel: t("library.onboarding.stepCommandAction"), icon: <CommandIcon className="size-3.5 text-primary" />,
+      run: () => { markStepCompleted("commandHub", true); (onOpenCommandPalette ?? defaultOpenCommandPalette)(); },
+    },
+    {
+      id: "appearance", title: t("library.onboarding.stepAppearanceTitle"), description: t("library.onboarding.stepAppearanceDesc"),
+      actionLabel: t("library.onboarding.stepAppearanceAction"), icon: <SlidersHorizontalIcon className="size-3.5 text-primary" />,
+      run: () => { markStepCompleted("appearance", true); (onOpenSettings ?? defaultOpenSettings)(); },
+    },
+    {
+      id: "dailyFlow", title: t("library.onboarding.stepDailyTitle"), description: t("library.onboarding.stepDailyDesc"),
+      actionLabel: t("library.onboarding.stepDailyAction"), icon: <CalendarIcon className="size-3.5 text-primary" />,
+      run: () => { markStepCompleted("dailyFlow", true); onNavigate?.("/daily"); },
+    },
+    {
+      id: "libraryStudio", title: t("library.onboarding.stepLibraryTitle"), description: t("library.onboarding.stepLibraryDesc"),
+      actionLabel: t("library.onboarding.stepLibraryAction"), icon: <Grid2x2Icon className="size-3.5 text-primary" />,
+      run: () => { markStepCompleted("libraryStudio", true); (onNavigate ?? defaultNavigate)("/library"); },
+    },
+  ], [t, markStepCompleted, onOpenCommandPalette, onOpenSettings, onNavigate]);
 
   if (dismissed && !forceVisible) return null;
-
-  const progressText = t("library.onboarding.progress", {
-    completed: completedSteps.size,
-    total: steps.length,
-  });
+  const progressText = t("library.onboarding.progress", { completed: completedSteps.size, total: steps.length });
 
   if (variant === "sidebar") {
     return (
-      <div
-        className={cn(
-          "mx-2.5 mb-2 flex flex-col gap-1.5 rounded-md border border-border/75 bg-background/70 px-2.5 py-2",
-          className,
-        )}
-        data-slot="onboarding-guide-card"
-        data-variant="sidebar"
-      >
-        <div className="flex items-center justify-between gap-1.5">
-          <Popover>
-            <PopoverTrigger
-              render={
-                <button
-                  aria-label={t("nav.expandOnboardingAria")}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-1.5 rounded text-left text-xs font-medium text-foreground transition-colors hover:text-foreground/80"
-                  type="button"
-                />
-              }
-            >
-              <span className="flex min-w-0 items-center gap-1.5">
-                <SparklesIcon className="size-3 shrink-0 text-muted-foreground" />
-                <span className="truncate">{t("library.onboarding.title")}</span>
-              </span>
-              <span className="flex shrink-0 items-center gap-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
-                <span>{progressText}</span>
-                <ChevronRightIcon className="size-3" />
-              </span>
-            </PopoverTrigger>
-
-            <PopoverPopup align="start" className="w-80" side="right" viewportClassName="p-3">
-              <div className="flex flex-col gap-2.5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-foreground">{t("library.onboarding.title")}</div>
-                    <div className="text-[11px] text-muted-foreground">{progressText}</div>
-                  </div>
-                  <Button aria-label={t("library.onboarding.dismissAria")} onClick={handleDismiss} size="xs" variant="ghost">
-                    <CloseIcon />
-                    <span>{t("library.onboarding.dismiss")}</span>
-                  </Button>
-                </div>
-                <OnboardingStepList
-                  completedSteps={completedSteps}
-                  onToggleStep={markStepCompleted}
-                  steps={steps}
-                  variant="sidebar"
-                />
-              </div>
-            </PopoverPopup>
-          </Popover>
-
-          <button
-            aria-label={t("library.onboarding.dismissAria")}
-            className="inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            onClick={handleDismiss}
-            type="button"
-          >
-            <CloseIcon className="size-3" />
-          </button>
-        </div>
-
-        <OnboardingProgressBar completedSteps={completedSteps} steps={steps} variant="sidebar" />
-      </div>
+      <OnboardingSidebarCompact
+        className={className} completedSteps={completedSteps} onDismiss={handleDismiss}
+        onToggleStep={markStepCompleted} progressText={progressText} steps={steps}
+      />
     );
   }
 
@@ -231,10 +201,7 @@ export function OnboardingGuideCard({
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge size="sm" variant="info">
-                <SparklesIcon className="size-3" />
-                <span>{t("library.onboarding.badge")}</span>
-              </Badge>
+              <Badge size="sm" variant="info"><SparklesIcon className="size-3" /><span>{t("library.onboarding.badge")}</span></Badge>
               <span className="font-mono text-xs text-muted-foreground tabular-nums">{progressText}</span>
             </div>
             <CardTitle className="text-base">{t("library.onboarding.title")}</CardTitle>
@@ -242,19 +209,12 @@ export function OnboardingGuideCard({
             <OnboardingProgressBar completedSteps={completedSteps} steps={steps} variant="card" />
           </div>
           <Button aria-label={t("library.onboarding.dismissAria")} className="shrink-0" onClick={handleDismiss} size="xs" variant="ghost">
-            <CloseIcon />
-            <span>{t("library.onboarding.dismiss")}</span>
+            <CloseIcon /><span>{t("library.onboarding.dismiss")}</span>
           </Button>
         </div>
       </CardHeader>
-
       <CardContent className="pb-5 sm:px-5">
-        <OnboardingStepList
-          completedSteps={completedSteps}
-          onToggleStep={markStepCompleted}
-          steps={steps}
-          variant="card"
-        />
+        <OnboardingStepList completedSteps={completedSteps} onToggleStep={markStepCompleted} steps={steps} variant="card" />
       </CardContent>
     </Card>
   );

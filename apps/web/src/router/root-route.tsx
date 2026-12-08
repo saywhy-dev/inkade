@@ -1,26 +1,21 @@
-import { useInkadeClient } from "@inkade/sdk/react";
-import { useQueryClient } from "@tanstack/react-query";
 import { createRootRoute, Outlet, useRouterState } from "@tanstack/react-router";
 import { Suspense } from "react";
-import { AppShell } from "../components/AppShell.tsx";
+import { AuthLoadingSkeleton } from "../components/auth/AuthLoadingSkeleton.tsx";
 import { AuthGate } from "../components/AuthGate.tsx";
 import { RouteContentFallback } from "../components/RouteContentFallback.tsx";
-import { WebSyncProvider } from "../features/sync/index.ts";
+import { lazyNamed } from "./lazy-named.ts";
 import { InkadeRouteErrorFallback } from "./RouteErrorFallback.tsx";
+import { useDocumentTitleSync } from "./useDocumentTitleSync.ts";
 
-function AuthenticatedWorkspaceRoot() {
-  const client = useInkadeClient();
-  const queryClient = useQueryClient();
-  return (
-    <WebSyncProvider client={client} queryClient={queryClient}>
-      <AppShell />
-    </WebSyncProvider>
-  );
-}
+const LazyAuthenticatedWorkspaceRoot = lazyNamed(
+  () => import("./AuthenticatedWorkspaceRoot.tsx"),
+  "AuthenticatedWorkspaceRoot",
+);
 
 export const rootRoute = createRootRoute({
   errorComponent: InkadeRouteErrorFallback,
   component: function RootRouteComponent() {
+    useDocumentTitleSync();
     const pathname = useRouterState({ select: (s) => s.location.pathname });
     if (pathname.startsWith("/mobile-editor")) {
       return (
@@ -32,6 +27,7 @@ export const rootRoute = createRootRoute({
     if (
       pathname.startsWith("/share/") ||
       pathname.startsWith("/site/") ||
+      pathname.startsWith("/invite/") ||
       pathname === "/quick-capture"
     ) {
       return (
@@ -42,7 +38,9 @@ export const rootRoute = createRootRoute({
     }
     return (
       <AuthGate>
-        <AuthenticatedWorkspaceRoot />
+        <Suspense fallback={<AuthLoadingSkeleton />}>
+          <LazyAuthenticatedWorkspaceRoot />
+        </Suspense>
       </AuthGate>
     );
   },

@@ -1,4 +1,4 @@
-import { resolveDocumentDisplayTitle } from "@inkade/core";
+import { resolveDocumentDisplayTitle, type AdeThreadBinding } from "@inkade/core";
 import { ADE_STATUS_META } from "@inkade/editor/core";
 import {
   Badge,
@@ -17,9 +17,11 @@ import { getAdeStatusLabel } from "../agents/ade-status-labels.ts";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import type { DailyWorkspaceState } from "./useDailyWorkspace.ts";
 
-export function DailyPendingAdeSection({
+function DailyPendingAdeRow({
+  binding,
   state,
 }: {
+  readonly binding: AdeThreadBinding;
   readonly state: DailyWorkspaceState;
 }): React.ReactElement {
   const {
@@ -27,8 +29,6 @@ export function DailyPendingAdeSection({
     navigation,
     dailyDoc,
     docsById,
-    allBindingsQuery,
-    pendingAdeBindings,
     setViewMode,
     setHighlightedNodeId,
     steeringDraftById,
@@ -39,6 +39,93 @@ export function DailyPendingAdeSection({
     undoApprovalMutation,
     steerBindingMutation,
   } = state;
+  const meta = ADE_STATUS_META[binding.status];
+  const targetDoc = docsById.get(binding.documentId);
+  const isCurrentDaily = binding.documentId === dailyDoc?.id;
+  const isRunning = binding.status === "running";
+  const approval = binding.pendingApproval;
+  const steeringMode = steeringModeById[binding.id] ?? "queued";
+
+  return (
+    <div className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0">
+      <button
+        className="flex w-full cursor-pointer flex-col gap-1 text-left transition-colors hover:text-primary"
+        onClick={() => {
+          if (isCurrentDaily && binding.nodeId) {
+            setHighlightedNodeId(binding.nodeId);
+            setViewMode("outline");
+            useWorkspaceShellStore.getState().openInspectorTab("threads");
+          } else {
+            navigation.openDocument(binding.documentId);
+            useWorkspaceShellStore.getState().openInspectorTab("threads");
+          }
+        }}
+        title={t("daily.inspectAde")}
+        type="button"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
+            <span className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)} />
+            <span className="truncate">
+              {binding.title || (targetDoc ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled")) : binding.externalThreadId)}
+            </span>
+          </span>
+          <Badge size="sm" variant={meta.badgeVariant}>
+            {getAdeStatusLabel(binding.status, t)}
+          </Badge>
+        </div>
+        {targetDoc && (
+          <span className="truncate text-[11px] text-muted-foreground">
+            {resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}
+          </span>
+        )}
+      </button>
+
+      {approval && approval.decision == null ? (
+        <ApprovalCard
+          adeKind={binding.adeKind}
+          approval={approval}
+          createdAt={binding.createdAt}
+          onDecision={(decision, note) =>
+            approveBindingMutation.mutateAsync({
+              bindingId: binding.id,
+              approvalId: approval.id,
+              decision,
+              ...(note ? { note } : {}),
+            })
+          }
+          onUndo={() => undoApprovalMutation.mutateAsync(binding)}
+          pending={approveBindingMutation.isPending}
+          title={binding.title}
+          variant="embedded"
+        />
+      ) : null}
+
+      {isRunning && (
+        <ThreadSteeringBar
+          binding={binding}
+          draft={steeringDraftById[binding.id] ?? ""}
+          mode={steeringMode}
+          onDraftChange={(text) => setSteeringDraftById((prev) => ({ ...prev, [binding.id]: text }))}
+          onSubmit={(payload) => steerBindingMutation.mutate(payload)}
+          onToggleMode={() =>
+            setSteeringModeById((prev) => ({
+              ...prev,
+              [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
+            }))
+          }
+          pending={steerBindingMutation.isPending}
+          showQueuePreview
+          showThinkingIndicator
+          variant="stacked"
+        />
+      )}
+    </div>
+  );
+}
+
+export function DailyPendingAdeSection({ state }: { readonly state: DailyWorkspaceState }): React.ReactElement {
+  const { t, allBindingsQuery, pendingAdeBindings } = state;
 
   return (
     <Collapsible className="flex flex-col gap-1.5 py-3.5" defaultOpen>
@@ -78,96 +165,9 @@ export function DailyPendingAdeSection({
           <p className="text-xs text-muted-foreground/80">{t("daily.focusPendingAdeEmpty")}</p>
         ) : (
           <div className="flex flex-col divide-y divide-border/60">
-            {pendingAdeBindings.slice(0, 6).map((binding) => {
-              const meta = ADE_STATUS_META[binding.status];
-              const targetDoc = docsById.get(binding.documentId);
-              const isCurrentDaily = binding.documentId === dailyDoc?.id;
-              const isRunning = binding.status === "running";
-              const approval = binding.pendingApproval;
-              const steeringMode = steeringModeById[binding.id] ?? "queued";
-
-              return (
-                <div className="flex flex-col gap-2 py-2 first:pt-0 last:pb-0" key={binding.id}>
-                  <button
-                    className="flex w-full cursor-pointer flex-col gap-1 text-left transition-colors hover:text-primary"
-                    onClick={() => {
-                      if (isCurrentDaily && binding.nodeId) {
-                        setHighlightedNodeId(binding.nodeId);
-                        setViewMode("outline");
-                        useWorkspaceShellStore.getState().openInspectorTab("threads");
-                      } else {
-                        navigation.openDocument(binding.documentId);
-                        useWorkspaceShellStore.getState().openInspectorTab("threads");
-                      }
-                    }}
-                    title={t("daily.inspectAde")}
-                    type="button"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-medium text-foreground">
-                        <span className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)} />
-                        <span className="truncate">
-                          {binding.title ||
-                            (targetDoc
-                              ? resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))
-                              : binding.externalThreadId)}
-                        </span>
-                      </span>
-                      <Badge size="sm" variant={meta.badgeVariant}>
-                        {getAdeStatusLabel(binding.status, t)}
-                      </Badge>
-                    </div>
-                    {targetDoc && (
-                      <span className="truncate text-[11px] text-muted-foreground">
-                        {resolveDocumentDisplayTitle(targetDoc, t("common.untitled"))}
-                      </span>
-                    )}
-                  </button>
-
-                  {approval && approval.decision == null ? (
-                    <ApprovalCard
-                      adeKind={binding.adeKind}
-                      approval={approval}
-                      createdAt={binding.createdAt}
-                      onDecision={(decision, note) =>
-                        approveBindingMutation.mutateAsync({
-                          bindingId: binding.id,
-                          approvalId: approval.id,
-                          decision,
-                          ...(note ? { note } : {}),
-                        })
-                      }
-                      onUndo={() => undoApprovalMutation.mutateAsync(binding)}
-                      pending={approveBindingMutation.isPending}
-                      title={binding.title}
-                      variant="embedded"
-                    />
-                  ) : null}
-
-                  {isRunning && (
-                    <ThreadSteeringBar
-                      binding={binding}
-                      draft={steeringDraftById[binding.id] ?? ""}
-                      mode={steeringMode}
-                      onDraftChange={(text) =>
-                        setSteeringDraftById((prev) => ({ ...prev, [binding.id]: text }))
-                      }
-                      onSubmit={(payload) => steerBindingMutation.mutate(payload)}
-                      onToggleMode={() =>
-                        setSteeringModeById((prev) => ({
-                          ...prev,
-                          [binding.id]: steeringMode === "queued" ? "interrupt" : "queued",
-                        }))
-                      }
-                      pending={steerBindingMutation.isPending}
-                      showQueuePreview
-                      showThinkingIndicator
-                      variant="stacked"
-                    />
-                  )}
-                </div>
-              );
-            })}
+            {pendingAdeBindings.slice(0, 6).map((binding) => (
+              <DailyPendingAdeRow binding={binding} key={binding.id} state={state} />
+            ))}
           </div>
         )}
       </CollapsibleContent>

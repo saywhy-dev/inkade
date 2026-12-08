@@ -228,3 +228,46 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 - `bun run test:e2e`: **103/103 PASS** (`2.6m`, zero-exemption WCAG 2.1 AA contrast & ARIA gates + Clipper real extension E2E)
 - `bun run scripts/check-web-bundle-budget.ts`: **PASS** (`0` hard guardrail violations)
 - **`mobile_ios` Carrier Status**: Remains honestly `blocked` pending macOS Xcode iOS Simulator runtime / signed physical device host (`expo-glass-effect@58.0.6` iOS 26+ `UIGlassEffect` path and adapter are statically compiled and unit-tested, awaiting real iOS runtime verification on a signed Xcode host).
+
+---
+
+## 11. Gate 5 · Enterprise 100-Point Multi-Workspace SaaS & Cross-Platform Convergence (`feat/enterprise-100-saas`, `2026-12-09`)
+
+- **Worktree & Branch**: `/Users/euanguo/Documents/projects/personal/inkade-worktrees/enterprise-100` · `feat/enterprise-100-saas` (rebased/merged cleanly with `main@5a90630b` preserving 100% of `feat/mobile-2026-liquid-craft` visual craft)
+- **Architecture & Execution Plan**: [`docs/ENTERPRISE-100-ARCHITECTURE-PLAN.md`](../ENTERPRISE-100-ARCHITECTURE-PLAN.md) (Waves 0–6 all landed and verified)
+- **Release Artifacts**:
+  - Web Production Bundle (`apps/web/dist`): **0 WARN / 0 FAIL** (`Initial JS 2003.02 KiB raw / 612.52 KiB gzip`, `Initial CSS 664.18 KiB raw / 88.91 KiB gzip` with 9 non-default skins lazy-loaded, `PWA precache 18 entries / 2798.12 KiB`)
+  - Standalone Lightweight Mobile Editor (`apps/web/dist-mobile-editor` → `apps/mobile/assets/web-dist`): **73 files, 6.90 MiB / 7.00 MiB, 0 forbidden desktop chunks**
+  - Android 15 `arm64-v8a` Release APK (`apps/mobile/android/app/build/outputs/apk/release/app-release.apk`): **47 MiB** (6.6 MiB smaller than pre-split 53.6 MiB APK)
+  - iOS Metro Bundle (`bun run --cwd apps/mobile export:ios`): **3,210 modules bundled, 0 errors** + automated `.github/workflows/mobile-ios-smoke.yml` (`macos-15` Xcode Simulator CI)
+
+### 11.1 Enterprise 100-Point Hard Acceptance Ledger
+
+| # | Acceptance Axis | Verified Result |
+| :---: | :--- | :--- |
+| **1** | **Multi-Workspace SaaS & Web Security** | `0006_multi_workspace_saas.sql` (`workspace_members`, `workspace_invitations`), Fail-Closed `X-Inkade-Workspace` 403 isolation across REST/Sync/SSE/MCP/Attachments, automatic per-user personal workspace provisioning, `/api/v1/{workspaces,invitations,account/*}`, CLI `inkade auth reset-password`, default `frame-ancestors 'self'` + `X-Frame-Options: SAMEORIGIN`, zero inline CSP scripts in `static-spa.ts`, public OG/Twitter Meta, `<AppErrorBoundary>`, bilingual 404, dynamic `document.title`, 0 business raw `fetch`, Sidecar 403 fix. |
+| **2** | **Web First-Load Performance** | 9 lazy skins + lazy Settings modal/sections; `scripts/check-web-bundle-budget.ts` **0 WARN / 0 FAIL** (`Initial JS 2003.02 KiB raw / 612.52 KiB gzip`). |
+| **3** | **Cross-Platform Decoupling** | Standalone `dist-mobile-editor` (**6.90 MiB / 7.00 MiB**, 0 desktop chunks); deleted 1,059L `native-http-bridge.ts` RPC, `window.fetch` hijack, `apps/web/src/lib/mobile-shell.ts` & 15 dead shell branches, and `pmEl?.editor` private DOM probes (`ArticleEditorHandle` typed API); `e2e/mobile-editor-bridge.spec.ts` green in CI. |
+| **4** | **Shared SDK & Single Local-First Path** | Strictly unidirectional `sdk -> sync-engine -> core` DAG (removed `sync-engine -> sdk` exemption); unified `mobile-http-transport.ts` drives `InkadeClient` + `createSdkSyncTransport`; 100% Web & Mobile writes converged on `@inkade/sdk/react` `useLocalFirst*` (deleted `quick-capture-offline.ts` & `captureOfflineNoteToSharedOutbox` bypasses); real `useRegisterActiveEditorRebase` wired in Mobile `EditorCanvasWebView`. |
+| **5** | **10-Domain Parity & Mobile Hardening** | Shared `@inkade/core/projections`, `useInfiniteInkadeDocuments` / `useInfiniteMobileTasks` (0 `limit: 300` truncations), `useInkadeWorkspaceHighlights`, `useInkadeUnifiedSearch` (server + SQLite FTS5), `usePreferencesBidirectionalSync`, SQLite crash draft recovery, native `DocumentRevisionsSheet` + Diff + restore, Mobile `WorkspaceSwitcherSection`, fail-closed `SecureStorageUnavailableError` (0 plaintext SQLite token fallback), symmetric server-revoke + full local purge on sign-out. |
+| **6** | **Structural Health (`0/0/0` CI Gate)** | `bun run check:health:strict` (part of `check:static` 10/10): **0 oversizedFiles (>400L) / 0 oversizedFunctions (>120L) / 0 oversizedHooks (>8)** across `packages/sync-engine`, `packages/sdk`, `apps/web`, and `apps/mobile`, with **15/15 Mobile routes <= 210L** (budget `<= 220L`). |
+| **7** | **Equalized Guardrails & Test Pyramid** | `apps/mobile/app/**` enrolled in ESLint, `.dependency-cruiser.cjs` 3-layer internal DAG, `check:motion` (Web + RN AST), and `check:coverage` (**16/16 LCOV ratchet buckets**, `apps/mobile/app/` 92.49%); **11/11 native screen component tests**; **20 AST mutation targets >= 85%** (4 new frontend/mobile state machines **90.80% combined**); repeatable `e2e/mobile/android-smoke.ts` + `.github/workflows/mobile-ios-smoke.yml`. |
+
+### 11.2 Live Android 15 Release APK Self-Loop Convergence (`g1scan` · 47 MiB `arm64-v8a`)
+
+| Round | Functional Result (`e2e/mobile/android-smoke.ts`) | Independent Read-Only Visual QA Verdict | Craft Score | Root Causes Fixed |
+| :--- | :--- | :--- | :---: | :--- |
+| **R5** | **14/14 PASS**, 0 fatal logcat crashes (`118.2s`) | `NEEDS_POLISH` (0 P0 / 3 P1 / 3 P2) | `7.6 / 10` | Caught Edit-mode Mermaid right clip (`max-width: none`), premature `doc-revisions-sheet` capture before rows hydrated, missed Dark Mode pill tap, single-line `$$...$$` inline math in seed, warm-peach `TabsStatusBanners` top inset seam, and caller `AbortController` navigation aborts tripping `offline_paused` on `mobile-http-transport.ts` |
+| **R6** | **14/14 PASS**, 0 fatal logcat crashes (`127.3s`, 47M APK) | `NEEDS_POLISH` (0 P0 / 1 P1 / 0 P2; 15/16 PASS) | `9.1 / 10` | Closed all 6 R5 findings (`11-doc-revisions`, `12a-settings-dark` 4-step OLED charcoal, `09-doc-read` display math, `01-connect-daily`, `13-shell-diagnostics`, Mermaid diagram fit); caught 1 CSS selector leak (`[data-mermaid-card="editor"] svg` enlarging header zoom/copy icons) |
+| **R7** | **14/14 PASS**, 0 fatal logcat crashes (47M APK, emulator cleanly stopped) | **`PASS` (0 P0 / 0 P1 / 0 P2; 16/16 PASS)** | **`9.6 / 10`** | Narrowed selector to `[data-mermaid-card="editor"] > :not([data-mermaid-header="true"]) svg`; verified pixel-accurate header icons, 100% fit-to-width Mermaid, OLED Dark Mode, hydrated Revisions, and live Multi-Workspace tenant switch with zero regressions |
+
+### 11.3 Full Automated Gate Sweep
+
+- `bun run check:static`: **10/10 PASS** (`licenses`, `i18n` [4,571 symmetric keys, 0 unused], `motion` [Web + RN AST], `css-tokens`, `icons`, `test-hygiene`, `mcp-ssot`, `knip`, `deps`, `check:health:strict` [0/0/0 across SyncEngine/SDK/Web/Mobile + 15/15 Mobile routes <=210L])
+- `bun run lint`: **PASS** (full uncached ESLint, 0 errors, 0 warnings)
+- `bun run typecheck`: **3/3 PASS** (`workspaces`, `scripts`, `e2e`)
+- `bun run test --coverage` & `bun run check:coverage`: **1,875 pass, 0 fail across 398/398 files**; **16/16 LCOV ratchet buckets PASS** (`apps/server/src/auth/` 88.54%, `apps/mobile/app/` 92.51%, `packages/core/` 92.05%)
+- `bun run test:mutation` (4 new frontend/mobile state-machine targets): **4/4 PASS at 90.80% combined kill rate** (`>= 85%` locked; `mobile-http-transport.ts` re-verified `61/70 = 87.14%` after abort-race fix)
+- `bun run test:e2e`: **107/107 PASS** (including `multi-workspace-saas-and-release-gates.spec.ts`, `mobile-editor-bridge.spec.ts`, zero-exemption WCAG 2.1 AA across all 10 lazy skins, Clipper real-extension E2E)
+- Builds & Packaging: `build:plugins` (7 ADE bundles), `build:web` + `check-web-bundle-budget.ts` (0 WARN / 0 FAIL), `build:mobile-editor` + `verify:mobile-editor` (73 files, 6.90 MiB / 7.00 MiB) + `sync:web-dist`, `@inkade/clipper` (`chrome`/`firefox`/`root`), `@inkade/cli`, `export:ios` (3,210 modules), and `arm64-v8a` Android 15 Release APK (47 MiB) all **PASS**
+- **`mobile_ios` Carrier Status**: Local host still lacks macOS Xcode iOS Simulator runtime (`mobile_ios` local runtime remains honestly `blocked`), while iOS JS bundle (`export:ios`, 3,210 modules) is verified locally and `.github/workflows/mobile-ios-smoke.yml` provides automated `macos-15` Xcode iOS Simulator smoke on CI.

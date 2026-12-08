@@ -14,6 +14,49 @@ import { useEmbedBridge } from "../../lib/embed-bridge.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
 import { extractRouteEntityIds, navigateWorkspacePath } from "./route-meta-resolver.ts";
 
+function resolveEffectiveSaveState(
+  embedConfig: EmbedConfig,
+  realtimeState: string,
+  reportedSaveState: InkadeSaveStateChangedPayload,
+): InkadeSaveStateChangedPayload {
+  if (embedConfig.readonly) return { state: "readonly", leaveLosesWork: false };
+  if (realtimeState === "reconnecting" || realtimeState === "fatal") {
+    return {
+      state: "reconnecting",
+      leaveLosesWork: realtimeState === "fatal" ? true : reportedSaveState.leaveLosesWork,
+    };
+  }
+  return reportedSaveState;
+}
+
+function useEmbedHostBridgeRegistration(
+  enabled: boolean,
+  embedBridge: ReturnType<typeof useEmbedBridge>,
+): void {
+  const [, copyToClipboard] = useCopyToClipboard();
+  const {
+    connected, hostInfo, canSpawnThread, canOpenThread, canCopyClipboard, canOpenExternalUrl,
+    requestCopy, requestOpenThread, requestOpenUrl, requestSpawnThread,
+  } = embedBridge;
+
+  useEffect(() => {
+    if (!enabled) {
+      registerEmbedHostBridge(null);
+      return;
+    }
+    registerEmbedHostBridge({
+      connected, hostId: hostInfo?.hostId ?? null, canSpawnThread, canOpenThread, canCopyClipboard, canOpenExternalUrl,
+      requestSpawnThread, requestOpenThread,
+      requestCopy: async (text) => (canCopyClipboard ? requestCopy(text) : copyToClipboard(text)),
+      requestOpenUrl,
+    });
+    return () => registerEmbedHostBridge(null);
+  }, [
+    canCopyClipboard, canOpenExternalUrl, canOpenThread, canSpawnThread, connected, copyToClipboard,
+    enabled, hostInfo?.hostId, requestCopy, requestOpenThread, requestOpenUrl, requestSpawnThread,
+  ]);
+}
+
 export function useAppShellEmbedSync(params: {
   readonly embedConfig: EmbedConfig;
   readonly router: AnyRouter;
@@ -25,18 +68,7 @@ export function useAppShellEmbedSync(params: {
   readonly waitingCount: number;
   readonly unreadDocsCount: number;
 }) {
-  const {
-    embedConfig,
-    router,
-    pathname,
-    matches,
-    tabKind,
-    realtimeState,
-    activeToolsLength,
-    waitingCount,
-    unreadDocsCount,
-  } = params;
-  const [, copyToClipboard] = useCopyToClipboard();
+  const { embedConfig, router, pathname, matches, tabKind, realtimeState, activeToolsLength, waitingCount, unreadDocsCount } = params;
   const reportedSaveState = useWorkspaceShellStore((s) => s.reportedSaveState);
   const reportedPlace = useWorkspaceShellStore((s) => s.reportedPlace);
   const setReportedSaveState = useWorkspaceShellStore((s) => s.setReportedSaveState);
@@ -59,59 +91,8 @@ export function useAppShellEmbedSync(params: {
     },
   });
 
-  const {
-    connected,
-    hostInfo,
-    canSpawnThread,
-    canOpenThread,
-    canCopyClipboard,
-    canOpenExternalUrl,
-    emitRouteChanged,
-    emitStatusChanged,
-    emitSaveStateChanged,
-    emitPlaceChanged,
-    handleServerShellEvent,
-    requestCopy,
-    requestOpenThread,
-    requestOpenUrl,
-    requestSpawnThread,
-  } = embedBridge;
-
-  useEffect(() => {
-    if (!embedConfig.embed) {
-      registerEmbedHostBridge(null);
-      return;
-    }
-    registerEmbedHostBridge({
-      connected,
-      hostId: hostInfo?.hostId ?? null,
-      canSpawnThread,
-      canOpenThread,
-      canCopyClipboard,
-      canOpenExternalUrl,
-      requestSpawnThread,
-      requestOpenThread,
-      requestCopy: async (text) =>
-        canCopyClipboard ? requestCopy(text) : copyToClipboard(text),
-      requestOpenUrl,
-    });
-    return () => {
-      registerEmbedHostBridge(null);
-    };
-  }, [
-    canCopyClipboard,
-    canOpenExternalUrl,
-    canOpenThread,
-    canSpawnThread,
-    connected,
-    copyToClipboard,
-    embedConfig.embed,
-    hostInfo?.hostId,
-    requestCopy,
-    requestOpenThread,
-    requestOpenUrl,
-    requestSpawnThread,
-  ]);
+  useEmbedHostBridgeRegistration(embedConfig.embed, embedBridge);
+  const { connected, emitRouteChanged, emitStatusChanged, emitSaveStateChanged, emitPlaceChanged, handleServerShellEvent } = embedBridge;
 
   useEffect(() => {
     if (tabKind !== "doc" && tabKind !== "doc-new") {
@@ -122,17 +103,8 @@ export function useAppShellEmbedSync(params: {
 
   useEffect(() => {
     if (!embedConfig.embed) return;
-    let effectiveSaveState: InkadeSaveStateChangedPayload = reportedSaveState;
-    if (embedConfig.readonly) {
-      effectiveSaveState = { state: "readonly", leaveLosesWork: false };
-    } else if (realtimeState === "reconnecting" || realtimeState === "fatal") {
-      effectiveSaveState = {
-        state: "reconnecting",
-        leaveLosesWork: realtimeState === "fatal" ? true : reportedSaveState.leaveLosesWork,
-      };
-    }
-    emitSaveStateChanged(effectiveSaveState);
-  }, [embedConfig.embed, embedConfig.readonly, emitSaveStateChanged, realtimeState, reportedSaveState]);
+    emitSaveStateChanged(resolveEffectiveSaveState(embedConfig, realtimeState, reportedSaveState));
+  }, [embedConfig, emitSaveStateChanged, realtimeState, reportedSaveState]);
 
   useEffect(() => {
     if (!embedConfig.embed || !reportedPlace) return;
@@ -142,8 +114,7 @@ export function useAppShellEmbedSync(params: {
   useEffect(() => {
     if (!embedConfig.embed) return;
     const entities = extractRouteEntityIds({ pathname, matches });
-    const dailyDate =
-      entities.dailyDate ?? (tabKind === "daily" ? getTodayDailyDate() : undefined);
+    const dailyDate = entities.dailyDate ?? (tabKind === "daily" ? getTodayDailyDate() : undefined);
     emitRouteChanged({
       path: pathname,
       ...(entities.docId ? { documentId: entities.docId } : {}),
@@ -154,15 +125,8 @@ export function useAppShellEmbedSync(params: {
 
   useEffect(() => {
     if (!embedConfig.embed) return;
-    emitStatusChanged({
-      waitingCount,
-      unreadDocsCount,
-      activeToolCalls: activeToolsLength,
-    });
+    emitStatusChanged({ waitingCount, unreadDocsCount, activeToolCalls: activeToolsLength });
   }, [activeToolsLength, emitStatusChanged, embedConfig.embed, unreadDocsCount, waitingCount]);
 
-  return {
-    connected,
-    handleServerShellEvent,
-  };
+  return { connected, handleServerShellEvent };
 }

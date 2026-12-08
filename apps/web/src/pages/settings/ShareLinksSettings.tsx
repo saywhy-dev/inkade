@@ -28,6 +28,93 @@ import { buildPublicShareUrl } from "../../lib/public-urls.ts";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import { PublicSitesSection } from "./share-links/PublicSitesSection.tsx";
 
+interface ShareLinksListGroupProps {
+  readonly isPending: boolean;
+  readonly links: readonly ShareLink[];
+  readonly docTitleById: ReadonlyMap<string, string>;
+  readonly baseUrl: string;
+}
+
+function ShareLinkStatusBadge({
+  revoked,
+  expired,
+}: {
+  readonly revoked: boolean;
+  readonly expired: boolean;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (revoked) return <Badge size="sm" variant="error">{t("common.revoked")}</Badge>;
+  if (expired) return <Badge size="sm" variant="warning">{t("settings.shareLinkExpired")}</Badge>;
+  return <Badge size="sm" variant="success">{t("settings.shareLinkActive")}</Badge>;
+}
+
+function ShareLinksListGroup({
+  isPending,
+  links,
+  docTitleById,
+  baseUrl,
+}: ShareLinksListGroupProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (isPending) return <SettingsGroupSkeleton rows={3} variant="share" />;
+  if (links.length === 0) return <SettingsEmptyCard title={t("settings.noShareLinks")} />;
+
+  return (
+    <SettingsGroup>
+      {links.map((link) => {
+        const revoked = link.revokedAt !== null;
+        const expired = !revoked && isShareLinkExpired(link);
+        const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
+        const shareUrl = buildPublicShareUrl(baseUrl, link.token);
+
+        let expirySummary = t("settings.shareLinkNeverExpires");
+        if (revoked && link.revokedAt) {
+          expirySummary = t("settings.shareLinkRevokedAt", {
+            time: formatTimestamp(link.revokedAt, { variant: "iso-full" }),
+          });
+        } else if (link.expiresAt) {
+          expirySummary = t("settings.shareLinkExpiresAt", {
+            time: formatTimestamp(link.expiresAt, { variant: "iso-full" }),
+          });
+        }
+
+        return (
+          <div
+            className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${
+              revoked || expired ? "opacity-60" : ""
+            }`}
+            key={link.id}
+          >
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <Link2Icon className="size-3.5 text-muted-foreground" />
+                <Link
+                  className="truncate text-sm font-medium text-foreground hover:underline"
+                  params={{ docId: link.documentId }}
+                  to="/docs/$docId"
+                >
+                  {docTitle}
+                </Link>
+                <ShareLinkStatusBadge expired={expired} revoked={revoked} />
+              </div>
+              <p className="font-mono text-[11px] text-muted-foreground">
+                {t("settings.createdAt", {
+                  date: formatTimestamp(link.createdAt, { variant: "iso-date" }),
+                })}
+                {" · "}
+                {expirySummary}
+              </p>
+            </div>
+
+            {!revoked && !expired ? (
+              <CopyButton label={t("settings.copyShareUrl")} showLabel size="xs" value={shareUrl} variant="outline" />
+            ) : null}
+          </div>
+        );
+      })}
+    </SettingsGroup>
+  );
+}
+
 export function ShareLinksSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [revokeTarget, setRevokeTarget] = useState<ShareLink | null>(null);
@@ -39,7 +126,6 @@ export function ShareLinksSettings(): React.ReactElement {
     () => new Map((docsQuery.data ?? []).map((doc) => [doc.id, doc.title])),
     [docsQuery.data],
   );
-
   const links = useMemo(() => shareLinksQuery.data ?? [], [shareLinksQuery.data]);
   const activeLinks = useMemo(
     () => links.filter((link) => link.revokedAt === null && !isShareLinkExpired(link)),
@@ -63,74 +149,12 @@ export function ShareLinksSettings(): React.ReactElement {
         title={t("settings.shareLinksTitle")}
       />
 
-      {shareLinksQuery.isPending ? (
-        <SettingsGroupSkeleton rows={3} variant="share" />
-      ) : links.length === 0 ? (
-        <SettingsEmptyCard title={t("settings.noShareLinks")} />
-      ) : (
-        <SettingsGroup>
-          {links.map((link) => {
-            const revoked = link.revokedAt !== null;
-            const expired = !revoked && isShareLinkExpired(link);
-            const docTitle = docTitleById.get(link.documentId) ?? link.documentId;
-            const shareUrl = buildPublicShareUrl(baseUrl, link.token);
-
-            return (
-              <div
-                className={`flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5 ${
-                  revoked || expired ? "opacity-60" : ""
-                }`}
-                key={link.id}
-              >
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link2Icon className="size-3.5 text-muted-foreground" />
-                    <Link
-                      className="truncate text-sm font-medium text-foreground hover:underline"
-                      params={{ docId: link.documentId }}
-                      to="/docs/$docId"
-                    >
-                      {docTitle}
-                    </Link>
-                    {revoked ? (
-                      <Badge size="sm" variant="error">{t("common.revoked")}</Badge>
-                    ) : expired ? (
-                      <Badge size="sm" variant="warning">{t("settings.shareLinkExpired")}</Badge>
-                    ) : (
-                      <Badge size="sm" variant="success">{t("settings.shareLinkActive")}</Badge>
-                    )}
-                  </div>
-                  <p className="font-mono text-[11px] text-muted-foreground">
-                    {t("settings.createdAt", {
-                      date: formatTimestamp(link.createdAt, { variant: "iso-date" }),
-                    })}
-                    {" · "}
-                    {revoked && link.revokedAt
-                      ? t("settings.shareLinkRevokedAt", {
-                          time: formatTimestamp(link.revokedAt, { variant: "iso-full" }),
-                        })
-                      : link.expiresAt
-                        ? t("settings.shareLinkExpiresAt", {
-                            time: formatTimestamp(link.expiresAt, { variant: "iso-full" }),
-                          })
-                        : t("settings.shareLinkNeverExpires")}
-                  </p>
-                </div>
-
-                {!revoked && !expired ? (
-                  <CopyButton
-                    label={t("settings.copyShareUrl")}
-                    showLabel
-                    size="xs"
-                    value={shareUrl}
-                    variant="outline"
-                  />
-                ) : null}
-              </div>
-            );
-          })}
-        </SettingsGroup>
-      )}
+      <ShareLinksListGroup
+        baseUrl={baseUrl}
+        docTitleById={docTitleById}
+        isPending={shareLinksQuery.isPending}
+        links={links}
+      />
 
       {activeLinks.length > 0 ? (
         <DangerZone
@@ -167,9 +191,7 @@ export function ShareLinksSettings(): React.ReactElement {
       <ConfirmActionDialog
         confirmLabel={t("settings.confirmRevoke")}
         description={t("settings.revokeShareConfirmDesc", {
-          title: revokeTarget
-            ? (docTitleById.get(revokeTarget.documentId) ?? revokeTarget.documentId)
-            : "",
+          title: revokeTarget ? (docTitleById.get(revokeTarget.documentId) ?? revokeTarget.documentId) : "",
         })}
         destructive
         onConfirm={() => {

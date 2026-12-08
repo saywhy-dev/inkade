@@ -36,7 +36,7 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
     expect(sanitizeForwardedPrefix("/no spaces")).toBe("");
   });
 
-  it("injects sanitized base href + __INKADE_BASE_PATH__ and frame-ancestors CSP on HTML responses", async () => {
+  it("injects sanitized base href + inkade-base-path meta (zero inline script) and frame-ancestors CSP on HTML responses", async () => {
     const webDir = mkdtempSync(join(tmpdir(), "inkade-embed-html-"));
     tempDirs.push(webDir);
     writeFileSync(
@@ -61,9 +61,11 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
     expect(res.headers.get("content-security-policy")).toBe(
       "frame-ancestors 'self' https://*.inkade.example http://localhost:*",
     );
+    expect(res.headers.get("x-frame-options")).toBeNull();
     const html = await res.text();
     expect(html).toContain('<base href="/proxy/inkade/" />');
-    expect(html).toContain('window.__INKADE_BASE_PATH__="/proxy/inkade";');
+    expect(html).toContain('<meta name="inkade-base-path" content="/proxy/inkade" />');
+    expect(html).not.toContain("<script>window.__INKADE_BASE_PATH__");
 
     // Malicious prefix falls back cleanly to "/"
     const unsafeRes = await instance.app.request("http://localhost/daily", {
@@ -73,7 +75,7 @@ describe("Embed server support (basePath, CSP frame-ancestors, embedTicket)", ()
     });
     const unsafeHtml = await unsafeRes.text();
     expect(unsafeHtml).toContain('<base href="/" />');
-    expect(unsafeHtml).toContain('window.__INKADE_BASE_PATH__="";');
+    expect(unsafeHtml).toContain('<meta name="inkade-base-path" content="" />');
     expect(unsafeHtml).not.toContain("alert(1)");
   });
 

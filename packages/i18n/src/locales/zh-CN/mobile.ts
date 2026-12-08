@@ -1,6 +1,5 @@
 export const mobileZhCN = {
   shell: {
-    openShellControls: "移动外壳与连接",
     title: "移动外壳与连接",
     subtitle: "原生连接凭证、离线快记队列与同步管理",
     openQuickCapture: "打开原生极速快记",

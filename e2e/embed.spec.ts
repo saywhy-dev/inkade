@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { resolve } from "node:path";
 import { apiJson, expect, test, uniqueSuffix } from "./fixtures.ts";
 import { waitForTwoFrames } from "./helpers/ui.ts";
+import { startE2eWorkerServer } from "./worker-server.ts";
 
 let cachedEmbedHostBundle: string | null = null;
 function getEmbedHostBundle(): string {
@@ -320,11 +321,20 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
       await expect.poll(() => page.evaluate(() => window.location.search)).toContain("embed=1");
       await expect
         .poll(() =>
-          page.evaluate(
-            () => (window as Window & { readonly __INKADE_BASE_PATH__?: string }).__INKADE_BASE_PATH__,
-          ),
+          page.evaluate(() => ({
+            metaBasePath:
+              document.querySelector('meta[name="inkade-base-path"]')?.getAttribute("content") ??
+              null,
+            baseHref: document.querySelector("base[href]")?.getAttribute("href") ?? null,
+            legacyGlobal: (window as Window & { readonly __INKADE_BASE_PATH__?: string })
+              .__INKADE_BASE_PATH__,
+          })),
         )
-        .toBe("/proxy/inkade");
+        .toEqual({
+          metaBasePath: "/proxy/inkade",
+          baseHref: "/proxy/inkade/",
+          legacyGlobal: undefined,
+        });
 
       // Service worker must never register under subpath / embed mode
       const swCount = await page.evaluate(async () => {
@@ -341,99 +351,118 @@ test.describe("Layer 3 Embed Mode, Reverse Proxy BasePath & Host Bridge", () => 
 
   test("3. Iframe postMessage inkade.embed.v1 handshake, host.navigate, host.theme_changed, and spawn_thread delegation", async ({
     page,
-    seeder,
-    baseURL,
+    request,
   }) => {
     const suffix = uniqueSuffix("bridge");
     const docTitle = `BridgeDoc-${suffix}`;
-    const createdDoc = await seeder.createDocument({
-      spaceId: "spc_research",
-      kind: "article",
-      title: docTitle,
-      contentMarkdown: `# ${docTitle}\n\nHost bridge dispatch body.\n`,
+    // Production defaults to clickjacking-safe `frame-ancestors 'self'`; ADE iframe hosts
+    // explicitly authorize framing via `INKADE_FRAME_ANCESTORS`.
+    const embedServer = await startE2eWorkerServer({
+      ignoreExternalBaseUrl: true,
+      env: {
+        INKADE_FRAME_ANCESTORS: "'self' http://127.0.0.1:*",
+      },
     });
-    const docId = createdDoc.id;
-
-    const appOrigin = baseURL ?? "http://127.0.0.1:3457";
-    const host = await startHostFrameServer(
-      `${appOrigin}/docs/${docId}?embed=1&chrome=minimal`,
-    );
 
     try {
-      await page.setViewportSize({ width: 1280, height: 820 });
-      await page.goto(host.origin);
+      const createRes = await apiJson<{ readonly document: { readonly id: string } }>(
+        request,
+        "POST",
+        `${embedServer.baseUrl}/api/v1/documents`,
+        {
+          data: {
+            spaceId: "spc_research",
+            kind: "article",
+            title: docTitle,
+            contentMarkdown: `# ${docTitle}\n\nHost bridge dispatch body.\n`,
+          },
+        },
+      );
+      expect(createRes.status).toBe(201);
+      const docId = createRes.body.document.id;
 
-      // Verify handshake completed
-      await expect
-        .poll(async () =>
-          page.evaluate(() =>
-            (window as unknown as { __bridgeEvents: Array<{ type: string }> }).__bridgeEvents.some(
-              (e) => e.type === "inkade.ready",
+      const host = await startHostFrameServer(
+        `${embedServer.baseUrl}/docs/${docId}?embed=1&chrome=minimal`,
+      );
+
+      try {
+        await page.setViewportSize({ width: 1280, height: 820 });
+        await page.goto(host.origin);
+
+        // Verify handshake completed
+        await expect
+          .poll(async () =>
+            page.evaluate(() =>
+              (window as unknown as { __bridgeEvents: Array<{ type: string }> }).__bridgeEvents.some(
+                (e) => e.type === "inkade.ready",
+              ),
             ),
-          ),
-        )
-        .toBe(true);
+          )
+          .toBe(true);
 
-      const frame = page.frameLocator("#inkade-frame");
-      await expect
-        .poll(() =>
-          frame.locator("html").evaluate((el) => ({
-            dark: el.classList.contains("dark"),
-            hostAttr: el.getAttribute("data-inkade-host"),
-          })),
-        )
-        .toEqual({ dark: true, hostAttr: "acme-ide" });
+        const frame = page.frameLocator("#inkade-frame");
+        await expect
+          .poll(() =>
+            frame.locator("html").evaluate((el) => ({
+              dark: el.classList.contains("dark"),
+              hostAttr: el.getAttribute("data-inkade-host"),
+            })),
+          )
+          .toEqual({ dark: true, hostAttr: "acme-ide" });
 
-      // Trigger spawn_thread via button click inside iframe -> routed to host postMessage instead of modal
-      await frame.getByRole("button", { name: "派发 ADE" }).click();
-      await expect
-        .poll(async () =>
-          page.evaluate(() =>
+        // Trigger spawn_thread via button click inside iframe -> routed to host postMessage instead of modal
+        await frame.getByRole("button", { name: "派发 ADE" }).click();
+        await expect
+          .poll(async () =>
+            page.evaluate(() =>
+              (
+                window as unknown as {
+                  __spawnRequests: Array<{ payload: { documentId: string; prompt: string } }>;
+                }
+              ).__spawnRequests.length,
+            ),
+          )
+          .toBe(1);
+
+        const spawnReq = await page.evaluate(
+          () =>
             (
               window as unknown as {
                 __spawnRequests: Array<{ payload: { documentId: string; prompt: string } }>;
               }
-            ).__spawnRequests.length,
-          ),
-        )
-        .toBe(1);
+            ).__spawnRequests[0],
+        );
+        expect(spawnReq?.payload.documentId).toBe(docId);
+        expect(spawnReq?.payload.prompt).toContain(docTitle);
 
-      const spawnReq = await page.evaluate(
-        () =>
-          (
-            window as unknown as {
-              __spawnRequests: Array<{ payload: { documentId: string; prompt: string } }>;
-            }
-          ).__spawnRequests[0],
-      );
-      expect(spawnReq?.payload.documentId).toBe(docId);
-      expect(spawnReq?.payload.prompt).toContain(docTitle);
+        // Send host.navigate -> /daily & host.theme_changed -> light
+        await page.evaluate(() => {
+          (window as unknown as { __sendHostNav: (p: string) => void }).__sendHostNav("/daily");
+          (window as unknown as { __sendHostTheme: (t: string) => void }).__sendHostTheme("light");
+        });
 
-      // Send host.navigate -> /daily & host.theme_changed -> light
-      await page.evaluate(() => {
-        (window as unknown as { __sendHostNav: (p: string) => void }).__sendHostNav("/daily");
-        (window as unknown as { __sendHostTheme: (t: string) => void }).__sendHostTheme("light");
-      });
-
-      await expect
-        .poll(async () =>
-          page.evaluate(() =>
-            (
-              window as unknown as {
-                __bridgeEvents: Array<{ type: string; payload?: { path?: string } }>;
-              }
-            ).__bridgeEvents.some(
-              (e) => e.type === "inkade.route_changed" && e.payload?.path === "/daily",
+        await expect
+          .poll(async () =>
+            page.evaluate(() =>
+              (
+                window as unknown as {
+                  __bridgeEvents: Array<{ type: string; payload?: { path?: string } }>;
+                }
+              ).__bridgeEvents.some(
+                (e) => e.type === "inkade.route_changed" && e.payload?.path === "/daily",
+              ),
             ),
-          ),
-        )
-        .toBe(true);
+          )
+          .toBe(true);
 
-      await expect
-        .poll(() => frame.locator("html").evaluate((el) => el.classList.contains("dark")))
-        .toBe(false);
+        await expect
+          .poll(() => frame.locator("html").evaluate((el) => el.classList.contains("dark")))
+          .toBe(false);
+      } finally {
+        await host.close();
+      }
     } finally {
-      await host.close();
+      await embedServer.stop();
     }
   });
 });

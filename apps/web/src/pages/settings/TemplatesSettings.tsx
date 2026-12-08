@@ -1,7 +1,7 @@
 import type { DocumentTemplate, TemplateId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { inkadeQueryKeys } from "@inkade/sdk";
-import { useInkadeSpaces, useInkadeTemplates } from "@inkade/sdk/react";
+import { inkadeInvalidations } from "@inkade/sdk";
+import { useInkadeMutation, useInkadeSpaces, useInkadeTemplates } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
@@ -15,11 +15,9 @@ import {
   SettingsSectionHeader,
 } from "@inkade/ui";
 import { PencilIcon, PlusIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
 import { inkadeNotifier } from "../../features/shell/notifier.ts";
-import { getInkadeClient } from "../../lib/api.ts";
 import { useHighlightedSettingId } from "./settings-search-context.tsx";
 import { SettingsGroupSkeleton } from "./SettingsSkeletons.tsx";
 import {
@@ -27,11 +25,125 @@ import {
   type TemplateFormSubmitValues,
 } from "./templates/TemplateFormDialog.tsx";
 
+interface TemplatesListGroupProps {
+  readonly isPending: boolean;
+  readonly templates: readonly DocumentTemplate[];
+  readonly settingDefaultPending: boolean;
+  readonly onSetDefaultDaily: (tpl: DocumentTemplate) => void;
+  readonly onEdit: (tpl: DocumentTemplate) => void;
+}
+
+function TemplatesListGroup({
+  isPending,
+  templates,
+  settingDefaultPending,
+  onSetDefaultDaily,
+  onEdit,
+}: TemplatesListGroupProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  if (isPending) return <SettingsGroupSkeleton rows={3} variant="template" />;
+  if (templates.length === 0) return <SettingsEmptyCard title={t("settings.noTemplates")} />;
+
+  return (
+    <SettingsGroup>
+      {templates.map((tpl) => (
+        <div
+          className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
+          key={tpl.id}
+        >
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <DocumentKindIcon kind={tpl.kind} size="sm" />
+              <span className="text-sm font-medium text-foreground">{tpl.name}</span>
+              <Badge size="sm" variant="outline">
+                {tpl.kind}
+              </Badge>
+              {tpl.isDefaultDaily ? (
+                <Badge size="sm" variant="info">
+                  <SparklesIcon className="size-3" />
+                  {t("settings.defaultDailyBadge")}
+                </Badge>
+              ) : null}
+            </div>
+            {tpl.description ? <p className="text-xs text-muted-foreground">{tpl.description}</p> : null}
+            {tpl.contentMarkdown ? (
+              <pre className="mt-1.5 line-clamp-2 max-w-full overflow-hidden rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
+                {tpl.contentMarkdown}
+              </pre>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {!tpl.isDefaultDaily ? (
+              <Button loading={settingDefaultPending} onClick={() => onSetDefaultDaily(tpl)} size="xs" variant="ghost">
+                {t("settings.setDefaultDaily")}
+              </Button>
+            ) : null}
+            <Button onClick={() => onEdit(tpl)} size="xs" variant="outline">
+              <PencilIcon />
+              {t("common.edit")}
+            </Button>
+          </div>
+        </div>
+      ))}
+    </SettingsGroup>
+  );
+}
+
+function useTemplatesMutations(
+  editingTemplate: DocumentTemplate | null,
+  onSaved: () => void,
+  onDeleted: () => void,
+) {
+  const { t } = useInkadeTranslation();
+
+  const saveMutation = useInkadeMutation(
+    {
+      mutationFn: (client, values: TemplateFormSubmitValues) =>
+        editingTemplate ? client.templates.update(editingTemplate.id, values) : client.templates.create(values),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.templateChanged(queryClient),
+    },
+    {
+      onSuccess: () => {
+        onSaved();
+        inkadeNotifier.success(editingTemplate ? t("settings.templateUpdated") : t("settings.templateCreated"));
+      },
+      onError: (err) => inkadeNotifier.error(t("settings.templateSaveFailed"), err),
+    },
+  );
+
+  const setDefaultDailyMutation = useInkadeMutation(
+    {
+      mutationFn: (client, tpl: DocumentTemplate) =>
+        client.templates.update(tpl.id, { isDefaultDaily: !tpl.isDefaultDaily }),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.templateChanged(queryClient),
+    },
+    {
+      onSuccess: () => inkadeNotifier.success(t("settings.templateUpdated")),
+      onError: (err) => inkadeNotifier.error(t("settings.templateSaveFailed"), err),
+    },
+  );
+
+  const deleteMutation = useInkadeMutation(
+    {
+      mutationFn: (client, id: TemplateId) => client.templates.delete(id),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.templateChanged(queryClient),
+    },
+    {
+      onSuccess: () => {
+        onDeleted();
+        inkadeNotifier.success(t("settings.templateDeleted"));
+      },
+      onError: (err) => inkadeNotifier.error(t("settings.templateDeleteFailed"), err),
+    },
+  );
+
+  return { saveMutation, setDefaultDailyMutation, deleteMutation };
+}
+
 export function TemplatesSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
-  const queryClient = useQueryClient();
-
   const templatesQuery = useInkadeTemplates();
   const spacesQuery = useInkadeSpaces();
 
@@ -46,44 +158,14 @@ export function TemplatesSettings(): React.ReactElement {
     [templates],
   );
 
-  const saveMutation = useMutation({
-    mutationFn: async (values: TemplateFormSubmitValues) => {
-      const client = getInkadeClient();
-      if (editingTemplate) {
-        return client.templates.update(editingTemplate.id, values);
-      }
-      return client.templates.create(values);
-    },
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "templates"] });
-      setDialogOpen(false);
-      inkadeNotifier.success(
-        editingTemplate ? t("settings.templateUpdated") : t("settings.templateCreated"),
-      );
-    },
-    onError: (err) => inkadeNotifier.error(t("settings.templateSaveFailed"), err),
-  });
-
-  const setDefaultDailyMutation = useMutation({
-    mutationFn: (tpl: DocumentTemplate) =>
-      getInkadeClient().templates.update(tpl.id, { isDefaultDaily: !tpl.isDefaultDaily }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "templates"] });
-      inkadeNotifier.success(t("settings.templateUpdated"));
-    },
-    onError: (err) => inkadeNotifier.error(t("settings.templateSaveFailed"), err),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: TemplateId) => getInkadeClient().templates.delete(id),
-    onSuccess: () => {
+  const { saveMutation, setDefaultDailyMutation, deleteMutation } = useTemplatesMutations(
+    editingTemplate,
+    () => setDialogOpen(false),
+    () => {
       setConfirmDeleteTarget(null);
       setSelectedDeleteId(null);
-      void queryClient.invalidateQueries({ queryKey: [...inkadeQueryKeys.all, "templates"] });
-      inkadeNotifier.success(t("settings.templateDeleted"));
     },
-    onError: (err) => inkadeNotifier.error(t("settings.templateDeleteFailed"), err),
-  });
+  );
 
   return (
     <div className="flex flex-col gap-6">
@@ -104,66 +186,16 @@ export function TemplatesSettings(): React.ReactElement {
         title={t("settings.templatesTitle")}
       />
 
-      {templatesQuery.isPending ? (
-        <SettingsGroupSkeleton rows={3} variant="template" />
-      ) : templates.length === 0 ? (
-        <SettingsEmptyCard title={t("settings.noTemplates")} />
-      ) : (
-        <SettingsGroup>
-          {templates.map((tpl) => (
-            <div
-              className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5"
-              key={tpl.id}
-            >
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <DocumentKindIcon kind={tpl.kind} size="sm" />
-                  <span className="text-sm font-medium text-foreground">{tpl.name}</span>
-                  <Badge size="sm" variant="outline">{tpl.kind}</Badge>
-                  {tpl.isDefaultDaily ? (
-                    <Badge size="sm" variant="info">
-                      <SparklesIcon className="size-3" />
-                      {t("settings.defaultDailyBadge")}
-                    </Badge>
-                  ) : null}
-                </div>
-                {tpl.description ? (
-                  <p className="text-xs text-muted-foreground">{tpl.description}</p>
-                ) : null}
-                {tpl.contentMarkdown ? (
-                  <pre className="mt-1.5 line-clamp-2 max-w-full overflow-hidden rounded-lg border border-border/60 bg-muted/40 px-2.5 py-1.5 font-mono text-[11px] text-muted-foreground">
-                    {tpl.contentMarkdown}
-                  </pre>
-                ) : null}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-1.5">
-                {!tpl.isDefaultDaily ? (
-                  <Button
-                    loading={setDefaultDailyMutation.isPending}
-                    onClick={() => setDefaultDailyMutation.mutate(tpl)}
-                    size="xs"
-                    variant="ghost"
-                  >
-                    {t("settings.setDefaultDaily")}
-                  </Button>
-                ) : null}
-                <Button
-                  onClick={() => {
-                    setEditingTemplate(tpl);
-                    setDialogOpen(true);
-                  }}
-                  size="xs"
-                  variant="outline"
-                >
-                  <PencilIcon />
-                  {t("common.edit")}
-                </Button>
-              </div>
-            </div>
-          ))}
-        </SettingsGroup>
-      )}
+      <TemplatesListGroup
+        isPending={templatesQuery.isPending}
+        onEdit={(tpl) => {
+          setEditingTemplate(tpl);
+          setDialogOpen(true);
+        }}
+        onSetDefaultDaily={(tpl) => setDefaultDailyMutation.mutate(tpl)}
+        settingDefaultPending={setDefaultDailyMutation.isPending}
+        templates={templates}
+      />
 
       {templates.length > 0 ? (
         <DangerZone>
@@ -210,9 +242,7 @@ export function TemplatesSettings(): React.ReactElement {
 
       <ConfirmActionDialog
         confirmLabel={t("common.delete")}
-        description={t("settings.deleteTemplateConfirmDesc", {
-          name: confirmDeleteTarget?.name ?? "",
-        })}
+        description={t("settings.deleteTemplateConfirmDesc", { name: confirmDeleteTarget?.name ?? "" })}
         destructive
         onConfirm={() => {
           if (confirmDeleteTarget) deleteMutation.mutate(confirmDeleteTarget.id);

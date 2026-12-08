@@ -12,19 +12,21 @@ import {
   useWorkspaceShellStore,
 } from "../../features/shell/workspace-shell-store.ts";
 import type { EmbedConfig } from "../../lib/embed-config.ts";
-import { isBundledMobileRpcBridge } from "../../lib/mobile-shell.ts";
 import { useAppShellEmbedSync } from "./useAppShellEmbedSync.ts";
 import { useAppShellPlatformSync } from "./useAppShellPlatformSync.ts";
 
-export function useAppShellLifecycle(embedConfig: EmbedConfig) {
-  const router = useRouter();
-  const queryClient = useQueryClient();
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const matches = useRouterState({ select: (s) => s.matches });
-  const routeMeta = useMemo(() => resolveRouteStaticData(matches), [matches]);
-  const tauriRuntime = useMemo(() => detectTauriRuntime(), []);
-  const { setPreference: setThemePreference } = useThemePreference();
+function scheduleClearBypassFlag(flagRef: React.MutableRefObject<boolean>): void {
+  const clear = (): void => { flagRef.current = false; };
+  if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+    window.requestAnimationFrame(clear);
+  } else if (typeof queueMicrotask === "function") {
+    queueMicrotask(clear);
+  } else {
+    setTimeout(clear, 0);
+  }
+}
 
+function useUnsavedBlockerController() {
   const bypassNavBlockerRef = useRef(false);
   const [leavingSavePending, setLeavingSavePending] = useState(false);
 
@@ -37,19 +39,6 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     enableBeforeUnload: false,
   });
 
-  const resetBypassFlagOnNextFrame = useCallback(() => {
-    const clear = (): void => {
-      bypassNavBlockerRef.current = false;
-    };
-    if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-      window.requestAnimationFrame(clear);
-    } else if (typeof queueMicrotask === "function") {
-      queueMicrotask(clear);
-    } else {
-      setTimeout(clear, 0);
-    }
-  }, []);
-
   const handleUnsavedKeepEditing = useCallback(() => {
     if (blocker.status === "blocked") blocker.reset();
   }, [blocker]);
@@ -59,8 +48,8 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     getUnsavedNavigationBlocker().options?.onDiscardAndLeave?.();
     bypassNavBlockerRef.current = true;
     blocker.proceed();
-    resetBypassFlagOnNextFrame();
-  }, [blocker, resetBypassFlagOnNextFrame]);
+    scheduleClearBypassFlag(bypassNavBlockerRef);
+  }, [blocker]);
 
   const handleUnsavedSaveAndLeave = useCallback(() => {
     const saveAndLeave = getUnsavedNavigationBlocker().options?.onSaveAndLeave;
@@ -68,31 +57,43 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     setLeavingSavePending(true);
     void Promise.resolve(saveAndLeave())
       .then((ok) => {
-        if (!ok) {
-          if (blocker.status === "blocked") blocker.reset();
-          return;
-        }
+        if (!ok) { if (blocker.status === "blocked") blocker.reset(); return; }
         bypassNavBlockerRef.current = true;
         blocker.proceed();
-        resetBypassFlagOnNextFrame();
+        scheduleClearBypassFlag(bypassNavBlockerRef);
       })
-      .catch(() => {
-        if (blocker.status === "blocked") blocker.reset();
-      })
+      .catch(() => { if (blocker.status === "blocked") blocker.reset(); })
       .finally(() => setLeavingSavePending(false));
-  }, [blocker, resetBypassFlagOnNextFrame]);
+  }, [blocker]);
+
+  const activeBlocker = getUnsavedNavigationBlocker();
+  return {
+    blockerBlocked: blocker.status === "blocked",
+    leavingSavePending,
+    unsavedConfirmMessage: activeBlocker.confirmMessage,
+    hasSaveAndLeave: Boolean(activeBlocker.options?.onSaveAndLeave),
+    handleUnsavedKeepEditing,
+    handleUnsavedDiscardAndLeave,
+    handleUnsavedSaveAndLeave,
+  };
+}
+
+export function useAppShellLifecycle(embedConfig: EmbedConfig) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const matches = useRouterState({ select: (s) => s.matches });
+  const routeMeta = useMemo(() => resolveRouteStaticData(matches), [matches]);
+  const tauriRuntime = useMemo(() => detectTauriRuntime(), []);
+  const { setPreference: setThemePreference } = useThemePreference();
+  const unsaved = useUnsavedBlockerController();
 
   useEffect(() => {
     if (embedConfig.themeOverride) setThemePreference(embedConfig.themeOverride);
   }, [embedConfig.themeOverride, setThemePreference]);
 
-  const shellEventHandlerRef = useRef<
-    ((payload: InkadeEventPayloadMap["embed.shell_event"]) => void) | null
-  >(null);
-
-  const bundledMobileRpc = isBundledMobileRpcBridge();
+  const shellEventHandlerRef = useRef<((payload: InkadeEventPayloadMap["embed.shell_event"]) => void) | null>(null);
   const realtime = useInkadeRealtimeSync(queryClient, {
-    enabled: !bundledMobileRpc,
     onEvent: (event) => {
       if (event.type === "embed.shell_event") shellEventHandlerRef.current?.(event.payload);
     },
@@ -107,46 +108,17 @@ export function useAppShellLifecycle(embedConfig: EmbedConfig) {
     });
   }, [realtime.activeTools, realtime.reconnectAttempt, realtime.state, setRealtimeSnapshot]);
 
-  const shellSummaryQuery = useInkadeWorkspaceSummary({
-    enabled: embedConfig.embed || tauriRuntime !== null,
-  });
+  const shellSummaryQuery = useInkadeWorkspaceSummary({ enabled: embedConfig.embed || tauriRuntime !== null });
   const unreadDocsCount = shellSummaryQuery.data?.unreadDigestDocsCount ?? 0;
   const waitingCount = shellSummaryQuery.data?.attentionThreadsCount ?? 0;
 
   const { connected, handleServerShellEvent } = useAppShellEmbedSync({
-    embedConfig,
-    router,
-    pathname,
-    matches,
-    tabKind: routeMeta.tabKind,
-    realtimeState: realtime.state,
-    activeToolsLength: realtime.activeTools.length,
-    waitingCount,
-    unreadDocsCount,
+    embedConfig, router, pathname, matches, tabKind: routeMeta.tabKind,
+    realtimeState: realtime.state, activeToolsLength: realtime.activeTools.length,
+    waitingCount, unreadDocsCount,
   });
-  useLayoutEffect(() => {
-    shellEventHandlerRef.current = handleServerShellEvent;
-  });
+  useLayoutEffect(() => { shellEventHandlerRef.current = handleServerShellEvent; });
+  useAppShellPlatformSync({ embedConfig, router, tauriRuntime, waitingCount });
 
-  useAppShellPlatformSync({
-    embedConfig,
-    router,
-    tauriRuntime,
-    waitingCount,
-  });
-
-  const activeBlocker = getUnsavedNavigationBlocker();
-
-  return {
-    routeMeta,
-    realtime,
-    embedBridgeConnected: connected,
-    blockerBlocked: blocker.status === "blocked",
-    leavingSavePending,
-    unsavedConfirmMessage: activeBlocker.confirmMessage,
-    hasSaveAndLeave: Boolean(activeBlocker.options?.onSaveAndLeave),
-    handleUnsavedKeepEditing,
-    handleUnsavedDiscardAndLeave,
-    handleUnsavedSaveAndLeave,
-  };
+  return { routeMeta, realtime, embedBridgeConnected: connected, ...unsaved };
 }

@@ -5,7 +5,7 @@ import {
   InkadeError,
   updateViewerContextInputSchema,
 } from "@inkade/core";
-import type { TokenRuleRepo } from "@inkade/db";
+import type { TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import {
   authorizeEmbedMessageTarget,
@@ -21,6 +21,7 @@ import { zValidate } from "../validation.ts";
 export interface RealtimeRouteDeps {
   readonly sseHub: SseHub;
   readonly tokenRuleRepo: TokenRuleRepo;
+  readonly workspaceRepo?: WorkspaceRepo | undefined;
   readonly embedTickets?: EmbedTicketManager | undefined;
   readonly services: InkadeServices;
   readonly dispatcher: UseCaseDispatcher;
@@ -119,6 +120,7 @@ export function registerRealtimeRoutes(
     const initialScope = await resolveCurrentPrincipalScope(
       principal,
       deps.tokenRuleRepo,
+      deps.workspaceRepo,
     );
     if (!initialScope) {
       throw new InkadeError("UNAUTHORIZED", "Token is no longer active");
@@ -166,7 +168,7 @@ export function registerRealtimeRoutes(
         workspaceId: principal.workspaceId,
         ...subscriberIdentity,
         resolveScope: () =>
-          resolveCurrentPrincipalScope(principal, deps.tokenRuleRepo,),
+          resolveCurrentPrincipalScope(principal, deps.tokenRuleRepo, deps.workspaceRepo),
         send: async (envelope) => {
           if (closed) return;
           await stream.writeSSE({

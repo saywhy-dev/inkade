@@ -111,7 +111,9 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
     create(context: EslintRuleContext) {
       const normalized = normalizePath(getContextFilename(context));
       if (
-        (!/(?:^|\/)apps\/web\/src\//.test(normalized) && !/(?:^|\/)apps\/clipper\/src\//.test(normalized)) ||
+        (!/(?:^|\/)apps\/web\/src\//.test(normalized) &&
+          !/(?:^|\/)apps\/clipper\/src\//.test(normalized) &&
+          !/(?:^|\/)apps\/mobile\/(?:app|src)\//.test(normalized)) ||
         isTestFilePath(normalized) ||
         normalized.endsWith("/apps/web/src/features/shell/dates.ts")
       ) {

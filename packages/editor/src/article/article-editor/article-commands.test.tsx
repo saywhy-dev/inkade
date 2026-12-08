@@ -1,0 +1,295 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { asDocumentId, type DocumentRecord } from "@inkade/core";
+import { Editor } from "@tiptap/react";
+import { act, createRef } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { InkadeSearchReplaceExtension } from "../../core/tiptap-search-bridge.ts";
+import {
+  flushEditorTasks,
+  installEditorDomEnv,
+  type EditorDomEnv,
+} from "../../test-utils/dom-env.ts";
+import { ArticleEditor } from "../ArticleEditor.tsx";
+import { createArticleEditorExtensions } from "../extensions/create-extensions.ts";
+import type { ArticleEditorHandle } from "../types.ts";
+import {
+  executeArticleEditorCommand,
+  insertTextAtArticleEditorTrigger,
+} from "./article-commands.ts";
+import {
+  clearArticleEditorFind,
+  detectArticleEditorTrigger,
+  readArticleEditorSelectionRange,
+  readArticleEditorSelectionState,
+  setArticleEditorFindQuery,
+  setArticleEditorImeSuppressed,
+  setArticleEditorSelectionRange,
+  stepArticleEditorFindMatch,
+} from "./article-selection-state.ts";
+
+let domEnv: EditorDomEnv | null = null;
+let activeRoot: Root | null = null;
+let activeEditor: Editor | null = null;
+
+function createFullArticleEditor(initialMarkdown: string): Editor {
+  const el = document.createElement("div");
+  document.body.appendChild(el);
+  const editor = new Editor({
+    element: el,
+    extensions: [
+      ...createArticleEditorExtensions({
+        emptyDocPlaceholder: "Write...",
+        focusedLinePlaceholder: "Type / for commands",
+        getBindingById: () => undefined,
+      }),
+      InkadeSearchReplaceExtension,
+    ],
+    content: initialMarkdown,
+    contentType: "markdown",
+  });
+  activeEditor = editor;
+  return editor;
+}
+
+describe("ArticleEditor stable command executor, selection state, triggers, find & IME", () => {
+  beforeEach(() => {
+    domEnv = installEditorDomEnv({ locale: "en-US" });
+  });
+
+  afterEach(async () => {
+    if (activeRoot) {
+      act(() => {
+        activeRoot!.unmount();
+      });
+      activeRoot = null;
+    }
+    if (activeEditor) {
+      activeEditor.destroy();
+      activeEditor = null;
+    }
+    await flushEditorTasks();
+    domEnv?.cleanup();
+    domEnv = null;
+  });
+
+  it("executes inline marks, highlights, links, blocks, tables, callouts, dates & undo/redo", () => {
+    const editor = createFullArticleEditor("Hello Inkade world");
+    expect(setArticleEditorSelectionRange(editor, { from: 7, to: 13 })).toBe(true);
+
+    expect(executeArticleEditorCommand(editor, "bold")).toBe(true);
+    expect(executeArticleEditorCommand(editor, "italic")).toBe(true);
+    expect(executeArticleEditorCommand(editor, "strike")).toBe(true);
+    expect(executeArticleEditorCommand(editor, "toggle_highlight", { color: "amber" })).toBe(true);
+
+    const stateWithMarks = readArticleEditorSelectionState(editor, true);
+    expect(stateWithMarks.activeMarks).toContain("bold");
+    expect(stateWithMarks.activeMarks).toContain("italic");
+    expect(stateWithMarks.activeMarks).toContain("strike");
+    expect(stateWithMarks.activeMarks).toContain("highlight");
+    expect(stateWithMarks.activeBlock).toBe("paragraph");
+    expect(stateWithMarks.canUndo).toBe(true);
+    expect(stateWithMarks.isDirty).toBe(true);
+
+    expect(executeArticleEditorCommand(editor, "toggle_highlight", { color: "amber" })).toBe(true);
+    expect(readArticleEditorSelectionState(editor).activeMarks).not.toContain("highlight");
+
+    expect(executeArticleEditorCommand(editor, "code")).toBe(true);
+    expect(readArticleEditorSelectionState(editor).activeMarks).toContain("code");
+    expect(executeArticleEditorCommand(editor, "code")).toBe(true);
+
+    expect(executeArticleEditorCommand(editor, "edit_link", { href: "javascript:alert(1)" })).toBe(
+      false,
+    );
+    expect(executeArticleEditorCommand(editor, "edit_link", { href: "https://inkade.app" })).toBe(
+      true,
+    );
+    expect(readArticleEditorSelectionState(editor).activeMarks).toContain("link");
+    expect(executeArticleEditorCommand(editor, "edit_link", { remove: true })).toBe(true);
+    expect(readArticleEditorSelectionState(editor).activeMarks).not.toContain("link");
+
+    expect(executeArticleEditorCommand(editor, "heading2")).toBe(true);
+    expect(readArticleEditorSelectionState(editor).activeBlock).toBe("heading2");
+    expect(executeArticleEditorCommand(editor, "undo")).toBe(true);
+    expect(readArticleEditorSelectionState(editor).canRedo).toBe(true);
+    expect(executeArticleEditorCommand(editor, "redo")).toBe(true);
+
+    expect(executeArticleEditorCommand(editor, "insert_date", { date: "2026-12-08" })).toBe(true);
+    expect(editor.getText()).toContain("2026-12-08");
+
+    expect(
+      executeArticleEditorCommand(editor, "insert_date", {
+        date: "2026-12-09",
+        asWikilink: true,
+      }),
+    ).toBe(true);
+    expect(editor.getMarkdown()).toContain("[[2026-12-09]]");
+
+    expect(executeArticleEditorCommand(editor, "insert_table", { rows: 1, cols: 99 })).toBe(true);
+    expect(editor.getHTML()).toContain("<table");
+    expect(executeArticleEditorCommand(editor, "insert_callout", { kind: "warning" })).toBe(true);
+    expect(editor.getMarkdown()).toContain("[!WARNING]");
+    expect(executeArticleEditorCommand(editor, "insert_divider")).toBe(true);
+    expect(executeArticleEditorCommand(editor, "zoomIn")).toBe(false);
+    expect(executeArticleEditorCommand(editor, "zoomOut")).toBe(false);
+  });
+
+  it("handles list indent/outdent, block moveUp/moveDown, surrogate-safe backspace, and preserveBlur", () => {
+    const editor = createFullArticleEditor("- First\n- Second");
+    // Move caret into second list item ("Second")
+    const endPos = editor.state.doc.content.size - 2;
+    setArticleEditorSelectionRange(editor, { from: endPos, to: endPos });
+    expect(readArticleEditorSelectionState(editor).canIndent).toBe(true);
+    expect(executeArticleEditorCommand(editor, "indent")).toBe(true);
+    expect(readArticleEditorSelectionState(editor).canOutdent).toBe(true);
+    expect(executeArticleEditorCommand(editor, "outdent")).toBe(true);
+
+    editor.commands.setContent("Alpha\n\nBeta 😀", { contentType: "markdown", emitUpdate: false });
+    const betaEnd = editor.state.doc.content.size - 1;
+    setArticleEditorSelectionRange(editor, { from: betaEnd, to: betaEnd });
+    expect(readArticleEditorSelectionState(editor).canMoveUp).toBe(true);
+    expect(readArticleEditorSelectionState(editor).canMoveDown).toBe(false);
+    expect(executeArticleEditorCommand(editor, "moveUp")).toBe(true);
+    expect(editor.state.doc.child(0).textContent).toContain("Beta");
+
+    // Surrogate-pair backspace deletes full emoji without leaving a lone surrogate
+    const firstEnd = editor.state.doc.child(0).nodeSize - 1;
+    setArticleEditorSelectionRange(editor, { from: firstEnd, to: firstEnd });
+    expect(executeArticleEditorCommand(editor, "backspace")).toBe(true);
+    expect(editor.state.doc.child(0).textContent).toBe("Beta ");
+
+    // preserveBlur + savedSelection must restore selection and never call focus()
+    let focusCalls = 0;
+    const origFocus = editor.view.focus.bind(editor.view);
+    editor.view.focus = () => {
+      focusCalls += 1;
+      origFocus();
+    };
+    setArticleEditorSelectionRange(editor, { from: 1, to: 1 });
+    expect(
+      executeArticleEditorCommand(
+        editor,
+        "bold",
+        { preserveBlur: true },
+        { preserveBlur: true, savedSelection: { from: 1, to: 5 } },
+      ),
+    ).toBe(true);
+    expect(focusCalls).toBe(0);
+    expect(editor.getMarkdown()).toContain("**Beta**");
+  });
+
+  it("detects /, [[, ((, @ and #tag triggers and replaces ranges with text or wikilinks", () => {
+    const editor = createFullArticleEditor("Notes /head");
+    const end = editor.state.doc.content.size - 1;
+    setArticleEditorSelectionRange(editor, { from: end, to: end });
+    const slash = detectArticleEditorTrigger(editor);
+    expect(slash?.kind).toBe("slash");
+    expect(slash?.query).toBe("head");
+
+    expect(
+      insertTextAtArticleEditorTrigger(editor, {
+        text: "[[Architecture Spec]]",
+        activeTrigger: slash,
+      }),
+    ).toBe(true);
+    expect(editor.getMarkdown()).toContain("[[Architecture Spec]]");
+
+    editor.commands.setContent("Check #proj-x", { contentType: "markdown", emitUpdate: false });
+    const tagEnd = editor.state.doc.content.size - 1;
+    setArticleEditorSelectionRange(editor, { from: tagEnd, to: tagEnd });
+    const tagTrigger = detectArticleEditorTrigger(editor);
+    expect(tagTrigger).toEqual({
+      kind: "tag",
+      query: "proj-x",
+      from: tagEnd - "#proj-x".length,
+      to: tagEnd,
+    });
+    expect(
+      insertTextAtArticleEditorTrigger(editor, {
+        text: "#enterprise ",
+        activeTrigger: tagTrigger,
+      }),
+    ).toBe(true);
+    expect(editor.getText()).toContain("#enterprise");
+  });
+
+  it("supports non-stealing find queries, wrapped next/prev stepping, clear, and IME suppression", () => {
+    const editor = createFullArticleEditor("Inkade sync engine powers Inkade mobile and inkade web.");
+    const beforeRange = readArticleEditorSelectionRange(editor);
+
+    const firstReport = setArticleEditorFindQuery(editor, "inkade");
+    expect(firstReport).toEqual({ current: 1, total: 3 });
+    expect(readArticleEditorSelectionRange(editor)).toEqual(beforeRange);
+
+    expect(stepArticleEditorFindMatch(editor, "next")).toEqual({ current: 2, total: 3 });
+    expect(stepArticleEditorFindMatch(editor, "next")).toEqual({ current: 3, total: 3 });
+    expect(stepArticleEditorFindMatch(editor, "next")).toEqual({ current: 1, total: 3 });
+    expect(stepArticleEditorFindMatch(editor, "prev")).toEqual({ current: 3, total: 3 });
+
+    expect(setArticleEditorFindQuery(editor, "Inkade", { caseSensitive: true })).toEqual({
+      current: 1,
+      total: 2,
+    });
+
+    clearArticleEditorFind(editor);
+    expect(stepArticleEditorFindMatch(editor, "next")).toEqual({ current: 0, total: 0 });
+
+    setArticleEditorImeSuppressed(editor, true, { suppressContentEditable: true });
+    expect(editor.view.dom.getAttribute("inputmode")).toBe("none");
+    expect(editor.view.dom.getAttribute("data-ime-suppressed")).toBe("true");
+    expect(editor.view.dom.getAttribute("contenteditable")).toBe("false");
+
+    setArticleEditorImeSuppressed(editor, false, { suppressContentEditable: true });
+    expect(editor.view.dom.getAttribute("inputmode")).toBeNull();
+    expect(editor.view.dom.getAttribute("data-ime-suppressed")).toBeNull();
+    expect(editor.view.dom.getAttribute("contenteditable")).toBe("true");
+  });
+
+  it("exposes all stable command/selection/find/trigger/IME APIs directly on ArticleEditorHandle", async () => {
+    const handleRef = createRef<ArticleEditorHandle>();
+    const doc: Pick<DocumentRecord, "id" | "title" | "version" | "contentMarkdown" | "kind"> = {
+      id: asDocumentId("doc_handle_test"),
+      title: "Handle Contract",
+      version: 1,
+      contentMarkdown: "Alpha beta alpha",
+      kind: "article",
+    };
+    const root = createRoot(domEnv!.container);
+    activeRoot = root;
+
+    await act(async () => {
+      root.render(<ArticleEditor document={doc} hideTopChrome ref={handleRef} />);
+      await Promise.resolve();
+    });
+
+    const handle = handleRef.current;
+    expect(handle).not.toBeNull();
+    if (!handle) throw new Error("Expected mounted ArticleEditorHandle");
+
+    let selectionNotifications = 0;
+    const unsubscribe = handle.subscribeSelectionChange?.(() => {
+      selectionNotifications += 1;
+    });
+    expect(selectionNotifications).toBeGreaterThanOrEqual(1);
+
+    expect(handle.setSelectionRange?.({ from: 1, to: 6 })).toBe(true);
+    expect(handle.getSelectionRange?.()).toEqual({ from: 1, to: 6 });
+    expect(handle.executeCommand?.("bold")).toBe(true);
+    expect(handle.getSelectionState?.(true).activeMarks).toContain("bold");
+    expect(handle.flushMarkdown()).toContain("**Alpha**");
+
+    expect(handle.setFindQuery?.("alpha")).toEqual({ current: 1, total: 2 });
+    expect(handle.stepFindMatch?.("next")).toEqual({ current: 2, total: 2 });
+    handle.clearFind?.();
+
+    handle.setImeSuppressed?.(true);
+    const pm = domEnv!.container.querySelector<HTMLElement>(".ProseMirror");
+    expect(pm?.getAttribute("inputmode")).toBe("none");
+    handle.setImeSuppressed?.(false);
+    expect(pm?.getAttribute("inputmode")).toBeNull();
+
+    const countBeforeUnsub = selectionNotifications;
+    unsubscribe?.();
+    handle.setSelectionRange?.({ from: 1, to: 2 });
+    expect(selectionNotifications).toBe(countBeforeUnsub);
+  });
+});

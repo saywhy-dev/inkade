@@ -40,6 +40,116 @@ interface ContextPackEditorState {
   readonly draft: ContextPackDraft;
 }
 
+function useContextPackMutations(
+  onSaved: (slug: string) => void,
+) {
+  const { t } = useInkadeTranslation();
+  const createPackMutation = useCreateContextPackMutation({
+    onSuccess: (created) => {
+      onSaved(created.slug);
+      inkadeNotifier.success(t("connect.packSavedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("connect.packSaveFailedToast"), err),
+  });
+  const updatePackMutation = useUpdateContextPackMutation({
+    onSuccess: (updated) => {
+      onSaved(updated.slug);
+      inkadeNotifier.success(t("connect.packSavedToast"));
+    },
+    onError: (err) => inkadeNotifier.error(t("connect.packSaveFailedToast"), err),
+  });
+  const deletePackMutation = useDeleteContextPackMutation({
+    onSuccess: () => inkadeNotifier.success(t("connect.packDeletedToast")),
+    onError: (err) => inkadeNotifier.error(t("connect.packDeleteFailedToast"), err),
+  });
+  return { createPackMutation, updatePackMutation, deletePackMutation };
+}
+
+function ContextPackSectionHeader({
+  isAdmin,
+  onNewPack,
+}: {
+  readonly isAdmin: boolean;
+  readonly onNewPack: () => void;
+}): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap sm:items-center">
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+          <LayersIcon className="size-4 shrink-0 text-muted-foreground" />
+          <span>{t("connect.packsTitle")}</span>
+        </h2>
+        <p className="text-xs text-muted-foreground">{t("connect.packsDesc")}</p>
+      </div>
+      {isAdmin ? (
+        <Button className="shrink-0" onClick={onNewPack} size="sm" variant="outline">
+          <PlusSquareIcon className="size-3.5" />
+          <span>{t("connect.newPackBtn")}</span>
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+function toggleListId<T>(list: readonly T[], value: T): readonly T[] {
+  return list.includes(value) ? list.filter((id) => id !== value) : [...list, value];
+}
+
+function ContextPackEditorContainer({
+  editorState,
+  docs,
+  spaces,
+  saving,
+  onPatchDraft,
+  onCancel,
+  onSubmit,
+}: {
+  readonly editorState: ContextPackEditorState;
+  readonly docs: readonly DocumentSummary[];
+  readonly spaces: readonly Space[];
+  readonly saving: boolean;
+  readonly onPatchDraft: (patch: Partial<ContextPackDraft>) => void;
+  readonly onCancel: () => void;
+  readonly onSubmit: (e: React.FormEvent) => void;
+}): React.ReactElement {
+  const { draft } = editorState;
+  return (
+    <ContextPackEditorForm
+      docs={docs}
+      onCancel={onCancel}
+      onChangeDesc={(desc) => onPatchDraft({ desc })}
+      onChangeMaxTokens={(maxTokens) => onPatchDraft({ maxTokens })}
+      onChangeName={(name) =>
+        onPatchDraft({
+          name,
+          slug: !editorState.editingPack && !draft.slug ? slugifyContextPackName(name) : draft.slug,
+        })
+      }
+      onChangeRecentDays={(recentDays) => onPatchDraft({ recentDays })}
+      onChangeSlug={(slug) => onPatchDraft({ slug })}
+      onChangeTagsText={(tagsText) => onPatchDraft({ tagsText })}
+      onSubmit={onSubmit}
+      onTogglePinnedDoc={(docId) =>
+        onPatchDraft({ pinnedDocIds: toggleListId(draft.pinnedDocIds, docId) })
+      }
+      onToggleSpace={(spaceId) =>
+        onPatchDraft({ spaceIds: toggleListId(draft.spaceIds, spaceId) })
+      }
+      packDesc={draft.desc}
+      packMaxTokens={draft.maxTokens}
+      packName={draft.name}
+      packPinnedDocIds={draft.pinnedDocIds}
+      packRecentDays={draft.recentDays}
+      packSlug={draft.slug}
+      packSpaceIds={draft.spaceIds}
+      packTagsText={draft.tagsText}
+      saving={saving}
+      spaces={spaces}
+    />
+  );
+}
+
 export function ContextPackSection({
   spaces,
   docs,
@@ -63,27 +173,12 @@ export function ContextPackSection({
   }, [packs, selectedPackSlug]);
 
   const renderedPackQuery = useInkadeContextPack(selectedPackSlug);
-
-  const createPackMutation = useCreateContextPackMutation({
-    onSuccess: (created) => {
+  const { createPackMutation, updatePackMutation, deletePackMutation } = useContextPackMutations(
+    (slug) => {
       setEditorState((prev) => ({ ...prev, open: false }));
-      setSelectedPackSlug(created.slug);
-      inkadeNotifier.success(t("connect.packSavedToast"));
+      setSelectedPackSlug(slug);
     },
-    onError: (err) => inkadeNotifier.error(t("connect.packSaveFailedToast"), err),
-  });
-  const updatePackMutation = useUpdateContextPackMutation({
-    onSuccess: (updated) => {
-      setEditorState((prev) => ({ ...prev, open: false }));
-      setSelectedPackSlug(updated.slug);
-      inkadeNotifier.success(t("connect.packSavedToast"));
-    },
-    onError: (err) => inkadeNotifier.error(t("connect.packSaveFailedToast"), err),
-  });
-  const deletePackMutation = useDeleteContextPackMutation({
-    onSuccess: () => inkadeNotifier.success(t("connect.packDeletedToast")),
-    onError: (err) => inkadeNotifier.error(t("connect.packDeleteFailedToast"), err),
-  });
+  );
 
   const patchDraft = (patch: Partial<ContextPackDraft>): void => {
     setEditorState((prev) => ({ ...prev, draft: { ...prev.draft, ...patch } }));
@@ -99,70 +194,22 @@ export function ContextPackSection({
     }
   };
 
-  const { draft } = editorState;
   return (
     <section className="flex flex-col gap-5 rounded-2xl border bg-card p-5 shadow-[var(--shadow-card)] sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap sm:items-center">
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
-            <LayersIcon className="size-4 shrink-0 text-muted-foreground" />
-            <span>{t("connect.packsTitle")}</span>
-          </h2>
-          <p className="text-xs text-muted-foreground">{t("connect.packsDesc")}</p>
-        </div>
-        {isAdmin ? (
-          <Button
-            className="shrink-0"
-            onClick={() =>
-              setEditorState({ open: true, editingPack: null, draft: EMPTY_CONTEXT_PACK_DRAFT })
-            }
-            size="sm"
-            variant="outline"
-          >
-            <PlusSquareIcon className="size-3.5" />
-            <span>{t("connect.newPackBtn")}</span>
-          </Button>
-        ) : null}
-      </div>
+      <ContextPackSectionHeader
+        isAdmin={isAdmin}
+        onNewPack={() =>
+          setEditorState({ open: true, editingPack: null, draft: EMPTY_CONTEXT_PACK_DRAFT })
+        }
+      />
 
       {editorState.open ? (
-        <ContextPackEditorForm
+        <ContextPackEditorContainer
           docs={docs}
+          editorState={editorState}
           onCancel={() => setEditorState((prev) => ({ ...prev, open: false }))}
-          onChangeDesc={(desc) => patchDraft({ desc })}
-          onChangeMaxTokens={(maxTokens) => patchDraft({ maxTokens })}
-          onChangeName={(name) =>
-            patchDraft({
-              name,
-              slug: !editorState.editingPack && !draft.slug ? slugifyContextPackName(name) : draft.slug,
-            })
-          }
-          onChangeRecentDays={(recentDays) => patchDraft({ recentDays })}
-          onChangeSlug={(slug) => patchDraft({ slug })}
-          onChangeTagsText={(tagsText) => patchDraft({ tagsText })}
+          onPatchDraft={patchDraft}
           onSubmit={handleSavePack}
-          onTogglePinnedDoc={(docId) =>
-            patchDraft({
-              pinnedDocIds: draft.pinnedDocIds.includes(docId)
-                ? draft.pinnedDocIds.filter((id) => id !== docId)
-                : [...draft.pinnedDocIds, docId],
-            })
-          }
-          onToggleSpace={(spaceId) =>
-            patchDraft({
-              spaceIds: draft.spaceIds.includes(spaceId)
-                ? draft.spaceIds.filter((id) => id !== spaceId)
-                : [...draft.spaceIds, spaceId],
-            })
-          }
-          packDesc={draft.desc}
-          packMaxTokens={draft.maxTokens}
-          packName={draft.name}
-          packPinnedDocIds={draft.pinnedDocIds}
-          packRecentDays={draft.recentDays}
-          packSlug={draft.slug}
-          packSpaceIds={draft.spaceIds}
-          packTagsText={draft.tagsText}
           saving={createPackMutation.isPending || updatePackMutation.isPending}
           spaces={spaces}
         />

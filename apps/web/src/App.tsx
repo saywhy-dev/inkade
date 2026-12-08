@@ -7,9 +7,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import type React from "react";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { navigateWorkspacePath } from "./components/shell/route-meta-resolver.ts";
+import { AppErrorBoundary } from "./components/AppErrorBoundary.tsx";
 import { getInkadeClient, subscribeInkadeClient } from "./lib/api.ts";
-import { installMobileShellBridge } from "./lib/mobile-shell.ts";
 import { useIconPackPreference, useUiSkinId } from "./features/shell/preferences-store.ts";
 import { router } from "./router.tsx";
 
@@ -52,24 +51,19 @@ export function App(): React.ReactElement {
     });
   }, []);
 
-  useEffect(() => {
-    return installMobileShellBridge({
-      queryClient,
-      navigateToPath: (path) => navigateWorkspacePath(router, path),
-    });
-  }, []);
-
   return (
     <InkadeI18nProvider>
       <IconPackProvider packId={effectiveIconPackId}>
         <InkadeSkinBoundary skin={inkadeSkin}>
-          <QueryClientProvider client={queryClient}>
-            <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
-              <ToastProvider>
-                <RouterProvider router={router} />
-              </ToastProvider>
-            </InkadeSdkProvider>
-          </QueryClientProvider>
+          <AppErrorBoundary>
+            <QueryClientProvider client={queryClient}>
+              <InkadeSdkProvider client={inkadeClient} queryClient={queryClient}>
+                <ToastProvider>
+                  <RouterProvider router={router} />
+                </ToastProvider>
+              </InkadeSdkProvider>
+            </QueryClientProvider>
+          </AppErrorBoundary>
         </InkadeSkinBoundary>
       </IconPackProvider>
     </InkadeI18nProvider>

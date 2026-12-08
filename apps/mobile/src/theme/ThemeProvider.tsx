@@ -5,20 +5,29 @@ import type {
   MobileReaderFont,
   MobileReaderFontSize,
   MobileTypesetPreset,
+  UserPreferencesPatch,
 } from "@inkade/core";
+import { mergePreferencesPatches } from "@inkade/sdk/react";
 import { StatusBar } from "expo-status-bar";
-import * as SystemUI from "expo-system-ui";
 import React, {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { AccessibilityInfo, Appearance, Platform, useColorScheme } from "react-native";
+import { Platform, useColorScheme } from "react-native";
 import { writeKvString } from "../storage/kv.ts";
+import {
+  persistMergedPendingPreferencesPatch,
+  readPersistedPendingPreferencesPatch,
+  themePrefFieldToPatch,
+} from "./preferences-sync-adapter.ts";
+import {
+  useNativeThemeChromeSync,
+  useSystemReduceMotion,
+} from "./theme-native-effects.ts";
 import {
   readAllThemePrefs,
   THEME_PREF_SPECS,
@@ -27,7 +36,6 @@ import {
 } from "./theme-prefs.ts";
 import {
   buildMobileTheme,
-  resolveNativeColorSchemeOverride,
   type MobileTheme,
   type SurfacePreference,
   type UiSkinId,
@@ -37,8 +45,10 @@ export interface MobileThemeContextValue {
   readonly theme: MobileTheme;
   readonly prefs: ThemePrefsState;
   readonly systemReduceMotion: boolean;
+  readonly pendingPreferencesPatch: UserPreferencesPatch | null;
   getLocallyOverriddenKeys: () => ReadonlySet<ThemePrefKey>;
   clearLocallyOverriddenKeys: () => void;
+  clearPendingPreferencesPatch: (expected?: UserPreferencesPatch | null) => void;
   setSurfacePreference: (next: SurfacePreference) => void;
   setAccentPreset: (next: MobileAccentPreset) => void;
   setUiSkinId: (next: UiSkinId) => void;
@@ -52,6 +62,41 @@ export interface MobileThemeContextValue {
 
 const MobileThemeContext = createContext<MobileThemeContextValue | null>(null);
 
+function applyDefinedThemePrefEntries(
+  prev: ThemePrefsState,
+  definedEntries: readonly [ThemePrefKey, ThemePrefsState[ThemePrefKey]][],
+): ThemePrefsState {
+  let changed = false;
+  const next: Record<string, string> = { ...prev };
+  for (const [field, value] of definedEntries) {
+    if (prev[field] !== value) {
+      next[field] = value;
+      changed = true;
+    }
+  }
+  return changed ? (next as unknown as ThemePrefsState) : prev;
+}
+
+function resolveThemeFromPrefs(
+  prefs: ThemePrefsState,
+  systemScheme: "light" | "dark" | null | undefined,
+  systemReduceMotion: boolean,
+): MobileTheme {
+  return buildMobileTheme({
+    preference: prefs.surface,
+    systemScheme,
+    accentPreset: prefs.accent,
+    uiSkinId: prefs.uiSkinId,
+    paperMode: prefs.paper,
+    readerFont: prefs.readerFont,
+    fontSize: prefs.fontSize,
+    typesetPreset: prefs.typeset,
+    motionProfile: prefs.motionProfile,
+    systemReduceMotion,
+    platformOs: Platform.OS,
+  });
+}
+
 export function InkadeMobileThemeProvider({
   children,
 }: {
@@ -59,62 +104,17 @@ export function InkadeMobileThemeProvider({
 }): React.ReactElement {
   const systemScheme = useColorScheme();
   const [prefs, setPrefs] = useState<ThemePrefsState>(readAllThemePrefs);
-  const [systemReduceMotion, setSystemReduceMotion] = useState(false);
+  const [pendingPreferencesPatch, setPendingPreferencesPatch] =
+    useState<UserPreferencesPatch | null>(readPersistedPendingPreferencesPatch);
+  const systemReduceMotion = useSystemReduceMotion();
   const locallyOverriddenRef = useRef<Set<ThemePrefKey>>(new Set());
 
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (active) setSystemReduceMotion(enabled);
-      })
-      .catch(() => {
-        /* AccessibilityInfo reduceMotion query unsupported on some platforms */
-      });
-    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
-      setSystemReduceMotion(enabled);
-    });
-    return () => {
-      active = false;
-      sub.remove();
-    };
-  }, []);
-
   const theme = useMemo(
-    () =>
-      buildMobileTheme({
-        preference: prefs.surface,
-        systemScheme,
-        accentPreset: prefs.accent,
-        uiSkinId: prefs.uiSkinId,
-        paperMode: prefs.paper,
-        readerFont: prefs.readerFont,
-        fontSize: prefs.fontSize,
-        typesetPreset: prefs.typeset,
-        motionProfile: prefs.motionProfile,
-        systemReduceMotion,
-        platformOs: Platform.OS,
-      }),
+    () => resolveThemeFromPrefs(prefs, systemScheme, systemReduceMotion),
     [prefs, systemScheme, systemReduceMotion],
   );
 
-  useEffect(() => {
-    void SystemUI.setBackgroundColorAsync(theme.colors.canvas).catch(() => {
-      /* native root background sync is best-effort */
-    });
-  }, [theme.colors.canvas]);
-
-  const nativeColorScheme = resolveNativeColorSchemeOverride(theme);
-  useEffect(() => {
-    if (typeof Appearance?.setColorScheme !== "function") {
-      return;
-    }
-    try {
-      Appearance.setColorScheme(nativeColorScheme);
-    } catch {
-      /* native Appearance override may be unsupported in headless tests or older runtimes */
-    }
-  }, [nativeColorScheme, theme.isDark]);
+  useNativeThemeChromeSync(theme);
 
   const createPrefSetter = useCallback(
     <K extends ThemePrefKey>(field: K) =>
@@ -122,6 +122,11 @@ export function InkadeMobileThemeProvider({
         locallyOverriddenRef.current.add(field);
         writeKvString(THEME_PREF_SPECS[field].key, next);
         setPrefs((prev) => (prev[field] === next ? prev : { ...prev, [field]: next }));
+        const syncPatch = themePrefFieldToPatch(field, next);
+        if (syncPatch) {
+          persistMergedPendingPreferencesPatch(syncPatch);
+          setPendingPreferencesPatch((prev) => mergePreferencesPatches(prev, syncPatch));
+        }
       },
     [],
   );
@@ -136,30 +141,31 @@ export function InkadeMobileThemeProvider({
     for (const [field, value] of definedEntries) {
       writeKvString(THEME_PREF_SPECS[field].key, value);
     }
-    setPrefs((prev) => {
-      let changed = false;
-      const next: Record<string, string> = { ...prev };
-      for (const [field, value] of definedEntries) {
-        if (prev[field] !== value) {
-          next[field] = value;
-          changed = true;
-        }
-      }
-      return changed ? (next as unknown as ThemePrefsState) : prev;
-    });
+    setPrefs((prev) => applyDefinedThemePrefEntries(prev, definedEntries));
   }, []);
 
   const getLocallyOverriddenKeys = useCallback(
     (): ReadonlySet<ThemePrefKey> => locallyOverriddenRef.current,
     [],
   );
-
   const clearLocallyOverriddenKeys = useCallback((): void => {
     locallyOverriddenRef.current.clear();
   }, []);
+  const clearPendingPreferencesPatch = useCallback(
+    (expected?: UserPreferencesPatch | null): void => {
+      setPendingPreferencesPatch((prev) =>
+        expected !== undefined && prev !== expected ? prev : null,
+      );
+    },
+    [],
+  );
 
-  const setters = useMemo(
+  const value = useMemo<MobileThemeContextValue>(
     () => ({
+      theme,
+      prefs,
+      systemReduceMotion,
+      pendingPreferencesPatch,
       setSurfacePreference: createPrefSetter("surface"),
       setAccentPreset: createPrefSetter("accent"),
       setUiSkinId: createPrefSetter("uiSkinId"),
@@ -171,18 +177,19 @@ export function InkadeMobileThemeProvider({
       applyRemoteThemePrefs,
       getLocallyOverriddenKeys,
       clearLocallyOverriddenKeys,
+      clearPendingPreferencesPatch,
     }),
-    [applyRemoteThemePrefs, clearLocallyOverriddenKeys, createPrefSetter, getLocallyOverriddenKeys],
-  );
-
-  const value = useMemo<MobileThemeContextValue>(
-    () => ({
-      theme,
+    [
+      applyRemoteThemePrefs,
+      clearLocallyOverriddenKeys,
+      clearPendingPreferencesPatch,
+      createPrefSetter,
+      getLocallyOverriddenKeys,
+      pendingPreferencesPatch,
       prefs,
       systemReduceMotion,
-      ...setters,
-    }),
-    [theme, prefs, systemReduceMotion, setters],
+      theme,
+    ],
   );
 
   return React.createElement(

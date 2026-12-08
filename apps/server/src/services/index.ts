@@ -55,6 +55,7 @@ import {
   type SandboxRuntimeConfig,
 } from "./artifact-service.ts";
 import { WorkspaceHealthService } from "./workspace-health-service.ts";
+import { WorkspaceSaasService } from "./workspace-saas-service.ts";
 import { WorkspaceStatsService } from "./workspace-stats-service.ts";
 
 export interface InkadeServices {
@@ -95,6 +96,7 @@ export interface InkadeServices {
   readonly briefing: BriefingService;
   readonly publicSite: PublicSiteService;
   readonly workspaceHealth: WorkspaceHealthService;
+  readonly workspaceSaas: WorkspaceSaasService;
   readonly serverInstanceId: string;
   readonly syncBlobStore: SyncBlobStore;
   readonly syncPush: SyncPushService;
@@ -252,6 +254,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     deps.repos.tokenRule,
     deps.repos.space,
     deps.sseHub,
+    deps.repos.workspace,
   );
   const scopeRule = new ScopeRuleService(deps.repos.tokenRule, deps.repos.space);
   const exportService = new ExportService(
@@ -499,6 +502,12 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     revisionLinkRepo: deps.repos.revisionLink,
     auditService: audit,
   });
+  const workspaceSaas = new WorkspaceSaasService({
+    tx: deps.repos.tx,
+    workspaceRepo: deps.repos.workspace,
+    spaceRepo: deps.repos.space,
+    sseHub: deps.sseHub,
+  });
 
   const serverInstanceId = resolveOrCreateServerInstanceId(deps.dataDir);
   const syncBlobStore = new SyncBlobStore(deps.dataDir);
@@ -566,6 +575,7 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     briefing,
     publicSite,
     workspaceHealth,
+    workspaceSaas,
     serverInstanceId,
     syncBlobStore,
     syncPush,
@@ -616,6 +626,7 @@ export {
   ViewerContextStore,
   WakeService,
   WorkspaceHealthService,
+  WorkspaceSaasService,
   WorkspaceStatsService,
 };
 export type { BriefingServiceTransport } from "./briefing-service.ts";

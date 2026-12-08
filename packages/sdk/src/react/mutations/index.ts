@@ -22,6 +22,13 @@ export {
   type SendHighlightToAgentVariables,
 } from "./highlights.ts";
 export {
+  useApproveThreadBindingMutation,
+  useSteerThreadBindingMutation,
+  useUndoThreadApprovalMutation,
+  type ApproveThreadBindingVariables,
+  type SteerThreadBindingVariables,
+} from "./threads.ts";
+export {
   useCreateCalendarSubscriptionMutation,
   useCreateContextPackMutation,
   useCreatePublicSiteMutation,
@@ -41,15 +48,37 @@ export {
 export {
   useArchiveSpaceMutation,
   useCreateBriefingJobMutation,
+  useCreateSpaceMutation,
+  useCreateTokenMutation,
   useDeleteBriefingJobMutation,
   useDeleteSavedViewMutation,
   useReindexSearchMutation,
+  useRevokeTokenMutation,
   useRunBriefingJobNowMutation,
   useTestEmbeddingMutation,
   useUpdateAiSettingsMutation,
   useUpdateBriefingJobMutation,
+  useUpdateSpaceMutation,
   useUpsertSpaceSchemaMutation,
   type RunBriefingJobVariables,
   type UpdateBriefingJobVariables,
+  type UpdateSpaceVariables,
   type UpsertSpaceSchemaVariables,
 } from "./workspace-admin.ts";
+export {
+  useAcceptWorkspaceInvitationMutation,
+  useChangePasswordMutation,
+  useCreateWorkspaceInvitationMutation,
+  useCreateWorkspaceMutation,
+  useDeleteWorkspaceMutation,
+  useRemoveWorkspaceMemberMutation,
+  useRevokeAccountSessionMutation,
+  useRevokeWorkspaceInvitationMutation,
+  useUpdateWorkspaceMemberRoleMutation,
+  useUpdateWorkspaceMutation,
+  type CreateWorkspaceInvitationVariables,
+  type RemoveWorkspaceMemberVariables,
+  type RevokeWorkspaceInvitationVariables,
+  type UpdateWorkspaceMemberRoleVariables,
+  type UpdateWorkspaceVariables,
+} from "./workspaces-account.ts";

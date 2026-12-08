@@ -1,6 +1,6 @@
 import "../test-utils/bootstrap-dom.ts";
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { asDocumentId, asOutlineNodeId, asSpaceId, type Space } from "@inkade/core";
+import { asDocumentId, asSpaceId, type Space } from "@inkade/core";
 import { InkadeI18nProvider } from "@inkade/i18n";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -11,7 +11,7 @@ import {
 } from "../lib/api.ts";
 import { createRoot } from "../test-utils/bootstrap-dom.ts";
 import { installWebDomHarness, type WebDomHarness } from "../test-utils/dom-harness.ts";
-import { makeTestDoc, makeTestNode, makeTestSpace } from "../test-utils/factories.ts";
+import { makeTestDoc, makeTestSpace } from "../test-utils/factories.ts";
 import { QuickCapturePage } from "./QuickCapturePage.tsx";
 
 interface RecordedRequest {
@@ -45,7 +45,9 @@ async function waitForProseMirror(container: HTMLElement): Promise<HTMLElement> 
 }
 
 function replaceProseMirrorText(pm: HTMLElement, text: string): void {
-  const pmView = (pm as unknown as { pmViewDesc?: { view?: { state: unknown; dispatch: (tr: unknown) => void } } }).pmViewDesc?.view;
+  const pmView = (
+    pm as unknown as { pmViewDesc?: { view?: { state: unknown; dispatch: (tr: unknown) => void } } }
+  ).pmViewDesc?.view;
   if (pmView) {
     const state = pmView.state as {
       doc: { content: { size: number } };
@@ -66,7 +68,54 @@ function setNavigatorOnline(value: boolean): void {
   });
 }
 
-describe("QuickCapturePage URL auto-clip, structured outline submit, and offline queueing", () => {
+function buildSyncPullResponse() {
+  return {
+    protocolVersion: 1,
+    serverInstanceId: "srv_test_1",
+    syncEpoch: "epoch_1",
+    serverCurrentSeq: 1,
+    scopeHash: "scope_1",
+    entries: [],
+    hasMore: false,
+    nextCursor: null,
+    appliedSeq: 1,
+  };
+}
+
+interface RecordedPushOp {
+  readonly kind: string;
+  readonly entityId?: string;
+  readonly operations?: readonly unknown[];
+}
+
+function buildSyncPushAck(body: unknown) {
+  const payload = body as {
+    readonly mutations?: readonly { readonly mutationId: string; readonly op: RecordedPushOp }[];
+  };
+  return {
+    protocolVersion: 1,
+    syncEpoch: "epoch_1",
+    serverCurrentSeq: 2,
+    results: (payload.mutations ?? []).map((m) => ({
+      mutationId: m.mutationId,
+      status: "applied",
+      entityId: m.op.entityId ?? "doc_synced_1",
+      syncSeq: 2,
+    })),
+  };
+}
+
+async function waitForCondition(predicate: () => boolean, timeoutMs = 1500): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+  }
+}
+
+describe("QuickCapturePage URL auto-clip, structured outline submit, and Local-First SyncEngine Outbox", () => {
   const originalFetch = globalThis.fetch;
   let harness: WebDomHarness | null = null;
   let root: Root | null = null;
@@ -127,16 +176,13 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
             principalKind: "token",
             tokenId: "tok_qc",
             workspaceId: "ws_default",
-            scope: {
-              permission: "write",
-              spaceIds: "*",
-              includeDescendants: true,
-              denyHardDelete: true,
-            },
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
             visibleSpaces: [inboxSpace],
           }),
         );
       }
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      if (url.includes("/api/v1/sync/push")) return Promise.resolve(jsonResponse(buildSyncPushAck(body)));
       if (url.includes("/api/v1/clips/ingest-url")) {
         return Promise.resolve(
           jsonResponse({
@@ -155,7 +201,6 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     const host = await mountQuickCapture();
     const pm = await waitForProseMirror(host);
 
-    // Entering a bare URL triggers the useEffect auto-switch from "note" -> "clip-url"
     await act(async () => {
       replaceProseMirrorText(pm, "https://example.com/deep-dive");
       await Promise.resolve();
@@ -183,8 +228,8 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     expect(host.textContent).toContain("Clipped Example Article");
   });
 
-  it("submits multi-line indented outline markdown in daily mode via outlineNodes.batch", async () => {
-    const requests: RecordedRequest[] = [];
+  it("submits multi-line indented outline markdown in daily mode through SyncEngine outline.batch outbox", async () => {
+    const pushedOps: RecordedPushOp[] = [];
     const dailyDoc = makeTestDoc({
       id: asDocumentId("doc_daily_today"),
       kind: "outline",
@@ -193,9 +238,7 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
 
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const method = (init?.method ?? "GET").toUpperCase();
       const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-      requests.push({ method, url, body });
 
       if (url.includes("/api/v1/whoami")) {
         return Promise.resolve(
@@ -203,50 +246,25 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
             principalKind: "token",
             tokenId: "tok_qc",
             workspaceId: "ws_default",
-            scope: {
-              permission: "write",
-              spaceIds: "*",
-              includeDescendants: true,
-              denyHardDelete: true,
-            },
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
             visibleSpaces: [inboxSpace],
           }),
         );
       }
-      if (url.includes("/api/v1/documents/daily/")) {
-        return Promise.resolve(
-          jsonResponse({
-            document: dailyDoc,
-            nodes: [],
-            created: false,
-          }),
-        );
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      if (url.includes("/api/v1/sync/push")) {
+        const muts = (body as { readonly mutations?: readonly { readonly op: RecordedPushOp }[] }).mutations ?? [];
+        pushedOps.push(...muts.map((m) => m.op));
+        return Promise.resolve(jsonResponse(buildSyncPushAck(body)));
       }
-      if (url.includes("/api/v1/outline-nodes/batch")) {
-        return Promise.resolve(
-          jsonResponse({
-            documentId: dailyDoc.id,
-            tempIdMap: {},
-            created: [
-              makeTestNode({ id: asOutlineNodeId("nod_p1"), documentId: dailyDoc.id }),
-              makeTestNode({ id: asOutlineNodeId("nod_c1"), documentId: dailyDoc.id }),
-            ],
-            updated: [],
-            moved: [],
-            deletedIds: [],
-            nodes: [],
-          }),
-        );
+      if (url.includes("/api/v1/documents/daily/")) {
+        return Promise.resolve(jsonResponse({ document: dailyDoc, nodes: [], created: false }));
       }
       return Promise.resolve(jsonResponse({ ok: true }));
     }) as unknown as typeof fetch;
 
     const host = await mountQuickCapture();
-
-    // Switch to Daily mode (3rd button in mode group)
-    const modeButtons = Array.from(
-      host.querySelectorAll<HTMLButtonElement>('[role="group"] button'),
-    );
+    const modeButtons = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="group"] button'));
     expect(modeButtons).toHaveLength(3);
     await act(async () => {
       modeButtons[2]!.click();
@@ -255,7 +273,6 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     await flushUi(4);
 
     const pm = await waitForProseMirror(host);
-    // Paste multi-line indented outline markdown (triggers smart-paste markdown block parsing)
     const clipboardPayload = "- Sprint planning\n  - Review SDK queue\n  - Verify offline badges";
     await act(async () => {
       const pasteEvent = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
@@ -271,45 +288,27 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     });
     await flushUi(6);
 
-    const submitBtn = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
-    expect(submitBtn).not.toBeNull();
-    expect(submitBtn!.disabled).toBe(false);
-
+    const submitBtn = host.querySelector<HTMLButtonElement>('form button[type="submit"]')!;
     await act(async () => {
-      submitBtn!.click();
+      submitBtn.click();
       await Promise.resolve();
     });
-    await flushUi(8);
+    await waitForCondition(() => pushedOps.some((m) => m.kind === "outline.batch"));
 
-    const batchCall = requests.find(
-      (r) => r.method === "POST" && r.url.includes("/api/v1/outline-nodes/batch"),
-    );
-    expect(batchCall).toBeDefined();
-    const payload = batchCall!.body as {
-      readonly documentId: string;
-      readonly operations: ReadonlyArray<{
-        readonly op: string;
-        readonly tempId?: string;
-        readonly parentNodeId?: string | null;
-        readonly contentMarkdown?: string;
-      }>;
-    };
-    expect(payload.documentId).toBe(dailyDoc.id);
-    expect(payload.operations.length).toBeGreaterThanOrEqual(3);
-    const childOps = payload.operations.filter((op) => op.parentNodeId != null);
-    expect(childOps.length).toBeGreaterThanOrEqual(2);
-    // Single-node endpoint must NOT be called for multi-line structured outlines
-    expect(requests.some((r) => r.url.endsWith("/api/v1/outline-nodes"))).toBe(false);
+    const batchMutation = pushedOps.find((m) => m.kind === "outline.batch");
+    expect(batchMutation).toBeDefined();
+    expect(batchMutation!.entityId).toBe(dailyDoc.id);
+    expect((batchMutation!.operations ?? []).length).toBeGreaterThanOrEqual(3);
   });
 
-  it("enqueues captures offline, increments pending badge count, and flushes on reconnect", async () => {
+  it("enqueues offline captures into canonical SyncEngine outbox without legacy localStorage queue and flushes on reconnect", async () => {
     let onlineMode = false;
     setNavigatorOnline(false);
 
-    const flushedCreates: unknown[] = [];
+    const flushedOps: RecordedPushOp[] = [];
     globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      const method = (init?.method ?? "GET").toUpperCase();
+      const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
       if (!onlineMode) {
         return Promise.reject(new TypeError("Failed to fetch"));
       }
@@ -319,29 +318,16 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
             principalKind: "token",
             tokenId: "tok_qc",
             workspaceId: "ws_default",
-            scope: {
-              permission: "write",
-              spaceIds: "*",
-              includeDescendants: true,
-              denyHardDelete: true,
-            },
+            scope: { permission: "write", spaceIds: "*", includeDescendants: true, denyHardDelete: true },
             visibleSpaces: [inboxSpace],
           }),
         );
       }
-      if (url.endsWith("/api/v1/documents") && method === "POST") {
-        const body = (
-          typeof init?.body === "string" ? JSON.parse(init.body) : {}
-        ) as { readonly title?: string };
-        flushedCreates.push(body);
-        return Promise.resolve(
-          jsonResponse({
-            document: makeTestDoc({
-              id: asDocumentId(`doc_flushed_${flushedCreates.length}`),
-              title: body.title ?? "Flushed",
-            }),
-          }),
-        );
+      if (url.includes("/api/v1/sync/pull")) return Promise.resolve(jsonResponse(buildSyncPullResponse()));
+      if (url.includes("/api/v1/sync/push")) {
+        const muts = (body as { readonly mutations?: readonly { readonly op: RecordedPushOp }[] }).mutations ?? [];
+        flushedOps.push(...muts.map((m) => m.op));
+        return Promise.resolve(jsonResponse(buildSyncPushAck(body)));
       }
       return Promise.resolve(jsonResponse({ ok: true }));
     }) as unknown as typeof fetch;
@@ -349,7 +335,7 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     const host = await mountQuickCapture();
     const pm = await waitForProseMirror(host);
 
-    // 1. Offline note capture #1
+    // 1. Offline note capture #1 -> goes through useLocalFirstCreateDocument into SyncEngine outbox
     await act(async () => {
       replaceProseMirrorText(pm, "Offline idea one");
       await Promise.resolve();
@@ -366,11 +352,18 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     const badgeAfterFirst = host.querySelector('[data-testid="qc-offline-queued-badge"]');
     expect(badgeAfterFirst).not.toBeNull();
     expect(badgeAfterFirst!.textContent).toContain("1");
+    expect(window.localStorage.getItem("inkade:qc-offline-queue:v1")).toBeNull();
 
-    // 2. Offline note capture #2 (simulating online=true but network TypeError fallback)
-    setNavigatorOnline(true);
+    // 2. Offline daily capture #2 -> goes through useLocalFirstDailyAppend into SyncEngine outbox
+    const modeButtons = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="group"] button'));
     await act(async () => {
-      replaceProseMirrorText(pm, "Offline idea two");
+      modeButtons[2]!.click();
+      await Promise.resolve();
+    });
+    await flushUi(4);
+
+    await act(async () => {
+      replaceProseMirrorText(pm, "Offline daily item two");
       await Promise.resolve();
     });
     await flushUi(4);
@@ -385,21 +378,20 @@ describe("QuickCapturePage URL auto-clip, structured outline submit, and offline
     const badgeAfterSecond = host.querySelector('[data-testid="qc-offline-queued-badge"]');
     expect(badgeAfterSecond).not.toBeNull();
     expect(badgeAfterSecond!.textContent).toContain("2");
+    expect(window.localStorage.getItem("inkade:qc-offline-queue:v1")).toBeNull();
 
-    const storedRaw = window.localStorage.getItem("inkade:qc-offline-queue:v1");
-    expect(storedRaw).not.toBeNull();
-    expect(JSON.parse(storedRaw!) as unknown[]).toHaveLength(2);
-
-    // 3. Network returns and `online` event fires -> flushes both queued notes and clears badge
+    // 3. Reconnect -> SyncEngine flushes both mutations via /api/v1/sync/push and clears badge
     onlineMode = true;
+    setNavigatorOnline(true);
     await act(async () => {
       window.dispatchEvent(new Event("online"));
       await Promise.resolve();
     });
-    await flushUi(12);
+    await waitForCondition(
+      () => flushedOps.length >= 2 && host.querySelector('[data-testid="qc-offline-queued-badge"]') === null,
+    );
 
-    expect(flushedCreates).toHaveLength(2);
+    expect(flushedOps.map((m) => m.kind)).toEqual(["document.create", "daily.append"]);
     expect(host.querySelector('[data-testid="qc-offline-queued-badge"]')).toBeNull();
-    expect(window.localStorage.getItem("inkade:qc-offline-queue:v1")).toBeNull();
   });
 });

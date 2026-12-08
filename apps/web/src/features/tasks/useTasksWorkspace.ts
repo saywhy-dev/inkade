@@ -16,11 +16,28 @@ import { useAppNavigation } from "../shell/navigation.ts";
 import { useTasksBatchAndKeyboard } from "./hooks/useTasksBatchAndKeyboard.ts";
 import { useTasksFilterAndUrlState } from "./hooks/useTasksFilterAndUrlState.ts";
 import { useTasksListModel } from "./hooks/useTasksListModel.ts";
-import type { TasksViewProps } from "./types.ts";
+import type { TaskGroupFilter, TasksViewProps } from "./types.ts";
 import { useTasksMutations } from "./useTasksMutations.ts";
 
 export interface UseTasksWorkspaceOptions extends TasksViewProps {
   readonly scrollToNodeIdRef: React.MutableRefObject<((nodeId: OutlineNodeId) => void) | null>;
+}
+
+function shouldResetGroupForCreatedNode(
+  groupFilter: TaskGroupFilter,
+  createdNode: OutlineNode,
+  todayStr: string,
+): boolean {
+  const scheduledDate = createdNode.scheduledDate ?? null;
+  const bucket = classifyTaskBucket(
+    { checked: createdNode.checked, scheduledDate, dueDate: createdNode.dueDate ?? null },
+    todayStr,
+  );
+  return (
+    (groupFilter === "today" && scheduledDate !== todayStr) ||
+    (groupFilter === "overdue" && bucket !== "overdue") ||
+    (groupFilter === "anytime" && scheduledDate !== null)
+  );
 }
 
 export function useTasksWorkspace({
@@ -40,47 +57,20 @@ export function useTasksWorkspace({
   const [quickAddExpanded, setQuickAddExpanded] = useState(false);
   const [selectedNodeId, setSelectedNodeId] = useState<OutlineNodeId | null>(null);
   const [detailNodeId, setDetailNodeId] = useState<OutlineNodeId | null>(null);
-  const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<OutlineNodeId>>(
-    () => new Set(),
-  );
-
+  const [selectedBatchIds, setSelectedBatchIds] = useState<ReadonlySet<OutlineNodeId>>(() => new Set());
   const quickAddInputRef = useRef<HTMLInputElement>(null);
   const rowRefs = useRef<Map<OutlineNodeId, HTMLDivElement>>(new Map());
 
   const spacesQuery = useInkadeSpaces();
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
-
-  const filterState = useTasksFilterAndUrlState({
-    t,
-    initialViewMode,
-    urlState,
-    onUrlStateChange,
-  });
-
-  const clearBatchSelection = useCallback(() => {
-    setSelectedBatchIds(new Set());
-  }, []);
+  const filterState = useTasksFilterAndUrlState({ t, initialViewMode, urlState, onUrlStateChange });
+  const clearBatchSelection = useCallback(() => setSelectedBatchIds(new Set()), []);
 
   const handleCreatedNode = useCallback(
     (createdNode: OutlineNode): void => {
       setSelectedNodeId(createdNode.id);
-      if (filterState.statusFilter === "completed") {
-        filterState.setStatusFilter("open");
-      }
-      const scheduledDate = createdNode.scheduledDate ?? null;
-      const bucket = classifyTaskBucket(
-        {
-          checked: createdNode.checked,
-          scheduledDate,
-          dueDate: createdNode.dueDate ?? null,
-        },
-        todayStr,
-      );
-      if (
-        (filterState.groupFilter === "today" && scheduledDate !== todayStr) ||
-        (filterState.groupFilter === "overdue" && bucket !== "overdue") ||
-        (filterState.groupFilter === "anytime" && scheduledDate !== null)
-      ) {
+      if (filterState.statusFilter === "completed") filterState.setStatusFilter("open");
+      if (shouldResetGroupForCreatedNode(filterState.groupFilter, createdNode, todayStr)) {
         filterState.setGroupFilter("all");
       }
     },
@@ -88,22 +78,16 @@ export function useTasksWorkspace({
   );
 
   const mutations = useTasksMutations({
-    t,
-    isReadOnly,
-    todayStr,
-    tomorrowStr,
+    t, isReadOnly, todayStr, tomorrowStr,
     quickAddPreset: filterState.quickAddPreset,
     spaceFilter: filterState.spaceFilter,
-    spaces,
-    navigation,
+    spaces, navigation,
     onCreatedNode: handleCreatedNode,
     onClearBatchSelection: clearBatchSelection,
   });
 
   const listModel = useTasksListModel({
-    t,
-    todayStr,
-    spaces,
+    t, todayStr, spaces,
     viewMode: filterState.viewMode,
     groupFilter: filterState.groupFilter,
     statusFilter: filterState.statusFilter,
@@ -118,11 +102,8 @@ export function useTasksWorkspace({
 
   const handleJumpToContext = useCallback(
     (item: WorkspaceTaskItem): void => {
-      if (item.document.dailyDate) {
-        navigation.openDaily(item.document.dailyDate, { nodeId: item.node.id });
-      } else {
-        navigation.openDocument(item.document.id);
-      }
+      if (item.document.dailyDate) navigation.openDaily(item.document.dailyDate, { nodeId: item.node.id });
+      else navigation.openDocument(item.document.id);
     },
     [navigation],
   );
@@ -133,51 +114,32 @@ export function useTasksWorkspace({
     visibleOrderedTasks: listModel.visibleOrderedTasks,
     dispatchTarget,
     whenOpenNodeId: mutations.whenOpenNodeId,
-    selectedNodeId,
-    setSelectedNodeId,
-    selectedBatchIds,
-    setSelectedBatchIds,
-    detailNodeId,
-    clearBatchSelection,
-    quickAddInputRef,
-    rowRefs,
-    scrollToNodeIdRef,
-    setDispatchTarget,
-    setQuickAddExpanded,
+    selectedNodeId, setSelectedNodeId,
+    selectedBatchIds, setSelectedBatchIds,
+    detailNodeId, clearBatchSelection,
+    quickAddInputRef, rowRefs, scrollToNodeIdRef,
+    setDispatchTarget, setQuickAddExpanded,
     setWhenOpenNodeId: mutations.setWhenOpenNodeId,
-    onToggleTodo: (node, nextChecked) =>
-      mutations.toggleTodoMutation.mutate({ node, nextChecked }),
+    onToggleTodo: (node, nextChecked, item) =>
+      mutations.toggleTodoMutation.mutate({ node, item, nextChecked }),
     onJumpToContext: handleJumpToContext,
   });
 
-  const showQuickAddRow = !isReadOnly && (quickAddExpanded || mutations.hasQuickTokens);
-
   return {
-    t,
-    navigation,
-    isReadOnly,
-    todayStr,
-    tomorrowStr,
+    t, navigation, isReadOnly, todayStr, tomorrowStr,
     ...filterState,
-    dispatchTarget,
-    setDispatchTarget,
-    quickAddExpanded,
-    setQuickAddExpanded,
-    selectedNodeId: batchAndKeyboard.selectedNodeId,
-    setSelectedNodeId,
-    detailNodeId,
-    setDetailNodeId,
+    dispatchTarget, setDispatchTarget,
+    quickAddExpanded, setQuickAddExpanded,
+    selectedNodeId: batchAndKeyboard.selectedNodeId, setSelectedNodeId,
+    detailNodeId, setDetailNodeId,
     detailItem: batchAndKeyboard.detailItem,
-    selectedBatchIds,
-    setSelectedBatchIds,
-    clearBatchSelection,
+    selectedBatchIds, setSelectedBatchIds, clearBatchSelection,
     selectedAllCompleted: batchAndKeyboard.selectedAllCompleted,
     selectedIdsArray: batchAndKeyboard.selectedIdsArray,
     handleToggleBatchSelect: batchAndKeyboard.handleToggleBatchSelect,
-    quickAddInputRef,
-    rowRefs,
+    quickAddInputRef, rowRefs,
     ...listModel,
-    showQuickAddRow,
+    showQuickAddRow: !isReadOnly && (quickAddExpanded || mutations.hasQuickTokens),
     handleJumpToContext,
     ...mutations,
   };

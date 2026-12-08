@@ -3,8 +3,12 @@ import type {
   AgentBriefingJobRecord,
   AgentBriefingRunRecord,
   AiSettingsRecord,
+  ApiTokenId,
+  ApiTokenRecord,
   BriefingJobId,
+  CreateApiTokenInput,
   CreateBriefingJobInput,
+  CreateSpaceInput,
   ReindexSearchResult,
   RunBriefingJobInput,
   SavedViewId,
@@ -15,10 +19,18 @@ import type {
   TestEmbeddingResult,
   UpdateAiSettingsInput,
   UpdateBriefingJobInput,
+  UpdateSpaceInput,
   UpsertSpacePropertySchemaInput,
 } from "@inkade/core";
-import { inkadeInvalidations, inkadeQueryKeys } from "../../query-keys.ts";
+import type { CreateTokenResponse } from "../../client.ts";
+import { inkadeInvalidations } from "../../query-invalidations.ts";
+import { inkadeQueryKeys } from "../../query-keys.ts";
 import { useInkadeMutation, type InkadeMutationOptions } from "./mutation-helpers.ts";
+
+export interface UpdateSpaceVariables {
+  readonly spaceId: SpaceId;
+  readonly input: UpdateSpaceInput;
+}
 
 export interface UpsertSpaceSchemaVariables {
   readonly spaceId: SpaceId;
@@ -35,6 +47,36 @@ export interface RunBriefingJobVariables {
   readonly input?: RunBriefingJobInput | undefined;
 }
 
+export function useCreateSpaceMutation(
+  options?: InkadeMutationOptions<Space, CreateSpaceInput>,
+): UseMutationResult<Space, Error, CreateSpaceInput> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, input) => client.spaces.create(input),
+      onSuccessInvalidate: ({ data, queryClient }) => {
+        queryClient.setQueryData(inkadeQueryKeys.space(data.id), data);
+        return inkadeInvalidations.spaceChanged(queryClient, data.id);
+      },
+    },
+    options,
+  );
+}
+
+export function useUpdateSpaceMutation(
+  options?: InkadeMutationOptions<Space, UpdateSpaceVariables>,
+): UseMutationResult<Space, Error, UpdateSpaceVariables> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, { spaceId, input }) => client.spaces.update(spaceId, input),
+      onSuccessInvalidate: ({ data, queryClient }) => {
+        queryClient.setQueryData(inkadeQueryKeys.space(data.id), data);
+        return inkadeInvalidations.spaceChanged(queryClient, data.id);
+      },
+    },
+    options,
+  );
+}
+
 export function useArchiveSpaceMutation(
   options?: InkadeMutationOptions<Space, SpaceId>,
 ): UseMutationResult<Space, Error, SpaceId> {
@@ -43,6 +85,30 @@ export function useArchiveSpaceMutation(
       mutationFn: (client, spaceId) => client.spaces.archive(spaceId),
       onSuccessInvalidate: ({ variables: spaceId, queryClient }) =>
         inkadeInvalidations.spaceChanged(queryClient, spaceId),
+    },
+    options,
+  );
+}
+
+export function useCreateTokenMutation(
+  options?: InkadeMutationOptions<CreateTokenResponse, CreateApiTokenInput>,
+): UseMutationResult<CreateTokenResponse, Error, CreateApiTokenInput> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, input) => client.tokens.create(input),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.tokenChanged(queryClient),
+    },
+    options,
+  );
+}
+
+export function useRevokeTokenMutation(
+  options?: InkadeMutationOptions<ApiTokenRecord, ApiTokenId>,
+): UseMutationResult<ApiTokenRecord, Error, ApiTokenId> {
+  return useInkadeMutation(
+    {
+      mutationFn: (client, tokenId) => client.tokens.revoke(tokenId),
+      onSuccessInvalidate: ({ queryClient }) => inkadeInvalidations.tokenChanged(queryClient),
     },
     options,
   );

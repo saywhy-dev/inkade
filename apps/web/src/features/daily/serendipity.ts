@@ -1,6 +1,8 @@
-import type { DocumentId } from "@inkade/core";
-import { fnv1a32 } from "@inkade/core";
-import type { DocumentSummary } from "@inkade/core";
+import {
+  selectResurfacingCandidates,
+  type DocumentId,
+  type DocumentSummary,
+} from "@inkade/core";
 
 export type SerendipityDocCandidate = Pick<
   DocumentSummary,
@@ -37,85 +39,39 @@ export interface PickDailySerendipityOptions {
   readonly nowMs?: number | undefined;
 }
 
-const MS_PER_DAY = 86_400_000;
-
-function resolveReferenceMs(dateKey: string, nowMs?: number): number {
-  if (typeof nowMs === "number" && Number.isFinite(nowMs)) {
-    return nowMs;
-  }
-  const parsed = Date.parse(`${dateKey}T12:00:00Z`);
-  return Number.isFinite(parsed) ? parsed : Date.now();
-}
-
-function hasMeaningfulBody(doc: SerendipityDocCandidate): boolean {
-  return (doc.contentText ?? "").trim().length >= 24 || doc.excerpt.trim().length >= 24;
-}
-
 /**
  * Deterministically selects a small batch of existing non-empty workspace notes
- * for daily serendipity review (Readwise/Reflect style), favoring aged, pinned,
- * and tagged documents while rotating smoothly when `seedOffset` increments.
+ * for daily serendipity review via `@inkade/core`'s shared `selectResurfacingCandidates`.
  */
 export function pickDailySerendipityDocs<TDoc extends SerendipityDocCandidate>(
   docs: readonly TDoc[],
   options: PickDailySerendipityOptions,
 ): readonly SerendipityPick<TDoc>[] {
   const limit = Math.max(0, options.limit ?? 3);
-  if (limit === 0 || docs.length === 0) {
-    return [];
+  if (limit === 0 || docs.length === 0) return [];
+
+  const docById = new Map<DocumentId, TDoc>(docs.map((doc) => [doc.id, doc]));
+  const candidates = selectResurfacingCandidates({
+    dateKey: options.dateKey,
+    docs,
+    excludeIds: options.excludeIds,
+    themeHints: options.themeHints,
+    seedOffset: options.seedOffset,
+    limit,
+    nowMs: options.nowMs,
+    requireMeaningfulBody: true,
+    preferHistorical: false,
+  });
+
+  const picks: SerendipityPick<TDoc>[] = [];
+  for (const candidate of candidates) {
+    const doc = docById.get(candidate.documentId);
+    if (!doc) continue;
+    picks.push({
+      doc,
+      ageDays: candidate.ageDays,
+      reason: candidate.reason === "related" ? "thematic" : candidate.reason,
+    });
   }
-
-  const refMs = resolveReferenceMs(options.dateKey, options.nowMs);
-  const seedOffset = options.seedOffset ?? 0;
-  const normalizedHints = (options.themeHints ?? [])
-    .map((h) => h.trim().toLowerCase())
-    .filter((h) => h.length >= 2)
-    .slice(0, 20);
-
-  const scored = docs
-    .filter((doc) => {
-      if (doc.trashedAt !== null) return false;
-      if (options.excludeIds?.has(doc.id)) return false;
-      if (doc.dailyDate === options.dateKey) return false;
-      return hasMeaningfulBody(doc);
-    })
-    .map((doc) => {
-      const updatedMs = Date.parse(doc.updatedAt);
-      const ageDays = Number.isFinite(updatedMs)
-        ? Math.max(0, Math.floor((refMs - updatedMs) / MS_PER_DAY))
-        : 0;
-
-      const haystack = `${doc.title} ${doc.tags.join(" ")} ${doc.excerpt}`.toLowerCase();
-      const thematicMatches =
-        normalizedHints.length > 0
-          ? normalizedHints.filter((hint) => haystack.includes(hint)).length
-          : 0;
-
-      let reason: SerendipityReason = "random";
-      if (thematicMatches > 0) reason = "thematic";
-      else if (doc.pinned) reason = "pinned";
-      else if (ageDays >= 3) reason = "aged";
-      else if (doc.tags.length > 0) reason = "tagged";
-
-      const affinityBoost =
-        (thematicMatches > 0 ? Math.min(0.6, 0.35 + thematicMatches * 0.1) : 0) +
-        (ageDays >= 3 ? 0.25 : 0) +
-        (doc.pinned ? 0.15 : 0) +
-        (doc.tags.length > 0 ? 0.1 : 0);
-      const jitter = (fnv1a32(`${options.dateKey}:${seedOffset}:${doc.id}`) % 1000) / 1000;
-
-      return {
-        doc,
-        ageDays,
-        reason,
-        score: affinityBoost + jitter,
-      };
-    })
-    .sort((a, b) => b.score - a.score || a.doc.id.localeCompare(b.doc.id));
-
-  return scored.slice(0, limit).map(({ doc, ageDays, reason }) => ({
-    doc,
-    ageDays,
-    reason,
-  }));
+  return picks;
 }

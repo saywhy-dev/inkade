@@ -1,41 +1,35 @@
 import { clamp, type DocumentId, type DocumentKind } from "@inkade/core";
-import { t } from "@inkade/i18n";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { createSafeWebStorage } from "../../lib/storage.ts";
+import {
+  MAX_CLOSED_TABS,
+  matchWorkspaceTab,
+  reduceCloseTab,
+  reduceOpenTab,
+  reduceReopenLastClosedTab,
+  reduceSyncRouteToActiveTab,
+  shouldShowWorkspaceTabStrip,
+  type SplitPaneMode,
+  type WorkspaceTabInput,
+  type WorkspaceTabItem,
+  type WorkspaceTabRouteKind,
+} from "./workspace-tabs-reducers.ts";
+
+export {
+  MAX_CLOSED_TABS,
+  matchWorkspaceTab,
+  shouldShowWorkspaceTabStrip,
+  type SplitPaneMode,
+  type WorkspaceTabInput,
+  type WorkspaceTabItem,
+  type WorkspaceTabRouteKind,
+};
 
 export const WORKSPACE_TABS_STORAGE_KEY = "inkade:workspace-tabs";
-export const MAX_CLOSED_TABS = 20;
 export const DEFAULT_SPLIT_PRIMARY_RATIO = 62;
 export const MIN_SPLIT_PRIMARY_RATIO = 30;
 export const MAX_SPLIT_PRIMARY_RATIO = 75;
-
-export type WorkspaceTabRouteKind =
-  | "daily"
-  | "tasks"
-  | "inbox"
-  | "doc"
-  | "doc-new"
-  | "library"
-  | "threads"
-  | "ask"
-  | "graph"
-  | "connect-ai"
-  | "settings"
-  | "other";
-
-export interface WorkspaceTabItem {
-  readonly id: string;
-  readonly path: string;
-  readonly title: string;
-  readonly routeKind: WorkspaceTabRouteKind;
-  readonly docId?: DocumentId | undefined;
-  readonly kind?: DocumentKind | undefined;
-}
-
-export type WorkspaceTabInput = Omit<WorkspaceTabItem, "id">;
-
-export type SplitPaneMode = "doc" | "daily";
 
 export interface WorkspaceTabsState {
   readonly tabs: readonly WorkspaceTabItem[];
@@ -73,36 +67,6 @@ export interface WorkspaceTabsState {
   readonly resetAll: () => void;
 }
 
-let tabCounter = 0;
-
-function createTabId(): string {
-  tabCounter += 1;
-  return `tab_${Date.now().toString(36)}_${tabCounter.toString(36)}`;
-}
-
-export function matchWorkspaceTab(
-  tabs: readonly WorkspaceTabItem[],
-  input: Pick<WorkspaceTabInput, "path" | "routeKind" | "docId">,
-): number {
-  const basePath = input.path.split("?")[0] ?? input.path;
-  return tabs.findIndex(
-    (tab) =>
-      tab.path === input.path ||
-      (input.routeKind === "doc" && input.docId !== undefined && tab.docId === input.docId) ||
-      (input.routeKind !== "doc" &&
-        input.routeKind !== "doc-new" &&
-        input.routeKind !== "other" &&
-        (tab.path.split("?")[0] ?? tab.path) === basePath),
-  );
-}
-
-export function shouldShowWorkspaceTabStrip(
-  enableWorkspaceTabs: boolean,
-  tabCount: number,
-): boolean {
-  return enableWorkspaceTabs && tabCount > 1;
-}
-
 export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
   persist(
     (set, get) => ({
@@ -115,99 +79,21 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
       splitPrimaryRatio: DEFAULT_SPLIT_PRIMARY_RATIO,
 
       syncRouteToActiveTab: (input) => {
-        const state = get();
-        const existingIndex = matchWorkspaceTab(state.tabs, input);
-        if (existingIndex >= 0) {
-          const existing = state.tabs[existingIndex]!;
-          const nextTitle =
-            input.title.trim().length > 0 ? input.title : existing.title;
-          const nextTab: WorkspaceTabItem = {
-            ...existing,
-            path: input.path,
-            title: nextTitle,
-            routeKind: input.routeKind,
-            docId: input.docId ?? existing.docId,
-            kind: input.kind ?? existing.kind,
-          };
-          const unchanged =
-            state.activeTabId === existing.id &&
-            nextTab.path === existing.path &&
-            nextTab.title === existing.title &&
-            nextTab.routeKind === existing.routeKind &&
-            nextTab.docId === existing.docId &&
-            nextTab.kind === existing.kind;
-          if (unchanged) return;
-
-          const nextTabs = [...state.tabs];
-          nextTabs[existingIndex] = nextTab;
-          set({ tabs: nextTabs, activeTabId: existing.id });
-          return;
-        }
-
-        if (state.tabs.length === 0 || !state.activeTabId) {
-          const firstTab: WorkspaceTabItem = { id: createTabId(), ...input };
-          set({ tabs: [firstTab], activeTabId: firstTab.id });
-          return;
-        }
-
-        const activeIndex = state.tabs.findIndex((t) => t.id === state.activeTabId);
-        if (activeIndex < 0) {
-          const created: WorkspaceTabItem = { id: createTabId(), ...input };
-          set({ tabs: [...state.tabs, created], activeTabId: created.id });
-          return;
-        }
-
-        const current = state.tabs[activeIndex]!;
-        const nextTabs = [...state.tabs];
-        nextTabs[activeIndex] = {
-          id: current.id,
-          ...input,
-        };
-        set({ tabs: nextTabs });
+        const patch = reduceSyncRouteToActiveTab(get(), input);
+        if (patch) set(patch);
       },
 
       openTab: (input, options) => {
-        const state = get();
-        const matchedIndex = matchWorkspaceTab(state.tabs, input);
-        const existing = matchedIndex >= 0 ? state.tabs[matchedIndex] : undefined;
-        if (existing && !options?.inNewTab) {
-          const updated: WorkspaceTabItem = {
-            ...existing,
-            title: input.title.trim().length > 0 ? input.title : existing.title,
-            routeKind: input.routeKind,
-            docId: input.docId ?? existing.docId,
-            kind: input.kind ?? existing.kind,
-          };
-          set({
-            tabs: state.tabs.map((t) => (t.id === existing.id ? updated : t)),
-            activeTabId: existing.id,
-          });
-          return updated;
-        }
-
-        if (existing && options?.inNewTab) {
-          set({ activeTabId: existing.id });
-          return existing;
-        }
-
-        const created: WorkspaceTabItem = {
-          id: createTabId(),
-          ...input,
-        };
-        set({
-          tabs: [...state.tabs, created],
-          activeTabId: created.id,
-        });
-        return created;
+        const { tab, patch } = reduceOpenTab(get(), input, options);
+        set(patch);
+        return tab;
       },
 
       activateTab: (tabId) => {
         const state = get();
-        const found = state.tabs.find((t) => t.id === tabId) ?? null;
+        const found = state.tabs.find((tab) => tab.id === tabId) ?? null;
         if (!found) return null;
-        if (state.activeTabId !== found.id) {
-          set({ activeTabId: found.id });
-        }
+        if (state.activeTabId !== found.id) set({ activeTabId: found.id });
         return found;
       },
 
@@ -220,91 +106,32 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
             : zeroBasedIndex;
         const found = state.tabs[targetIndex] ?? null;
         if (!found) return null;
-        if (state.activeTabId !== found.id) {
-          set({ activeTabId: found.id });
-        }
+        if (state.activeTabId !== found.id) set({ activeTabId: found.id });
         return found;
       },
 
       closeTab: (tabId) => {
-        const state = get();
-        const targetId = tabId ?? state.activeTabId;
-        if (!targetId) return null;
-        const idx = state.tabs.findIndex((t) => t.id === targetId);
-        if (idx < 0) return null;
-
-        const removed = state.tabs[idx]!;
-        const remaining = state.tabs.filter((t) => t.id !== targetId);
-        const nextClosed = [removed, ...state.closedTabs].slice(0, MAX_CLOSED_TABS);
-
-        if (remaining.length === 0) {
-          const fallback: WorkspaceTabItem = {
-            id: createTabId(),
-            path: "/daily",
-            title: t("tabs.daily"),
-            routeKind: "daily",
-          };
-          set({
-            tabs: [fallback],
-            activeTabId: fallback.id,
-            closedTabs: nextClosed,
-          });
-          return fallback;
-        }
-
-        const wasActive = state.activeTabId === targetId;
-        const nextActive = wasActive
-          ? (remaining[Math.min(idx, remaining.length - 1)] ?? remaining[0]!)
-          : (remaining.find((t) => t.id === state.activeTabId) ?? remaining[0]!);
-
-        set({
-          tabs: remaining,
-          activeTabId: nextActive.id,
-          closedTabs: nextClosed,
-        });
-
-        return nextActive;
+        const result = reduceCloseTab(get(), tabId);
+        if (!result) return null;
+        set(result.patch);
+        return result.active;
       },
 
       closeOtherTabs: (keepTabId) => {
         const state = get();
-        const kept = state.tabs.find((t) => t.id === keepTabId);
+        const kept = state.tabs.find((tab) => tab.id === keepTabId);
         if (!kept) return null;
-        const dropped = state.tabs.filter((t) => t.id !== keepTabId).reverse();
+        const dropped = state.tabs.filter((tab) => tab.id !== keepTabId).reverse();
         const nextClosed = [...dropped, ...state.closedTabs].slice(0, MAX_CLOSED_TABS);
-        set({
-          tabs: [kept],
-          activeTabId: kept.id,
-          closedTabs: nextClosed,
-        });
+        set({ tabs: [kept], activeTabId: kept.id, closedTabs: nextClosed });
         return kept;
       },
 
       reopenLastClosedTab: () => {
-        const state = get();
-        if (state.closedTabs.length === 0) return null;
-        const [top, ...rest] = state.closedTabs;
-        if (!top) return null;
-
-        const existing = state.tabs.find((t) => t.path === top.path);
-        if (existing) {
-          set({
-            activeTabId: existing.id,
-            closedTabs: rest,
-          });
-          return existing;
-        }
-
-        const restored: WorkspaceTabItem = {
-          ...top,
-          id: createTabId(),
-        };
-        set({
-          tabs: [...state.tabs, restored],
-          activeTabId: restored.id,
-          closedTabs: rest,
-        });
-        return restored;
+        const result = reduceReopenLastClosedTab(get());
+        if (!result) return null;
+        set(result.patch);
+        return result.tab;
       },
 
       updateTabTitle: (matcher, title, kind) => {
@@ -316,19 +143,11 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
           const matchesPath = matcher.path !== undefined && tab.path === matcher.path;
           const matchesDoc = matcher.docId !== undefined && tab.docId === matcher.docId;
           if (!matchesPath && !matchesDoc) return tab;
-          if (tab.title === cleanTitle && (kind === undefined || tab.kind === kind)) {
-            return tab;
-          }
+          if (tab.title === cleanTitle && (kind === undefined || tab.kind === kind)) return tab;
           changed = true;
-          return {
-            ...tab,
-            title: cleanTitle,
-            ...(kind !== undefined ? { kind } : {}),
-          };
+          return { ...tab, title: cleanTitle, ...(kind !== undefined ? { kind } : {}) };
         });
-        if (changed) {
-          set({ tabs: nextTabs });
-        }
+        if (changed) set({ tabs: nextTabs });
       },
 
       promoteDraftTabToDoc: (draftPath, nextTab) => {
@@ -342,26 +161,12 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         if (idx < 0) return;
         const target = state.tabs[idx]!;
         const nextTabs = [...state.tabs];
-        nextTabs[idx] = {
-          id: target.id,
-          ...nextTab,
-        };
+        nextTabs[idx] = { id: target.id, ...nextTab };
         set({ tabs: nextTabs });
       },
 
-      openSplitDoc: (docId) =>
-        set({
-          splitOpen: true,
-          splitMode: "doc",
-          splitDocId: docId,
-        }),
-
-      openSplitDaily: () =>
-        set({
-          splitOpen: true,
-          splitMode: "daily",
-        }),
-
+      openSplitDoc: (docId) => set({ splitOpen: true, splitMode: "doc", splitDocId: docId }),
+      openSplitDaily: () => set({ splitOpen: true, splitMode: "daily" }),
       setSplitMode: (mode) => {
         if (mode === "closed") {
           set({ splitOpen: false });
@@ -369,14 +174,12 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
         }
         set({ splitOpen: true, splitMode: mode });
       },
-
       setSplitDocId: (docId) =>
         set((prev) => ({
           splitDocId: docId,
           splitOpen: docId ? true : prev.splitOpen,
           splitMode: docId ? "doc" : prev.splitMode,
         })),
-
       setSplitPrimaryRatio: (ratio) =>
         set((prev) => {
           const clamped = Number.isFinite(ratio)
@@ -386,9 +189,7 @@ export const useWorkspaceTabsStore = create<WorkspaceTabsState>()(
             ? prev
             : { splitPrimaryRatio: clamped };
         }),
-
       closeSplit: () => set({ splitOpen: false }),
-
       resetAll: () =>
         set({
           tabs: [],

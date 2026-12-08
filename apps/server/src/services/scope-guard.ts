@@ -1,8 +1,10 @@
 import {
+  assertGovernanceAllowed,
   evaluateScopeAccess,
   InkadeError,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
+  WORKSPACE_ROLE_RANK,
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
@@ -207,6 +209,24 @@ export function assertAdminPrincipal(
     throw new InkadeError("FORBIDDEN", "Admin permission across all spaces is required");
   }
   assertScope(principal.scope, "admin", { spaceId: "*", resourceType: "space" }, allSpaces);
+}
+
+/**
+ * Enforces governance mutation privileges for both API tokens and workspace user roles
+ * (rejects non-governance API tokens as well as `editor`/`viewer` workspace members).
+ */
+export function assertPrincipalGovernanceAllowed(principal: Principal, action: string): void {
+  assertGovernanceAllowed(principal.kind, principal.scope, action);
+  if (
+    principal.kind === "user" &&
+    (principal.scope.allowGovernanceMutation === false ||
+      WORKSPACE_ROLE_RANK[principal.workspaceRole] < WORKSPACE_ROLE_RANK.admin)
+  ) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Workspace role "${principal.workspaceRole}" cannot perform governance mutation "${action}"`,
+    );
+  }
 }
 
 export async function resolveOutlineNodeDocumentId(

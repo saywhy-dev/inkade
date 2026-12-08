@@ -7,28 +7,23 @@ import {
   type OutlineNode,
   type OutlineNodeId,
 } from "@inkade/core";
-import type { ArticleEditorHandle } from "@inkade/editor/article";
+import type { ArticleEditorHandle, ArticleSelectionRange } from "@inkade/editor/article";
 import type { ProseMirrorOutlineEditorHandle } from "@inkade/editor/outline";
 import type React from "react";
 import {
   executeArticleCommand,
-  findArticleTipTapEditor,
   insertTextAtArticleTrigger,
   scrollToHeadingInContainer,
-  type ArticleSelectionRange,
 } from "./mobile-editor-article-commands.ts";
 import type { MobileFindController } from "./mobile-editor-find.ts";
+import type { DirtySaveGuard, ScrollDirectionTracker } from "./mobile-editor-guards.ts";
 import { toMobileCanvasOutlineNodes } from "./mobile-editor-mappers.ts";
-import {
-  executeOutlineCommand,
-  insertTextAtOutlineTrigger,
-} from "./mobile-editor-outline-commands.ts";
+import { executeOutlineCommand } from "./mobile-editor-outline-commands.ts";
+import { insertTextAtOutlineTrigger } from "./mobile-editor-outline-selection.ts";
 import {
   applyMobileCanvasTheme,
   syncProseMirrorImeSuppression,
-  type DirtySaveGuard,
   type MobileCanvasDocumentState,
-  type ScrollDirectionTracker,
 } from "./mobile-editor-protocol.ts";
 
 export interface HostMessageDispatchContext {
@@ -64,234 +59,237 @@ export interface HostMessageDispatchContext {
   readonly setLastArticleSelection: (selection: ArticleSelectionRange | null) => void;
 }
 
+function buildFindTarget(ctx: HostMessageDispatchContext) {
+  return {
+    canvasRoot: ctx.canvasRoot,
+    documentKind: ctx.state.documentKind,
+    mode: ctx.state.mode,
+    articleHandle: ctx.articleHandle,
+  };
+}
+
+function handleInitMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "init" }>,
+  ctx: HostMessageDispatchContext,
+): void {
+  ctx.cancelDebouncedSave();
+  const cleanBody =
+    msg.documentKind === "outline"
+      ? msg.markdown
+      : stripLeadingDuplicateTitle(msg.markdown, msg.title);
+  const nextOutlineNodes =
+    msg.documentKind === "outline"
+      ? toMobileCanvasOutlineNodes(asDocumentId(msg.documentId), msg.outlineNodes, msg.markdown)
+      : [];
+
+  ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
+  ctx.findController.close(buildFindTarget(ctx), { silent: true });
+  ctx.setLatestMarkdown(cleanBody);
+  ctx.setLocalOutlineNodes(nextOutlineNodes);
+  ctx.setLastDirtyEmitted(false);
+  ctx.resetTransientBridgeCursors();
+
+  ctx.setTheme(msg.theme);
+  ctx.setFocusRootId(null);
+  ctx.setIsDirty(false);
+  ctx.setLiveMarkdown(msg.markdown);
+  ctx.setState({
+    documentId: msg.documentId,
+    title: msg.title,
+    documentKind: msg.documentKind,
+    markdown: msg.markdown,
+    version: msg.version,
+    sourceUrl: msg.sourceUrl ?? null,
+    mode: msg.mode,
+    bindings: msg.bindings,
+    highlights: msg.highlights,
+    outlineNodes: msg.outlineNodes,
+    hasReceivedDocument: true,
+  });
+}
+
+function handleDocumentUpdateMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "document_update" }>,
+  ctx: HostMessageDispatchContext,
+): void {
+  const prev = ctx.state;
+  const switchedDoc = prev.documentId !== msg.documentId;
+  if (switchedDoc) ctx.flushImmediately();
+
+  const nextKind = msg.documentKind ?? prev.documentKind;
+  const cleanBody =
+    nextKind === "outline"
+      ? msg.markdown
+      : stripLeadingDuplicateTitle(msg.markdown, msg.title);
+  const nextOutlineNodes =
+    nextKind === "outline"
+      ? toMobileCanvasOutlineNodes(
+          asDocumentId(msg.documentId),
+          msg.outlineNodes ?? (switchedDoc ? undefined : prev.outlineNodes),
+          msg.markdown,
+        )
+      : [];
+
+  if (switchedDoc || !ctx.dirtySaveGuard.isDirty()) {
+    ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
+    ctx.setLatestMarkdown(cleanBody);
+    ctx.setIsDirty(false);
+    ctx.setLastDirtyEmitted(false);
+  }
+  if (switchedDoc) {
+    ctx.findController.close(buildFindTarget(ctx), { silent: true });
+    ctx.setFocusRootId(null);
+    ctx.resetTransientBridgeCursors();
+  }
+
+  ctx.setLocalOutlineNodes(nextOutlineNodes);
+  ctx.setLiveMarkdown(msg.markdown);
+  ctx.setState((current) => ({
+    ...current,
+    documentId: msg.documentId,
+    title: msg.title,
+    documentKind: nextKind,
+    markdown: msg.markdown,
+    version: msg.version,
+    bindings: msg.bindings ?? (switchedDoc ? [] : current.bindings),
+    highlights: msg.highlights ?? (switchedDoc ? [] : current.highlights),
+    outlineNodes: msg.outlineNodes ?? (switchedDoc ? undefined : current.outlineNodes),
+    hasReceivedDocument: true,
+  }));
+}
+
+function handleImeSuppressedMessage(
+  suppressed: boolean,
+  ctx: HostMessageDispatchContext,
+): void {
+  if (suppressed) {
+    const selectionRange = ctx.articleHandle?.getSelectionRange?.() ?? null;
+    if (selectionRange) {
+      ctx.setLastArticleSelection(selectionRange);
+    }
+    ctx.setImeSuppressed(true);
+    ctx.articleHandle?.setImeSuppressed?.(true);
+    syncProseMirrorImeSuppression(ctx.canvasRoot, true);
+    if (ctx.canvasRoot) {
+      for (const pm of ctx.canvasRoot.querySelectorAll<HTMLElement>(".ProseMirror")) {
+        pm.blur();
+      }
+    }
+    if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    return;
+  }
+
+  ctx.setImeSuppressed(false);
+  ctx.articleHandle?.setImeSuppressed?.(false);
+  syncProseMirrorImeSuppression(ctx.canvasRoot, false);
+  ctx.setLastArticleSelection(null);
+}
+
+function handleExecCommandMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "exec_command" }>,
+  ctx: HostMessageDispatchContext,
+): void {
+  if (!ctx.state.hasReceivedDocument) return;
+  const preserveBlur = ctx.imeSuppressed || msg.payload?.preserveBlur === true;
+  if (ctx.state.documentKind === "outline") {
+    executeOutlineCommand({
+      container: ctx.canvasRoot,
+      command: msg.command,
+      payload: msg.payload,
+      outlineNodes: ctx.localOutlineNodes,
+      focusRootId: ctx.focusRootId,
+      onZoomToNode: ctx.handleFocusRootChange,
+      outlineHandle: ctx.outlineHandle,
+      undoAriaLabel: ctx.undoAriaLabel,
+      redoAriaLabel: ctx.redoAriaLabel,
+      preserveBlur,
+    });
+  } else {
+    executeArticleCommand(ctx.articleHandle, msg.command, msg.payload, {
+      preserveBlur,
+      savedSelection: ctx.getLastArticleSelection(),
+    });
+    if (preserveBlur) {
+      const nextSelection = ctx.articleHandle?.getSelectionRange?.() ?? null;
+      if (nextSelection) {
+        ctx.setLastArticleSelection(nextSelection);
+      }
+    }
+  }
+  ctx.scheduleSelectionAndTriggerEmit();
+}
+
+function handleInsertAtTriggerMessage(
+  msg: Extract<MobileHostToCanvasMessage, { readonly kind: "insert_at_trigger" }>,
+  ctx: HostMessageDispatchContext,
+): void {
+  if (!ctx.state.hasReceivedDocument) return;
+  const insertInput = {
+    text: msg.text,
+    replaceFrom: msg.replaceFrom,
+    replaceTo: msg.replaceTo,
+    activeTrigger: ctx.activeTrigger,
+  };
+  if (ctx.state.documentKind === "outline") {
+    insertTextAtOutlineTrigger(ctx.canvasRoot, insertInput);
+  } else {
+    insertTextAtArticleTrigger(ctx.articleHandle, insertInput);
+  }
+  ctx.clearActiveTrigger();
+  ctx.scheduleSelectionAndTriggerEmit();
+}
+
 export function dispatchMobileHostMessage(
   msg: MobileHostToCanvasMessage,
   ctx: HostMessageDispatchContext,
 ): void {
   switch (msg.kind) {
-    case "init": {
-      ctx.cancelDebouncedSave();
-      const cleanBody =
-        msg.documentKind === "outline"
-          ? msg.markdown
-          : stripLeadingDuplicateTitle(msg.markdown, msg.title);
-      const nextOutlineNodes =
-        msg.documentKind === "outline"
-          ? toMobileCanvasOutlineNodes(asDocumentId(msg.documentId), msg.outlineNodes, msg.markdown)
-          : [];
-
-      ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
-      ctx.findController.close(
-        { canvasRoot: ctx.canvasRoot, documentKind: ctx.state.documentKind, mode: ctx.state.mode },
-        { silent: true },
-      );
-      ctx.setLatestMarkdown(cleanBody);
-      ctx.setLocalOutlineNodes(nextOutlineNodes);
-      ctx.setLastDirtyEmitted(false);
-      ctx.resetTransientBridgeCursors();
-
-      ctx.setTheme(msg.theme);
-      ctx.setFocusRootId(null);
-      ctx.setIsDirty(false);
-      ctx.setLiveMarkdown(msg.markdown);
-      ctx.setState({
-        documentId: msg.documentId,
-        title: msg.title,
-        documentKind: msg.documentKind,
-        markdown: msg.markdown,
-        version: msg.version,
-        sourceUrl: msg.sourceUrl ?? null,
-        mode: msg.mode,
-        bindings: msg.bindings,
-        highlights: msg.highlights,
-        outlineNodes: msg.outlineNodes,
-        hasReceivedDocument: true,
-      });
+    case "init":
+      handleInitMessage(msg, ctx);
       return;
-    }
-
-    case "theme_change": {
+    case "theme_change":
       ctx.setTheme(msg.theme);
       applyMobileCanvasTheme(msg.theme, { freezeTransitions: true });
       return;
-    }
-
-    case "document_update": {
-      const prev = ctx.state;
-      const switchedDoc = prev.documentId !== msg.documentId;
-      if (switchedDoc) ctx.flushImmediately();
-
-      const nextKind = msg.documentKind ?? prev.documentKind;
-      const cleanBody =
-        nextKind === "outline"
-          ? msg.markdown
-          : stripLeadingDuplicateTitle(msg.markdown, msg.title);
-      const nextOutlineNodes =
-        nextKind === "outline"
-          ? toMobileCanvasOutlineNodes(
-              asDocumentId(msg.documentId),
-              msg.outlineNodes ?? (switchedDoc ? undefined : prev.outlineNodes),
-              msg.markdown,
-            )
-          : [];
-
-      if (switchedDoc || !ctx.dirtySaveGuard.isDirty()) {
-        ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
-        ctx.setLatestMarkdown(cleanBody);
-        ctx.setIsDirty(false);
-        ctx.setLastDirtyEmitted(false);
-      }
-      if (switchedDoc) {
-        ctx.findController.close(
-          { canvasRoot: ctx.canvasRoot, documentKind: prev.documentKind, mode: prev.mode },
-          { silent: true },
-        );
-        ctx.setFocusRootId(null);
-        ctx.resetTransientBridgeCursors();
-      }
-
-      ctx.setLocalOutlineNodes(nextOutlineNodes);
-      ctx.setLiveMarkdown(msg.markdown);
-      ctx.setState((current) => ({
-        ...current,
-        documentId: msg.documentId,
-        title: msg.title,
-        documentKind: nextKind,
-        markdown: msg.markdown,
-        version: msg.version,
-        bindings: msg.bindings ?? (switchedDoc ? [] : current.bindings),
-        highlights: msg.highlights ?? (switchedDoc ? [] : current.highlights),
-        outlineNodes: msg.outlineNodes ?? (switchedDoc ? undefined : current.outlineNodes),
-        hasReceivedDocument: true,
-      }));
+    case "document_update":
+      handleDocumentUpdateMessage(msg, ctx);
       return;
-    }
-
-    case "set_mode": {
+    case "set_mode":
       if (ctx.state.mode === "edit" && msg.mode === "read") {
         ctx.flushImmediately();
       }
       ctx.scrollTracker.reset(typeof window !== "undefined" ? window.scrollY : 0);
       ctx.setState((prev) => (prev.mode === msg.mode ? prev : { ...prev, mode: msg.mode }));
       return;
-    }
-
-    case "set_ime_suppressed": {
-      const articleEditor = findArticleTipTapEditor(ctx.canvasRoot);
-      if (msg.suppressed) {
-        if (articleEditor) {
-          const { from, to } = articleEditor.state.selection;
-          ctx.setLastArticleSelection({ from, to });
-        }
-        ctx.setImeSuppressed(true);
-        syncProseMirrorImeSuppression(ctx.canvasRoot, true);
-        articleEditor?.commands.blur();
-        if (ctx.canvasRoot) {
-          for (const pm of ctx.canvasRoot.querySelectorAll<HTMLElement>(".ProseMirror")) {
-            pm.blur();
-          }
-        }
-        if (typeof document !== "undefined" && document.activeElement instanceof HTMLElement) {
-          document.activeElement.blur();
-        }
-      } else {
-        ctx.setImeSuppressed(false);
-        syncProseMirrorImeSuppression(ctx.canvasRoot, false);
-        ctx.setLastArticleSelection(null);
-      }
+    case "set_ime_suppressed":
+      handleImeSuppressedMessage(msg.suppressed, ctx);
       return;
-    }
-
-    case "exec_command": {
-      if (!ctx.state.hasReceivedDocument) return;
-      const preserveBlur = ctx.imeSuppressed || msg.payload?.preserveBlur === true;
-      if (ctx.state.documentKind === "outline") {
-        executeOutlineCommand({
-          container: ctx.canvasRoot,
-          command: msg.command,
-          payload: msg.payload,
-          outlineNodes: ctx.localOutlineNodes,
-          focusRootId: ctx.focusRootId,
-          onZoomToNode: ctx.handleFocusRootChange,
-          outlineHandle: ctx.outlineHandle,
-          undoAriaLabel: ctx.undoAriaLabel,
-          redoAriaLabel: ctx.redoAriaLabel,
-          preserveBlur,
-        });
-      } else {
-        const articleEditor = findArticleTipTapEditor(ctx.canvasRoot);
-        executeArticleCommand(articleEditor, msg.command, ctx.articleHandle, msg.payload, {
-          preserveBlur,
-          savedSelection: ctx.getLastArticleSelection(),
-        });
-        if (preserveBlur && articleEditor && !articleEditor.isDestroyed) {
-          const { from, to } = articleEditor.state.selection;
-          ctx.setLastArticleSelection({ from, to });
-        }
-      }
-      ctx.scheduleSelectionAndTriggerEmit();
+    case "exec_command":
+      handleExecCommandMessage(msg, ctx);
       return;
-    }
-
-    case "insert_at_trigger": {
-      if (!ctx.state.hasReceivedDocument) return;
-      if (ctx.state.documentKind === "outline") {
-        insertTextAtOutlineTrigger(ctx.canvasRoot, {
-          text: msg.text,
-          replaceFrom: msg.replaceFrom,
-          replaceTo: msg.replaceTo,
-          activeTrigger: ctx.activeTrigger,
-        });
-      } else {
-        insertTextAtArticleTrigger(findArticleTipTapEditor(ctx.canvasRoot), {
-          text: msg.text,
-          replaceFrom: msg.replaceFrom,
-          replaceTo: msg.replaceTo,
-          activeTrigger: ctx.activeTrigger,
-        });
-      }
-      ctx.clearActiveTrigger();
-      ctx.scheduleSelectionAndTriggerEmit();
+    case "insert_at_trigger":
+      handleInsertAtTriggerMessage(msg, ctx);
       return;
-    }
-
-    case "scroll_to_heading": {
+    case "scroll_to_heading":
       scrollToHeadingInContainer(ctx.canvasRoot, msg.headingId);
       return;
-    }
-
-    case "flush_now": {
+    case "flush_now":
       ctx.flushImmediately();
       return;
-    }
-
-    case "find_set_query": {
-      if (!ctx.state.hasReceivedDocument) return;
-      ctx.findController.setQuery(msg.query, {
-        canvasRoot: ctx.canvasRoot,
-        documentKind: ctx.state.documentKind,
-        mode: ctx.state.mode,
-      });
+    case "find_set_query":
+      if (ctx.state.hasReceivedDocument) {
+        ctx.findController.setQuery(msg.query, buildFindTarget(ctx));
+      }
       return;
-    }
-
-    case "find_step": {
-      if (!ctx.state.hasReceivedDocument) return;
-      ctx.findController.step(msg.direction, {
-        canvasRoot: ctx.canvasRoot,
-        documentKind: ctx.state.documentKind,
-        mode: ctx.state.mode,
-      });
+    case "find_step":
+      if (ctx.state.hasReceivedDocument) {
+        ctx.findController.step(msg.direction, buildFindTarget(ctx));
+      }
       return;
-    }
-
-    case "find_close": {
-      ctx.findController.close({
-        canvasRoot: ctx.canvasRoot,
-        documentKind: ctx.state.documentKind,
-        mode: ctx.state.mode,
-      });
+    case "find_close":
+      ctx.findController.close(buildFindTarget(ctx));
       return;
-    }
   }
 }

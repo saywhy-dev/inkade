@@ -98,9 +98,139 @@ export function countOfflineMutationBuckets(
   };
 }
 
+function buildSessionEngine(
+  deps: OfflineSyncControllerDeps,
+  connection: Extract<ConnectionState, { readonly status: "connected" }>,
+  stores: MobileSharedSyncStores,
+): SyncEngine {
+  const online = deps.getIsOnline ? deps.getIsOnline() : true;
+  const transport = deps.createTransport(
+    connection.baseUrl,
+    connection.authMode,
+    connection.token,
+  );
+  return new SyncEngine({
+    namespace: stores.namespace,
+    replicaStore: stores.replicaStore,
+    outboxStore: stores.outboxStore,
+    searchIndex: stores.searchIndex,
+    transport,
+    leaderElector: new SingleTabLeaderElector(),
+    initialOnline: online,
+    fallbackPullIntervalMs: 0,
+    ...(deps.editorRebaseBridge ? { editorRebaseBridge: deps.editorRebaseBridge } : {}),
+    ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
+    ...(deps.onAuthAction
+      ? {
+          onAuthAction: async (action) => {
+            await deps.onAuthAction?.(action);
+          },
+        }
+      : {}),
+  });
+}
+
+async function runSingleFlightFlushPass(params: {
+  readonly deps: OfflineSyncControllerDeps;
+  readonly expectedKey: string;
+  readonly silent: boolean;
+  readonly getActiveSession: () => ActiveMobileSyncSession | null;
+  readonly ensureSession: (
+    preloadedStores?: MobileSharedSyncStores,
+  ) => Promise<ActiveMobileSyncSession | null>;
+  readonly disposeSession: () => Promise<void>;
+}): Promise<void> {
+  const { deps, expectedKey, silent } = params;
+  const existing = params.getActiveSession();
+  const stores =
+    existing && existing.connectionKey === expectedKey ? existing.stores : await deps.getStores();
+  const [beforeMutations, beforeDeadLetters, beforeMeta] = await Promise.all([
+    stores.outboxStore.listMutations(),
+    stores.outboxStore.listDeadLetters(),
+    stores.replicaStore.getMeta(),
+  ]);
+  const initialCounts = countOfflineMutationBuckets(beforeMutations, beforeDeadLetters);
+  const beforeConflicts = beforeMutations.filter((m) => m.status === "conflict").length;
+  const beforeLastSeq = beforeMeta?.lastSeq ?? 0;
+
+  deps.setSyncState(false, initialCounts.pendingCount, initialCounts.deadLetterCount);
+
+  const online = deps.getIsOnline ? deps.getIsOnline() : true;
+  if (!online) {
+    const active = params.getActiveSession();
+    if (active && active.connectionKey === expectedKey) {
+      active.engine.setOnline(false);
+    }
+    return;
+  }
+
+  deps.setSyncState(true, initialCounts.pendingCount, initialCounts.deadLetterCount);
+  try {
+    const session = await params.ensureSession(stores);
+    if (!session) return;
+    if (!session.engine.getState().online) {
+      session.engine.setOnline(true);
+    }
+    await session.engine.syncNow();
+    const state = session.engine.getState();
+    const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
+    deps.setSyncState(false, remainingActive, state.deadLetterCount);
+
+    const appliedCount = Math.max(0, initialCounts.pendingCount - remainingActive);
+    const progressed = appliedCount > 0 || state.lastSeq > beforeLastSeq;
+    if (progressed && state.lastError === null) {
+      await deps.onApplied?.(state, { silent, appliedCount: Math.max(1, appliedCount) });
+    }
+    if (state.conflictCount > beforeConflicts) {
+      await deps.onConflicts?.(state.conflictCount, state);
+    }
+    const newDeadCount = state.deadLetterCount - initialCounts.deadLetterCount;
+    if (newDeadCount > 0) {
+      await deps.onDeadLetters?.(newDeadCount, state);
+    }
+    if (state.lastError !== null && !silent) {
+      await deps.onRetryableFailure?.(state.lastError, { silent });
+    }
+  } finally {
+    if (getMobileConnectionSessionKey(deps.getConnection()) !== expectedKey) {
+      await params.disposeSession();
+    }
+    const [afterMutations, afterDead] = await Promise.all([
+      stores.outboxStore.listMutations().catch(() => []),
+      stores.outboxStore.listDeadLetters().catch(() => []),
+    ]);
+    const counts = countOfflineMutationBuckets(afterMutations, afterDead);
+    deps.setSyncState(false, counts.pendingCount, counts.deadLetterCount);
+  }
+}
+
+async function openValidatedSession(params: {
+  readonly deps: OfflineSyncControllerDeps;
+  readonly connection: Extract<ConnectionState, { readonly status: "connected" }>;
+  readonly key: string;
+  readonly gen: number;
+  readonly getGeneration: () => number;
+  readonly preloadedStores?: MobileSharedSyncStores | undefined;
+}): Promise<ActiveMobileSyncSession | null> {
+  const { deps, connection, key, gen, getGeneration, preloadedStores } = params;
+  const stores = preloadedStores ?? (await deps.getStores());
+  if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
+    return null;
+  }
+  const engine = buildSessionEngine(deps, connection, stores);
+  await engine.start();
+  if (gen !== getGeneration() || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
+    await engine.stop().catch(() => {
+      // Discard superseded engine when connection changed mid-startup.
+    });
+    return null;
+  }
+  return { connectionKey: key, namespace: stores.namespace, engine, stores };
+}
+
 /**
  * Creates a single-flight SyncEngine coordinator backed by the shared Dual-Zone SQLite stores
- * (`SqliteOutboxStore` + `SqliteReplicaStore` + `SqliteFtsSearchIndex`) and Native HTTP transport.
+ * (`SqliteOutboxStore` + `SqliteReplicaStore` + `SqliteFtsSearchIndex`) and unified SDK transport.
  *
  * Owns exactly ONE long-lived `SyncEngine` instance per active connection key so native React SDK
  * hooks (`SyncEngineProvider`), background queue flushes, and dead-letter actions never spawn
@@ -120,9 +250,7 @@ export function createOfflineSyncController(
   const sessionListeners = new Set<() => void>();
 
   const notifySessionListeners = (): void => {
-    for (const listener of [...sessionListeners]) {
-      listener();
-    }
+    for (const listener of [...sessionListeners]) listener();
   };
 
   const disposeSession = async (): Promise<void> => {
@@ -150,90 +278,39 @@ export function createOfflineSyncController(
     const connection = deps.getConnection();
     const key = getMobileConnectionSessionKey(connection);
     if (!key || connection.status !== "connected") {
-      if (activeSession || pendingSession) {
-        await disposeSession();
-      }
+      if (activeSession || pendingSession) await disposeSession();
       return null;
     }
-
-    if (activeSession && activeSession.connectionKey === key) {
-      return activeSession;
-    }
-
-    if (pendingSession && pendingSession.connectionKey === key) {
-      return pendingSession.promise;
-    }
-
-    if (activeSession && activeSession.connectionKey !== key) {
-      await disposeSession();
-    }
+    if (activeSession && activeSession.connectionKey === key) return activeSession;
+    if (pendingSession && pendingSession.connectionKey === key) return pendingSession.promise;
+    if (activeSession && activeSession.connectionKey !== key) await disposeSession();
 
     const gen = ++sessionGeneration;
-    const creationPromise = (async (): Promise<ActiveMobileSyncSession | null> => {
-      const stores = preloadedStores ?? (await deps.getStores());
-      if (gen !== sessionGeneration || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
-        return null;
-      }
-
-      const online = deps.getIsOnline ? deps.getIsOnline() : true;
-      const transport = deps.createTransport(
-        connection.baseUrl,
-        connection.authMode,
-        connection.token,
-      );
-
-      const engine = new SyncEngine({
-        namespace: stores.namespace,
-        replicaStore: stores.replicaStore,
-        outboxStore: stores.outboxStore,
-        searchIndex: stores.searchIndex,
-        transport,
-        leaderElector: new SingleTabLeaderElector(),
-        initialOnline: online,
-        fallbackPullIntervalMs: 0,
-        ...(deps.editorRebaseBridge ? { editorRebaseBridge: deps.editorRebaseBridge } : {}),
-        ...(deps.requestTimeoutMs !== undefined ? { requestTimeoutMs: deps.requestTimeoutMs } : {}),
-        ...(deps.onAuthAction
-          ? {
-              onAuthAction: async (action) => {
-                await deps.onAuthAction?.(action);
-              },
-            }
-          : {}),
-      });
-
-      await engine.start();
-
-      if (gen !== sessionGeneration || getMobileConnectionSessionKey(deps.getConnection()) !== key) {
-        await engine.stop().catch(() => {
-          // Discard superseded engine when connection changed mid-startup.
-        });
-        return null;
-      }
-
-      const nextSession: ActiveMobileSyncSession = {
-        connectionKey: key,
-        namespace: stores.namespace,
-        engine,
-        stores,
-      };
+    const creationPromise = openValidatedSession({
+      deps,
+      connection,
+      key,
+      gen,
+      getGeneration: () => sessionGeneration,
+      preloadedStores,
+    }).then((nextSession) => {
+      if (!nextSession) return null;
       activeSession = nextSession;
-      activeEngineUnsub = engine.subscribe((state) => {
-        if (activeFlushPromise !== null || activeSession !== nextSession) {
-          return;
-        }
+      activeEngineUnsub = nextSession.engine.subscribe((state) => {
+        if (activeFlushPromise !== null || activeSession !== nextSession) return;
         const syncing = state.phase === "syncing" || state.phase === "bootstrapping";
-        const actionablePending = state.pendingCount + state.inFlightCount + state.conflictCount;
-        deps.setSyncState(syncing, actionablePending, state.deadLetterCount);
+        deps.setSyncState(
+          syncing,
+          state.pendingCount + state.inFlightCount + state.conflictCount,
+          state.deadLetterCount,
+        );
       });
       notifySessionListeners();
       return nextSession;
-    })();
+    });
 
     const trackedPromise = creationPromise.finally(() => {
-      if (pendingSession?.promise === trackedPromise) {
-        pendingSession = null;
-      }
+      if (pendingSession?.promise === trackedPromise) pendingSession = null;
     });
     pendingSession = { connectionKey: key, promise: trackedPromise };
     return trackedPromise;
@@ -243,80 +320,16 @@ export function createOfflineSyncController(
     const connection = deps.getConnection();
     const expectedKey = getMobileConnectionSessionKey(connection);
     if (!expectedKey || connection.status !== "connected") return;
-    if (activeFlushPromise) {
-      return activeFlushPromise;
-    }
+    if (activeFlushPromise) return activeFlushPromise;
 
-    const run = async (): Promise<void> => {
-      const stores =
-        activeSession && activeSession.connectionKey === expectedKey
-          ? activeSession.stores
-          : await deps.getStores();
-      const [beforeMutations, beforeDeadLetters, beforeMeta] = await Promise.all([
-        stores.outboxStore.listMutations(),
-        stores.outboxStore.listDeadLetters(),
-        stores.replicaStore.getMeta(),
-      ]);
-      const initialCounts = countOfflineMutationBuckets(beforeMutations, beforeDeadLetters);
-      const beforeConflicts = beforeMutations.filter((m) => m.status === "conflict").length;
-      const beforeLastSeq = beforeMeta?.lastSeq ?? 0;
-
-      deps.setSyncState(false, initialCounts.pendingCount, initialCounts.deadLetterCount);
-
-      const online = deps.getIsOnline ? deps.getIsOnline() : true;
-      if (!online) {
-        if (activeSession && activeSession.connectionKey === expectedKey) {
-          activeSession.engine.setOnline(false);
-        }
-        return;
-      }
-
-      deps.setSyncState(true, initialCounts.pendingCount, initialCounts.deadLetterCount);
-      try {
-        const session = await ensureActiveSessionInternal(stores);
-        if (!session) {
-          return;
-        }
-        if (!session.engine.getState().online) {
-          session.engine.setOnline(true);
-        }
-        await session.engine.syncNow();
-        const state = session.engine.getState();
-        const remainingActive = state.pendingCount + state.inFlightCount + state.conflictCount;
-        deps.setSyncState(false, remainingActive, state.deadLetterCount);
-
-        const appliedCount = Math.max(0, initialCounts.pendingCount - remainingActive);
-        const progressed = appliedCount > 0 || state.lastSeq > beforeLastSeq;
-        if (progressed && state.lastError === null) {
-          await deps.onApplied?.(state, {
-            silent,
-            appliedCount: Math.max(1, appliedCount),
-          });
-        }
-        if (state.conflictCount > beforeConflicts) {
-          await deps.onConflicts?.(state.conflictCount, state);
-        }
-        const newDeadCount = state.deadLetterCount - initialCounts.deadLetterCount;
-        if (newDeadCount > 0) {
-          await deps.onDeadLetters?.(newDeadCount, state);
-        }
-        if (state.lastError !== null && !silent) {
-          await deps.onRetryableFailure?.(state.lastError, { silent });
-        }
-      } finally {
-        if (getMobileConnectionSessionKey(deps.getConnection()) !== expectedKey) {
-          await disposeSession();
-        }
-        const [afterMutations, afterDead] = await Promise.all([
-          stores.outboxStore.listMutations().catch(() => []),
-          stores.outboxStore.listDeadLetters().catch(() => []),
-        ]);
-        const counts = countOfflineMutationBuckets(afterMutations, afterDead);
-        deps.setSyncState(false, counts.pendingCount, counts.deadLetterCount);
-      }
-    };
-
-    activeFlushPromise = run().finally(() => {
+    activeFlushPromise = runSingleFlightFlushPass({
+      deps,
+      expectedKey,
+      silent,
+      getActiveSession: () => activeSession,
+      ensureSession: ensureActiveSessionInternal,
+      disposeSession,
+    }).finally(() => {
       activeFlushPromise = null;
     });
     return activeFlushPromise;
@@ -334,9 +347,7 @@ export function createOfflineSyncController(
       };
     },
     setOnline: (online) => {
-      if (activeSession) {
-        activeSession.engine.setOnline(online);
-      }
+      if (activeSession) activeSession.engine.setOnline(online);
     },
     disposeSession,
   };

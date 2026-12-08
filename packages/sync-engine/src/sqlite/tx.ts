@@ -1,4 +1,4 @@
-import type { SqliteExecutor } from "../types.ts";
+import type { SqliteExecutor } from "../types/index.ts";
 
 const executorMutexTails = new WeakMap<SqliteExecutor, Promise<void>>();
 

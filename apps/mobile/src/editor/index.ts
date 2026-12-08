@@ -1,4 +1,18 @@
 export {
+  buildCrashDraftKey,
+  clearCrashDraft,
+  CRASH_DRAFT_KEY_PREFIX,
+  createMobileEditorRebaseHandler,
+  DEFAULT_CRASH_DRAFT_MAX_AGE_MS,
+  findRecoverableCrashDraft,
+  readCrashDraft,
+  saveCrashDraft,
+  type CrashDraftKvAdapter,
+  type MobileCrashDraft,
+  type MobileEditorRebaseHandlerDeps,
+  type ReadCrashDraftOptions,
+} from "./crash-drafts.ts";
+export {
   buildInjectHostMessageScript,
   buildMobileEditorUrl,
   buildThemePayloadFromMobileTheme,
@@ -53,9 +67,28 @@ export {
 export {
   FORMAT_MATRIX_HIGHLIGHT_COLORS,
   MobileEditorFormatMatrix,
+  resolveActiveHighlightColor,
+  resolveFormatMatrixKeycapAppearance,
+  type FormatMatrixKeycapAppearance,
   type FormatMatrixTileZone,
   type MobileEditorFormatMatrixProps,
 } from "./MobileEditorFormatMatrix.tsx";
+export {
+  DocumentCanvasSurface,
+  type DocumentCanvasSurfaceProps,
+} from "./DocumentCanvasSurface.tsx";
+export {
+  DocumentCrashDraftBanner,
+  type DocumentCrashDraftBannerProps,
+} from "./DocumentCrashDraftBanner.tsx";
+export {
+  DocumentCollapsedTopReveal,
+  DocumentEditBottomDock,
+  DocumentFloatingCanvasOverlay,
+  DocumentLoadFallback,
+  DocumentTopChrome,
+  type DocumentDetailController,
+} from "./DocumentDetailChromeOverlay.tsx";
 export {
   DocumentInNoteFindBar,
   formatInNoteFindCounter,
@@ -94,6 +127,7 @@ export {
   computeDocumentInspectorStats,
   DocumentMoreSheet,
   DocumentRelationsSheet,
+  DocumentRevisionsSheet,
   DocumentTocSheet,
   DocumentTriggerSheet,
   DocumentTypographySheet,
@@ -103,10 +137,15 @@ export {
   type DocumentMoreSheetProps,
   type DocumentRelationsSheetProps,
   type DocumentRelationsTab,
+  type DocumentRevisionsSheetProps,
   type DocumentTocSheetProps,
   type DocumentTriggerSheetProps,
   type DocumentTypographySheetProps,
 } from "./DocumentSheets.tsx";
+export {
+  DocumentSheetsHost,
+  type DocumentSheetsHostProps,
+} from "./DocumentSheetsHost.tsx";
 export {
   useDocumentDetailController,
   type ActiveDocumentSheet,
