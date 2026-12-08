@@ -3,8 +3,10 @@ import {
   type DocumentHighlight,
   type DocumentId,
   type DocumentLink,
+  type DocumentRecord,
   type DocumentSummary,
   type HighlightId,
+  type OutlineNode,
   type RelatedDocumentHit,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
@@ -13,7 +15,7 @@ import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import {
   MOBILE_NATIVE_I18N_KEYS,
   MobileBottomSheet,
@@ -26,15 +28,28 @@ import {
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import {
+  computeDocumentInspectorStats,
+  filterRelatedByHideSameTag,
+  type DocumentInspectorStats,
+} from "./document-inspector-helpers.ts";
+
+export {
+  computeDocumentInspectorStats,
+  filterRelatedByHideSameTag,
+  type DocumentInspectorStats,
+};
 
 export const MAX_RELATED_RESURFACING_ITEMS = 3 as const;
 
-export type DocumentRelationsTab = "annotations" | "backlinks" | "related";
+export type DocumentRelationsTab = "annotations" | "backlinks" | "related" | "stats";
 
 export interface DocumentRelationsSheetProps {
   readonly visible: boolean;
   readonly initialTab?: DocumentRelationsTab | undefined;
   readonly focusedHighlightId?: string | null | undefined;
+  readonly document?: DocumentRecord | undefined;
+  readonly outlineNodes?: readonly OutlineNode[] | undefined;
   readonly highlights: readonly DocumentHighlight[];
   readonly backlinks: readonly DocumentLink[];
   readonly relatedDocs: readonly RelatedDocumentHit[];
@@ -47,10 +62,14 @@ export interface DocumentRelationsSheetProps {
   readonly onClose: () => void;
 }
 
+const EMPTY_TAGS: readonly string[] = [];
+
 export function DocumentRelationsSheet({
   visible,
   initialTab = "annotations",
   focusedHighlightId,
+  document,
+  outlineNodes,
   highlights,
   backlinks,
   relatedDocs,
@@ -64,6 +83,7 @@ export function DocumentRelationsSheet({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [activeTab, setActiveTab] = useState<DocumentRelationsTab>(initialTab);
+  const [hideSameTag, setHideSameTag] = useState(false);
 
   useEffect(() => {
     if (visible) {
@@ -71,9 +91,20 @@ export function DocumentRelationsSheet({
     }
   }, [initialTab, visible]);
 
-  const cappedRelated = useMemo(
-    () => relatedDocs.slice(0, MAX_RELATED_RESURFACING_ITEMS),
-    [relatedDocs],
+  const currentDocTags = document?.tags ?? EMPTY_TAGS;
+
+  const filteredRelated = useMemo(
+    () =>
+      filterRelatedByHideSameTag(relatedDocs, currentDocTags, hideSameTag).slice(
+        0,
+        MAX_RELATED_RESURFACING_ITEMS,
+      ),
+    [currentDocTags, hideSameTag, relatedDocs],
+  );
+
+  const stats = useMemo(
+    () => computeDocumentInspectorStats(document, outlineNodes),
+    [document, outlineNodes],
   );
 
   const docTitleById = useMemo(() => {
@@ -90,20 +121,24 @@ export function DocumentRelationsSheet({
       {
         value: "annotations" as const,
         label: t(MOBILE_NATIVE_I18N_KEYS.doc.annotationsTab),
-        count: highlights.length,
+        ...(highlights.length > 0 ? { count: highlights.length } : {}),
       },
       {
         value: "backlinks" as const,
         label: t(MOBILE_NATIVE_I18N_KEYS.doc.backlinksTab),
-        count: backlinks.length,
+        ...(backlinks.length > 0 ? { count: backlinks.length } : {}),
       },
       {
         value: "related" as const,
         label: t(MOBILE_NATIVE_I18N_KEYS.doc.relatedTab),
-        count: cappedRelated.length,
+        ...(filteredRelated.length > 0 ? { count: filteredRelated.length } : {}),
+      },
+      {
+        value: "stats" as const,
+        label: t("mobile.doc.statsTab"),
       },
     ],
-    [backlinks.length, cappedRelated.length, highlights.length, t],
+    [backlinks.length, filteredRelated.length, highlights.length, t],
   );
 
   const renderAnnotationsTab = (): React.ReactElement => {
@@ -248,46 +283,222 @@ export function DocumentRelationsSheet({
     );
   };
 
-  const renderRelatedTab = (): React.ReactElement => {
-    if (cappedRelated.length === 0) {
-      return <MobileEmptyState compact title={t("inspector.relatedDocsEmpty")} />;
-    }
+  const renderRelatedTab = (): React.ReactElement => (
+    <View style={styles.relatedTabBody}>
+      <View
+        testID="doc-related-hide-same-tag-row"
+        style={[
+          styles.hideSameTagRow,
+          {
+            backgroundColor: theme.colors.card,
+            borderColor: theme.colors.border,
+            borderWidth: theme.borderWidth,
+            borderRadius: theme.radii.control,
+          },
+        ]}
+      >
+        <Text
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.25}
+          style={[styles.hideSameTagLabel, { color: theme.colors.foreground }]}
+        >
+          {t("mobile.doc.hideSameTag")}
+        </Text>
+        <Switch
+          testID="doc-related-hide-same-tag-switch"
+          value={hideSameTag}
+          onValueChange={(next) => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            setHideSameTag(next);
+          }}
+          accessibilityLabel={t("mobile.doc.hideSameTag")}
+          trackColor={{ false: theme.colors.muted, true: theme.colors.primary }}
+        />
+      </View>
+
+      {filteredRelated.length === 0 ? (
+        <MobileEmptyState compact title={t("inspector.relatedDocsEmpty")} />
+      ) : (
+        <View style={styles.edgeToEdge}>
+          {filteredRelated.map((item, idx) => {
+            const percent = Math.round(Math.max(0, Math.min(1, item.similarity)) * 100);
+            return (
+              <MobileRow
+                key={item.documentId}
+                surface="popover"
+                title={item.title || t("common.untitled")}
+                subtitle={
+                  item.excerpt.trim() ? (
+                    <NativeInlineMarkdown
+                      text={item.excerpt}
+                      variant="secondary"
+                      color={theme.colors.mutedForeground}
+                      numberOfLines={2}
+                    />
+                  ) : undefined
+                }
+                meta={[
+                  {
+                    key: "sim",
+                    label: t("inspector.relatedSimilarity", { percent }),
+                    tone: "accent",
+                  },
+                ]}
+                leading={<StarsMinimalisticIcon size={18} color={theme.colors.primary} />}
+                showDivider={idx < filteredRelated.length - 1}
+                onPress={() => {
+                  void triggerSelectionHaptic(hapticsEnabled);
+                  onClose();
+                  onNavigateDocument(item.documentId);
+                }}
+              />
+            );
+          })}
+        </View>
+      )}
+    </View>
+  );
+
+  const renderStatsTab = (): React.ReactElement => {
+    const taskPercent = Math.round(stats.taskProgress * 100);
     return (
-      <View style={styles.edgeToEdge}>
-        {cappedRelated.map((item, idx) => {
-          const percent = Math.round(Math.max(0, Math.min(1, item.similarity)) * 100);
-          return (
-            <MobileRow
-              key={item.documentId}
-              surface="popover"
-              title={item.title || t("common.untitled")}
-              subtitle={
-                item.excerpt.trim() ? (
-                  <NativeInlineMarkdown
-                    text={item.excerpt}
-                    variant="secondary"
-                    color={theme.colors.mutedForeground}
-                    numberOfLines={2}
-                  />
-                ) : undefined
-              }
-              meta={[
-                {
-                  key: "sim",
-                  label: t("inspector.relatedSimilarity", { percent }),
-                  tone: "accent",
-                },
+      <View testID="doc-stats-bento-grid" style={styles.bentoGrid}>
+        <View style={styles.bentoRow}>
+          <View
+            style={[
+              styles.bentoCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.card,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.doc.statsWords")}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.bentoValue, { color: theme.colors.foreground }]}
+            >
+              {String(stats.wordCount)}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.bentoCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.card,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.doc.statsChars")}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.bentoValue, { color: theme.colors.foreground }]}
+            >
+              {String(stats.charCount)}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.bentoRow}>
+          <View
+            style={[
+              styles.bentoCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.card,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.doc.statsReadTime")}
+            </Text>
+            <Text
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.bentoValueCompact, { color: theme.colors.foreground }]}
+            >
+              {t("reader.readingTime", { minutes: stats.readingMinutes })}
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.bentoCard,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.card,
+              },
+            ]}
+          >
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[styles.bentoLabel, { color: theme.colors.mutedForeground }]}
+            >
+              {t("mobile.library.viewTasks")}
+            </Text>
+            <Text
+              maxFontSizeMultiplier={1.25}
+              style={[styles.bentoValue, { color: theme.colors.foreground }]}
+            >
+              {`${stats.completedTasks}/${stats.totalTasks}`}
+            </Text>
+            <View
+              style={[
+                styles.taskBarTrack,
+                { backgroundColor: theme.colors.muted },
               ]}
-              leading={<StarsMinimalisticIcon size={18} color={theme.colors.primary} />}
-              showDivider={idx < cappedRelated.length - 1}
-              onPress={() => {
-                void triggerSelectionHaptic(hapticsEnabled);
-                onClose();
-                onNavigateDocument(item.documentId);
-              }}
-            />
-          );
-        })}
+            >
+              <View
+                style={[
+                  styles.taskBarFill,
+                  {
+                    width: `${taskPercent}%`,
+                    backgroundColor:
+                      stats.totalTasks > 0 && stats.remainingTasks === 0
+                        ? theme.colors.success
+                        : theme.colors.primary,
+                  },
+                ]}
+              />
+            </View>
+            {stats.totalTasks > 0 ? (
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={[styles.bentoMeta, { color: theme.colors.mutedForeground }]}
+              >
+                {t("mobile.doc.tasksRemaining", { count: stats.remainingTasks })}
+              </Text>
+            ) : null}
+          </View>
+        </View>
       </View>
     );
   };
@@ -310,6 +521,7 @@ export function DocumentRelationsSheet({
         {activeTab === "annotations" ? renderAnnotationsTab() : null}
         {activeTab === "backlinks" ? renderBacklinksTab() : null}
         {activeTab === "related" ? renderRelatedTab() : null}
+        {activeTab === "stats" ? renderStatsTab() : null}
       </View>
     </MobileBottomSheet>
   );
@@ -318,6 +530,68 @@ export function DocumentRelationsSheet({
 const styles = StyleSheet.create({
   edgeToEdge: { marginHorizontal: -16 },
   relationsBody: { gap: 14 },
+  relatedTabBody: { gap: 12 },
+  hideSameTagRow: {
+    minHeight: 48,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  hideSameTagLabel: {
+    flex: 1,
+    fontSize: 14.5,
+    lineHeight: 20,
+    fontWeight: "500",
+  },
+  bentoGrid: {
+    gap: 10,
+    paddingBottom: 8,
+  },
+  bentoRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+  },
+  bentoCard: {
+    flex: 1,
+    padding: 14,
+    gap: 6,
+    justifyContent: "space-between",
+  },
+  bentoLabel: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "600",
+  },
+  bentoValue: {
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  bentoValueCompact: {
+    fontSize: 17,
+    lineHeight: 23,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+  bentoMeta: {
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
+  },
+  taskBarTrack: {
+    height: 5,
+    borderRadius: 3,
+    overflow: "hidden",
+    marginTop: 2,
+  },
+  taskBarFill: {
+    height: 5,
+    borderRadius: 3,
+  },
   cardsGap: { gap: 12, paddingBottom: 8 },
   highlightCard: { padding: 12, gap: 10 },
   quoteBox: {

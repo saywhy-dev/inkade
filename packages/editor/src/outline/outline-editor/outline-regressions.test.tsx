@@ -41,20 +41,22 @@ afterEach(() => {
 function makeOutlineNode(overrides: {
   readonly id: string;
   readonly contentMarkdown: string;
+  readonly parentNodeId?: OutlineNode["parentNodeId"] | undefined;
   readonly noteMarkdown?: string | undefined;
   readonly checked?: boolean | null | undefined;
+  readonly collapsed?: boolean | undefined;
   readonly orderKey?: string | undefined;
 }): OutlineNode {
   return {
     id: asOutlineNodeId(overrides.id),
     documentId: asDocumentId("doc_reg_1"),
-    parentNodeId: null,
+    parentNodeId: overrides.parentNodeId ?? null,
     orderKey: overrides.orderKey ?? "a0",
     contentMarkdown: overrides.contentMarkdown,
     noteMarkdown: overrides.noteMarkdown ?? "",
     contentText: overrides.contentMarkdown,
     checked: overrides.checked ?? null,
-    collapsed: false,
+    collapsed: overrides.collapsed ?? false,
     authorType: "human",
     authorId: null,
     sourceBindingId: null,
@@ -551,6 +553,97 @@ describe("Outline editor regression guards", () => {
 
       expect(pmDom?.getAttribute("contenteditable")).toBe("false");
       expect(itemEl?.getAttribute("data-readonly")).toBe("true");
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
+
+  it("renders clickable [••• N] collapsed pill when collapsed with descendants, expands on click, and removes pill when expanded", async () => {
+    const env = setupOutlineDom();
+    const container = env.document.getElementById("outline-root")!;
+    const root = createRoot(container);
+    const parentNode = makeOutlineNode({
+      id: "nod_col_parent",
+      contentMarkdown: "Collapsed parent branch",
+      collapsed: true,
+      orderKey: "a0",
+    });
+    const childNode = makeOutlineNode({
+      id: "nod_col_child",
+      parentNodeId: parentNode.id,
+      contentMarkdown: "Child bullet",
+      orderKey: "a0",
+    });
+    const grandChildNode = makeOutlineNode({
+      id: "nod_col_grandchild",
+      parentNodeId: childNode.id,
+      contentMarkdown: "Grandchild bullet",
+      orderKey: "a0",
+    });
+    const emptyCollapsedLeaf = makeOutlineNode({
+      id: "nod_col_leaf",
+      contentMarkdown: "Leaf with no children",
+      collapsed: true,
+      orderKey: "a1",
+    });
+    const allNodes = [parentNode, childNode, grandChildNode, emptyCollapsedLeaf];
+    const capturedBatches: Array<readonly OutlineBatchOperation[]> = [];
+
+    try {
+      await act(async () => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_reg_1")}
+            nodes={allNodes}
+            onBatchMutate={async (ops) => {
+              capturedBatches.push(ops);
+              return await Promise.resolve({
+                documentId: asDocumentId("doc_reg_1"),
+                tempIdMap: {},
+                created: [],
+                updated: [],
+                moved: [],
+                deletedIds: [],
+                nodes: allNodes.map((n) =>
+                  n.id === parentNode.id ? { ...n, collapsed: false } : n,
+                ),
+              } satisfies BatchOutlineNodesResult);
+            }}
+            syncDebounceMs={0}
+          />,
+        );
+        await Promise.resolve();
+      });
+
+      const parentEl = container.querySelector<HTMLElement>('[data-node-id="nod_col_parent"]');
+      const leafEl = container.querySelector<HTMLElement>('[data-node-id="nod_col_leaf"]');
+      expect(parentEl?.getAttribute("data-collapsed")).toBe("true");
+      expect(leafEl?.querySelector('[data-outline-collapsed-pill="true"]')).toBeNull();
+
+      const pill = parentEl?.querySelector<HTMLButtonElement>('[data-outline-collapsed-pill="true"]');
+      expect(pill).not.toBeNull();
+      expect(pill?.textContent).toBe("••• 2");
+      expect(pill?.contentEditable).toBe("false");
+      expect(pill?.getAttribute("aria-label")).toContain("2");
+
+      // Clicking the [••• N] pill expands the node and removes the pill cleanly
+      act(() => {
+        pill?.click();
+      });
+
+      expect(parentEl?.getAttribute("data-collapsed")).toBe("false");
+      expect(parentEl?.querySelector('[data-outline-collapsed-pill="true"]')).toBeNull();
+
+      await waitForCondition(() => capturedBatches.length >= 1, {
+        label: "collapsed pill click expand batch",
+      });
+      expect(
+        capturedBatches[0]!.some(
+          (op) => op.op === "update" && op.nodeId === parentNode.id && op.collapsed === false,
+        ),
+      ).toBe(true);
     } finally {
       act(() => {
         root.unmount();

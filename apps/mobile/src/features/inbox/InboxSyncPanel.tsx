@@ -210,6 +210,7 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     lineHeight: 20,
     fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   trailingGroup: {
     flexDirection: "row",

@@ -1,6 +1,10 @@
 import {
   detectEditorTrigger,
+  isSafeExternalUrl,
+  normalizeCalloutKind,
+  normalizeHighlightColor,
   slugifyTitle,
+  todayLocalDateString,
   type MobileCanvasSelectionState,
   type MobileCanvasTrigger,
   type MobileEditorCommand,
@@ -18,6 +22,7 @@ interface TipTapPosLike {
   };
   readonly index: (depth: number) => number;
   readonly before: (depth: number) => number;
+  readonly start: (depth?: number) => number;
 }
 
 interface TipTapNodeLike {
@@ -29,7 +34,9 @@ interface TipTapNodeLike {
 
 interface TipTapTransactionLike {
   readonly delete: (from: number, to: number) => TipTapTransactionLike;
+  readonly deleteSelection: () => TipTapTransactionLike;
   readonly insert: (pos: number, content: TipTapNodeLike) => TipTapTransactionLike;
+  readonly setMeta: (key: unknown, value: unknown) => TipTapTransactionLike;
   readonly scrollIntoView: () => TipTapTransactionLike;
 }
 
@@ -51,10 +58,24 @@ interface TipTapChainLike {
   readonly liftListItem: (typeName: string) => TipTapChainLike;
   readonly undo: () => TipTapChainLike;
   readonly redo: () => TipTapChainLike;
+  readonly insertContent: (content: unknown) => TipTapChainLike;
   readonly insertContentAt: (
     range: { readonly from: number; readonly to: number },
     content: unknown,
   ) => TipTapChainLike;
+  readonly insertTable?: (options?: {
+    readonly rows?: number;
+    readonly cols?: number;
+    readonly withHeaderRow?: boolean;
+  }) => TipTapChainLike;
+  readonly setMark: (typeOrName: string, attributes?: Record<string, unknown>) => TipTapChainLike;
+  readonly unsetMark: (typeOrName: string) => TipTapChainLike;
+  readonly splitBlock: () => TipTapChainLike;
+  readonly setHardBreak?: () => TipTapChainLike;
+  readonly joinBackward?: () => TipTapChainLike;
+  readonly extendMarkRange: (typeOrName: string) => TipTapChainLike;
+  readonly setLink?: (attributes: { readonly href: string }) => TipTapChainLike;
+  readonly unsetLink?: () => TipTapChainLike;
   readonly run: () => boolean;
 }
 
@@ -137,10 +158,112 @@ function moveArticleTopLevelBlock(
   return true;
 }
 
+function clampTableDimension(raw: unknown, fallback: number): number {
+  if (typeof raw !== "number" || !Number.isFinite(raw)) return fallback;
+  return Math.max(2, Math.min(10, Math.round(raw)));
+}
+
+function isSafeLinkHref(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") || trimmed.startsWith("#")) return true;
+  return isSafeExternalUrl(trimmed);
+}
+
+function executeArticleBackspace(editor: TipTapEditorLike): boolean {
+  const { state, view } = editor;
+  const { selection } = state;
+  if (!selection.empty) {
+    view.dispatch(state.tr.deleteSelection().scrollIntoView());
+    view.focus();
+    return true;
+  }
+
+  const { $from } = selection;
+  if ($from.parentOffset > 0) {
+    const beforeText = $from.parent.textBetween(0, $from.parentOffset);
+    const lastCode = beforeText.charCodeAt(beforeText.length - 1);
+    const prevCode = beforeText.length >= 2 ? beforeText.charCodeAt(beforeText.length - 2) : 0;
+    const isSurrogatePair =
+      lastCode >= 0xdc00 && lastCode <= 0xdfff && prevCode >= 0xd800 && prevCode <= 0xdbff;
+    const step = isSurrogatePair ? 2 : 1;
+    const delFrom = Math.max($from.start(), selection.from - step);
+    view.dispatch(state.tr.delete(delFrom, selection.from).scrollIntoView());
+    view.focus();
+    return true;
+  }
+
+  const chain = editor.chain().focus();
+  if (typeof chain.joinBackward === "function") {
+    return chain.joinBackward().run();
+  }
+  return false;
+}
+
+function executeArticleEditLink(
+  editor: TipTapEditorLike,
+  payload?: Readonly<Record<string, unknown>>,
+): boolean {
+  const chain = editor.chain().focus();
+  const rawHref = typeof payload?.href === "string" ? payload.href.trim() : undefined;
+  const remove = payload?.remove === true || rawHref === "";
+  if (remove) {
+    const extended = chain.extendMarkRange("link");
+    if (typeof extended.unsetLink === "function") {
+      return extended.unsetLink().run();
+    }
+    return extended.unsetMark("link").run();
+  }
+
+  if (rawHref !== undefined) {
+    if (!isSafeLinkHref(rawHref)) return false;
+    const { selection } = editor.state;
+    if (selection.empty) {
+      const label =
+        typeof payload?.text === "string" && payload.text.trim() ? payload.text.trim() : rawHref;
+      return chain
+        .insertContent({
+          type: "text",
+          text: label,
+          marks: [{ type: "link", attrs: { href: rawHref } }],
+        })
+        .run();
+    }
+    const extended = chain.extendMarkRange("link");
+    if (typeof extended.setLink === "function") {
+      return extended.setLink({ href: rawHref }).run();
+    }
+    return extended.setMark("link", { href: rawHref }).run();
+  }
+
+  if (editor.isActive("link")) {
+    const extended = chain.extendMarkRange("link");
+    if (typeof extended.unsetLink === "function") {
+      return extended.unsetLink().run();
+    }
+    return extended.unsetMark("link").run();
+  }
+
+  const { selection } = editor.state;
+  if (!selection.empty && selection.$from.parent.isTextblock) {
+    const startOffset = selection.$from.parentOffset;
+    const endOffset = startOffset + (selection.to - selection.from);
+    const selectedText = selection.$from.parent.textBetween(startOffset, endOffset).trim();
+    if (isSafeLinkHref(selectedText)) {
+      if (typeof chain.setLink === "function") {
+        return chain.setLink({ href: selectedText }).run();
+      }
+      return chain.setMark("link", { href: selectedText }).run();
+    }
+  }
+  return false;
+}
+
 export function executeArticleCommand(
   editor: TipTapEditorLike | null,
   command: MobileEditorCommand,
   fallbackHandle?: ArticleEditorHandle | null,
+  payload?: Readonly<Record<string, unknown>>,
 ): boolean {
   if (!editor || editor.isDestroyed) {
     if (command === "focus") {
@@ -176,7 +299,76 @@ export function executeArticleCommand(
     case "codeBlock":
       return editor.chain().focus().toggleCodeBlock().run();
     case "horizontalRule":
+    case "insert_divider":
       return editor.chain().focus().setHorizontalRule().run();
+    case "insert_date": {
+      const rawDate =
+        typeof payload?.date === "string" && payload.date.trim()
+          ? payload.date.trim()
+          : todayLocalDateString();
+      if (payload?.asWikilink === true) {
+        return editor
+          .chain()
+          .focus()
+          .insertContent([
+            { type: "inkadeWikilink", attrs: { target: rawDate } },
+            { type: "text", text: " " },
+          ])
+          .run();
+      }
+      return editor.chain().focus().insertContent(rawDate).run();
+    }
+    case "insert_table": {
+      const chain = editor.chain().focus();
+      if (typeof chain.insertTable !== "function") return false;
+      return chain
+        .insertTable({
+          rows: clampTableDimension(payload?.rows, 3),
+          cols: clampTableDimension(payload?.cols, 3),
+          withHeaderRow: true,
+        })
+        .run();
+    }
+    case "insert_callout": {
+      const kind = normalizeCalloutKind(typeof payload?.kind === "string" ? payload.kind : "note");
+      return editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: "inkadeCallout",
+          attrs: { kind },
+          content: [{ type: "paragraph" }],
+        })
+        .run();
+    }
+    case "toggle_highlight": {
+      if (payload?.clear === true || payload?.color === null) {
+        return editor.chain().focus().unsetMark("inkadeHighlight").run();
+      }
+      const explicitColor = typeof payload?.color === "string" ? payload.color : undefined;
+      const color = normalizeHighlightColor(explicitColor);
+      const isAlreadyActive = explicitColor
+        ? editor.isActive("inkadeHighlight", { color })
+        : editor.isActive("inkadeHighlight");
+      if (isAlreadyActive) {
+        return editor.chain().focus().unsetMark("inkadeHighlight").run();
+      }
+      return editor.chain().focus().setMark("inkadeHighlight", { color }).run();
+    }
+    case "backspace":
+      return executeArticleBackspace(editor);
+    case "insert_newline": {
+      const chain = editor.chain().focus();
+      if (payload?.hard === true && typeof chain.setHardBreak === "function") {
+        return chain.setHardBreak().run();
+      }
+      if (editor.isActive("codeBlock")) {
+        return chain.insertContent("\n").run();
+      }
+      return chain.splitBlock().run();
+    }
+    case "edit_link":
+      return executeArticleEditLink(editor, payload);
     case "indent":
       if (editor.can().sinkListItem("taskItem")) {
         return editor.chain().focus().sinkListItem("taskItem").run();
@@ -283,7 +475,13 @@ export function readArticleSelectionState(
     };
   }
 
-  const activeMarks = TRACKED_INLINE_MARKS.filter((mark) => editor.isActive(mark));
+  const activeMarks: string[] = TRACKED_INLINE_MARKS.filter((mark) => editor.isActive(mark));
+  if (editor.isActive("inkadeHighlight")) {
+    activeMarks.push("highlight");
+  }
+  if (editor.isActive("link")) {
+    activeMarks.push("link");
+  }
   const can = editor.can();
   const { $from } = editor.state.selection;
   const blockIndex = $from.depth >= 1 ? $from.index(0) : -1;

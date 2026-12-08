@@ -170,6 +170,27 @@ export function filterLibraryHighlights(
   });
 }
 
+export type LibraryRowMicroIndicatorKind = "pinned" | "clip" | "outline";
+
+/**
+ * Resolves up to 2 subtle 12px trailing micro-indicators for a Library document row
+ * (pinned star/pin + non-article document kind glyph) without adding metadata clutter.
+ */
+export function resolveLibraryRowMicroIndicators(
+  doc: DocumentSummary,
+): readonly LibraryRowMicroIndicatorKind[] {
+  const indicators: LibraryRowMicroIndicatorKind[] = [];
+  if (doc.pinned) {
+    indicators.push("pinned");
+  }
+  if (doc.kind === "clip") {
+    indicators.push("clip");
+  } else if (doc.kind === "outline") {
+    indicators.push("outline");
+  }
+  return indicators.slice(0, 2);
+}
+
 /**
  * Builds at most 3 concise metadata signals (`space`, `time`, `kind` or first `#tag`)
  * for high-scannability mobile document cards.

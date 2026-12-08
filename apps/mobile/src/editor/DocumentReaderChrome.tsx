@@ -1,17 +1,192 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-down";
+import { AltArrowLeftIcon } from "@solar-icons/react-native/linear/alt-arrow-left";
 import { AltArrowUpIcon } from "@solar-icons/react-native/linear/alt-arrow-up";
 import { ChatRoundQuoteIcon } from "@solar-icons/react-native/linear/chat-round-quote";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
+import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
+import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import { PenIcon } from "@solar-icons/react-native/linear/pen";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MOBILE_NATIVE_I18N_KEYS, NativeRichText } from "../components/native/index.ts";
+import {
+  MOBILE_NATIVE_I18N_KEYS,
+  NativeRichText,
+  resolveMobileHeaderTopPadding,
+  useTopSafeAreaConsumed,
+  type MobileHeaderSyncStatus,
+} from "../components/native/index.ts";
 import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../theme/tokens.ts";
+import { DocumentTaskRingBadge } from "./DocumentTaskRingBadge.tsx";
+
+export interface DocumentReadHeaderProps {
+  readonly title: string;
+  readonly syncStatus?: MobileHeaderSyncStatus | undefined;
+  readonly syncLabel?: string | undefined;
+  readonly completedTasks: number;
+  readonly totalTasks: number;
+  readonly onBack: () => void;
+  readonly onPressTaskRing: () => void;
+  readonly onOpenFind: () => void;
+  readonly onOpenMore: () => void;
+}
+
+function resolveReadSyncDotColor(theme: MobileTheme, status: MobileHeaderSyncStatus): string {
+  switch (status) {
+    case "synced":
+      return theme.colors.success;
+    case "syncing":
+      return theme.colors.info;
+    case "offline":
+      return theme.colors.warning;
+    case "conflicts":
+      return theme.colors.destructive;
+  }
+}
+
+/**
+ * Single-row Read Mode header embedding Craft's inline title task progress ring alongside
+ * 1-tap In-Note Find and More actions without adding an extra vertical row.
+ */
+export function DocumentReadHeader({
+  title,
+  syncStatus,
+  syncLabel,
+  completedTasks,
+  totalTasks,
+  onBack,
+  onPressTaskRing,
+  onOpenFind,
+  onOpenMore,
+}: DocumentReadHeaderProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const insets = useSafeAreaInsets();
+  const topSafeAreaConsumed = useTopSafeAreaConsumed();
+  const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
+
+  const topPadding = resolveMobileHeaderTopPadding({
+    includeTopInset: true,
+    topSafeAreaConsumed,
+    insetTop: insets.top,
+  });
+  const actionSize = Math.max(48, theme.spacing.touchTarget);
+
+  return (
+    <View
+      testID="doc-read-header"
+      style={[
+        styles.readHeader,
+        {
+          paddingTop: topPadding,
+          paddingHorizontal: theme.spacing.screenX,
+          backgroundColor: theme.colors.background,
+          borderBottomColor: theme.colors.border,
+        },
+      ]}
+    >
+      <View style={styles.readHeaderRow}>
+        <Pressable
+          testID="doc-header-back-btn"
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.common.back")}
+          onPress={() => {
+            void triggerSelectionHaptic(hapticsEnabled);
+            onBack();
+          }}
+          style={({ pressed }) => [
+            styles.readBackBtn,
+            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+          ]}
+        >
+          <AltArrowLeftIcon size={22} color={theme.colors.foreground} />
+        </Pressable>
+
+        <View style={styles.readTitleBlock}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={1.3}
+            style={[styles.readTitle, { color: theme.colors.foreground }]}
+          >
+            {title}
+          </Text>
+          {syncStatus && syncLabel ? (
+            <View style={styles.readSyncRow}>
+              <View
+                style={[
+                  styles.readSyncDot,
+                  { backgroundColor: resolveReadSyncDotColor(theme, syncStatus) },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={[styles.readSyncText, { color: theme.colors.mutedForeground }]}
+              >
+                {syncLabel}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.readActions}>
+          <DocumentTaskRingBadge
+            completed={completedTasks}
+            total={totalTasks}
+            onPress={onPressTaskRing}
+          />
+
+          <Pressable
+            testID="doc-header-find-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.doc.findInDoc")}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onOpenFind();
+            }}
+            style={({ pressed }) => [
+              styles.readActionBtn,
+              {
+                minWidth: actionSize,
+                minHeight: actionSize,
+                borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
+              },
+              pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+            ]}
+          >
+            <MagnifierIcon size={20} color={theme.colors.foreground} />
+          </Pressable>
+
+          <Pressable
+            testID="doc-header-more-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onOpenMore();
+            }}
+            style={({ pressed }) => [
+              styles.readActionBtn,
+              {
+                minWidth: actionSize,
+                minHeight: actionSize,
+                borderRadius: theme.radii.pill === 0 ? 0 : actionSize / 2,
+              },
+              pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
+            ]}
+          >
+            <MenuDotsIcon size={20} color={theme.colors.foreground} />
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+}
 
 export interface DocumentQuickViewCardProps {
   readonly summary: string;
@@ -239,6 +414,59 @@ export function DocumentReaderFloatingBar({
 }
 
 const styles = StyleSheet.create({
+  readHeader: {
+    paddingBottom: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  readHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  readBackBtn: {
+    minWidth: 48,
+    minHeight: 48,
+    borderRadius: 24,
+    marginLeft: -12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  readTitleBlock: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  readTitle: {
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: "600",
+    letterSpacing: -0.1,
+  },
+  readSyncRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+  },
+  readSyncDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  readSyncText: {
+    fontSize: 13,
+    lineHeight: 18,
+    flexShrink: 1,
+  },
+  readActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginRight: -6,
+  },
+  readActionBtn: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
   quickViewCard: { marginTop: 8, marginBottom: 4, overflow: "hidden" },
   quickViewHeader: {
     minHeight: 48,

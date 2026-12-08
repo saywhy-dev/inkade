@@ -2,14 +2,20 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckSquareIcon } from "@solar-icons/react-native/linear/check-square";
 import { EyeIcon } from "@solar-icons/react-native/linear/eye";
 import { HashtagIcon } from "@solar-icons/react-native/linear/hashtag";
-import { KeyboardIcon } from "@solar-icons/react-native/linear/keyboard";
-import { LinkIcon } from "@solar-icons/react-native/linear/link";
-import { Microphone2Icon } from "@solar-icons/react-native/linear/microphone-2";
 import { Pen2Icon } from "@solar-icons/react-native/linear/pen-2";
+import { QuoteIcon } from "@solar-icons/react-native/linear/quote";
 import { TextBoldIcon } from "@solar-icons/react-native/linear/text-bold";
-import { TextItalicIcon } from "@solar-icons/react-native/linear/text-italic";
 import React from "react";
-import { Keyboard, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { MobileChip } from "../../components/native/index.ts";
+import { CAPTURE_TARGETS, type CaptureTarget } from "../../lib/capture-intent.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -18,19 +24,38 @@ export type CaptureToolbarCommand =
   | "bold"
   | "italic"
   | "checklist"
+  | "blockquote"
   | "wikilink"
   | "tag"
   | "voiceToggle";
 
+const TARGET_LABEL_KEYS: Readonly<
+  Record<
+    CaptureTarget,
+    "mobile.capture.targetDaily" | "mobile.capture.targetInbox" | "mobile.capture.targetClipUrl"
+  >
+> = {
+  daily: "mobile.capture.targetDaily",
+  inbox: "mobile.capture.targetInbox",
+  clip: "mobile.capture.targetClipUrl",
+};
+
 export interface CaptureAccessoryToolbarProps {
+  readonly target: CaptureTarget;
+  readonly selectedSpaceName?: string | undefined;
+  readonly selectedSpaceColor?: string | undefined;
+  readonly optionsExpanded: boolean;
   readonly isPreview: boolean;
-  readonly voiceActive?: boolean | undefined;
-  readonly keyboardVisible?: boolean | undefined;
+  readonly canSave: boolean;
+  readonly submitting: boolean;
+  readonly onSelectTarget: (target: CaptureTarget) => void;
+  readonly onToggleSpaceOptions: () => void;
   readonly onCommand: (command: CaptureToolbarCommand) => void;
   readonly onTogglePreview: () => void;
+  readonly onSubmit: () => void;
 }
 
-interface ToolbarItem {
+interface FormatIconItem {
   readonly key: string;
   readonly label: string;
   readonly active?: boolean | undefined;
@@ -40,20 +65,29 @@ interface ToolbarItem {
 }
 
 /**
- * Thumb-friendly 44x44 native keyboard accessory toolbar for Quick Capture
- * (`B`, `I`, `☑`, `[[`, `#`, Voice Toggle, Preview, Dismiss Keyboard).
+ * Linear + Flomo inspired Dual-Layer Sticky Quick Capture dock sitting flush (0dp seam)
+ * above the soft keyboard:
+ * - Upper slim pill row: Space dot pill (hidden when `target === "daily"`), `#` tag quick-browse,
+ *   and destination target toggles cleanly reachable by thumb.
+ * - Lower 5-icon formatting strip (`#`, Bold, `☑`, Quote, Preview) + right-aligned primary Save pill.
  */
 export function CaptureAccessoryToolbar({
+  target,
+  selectedSpaceName,
+  selectedSpaceColor,
+  optionsExpanded,
   isPreview,
-  voiceActive = false,
-  keyboardVisible = true,
+  canSave,
+  submitting,
+  onSelectTarget,
+  onToggleSpaceOptions,
   onCommand,
   onTogglePreview,
+  onSubmit,
 }: CaptureAccessoryToolbarProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
-  const touchSize = Math.max(44, theme.spacing.touchTarget);
 
   const iconColor = theme.colors.foreground;
   const mutedIconColor = theme.colors.mutedForeground;
@@ -64,27 +98,20 @@ export function CaptureAccessoryToolbar({
     fn();
   };
 
-  let voiceIconColor = iconColor;
-  if (voiceActive) {
-    voiceIconColor = activeColor;
-  } else if (isPreview) {
-    voiceIconColor = mutedIconColor;
-  }
-
-  const items: readonly ToolbarItem[] = [
+  const formatItems: readonly FormatIconItem[] = [
+    {
+      key: "tag",
+      label: t("mobile.doc.toolbarTag"),
+      disabled: isPreview,
+      icon: <HashtagIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
+      onPress: () => fire(() => onCommand("tag")),
+    },
     {
       key: "bold",
       label: t("mobile.doc.toolbarBold"),
       disabled: isPreview,
       icon: <TextBoldIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
       onPress: () => fire(() => onCommand("bold")),
-    },
-    {
-      key: "italic",
-      label: t("mobile.doc.toolbarItalic"),
-      disabled: isPreview,
-      icon: <TextItalicIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
-      onPress: () => fire(() => onCommand("italic")),
     },
     {
       key: "checklist",
@@ -94,26 +121,11 @@ export function CaptureAccessoryToolbar({
       onPress: () => fire(() => onCommand("checklist")),
     },
     {
-      key: "wikilink",
-      label: t("mobile.doc.toolbarLink"),
+      key: "blockquote",
+      label: t("editor.blockquote"),
       disabled: isPreview,
-      icon: <LinkIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
-      onPress: () => fire(() => onCommand("wikilink")),
-    },
-    {
-      key: "tag",
-      label: t("mobile.doc.toolbarTag"),
-      disabled: isPreview,
-      icon: <HashtagIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
-      onPress: () => fire(() => onCommand("tag")),
-    },
-    {
-      key: "voiceToggle",
-      label: t("mobile.capture.voiceTranscript"),
-      active: voiceActive,
-      disabled: isPreview,
-      icon: <Microphone2Icon size={19} color={voiceIconColor} />,
-      onPress: () => fire(() => onCommand("voiceToggle")),
+      icon: <QuoteIcon size={19} color={isPreview ? mutedIconColor : iconColor} />,
+      onPress: () => fire(() => onCommand("blockquote")),
     },
     {
       key: "preview",
@@ -130,107 +142,159 @@ export function CaptureAccessoryToolbar({
 
   return (
     <View
+      testID="capture-dual-layer-dock"
       style={[
-        styles.bar,
+        styles.dock,
         {
           backgroundColor: theme.colors.background,
-          borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
           borderTopColor: theme.colors.border,
         },
       ]}
     >
-      <ScrollView
-        horizontal
-        keyboardShouldPersistTaps="always"
-        showsHorizontalScrollIndicator={false}
-        style={styles.scrollFlex}
-        contentContainerStyle={[
-          styles.scrollRow,
-          !keyboardVisible ? styles.scrollRowEven : undefined,
-        ]}
+      {/* Upper slim pill row (thumb-zone target, space dot & quick tag browse) */}
+      <View
+        accessibilityLabel={t("mobile.capture.targetLabel")}
+        style={[styles.pillRowWrap, { borderBottomColor: theme.colors.border }]}
       >
-        {items.map((item) => (
-          <Pressable
-            key={item.key}
-            accessibilityRole="button"
-            accessibilityLabel={item.label}
-            accessibilityState={{
-              selected: Boolean(item.active),
-              disabled: Boolean(item.disabled),
-            }}
-            disabled={item.disabled}
-            onPress={item.onPress}
-            style={({ pressed }) => {
-              let opacity = 1;
-              if (item.disabled) {
-                opacity = 0.42;
-              } else if (pressed) {
-                opacity = 0.72;
-              }
-              return [
-                styles.toolBtn,
-                {
-                  width: touchSize,
-                  height: touchSize,
-                  borderRadius: theme.radii.control,
-                  backgroundColor: item.active ? theme.colors.subtle : "transparent",
-                  opacity,
-                },
-              ];
-            }}
-          >
-            {item.icon}
-          </Pressable>
-        ))}
-      </ScrollView>
+        <ScrollView
+          horizontal
+          keyboardShouldPersistTaps="always"
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.pillScrollContent}
+        >
+          {CAPTURE_TARGETS.map((key) => (
+            <MobileChip
+              key={key}
+              testID={`capture-dock-target-${key}`}
+              label={t(TARGET_LABEL_KEYS[key])}
+              selected={target === key}
+              onPress={() => onSelectTarget(key)}
+            />
+          ))}
 
-      {keyboardVisible ? (
-        <>
-          <View style={[styles.divider, { backgroundColor: theme.colors.border }]} />
+          {target !== "daily" ? (
+            <MobileChip
+              testID="capture-dock-space-pill"
+              dotColor={selectedSpaceColor}
+              label={selectedSpaceName ?? t("mobile.capture.spaceLabel")}
+              selected={optionsExpanded}
+              onPress={() => fire(onToggleSpaceOptions)}
+            />
+          ) : null}
 
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={t("mobile.doc.toolbarDismissKeyboard")}
-            onPress={() => fire(() => Keyboard.dismiss())}
-            style={({ pressed }) => [
-              styles.toolBtn,
-              {
-                width: touchSize,
-                height: touchSize,
-                borderRadius: theme.radii.control,
-                opacity: pressed ? 0.72 : 1,
-              },
-            ]}
-          >
-            <KeyboardIcon size={20} color={theme.colors.mutedForeground} />
-          </Pressable>
-        </>
-      ) : null}
+          <MobileChip
+            testID="capture-dock-tag-browse-pill"
+            icon={<HashtagIcon size={14} color={theme.colors.mutedForeground} />}
+            label={t("mobile.doc.toolbarTag")}
+            disabled={isPreview}
+            onPress={() => fire(() => onCommand("tag"))}
+          />
+        </ScrollView>
+      </View>
+
+      {/* Lower 5-icon formatting strip + right-aligned primary Save pill */}
+      <View style={styles.actionRow}>
+        <View style={styles.iconsRow}>
+          {formatItems.map((item) => (
+            <Pressable
+              key={item.key}
+              testID={`capture-tool-${item.key}`}
+              accessibilityRole="button"
+              accessibilityLabel={item.label}
+              accessibilityState={{
+                selected: Boolean(item.active),
+                disabled: Boolean(item.disabled),
+              }}
+              disabled={item.disabled}
+              hitSlop={4}
+              onPress={item.onPress}
+              style={({ pressed }) => {
+                let opacity = 1;
+                if (item.disabled) {
+                  opacity = 0.4;
+                } else if (pressed) {
+                  opacity = 0.72;
+                }
+                return [
+                  styles.toolBtn,
+                  {
+                    borderRadius: theme.radii.control,
+                    backgroundColor: item.active ? theme.colors.subtle : "transparent",
+                    opacity,
+                  },
+                ];
+              }}
+            >
+              {item.icon}
+            </Pressable>
+          ))}
+        </View>
+
+        <Pressable
+          testID="capture-dock-save-btn"
+          accessibilityRole="button"
+          accessibilityLabel={
+            submitting ? t("mobile.capture.submittingBtn") : t("mobile.capture.submitBtn")
+          }
+          accessibilityState={{ disabled: !canSave }}
+          disabled={!canSave}
+          hitSlop={6}
+          onPress={onSubmit}
+          style={({ pressed }) => [
+            styles.savePill,
+            {
+              backgroundColor: canSave ? theme.colors.primary : theme.colors.muted,
+              borderRadius: theme.radii.pill,
+              opacity: pressed && canSave ? 0.82 : 1,
+            },
+          ]}
+        >
+          {submitting ? (
+            <ActivityIndicator size="small" color={theme.colors.onPrimary} />
+          ) : (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={1.2}
+              style={[
+                styles.savePillText,
+                { color: canSave ? theme.colors.onPrimary : theme.colors.mutedForeground },
+              ]}
+            >
+              {t("mobile.common.save")}
+            </Text>
+          )}
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  bar: {
+  dock: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  pillRowWrap: {
+    paddingVertical: 7,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  pillScrollContent: {
+    paddingHorizontal: 12,
+    alignItems: "center",
+    gap: 8,
+  },
+  actionRow: {
     flexDirection: "row",
     alignItems: "center",
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 6,
-    paddingVertical: 4,
-    gap: 4,
+    justifyContent: "space-between",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    gap: 8,
   },
-  scrollFlex: {
-    flex: 1,
-  },
-  scrollRow: {
+  iconsRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
-  },
-  scrollRowEven: {
-    flexGrow: 1,
-    justifyContent: "space-between",
-    paddingHorizontal: 4,
+    flexShrink: 1,
   },
   toolBtn: {
     width: 44,
@@ -238,9 +302,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  divider: {
-    width: StyleSheet.hairlineWidth,
-    height: 24,
-    marginHorizontal: 2,
+  savePill: {
+    minWidth: 72,
+    minHeight: 44,
+    paddingHorizontal: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  savePillText: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: "600",
   },
 });

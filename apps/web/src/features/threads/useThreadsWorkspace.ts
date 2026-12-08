@@ -14,6 +14,7 @@ import {
   useInkadeClient,
   useInkadeDocuments,
   useInkadeThreadBindings,
+  useInkadeWhoami,
 } from "@inkade/sdk/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -75,6 +76,15 @@ export function useThreadsWorkspace({
   );
 
   const bindingsQuery = useInkadeThreadBindings({});
+  const whoamiQuery = useInkadeWhoami();
+
+  const scopePermission = whoamiQuery.data?.scope.permission;
+  let scopeMode: "readonly" | "writable" | null = null;
+  if (isReadOnly || scopePermission === "read") {
+    scopeMode = "readonly";
+  } else if (scopePermission) {
+    scopeMode = "writable";
+  }
 
   const availableHostKinds = useMemo(() => {
     const kinds = new Set<AdeKind>();
@@ -260,6 +270,7 @@ export function useThreadsWorkspace({
   return {
     t,
     navigation,
+    scopeMode,
     updatePreferences,
     canvasWidth,
     viewMode,

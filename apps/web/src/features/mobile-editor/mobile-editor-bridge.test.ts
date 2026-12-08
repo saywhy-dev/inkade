@@ -343,6 +343,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
 
     const hlMark = harness.container.querySelector<HTMLElement>('mark[data-highlight-id="hl_1"]');
     expect(hlMark).not.toBeNull();
+    expect(hlMark?.getAttribute("data-has-note")).toBe("true");
     act(() => {
       hlMark?.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));
     });
@@ -549,5 +550,267 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       await Promise.resolve();
     });
     expect(document.documentElement.dataset.mobileEditor).toBeUndefined();
+  });
+
+  test("handles In-Note Find across Article Read, Article Edit (TipTap SearchReplace), and Outline modes, plus Bear Aa commands and InkadeViewBlock expand", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    prevNodeFilter = globalThis.NodeFilter;
+    globalThis.NodeFilter = window.NodeFilter;
+    window.scrollTo = () => undefined;
+    const posted: MobileCanvasToHostMessage[] = [];
+    window.ReactNativeWebView = {
+      postMessage(raw: string) {
+        const parsed = parseMobileCanvasMessage(raw);
+        if (parsed) posted.push(parsed);
+      },
+    };
+
+    const queryClient = new QueryClient();
+    const client = createInkadeClient({ baseUrl: "http://127.0.0.1:1" });
+    const root = createRoot(harness.container);
+    activeRoot = root;
+
+    await act(async () => {
+      root.render(
+        React.createElement(
+          QueryClientProvider,
+          { client: queryClient },
+          React.createElement(InkadeSdkProvider, {
+            client,
+            queryClient,
+            children: React.createElement(MobileEditorCanvasPage, { docId: MOBILE_PRELOAD_DOC_ID }),
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+
+    const sampleArticle = [
+      "Alpha note mentions inkade once.",
+      "",
+      "Second paragraph mentions Inkade again.",
+      "",
+      "```inkade-view",
+      "mode: table",
+      "spaceId: spc_research",
+      "query: status:done",
+      "```",
+    ].join("\n");
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "init",
+        documentId: "doc_find_1",
+        title: "Find Spec",
+        documentKind: "article",
+        markdown: sampleArticle,
+        version: 1,
+        theme: {
+          surface: "dark",
+          accent: "indigo",
+          paperMode: "default",
+          readerFont: "sans",
+          fontSize: "base",
+        },
+        mode: "read",
+        bindings: [],
+        highlights: [],
+      });
+      await Promise.resolve();
+    });
+
+    // InkadeViewBlock inside mobile canvas exposes ⤢ expand button posting open_library_view
+    const expandBtn = harness.container.querySelector<HTMLButtonElement>(
+      '[data-testid="inkade-view-expand-btn"]',
+    );
+    expect(expandBtn).not.toBeNull();
+    act(() => {
+      expandBtn?.click();
+    });
+    expect(
+      posted.some(
+        (m) =>
+          m.kind === "open_library_view" &&
+          m.spaceId === "spc_research" &&
+          m.query === "status:done",
+      ),
+    ).toBe(true);
+
+    // Article Read mode In-Note Find: set query, step next/prev, then close cleans DOM marks
+    const readFindStart = posted.length;
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_set_query", query: "inkade" });
+      await Promise.resolve();
+    });
+    const readMarks = harness.container.querySelectorAll('mark[data-inkade-mobile-find="true"]');
+    expect(readMarks.length).toBeGreaterThanOrEqual(2);
+    expect(readMarks[0]?.classList.contains("inkade-search-match-active")).toBe(true);
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_step", direction: "next" });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_step", direction: "prev" });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_close" });
+      await Promise.resolve();
+    });
+    expect(harness.container.querySelectorAll('mark[data-inkade-mobile-find="true"]').length).toBe(0);
+    const readFindMsgs = posted
+      .slice(readFindStart)
+      .filter((m): m is Extract<MobileCanvasToHostMessage, { kind: "find_matches" }> => m.kind === "find_matches");
+    expect(readFindMsgs[0]?.current).toBe(1);
+    expect(readFindMsgs[0]?.total).toBe(readMarks.length);
+    expect(readFindMsgs[1]?.current).toBe(2);
+    expect(readFindMsgs[2]?.current).toBe(1);
+    expect(readFindMsgs[readFindMsgs.length - 1]).toEqual({ kind: "find_matches", current: 0, total: 0 });
+
+    // Switch to Article Edit mode -> InkadeSearchReplaceExtension + Bear Aa commands
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "edit" });
+      await Promise.resolve();
+    });
+
+    const editFindStart = posted.length;
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_set_query", query: "inkade" });
+      await Promise.resolve();
+    });
+    expect(harness.container.querySelectorAll(".inkade-search-match").length).toBe(2);
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_step", direction: "next" });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_close" });
+      await Promise.resolve();
+    });
+    expect(harness.container.querySelectorAll(".inkade-search-match").length).toBe(0);
+    const editFindMsgs = posted
+      .slice(editFindStart)
+      .filter((m): m is Extract<MobileCanvasToHostMessage, { kind: "find_matches" }> => m.kind === "find_matches");
+    expect(editFindMsgs).toEqual([
+      { kind: "find_matches", current: 1, total: 2 },
+      { kind: "find_matches", current: 2, total: 2 },
+      { kind: "find_matches", current: 0, total: 0 },
+    ]);
+
+    // Bear 4x6 Aa format matrix commands in Article Edit mode
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "insert_date",
+        payload: { date: "2026-12-08" },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "insert_newline" });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "insert_callout",
+        payload: { kind: "tip" },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "exec_command", command: "insert_divider" });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "insert_table",
+        payload: { rows: 2, cols: 2 },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "toggle_highlight",
+        payload: { color: "emerald" },
+      });
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "exec_command",
+        command: "edit_link",
+        payload: { href: "https://inkade.dev", text: "Inkade Home" },
+      });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now", requestId: "aa_cmds" });
+      await Promise.resolve();
+    });
+    const lastSaved = [...posted].reverse().find((m) => m.kind === "save_markdown");
+    expect(lastSaved?.kind === "save_markdown" && lastSaved.markdown).toContain("2026-12-08");
+    expect(lastSaved?.kind === "save_markdown" && lastSaved.markdown).toContain("[!TIP]");
+    expect(lastSaved?.kind === "save_markdown" && lastSaved.markdown).toContain("Inkade Home");
+
+    // Outline mode In-Note Find: matches visible nodes, skips collapsed descendants, cleans on close
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({
+        kind: "document_update",
+        documentId: "doc_outline_find",
+        title: "Outline Find",
+        documentKind: "outline",
+        markdown: "",
+        version: 1,
+        outlineNodes: [
+          {
+            id: "nod_f1",
+            documentId: "doc_outline_find",
+            parentNodeId: null,
+            orderKey: "a0",
+            contentMarkdown: "Target item one",
+            checked: null,
+            collapsed: true,
+          },
+          {
+            id: "nod_f1_hidden",
+            documentId: "doc_outline_find",
+            parentNodeId: "nod_f1",
+            orderKey: "a0",
+            contentMarkdown: "Target hidden child",
+            checked: null,
+            collapsed: false,
+          },
+          {
+            id: "nod_f2",
+            documentId: "doc_outline_find",
+            parentNodeId: null,
+            orderKey: "a1",
+            contentMarkdown: "Target item two",
+            checked: null,
+            collapsed: false,
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+
+    const outlineFindStart = posted.length;
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_set_query", query: "target" });
+      await Promise.resolve();
+    });
+    expect(harness.container.querySelectorAll('[data-mobile-find-match="true"]').length).toBe(2);
+    expect(
+      harness.container
+        .querySelector('[data-node-id="nod_f1"]')
+        ?.getAttribute("data-mobile-find-active"),
+    ).toBe("true");
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_step", direction: "next" });
+      await Promise.resolve();
+    });
+    expect(
+      harness.container
+        .querySelector('[data-node-id="nod_f2"]')
+        ?.getAttribute("data-mobile-find-active"),
+    ).toBe("true");
+
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "find_close" });
+      await Promise.resolve();
+    });
+    expect(harness.container.querySelectorAll('[data-mobile-find-match="true"]').length).toBe(0);
+    const outlineFindMsgs = posted
+      .slice(outlineFindStart)
+      .filter((m): m is Extract<MobileCanvasToHostMessage, { kind: "find_matches" }> => m.kind === "find_matches");
+    expect(outlineFindMsgs).toEqual([
+      { kind: "find_matches", current: 1, total: 2 },
+      { kind: "find_matches", current: 2, total: 2 },
+      { kind: "find_matches", current: 0, total: 0 },
+    ]);
+
+    activeRoot = null;
+    await act(async () => {
+      root.unmount();
+      await Promise.resolve();
+    });
   });
 });

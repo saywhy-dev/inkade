@@ -1,10 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asOutlineNodeId, type OutlineNode } from "@inkade/core";
 import {
+  asDocumentId,
+  asOutlineNodeId,
+  asSpaceId,
+  asWorkspaceId,
+  type DocumentSummary,
+  type OutlineNode,
+  type RelatedDocumentHit,
+} from "@inkade/core";
+import {
+  build12WeekHeatmapGrid,
+  buildResurfacingCandidates,
   flattenDailyOutlineNodes,
   formatDailyHeaderDate,
   formatMonthYearLabel,
   formatWeekdayShort,
+  selectResurfacingBatch,
 } from "./daily-helpers.ts";
 
 function makeNode(
@@ -80,5 +91,162 @@ describe("daily-helpers phantom blank outline leaf filtering", () => {
       [asOutlineNodeId("nod_blank_parent_with_real"), 0, true],
       [asOutlineNodeId("nod_real_child"), 1, false],
     ]);
+  });
+});
+
+describe("daily-helpers 12-week activity heatmap grid", () => {
+  test("builds 12x7 Sunday-first grid, marks today & future days, skips trash, and computes intensity levels", () => {
+    // 2026-12-08 is a Tuesday (dayOfWeek = 2)
+    const todayIso = "2026-12-08";
+    const grid = build12WeekHeatmapGrid(
+      [
+        // 1 doc on today
+        { dailyDate: "2026-12-08", createdAt: "2026-12-08", updatedAt: "2026-12-08", trashedAt: null },
+        // 5 distinct docs on 2026-12-07 -> level 4
+        { dailyDate: "2026-12-07", trashedAt: null },
+        { dailyDate: "2026-12-07", trashedAt: null },
+        { dailyDate: "2026-12-07", trashedAt: null },
+        { dailyDate: "2026-12-07", trashedAt: null },
+        { dailyDate: "2026-12-07", trashedAt: null },
+        // 2 docs on 2026-11-20 -> level 2
+        { createdAt: "2026-11-20", updatedAt: "2026-11-20", trashedAt: null },
+        { createdAt: "2026-11-20", updatedAt: "2026-11-20", trashedAt: null },
+        // Trashed doc must not contribute activity
+        { dailyDate: "2026-12-06", trashedAt: "2026-12-06T10:00:00.000Z" },
+        // Future doc inside the final week must stay zeroed
+        { dailyDate: "2026-12-10", trashedAt: null },
+      ],
+      todayIso,
+    );
+
+    expect(grid.weeks).toHaveLength(12);
+    for (const week of grid.weeks) {
+      expect(week.days).toHaveLength(7);
+      expect(week.days[0]?.dayOfWeek).toBe(0);
+      expect(week.days[6]?.dayOfWeek).toBe(6);
+    }
+
+    const allCells = grid.weeks.flatMap((w) => w.days);
+    expect(allCells).toHaveLength(84);
+
+    const todayCell = allCells.find((c) => c.isoDate === "2026-12-08");
+    expect(todayCell?.isToday).toBe(true);
+    expect(todayCell?.isFuture).toBe(false);
+    expect(todayCell?.count).toBe(1);
+    expect(todayCell?.level).toBe(1);
+
+    const heavyCell = allCells.find((c) => c.isoDate === "2026-12-07");
+    expect(heavyCell?.count).toBe(5);
+    expect(heavyCell?.level).toBe(4);
+
+    const trashedCell = allCells.find((c) => c.isoDate === "2026-12-06");
+    expect(trashedCell?.count).toBe(0);
+    expect(trashedCell?.level).toBe(0);
+
+    const futureCell = allCells.find((c) => c.isoDate === "2026-12-10");
+    expect(futureCell?.isFuture).toBe(true);
+    expect(futureCell?.count).toBe(0);
+    expect(futureCell?.level).toBe(0);
+
+    expect(grid.activeDays).toBe(3);
+    expect(grid.maxCount).toBe(5);
+  });
+});
+
+describe("daily-helpers resurfacing shuffle, keep & snooze triage", () => {
+  function makeSummary(
+    id: string,
+    overrides: Partial<DocumentSummary> = {},
+  ): DocumentSummary {
+    return {
+      id: asDocumentId(id),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      kind: "article",
+      title: `Note ${id}`,
+      slug: id,
+      dailyDate: null,
+      excerpt: `Excerpt for ${id}`,
+      tags: [],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human",
+      trashedAt: null,
+      createdAt: "2026-10-01",
+      updatedAt: "2026-10-02",
+      ...overrides,
+    };
+  }
+
+  test("preserves creation dates, rotates batches on shuffle, pins kept items, and hides snoozed items", () => {
+    const relatedHits: RelatedDocumentHit[] = [
+      {
+        documentId: asDocumentId("doc_a"),
+        spaceId: asSpaceId("spc_1"),
+        kind: "article",
+        title: "Architecture ADR",
+        excerpt: "Key tradeoff",
+        tags: [],
+        similarity: 0.9,
+        updatedAt: "2026-12-01",
+      },
+    ];
+    const workspaceDocs: DocumentSummary[] = [
+      makeSummary("doc_a", { createdAt: "2026-09-12" }),
+      makeSummary("doc_b", { createdAt: "2026-09-15" }),
+      makeSummary("doc_c", { createdAt: "2026-09-20" }),
+      makeSummary("doc_d", { createdAt: "2026-10-05" }),
+      makeSummary("doc_e", { createdAt: "2026-10-10" }),
+      makeSummary("doc_today", { dailyDate: "2026-12-08", createdAt: "2026-12-08" }),
+      makeSummary("doc_trash", { trashedAt: "2026-11-01T00:00:00.000Z" }),
+    ];
+
+    const candidates = buildResurfacingCandidates({
+      relatedHits,
+      workspaceDocs,
+      excludeDocumentId: asDocumentId("doc_today"),
+      todayIso: "2026-12-08",
+      untitledLabel: "Untitled",
+    });
+
+    expect(candidates.map((c) => [c.documentId, c.createdAtIso])).toEqual([
+      [asDocumentId("doc_a"), "2026-09-12"],
+      [asDocumentId("doc_b"), "2026-09-15"],
+      [asDocumentId("doc_c"), "2026-09-20"],
+      [asDocumentId("doc_d"), "2026-10-05"],
+      [asDocumentId("doc_e"), "2026-10-10"],
+    ]);
+
+    const first = selectResurfacingBatch(candidates, {
+      shuffleStep: 0,
+      snoozedIds: new Set(),
+      keptIds: new Set(),
+    });
+    expect(first.visible.map((c) => c.documentId)).toEqual([
+      asDocumentId("doc_a"),
+      asDocumentId("doc_b"),
+      asDocumentId("doc_c"),
+    ]);
+    expect(first.canShuffle).toBe(true);
+
+    // Shuffle rotates to next slice while pinning kept card doc_a
+    const shuffledWithKeep = selectResurfacingBatch(candidates, {
+      shuffleStep: 1,
+      snoozedIds: new Set([asDocumentId("doc_b")]),
+      keptIds: new Set([asDocumentId("doc_a")]),
+    });
+    expect(shuffledWithKeep.visible).toHaveLength(3);
+    expect(shuffledWithKeep.visible[0]?.documentId).toBe(asDocumentId("doc_a"));
+    expect(shuffledWithKeep.visible.some((c) => c.documentId === asDocumentId("doc_b"))).toBe(false);
+
+    // Snoozing all candidates yields a clean empty batch
+    const allSnoozed = selectResurfacingBatch(candidates, {
+      shuffleStep: 0,
+      snoozedIds: new Set(candidates.map((c) => c.documentId)),
+      keptIds: new Set(),
+    });
+    expect(allSnoozed.visible).toEqual([]);
+    expect(allSnoozed.canShuffle).toBe(false);
   });
 });

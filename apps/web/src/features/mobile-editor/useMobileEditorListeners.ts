@@ -1,4 +1,9 @@
-import type { DocumentKind, MobileCanvasMode, MobileCanvasTocHeading } from "@inkade/core";
+import type {
+  DocumentHighlight,
+  DocumentKind,
+  MobileCanvasMode,
+  MobileCanvasTocHeading,
+} from "@inkade/core";
 import type React from "react";
 import { useEffect } from "react";
 import {
@@ -18,6 +23,7 @@ export interface UseMobileEditorListenersOptions {
   readonly documentKind: DocumentKind;
   readonly mode: MobileCanvasMode;
   readonly hasReceivedDocument: boolean;
+  readonly highlights: readonly DocumentHighlight[];
   readonly tocHeadings: readonly MobileCanvasTocHeading[];
   readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
   readonly scrollTrackerRef: React.RefObject<ScrollDirectionTracker>;
@@ -38,6 +44,7 @@ export function useMobileEditorListeners({
   documentKind,
   mode,
   hasReceivedDocument,
+  highlights,
   tocHeadings,
   canvasRootRef,
   scrollTrackerRef,
@@ -62,6 +69,25 @@ export function useMobileEditorListeners({
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [onFlushBeforeBackground]);
+
+  // Annotate read-mode highlight marks that carry a note so CSS renders an unobtrusive note dot.
+  useEffect(() => {
+    if (!hasReceivedDocument || documentKind === "outline" || mode !== "read") return;
+    const container = canvasRootRef.current;
+    if (!container) return;
+    const idsWithNotes = new Set(
+      highlights.filter((hl) => hl.noteMarkdown.trim().length > 0).map((hl) => hl.id),
+    );
+    const marks = container.querySelectorAll<HTMLElement>("mark[data-highlight-id]");
+    for (const mark of marks) {
+      const id = mark.getAttribute("data-highlight-id");
+      if (id && idsWithNotes.has(id as DocumentHighlight["id"])) {
+        mark.setAttribute("data-has-note", "true");
+      } else {
+        mark.removeAttribute("data-has-note");
+      }
+    }
+  }, [canvasRootRef, documentId, documentKind, hasReceivedDocument, highlights, mode]);
 
   // Emit TOC updates whenever article headings change.
   useEffect(() => {

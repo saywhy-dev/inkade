@@ -288,24 +288,32 @@ describe("resolveEditorToolbarSpec dual-mode ergonomic layout", () => {
       const spec = resolveEditorToolbarSpec(kind, articleSelection);
       expect(spec.mode).toBe("article");
       expect(spec.scrollableItems.map((i) => i.id)).toEqual([
+        "formatMatrix",
         "blockMenu",
+        "wikilink",
+        "heading",
+        "taskList",
+        "blockquote",
+        "code",
         "bold",
         "italic",
-        "code",
-        "taskList",
-        "wikilink",
-        "tag",
+        "undo",
+        "redo",
       ]);
       expect(spec.dismissItem.id).toBe("dismissKeyboard");
       expect(spec.dismissItem.pinnedRight).toBe(true);
       expect(spec.items.map((i) => i.id)).toEqual([
+        "formatMatrix",
         "blockMenu",
+        "wikilink",
+        "heading",
+        "taskList",
+        "blockquote",
+        "code",
         "bold",
         "italic",
-        "code",
-        "taskList",
-        "wikilink",
-        "tag",
+        "undo",
+        "redo",
         "dismissKeyboard",
       ]);
 
@@ -324,10 +332,11 @@ describe("resolveEditorToolbarSpec dual-mode ergonomic layout", () => {
       "indent",
       "moveUp",
       "moveDown",
-      "zoomIn",
       "taskList",
+      "zoomIn",
       "wikilink",
-      "tag",
+      "blockMenu",
+      "formatMatrix",
     ]);
     expect(spec.dismissItem.id).toBe("dismissKeyboard");
 

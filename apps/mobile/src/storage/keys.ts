@@ -1,10 +1,11 @@
 import { LOCALE_STORAGE_KEY } from "@inkade/i18n";
 
 /**
- * Single Source of Truth for all 13 local KV / SecureStore keys in `apps/mobile`.
+ * Single Source of Truth for all 14 local KV / SecureStore keys in `apps/mobile`.
  */
 export const MOBILE_KV_KEYS = {
   credentials: "inkade.mobile.credentials.v1",
+  readingProgress: "inkade.mobile.readingProgress.v1",
   locale: "inkade:mobile:locale",
   haptics: "inkade:mobile:haptics",
   whoamiCache: "inkade:mobile:whoami-cache",

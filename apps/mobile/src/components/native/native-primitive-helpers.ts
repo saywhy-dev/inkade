@@ -1,4 +1,5 @@
 import { stripLeadingDuplicateExcerptTitle } from "@inkade/core";
+import { isVisibleReadingProgress } from "../../storage/reading-progress.ts";
 import type { MobileTheme } from "../../theme/tokens.ts";
 
 export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
@@ -347,6 +348,62 @@ export function resolveInlineMarkdownSpanPalette(
     linkUnderline: true,
     highlightBackgroundColor: theme.colors.highlights.amber.bg,
     citationColor: theme.colors.info,
+  };
+}
+
+export interface MobileSwipeTileMetrics {
+  readonly borderRadius: number;
+  readonly marginVertical: number;
+  readonly marginHorizontal: number;
+  readonly minWidth: number;
+  readonly minHeight: number;
+  readonly labelFontSize: number;
+  readonly labelFontWeight: "600";
+}
+
+export interface RowReadingProgressBarSpec {
+  readonly visible: true;
+  readonly percent: number;
+  readonly widthPercent: `${number}%`;
+  readonly height: 1.5;
+  readonly borderRadius: number;
+}
+
+/**
+ * Resolves Linear + Readwise Reader-style inset rounded swipe tile geometry for `MobileRow`.
+ * Respects zero-radius retro skins (`theme.radii.pill === 0`) while keeping standard skins at 12dp.
+ */
+export function resolveSwipeTileMetrics(
+  theme: Pick<MobileTheme, "radii">,
+): MobileSwipeTileMetrics {
+  return {
+    borderRadius: theme.radii.pill === 0 ? 0 : 12,
+    marginVertical: 4,
+    marginHorizontal: 6,
+    minWidth: 74,
+    minHeight: 48,
+    labelFontSize: 13,
+    labelFontWeight: "600",
+  };
+}
+
+/**
+ * Resolves the 1.5px bottom-hairline reading progress overlay bar for `MobileRow`.
+ * Returns `null` outside `(0.05, 0.98)` so untouched or completed items stay visually silent.
+ */
+export function resolveRowReadingProgressBar(
+  readingProgress: number | undefined,
+): RowReadingProgressBarSpec | null {
+  if (readingProgress === undefined || !isVisibleReadingProgress(readingProgress)) {
+    return null;
+  }
+  const percent = Math.max(1, Math.min(99, Math.round(readingProgress * 100)));
+  return {
+    visible: true,
+    percent,
+    widthPercent: `${percent}%`,
+    height: 1.5,
+    borderRadius: 1,
   };
 }
 

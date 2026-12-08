@@ -63,6 +63,9 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     readClip: "mobile.inbox.readClip",
     editClip: "mobile.inbox.editClip",
     emptyInbox: "mobile.inbox.emptyInbox",
+    triageLater: "mobile.inbox.triageLater",
+    triageMoveSpace: "mobile.inbox.triageMoveSpace",
+    triageFullDoc: "mobile.inbox.triageFullDoc",
   },
   library: {
     allSpaces: "mobile.library.allSpaces",
@@ -101,6 +104,9 @@ export const MOBILE_NATIVE_I18N_KEYS = {
     rollbackBatch: "mobile.threads.rollbackBatch",
     noThreads: "mobile.threads.noThreads",
     openLinkedDoc: "mobile.threads.openLinkedDoc",
+    scopeReadOnly: "mobile.threads.scopeReadOnly",
+    scopeWritable: "mobile.threads.scopeWritable",
+    scopeAllSpaces: "mobile.threads.scopeAllSpaces",
   },
   highlights: {
     colorAmber: "mobile.highlights.colorAmber",

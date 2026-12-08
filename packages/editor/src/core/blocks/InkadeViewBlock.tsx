@@ -2,6 +2,7 @@
 
 import type {
   DocumentId,
+  MobileCanvasToHostMessageInput,
   Space,
   ViewQueryRequestInput,
   ViewQueryResponse,
@@ -13,10 +14,12 @@ import {
   DatabaseIcon,
   Grid2x2Icon,
   KanbanIcon,
+  MaximizeIcon,
   TableIcon,
 } from "@inkade/ui/icons";
 import {
   Badge,
+  Button,
   cn,
   SegmentedControl,
   SegmentedControlItem,
@@ -40,6 +43,12 @@ export interface InkadeViewBlockProps {
   readonly embeddedSnapshot?: ViewQueryResponse | undefined;
   readonly onOpenDocument?: ((docId: DocumentId, publicShareToken?: string | null) => void) | undefined;
   readonly onOpenWikilink?: ((target: string, event?: React.MouseEvent) => void) | undefined;
+  readonly onExpandView?:
+    | ((context: {
+        readonly spaceId?: string | undefined;
+        readonly query?: string | undefined;
+      }) => void)
+    | undefined;
   readonly className?: string | undefined;
   readonly headerExtra?: React.ReactNode;
 }
@@ -55,6 +64,7 @@ export function InkadeViewBlock({
   embeddedSnapshot,
   onOpenDocument,
   onOpenWikilink,
+  onExpandView,
   className,
   headerExtra,
 }: InkadeViewBlockProps): React.ReactElement {
@@ -118,6 +128,29 @@ export function InkadeViewBlock({
   }
 
   const cardFields = effectiveResponse.schemaFields.filter((f) => f.showInCard).slice(0, 3);
+  const isMobileCanvas =
+    typeof document !== "undefined" && document.documentElement.dataset.mobileEditor === "true";
+
+  const handleExpandView = (): void => {
+    const spaceId = parsed.spec.spaceId;
+    const query = parsed.spec.query;
+    if (onExpandView) {
+      onExpandView({ spaceId, query });
+      return;
+    }
+    if (!isMobileCanvas || typeof window === "undefined") return;
+    const message: MobileCanvasToHostMessageInput = {
+      kind: "open_library_view",
+      ...(spaceId ? { spaceId } : {}),
+      ...(query ? { query } : {}),
+    };
+    const rnWebView = (
+      window as Window & {
+        readonly ReactNativeWebView?: { readonly postMessage?: (raw: string) => void };
+      }
+    ).ReactNativeWebView;
+    rnWebView?.postMessage?.(JSON.stringify(message));
+  };
 
   const renderStageBody = (): React.ReactNode => {
     if (loading) {
@@ -170,6 +203,7 @@ export function InkadeViewBlock({
         className,
       )}
       data-testid="inkade-view-block"
+      data-view-mode={displayMode}
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/70 bg-muted/35 px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
@@ -209,6 +243,19 @@ export function InkadeViewBlock({
               <span>{t("inkadeView.modeBoard")}</span>
             </SegmentedControlItem>
           </SegmentedControl>
+          {(onExpandView || isMobileCanvas) && (
+            <Button
+              aria-label={t("editor.expandFullView")}
+              data-testid="inkade-view-expand-btn"
+              onClick={handleExpandView}
+              size="icon-xs"
+              title={t("editor.expandFullView")}
+              type="button"
+              variant="ghost"
+            >
+              <MaximizeIcon className="size-3.5" />
+            </Button>
+          )}
           {headerExtra}
         </div>
       </div>

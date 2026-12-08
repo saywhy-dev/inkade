@@ -16,6 +16,7 @@ import {
   insertTextAtArticleTrigger,
   scrollToHeadingInContainer,
 } from "./mobile-editor-article-commands.ts";
+import type { MobileFindController } from "./mobile-editor-find.ts";
 import { toMobileCanvasOutlineNodes } from "./mobile-editor-mappers.ts";
 import {
   executeOutlineCommand,
@@ -38,6 +39,7 @@ export interface HostMessageDispatchContext {
   readonly outlineHandle: ProseMirrorOutlineEditorHandle | null;
   readonly dirtySaveGuard: DirtySaveGuard;
   readonly scrollTracker: ScrollDirectionTracker;
+  readonly findController: MobileFindController;
   readonly activeTrigger: MobileCanvasTrigger | null;
   readonly localOutlineNodes: readonly OutlineNode[];
   readonly setLocalOutlineNodes: (nodes: readonly OutlineNode[]) => void;
@@ -73,6 +75,10 @@ export function dispatchMobileHostMessage(
           : [];
 
       ctx.dirtySaveGuard.syncClean(msg.documentId, msg.version, cleanBody);
+      ctx.findController.close(
+        { canvasRoot: ctx.canvasRoot, documentKind: ctx.state.documentKind, mode: ctx.state.mode },
+        { silent: true },
+      );
       ctx.setLatestMarkdown(cleanBody);
       ctx.setLocalOutlineNodes(nextOutlineNodes);
       ctx.setLastDirtyEmitted(false);
@@ -130,6 +136,10 @@ export function dispatchMobileHostMessage(
         ctx.setLastDirtyEmitted(false);
       }
       if (switchedDoc) {
+        ctx.findController.close(
+          { canvasRoot: ctx.canvasRoot, documentKind: prev.documentKind, mode: prev.mode },
+          { silent: true },
+        );
         ctx.setFocusRootId(null);
         ctx.resetTransientBridgeCursors();
       }
@@ -179,6 +189,7 @@ export function dispatchMobileHostMessage(
           findArticleTipTapEditor(ctx.canvasRoot),
           msg.command,
           ctx.articleHandle,
+          msg.payload,
         );
       }
       ctx.scheduleSelectionAndTriggerEmit();
@@ -214,6 +225,35 @@ export function dispatchMobileHostMessage(
 
     case "flush_now": {
       ctx.flushImmediately();
+      return;
+    }
+
+    case "find_set_query": {
+      if (!ctx.state.hasReceivedDocument) return;
+      ctx.findController.setQuery(msg.query, {
+        canvasRoot: ctx.canvasRoot,
+        documentKind: ctx.state.documentKind,
+        mode: ctx.state.mode,
+      });
+      return;
+    }
+
+    case "find_step": {
+      if (!ctx.state.hasReceivedDocument) return;
+      ctx.findController.step(msg.direction, {
+        canvasRoot: ctx.canvasRoot,
+        documentKind: ctx.state.documentKind,
+        mode: ctx.state.mode,
+      });
+      return;
+    }
+
+    case "find_close": {
+      ctx.findController.close({
+        canvasRoot: ctx.canvasRoot,
+        documentKind: ctx.state.documentKind,
+        mode: ctx.state.mode,
+      });
       return;
     }
   }

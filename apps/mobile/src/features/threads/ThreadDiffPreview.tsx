@@ -145,6 +145,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontWeight: "600",
+    fontVariant: ["tabular-nums"],
   },
   linesColumn: {
     paddingVertical: 6,

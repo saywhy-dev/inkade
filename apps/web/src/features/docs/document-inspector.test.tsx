@@ -13,11 +13,13 @@ import {
   type DocumentLink,
   type DocumentRecord,
   type PropertyFieldDefinition,
+  type RelatedDocumentHit,
   type ShareLink,
   type SpacePropertySchema,
 } from "@inkade/core";
 import { InkadeApiError, inkadeQueryKeys } from "@inkade/sdk";
 import { createSdkSyncTransport, MemoryOutboxStore, MemoryReplicaStore, SyncEngine } from "@inkade/sync-engine";
+import { Tabs } from "@inkade/ui";
 import { act } from "react";
 import {
   installWebDomHarness,
@@ -33,6 +35,10 @@ import {
 } from "./inspector/helpers.ts";
 import { useDocumentInspectorData } from "./inspector/useDocumentInspectorData.ts";
 import { InspectorAttachmentsAndShareSection } from "./inspector/InspectorAttachmentsAndShareSection.tsx";
+import {
+  filterRelatedDocuments,
+  InspectorRelationsTab,
+} from "./inspector/InspectorRelationsTab.tsx";
 import { uploadDocumentAttachmentWithOfflineFallback } from "./DocumentDetailStage.tsx";
 import { notifyAttachmentMetaReady } from "../../lib/attachment-resolver.ts";
 import { filterActiveShareLinks } from "./share/ShareLinkRow.tsx";
@@ -430,6 +436,92 @@ describe("document inspector helpers, relations SSOT, and PDF study query guard"
       expect(harness.container.textContent).toContain("image/png");
       notifyAttachmentMetaReady(att.id);
       await waitForCondition(() => harness!.container.querySelector("a[download='diagram.png']") !== null);
+    } finally {
+      await app.unmount();
+    }
+  });
+
+  it("InspectorRelationsTab Hide same-tag notes toggle filters overlapping-tag related docs cleanly", async () => {
+    harness = installWebDomHarness({ url: "http://localhost/", locale: "en-US" });
+    const spaceId = asSpaceId("spc_research");
+    const relatedDocs: readonly RelatedDocumentHit[] = [
+      {
+        documentId: asDocumentId("doc_rel_same"),
+        spaceId,
+        kind: "article",
+        title: "Same Tag Note",
+        excerpt: "Shares mobile tag",
+        tags: ["Mobile", "ios"],
+        similarity: 0.88,
+        updatedAt: WEB_TEST_ISO,
+      },
+      {
+        documentId: asDocumentId("doc_rel_cross"),
+        spaceId,
+        kind: "article",
+        title: "Cross Topic Serendipity",
+        excerpt: "Different domain insight",
+        tags: ["philosophy"],
+        similarity: 0.74,
+        updatedAt: WEB_TEST_ISO,
+      },
+    ];
+
+    expect(filterRelatedDocuments(relatedDocs, ["mobile"], false).map((d) => d.documentId)).toEqual([
+      asDocumentId("doc_rel_same"),
+      asDocumentId("doc_rel_cross"),
+    ]);
+    expect(filterRelatedDocuments(relatedDocs, ["mobile"], true).map((d) => d.documentId)).toEqual([
+      asDocumentId("doc_rel_cross"),
+    ]);
+
+    const app = await renderWithApp(
+      <Tabs value="relations">
+        <InspectorRelationsTab
+          activeDocTags={["mobile"]}
+          allDocs={[]}
+          backlinks={[]}
+          backlinksError={false}
+          backlinksPending={false}
+          backlinksView="links"
+          graphData={undefined}
+          graphDepth={2}
+          graphPending={false}
+          linkingMentionKey={null}
+          onChangeBacklinksView={() => {}}
+          onChangeGraphDepth={() => {}}
+          onLinkMention={() => {}}
+          onNavigateDoc={() => {}}
+          onOpenRelatedDoc={() => {}}
+          onRetryBacklinks={() => {}}
+          onSelectGraphDoc={() => {}}
+          outboundRelations={[]}
+          relatedDocs={relatedDocs}
+          relatedPending={false}
+          spaces={[]}
+          unlinkedMentions={[]}
+        />
+      </Tabs>,
+      { container: harness.container, client: createTestInkadeClient() },
+    );
+
+    try {
+      expect(harness.container.textContent).toContain("Same Tag Note");
+      expect(harness.container.textContent).toContain("Cross Topic Serendipity");
+
+      const toggle = harness.container.querySelector<HTMLButtonElement>(
+        '[data-testid="inspector-hide-same-tag-toggle"]',
+      );
+      expect(toggle).not.toBeNull();
+      expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+
+      act(() => {
+        toggle?.click();
+      });
+
+      expect(toggle?.getAttribute("aria-pressed")).toBe("true");
+      expect(harness.container.textContent).not.toContain("Same Tag Note");
+      expect(harness.container.textContent).toContain("Cross Topic Serendipity");
     } finally {
       await app.unmount();
     }

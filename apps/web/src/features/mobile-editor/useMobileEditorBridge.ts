@@ -33,6 +33,7 @@ import {
   findArticleTipTapEditor,
   readArticleSelectionState,
 } from "./mobile-editor-article-commands.ts";
+import { createMobileFindController } from "./mobile-editor-find.ts";
 import { dispatchMobileHostMessage } from "./mobile-editor-host-dispatch.ts";
 import {
   applyOutlineBatchOpsLocally,
@@ -116,6 +117,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
 
   const dirtySaveGuardRef = useRef(createDirtySaveGuard());
   const scrollTrackerRef = useRef(createScrollDirectionTracker());
+  const findControllerRef = useRef(createMobileFindController());
   const activeTriggerRef = useRef<MobileCanvasTrigger | null>(null);
   const lastSelectionJsonRef = useRef<string>("");
   const lastTriggerJsonRef = useRef<string>("");
@@ -156,14 +158,35 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   useEffect(() => {
     if (typeof document === "undefined") return;
     const root = document.documentElement;
+    const findController = findControllerRef.current;
+    const mountedCanvasRoot = canvasRootRef.current;
     root.dataset.mobileEditor = "true";
     return () => {
+      const { state: latestState } = latestRef.current;
+      findController.close(
+        {
+          canvasRoot: mountedCanvasRoot,
+          documentKind: latestState.documentKind,
+          mode: latestState.mode,
+        },
+        { silent: true },
+      );
       delete root.dataset.mobileEditor;
       delete root.dataset.mobileFontSize;
       delete root.dataset.mobileSkin;
       root.style.removeProperty("--inkade-mobile-font-scale");
     };
   }, []);
+
+  useEffect(() => {
+    const activeQuery = findControllerRef.current.getQuery();
+    if (!activeQuery || !state.hasReceivedDocument) return;
+    findControllerRef.current.setQuery(activeQuery, {
+      canvasRoot: canvasRootRef.current,
+      documentKind: state.documentKind,
+      mode: state.mode,
+    });
+  }, [state.documentId, state.documentKind, state.hasReceivedDocument, state.mode]);
 
   const emitDirtyState = useCallback((documentId: string, dirty: boolean): void => {
     setIsDirty(dirty);
@@ -274,6 +297,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     documentKind: state.documentKind,
     mode: state.mode,
     hasReceivedDocument: state.hasReceivedDocument,
+    highlights,
     tocHeadings,
     canvasRootRef,
     scrollTrackerRef,
@@ -386,6 +410,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
         outlineHandle: outlineEditorRef.current,
         dirtySaveGuard: dirtySaveGuardRef.current,
         scrollTracker: scrollTrackerRef.current,
+        findController: findControllerRef.current,
         activeTrigger: activeTriggerRef.current,
         localOutlineNodes: localOutlineNodesRef.current,
         setLocalOutlineNodes: (nodes) => {

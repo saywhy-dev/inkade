@@ -1,15 +1,41 @@
 import { describe, expect, test } from "bun:test";
-import { asDocumentId, asOutlineNodeId } from "@inkade/core";
+import {
+  asDocumentId,
+  asOutlineNodeId,
+  asSpaceId,
+  type MobileCanvasSelectionState,
+  type OutlineNode,
+  type RelatedDocumentHit,
+} from "@inkade/core";
+import { enUS, zhCN } from "@inkade/i18n";
+import {
+  computeDocumentInspectorStats,
+  countDocumentChecklistTasks,
+  filterRelatedByHideSameTag,
+  formatInNoteFindCounter,
+} from "./document-inspector-helpers.ts";
 import {
   QUICK_VIEW_HIDE_SCROLL_Y,
   QUICK_VIEW_SHOW_SCROLL_Y,
   resolveQuickViewVisibleForScroll,
 } from "./editor-canvas-mappers.ts";
-import { dispatchMobileCanvasToHostMessage } from "./editor-canvas-protocol.ts";
+import {
+  dispatchMobileCanvasToHostMessage,
+  resolveEditorToolbarSpec,
+} from "./editor-canvas-protocol.ts";
 import {
   isValidKeyboardStickyComponent,
   resolveKeyboardStickyView,
 } from "./keyboard-sticky-adapter.ts";
+
+function lookupNestedKey(obj: unknown, path: string): unknown {
+  let cursor = obj;
+  for (const part of path.split(".")) {
+    if (!cursor || typeof cursor !== "object" || !(part in cursor)) return undefined;
+    cursor = (cursor as Record<string, unknown>)[part];
+  }
+  return cursor;
+}
 
 describe("keyboard-sticky-adapter forwardRef resolution", () => {
   test("accepts React.forwardRef exotic component objects and function components", () => {
@@ -160,5 +186,263 @@ describe("resolveQuickViewVisibleForScroll hysteresis", () => {
     expect(resolveQuickViewVisibleForScroll(false, 16, "read")).toBe(true);
     expect(resolveQuickViewVisibleForScroll(false, 0, "read")).toBe(true);
     expect(resolveQuickViewVisibleForScroll(true, 0, "edit")).toBe(false);
+  });
+});
+
+describe("editor-canvas-protocol V2 find_matches, open_library_view, and structure-first toolbar", () => {
+  test("routes find_matches and open_library_view bridge events cleanly", () => {
+    const findEvents: Array<{ readonly current: number; readonly total: number }> = [];
+    const libraryEvents: Array<{
+      readonly viewId?: string | undefined;
+      readonly spaceId?: string | undefined;
+      readonly query?: string | undefined;
+    }> = [];
+
+    const findMsg = dispatchMobileCanvasToHostMessage(
+      JSON.stringify({ kind: "find_matches", current: 3, total: 7 }),
+      {
+        onFindMatches: (payload) => findEvents.push(payload),
+      },
+    );
+    expect(findMsg?.kind).toBe("find_matches");
+    expect(findEvents).toEqual([{ current: 3, total: 7 }]);
+
+    const libMsg = dispatchMobileCanvasToHostMessage(
+      JSON.stringify({
+        kind: "open_library_view",
+        viewId: "documents",
+        spaceId: "spc_research",
+        query: "sync",
+      }),
+      {
+        onOpenLibraryView: (payload) => libraryEvents.push(payload),
+      },
+    );
+    expect(libMsg?.kind).toBe("open_library_view");
+    expect(libraryEvents).toEqual([
+      { viewId: "documents", spaceId: "spc_research", query: "sync" },
+    ]);
+
+    // Invalid negative match indices are rejected at the schema boundary
+    expect(
+      dispatchMobileCanvasToHostMessage(
+        { kind: "find_matches", current: -1, total: 2 },
+        { onFindMatches: (payload) => findEvents.push(payload) },
+      ),
+    ).toBeNull();
+    expect(findEvents).toHaveLength(1);
+  });
+
+  test("resolves Notion Mobile + Bear structure-first toolbar order for Outline and Article modes", () => {
+    const outlineSelection: MobileCanvasSelectionState = {
+      activeMarks: [],
+      activeBlock: "taskList",
+      isOutline: true,
+      canIndent: true,
+      canOutdent: false,
+      canMoveUp: false,
+      canMoveDown: true,
+      canUndo: true,
+      canRedo: false,
+      zoomBreadcrumb: [
+        { id: "__root__", label: "Root" },
+        { id: "nod_1", label: "Focus" },
+      ],
+      isDirty: false,
+    };
+
+    const outlineSpec = resolveEditorToolbarSpec("outline", outlineSelection, {
+      formatMatrixOpen: true,
+    });
+    expect(outlineSpec.mode).toBe("outline");
+    expect(outlineSpec.scrollableItems.map((i) => i.id)).toEqual([
+      "outdent",
+      "indent",
+      "moveUp",
+      "moveDown",
+      "taskList",
+      "zoomIn",
+      "wikilink",
+      "blockMenu",
+      "formatMatrix",
+    ]);
+    expect(outlineSpec.dismissItem.id).toBe("dismissKeyboard");
+    expect(outlineSpec.dismissItem.pinnedRight).toBe(true);
+    expect(outlineSpec.scrollableItems.find((i) => i.id === "outdent")?.disabled).toBe(true);
+    expect(outlineSpec.scrollableItems.find((i) => i.id === "indent")?.disabled).toBe(false);
+    expect(outlineSpec.scrollableItems.find((i) => i.id === "moveUp")?.disabled).toBe(true);
+    expect(outlineSpec.scrollableItems.find((i) => i.id === "moveDown")?.disabled).toBe(false);
+    expect(outlineSpec.scrollableItems.find((i) => i.id === "zoomIn")?.active).toBe(true);
+    expect(outlineSpec.scrollableItems.find((i) => i.id === "formatMatrix")?.active).toBe(true);
+
+    const articleSelection: MobileCanvasSelectionState = {
+      activeMarks: ["bold", "code"],
+      activeBlock: "heading2",
+      isOutline: false,
+      canIndent: false,
+      canOutdent: false,
+      canMoveUp: false,
+      canMoveDown: false,
+      canUndo: true,
+      canRedo: false,
+      zoomBreadcrumb: [],
+      isDirty: true,
+    };
+
+    const articleSpec = resolveEditorToolbarSpec("article", articleSelection, {
+      formatMatrixOpen: false,
+    });
+    expect(articleSpec.mode).toBe("article");
+    expect(articleSpec.scrollableItems.map((i) => i.id)).toEqual([
+      "formatMatrix",
+      "blockMenu",
+      "wikilink",
+      "heading",
+      "taskList",
+      "blockquote",
+      "code",
+      "bold",
+      "italic",
+      "undo",
+      "redo",
+    ]);
+    expect(articleSpec.scrollableItems.find((i) => i.id === "formatMatrix")?.active).toBe(false);
+    expect(articleSpec.scrollableItems.find((i) => i.id === "heading")?.active).toBe(true);
+    expect(articleSpec.scrollableItems.find((i) => i.id === "heading")?.command).toBe("heading3");
+    expect(articleSpec.scrollableItems.find((i) => i.id === "bold")?.active).toBe(true);
+    expect(articleSpec.scrollableItems.find((i) => i.id === "code")?.active).toBe(true);
+    expect(articleSpec.scrollableItems.find((i) => i.id === "undo")?.disabled).toBe(false);
+    expect(articleSpec.scrollableItems.find((i) => i.id === "redo")?.disabled).toBe(true);
+
+    for (const item of [...outlineSpec.items, ...articleSpec.items]) {
+      expect(typeof lookupNestedKey(zhCN, item.labelKey)).toBe("string");
+      expect(typeof lookupNestedKey(enUS, item.labelKey)).toBe("string");
+    }
+  });
+});
+
+describe("document-inspector-helpers task ring, stats bento, find counter & hideSameTag", () => {
+  test("counts checklist tasks in Markdown while ignoring fenced code blocks", () => {
+    const md = [
+      "# Sprint Plan",
+      "- [x] Ship bridge protocol",
+      "- [ ] Build Bear format matrix",
+      "  * [X] Verify Android touch targets",
+      "> - [ ] Quoted follow-up task",
+      "```markdown",
+      "- [ ] Example task inside code block must be ignored",
+      "```",
+      "~~~",
+      "- [x] Tilde fence task must also be ignored",
+      "~~~",
+      "1. [ ] Ordered checklist task",
+    ].join("\n");
+
+    const counts = countDocumentChecklistTasks({ kind: "article", contentMarkdown: md });
+    expect(counts).toEqual({
+      completed: 2,
+      total: 5,
+      remaining: 3,
+      progress: 0.4,
+    });
+  });
+
+  test("counts outline checklist tasks excluding deleted and non-task nodes", () => {
+    const makeOutlineNode = (
+      id: string,
+      checked: boolean | null,
+      deletedAt: string | null = null,
+    ): OutlineNode => ({
+      id: asOutlineNodeId(id),
+      documentId: asDocumentId("doc_out_1"),
+      parentNodeId: null,
+      orderKey: "a0",
+      contentMarkdown: `Task ${id}`,
+      contentText: `Task ${id}`,
+      checked,
+      collapsed: false,
+      authorType: "human",
+      authorId: null,
+      sourceBindingId: null,
+      priority: null,
+      dueDate: null,
+      scheduledDate: null,
+      createdAt: "2026-12-08T08:00:00.000Z",
+      updatedAt: "2026-12-08T08:00:00.000Z",
+      deletedAt,
+    });
+
+    const counts = countDocumentChecklistTasks({
+      kind: "outline",
+      contentMarkdown: "",
+      outlineNodes: [
+        makeOutlineNode("nod_1", true),
+        makeOutlineNode("nod_2", false),
+        makeOutlineNode("nod_3", null),
+        makeOutlineNode("nod_4", false, "2026-12-08T09:00:00.000Z"),
+      ],
+    });
+    expect(counts).toEqual({
+      completed: 1,
+      total: 2,
+      remaining: 1,
+      progress: 0.5,
+    });
+  });
+
+  test("filters related documents by hideSameTag case-insensitively and strips leading #", () => {
+    const makeHit = (id: string, tags: readonly string[]): RelatedDocumentHit => ({
+      documentId: asDocumentId(id),
+      spaceId: asSpaceId("spc_1"),
+      kind: "article",
+      title: `Doc ${id}`,
+      excerpt: "Excerpt",
+      tags,
+      similarity: 0.82,
+      updatedAt: "2026-12-08T08:00:00.000Z",
+    });
+
+    const hits = [
+      makeHit("doc_same_case", ["Research", "ai"]),
+      makeHit("doc_same_hash", ["#mobile"]),
+      makeHit("doc_cross_topic", ["design", "typography"]),
+      makeHit("doc_untagged", []),
+    ];
+
+    expect(filterRelatedByHideSameTag(hits, ["research", "Mobile"], false)).toHaveLength(4);
+    expect(
+      filterRelatedByHideSameTag(hits, ["#Research", "Mobile"], true).map((h) => h.documentId),
+    ).toEqual([asDocumentId("doc_cross_topic"), asDocumentId("doc_untagged")]);
+    expect(filterRelatedByHideSameTag(hits, [], true)).toHaveLength(4);
+  });
+
+  test("computes CJK-aware inspector reading stats and formats in-note find counter", () => {
+    const stats = computeDocumentInspectorStats({
+      kind: "article",
+      contentMarkdown: "墨枢笔记 Inkade sync engine\n- [x] Done\n- [ ] Todo",
+    });
+    expect(stats.wordCount).toBeGreaterThanOrEqual(8);
+    expect(stats.charCount).toBeGreaterThan(20);
+    expect(stats.readingMinutes).toBe(1);
+    expect(stats.completedTasks).toBe(1);
+    expect(stats.totalTasks).toBe(2);
+    expect(stats.remainingTasks).toBe(1);
+
+    expect(formatInNoteFindCounter("   ", 0, 0, "No matches")).toEqual({
+      kind: "empty",
+      text: "",
+    });
+    expect(formatInNoteFindCounter("inkade", 0, 0, "No matches")).toEqual({
+      kind: "no_matches",
+      text: "No matches",
+    });
+    expect(formatInNoteFindCounter("inkade", 3, 7, "No matches")).toEqual({
+      kind: "matches",
+      text: "3/7",
+    });
+    expect(formatInNoteFindCounter("inkade", 0, 4, "No matches")).toEqual({
+      kind: "matches",
+      text: "1/4",
+    });
   });
 });

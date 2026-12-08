@@ -134,6 +134,7 @@ export function DocumentInspectorPanel({
 
               {data.activeTab === "relations" ? (
                 <InspectorRelationsTab
+                  activeDocTags={doc.tags}
                   allDocs={data.allDocs}
                   backlinks={data.backlinks}
                   backlinksError={data.backlinksQuery.isError}

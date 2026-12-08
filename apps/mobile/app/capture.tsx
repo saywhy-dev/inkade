@@ -28,6 +28,7 @@ import {
   applyMarkdownInlineWrap,
   applyTriggerSuggestion,
   detectCaptureTrigger,
+  insertBlockquoteLine,
   insertChecklistLine,
   insertTriggerPrefix,
   insertVoiceTranscriptToggle,
@@ -164,6 +165,9 @@ export default function CaptureModalScreen(): React.ReactElement {
         case "checklist":
           applyEditResult(insertChecklistLine(form.content, selection));
           return;
+        case "blockquote":
+          applyEditResult(insertBlockquoteLine(form.content, selection));
+          return;
         case "wikilink":
           applyEditResult(insertTriggerPrefix(form.content, selection, "[["));
           return;
@@ -200,6 +204,17 @@ export default function CaptureModalScreen(): React.ReactElement {
   const selectedSpace = useMemo(
     () => visibleSpaces.find((sp) => sp.id === defaultSpaceId) ?? null,
     [defaultSpaceId, visibleSpaces],
+  );
+
+  const handleSelectCaptureTarget = useCallback(
+    (key: CaptureTarget): void => {
+      setIsPreview(false);
+      if (key === "daily") {
+        setOptionsExpanded(false);
+      }
+      selectTarget(key);
+    },
+    [selectTarget],
   );
 
   return (
@@ -279,38 +294,32 @@ export default function CaptureModalScreen(): React.ReactElement {
         </Pressable>
       </View>
 
-      <View
-        accessibilityLabel={t("mobile.capture.targetLabel")}
-        style={[
-          styles.chipsBar,
-          {
-            backgroundColor: theme.colors.background,
-            borderBottomColor: theme.colors.border,
-          },
-        ]}
-      >
-        <ScrollView
-          horizontal
-          keyboardShouldPersistTaps="handled"
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsScroll}
+      {form.target === "clip" ? (
+        <View
+          accessibilityLabel={t("mobile.capture.targetLabel")}
+          style={[
+            styles.chipsBar,
+            {
+              backgroundColor: theme.colors.background,
+              borderBottomColor: theme.colors.border,
+            },
+          ]}
         >
-          {CAPTURE_TARGETS.map((key) => (
-            <MobileChip
-              key={key}
-              label={t(TARGET_LABEL_KEYS[key])}
-              selected={form.target === key}
-              onPress={() => {
-                setIsPreview(false);
-                if (key === "daily") {
-                  setOptionsExpanded(false);
-                }
-                selectTarget(key);
-              }}
-            />
-          ))}
+          <ScrollView
+            horizontal
+            keyboardShouldPersistTaps="handled"
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsScroll}
+          >
+            {CAPTURE_TARGETS.map((key) => (
+              <MobileChip
+                key={key}
+                label={t(TARGET_LABEL_KEYS[key])}
+                selected={form.target === key}
+                onPress={() => handleSelectCaptureTarget(key)}
+              />
+            ))}
 
-          {form.target !== "daily" ? (
             <MobileChip
               dotColor={resolveSpaceColor(selectedSpace?.color)}
               label={selectedSpace?.name ?? t("mobile.capture.spaceLabel")}
@@ -320,9 +329,9 @@ export default function CaptureModalScreen(): React.ReactElement {
                 setOptionsExpanded((prev) => !prev);
               }}
             />
-          ) : null}
-        </ScrollView>
-      </View>
+          </ScrollView>
+        </View>
+      ) : null}
 
       <ScrollView
         style={styles.scroll}
@@ -576,11 +585,20 @@ export default function CaptureModalScreen(): React.ReactElement {
               }}
             />
             <CaptureAccessoryToolbar
+              target={form.target}
+              selectedSpaceName={selectedSpace?.name}
+              selectedSpaceColor={resolveSpaceColor(selectedSpace?.color)}
+              optionsExpanded={optionsExpanded}
               isPreview={isPreview}
-              voiceActive={isVoiceMode}
-              keyboardVisible={keyboardHeight > 0}
+              canSave={canSave}
+              submitting={submitting}
+              onSelectTarget={handleSelectCaptureTarget}
+              onToggleSpaceOptions={() => setOptionsExpanded((prev) => !prev)}
               onCommand={handleToolbarCommand}
               onTogglePreview={() => setIsPreview((prev) => !prev)}
+              onSubmit={() => {
+                void handleSubmit();
+              }}
             />
           </View>
         </KeyboardStickyAdapter>

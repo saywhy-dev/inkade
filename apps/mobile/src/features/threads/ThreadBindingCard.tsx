@@ -1,5 +1,15 @@
-import { formatRelativeTime, type AdeThreadBinding } from "@inkade/core";
+import {
+  formatHostDisplayName,
+  formatRelativeTime,
+  getHostBadgeTone,
+  getHostInitials,
+  type AdeThreadBinding,
+  type HostBadgeTone,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { CheckCircleIcon as BoldCheckCircleIcon } from "@solar-icons/react-native/bold/check-circle";
+import { CloseCircleIcon as BoldCloseCircleIcon } from "@solar-icons/react-native/bold/close-circle";
+import { DangerCircleIcon as BoldDangerCircleIcon } from "@solar-icons/react-native/bold/danger-circle";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
@@ -7,16 +17,121 @@ import { NativeInlineMarkdown } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   buildThreadDiffViewModel,
   hasPendingActionableApproval,
+  resolveThreadStatusBadgeKind,
   resolveThreadStatusLabelKey,
+  resolveThreadTitleHierarchy,
   stripDiffCodeFences,
+  type ThreadStatusBadgeKind,
 } from "./threads-helpers.ts";
 
 export interface ThreadBindingCardProps {
   readonly item: AdeThreadBinding;
   readonly onSelect: (binding: AdeThreadBinding) => void;
+}
+
+interface HostAvatarColors {
+  readonly bg: string;
+  readonly fg: string;
+  readonly border: string;
+}
+
+const HOST_AVATAR_LIGHT: Readonly<Record<Exclude<HostBadgeTone, "slate">, HostAvatarColors>> = {
+  amber: { bg: "rgba(217, 119, 6, 0.12)", fg: "#b45309", border: "rgba(217, 119, 6, 0.28)" },
+  blue: { bg: "rgba(37, 99, 235, 0.1)", fg: "#1d4ed8", border: "rgba(37, 99, 235, 0.26)" },
+  emerald: { bg: "rgba(5, 150, 105, 0.1)", fg: "#047857", border: "rgba(5, 150, 105, 0.26)" },
+  violet: { bg: "rgba(124, 58, 237, 0.1)", fg: "#6d28d9", border: "rgba(124, 58, 237, 0.26)" },
+  rose: { bg: "rgba(225, 29, 72, 0.1)", fg: "#be123c", border: "rgba(225, 29, 72, 0.26)" },
+};
+
+const HOST_AVATAR_DARK: Readonly<Record<Exclude<HostBadgeTone, "slate">, HostAvatarColors>> = {
+  amber: { bg: "rgba(251, 191, 36, 0.18)", fg: "#fde68a", border: "rgba(251, 191, 36, 0.34)" },
+  blue: { bg: "rgba(96, 165, 250, 0.18)", fg: "#93c5fd", border: "rgba(96, 165, 250, 0.34)" },
+  emerald: { bg: "rgba(52, 211, 153, 0.18)", fg: "#6ee7b7", border: "rgba(52, 211, 153, 0.34)" },
+  violet: { bg: "rgba(167, 139, 250, 0.18)", fg: "#c4b5fd", border: "rgba(167, 139, 250, 0.34)" },
+  rose: { bg: "rgba(251, 113, 133, 0.18)", fg: "#fda4af", border: "rgba(251, 113, 133, 0.34)" },
+};
+
+function resolveHostAvatarColors(
+  theme: MobileTheme,
+  tone: HostBadgeTone,
+): HostAvatarColors {
+  if (tone === "slate") {
+    return {
+      bg: theme.colors.muted,
+      fg: theme.colors.subtleText,
+      border: theme.colors.border,
+    };
+  }
+  return theme.isDark ? HOST_AVATAR_DARK[tone] : HOST_AVATAR_LIGHT[tone];
+}
+
+function renderStatusMicroBadge(
+  badgeKind: ThreadStatusBadgeKind,
+  theme: MobileTheme,
+  fallbackDotColor: string,
+): React.ReactElement {
+  if (badgeKind === "waiting_approval") {
+    return (
+      <View
+        style={[
+          styles.avatarMicroBadge,
+          { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
+        ]}
+      >
+        <BoldDangerCircleIcon size={13} color={theme.colors.warning} />
+      </View>
+    );
+  }
+  if (badgeKind === "running") {
+    return (
+      <View
+        style={[
+          styles.avatarMicroBadge,
+          { backgroundColor: theme.colors.info, borderColor: theme.colors.card },
+        ]}
+      >
+        <View style={styles.runningPulseCore} />
+      </View>
+    );
+  }
+  if (badgeKind === "completed") {
+    return (
+      <View
+        style={[
+          styles.avatarMicroBadge,
+          { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
+        ]}
+      >
+        <BoldCheckCircleIcon size={13} color={theme.colors.success} />
+      </View>
+    );
+  }
+  if (badgeKind === "failed") {
+    return (
+      <View
+        style={[
+          styles.avatarMicroBadge,
+          { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
+        ]}
+      >
+        <BoldCloseCircleIcon size={13} color={theme.colors.destructive} />
+      </View>
+    );
+  }
+  return (
+    <View
+      style={[
+        styles.avatarMicroBadge,
+        { backgroundColor: theme.colors.card, borderColor: theme.colors.card },
+      ]}
+    >
+      <View style={[styles.neutralBadgeDot, { backgroundColor: fallbackDotColor }]} />
+    </View>
+  );
 }
 
 /**
@@ -36,9 +151,19 @@ export function ThreadBindingCard({
   const statusLabel = t(resolveThreadStatusLabelKey(item.status));
   const hasDiff = buildThreadDiffViewModel(item) !== null;
   const pendingApproval = hasPendingActionableApproval(item);
+  const badgeKind = resolveThreadStatusBadgeKind(item);
+  const titleHierarchy = resolveThreadTitleHierarchy(item);
+  const hostInitials = getHostInitials(item.adeKind);
+  const hostDisplayName = formatHostDisplayName(item.adeKind);
+  const hostAvatarColors = resolveHostAvatarColors(theme, getHostBadgeTone(item.adeKind));
   const showAccentStrip = item.unreadResult || pendingApproval;
   const accentStripColor = pendingApproval ? theme.colors.warning : theme.colors.primary;
   const syncedAgo = formatRelativeTime(item.lastSyncedAt, { locale });
+  const titleColor =
+    titleHierarchy.tone === "foreground"
+      ? theme.colors.foreground
+      : theme.colors.subtleText;
+  const avatarRadius = theme.radii.pill === 0 ? 0 : 9;
 
   let previewSummary = "";
   if (item.lastSummary) {
@@ -77,20 +202,59 @@ export function ThreadBindingCard({
 
       <View style={[styles.cardBody, showAccentStrip ? styles.cardBodyWithStrip : undefined]}>
         <View style={styles.cardTopRow}>
-          <View
-            style={[
-              styles.statusPill,
-              {
-                backgroundColor: tone.bg,
-                borderRadius: theme.radii.pill,
-              },
-            ]}
-          >
-            <View style={[styles.statusDot, { backgroundColor: tone.dot }]} />
-            <Text style={[styles.statusPillText, { color: tone.text }]}>{statusLabel}</Text>
+          <View style={styles.topLeftGroup}>
+            <View
+              testID={`thread-host-avatar-${item.id}`}
+              style={[
+                styles.hostAvatar,
+                {
+                  backgroundColor: hostAvatarColors.bg,
+                  borderColor: hostAvatarColors.border,
+                  borderWidth: theme.borderWidth,
+                  borderRadius: avatarRadius,
+                },
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.1}
+                style={[styles.hostAvatarInitials, { color: hostAvatarColors.fg }]}
+              >
+                {hostInitials}
+              </Text>
+              {renderStatusMicroBadge(badgeKind, theme, tone.dot)}
+            </View>
+
+            <View style={styles.hostStatusCluster}>
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.15}
+                style={[styles.hostNameText, { color: theme.colors.mutedForeground }]}
+              >
+                {hostDisplayName}
+              </Text>
+              <View
+                style={[
+                  styles.statusPill,
+                  {
+                    backgroundColor: tone.bg,
+                    borderRadius: theme.radii.pill,
+                  },
+                ]}
+              >
+                <View style={[styles.statusDot, { backgroundColor: tone.dot }]} />
+                <Text style={[styles.statusPillText, { color: tone.text }]}>{statusLabel}</Text>
+              </View>
+            </View>
           </View>
 
-          <Text style={[styles.timeText, { color: theme.colors.mutedForeground }]}>
+          <Text
+            style={[
+              styles.timeText,
+              theme.typography.tabularNums,
+              { color: theme.colors.mutedForeground },
+            ]}
+          >
             {syncedAgo}
           </Text>
         </View>
@@ -101,10 +265,10 @@ export function ThreadBindingCard({
           style={[
             styles.cardTitle,
             {
-              color: theme.colors.foreground,
+              color: titleColor,
               fontSize: theme.typography.rowTitle.fontSize,
               lineHeight: theme.typography.rowTitle.lineHeight,
-              fontWeight: theme.typography.rowTitle.fontWeight,
+              fontWeight: titleHierarchy.fontWeight,
             },
           ]}
         >
@@ -202,26 +366,84 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 8,
   },
-  statusPill: {
+  topLeftGroup: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    gap: 10,
+    minWidth: 0,
   },
-  statusDot: {
+  hostAvatar: {
+    width: 28,
+    height: 28,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+    flexShrink: 0,
+  },
+  hostAvatarInitials: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
+  avatarMicroBadge: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  runningPulseCore: {
+    width: 5,
+    height: 5,
+    borderRadius: 2.5,
+    backgroundColor: "#ffffff",
+  },
+  neutralBadgeDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
   },
-  statusPillText: {
+  hostStatusCluster: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    minWidth: 0,
+    flexWrap: "wrap",
+  },
+  hostNameText: {
     fontSize: 13,
     lineHeight: 17,
+    fontWeight: "600",
+    flexShrink: 1,
+  },
+  statusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusPillText: {
+    fontSize: 12.5,
+    lineHeight: 16,
     fontWeight: "600",
   },
   timeText: {
     fontSize: 13,
     lineHeight: 17,
+    flexShrink: 0,
   },
   cardTitle: {
     letterSpacing: -0.1,

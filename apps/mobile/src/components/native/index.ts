@@ -55,6 +55,7 @@ export {
   type MobileRowDensity,
   type MobileRowMetaItem,
   type MobileRowMetaTone,
+  type MobileRowMicroIndicator,
   type MobileRowProps,
   type MobileRowSurface,
 } from "./MobileRow.tsx";
@@ -94,9 +95,13 @@ export {
   resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderTopPadding,
   resolveRowBackground,
+  resolveRowReadingProgressBar,
   resolveRowSurfaceColor,
+  resolveSwipeTileMetrics,
   type ChipColors,
   type ChipDotStyle,
   type InlineMarkdownSpanPalette,
+  type MobileSwipeTileMetrics,
+  type RowReadingProgressBarSpec,
   type UndoToastTimerController,
 } from "./native-primitive-helpers.ts";

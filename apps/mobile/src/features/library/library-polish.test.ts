@@ -1,11 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { asSpaceId, type HighlightColor } from "@inkade/core";
+import {
+  asDocumentId,
+  asSpaceId,
+  asWorkspaceId,
+  type DocumentSummary,
+  type HighlightColor,
+} from "@inkade/core";
 import { enUS, zhCN } from "@inkade/i18n";
 import {
   HIGHLIGHT_COLOR_LABEL_KEYS,
   parseLibrarySpaceIdParam,
   parseLibraryViewParam,
   resolveHighlightColorLabelKey,
+  resolveLibraryRowMicroIndicators,
 } from "./library-helpers.ts";
 
 function lookupKey(catalog: Record<string, unknown>, dotted: string): unknown {
@@ -45,5 +52,33 @@ describe("Library deep-link params & highlight color i18n mapping", () => {
       expect((zhVal as string).trim().length).toBeGreaterThan(0);
       expect((enVal as string).trim().length).toBeGreaterThan(0);
     }
+  });
+
+  test("resolves subtle Library document row micro-indicators capped at 2 glyphs", () => {
+    const base = {
+      id: asDocumentId("doc_1"),
+      workspaceId: asWorkspaceId("ws_1"),
+      spaceId: asSpaceId("spc_1"),
+      title: "Spec",
+      slug: "spec",
+      dailyDate: null,
+      excerpt: "",
+      tags: [] as readonly string[],
+      version: 1,
+      pinned: false,
+      unreadAgentUpdate: false,
+      lastEditedByType: "human" as const,
+      trashedAt: null,
+      createdAt: "2026-12-08T00:00:00.000Z",
+      updatedAt: "2026-12-08T00:00:00.000Z",
+    };
+
+    const article: DocumentSummary = { ...base, kind: "article" };
+    const pinnedClip: DocumentSummary = { ...base, kind: "clip", pinned: true };
+    const outline: DocumentSummary = { ...base, kind: "outline" };
+
+    expect(resolveLibraryRowMicroIndicators(article)).toEqual([]);
+    expect(resolveLibraryRowMicroIndicators(pinnedClip)).toEqual(["pinned", "clip"]);
+    expect(resolveLibraryRowMicroIndicators(outline)).toEqual(["outline"]);
   });
 });

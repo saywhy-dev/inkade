@@ -89,6 +89,14 @@ export const MOBILE_EDITOR_COMMANDS = [
   "blockquote",
   "codeBlock",
   "horizontalRule",
+  "insert_date",
+  "insert_table",
+  "insert_callout",
+  "toggle_highlight",
+  "insert_divider",
+  "backspace",
+  "insert_newline",
+  "edit_link",
   "indent",
   "outdent",
   "moveUp",
@@ -258,6 +266,17 @@ export const mobileHostToCanvasMessageSchema = z.discriminatedUnion("kind", [
     kind: z.literal("flush_now"),
     requestId: z.string().min(1).optional(),
   }),
+  z.object({
+    kind: z.literal("find_set_query"),
+    query: z.string(),
+  }),
+  z.object({
+    kind: z.literal("find_step"),
+    direction: z.enum(["next", "prev"]),
+  }),
+  z.object({
+    kind: z.literal("find_close"),
+  }),
 ]);
 export type MobileHostToCanvasMessage = z.infer<typeof mobileHostToCanvasMessageSchema>;
 
@@ -342,6 +361,17 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("outline_mutated"),
     documentId: z.string().min(1),
+  }),
+  z.object({
+    kind: z.literal("find_matches"),
+    current: z.number().int().min(0),
+    total: z.number().int().min(0),
+  }),
+  z.object({
+    kind: z.literal("open_library_view"),
+    viewId: z.string().optional(),
+    spaceId: z.string().optional(),
+    query: z.string().optional(),
   }),
 ]);
 export type MobileCanvasToHostMessage = z.infer<typeof mobileCanvasToHostMessageSchema>;

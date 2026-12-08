@@ -145,11 +145,14 @@ function HighlightFeedCard({
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-            style={{
-              fontSize: theme.typography.caption.fontSize,
-              lineHeight: theme.typography.caption.lineHeight,
-              color: theme.colors.mutedForeground,
-            }}
+            style={[
+              theme.typography.tabularNums,
+              {
+                fontSize: theme.typography.caption.fontSize,
+                lineHeight: theme.typography.caption.lineHeight,
+                color: theme.colors.mutedForeground,
+              },
+            ]}
           >
             {relativeTime}
           </Text>

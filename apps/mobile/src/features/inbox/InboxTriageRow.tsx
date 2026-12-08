@@ -24,6 +24,7 @@ export interface InboxTriageRowProps {
   readonly kindLabel: string;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
+  readonly readingProgress?: number | undefined;
   readonly onOpenClip: (doc: DocumentSummary) => void;
   readonly onArchive: (doc: DocumentSummary) => void;
   readonly onMove: (doc: DocumentSummary) => void;
@@ -36,6 +37,7 @@ export function InboxTriageRow({
   kindLabel,
   locale,
   hapticsEnabled,
+  readingProgress,
   onOpenClip,
   onArchive,
   onMove,
@@ -88,6 +90,7 @@ export function InboxTriageRow({
       title={title}
       subtitle={cleanedSubtitle}
       meta={meta.slice(0, 3)}
+      readingProgress={readingProgress}
       leading={
         isUnread ? (
           <View style={[styles.unreadDot, { backgroundColor: theme.colors.primary }]} />

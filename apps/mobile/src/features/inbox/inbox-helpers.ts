@@ -57,6 +57,16 @@ export function isInboxSnoozeActive(
 }
 
 /**
+ * Computes tomorrow morning 09:00 local time as an ISO-8601 timestamp for 1-tap "Read later" snooze.
+ */
+export function computeTomorrowMorningIso(now: Date = new Date()): string {
+  const next = new Date(now.getTime());
+  next.setDate(next.getDate() + 1);
+  next.setHours(9, 0, 0, 0);
+  return next.toISOString();
+}
+
+/**
  * Determines whether a document belongs in the active mobile Inbox triage queue.
  * Excludes system-internal docs, trashed docs, archived triage items, and actively snoozed items.
  */

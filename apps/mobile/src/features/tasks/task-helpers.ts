@@ -164,6 +164,34 @@ export function classifyTaskDateTone(
   return "upcoming";
 }
 
+export type TaskRowMicroIndicatorKind = "note" | "checklist" | "linked_doc";
+
+/**
+ * Resolves up to 2 subtle 12px trailing micro-indicators for a Things 3-style task row:
+ * - `"note"` when the task carries markdown/plain notes
+ * - `"checklist"` when the task has nested subtasks
+ * - `"linked_doc"` when a priority chip occupies the metadata slot instead of the document title
+ */
+export function resolveTaskRowMicroIndicators(
+  task: WorkspaceTaskItem,
+  options: { readonly hasPriorityMeta?: boolean | undefined } = {},
+): readonly TaskRowMicroIndicatorKind[] {
+  const indicators: TaskRowMicroIndicatorKind[] = [];
+  const hasNote =
+    (typeof task.node.noteMarkdown === "string" && task.node.noteMarkdown.trim().length > 0) ||
+    (typeof task.node.noteText === "string" && task.node.noteText.trim().length > 0);
+  if (hasNote) {
+    indicators.push("note");
+  }
+  if (task.subtasks && task.subtasks.length > 0) {
+    indicators.push("checklist");
+  }
+  if (options.hasPriorityMeta && task.document.id) {
+    indicators.push("linked_doc");
+  }
+  return indicators.slice(0, 2);
+}
+
 /**
  * Maps a task's optional priority to its symmetric `@inkade/i18n` short label key.
  */

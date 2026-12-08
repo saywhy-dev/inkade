@@ -1,9 +1,8 @@
-import {
-  resolveDocumentDisplayTitle,
-  type DocumentKind,
-  type DocumentSummary,
-  type Space,
-  type SpaceId,
+import type {
+  DocumentKind,
+  DocumentSummary,
+  Space,
+  SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeDocuments, useInkadeSpaces } from "@inkade/sdk/react";
@@ -14,21 +13,17 @@ import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
 import { SquareArrowRightUpIcon } from "@solar-icons/react-native/linear/square-arrow-right-up";
 import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { router, useLocalSearchParams } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
-  formatDocumentExcerptPreview,
   MobileChip,
   MobileEmptyState,
   MobileHeader,
-  MobileRow,
   MobileSegmentedControl,
   type MobileHeaderAction,
-  type MobileRowMetaItem,
   type MobileSegmentedOption,
 } from "../../src/components/native/index.ts";
 import {
-  buildDocumentMetaSignals,
   filterAndSortLibraryDocuments,
   parseLibrarySpaceIdParam,
   parseLibraryViewParam,
@@ -36,6 +31,7 @@ import {
   type LibrarySortMode,
   type LibraryViewMode,
 } from "../../src/features/library/library-helpers.ts";
+import { LibraryDocumentRow } from "../../src/features/library/LibraryDocumentRow.tsx";
 import { LibraryHighlightsFeed } from "../../src/features/library/LibraryHighlightsFeed.tsx";
 import { LibraryTrashList } from "../../src/features/library/LibraryTrashList.tsx";
 import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.tsx";
@@ -43,59 +39,13 @@ import { NativeTasksList } from "../../src/features/tasks/NativeTasksList.tsx";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../../src/lib/view-models.ts";
 import { setActiveLibraryView } from "../../src/shell/tab-fab-visibility.ts";
+import {
+  readReadingProgressMap,
+  subscribeReadingProgress,
+} from "../../src/storage/reading-progress.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 import { buildThemeListExtraData, resolveSpaceColor } from "../../src/theme/tokens.ts";
-
-interface LibraryDocumentRowProps {
-  readonly doc: DocumentSummary;
-  readonly spaceById: ReadonlyMap<SpaceId, Space>;
-  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
-  readonly locale: string;
-  readonly hapticsEnabled: boolean;
-}
-
-function LibraryDocumentRow({
-  doc,
-  spaceById,
-  kindLabels,
-  locale,
-  hapticsEnabled,
-}: LibraryDocumentRowProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  useMobileTheme();
-
-  const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-  const cleanedSubtitle = formatDocumentExcerptPreview(doc.excerpt, title);
-  const signals = buildDocumentMetaSignals(doc, {
-    spaceById,
-    resolveColor: resolveSpaceColor,
-    kindLabels,
-    locale,
-  });
-
-  const meta: MobileRowMetaItem[] = signals.map((sig) => ({
-    key: sig.key,
-    label: sig.label,
-    icon: sig.dotColor ? (
-      <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
-    ) : undefined,
-  }));
-
-  return (
-    <MobileRow
-      testID={`library-doc-row-${doc.id}`}
-      density="card"
-      title={title}
-      subtitle={cleanedSubtitle}
-      meta={meta}
-      onPress={() => {
-        void triggerSelectionHaptic(hapticsEnabled);
-        router.push(`/doc/${doc.id}`);
-      }}
-    />
-  );
-}
 
 function resolveViewSubtitleKey(viewMode: LibraryViewMode):
   | "mobile.library.viewDocuments"
@@ -134,6 +84,12 @@ export default function LibraryTabScreen(): React.ReactElement {
   const [kindFilter, setKindFilter] = useState<LibraryKindFilter>("all");
   const [viewSheetOpen, setViewSheetOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+
+  const readingProgressMap = useSyncExternalStore(
+    subscribeReadingProgress,
+    readReadingProgressMap,
+    readReadingProgressMap,
+  );
 
   useEffect(() => {
     const nextView = parseLibraryViewParam(params.view);
@@ -252,6 +208,10 @@ export default function LibraryTabScreen(): React.ReactElement {
   }, [docsQuery]);
 
   const themeExtraData = buildThemeListExtraData(theme);
+  const listExtraData = useMemo(
+    () => ({ themeKey: themeExtraData, readingProgressMap }),
+    [readingProgressMap, themeExtraData],
+  );
 
   const renderDocRow = useCallback(
     ({ item: doc }: { readonly item: DocumentSummary }) => (
@@ -261,9 +221,10 @@ export default function LibraryTabScreen(): React.ReactElement {
         kindLabels={kindLabels}
         locale={i18n.language}
         hapticsEnabled={hapticsEnabled}
+        readingProgress={readingProgressMap[doc.id]}
       />
     ),
-    [hapticsEnabled, i18n.language, kindLabels, spaceById],
+    [hapticsEnabled, i18n.language, kindLabels, readingProgressMap, spaceById],
   );
 
   const renderDocumentsSurface = (): React.ReactElement => {
@@ -276,7 +237,7 @@ export default function LibraryTabScreen(): React.ReactElement {
     return (
       <LegendList
         data={documents}
-        extraData={themeExtraData}
+        extraData={listExtraData}
         keyExtractor={(item) => item.id}
         estimatedItemSize={88}
         recycleItems
@@ -464,10 +425,5 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: 96,
-  },
-  spaceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
   },
 });

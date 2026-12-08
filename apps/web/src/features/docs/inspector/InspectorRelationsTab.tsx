@@ -13,6 +13,7 @@ import type { useInkadeDocumentGraph } from "@inkade/sdk/react";
 import {
   Badge,
   Button,
+  cn,
   DocumentKindIcon,
   SegmentedControl,
   SegmentedControlItem,
@@ -23,12 +24,34 @@ import { BacklinksPanel } from "../BacklinksPanel.tsx";
 import { LocalGraphPanel } from "../LocalGraphPanel.tsx";
 import { Link2Icon, SparklesIcon, StructureIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { useMemo, useState } from "react";
 import {
   InspectorOutboundRelationsSection,
   type OutboundRelationItem,
 } from "./InspectorOutboundRelationsSection.tsx";
 
 export type { OutboundRelationItem };
+
+const EMPTY_DOC_TAGS: readonly string[] = [];
+
+export function filterRelatedDocuments(
+  relatedDocs: readonly RelatedDocumentHit[],
+  activeDocTags: readonly string[],
+  hideSameTag: boolean,
+): readonly RelatedDocumentHit[] {
+  if (!hideSameTag || activeDocTags.length === 0) {
+    return relatedDocs;
+  }
+  const activeTagSet = new Set(
+    activeDocTags.map((tag) => tag.trim().toLowerCase()).filter(Boolean),
+  );
+  if (activeTagSet.size === 0) {
+    return relatedDocs;
+  }
+  return relatedDocs.filter(
+    (item) => !item.tags.some((tag) => activeTagSet.has(tag.trim().toLowerCase())),
+  );
+}
 
 export interface InspectorRelationsTabProps {
   readonly outboundRelations: readonly OutboundRelationItem[];
@@ -51,6 +74,7 @@ export interface InspectorRelationsTabProps {
   readonly onSelectGraphDoc: (targetDocId: DocumentId) => void;
   readonly relatedPending: boolean;
   readonly relatedDocs: readonly RelatedDocumentHit[];
+  readonly activeDocTags?: readonly string[] | undefined;
   readonly onOpenRelatedDoc: (hit: RelatedDocumentHit) => void;
 }
 
@@ -59,9 +83,16 @@ export function InspectorRelationsTab({
   outboundRelations, backlinksView, onChangeBacklinksView, graphDepth, onChangeGraphDepth,
   backlinksPending, backlinksError, onRetryBacklinks, backlinks, unlinkedMentions,
   allDocs, spaces, linkingMentionKey, onLinkMention, onNavigateDoc,
-  graphPending, graphData, onSelectGraphDoc, relatedPending, relatedDocs, onOpenRelatedDoc,
+  graphPending, graphData, onSelectGraphDoc, relatedPending, relatedDocs,
+  activeDocTags = EMPTY_DOC_TAGS, onOpenRelatedDoc,
 }: InspectorRelationsTabProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [hideSameTag, setHideSameTag] = useState(false);
+
+  const visibleRelatedDocs = useMemo(
+    () => filterRelatedDocuments(relatedDocs, activeDocTags, hideSameTag),
+    [activeDocTags, hideSameTag, relatedDocs],
+  );
 
   return (
     <TabsPanel className="flex flex-col gap-3" value="relations">
@@ -142,16 +173,34 @@ export function InspectorRelationsTab({
 
           {/* Related via Semantic Embedding */}
           <div className="flex flex-col gap-2 border-t border-border/60 pt-3">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <SparklesIcon className="size-3.5 text-muted-foreground" />
                 <span>{t("inspector.relatedDocsTitle")}</span>
               </span>
-              {relatedDocs.length > 0 && (
-                <Badge size="sm" variant="secondary">
-                  {relatedDocs.length}
-                </Badge>
-              )}
+              <div className="flex items-center gap-1.5">
+                {activeDocTags.length > 0 && (
+                  <button
+                    aria-pressed={hideSameTag}
+                    className={cn(
+                      "cursor-pointer rounded-md border px-1.5 py-0.5 text-[11px] font-medium transition-colors",
+                      hideSameTag
+                        ? "border-primary/40 bg-brand-subtle text-brand-subtle-foreground"
+                        : "border-border/70 bg-transparent text-muted-foreground hover:text-foreground",
+                    )}
+                    data-testid="inspector-hide-same-tag-toggle"
+                    onClick={() => setHideSameTag((prev) => !prev)}
+                    type="button"
+                  >
+                    {t("mobile.doc.hideSameTag")}
+                  </button>
+                )}
+                {visibleRelatedDocs.length > 0 && (
+                  <Badge size="sm" variant="secondary">
+                    {visibleRelatedDocs.length}
+                  </Badge>
+                )}
+              </div>
             </div>
 
             {relatedPending ? (
@@ -172,11 +221,11 @@ export function InspectorRelationsTab({
                   </div>
                 ))}
               </div>
-            ) : relatedDocs.length === 0 ? (
+            ) : visibleRelatedDocs.length === 0 ? (
               <p className="text-xs text-muted-foreground">{t("inspector.relatedDocsEmpty")}</p>
             ) : (
               <div className="flex flex-col gap-1.5">
-                {relatedDocs.map((item) => {
+                {visibleRelatedDocs.map((item) => {
                   const similarityPercent = Math.round(
                     Math.max(0, Math.min(1, item.similarity)) * 100,
                   );

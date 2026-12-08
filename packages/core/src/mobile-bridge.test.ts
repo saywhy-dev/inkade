@@ -134,6 +134,67 @@ describe("packages/core mobile-bridge", () => {
     const flush: MobileHostToCanvasMessage = { kind: "flush_now", requestId: "req_1" };
     expect(parseMobileHostMessage(flush)).toEqual(flush);
     expect(parseMobileHostMessage({ kind: "flush_now" })).toEqual({ kind: "flush_now" });
+
+    // Bear 4x6 Aa format matrix commands with optional payloads
+    expect(
+      parseMobileHostMessage({
+        kind: "exec_command",
+        command: "toggle_highlight",
+        payload: { color: "emerald" },
+      }),
+    ).toEqual({
+      kind: "exec_command",
+      command: "toggle_highlight",
+      payload: { color: "emerald" },
+    });
+    expect(
+      parseMobileHostMessage({
+        kind: "exec_command",
+        command: "insert_callout",
+        payload: { kind: "tip" },
+      }),
+    ).toEqual({
+      kind: "exec_command",
+      command: "insert_callout",
+      payload: { kind: "tip" },
+    });
+    expect(
+      parseMobileHostMessage({
+        kind: "exec_command",
+        command: "edit_link",
+        payload: { href: "https://inkade.dev" },
+      }),
+    ).toEqual({
+      kind: "exec_command",
+      command: "edit_link",
+      payload: { href: "https://inkade.dev" },
+    });
+    for (const cmd of [
+      "insert_date",
+      "insert_table",
+      "insert_callout",
+      "toggle_highlight",
+      "insert_divider",
+      "backspace",
+      "insert_newline",
+      "edit_link",
+    ] as const) {
+      expect(MOBILE_EDITOR_COMMANDS).toContain(cmd);
+    }
+
+    // In-Note Find host-to-canvas messages
+    const findQuery: MobileHostToCanvasMessage = { kind: "find_set_query", query: "Bridge" };
+    const findEmptyQuery: MobileHostToCanvasMessage = { kind: "find_set_query", query: "" };
+    const findNext: MobileHostToCanvasMessage = { kind: "find_step", direction: "next" };
+    const findPrev: MobileHostToCanvasMessage = { kind: "find_step", direction: "prev" };
+    const findClose: MobileHostToCanvasMessage = { kind: "find_close" };
+    expect(parseMobileHostMessage(JSON.stringify(findQuery))).toEqual(findQuery);
+    expect(parseMobileHostMessage(findEmptyQuery)).toEqual(findEmptyQuery);
+    expect(parseMobileHostMessage(findNext)).toEqual(findNext);
+    expect(parseMobileHostMessage(findPrev)).toEqual(findPrev);
+    expect(parseMobileHostMessage(findClose)).toEqual(findClose);
+    expect(parseMobileHostMessage({ kind: "find_step", direction: "first" })).toBeNull();
+    expect(parseMobileHostMessage({ kind: "find_set_query", query: 42 })).toBeNull();
   });
 
   test("parses valid canvas-to-host v1 & v2 messages and rejects malformed payloads", () => {
@@ -211,6 +272,10 @@ describe("packages/core mobile-bridge", () => {
         ],
       },
       { kind: "outline_mutated", documentId: "doc_1" },
+      { kind: "find_matches", current: 0, total: 0 },
+      { kind: "find_matches", current: 2, total: 5 },
+      { kind: "open_library_view" },
+      { kind: "open_library_view", viewId: "view_1", spaceId: "spc_research", query: "status:done" },
     ];
 
     expect(MOBILE_SELECTION_INTENTS).toEqual(["highlight", "ask_agent"]);
@@ -259,6 +324,10 @@ describe("packages/core mobile-bridge", () => {
         trigger: { kind: "unknown", query: "", from: 0, to: 1 },
       }),
     ).toBeNull();
+    expect(parseMobileCanvasMessage({ kind: "find_matches", current: -1, total: 2 })).toBeNull();
+    expect(parseMobileCanvasMessage({ kind: "find_matches", current: 1.5, total: 2 })).toBeNull();
+    expect(parseMobileCanvasMessage({ kind: "find_matches", current: 1, total: -3 })).toBeNull();
+    expect(parseMobileCanvasMessage({ kind: "open_library_view", spaceId: 123 })).toBeNull();
   });
 
   test("parses thin mobile-shell Web-to-Host messages and rejects invalid payloads", () => {

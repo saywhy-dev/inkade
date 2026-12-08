@@ -200,11 +200,25 @@ export function ThreadsMasterPane({
                 }
                 const binding = row.binding;
                 const meta = ADE_STATUS_META[binding.status];
+                const isCompletedCalm =
+                  (binding.status === "completed" || binding.status === "archived") &&
+                  !binding.unreadResult;
+                const isAttention =
+                  binding.status === "waiting_input" ||
+                  binding.status === "running" ||
+                  binding.unreadResult;
+                let titleToneClass = "font-medium text-foreground";
+                if (isCompletedCalm) {
+                  titleToneClass = "font-normal text-foreground/70";
+                } else if (isAttention) {
+                  titleToneClass = "font-semibold text-foreground";
+                }
                 return (
                   <MasterListRow
                     className="absolute top-0 left-0"
                     data-index={virtualRow.index}
                     data-testid="thread-list-row"
+                    data-thread-status={binding.status}
                     density="default"
                     elementRef={virtualizer.measureElement}
                     key={row.key}
@@ -214,7 +228,7 @@ export function ThreadsMasterPane({
                   >
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", meta.dotClassName)} />
-                      <span className="truncate text-xs font-medium text-foreground">
+                      <span className={cn("truncate text-xs", titleToneClass)}>
                         {binding.title || binding.externalThreadId}
                       </span>
                       {hasLiveAsk(binding) && (

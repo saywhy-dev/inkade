@@ -1,10 +1,19 @@
-import { formatRelativeTime, type AdeThreadBinding, type DocumentId } from "@inkade/core";
+import {
+  formatHostDisplayName,
+  formatRelativeTime,
+  type AdeThreadBinding,
+  type DocumentId,
+  type Space,
+  type SpaceId,
+} from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeInvalidations } from "@inkade/sdk";
 import { useOptionalInkadeSdkContext } from "@inkade/sdk/react";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
 import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
+import { ShieldCheckIcon } from "@solar-icons/react-native/linear/shield-check";
+import { ShieldWarningIcon } from "@solar-icons/react-native/linear/shield-warning";
 import { useQueryClient } from "@tanstack/react-query";
 import React, { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
@@ -20,19 +29,26 @@ import { ThreadDiffPreview } from "./ThreadDiffPreview.tsx";
 import {
   buildThreadDiffViewModel,
   hasPendingActionableApproval,
+  resolveThreadScopeSummary,
   resolveThreadStatusLabelKey,
   stripDiffCodeFences,
 } from "./threads-helpers.ts";
 
 export interface ThreadDetailSheetProps {
   readonly binding: AdeThreadBinding | null;
+  readonly spaces?: readonly Space[] | undefined;
+  readonly documentSpaceId?: SpaceId | null | undefined;
   readonly onClose: () => void;
   readonly onOpenDocument: (documentId: DocumentId) => void;
   readonly onBindingUpdated?: ((updated: AdeThreadBinding) => void) | undefined;
 }
 
+const EMPTY_SPACES: readonly Space[] = [];
+
 export function ThreadDetailSheet({
   binding,
+  spaces,
+  documentSpaceId,
   onClose,
   onOpenDocument,
   onBindingUpdated,
@@ -40,12 +56,28 @@ export function ThreadDetailSheet({
   const { t, i18n } = useInkadeTranslation();
   const locale = i18n.language || "en-US";
   const { theme } = useMobileTheme();
+  const connection = useAppStore((s) => s.connection);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
   const sdkCtx = useOptionalInkadeSdkContext();
   const queryClient = useQueryClient();
 
   const [submittingDecision, setSubmittingDecision] = useState<"approved" | "denied" | null>(null);
+
+  const whoami = connection.status === "connected" ? connection.whoami : null;
+  const effectiveSpaces = spaces ?? whoami?.visibleSpaces ?? EMPTY_SPACES;
+  const tokenPermission = whoami?.scope.permission ?? null;
+
+  const scopeSummary = useMemo(
+    () =>
+      binding
+        ? resolveThreadScopeSummary(binding, effectiveSpaces, {
+            documentSpaceId,
+            tokenPermission,
+          })
+        : null,
+    [binding, documentSpaceId, effectiveSpaces, tokenPermission],
+  );
 
   const diffModel = useMemo(
     () => (binding ? buildThreadDiffViewModel(binding) : null),
@@ -269,13 +301,65 @@ export function ThreadDetailSheet({
               ]}
             >
               <Text style={[styles.hostText, { color: theme.colors.mutedForeground }]}>
-                {binding.adeKind}
+                {formatHostDisplayName(binding.adeKind)}
               </Text>
             </View>
 
+            {scopeSummary ? (
+              <View
+                testID="thread-scope-shield-pill"
+                style={[
+                  styles.scopeShieldPill,
+                  {
+                    backgroundColor:
+                      scopeSummary.posture === "writable"
+                        ? theme.colors.infoSubtle
+                        : theme.colors.muted,
+                    borderColor:
+                      scopeSummary.posture === "writable"
+                        ? theme.colors.info
+                        : theme.colors.border,
+                    borderWidth: theme.borderWidth,
+                    borderRadius: theme.radii.pill,
+                  },
+                ]}
+              >
+                {scopeSummary.posture === "writable" ? (
+                  <ShieldWarningIcon size={14} color={theme.colors.info} />
+                ) : (
+                  <ShieldCheckIcon size={14} color={theme.colors.subtleText} />
+                )}
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.15}
+                  style={[
+                    styles.scopeShieldText,
+                    {
+                      color:
+                        scopeSummary.posture === "writable"
+                          ? theme.colors.info
+                          : theme.colors.subtleText,
+                    },
+                  ]}
+                >
+                  {`${
+                    scopeSummary.posture === "writable"
+                      ? t("mobile.threads.scopeWritable")
+                      : t("mobile.threads.scopeReadOnly")
+                  } · ${scopeSummary.spaceTitle ?? t("mobile.threads.scopeAllSpaces")}`}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.timeBadge}>
               <ClockCircleIcon size={14} color={theme.colors.mutedForeground} />
-              <Text style={[styles.timeText, { color: theme.colors.mutedForeground }]}>
+              <Text
+                style={[
+                  styles.timeText,
+                  theme.typography.tabularNums,
+                  { color: theme.colors.mutedForeground },
+                ]}
+              >
                 {relativeSynced}
               </Text>
             </View>
@@ -417,6 +501,20 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 17,
     fontWeight: "500",
+  },
+  scopeShieldPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    flexShrink: 1,
+  },
+  scopeShieldText: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: "600",
+    flexShrink: 1,
   },
   timeBadge: {
     flexDirection: "row",

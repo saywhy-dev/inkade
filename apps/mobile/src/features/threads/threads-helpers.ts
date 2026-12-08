@@ -4,7 +4,10 @@ import {
   type AdeThreadBinding,
   type AdeThreadStatus,
   type InlineTokenDiff,
+  type Space,
+  type SpaceId,
   type SuggestionHunk,
+  type TokenPermission,
 } from "@inkade/core";
 
 export const THREAD_FILTER_TABS = ["waiting", "running", "done", "all"] as const;
@@ -396,6 +399,136 @@ export function extractDiffPairFromBinding(binding: AdeThreadBinding): ThreadDif
     return parseUnifiedDiffFence(binding.lastSummary);
   }
   return null;
+}
+
+export type ThreadStatusBadgeKind =
+  | "waiting_approval"
+  | "running"
+  | "completed"
+  | "failed"
+  | "queued"
+  | "archived";
+
+export interface ThreadTitleHierarchy {
+  readonly emphasized: boolean;
+  readonly fontWeight: "600" | "500";
+  readonly tone: "foreground" | "subtle";
+}
+
+export type ThreadScopePosture = "read_only" | "writable";
+
+export type ThreadScopePostureLabelKey =
+  | "mobile.threads.scopeReadOnly"
+  | "mobile.threads.scopeWritable";
+
+export interface ThreadScopeSummary {
+  readonly posture: ThreadScopePosture;
+  readonly postureLabelKey: ThreadScopePostureLabelKey;
+  readonly spaceTitle: string | null;
+  readonly spaceFallbackKey: "mobile.threads.scopeAllSpaces";
+}
+
+export interface ResolveThreadScopeOptions {
+  readonly documentSpaceId?: SpaceId | null | undefined;
+  readonly tokenPermission?: TokenPermission | null | undefined;
+}
+
+/**
+ * Classifies a thread binding into its Linear-style avatar status micro-badge state.
+ */
+export function resolveThreadStatusBadgeKind(
+  binding: AdeThreadBinding,
+): ThreadStatusBadgeKind {
+  if (hasPendingActionableApproval(binding) || binding.status === "waiting_input") {
+    return "waiting_approval";
+  }
+  switch (binding.status) {
+    case "running":
+      return "running";
+    case "completed":
+      return "completed";
+    case "failed":
+      return "failed";
+    case "archived":
+      return "archived";
+    default:
+      return "queued";
+  }
+}
+
+/**
+ * Determines title luminance and weight hierarchy so active / waiting / unread threads
+ * stand out immediately over calm completed history.
+ */
+export function resolveThreadTitleHierarchy(
+  binding: AdeThreadBinding,
+): ThreadTitleHierarchy {
+  const isAttention =
+    binding.unreadResult ||
+    hasPendingActionableApproval(binding) ||
+    binding.status === "waiting_input" ||
+    binding.status === "running" ||
+    binding.status === "queued" ||
+    binding.status === "failed";
+
+  if (isAttention) {
+    return {
+      emphasized: true,
+      fontWeight: "600",
+      tone: "foreground",
+    };
+  }
+
+  return {
+    emphasized: false,
+    fontWeight: "500",
+    tone: "subtle",
+  };
+}
+
+/**
+ * Resolves the Craft-style Scope Permission Shield summary for `ThreadDetailSheet`:
+ * read-only when token is read-only or awaiting approval review; writable when actively executing
+ * or applying approved writes; paired with the resolved active space title or All Spaces fallback.
+ */
+export function resolveThreadScopeSummary(
+  binding: AdeThreadBinding,
+  spaces: readonly Space[],
+  options: ResolveThreadScopeOptions = {},
+): ThreadScopeSummary {
+  const activeSpaces = spaces.filter((space) => !space.archivedAt);
+  let spaceTitle: string | null = null;
+  if (options.documentSpaceId) {
+    const matched =
+      activeSpaces.find((space) => space.id === options.documentSpaceId) ??
+      spaces.find((space) => space.id === options.documentSpaceId);
+    spaceTitle = matched?.name ?? null;
+  } else if (activeSpaces.length === 1) {
+    spaceTitle = activeSpaces[0]!.name;
+  }
+
+  const isReadOnlyToken = options.tokenPermission === "read";
+  const isAwaitingReview =
+    hasPendingActionableApproval(binding) ||
+    binding.status === "waiting_input" ||
+    binding.pendingApproval?.decision === "denied";
+  const isExecutingWrite =
+    binding.status === "running" ||
+    binding.status === "queued" ||
+    binding.pendingApproval?.decision === "approved";
+
+  const posture: ThreadScopePosture =
+    !isReadOnlyToken && !isAwaitingReview && isExecutingWrite ? "writable" : "read_only";
+
+  return {
+    posture,
+    postureLabelKey:
+      posture === "writable"
+        ? "mobile.threads.scopeWritable"
+        : "mobile.threads.scopeReadOnly",
+    spaceTitle,
+    spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+  };
 }
 
 /**

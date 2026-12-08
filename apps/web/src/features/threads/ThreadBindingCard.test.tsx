@@ -147,4 +147,81 @@ describe("ThreadBindingCard & InspectorActivityThreadsTab deepLink sanitization"
       await handle.unmount();
     }
   });
+
+  it("renders Read-Only vs Writable scope shield and softens completed thread title contrast vs waiting/running threads", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const waitingBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_wait"),
+      workspaceId: asWorkspaceId("ws_1"),
+      documentId: asDocumentId("doc_1"),
+      externalThreadId: "thr_wait",
+      title: "Waiting Approval Thread",
+      status: "waiting_input",
+      unreadResult: false,
+      lastSyncedAt: "2026-12-04T00:00:00.000Z",
+      createdAt: "2026-12-04T00:00:00.000Z",
+    });
+    const completedBinding = makeTestBinding({
+      id: asThreadBindingId("bnd_done"),
+      workspaceId: asWorkspaceId("ws_1"),
+      documentId: asDocumentId("doc_1"),
+      externalThreadId: "thr_done",
+      title: "Completed Quiet Thread",
+      status: "completed",
+      unreadResult: false,
+      lastSyncedAt: "2026-12-04T00:00:00.000Z",
+      createdAt: "2026-12-04T00:00:00.000Z",
+    });
+
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({
+      queries: { retry: false, staleTime: Number.POSITIVE_INFINITY, gcTime: 0 },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.whoami(), {
+      principalId: "usr_readonly",
+      scope: {
+        permission: "read",
+        spaceIds: "*",
+        tagAllowlist: "*",
+        allowedKinds: ["article"],
+        denyHardDelete: true,
+      },
+    });
+    queryClient.setQueryData(inkadeQueryKeys.documents({ limit: 300 }), []);
+    queryClient.setQueryData(inkadeQueryKeys.threadBindings({}), [waitingBinding, completedBinding]);
+
+    const client = createTestInkadeClient();
+
+    function ScopeHarness() {
+      const state = useThreadsWorkspace();
+      return (
+        <div>
+          <ThreadBindingCard binding={waitingBinding} state={state} />
+          <ThreadBindingCard binding={completedBinding} state={state} />
+        </div>
+      );
+    }
+
+    const handle = await renderWithApp(<ScopeHarness />, {
+      container: harness.container,
+      client,
+      queryClient,
+    });
+
+    try {
+      const shields = harness.container.querySelectorAll<HTMLElement>('[data-testid="thread-scope-shield"]');
+      expect(shields.length).toBe(2);
+      expect(shields[0]?.getAttribute("data-scope-mode")).toBe("readonly");
+      expect(shields[0]?.textContent).toContain("Read-only");
+
+      const headings = Array.from(harness.container.querySelectorAll<HTMLElement>("h3"));
+      const waitH3 = headings.find((h) => h.textContent?.includes("Waiting Approval Thread"));
+      const doneH3 = headings.find((h) => h.textContent?.includes("Completed Quiet Thread"));
+      expect(waitH3?.getAttribute("data-thread-title-tone")).toBe("active");
+      expect(doneH3?.getAttribute("data-thread-title-tone")).toBe("calm");
+    } finally {
+      await queryClient.cancelQueries();
+      await handle.unmount();
+    }
+  });
 });

@@ -6,7 +6,9 @@ import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
 import {
   resolveRowBackground,
+  resolveRowReadingProgressBar,
   resolveRowSurfaceColor,
+  resolveSwipeTileMetrics,
   type MobileRowSurface,
 } from "./native-primitive-helpers.ts";
 import {
@@ -27,10 +29,18 @@ export interface MobileRowMetaItem {
   readonly tone?: MobileRowMetaTone | undefined;
 }
 
+export interface MobileRowMicroIndicator {
+  readonly key: string;
+  readonly icon: React.ReactNode;
+  readonly accessibilityLabel?: string | undefined;
+}
+
 export interface MobileRowProps {
   readonly title: string | React.ReactNode;
   readonly subtitle?: string | React.ReactNode | undefined;
   readonly meta?: readonly MobileRowMetaItem[] | undefined;
+  readonly microIndicators?: readonly MobileRowMicroIndicator[] | undefined;
+  readonly readingProgress?: number | undefined;
   readonly leading?: React.ReactNode | undefined;
   readonly trailing?: React.ReactNode | undefined;
   readonly density?: MobileRowDensity | undefined;
@@ -87,8 +97,9 @@ function renderSwipeActionGroup(
   hapticsEnabled: boolean,
   closeHandle: SwipeableCloseHandle,
 ): React.ReactElement {
+  const tile = resolveSwipeTileMetrics(theme);
   return (
-    <View style={styles.swipeTray}>
+    <View style={[styles.swipeTray, { backgroundColor: theme.colors.ground }]}>
       {actions.map((action) => {
         const colors = resolveSwipeColors(theme, action.tone);
         return (
@@ -105,6 +116,11 @@ function renderSwipeActionGroup(
             style={({ pressed }) => [
               styles.swipeActionBtn,
               {
+                minWidth: tile.minWidth,
+                minHeight: tile.minHeight,
+                borderRadius: tile.borderRadius,
+                marginVertical: tile.marginVertical,
+                marginHorizontal: tile.marginHorizontal,
                 backgroundColor: colors.bg,
                 opacity: pressed ? 0.85 : 1,
               },
@@ -114,7 +130,14 @@ function renderSwipeActionGroup(
             <Text
               numberOfLines={1}
               maxFontSizeMultiplier={1.15}
-              style={[styles.swipeActionLabel, { color: colors.fg }]}
+              style={[
+                styles.swipeActionLabel,
+                {
+                  fontSize: tile.labelFontSize,
+                  fontWeight: tile.labelFontWeight,
+                  color: colors.fg,
+                },
+              ]}
             >
               {action.label}
             </Text>
@@ -151,6 +174,8 @@ export function MobileRow({
   title,
   subtitle,
   meta,
+  microIndicators,
+  readingProgress,
   leading,
   trailing,
   density = "default",
@@ -173,6 +198,8 @@ export function MobileRow({
   const minHeight =
     density === "card" ? theme.spacing.cardRowMinHeight : theme.spacing.rowMinHeight;
   const visibleMeta = (meta ?? []).slice(0, 3);
+  const visibleMicroIndicators = (microIndicators ?? []).slice(0, 2);
+  const progressBar = resolveRowReadingProgressBar(readingProgress);
   const interactive = Boolean(onPress || onLongPress) && !disabled;
   const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
 
@@ -220,25 +247,47 @@ export function MobileRow({
 
           {renderRowSubtitle(subtitle, theme)}
 
-          {visibleMeta.length > 0 ? (
+          {visibleMeta.length > 0 || visibleMicroIndicators.length > 0 ? (
             <View style={styles.metaRow}>
-              {visibleMeta.map((item) => (
-                <View key={item.key} style={styles.metaItem}>
-                  {item.icon}
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                    style={{
-                      fontSize: theme.typography.caption.fontSize,
-                      lineHeight: theme.typography.caption.lineHeight,
-                      fontWeight: theme.typography.caption.fontWeight,
-                      color: resolveMetaColor(theme, item.tone),
-                    }}
-                  >
-                    {item.label}
-                  </Text>
+              <View style={styles.metaItemsGroup}>
+                {visibleMeta.map((item) => (
+                  <View key={item.key} style={styles.metaItem}>
+                    {item.icon}
+                    <Text
+                      numberOfLines={1}
+                      maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                      style={[
+                        theme.typography.tabularNums,
+                        {
+                          fontSize: theme.typography.caption.fontSize,
+                          lineHeight: theme.typography.caption.lineHeight,
+                          fontWeight: theme.typography.caption.fontWeight,
+                          color: resolveMetaColor(theme, item.tone),
+                        },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+
+              {visibleMicroIndicators.length > 0 ? (
+                <View
+                  testID={testID ? `${testID}-micro-indicators` : undefined}
+                  style={styles.microIndicatorsRow}
+                >
+                  {visibleMicroIndicators.map((indicator) => (
+                    <View
+                      key={indicator.key}
+                      accessibilityLabel={indicator.accessibilityLabel}
+                      style={styles.microIndicatorItem}
+                    >
+                      {indicator.icon}
+                    </View>
+                  ))}
                 </View>
-              ))}
+              ) : null}
             </View>
           ) : null}
         </View>
@@ -256,6 +305,29 @@ export function MobileRow({
             },
           ]}
         />
+      ) : null}
+
+      {progressBar ? (
+        <View
+          pointerEvents="none"
+          testID={testID ? `${testID}-reading-progress` : undefined}
+          style={[
+            styles.readingProgressTrack,
+            { left: theme.spacing.screenX },
+          ]}
+        >
+          <View
+            style={[
+              styles.readingProgressFill,
+              {
+                width: progressBar.widthPercent,
+                height: progressBar.height,
+                borderRadius: progressBar.borderRadius,
+                backgroundColor: theme.colors.primary,
+              },
+            ]}
+          />
+        </View>
       ) : null}
     </View>
   );
@@ -297,6 +369,7 @@ export function MobileRow({
 const styles = StyleSheet.create({
   wrapper: {
     width: "100%",
+    position: "relative",
   },
   row: {
     flexDirection: "row",
@@ -321,32 +394,58 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    marginTop: 2,
+  },
+  metaItemsGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
     flexWrap: "wrap",
     gap: 10,
-    marginTop: 2,
   },
   metaItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
   },
+  microIndicatorsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  microIndicatorItem: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
   divider: {
     height: StyleSheet.hairlineWidth,
+  },
+  readingProgressTrack: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+    height: 1.5,
+    overflow: "hidden",
+  },
+  readingProgressFill: {
+    height: 1.5,
+    borderRadius: 1,
   },
   swipeTray: {
     flexDirection: "row",
     alignItems: "stretch",
   },
   swipeActionBtn: {
-    minWidth: 74,
     paddingHorizontal: 12,
+    paddingVertical: 8,
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
   },
   swipeActionLabel: {
-    fontSize: 13,
-    lineHeight: 16,
-    fontWeight: "600",
+    lineHeight: 17,
   },
 });

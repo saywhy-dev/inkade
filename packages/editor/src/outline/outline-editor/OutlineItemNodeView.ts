@@ -16,11 +16,12 @@ export class OutlineItemNodeView implements NodeView {
   private readonly bridge: NodeViewActionBridge;
   private readonly onDestroy: (() => void) | undefined;
 
+  private readonly gutter: HTMLDivElement;
   private readonly gripBtn: HTMLButtonElement;
   private readonly chevronBtn: HTMLButtonElement;
   private readonly bulletBtn: HTMLButtonElement;
   private readonly bulletDot: HTMLSpanElement;
-  private readonly hiddenBadge: HTMLSpanElement;
+  private readonly collapsedPill: HTMLButtonElement;
   private readonly todoBtn: HTMLButtonElement;
   private readonly guideBtn: HTMLButtonElement;
   private readonly dropTop: HTMLSpanElement;
@@ -71,6 +72,7 @@ export class OutlineItemNodeView implements NodeView {
     this.dom.append(this.dropTop, this.dropBottom, this.dropChild);
 
     const gutter = document.createElement("div");
+    this.gutter = gutter;
     gutter.className = "absolute top-[5px] left-0 z-10 flex items-center gap-0.5 select-none";
     gutter.setAttribute("data-outline-gutter", "true");
     gutter.contentEditable = "false";
@@ -131,9 +133,24 @@ export class OutlineItemNodeView implements NodeView {
     });
     this.bulletBtn.addEventListener("contextmenu", openNodeMenuForTarget(this.bulletBtn));
 
-    this.hiddenBadge = document.createElement("span");
-    this.hiddenBadge.className =
-      "hidden shrink-0 rounded-full border border-primary/25 bg-brand-subtle px-1 py-0 text-[10px] font-medium tabular-nums text-brand-subtle-foreground";
+    this.collapsedPill = document.createElement("button");
+    this.collapsedPill.type = "button";
+    this.collapsedPill.tabIndex = -1;
+    this.collapsedPill.contentEditable = "false";
+    this.collapsedPill.setAttribute("data-outline-collapsed-pill", "true");
+    this.collapsedPill.setAttribute("data-touch-expand", "true");
+    this.collapsedPill.className =
+      "inkade-outline-collapsed-pill inline-flex shrink-0 cursor-pointer items-center rounded-full border border-border/80 bg-muted/75 px-1.5 py-0 text-[10px] leading-4 font-medium tabular-nums text-muted-foreground transition-colors hover:border-primary/40 hover:bg-brand-subtle hover:text-brand-subtle-foreground";
+    this.collapsedPill.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    this.collapsedPill.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const pos = this.getPos();
+      if (pos !== undefined) this.bridge.onToggleCollapse(pos);
+    });
 
     this.todoBtn = document.createElement("button");
     this.todoBtn.type = "button";
@@ -151,7 +168,7 @@ export class OutlineItemNodeView implements NodeView {
       }
     });
 
-    gutter.append(this.gripBtn, this.chevronBtn, this.bulletBtn, this.hiddenBadge, this.todoBtn);
+    gutter.append(this.gripBtn, this.chevronBtn, this.bulletBtn, this.todoBtn);
 
     this.guideBtn = document.createElement("button");
     this.guideBtn.type = "button";
@@ -256,15 +273,20 @@ export class OutlineItemNodeView implements NodeView {
     );
 
     if (attrs.collapsed && hiddenCount > 0) {
-      this.hiddenBadge.classList.remove("hidden");
-      this.hiddenBadge.textContent = translate("outline.hiddenDescendantsBadge", {
+      this.collapsedPill.textContent = translate("outline.hiddenDescendantsBadge", {
         count: hiddenCount,
       });
-      this.hiddenBadge.title = translate("outline.hiddenDescendantsTitle", {
+      const hiddenTitle = translate("outline.hiddenDescendantsTitle", {
         count: hiddenCount,
       });
-    } else {
-      this.hiddenBadge.classList.add("hidden");
+      this.collapsedPill.title = hiddenTitle;
+      this.collapsedPill.setAttribute("aria-label", hiddenTitle);
+      this.collapsedPill.setAttribute("data-hidden-count", String(hiddenCount));
+      if (this.collapsedPill.parentNode !== this.gutter) {
+        this.gutter.insertBefore(this.collapsedPill, this.todoBtn);
+      }
+    } else if (this.collapsedPill.parentNode) {
+      this.collapsedPill.remove();
     }
 
     if (attrs.checked === null) {
@@ -309,13 +331,14 @@ export class OutlineItemNodeView implements NodeView {
       this.guideBtn.classList.remove("flex");
     }
 
+    const digitWidth = attrs.collapsed && hiddenCount > 0 ? String(hiddenCount).length * 6 : 0;
     let gutterBase = isReadOnly ? 34 : 52;
     let todoExtra = attrs.checked !== null ? 22 : 0;
-    let badgeExtra = attrs.collapsed && hiddenCount > 0 ? 28 : 0;
+    let badgeExtra = attrs.collapsed && hiddenCount > 0 ? 32 + digitWidth : 0;
     if (isMobileCanvas) {
       gutterBase = 38;
       todoExtra = attrs.checked !== null ? 27 : 0;
-      badgeExtra = attrs.collapsed && hiddenCount > 0 ? 32 : 0;
+      badgeExtra = attrs.collapsed && hiddenCount > 0 ? 36 + digitWidth : 0;
     }
     const contentPad = gutterBase + todoExtra + badgeExtra + 10;
     this.dom.style.setProperty("--inkade-content-pad", `${contentPad}px`);
@@ -337,7 +360,11 @@ export class OutlineItemNodeView implements NodeView {
 
   stopEvent(event: Event): boolean {
     const target = event.target;
-    if (target instanceof Element && target.closest('[data-outline-handle="true"]')) {
+    if (
+      target instanceof Element &&
+      (target.closest('[data-outline-handle="true"]') ||
+        target.closest('[data-outline-collapsed-pill="true"]'))
+    ) {
       return true;
     }
     if (
@@ -357,6 +384,9 @@ export class OutlineItemNodeView implements NodeView {
   ignoreMutation(mutation: MutationRecord | { type: "selection"; target: Node }): boolean {
     if (mutation.type === "selection") return false;
     const target = mutation.target;
+    if (target instanceof Element && target.closest('[data-outline-collapsed-pill="true"]')) {
+      return true;
+    }
     if (target instanceof Node && !this.contentDOM.contains(target)) {
       return true;
     }

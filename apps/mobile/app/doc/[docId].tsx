@@ -1,8 +1,7 @@
 import { asDocumentId, type DocumentId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import { router, useLocalSearchParams } from "expo-router";
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -13,14 +12,18 @@ import {
 } from "../../src/components/native/index.ts";
 import {
   DocumentEditHeader,
+  DocumentInNoteFindBar,
   DocumentMoreSheet,
   DocumentQuickViewCard,
+  DocumentReadHeader,
   DocumentReaderFloatingBar,
   DocumentRelationsSheet,
   DocumentTocSheet,
   DocumentTriggerSheet,
   DocumentTypographySheet,
   EditorCanvasWebView,
+  MAX_RELATED_RESURFACING_ITEMS,
+  MobileEditorFormatMatrix,
   MobileEditorKeyboardToolbar,
   OutlineZoomBreadcrumbStrip,
   resolveKeyboardStickyView,
@@ -52,6 +55,22 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
   const { document } = ctrl;
   const keyboardHeight = useActiveKeyboardHeight();
   const usesNativeSticky = resolveKeyboardStickyView() !== null;
+  const lastMatrixCommandAtRef = useRef<number>(0);
+  const prevKeyboardHeightRef = useRef<number>(keyboardHeight);
+
+  // Close the Bear format matrix automatically if the user taps the editor canvas to bring back IME
+  useEffect(() => {
+    const prev = prevKeyboardHeightRef.current;
+    prevKeyboardHeightRef.current = keyboardHeight;
+    if (
+      prev === 0 &&
+      keyboardHeight > 0 &&
+      ctrl.formatMatrixOpen &&
+      Date.now() - lastMatrixCommandAtRef.current > 450
+    ) {
+      ctrl.handleCloseFormatMatrix();
+    }
+  }, [ctrl, keyboardHeight]);
 
   if (!documentId) {
     return (
@@ -111,15 +130,19 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     (zoomBreadcrumb.length > 1 ||
       (zoomBreadcrumb.length === 1 && zoomBreadcrumb[0]?.id !== "__root__"));
   const relationsCount =
-    ctrl.highlights.length + ctrl.backlinks.length + ctrl.relatedDocs.length;
+    ctrl.highlights.length +
+    ctrl.backlinks.length +
+    Math.min(ctrl.relatedDocs.length, MAX_RELATED_RESURFACING_ITEMS);
   const surfaceBg = theme.colors.paper.background || theme.colors.background;
   const showReadSyncPill = ctrl.headerSync.status !== "synced";
   const editKeyboardMarginBottom =
-    ctrl.mode === "edit" && usesNativeSticky && keyboardHeight > 0
+    ((ctrl.mode === "edit" && !ctrl.formatMatrixOpen) || ctrl.findOpen) &&
+    usesNativeSticky &&
+    keyboardHeight > 0
       ? Math.max(0, keyboardHeight - insets.bottom)
       : 0;
   const readHiddenBottomClearance =
-    ctrl.mode === "read" && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
+    ctrl.mode === "read" && !ctrl.findOpen && ctrl.chromeHidden ? Math.max(insets.bottom, 8) : 0;
 
   const renderTopChrome = (): React.ReactElement => {
     if (ctrl.mode === "edit") {
@@ -145,7 +168,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
       );
     }
 
-    if (ctrl.chromeHidden) {
+    if (ctrl.chromeHidden && !ctrl.findOpen) {
       return (
         <Pressable
           testID="doc-chrome-reveal-zone"
@@ -163,23 +186,82 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     }
 
     return (
-      <MobileHeader
-        variant="detail"
+      <DocumentReadHeader
         title={ctrl.displayTitle}
         {...(showReadSyncPill
           ? { syncStatus: ctrl.headerSync.status, syncLabel: t(ctrl.headerSync.labelKey) }
           : {})}
+        completedTasks={ctrl.taskCounts.completed}
+        totalTasks={ctrl.taskCounts.total}
         onBack={ctrl.handleNavigateBack}
-        actions={[
-          {
-            key: "more",
-            icon: <MenuDotsIcon size={20} color={theme.colors.foreground} />,
-            accessibilityLabel: t(MOBILE_NATIVE_I18N_KEYS.common.moreActions),
-            onPress: () => ctrl.setActiveSheet({ kind: "more" }),
-            testID: "doc-header-more-btn",
-          },
-        ]}
+        onPressTaskRing={() => ctrl.setActiveSheet({ kind: "relations", tab: "stats" })}
+        onOpenFind={ctrl.handleOpenFind}
+        onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
       />
+    );
+  };
+
+  const renderBottomChrome = (): React.ReactElement => {
+    if (ctrl.findOpen) {
+      return (
+        <DocumentInNoteFindBar
+          query={ctrl.findQuery}
+          currentMatch={ctrl.findMatches.current}
+          totalMatches={ctrl.findMatches.total}
+          onChangeQuery={ctrl.handleChangeFindQuery}
+          onStepPrev={() => ctrl.handleFindStep("prev")}
+          onStepNext={() => ctrl.handleFindStep("next")}
+          onClose={ctrl.handleCloseFind}
+        />
+      );
+    }
+
+    if (ctrl.mode === "read") {
+      return (
+        <DocumentReaderFloatingBar
+          visible={!ctrl.chromeHidden}
+          relationsCount={relationsCount}
+          onOpenToc={() => ctrl.setActiveSheet({ kind: "toc" })}
+          onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
+          onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
+          onEnterEdit={ctrl.handleEnterEditMode}
+        />
+      );
+    }
+
+    return (
+      <>
+        <MobileEditorKeyboardToolbar
+          testID="doc-editor-keyboard-toolbar"
+          docKind={document.kind}
+          selection={ctrl.selectionState}
+          keyboardVisible={keyboardHeight > 0}
+          formatMatrixOpen={ctrl.formatMatrixOpen}
+          onToggleFormatMatrix={ctrl.handleToggleFormatMatrix}
+          onExecCommand={(cmd, payload) => ctrl.canvasRef.current?.execCommand(cmd, payload)}
+          onOpenTrigger={(triggerKind) => {
+            ctrl.handleCloseFormatMatrix();
+            ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });
+          }}
+          onDismissKeyboard={() => {
+            ctrl.handleCloseFormatMatrix();
+            ctrl.canvasRef.current?.execCommand("blur");
+          }}
+        />
+        <MobileEditorFormatMatrix
+          visible={ctrl.formatMatrixOpen}
+          selection={ctrl.selectionState}
+          onExecCommand={(cmd, payload) => {
+            lastMatrixCommandAtRef.current = Date.now();
+            ctrl.canvasRef.current?.execCommand(cmd, payload);
+          }}
+          onOpenTrigger={(triggerKind) => {
+            ctrl.handleCloseFormatMatrix();
+            ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });
+          }}
+          onClose={ctrl.handleCloseFormatMatrix}
+        />
+      </>
     );
   };
 
@@ -190,7 +272,11 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     >
       {renderTopChrome()}
 
-      {ctrl.mode === "read" && !ctrl.chromeHidden && ctrl.quickViewScrollVisible && ctrl.quickSummary ? (
+      {ctrl.mode === "read" &&
+      !ctrl.chromeHidden &&
+      !ctrl.findOpen &&
+      ctrl.quickViewScrollVisible &&
+      ctrl.quickSummary ? (
         <DocumentQuickViewCard
           summary={ctrl.quickSummary}
           expanded={ctrl.quickViewExpanded}
@@ -238,6 +324,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
             }}
             onTocUpdated={({ headings }) => ctrl.setTocHeadings(headings)}
             onScrollDirection={ctrl.handleScrollDirection}
+            onScrollProgress={ctrl.handleScrollProgress}
             onDirtyState={({ dirty }) => ctrl.setIsDirty(dirty)}
             onNavigateWikilink={ctrl.handleNavigateWikilink}
             onOpenAdeBinding={ctrl.handleOpenAdeBinding}
@@ -249,33 +336,14 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
             onOpenExternalUrl={ctrl.handleOpenExternalUrl}
             onOutlineMutated={ctrl.handleOutlineMutated}
             onRequestAiQuickView={ctrl.handleRequestAiQuickView}
+            onFindMatches={ctrl.handleFindMatches}
+            onOpenLibraryView={ctrl.handleOpenLibraryView}
             onLoadError={ctrl.setCanvasError}
           />
         )}
       </View>
 
-      {ctrl.mode === "read" ? (
-        <DocumentReaderFloatingBar
-          visible={!ctrl.chromeHidden}
-          relationsCount={relationsCount}
-          onOpenToc={() => ctrl.setActiveSheet({ kind: "toc" })}
-          onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
-          onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
-          onEnterEdit={ctrl.handleEnterEditMode}
-        />
-      ) : (
-        <MobileEditorKeyboardToolbar
-          testID="doc-editor-keyboard-toolbar"
-          docKind={document.kind}
-          selection={ctrl.selectionState}
-          keyboardVisible={keyboardHeight > 0}
-          onExecCommand={(cmd) => ctrl.canvasRef.current?.execCommand(cmd)}
-          onOpenTrigger={(triggerKind) => {
-            ctrl.setActiveSheet({ kind: "trigger", triggerKind, trigger: null });
-          }}
-          onDismissKeyboard={() => ctrl.canvasRef.current?.execCommand("blur")}
-        />
-      )}
+      {renderBottomChrome()}
 
       <DocumentTocSheet
         visible={ctrl.activeSheet?.kind === "toc"}
@@ -290,6 +358,8 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         focusedHighlightId={
           ctrl.activeSheet?.kind === "relations" ? ctrl.activeSheet.highlightId : undefined
         }
+        document={document}
+        outlineNodes={ctrl.outlineNodes}
         highlights={ctrl.highlights}
         backlinks={ctrl.backlinks}
         relatedDocs={ctrl.relatedDocs}
@@ -325,6 +395,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
         visible={ctrl.activeSheet?.kind === "more"}
         document={document}
         spaces={ctrl.spaces}
+        onFindInDoc={ctrl.handleOpenFind}
         onChangeSpace={(spaceId) => {
           void ctrl.handleChangeSpace(spaceId);
         }}

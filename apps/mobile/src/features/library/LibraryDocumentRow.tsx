@@ -6,6 +6,9 @@ import {
   type SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
+import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
+import { ListIcon } from "@solar-icons/react-native/linear/list";
+import { PinIcon } from "@solar-icons/react-native/linear/pin";
 import { router } from "expo-router";
 import React from "react";
 import { StyleSheet, View } from "react-native";
@@ -13,11 +16,15 @@ import {
   formatDocumentExcerptPreview,
   MobileRow,
   type MobileRowMetaItem,
+  type MobileRowMicroIndicator,
 } from "../../components/native/index.ts";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../../theme/tokens.ts";
-import { buildDocumentMetaSignals } from "./library-helpers.ts";
+import {
+  buildDocumentMetaSignals,
+  resolveLibraryRowMicroIndicators,
+} from "./library-helpers.ts";
 
 export interface LibraryDocumentRowProps {
   readonly doc: DocumentSummary;
@@ -25,6 +32,7 @@ export interface LibraryDocumentRowProps {
   readonly kindLabels: Readonly<Record<DocumentKind, string>>;
   readonly locale: string;
   readonly hapticsEnabled: boolean;
+  readonly readingProgress?: number | undefined;
 }
 
 export function LibraryDocumentRow({
@@ -33,9 +41,10 @@ export function LibraryDocumentRow({
   kindLabels,
   locale,
   hapticsEnabled,
+  readingProgress,
 }: LibraryDocumentRowProps): React.ReactElement {
   const { t } = useInkadeTranslation();
-  useMobileTheme();
+  const { theme } = useMobileTheme();
 
   const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
   const cleanedSubtitle = formatDocumentExcerptPreview(doc.excerpt, title);
@@ -54,6 +63,26 @@ export function LibraryDocumentRow({
     ) : undefined,
   }));
 
+  const microKinds = resolveLibraryRowMicroIndicators(doc);
+  const microIndicators: MobileRowMicroIndicator[] = microKinds.map((kind) => {
+    if (kind === "pinned") {
+      return {
+        key: "pinned",
+        icon: <PinIcon size={12} color={theme.colors.subtleText} />,
+      };
+    }
+    if (kind === "clip") {
+      return {
+        key: "clip",
+        icon: <LinkRoundIcon size={12} color={theme.colors.mutedForeground} />,
+      };
+    }
+    return {
+      key: "outline",
+      icon: <ListIcon size={12} color={theme.colors.mutedForeground} />,
+    };
+  });
+
   return (
     <MobileRow
       testID={`library-doc-row-${doc.id}`}
@@ -61,6 +90,8 @@ export function LibraryDocumentRow({
       title={title}
       subtitle={cleanedSubtitle}
       meta={meta}
+      microIndicators={microIndicators.length > 0 ? microIndicators : undefined}
+      readingProgress={readingProgress}
       onPress={() => {
         void triggerSelectionHaptic(hapticsEnabled);
         router.push(`/doc/${doc.id}`);

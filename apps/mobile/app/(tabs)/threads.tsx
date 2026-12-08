@@ -1,6 +1,11 @@
-import type { AdeThreadBinding, DocumentId } from "@inkade/core";
+import type { AdeThreadBinding, DocumentId, SpaceId } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { useInkadeThreadBindings, useSyncEngineState } from "@inkade/sdk/react";
+import {
+  useInkadeDocuments,
+  useInkadeSpaces,
+  useInkadeThreadBindings,
+  useSyncEngineState,
+} from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { CloseIcon } from "@solar-icons/react-native/linear/close";
@@ -28,8 +33,10 @@ import {
 } from "../../src/features/threads/threads-helpers.ts";
 import { formatErrorMessage } from "../../src/lib/errors.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
+import { selectActiveSpaces } from "../../src/lib/view-models.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
+import { buildThemeListExtraData } from "../../src/theme/tokens.ts";
 
 function firstParam(raw: string | string[] | undefined): string | undefined {
   return Array.isArray(raw) ? raw[0] : raw;
@@ -38,6 +45,7 @@ function firstParam(raw: string | string[] | undefined): string | undefined {
 export default function NativeThreadsTabScreen(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
   const isOnline = useAppStore((s) => s.isOnline);
   const isSyncingQueue = useAppStore((s) => s.isSyncingQueue);
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
@@ -62,6 +70,17 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
 
   const syncState = useSyncEngineState();
   const threadsQuery = useInkadeThreadBindings();
+  const spacesQuery = useInkadeSpaces({ enabled: isConnected });
+  const docsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isConnected });
+
+  const activeSpaces = useMemo(
+    () => selectActiveSpaces(spacesQuery.data ?? []),
+    [spacesQuery.data],
+  );
+  const docSpaceById = useMemo(
+    () => new Map<DocumentId, SpaceId>((docsQuery.data ?? []).map((doc) => [doc.id, doc.spaceId])),
+    [docsQuery.data],
+  );
 
   const allBindings = useMemo(() => threadsQuery.data ?? [], [threadsQuery.data]);
   const adeScopedBindings = useMemo(
@@ -91,6 +110,9 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
     if (!selectedBinding) return null;
     return allBindings.find((b) => b.id === selectedBinding.id) ?? selectedBinding;
   }, [allBindings, selectedBinding]);
+  const activeSelectedDocSpaceId = activeSelectedBinding
+    ? (docSpaceById.get(activeSelectedBinding.documentId) ?? null)
+    : null;
 
   const syncStatus = resolveMobileSyncDotStatus({
     isOnline,
@@ -149,7 +171,7 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
     [handleSelectBinding],
   );
 
-  const listThemeKey = `${theme.surface}:${theme.accentPreset}:${theme.uiSkinId}`;
+  const listThemeKey = buildThemeListExtraData(theme);
 
   const emptyComponent = useMemo(() => {
     if (threadsQuery.isLoading && allBindings.length === 0) {
@@ -234,6 +256,8 @@ export default function NativeThreadsTabScreen(): React.ReactElement {
 
       <ThreadDetailSheet
         binding={activeSelectedBinding}
+        spaces={activeSpaces}
+        documentSpaceId={activeSelectedDocSpaceId}
         onClose={() => setSelectedBinding(null)}
         onOpenDocument={handleOpenDocument}
         onBindingUpdated={(updated) => setSelectedBinding(updated)}

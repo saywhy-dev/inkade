@@ -3,6 +3,7 @@ import { AdeThreadChip } from "@inkade/editor/core";
 import {
   Badge,
   Button,
+  cn,
   CopyButton,
   Input,
   Menu,
@@ -17,8 +18,10 @@ import {
   ExternalLinkIcon,
   FileTextIcon,
   GitDiffIcon,
+  LockIcon,
   MoreHorizontalIcon,
   SendAltIcon,
+  ShieldCheckIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
 import { formatShortId } from "../shared/formatters.ts";
@@ -40,6 +43,7 @@ export function ThreadBindingCard({
   const {
     t,
     navigation,
+    scopeMode,
     docMap,
     steeringDraftById,
     setSteeringDraftById,
@@ -55,6 +59,8 @@ export function ThreadBindingCard({
 
   const sourceDoc = docMap.get(binding.documentId);
   const isRunning = binding.status === "running";
+  const isCompletedCalm =
+    (binding.status === "completed" || binding.status === "archived") && !binding.unreadResult;
   const steeringDraft = steeringDraftById[binding.id] ?? "";
   const steeringMode = steeringModeById[binding.id] ?? "queued";
   const hasPendingApproval = Boolean(
@@ -94,6 +100,26 @@ export function ThreadBindingCard({
               onOpenInAde={(item) => openBindingInHostOrTab(item)}
               onUnbind={(item) => deleteBindingMutation.mutate(item.id)}
             />
+            {scopeMode ? (
+              <Badge
+                className="gap-1"
+                data-scope-mode={scopeMode}
+                data-testid="thread-scope-shield"
+                size="sm"
+                variant={scopeMode === "readonly" ? "secondary" : "outline"}
+              >
+                {scopeMode === "readonly" ? (
+                  <LockIcon aria-hidden="true" className="size-3" />
+                ) : (
+                  <ShieldCheckIcon aria-hidden="true" className="size-3 text-success-text" />
+                )}
+                <span>
+                  {scopeMode === "readonly"
+                    ? t("mobile.threads.scopeReadOnly")
+                    : t("mobile.threads.scopeWritable")}
+                </span>
+              </Badge>
+            ) : null}
           </div>
 
           <div className="flex shrink-0 items-center gap-0.5">
@@ -135,7 +161,15 @@ export function ThreadBindingCard({
           </div>
         </div>
 
-        <h3 className={isDetail ? "text-base font-semibold tracking-tight text-foreground" : "text-sm font-semibold text-foreground"}>
+        <h3
+          className={cn(
+            isDetail ? "text-base tracking-tight" : "text-sm",
+            isCompletedCalm
+              ? "font-medium text-foreground/70"
+              : "font-semibold text-foreground",
+          )}
+          data-thread-title-tone={isCompletedCalm ? "calm" : "active"}
+        >
           {binding.title}
         </h3>
 

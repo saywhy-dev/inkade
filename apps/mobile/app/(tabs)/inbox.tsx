@@ -1,10 +1,8 @@
-import {
-  formatRelativeTime,
-  resolveDocumentDisplayTitle,
-  type DocumentKind,
-  type DocumentSummary,
-  type Space,
-  type SpaceId,
+import type {
+  DocumentKind,
+  DocumentSummary,
+  Space,
+  SpaceId,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
@@ -14,161 +12,48 @@ import {
   useSyncEngineState,
 } from "@inkade/sdk/react";
 import { LegendList } from "@legendapp/list/react-native";
-import { ArchiveDownIcon } from "@solar-icons/react-native/linear/archive-down";
 import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
-import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
 import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
-import { MoveToFolderIcon } from "@solar-icons/react-native/linear/move-to-folder";
 import { SettingsIcon } from "@solar-icons/react-native/linear/settings";
-import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
 import { router } from "expo-router";
-import React, { useCallback, useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { StyleSheet, View } from "react-native";
 import {
   MobileEmptyState,
   MobileHeader,
-  MobileRow,
   MobileSegmentedControl,
   MobileUndoToast,
   type MobileHeaderAction,
   type MobileHeaderSyncStatus,
-  type MobileRowMetaItem,
   type MobileSegmentedOption,
 } from "../../src/components/native/index.ts";
 import { ClipReaderSheet } from "../../src/features/inbox/ClipReaderSheet.tsx";
 import {
   buildMobileInboxItems,
   filterInboxItemsBySegment,
-  formatInboxExcerptPreview,
   resolveInboxSpaceId,
   type MobileInboxItem,
   type MobileInboxSegment,
 } from "../../src/features/inbox/inbox-helpers.ts";
 import { InboxSpacePickerSheet } from "../../src/features/inbox/InboxSpacePickerSheet.tsx";
 import { InboxSyncPanel } from "../../src/features/inbox/InboxSyncPanel.tsx";
+import { InboxTriageRow } from "../../src/features/inbox/InboxTriageRow.tsx";
 import { useMobileInboxActions } from "../../src/features/inbox/useMobileInboxActions.ts";
-import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../../src/lib/view-models.ts";
+import {
+  readReadingProgressMap,
+  subscribeReadingProgress,
+} from "../../src/storage/reading-progress.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
-import { buildThemeListExtraData, resolveSpaceColor } from "../../src/theme/tokens.ts";
-
-interface InboxTriageRowProps {
-  readonly item: MobileInboxItem;
-  readonly space: Space | undefined;
-  readonly kindLabel: string;
-  readonly locale: string;
-  readonly hapticsEnabled: boolean;
-  readonly onOpenClip: (doc: DocumentSummary) => void;
-  readonly onArchive: (doc: DocumentSummary) => void;
-  readonly onMove: (doc: DocumentSummary) => void;
-  readonly onTrash: (doc: DocumentSummary) => void;
-}
-
-function InboxTriageRow({
-  item,
-  space,
-  kindLabel,
-  locale,
-  hapticsEnabled,
-  onOpenClip,
-  onArchive,
-  onMove,
-  onTrash,
-}: InboxTriageRowProps): React.ReactElement {
-  const { t } = useInkadeTranslation();
-  const { theme } = useMobileTheme();
-  const { doc, isClip, isUnread, sourceHost } = item;
-  const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-  const cleanedSubtitle = formatInboxExcerptPreview(doc.excerpt, title);
-  const meta: MobileRowMetaItem[] = [];
-
-  if (sourceHost) {
-    meta.push({
-      key: "source",
-      label: sourceHost,
-      tone: "accent",
-      icon: <LinkRoundIcon size={13} color={theme.colors.mutedForeground} />,
-    });
-  } else if (space) {
-    meta.push({
-      key: "space",
-      label: space.name,
-      icon: (
-        <View
-          style={[
-            styles.spaceDot,
-            { backgroundColor: resolveSpaceColor(space.color) },
-          ]}
-        />
-      ),
-    });
-  }
-
-  meta.push({
-    key: "time",
-    label: formatRelativeTime(doc.updatedAt, { locale }),
-  });
-
-  meta.push({
-    key: "badge",
-    label: isUnread ? t("common.unread") : kindLabel,
-    tone: isUnread ? "accent" : "default",
-  });
-
-  return (
-    <MobileRow
-      testID={`inbox-row-${doc.id}`}
-      density="card"
-      title={title}
-      subtitle={cleanedSubtitle}
-      meta={meta.slice(0, 3)}
-      leading={
-        isUnread ? (
-          <View style={[styles.unreadDot, { backgroundColor: theme.colors.primary }]} />
-        ) : undefined
-      }
-      onPress={() => {
-        void triggerSelectionHaptic(hapticsEnabled);
-        if (isClip) {
-          onOpenClip(doc);
-        } else {
-          router.push(`/doc/${doc.id}`);
-        }
-      }}
-      leftSwipeActions={[
-        {
-          key: "archive",
-          label: t("mobile.inbox.swipeArchive"),
-          tone: "success",
-          icon: <ArchiveDownIcon size={20} color="#ffffff" />,
-          onPress: () => onArchive(doc),
-        },
-      ]}
-      rightSwipeActions={[
-        {
-          key: "move",
-          label: t("mobile.inbox.swipeMove"),
-          tone: "primary",
-          icon: <MoveToFolderIcon size={20} color={theme.colors.onPrimary} />,
-          onPress: () => onMove(doc),
-        },
-        {
-          key: "trash",
-          label: t("mobile.inbox.swipeTrash"),
-          tone: "destructive",
-          icon: (
-            <TrashBinMinimalisticIcon
-              size={20}
-              color={theme.isDark ? "#18181b" : "#ffffff"}
-            />
-          ),
-          onPress: () => onTrash(doc),
-        },
-      ]}
-    />
-  );
-}
+import { buildThemeListExtraData } from "../../src/theme/tokens.ts";
 
 function resolveInboxSyncStatus(input: {
   readonly isOnline: boolean;
@@ -194,6 +79,22 @@ export default function InboxTabScreen(): React.ReactElement {
   const [activeClip, setActiveClip] = useState<DocumentSummary | null>(null);
   const [movingDoc, setMovingDoc] = useState<DocumentSummary | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const movePickerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const readingProgressMap = useSyncExternalStore(
+    subscribeReadingProgress,
+    readReadingProgressMap,
+    readReadingProgressMap,
+  );
+
+  useEffect(() => {
+    return () => {
+      if (movePickerTimerRef.current !== null) {
+        clearTimeout(movePickerTimerRef.current);
+        movePickerTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const docsQuery = useInkadeDocuments({ limit: 300 }, { enabled: isConnected });
@@ -294,6 +195,29 @@ export default function InboxTabScreen(): React.ReactElement {
     },
     [actions],
   );
+  const handleReadLaterDoc = useCallback(
+    (doc: DocumentSummary) => {
+      void actions.snoozeForLater(doc);
+    },
+    [actions],
+  );
+  const handleMoveFromClipSheet = useCallback(
+    (doc: DocumentSummary) => {
+      if (movePickerTimerRef.current !== null) {
+        clearTimeout(movePickerTimerRef.current);
+      }
+      const delayMs = theme.effectiveReducedMotion ? 0 : theme.motion.quick + 20;
+      if (delayMs === 0) {
+        setMovingDoc(doc);
+        return;
+      }
+      movePickerTimerRef.current = setTimeout(() => {
+        movePickerTimerRef.current = null;
+        setMovingDoc(doc);
+      }, delayMs);
+    },
+    [theme.effectiveReducedMotion, theme.motion.quick],
+  );
   const handleTrashDoc = useCallback(
     (doc: DocumentSummary) => {
       void actions.trashDoc(doc);
@@ -301,6 +225,10 @@ export default function InboxTabScreen(): React.ReactElement {
     [actions],
   );
   const themeExtraData = buildThemeListExtraData(theme);
+  const listExtraData = useMemo(
+    () => ({ themeKey: themeExtraData, readingProgressMap }),
+    [readingProgressMap, themeExtraData],
+  );
 
   const renderInboxRow = useCallback(
     ({ item }: { readonly item: MobileInboxItem }) => (
@@ -310,13 +238,22 @@ export default function InboxTabScreen(): React.ReactElement {
         kindLabel={kindLabels[item.doc.kind]}
         locale={i18n.language}
         hapticsEnabled={hapticsEnabled}
+        readingProgress={readingProgressMap[item.doc.id]}
         onOpenClip={setActiveClip}
         onArchive={handleArchiveDoc}
         onMove={setMovingDoc}
         onTrash={handleTrashDoc}
       />
     ),
-    [handleArchiveDoc, handleTrashDoc, hapticsEnabled, i18n.language, kindLabels, spaceById],
+    [
+      handleArchiveDoc,
+      handleTrashDoc,
+      hapticsEnabled,
+      i18n.language,
+      kindLabels,
+      readingProgressMap,
+      spaceById,
+    ],
   );
 
   const syncStatus = resolveInboxSyncStatus({
@@ -335,7 +272,7 @@ export default function InboxTabScreen(): React.ReactElement {
     return (
       <LegendList
         data={visibleItems}
-        extraData={themeExtraData}
+        extraData={listExtraData}
         keyExtractor={(item) => item.doc.id}
         estimatedItemSize={90}
         recycleItems
@@ -386,8 +323,10 @@ export default function InboxTabScreen(): React.ReactElement {
         clip={activeClip}
         visible={Boolean(activeClip)}
         onClose={() => setActiveClip(null)}
-        onEdit={(clip) => router.push(`/doc/${clip.id}`)}
-        onArchive={(clip) => void actions.archiveDoc(clip)}
+        onArchive={handleArchiveDoc}
+        onReadLater={handleReadLaterDoc}
+        onMoveSpace={handleMoveFromClipSheet}
+        onOpenFullDoc={(clip) => router.push(`/doc/${clip.id}`)}
       />
 
       <InboxSpacePickerSheet
@@ -426,15 +365,5 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: 96,
-  },
-  spaceDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 3.5,
-  },
-  unreadDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 4.5,
   },
 });

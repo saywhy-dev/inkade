@@ -6,6 +6,7 @@ import type {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CopyIcon } from "@solar-icons/react-native/linear/copy";
+import { MagnifierIcon } from "@solar-icons/react-native/linear/magnifier";
 import { PinIcon } from "@solar-icons/react-native/linear/pin";
 import { PinOffIcon } from "@solar-icons/react-native/linear/pin-off";
 import { TrashBinMinimalisticIcon } from "@solar-icons/react-native/linear/trash-bin-minimalistic";
@@ -24,8 +25,11 @@ import { useMobileTheme } from "../theme/ThemeProvider.tsx";
 import { resolveSpaceColor } from "../theme/tokens.ts";
 
 export {
+  computeDocumentInspectorStats,
   DocumentRelationsSheet,
+  filterRelatedByHideSameTag,
   MAX_RELATED_RESURFACING_ITEMS,
+  type DocumentInspectorStats,
   type DocumentRelationsSheetProps,
   type DocumentRelationsTab,
 } from "./DocumentRelationsSheet.tsx";
@@ -121,6 +125,7 @@ export interface DocumentMoreSheetProps {
   readonly visible: boolean;
   readonly document: DocumentRecord;
   readonly spaces: readonly Space[];
+  readonly onFindInDoc?: (() => void) | undefined;
   readonly onChangeSpace: (spaceId: SpaceId) => void;
   readonly onCopyMarkdown: () => void;
   readonly onTogglePin: () => void;
@@ -132,6 +137,7 @@ export function DocumentMoreSheet({
   visible,
   document,
   spaces,
+  onFindInDoc,
   onChangeSpace,
   onCopyMarkdown,
   onTogglePin,
@@ -187,6 +193,19 @@ export function DocumentMoreSheet({
         ) : null}
 
         <View style={styles.edgeToEdge}>
+          {onFindInDoc ? (
+            <MobileRow
+              testID="doc-more-find-btn"
+              surface="popover"
+              title={t("mobile.doc.findInDoc")}
+              leading={<MagnifierIcon size={20} color={theme.colors.foreground} />}
+              onPress={() => {
+                onClose();
+                onFindInDoc();
+              }}
+            />
+          ) : null}
+
           <MobileRow
             surface="popover"
             title={t("mobile.offline.copyMarkdownBtn")}

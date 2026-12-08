@@ -3,13 +3,17 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckIcon } from "@solar-icons/react-native/bold/check";
 import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { CheckCircleIcon } from "@solar-icons/react-native/linear/check-circle";
+import { ChecklistMinimalisticIcon } from "@solar-icons/react-native/linear/checklist-minimalistic";
+import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
+import { NotesMinimalisticIcon } from "@solar-icons/react-native/linear/notes-minimalistic";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
   MobileRow,
   NativeInlineMarkdown,
   type MobileRowMetaItem,
+  type MobileRowMicroIndicator,
 } from "../../components/native/index.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
@@ -18,6 +22,7 @@ import {
   getTaskEffectiveDate,
   isTaskOverdue,
   resolveTaskPriorityLabelKey,
+  resolveTaskRowMicroIndicators,
   type MobileTaskListRow,
   type TaskDateVisualTone,
 } from "./task-helpers.ts";
@@ -72,12 +77,15 @@ export function TaskListRowItem({
         </Text>
         <Text
           maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-          style={{
-            fontSize: theme.typography.caption.fontSize,
-            lineHeight: theme.typography.caption.lineHeight,
-            fontWeight: "600",
-            color: theme.colors.mutedForeground,
-          }}
+          style={[
+            theme.typography.tabularNums,
+            {
+              fontSize: theme.typography.caption.fontSize,
+              lineHeight: theme.typography.caption.lineHeight,
+              fontWeight: "600",
+              color: theme.colors.mutedForeground,
+            },
+          ]}
         >
           {String(row.count)}
         </Text>
@@ -141,6 +149,41 @@ export function TaskListRowItem({
     });
   }
 
+  const microKinds = resolveTaskRowMicroIndicators(task, {
+    hasPriorityMeta: Boolean(priorityKey),
+  });
+  const microOpacity = isCompleted ? 0.55 : 0.85;
+  const microIndicators: MobileRowMicroIndicator[] = microKinds.map((kind) => {
+    if (kind === "note") {
+      return {
+        key: "note",
+        icon: (
+          <View style={{ opacity: microOpacity }}>
+            <NotesMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
+          </View>
+        ),
+      };
+    }
+    if (kind === "checklist") {
+      return {
+        key: "checklist",
+        icon: (
+          <View style={{ opacity: microOpacity }}>
+            <ChecklistMinimalisticIcon size={12} color={theme.colors.mutedForeground} />
+          </View>
+        ),
+      };
+    }
+    return {
+      key: "linked_doc",
+      icon: (
+        <View style={{ opacity: microOpacity }}>
+          <DocumentTextIcon size={12} color={theme.colors.mutedForeground} />
+        </View>
+      ),
+    };
+  });
+
   const rowTitle = task.node.contentMarkdown || task.node.contentText;
   const checkboxLabel = t("tasks.toggleTaskAria", {
     title: task.node.contentText || task.node.contentMarkdown,
@@ -160,6 +203,7 @@ export function TaskListRowItem({
         />
       }
       meta={meta.slice(0, 2)}
+      microIndicators={microIndicators.length > 0 ? microIndicators : undefined}
       leading={
         <Pressable
           testID={`task-check-${row.key}`}

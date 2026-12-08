@@ -61,6 +61,16 @@ export interface PaperPalette {
   readonly code: string;
 }
 
+export type MobileFontVariant = "tabular-nums";
+
+export interface MobileNumericTextStyle {
+  readonly fontVariant: MobileFontVariant[];
+}
+
+export const MOBILE_TABULAR_NUMS_STYLE: MobileNumericTextStyle = Object.freeze<MobileNumericTextStyle>({
+  fontVariant: ["tabular-nums"],
+});
+
 export interface MobileTypographyTokens {
   readonly pageTitle: MobileTextRoleSpec;
   readonly sectionTitle: MobileTextRoleSpec;
@@ -68,6 +78,7 @@ export interface MobileTypographyTokens {
   readonly proseBody: MobileTextRoleSpec;
   readonly bodySecondary: MobileTextRoleSpec;
   readonly caption: MobileTextRoleSpec;
+  readonly tabularNums: MobileNumericTextStyle;
 }
 
 export interface MobileRadiiTokens {
@@ -148,6 +159,7 @@ export const MOBILE_TYPOGRAPHY: MobileTypographyTokens = Object.freeze({
     fontSize: Math.max(13, MOBILE_TYPOGRAPHY_SCALE.caption.fontSize),
     lineHeight: Math.max(18, MOBILE_TYPOGRAPHY_SCALE.caption.lineHeight),
   },
+  tabularNums: MOBILE_TABULAR_NUMS_STYLE,
 });
 
 export const SPACE_COLOR_HEX: Readonly<Record<string, string>> = {

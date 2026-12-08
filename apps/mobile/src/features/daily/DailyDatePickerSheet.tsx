@@ -8,17 +8,20 @@ import { MobileBottomSheet, MobileChip } from "../../components/native/index.ts"
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
+import { DailyActivityHeatmap } from "./DailyActivityHeatmap.tsx";
 import {
   buildMonthCalendarGrid,
   formatMonthYearLabel,
   formatWeekdayShort,
   shiftCalendarMonth,
+  type DailyHeatmapDocInput,
 } from "./daily-helpers.ts";
 
 export interface DailyDatePickerSheetProps {
   readonly visible: boolean;
   readonly selectedDate: string;
   readonly todayDate: string;
+  readonly documents?: readonly DailyHeatmapDocInput[] | undefined;
   readonly onSelectDate: (isoDate: string) => void;
   readonly onClose: () => void;
 }
@@ -29,6 +32,7 @@ export function DailyDatePickerSheet({
   visible,
   selectedDate,
   todayDate,
+  documents,
   onSelectDate,
   onClose,
 }: DailyDatePickerSheetProps): React.ReactElement {
@@ -91,7 +95,7 @@ export function DailyDatePickerSheet({
     <MobileBottomSheet
       visible={visible}
       onClose={onClose}
-      detent="half"
+      detent="tall"
       title={t("mobile.daily.calendarPicker")}
     >
       <View style={styles.body}>
@@ -215,6 +219,13 @@ export function DailyDatePickerSheet({
             );
           })}
         </View>
+
+        <DailyActivityHeatmap
+          docs={documents ?? []}
+          selectedDate={selectedDate}
+          todayDate={todayDate}
+          onSelectDate={handlePickDate}
+        />
       </View>
     </MobileBottomSheet>
   );

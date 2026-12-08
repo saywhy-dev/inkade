@@ -11,6 +11,7 @@ import {
 import { useCallback, useState } from "react";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
+import { computeTomorrowMorningIso } from "./inbox-helpers.ts";
 
 export interface InboxUndoState {
   readonly message: string;
@@ -104,6 +105,42 @@ export function useMobileInboxActions() {
     [hapticsEnabled, patchDocMeta, t],
   );
 
+  const snoozeForLater = useCallback(
+    async (doc: DocumentSummary): Promise<void> => {
+      const prevSnoozedUntil = doc.triage?.snoozedUntil ?? null;
+      const snoozedUntil = computeTomorrowMorningIso();
+      void triggerImpactHaptic(hapticsEnabled, "light");
+      try {
+        await patchDocMeta.mutateAsync({
+          documentId: doc.id,
+          triagePatch: { snoozedUntil },
+        });
+        setUndoToast({
+          message: t("inbox.snoozedToast", { until: t("inbox.snoozeTomorrowMorning") }),
+          tone: "default",
+          onUndo: () => {
+            setUndoToast(null);
+            void patchDocMeta
+              .mutateAsync({
+                documentId: doc.id,
+                triagePatch: { snoozedUntil: prevSnoozedUntil },
+              })
+              .catch(() => {
+                void triggerOutcomeHaptic(hapticsEnabled, "error");
+              });
+          },
+        });
+      } catch {
+        void triggerOutcomeHaptic(hapticsEnabled, "error");
+        setUndoToast({
+          message: t("inbox.snoozeFailed"),
+          tone: "error",
+        });
+      }
+    },
+    [hapticsEnabled, patchDocMeta, t],
+  );
+
   const trashDoc = useCallback(
     async (doc: DocumentSummary): Promise<void> => {
       const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
@@ -137,6 +174,7 @@ export function useMobileInboxActions() {
     undoToast,
     dismissUndoToast,
     archiveDoc,
+    snoozeForLater,
     moveToSpace,
     trashDoc,
   };

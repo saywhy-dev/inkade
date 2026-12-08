@@ -139,6 +139,26 @@ export function insertChecklistLine(
 }
 
 /**
+ * Inserts a Markdown blockquote line (`> `) cleanly at the current line or on a fresh line.
+ */
+export function insertBlockquoteLine(
+  text: string,
+  selection: CaptureSelection,
+): CaptureEditResult {
+  const { start, end } = clampSelection(text, selection);
+  const before = text.slice(0, start);
+  const after = text.slice(end);
+  const needsNewline = before.length > 0 && !before.endsWith("\n");
+  const snippet = needsNewline ? "\n> " : "> ";
+  const nextText = `${before}${snippet}${after}`;
+  const caret = before.length + snippet.length;
+  return {
+    text: nextText,
+    selection: { start: caret, end: caret },
+  };
+}
+
+/**
  * Inserts a trigger prefix (`[[` or `#`) at the caret with clean spacing so live suggestions open immediately.
  */
 export function insertTriggerPrefix(

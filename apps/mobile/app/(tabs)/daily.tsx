@@ -2,6 +2,7 @@ import { isValidDailyDate, todayLocalDateString, type DocumentId } from "@inkade
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useInkadeDailyOutline,
+  useInkadeDocuments,
   useLocalFirstDailyAppend,
   useSyncEngineState,
 } from "@inkade/sdk/react";
@@ -74,12 +75,15 @@ export default function NativeDailyTabScreen(): React.ReactElement {
     }
   }, [validParamDate]);
 
+  const isConnected = useAppStore((s) => s.connection.status === "connected");
   const syncState = useSyncEngineState();
   const dailyQuery = useInkadeDailyOutline(selectedDate);
+  const workspaceDocsQuery = useInkadeDocuments({ limit: 200 }, { enabled: isConnected });
   const dailyAppend = useLocalFirstDailyAppend();
 
   const dailyDoc = dailyQuery.data?.document;
   const dailyNodes = dailyQuery.data?.nodes ?? [];
+  const workspaceDocs = workspaceDocsQuery.data ?? [];
 
   const headerTitle = useMemo(
     () => formatDailyHeaderDate(selectedDate, locale),
@@ -304,6 +308,8 @@ export default function NativeDailyTabScreen(): React.ReactElement {
 
         <DailyResurfacingStrip
           documentId={dailyDoc?.id}
+          workspaceDocs={workspaceDocs}
+          todayDate={todayIso}
           onOpenDocument={handleOpenDocument}
         />
       </ScrollView>
@@ -398,6 +404,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
         visible={pickerVisible}
         selectedDate={selectedDate}
         todayDate={todayIso}
+        documents={workspaceDocs}
         onSelectDate={setSelectedDate}
         onClose={() => setPickerVisible(false)}
       />

@@ -17,13 +17,18 @@ import type { MobileTheme } from "../theme/tokens.ts";
 export const MOBILE_EDITOR_PRELOAD_DOC_ID = "preload" as const;
 
 export type EditorToolbarItemId =
+  | "formatMatrix"
   | "blockMenu"
-  | "bold"
-  | "italic"
-  | "code"
-  | "taskList"
   | "wikilink"
   | "tag"
+  | "heading"
+  | "taskList"
+  | "blockquote"
+  | "code"
+  | "bold"
+  | "italic"
+  | "undo"
+  | "redo"
   | "outdent"
   | "indent"
   | "moveUp"
@@ -31,11 +36,21 @@ export type EditorToolbarItemId =
   | "zoomIn"
   | "dismissKeyboard";
 
-export type EditorToolbarItemKind = "command" | "trigger" | "blockMenu" | "dismiss";
+export type EditorToolbarItemKind =
+  | "command"
+  | "trigger"
+  | "blockMenu"
+  | "formatMatrix"
+  | "dismiss";
 export type EditorToolbarItemGroup = "outline-structure" | "format" | "insert" | "dismiss";
 
 export type EditorToolbarLabelKey =
+  | "mobile.editor.formatMatrixTitle"
+  | "editor.blockquote"
+  | "outline.undo"
+  | "outline.redo"
   | typeof MOBILE_NATIVE_I18N_KEYS.doc.toolbarBlockMenu
+  | typeof MOBILE_NATIVE_I18N_KEYS.doc.toolbarHeading
   | typeof MOBILE_NATIVE_I18N_KEYS.doc.toolbarBold
   | typeof MOBILE_NATIVE_I18N_KEYS.doc.toolbarItalic
   | typeof MOBILE_NATIVE_I18N_KEYS.doc.toolbarCode
@@ -123,6 +138,16 @@ export interface MobileCanvasHostEventHandlers {
     | undefined;
   readonly onOutlineMutated?: ((documentId: string) => void) | undefined;
   readonly onRequestAiQuickView?: ((documentId: string) => void) | undefined;
+  readonly onFindMatches?:
+    | ((payload: { readonly current: number; readonly total: number }) => void)
+    | undefined;
+  readonly onOpenLibraryView?:
+    | ((payload: {
+        readonly viewId?: string | undefined;
+        readonly spaceId?: string | undefined;
+        readonly query?: string | undefined;
+      }) => void)
+    | undefined;
 }
 
 export function escapeBridgeInlineJson(value: unknown): string {
@@ -213,19 +238,47 @@ function makeTriggerItem(
   return { id, kind, group: "insert", labelKey, triggerKind, active: false, disabled: false };
 }
 
+function resolveHeadingCycleCommand(activeBlock: string | null | undefined): MobileEditorCommand {
+  if (activeBlock === "heading1") return "heading2";
+  if (activeBlock === "heading2") return "heading3";
+  if (activeBlock === "heading3") return "heading3";
+  return "heading2";
+}
+
+function makeFormatMatrixItem(formatMatrixOpen: boolean): EditorToolbarItemSpec {
+  return {
+    id: "formatMatrix",
+    kind: "formatMatrix",
+    group: "format",
+    labelKey: "mobile.editor.formatMatrixTitle",
+    active: formatMatrixOpen,
+    disabled: false,
+  };
+}
+
+export interface ResolveEditorToolbarOptions {
+  readonly formatMatrixOpen?: boolean | undefined;
+}
+
 /**
- * Resolves the dual-mode mobile keyboard accessory toolbar specification:
- * - Article / Clip mode: block palette, inline formatting, checklist, wikilink, tag, dismiss.
- * - Outline mode (WorkFlowy/Dynalist ergonomic thumb layout): structural outdent/indent/move/zoom
- *   first, followed by checklist, wikilink, tag, and right-pinned dismiss.
+ * Resolves the dual-mode structure-first mobile keyboard accessory toolbar specification:
+ * - Outline mode (Notion Mobile + Bear priority): outdent, indent, moveUp, moveDown,
+ *   checkbox, fold/zoom, wikilink, slash, Aa format matrix toggle + right-pinned dismiss.
+ * - Article / Clip mode: Aa format matrix toggle, slash, wikilink, heading, checklist,
+ *   blockquote, code, bold, italic, undo, redo + right-pinned dismiss.
  */
 export function resolveEditorToolbarSpec(
   docKind: DocumentKind,
   selection: MobileCanvasSelectionState | null,
+  options?: ResolveEditorToolbarOptions,
 ): EditorToolbarSpec {
   const K = MOBILE_NATIVE_I18N_KEYS.doc;
   const activeMarks = new Set(selection?.activeMarks ?? []);
-  const isTaskActive = selection?.activeBlock === "taskList";
+  const activeBlock = selection?.activeBlock ?? null;
+  const isTaskActive = activeBlock === "taskList";
+  const isHeadingActive =
+    activeBlock === "heading1" || activeBlock === "heading2" || activeBlock === "heading3";
+  const formatMatrixOpen = Boolean(options?.formatMatrixOpen);
 
   const dismissItem: EditorToolbarItemSpec = {
     id: "dismissKeyboard",
@@ -240,14 +293,49 @@ export function resolveEditorToolbarSpec(
 
   if (docKind === "outline") {
     const scrollableItems: readonly EditorToolbarItemSpec[] = [
-      makeCommandItem("outdent", "outline-structure", K.toolbarOutdent, "outdent", false, selection ? !selection.canOutdent : false),
-      makeCommandItem("indent", "outline-structure", K.toolbarIndent, "indent", false, selection ? !selection.canIndent : false),
-      makeCommandItem("moveUp", "outline-structure", K.toolbarMoveUp, "moveUp", false, selection ? !selection.canMoveUp : false),
-      makeCommandItem("moveDown", "outline-structure", K.toolbarMoveDown, "moveDown", false, selection ? !selection.canMoveDown : false),
-      makeCommandItem("zoomIn", "outline-structure", K.toolbarZoom, "zoomIn", (selection?.zoomBreadcrumb.length ?? 0) > 1),
+      makeCommandItem(
+        "outdent",
+        "outline-structure",
+        K.toolbarOutdent,
+        "outdent",
+        false,
+        selection ? !selection.canOutdent : false,
+      ),
+      makeCommandItem(
+        "indent",
+        "outline-structure",
+        K.toolbarIndent,
+        "indent",
+        false,
+        selection ? !selection.canIndent : false,
+      ),
+      makeCommandItem(
+        "moveUp",
+        "outline-structure",
+        K.toolbarMoveUp,
+        "moveUp",
+        false,
+        selection ? !selection.canMoveUp : false,
+      ),
+      makeCommandItem(
+        "moveDown",
+        "outline-structure",
+        K.toolbarMoveDown,
+        "moveDown",
+        false,
+        selection ? !selection.canMoveDown : false,
+      ),
       makeCommandItem("taskList", "insert", K.toolbarChecklist, "taskList", isTaskActive),
+      makeCommandItem(
+        "zoomIn",
+        "outline-structure",
+        K.toolbarZoom,
+        "zoomIn",
+        (selection?.zoomBreadcrumb.length ?? 0) > 1,
+      ),
       makeTriggerItem("wikilink", K.toolbarLink, "wikilink"),
-      makeTriggerItem("tag", K.toolbarTag, "tag"),
+      makeTriggerItem("blockMenu", K.toolbarBlockMenu, "slash", "blockMenu"),
+      makeFormatMatrixItem(formatMatrixOpen),
     ];
     return {
       mode: "outline",
@@ -258,13 +346,43 @@ export function resolveEditorToolbarSpec(
   }
 
   const scrollableItems: readonly EditorToolbarItemSpec[] = [
+    makeFormatMatrixItem(formatMatrixOpen),
     makeTriggerItem("blockMenu", K.toolbarBlockMenu, "slash", "blockMenu"),
+    makeTriggerItem("wikilink", K.toolbarLink, "wikilink"),
+    makeCommandItem(
+      "heading",
+      "format",
+      K.toolbarHeading,
+      resolveHeadingCycleCommand(activeBlock),
+      isHeadingActive,
+    ),
+    makeCommandItem("taskList", "format", K.toolbarChecklist, "taskList", isTaskActive),
+    makeCommandItem(
+      "blockquote",
+      "format",
+      "editor.blockquote",
+      "blockquote",
+      activeBlock === "blockquote",
+    ),
+    makeCommandItem("code", "format", K.toolbarCode, "code", activeMarks.has("code")),
     makeCommandItem("bold", "format", K.toolbarBold, "bold", activeMarks.has("bold")),
     makeCommandItem("italic", "format", K.toolbarItalic, "italic", activeMarks.has("italic")),
-    makeCommandItem("code", "format", K.toolbarCode, "code", activeMarks.has("code")),
-    makeCommandItem("taskList", "format", K.toolbarChecklist, "taskList", isTaskActive),
-    makeTriggerItem("wikilink", K.toolbarLink, "wikilink"),
-    makeTriggerItem("tag", K.toolbarTag, "tag"),
+    makeCommandItem(
+      "undo",
+      "format",
+      "outline.undo",
+      "undo",
+      false,
+      selection ? !selection.canUndo : false,
+    ),
+    makeCommandItem(
+      "redo",
+      "format",
+      "outline.redo",
+      "redo",
+      false,
+      selection ? !selection.canRedo : false,
+    ),
   ];
   return {
     mode: "article",
@@ -364,6 +482,19 @@ export function dispatchMobileCanvasToHostMessage(
       break;
     case "request_ai_quickview":
       handlers.onRequestAiQuickView?.(message.documentId);
+      break;
+    case "find_matches":
+      handlers.onFindMatches?.({
+        current: message.current,
+        total: message.total,
+      });
+      break;
+    case "open_library_view":
+      handlers.onOpenLibraryView?.({
+        ...(message.viewId ? { viewId: message.viewId } : {}),
+        ...(message.spaceId ? { spaceId: message.spaceId } : {}),
+        ...(message.query ? { query: message.query } : {}),
+      });
       break;
   }
 

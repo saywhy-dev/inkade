@@ -39,11 +39,10 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackHandler, Keyboard, Linking, Platform } from "react-native";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
+import { saveDocumentReadingProgress } from "../storage/reading-progress.ts";
 import { useAppStore } from "../store/app-store.ts";
-import {
-  MAX_RELATED_RESURFACING_ITEMS,
-  type DocumentRelationsTab,
-} from "./DocumentRelationsSheet.tsx";
+import { type DocumentRelationsTab } from "./DocumentRelationsSheet.tsx";
+import { countDocumentChecklistTasks } from "./document-inspector-helpers.ts";
 import {
   extractDocumentQuickSummary,
   findMobileWorkspaceDocByTarget,
@@ -69,6 +68,9 @@ export type ActiveDocumentSheet =
       readonly trigger: MobileCanvasTrigger | null;
     };
 
+const READING_PROGRESS_THROTTLE_MS = 1000;
+const RELATED_DOCS_FETCH_LIMIT = 8;
+
 export function useDocumentDetailController(
   documentId: DocumentId | undefined,
   initialMode: MobileCanvasMode,
@@ -85,6 +87,11 @@ export function useDocumentDetailController(
 
   const canvasRef = useRef<EditorCanvasWebViewHandle | null>(null);
   const zoomResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingProgressRef = useRef<{ readonly docId: string; readonly progress: number } | null>(
+    null,
+  );
+  const lastProgressSavedAtRef = useRef<number>(0);
   const trashedPendingExitRef = useRef(false);
   const appliedInitialNodeKeyRef = useRef<string | null>(null);
   const [canvasReady, setCanvasReady] = useState(false);
@@ -100,8 +107,28 @@ export function useDocumentDetailController(
   const [activeSheet, setActiveSheet] = useState<ActiveDocumentSheet>(null);
   const [trashToastMessage, setTrashToastMessage] = useState<string | null>(null);
   const [canvasError, setCanvasError] = useState<string | null>(null);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findMatches, setFindMatches] = useState<{
+    readonly current: number;
+    readonly total: number;
+  }>({ current: 0, total: 0 });
+  const [formatMatrixOpen, setFormatMatrixOpen] = useState(false);
+
+  const flushPendingReadingProgress = useCallback((): void => {
+    if (progressTimerRef.current !== null) {
+      clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
+    const pending = pendingProgressRef.current;
+    if (!pending) return;
+    pendingProgressRef.current = null;
+    lastProgressSavedAtRef.current = Date.now();
+    saveDocumentReadingProgress(pending.docId, pending.progress);
+  }, []);
 
   useEffect(() => {
+    flushPendingReadingProgress();
     setMode(initialMode);
     setChromeHidden(false);
     setReaderScrollY(0);
@@ -112,13 +139,18 @@ export function useDocumentDetailController(
     setSelectionState(null);
     setActiveSheet(null);
     setCanvasError(null);
-  }, [documentId, initialMode]);
+    setFindOpen(false);
+    setFindQuery("");
+    setFindMatches({ current: 0, total: 0 });
+    setFormatMatrixOpen(false);
+  }, [documentId, flushPendingReadingProgress, initialMode]);
 
   useEffect(
     () => () => {
       if (zoomResetTimerRef.current !== null) clearTimeout(zoomResetTimerRef.current);
+      flushPendingReadingProgress();
     },
-    [],
+    [flushPendingReadingProgress],
   );
 
   const docQuery = useInkadeDocument(documentId, { enabled: isConnected && Boolean(documentId) });
@@ -133,7 +165,7 @@ export function useDocumentDetailController(
   const backlinksQuery = useInkadeBacklinks(documentId, {
     enabled: isConnected && isOnline && Boolean(documentId),
   });
-  const relatedQuery = useInkadeRelatedDocuments(documentId, MAX_RELATED_RESURFACING_ITEMS, {
+  const relatedQuery = useInkadeRelatedDocuments(documentId, RELATED_DOCS_FETCH_LIMIT, {
     enabled: isConnected && isOnline && Boolean(documentId),
   });
   const bindingsQuery = useInkadeThreadBindings(documentId ? { documentId } : {}, {
@@ -160,8 +192,20 @@ export function useDocumentDetailController(
   const highlights = useMemo(() => highlightsQuery.data ?? [], [highlightsQuery.data]);
   const backlinks = useMemo(() => backlinksQuery.data ?? [], [backlinksQuery.data]);
   const relatedDocs = useMemo(
-    () => (relatedQuery.data ?? []).slice(0, MAX_RELATED_RESURFACING_ITEMS),
+    () => (relatedQuery.data ?? []).slice(0, RELATED_DOCS_FETCH_LIMIT),
     [relatedQuery.data],
+  );
+  const outlineNodes = document?.kind === "outline" ? outlineQuery.data : undefined;
+  const taskCounts = useMemo(
+    () =>
+      document
+        ? countDocumentChecklistTasks({
+            kind: document.kind,
+            contentMarkdown: document.contentMarkdown,
+            outlineNodes,
+          })
+        : { completed: 0, total: 0, remaining: 0, progress: 0 },
+    [document, outlineNodes],
   );
   const bindings = useMemo(() => bindingsQuery.data ?? [], [bindingsQuery.data]);
   const workspaceDocs = useMemo(() => workspaceDocsQuery.data ?? [], [workspaceDocsQuery.data]);
@@ -225,19 +269,75 @@ export function useDocumentDetailController(
     router.replace("/");
   }, [isDirty]);
 
+  const handleCloseFind = useCallback((): void => {
+    Keyboard.dismiss();
+    setFindOpen(false);
+    setFindQuery("");
+    setFindMatches({ current: 0, total: 0 });
+    canvasRef.current?.findClose();
+  }, []);
+
+  const handleOpenFind = useCallback((): void => {
+    setActiveSheet(null);
+    setChromeHidden(false);
+    setFormatMatrixOpen(false);
+    setFindOpen(true);
+  }, []);
+
+  const handleChangeFindQuery = useCallback((nextQuery: string): void => {
+    setFindQuery(nextQuery);
+    if (!nextQuery.trim()) {
+      setFindMatches({ current: 0, total: 0 });
+    }
+    canvasRef.current?.findSetQuery(nextQuery);
+  }, []);
+
+  const handleFindStep = useCallback((direction: "next" | "prev"): void => {
+    canvasRef.current?.findStep(direction);
+  }, []);
+
+  const handleFindMatches = useCallback(
+    (payload: { readonly current: number; readonly total: number }): void => {
+      setFindMatches(payload);
+    },
+    [],
+  );
+
+  const handleToggleFormatMatrix = useCallback((): void => {
+    setFormatMatrixOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        Keyboard.dismiss();
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCloseFormatMatrix = useCallback((): void => {
+    setFormatMatrixOpen(false);
+  }, []);
+
   const handleEnterEditMode = useCallback((): void => {
+    if (findOpen) {
+      setFindOpen(false);
+      setFindQuery("");
+      setFindMatches({ current: 0, total: 0 });
+      canvasRef.current?.findClose();
+    }
     setChromeHidden(false);
     setQuickViewScrollVisible(false);
+    setFormatMatrixOpen(false);
     setMode("edit");
     canvasRef.current?.setMode("edit");
     canvasRef.current?.execCommand("focus");
-  }, []);
+  }, [findOpen]);
 
   const handleExitEditMode = useCallback((): void => {
     canvasRef.current?.flushNow("done_edit");
     canvasRef.current?.execCommand("blur");
     Keyboard.dismiss();
     setActiveSheet(null);
+    setFormatMatrixOpen(false);
     setMode("read");
     setChromeHidden(false);
     setReaderScrollY(0);
@@ -251,6 +351,14 @@ export function useDocumentDetailController(
         setActiveSheet(null);
         return true;
       }
+      if (findOpen) {
+        handleCloseFind();
+        return true;
+      }
+      if (formatMatrixOpen) {
+        setFormatMatrixOpen(false);
+        return true;
+      }
       if (mode === "edit") {
         handleExitEditMode();
         return true;
@@ -258,7 +366,7 @@ export function useDocumentDetailController(
       return false;
     });
     return () => sub.remove();
-  }, [activeSheet, handleExitEditMode, mode]);
+  }, [activeSheet, findOpen, formatMatrixOpen, handleCloseFind, handleExitEditMode, mode]);
 
   const handleSaveMarkdown = useCallback(
     (payload: {
@@ -522,9 +630,50 @@ export function useDocumentDetailController(
       setQuickViewScrollVisible((prev) =>
         resolveQuickViewVisibleForScroll(prev, payload.scrollY, mode),
       );
-      setChromeHidden(shouldHideReaderChrome(payload.direction, payload.scrollY, mode));
+      if (!findOpen) {
+        setChromeHidden(shouldHideReaderChrome(payload.direction, payload.scrollY, mode));
+      }
     },
-    [mode],
+    [findOpen, mode],
+  );
+
+  const handleScrollProgress = useCallback(
+    (progress: number): void => {
+      if (!document?.id || !Number.isFinite(progress)) return;
+      const docId = document.id;
+      pendingProgressRef.current = { docId, progress };
+      const elapsed = Date.now() - lastProgressSavedAtRef.current;
+      if (elapsed >= READING_PROGRESS_THROTTLE_MS) {
+        flushPendingReadingProgress();
+        return;
+      }
+      if (progressTimerRef.current === null) {
+        const waitMs = Math.max(50, READING_PROGRESS_THROTTLE_MS - elapsed);
+        progressTimerRef.current = setTimeout(() => {
+          flushPendingReadingProgress();
+        }, waitMs);
+      }
+    },
+    [document?.id, flushPendingReadingProgress],
+  );
+
+  const handleOpenLibraryView = useCallback(
+    (payload: {
+      readonly viewId?: string | undefined;
+      readonly spaceId?: string | undefined;
+      readonly query?: string | undefined;
+    }): void => {
+      void triggerSelectionHaptic(hapticsEnabled);
+      const params: Record<string, string> = {};
+      if (payload.spaceId?.trim()) params.spaceId = payload.spaceId.trim();
+      if (payload.viewId?.trim()) params.view = payload.viewId.trim();
+      if (payload.query?.trim()) params.query = payload.query.trim();
+      router.push({
+        pathname: "/(tabs)/library",
+        ...(Object.keys(params).length > 0 ? { params } : {}),
+      });
+    },
+    [hapticsEnabled],
   );
 
   const handleRequestAiQuickView = useCallback((): void => {
@@ -538,7 +687,8 @@ export function useDocumentDetailController(
     canvasRef,
     docQuery,
     document,
-    outlineNodes: document?.kind === "outline" ? outlineQuery.data : undefined,
+    outlineNodes,
+    taskCounts,
     highlights,
     backlinks,
     relatedDocs,
@@ -567,10 +717,23 @@ export function useDocumentDetailController(
     trashToastMessage,
     canvasError,
     setCanvasError,
+    findOpen,
+    findQuery,
+    findMatches,
+    formatMatrixOpen,
     handleNavigateBack,
     handleCanvasReady,
     handleEnterEditMode,
     handleExitEditMode,
+    handleOpenFind,
+    handleChangeFindQuery,
+    handleFindStep,
+    handleCloseFind,
+    handleFindMatches,
+    handleToggleFormatMatrix,
+    handleCloseFormatMatrix,
+    handleOpenLibraryView,
+    handleScrollProgress,
     handleSaveMarkdown,
     handleOutlineBatch,
     handleNavigateWikilink,

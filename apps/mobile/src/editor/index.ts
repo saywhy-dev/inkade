@@ -13,6 +13,7 @@ export {
   type EditorToolbarLabelKey,
   type EditorToolbarSpec,
   type MobileCanvasHostEventHandlers,
+  type ResolveEditorToolbarOptions,
 } from "./editor-canvas-protocol.ts";
 export {
   extractDocumentQuickSummary,
@@ -43,6 +44,24 @@ export {
   type MobileEditorKeyboardToolbarProps,
 } from "./MobileEditorKeyboardToolbar.tsx";
 export {
+  FORMAT_MATRIX_HIGHLIGHT_COLORS,
+  MobileEditorFormatMatrix,
+  type FormatMatrixTileZone,
+  type MobileEditorFormatMatrixProps,
+} from "./MobileEditorFormatMatrix.tsx";
+export {
+  DocumentInNoteFindBar,
+  formatInNoteFindCounter,
+  type DocumentInNoteFindBarProps,
+  type InNoteFindCounterState,
+} from "./DocumentInNoteFindBar.tsx";
+export {
+  countDocumentChecklistTasks,
+  DocumentTaskRingBadge,
+  type DocumentTaskCounts,
+  type DocumentTaskRingBadgeProps,
+} from "./DocumentTaskRingBadge.tsx";
+export {
   isValidKeyboardStickyComponent,
   resolveKeyboardStickyView,
   type KeyboardStickyOffset,
@@ -58,17 +77,22 @@ export {
 } from "./DocumentEditChrome.tsx";
 export {
   DocumentQuickViewCard,
+  DocumentReadHeader,
   DocumentReaderFloatingBar,
   type DocumentQuickViewCardProps,
+  type DocumentReadHeaderProps,
   type DocumentReaderFloatingBarProps,
 } from "./DocumentReaderChrome.tsx";
 export {
+  computeDocumentInspectorStats,
   DocumentMoreSheet,
   DocumentRelationsSheet,
   DocumentTocSheet,
   DocumentTriggerSheet,
   DocumentTypographySheet,
+  filterRelatedByHideSameTag,
   MAX_RELATED_RESURFACING_ITEMS,
+  type DocumentInspectorStats,
   type DocumentMoreSheetProps,
   type DocumentRelationsSheetProps,
   type DocumentRelationsTab,

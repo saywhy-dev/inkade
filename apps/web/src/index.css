@@ -269,6 +269,192 @@ html[data-mobile-editor="true"] :is([data-wikilink], [data-type="inkade-wikilink
   text-underline-offset: 2px;
 }
 
+/* Dual-end dark mode underline-anchored highlights (Web Desktop & Mobile Editor; >= 7:1 WCAG AAA contrast) */
+html.dark .inkade-prose mark,
+html.dark .inkade-highlight {
+  background: rgba(251, 191, 36, 0.2);
+  border-bottom: 1.5px solid rgba(251, 191, 36, 0.72);
+  border-radius: 0.2rem 0.2rem 0.125rem 0.125rem;
+  color: var(--foreground);
+}
+
+html.dark .inkade-prose mark[data-inkade-mark] {
+  padding: 0.05rem 0.1875rem 0.075rem;
+  border-radius: 0.2rem 0.2rem 0.125rem 0.125rem;
+  color: var(--foreground);
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="amber"] {
+  background: rgba(251, 191, 36, 0.2);
+  border-bottom: 1.5px solid rgba(251, 191, 36, 0.78);
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="emerald"] {
+  background: rgba(52, 211, 153, 0.2);
+  border-bottom: 1.5px solid rgba(52, 211, 153, 0.75);
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="blue"] {
+  background: rgba(96, 165, 250, 0.22);
+  border-bottom: 1.5px solid rgba(96, 165, 250, 0.78);
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="rose"] {
+  background: rgba(251, 113, 133, 0.22);
+  border-bottom: 1.5px solid rgba(251, 113, 133, 0.78);
+}
+
+/* Subtle inline note indicator for annotated highlights without shifting margins */
+.inkade-prose mark[data-inkade-mark][data-has-note="true"]::after,
+.inkade-prose mark[data-highlight-id][data-has-note="true"]::after {
+  content: "";
+  display: inline-block;
+  width: 0.3125rem;
+  height: 0.3125rem;
+  margin-left: 0.1875rem;
+  vertical-align: super;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.65;
+  pointer-events: none;
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="amber"][data-has-note="true"]::after {
+  background: #d97706;
+  opacity: 0.9;
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="emerald"][data-has-note="true"]::after {
+  background: #059669;
+  opacity: 0.9;
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="blue"][data-has-note="true"]::after {
+  background: #2563eb;
+  opacity: 0.9;
+}
+
+.inkade-prose mark[data-inkade-mark][data-color="rose"][data-has-note="true"]::after {
+  background: #e11d48;
+  opacity: 0.9;
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="amber"][data-has-note="true"]::after {
+  background: #fbbf24;
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="emerald"][data-has-note="true"]::after {
+  background: #34d399;
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="blue"][data-has-note="true"]::after {
+  background: #60a5fa;
+}
+
+html.dark .inkade-prose mark[data-inkade-mark][data-color="rose"][data-has-note="true"]::after {
+  background: #fb7185;
+}
+
+/* In-Note Find custom highlights (CSS Custom Highlight API + Outline row emphasis) */
+::highlight(inkade-find) {
+  background-color: rgba(250, 204, 21, 0.38);
+}
+
+::highlight(inkade-find-active) {
+  background-color: rgba(249, 115, 22, 0.48);
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item][data-mobile-find-match="true"] > .inkade-pm-content > [data-outline-paragraph] {
+  border-radius: 0.375rem;
+  background-color: rgba(250, 204, 21, 0.14);
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item][data-mobile-find-active="true"] > .inkade-pm-content > [data-outline-paragraph] {
+  border-radius: 0.375rem;
+  background-color: rgba(249, 115, 22, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(234, 88, 12, 0.45);
+}
+
+/* Mobile Editor InkadeViewBlock narrow-screen adaptation: 2-line stacked table rows & 78% peek Kanban columns */
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] thead {
+  display: none;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] table,
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tbody,
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tfoot {
+  display: block;
+  width: 100%;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tbody tr {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tbody tr:last-child {
+  border-bottom: 0;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tbody td {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: 0;
+  font-size: 0.75rem;
+  color: var(--muted-foreground);
+  text-align: left;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tbody td:first-child {
+  flex: 1 0 100%;
+  font-size: 0.875rem;
+  color: var(--foreground);
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tbody td:first-child button {
+  max-width: 100%;
+  width: 100%;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tfoot tr {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tfoot td {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="table"] tfoot td:empty {
+  display: none;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="board"] > div:nth-child(2) {
+  display: flex;
+  gap: 0.625rem;
+  overflow-x: auto;
+  padding: 0.625rem 0.75rem;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+}
+
+html[data-mobile-editor="true"] [data-testid="inkade-view-block"][data-view-mode="board"] > div:nth-child(2) > div {
+  flex: 0 0 78%;
+  width: 78%;
+  min-width: 78%;
+  max-width: 78%;
+  scroll-snap-align: start;
+}
+
 html[data-mobile-editor="true"] .inkade-drag-handle,
 html[data-mobile-editor="true"] [data-testid="editor-bubble-menu"],
 html[data-mobile-editor="true"] [data-slot="trigger-command-menu"],

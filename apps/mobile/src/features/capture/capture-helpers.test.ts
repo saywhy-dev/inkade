@@ -1,0 +1,59 @@
+import { describe, expect, test } from "bun:test";
+import {
+  applyMarkdownInlineWrap,
+  applyTriggerSuggestion,
+  detectCaptureTrigger,
+  insertBlockquoteLine,
+  insertChecklistLine,
+  insertTriggerPrefix,
+} from "./capture-helpers.ts";
+
+describe("capture-helpers dual-layer toolbar editing operations", () => {
+  test("inserts blockquote lines cleanly at empty input or after existing prose", () => {
+    expect(insertBlockquoteLine("", { start: 0, end: 0 })).toEqual({
+      text: "> ",
+      selection: { start: 2, end: 2 },
+    });
+    expect(insertBlockquoteLine("Thought", { start: 7, end: 7 })).toEqual({
+      text: "Thought\n> ",
+      selection: { start: 10, end: 10 },
+    });
+    expect(insertBlockquoteLine("Line 1\n", { start: 7, end: 7 })).toEqual({
+      text: "Line 1\n> ",
+      selection: { start: 9, end: 9 },
+    });
+  });
+
+  test("inserts checklist lines and wraps inline bold spans cleanly", () => {
+    expect(insertChecklistLine("Header", { start: 6, end: 6 })).toEqual({
+      text: "Header\n- [ ] ",
+      selection: { start: 13, end: 13 },
+    });
+    expect(applyMarkdownInlineWrap("hello world", { start: 6, end: 11 }, "**")).toEqual({
+      text: "hello **world**",
+      selection: { start: 8, end: 13 },
+    });
+  });
+
+  test("triggers and completes #tag insertion cleanly", () => {
+    const inserted = insertTriggerPrefix("Quick idea", { start: 10, end: 10 }, "#");
+    expect(inserted).toEqual({
+      text: "Quick idea #",
+      selection: { start: 12, end: 12 },
+    });
+
+    const detected = detectCaptureTrigger("Quick idea #mob", 15);
+    expect(detected).toEqual({
+      kind: "tag",
+      query: "mob",
+      rangeFrom: 11,
+      rangeTo: 15,
+    });
+    if (detected) {
+      expect(applyTriggerSuggestion("Quick idea #mob", detected, "mobile")).toEqual({
+        text: "Quick idea #mobile ",
+        selection: { start: 19, end: 19 },
+      });
+    }
+  });
+});

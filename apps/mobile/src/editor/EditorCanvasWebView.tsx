@@ -50,6 +50,9 @@ export interface EditorCanvasWebViewHandle {
   readonly scrollToHeading: (headingId: string) => void;
   readonly setMode: (mode: MobileCanvasMode) => void;
   readonly syncTheme: (theme: MobileCanvasThemePayload) => void;
+  readonly findSetQuery: (query: string) => void;
+  readonly findStep: (direction: "next" | "prev") => void;
+  readonly findClose: () => void;
 }
 
 export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers {
@@ -108,6 +111,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       onOutlineBatch,
       onOutlineMutated,
       onRequestAiQuickView,
+      onFindMatches,
+      onOpenLibraryView,
       onLoadError,
       testID,
     },
@@ -173,6 +178,8 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         onOutlineBatch,
         onOutlineMutated,
         onRequestAiQuickView,
+        onFindMatches,
+        onOpenLibraryView,
       };
     });
 
@@ -222,6 +229,9 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         scrollToHeading: (headingId) => sendMessage({ kind: "scroll_to_heading", headingId }),
         setMode: (nextMode) => sendMessage({ kind: "set_mode", mode: nextMode }),
         syncTheme: (nextTheme) => sendMessage({ kind: "theme_change", theme: nextTheme }),
+        findSetQuery: (query) => sendMessage({ kind: "find_set_query", query }),
+        findStep: (direction) => sendMessage({ kind: "find_step", direction }),
+        findClose: () => sendMessage({ kind: "find_close" }),
       }),
       [flushNow, sendMessage],
     );

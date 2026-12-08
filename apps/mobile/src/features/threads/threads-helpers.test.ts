@@ -2,12 +2,15 @@ import { describe, expect, test } from "bun:test";
 import {
   asApprovalId,
   asDocumentId,
+  asSpaceId,
   asThreadBindingId,
   asWorkspaceId,
   computeLineAwareDiffTokens,
   type AdeThreadBinding,
   type AdeThreadStatus,
+  type Space,
 } from "@inkade/core";
+import { enUS, zhCN } from "@inkade/i18n";
 import {
   buildThreadDiffViewModel,
   buildUnifiedDiffLines,
@@ -15,6 +18,9 @@ import {
   filterAndSortThreadBindings,
   findThreadBindingByDeepLink,
   hasPendingActionableApproval,
+  resolveThreadScopeSummary,
+  resolveThreadStatusBadgeKind,
+  resolveThreadTitleHierarchy,
   stripDiffCodeFences,
 } from "./threads-helpers.ts";
 
@@ -137,5 +143,143 @@ describe("threads-helpers line-level diff and duplicate fence stripping", () => 
     );
     expect(findThreadBindingByDeepLink([pending, decided], decided.id)?.id).toBe(decided.id);
     expect(findThreadBindingByDeepLink([pending, decided], "missing")).toBeUndefined();
+  });
+
+  test("classifies avatar status micro-badges and unread/active vs completed title luminance hierarchy", () => {
+    const pendingApprovalBinding = makeBinding("th_apr", "running", {
+      pendingApproval: {
+        id: asApprovalId("apr_10"),
+        action: "patch_doc",
+        risk: "medium",
+        decision: null,
+        decidedAt: null,
+      },
+    });
+    const waitingBinding = makeBinding("th_wait", "waiting_input");
+    const runningBinding = makeBinding("th_run", "running");
+    const completedReadBinding = makeBinding("th_done", "completed", { unreadResult: false });
+    const completedUnreadBinding = makeBinding("th_done_unread", "completed", { unreadResult: true });
+    const failedBinding = makeBinding("th_fail", "failed");
+    const archivedBinding = makeBinding("th_arch", "archived");
+
+    expect(resolveThreadStatusBadgeKind(pendingApprovalBinding)).toBe("waiting_approval");
+    expect(resolveThreadStatusBadgeKind(waitingBinding)).toBe("waiting_approval");
+    expect(resolveThreadStatusBadgeKind(runningBinding)).toBe("running");
+    expect(resolveThreadStatusBadgeKind(completedReadBinding)).toBe("completed");
+    expect(resolveThreadStatusBadgeKind(failedBinding)).toBe("failed");
+    expect(resolveThreadStatusBadgeKind(archivedBinding)).toBe("archived");
+
+    expect(resolveThreadTitleHierarchy(pendingApprovalBinding)).toEqual({
+      emphasized: true,
+      fontWeight: "600",
+      tone: "foreground",
+    });
+    expect(resolveThreadTitleHierarchy(waitingBinding).tone).toBe("foreground");
+    expect(resolveThreadTitleHierarchy(runningBinding).fontWeight).toBe("600");
+    expect(resolveThreadTitleHierarchy(completedUnreadBinding).tone).toBe("foreground");
+    expect(resolveThreadTitleHierarchy(completedReadBinding)).toEqual({
+      emphasized: false,
+      fontWeight: "500",
+      tone: "subtle",
+    });
+    expect(resolveThreadTitleHierarchy(archivedBinding)).toEqual({
+      emphasized: false,
+      fontWeight: "500",
+      tone: "subtle",
+    });
+  });
+
+  test("resolveThreadScopeSummary distinguishes read-only review vs writable execution and resolves space context", () => {
+    const makeSpace = (id: string, name: string, archivedAt: string | null = null): Space => ({
+      id: asSpaceId(id),
+      workspaceId: asWorkspaceId("ws_1"),
+      parentId: null,
+      name,
+      slug: id,
+      icon: "book",
+      color: "indigo",
+      sortOrder: 0,
+      archivedAt,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+
+    const research = makeSpace("spc_research", "Research");
+    const product = makeSpace("spc_product", "Product");
+    const archived = makeSpace("spc_old", "Legacy", "2026-12-02T00:00:00.000Z");
+
+    const waiting = makeBinding("th_scope_wait", "waiting_input", {
+      pendingApproval: {
+        id: asApprovalId("apr_scope"),
+        action: "update_document",
+        risk: "low",
+        decision: null,
+        decidedAt: null,
+      },
+    });
+    const running = makeBinding("th_scope_run", "running");
+    const approvedDone = makeBinding("th_scope_ok", "completed", {
+      pendingApproval: {
+        id: asApprovalId("apr_ok"),
+        action: "update_document",
+        risk: "low",
+        decision: "approved",
+        decidedAt: "2026-12-08T10:02:00.000Z",
+      },
+    });
+    const deniedDone = makeBinding("th_scope_no", "completed", {
+      pendingApproval: {
+        id: asApprovalId("apr_no"),
+        action: "update_document",
+        risk: "high",
+        decision: "denied",
+        decidedAt: "2026-12-08T10:02:00.000Z",
+      },
+    });
+
+    // Awaiting approval review -> read-only posture; multiple spaces without docSpaceId -> All Spaces fallback
+    expect(resolveThreadScopeSummary(waiting, [research, product, archived])).toEqual({
+      posture: "read_only",
+      postureLabelKey: "mobile.threads.scopeReadOnly",
+      spaceTitle: null,
+      spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+    });
+
+    // Executing thread -> writable posture; exact documentSpaceId resolves its space title
+    expect(
+      resolveThreadScopeSummary(running, [research, product], {
+        documentSpaceId: product.id,
+      }),
+    ).toEqual({
+      posture: "writable",
+      postureLabelKey: "mobile.threads.scopeWritable",
+      spaceTitle: "Product",
+      spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+    });
+
+    // Single active space (ignoring archived spaces) automatically names that space
+    expect(resolveThreadScopeSummary(running, [research, archived])).toEqual({
+      posture: "writable",
+      postureLabelKey: "mobile.threads.scopeWritable",
+      spaceTitle: "Research",
+      spaceFallbackKey: "mobile.threads.scopeAllSpaces",
+    });
+
+    // Read-only token overrides running posture cleanly
+    expect(
+      resolveThreadScopeSummary(running, [research], {
+        tokenPermission: "read",
+      }).posture,
+    ).toBe("read_only");
+
+    // Approved vs denied historical threads
+    expect(resolveThreadScopeSummary(approvedDone, [research]).posture).toBe("writable");
+    expect(resolveThreadScopeSummary(deniedDone, [research]).posture).toBe("read_only");
+
+    // Verify all 3 scope shield i18n keys exist symmetrically in zh-CN & en-US
+    for (const key of ["scopeReadOnly", "scopeWritable", "scopeAllSpaces"] as const) {
+      expect(zhCN.mobile.threads[key].trim().length).toBeGreaterThan(0);
+      expect(enUS.mobile.threads[key].trim().length).toBeGreaterThan(0);
+    }
   });
 });

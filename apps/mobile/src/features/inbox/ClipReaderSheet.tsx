@@ -8,8 +8,10 @@ import {
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeDocument } from "@inkade/sdk/react";
 import { ArchiveDownIcon } from "@solar-icons/react-native/linear/archive-down";
+import { ClockCircleIcon } from "@solar-icons/react-native/linear/clock-circle";
 import { LinkRoundIcon } from "@solar-icons/react-native/linear/link-round";
-import { PenNewSquareIcon } from "@solar-icons/react-native/linear/pen-new-square";
+import { MoveToFolderIcon } from "@solar-icons/react-native/linear/move-to-folder";
+import { SquareArrowRightUpIcon } from "@solar-icons/react-native/linear/square-arrow-right-up";
 import React from "react";
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -25,16 +27,20 @@ export interface ClipReaderSheetProps {
   readonly clip: DocumentSummary | null;
   readonly visible: boolean;
   readonly onClose: () => void;
-  readonly onEdit: (clip: DocumentSummary) => void;
   readonly onArchive: (clip: DocumentSummary) => void;
+  readonly onReadLater: (clip: DocumentSummary) => void;
+  readonly onMoveSpace: (clip: DocumentSummary) => void;
+  readonly onOpenFullDoc: (clip: DocumentSummary) => void;
 }
 
 export function ClipReaderSheet({
   clip,
   visible,
   onClose,
-  onEdit,
   onArchive,
+  onReadLater,
+  onMoveSpace,
+  onOpenFullDoc,
 }: ClipReaderSheetProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -81,7 +87,7 @@ export function ClipReaderSheet({
       subtitle={safeSourceUrl ? undefined : t("mobile.inbox.readClip")}
       testID="inbox-clip-reader-sheet"
       footer={
-        <View style={styles.footerRow}>
+        <View testID="clip-reader-triage-dock" style={styles.triageDock}>
           <Pressable
             testID="clip-reader-archive-btn"
             accessibilityRole="button"
@@ -91,7 +97,7 @@ export function ClipReaderSheet({
               onArchive(clip);
             }}
             style={({ pressed }) => [
-              styles.secondaryBtn,
+              styles.dockBtn,
               {
                 backgroundColor: theme.colors.card,
                 borderColor: theme.colors.border,
@@ -101,39 +107,102 @@ export function ClipReaderSheet({
               },
             ]}
           >
-            <ArchiveDownIcon size={18} color={theme.colors.foreground} />
+            <ArchiveDownIcon size={20} color={theme.colors.success} />
             <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.btnLabel, { color: theme.colors.foreground }]}
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.dockLabel, { color: theme.colors.foreground }]}
             >
               {t("mobile.inbox.swipeArchive")}
             </Text>
           </Pressable>
 
           <Pressable
-            testID="clip-reader-edit-btn"
+            testID="clip-reader-later-btn"
             accessibilityRole="button"
-            accessibilityLabel={t("mobile.common.edit")}
+            accessibilityLabel={t("mobile.inbox.triageLater")}
+            onPress={() => {
+              onClose();
+              onReadLater(clip);
+            }}
+            style={({ pressed }) => [
+              styles.dockBtn,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.control,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <ClockCircleIcon size={20} color={theme.colors.warning} />
+            <Text
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.dockLabel, { color: theme.colors.foreground }]}
+            >
+              {t("mobile.inbox.triageLater")}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            testID="clip-reader-move-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.inbox.triageMoveSpace")}
             onPress={() => {
               void triggerSelectionHaptic(hapticsEnabled);
               onClose();
-              onEdit(clip);
+              onMoveSpace(clip);
             }}
             style={({ pressed }) => [
-              styles.primaryBtn,
+              styles.dockBtn,
+              {
+                backgroundColor: theme.colors.card,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
+                borderRadius: theme.radii.control,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}
+          >
+            <MoveToFolderIcon size={20} color={theme.colors.foreground} />
+            <Text
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.dockLabel, { color: theme.colors.foreground }]}
+            >
+              {t("mobile.inbox.triageMoveSpace")}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            testID="clip-reader-full-doc-btn"
+            accessibilityRole="button"
+            accessibilityLabel={t("mobile.inbox.triageFullDoc")}
+            onPress={() => {
+              void triggerSelectionHaptic(hapticsEnabled);
+              onClose();
+              onOpenFullDoc(clip);
+            }}
+            style={({ pressed }) => [
+              styles.dockBtn,
               {
                 backgroundColor: theme.colors.primary,
+                borderColor: theme.colors.primary,
+                borderWidth: theme.borderWidth,
                 borderRadius: theme.radii.control,
                 opacity: pressed ? 0.85 : 1,
               },
             ]}
           >
-            <PenNewSquareIcon size={18} color={theme.colors.onPrimary} />
+            <SquareArrowRightUpIcon size={20} color={theme.colors.onPrimary} />
             <Text
-              maxFontSizeMultiplier={1.25}
-              style={[styles.btnLabel, { color: theme.colors.onPrimary }]}
+              numberOfLines={2}
+              maxFontSizeMultiplier={1.15}
+              style={[styles.dockLabel, { color: theme.colors.onPrimary }]}
             >
-              {t("mobile.common.edit")}
+              {t("mobile.inbox.triageFullDoc")}
             </Text>
           </Pressable>
         </View>
@@ -191,32 +260,24 @@ const styles = StyleSheet.create({
   readerBody: {
     paddingTop: 2,
   },
-  footerRow: {
+  triageDock: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
+    alignItems: "stretch",
+    gap: 8,
   },
-  secondaryBtn: {
+  dockBtn: {
     flex: 1,
-    minHeight: 48,
-    flexDirection: "row",
+    minHeight: 56,
+    paddingVertical: 8,
+    paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
-    paddingHorizontal: 14,
+    gap: 5,
   },
-  primaryBtn: {
-    flex: 1.3,
-    minHeight: 48,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 7,
-    paddingHorizontal: 16,
-  },
-  btnLabel: {
-    fontSize: 15,
-    lineHeight: 20,
+  dockLabel: {
+    fontSize: 12.5,
+    lineHeight: 15,
     fontWeight: "600",
+    textAlign: "center",
   },
 });

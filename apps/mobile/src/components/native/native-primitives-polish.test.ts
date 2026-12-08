@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import React from "react";
-import { buildMobileTheme } from "../../theme/tokens.ts";
+import { buildMobileTheme, MOBILE_TABULAR_NUMS_STYLE } from "../../theme/tokens.ts";
 import {
   buildEnrichedMarkdownStyle,
   preprocessInkadeMarkdownForEnriched,
@@ -19,7 +19,9 @@ import {
   resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderTopPadding,
   resolveRowBackground,
+  resolveRowReadingProgressBar,
   resolveRowSurfaceColor,
+  resolveSwipeTileMetrics,
 } from "./native-primitive-helpers.ts";
 import {
   TopSafeAreaConsumedProvider,
@@ -291,5 +293,67 @@ describe("Native primitives polish contracts", () => {
       kind: "unsafe",
       rawUrl: "tag:",
     });
+  });
+
+  test("MobileRow inset rounded swipe tiles enforce rounded pill metrics, >=48dp height, and >=13pt 600 labels", () => {
+    const inkadeTheme = buildMobileTheme({ preference: "light", uiSkinId: "inkade" });
+    const win98Theme = buildMobileTheme({ preference: "light", uiSkinId: "windows-98" });
+
+    const standardTile = resolveSwipeTileMetrics(inkadeTheme);
+    expect(standardTile).toEqual({
+      borderRadius: 12,
+      marginVertical: 4,
+      marginHorizontal: 6,
+      minWidth: 74,
+      minHeight: 48,
+      labelFontSize: 13,
+      labelFontWeight: "600",
+    });
+
+    const retroTile = resolveSwipeTileMetrics(win98Theme);
+    expect(retroTile.borderRadius).toBe(0);
+    expect(retroTile.marginVertical).toBe(4);
+    expect(retroTile.marginHorizontal).toBe(6);
+    expect(retroTile.minHeight).toBeGreaterThanOrEqual(48);
+    expect(retroTile.labelFontSize).toBeGreaterThanOrEqual(13);
+  });
+
+  test("MobileRow 1.5px reading progress bar strictly respects isVisibleReadingProgress (0.05 < p < 0.98) bounds", () => {
+    for (const hidden of [undefined, -0.1, 0, 0.02, 0.05, 0.98, 0.99, 1, Number.NaN]) {
+      expect(resolveRowReadingProgressBar(hidden)).toBeNull();
+    }
+
+    const low = resolveRowReadingProgressBar(0.06);
+    expect(low).toEqual({
+      visible: true,
+      percent: 6,
+      widthPercent: "6%",
+      height: 1.5,
+      borderRadius: 1,
+    });
+
+    const mid = resolveRowReadingProgressBar(0.424);
+    expect(mid).toEqual({
+      visible: true,
+      percent: 42,
+      widthPercent: "42%",
+      height: 1.5,
+      borderRadius: 1,
+    });
+
+    const high = resolveRowReadingProgressBar(0.974);
+    expect(high).toEqual({
+      visible: true,
+      percent: 97,
+      widthPercent: "97%",
+      height: 1.5,
+      borderRadius: 1,
+    });
+  });
+
+  test("Mobile typography exposes canonical tabular-nums token for aligned counts and timestamps", () => {
+    const theme = buildMobileTheme({ preference: "dark", accentPreset: "indigo" });
+    expect(MOBILE_TABULAR_NUMS_STYLE).toEqual({ fontVariant: ["tabular-nums"] });
+    expect(theme.typography.tabularNums).toEqual({ fontVariant: ["tabular-nums"] });
   });
 });

@@ -11,6 +11,20 @@ import {
 import type { SyncEnginePhase } from "@inkade/sync-engine";
 import type { MobileHeaderSyncStatus } from "../../components/native/index.ts";
 
+export {
+  build12WeekHeatmapGrid,
+  buildResurfacingCandidates,
+  extractLocalIsoDate,
+  selectResurfacingBatch,
+  type DailyHeatmapDocInput,
+  type DailyHeatmapGrid,
+  type HeatmapDayCell,
+  type HeatmapIntensityLevel,
+  type HeatmapWeekColumn,
+  type ResurfacingBatchResult,
+  type ResurfacingCandidate,
+} from "./daily-activity-helpers.ts";
+
 export interface DailyStripDay {
   readonly isoDate: string;
   readonly dayOfMonth: number;

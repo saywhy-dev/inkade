@@ -23,6 +23,11 @@ export const InkadeHighlightMark = Mark.create({
   addAttributes() {
     return {
       color: { default: "amber" satisfies HighlightColor },
+      hasNote: {
+        default: false,
+        parseHTML: (el) => el.getAttribute("data-has-note") === "true",
+        renderHTML: (attrs) => (attrs.hasNote ? { "data-has-note": "true" } : {}),
+      },
     };
   },
 
@@ -47,11 +52,13 @@ export const InkadeHighlightMark = Mark.create({
 
   renderHTML({ HTMLAttributes }) {
     const color = normalizeHighlightColor(HTMLAttributes.color);
+    const { hasNote, ...restAttrs } = HTMLAttributes;
     return [
       "mark",
-      mergeAttributes(HTMLAttributes, {
+      mergeAttributes(restAttrs, {
         "data-inkade-mark": "true",
         "data-color": color,
+        ...(hasNote ? { "data-has-note": "true" } : {}),
       }),
       0,
     ];
