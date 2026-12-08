@@ -45,8 +45,8 @@ export function subscribeActiveLibraryView(listener: () => void): () => void {
  * Determines whether the global `+` capture FAB should be shown over the bottom tab bar.
  * Hides while the soft keyboard is visible, on the `daily` tab (which has its own sticky
  * Quick-Append composer), on the `threads` tab (Agent coordination & approval inbox where
- * a capture FAB would occlude thread cards), and when the Library tab is displaying `trash`,
- * showing cleanly on `inbox` and non-trash `library`.
+ * a capture FAB would occlude thread cards), and when the Library tab is displaying read-only
+ * `highlights` or `trash`, showing cleanly on `inbox`, `library?view=documents`, and `tasks`.
  */
 export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput): boolean {
   if (input.keyboardVisible) {
@@ -71,7 +71,8 @@ export function shouldShowTabsFloatingFab(input: TabsFloatingFabVisibilityInput)
 
   const isLibraryTab = lastSegment === "library" || cleanPath.endsWith("/library");
   if (isLibraryTab) {
-    return normalizeLibraryView(input.libraryView) !== "trash";
+    const normalizedView = normalizeLibraryView(input.libraryView);
+    return normalizedView !== "trash" && normalizedView !== "highlights";
   }
 
   return lastSegment === "inbox" || cleanPath.endsWith("/inbox");

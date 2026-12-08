@@ -309,12 +309,21 @@ export function MobileEditorFormatMatrix({
             active={activeMarks.has("strike")}
             onPress={() => fireCommand("strike")}
           >
-            <Text
-              maxFontSizeMultiplier={1.15}
-              style={[styles.strikeGlyph, { color: iconColor(activeMarks.has("strike")) }]}
-            >
-              S
-            </Text>
+            <View style={styles.strikeGlyphWrap}>
+              <Text
+                maxFontSizeMultiplier={1.15}
+                style={[styles.strikeGlyph, { color: iconColor(activeMarks.has("strike")) }]}
+              >
+                S
+              </Text>
+              <View
+                pointerEvents="none"
+                style={[
+                  styles.strikeBar,
+                  { backgroundColor: iconColor(activeMarks.has("strike")) },
+                ]}
+              />
+            </View>
           </MatrixTile>
         </View>
 
@@ -607,11 +616,23 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     fontFamily: Platform.select({ ios: "Georgia", android: "serif", default: "serif" }),
   },
+  strikeGlyphWrap: {
+    position: "relative",
+    alignItems: "center",
+    justifyContent: "center",
+    width: 18,
+    height: 20,
+  },
   strikeGlyph: {
     fontSize: 16,
     lineHeight: 20,
     fontWeight: "700",
-    textDecorationLine: "line-through",
+  },
+  strikeBar: {
+    position: "absolute",
+    width: 16,
+    height: 1.75,
+    borderRadius: 1,
   },
   tileCaption: {
     fontSize: 13,

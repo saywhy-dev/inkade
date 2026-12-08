@@ -328,8 +328,8 @@ html[data-mobile-editor="true"][data-paper="sepia"] [data-mermaid-card="reader"]
 
 html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-header="true"] {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 8px;
+  right: 8px;
   z-index: 10;
   border-bottom: 0;
   background: transparent;
@@ -337,16 +337,25 @@ html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-heade
 }
 
 html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-zoom="true"] {
-  min-width: 44px;
-  min-height: 44px;
-  width: 44px;
-  height: 44px;
+  position: relative;
+  min-width: 30px;
+  min-height: 30px;
+  width: 30px;
+  height: 30px;
+  padding: 0 !important;
   border: none !important;
   box-shadow: none !important;
-  border-radius: 9999px;
+  border-radius: 9999px !important;
   background: rgba(15, 23, 42, 0.06);
   color: var(--foreground);
   backdrop-filter: blur(6px);
+}
+
+html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-zoom="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 9999px;
 }
 
 html[data-mobile-editor="true"].dark [data-mermaid-card="reader"] [data-mermaid-zoom="true"] {
@@ -354,15 +363,24 @@ html[data-mobile-editor="true"].dark [data-mermaid-card="reader"] [data-mermaid-
 }
 
 html[data-mobile-editor="true"] [data-mermaid-card="editor"] [data-mermaid-zoom="true"] {
-  min-width: 44px;
-  min-height: 44px;
-  width: 44px;
-  height: 44px;
+  position: relative;
+  min-width: 32px;
+  min-height: 32px;
+  width: 32px;
+  height: 32px;
+  padding: 0 !important;
   border: none !important;
   box-shadow: none !important;
-  border-radius: 9999px;
+  border-radius: 9999px !important;
   background: rgba(15, 23, 42, 0.05);
   color: var(--foreground);
+}
+
+html[data-mobile-editor="true"] [data-mermaid-card="editor"] [data-mermaid-zoom="true"]::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
 }
 
 html[data-mobile-editor="true"].dark [data-mermaid-card="editor"] [data-mermaid-zoom="true"] {
@@ -370,7 +388,7 @@ html[data-mobile-editor="true"].dark [data-mermaid-card="editor"] [data-mermaid-
 }
 
 html[data-mobile-editor="true"] [data-mermaid-card="reader"] [data-mermaid-canvas="true"] {
-  padding: 1.25rem 24px 1rem;
+  padding: 46px 28px 20px 24px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-x pan-y;
