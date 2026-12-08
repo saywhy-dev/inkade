@@ -142,3 +142,30 @@ All workspace gates re-executed end-to-end and passed on `main` after all fixes:
 4. **Mounted Tab Dark Mode Repaint (`P0-1`)**: Added `extraData` across all `<LegendList>` instances and extracted theme-reactive row components (`ThreadBindingCard`, `InboxTriageRow`, `LibraryDocumentRow`, `SearchResultRow`, `TaskListRowItem`); verified instant Dark Mode repaint across all mounted tabs without app restart (`92.3%–93.5%` dark pixels, 0 white card bleed, 0-delta-E `#141517` Article Reader & Quick Capture).
 5. **Enterprise Native Craft (`0 P0 / 0 P1 / 0 P2` across 32/32 screens)**: Opaque `MobileRow` swipe surface (0 tray bleed), docked 4-button auto-hiding reader bar, live Thread Approval Sheet (`拒绝` + `批准并应用` -> `POST /api/v1/thread-bindings/:id/approve` 200 + soft-wrapped diff + duplicate fence stripped), `MobileUndoToast` safe Undo order (stays on `/doc/[docId]`), Hermes deterministic Chinese dates, 0dp `KeyboardStickyView` (`forwardRef`-fixed) toolbar seam above Gboard, Android 15 gesture-bar safe-area shields (`y2=2337`), inset rounded accent pills (0 corner hooks), slab-free inline code/wikilinks/tags, and read-only outline halo guard.
 6. **Offline Resilience, Share Intent & Multi-Principal Isolation**: True Airplane Mode (`airplane_mode_on=1`) + `am force-stop` cold relaunch into offline Daily (single top inset banner `离线 · 今日`, 0 double void), local SQLite FTS5 search (`3` hits), offline Quick Capture -> automatic reconnect Outbox flush (`2,013ms`), Android `ACTION_SEND` Share Intent prefill, and Server A → Server B principal switch with **0 leaked Server A results**.
+
+---
+
+## 8. Gate 5 · V2 Competitor-Inspired UX Upgrade & Dual-End Co-Verification (`feat/mobile-native-first`, `2026-12-08`)
+
+- **Branch & Commits**: `feat/mobile-native-first` (`720e4b22` V2 Waves 1–3 implementation → `bcf43f50` Round 2 polish → `027d8b9c` Round 3 zero-defect convergence)
+- **Upstream Research & Plan**: 9-app real-browser mobile UX deep dive (Bear 2, Craft, Obsidian, Notion, Things 3, Linear, Readwise Reader, Flomo, Feishu Docs; 67 captured competitor PNGs) + Web ↔ Native-First Mobile bidirectional sync & verification standards (`docs/DEVELOPMENT-STANDARDS.md` §5, `AGENTS.md`).
+- **Release Artifact**: `apps/mobile/android/app/build/outputs/apk/release/app-release.apk` (`51 MiB`, `arm64-v8a` Release APK with freshly synced `web-dist` and monochrome Android `AppTheme` accent via `apps/mobile/plugins/with-android-monochrome-accent.js`)
+- **Emulator Target**: Isolated Android 15 AVD `g1scan` (`-read-only -port 5556 -gpu host`; physical phone `833d282b` untouched; cleanly terminated after every round, `adb devices` empty)
+
+### 8.1 V2 Convergence Trajectory (Rounds 1 → 3)
+
+| Round | Scope | Live Functional Verdict | Independent `ux-adversary` Visual Verdict | Key Defects Closed |
+| :--- | :--- | :--- | :--- | :--- |
+| **V2 Round 1** (`720e4b22`) | Full 17-screen Android 15 suite (`v2-01..v2-17`) | 16/17 PASS, 0 crashes (33,066 logcat lines); caught `P0-1` Android WebView IME vs `Aa` Format Matrix | `NEEDS_POLISH (1 P0 / 11 P1 / 11 P2)` | Surfaced Gboard dismissal on WebView `contenteditable`, Outline gutter pill shift, Mermaid mobile readability, Scope Shield 3-state truthfulness, `subtleText` dark inversion, Material teal switch/cursor, heatmap bottom clipping, resurfacing duplication & Capture duplication |
+| **V2 Round 2** (`bcf43f50`) | Full 17-screen Android 15 re-run (`v2-01..v2-17`) | **P0-1 HARD-PASSED** (`mInputShown: true → false → false` across `Aa` + `insert_date` tap; `ver 1→2` live mutation); 0 crashes (33,183 logcat lines) | `NEEDS_POLISH (0 P0 / 1 P1 / 4 P2)` (10/17 screens PASS) | Closed `P0-1` + 10/11 P1s + 7/11 P2s; surfaced core `parse-once.ts` excerpt heading-to-body joining, Reader Dock `"10"`/`"3"` badge cutout ring, Inbox unread dot gutter axis, Format Matrix bent Return `↵` + solid disabled keycaps, Edit-mode Mermaid 16px right clip wall |
+| **V2 Round 3** (`027d8b9c`) | Targeted 7-screen re-shoot (`v2-03,05,08,12,13,14,16`) | **7/7 PASS**, 0 crashes (22,516 logcat lines), exact pixel + UIAutomator proof | **`PASS (0 P0 / 0 P1 / 0 P2)`** (**17/17 total PASS**) | Closed `P1-1` (`parse-once.ts` `" · "` excerpt separator), `P2-1` (2px cutout ring + rightward anchor), `P2-2` (outer-gutter unread dot `0px` drift + flush `bottom: 0` progress bar), `P2-3` (true `↵` SVG + solid disabled keycaps), `P2-4` (edge-to-edge Edit Mermaid scrollport `flush=3px`) |
+
+### 8.2 Synchronized Full Repo CI Gate Sweep (`027d8b9c`)
+
+- `bun run check:static`: **9/9 PASS** (`7.08s`, `4,460` symmetric `zh-CN`/`en-US` i18n keys, `0` unused keys, `0` license/CSS-token/icon/dep/knip errors)
+- `bun run typecheck`: **3/3 PASS** (`5.28s`, `workspaces`, `scripts`, `e2e`)
+- `bun run lint`: **PASS** (full uncached ESLint, 0 errors, 0 warnings)
+- `bun run test`: **1,745 pass, 0 fail** across `373/373` files (`24.66s`, 6 parallel shards + 4 isolated perf suites incl. `BENCH-1 parseDocumentOnce`)
+- `bun run test:e2e`: **103/103 PASS** (`2.6m`, including zero-exemption WCAG 2.1 AA contrast & ARIA gates across 10 Control UI skins and Clipper real-extension E2E)
+- `bun run scripts/check-web-bundle-budget.ts`: **PASS** (`0` hard guardrail violations)
+- **`mobile_ios` Carrier Status**: Remains honestly `blocked` pending macOS Xcode iOS Simulator runtime / physical device host (`SimRuntime.iOS-18-6` unavailable); native OS Home-Screen Widgets (`M-P2-3`) remain Wave 3 backlog requiring dedicated native widget extensions.

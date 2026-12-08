@@ -137,15 +137,17 @@ gates:
         gpu_mode: host
         gui_launched: true
         branch: feat/mobile-native-first
-        screen_coverage: "32/32 native & Editor-Only surfaces (Connect, Daily, Inbox, Library/Highlights/Trash, Tasks, Search, Capture, Threads/Approval, Article Read/Edit/Mermaid/Table, Outline Read/Edit, Sheets, Settings, Dark Mode, Airplane Mode Offline)"
+        screen_coverage: "32/32 V1 native & Editor-Only surfaces + 17/17 V2 competitor-inspired UX surfaces (Daily Resurfacing & 12-week Heatmap, Inbox Inset Swipe Tiles & 4-Button Clip Triage Dock, Library 2px Flush Progress & Micro-Indicators, Threads 3-State Scope Shield & Host Avatar Hierarchy, Reader Task Ring/In-Note Find/Stats Bento/Related Filter, Bear 4x6 Format Matrix w/ Bridge v2 IME Suppression, Trailing Outline [••• N] Pill, Dual-Layer Quick Capture, Dark Underline Highlights & Bright Mermaid)"
         matrix_verified:
           - clean-install-auth-gate
           - light
           - dark-mounted-tab-repaint
           - ime-open-0dp-sticky-seam
+          - bridge-v2-ime-suppression-format-matrix
           - article-touch-swipe-scroll
           - outline-batch-nodeid-preservation
-          - live-thread-approval-api
+          - outline-trailing-collapsed-pill-0px-drift
+          - live-thread-approval-api-and-3-state-scope-shield
           - swipe-triage-and-undo-stay
           - share-intent
           - offline-fts5-search
@@ -154,7 +156,7 @@ gates:
           - airplane-mode-cold-relaunch
           - mermaid-shiki-table-webview-0-delta-e
           - multi-server-zero-leak-isolation
-        visual_qa: "4-round adversarial UI/UX convergence: 32/32 Android 15 Release APK screenshots PASS (0 P0 / 0 P1 / 0 P2), 25/25 live functional & Gate 5 assertions PASS, 0 logcat crashes"
+        visual_qa: "V1 4-round convergence (32/32 screens 0 P0/0 P1/0 P2) + V2 3-round convergence (17/17 Android 15 Release APK screens PASS: 0 P0 / 0 P1 / 0 P2; P0-1 mInputShown true->false->false proven; 0 logcat crashes; full CI 1745/1745 unit + 103/103 Playwright E2E + 9/9 static gates)"
       mobile_ios:
         status: blocked
         build_mode: static-and-unit-only
