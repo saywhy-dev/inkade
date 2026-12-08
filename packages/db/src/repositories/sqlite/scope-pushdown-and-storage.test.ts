@@ -33,6 +33,12 @@ describe("sqlite scope pushdown, storage stats & repository contracts", () => {
         tags: [],
       }),
     ).toBeNull();
+    // Empty `tagAllowlist` is the documented deny-all scope: never silently dropped.
+    expect(
+      buildDrizzleDocumentScopeConditions(asWorkspaceId("ws_1"), {
+        tagAllowlist: [],
+      }),
+    ).toBeNull();
 
     const active = buildDrizzleDocumentScopeConditions(asWorkspaceId("ws_1"), {
       spaceIds: [asSpaceId("spc_1")],
@@ -69,6 +75,59 @@ describe("sqlite scope pushdown, storage stats & repository contracts", () => {
         { docIdExpr: "d.id", spaceIdCol: "d.space_id", kindCol: "d.kind" },
       ),
     ).toBe(false);
+    expect(
+      buildSqlDocumentScopePushdown(
+        [],
+        [],
+        { tagAllowlist: [] },
+        { docIdExpr: "d.id", spaceIdCol: "d.space_id", kindCol: "d.kind" },
+      ),
+    ).toBe(false);
+    expect(
+      buildSqlDocumentScopePushdown(
+        [],
+        [],
+        { tags: [] },
+        { docIdExpr: "d.id", spaceIdCol: "d.space_id", kindCol: "d.kind" },
+      ),
+    ).toBe(false);
+  });
+
+  test("repository queries honour an empty tagAllowlist as deny-all across list, FTS search and highlights", async () => {
+    const { sqlite, db } = createSqliteDatabase(":memory:");
+    try {
+      const repos = createSqliteRepositories(sqlite, db);
+      const { workspace } = await seedDefaultWorkspace(repos, { dailyDate: "2026-12-07" });
+      const doc = await repos.document.createDocument(workspace.id, {
+        spaceId: DEFAULT_SPACE_IDS.research,
+        kind: "article",
+        title: "Classified Merger",
+        contentMarkdown: "zebracrossingwire classified merger terms",
+        tags: ["classified"],
+      });
+      await repos.revisionLink.createDocumentHighlight(workspace.id, doc.id, {
+        quote: "classified quote",
+        noteMarkdown: "classified note",
+        color: "amber",
+      });
+
+      const denyAll = { tagAllowlist: [] as readonly string[] };
+
+      expect(await repos.document.listDocumentSummaries(workspace.id, denyAll)).toEqual([]);
+      expect(await repos.document.listDocuments(workspace.id, denyAll)).toEqual([]);
+      expect(await repos.searchFts.searchFts(workspace.id, "zebracrossingwire", denyAll)).toEqual(
+        [],
+      );
+      expect(
+        (await repos.revisionLink.listWorkspaceHighlights(workspace.id, denyAll)).highlights,
+      ).toEqual([]);
+
+      // Sibling control: an explicit allowlist still sees the document.
+      const allowed = { tagAllowlist: ["classified"] as readonly string[] };
+      expect((await repos.document.listDocumentSummaries(workspace.id, allowed)).length).toBe(1);
+    } finally {
+      sqlite.close();
+    }
   });
 
   test("storageStats computes exact UTF-8 byte buckets in SQL and honors visibleDocumentIds", async () => {

@@ -29,6 +29,15 @@ import {
   resolvePrincipalContextFromRequest,
 } from "./auth/principal.ts";
 import { sanitizeForwardedPrefix } from "./lib/forwarded-origin.ts";
+import {
+  DEFAULT_AUTH_BRUTE_FORCE_MAX_REQUESTS,
+  DEFAULT_AUTH_BRUTE_FORCE_WINDOW_MS,
+  isCredentialAuthPath,
+  isRateLimitDisabled,
+  resolveRateLimitClientKey,
+  resolveRateLimitEnvOverride,
+  SlidingWindowRateLimiter,
+} from "./lib/rate-limiter.ts";
 import { createRequestLoggerMiddleware, createServerLogger, type ServerLogger } from "./logger.ts";
 import { createInkadeMcpHttpHandler } from "./mcp/http-handler.ts";
 import { SseHub } from "./realtime/sse-hub.ts";
@@ -372,6 +381,26 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       onShutdownRequest: options.onShutdownRequest,
     });
   }
+
+  // Online brute-force protection for credential-verifying Better Auth endpoints.
+  const authBruteForceLimiter = new SlidingWindowRateLimiter({
+    maxRequests: resolveRateLimitEnvOverride(
+      "INKADE_AUTH_BRUTE_FORCE_MAX_REQUESTS",
+      DEFAULT_AUTH_BRUTE_FORCE_MAX_REQUESTS,
+    ),
+    windowMs: resolveRateLimitEnvOverride(
+      "INKADE_AUTH_BRUTE_FORCE_WINDOW_MS",
+      DEFAULT_AUTH_BRUTE_FORCE_WINDOW_MS,
+    ),
+    message: "Too many authentication attempts. Please wait before retrying.",
+  });
+  const authBruteForceDisabled = isRateLimitDisabled();
+  app.use("/api/auth/*", async (c, next) => {
+    if (!authBruteForceDisabled && isCredentialAuthPath(c.req.path)) {
+      authBruteForceLimiter.consume(`auth:${resolveRateLimitClientKey(c.req.raw)}`);
+    }
+    await next();
+  });
 
   // Guard public sign-up once an owner exists unless INKADE_ALLOW_SIGNUP=true.
   app.post("/api/auth/sign-up/*", async (c, next) => {

@@ -2,7 +2,6 @@ import type { WorkspaceRole } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import {
   useDeleteWorkspaceMutation,
-  useInkadeBootstrap,
   useInkadeWhoami,
   useInkadeWorkspaces,
   useUpdateWorkspaceMutation,
@@ -191,7 +190,6 @@ export function WorkspaceSettings(): React.ReactElement {
   const { t } = useInkadeTranslation();
   const highlightedSettingId = useHighlightedSettingId();
   const whoamiQuery = useInkadeWhoami();
-  const bootstrapQuery = useInkadeBootstrap();
   const workspacesQuery = useInkadeWorkspaces({
     enabled: whoamiQuery.data?.principalKind === "user",
   });
@@ -203,7 +201,7 @@ export function WorkspaceSettings(): React.ReactElement {
   const whoami = whoamiQuery.data;
   const workspaces = workspacesQuery.data?.workspaces ?? whoami?.workspaces ?? [];
   const activeWorkspace = workspaces.find((ws) => ws.workspaceId === whoami?.workspaceId);
-  const resolvedName = activeWorkspace?.name ?? bootstrapQuery.data?.workspace?.name ?? "";
+  const resolvedName = activeWorkspace?.name ?? "";
   const currentRole: WorkspaceRole =
     whoami?.workspaceRole ?? activeWorkspace?.role ?? (whoami?.scope.permission === "admin" ? "owner" : "viewer");
   const canManage = currentRole === "owner" || currentRole === "admin";

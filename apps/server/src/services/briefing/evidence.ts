@@ -2,6 +2,7 @@ import {
   asDocumentId,
   cleanDisplaySnippet,
   containsCjk,
+  evaluateScopeAccess,
   InkadeError,
   resolveAllowedSpaceIds,
   type AgentBriefingJobRecord,
@@ -261,6 +262,37 @@ export function formatEvidencePrompt(
   return `${evidenceBlocks.join("\n\n")}${taskBlock}`.trim();
 }
 
+/**
+ * Defence-in-depth scope verdict resolver used after every evidence collection step.
+ *
+ * The SQL scope pushdown already narrows the candidate rows, but briefing evidence is the last
+ * hop before document titles/excerpts leave the server inside an external LLM prompt. Re-running
+ * the canonical `evaluateScopeAccess` decision per document guarantees that a single upstream
+ * scope gap (empty allow-slice, missed tag predicate, stale cache) can never leak out-of-scope
+ * bodies to the configured provider.
+ */
+function createScopeVerdictResolver(
+  deps: BriefingServiceDeps,
+  principal: Principal,
+  allSpaces: readonly Space[],
+): (docId: DocumentId) => Promise<boolean> {
+  const cache = new Map<DocumentId, DocumentRecord | null>();
+  return async (docId: DocumentId): Promise<boolean> => {
+    let doc = cache.get(docId);
+    if (doc === undefined) {
+      doc = await deps.documentRepo.getDocumentById(principal.workspaceId, docId);
+      cache.set(docId, doc);
+    }
+    if (!doc || doc.trashedAt !== null) return false;
+    return evaluateScopeAccess(
+      principal.scope,
+      "read",
+      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      allSpaces,
+    ).allowed;
+  };
+}
+
 export async function gatherBriefingEvidence(
   deps: BriefingServiceDeps,
   principal: Principal,
@@ -281,7 +313,7 @@ export async function gatherBriefingEvidence(
   const citations = createCitationAccumulator();
   await collectClipAndRssEvidence(deps, principal, job, effectiveSourceSpaces, citations);
   const contextPackSlugs = await collectContextPackEvidence(deps, principal, job, citations);
-  const openTasks = await collectOpenTaskEvidence(
+  const collectedOpenTasks = await collectOpenTaskEvidence(
     deps,
     principal,
     job,
@@ -290,6 +322,16 @@ export async function gatherBriefingEvidence(
   );
   await collectHybridSearchEvidence(deps, principal, job, effectiveSourceSpaces, citations);
 
+  const isInScope = createScopeVerdictResolver(deps, principal, allSpaces);
+
+  const inScopeCitations: BriefingCitation[] = [];
+  for (const citation of citations.list) {
+    if (!(await isInScope(citation.docId))) continue;
+    inScopeCitations.push({ ...citation, index: inScopeCitations.length + 1 });
+  }
+  const inScopeCitationIds = new Set(inScopeCitations.map((citation) => citation.docId));
+  const openTasks = collectedOpenTasks.filter((task) => inScopeCitationIds.has(task.docId));
+
   const scopedDocs = await deps.documentRepo.listDocumentSummaries(principal.workspaceId, {
     spaceIds: effectiveSourceSpaces,
     allowedKinds: principal.scope.allowedKinds,
@@ -297,15 +339,18 @@ export async function gatherBriefingEvidence(
     limit: 100,
   });
 
-  const allowedDocumentIds = [
-    ...new Set([...citations.list.map((c) => c.docId), ...scopedDocs.map((d) => d.id)]),
-  ];
+  const allowedDocumentIds = new Set<DocumentId>(inScopeCitationIds);
+  for (const summary of scopedDocs) {
+    if (await isInScope(summary.id)) {
+      allowedDocumentIds.add(summary.id);
+    }
+  }
 
   return {
-    citations: citations.list,
-    evidencePrompt: formatEvidencePrompt(citations.list, openTasks),
+    citations: inScopeCitations,
+    evidencePrompt: formatEvidencePrompt(inScopeCitations, openTasks),
     openTasks,
     contextPackSlugs,
-    allowedDocumentIds,
+    allowedDocumentIds: [...allowedDocumentIds],
   };
 }
