@@ -36,6 +36,34 @@ export interface SseSubscriber extends SseSubscriberIdentity {
 }
 
 const DEFAULT_MAX_BUFFER_SIZE = 500;
+const MAX_TRACKED_REPLAY_WINDOWS = 64;
+
+interface WorkspaceReplayBuffer {
+  readonly events: InkadeEvent[];
+  /** Highest workspace seq already evicted from the ring buffer (0 when nothing was dropped). */
+  evictedThroughSeq: number;
+}
+
+interface OpenReplayWindow {
+  readonly workspaceId: WorkspaceId;
+  readonly events: InkadeEvent[];
+  /** Compatibility windows (`getEventsSince`) may be dropped under pressure; route windows may not. */
+  readonly evictable: boolean;
+}
+
+/**
+ * A live replay window for one SSE connection.
+ *
+ * `events` is mutated in place while the window is open, so a consumer that awaits during replay
+ * (e.g. resolving spaces for scope filtering) cannot miss an event published in that async gap:
+ * whatever is in the window when filtering finishes is what gets delivered. Callers must `close()`.
+ */
+export interface SseReplayWindow {
+  readonly events: readonly InkadeEvent[];
+  /** First workspace seq that can no longer be replayed because it was evicted, or `null`. */
+  readonly gapFromSeq: number | null;
+  close(): void;
+}
 
 export function isEventVisibleToScope(
   envelope: InkadeEvent,
@@ -156,7 +184,8 @@ export interface SseHubDeps {
 
 export class SseHub {
   private seq = 0;
-  private readonly buffer: InkadeEvent[] = [];
+  private readonly buffers = new Map<WorkspaceId, WorkspaceReplayBuffer>();
+  private readonly replayWindows = new Set<OpenReplayWindow>();
   private readonly subscribers = new Map<string, SseSubscriber>();
   private readonly publishListeners = new Set<(envelope: InkadeEvent) => void>();
   private readonly spaceRepo: SpaceRepo;
@@ -211,10 +240,75 @@ export class SseHub {
         sub.onRevoked?.();
       }
     }
+    this.buffers.delete(workspaceId);
+    for (const window of [...this.replayWindows]) {
+      if (window.workspaceId === workspaceId) {
+        this.replayWindows.delete(window);
+      }
+    }
   }
 
+  private getWorkspaceBuffer(workspaceId: WorkspaceId): WorkspaceReplayBuffer {
+    let buffer = this.buffers.get(workspaceId);
+    if (!buffer) {
+      buffer = { events: [], evictedThroughSeq: 0 };
+      this.buffers.set(workspaceId, buffer);
+    }
+    return buffer;
+  }
+
+  /**
+   * Opens a live replay window starting after `lastSeq` for exactly one workspace.
+   *
+   * Buffers are partitioned per workspace so a noisy tenant can never evict another tenant's
+   * replayable events, and `gapFromSeq` surfaces an explicit gap signal instead of silently
+   * returning a truncated history.
+   */
+  openReplayWindow(lastSeq: number, workspaceId: WorkspaceId): SseReplayWindow {
+    return this.createReplayWindow(lastSeq, workspaceId, false);
+  }
+
+  private createReplayWindow(
+    lastSeq: number,
+    workspaceId: WorkspaceId,
+    evictable: boolean,
+  ): SseReplayWindow {
+    const buffer = this.getWorkspaceBuffer(workspaceId);
+    const window: OpenReplayWindow = {
+      workspaceId,
+      events: buffer.events.filter((evt) => evt.seq > lastSeq),
+      evictable,
+    };
+    this.replayWindows.add(window);
+    if (evictable && this.replayWindows.size > MAX_TRACKED_REPLAY_WINDOWS) {
+      // Only ever drop compatibility windows; a live SSE connection's window must stay open until
+      // it closes itself or that connection could silently lose an event published mid-replay.
+      for (const candidate of this.replayWindows) {
+        if (candidate.evictable && candidate !== window) {
+          this.replayWindows.delete(candidate);
+          break;
+        }
+      }
+    }
+    const gapFromSeq = lastSeq < buffer.evictedThroughSeq ? lastSeq + 1 : null;
+    return {
+      events: window.events,
+      gapFromSeq,
+      close: () => {
+        this.replayWindows.delete(window);
+      },
+    };
+  }
+
+  /**
+   * Live replay snapshot for one workspace (kept for compatibility).
+   *
+   * The returned array keeps absorbing newly published events for that workspace until it is
+   * evicted or the hub is torn down; long-lived connections should use `openReplayWindow()` and
+   * `close()` it explicitly.
+   */
   getEventsSince(lastSeq: number, workspaceId: WorkspaceId): InkadeEvent[] {
-    return this.buffer.filter((evt) => evt.workspaceId === workspaceId && evt.seq > lastSeq);
+    return this.createReplayWindow(lastSeq, workspaceId, true).events as InkadeEvent[];
   }
 
   private async getSpaces(workspaceId: WorkspaceId): Promise<readonly Space[]> {
@@ -252,9 +346,20 @@ export class SseHub {
     };
 
     if (!transient) {
-      this.buffer.push(envelope);
-      if (this.buffer.length > this.maxBufferSize) {
-        this.buffer.shift();
+      const buffer = this.getWorkspaceBuffer(input.workspaceId);
+      buffer.events.push(envelope);
+      while (buffer.events.length > this.maxBufferSize) {
+        const dropped = buffer.events.shift();
+        if (dropped !== undefined && dropped.seq > buffer.evictedThroughSeq) {
+          buffer.evictedThroughSeq = dropped.seq;
+        }
+      }
+      for (const window of this.replayWindows) {
+        if (window.workspaceId !== input.workspaceId) continue;
+        window.events.push(envelope);
+        if (window.events.length > this.maxBufferSize) {
+          window.events.shift();
+        }
       }
     }
 

@@ -203,6 +203,22 @@ export interface LocalReplicaStore {
     },
   ): Promise<StoredSyncEntity<T>[]>;
   listAllEntities(): Promise<StoredSyncEntity[]>;
+  /**
+   * Applies a monotonic batch of puts + tombstones.
+   *
+   * Tombstone cascade contract (identical for every implementation — Memory / SQLite /
+   * IndexedDB — so Web and Native-First Mobile never diverge):
+   * - `document` deletes the document row **and every child entity carrying its
+   *   `documentId`** (`outline_node`, `document_highlight`, `highlight_comment`,
+   *   `attachment_meta`, `document_asset`, `document_artifact`, `thread_binding`, ...).
+   * - `space` deletes the space row, every entity in that space, and the children of its documents.
+   * - `document_highlight` deletes the highlight row and its highlight comments.
+   * - every other entity type deletes exactly its own key.
+   *
+   * Servers only emit a single `document` tombstone when a document leaves a scope or is
+   * trashed, so implementations that skip the cascade leak orphans and permanently drift
+   * against server-side bucket checksums.
+   */
   applyEntriesMonotonic(
     entries: readonly StoredSyncEntity[],
     deletes?: readonly EntityDeleteRef[],

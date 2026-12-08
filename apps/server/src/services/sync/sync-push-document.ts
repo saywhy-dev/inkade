@@ -487,6 +487,17 @@ async function handleDocumentUpdateContent(
     );
   }
 
+  // Dual-engine write integrity guard (parity with `DocumentService.updateDocument`,
+  // apps/server/src/services/document/update.ts): outline documents are authoritative in
+  // `outline_nodes`, so a raw markdown overwrite would silently drop every node while bumping
+  // `version` and writing a `outline_snapshot_json = null` revision plus a dirty FTS body.
+  if (serverDoc.kind === "outline" && localMarkdown !== serverDoc.contentMarkdown) {
+    throw new InkadeError(
+      "VALIDATION_ERROR",
+      "Outline documents must be mutated via outline node operations",
+    );
+  }
+
   if (sha256Hex(serverDoc.contentMarkdown).toLowerCase() === op.contentSha256.toLowerCase()) {
     await bindReferencedAttachments(
       deps.attachmentRepo,
