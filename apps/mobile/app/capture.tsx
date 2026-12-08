@@ -2,7 +2,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { CloudOffIcon } from "@solar-icons/react-native/linear/cloud-off";
 import { LinkIcon } from "@solar-icons/react-native/linear/link";
 import { Microphone2Icon } from "@solar-icons/react-native/linear/microphone-2";
-import { Tuning2Icon } from "@solar-icons/react-native/linear/tuning-2";
 import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -39,6 +38,7 @@ import { CAPTURE_TARGETS, type CaptureTarget } from "../src/lib/capture-intent.t
 import { triggerSelectionHaptic } from "../src/lib/haptics.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
+import { resolveSpaceColor } from "../src/theme/tokens.ts";
 
 const TARGET_LABEL_KEYS: Readonly<
   Record<
@@ -75,6 +75,7 @@ export default function CaptureModalScreen(): React.ReactElement {
   const [selection, setSelection] = useState<CaptureSelection>({ start: 0, end: 0 });
   const [triggerDismissedAt, setTriggerDismissedAt] = useState<number | null>(null);
   const contentInputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
+  const didAutoFocusRef = useRef(false);
   const keyboardHeight = useActiveKeyboardHeight();
 
   useEffect(() => {
@@ -111,6 +112,25 @@ export default function CaptureModalScreen(): React.ReactElement {
     title: typeof params.title === "string" ? params.title : undefined,
     spaceId: typeof params.spaceId === "string" ? params.spaceId : undefined,
   });
+
+  const shouldAutoFocusContent = form.target !== "clip" && !isPreview && !hasIncomingUrl && !hasIncomingText;
+
+  useEffect(() => {
+    if (!shouldAutoFocusContent || didAutoFocusRef.current) return;
+    didAutoFocusRef.current = true;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const rafId = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        contentInputRef.current?.focus();
+      }, 120);
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (timer !== null) {
+        clearTimeout(timer);
+      }
+    };
+  }, [shouldAutoFocusContent]);
 
   const activeTrigger = useMemo(() => {
     if (isPreview || form.target === "clip") return null;
@@ -177,13 +197,13 @@ export default function CaptureModalScreen(): React.ReactElement {
     connection.status === "connected" &&
     (form.target === "clip" ? form.url.trim().length > 0 : form.content.trim().length > 0);
 
-  const selectedSpaceName = useMemo(() => {
-    const match = visibleSpaces.find((sp) => sp.id === defaultSpaceId);
-    return match?.name ?? null;
-  }, [defaultSpaceId, visibleSpaces]);
+  const selectedSpace = useMemo(
+    () => visibleSpaces.find((sp) => sp.id === defaultSpaceId) ?? null,
+    [defaultSpaceId, visibleSpaces],
+  );
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
       <View
         style={[
           styles.header,
@@ -208,7 +228,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           <Text
             numberOfLines={1}
             maxFontSizeMultiplier={1.2}
-            style={[styles.cancelBtnText, { color: theme.colors.mutedForeground }]}
+            style={[styles.cancelBtnText, { color: theme.colors.foreground }]}
           >
             {t("mobile.common.cancel")}
           </Text>
@@ -232,6 +252,7 @@ export default function CaptureModalScreen(): React.ReactElement {
           }
           accessibilityState={{ disabled: !canSave }}
           disabled={!canSave}
+          hitSlop={6}
           onPress={() => void handleSubmit()}
           style={({ pressed }) => [
             styles.saveBtn,
@@ -263,7 +284,7 @@ export default function CaptureModalScreen(): React.ReactElement {
         style={[
           styles.chipsBar,
           {
-            backgroundColor: theme.colors.ground,
+            backgroundColor: theme.colors.background,
             borderBottomColor: theme.colors.border,
           },
         ]}
@@ -281,20 +302,25 @@ export default function CaptureModalScreen(): React.ReactElement {
               selected={form.target === key}
               onPress={() => {
                 setIsPreview(false);
+                if (key === "daily") {
+                  setOptionsExpanded(false);
+                }
                 selectTarget(key);
               }}
             />
           ))}
 
-          <MobileChip
-            icon={<Tuning2Icon size={15} color={theme.colors.mutedForeground} />}
-            label={selectedSpaceName ?? t("mobile.common.moreActions")}
-            selected={optionsExpanded}
-            onPress={() => {
-              void triggerSelectionHaptic(hapticsEnabled);
-              setOptionsExpanded((prev) => !prev);
-            }}
-          />
+          {form.target !== "daily" ? (
+            <MobileChip
+              dotColor={resolveSpaceColor(selectedSpace?.color)}
+              label={selectedSpace?.name ?? t("mobile.capture.spaceLabel")}
+              selected={optionsExpanded}
+              onPress={() => {
+                void triggerSelectionHaptic(hapticsEnabled);
+                setOptionsExpanded((prev) => !prev);
+              }}
+            />
+          ) : null}
         </ScrollView>
       </View>
 
@@ -599,8 +625,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   saveBtn: {
-    minWidth: 68,
-    minHeight: 48,
+    minWidth: 64,
+    height: 36,
     paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",

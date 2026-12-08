@@ -7,6 +7,9 @@ import {
   type Space,
   type SpaceId,
 } from "@inkade/core";
+import { formatDocumentExcerptPreview } from "../../components/native/native-primitive-helpers.ts";
+
+export { formatDocumentExcerptPreview as formatInboxExcerptPreview };
 
 export type MobileInboxSegment = "all" | "clips" | "sync";
 

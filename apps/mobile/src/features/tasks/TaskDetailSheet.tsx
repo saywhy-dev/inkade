@@ -5,11 +5,11 @@ import {
   type WorkspaceTaskItem,
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
-import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
-import { CheckCircleIcon } from "@solar-icons/react-native/bold/check-circle";
+import { CheckIcon } from "@solar-icons/react-native/bold/check";
+import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
+import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { DocumentTextIcon } from "@solar-icons/react-native/linear/document-text";
 import { FlagIcon } from "@solar-icons/react-native/linear/flag";
-import { AltArrowRightIcon } from "@solar-icons/react-native/linear/alt-arrow-right";
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
@@ -132,7 +132,14 @@ export function TaskDetailSheet({
             style={styles.checkboxHit}
           >
             {isCompleted ? (
-              <CheckCircleIcon size={22} color={theme.colors.primary} />
+              <View
+                style={[
+                  styles.checkedCircle,
+                  { backgroundColor: theme.colors.primary },
+                ]}
+              >
+                <CheckIcon size={13} color={theme.colors.onPrimary} />
+              </View>
             ) : (
               <View
                 style={[
@@ -148,6 +155,7 @@ export function TaskDetailSheet({
             <NativeInlineMarkdown
               text={titleMarkdown}
               variant="prose"
+              muted={isCompleted}
               selectable
               style={[
                 styles.titleText,
@@ -228,7 +236,7 @@ export function TaskDetailSheet({
               label={dateLabel}
               tone={dateTone}
               icon={
-                <CalendarDateIcon
+                <CalendarMinimalisticIcon
                   size={15}
                   color={resolveDetailDateIconColor(visualDateTone, theme)}
                 />
@@ -347,6 +355,13 @@ const styles = StyleSheet.create({
     minHeight: 48,
     marginLeft: -10,
     marginTop: -8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkedCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },

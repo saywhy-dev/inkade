@@ -41,7 +41,76 @@ import { useKeyboardInset } from "../src/shell/useKeyboardInset.ts";
 import { useOfflineSearch } from "../src/shell/useOfflineSearch.ts";
 import { useAppStore } from "../src/store/app-store.ts";
 import { useMobileTheme } from "../src/theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../src/theme/tokens.ts";
+import { buildThemeListExtraData, resolveSpaceColor } from "../src/theme/tokens.ts";
+
+interface SearchResultRowProps {
+  readonly item: MobileSearchResultItem;
+  readonly space: Space | undefined;
+  readonly kindLabel: string;
+  readonly locale: string;
+  readonly hapticsEnabled: boolean;
+}
+
+function SearchResultRow({
+  item,
+  space,
+  kindLabel,
+  locale,
+  hapticsEnabled,
+}: SearchResultRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const displayTitle = item.title || t("document.untitledPlaceholder");
+
+  const meta: MobileRowMetaItem[] = [];
+  if (space) {
+    meta.push({
+      key: "space",
+      label: space.name,
+      icon: (
+        <View
+          style={[
+            styles.spaceDot,
+            { backgroundColor: resolveSpaceColor(space.color) },
+          ]}
+        />
+      ),
+    });
+  }
+  meta.push({
+    key: "kind",
+    label: kindLabel,
+  });
+  if (item.updatedAt) {
+    meta.push({
+      key: "time",
+      label: formatRelativeTime(item.updatedAt, { locale }),
+    });
+  }
+
+  return (
+    <MobileRow
+      testID={`search-result-${item.id}`}
+      density="card"
+      title={displayTitle}
+      subtitle={
+        item.snippetMarkdown ? (
+          <NativeInlineMarkdown
+            text={item.snippetMarkdown}
+            variant="secondary"
+            numberOfLines={2}
+            color={theme.colors.mutedForeground}
+          />
+        ) : undefined
+      }
+      meta={meta.slice(0, 3)}
+      onPress={() => {
+        void triggerSelectionHaptic(hapticsEnabled);
+        router.push(`/doc/${item.id}`);
+      }}
+    />
+  );
+}
 
 const KIND_FILTERS: readonly {
   readonly value: SearchKindFilter;
@@ -138,61 +207,19 @@ export default function MobileSearchScreen(): React.ReactElement {
     inputRef.current?.focus();
   }, [hapticsEnabled]);
 
+  const themeExtraData = buildThemeListExtraData(theme);
+
   const renderResultRow = useCallback(
-    ({ item }: { readonly item: MobileSearchResultItem }) => {
-      const displayTitle = item.title || t("document.untitledPlaceholder");
-      const space = item.spaceId ? spaceById.get(item.spaceId) : undefined;
-
-      const meta: MobileRowMetaItem[] = [];
-      if (space) {
-        meta.push({
-          key: "space",
-          label: space.name,
-          icon: (
-            <View
-              style={[
-                styles.spaceDot,
-                { backgroundColor: resolveSpaceColor(space.color) },
-              ]}
-            />
-          ),
-        });
-      }
-      meta.push({
-        key: "kind",
-        label: kindLabels[item.kind],
-      });
-      if (item.updatedAt) {
-        meta.push({
-          key: "time",
-          label: formatRelativeTime(item.updatedAt, { locale: i18n.language }),
-        });
-      }
-
-      return (
-        <MobileRow
-          testID={`search-result-${item.id}`}
-          density="card"
-          title={displayTitle}
-          subtitle={
-            item.snippetMarkdown ? (
-              <NativeInlineMarkdown
-                text={item.snippetMarkdown}
-                variant="secondary"
-                numberOfLines={2}
-                color={theme.colors.mutedForeground}
-              />
-            ) : undefined
-          }
-          meta={meta.slice(0, 3)}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            router.push(`/doc/${item.id}`);
-          }}
-        />
-      );
-    },
-    [hapticsEnabled, i18n.language, kindLabels, spaceById, t, theme.colors.mutedForeground],
+    ({ item }: { readonly item: MobileSearchResultItem }) => (
+      <SearchResultRow
+        item={item}
+        space={item.spaceId ? spaceById.get(item.spaceId) : undefined}
+        kindLabel={kindLabels[item.kind]}
+        locale={i18n.language}
+        hapticsEnabled={hapticsEnabled}
+      />
+    ),
+    [hapticsEnabled, i18n.language, kindLabels, spaceById],
   );
 
   const isSearching =
@@ -308,6 +335,7 @@ export default function MobileSearchScreen(): React.ReactElement {
         ) : (
           <LegendList
             data={trimmedQuery.length > 0 ? results : []}
+            extraData={themeExtraData}
             keyExtractor={(item) => item.id}
             estimatedItemSize={88}
             recycleItems
@@ -316,7 +344,7 @@ export default function MobileSearchScreen(): React.ReactElement {
             renderItem={renderResultRow}
             contentContainerStyle={{
               flexGrow: 1,
-              paddingBottom: keyboardInset > 0 ? 20 : Math.max(insets.bottom, 24) + 24,
+              paddingBottom: 24,
             }}
             ListEmptyComponent={
               <MobileEmptyState
@@ -328,6 +356,13 @@ export default function MobileSearchScreen(): React.ReactElement {
           />
         )}
       </View>
+
+      {keyboardInset === 0 && insets.bottom > 0 ? (
+        <View
+          testID="search-bottom-safe-shield"
+          style={{ height: insets.bottom, backgroundColor: theme.colors.ground }}
+        />
+      ) : null}
     </KeyboardAvoidingView>
   );
 }

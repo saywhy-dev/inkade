@@ -1,7 +1,7 @@
 import type { InlineTokenDiff } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import React, { useMemo } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import {
   buildUnifiedDiffLinesFromTokens,
@@ -17,8 +17,9 @@ export interface ThreadDiffPreviewProps {
 }
 
 /**
- * Native line-by-line unified diff preview inside a horizontally scrollable monospace code box
- * with tinted `-` deletion, `+` addition, and ` ` context strips (never gluing inline words).
+ * Native line-by-line unified diff preview with soft-wrapping monospace code rows
+ * beside a fixed 22dp `-` / `+` / ` ` gutter column so 100% of every changed line
+ * stays visible before approving (never hard-clipping trailing syntax).
  */
 export function ThreadDiffPreview({
   lines,
@@ -68,32 +69,28 @@ export function ThreadDiffPreview({
         </Text>
       </View>
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-      >
-        <View style={styles.linesColumn}>
-          {resolvedLines.map((line, index) => {
-            let rowBg = "transparent";
-            let prefixColor = theme.colors.mutedForeground;
-            let textColor = theme.colors.codeForeground;
+      <View style={styles.linesColumn}>
+        {resolvedLines.map((line, index) => {
+          let rowBg = "transparent";
+          let prefixColor = theme.colors.mutedForeground;
+          let textColor = theme.colors.codeForeground;
 
-            if (line.kind === "delete") {
-              rowBg = theme.colors.destructiveSubtle;
-              prefixColor = theme.colors.destructive;
-              textColor = theme.colors.destructive;
-            } else if (line.kind === "insert") {
-              rowBg = theme.colors.successSubtle;
-              prefixColor = theme.colors.success;
-              textColor = theme.colors.success;
-            }
+          if (line.kind === "delete") {
+            rowBg = theme.colors.destructiveSubtle;
+            prefixColor = theme.colors.destructive;
+            textColor = theme.colors.destructive;
+          } else if (line.kind === "insert") {
+            rowBg = theme.colors.successSubtle;
+            prefixColor = theme.colors.success;
+            textColor = theme.colors.success;
+          }
 
-            return (
-              <View
-                key={`dl-${index}-${line.kind}`}
-                style={[styles.diffRow, { backgroundColor: rowBg }]}
-              >
+          return (
+            <View
+              key={`dl-${index}-${line.kind}`}
+              style={[styles.diffRow, { backgroundColor: rowBg }]}
+            >
+              <View style={styles.gutterCol}>
                 <Text
                   selectable={false}
                   style={[
@@ -103,25 +100,25 @@ export function ThreadDiffPreview({
                 >
                   {line.prefix}
                 </Text>
-                <Text
-                  selectable
-                  maxFontSizeMultiplier={1.3}
-                  style={[
-                    styles.lineText,
-                    {
-                      fontFamily: monoFont,
-                      color: textColor,
-                      fontWeight: line.kind === "context" ? "400" : "600",
-                    },
-                  ]}
-                >
-                  {line.text.length > 0 ? line.text : " "}
-                </Text>
               </View>
-            );
-          })}
-        </View>
-      </ScrollView>
+              <Text
+                selectable
+                maxFontSizeMultiplier={1.3}
+                style={[
+                  styles.lineText,
+                  {
+                    fontFamily: monoFont,
+                    color: textColor,
+                    fontWeight: line.kind === "context" ? "400" : "600",
+                  },
+                ]}
+              >
+                {line.text.length > 0 ? line.text : " "}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -149,28 +146,31 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     fontWeight: "600",
   },
-  scrollContent: {
-    minWidth: "100%",
-    paddingVertical: 6,
-  },
   linesColumn: {
-    minWidth: "100%",
+    paddingVertical: 6,
   },
   diffRow: {
     flexDirection: "row",
     alignItems: "flex-start",
-    paddingHorizontal: 10,
-    paddingVertical: 2.5,
-    gap: 8,
+    paddingLeft: 4,
+    paddingRight: 10,
+    paddingVertical: 3,
+    gap: 4,
+  },
+  gutterCol: {
+    width: 22,
+    flexShrink: 0,
+    alignItems: "center",
   },
   prefixText: {
-    width: 12,
     fontSize: 13,
     lineHeight: 20,
     fontWeight: "700",
     textAlign: "center",
   },
   lineText: {
+    flex: 1,
+    flexShrink: 1,
     fontSize: 13,
     lineHeight: 20,
   },

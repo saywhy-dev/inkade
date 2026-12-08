@@ -48,6 +48,7 @@ import {
   extractDocumentQuickSummary,
   findMobileWorkspaceDocByTarget,
   resolveDocumentHeaderSyncStatus,
+  resolveQuickViewVisibleForScroll,
   shouldHideReaderChrome,
 } from "./editor-canvas-mappers.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
@@ -90,6 +91,8 @@ export function useDocumentDetailController(
 
   const [mode, setMode] = useState<MobileCanvasMode>(initialMode);
   const [chromeHidden, setChromeHidden] = useState(false);
+  const [readerScrollY, setReaderScrollY] = useState(0);
+  const [quickViewScrollVisible, setQuickViewScrollVisible] = useState(true);
   const [quickViewExpanded, setQuickViewExpanded] = useState(false);
   const [isDirty, setIsDirty] = useState(false);
   const [tocHeadings, setTocHeadings] = useState<readonly MobileCanvasTocHeading[]>([]);
@@ -101,6 +104,8 @@ export function useDocumentDetailController(
   useEffect(() => {
     setMode(initialMode);
     setChromeHidden(false);
+    setReaderScrollY(0);
+    setQuickViewScrollVisible(initialMode === "read");
     setQuickViewExpanded(false);
     setIsDirty(false);
     setTocHeadings([]);
@@ -222,6 +227,7 @@ export function useDocumentDetailController(
 
   const handleEnterEditMode = useCallback((): void => {
     setChromeHidden(false);
+    setQuickViewScrollVisible(false);
     setMode("edit");
     canvasRef.current?.setMode("edit");
     canvasRef.current?.execCommand("focus");
@@ -234,6 +240,8 @@ export function useDocumentDetailController(
     setActiveSheet(null);
     setMode("read");
     setChromeHidden(false);
+    setReaderScrollY(0);
+    setQuickViewScrollVisible(true);
   }, []);
 
   useEffect(() => {
@@ -510,10 +518,21 @@ export function useDocumentDetailController(
 
   const handleScrollDirection = useCallback(
     (payload: { readonly direction: "up" | "down"; readonly scrollY: number }) => {
+      setReaderScrollY(payload.scrollY);
+      setQuickViewScrollVisible((prev) =>
+        resolveQuickViewVisibleForScroll(prev, payload.scrollY, mode),
+      );
       setChromeHidden(shouldHideReaderChrome(payload.direction, payload.scrollY, mode));
     },
     [mode],
   );
+
+  const handleRequestAiQuickView = useCallback((): void => {
+    setChromeHidden(false);
+    setReaderScrollY(0);
+    setQuickViewScrollVisible(true);
+    setQuickViewExpanded(true);
+  }, []);
 
   return {
     canvasRef,
@@ -532,8 +551,11 @@ export function useDocumentDetailController(
     mode,
     chromeHidden,
     setChromeHidden,
+    readerScrollY,
+    quickViewScrollVisible,
     quickViewExpanded,
     setQuickViewExpanded,
+    handleRequestAiQuickView,
     isDirty,
     setIsDirty,
     tocHeadings,

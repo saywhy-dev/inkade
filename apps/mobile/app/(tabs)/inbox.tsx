@@ -1,7 +1,6 @@
 import {
   formatRelativeTime,
   resolveDocumentDisplayTitle,
-  stripLeadingDuplicateExcerptTitle,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -40,6 +39,7 @@ import { ClipReaderSheet } from "../../src/features/inbox/ClipReaderSheet.tsx";
 import {
   buildMobileInboxItems,
   filterInboxItemsBySegment,
+  formatInboxExcerptPreview,
   resolveInboxSpaceId,
   type MobileInboxItem,
   type MobileInboxSegment,
@@ -51,7 +51,124 @@ import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../../src/lib/view-models.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../../src/theme/tokens.ts";
+import { buildThemeListExtraData, resolveSpaceColor } from "../../src/theme/tokens.ts";
+
+interface InboxTriageRowProps {
+  readonly item: MobileInboxItem;
+  readonly space: Space | undefined;
+  readonly kindLabel: string;
+  readonly locale: string;
+  readonly hapticsEnabled: boolean;
+  readonly onOpenClip: (doc: DocumentSummary) => void;
+  readonly onArchive: (doc: DocumentSummary) => void;
+  readonly onMove: (doc: DocumentSummary) => void;
+  readonly onTrash: (doc: DocumentSummary) => void;
+}
+
+function InboxTriageRow({
+  item,
+  space,
+  kindLabel,
+  locale,
+  hapticsEnabled,
+  onOpenClip,
+  onArchive,
+  onMove,
+  onTrash,
+}: InboxTriageRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const { doc, isClip, isUnread, sourceHost } = item;
+  const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+  const cleanedSubtitle = formatInboxExcerptPreview(doc.excerpt, title);
+  const meta: MobileRowMetaItem[] = [];
+
+  if (sourceHost) {
+    meta.push({
+      key: "source",
+      label: sourceHost,
+      tone: "accent",
+      icon: <LinkRoundIcon size={13} color={theme.colors.mutedForeground} />,
+    });
+  } else if (space) {
+    meta.push({
+      key: "space",
+      label: space.name,
+      icon: (
+        <View
+          style={[
+            styles.spaceDot,
+            { backgroundColor: resolveSpaceColor(space.color) },
+          ]}
+        />
+      ),
+    });
+  }
+
+  meta.push({
+    key: "time",
+    label: formatRelativeTime(doc.updatedAt, { locale }),
+  });
+
+  meta.push({
+    key: "badge",
+    label: isUnread ? t("common.unread") : kindLabel,
+    tone: isUnread ? "accent" : "default",
+  });
+
+  return (
+    <MobileRow
+      testID={`inbox-row-${doc.id}`}
+      density="card"
+      title={title}
+      subtitle={cleanedSubtitle}
+      meta={meta.slice(0, 3)}
+      leading={
+        isUnread ? (
+          <View style={[styles.unreadDot, { backgroundColor: theme.colors.primary }]} />
+        ) : undefined
+      }
+      onPress={() => {
+        void triggerSelectionHaptic(hapticsEnabled);
+        if (isClip) {
+          onOpenClip(doc);
+        } else {
+          router.push(`/doc/${doc.id}`);
+        }
+      }}
+      leftSwipeActions={[
+        {
+          key: "archive",
+          label: t("mobile.inbox.swipeArchive"),
+          tone: "success",
+          icon: <ArchiveDownIcon size={20} color="#ffffff" />,
+          onPress: () => onArchive(doc),
+        },
+      ]}
+      rightSwipeActions={[
+        {
+          key: "move",
+          label: t("mobile.inbox.swipeMove"),
+          tone: "primary",
+          icon: <MoveToFolderIcon size={20} color={theme.colors.onPrimary} />,
+          onPress: () => onMove(doc),
+        },
+        {
+          key: "trash",
+          label: t("mobile.inbox.swipeTrash"),
+          tone: "destructive",
+          icon: (
+            <TrashBinMinimalisticIcon
+              size={20}
+              color={theme.isDark ? "#18181b" : "#ffffff"}
+            />
+          ),
+          onPress: () => onTrash(doc),
+        },
+      ]}
+    />
+  );
+}
 
 function resolveInboxSyncStatus(input: {
   readonly isOnline: boolean;
@@ -171,105 +288,35 @@ export default function InboxTabScreen(): React.ReactElement {
     });
   }, [docsQuery]);
 
-  const renderInboxRow = useCallback(
-    ({ item }: { readonly item: MobileInboxItem }) => {
-      const { doc, isClip, isUnread, sourceHost } = item;
-      const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-      const cleanedSubtitle = doc.excerpt
-        ? stripLeadingDuplicateExcerptTitle(doc.excerpt, title) || undefined
-        : undefined;
-      const space = spaceById.get(doc.spaceId);
-      const meta: MobileRowMetaItem[] = [];
-
-      if (sourceHost) {
-        meta.push({
-          key: "source",
-          label: sourceHost,
-          tone: "accent",
-          icon: <LinkRoundIcon size={13} color={theme.colors.subtleText} />,
-        });
-      } else if (space) {
-        meta.push({
-          key: "space",
-          label: space.name,
-          icon: (
-            <View
-              style={[
-                styles.spaceDot,
-                { backgroundColor: resolveSpaceColor(space.color) },
-              ]}
-            />
-          ),
-        });
-      }
-
-      meta.push({
-        key: "time",
-        label: formatRelativeTime(doc.updatedAt, { locale: i18n.language }),
-      });
-
-      meta.push({
-        key: "badge",
-        label: isUnread ? t("common.unread") : kindLabels[doc.kind],
-        tone: isUnread ? "accent" : "default",
-      });
-
-      return (
-        <MobileRow
-          testID={`inbox-row-${doc.id}`}
-          density="card"
-          title={title}
-          subtitle={cleanedSubtitle}
-          meta={meta.slice(0, 3)}
-          leading={
-            isUnread ? (
-              <View
-                style={[styles.unreadDot, { backgroundColor: theme.colors.primary }]}
-              />
-            ) : undefined
-          }
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            if (isClip) {
-              setActiveClip(doc);
-            } else {
-              router.push(`/doc/${doc.id}`);
-            }
-          }}
-          leftSwipeActions={[
-            {
-              key: "archive",
-              label: t("mobile.inbox.swipeArchive"),
-              tone: "success",
-              icon: <ArchiveDownIcon size={20} color="#ffffff" />,
-              onPress: () => void actions.archiveDoc(doc),
-            },
-          ]}
-          rightSwipeActions={[
-            {
-              key: "move",
-              label: t("mobile.inbox.swipeMove"),
-              tone: "primary",
-              icon: <MoveToFolderIcon size={20} color={theme.colors.onPrimary} />,
-              onPress: () => setMovingDoc(doc),
-            },
-            {
-              key: "trash",
-              label: t("mobile.inbox.swipeTrash"),
-              tone: "destructive",
-              icon: (
-                <TrashBinMinimalisticIcon
-                  size={20}
-                  color={theme.isDark ? "#18181b" : "#ffffff"}
-                />
-              ),
-              onPress: () => void actions.trashDoc(doc),
-            },
-          ]}
-        />
-      );
+  const handleArchiveDoc = useCallback(
+    (doc: DocumentSummary) => {
+      void actions.archiveDoc(doc);
     },
-    [actions, hapticsEnabled, i18n.language, kindLabels, spaceById, t, theme],
+    [actions],
+  );
+  const handleTrashDoc = useCallback(
+    (doc: DocumentSummary) => {
+      void actions.trashDoc(doc);
+    },
+    [actions],
+  );
+  const themeExtraData = buildThemeListExtraData(theme);
+
+  const renderInboxRow = useCallback(
+    ({ item }: { readonly item: MobileInboxItem }) => (
+      <InboxTriageRow
+        item={item}
+        space={spaceById.get(item.doc.spaceId)}
+        kindLabel={kindLabels[item.doc.kind]}
+        locale={i18n.language}
+        hapticsEnabled={hapticsEnabled}
+        onOpenClip={setActiveClip}
+        onArchive={handleArchiveDoc}
+        onMove={setMovingDoc}
+        onTrash={handleTrashDoc}
+      />
+    ),
+    [handleArchiveDoc, handleTrashDoc, hapticsEnabled, i18n.language, kindLabels, spaceById],
   );
 
   const syncStatus = resolveInboxSyncStatus({
@@ -288,6 +335,7 @@ export default function InboxTabScreen(): React.ReactElement {
     return (
       <LegendList
         data={visibleItems}
+        extraData={themeExtraData}
         keyExtractor={(item) => item.doc.id}
         estimatedItemSize={90}
         recycleItems

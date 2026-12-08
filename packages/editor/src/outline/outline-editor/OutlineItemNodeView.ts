@@ -220,7 +220,11 @@ export class OutlineItemNodeView implements NodeView {
       this.contentDOM.removeAttribute("role");
     }
 
-    this.gripBtn.style.display = this.bridge.readOnly() ? "none" : "inline-flex";
+    const isReadOnly = this.bridge.readOnly();
+    const isMobileCanvas =
+      typeof document !== "undefined" && document.documentElement.dataset.mobileEditor === "true";
+
+    this.gripBtn.style.display = isReadOnly || isMobileCanvas ? "none" : "inline-flex";
     this.gripBtn.title = translate("outline.nodeActionsMenu");
     this.gripBtn.setAttribute("aria-label", translate("outline.nodeActionsMenu"));
 
@@ -289,9 +293,14 @@ export class OutlineItemNodeView implements NodeView {
     }
 
     this.guideBtn.setAttribute("aria-label", translate("outline.collapseGuideAria"));
-    const isReadOnly = this.bridge.readOnly();
     this.dom.setAttribute("data-readonly", String(isReadOnly));
-    this.guideBtn.style.left = isReadOnly ? "20px" : "38px";
+    let guideLeft = "38px";
+    if (isMobileCanvas) {
+      guideLeft = "23px";
+    } else if (isReadOnly) {
+      guideLeft = "20px";
+    }
+    this.guideBtn.style.left = guideLeft;
     if (hasChildren && !attrs.collapsed) {
       this.guideBtn.classList.remove("hidden");
       this.guideBtn.classList.add("flex");
@@ -300,9 +309,14 @@ export class OutlineItemNodeView implements NodeView {
       this.guideBtn.classList.remove("flex");
     }
 
-    const gutterBase = isReadOnly ? 34 : 52;
-    const todoExtra = attrs.checked !== null ? 22 : 0;
-    const badgeExtra = attrs.collapsed && hiddenCount > 0 ? 28 : 0;
+    let gutterBase = isReadOnly ? 34 : 52;
+    let todoExtra = attrs.checked !== null ? 22 : 0;
+    let badgeExtra = attrs.collapsed && hiddenCount > 0 ? 28 : 0;
+    if (isMobileCanvas) {
+      gutterBase = 38;
+      todoExtra = attrs.checked !== null ? 27 : 0;
+      badgeExtra = attrs.collapsed && hiddenCount > 0 ? 32 : 0;
+    }
     const contentPad = gutterBase + todoExtra + badgeExtra + 10;
     this.dom.style.setProperty("--inkade-content-pad", `${contentPad}px`);
     this.contentDOM.style.paddingLeft = `${contentPad}px`;

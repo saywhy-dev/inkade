@@ -18,6 +18,8 @@ import { MOBILE_NATIVE_I18N_KEYS } from "../components/native/i18n-keys.ts";
 import type { MobileHeaderSyncStatus } from "../components/native/MobileHeader.tsx";
 
 export const READER_CHROME_HIDE_SCROLL_Y = 48 as const;
+export const QUICK_VIEW_HIDE_SCROLL_Y = 24 as const;
+export const QUICK_VIEW_SHOW_SCROLL_Y = 16 as const;
 
 export type DocumentSyncLabelKey =
   | typeof MOBILE_NATIVE_I18N_KEYS.common.conflicts
@@ -158,6 +160,17 @@ export function shouldHideReaderChrome(
 ): boolean {
   if (mode !== "read") return false;
   return direction === "down" && scrollY > READER_CHROME_HIDE_SCROLL_Y;
+}
+
+export function resolveQuickViewVisibleForScroll(
+  currentlyVisible: boolean,
+  scrollY: number,
+  mode: MobileCanvasMode,
+): boolean {
+  if (mode !== "read") return false;
+  if (scrollY > QUICK_VIEW_HIDE_SCROLL_Y) return false;
+  if (scrollY <= QUICK_VIEW_SHOW_SCROLL_Y) return true;
+  return currentlyVisible;
 }
 
 export function resolveDocumentHeaderSyncStatus(input: {

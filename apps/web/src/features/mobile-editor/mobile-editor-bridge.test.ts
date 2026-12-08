@@ -469,6 +469,7 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     );
 
     // Outline read -> edit transition updates ProseMirror contenteditable from false -> true
+    // and keeps identical mobile outline gutter/guide/content padding geometry in both modes
     await act(async () => {
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "read" });
       await Promise.resolve();
@@ -477,12 +478,54 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       '[data-slot="mobile-outline-stage"] .ProseMirror',
     );
     expect(outlinePm?.getAttribute("contenteditable")).toBe("false");
+    const outlineItemRead = harness.container.querySelector<HTMLElement>('[data-node-id="nod_ship_1"]');
+    const outlineGuideRead = outlineItemRead?.querySelector<HTMLElement>('[data-outline-guide="true"]');
+    const outlineContentRead = outlineItemRead?.querySelector<HTMLElement>(".inkade-pm-content");
+    const readPad = outlineContentRead?.style.paddingLeft;
+    const readGuideLeft = outlineGuideRead?.style.left;
+    expect(readGuideLeft).toBe("23px");
+    expect(readPad).toBe("75px");
 
     await act(async () => {
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "edit" });
       await Promise.resolve();
     });
     expect(outlinePm?.getAttribute("contenteditable")).toBe("true");
+    const outlineItemEdit = harness.container.querySelector<HTMLElement>('[data-node-id="nod_ship_1"]');
+    const outlineGuideEdit = outlineItemEdit?.querySelector<HTMLElement>('[data-outline-guide="true"]');
+    const outlineContentEdit = outlineItemEdit?.querySelector<HTMLElement>(".inkade-pm-content");
+    expect(outlineGuideEdit?.style.left).toBe(readGuideLeft);
+    expect(outlineContentEdit?.style.paddingLeft).toBe(readPad);
+
+    // Monotonic read-mode scrolling across 24px / 48px and back <= 16px emits scroll_direction crossings
+    await act(async () => {
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "set_mode", mode: "read" });
+      await Promise.resolve();
+    });
+    const scrollEventsBefore = posted.filter((m) => m.kind === "scroll_direction").length;
+    Object.defineProperty(document.documentElement, "scrollHeight", {
+      configurable: true,
+      value: 2000,
+    });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    const emitScrollAt = async (y: number): Promise<void> => {
+      Object.defineProperty(window, "scrollY", { configurable: true, value: y });
+      await act(async () => {
+        window.dispatchEvent(new window.Event("scroll"));
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+    };
+    await emitScrollAt(14);
+    await emitScrollAt(32);
+    await emitScrollAt(64);
+    await emitScrollAt(40);
+    await emitScrollAt(10);
+    const scrollDirections = posted
+      .filter((m): m is Extract<MobileCanvasToHostMessage, { kind: "scroll_direction" }> => m.kind === "scroll_direction")
+      .slice(scrollEventsBefore);
+    expect(scrollDirections.some((m) => m.direction === "down" && m.scrollY > 24)).toBe(true);
+    expect(scrollDirections.some((m) => m.direction === "down" && m.scrollY > 48)).toBe(true);
+    expect(scrollDirections.some((m) => m.direction === "up" && m.scrollY <= 16)).toBe(true);
 
     await act(async () => {
       window.__INKADE_MOBILE_CANVAS_RECEIVE__?.({

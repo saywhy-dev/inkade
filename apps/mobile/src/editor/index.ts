@@ -17,8 +17,11 @@ export {
 export {
   extractDocumentQuickSummary,
   findMobileWorkspaceDocByTarget,
+  QUICK_VIEW_HIDE_SCROLL_Y,
+  QUICK_VIEW_SHOW_SCROLL_Y,
   READER_CHROME_HIDE_SCROLL_Y,
   resolveDocumentHeaderSyncStatus,
+  resolveQuickViewVisibleForScroll,
   shouldHideReaderChrome,
   toMobileCanvasDocumentUpdateMessage,
   toMobileCanvasInitMessage,

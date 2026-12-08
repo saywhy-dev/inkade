@@ -1,6 +1,5 @@
 import {
   resolveDocumentDisplayTitle,
-  stripLeadingDuplicateExcerptTitle,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -18,12 +17,15 @@ import { router, useLocalSearchParams } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
+  formatDocumentExcerptPreview,
   MobileChip,
   MobileEmptyState,
   MobileHeader,
   MobileRow,
+  MobileSegmentedControl,
   type MobileHeaderAction,
   type MobileRowMetaItem,
+  type MobileSegmentedOption,
 } from "../../src/components/native/index.ts";
 import {
   buildDocumentMetaSignals,
@@ -40,9 +42,60 @@ import { LibraryViewSheet } from "../../src/features/library/LibraryViewSheet.ts
 import { NativeTasksList } from "../../src/features/tasks/NativeTasksList.tsx";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { selectActiveSpaces } from "../../src/lib/view-models.ts";
+import { setActiveLibraryView } from "../../src/shell/tab-fab-visibility.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../../src/theme/tokens.ts";
+import { buildThemeListExtraData, resolveSpaceColor } from "../../src/theme/tokens.ts";
+
+interface LibraryDocumentRowProps {
+  readonly doc: DocumentSummary;
+  readonly spaceById: ReadonlyMap<SpaceId, Space>;
+  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
+  readonly locale: string;
+  readonly hapticsEnabled: boolean;
+}
+
+function LibraryDocumentRow({
+  doc,
+  spaceById,
+  kindLabels,
+  locale,
+  hapticsEnabled,
+}: LibraryDocumentRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  useMobileTheme();
+
+  const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+  const cleanedSubtitle = formatDocumentExcerptPreview(doc.excerpt, title);
+  const signals = buildDocumentMetaSignals(doc, {
+    spaceById,
+    resolveColor: resolveSpaceColor,
+    kindLabels,
+    locale,
+  });
+
+  const meta: MobileRowMetaItem[] = signals.map((sig) => ({
+    key: sig.key,
+    label: sig.label,
+    icon: sig.dotColor ? (
+      <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
+    ) : undefined,
+  }));
+
+  return (
+    <MobileRow
+      testID={`library-doc-row-${doc.id}`}
+      density="card"
+      title={title}
+      subtitle={cleanedSubtitle}
+      meta={meta}
+      onPress={() => {
+        void triggerSelectionHaptic(hapticsEnabled);
+        router.push(`/doc/${doc.id}`);
+      }}
+    />
+  );
+}
 
 function resolveViewSubtitleKey(viewMode: LibraryViewMode):
   | "mobile.library.viewDocuments"
@@ -90,11 +143,21 @@ export default function LibraryTabScreen(): React.ReactElement {
   }, [params.view]);
 
   useEffect(() => {
+    setActiveLibraryView(viewMode);
+  }, [viewMode]);
+
+  useEffect(() => {
     const nextSpaceId = parseLibrarySpaceIdParam(params.spaceId);
     if (nextSpaceId) {
       setSelectedSpaceId(nextSpaceId);
     }
   }, [params.spaceId]);
+
+  const handleSelectViewMode = useCallback((next: LibraryViewMode) => {
+    setViewMode(next);
+    setActiveLibraryView(next);
+    router.setParams({ view: next });
+  }, []);
 
   const spacesQuery = useInkadeSpaces({ enabled: isConnected });
   const docsQuery = useInkadeDocuments(
@@ -136,8 +199,29 @@ export default function LibraryTabScreen(): React.ReactElement {
     [docsQuery.data, kindFilter, selectedSpaceId, sortMode, t],
   );
 
+  const viewSegmentOptions = useMemo<readonly MobileSegmentedOption<LibraryViewMode>[]>(
+    () => [
+      {
+        value: "documents",
+        label: t("mobile.library.viewDocuments"),
+        testID: "library-seg-documents",
+      },
+      {
+        value: "highlights",
+        label: t("mobile.library.viewHighlights"),
+        testID: "library-seg-highlights",
+      },
+      {
+        value: "trash",
+        label: t("mobile.library.viewTrash"),
+        testID: "library-seg-trash",
+      },
+    ],
+    [t],
+  );
+
   const hasActiveFilter =
-    viewMode !== "documents" || kindFilter !== "all" || sortMode !== "updated";
+    viewMode === "tasks" || kindFilter !== "all" || sortMode !== "updated";
 
   const headerActions = useMemo<readonly MobileHeaderAction[]>(
     () => [
@@ -167,42 +251,19 @@ export default function LibraryTabScreen(): React.ReactElement {
     });
   }, [docsQuery]);
 
+  const themeExtraData = buildThemeListExtraData(theme);
+
   const renderDocRow = useCallback(
-    ({ item: doc }: { readonly item: DocumentSummary }) => {
-      const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-      const cleanedSubtitle = doc.excerpt
-        ? stripLeadingDuplicateExcerptTitle(doc.excerpt, title) || undefined
-        : undefined;
-      const signals = buildDocumentMetaSignals(doc, {
-        spaceById,
-        resolveColor: resolveSpaceColor,
-        kindLabels,
-        locale: i18n.language,
-      });
-
-      const meta: MobileRowMetaItem[] = signals.map((sig) => ({
-        key: sig.key,
-        label: sig.label,
-        icon: sig.dotColor ? (
-          <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
-        ) : undefined,
-      }));
-
-      return (
-        <MobileRow
-          testID={`library-doc-row-${doc.id}`}
-          density="card"
-          title={title}
-          subtitle={cleanedSubtitle}
-          meta={meta}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            router.push(`/doc/${doc.id}`);
-          }}
-        />
-      );
-    },
-    [hapticsEnabled, i18n.language, kindLabels, spaceById, t],
+    ({ item: doc }: { readonly item: DocumentSummary }) => (
+      <LibraryDocumentRow
+        doc={doc}
+        spaceById={spaceById}
+        kindLabels={kindLabels}
+        locale={i18n.language}
+        hapticsEnabled={hapticsEnabled}
+      />
+    ),
+    [hapticsEnabled, i18n.language, kindLabels, spaceById],
   );
 
   const renderDocumentsSurface = (): React.ReactElement => {
@@ -215,6 +276,7 @@ export default function LibraryTabScreen(): React.ReactElement {
     return (
       <LegendList
         data={documents}
+        extraData={themeExtraData}
         keyExtractor={(item) => item.id}
         estimatedItemSize={88}
         recycleItems
@@ -237,10 +299,25 @@ export default function LibraryTabScreen(): React.ReactElement {
       <MobileHeader
         variant="root"
         title={t("mobile.tabs.library")}
-        subtitle={viewMode !== "documents" ? t(resolveViewSubtitleKey(viewMode)) : undefined}
+        subtitle={viewMode === "tasks" ? t(resolveViewSubtitleKey(viewMode)) : undefined}
         actions={headerActions}
         testID="library-header"
       />
+
+      <View
+        style={[
+          styles.segmentedWrap,
+          { paddingHorizontal: theme.spacing.screenX },
+        ]}
+      >
+        <MobileSegmentedControl
+          options={viewSegmentOptions}
+          value={viewMode}
+          onChange={handleSelectViewMode}
+          accessibilityLabel={t("mobile.common.viewMode")}
+          testID="library-view-segmented-control"
+        />
+      </View>
 
       <View
         style={[
@@ -341,7 +418,7 @@ export default function LibraryTabScreen(): React.ReactElement {
         visible={viewSheetOpen}
         onClose={() => setViewSheetOpen(false)}
         viewMode={viewMode}
-        onSelectViewMode={setViewMode}
+        onSelectViewMode={handleSelectViewMode}
         sortMode={sortMode}
         onSelectSortMode={setSortMode}
         kindFilter={kindFilter}
@@ -354,6 +431,9 @@ export default function LibraryTabScreen(): React.ReactElement {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+  },
+  segmentedWrap: {
+    paddingBottom: 10,
   },
   searchBarWrap: {
     paddingBottom: 10,

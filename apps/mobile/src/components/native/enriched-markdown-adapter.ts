@@ -7,6 +7,10 @@ import {
 import type React from "react";
 import type { EnrichedMarkdownTextProps, MarkdownStyle } from "react-native-enriched-markdown";
 import type { MobileTheme } from "../../theme/tokens.ts";
+import {
+  resolveBlockquoteTextColor,
+  resolveInlineMarkdownSpanPalette,
+} from "./native-primitive-helpers.ts";
 
 export type NativeEnrichedMarkdownComponent = React.ComponentType<EnrichedMarkdownTextProps>;
 
@@ -113,6 +117,8 @@ export function buildEnrichedMarkdownStyle(
   const compact = Boolean(options.compact);
   const textColor = usePaper ? theme.colors.paper.foreground : theme.colors.foreground;
   const mutedColor = usePaper ? theme.colors.paper.mutedForeground : theme.colors.mutedForeground;
+  const blockquoteColor = resolveBlockquoteTextColor(theme, usePaper);
+  const inlinePalette = resolveInlineMarkdownSpanPalette(theme);
   const borderColor = usePaper ? theme.colors.paper.border : theme.colors.borderOverlay;
   const codeBg = usePaper ? theme.colors.paper.code : theme.colors.code;
   const prose = resolveReaderProseMetrics(theme, {
@@ -190,12 +196,12 @@ export function buildEnrichedMarkdownStyle(
     blockquote: {
       fontSize: prose.fontSize,
       lineHeight: prose.lineHeight,
-      color: mutedColor,
+      color: blockquoteColor,
       borderColor: theme.colors.primary,
-      borderWidth: 3,
+      borderWidth: 3.5,
       gapWidth: 12,
       backgroundColor: theme.colors.muted,
-      borderRadius: theme.radii.control,
+      borderRadius: Math.min(theme.radii.control, 3),
       padding: compact ? 10 : 12,
       marginTop: compact ? 6 : 8,
       marginBottom: compact ? 8 : 12,
@@ -216,8 +222,8 @@ export function buildEnrichedMarkdownStyle(
       fontFamily: monoFont,
       fontSize: codeFontSize,
       color: theme.colors.codeForeground,
-      backgroundColor: codeBg,
-      borderColor,
+      backgroundColor: inlinePalette.codeBackgroundColor ?? codeBg,
+      borderColor: "transparent",
     },
     codeBlock: {
       fontFamily: monoFont,
@@ -238,18 +244,15 @@ export function buildEnrichedMarkdownStyle(
     },
     linkVariants: {
       "^wikilink:": {
-        color: theme.colors.primary,
-        backgroundColor: theme.colors.primarySubtle,
-        underline: false,
+        color: inlinePalette.wikilinkColor,
+        underline: true,
       },
       "^blockref:": {
-        color: theme.colors.info,
-        backgroundColor: theme.colors.infoSubtle,
+        color: inlinePalette.blockrefColor,
         underline: false,
       },
       "^tag:": {
-        color: theme.colors.subtleText,
-        backgroundColor: theme.colors.muted,
+        color: inlinePalette.tagColor,
         underline: false,
       },
     },

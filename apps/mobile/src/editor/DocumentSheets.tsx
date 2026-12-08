@@ -85,6 +85,7 @@ export function DocumentTocSheet({
             return (
               <MobileRow
                 key={`${heading.id}-${idx}`}
+                surface="popover"
                 title={
                   <Text
                     numberOfLines={2}
@@ -187,6 +188,7 @@ export function DocumentMoreSheet({
 
         <View style={styles.edgeToEdge}>
           <MobileRow
+            surface="popover"
             title={t("mobile.offline.copyMarkdownBtn")}
             leading={<CopyIcon size={20} color={theme.colors.foreground} />}
             onPress={() => {
@@ -196,6 +198,7 @@ export function DocumentMoreSheet({
           />
 
           <MobileRow
+            surface="popover"
             title={document.pinned ? t("document.unpin") : t("document.pin")}
             leading={
               document.pinned ? (
@@ -211,6 +214,7 @@ export function DocumentMoreSheet({
           />
 
           <MobileRow
+            surface="popover"
             title={
               <Text
                 maxFontSizeMultiplier={theme.typography.rowTitle.maxFontSizeMultiplier}

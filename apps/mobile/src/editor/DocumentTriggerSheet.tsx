@@ -242,6 +242,7 @@ export function DocumentTriggerSheet({
         {docCandidates.map((item, idx) => (
           <MobileRow
             key={item.id}
+            surface="popover"
             title={item.title}
             subtitle={item.subtitle || undefined}
             leading={<DocumentTextIcon size={18} color={theme.colors.primary} />}
@@ -292,6 +293,7 @@ export function DocumentTriggerSheet({
         <View style={styles.list}>
           {showCreateTagRow ? (
             <MobileRow
+              surface="popover"
               title={t("outline.tagMenuEmpty", { tag: cleanTagQuery })}
               leading={<HashtagIcon size={18} color={theme.colors.primary} />}
               showDivider={tagCandidates.length > 0}
@@ -301,6 +303,7 @@ export function DocumentTriggerSheet({
           {tagCandidates.map((tag, idx) => (
             <MobileRow
               key={tag}
+              surface="popover"
               title={`#${tag}`}
               leading={<HashtagIcon size={18} color={theme.colors.mutedForeground} />}
               showDivider={idx < tagCandidates.length - 1}
@@ -318,6 +321,7 @@ export function DocumentTriggerSheet({
           {SLASH_BLOCK_OPTIONS.map((opt, idx) => (
             <MobileRow
               key={opt.id}
+              surface="popover"
               title={t(opt.titleKey)}
               subtitle={t(opt.descKey)}
               leading={renderBlockOptionIcon(opt.command, theme.colors.primary)}

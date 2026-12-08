@@ -21,9 +21,143 @@ import {
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../../theme/tokens.ts";
+import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
 import { resolveHighlightColorLabelKey } from "./library-helpers.ts";
 import { useMobileHighlightsFeed } from "./useMobileHighlightsFeed.ts";
+
+interface HighlightFeedCardProps {
+  readonly item: WorkspaceHighlightItem;
+  readonly space: Space | undefined;
+  readonly locale: string;
+  readonly hapticsEnabled: boolean;
+}
+
+function HighlightFeedCard({
+  item,
+  space,
+  locale,
+  hapticsEnabled,
+}: HighlightFeedCardProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const palette = theme.colors.highlights[item.color] ?? theme.colors.highlights.amber;
+  const docTitle = resolveDocumentDisplayTitle(
+    { title: item.documentTitle },
+    t("document.untitledPlaceholder"),
+  );
+  const relativeTime = formatRelativeTime(item.createdAt, { locale });
+  const hasNote = item.noteMarkdown.trim().length > 0;
+
+  return (
+    <Pressable
+      testID={`highlight-card-${item.id}`}
+      accessibilityRole="button"
+      accessibilityLabel={docTitle}
+      onPress={() => {
+        void triggerSelectionHaptic(hapticsEnabled);
+        router.push(`/doc/${item.documentId}`);
+      }}
+      style={({ pressed }) => [
+        styles.card,
+        {
+          marginHorizontal: theme.spacing.screenX,
+          backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.card,
+          borderColor: theme.colors.border,
+          borderWidth: theme.borderWidth,
+          borderRadius: theme.radii.card,
+        },
+      ]}
+    >
+      <View
+        pointerEvents="none"
+        style={[
+          styles.accentBar,
+          {
+            backgroundColor: palette.border,
+          },
+        ]}
+      />
+      <View style={styles.cardBody}>
+        <View
+          style={[
+            styles.quoteWrap,
+            {
+              backgroundColor: palette.bg,
+              borderRadius: Math.max(4, theme.radii.control - 2),
+            },
+          ]}
+        >
+          <NativeInlineMarkdown
+            text={item.quote}
+            variant="prose"
+            numberOfLines={5}
+            color={theme.colors.foreground}
+          />
+        </View>
+
+        {hasNote ? (
+          <View style={styles.noteWrap}>
+            <NativeRichText
+              markdown={item.noteMarkdown}
+              usePaperPalette={false}
+              compact
+              selectable={false}
+            />
+          </View>
+        ) : null}
+
+        <View style={styles.metaRow}>
+          {space ? (
+            <View style={styles.metaItem}>
+              <View
+                style={[
+                  styles.spaceDot,
+                  { backgroundColor: resolveSpaceColor(space.color) },
+                ]}
+              />
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={{
+                  fontSize: theme.typography.caption.fontSize,
+                  lineHeight: theme.typography.caption.lineHeight,
+                  color: theme.colors.mutedForeground,
+                }}
+              >
+                {space.name}
+              </Text>
+            </View>
+          ) : null}
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={[
+              styles.docTitleMeta,
+              {
+                fontSize: theme.typography.caption.fontSize,
+                lineHeight: theme.typography.caption.lineHeight,
+                color: theme.colors.foreground,
+              },
+            ]}
+          >
+            {docTitle}
+          </Text>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+            style={{
+              fontSize: theme.typography.caption.fontSize,
+              lineHeight: theme.typography.caption.lineHeight,
+              color: theme.colors.mutedForeground,
+            }}
+          >
+            {relativeTime}
+          </Text>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
 
 export interface LibraryHighlightsFeedProps {
   readonly spaceId: SpaceId | null;
@@ -53,129 +187,18 @@ export function LibraryHighlightsFeed({
     });
   }, [feed]);
 
+  const themeExtraData = buildThemeListExtraData(theme);
+
   const renderHighlightCard = useCallback(
-    ({ item }: { readonly item: WorkspaceHighlightItem }) => {
-      const palette = theme.colors.highlights[item.color] ?? theme.colors.highlights.amber;
-      const docTitle = resolveDocumentDisplayTitle(
-        { title: item.documentTitle },
-        t("document.untitledPlaceholder"),
-      );
-      const space = spaceById.get(item.spaceId);
-      const relativeTime = formatRelativeTime(item.createdAt, { locale: i18n.language });
-      const hasNote = item.noteMarkdown.trim().length > 0;
-
-      return (
-        <Pressable
-          testID={`highlight-card-${item.id}`}
-          accessibilityRole="button"
-          accessibilityLabel={docTitle}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            router.push(`/doc/${item.documentId}`);
-          }}
-          style={({ pressed }) => [
-            styles.card,
-            {
-              marginHorizontal: theme.spacing.screenX,
-              backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.card,
-              borderColor: theme.colors.border,
-              borderWidth: theme.borderWidth,
-              borderRadius: theme.radii.card,
-            },
-          ]}
-        >
-          <View style={styles.cardInner}>
-            <View
-              style={[
-                styles.accentBar,
-                {
-                  backgroundColor: palette.border,
-                },
-              ]}
-            />
-            <View style={styles.cardBody}>
-              <View
-                style={[
-                  styles.quoteWrap,
-                  {
-                    backgroundColor: palette.bg,
-                    borderRadius: Math.max(4, theme.radii.control - 2),
-                  },
-                ]}
-              >
-                <NativeInlineMarkdown
-                  text={item.quote}
-                  variant="prose"
-                  numberOfLines={5}
-                  color={theme.colors.foreground}
-                />
-              </View>
-
-              {hasNote ? (
-                <View style={styles.noteWrap}>
-                  <NativeRichText
-                    markdown={item.noteMarkdown}
-                    usePaperPalette={false}
-                    compact
-                    selectable={false}
-                  />
-                </View>
-              ) : null}
-
-              <View style={styles.metaRow}>
-                {space ? (
-                  <View style={styles.metaItem}>
-                    <View
-                      style={[
-                        styles.spaceDot,
-                        { backgroundColor: resolveSpaceColor(space.color) },
-                      ]}
-                    />
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                      style={{
-                        fontSize: theme.typography.caption.fontSize,
-                        lineHeight: theme.typography.caption.lineHeight,
-                        color: theme.colors.mutedForeground,
-                      }}
-                    >
-                      {space.name}
-                    </Text>
-                  </View>
-                ) : null}
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                  style={[
-                    styles.docTitleMeta,
-                    {
-                      fontSize: theme.typography.caption.fontSize,
-                      lineHeight: theme.typography.caption.lineHeight,
-                      color: theme.colors.foreground,
-                    },
-                  ]}
-                >
-                  {docTitle}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                  style={{
-                    fontSize: theme.typography.caption.fontSize,
-                    lineHeight: theme.typography.caption.lineHeight,
-                    color: theme.colors.mutedForeground,
-                  }}
-                >
-                  {relativeTime}
-                </Text>
-              </View>
-            </View>
-          </View>
-        </Pressable>
-      );
-    },
-    [hapticsEnabled, i18n.language, spaceById, t, theme],
+    ({ item }: { readonly item: WorkspaceHighlightItem }) => (
+      <HighlightFeedCard
+        item={item}
+        space={spaceById.get(item.spaceId)}
+        locale={i18n.language}
+        hapticsEnabled={hapticsEnabled}
+      />
+    ),
+    [hapticsEnabled, i18n.language, spaceById],
   );
 
   if (feed.isPending && feed.items.length === 0) {
@@ -226,6 +249,7 @@ export function LibraryHighlightsFeed({
 
       <LegendList
         data={feed.items}
+        extraData={themeExtraData}
         keyExtractor={(item) => item.id}
         estimatedItemSize={150}
         recycleItems
@@ -263,19 +287,22 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   card: {
+    position: "relative",
     overflow: "hidden",
     marginBottom: 10,
   },
-  cardInner: {
-    flexDirection: "row",
-    alignItems: "stretch",
-  },
   accentBar: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
     width: 4,
   },
   cardBody: {
-    flex: 1,
-    padding: 13,
+    paddingTop: 13,
+    paddingBottom: 13,
+    paddingRight: 13,
+    paddingLeft: 17,
     gap: 10,
   },
   quoteWrap: {

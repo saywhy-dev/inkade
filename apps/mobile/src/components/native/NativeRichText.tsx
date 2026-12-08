@@ -24,6 +24,7 @@ import {
   splitMarkdownBlocks,
   type NativeMarkdownBlock,
 } from "./markdown-blocks.ts";
+import { resolveBlockquoteTextColor } from "./native-primitive-helpers.ts";
 import { NativeInlineMarkdown } from "./NativeInlineMarkdown.tsx";
 
 export interface NativeRichTextProps {
@@ -99,6 +100,7 @@ function renderFallbackBlock(
   const mutedColor = usePaperPalette
     ? theme.colors.paper.mutedForeground
     : theme.colors.mutedForeground;
+  const blockquoteTextColor = resolveBlockquoteTextColor(theme, usePaperPalette);
   const borderColor = usePaperPalette ? theme.colors.paper.border : theme.colors.borderOverlay;
   const codeBg = usePaperPalette ? theme.colors.paper.code : theme.colors.code;
   const prose = resolveReaderProseMetrics(theme, { compact, platformOs: Platform.OS });
@@ -158,11 +160,17 @@ function renderFallbackBlock(
             styles.blockquote,
             {
               backgroundColor: theme.colors.muted,
-              borderLeftColor: theme.colors.primary,
               borderRadius: theme.radii.control,
             },
           ]}
         >
+          <View
+            pointerEvents="none"
+            style={[
+              styles.blockquoteAccentBar,
+              { backgroundColor: theme.colors.primary },
+            ]}
+          />
           {block.calloutTitle ? (
             <Text
               maxFontSizeMultiplier={1.3}
@@ -173,7 +181,7 @@ function renderFallbackBlock(
           ) : null}
           <NativeInlineMarkdown
             text={block.text}
-            color={mutedColor}
+            color={blockquoteTextColor}
             selectable={selectable}
             onOpenWikilink={callbacks.onOpenWikilink}
             onClickTag={callbacks.onClickTag}
@@ -257,6 +265,7 @@ function renderFallbackBlock(
                   <NativeInlineMarkdown
                     text={item.text}
                     color={item.checked === true ? mutedColor : textColor}
+                    muted={item.checked === true}
                     selectable={selectable}
                     onOpenWikilink={callbacks.onOpenWikilink}
                     onClickTag={callbacks.onClickTag}
@@ -418,10 +427,19 @@ const styles = StyleSheet.create({
   },
   paragraphBlock: {},
   blockquote: {
-    borderLeftWidth: 3,
-    paddingHorizontal: 12,
+    position: "relative",
+    overflow: "hidden",
+    paddingLeft: 16,
+    paddingRight: 12,
     paddingVertical: 10,
     gap: 4,
+  },
+  blockquoteAccentBar: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+    bottom: 0,
+    width: 3.5,
   },
   calloutTitle: {
     fontSize: 14,

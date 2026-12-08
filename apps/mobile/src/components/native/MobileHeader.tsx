@@ -5,7 +5,10 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
-import { resolveMobileHeaderTopPadding } from "./native-primitive-helpers.ts";
+import {
+  formatMobileHeaderMetaText,
+  resolveMobileHeaderTopPadding,
+} from "./native-primitive-helpers.ts";
 import { useTopSafeAreaConsumed } from "./TopSafeAreaContext.tsx";
 
 export type MobileHeaderVariant = "root" | "detail";
@@ -91,6 +94,7 @@ export function MobileHeader({
   const visibleActions = (actions ?? []).slice(0, 2);
   const actionSize = Math.max(44, theme.spacing.touchTarget);
   const resolvedSyncText = syncStatus ? (syncLabel ?? t(resolveSyncDefaultKey(syncStatus))) : null;
+  const metaText = formatMobileHeaderMetaText(resolvedSyncText, subtitle);
 
   return (
     <View
@@ -146,48 +150,30 @@ export function MobileHeader({
             {title}
           </Text>
 
-          {subtitle || resolvedSyncText ? (
+          {metaText.length > 0 ? (
             <View style={styles.metaRow}>
               {syncStatus && resolvedSyncText ? (
-                <View style={styles.syncPill}>
-                  <View
-                    style={[
-                      styles.syncDot,
-                      { backgroundColor: resolveSyncDotColor(theme, syncStatus) },
-                    ]}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
-                    style={[
-                      styles.metaText,
-                      {
-                        fontSize: theme.typography.caption.fontSize,
-                        lineHeight: theme.typography.caption.lineHeight,
-                        color: theme.colors.mutedForeground,
-                      },
-                    ]}
-                  >
-                    {resolvedSyncText}
-                  </Text>
-                </View>
-              ) : null}
-              {subtitle ? (
-                <Text
-                  numberOfLines={1}
-                  maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                <View
                   style={[
-                    styles.metaText,
-                    {
-                      fontSize: theme.typography.caption.fontSize,
-                      lineHeight: theme.typography.caption.lineHeight,
-                      color: theme.colors.mutedForeground,
-                    },
+                    styles.syncDot,
+                    { backgroundColor: resolveSyncDotColor(theme, syncStatus) },
                   ]}
-                >
-                  {subtitle}
-                </Text>
+                />
               ) : null}
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={theme.typography.caption.maxFontSizeMultiplier}
+                style={[
+                  styles.metaText,
+                  {
+                    fontSize: theme.typography.caption.fontSize,
+                    lineHeight: theme.typography.caption.lineHeight,
+                    color: theme.colors.mutedForeground,
+                  },
+                ]}
+              >
+                {metaText}
+              </Text>
             </View>
           ) : null}
         </View>
@@ -265,13 +251,8 @@ const styles = StyleSheet.create({
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    flexWrap: "nowrap",
-  },
-  syncPill: {
-    flexDirection: "row",
-    alignItems: "center",
     gap: 5,
+    flexWrap: "nowrap",
   },
   syncDot: {
     width: 7,

@@ -222,6 +222,7 @@ export function DocumentRelationsSheet({
           return (
             <MobileRow
               key={link.id}
+              surface="popover"
               title={sourceTitle}
               subtitle={
                 link.contextSnippet.trim() ? (
@@ -258,6 +259,7 @@ export function DocumentRelationsSheet({
           return (
             <MobileRow
               key={item.documentId}
+              surface="popover"
               title={item.title || t("common.untitled")}
               subtitle={
                 item.excerpt.trim() ? (

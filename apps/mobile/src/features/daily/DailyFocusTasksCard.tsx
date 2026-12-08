@@ -230,7 +230,7 @@ export function DailyFocusTasksCard({
                         },
                       ]}
                     >
-                      {isChecked ? <CheckIcon size={14} color={theme.colors.onPrimary} /> : null}
+                      {isChecked ? <CheckIcon size={13} color={theme.colors.onPrimary} /> : null}
                     </View>
                   </Pressable>
 
@@ -247,6 +247,7 @@ export function DailyFocusTasksCard({
                         text={item.node.contentMarkdown || item.node.contentText}
                         variant="row"
                         numberOfLines={2}
+                        muted={isChecked}
                         color={isChecked ? theme.colors.mutedForeground : theme.colors.foreground}
                         style={isChecked ? styles.checkedTitle : undefined}
                       />

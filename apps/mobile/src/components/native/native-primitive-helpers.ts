@@ -1,11 +1,121 @@
+import { stripLeadingDuplicateExcerptTitle } from "@inkade/core";
 import type { MobileTheme } from "../../theme/tokens.ts";
 
 export type MobileChipTone = "default" | "accent" | "warning" | "destructive";
+export type MobileRowSurface = "card" | "popover" | "ground";
 
 export interface ChipColors {
   readonly backgroundColor: string;
   readonly borderColor: string;
   readonly textColor: string;
+}
+
+export interface ChipDotStyle {
+  readonly backgroundColor: string;
+  readonly borderColor: string;
+  readonly borderWidth: number;
+}
+
+export interface InlineMarkdownSpanPalette {
+  readonly baseColor: string;
+  readonly codeColor: string;
+  readonly codeBackgroundColor: string | undefined;
+  readonly wikilinkColor: string;
+  readonly wikilinkUnderline: boolean;
+  readonly tagColor: string;
+  readonly blockrefColor: string;
+  readonly linkColor: string;
+  readonly linkUnderline: boolean;
+  readonly highlightBackgroundColor: string | undefined;
+  readonly citationColor: string;
+}
+
+function parseHexRgb(color: string): readonly [number, number, number] | null {
+  const trimmed = color.trim();
+  const shortMatch = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(trimmed);
+  if (shortMatch) {
+    return [
+      Number.parseInt(shortMatch[1]! + shortMatch[1]!, 16),
+      Number.parseInt(shortMatch[2]! + shortMatch[2]!, 16),
+      Number.parseInt(shortMatch[3]! + shortMatch[3]!, 16),
+    ];
+  }
+  const fullMatch = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(trimmed);
+  if (fullMatch) {
+    return [
+      Number.parseInt(fullMatch[1]!, 16),
+      Number.parseInt(fullMatch[2]!, 16),
+      Number.parseInt(fullMatch[3]!, 16),
+    ];
+  }
+  return null;
+}
+
+function relativeLuminance(rgb: readonly [number, number, number]): number {
+  const [r, g, b] = rgb.map((channel) => {
+    const s = channel / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatioHex(colorA: string, colorB: string): number | null {
+  const rgbA = parseHexRgb(colorA);
+  const rgbB = parseHexRgb(colorB);
+  if (!rgbA || !rgbB) return null;
+  const lumA = relativeLuminance(rgbA);
+  const lumB = relativeLuminance(rgbB);
+  const lighter = Math.max(lumA, lumB);
+  const darker = Math.min(lumA, lumB);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+const EXCERPT_TERMINAL_PUNCT_RE = /[.。!！?？:：;；·•—–\-]$/;
+
+/**
+ * Formats a document excerpt for compact 2-line mobile rows:
+ * strips duplicate leading titles and residual heading `#` prefixes, and joins multi-line
+ * heading/prose lines with `" · "` whenever the preceding line lacks terminal punctuation.
+ */
+export function formatDocumentExcerptPreview(
+  excerpt: string | null | undefined,
+  title: string,
+): string | undefined {
+  if (!excerpt) return undefined;
+  const stripped = stripLeadingDuplicateExcerptTitle(excerpt, title);
+  if (!stripped) return undefined;
+
+  const lines = stripped
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/^#{1,6}\s+/, "").replace(/\s+/g, " ").trim())
+    .filter((line) => line.length > 0);
+
+  if (lines.length === 0) return undefined;
+
+  let result = lines[0]!;
+  for (let i = 1; i < lines.length; i += 1) {
+    const nextLine = lines[i]!;
+    const separator = EXCERPT_TERMINAL_PUNCT_RE.test(result) ? " " : " · ";
+    result = `${result}${separator}${nextLine}`;
+  }
+
+  return result || undefined;
+}
+
+/**
+ * Formats the `MobileHeader` metadata line by joining sync status text and subtitle with `" · "`.
+ */
+export function formatMobileHeaderMetaText(
+  resolvedSyncText: string | null | undefined,
+  subtitle: string | null | undefined,
+): string {
+  const parts: string[] = [];
+  const cleanSync = resolvedSyncText?.trim();
+  const cleanSubtitle = subtitle?.trim();
+  if (cleanSync) parts.push(cleanSync);
+  if (cleanSubtitle) parts.push(cleanSubtitle);
+  return parts.join(" · ");
 }
 
 /**
@@ -24,18 +134,36 @@ export function resolveMobileHeaderTopPadding(input: {
 }
 
 /**
+ * Resolves the opaque resting container background for a `MobileRow` surface variant.
+ * Never returns `"transparent"` so swipe action trays behind rows cannot bleed through.
+ */
+export function resolveRowSurfaceColor(
+  theme: MobileTheme,
+  surface: MobileRowSurface = "card",
+): string {
+  if (surface === "popover") {
+    return theme.colors.popover || theme.colors.card;
+  }
+  if (surface === "ground") {
+    return theme.colors.ground;
+  }
+  return theme.colors.card;
+}
+
+/**
  * Resolves the foreground `Pressable` background color for `MobileRow`.
- * Always returns an opaque surface color at rest (`theme.colors.card`) so `ReanimatedSwipeable`
- * action trays behind the row never bleed through.
+ * Always returns an opaque surface color at rest (`card` / `popover` / `ground`) so
+ * `ReanimatedSwipeable` action trays behind the row never bleed through.
  */
 export function resolveRowBackground(
   theme: MobileTheme,
   selected: boolean,
   pressed: boolean,
+  surface: MobileRowSurface = "card",
 ): string {
   if (pressed) return theme.colors.surfaceActive;
   if (selected) return theme.colors.subtle;
-  return theme.colors.card;
+  return resolveRowSurfaceColor(theme, surface);
 }
 
 /**
@@ -99,17 +227,125 @@ export function resolveChipColors(
 }
 
 /**
- * Computes generous `ScrollView` bottom clearance inside `MobileBottomSheet` so the final card
- * never clips against the system gesture bar or sticky footer.
+ * Resolves swatch dot color and ring border for `MobileChip`.
+ * When selected and `dotColor` visually blends into `colors.backgroundColor` (for example,
+ * Dark Mono `#f5f5f5` on `#f5f5f5` or active accent swatches), flips the dot to `colors.textColor`
+ * with a crisp contrasting ring so the swatch never disappears.
+ */
+export function resolveChipDotStyle(
+  dotColor: string,
+  colors: ChipColors,
+  selected: boolean,
+): ChipDotStyle {
+  if (!selected) {
+    return {
+      backgroundColor: dotColor,
+      borderColor: "transparent",
+      borderWidth: 0,
+    };
+  }
+
+  const ratio = contrastRatioHex(dotColor, colors.backgroundColor);
+  const exactMatch =
+    dotColor.trim().toLowerCase() === colors.backgroundColor.trim().toLowerCase();
+  const blendsWithChip = exactMatch || (ratio !== null && ratio < 1.8);
+
+  const bgRgb = parseHexRgb(colors.backgroundColor);
+  const chipIsLight = bgRgb !== null && relativeLuminance(bgRgb) > 0.5;
+  const ringColor = chipIsLight ? "rgba(0, 0, 0, 0.24)" : "rgba(255, 255, 255, 0.45)";
+
+  return {
+    backgroundColor: blendsWithChip ? colors.textColor : dotColor,
+    borderColor: ringColor,
+    borderWidth: 1,
+  };
+}
+
+/**
+ * Computes outer opaque safe-area bottom padding on the `MobileBottomSheet` container so its
+ * `ScrollView` viewport clips cleanly above the system gesture bar when no footer is rendered.
+ */
+export function resolveBottomSheetOuterBottomPadding(input: {
+  readonly insetBottom: number;
+  readonly hasFooter: boolean;
+  readonly scrollable: boolean;
+}): number {
+  if (input.hasFooter) {
+    return 0;
+  }
+  if (!input.scrollable) {
+    return Math.max(input.insetBottom, 16);
+  }
+  return Math.max(input.insetBottom, 0);
+}
+
+/**
+ * Computes modest tail padding inside `MobileBottomSheet`'s `ScrollView` now that the outer
+ * opaque sheet container clears `insets.bottom` above the system gesture bar.
  */
 export function resolveBottomSheetScrollBottomPadding(input: {
   readonly insetBottom: number;
   readonly hasFooter: boolean;
 }): number {
-  if (input.hasFooter) {
-    return 20;
+  return input.hasFooter ? 16 : 20;
+}
+
+/**
+ * Returns WCAG AA (>= 5.0:1) blockquote text color tuned for light, dark, and sepia palettes.
+ */
+export function resolveBlockquoteTextColor(
+  theme: MobileTheme,
+  usePaperPalette: boolean,
+): string {
+  const isSepia = usePaperPalette && theme.paperMode === "sepia";
+  if (theme.isDark) {
+    return isSepia ? "#cfc6b2" : "#c2c6ce";
   }
-  return Math.max(input.insetBottom, 16) + 24;
+  return isSepia ? "#4a4035" : "#45484f";
+}
+
+/**
+ * Resolves clean, slab-free inline markdown colors for `NativeInlineMarkdown`.
+ * When `muted` is true (e.g. completed tasks), forces every inline span to `mutedForeground`,
+ * strips all backgrounds, and omits underline overrides so parent strikethrough renders uniformly.
+ */
+export function resolveInlineMarkdownSpanPalette(
+  theme: MobileTheme,
+  options: {
+    readonly muted?: boolean | undefined;
+    readonly baseColor?: string | undefined;
+  } = {},
+): InlineMarkdownSpanPalette {
+  const mutedColor = theme.colors.mutedForeground;
+  if (options.muted) {
+    return {
+      baseColor: mutedColor,
+      codeColor: mutedColor,
+      codeBackgroundColor: undefined,
+      wikilinkColor: mutedColor,
+      wikilinkUnderline: false,
+      tagColor: mutedColor,
+      blockrefColor: mutedColor,
+      linkColor: mutedColor,
+      linkUnderline: false,
+      highlightBackgroundColor: undefined,
+      citationColor: mutedColor,
+    };
+  }
+
+  return {
+    baseColor: options.baseColor ?? theme.colors.foreground,
+    codeColor: theme.colors.codeForeground,
+    codeBackgroundColor: theme.isDark ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.05)",
+    wikilinkColor: theme.colors.primary,
+    wikilinkUnderline: true,
+    tagColor: theme.accentPreset === "mono" ? mutedColor : theme.colors.primary,
+    blockrefColor: theme.colors.info,
+    linkColor: theme.colors.primary,
+    linkUnderline: true,
+    highlightBackgroundColor: theme.colors.highlights.amber.bg,
+    citationColor: theme.colors.info,
+  };
 }
 
 export interface UndoToastTimerController {

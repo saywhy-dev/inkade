@@ -263,7 +263,7 @@ export function DailyOutlineStream({
                         },
                       ]}
                     >
-                      {isChecked ? <CheckIcon size={14} color={theme.colors.onPrimary} /> : null}
+                      {isChecked ? <CheckIcon size={13} color={theme.colors.onPrimary} /> : null}
                     </View>
                   </Pressable>
                 ) : (
@@ -308,6 +308,7 @@ export function DailyOutlineStream({
                   <NativeInlineMarkdown
                     text={row.node.contentMarkdown || row.node.contentText}
                     variant="prose"
+                    muted={isChecked}
                     color={isChecked ? theme.colors.mutedForeground : theme.colors.foreground}
                     style={isChecked ? styles.checkedProse : undefined}
                     onOpenWikilink={(target) => onOpenWikilink(target)}

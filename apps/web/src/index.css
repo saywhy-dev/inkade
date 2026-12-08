@@ -48,18 +48,25 @@ html[data-embed="true"][data-density="compact"] .inkade-shell-root header {
 }
 
 /* Bare /mobile-editor/* canvas: RN host owns navigation, headers, sheets, and toolbars */
-html[data-mobile-editor="true"],
-html[data-mobile-editor="true"] body {
-  height: auto;
+html[data-mobile-editor="true"] {
+  height: auto !important;
   min-height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
   background-color: var(--inkade-surface-background);
   -webkit-text-size-adjust: 100%;
+  --inkade-mobile-font-scale: 1;
 }
 
-html[data-mobile-editor="true"] {
-  --inkade-mobile-font-scale: 1;
+html[data-mobile-editor="true"] body,
+html[data-mobile-editor="true"] #root {
+  height: auto !important;
+  min-height: 100%;
+  overflow: visible !important;
+  overscroll-behavior-y: auto;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  background-color: var(--inkade-surface-background);
 }
 
 /* 0-Delta-E surface parity with RN CANONICAL_SURFACE_PALETTES under default Inkade skin */
@@ -80,7 +87,9 @@ html[data-mobile-editor="true"] .inkade-mobile-canvas {
   min-height: 100svh;
   width: 100%;
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
+  touch-action: pan-y;
   padding: 14px 18px 96px;
 }
 
@@ -120,9 +129,25 @@ html[data-mobile-editor="true"] .inkade-prose .tableWrapper:not(.not-typeset, .n
   -webkit-overflow-scrolling: touch;
 }
 
+html[data-mobile-editor="true"] .inkade-prose table:not(.not-typeset, .not-typeset *) {
+  width: 100%;
+  min-width: 0;
+  table-layout: auto;
+  font-size: 14.5px;
+}
+
+html[data-mobile-editor="true"] .inkade-prose :is(thead, tbody, tfoot) :is(th, td):not(.not-typeset, .not-typeset *) {
+  padding: 8px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  min-width: 0;
+  max-width: none;
+}
+
 html[data-mobile-editor="true"] .inkade-pm-outliner {
-  --inkade-outline-indent: 16px;
-  --inkade-content-pad: 62px;
+  --inkade-outline-indent: 32px !important;
+  --inkade-content-pad: 48px;
 }
 
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-handle="true"] {
@@ -131,19 +156,24 @@ html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-handle="true"]
 
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-gutter="true"] {
   top: calc(9px + (var(--inkade-mobile-font-scale, 1) - 1) * 13px);
+  gap: 5px !important;
+}
+
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-gutter="true"] [role="checkbox"] {
+  margin-left: 6px !important;
 }
 
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item] > [data-outline-guide="true"] {
   top: 28px;
-  left: 20px !important;
+  left: 23px !important;
 }
 
-html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item][data-readonly="false"] > .inkade-pm-content {
-  padding-left: calc(var(--inkade-content-pad, 62px) - 18px) !important;
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item] > .inkade-pm-content {
+  padding-left: var(--inkade-content-pad, 48px) !important;
 }
 
-html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item][data-readonly="false"] > .inkade-pm-content > [data-outline-item] {
-  margin-left: calc(var(--inkade-outline-indent, 16px) - (var(--inkade-content-pad, 62px) - 18px));
+html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-item] > .inkade-pm-content > [data-outline-item] {
+  margin-left: calc(var(--inkade-outline-indent, 32px) - var(--inkade-content-pad, 48px)) !important;
 }
 
 html[data-mobile-editor="true"] .inkade-pm-outliner [data-outline-paragraph] {
@@ -219,6 +249,11 @@ html[data-mobile-editor="true"] [data-slot="code-block-card"][data-language="mer
   flex-wrap: nowrap;
   gap: 0.375rem;
   padding-inline: 0.625rem;
+}
+
+html[data-mobile-editor="true"] [data-mermaid-card="editor"] > :not([data-mermaid-header="true"]) > .not-typeset {
+  padding-block: 12px;
+  min-height: 88px;
 }
 
 /* Mobile wikilinks: crisp >= 4.5:1 brand contrast without unresolved muted-gray styling */

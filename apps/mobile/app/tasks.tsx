@@ -21,7 +21,15 @@ export default function MobileTasksScreen(): React.ReactElement {
   }, []);
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.colors.ground }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: theme.colors.ground,
+          paddingBottom: insets.bottom,
+        },
+      ]}
+    >
       <MobileHeader
         variant="detail"
         title={t("mobile.library.viewTasks")}
@@ -29,8 +37,8 @@ export default function MobileTasksScreen(): React.ReactElement {
         testID="tasks-header"
       />
       <NativeTasksList
-        bottomPadding={Math.max(insets.bottom, 20) + 16}
-        toastBottomOffset={Math.max(insets.bottom, 16) + 8}
+        bottomPadding={24}
+        toastBottomOffset={12}
       />
     </View>
   );

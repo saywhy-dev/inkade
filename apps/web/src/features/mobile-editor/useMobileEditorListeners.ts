@@ -83,9 +83,11 @@ export function useMobileEditorListeners({
 
     let throttleTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingTrailing = false;
+    let lastReportedDirection: "up" | "down" | null = null;
+    let lastReportedScrollY = 0;
 
     const emitScrollSample = (): void => {
-      const scrollY = window.scrollY;
+      const scrollY = Math.max(0, window.scrollY || document.documentElement.scrollTop || 0);
       const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
       const sample = scrollTrackerRef.current.update(scrollY, maxScroll);
       if (
@@ -98,9 +100,37 @@ export function useMobileEditorListeners({
         postMobileCanvasMessage({ kind: "scroll_progress", progress: sample.progress });
       }
       if (sample.direction !== null) {
+        lastReportedDirection = sample.direction;
+        lastReportedScrollY = sample.scrollY;
         postMobileCanvasMessage({
           kind: "scroll_direction",
           direction: sample.direction,
+          scrollY: sample.scrollY,
+        });
+        return;
+      }
+
+      const crossedQuickView =
+        (sample.scrollY > 24 && lastReportedScrollY <= 24) ||
+        (sample.scrollY <= 16 && lastReportedScrollY > 16);
+      const crossedChrome =
+        (sample.scrollY > 48 && lastReportedScrollY <= 48) ||
+        (sample.scrollY <= 4 && lastReportedScrollY > 4);
+      const movedEnough =
+        lastReportedDirection !== null && Math.abs(sample.scrollY - lastReportedScrollY) >= 16;
+
+      if (crossedQuickView || crossedChrome || movedEnough) {
+        let inferredDirection: "up" | "down" = lastReportedDirection ?? "down";
+        if (sample.scrollY <= 4 || sample.scrollY < lastReportedScrollY) {
+          inferredDirection = "up";
+        } else if (sample.scrollY > lastReportedScrollY) {
+          inferredDirection = "down";
+        }
+        lastReportedDirection = inferredDirection;
+        lastReportedScrollY = sample.scrollY;
+        postMobileCanvasMessage({
+          kind: "scroll_direction",
+          direction: inferredDirection,
           scrollY: sample.scrollY,
         });
       }

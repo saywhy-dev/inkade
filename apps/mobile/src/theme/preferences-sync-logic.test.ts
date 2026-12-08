@@ -3,7 +3,7 @@ import {
   buildPreferencesSyncPrincipalKey,
   shouldResetLocalPrefOverrides,
 } from "./preferences-sync-logic.ts";
-import { buildMobileTheme, getMinTouchTarget } from "./tokens.ts";
+import { buildMobileTheme, buildThemeListExtraData, getMinTouchTarget } from "./tokens.ts";
 
 describe("Mobile theme floor & preferences sync principal lifecycle", () => {
   test("guarantees Android 48dp / iOS 44pt touch target, >=13pt caption, and primarySubtle token", () => {
@@ -26,6 +26,12 @@ describe("Mobile theme floor & preferences sync principal lifecycle", () => {
     expect(androidLight.typography.caption.fontSize).toBeGreaterThanOrEqual(13);
     expect(androidLight.colors.primarySubtle).toBe(androidLight.colors.subtle);
     expect(iosDark.colors.primarySubtle).toBe(iosDark.colors.subtle);
+
+    // Dark surface warms harsh #0a0b0c ground to warm graphite #111215.
+    expect(iosDark.colors.ground).toBe("#111215");
+    expect(iosDark.colors.paper.ground).toBe("#111215");
+    expect(buildThemeListExtraData(iosDark)).toBe("dark:terracotta:inkade");
+    expect(buildThemeListExtraData(androidLight)).toBe("light:indigo:inkade");
   });
 
   test("resets local preference override tracking on principal change or remote snapshot advance", () => {

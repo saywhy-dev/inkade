@@ -117,7 +117,7 @@ export function MobileUndoToast({
 
   const resolvedUndoLabel = undoLabel ?? t("mobile.common.undo");
   const surfaceBg = theme.isDark ? theme.colors.popover : "#18181b";
-  const borderColor = theme.isDark ? theme.colors.borderOverlay : "rgba(255, 255, 255, 0.14)";
+  const borderColor = "rgba(255, 255, 255, 0.08)";
   const textColor = "#fafafa";
 
   return (
@@ -139,7 +139,7 @@ export function MobileUndoToast({
           {
             backgroundColor: surfaceBg,
             borderColor,
-            borderWidth: theme.borderWidth,
+            borderWidth: 1,
             borderRadius: theme.radii.control,
             opacity,
             transform: [{ translateY }],
@@ -204,10 +204,10 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     minHeight: 54,
     shadowColor: "#000000",
-    shadowOpacity: 0.24,
-    shadowRadius: 14,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 8,
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
   dot: {
     width: 8,

@@ -112,6 +112,21 @@ export default function NativeSettingsScreen(): React.ReactElement {
 
   const [skinSheetOpen, setSkinSheetOpen] = useState(false);
   const [conflictSheetOpen, setConflictSheetOpen] = useState(false);
+  const [conflictRowFocused, setConflictRowFocused] = useState(highlightConflicts);
+
+  useEffect(() => {
+    if (!highlightConflicts) {
+      setConflictRowFocused(false);
+      return;
+    }
+    setConflictRowFocused(true);
+    const timer = setTimeout(() => {
+      setConflictRowFocused(false);
+    }, 2200);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [highlightConflicts]);
 
   const isConnected = connection.status === "connected";
   const connected = isConnected ? connection : null;
@@ -205,6 +220,16 @@ export default function NativeSettingsScreen(): React.ReactElement {
   const effectivePending = syncState?.pendingCount ?? pendingMutationCount;
   const conflictCount = conflicts.length;
   const deadLetterCount = deadLetters.length;
+  const hasConflicts = conflictCount > 0;
+  const showTransientConflictFocus = !hasConflicts && conflictRowFocused;
+  let conflictRowBorderColor = theme.colors.border;
+  if (hasConflicts) {
+    conflictRowBorderColor = theme.colors.warning;
+  } else if (showTransientConflictFocus) {
+    conflictRowBorderColor = theme.colors.primary;
+  }
+  const conflictRowBorderWidth =
+    hasConflicts || showTransientConflictFocus ? Math.max(1.5, theme.borderWidth) : theme.borderWidth;
   const syncPhaseLabel = t(resolveSyncPhaseLabelKey(syncState?.phase));
   const lastSyncLabel = syncState?.lastSyncAt
     ? formatRelativeTime(syncState.lastSyncAt, { locale })
@@ -245,7 +270,7 @@ export default function NativeSettingsScreen(): React.ReactElement {
           styles.scrollContent,
           {
             paddingHorizontal: theme.spacing.screenX,
-            paddingBottom: Math.max(insets.bottom, 20) + 24,
+            paddingBottom: 24,
           },
         ]}
       >
@@ -394,8 +419,8 @@ export default function NativeSettingsScreen(): React.ReactElement {
               styles.card,
               {
                 backgroundColor: theme.colors.card,
-                borderColor: highlightConflicts ? theme.colors.warning : theme.colors.border,
-                borderWidth: highlightConflicts ? Math.max(1.5, theme.borderWidth) : theme.borderWidth,
+                borderColor: theme.colors.border,
+                borderWidth: theme.borderWidth,
                 borderRadius: theme.radii.card,
               },
             ]}
@@ -428,17 +453,11 @@ export default function NativeSettingsScreen(): React.ReactElement {
               style={({ pressed }) => [
                 styles.conflictRow,
                 {
-                  backgroundColor:
-                    conflictCount > 0 || highlightConflicts
-                      ? theme.colors.warningSubtle
-                      : theme.colors.background,
-                  borderColor:
-                    conflictCount > 0 || highlightConflicts
-                      ? theme.colors.warning
-                      : theme.colors.border,
-                  borderWidth: highlightConflicts
-                    ? Math.max(1.5, theme.borderWidth)
-                    : theme.borderWidth,
+                  backgroundColor: hasConflicts
+                    ? theme.colors.warningSubtle
+                    : theme.colors.background,
+                  borderColor: conflictRowBorderColor,
+                  borderWidth: conflictRowBorderWidth,
                   borderRadius: theme.radii.control,
                   opacity: pressed ? 0.8 : 1,
                 },
@@ -495,6 +514,8 @@ export default function NativeSettingsScreen(): React.ReactElement {
               <Switch
                 value={hapticsEnabled}
                 onValueChange={setHapticsEnabled}
+                thumbColor={theme.isDark ? "#f4f4f5" : "#ffffff"}
+                ios_backgroundColor={theme.isDark ? "#27272a" : "#d4d4d8"}
                 trackColor={{
                   true: theme.colors.primary,
                   false: theme.isDark ? "#27272a" : "#d4d4d8",
@@ -557,6 +578,10 @@ export default function NativeSettingsScreen(): React.ReactElement {
           </View>
         </View>
       </ScrollView>
+
+      {insets.bottom > 0 ? (
+        <View style={{ height: insets.bottom, backgroundColor: theme.colors.ground }} />
+      ) : null}
 
       <SkinPickerSheet
         visible={skinSheetOpen}

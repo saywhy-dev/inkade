@@ -40,10 +40,8 @@ export function MobileSegmentedControl<T extends string>({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const [trackWidth, setTrackWidth] = useState(0);
 
-  const selectedIndex = Math.max(
-    0,
-    options.findIndex((opt) => opt.value === value),
-  );
+  const selectedIndex = options.findIndex((opt) => opt.value === value);
+  const hasSelection = selectedIndex >= 0;
   const segmentWidth =
     options.length > 0 && trackWidth > TRACK_PADDING * 2
       ? (trackWidth - TRACK_PADDING * 2) / options.length
@@ -53,7 +51,7 @@ export function MobileSegmentedControl<T extends string>({
   const initializedRef = useRef(false);
 
   useEffect(() => {
-    if (segmentWidth <= 0) return;
+    if (segmentWidth <= 0 || !hasSelection) return;
     const targetX = selectedIndex * segmentWidth;
     if (!initializedRef.current || theme.effectiveReducedMotion) {
       initializedRef.current = true;
@@ -67,7 +65,7 @@ export function MobileSegmentedControl<T extends string>({
       mass: 0.75,
       useNativeDriver: true,
     }).start();
-  }, [indicatorX, segmentWidth, selectedIndex, theme.effectiveReducedMotion]);
+  }, [hasSelection, indicatorX, segmentWidth, selectedIndex, theme.effectiveReducedMotion]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const nextWidth = event.nativeEvent.layout.width;
@@ -94,7 +92,7 @@ export function MobileSegmentedControl<T extends string>({
         },
       ]}
     >
-      {segmentWidth > 0 ? (
+      {hasSelection && segmentWidth > 0 ? (
         <Animated.View
           pointerEvents="none"
           style={[

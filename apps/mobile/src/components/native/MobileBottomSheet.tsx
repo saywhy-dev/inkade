@@ -19,7 +19,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveBottomSheetScrollBottomPadding } from "./native-primitive-helpers.ts";
+import {
+  resolveBottomSheetOuterBottomPadding,
+  resolveBottomSheetScrollBottomPadding,
+} from "./native-primitive-helpers.ts";
 
 export type MobileBottomSheetDetent = "compact" | "half" | "tall";
 
@@ -217,6 +220,11 @@ export function MobileBottomSheet({
 
   const sheetBg = theme.colors.popover || theme.colors.card;
   const bottomSafePadding = Math.max(insets.bottom, 16);
+  const outerBottomPadding = resolveBottomSheetOuterBottomPadding({
+    insetBottom: insets.bottom,
+    hasFooter: Boolean(footer),
+    scrollable,
+  });
   const closeButtonSize = Math.max(44, theme.spacing.touchTarget);
   const scrollBottomPadding = resolveBottomSheetScrollBottomPadding({
     insetBottom: insets.bottom,
@@ -269,7 +277,7 @@ export function MobileBottomSheet({
                 borderRightWidth: theme.borderWidth,
                 borderTopLeftRadius: theme.radii.sheet,
                 borderTopRightRadius: theme.radii.sheet,
-                paddingBottom: !scrollable && !footer ? bottomSafePadding : 0,
+                paddingBottom: outerBottomPadding,
                 transform: [{ translateY }],
               },
             ]}
@@ -375,8 +383,10 @@ export function MobileBottomSheet({
                 style={[
                   styles.footer,
                   {
+                    backgroundColor: sheetBg,
                     paddingHorizontal: theme.spacing.screenX,
                     paddingBottom: bottomSafePadding,
+                    borderTopWidth: StyleSheet.hairlineWidth,
                     borderTopColor: theme.colors.border,
                   },
                 ]}

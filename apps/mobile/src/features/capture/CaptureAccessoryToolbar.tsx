@@ -134,6 +134,7 @@ export function CaptureAccessoryToolbar({
         styles.bar,
         {
           backgroundColor: theme.colors.background,
+          borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
           borderTopColor: theme.colors.border,
         },
       ]}
@@ -142,7 +143,11 @@ export function CaptureAccessoryToolbar({
         horizontal
         keyboardShouldPersistTaps="always"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.scrollRow}
+        style={styles.scrollFlex}
+        contentContainerStyle={[
+          styles.scrollRow,
+          !keyboardVisible ? styles.scrollRowEven : undefined,
+        ]}
       >
         {items.map((item) => (
           <Pressable
@@ -214,10 +219,18 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     gap: 4,
   },
+  scrollFlex: {
+    flex: 1,
+  },
   scrollRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 2,
+  },
+  scrollRowEven: {
+    flexGrow: 1,
+    justifyContent: "space-between",
+    paddingHorizontal: 4,
   },
   toolBtn: {
     width: 44,

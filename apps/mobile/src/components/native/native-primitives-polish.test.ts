@@ -9,10 +9,17 @@ import {
 import { classifyNativeMarkdownLink } from "./markdown-blocks.ts";
 import {
   createUndoToastTimerController,
+  formatDocumentExcerptPreview,
+  formatMobileHeaderMetaText,
+  resolveBlockquoteTextColor,
+  resolveBottomSheetOuterBottomPadding,
   resolveBottomSheetScrollBottomPadding,
   resolveChipColors,
+  resolveChipDotStyle,
+  resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderTopPadding,
   resolveRowBackground,
+  resolveRowSurfaceColor,
 } from "./native-primitive-helpers.ts";
 import {
   TopSafeAreaConsumedProvider,
@@ -52,7 +59,15 @@ describe("Native primitives polish contracts", () => {
     ).toBe(10);
   });
 
-  test("MobileRow uses opaque card surface at rest so swipe trays never bleed through", () => {
+  test("MobileHeader joins sync status text and subtitle with middle-dot separator", () => {
+    expect(formatMobileHeaderMetaText("已同步", "今日")).toBe("已同步 · 今日");
+    expect(formatMobileHeaderMetaText("离线", "今日")).toBe("离线 · 今日");
+    expect(formatMobileHeaderMetaText("Synced", undefined)).toBe("Synced");
+    expect(formatMobileHeaderMetaText(null, "废纸篓")).toBe("废纸篓");
+    expect(formatMobileHeaderMetaText(null, undefined)).toBe("");
+  });
+
+  test("MobileRow uses opaque card/popover/ground surfaces at rest so swipe trays never bleed through", () => {
     const light = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
     const dark = buildMobileTheme({ preference: "dark", accentPreset: "indigo" });
 
@@ -60,8 +75,13 @@ describe("Native primitives polish contracts", () => {
       const restBg = resolveRowBackground(theme, false, false);
       expect(restBg).not.toBe("transparent");
       expect(restBg).toBe(theme.colors.card);
-      expect(resolveRowBackground(theme, true, false)).toBe(theme.colors.subtle);
-      expect(resolveRowBackground(theme, false, true)).toBe(theme.colors.surfaceActive);
+      expect(resolveRowSurfaceColor(theme, "card")).toBe(theme.colors.card);
+      expect(resolveRowSurfaceColor(theme, "popover")).toBe(theme.colors.popover);
+      expect(resolveRowSurfaceColor(theme, "ground")).toBe(theme.colors.ground);
+      expect(resolveRowBackground(theme, false, false, "popover")).toBe(theme.colors.popover);
+      expect(resolveRowBackground(theme, false, false, "ground")).toBe(theme.colors.ground);
+      expect(resolveRowBackground(theme, true, false, "popover")).toBe(theme.colors.subtle);
+      expect(resolveRowBackground(theme, false, true, "ground")).toBe(theme.colors.surfaceActive);
     }
   });
 
@@ -89,11 +109,12 @@ describe("Native primitives polish contracts", () => {
     expect(dismissCount).toBe(1);
   });
 
-  test("MobileChip selected state uses solid primary fill with onPrimary text across light and dark", () => {
+  test("MobileChip selected state uses solid primary fill and keeps Mono/matching swatch dots visible", () => {
     const light = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
-    const dark = buildMobileTheme({ preference: "dark", accentPreset: "mono" });
+    const lightMono = buildMobileTheme({ preference: "light", accentPreset: "mono" });
+    const darkMono = buildMobileTheme({ preference: "dark", accentPreset: "mono" });
 
-    for (const theme of [light, dark]) {
+    for (const theme of [light, lightMono, darkMono]) {
       const selected = resolveChipColors(theme, true, "default");
       expect(selected.backgroundColor).toBe(theme.colors.primary);
       expect(selected.borderColor).toBe(theme.colors.primary);
@@ -104,12 +125,86 @@ describe("Native primitives polish contracts", () => {
       expect(unselected.borderColor).toBe(theme.colors.border);
       expect(unselected.textColor).toBe(theme.colors.foreground);
     }
+
+    // Dark Mono (#f5f5f5 dot on #f5f5f5 selected chip) flips dot to #171717 with a subtle ring.
+    const darkMonoSelected = resolveChipColors(darkMono, true, "default");
+    const darkMonoDot = resolveChipDotStyle("#f5f5f5", darkMonoSelected, true);
+    expect(darkMonoDot.backgroundColor).toBe(darkMonoSelected.textColor);
+    expect(darkMonoDot.borderWidth).toBe(1);
+
+    // Light Mono (#171717 or #262626 dot on #262626 selected chip) flips dot to light textColor.
+    const lightMonoSelected = resolveChipColors(lightMono, true, "default");
+    const lightMonoDot = resolveChipDotStyle("#171717", lightMonoSelected, true);
+    expect(lightMonoDot.backgroundColor).toBe(lightMonoSelected.textColor);
+    expect(lightMonoDot.borderWidth).toBe(1);
+
+    // Contrasting space dot (emerald on Dark Mono #f5f5f5) keeps its original hue.
+    const emeraldDot = resolveChipDotStyle("#059669", darkMonoSelected, true);
+    expect(emeraldDot.backgroundColor).toBe("#059669");
+    expect(emeraldDot.borderWidth).toBe(1);
+
+    // Unselected chips render their raw dot color with no border ring.
+    const unselectedDot = resolveChipDotStyle("#f5f5f5", resolveChipColors(darkMono, false, "default"), false);
+    expect(unselectedDot).toEqual({
+      backgroundColor: "#f5f5f5",
+      borderColor: "transparent",
+      borderWidth: 0,
+    });
   });
 
-  test("MobileBottomSheet provides generous ScrollView clearance with and without footer", () => {
-    expect(resolveBottomSheetScrollBottomPadding({ insetBottom: 0, hasFooter: false })).toBe(40);
-    expect(resolveBottomSheetScrollBottomPadding({ insetBottom: 34, hasFooter: false })).toBe(58);
-    expect(resolveBottomSheetScrollBottomPadding({ insetBottom: 34, hasFooter: true })).toBe(20);
+  test("MobileBottomSheet shields insets.bottom on outer container when !footer and keeps modest tail padding", () => {
+    expect(
+      resolveBottomSheetOuterBottomPadding({ insetBottom: 24, hasFooter: false, scrollable: true }),
+    ).toBe(24);
+    expect(
+      resolveBottomSheetOuterBottomPadding({ insetBottom: 0, hasFooter: false, scrollable: false }),
+    ).toBe(16);
+    expect(
+      resolveBottomSheetOuterBottomPadding({ insetBottom: 34, hasFooter: true, scrollable: true }),
+    ).toBe(0);
+
+    expect(resolveBottomSheetScrollBottomPadding({ insetBottom: 0, hasFooter: false })).toBe(20);
+    expect(resolveBottomSheetScrollBottomPadding({ insetBottom: 34, hasFooter: false })).toBe(20);
+    expect(resolveBottomSheetScrollBottomPadding({ insetBottom: 34, hasFooter: true })).toBe(16);
+  });
+
+  test("NativeInlineMarkdown removes background slabs and forces uniform muted color when muted", () => {
+    const lightIndigo = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
+    const darkMono = buildMobileTheme({ preference: "dark", accentPreset: "mono" });
+
+    const activeIndigo = resolveInlineMarkdownSpanPalette(lightIndigo);
+    expect(activeIndigo.wikilinkColor).toBe(lightIndigo.colors.primary);
+    expect(activeIndigo.wikilinkUnderline).toBe(true);
+    expect(activeIndigo.tagColor).toBe(lightIndigo.colors.primary);
+    expect(activeIndigo.codeBackgroundColor).toBe("rgba(0, 0, 0, 0.05)");
+
+    const activeDarkMono = resolveInlineMarkdownSpanPalette(darkMono);
+    expect(activeDarkMono.tagColor).toBe(darkMono.colors.mutedForeground);
+    expect(activeDarkMono.codeBackgroundColor).toBe("rgba(255, 255, 255, 0.08)");
+
+    const mutedIndigo = resolveInlineMarkdownSpanPalette(lightIndigo, { muted: true });
+    expect(mutedIndigo.baseColor).toBe(lightIndigo.colors.mutedForeground);
+    expect(mutedIndigo.codeColor).toBe(lightIndigo.colors.mutedForeground);
+    expect(mutedIndigo.codeBackgroundColor).toBeUndefined();
+    expect(mutedIndigo.wikilinkColor).toBe(lightIndigo.colors.mutedForeground);
+    expect(mutedIndigo.wikilinkUnderline).toBe(false);
+    expect(mutedIndigo.tagColor).toBe(lightIndigo.colors.mutedForeground);
+    expect(mutedIndigo.linkColor).toBe(lightIndigo.colors.mutedForeground);
+    expect(mutedIndigo.linkUnderline).toBe(false);
+    expect(mutedIndigo.highlightBackgroundColor).toBeUndefined();
+  });
+
+  test("formatDocumentExcerptPreview normalizes heading/prose newlines cleanly", () => {
+    expect(
+      formatDocumentExcerptPreview(
+        "# HIG Notes\n\nDesigning for Clarity & Deference\nGreat mobile apps respect focus.",
+        "HIG Notes",
+      ),
+    ).toBe("Designing for Clarity & Deference · Great mobile apps respect focus.");
+    expect(
+      formatDocumentExcerptPreview("## Intro\nFirst sentence.\nSecond sentence.", "Other"),
+    ).toBe("Intro · First sentence. Second sentence.");
+    expect(formatDocumentExcerptPreview("Same Title", "Same Title")).toBeUndefined();
   });
 
   test("NativeRichText supports compact mode, Android font families, #tag links & crisp border colors", () => {
@@ -156,10 +251,12 @@ describe("Native primitives polish contracts", () => {
     expect(compactStyle.paragraph?.fontSize).toBeGreaterThanOrEqual(15);
     expect(compactStyle.h1?.marginTop).toBeLessThan(normalStyle.h1?.marginTop ?? 99);
     expect(normalStyle.linkVariants?.["^wikilink:"]?.color).toBe(androidSerif.colors.primary);
-    expect(normalStyle.linkVariants?.["^wikilink:"]?.backgroundColor).toBe(
-      androidSerif.colors.primarySubtle,
-    );
-    expect(normalStyle.linkVariants?.["^tag:"]).toBeDefined();
+    expect(normalStyle.linkVariants?.["^wikilink:"]?.backgroundColor).toBeUndefined();
+    expect(normalStyle.linkVariants?.["^wikilink:"]?.underline).toBe(true);
+    expect(normalStyle.linkVariants?.["^tag:"]?.backgroundColor).toBeUndefined();
+    expect(normalStyle.blockquote?.color).toBe(resolveBlockquoteTextColor(androidSerif, false));
+    expect(normalStyle.blockquote?.borderWidth).toBe(3.5);
+    expect(normalStyle.blockquote?.borderRadius).toBeLessThanOrEqual(3);
 
     const processed = preprocessInkadeMarkdownForEnriched(
       [

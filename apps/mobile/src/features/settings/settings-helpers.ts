@@ -157,9 +157,9 @@ export function resolveSurfaceSwatchDot(surface: SurfacePreference): SurfaceSwat
       };
     case "light-dimmed":
       return {
-        primary: CANONICAL_SURFACE_PALETTES["light-dimmed"].ground,
+        primary: "#EDE4D0",
         isSplit: false,
-        border: "rgba(45, 40, 30, 0.30)",
+        border: "#B8A484",
       };
     case "dark":
       return {

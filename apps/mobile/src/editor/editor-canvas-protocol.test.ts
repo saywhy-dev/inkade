@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
+import {
+  QUICK_VIEW_HIDE_SCROLL_Y,
+  QUICK_VIEW_SHOW_SCROLL_Y,
+  resolveQuickViewVisibleForScroll,
+} from "./editor-canvas-mappers.ts";
 import { dispatchMobileCanvasToHostMessage } from "./editor-canvas-protocol.ts";
 import {
   isValidKeyboardStickyComponent,
@@ -137,5 +142,23 @@ describe("editor-canvas-protocol outline_batch and selection intent routing", ()
       { documentId: "doc_1", quote: "Question excerpt", intent: "ask_agent" },
       { documentId: "doc_1", quote: "Legacy excerpt", intent: undefined },
     ]);
+  });
+});
+
+describe("resolveQuickViewVisibleForScroll hysteresis", () => {
+  test("hides QuickView past 24px, keeps hysteresis band stable, re-shows <= 16px, and always hides in edit mode", () => {
+    expect(QUICK_VIEW_HIDE_SCROLL_Y).toBe(24);
+    expect(QUICK_VIEW_SHOW_SCROLL_Y).toBe(16);
+
+    expect(resolveQuickViewVisibleForScroll(true, 0, "read")).toBe(true);
+    expect(resolveQuickViewVisibleForScroll(true, 16, "read")).toBe(true);
+    expect(resolveQuickViewVisibleForScroll(true, 20, "read")).toBe(true);
+    expect(resolveQuickViewVisibleForScroll(true, 24, "read")).toBe(true);
+    expect(resolveQuickViewVisibleForScroll(true, 25, "read")).toBe(false);
+    expect(resolveQuickViewVisibleForScroll(false, 20, "read")).toBe(false);
+    expect(resolveQuickViewVisibleForScroll(false, 17, "read")).toBe(false);
+    expect(resolveQuickViewVisibleForScroll(false, 16, "read")).toBe(true);
+    expect(resolveQuickViewVisibleForScroll(false, 0, "read")).toBe(true);
+    expect(resolveQuickViewVisibleForScroll(true, 0, "edit")).toBe(false);
   });
 });

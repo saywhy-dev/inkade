@@ -7,17 +7,17 @@ import {
   useSyncEngineState,
 } from "@inkade/sdk/react";
 import { BookBookmarkIcon as BookBookmarkBoldIcon } from "@solar-icons/react-native/bold/book-bookmark";
-import { CalendarDateIcon as CalendarDateBoldIcon } from "@solar-icons/react-native/bold/calendar-date";
+import { CalendarMinimalisticIcon as CalendarMinimalisticBoldIcon } from "@solar-icons/react-native/bold/calendar-minimalistic";
 import { ChatRoundDotsIcon as ChatRoundDotsBoldIcon } from "@solar-icons/react-native/bold/chat-round-dots";
 import { InboxIcon as InboxBoldIcon } from "@solar-icons/react-native/bold/inbox";
 import { BookBookmarkIcon } from "@solar-icons/react-native/linear/book-bookmark";
-import { CalendarDateIcon } from "@solar-icons/react-native/linear/calendar-date";
+import { CalendarMinimalisticIcon } from "@solar-icons/react-native/linear/calendar-minimalistic";
 import { ChatRoundDotsIcon } from "@solar-icons/react-native/linear/chat-round-dots";
 import { DangerTriangleIcon } from "@solar-icons/react-native/linear/danger-triangle";
 import { InboxIcon } from "@solar-icons/react-native/linear/inbox";
-import { Redirect, router, usePathname, useSegments } from "expo-router";
+import { Redirect, router, useGlobalSearchParams, usePathname, useSegments } from "expo-router";
 import { Tabs } from "expo-router/js-tabs";
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { ActivityIndicator, Keyboard, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { flushOfflineQueueNow } from "../../src/api/client.ts";
@@ -35,7 +35,11 @@ import {
 } from "../../src/features/inbox/inbox-helpers.ts";
 import { triggerSelectionHaptic } from "../../src/lib/haptics.ts";
 import { resolveOfflineBannerState, selectActiveSpaces } from "../../src/lib/view-models.ts";
-import { shouldShowTabsFloatingFab } from "../../src/shell/tab-fab-visibility.ts";
+import {
+  getActiveLibraryView,
+  shouldShowTabsFloatingFab,
+  subscribeActiveLibraryView,
+} from "../../src/shell/tab-fab-visibility.ts";
 import { useAppStore } from "../../src/store/app-store.ts";
 import { useMobileTheme } from "../../src/theme/ThemeProvider.tsx";
 
@@ -52,6 +56,12 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
   const insets = useSafeAreaInsets();
   const segments = useSegments();
   const pathname = usePathname();
+  const globalParams = useGlobalSearchParams<{ view?: string | string[] }>();
+  const activeLibraryView = useSyncExternalStore(
+    subscribeActiveLibraryView,
+    getActiveLibraryView,
+    getActiveLibraryView,
+  );
   const [keyboardVisible, setKeyboardVisible] = useState(false);
 
   useEffect(() => {
@@ -121,6 +131,7 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
     segments,
     pathname,
     keyboardVisible,
+    libraryView: activeLibraryView ?? globalParams.view,
   });
 
   const bottomInset = Math.max(insets.bottom, 6);
@@ -239,9 +250,9 @@ function ConnectedMobileTabsLayout(): React.ReactElement {
                     focused ? theme.colors.primary : theme.colors.mutedForeground,
                   );
                   return focused ? (
-                    <CalendarDateBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
+                    <CalendarMinimalisticBoldIcon size={TAB_ICON_SIZE} color={iconColor} />
                   ) : (
-                    <CalendarDateIcon size={TAB_ICON_SIZE} color={iconColor} />
+                    <CalendarMinimalisticIcon size={TAB_ICON_SIZE} color={iconColor} />
                   );
                 },
               }}

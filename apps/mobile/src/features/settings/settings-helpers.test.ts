@@ -39,6 +39,17 @@ describe("settings-helpers appearance swatches and paper labels", () => {
       (surface) => resolveSurfaceSwatchDot(surface).primary,
     );
     expect(new Set(nonSystemPrimaries).size).toBe(4);
+
+    const lightDimmedDot = resolveSurfaceSwatchDot("light-dimmed");
+    expect(lightDimmedDot.primary).toBe("#EDE4D0");
+    expect(lightDimmedDot.border).toBe("#B8A484");
+    expect(lightDimmedDot.primary).not.toBe(resolveSurfaceSwatchDot("light").primary);
+
+    const zhHapticsDesc = resolveKey(zhCN, "mobile.settings.hapticsDesc");
+    const enHapticsDesc = resolveKey(enUS, "mobile.settings.hapticsDesc");
+    expect(typeof zhHapticsDesc).toBe("string");
+    expect(typeof enHapticsDesc).toBe("string");
+    expect((zhHapticsDesc as string).length).toBeLessThanOrEqual(18);
   });
 
   test("builds 10 distinctive skin previews with visual accents and retro chrome bars", () => {

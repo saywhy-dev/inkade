@@ -314,6 +314,7 @@ export default function NativeDailyTabScreen(): React.ReactElement {
             styles.appendBar,
             {
               backgroundColor: theme.colors.background,
+              borderTopWidth: Math.max(StyleSheet.hairlineWidth, theme.borderWidth),
               borderTopColor: theme.colors.border,
               paddingHorizontal: theme.spacing.screenX,
             },

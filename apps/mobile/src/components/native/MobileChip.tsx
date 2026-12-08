@@ -3,7 +3,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveChipColors, type MobileChipTone } from "./native-primitive-helpers.ts";
+import {
+  resolveChipColors,
+  resolveChipDotStyle,
+  type MobileChipTone,
+} from "./native-primitive-helpers.ts";
 
 export type { MobileChipTone };
 
@@ -41,6 +45,7 @@ export function MobileChip({
   const { theme } = useMobileTheme();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const colors = resolveChipColors(theme, selected, tone);
+  const dotStyle = dotColor ? resolveChipDotStyle(dotColor, colors, selected) : null;
 
   const handlePress = () => {
     if (disabled || !onPress) return;
@@ -68,14 +73,14 @@ export function MobileChip({
         },
       ]}
     >
-      {dotColor ? (
+      {dotStyle ? (
         <View
           style={[
             styles.dot,
             {
-              backgroundColor: dotColor,
-              borderColor: selected ? "rgba(255, 255, 255, 0.45)" : "transparent",
-              borderWidth: selected ? 1 : 0,
+              backgroundColor: dotStyle.backgroundColor,
+              borderColor: dotStyle.borderColor,
+              borderWidth: dotStyle.borderWidth,
             },
           ]}
         />

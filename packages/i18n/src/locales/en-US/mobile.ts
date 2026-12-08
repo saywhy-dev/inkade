@@ -245,7 +245,7 @@ export const mobileEnUS = {
     cacheClearedToast: "Local document cache cleared",
     hapticsSection: "Interaction & Reading Architecture",
     hapticsLabel: "Haptic Feedback",
-    hapticsDesc: "Subtle tactile confirmation when toggling tasks, swiping Inbox cards, or saving",
+    hapticsDesc: "Subtle tactile feedback on swipes, archives, and toggles",
     title: "Settings",
     appearance: "Appearance",
     surface: "Surface",

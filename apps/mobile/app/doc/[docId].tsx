@@ -190,7 +190,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
     >
       {renderTopChrome()}
 
-      {ctrl.mode === "read" && !ctrl.chromeHidden && ctrl.quickSummary ? (
+      {ctrl.mode === "read" && !ctrl.chromeHidden && ctrl.quickViewScrollVisible && ctrl.quickSummary ? (
         <DocumentQuickViewCard
           summary={ctrl.quickSummary}
           expanded={ctrl.quickViewExpanded}
@@ -248,10 +248,7 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
             onCopyText={ctrl.handleCopyText}
             onOpenExternalUrl={ctrl.handleOpenExternalUrl}
             onOutlineMutated={ctrl.handleOutlineMutated}
-            onRequestAiQuickView={() => {
-              ctrl.setChromeHidden(false);
-              ctrl.setQuickViewExpanded(true);
-            }}
+            onRequestAiQuickView={ctrl.handleRequestAiQuickView}
             onLoadError={ctrl.setCanvasError}
           />
         )}
@@ -265,7 +262,6 @@ export default function NativeDocumentDetailScreen(): React.ReactElement {
           onOpenRelations={() => ctrl.setActiveSheet({ kind: "relations", tab: "annotations" })}
           onOpenTypography={() => ctrl.setActiveSheet({ kind: "typography" })}
           onEnterEdit={ctrl.handleEnterEditMode}
-          onOpenMore={() => ctrl.setActiveSheet({ kind: "more" })}
         />
       ) : (
         <MobileEditorKeyboardToolbar

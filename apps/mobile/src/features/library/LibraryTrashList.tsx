@@ -1,6 +1,5 @@
 import {
   resolveDocumentDisplayTitle,
-  stripLeadingDuplicateExcerptTitle,
   type DocumentKind,
   type DocumentSummary,
   type Space,
@@ -17,6 +16,7 @@ import { UndoLeftRoundIcon } from "@solar-icons/react-native/linear/undo-left-ro
 import React, { useCallback, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import {
+  formatDocumentExcerptPreview,
   MobileEmptyState,
   MobileRow,
   MobileUndoToast,
@@ -25,11 +25,85 @@ import {
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
-import { resolveSpaceColor } from "../../theme/tokens.ts";
+import { buildThemeListExtraData, resolveSpaceColor } from "../../theme/tokens.ts";
 import {
   buildDocumentMetaSignals,
   filterAndSortLibraryDocuments,
 } from "./library-helpers.ts";
+
+interface TrashDocumentRowProps {
+  readonly doc: DocumentSummary;
+  readonly spaceById: ReadonlyMap<SpaceId, Space>;
+  readonly kindLabels: Readonly<Record<DocumentKind, string>>;
+  readonly locale: string;
+  readonly onRestore: (doc: DocumentSummary) => void;
+}
+
+function TrashDocumentRow({
+  doc,
+  spaceById,
+  kindLabels,
+  locale,
+  onRestore,
+}: TrashDocumentRowProps): React.ReactElement {
+  const { t } = useInkadeTranslation();
+  const { theme } = useMobileTheme();
+  const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
+  const cleanedSubtitle = formatDocumentExcerptPreview(doc.excerpt, title);
+  const signals = buildDocumentMetaSignals(doc, {
+    spaceById,
+    resolveColor: resolveSpaceColor,
+    kindLabels,
+    locale,
+    timestampIso: doc.trashedAt ?? doc.updatedAt,
+  });
+
+  const meta: MobileRowMetaItem[] = signals.map((sig) => ({
+    key: sig.key,
+    label: sig.label,
+    icon: sig.dotColor ? (
+      <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
+    ) : undefined,
+  }));
+
+  return (
+    <MobileRow
+      testID={`trash-row-${doc.id}`}
+      density="card"
+      title={title}
+      subtitle={cleanedSubtitle}
+      meta={meta}
+      trailing={
+        <Pressable
+          testID={`trash-restore-${doc.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={t("mobile.library.restore")}
+          hitSlop={4}
+          onPress={() => onRestore(doc)}
+          style={({ pressed }) => [
+            styles.restoreBtn,
+            {
+              minHeight: Math.max(44, theme.spacing.touchTarget),
+              backgroundColor: theme.colors.primarySubtle,
+              borderColor: theme.colors.border,
+              borderWidth: theme.borderWidth,
+              borderRadius: theme.radii.control,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <UndoLeftRoundIcon size={16} color={theme.colors.subtleText} />
+          <Text
+            maxFontSizeMultiplier={1.2}
+            style={[styles.restoreLabel, { color: theme.colors.subtleText }]}
+          >
+            {t("mobile.library.restore")}
+          </Text>
+        </Pressable>
+      }
+    />
+  );
+}
 
 export interface LibraryTrashListProps {
   readonly spaceId: SpaceId | null;
@@ -119,67 +193,25 @@ export function LibraryTrashList({
     [hapticsEnabled, t, trashRestore],
   );
 
-  const renderTrashRow = useCallback(
-    ({ item: doc }: { readonly item: DocumentSummary }) => {
-      const title = resolveDocumentDisplayTitle(doc, t("document.untitledPlaceholder"));
-      const cleanedSubtitle = doc.excerpt
-        ? stripLeadingDuplicateExcerptTitle(doc.excerpt, title) || undefined
-        : undefined;
-      const signals = buildDocumentMetaSignals(doc, {
-        spaceById,
-        resolveColor: resolveSpaceColor,
-        kindLabels,
-        locale: i18n.language,
-        timestampIso: doc.trashedAt ?? doc.updatedAt,
-      });
-
-      const meta: MobileRowMetaItem[] = signals.map((sig) => ({
-        key: sig.key,
-        label: sig.label,
-        icon: sig.dotColor ? (
-          <View style={[styles.spaceDot, { backgroundColor: sig.dotColor }]} />
-        ) : undefined,
-      }));
-
-      return (
-        <MobileRow
-          testID={`trash-row-${doc.id}`}
-          density="card"
-          title={title}
-          subtitle={cleanedSubtitle}
-          meta={meta}
-          trailing={
-            <Pressable
-              testID={`trash-restore-${doc.id}`}
-              accessibilityRole="button"
-              accessibilityLabel={t("mobile.library.restore")}
-              hitSlop={4}
-              onPress={() => void handleRestore(doc)}
-              style={({ pressed }) => [
-                styles.restoreBtn,
-                {
-                  minHeight: Math.max(44, theme.spacing.touchTarget),
-                  backgroundColor: theme.colors.primarySubtle,
-                  borderColor: theme.colors.border,
-                  borderWidth: theme.borderWidth,
-                  borderRadius: theme.radii.control,
-                  opacity: pressed ? 0.78 : 1,
-                },
-              ]}
-            >
-              <UndoLeftRoundIcon size={16} color={theme.colors.subtleText} />
-              <Text
-                maxFontSizeMultiplier={1.2}
-                style={[styles.restoreLabel, { color: theme.colors.subtleText }]}
-              >
-                {t("mobile.library.restore")}
-              </Text>
-            </Pressable>
-          }
-        />
-      );
+  const handleRestorePress = useCallback(
+    (doc: DocumentSummary) => {
+      void handleRestore(doc);
     },
-    [handleRestore, i18n.language, kindLabels, spaceById, t, theme],
+    [handleRestore],
+  );
+  const themeExtraData = buildThemeListExtraData(theme);
+
+  const renderTrashRow = useCallback(
+    ({ item: doc }: { readonly item: DocumentSummary }) => (
+      <TrashDocumentRow
+        doc={doc}
+        spaceById={spaceById}
+        kindLabels={kindLabels}
+        locale={i18n.language}
+        onRestore={handleRestorePress}
+      />
+    ),
+    [handleRestorePress, i18n.language, kindLabels, spaceById],
   );
 
   if (trashQuery.isPending && docs.length === 0) {
@@ -194,6 +226,7 @@ export function LibraryTrashList({
     <View style={styles.root}>
       <LegendList
         data={docs}
+        extraData={themeExtraData}
         keyExtractor={(item) => item.id}
         estimatedItemSize={86}
         recycleItems

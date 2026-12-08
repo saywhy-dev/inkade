@@ -245,7 +245,7 @@ export const mobileZhCN = {
     cacheClearedToast: "已清空本地缓存",
     hapticsSection: "交互触感与阅读架构",
     hapticsLabel: "操作触感反馈",
-    hapticsDesc: "勾选待办、滑动分拣与保存成功时提供轻触感提示",
+    hapticsDesc: "滑动、归档与切换时提供轻触觉反馈",
     title: "设置",
     appearance: "外观与排版",
     surface: "主题外观",

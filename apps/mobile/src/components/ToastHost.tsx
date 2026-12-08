@@ -18,7 +18,7 @@ export function ToastHost(): React.ReactElement | null {
 
   const accentColor = resolveToastAccentColor(theme)[latest.tone];
   const toastSurfaceBg = theme.isDark ? "#27272a" : "#18181b";
-  const toastBorderColor = theme.isDark ? "rgba(255,255,255,0.18)" : "rgba(255,255,255,0.12)";
+  const toastBorderColor = "rgba(255, 255, 255, 0.08)";
   const toastTextColor = "#fafafa";
 
   return (
@@ -26,7 +26,7 @@ export function ToastHost(): React.ReactElement | null {
       pointerEvents="box-none"
       style={[
         styles.wrapper,
-        { bottom: Math.max(insets.bottom, 12) + 72 },
+        { bottom: Math.max(insets.bottom + 76, 84) },
       ]}
     >
       <View
@@ -67,7 +67,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 16,
     right: 16,
-    zIndex: 100,
+    zIndex: 9999,
     alignItems: "center",
   },
   toast: {
@@ -82,10 +82,10 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     borderWidth: 1,
     shadowColor: "#000000",
-    shadowOpacity: 0.22,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    shadowOpacity: 0.16,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
   statusDot: {
     width: 7,

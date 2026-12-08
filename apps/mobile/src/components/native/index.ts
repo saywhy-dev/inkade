@@ -56,6 +56,7 @@ export {
   type MobileRowMetaItem,
   type MobileRowMetaTone,
   type MobileRowProps,
+  type MobileRowSurface,
 } from "./MobileRow.tsx";
 export {
   MobileSegmentedControl,
@@ -83,10 +84,19 @@ export {
 } from "./TopSafeAreaContext.tsx";
 export {
   createUndoToastTimerController,
+  formatDocumentExcerptPreview,
+  formatMobileHeaderMetaText,
+  resolveBlockquoteTextColor,
+  resolveBottomSheetOuterBottomPadding,
   resolveBottomSheetScrollBottomPadding,
   resolveChipColors,
+  resolveChipDotStyle,
+  resolveInlineMarkdownSpanPalette,
   resolveMobileHeaderTopPadding,
   resolveRowBackground,
+  resolveRowSurfaceColor,
   type ChipColors,
+  type ChipDotStyle,
+  type InlineMarkdownSpanPalette,
   type UndoToastTimerController,
 } from "./native-primitive-helpers.ts";

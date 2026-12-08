@@ -219,6 +219,12 @@ export function getMinTouchTarget(os: string): number {
     : Math.max(44, MOBILE_TYPOGRAPHY_SCALE.minTouchTargetIos);
 }
 
+const MOBILE_DARK_GROUND_WARM = "#111215";
+
+export function buildThemeListExtraData(theme: Pick<MobileTheme, "surface" | "accentPreset" | "uiSkinId">): string {
+  return `${theme.surface}:${theme.accentPreset}:${theme.uiSkinId}`;
+}
+
 export function buildMobileTheme(input: {
   readonly preference: SurfacePreference;
   readonly systemScheme?: "light" | "dark" | null | undefined;
@@ -240,7 +246,11 @@ export function buildMobileTheme(input: {
   });
   const uiSkinId: UiSkinId = input.uiSkinId ?? "inkade";
   const skin = CANONICAL_SKIN_TOKENS[uiSkinId];
-  const palette = resolveCanonicalSurfaceWithSkin(requestedSurface, uiSkinId);
+  const rawPalette = resolveCanonicalSurfaceWithSkin(requestedSurface, uiSkinId);
+  const palette: SurfacePalette =
+    rawPalette.surface === "dark" && rawPalette.ground.toLowerCase() === "#0a0b0c"
+      ? { ...rawPalette, ground: MOBILE_DARK_GROUND_WARM }
+      : rawPalette;
   const accentPreset = input.accentPreset ?? "mono";
   const accent = palette.isDark ? DARK_ACCENTS[accentPreset] : LIGHT_ACCENTS[accentPreset];
   const paperMode = input.paperMode ?? "default";

@@ -1,6 +1,6 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import React from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
@@ -18,9 +18,9 @@ export interface SurfacePillSelectorProps {
 }
 
 /**
- * Horizontal scrollable surface theme selector with miniature color swatch dots
+ * Multi-row wrapping surface theme selector with miniature color swatch dots
  * (split light/dark circle for System, bordered circles for Light/Dimmed/Dark variants)
- * and >= 48dp touch targets.
+ * so all 5 surfaces remain simultaneously visible without horizontal clipping.
  */
 export function SurfacePillSelector({
   value,
@@ -31,11 +31,7 @@ export function SurfacePillSelector({
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.surfaceRow}
-    >
+    <View style={styles.surfaceRow}>
       {SURFACE_OPTIONS.map((surfaceOpt) => {
         const selected = value === surfaceOpt;
         const dot = resolveSurfaceSwatchDot(surfaceOpt);
@@ -90,7 +86,7 @@ export function SurfacePillSelector({
           </Pressable>
         );
       })}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -201,6 +197,7 @@ export function SkinSwatchGraphic({
 const styles = StyleSheet.create({
   surfaceRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
     paddingVertical: 2,

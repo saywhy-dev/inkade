@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { redirectSystemPath } from "../../app/+native-intent.tsx";
-import { shouldShowTabsFloatingFab } from "./tab-fab-visibility.ts";
+import {
+  getActiveLibraryView,
+  setActiveLibraryView,
+  shouldShowTabsFloatingFab,
+  subscribeActiveLibraryView,
+} from "./tab-fab-visibility.ts";
 import { mapDeepLinkToShellAction } from "./web-shell-bridge.ts";
 
 describe("Native intent auth-gate routing & deep-link query preservation", () => {
@@ -57,7 +62,7 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
     });
   });
 
-  test("hides global + FAB on Daily tab and whenever the soft keyboard is visible", () => {
+  test("hides global + FAB on Daily tab, Library trash view, and whenever the soft keyboard is visible", () => {
     expect(
       shouldShowTabsFloatingFab({
         segments: ["(tabs)", "daily"],
@@ -72,6 +77,51 @@ describe("Native intent auth-gate routing & deep-link query preservation", () =>
         keyboardVisible: false,
       }),
     ).toBe(false);
+
+    // Library hides global + FAB when showing Trash view, but shows it on Documents/Highlights/Tasks.
+    expect(
+      shouldShowTabsFloatingFab({
+        segments: ["(tabs)", "library"],
+        pathname: "/library",
+        keyboardVisible: false,
+        libraryView: "trash",
+      }),
+    ).toBe(false);
+    expect(
+      shouldShowTabsFloatingFab({
+        segments: ["(tabs)", "library"],
+        pathname: "/library",
+        keyboardVisible: false,
+        libraryView: ["TRASH"],
+      }),
+    ).toBe(false);
+    for (const view of ["documents", "highlights", "tasks", undefined] as const) {
+      expect(
+        shouldShowTabsFloatingFab({
+          segments: ["(tabs)", "library"],
+          pathname: "/library",
+          keyboardVisible: false,
+          libraryView: view,
+        }),
+      ).toBe(true);
+    }
+
+    // Active library view store notifies listeners and resets cleanly.
+    let notifyCount = 0;
+    const unsub = subscribeActiveLibraryView(() => {
+      notifyCount += 1;
+    });
+    try {
+      setActiveLibraryView("trash");
+      expect(getActiveLibraryView()).toBe("trash");
+      expect(notifyCount).toBe(1);
+      setActiveLibraryView("documents");
+      expect(getActiveLibraryView()).toBe("documents");
+      expect(notifyCount).toBe(2);
+    } finally {
+      unsub();
+      setActiveLibraryView(null);
+    }
 
     for (const tab of ["inbox", "library", "threads"] as const) {
       expect(

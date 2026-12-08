@@ -4,7 +4,11 @@ import { triggerSelectionHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import { useMobileTheme } from "../../theme/ThemeProvider.tsx";
 import type { MobileTheme } from "../../theme/tokens.ts";
-import { resolveRowBackground } from "./native-primitive-helpers.ts";
+import {
+  resolveRowBackground,
+  resolveRowSurfaceColor,
+  type MobileRowSurface,
+} from "./native-primitive-helpers.ts";
 import {
   resolveReanimatedSwipeable,
   type MobileSwipeAction,
@@ -14,6 +18,7 @@ import {
 
 export type MobileRowDensity = "default" | "card";
 export type MobileRowMetaTone = "default" | "accent" | "success" | "warning" | "destructive";
+export type { MobileRowSurface };
 
 export interface MobileRowMetaItem {
   readonly key: string;
@@ -29,6 +34,7 @@ export interface MobileRowProps {
   readonly leading?: React.ReactNode | undefined;
   readonly trailing?: React.ReactNode | undefined;
   readonly density?: MobileRowDensity | undefined;
+  readonly surface?: MobileRowSurface | undefined;
   readonly showDivider?: boolean | undefined;
   readonly selected?: boolean | undefined;
   readonly disabled?: boolean | undefined;
@@ -148,6 +154,7 @@ export function MobileRow({
   leading,
   trailing,
   density = "default",
+  surface = "card",
   showDivider = true,
   selected = false,
   disabled = false,
@@ -167,9 +174,10 @@ export function MobileRow({
     density === "card" ? theme.spacing.cardRowMinHeight : theme.spacing.rowMinHeight;
   const visibleMeta = (meta ?? []).slice(0, 3);
   const interactive = Boolean(onPress || onLongPress) && !disabled;
+  const opaqueSurfaceBg = resolveRowSurfaceColor(theme, surface);
 
   const rowBody = (
-    <View style={[styles.wrapper, { backgroundColor: theme.colors.card }]}>
+    <View style={[styles.wrapper, { backgroundColor: opaqueSurfaceBg }]}>
       <Pressable
         testID={testID}
         accessibilityRole={interactive ? "button" : undefined}
@@ -184,7 +192,7 @@ export function MobileRow({
           {
             minHeight,
             paddingHorizontal: theme.spacing.screenX,
-            backgroundColor: resolveRowBackground(theme, selected, interactive && pressed),
+            backgroundColor: resolveRowBackground(theme, selected, interactive && pressed, surface),
             opacity: disabled ? 0.5 : 1,
           },
           style,

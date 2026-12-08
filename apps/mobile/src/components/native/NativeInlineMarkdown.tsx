@@ -14,6 +14,10 @@ import {
   parseNativeInlineMarkdown,
   type NativeInlineNode,
 } from "./markdown-blocks.ts";
+import {
+  resolveInlineMarkdownSpanPalette,
+  type InlineMarkdownSpanPalette,
+} from "./native-primitive-helpers.ts";
 
 export type NativeInlineMarkdownVariant = "prose" | "row" | "secondary" | "caption";
 
@@ -21,6 +25,7 @@ export interface NativeInlineMarkdownProps {
   readonly text: string;
   readonly variant?: NativeInlineMarkdownVariant | undefined;
   readonly color?: string | undefined;
+  readonly muted?: boolean | undefined;
   readonly numberOfLines?: number | undefined;
   readonly selectable?: boolean | undefined;
   readonly allowCitations?: boolean | undefined;
@@ -56,7 +61,7 @@ function resolveVariantSpec(
 }
 
 interface RenderNodeContext {
-  readonly theme: MobileTheme;
+  readonly palette: InlineMarkdownSpanPalette;
   readonly codeFontSize: number;
   readonly monoFont: string;
   readonly onOpenWikilink?: ((target: string, parsed: ParsedWikilink) => void) | undefined;
@@ -65,6 +70,8 @@ interface RenderNodeContext {
   readonly onOpenBlockRef?: ((refId: string) => void) | undefined;
   readonly onPressCitation?: ((index: number) => void) | undefined;
 }
+
+const HAIR_SPACE = "\u2009";
 
 function renderInlineNodes(
   nodes: readonly NativeInlineNode[],
@@ -102,7 +109,11 @@ function renderInlineNodes(
         return (
           <Text
             key={key}
-            style={{ backgroundColor: ctx.theme.colors.highlights.amber.bg }}
+            style={
+              ctx.palette.highlightBackgroundColor
+                ? { backgroundColor: ctx.palette.highlightBackgroundColor }
+                : { color: ctx.palette.baseColor }
+            }
           >
             {renderInlineNodes(node.children, ctx, key)}
           </Text>
@@ -115,11 +126,13 @@ function renderInlineNodes(
             style={{
               fontFamily: ctx.monoFont,
               fontSize: ctx.codeFontSize,
-              backgroundColor: ctx.theme.colors.code,
-              color: ctx.theme.colors.codeForeground,
+              color: ctx.palette.codeColor,
+              ...(ctx.palette.codeBackgroundColor
+                ? { backgroundColor: ctx.palette.codeBackgroundColor }
+                : {}),
             }}
           >
-            {` ${node.value} `}
+            {`${HAIR_SPACE}${node.value}${HAIR_SPACE}`}
           </Text>
         );
 
@@ -137,12 +150,14 @@ function renderInlineNodes(
             style={[
               styles.wikilink,
               {
-                color: ctx.theme.colors.primary,
-                backgroundColor: ctx.theme.colors.primarySubtle,
+                color: ctx.palette.wikilinkColor,
+                ...(ctx.palette.wikilinkUnderline
+                  ? { textDecorationLine: "underline" as const }
+                  : {}),
               },
             ]}
           >
-            {` ${label} `}
+            {label}
           </Text>
         );
       }
@@ -156,12 +171,11 @@ function renderInlineNodes(
             style={[
               styles.tag,
               {
-                color: ctx.theme.colors.subtleText,
-                backgroundColor: ctx.theme.colors.muted,
+                color: ctx.palette.tagColor,
               },
             ]}
           >
-            {` #${node.tag} `}
+            {`#${node.tag}`}
           </Text>
         );
 
@@ -174,8 +188,7 @@ function renderInlineNodes(
             style={[
               styles.blockref,
               {
-                color: ctx.theme.colors.info,
-                backgroundColor: ctx.theme.colors.infoSubtle,
+                color: ctx.palette.blockrefColor,
               },
             ]}
           >
@@ -201,7 +214,10 @@ function renderInlineNodes(
             key={key}
             accessibilityRole="link"
             onPress={handleOpenLink}
-            style={[styles.link, { color: ctx.theme.colors.primary }]}
+            style={[
+              ctx.palette.linkUnderline ? styles.link : undefined,
+              { color: ctx.palette.linkColor },
+            ]}
           >
             {node.label || node.url}
           </Text>
@@ -214,7 +230,7 @@ function renderInlineNodes(
             key={key}
             accessibilityRole={ctx.onPressCitation ? "button" : undefined}
             onPress={ctx.onPressCitation ? () => ctx.onPressCitation?.(node.index) : undefined}
-            style={[styles.citation, { color: ctx.theme.colors.info }]}
+            style={[styles.citation, { color: ctx.palette.citationColor }]}
           >
             {`[${node.index}]`}
           </Text>
@@ -231,6 +247,7 @@ export function NativeInlineMarkdown({
   text,
   variant = "prose",
   color,
+  muted = false,
   numberOfLines,
   selectable = false,
   allowCitations = true,
@@ -244,6 +261,10 @@ export function NativeInlineMarkdown({
 }: NativeInlineMarkdownProps): React.ReactElement {
   const { theme } = useMobileTheme();
   const spec = resolveVariantSpec(theme, variant);
+  const palette = resolveInlineMarkdownSpanPalette(theme, {
+    muted,
+    baseColor: color,
+  });
   const nodes = useMemo(
     () => parseNativeInlineMarkdown(text, { allowCitations }),
     [allowCitations, text],
@@ -255,7 +276,7 @@ export function NativeInlineMarkdown({
   });
 
   const ctx: RenderNodeContext = {
-    theme,
+    palette,
     codeFontSize: Math.max(13, spec.fontSize - 1.5),
     monoFont,
     onOpenWikilink,
@@ -275,7 +296,7 @@ export function NativeInlineMarkdown({
         {
           fontSize: spec.fontSize,
           lineHeight: spec.lineHeight,
-          color: color ?? theme.colors.foreground,
+          color: palette.baseColor,
         },
         style,
       ]}
@@ -300,10 +321,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   tag: {
-    fontWeight: "500",
+    fontWeight: "600",
   },
   blockref: {
-    fontWeight: "500",
+    fontWeight: "600",
   },
   link: {
     textDecorationLine: "underline",

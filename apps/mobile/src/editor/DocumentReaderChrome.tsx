@@ -3,7 +3,6 @@ import { AltArrowDownIcon } from "@solar-icons/react-native/linear/alt-arrow-dow
 import { AltArrowUpIcon } from "@solar-icons/react-native/linear/alt-arrow-up";
 import { ChatRoundQuoteIcon } from "@solar-icons/react-native/linear/chat-round-quote";
 import { ListIcon } from "@solar-icons/react-native/linear/list";
-import { MenuDotsIcon } from "@solar-icons/react-native/linear/menu-dots";
 import { PenIcon } from "@solar-icons/react-native/linear/pen";
 import { StarsMinimalisticIcon } from "@solar-icons/react-native/linear/stars-minimalistic";
 import React from "react";
@@ -86,7 +85,6 @@ export interface DocumentReaderFloatingBarProps {
   readonly onOpenRelations: () => void;
   readonly onOpenTypography: () => void;
   readonly onEnterEdit: () => void;
-  readonly onOpenMore?: (() => void) | undefined;
 }
 
 /**
@@ -100,7 +98,6 @@ export function DocumentReaderFloatingBar({
   onOpenRelations,
   onOpenTypography,
   onEnterEdit,
-  onOpenMore,
 }: DocumentReaderFloatingBarProps): React.ReactElement | null {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -237,32 +234,6 @@ export function DocumentReaderFloatingBar({
           {t("mobile.doc.relationsTitle")}
         </Text>
       </Pressable>
-
-      {onOpenMore ? (
-        <Pressable
-          testID="doc-reader-more-btn"
-          accessibilityRole="button"
-          accessibilityLabel={t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
-          onPress={() => {
-            void triggerSelectionHaptic(hapticsEnabled);
-            onOpenMore();
-          }}
-          style={({ pressed }) => [
-            styles.dockBtn,
-            { borderRadius: theme.radii.control },
-            pressed ? { backgroundColor: theme.colors.surfaceActive } : undefined,
-          ]}
-        >
-          <MenuDotsIcon size={19} color={theme.colors.foreground} />
-          <Text
-            numberOfLines={1}
-            maxFontSizeMultiplier={1.15}
-            style={[styles.dockLabel, { color: theme.colors.foreground }]}
-          >
-            {t(MOBILE_NATIVE_I18N_KEYS.common.moreActions)}
-          </Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }

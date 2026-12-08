@@ -354,6 +354,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           sharedCookiesEnabled
           thirdPartyCookiesEnabled
           allowsInlineMediaPlayback
+          nestedScrollEnabled
+          scrollEnabled
+          bounces={false}
+          overScrollMode="content"
           hideKeyboardAccessoryView
           keyboardDisplayRequiresUserAction={false}
           setSupportMultipleWindows={false}
