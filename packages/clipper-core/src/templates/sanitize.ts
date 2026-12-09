@@ -77,6 +77,50 @@ export function neutralizeRawHtmlTags(value: string): string {
     .replace(/</g, "&lt;");
 }
 
+/** Block tags that can execute or embed active content inside a Markdown host. */
+const ACTIVE_HTML_BLOCK_RE =
+  /<(script|style|iframe|frame|frameset|object|embed|applet|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+const ACTIVE_HTML_TAG_RE =
+  /<\/?(?:script|style|iframe|frame|frameset|object|embed|applet|template|noscript|svg|math|link|meta|base|form|input|button|select|option|textarea)\b[^>]*>/gi;
+/** Inline event handlers (`onerror`, `onload`, `onclick`, …) in any quoting style. */
+const INLINE_EVENT_HANDLER_RE =
+  /\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+/** `srcdoc` injects a full document; set/remove the attribute rather than trying to sanitize it. */
+const SRCDOC_ATTRIBUTE_RE = /\s+srcdoc\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi;
+/** `javascript:`/`vbscript:` URLs and non-image `data:` URLs in URL-bearing attributes. */
+const ACTIVE_URL_ATTRIBUTE_RE =
+  /\s+(?:href|src|action|formaction|xlink:href|poster|background)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi;
+
+function isActiveUrlTarget(value: string): boolean {
+  const bare = stripControlChars(decodeHtmlEntities(value.replace(/^["']|["']$/g, "")))
+    .replace(/\s+/g, "")
+    .toLowerCase();
+  if (bare.startsWith("javascript:") || bare.startsWith("vbscript:")) return true;
+  return bare.startsWith("data:") && !bare.startsWith("data:image/");
+}
+
+/**
+ * Sanitizes `{{ selectorHtml:… }}` lookup output before it can reach a note.
+ *
+ * The lookup intentionally returns page HTML so `| markdown` can convert it through the
+ * URL-allowlisted Turndown pipeline, but an unfiltered interpolation used to write raw page
+ * markup (inline event handlers included) straight into `contentMarkdown`. Active blocks, event
+ * handlers, `srcdoc`, and script/data URLs are removed here; ordinary formatting tags survive so
+ * the `| markdown` path keeps working.
+ */
+export function sanitizeSelectorHtml(value: string): string {
+  return value
+    .replace(ACTIVE_HTML_BLOCK_RE, " ")
+    .replace(ACTIVE_HTML_TAG_RE, " ")
+    .replace(INLINE_EVENT_HANDLER_RE, "")
+    .replace(SRCDOC_ATTRIBUTE_RE, "")
+    // Dropping the whole attribute (instead of rewriting it to `#`) keeps the Markdown output
+    // clean: Turndown then renders the anchor text instead of a dead `[text](#)` link.
+    .replace(ACTIVE_URL_ATTRIBUTE_RE, (match, rawTarget: string) =>
+      isActiveUrlTarget(rawTarget) ? "" : match,
+    );
+}
+
 /** Single-line metadata scalar: HTML-neutral, control-free, line breaks flattened. */
 export function sanitizeInlineScalar(value: string): string {
   return neutralizeRawHtmlTags(value)
