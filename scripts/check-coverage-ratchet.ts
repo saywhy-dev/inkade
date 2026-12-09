@@ -1,62 +1,85 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import * as ts from "typescript";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
+import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
 
 export interface CoverageThreshold {
   readonly prefix: string;
+  /** Floor for coverage among files that the LCOV report actually instrumented. */
   readonly minLinePct: number;
+  /** Honest floor: hits / (instrumented executable lines + uninstrumented source lines). */
+  readonly minTrueSourceLinePct: number;
+  /** Floor for the share of real source files that are instrumented at all. */
+  readonly minInstrumentedFilePct: number;
 }
 
 export interface CoverageBucketResult {
   readonly prefix: string;
+  readonly instrumentedFiles: number;
+  readonly totalSourceFiles: number;
+  readonly instrumentedFilePct: number;
   readonly linesHit: number;
   readonly linesFound: number;
   readonly linePct: number;
+  readonly uninstrumentedSourceLines: number;
+  readonly effectiveSourceLines: number;
+  readonly trueSourceLinePct: number;
   readonly minLinePct: number;
+  readonly minTrueSourceLinePct: number;
+  readonly minInstrumentedFilePct: number;
   readonly passed: boolean;
+  readonly failures: readonly string[];
 }
 
 /**
- * Tiered LCOV line-coverage ratchet floors for high-leverage domain, DB, security,
- * clipper, SDK, Web core/editor/task/shell, and mobile core modules
- * (intentionally excludes static JSX presentation shells).
+ * Coverage ratchets calibrated against two consecutive fresh full `bun run test --coverage`
+ * LCOV reports; floors use the lower observed whole-percentage value (shard-level
+ * LCOV merges shift LF slightly between runs). A 1/17 instrumented file can never
+ * masquerade as 100%.
  */
 export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
-  { prefix: "packages/core/src/", minLinePct: 85 },
-  { prefix: "packages/db/src/repositories/", minLinePct: 85 },
-  { prefix: "apps/server/src/auth/", minLinePct: 85 },
-  { prefix: "apps/server/src/mcp/", minLinePct: 80 },
-  { prefix: "apps/server/src/realtime/", minLinePct: 85 },
-  { prefix: "packages/clipper-core/src/", minLinePct: 80 },
-  { prefix: "apps/mobile/app/", minLinePct: 85 },
-  { prefix: "apps/mobile/src/storage/", minLinePct: 82 },
-  { prefix: "apps/mobile/src/theme/", minLinePct: 90 },
-  { prefix: "apps/mobile/src/", minLinePct: 70 },
-  { prefix: "packages/sync-engine/src/core/", minLinePct: 75 },
-  { prefix: "packages/sdk/src/", minLinePct: 76 },
-  { prefix: "apps/web/src/lib/", minLinePct: 66 },
-  { prefix: "apps/web/src/features/mobile-editor/", minLinePct: 74 },
-  { prefix: "apps/web/src/features/tasks/", minLinePct: 55 },
-  { prefix: "apps/web/src/features/shell/", minLinePct: 65 },
-];
+  { prefix: "packages/core/src/", minLinePct: 85, minTrueSourceLinePct: 91, minInstrumentedFilePct: 100 },
+  { prefix: "packages/db/src/repositories/", minLinePct: 85, minTrueSourceLinePct: 91, minInstrumentedFilePct: 98 },
+  { prefix: "apps/server/src/auth/", minLinePct: 85, minTrueSourceLinePct: 88, minInstrumentedFilePct: 100 },
+  { prefix: "apps/server/src/mcp/", minLinePct: 80, minTrueSourceLinePct: 82, minInstrumentedFilePct: 100 },
+  { prefix: "apps/server/src/realtime/", minLinePct: 85, minTrueSourceLinePct: 94, minInstrumentedFilePct: 100 },
+  { prefix: "packages/clipper-core/src/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 96 },
+  { prefix: "apps/mobile/app/", minLinePct: 85, minTrueSourceLinePct: 70, minInstrumentedFilePct: 80 },
+  { prefix: "apps/mobile/src/storage/", minLinePct: 82, minTrueSourceLinePct: 83, minInstrumentedFilePct: 100 },
+  { prefix: "apps/mobile/src/theme/", minLinePct: 90, minTrueSourceLinePct: 80, minInstrumentedFilePct: 88 },
+  { prefix: "apps/mobile/src/", minLinePct: 70, minTrueSourceLinePct: 65, minInstrumentedFilePct: 94 },
+  { prefix: "packages/sync-engine/src/core/", minLinePct: 75, minTrueSourceLinePct: 74, minInstrumentedFilePct: 96 },
+  { prefix: "packages/sdk/src/", minLinePct: 76, minTrueSourceLinePct: 79, minInstrumentedFilePct: 98 },
+  { prefix: "apps/web/src/lib/", minLinePct: 66, minTrueSourceLinePct: 62, minInstrumentedFilePct: 90 },
+  { prefix: "apps/web/src/features/mobile-editor/", minLinePct: 74, minTrueSourceLinePct: 79, minInstrumentedFilePct: 100 },
+  { prefix: "apps/web/src/features/tasks/", minLinePct: 55, minTrueSourceLinePct: 58, minInstrumentedFilePct: 97 },
+  { prefix: "apps/web/src/features/shell/", minLinePct: 65, minTrueSourceLinePct: 59, minInstrumentedFilePct: 89 },
+  { prefix: "packages/editor/src/", minLinePct: 57, minTrueSourceLinePct: 54, minInstrumentedFilePct: 95 },
+  { prefix: "apps/web/src/features/", minLinePct: 59, minTrueSourceLinePct: 54, minInstrumentedFilePct: 92 },
+  { prefix: "apps/web/src/components/", minLinePct: 54, minTrueSourceLinePct: 22, minInstrumentedFilePct: 52 },
+] as const;
 
-export function auditLcovRatchet(
-  lcovText: string,
-  thresholds: readonly CoverageThreshold[] = DEFAULT_COVERAGE_THRESHOLDS,
-): { readonly results: readonly CoverageBucketResult[]; readonly passed: boolean } {
-  const counts = new Map<string, { hit: number; found: number }>();
-  for (const t of thresholds) {
-    counts.set(t.prefix, { hit: 0, found: 0 });
-  }
+function normalizeSfPath(raw: string): string {
+  return normalizePosixPath(raw)
+    .replace(/^\.\//, "")
+    .replace(/^(\.\.\/)+/, "");
+}
 
+interface LcovRecord {
+  readonly lf: number;
+  readonly lh: number;
+}
+
+export function parseLcovRecords(lcovText: string): Map<string, LcovRecord> {
+  const records = new Map<string, LcovRecord>();
   let currentSf: string | null = null;
   let lf = 0;
   let lh = 0;
-
   for (const rawLine of lcovText.split(/\r?\n/)) {
     const line = rawLine.trim();
     if (line.startsWith("SF:")) {
-      currentSf = line.slice(3).trim().replace(/\\/g, "/");
+      currentSf = normalizeSfPath(line.slice(3).trim());
       lf = 0;
       lh = 0;
     } else if (line.startsWith("LF:")) {
@@ -64,55 +87,165 @@ export function auditLcovRatchet(
     } else if (line.startsWith("LH:")) {
       lh = Number.parseInt(line.slice(3), 10) || 0;
     } else if (line === "end_of_record" && currentSf) {
-      for (const t of thresholds) {
-        if (currentSf.startsWith(t.prefix)) {
-          const bucket = counts.get(t.prefix)!;
-          bucket.hit += lh;
-          bucket.found += lf;
-        }
-      }
+      records.set(currentSf, { lf, lh });
       currentSf = null;
     }
   }
+  return records;
+}
 
-  const results: CoverageBucketResult[] = thresholds.map((t) => {
-    const bucket = counts.get(t.prefix)!;
-    const linePct =
-      bucket.found > 0 ? Number(((bucket.hit / bucket.found) * 100).toFixed(2)) : 0;
+/**
+ * Executable-line estimate for a source file LCOV did not instrument: count
+ * distinct lines carrying real TypeScript tokens, skipping blank lines,
+ * comments and declaration-only trivia. These lines enter the denominator at 0 hits.
+ */
+export function countEffectiveSourceLines(text: string): number {
+  const lineStarts = [0];
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === "\n") lineStarts.push(i + 1);
+  }
+  const lineAt = (pos: number): number => {
+    let low = 0;
+    let high = lineStarts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (lineStarts[mid]! <= pos) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  };
+
+  const scanner = ts.createScanner(
+    ts.ScriptTarget.Latest,
+    false,
+    ts.LanguageVariant.Standard,
+    text,
+  );
+  const skipped = new Set<ts.SyntaxKind>([
+    ts.SyntaxKind.WhitespaceTrivia,
+    ts.SyntaxKind.SingleLineCommentTrivia,
+    ts.SyntaxKind.MultiLineCommentTrivia,
+    ts.SyntaxKind.NewLineTrivia,
+    ts.SyntaxKind.ConflictMarkerTrivia,
+    ts.SyntaxKind.EndOfFileToken,
+  ]);
+  const lines = new Set<number>();
+  let token = scanner.scan();
+  while (token !== ts.SyntaxKind.EndOfFileToken) {
+    if (!skipped.has(token)) {
+      const first = lineAt(scanner.getTokenPos());
+      const last = lineAt(Math.max(scanner.getTokenPos(), scanner.getTextPos() - 1));
+      for (let line = first; line <= last; line += 1) lines.add(line);
+    }
+    token = scanner.scan();
+  }
+  return lines.size;
+}
+
+function sourceFilesForPrefix(rootDir: string, prefix: string): string[] {
+  return walkFiles([prefix], {
+    rootDir,
+    extensions: [".ts", ".tsx"],
+    excludeTestFiles: true,
+    excludeDeclarations: true,
+    relativePaths: true,
+  }).filter((rel) => !rel.includes("/__tests__/"));
+}
+
+function pct(numerator: number, denominator: number): number {
+  return denominator > 0 ? Number(((numerator / denominator) * 100).toFixed(2)) : 0;
+}
+
+export function auditCoverageRatchet(
+  lcovText: string,
+  rootDir: string = REPO_ROOT,
+  thresholds: readonly CoverageThreshold[] = DEFAULT_COVERAGE_THRESHOLDS,
+): { readonly results: readonly CoverageBucketResult[]; readonly passed: boolean } {
+  const records = parseLcovRecords(lcovText);
+  const results: CoverageBucketResult[] = thresholds.map((threshold) => {
+    const sources = sourceFilesForPrefix(rootDir, threshold.prefix);
+    const instrumentedSources = sources.filter((rel) => records.has(rel));
+    let linesHit = 0;
+    let linesFound = 0;
+    for (const rel of instrumentedSources) {
+      const record = records.get(rel)!;
+      linesHit += record.lh;
+      linesFound += record.lf;
+    }
+
+    let uninstrumentedSourceLines = 0;
+    for (const rel of sources) {
+      if (records.has(rel)) continue;
+      const path = resolve(rootDir, rel);
+      if (!existsSync(path)) continue;
+      uninstrumentedSourceLines += countEffectiveSourceLines(readFileSync(path, "utf8"));
+    }
+
+    const instrumentedFilePct = pct(instrumentedSources.length, sources.length);
+    const linePct = pct(linesHit, linesFound);
+    const effectiveSourceLines = linesFound + uninstrumentedSourceLines;
+    const trueSourceLinePct = pct(linesHit, effectiveSourceLines);
+    const failures: string[] = [];
+    if (instrumentedFilePct < threshold.minInstrumentedFilePct) {
+      failures.push(
+        `instrumentedFiles=${instrumentedSources.length}/${sources.length} (${instrumentedFilePct}%) < ${threshold.minInstrumentedFilePct}%`,
+      );
+    }
+    if (sources.length === 0 || linesFound === 0) {
+      failures.push("no instrumented source lines (0/0 is a failure, not 100%)");
+    }
+    if (linePct < threshold.minLinePct) {
+      failures.push(`lcovLinePct=${linePct}% < ${threshold.minLinePct}%`);
+    }
+    if (trueSourceLinePct < threshold.minTrueSourceLinePct) {
+      failures.push(
+        `trueSourceLinePct=${trueSourceLinePct}% < ${threshold.minTrueSourceLinePct}%`,
+      );
+    }
+
     return {
-      prefix: t.prefix,
-      linesHit: bucket.hit,
-      linesFound: bucket.found,
+      prefix: threshold.prefix,
+      instrumentedFiles: instrumentedSources.length,
+      totalSourceFiles: sources.length,
+      instrumentedFilePct,
+      linesHit,
+      linesFound,
       linePct,
-      minLinePct: t.minLinePct,
-      passed: bucket.found > 0 && linePct >= t.minLinePct,
+      uninstrumentedSourceLines,
+      effectiveSourceLines,
+      trueSourceLinePct,
+      minLinePct: threshold.minLinePct,
+      minTrueSourceLinePct: threshold.minTrueSourceLinePct,
+      minInstrumentedFilePct: threshold.minInstrumentedFilePct,
+      passed: failures.length === 0,
+      failures,
     };
   });
 
-  return {
-    results,
-    passed: results.every((r) => r.passed),
-  };
+  return { results, passed: results.every((r) => r.passed) };
 }
 
 if (import.meta.main) {
   const lcovPath = resolve(REPO_ROOT, process.argv[2] ?? "coverage/lcov.info");
   if (!existsSync(lcovPath)) {
     console.error(
-      `[check:coverage] Missing LCOV report at ${lcovPath}. Run "bun run test --coverage" first.`,
+      `[check:coverage] Missing LCOV report at ${lcovPath}. Run "bun run test:coverage" first.`,
     );
     process.exit(1);
   }
-  const { results, passed } = auditLcovRatchet(readFileSync(lcovPath, "utf8"));
+  const { results, passed } = auditCoverageRatchet(readFileSync(lcovPath, "utf8"));
   for (const r of results) {
     const status = r.passed ? "PASS" : "FAIL";
     console.log(
-      `  [${status}] ${r.prefix.padEnd(38)} ${String(r.linesHit).padStart(5)}/${String(r.linesFound).padStart(5)} (${r.linePct.toFixed(2)}% >= ${r.minLinePct}%)`,
+      `  [${status}] ${r.prefix.padEnd(38)} files ${String(r.instrumentedFiles).padStart(3)}/${String(r.totalSourceFiles).padEnd(3)} (${String(r.instrumentedFilePct).padStart(6)}%)  lcov ${String(r.linesHit).padStart(5)}/${String(r.linesFound).padStart(5)} (${String(r.linePct).padStart(6)}% >= ${r.minLinePct}%)  true ${String(r.trueSourceLinePct).padStart(6)}% >= ${r.minTrueSourceLinePct}% (+${r.uninstrumentedSourceLines} uninstrumented lines)`,
     );
+    for (const failure of r.failures) console.error(`         - ${failure}`);
   }
   if (!passed) {
-    console.error("[check:coverage] FAIL: One or more core modules fell below coverage ratchet floor.");
+    console.error("[check:coverage] FAIL: one or more scopes fell below an honest coverage ratchet.");
     process.exit(1);
   }
-  console.log(`[check:coverage] PASS: All ${results.length} core coverage ratchet baselines satisfied.`);
+  console.log(
+    `[check:coverage] PASS: all ${results.length} scopes satisfy instrumented-files, LCOV and true-source-line ratchets.`,
+  );
 }
