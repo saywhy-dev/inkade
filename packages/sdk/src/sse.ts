@@ -189,8 +189,6 @@ async function consumeSseBodyStream(
     throw new Error("SSE response body is empty");
   }
 
-  state.attempt = 0;
-  state.authAttempts = 0;
   state.retryAfterMs = null;
   handlers.onOpen?.();
 
@@ -202,6 +200,12 @@ async function consumeSseBodyStream(
     while (!state.closed) {
       const { done, value } = await reader.read();
       if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      // Backoff counters may only be cleared once the stream proves healthy (first real bytes). A
+      // `200 OK` + immediate EOF (buffering proxy, graceful restart) must keep escalating instead of
+      // resetting to `initialRetryDelayMs` forever (measured: a pinned 500ms hot reconnect loop).
+      state.attempt = 0;
+      state.authAttempts = 0;
       parser.feed(decoder.decode(value, { stream: true }));
     }
     const tail = decoder.decode();
@@ -226,9 +230,13 @@ function nextSseReconnectDelayMs(
     state.retryAfterMs = null;
     return delay;
   }
+  const serverDirectiveDelayMs = state.serverRetryDelayMs;
   return computeExponentialBackoffMs(state.attempt + 1, {
-    initialDelayMs: state.serverRetryDelayMs ?? initialDelay,
+    initialDelayMs: serverDirectiveDelayMs ?? initialDelay,
     maxDelayMs: maxDelay,
+    // Server `retry:` directives are a protocol contract (honored verbatim); only client-side
+    // exponential reconnects get full jitter so clients cannot re-synchronize after an outage.
+    jitter: serverDirectiveDelayMs === null ? "full" : "none",
   });
 }
 

@@ -46,6 +46,29 @@ describe("sdk transport encoding, SSE framing & entity invalidation contracts", 
   test("shared HTTP, backoff, multipart, network, and SSE parsing primitives work consistently", async () => {
     expect(computeExponentialBackoffMs(1, { initialDelayMs: 500, maxDelayMs: 5000 })).toBe(500);
     expect(computeExponentialBackoffMs(4, { initialDelayMs: 500, maxDelayMs: 3000 })).toBe(3000);
+
+    // Full jitter randomizes inside the exponential cap so clients cannot re-synchronize.
+    expect(
+      computeExponentialBackoffMs(4, {
+        initialDelayMs: 100,
+        maxDelayMs: 10_000,
+        jitter: "full",
+        random: () => 0,
+      }),
+    ).toBe(0);
+    expect(
+      computeExponentialBackoffMs(4, {
+        initialDelayMs: 100,
+        maxDelayMs: 10_000,
+        jitter: "full",
+        random: () => 0.5,
+      }),
+    ).toBe(400);
+    const jittered = Array.from({ length: 64 }, () =>
+      computeExponentialBackoffMs(4, { initialDelayMs: 100, jitter: "full" }),
+    );
+    expect(jittered.every((ms) => ms >= 0 && ms <= 800)).toBe(true);
+    expect(new Set(jittered).size).toBeGreaterThan(1);
     expect(isLikelyNetworkError(new TypeError("Failed to fetch"))).toBe(true);
 
     const errRes = new Response(

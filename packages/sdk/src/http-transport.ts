@@ -12,6 +12,14 @@ export interface ExponentialBackoffOptions {
   readonly initialDelayMs?: number | undefined;
   readonly maxDelayMs?: number | undefined;
   readonly maxExponent?: number | undefined;
+  /**
+   * `"full"` applies AWS-style full jitter (`random(0, cappedDelay)`), which de-synchronizes a fleet of
+   * clients that all failed at the same instant (reconnect storms after a proxy restart). It defaults to
+   * `"none"` so persisted retry timestamps (`computeOfflineNextRetryAt`) stay deterministic.
+   */
+  readonly jitter?: "none" | "full" | undefined;
+  /** Injectable RNG returning `[0, 1)`; only used when `jitter: "full"`. */
+  readonly random?: (() => number) | undefined;
 }
 
 /** Computes capped exponential backoff in ms for 1-based `attempt >= 1`. */
@@ -23,7 +31,10 @@ export function computeExponentialBackoffMs(
   const maxDelayMs = options?.maxDelayMs ?? 5 * 60 * 1_000;
   const maxExponent = options?.maxExponent ?? 10;
   const exponent = Math.max(0, Math.min(Math.floor(attempt) - 1, maxExponent));
-  return Math.min(maxDelayMs, initialDelayMs * 2 ** exponent);
+  const cappedDelayMs = Math.min(maxDelayMs, initialDelayMs * 2 ** exponent);
+  if (options?.jitter !== "full") return cappedDelayMs;
+  const random = options.random ?? Math.random;
+  return Math.max(0, Math.min(cappedDelayMs, Math.floor(random() * cappedDelayMs)));
 }
 
 /** Parses Inkade JSON `{ error: { code, message, details } }` payloads from a non-OK `Response`. */
