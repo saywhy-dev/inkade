@@ -1,0 +1,716 @@
+#!/usr/bin/env bun
+import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
+
+interface VerifyState {
+  readonly runId: string;
+  readonly repoRoot: string;
+  readonly gitSha: string;
+  readonly baseUrl: string;
+  readonly serverPid: number;
+  readonly daemonUrl: string;
+  readonly daemonPid: number;
+  readonly daemonSecret: string;
+  readonly runtimeDir: string;
+  readonly dataDir: string;
+  readonly cliHomeDir: string;
+  readonly evidenceDir: string;
+  readonly serverLogPath: string;
+  readonly daemonLogPath: string;
+  readonly startedAt: string;
+  readonly locale: string;
+  readonly viewport: string;
+}
+
+const SCRIPT_DIR = import.meta.dirname;
+const REPO_ROOT = resolve(SCRIPT_DIR, "../../../..");
+const WEB_DIST_DIR = resolve(REPO_ROOT, "apps/web/dist");
+const CLI_BRIDGE_PATH = resolve(REPO_ROOT, "packages/cli/dist/inkade-bridge.mjs");
+const DAEMON_SCRIPT = resolve(SCRIPT_DIR, "browser-daemon.mjs");
+
+function parseRunId(args: readonly string[]): { readonly runId: string; readonly rest: string[] } {
+  const rest: string[] = [];
+  let runId = process.env.INKADE_VERIFY_RUN_ID?.trim() || "default";
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === "--run" && args[i + 1]) {
+      runId = args[i + 1]!;
+      i += 1;
+      continue;
+    }
+    rest.push(args[i]!);
+  }
+  const safe = runId.replace(/[^a-zA-Z0-9._-]/g, "_");
+  return { runId: safe || "default", rest };
+}
+
+function runtimeDirFor(runId: string): string {
+  return resolve("/tmp", `inkade-verify-${runId}`);
+}
+
+function defaultEvidenceDirFor(runId: string): string {
+  return resolve("/tmp", `inkade-verify-evidence-${runId}`);
+}
+
+function statePathFor(runId: string): string {
+  return join(runtimeDirFor(runId), "state.json");
+}
+
+function loadState(runId: string): VerifyState {
+  const p = statePathFor(runId);
+  if (!existsSync(p)) {
+    throw new Error(
+      `No active verification run "${runId}" (missing ${p}). Run "control-inkade launch --run ${runId}" first.`,
+    );
+  }
+  return JSON.parse(readFileSync(p, "utf8")) as VerifyState;
+}
+
+function isPidAlive(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForLogMatch(
+  logPath: string,
+  pattern: RegExp,
+  pid: number,
+  timeoutMs: number,
+  label: string,
+): Promise<RegExpExecArray> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (existsSync(logPath)) {
+      const content = readFileSync(logPath, "utf8");
+      const m = pattern.exec(content);
+      if (m) return m;
+    }
+    if (!isPidAlive(pid)) {
+      const tail = existsSync(logPath) ? readFileSync(logPath, "utf8").slice(-2000) : "(no log)";
+      throw new Error(`${label} exited prematurely (pid=${pid}). Log:\n${tail}`);
+    }
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  const tail = existsSync(logPath) ? readFileSync(logPath, "utf8").slice(-2000) : "(no log)";
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}. Log:\n${tail}`);
+}
+
+async function waitForHttpOk(
+  url: string,
+  headers: Record<string, string>,
+  timeoutMs: number,
+): Promise<Response> {
+  const deadline = Date.now() + timeoutMs;
+  let lastErr = "no response";
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url, { headers });
+      if (res.ok) return res;
+      lastErr = `HTTP ${res.status}`;
+    } catch (err) {
+      lastErr = err instanceof Error ? err.message : String(err);
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`Timed out waiting for ${url} (${lastErr})`);
+}
+
+async function stopPidGracefully(pid: number, timeoutMs = 4_000): Promise<void> {
+  if (!isPidAlive(pid)) return;
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch {
+    return;
+  }
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (!isPidAlive(pid)) return;
+    await new Promise((r) => setTimeout(r, 80));
+  }
+  try {
+    process.kill(pid, "SIGKILL");
+  } catch {
+    // ignore
+  }
+}
+
+function getGitSha(): string {
+  const res = spawnSync("git", ["rev-parse", "--short", "HEAD"], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+  });
+  return res.status === 0 ? res.stdout.trim() : "unknown";
+}
+
+function getFlagValue(args: readonly string[], flag: string): string | undefined {
+  const idx = args.indexOf(flag);
+  if (idx === -1 || idx + 1 >= args.length) return undefined;
+  return args[idx + 1];
+}
+
+function hasFlag(args: readonly string[], flag: string): boolean {
+  return args.includes(flag);
+}
+
+async function cmdLaunch(runId: string, args: readonly string[]): Promise<void> {
+  const existingPath = statePathFor(runId);
+  if (existsSync(existingPath)) {
+    const existing = loadState(runId);
+    if (isPidAlive(existing.serverPid) || isPidAlive(existing.daemonPid)) {
+      throw new Error(
+        `Verification run "${runId}" is already running (serverPid=${existing.serverPid}, daemonPid=${existing.daemonPid}). Run "control-inkade cleanup --run ${runId}" first or choose another --run id.`,
+      );
+    }
+    rmSync(existing.runtimeDir, { recursive: true, force: true });
+  }
+
+  if (!existsSync(join(WEB_DIST_DIR, "index.html"))) {
+    throw new Error(
+      `Built Web SPA not found at ${WEB_DIST_DIR}/index.html. Run "bun run build:web" first.`,
+    );
+  }
+
+  const locale = getFlagValue(args, "--locale") ?? "zh-CN";
+  const viewport = getFlagValue(args, "--viewport") ?? "1440x900";
+  const runtimeDir = runtimeDirFor(runId);
+  const dataDir = join(runtimeDir, "data");
+  const cliHomeDir = join(runtimeDir, "cli-home");
+  const evidenceDir = resolve(getFlagValue(args, "--evidence-dir") ?? defaultEvidenceDirFor(runId));
+  const serverLogPath = join(runtimeDir, "server.log");
+  const daemonLogPath = join(runtimeDir, "browser-daemon.log");
+
+  mkdirSync(dataDir, { recursive: true });
+  mkdirSync(cliHomeDir, { recursive: true });
+  mkdirSync(evidenceDir, { recursive: true });
+
+  const serverOutFd = openSync(serverLogPath, "w");
+  const serverChild = spawn("bun", ["apps/server/src/index.ts"], {
+    cwd: REPO_ROOT,
+    detached: true,
+    stdio: ["ignore", serverOutFd, serverOutFd],
+    env: {
+      ...process.env,
+      HOST: "127.0.0.1",
+      PORT: "0",
+      TZ: "Asia/Shanghai",
+      INKADE_DATA_DIR: dataDir,
+      INKADE_DB_PATH: join(dataDir, "inkade.db"),
+      INKADE_WEB_DIST_DIR: WEB_DIST_DIR,
+      INKADE_LOCAL_AUTO_AUTH: "true",
+      INKADE_AUTH_SECRET: `inkade-verify-secret-${runId}-${randomBytes(12).toString("hex")}`,
+    },
+  });
+  serverChild.unref();
+
+  const serverPid = serverChild.pid ?? -1;
+  let daemonPid = -1;
+
+  try {
+    const portMatch = await waitForLogMatch(
+      serverLogPath,
+      /"port"\s*:\s*(\d+)/,
+      serverPid,
+      30_000,
+      "Inkade server",
+    );
+    const port = Number.parseInt(portMatch[1]!, 10);
+    const baseUrl = `http://127.0.0.1:${port}`;
+
+    // Wait until BOTH /api/v1/health AND /api/v1/spaces succeed (usable state: migrations + seed + auto-auth ready).
+    await waitForHttpOk(`${baseUrl}/api/v1/health`, {}, 20_000);
+    const spacesRes = await waitForHttpOk(`${baseUrl}/api/v1/spaces`, {}, 20_000);
+    const spacesJson = (await spacesRes.json()) as { readonly spaces?: readonly unknown[] };
+    if (!Array.isArray(spacesJson.spaces) || spacesJson.spaces.length === 0) {
+      throw new Error(`Server answered /api/v1/spaces with no seeded spaces: ${JSON.stringify(spacesJson)}`);
+    }
+
+    const daemonSecret = randomBytes(24).toString("hex");
+    const daemonOutFd = openSync(daemonLogPath, "w");
+    const daemonChild = spawn("bun", [DAEMON_SCRIPT], {
+      cwd: REPO_ROOT,
+      detached: true,
+      stdio: ["ignore", daemonOutFd, daemonOutFd],
+      env: {
+        ...process.env,
+        TZ: "Asia/Shanghai",
+        INKADE_VERIFY_DAEMON_SECRET: daemonSecret,
+        INKADE_VERIFY_BASE_URL: baseUrl,
+        INKADE_VERIFY_EVIDENCE_DIR: evidenceDir,
+        INKADE_VERIFY_LOCALE: locale,
+        INKADE_VERIFY_VIEWPORT: viewport,
+      },
+    });
+    daemonChild.unref();
+    daemonPid = daemonChild.pid ?? -1;
+
+    const daemonMatch = await waitForLogMatch(
+      daemonLogPath,
+      /listening on (http:\/\/127\.0\.0\.1:\d+)/,
+      daemonPid,
+      30_000,
+      "Playwright browser daemon",
+    );
+    const daemonUrl = daemonMatch[1]!;
+    await waitForHttpOk(`${daemonUrl}/health`, { "x-inkade-verify-secret": daemonSecret }, 15_000);
+
+    const state: VerifyState = {
+      runId,
+      repoRoot: REPO_ROOT,
+      gitSha: getGitSha(),
+      baseUrl,
+      serverPid,
+      daemonUrl,
+      daemonPid,
+      daemonSecret,
+      runtimeDir,
+      dataDir,
+      cliHomeDir,
+      evidenceDir,
+      serverLogPath,
+      daemonLogPath,
+      startedAt: new Date().toISOString(),
+      locale,
+      viewport,
+    };
+    const sp = statePathFor(runId);
+    writeFileSync(sp, `${JSON.stringify(state, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
+    chmodSync(sp, 0o600);
+
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          runId,
+          gitSha: state.gitSha,
+          url: state.baseUrl,
+          serverPid: state.serverPid,
+          daemonPid: state.daemonPid,
+          dataDir: state.dataDir,
+          evidenceDir: state.evidenceDir,
+          seededSpaces: spacesJson.spaces.length,
+        },
+        null,
+        2,
+      ),
+    );
+  } catch (err) {
+    await stopPidGracefully(daemonPid);
+    await stopPidGracefully(serverPid);
+    rmSync(runtimeDir, { recursive: true, force: true });
+    throw err;
+  }
+}
+
+async function cmdDoctor(runId: string): Promise<void> {
+  const state = loadState(runId);
+  const currentSha = getGitSha();
+  const serverAlive = isPidAlive(state.serverPid);
+  const daemonAlive = isPidAlive(state.daemonPid);
+  const webDistIndex = join(WEB_DIST_DIR, "index.html");
+  const webDistExists = existsSync(webDistIndex);
+  const webDistMtime = webDistExists ? statSync(webDistIndex).mtime.toISOString() : null;
+  const cliBuilt = existsSync(CLI_BRIDGE_PATH);
+
+  let healthOk = false;
+  let spacesCount = 0;
+  let daemonHealth: Record<string, unknown> | null = null;
+  const issues: string[] = [];
+
+  if (!serverAlive) issues.push(`Server PID ${state.serverPid} is not running`);
+  if (!daemonAlive) issues.push(`Browser daemon PID ${state.daemonPid} is not running`);
+  if (!webDistExists) issues.push(`Missing ${webDistIndex}`);
+  if (currentSha !== state.gitSha) {
+    issues.push(`Checkout HEAD (${currentSha}) differs from launched revision (${state.gitSha})`);
+  }
+
+  if (serverAlive) {
+    try {
+      const h = await fetch(`${state.baseUrl}/api/v1/health`);
+      healthOk = h.ok;
+      if (!h.ok) issues.push(`/api/v1/health returned ${h.status}`);
+      const s = await fetch(`${state.baseUrl}/api/v1/spaces`);
+      if (s.ok) {
+        const body = (await s.json()) as { readonly spaces?: readonly unknown[] };
+        spacesCount = Array.isArray(body.spaces) ? body.spaces.length : 0;
+        if (spacesCount === 0) issues.push("/api/v1/spaces returned 0 spaces");
+      } else {
+        issues.push(`/api/v1/spaces returned ${s.status}`);
+      }
+    } catch (err) {
+      issues.push(`Server unreachable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (daemonAlive) {
+    try {
+      const d = await fetch(`${state.daemonUrl}/health`, {
+        headers: { "x-inkade-verify-secret": state.daemonSecret },
+      });
+      if (d.ok) {
+        daemonHealth = (await d.json()) as Record<string, unknown>;
+      } else {
+        issues.push(`Browser daemon /health returned ${d.status}`);
+      }
+    } catch (err) {
+      issues.push(`Browser daemon unreachable: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  const ok = issues.length === 0;
+  console.log(
+    JSON.stringify(
+      {
+        ok,
+        runId: state.runId,
+        url: state.baseUrl,
+        dataDir: state.dataDir,
+        evidenceDir: state.evidenceDir,
+        launchedGitSha: state.gitSha,
+        currentGitSha: currentSha,
+        serverPid: state.serverPid,
+        serverAlive,
+        healthOk,
+        spacesCount,
+        daemonPid: state.daemonPid,
+        daemonAlive,
+        daemonHealth,
+        webDistMtime,
+        cliBuilt,
+        issues,
+      },
+      null,
+      2,
+    ),
+  );
+  if (!ok) process.exit(1);
+}
+
+function parseTargetFlags(args: readonly string[]): Record<string, unknown> {
+  const target: Record<string, unknown> = {};
+  const role = getFlagValue(args, "--role");
+  const name = getFlagValue(args, "--name");
+  const testid = getFlagValue(args, "--testid");
+  const placeholder = getFlagValue(args, "--placeholder");
+  const label = getFlagValue(args, "--label");
+  const text = getFlagValue(args, "--text");
+  const selector = getFlagValue(args, "--selector");
+  const indexRaw = getFlagValue(args, "--index");
+  if (role !== undefined) target.role = role;
+  if (name !== undefined) target.name = name;
+  if (hasFlag(args, "--exact")) target.exact = true;
+  if (testid !== undefined) target.testid = testid;
+  if (placeholder !== undefined) target.placeholder = placeholder;
+  if (label !== undefined) target.label = label;
+  if (text !== undefined) target.text = text;
+  if (selector !== undefined) target.selector = selector;
+  if (indexRaw !== undefined) target.index = Number.parseInt(indexRaw, 10);
+  return target;
+}
+
+async function cmdBrowser(runId: string, args: readonly string[]): Promise<void> {
+  const state = loadState(runId);
+  const sub = args[0];
+  const rest = args.slice(1);
+  if (!sub) {
+    throw new Error("Missing browser subcommand (goto|reload|click|fill|type|press|wait|snapshot|screenshot|url|text|eval|errors)");
+  }
+
+  const timeoutRaw = getFlagValue(rest, "--timeout");
+  const payload: Record<string, unknown> = {
+    action: sub,
+    ...(timeoutRaw ? { timeoutMs: Number.parseInt(timeoutRaw, 10) } : {}),
+  };
+
+  switch (sub) {
+    case "goto":
+      payload.url = rest[0] ?? "/daily";
+      break;
+    case "reload":
+    case "url":
+    case "errors":
+      break;
+    case "click":
+      payload.target = parseTargetFlags(rest);
+      break;
+    case "fill":
+      payload.target = parseTargetFlags(rest);
+      payload.value = getFlagValue(rest, "--value") ?? "";
+      break;
+    case "type":
+      payload.text = rest.join(" ");
+      break;
+    case "press":
+      payload.key = getFlagValue(rest, "--key") ?? rest[0] ?? "Enter";
+      break;
+    case "wait": {
+      const urlPattern = getFlagValue(rest, "--url");
+      if (urlPattern) {
+        payload.urlPattern = urlPattern;
+      } else {
+        payload.target = parseTargetFlags(rest);
+      }
+      break;
+    }
+    case "snapshot":
+      if (getFlagValue(rest, "--path")) payload.path = getFlagValue(rest, "--path");
+      break;
+    case "screenshot":
+      payload.path = getFlagValue(rest, "--path");
+      payload.fullPage = hasFlag(rest, "--full-page");
+      break;
+    case "text": {
+      const t = parseTargetFlags(rest);
+      if (Object.keys(t).length > 0) payload.target = t;
+      break;
+    }
+    case "eval":
+      payload.expression = rest.join(" ");
+      break;
+    default:
+      throw new Error(`Unknown browser subcommand: ${sub}`);
+  }
+
+  const res = await fetch(`${state.daemonUrl}/cmd`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-inkade-verify-secret": state.daemonSecret,
+    },
+    body: JSON.stringify(payload),
+  });
+  const body = (await res.json()) as Record<string, unknown>;
+  console.log(JSON.stringify(body, null, 2));
+  if (!res.ok || body.ok === false) {
+    process.exit(1);
+  }
+}
+
+async function cmdApi(runId: string, args: readonly string[]): Promise<void> {
+  const state = loadState(runId);
+  const method = (args[0] ?? "GET").toUpperCase();
+  const path = args[1] ?? "/api/v1/health";
+  const rest = args.slice(2);
+  const dataRaw = getFlagValue(rest, "--data");
+  const token = getFlagValue(rest, "--token");
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (dataRaw !== undefined) headers["content-type"] = "application/json";
+
+  const url = path.startsWith("http") ? path : `${state.baseUrl}${path.startsWith("/") ? "" : "/"}${path}`;
+  const res = await fetch(url, {
+    method,
+    headers,
+    ...(dataRaw !== undefined ? { body: dataRaw } : {}),
+  });
+  const text = await res.text();
+  let parsed: unknown = text;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    // keep raw text
+  }
+  console.log(JSON.stringify({ status: res.status, ok: res.ok, body: parsed }, null, 2));
+}
+
+async function cmdMcp(runId: string, args: readonly string[]): Promise<void> {
+  const state = loadState(runId);
+  const method = args[0] ?? "initialize";
+  const rest = args.slice(1);
+  const paramsRaw = getFlagValue(rest, "--params");
+  const token = getFlagValue(rest, "--token");
+  const sessionId = getFlagValue(rest, "--session");
+
+  const params =
+    paramsRaw !== undefined
+      ? (JSON.parse(paramsRaw) as unknown)
+      : method === "initialize"
+        ? {
+            protocolVersion: "2025-03-26",
+            capabilities: {},
+            clientInfo: { name: "control-inkade", version: "1.0.0" },
+          }
+        : {};
+
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+  };
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (sessionId) headers["mcp-session-id"] = sessionId;
+
+  const res = await fetch(`${state.baseUrl}/mcp`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const raw = await res.text();
+  let parsed: unknown = raw;
+  const dataLine = raw
+    .split("\n")
+    .find((line) => line.startsWith("data:"))
+    ?.slice(5)
+    .trim();
+  try {
+    parsed = JSON.parse(dataLine ?? raw);
+  } catch {
+    // keep raw text
+  }
+  console.log(
+    JSON.stringify(
+      {
+        status: res.status,
+        ok: res.ok,
+        sessionId: res.headers.get("mcp-session-id"),
+        body: parsed,
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+function cmdCli(runId: string, args: readonly string[]): void {
+  const state = loadState(runId);
+  if (!existsSync(CLI_BRIDGE_PATH)) {
+    throw new Error(`Built CLI not found at ${CLI_BRIDGE_PATH}. Run "bun run --filter @inkade/cli build" first.`);
+  }
+  const sepIdx = args.indexOf("--");
+  const cliArgs = sepIdx === -1 ? [...args] : args.slice(sepIdx + 1);
+  const proc = spawnSync("node", [CLI_BRIDGE_PATH, ...cliArgs], {
+    cwd: REPO_ROOT,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      HOME: state.cliHomeDir,
+      INKADE_URL: state.baseUrl,
+    },
+    timeout: 30_000,
+  });
+  console.log(
+    JSON.stringify(
+      {
+        command: `node packages/cli/dist/inkade-bridge.mjs ${cliArgs.join(" ")}`,
+        exitCode: proc.status,
+        stdout: proc.stdout,
+        stderr: proc.stderr,
+      },
+      null,
+      2,
+    ),
+  );
+  if (proc.status !== 0) {
+    process.exit(proc.status ?? 1);
+  }
+}
+
+async function cmdCleanup(runId: string): Promise<void> {
+  const sp = statePathFor(runId);
+  if (!existsSync(sp)) {
+    console.log(JSON.stringify({ ok: true, runId, message: "Nothing to clean up" }, null, 2));
+    return;
+  }
+  const state = loadState(runId);
+  if (isPidAlive(state.daemonPid)) {
+    try {
+      await fetch(`${state.daemonUrl}/shutdown`, {
+        method: "POST",
+        headers: { "x-inkade-verify-secret": state.daemonSecret },
+      });
+    } catch {
+      // fall through to SIGTERM
+    }
+    await stopPidGracefully(state.daemonPid);
+  }
+  if (isPidAlive(state.serverPid)) {
+    await stopPidGracefully(state.serverPid);
+  }
+
+  // Delete ONLY disposable runtime/DB directory; NEVER delete evidenceDir.
+  rmSync(state.runtimeDir, { recursive: true, force: true });
+
+  console.log(
+    JSON.stringify(
+      {
+        ok: true,
+        runId,
+        stoppedServerPid: state.serverPid,
+        stoppedDaemonPid: state.daemonPid,
+        removedRuntimeDir: state.runtimeDir,
+        preservedEvidenceDir: state.evidenceDir,
+        evidenceExists: existsSync(state.evidenceDir),
+      },
+      null,
+      2,
+    ),
+  );
+}
+
+function printUsage(): void {
+  console.log(`Usage: control-inkade <command> [--run <id>] [options]
+
+Commands:
+  launch   [--evidence-dir <dir>] [--locale zh-CN|en-US] [--viewport 1440x900]
+  doctor
+  browser  <goto|reload|click|fill|type|press|wait|snapshot|screenshot|url|text|eval|errors> ...
+  api      <METHOD> <PATH> [--data <json>] [--token <rawToken>]
+  mcp      <method> [--params <json>] [--token <rawToken>] [--session <id>]
+  cli      -- <inkade-bridge args...>
+  cleanup`);
+}
+
+async function main(): Promise<void> {
+  const { runId, rest } = parseRunId(process.argv.slice(2));
+  const cmd = rest[0];
+  const args = rest.slice(1);
+  if (!cmd || cmd === "--help" || cmd === "-h") {
+    printUsage();
+    return;
+  }
+  switch (cmd) {
+    case "launch":
+      await cmdLaunch(runId, args);
+      break;
+    case "doctor":
+      await cmdDoctor(runId);
+      break;
+    case "browser":
+      await cmdBrowser(runId, args);
+      break;
+    case "api":
+      await cmdApi(runId, args);
+      break;
+    case "mcp":
+      await cmdMcp(runId, args);
+      break;
+    case "cli":
+      cmdCli(runId, args);
+      break;
+    case "cleanup":
+      await cmdCleanup(runId);
+      break;
+    default:
+      throw new Error(`Unknown command: ${cmd}`);
+  }
+}
+
+try {
+  await main();
+} catch (err) {
+  console.error(err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
