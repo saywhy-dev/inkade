@@ -712,6 +712,79 @@ describe("SyncPullService, SyncChecksumsService & SseHub sync.poke", () => {
     expect(docCount).toBe(1);
   });
 
+  test("removing the only matching tag emits a content-free del tombstone on the next delta page", async () => {
+    const ctx = await setupSyncCtx();
+    const doc = await ctx.repos.document.createDocument(ctx.wsId, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Tag scoped secret",
+      contentMarkdown: "body only a tag-scoped token could read",
+      tags: ["work"],
+    });
+    const token = makeScopedPrincipal(
+      { permission: "read", spaceIds: "*", tagAllowlist: ["work"] },
+      { workspaceId: ctx.wsId },
+    );
+
+    const boot = await ctx.pullService.pull(token, {
+      clientId: "cli_tag_revoke",
+      minProtocolVersion: 1,
+      maxProtocolVersion: 1,
+      mode: "bootstrap_full",
+      lastSyncSeq: 0,
+    });
+    expect(
+      boot.entries.some(
+        (entry) => entry.entityType === "document" && entry.entityId === doc.id && entry.op === "put",
+      ),
+    ).toBe(true);
+
+    const stateBefore = await ctx.repos.sync.ensureWorkspaceState(ctx.wsId);
+    await ctx.repos.document.updateDocument(ctx.wsId, doc.id, { tags: [] });
+
+    const delta = await ctx.pullService.pull(token, {
+      clientId: "cli_tag_revoke",
+      minProtocolVersion: 1,
+      maxProtocolVersion: 1,
+      mode: "delta",
+      lastSyncSeq: stateBefore.currentSeq,
+      lastSyncEpoch: boot.syncEpoch,
+    });
+    const tombstone = delta.entries.find(
+      (entry) => entry.entityType === "document" && entry.entityId === doc.id,
+    );
+    expect(tombstone?.op).toBe("del");
+    // Content-free: no title, body, tags or space of the revoked document leaks.
+    expect(tombstone?.spaceId).toBeNull();
+    expect(tombstone?.documentId).toBe(doc.id);
+    expect(Object.keys(tombstone ?? {}).sort()).toEqual(
+      ["documentId", "entityId", "entityType", "op", "spaceId", "syncSeq"].sort(),
+    );
+
+    // Nothing else was revoked, and a token that never matched gets no existence oracle at all.
+    expect(delta.entries.filter((entry) => entry.op === "del")).toHaveLength(1);
+
+    const otherDoc = await ctx.repos.document.createDocument(ctx.wsId, {
+      spaceId: DEFAULT_SPACE_IDS.research,
+      kind: "article",
+      title: "Never matched",
+      contentMarkdown: "unrelated",
+      tags: ["misc"],
+    });
+    const otherToken = makeScopedPrincipal(
+      { permission: "read", spaceIds: "*", tagAllowlist: ["never-present"] },
+      { workspaceId: ctx.wsId },
+    );
+    const otherDelta = await ctx.pullService.pull(otherToken, {
+      clientId: "cli_tag_no_oracle",
+      minProtocolVersion: 1,
+      maxProtocolVersion: 1,
+      mode: "delta",
+      lastSyncSeq: 0,
+    });
+    expect(otherDelta.entries.some((entry) => entry.entityId === otherDoc.id)).toBe(false);
+  });
+
   test("SyncChecksumsService enforces stale fast-path (no cooldown consumed), 15min cooldown, concurrency <= 2 with finally release, and <15ms over 2,000 entities", async () => {
     const ctx = await setupSyncCtx();
     const state0 = await ctx.repos.sync.ensureWorkspaceState(ctx.wsId);

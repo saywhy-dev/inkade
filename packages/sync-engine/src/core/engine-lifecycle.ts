@@ -21,6 +21,7 @@ import {
 import {
   clearPendingRetryBackoffInOutbox,
   recoverOrphanedInFlightMutations,
+  recoverOrphanedPendingBlobs,
   type EngineTimerController,
 } from "./engine-timers.ts";
 import type {
@@ -144,12 +145,15 @@ export async function refreshEngineState(
   listeners: ReadonlySet<(state: SyncEngineState) => void>,
   getState: () => SyncEngineState,
 ): Promise<void> {
+  // Heartbeat reads must stay payload-free: `listPendingBlobs`/`listMergeReviews` carry staged blob
+  // bytes and two full document bodies per review, and `refreshState` runs after every draft flush,
+  // push batch and pull page (measured 27 ms + 42 MiB of allocation per tick with 21 MiB staged).
   const [meta, mutations, deadLetters, blobs, reviews] = await Promise.all([
     ctx.replicaStore.getMeta(),
     ctx.outboxStore.listMutations(),
     ctx.outboxStore.listDeadLetters(),
-    ctx.outboxStore.listPendingBlobs(),
-    ctx.outboxStore.listMergeReviews(),
+    ctx.outboxStore.listPendingBlobSummaries(),
+    ctx.outboxStore.listMergeReviewSummaries(),
   ]);
 
   const { state } = ctx;
@@ -205,6 +209,7 @@ export async function startEngineLifecycle(
   }
 
   await recoverOrphanedInFlightMutations(ctx);
+  await recoverOrphanedPendingBlobs(ctx);
   state.cachedMeta = await ctx.replicaStore.getMeta();
 
   await ctx.leaderElector.start(

@@ -423,9 +423,10 @@ describe("@inkade/sync-engine/idb", () => {
       expect(strictThrowsCount).toBeGreaterThan(0);
       expect(await outbox.getMutation(mut.mutationId)).toEqual(mut);
 
-      // Opening v2 on another connection triggers versionchange and closes old handle cleanly
+      // A sibling tab opening a higher schema version (native IDB version 30 = Dexie verno 3)
+      // triggers versionchange and closes the old handle cleanly.
       await new Promise<void>((resolve, reject) => {
-        const upgradeReq = baseFactory.open(outbox.dbName, 20);
+        const upgradeReq = baseFactory.open(outbox.dbName, 30);
         upgradeReq.onupgradeneeded = () => {
           // Schema upgrade simulated by sibling tab
         };

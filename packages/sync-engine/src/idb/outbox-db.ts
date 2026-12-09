@@ -2,10 +2,12 @@ import type { AttachmentId, SyncEntityType } from "@inkade/core";
 import Dexie from "dexie";
 import type {
   AutoMergeReviewRecord,
+  AutoMergeReviewSummary,
   ClientAliasMapping,
   DeadLetterRecord,
   LocalOutboxStore,
   LocalPendingBlobRecord,
+  LocalPendingBlobSummary,
   OutboxEscapeBundle,
   OutboxMutationRecord,
   OutboxMutationStatus,
@@ -13,6 +15,7 @@ import type {
   SyncDiagnosticEntry,
 } from "../types/index.ts";
 import { toUint8Array, uint8ArrayToBase64, type DexieStoreOptions } from "./dexie-options.ts";
+import { selectMergeReviewsToPrune } from "../core/merge-review-retention.ts";
 import {
   buildOutboxDatabaseName,
   compareMutationsBySeq,
@@ -20,6 +23,8 @@ import {
   OutboxDexieDb,
   PENDING_OUTBOX_STATUSES,
   stripDiagnosticSeq,
+  toMergeReviewSummary,
+  toPendingBlobSummary,
 } from "./outbox-schema.ts";
 
 /**
@@ -108,6 +113,7 @@ export class DexieOutboxStore implements LocalOutboxStore {
         this.db.deadLetters,
         this.db.clientAliases,
         this.db.mergeReviews,
+        this.db.mergeReviewSummaries,
       ],
       async () => {
         const txCtx: OutboxTxContext = {
@@ -128,8 +134,11 @@ export class DexieOutboxStore implements LocalOutboxStore {
             this.db.clientAliases
               .put({ entityType, clientEntityId, canonicalEntityId })
               .then(() => undefined),
-          putMergeReview: (review) =>
-            this.db.mergeReviews.put(review).then(() => undefined),
+          putMergeReview: async (review) => {
+            await this.db.mergeReviews.put(review);
+            await this.db.mergeReviewSummaries.put(toMergeReviewSummary(review));
+            await this.pruneMergeReviews(review.documentId);
+          },
         };
         return fn(txCtx);
       },
@@ -153,9 +162,14 @@ export class DexieOutboxStore implements LocalOutboxStore {
   }
 
   async putPendingBlob(blob: LocalPendingBlobRecord): Promise<void> {
-    await this.db.transaction("rw", [this.db.localPendingBlobs], async () => {
-      await this.db.localPendingBlobs.put(blob);
-    });
+    await this.db.transaction(
+      "rw",
+      [this.db.localPendingBlobs, this.db.pendingBlobSummaries],
+      async () => {
+        await this.db.localPendingBlobs.put(blob);
+        await this.db.pendingBlobSummaries.put(toPendingBlobSummary(blob));
+      },
+    );
   }
 
   async getPendingBlob(attachmentId: AttachmentId): Promise<LocalPendingBlobRecord | null> {
@@ -167,27 +181,43 @@ export class DexieOutboxStore implements LocalOutboxStore {
     return this.db.localPendingBlobs.orderBy("createdAt").toArray();
   }
 
+  /** Reads the payload-free mirror table so no staged blob bytes are structured-cloned. */
+  async listPendingBlobSummaries(): Promise<LocalPendingBlobSummary[]> {
+    return this.db.pendingBlobSummaries.orderBy("createdAt").toArray();
+  }
+
   async updatePendingBlob(
     attachmentId: AttachmentId,
     patch: Partial<LocalPendingBlobRecord>,
   ): Promise<void> {
-    await this.db.transaction("rw", [this.db.localPendingBlobs], async () => {
-      const existing = await this.db.localPendingBlobs.get(attachmentId);
-      if (existing === undefined) {
-        return;
-      }
-      await this.db.localPendingBlobs.put({
-        ...existing,
-        ...patch,
-        attachmentId: existing.attachmentId,
-      });
-    });
+    await this.db.transaction(
+      "rw",
+      [this.db.localPendingBlobs, this.db.pendingBlobSummaries],
+      async () => {
+        const existing = await this.db.localPendingBlobs.get(attachmentId);
+        if (existing === undefined) {
+          return;
+        }
+        const next = {
+          ...existing,
+          ...patch,
+          attachmentId: existing.attachmentId,
+        };
+        await this.db.localPendingBlobs.put(next);
+        await this.db.pendingBlobSummaries.put(toPendingBlobSummary(next));
+      },
+    );
   }
 
   async deletePendingBlob(attachmentId: AttachmentId): Promise<void> {
-    await this.db.transaction("rw", [this.db.localPendingBlobs], async () => {
-      await this.db.localPendingBlobs.delete(attachmentId);
-    });
+    await this.db.transaction(
+      "rw",
+      [this.db.localPendingBlobs, this.db.pendingBlobSummaries],
+      async () => {
+        await this.db.localPendingBlobs.delete(attachmentId);
+        await this.db.pendingBlobSummaries.delete(attachmentId);
+      },
+    );
   }
 
   async appendDiagnostic(entry: SyncDiagnosticEntry): Promise<void> {
@@ -218,23 +248,53 @@ export class DexieOutboxStore implements LocalOutboxStore {
   }
 
   async putMergeReview(review: AutoMergeReviewRecord): Promise<void> {
-    await this.db.transaction("rw", [this.db.mergeReviews], async () => {
-      await this.db.mergeReviews.put(review);
-    });
+    await this.db.transaction(
+      "rw",
+      [this.db.mergeReviews, this.db.mergeReviewSummaries],
+      async () => {
+        await this.db.mergeReviews.put(review);
+        await this.db.mergeReviewSummaries.put(toMergeReviewSummary(review));
+        await this.pruneMergeReviews(review.documentId);
+      },
+    );
   }
 
   async listMergeReviews(): Promise<AutoMergeReviewRecord[]> {
     return this.db.mergeReviews.orderBy("mergedAt").reverse().toArray();
   }
 
+  /** Reads the payload-free mirror table so no review body copy is structured-cloned. */
+  async listMergeReviewSummaries(): Promise<AutoMergeReviewSummary[]> {
+    return this.db.mergeReviewSummaries.orderBy("mergedAt").toArray();
+  }
+
+  /**
+   * Bounded retention: keeps the newest `MAX_MERGE_REVIEWS_PER_DOCUMENT` reviews per document and
+   * drops dismissed reviews past the retention window (each review holds two full body copies).
+   */
+  private async pruneMergeReviews(documentId: string): Promise<void> {
+    const summaries = await this.db.mergeReviewSummaries.toArray();
+    const ids = selectMergeReviewsToPrune(summaries, { documentId, nowMs: Date.now() });
+    if (ids.length === 0) return;
+    await this.db.mergeReviews.bulkDelete([...ids]);
+    await this.db.mergeReviewSummaries.bulkDelete([...ids]);
+  }
+
   async dismissMergeReview(reviewId: string): Promise<void> {
-    await this.db.transaction("rw", [this.db.mergeReviews], async () => {
-      const existing = await this.db.mergeReviews.get(reviewId);
-      if (existing === undefined) {
-        return;
-      }
-      await this.db.mergeReviews.put({ ...existing, dismissed: true });
-    });
+    await this.db.transaction(
+      "rw",
+      [this.db.mergeReviews, this.db.mergeReviewSummaries],
+      async () => {
+        const existing = await this.db.mergeReviews.get(reviewId);
+        if (existing === undefined) {
+          return;
+        }
+        const next = { ...existing, dismissed: true };
+        await this.db.mergeReviews.put(next);
+        await this.db.mergeReviewSummaries.put(toMergeReviewSummary(next));
+        await this.pruneMergeReviews(existing.documentId);
+      },
+    );
   }
 
   async putAlias(
@@ -306,8 +366,10 @@ export class DexieOutboxStore implements LocalOutboxStore {
         this.db.outboxMutations,
         this.db.deadLetters,
         this.db.localPendingBlobs,
+        this.db.pendingBlobSummaries,
         this.db.syncDiagnosticsLog,
         this.db.mergeReviews,
+        this.db.mergeReviewSummaries,
         this.db.clientAliases,
         this.db.outboxMeta,
       ],
@@ -316,8 +378,10 @@ export class DexieOutboxStore implements LocalOutboxStore {
           this.db.outboxMutations.clear(),
           this.db.deadLetters.clear(),
           this.db.localPendingBlobs.clear(),
+          this.db.pendingBlobSummaries.clear(),
           this.db.syncDiagnosticsLog.clear(),
           this.db.mergeReviews.clear(),
+          this.db.mergeReviewSummaries.clear(),
           this.db.clientAliases.clear(),
           this.db.outboxMeta.clear(),
         ]);

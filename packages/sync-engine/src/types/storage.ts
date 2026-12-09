@@ -131,6 +131,21 @@ export interface LocalPendingBlobRecord {
   readonly lastError?: string | null | undefined;
 }
 
+/**
+ * Payload-free view of a staged blob for state refreshes.
+ *
+ * `refreshEngineState` only needs the status / document / orphan flags, so it must never force the
+ * store to materialise (or structured-clone, on IndexedDB) the `bytes` of every staged blob.
+ */
+export interface LocalPendingBlobSummary {
+  readonly attachmentId: AttachmentId;
+  readonly documentId: DocumentId | null;
+  readonly byteSize: number;
+  readonly status: LocalPendingBlobStatus;
+  readonly createdAt: string;
+  readonly orphanedAt: string | null;
+}
+
 export type SyncDiagnosticLevel = "info" | "warn" | "error";
 
 export type SyncDiagnosticPhase =
@@ -162,6 +177,17 @@ export interface AutoMergeReviewRecord {
   readonly baseContentMarkdown: string;
   readonly mergedContentMarkdown: string;
   readonly orphanedHighlightIds: readonly HighlightId[];
+  readonly mergedAt: string;
+  readonly dismissed: boolean;
+}
+
+/**
+ * Payload-free view of an auto-merge review for state refreshes and retention pruning. Reviews store
+ * two full copies of the document body, so counting them must never read those bodies.
+ */
+export interface AutoMergeReviewSummary {
+  readonly id: string;
+  readonly documentId: DocumentId;
   readonly mergedAt: string;
   readonly dismissed: boolean;
 }
@@ -270,6 +296,8 @@ export interface LocalOutboxStore {
   putPendingBlob(blob: LocalPendingBlobRecord): Promise<void>;
   getPendingBlob(attachmentId: AttachmentId): Promise<LocalPendingBlobRecord | null>;
   listPendingBlobs(): Promise<LocalPendingBlobRecord[]>;
+  /** Lightweight projection of `listPendingBlobs` without the staged `bytes` payload. */
+  listPendingBlobSummaries(): Promise<LocalPendingBlobSummary[]>;
   updatePendingBlob(
     attachmentId: AttachmentId,
     patch: Partial<LocalPendingBlobRecord>,
@@ -279,6 +307,8 @@ export interface LocalOutboxStore {
   listDiagnostics(): Promise<SyncDiagnosticEntry[]>;
   putMergeReview(review: AutoMergeReviewRecord): Promise<void>;
   listMergeReviews(): Promise<AutoMergeReviewRecord[]>;
+  /** Lightweight projection of `listMergeReviews` without either document body copy. */
+  listMergeReviewSummaries(): Promise<AutoMergeReviewSummary[]>;
   dismissMergeReview(reviewId: string): Promise<void>;
   putAlias(entityType: SyncEntityType, clientEntityId: string, canonicalEntityId: string): Promise<void>;
   listAliases(): Promise<readonly ClientAliasMapping[]>;

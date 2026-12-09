@@ -3,6 +3,7 @@ import { asDocumentId, asSpaceId } from "@inkade/core";
 import type { SyncChangelogRow, SyncScopeFilter } from "@inkade/db";
 import {
   isChangelogDeleteVisible,
+  isScopeRestrictedDocumentPutTombstoneVisible,
   isScopeRevokedDocumentPut,
   needsScopedDeleteRebootstrap,
 } from "./scope.ts";
@@ -148,5 +149,89 @@ describe("restricted tag/kind delta tombstones", () => {
     const knownEmpty = delRow({ prevTags: [], prevKind: "article" });
     expect(isChangelogDeleteVisible(knownEmpty, tagScope)).toBe(false);
     expect(needsScopedDeleteRebootstrap(knownEmpty, tagScope)).toBe(false);
+  });
+});
+
+describe("tag/kind-scoped put tombstones (S02-P1-4)", () => {
+  const tagScope: SyncScopeFilter = {
+    allowedSpaceIds: "*",
+    tagAllowlist: ["keep"],
+    principalKey: "tok_probe",
+  };
+  const kindScope: SyncScopeFilter = {
+    allowedSpaceIds: "*",
+    allowedKinds: ["article"],
+    principalKey: "tok_probe",
+  };
+
+  test("emits a tombstone for a put row whose tag no longer matches the allowlist", () => {
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+        tagScope,
+      ),
+    ).toBe(true);
+  });
+
+  test("kind-restricted tokens never receive a tombstone for a row they could not observe", () => {
+    // `prev_kind` is the row's current kind, so a document whose kind is outside the allowlist was
+    // never observable through that token: emitting a tombstone would leak its existence.
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "outline" }),
+        kindScope,
+      ),
+    ).toBe(false);
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+        kindScope,
+      ),
+    ).toBe(true);
+  });
+
+  test("never emits an existence oracle for documents that never matched the filter", () => {
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: [], prevKind: "article" }),
+        tagScope,
+      ),
+    ).toBe(false);
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["other"], prevKind: "clip" }),
+        kindScope,
+      ),
+    ).toBe(false);
+    // Legacy rows without a snapshot prove nothing.
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", null, { prevTags: null, prevKind: null }),
+        tagScope,
+      ),
+    ).toBe(false);
+  });
+
+  test("only restricted tokens qualify; space revocation keeps its own path", () => {
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+        { ...allowedScope },
+      ),
+    ).toBe(false);
+    // A document that moved out of a space-restricted token's scope is handled by
+    // `isScopeRevokedDocumentPut`; this helper deliberately declines it (no duplicate path).
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_outsider", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+        { ...tagScope, allowedSpaceIds: [asSpaceId("spc_allowed")] },
+      ),
+    ).toBe(false);
+    expect(
+      isScopeRestrictedDocumentPutTombstoneVisible(
+        putRow("spc_allowed", "spc_allowed", { prevTags: ["keep"], prevKind: "article" }),
+        { ...tagScope, allowedSpaceIds: [] },
+      ),
+    ).toBe(false);
   });
 });

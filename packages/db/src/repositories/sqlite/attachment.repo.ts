@@ -14,7 +14,7 @@ import {
   type DocumentAssetId,
   type DocumentId,
 } from "@inkade/core";
-import { attachments, documents } from "../../schema/sqlite.ts";
+import { attachments } from "../../schema/sqlite.ts";
 import type {
   AttachmentRepo,
   CreateAttachmentInput,
@@ -246,26 +246,30 @@ export class SqliteAttachmentRepo implements AttachmentRepo {
         .all();
       if (candidates.length === 0) return [];
 
-      const activeDocTexts = this.ctx.db
-        .select({ contentMarkdown: documents.contentMarkdown })
-        .from(documents)
-        .where(and(eq(documents.workspaceId, workspaceId), isNull(documents.trashedAt)))
-        .all();
-      const activeNodeTexts = this.ctx.sqlite
-        .query<{ content_markdown: string; note_markdown: string }, [string]>(
-          `SELECT n.content_markdown, COALESCE(n.note_markdown, '') AS note_markdown
-           FROM outline_nodes n
-           INNER JOIN documents d ON n.document_id = d.id
-           WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND n.deleted_at IS NULL`,
-        )
-        .all(workspaceId);
+      // Reference checks run inside SQLite via `instr()` instead of loading & concatenating every
+      // active document/outline markdown body into one JS string (5 000 docs ≈ 40 MB, duplicated by
+      // `join`, then one `String.includes` scan per orphan candidate). Both probes are LIMIT 1: we
+      // only need to know whether the attachment id occurs anywhere in the live corpus.
+      const documentProbe = this.ctx.sqlite.query<{ found: number }, [string, string]>(
+        `SELECT 1 AS found FROM documents
+         WHERE workspace_id = ? AND trashed_at IS NULL
+           AND instr(content_markdown, ?) > 0
+         LIMIT 1`,
+      );
+      const outlineProbe = this.ctx.sqlite.query<{ found: number }, [string, string, string]>(
+        `SELECT 1 AS found FROM outline_nodes n
+         INNER JOIN documents d ON n.document_id = d.id
+         WHERE d.workspace_id = ? AND d.trashed_at IS NULL AND n.deleted_at IS NULL
+           AND (instr(n.content_markdown, ?) > 0 OR instr(COALESCE(n.note_markdown, ''), ?) > 0)
+         LIMIT 1`,
+      );
 
-      const corpus = [
-        ...activeDocTexts.map((d) => d.contentMarkdown),
-        ...activeNodeTexts.map((n) => `${n.content_markdown}\n${n.note_markdown}`),
-      ].join("\n");
-
-      return candidates.filter((att) => !corpus.includes(att.id)).map(mapAttachmentRow);
+      return candidates
+        .filter((att) => {
+          if (documentProbe.get(workspaceId, att.id)) return false;
+          return !outlineProbe.get(workspaceId, att.id, att.id);
+        })
+        .map(mapAttachmentRow);
     });
   }
 

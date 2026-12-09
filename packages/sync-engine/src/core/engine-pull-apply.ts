@@ -23,6 +23,7 @@ import {
 } from "./engine-helpers.ts";
 import { isReplicaEntrySupersededByPullWatermark } from "./replica-consistency.ts";
 import type { EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
+import { evictColdReplicaDocuments } from "./quota-eviction.ts";
 
 export interface HydratePullEntriesOptions {
   /**
@@ -183,8 +184,16 @@ export async function applyWithQuotaDegradation(
     } catch (err2) {
       if (!isQuotaExceededError(err2)) throw err2;
       ctx.state.quotaDegradedLevel = 2;
+      // Level 2 is the documented cold-document eviction rung: clearing the search index alone did
+      // not free enough space, so evict the oldest unpinned document subtrees while never touching
+      // the Outbox Zone. Without this the engine stayed stuck in `degraded_quota` forever.
+      const eviction = await evictColdReplicaDocuments({ replicaStore: ctx.replicaStore });
       await ctx.onQuotaDegraded?.(2, err2);
-      await ctx.recordDiagnostic("warn", "storage", "Quota exceeded at level 2: triggered attachment eviction");
+      await ctx.recordDiagnostic(
+        "warn",
+        "storage",
+        `Quota exceeded at level 2: evicted ${eviction.evictedDocumentIds.length} cold document(s)`,
+      );
 
       try {
         await fn();

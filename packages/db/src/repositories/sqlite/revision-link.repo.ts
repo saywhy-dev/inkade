@@ -21,14 +21,17 @@ import {
   type WorkspaceHighlightsPageResponse,
 } from "@inkade/core";
 import { documentRevisions } from "../../schema/sqlite.ts";
-import type {
-  CreateHighlightCommentRecordInput,
-  CreateRevisionRecordInput,
-  ListWorkspaceHighlightsRepoOptions,
-  RecordOutlinePostMutationRevisionInput,
-  RevisionLinkRepo,
-  RevisionWithOutlineSnapshot,
-  WorkspaceDocumentLinkEdge,
+import {
+  DEFAULT_REVISIONS_LIMIT,
+  MAX_REVISIONS_LIMIT,
+  type CreateHighlightCommentRecordInput,
+  type CreateRevisionRecordInput,
+  type ListRevisionsOptions,
+  type ListWorkspaceHighlightsRepoOptions,
+  type RecordOutlinePostMutationRevisionInput,
+  type RevisionLinkRepo,
+  type RevisionWithOutlineSnapshot,
+  type WorkspaceDocumentLinkEdge,
 } from "../ports/revision-link.port.ts";
 import { nowIso, syncOutgoingLinksSync, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import {
@@ -62,13 +65,23 @@ import {
 export class SqliteRevisionLinkRepo implements RevisionLinkRepo {
   constructor(private readonly ctx: SqliteRepoContext) {}
 
-  listRevisions(documentId: string): Promise<readonly DocumentRevision[]> {
+  listRevisions(
+    documentId: string,
+    options?: ListRevisionsOptions,
+  ): Promise<readonly DocumentRevision[]> {
+    const limit = Math.min(
+      Math.max(options?.limit ?? DEFAULT_REVISIONS_LIMIT, 1),
+      MAX_REVISIONS_LIMIT,
+    );
+    const offset = Math.max(options?.offset ?? 0, 0);
     return syncToPromise(() =>
       this.ctx.db
         .select()
         .from(documentRevisions)
         .where(eq(documentRevisions.documentId, documentId))
         .orderBy(desc(documentRevisions.version))
+        .limit(limit)
+        .offset(offset)
         .all()
         .map(mapRevisionRow),
     );

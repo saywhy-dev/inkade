@@ -232,20 +232,22 @@ export class SqliteStorageStatsRepo implements StorageStatsRepo {
                FROM document_tags dt
                WHERE dt.document_id = d.id
              ), '[]') AS tagsJson,
-             COALESCE(ns.nodeCount, 0) AS nodeCount,
-             COALESCE(ns.openTaskCount, 0) AS openTaskCount,
-             COALESCE(ns.completedTaskCount, 0) AS completedTaskCount
+             -- Correlated, document-scoped aggregates over idx_outline_nodes_doc_order.
+             -- The previous global derived table aggregated every outline node of every workspace
+             -- before the outer join discarded them (cross-tenant cost on every dashboard load).
+             COALESCE((
+               SELECT COUNT(*) FROM outline_nodes n
+               WHERE n.document_id = d.id AND n.deleted_at IS NULL
+             ), 0) AS nodeCount,
+             COALESCE((
+               SELECT COUNT(*) FROM outline_nodes n
+               WHERE n.document_id = d.id AND n.deleted_at IS NULL AND n.checked = 0
+             ), 0) AS openTaskCount,
+             COALESCE((
+               SELECT COUNT(*) FROM outline_nodes n
+               WHERE n.document_id = d.id AND n.deleted_at IS NULL AND n.checked = 1
+             ), 0) AS completedTaskCount
            FROM documents d
-           LEFT JOIN (
-             SELECT
-               document_id,
-               COUNT(*) AS nodeCount,
-               SUM(CASE WHEN checked = 0 THEN 1 ELSE 0 END) AS openTaskCount,
-               SUM(CASE WHEN checked = 1 THEN 1 ELSE 0 END) AS completedTaskCount
-             FROM outline_nodes
-             WHERE deleted_at IS NULL
-             GROUP BY document_id
-           ) ns ON ns.document_id = d.id
            WHERE ${whereClauses.join(" AND ")}`,
         )
         .all(...params);

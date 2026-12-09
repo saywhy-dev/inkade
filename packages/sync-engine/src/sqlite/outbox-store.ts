@@ -2,10 +2,12 @@ import type { AttachmentId, SyncEntityType } from "@inkade/core";
 import { uint8ArrayToBase64 } from "../core/base64.ts";
 import type {
   AutoMergeReviewRecord,
+  AutoMergeReviewSummary,
   ClientAliasMapping,
   DeadLetterRecord,
   LocalOutboxStore,
   LocalPendingBlobRecord,
+  LocalPendingBlobSummary,
   OutboxEscapeBundle,
   OutboxMutationRecord,
   OutboxMutationStatus,
@@ -13,15 +15,20 @@ import type {
   SqliteExecutor,
   SyncDiagnosticEntry,
 } from "../types/index.ts";
+import { appendDiagnosticSql, listDiagnosticsSql } from "./outbox-diagnostics.ts";
+import {
+  dismissMergeReviewInTx,
+  listMergeReviewSummariesSql,
+  listPendingBlobSummariesSql,
+  pruneMergeReviewsInTx,
+} from "./outbox-summaries.ts";
 import {
   mapDeadLetterRow,
-  mapDiagnosticRow,
   mapMergeReviewRow,
   mapOutboxMutationRow,
   mapPendingBlobRow,
   type AliasRow,
   type DeadLetterRow,
-  type DiagnosticRow,
   type MergeReviewRow,
   type OutboxMutationRow,
   type PendingBlobRow,
@@ -39,8 +46,6 @@ import {
 } from "./outbox-sql.ts";
 import { ensureSqliteSyncSchema } from "./schema.ts";
 import { runInSqliteTransaction } from "./tx.ts";
-
-const DIAGNOSTICS_RING_CAPACITY = 50;
 
 /**
  * Outbox Zone SQLite store implementing `LocalOutboxStore`.
@@ -155,7 +160,10 @@ export class SqliteOutboxStore implements LocalOutboxStore {
         },
         putAlias: (entityType, clientEntityId, canonicalEntityId) =>
           upsertAliasSql(this.executor, entityType, clientEntityId, canonicalEntityId),
-        putMergeReview: (review) => upsertMergeReviewSql(this.executor, review),
+        putMergeReview: async (review) => {
+          await upsertMergeReviewSql(this.executor, review);
+          await pruneMergeReviewsInTx(this.executor, review.documentId);
+        },
       };
       return fn(tx);
     });
@@ -208,6 +216,11 @@ export class SqliteOutboxStore implements LocalOutboxStore {
     return rows.map(mapPendingBlobRow);
   }
 
+  async listPendingBlobSummaries(): Promise<LocalPendingBlobSummary[]> {
+    await ensureSqliteSyncSchema(this.executor);
+    return listPendingBlobSummariesSql(this.executor);
+  }
+
   async updatePendingBlob(
     attachmentId: AttachmentId,
     patch: Partial<LocalPendingBlobRecord>,
@@ -241,42 +254,25 @@ export class SqliteOutboxStore implements LocalOutboxStore {
 
   async appendDiagnostic(entry: SyncDiagnosticEntry): Promise<void> {
     await ensureSqliteSyncSchema(this.executor);
-    await runInSqliteTransaction(this.executor, async () => {
-      await this.executor.run(
-        `INSERT INTO local_sync_diagnostics (id, timestamp, level, phase, message, detail_json)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-        [
-          entry.id,
-          entry.timestamp,
-          entry.level,
-          entry.phase,
-          entry.message,
-          entry.detail !== undefined ? JSON.stringify(entry.detail) : null,
-        ],
-      );
-      await this.executor.run(
-        `DELETE FROM local_sync_diagnostics
-         WHERE seq NOT IN (
-           SELECT seq FROM local_sync_diagnostics ORDER BY seq DESC LIMIT ?
-         )`,
-        [DIAGNOSTICS_RING_CAPACITY],
-      );
-    });
+    await runInSqliteTransaction(this.executor, () => appendDiagnosticSql(this.executor, entry));
   }
 
   async listDiagnostics(): Promise<SyncDiagnosticEntry[]> {
     await ensureSqliteSyncSchema(this.executor);
-    const rows = await this.executor.all<DiagnosticRow>(
-      `SELECT id, timestamp, level, phase, message, detail_json
-       FROM local_sync_diagnostics
-       ORDER BY seq ASC`,
-    );
-    return rows.map(mapDiagnosticRow);
+    return listDiagnosticsSql(this.executor);
   }
 
   async putMergeReview(review: AutoMergeReviewRecord): Promise<void> {
     await ensureSqliteSyncSchema(this.executor);
-    await upsertMergeReviewSql(this.executor, review);
+    await runInSqliteTransaction(this.executor, async () => {
+      await upsertMergeReviewSql(this.executor, review);
+      await pruneMergeReviewsInTx(this.executor, review.documentId);
+    });
+  }
+
+  async listMergeReviewSummaries(): Promise<AutoMergeReviewSummary[]> {
+    await ensureSqliteSyncSchema(this.executor);
+    return listMergeReviewSummariesSql(this.executor);
   }
 
   async listMergeReviews(): Promise<AutoMergeReviewRecord[]> {
@@ -292,10 +288,7 @@ export class SqliteOutboxStore implements LocalOutboxStore {
 
   async dismissMergeReview(reviewId: string): Promise<void> {
     await ensureSqliteSyncSchema(this.executor);
-    await this.executor.run(
-      "UPDATE local_merge_reviews SET dismissed = 1 WHERE id = ?",
-      [reviewId],
-    );
+    await runInSqliteTransaction(this.executor, () => dismissMergeReviewInTx(this.executor, reviewId));
   }
 
   async putAlias(

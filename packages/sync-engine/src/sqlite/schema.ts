@@ -112,6 +112,13 @@ CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_doc
   ON local_replica_entities (entity_type, document_id);
 CREATE INDEX IF NOT EXISTS idx_local_replica_entities_type_seq
   ON local_replica_entities (entity_type, sync_seq);
+-- Tombstone cascade candidate lookups (document_id / space_id without a leading entity_type):
+-- composite (entity_type, ...) indexes cannot serve them, and a full scan reintroduces the
+-- O(deletes x replica) stall that buildCascadeCandidateFilters removes.
+CREATE INDEX IF NOT EXISTS idx_local_replica_entities_document
+  ON local_replica_entities (document_id);
+CREATE INDEX IF NOT EXISTS idx_local_replica_entities_space
+  ON local_replica_entities (space_id);
 
 CREATE TABLE IF NOT EXISTS local_replica_search_chunks (
   chunk_id TEXT PRIMARY KEY,

@@ -1,12 +1,14 @@
 import type { AttachmentId, SyncEntityType } from "@inkade/core";
 import type {
   AutoMergeReviewRecord,
+  AutoMergeReviewSummary,
   ClientAliasMapping,
   DeadLetterRecord,
   LeaderElectionEvent,
   LeaderElector,
   LocalOutboxStore,
   LocalPendingBlobRecord,
+  LocalPendingBlobSummary,
   OutboxEscapeBundle,
   OutboxMutationRecord,
   OutboxMutationStatus,
@@ -14,6 +16,7 @@ import type {
   SyncDiagnosticEntry,
 } from "../types/index.ts";
 import { uint8ArrayToBase64 } from "./base64.ts";
+import { selectMergeReviewsToPrune } from "./merge-review-retention.ts";
 
 const MAX_DIAGNOSTICS_ENTRIES = 50;
 
@@ -123,6 +126,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
         },
         putMergeReview: (review) => {
           this.mergeReviews.set(review.id, { ...review });
+          this.pruneMergeReviews(review.documentId);
           return Promise.resolve();
         },
       };
@@ -174,6 +178,19 @@ export class MemoryOutboxStore implements LocalOutboxStore {
     return Promise.resolve([...this.pendingBlobs.values()]);
   }
 
+  listPendingBlobSummaries(): Promise<LocalPendingBlobSummary[]> {
+    return Promise.resolve(
+      [...this.pendingBlobs.values()].map((blob) => ({
+        attachmentId: blob.attachmentId,
+        documentId: blob.documentId,
+        byteSize: blob.byteSize,
+        status: blob.status,
+        createdAt: blob.createdAt,
+        orphanedAt: blob.orphanedAt,
+      })),
+    );
+  }
+
   updatePendingBlob(
     attachmentId: AttachmentId,
     patch: Partial<LocalPendingBlobRecord>,
@@ -203,6 +220,7 @@ export class MemoryOutboxStore implements LocalOutboxStore {
 
   putMergeReview(review: AutoMergeReviewRecord): Promise<void> {
     this.mergeReviews.set(review.id, { ...review });
+    this.pruneMergeReviews(review.documentId);
     return Promise.resolve();
   }
 
@@ -210,10 +228,38 @@ export class MemoryOutboxStore implements LocalOutboxStore {
     return Promise.resolve([...this.mergeReviews.values()]);
   }
 
+  listMergeReviewSummaries(): Promise<AutoMergeReviewSummary[]> {
+    return Promise.resolve(
+      [...this.mergeReviews.values()].map((review) => ({
+        id: review.id,
+        documentId: review.documentId,
+        mergedAt: review.mergedAt,
+        dismissed: review.dismissed,
+      })),
+    );
+  }
+
+  /**
+   * Bounded retention: keeps the newest `MAX_MERGE_REVIEWS_PER_DOCUMENT` reviews per document and
+   * drops dismissed reviews past the retention window (each review holds two full body copies).
+   */
+  private pruneMergeReviews(documentId: string): void {
+    const summaries = [...this.mergeReviews.values()].map((review) => ({
+      id: review.id,
+      documentId: review.documentId,
+      mergedAt: review.mergedAt,
+      dismissed: review.dismissed,
+    }));
+    for (const id of selectMergeReviewsToPrune(summaries, { documentId, nowMs: Date.now() })) {
+      this.mergeReviews.delete(id);
+    }
+  }
+
   dismissMergeReview(reviewId: string): Promise<void> {
     const existing = this.mergeReviews.get(reviewId);
     if (existing) {
       this.mergeReviews.set(reviewId, { ...existing, dismissed: true });
+      this.pruneMergeReviews(existing.documentId);
     }
     return Promise.resolve();
   }

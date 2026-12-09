@@ -11,6 +11,7 @@ import {
   resolveAppliedReplicaSyncSeq,
   shouldApplyIncomingReplicaEntity,
 } from "../core/replica-consistency.ts";
+import { loadCascadeCandidatesInTx } from "./replica-cascade.ts";
 import { deleteSqliteFtsDocumentRows, upsertSqliteFtsDocumentRow } from "./fts-search.ts";
 import {
   aggregateSqliteChecksumBuckets,
@@ -199,12 +200,10 @@ export class SqliteReplicaStore implements LocalReplicaStore {
     });
   }
 
-  /** Loads the full replica entity set so the shared pure cascade resolver can run unchanged. */
+  /** Resolves a tombstone's full key set from indexed candidate rows only (see `replica-cascade.ts`). */
   private async collectDeleteKeysInTx(del: EntityDeleteRef): Promise<Set<string>> {
-    const rows = await this.executor.all<ReplicaEntityRow>(
-      `SELECT ${SELECT_REPLICA_ENTITY_COLUMNS} FROM local_replica_entities`,
-    );
-    return collectCascadeDeleteKeys(del, rows.map((row) => mapReplicaEntityRow(row)));
+    const candidates = await loadCascadeCandidatesInTx(this.executor, del);
+    return collectCascadeDeleteKeys(del, candidates);
   }
 
   private async deleteKeysInTx(keys: ReadonlySet<string>): Promise<number> {

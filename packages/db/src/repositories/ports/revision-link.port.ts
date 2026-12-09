@@ -89,8 +89,27 @@ export interface CreateHighlightCommentRecordInput {
   readonly createdAt?: string | undefined;
 }
 
+/**
+ * Revision listing bounds.
+ *
+ * `listRevisions` used to `SELECT *` every snapshot of a document: one 300-node outline produced a
+ * 9.5 MiB JSON response from 341 row-level full snapshots. The repo now always applies a LIMIT so no
+ * caller can materialise an unbounded history, and writes prune old snapshots per document.
+ */
+export const DEFAULT_REVISIONS_LIMIT = 50;
+export const MAX_REVISIONS_LIMIT = 200;
+export const MAX_RETAINED_REVISIONS_PER_DOCUMENT = 100;
+
+export interface ListRevisionsOptions {
+  readonly limit?: number | undefined;
+  readonly offset?: number | undefined;
+}
+
 export interface RevisionLinkRepo {
-  listRevisions(documentId: string): Promise<readonly DocumentRevision[]>;
+  listRevisions(
+    documentId: string,
+    options?: ListRevisionsOptions,
+  ): Promise<readonly DocumentRevision[]>;
   getRevision(documentId: DocumentId, version: number): Promise<DocumentRevision | null>;
   getRevisionById(revisionId: RevisionId): Promise<RevisionWithOutlineSnapshot | null>;
   getLatestRevision(documentId: DocumentId): Promise<DocumentRevision | null>;

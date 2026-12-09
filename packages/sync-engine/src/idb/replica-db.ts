@@ -7,6 +7,7 @@ import type {
   StoredSyncEntity,
 } from "../types/index.ts";
 import {
+  buildCascadeCandidateFilters,
   collectCascadeDeleteKeys,
   resolveAppliedReplicaSyncSeq,
   shouldApplyIncomingReplicaEntity,
@@ -159,11 +160,56 @@ export class DexieReplicaStore implements LocalReplicaStore {
 
   /**
    * Resolves the full cascade key set for one tombstone inside the caller's transaction using the
-   * shared pure resolver, so Web (IndexedDB) behaves byte-for-byte like Mobile (SQLite) and the
-   * in-memory store. The full entity set is only materialised for the cascade hop itself.
+   * shared pure resolver. Only the indexed candidate rows the resolver can inspect are read, so a
+   * bulk-delete page no longer structured-clones the entire replica per tombstone.
    */
   private async resolveCascadeDeleteKeys(del: EntityDeleteRef): Promise<Set<string>> {
-    return collectCascadeDeleteKeys(del, await this.db.entities.toArray());
+    const candidates = await this.loadCascadeCandidates(del);
+    return collectCascadeDeleteKeys(del, candidates);
+  }
+
+  private async loadCascadeCandidates(del: EntityDeleteRef): Promise<StoredSyncEntity[]> {
+    const filters = buildCascadeCandidateFilters(del);
+    if (filters.length === 0) return [];
+
+    const byKey = new Map<string, StoredSyncEntity>();
+    const addRows = (rows: readonly StoredSyncEntity[]): void => {
+      for (const row of rows) {
+        byKey.set(row.key, row);
+      }
+    };
+
+    for (const filter of filters) {
+      if (filter.entityType !== undefined && filter.entityId !== undefined) {
+        const row = await this.db.entities.get(
+          makeReplicaEntityKey(filter.entityType, filter.entityId),
+        );
+        if (row !== undefined) byKey.set(row.key, row);
+      } else if (filter.entityType !== undefined) {
+        addRows(await this.db.entities.where("entityType").equals(filter.entityType).toArray());
+      } else if (filter.documentId !== undefined) {
+        addRows(await this.db.entities.where("documentId").equals(filter.documentId).toArray());
+      } else if (filter.spaceId !== undefined) {
+        addRows(await this.db.entities.where("spaceId").equals(filter.spaceId).toArray());
+      }
+    }
+
+    if (del.entityType === "space") {
+      // Second cascade hop: children that only carry `documentId` (spaceId = null).
+      const documentIds = [...byKey.values()]
+        .filter((row) => row.entityType === "document" && row.spaceId === del.entityId)
+        .map((row) => row.entityId);
+      for (let offset = 0; offset < documentIds.length; offset += 400) {
+        addRows(
+          await this.db.entities
+            .where("documentId")
+            .anyOf(documentIds.slice(offset, offset + 400))
+            .toArray(),
+        );
+      }
+    }
+
+    return [...byKey.values()];
   }
 
   async deleteEntity(entityType: SyncEntityType, entityId: string): Promise<void> {

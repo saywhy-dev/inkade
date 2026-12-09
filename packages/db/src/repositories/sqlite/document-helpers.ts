@@ -94,8 +94,11 @@ export function buildDocumentListConditions(
   }
   if (options?.query) {
     const pattern = toSqlLikePattern(options.query);
+    // Must mirror the client projection (`packages/core/src/projections/library-projection.ts`):
+    // it matches title / slug / excerpt **or any tag**. Without the tag branch the server dropped
+    // every tag-only match before the client filter ever ran, so searching a tag returned nothing.
     conditions.push(
-      sql`(${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${documents.slug} LIKE ${pattern} ESCAPE '\\' OR ${documents.excerpt} LIKE ${pattern} ESCAPE '\\')`,
+      sql`(${documents.title} LIKE ${pattern} ESCAPE '\\' OR ${documents.slug} LIKE ${pattern} ESCAPE '\\' OR ${documents.excerpt} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = ${documents.id} AND dt.tag LIKE ${pattern} ESCAPE '\\'))`,
     );
   }
   return conditions;

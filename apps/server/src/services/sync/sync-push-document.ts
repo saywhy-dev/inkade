@@ -42,6 +42,13 @@ import type { SyncBlobReader } from "./types.ts";
 
 export type { SyncPushErrorCode };
 
+/**
+ * Upper bound for the per-document markdown-task lookup used by `markdown_task.patch`. A single
+ * document cannot realistically carry more; the window is scoped to the document instead of the
+ * whole space, so the old space-wide 500-row truncation bug is gone.
+ */
+const MARKDOWN_TASK_PATCH_SCAN_LIMIT = 1000;
+
 export class SyncRejectedError extends Error {
   readonly errorCode: SyncPushErrorCode;
 
@@ -126,6 +133,22 @@ export async function assertDocumentScopeAccess(
       tags: doc.tags,
     },
     spaces,
+  );
+}
+
+/**
+ * Trash is a hard write boundary, identical on REST, `outline.batch` (repo `requireActiveDocSync`)
+ * and sync push: a document in the trash can only be revived through `document.restore`.
+ *
+ * Sync push used to accept `document.update_content` / `document.patch_meta` /
+ * `markdown_task.patch` on trashed rows, so any device replaying an offline queue after another
+ * device trashed the document silently rewrote the trashed copy (content, title, tags, pinned).
+ */
+export function assertSyncDocumentNotTrashed(doc: Pick<DocumentRecord, "id" | "trashedAt">): void {
+  if (doc.trashedAt === null) return;
+  throw new InkadeError(
+    "CONFLICT",
+    `Document "${doc.id}" is in trash and must be restored before updating`,
   );
 }
 
@@ -473,6 +496,7 @@ async function handleDocumentUpdateContent(
     throw new InkadeError("NOT_FOUND", `Document not found: ${op.entityId}`);
   }
   await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, serverDoc, "write");
+  assertSyncDocumentNotTrashed(serverDoc);
 
   const localMarkdown = await resolveBlobOrInlineMarkdown(
     deps.blobReader,
@@ -678,6 +702,7 @@ async function handleDocumentPatchMeta(
     },
     spaces,
   );
+  assertSyncDocumentNotTrashed(doc);
 
   const patch = op.patch;
   const nextSpaceId = patch.spaceId ?? doc.spaceId;
@@ -860,13 +885,16 @@ async function handleMarkdownTaskPatch(
     throw new InkadeError("NOT_FOUND", `Document not found: ${op.entityId}`);
   }
   await assertDocumentScopeAccess(deps.spaceRepo, workspaceId, principal, doc, "write");
+  assertSyncDocumentNotTrashed(doc);
 
-  const indexedRows = await deps.outlineRepo.listDocumentTasks(workspaceId, {
+  const docRows = await deps.outlineRepo.listDocumentTasks(workspaceId, {
     sourceEngine: "markdown",
-    spaceId: doc.spaceId,
-    limit: 500,
+    // Scope the window to this document. It used to be a 500-row window across the whole space
+    // (`completed ASC, scheduledDate ASC, ...`), so tasks beyond it — completed or future-dated —
+    // fell outside the window and the offline patch was rejected NOT_FOUND forever.
+    documentId: doc.id,
+    limit: MARKDOWN_TASK_PATCH_SCAN_LIMIT,
   });
-  const docRows = indexedRows.filter((row) => row.task.docId === doc.id);
   const matched =
     docRows.find(
       (row) =>

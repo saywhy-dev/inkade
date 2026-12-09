@@ -12,6 +12,7 @@ import {
   recordSyncChangeSync,
   updateDocumentChildrenSpaceInChecksumsSync,
 } from "./sync-tracker.ts";
+import { pruneDocumentRevisionsSync } from "./revision-helpers.ts";
 import {
   syncDocumentTasksForDocumentSync,
   updateDocumentTasksMetadataSync,
@@ -42,6 +43,7 @@ function recordUpdateRevisionSync(
       createdAt: plan.ts,
     })
     .run();
+  pruneDocumentRevisionsSync(ctx.db, documentId);
 }
 
 /** Keeps outgoing wikilinks + pending incoming links consistent with the new title/slug. */

@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { asDocumentId, asOutlineNodeId } from "@inkade/core";
 import {
   DEFAULT_SPACE_IDS,
+  MAX_RETAINED_REVISIONS_PER_DOCUMENT,
+  MAX_REVISIONS_LIMIT,
   SqliteTransactionRunner,
   type TxObservabilityMetrics,
 } from "../../index.ts";
@@ -445,11 +447,22 @@ describe("SQLite Transaction Concurrency & Isolation", () => {
         expect(persistedNodeIds.has(abortedNodeId)).toBe(false);
       }
 
-      // Verify outline document version and contiguous revisions
+      // Verify outline document version and a contiguous, bounded revision window.
       const finalOutline = await repos.document.getDocumentById(workspace.id, seedOutline.id);
       expect(finalOutline?.version).toBe(expectedOutlineVersion);
-      const revisions = await repos.revisionLink.listRevisions(seedOutline.id);
-      expect(revisions.length).toBe(expectedOutlineVersion);
+      const revisions = await repos.revisionLink.listRevisions(seedOutline.id, {
+        limit: MAX_REVISIONS_LIMIT,
+      });
+      expect(revisions.length).toBe(
+        Math.min(MAX_RETAINED_REVISIONS_PER_DOCUMENT, expectedOutlineVersion),
+      );
+      expect(revisions[0]?.version).toBe(expectedOutlineVersion);
+      for (let i = 1; i < revisions.length; i += 1) {
+        expect(revisions[i - 1]!.version - revisions[i]!.version).toBe(1);
+      }
+      expect(revisions[revisions.length - 1]?.version).toBe(
+        expectedOutlineVersion - revisions.length + 1,
+      );
 
       const integrity = sqlite
         .query<{ integrity_check: string }, []>("PRAGMA integrity_check;")

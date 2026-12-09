@@ -18,6 +18,14 @@ import {
 import { getDocumentOp, resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import type { DocumentServiceDeps } from "./types.ts";
 
+/**
+ * Lists a document's newest revisions.
+ *
+ * The repo always applies a SQL LIMIT (`DEFAULT_REVISIONS_LIMIT`, clamped to
+ * `MAX_REVISIONS_LIMIT`) and writes prune to `MAX_RETAINED_REVISIONS_PER_DOCUMENT`, so this endpoint
+ * can never materialise an unbounded history or an unbounded payload. Clients that need an older
+ * snapshot fetch it individually through `getRevision(version)` / the diff endpoint.
+ */
 export async function listRevisionsOp(
   deps: DocumentServiceDeps,
   principal: Principal,

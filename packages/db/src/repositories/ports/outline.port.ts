@@ -47,6 +47,8 @@ export interface OutlineCreateNodeOptions extends OutlineNodeMutationOptions {
 export interface ListDocumentTasksFilter {
   readonly status?: "open" | "completed" | "all" | undefined;
   readonly sourceEngine?: TaskSourceEngine | undefined;
+  /** Scopes the window to one document, so a large space can never truncate a document's tasks. */
+  readonly documentId?: DocumentId | undefined;
   readonly spaceId?: string | undefined;
   readonly spaceIds?: readonly string[] | undefined;
   readonly allowedKinds?: readonly DocumentKind[] | undefined;
