@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
-import { isRetryableOfflineStatus } from "@inkade/sdk/offline";
+import { isLikelyNetworkError, isRetryableOfflineStatus } from "@inkade/sdk/offline";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -134,6 +134,30 @@ export function persistDraftSnapshotToStorage(options: {
   });
 }
 
+function readHttpStatus(error: unknown): number {
+  return error !== null && typeof error === "object" && "status" in error && typeof error.status === "number"
+    ? error.status
+    : 0;
+}
+
+/**
+ * Undo the `markNewDocDraftCreateStarted` consume marker when the create is known to have failed
+ * without creating (or queueing) a document. Authoritative 4xx responses and synchronous
+ * exceptions fall in this class; network uncertainty and retryable statuses must keep the marker
+ * so a delayed/lost response can never resurrect a consumed draft into a different document.
+ */
+export function clearNewDocDraftCreateMarkerOnDefinitiveFailure(
+  error: unknown,
+  workspaceScope: string,
+  activeDraftKey: string,
+): boolean {
+  const status = readHttpStatus(error);
+  const definitive = status > 0 ? !isRetryableOfflineStatus(status) : !isLikelyNetworkError(error);
+  if (!definitive) return false;
+  clearNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
+  return true;
+}
+
 export function dispatchKeepaliveCreateDraft(options: {
   readonly client: InkadeClient;
   readonly workspaceScope: string;
@@ -190,6 +214,7 @@ export async function createOrQueueMaterializedDraft(options: {
   } catch (err) {
     const status = err && typeof err === "object" && "status" in err && typeof err.status === "number" ? err.status : 0;
     if (status === 0 || isRetryableOfflineStatus(status)) return enqueueOffline();
+    clearNewDocDraftCreateMarkerOnDefinitiveFailure(err, workspaceScope, activeDraftKey);
     inkadeNotifier.error(t("document.createDocFailed"), err);
     return null;
   }

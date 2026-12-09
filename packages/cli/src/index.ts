@@ -7,6 +7,9 @@ import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
 import { runHookCommand } from "./hook.ts";
 import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
 import { runMcpBridge, type BridgeFetchLike } from "./mcp-bridge.ts";
+import { watchStdinLifetime } from "./stdin-lifetime.ts";
+
+export { watchStdinLifetime } from "./stdin-lifetime.ts";
 import type { IsPidAliveFn } from "./nudge.ts";
 import {
   loadAllHarnessProfiles,
@@ -137,39 +140,6 @@ export interface CliIo {
   readonly isPidAlive?: IsPidAliveFn | undefined;
 }
 
-/**
- * Binds the lifetime of a long-running `inkade watch` bridge to its stdin when stdin is not
- * an interactive TTY (supervisor / piped / `/dev/null`). Closing stdin then shuts the bridge
- * down gracefully with exit code 0, matching the Sidecar's own stdin-EOF lifecycle.
- */
-export function watchStdinLifetime(
-  stream: NodeJS.ReadableStream,
-  onClose: () => void,
-): () => void {
-  if ((stream as { readonly isTTY?: boolean }).isTTY === true) {
-    return () => {};
-  }
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    onClose();
-  };
-  if ((stream as { readonly readableEnded?: boolean }).readableEnded === true) {
-    close();
-    return () => {};
-  }
-  stream.once("end", close);
-  stream.once("close", close);
-  stream.once("error", close);
-  stream.resume();
-  return () => {
-    stream.off("end", close);
-    stream.off("close", close);
-    stream.off("error", close);
-  };
-}
-
 export async function runCli(argv: readonly string[], io?: CliIo): Promise<number> {
   const stdout = io?.stdout ?? process.stdout;
   const env = io?.env ?? process.env;
@@ -261,7 +231,11 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
       const onSignal = () => controller.abort();
       process.once("SIGINT", onSignal);
       process.once("SIGTERM", onSignal);
-      const detachStdin = watchStdinLifetime(io?.stdin ?? process.stdin, onSignal);
+      const detachStdin = watchStdinLifetime(
+        io?.stdin ?? process.stdin,
+        onSignal,
+        parsed.flags["exit-on-stdin-eof"] === true,
+      );
       try {
         const watcher = startWatchBridge({
           baseUrl: target.baseUrl,

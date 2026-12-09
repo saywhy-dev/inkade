@@ -27,6 +27,7 @@ import {
   resolveDefaultWritableSpaceId,
 } from "../shell/new-doc-draft.ts";
 import {
+  clearNewDocDraftCreateStarted,
   createDocumentIdempotencyKey,
   markNewDocDraftCreateStarted,
 } from "../shell/new-doc-draft-session.ts";
@@ -34,6 +35,7 @@ import { inkadeNotifier } from "../shell/notifier.ts";
 import { allowNextDraftMaterializationNavigation } from "../shell/workspace-shell-store.ts";
 import {
   buildInitialDraftState,
+  clearNewDocDraftCreateMarkerOnDefinitiveFailure,
   createOrQueueMaterializedDraft,
   dispatchKeepaliveCreateDraft,
   persistDraftSnapshotToStorage,
@@ -73,7 +75,7 @@ export interface UseDocumentLocalDraftLifecycleOptions {
   readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
 }
 
-async function runDraftMaterialization(args: {
+export async function runDraftMaterialization(args: {
   readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
   readonly localFirstCreateDoc: ReturnType<typeof useLocalFirstCreateDocument>;
   readonly client: InkadeClient;
@@ -104,6 +106,8 @@ async function runDraftMaterialization(args: {
       finalizeCreatedDocument(result.document, undefined, true);
       return result.document;
     } catch (err) {
+      // The local-first enqueue never left the device: no document exists and nothing was queued.
+      clearNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
       inkadeNotifier.error(t("document.createDocFailed"), err);
       return null;
     }
@@ -120,6 +124,7 @@ async function runDraftMaterialization(args: {
       return created;
     } catch (err) {
       if (isOfflineOrNetworkFailure(err, syncCtx?.engine ?? null)) return materializeLocally();
+      clearNewDocDraftCreateMarkerOnDefinitiveFailure(err, workspaceScope, activeDraftKey);
       inkadeNotifier.error(t("document.createDocFailed"), err);
       return null;
     }
