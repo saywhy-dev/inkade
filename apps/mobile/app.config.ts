@@ -43,7 +43,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     "expo-secure-store",
     "expo-sqlite",
     "./plugins/with-android-share-intent.js",
-    "./plugins/with-android-offline-webview.js",
+    // Plain HTTP is HTTPS-only by default; only loopback/emulator aliases (and any explicit
+    // `INKADE_ANDROID_CLEARTEXT_DOMAINS` / `cleartextDomains` self-hosted LAN hosts) stay cleartext.
+    ["./plugins/with-android-offline-webview.js", { cleartextDomains: [] }],
+    // Fail-closed release signing: refuses to sign a release build without a real upload keystore.
+    "./plugins/with-android-release-signing.js",
     "./plugins/with-android-monochrome-accent.js",
     "./plugins/with-ios-web-dist.js",
     [

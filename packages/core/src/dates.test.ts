@@ -1,10 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
+  formatDailyCompactHeading,
+  formatDailyHeaderDate,
+  formatDailyHeading,
+  formatDailyMonthYearLabel,
+  formatDailyShortCalendarDate,
+  formatDailyWeekdayShort,
+  formatDailyWeekRange,
   formatLocalIsoDate,
   formatRelativeTime,
   formatUtcIsoDate,
   parseIsoCalendarDate,
   parseIsoToLocalCalendarDate,
+  resolveDailyCalendarParts,
+  shiftIsoCalendarDate,
   shiftLocalCalendarDate,
   todayLocalDateString,
 } from "./dates.ts";
@@ -157,5 +166,77 @@ describe("dates: calendar formatting, strict ISO parsing, shifting, and relative
         writable: true,
       });
     }
+  });
+});
+
+describe("dates: Daily heading SSOT (pure lookup tables, byte-stable across engines)", () => {
+  test("formats full and compact Daily headings for zh-CN and en-US", () => {
+    expect(formatDailyHeading("2026-12-08", "zh-CN")).toBe("2026 年 12 月 8 日 · 星期二");
+    expect(formatDailyHeading("2026-12-08", "en-US")).toBe("Tuesday, Dec 8, 2026");
+    expect(formatDailyCompactHeading("2026-12-08", "zh-CN")).toBe("12/8 周二");
+    expect(formatDailyCompactHeading("2026-12-08", "en-US")).toBe("Tue 12/8");
+  });
+
+  test("formats the compact Mobile header, short date, weekday and month-year labels", () => {
+    expect(formatDailyHeaderDate("2026-12-08", "zh-CN")).toBe("12月8日 · 周二");
+    expect(formatDailyHeaderDate("2026-12-08", "en-US")).toBe("Dec 8 · Tue");
+    expect(formatDailyShortCalendarDate("2026-12-05", "zh-CN")).toBe("12月5日");
+    expect(formatDailyShortCalendarDate("2026-12-05", "en-US")).toBe("Dec 5");
+    expect(formatDailyMonthYearLabel(2026, 11, "zh-CN")).toBe("2026年12月");
+    expect(formatDailyMonthYearLabel(2026, 0, "en-US")).toBe("January 2026");
+    expect([0, 1, 2, 3, 4, 5, 6].map((idx) => formatDailyWeekdayShort(idx, "zh-CN"))).toEqual([
+      "周日",
+      "周一",
+      "周二",
+      "周三",
+      "周四",
+      "周五",
+      "周六",
+    ]);
+    expect(formatDailyWeekdayShort(2, "en-US")).toBe("Tue");
+    expect(formatDailyWeekdayShort(-1, "en-US")).toBe("Sat");
+    expect(formatDailyWeekdayShort(9, "zh-CN")).toBe("周二");
+  });
+
+  test("normalizes zh-like locale tags and degrades safely on invalid input", () => {
+    expect(formatDailyHeading("2026-12-08", "zh-Hans-CN")).toBe("2026 年 12 月 8 日 · 星期二");
+    expect(formatDailyHeading("2026-12-08", "en-GB")).toBe("Tuesday, Dec 8, 2026");
+    expect(formatDailyHeading("not-a-date", "en-US")).toBe("not-a-date");
+    expect(formatDailyHeaderDate("2026-13-45", "zh-CN")).toBe("2026-13-45");
+    expect(formatDailyShortCalendarDate("", "en-US")).toBe("");
+    expect(resolveDailyCalendarParts("2026-12-08")).toEqual({
+      isoDate: "2026-12-08",
+      year: 2026,
+      monthIndex0: 11,
+      dayOfMonth: 8,
+      weekdayIndex: 2,
+    });
+    expect(resolveDailyCalendarParts("2026-02-30")).toBeNull();
+  });
+
+  test("compresses agenda week ranges by month/year overlap", () => {
+    expect(formatDailyWeekRange("2026-12-01", "2026-12-08", "en-US")).toBe("Dec 1 – 7, 2026");
+    expect(formatDailyWeekRange("2026-12-01", "2026-12-08", "zh-CN")).toBe(
+      "2026 年 12 月 1 日 – 7 日",
+    );
+    expect(formatDailyWeekRange("2026-01-01", "2026-02-11", "zh-CN")).toBe(
+      "2026 年 1 月 1 日 – 2 月 10 日",
+    );
+    expect(formatDailyWeekRange("2026-12-28", "2027-01-04", "en-US")).toBe(
+      "Dec 28, 2026 – Jan 3, 2027",
+    );
+    expect(formatDailyWeekRange("2026-12-28", "2027-01-04", "zh-CN")).toBe(
+      "2026 年 12 月 28 日 – 2027 年 1 月 3 日",
+    );
+    expect(formatDailyWeekRange("bad", "2026-12-08", "en-US")).toBe("bad");
+  });
+
+  test("shifts strict Daily dates across month/year boundaries without timezone drift", () => {
+    expect(shiftIsoCalendarDate("2026-12-31", 1)).toBe("2027-01-01");
+    expect(shiftIsoCalendarDate("2026-03-01", -1)).toBe("2026-02-28");
+    expect(shiftIsoCalendarDate("2024-03-01", -1)).toBe("2024-02-29");
+    expect(shiftIsoCalendarDate("2026-12-08", 0)).toBe("2026-12-08");
+    expect(shiftIsoCalendarDate("2026-12-08", -3)).toBe("2026-12-05");
+    expect(shiftIsoCalendarDate("nope", 1)).toBeNull();
   });
 });

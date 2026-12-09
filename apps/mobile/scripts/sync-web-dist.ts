@@ -1,5 +1,10 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import {
+  assertMobileEditorBundle,
+  auditMobileEditorBundle,
+  walkBundleFiles,
+} from "./mobile-editor-bundle-contract.ts";
 
 export interface SyncWebDistOptions {
   readonly sourceDir?: string | undefined;
@@ -13,27 +18,15 @@ export interface SyncWebDistResult {
   readonly totalBytes: number;
 }
 
-function countTreeStats(dir: string): { readonly files: number; readonly bytes: number } {
-  let files = 0;
-  let bytes = 0;
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      const sub = countTreeStats(full);
-      files += sub.files;
-      bytes += sub.bytes;
-    } else if (entry.isFile()) {
-      files += 1;
-      bytes += statSync(full).size;
-    }
-  }
-  return { files, bytes };
-}
-
 /**
- * Deterministically bundles built `apps/web/dist-mobile-editor` static canvas assets into
+ * Deterministically bundles the built lean `apps/web/dist-mobile-editor` canvas assets into
  * `apps/mobile/assets/web-dist` for App Store 2.5.2 / 4.7.2-compliant offline cold boot
  * (zero remote JS downloads or hot updates).
+ *
+ * Fail-closed: the source directory is audited against the shared mobile-editor bundle contract
+ * *before* any copy, so a full Web PWA build (service worker, PWA manifest, prewarm manifest,
+ * desktop-only lazily loaded engines, or anything above the 7 MiB budget) can never be shipped
+ * inside the native APK/IPA. The copied target is audited again afterwards.
  */
 export function syncWebDistDirectory(options?: SyncWebDistOptions): SyncWebDistResult {
   const mobileRoot = resolve(dirname(import.meta.path), "..");
@@ -48,6 +41,11 @@ export function syncWebDistDirectory(options?: SyncWebDistOptions): SyncWebDistR
     );
   }
 
+  assertMobileEditorBundle(
+    sourceDir,
+    "mobile offline canvas source (expected apps/web/dist-mobile-editor)",
+  );
+
   rmSync(targetDir, { recursive: true, force: true });
   mkdirSync(targetDir, { recursive: true });
   cpSync(sourceDir, targetDir, { recursive: true });
@@ -57,18 +55,26 @@ export function syncWebDistDirectory(options?: SyncWebDistOptions): SyncWebDistR
     throw new Error(`Failed to copy index.html into "${targetDir}".`);
   }
 
-  const stats = countTreeStats(targetDir);
+  const targetAudit = auditMobileEditorBundle(targetDir);
+  if (targetAudit.errors.length > 0) {
+    throw new Error(
+      `Copied bundle at "${targetDir}" violates the mobile-editor contract:\n${targetAudit.errors
+        .map((error) => `  - ${error}`)
+        .join("\n")}`,
+    );
+  }
+
   return {
     sourceDir,
     targetDir,
-    copiedFiles: stats.files,
-    totalBytes: stats.bytes,
+    copiedFiles: walkBundleFiles(targetDir).length,
+    totalBytes: targetAudit.totalBytes,
   };
 }
 
 if (import.meta.main) {
   const result = syncWebDistDirectory();
   console.log(
-    `[sync-web-dist] Bundled ${result.copiedFiles} files (${result.totalBytes} bytes) from ${result.sourceDir} -> ${result.targetDir}`,
+    `[sync-web-dist] Bundled ${result.copiedFiles} files (${result.totalBytes} bytes, ${(result.totalBytes / (1024 * 1024)).toFixed(2)} MiB) from ${result.sourceDir} -> ${result.targetDir}`,
   );
 }

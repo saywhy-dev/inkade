@@ -1,4 +1,8 @@
 import {
+  formatDailyHeaderDate as formatDailyHeaderDateFromCore,
+  formatDailyMonthYearLabel,
+  formatDailyShortCalendarDate,
+  formatDailyWeekdayShort,
   formatLocalIsoDate,
   parseIsoToLocalCalendarDate,
   shiftLocalCalendarDate,
@@ -23,21 +27,6 @@ export interface DailyCalendarCell {
 export interface DailyTaskDateBadge {
   readonly text: string;
   readonly tone: "todayFlag" | "muted";
-}
-
-const ZH_WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
-const EN_WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const EN_MONTHS_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-] as const;
-const EN_MONTHS_LONG = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-] as const;
-
-function isZhLocale(locale: string): boolean {
-  return locale.trim().toLowerCase().startsWith("zh");
 }
 
 /** Builds a 7-day horizontal date strip centered on `selectedIsoDate` (offsets `-3..+3`). */
@@ -101,39 +90,34 @@ export function buildMonthCalendarGrid(
   return cells;
 }
 
-/** Formats an ISO calendar date (`YYYY-MM-DD`) into a concise localized header title. */
+/**
+ * Formats an ISO calendar date (`YYYY-MM-DD`) into the concise localized Daily header title.
+ * Delegates to the `@inkade/core` Daily formatting SSOT (shared with Web/Desktop) so both
+ * platforms emit byte-identical strings.
+ */
 export function formatDailyHeaderDate(isoDate: string, locale: string): string {
-  const date = parseIsoToLocalCalendarDate(isoDate);
-  if (isZhLocale(locale)) {
-    const weekday = ZH_WEEKDAYS[date.getDay()] ?? ZH_WEEKDAYS[0];
-    return `${date.getMonth() + 1}月${date.getDate()}日 · ${weekday}`;
-  }
-  const fallbackMonth = EN_MONTHS_SHORT[date.getMonth()] ?? EN_MONTHS_SHORT[0];
-  const fallbackWeekday = EN_WEEKDAYS_SHORT[date.getDay()] ?? EN_WEEKDAYS_SHORT[0];
-  return `${fallbackMonth} ${date.getDate()} · ${fallbackWeekday}`;
+  return formatDailyHeaderDateFromCore(
+    formatLocalIsoDate(parseIsoToLocalCalendarDate(isoDate)),
+    locale,
+  );
 }
 
 /** Formats a localized weekday header (`周日..周六` for `zh*`, `Sun..Sat` for `en*`). */
 export function formatWeekdayShort(weekdayIndex: number, locale: string): string {
-  const safeIndex = ((weekdayIndex % 7) + 7) % 7;
-  return isZhLocale(locale)
-    ? (ZH_WEEKDAYS[safeIndex] ?? ZH_WEEKDAYS[0])
-    : (EN_WEEKDAYS_SHORT[safeIndex] ?? EN_WEEKDAYS_SHORT[0]);
+  return formatDailyWeekdayShort(weekdayIndex, locale);
 }
 
 /** Formats `(year, monthIndex0)` for the month picker header deterministically. */
 export function formatMonthYearLabel(year: number, monthIndex0: number, locale: string): string {
-  const safeMonth0 = ((monthIndex0 % 12) + 12) % 12;
-  if (isZhLocale(locale)) return `${year}年${safeMonth0 + 1}月`;
-  return `${EN_MONTHS_LONG[safeMonth0] ?? EN_MONTHS_LONG[0]} ${year}`;
+  return formatDailyMonthYearLabel(year, monthIndex0, locale);
 }
 
 /** Formats an ISO date (`YYYY-MM-DD`) into a short localized month-day string (`12月5日` / `Dec 5`). */
 export function formatShortCalendarDate(isoDate: string, locale: string): string {
-  const date = parseIsoToLocalCalendarDate(isoDate);
-  if (isZhLocale(locale)) return `${date.getMonth() + 1}月${date.getDate()}日`;
-  const month = EN_MONTHS_SHORT[date.getMonth()] ?? EN_MONTHS_SHORT[0];
-  return `${month} ${date.getDate()}`;
+  return formatDailyShortCalendarDate(
+    formatLocalIsoDate(parseIsoToLocalCalendarDate(isoDate)),
+    locale,
+  );
 }
 
 /** Resolves the Things 3 bare right-aligned task date text (`今日`, overdue, `明天`, or short date). */

@@ -7,6 +7,80 @@ const {
 } = require("expo/config-plugins");
 
 const OFFLINE_WEBVIEW_MARKER = "// @generated inkade-offline-webview";
+const NETWORK_SECURITY_CONFIG_MARKER = "@generated inkade-android-network-security";
+const NETWORK_SECURITY_CONFIG_ATTR = "android:networkSecurityConfig";
+const NETWORK_SECURITY_CONFIG_REF = "@xml/network_security_config";
+const NETWORK_SECURITY_CONFIG_RELATIVE_PATH = ["app", "src", "main", "res", "xml", "network_security_config.xml"];
+
+/**
+ * Loopback / emulator-host aliases that must stay reachable over plain HTTP for local development
+ * (`localhost` for WebView-served pages, `10.0.2.2` for the Android emulator host loopback).
+ */
+const DEFAULT_CLEARTEXT_DOMAINS = ["localhost", "127.0.0.1", "10.0.2.2"];
+const CLEARTEXT_DOMAIN_RE = /^[A-Za-z0-9](?:[A-Za-z0-9._:-]*[A-Za-z0-9])?$/;
+
+/**
+ * Normalizes user/plugin-provided cleartext hostnames: trims, lowercases, drops duplicates, and
+ * rejects anything that is not a plain DNS name or IP literal (no wildcards, paths, or schemes).
+ */
+function normalizeCleartextDomains(domains) {
+  const seen = new Set(DEFAULT_CLEARTEXT_DOMAINS);
+  const extras = [];
+  for (const raw of domains ?? []) {
+    if (typeof raw !== "string") continue;
+    const candidate = raw.trim().toLowerCase();
+    if (!candidate) continue;
+    if (!CLEARTEXT_DOMAIN_RE.test(candidate)) {
+      throw new Error(
+        `[with-android-offline-webview] Invalid cleartext domain "${raw}". Use a bare hostname or IP literal (no scheme, path, or wildcard).`,
+      );
+    }
+    if (seen.has(candidate)) continue;
+    seen.add(candidate);
+    extras.push(candidate);
+  }
+  return extras;
+}
+
+/**
+ * Builds `res/xml/network_security_config.xml`: public traffic is HTTPS-only by default and plain
+ * HTTP is permitted exclusively for the explicit loopback/emulator aliases and any explicitly
+ * injected self-hosted LAN hostnames.
+ */
+function buildNetworkSecurityConfigXml(options = {}) {
+  const extraDomains = normalizeCleartextDomains(options.cleartextDomains);
+  const loopbackEntries = DEFAULT_CLEARTEXT_DOMAINS.map(
+    (domain) => `        <domain includeSubdomains="false">${domain}</domain>`,
+  );
+  const extraEntries = extraDomains.map(
+    (domain) => `        <domain includeSubdomains="true">${domain}</domain>`,
+  );
+  return `<?xml version="1.0" encoding="utf-8"?>
+<!-- ${NETWORK_SECURITY_CONFIG_MARKER} -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+${[...loopbackEntries, ...extraEntries].join("\n")}
+    </domain-config>
+</network-security-config>
+`;
+}
+
+/**
+ * Pins the Android manifest to the network security config and removes the blanket
+ * `android:usesCleartextTraffic="true"` opt-out (which allowed plaintext to any host).
+ */
+function applyAndroidNetworkSecurityManifest(application) {
+  if (!application) return application;
+  application.$ = application.$ || {};
+  delete application.$["android:usesCleartextTraffic"];
+  application.$[NETWORK_SECURITY_CONFIG_ATTR] = NETWORK_SECURITY_CONFIG_REF;
+  return application;
+}
 
 function buildOfflineWebViewPackageKotlin(packageName) {
   return `package ${packageName}
@@ -91,8 +165,23 @@ function applyOfflineWebViewMainApplication(contents, packageName) {
  * Installs `InkadeOfflineWebViewPackage` in Android `MainApplication` so `RNCWebView` always mounts
  * with `InkadeOfflineAssetHandler` attached prior to first-frame `loadUrl`.
  */
-function withAndroidOfflineWebView(config) {
+function resolveCleartextDomains(pluginProps) {
+  const configured = pluginProps?.cleartextDomains;
+  const envDomains = (process.env.INKADE_ANDROID_CLEARTEXT_DOMAINS || "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  const list = [...(Array.isArray(configured) ? configured : []), ...envDomains];
+  return list;
+}
+
+/**
+ * Installs the offline WebView asset handler, the fail-closed network security config (HTTPS-only
+ * public traffic), and the `InkadeOfflineWebViewPackage` registration during Android prebuild.
+ */
+function withAndroidOfflineWebView(config, pluginProps) {
   const packageName = config.android?.package || "app.inkade.mobile";
+  const cleartextDomains = resolveCleartextDomains(pluginProps);
 
   config = withDangerousMod(config, [
     "android",
@@ -115,13 +204,22 @@ function withAndroidOfflineWebView(config) {
     },
   ]);
 
+  config = withDangerousMod(config, [
+    "android",
+    async (mod) => {
+      const xmlDir = path.join(mod.modRequest.platformProjectRoot, ...NETWORK_SECURITY_CONFIG_RELATIVE_PATH.slice(0, -1));
+      fs.mkdirSync(xmlDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(mod.modRequest.platformProjectRoot, ...NETWORK_SECURITY_CONFIG_RELATIVE_PATH),
+        buildNetworkSecurityConfigXml({ cleartextDomains }),
+        "utf8",
+      );
+      return mod;
+    },
+  ]);
+
   config = withAndroidManifest(config, (mod) => {
-    const application = mod.modResults.manifest.application?.[0];
-    if (application) {
-      application.$ = application.$ || {};
-      // Self-hosted Inkade servers frequently run over HTTP on LAN, Tailscale, or loopback.
-      application.$["android:usesCleartextTraffic"] = "true";
-    }
+    applyAndroidNetworkSecurityManifest(mod.modResults.manifest.application?.[0]);
     return mod;
   });
 
@@ -136,4 +234,9 @@ function withAndroidOfflineWebView(config) {
 
 module.exports = withAndroidOfflineWebView;
 module.exports.buildOfflineWebViewPackageKotlin = buildOfflineWebViewPackageKotlin;
+module.exports.buildNetworkSecurityConfigXml = buildNetworkSecurityConfigXml;
+module.exports.applyAndroidNetworkSecurityManifest = applyAndroidNetworkSecurityManifest;
+module.exports.normalizeCleartextDomains = normalizeCleartextDomains;
+module.exports.DEFAULT_CLEARTEXT_DOMAINS = DEFAULT_CLEARTEXT_DOMAINS;
+module.exports.NETWORK_SECURITY_CONFIG_REF = NETWORK_SECURITY_CONFIG_REF;
 module.exports.applyOfflineWebViewMainApplication = applyOfflineWebViewMainApplication;
