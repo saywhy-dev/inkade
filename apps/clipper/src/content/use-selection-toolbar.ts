@@ -3,7 +3,7 @@ import {
   extractSelectionMarkdown,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type { HighlightColor } from "@inkade/core";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isDisallowedSelectionNode } from "./overlay-geometry.ts";
 

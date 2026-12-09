@@ -1,4 +1,8 @@
-import { computeReadingStats, stripMarkdownToExcerpt, truncateText } from "@inkade/core";
+import {
+  computeReadingStats,
+  stripMarkdownToExcerpt,
+  truncateText,
+} from "@inkade/core/clipper-lite";
 import {
   CLIPPER_ROOT_ELEMENT_ID,
   collectImageUrlsFromDocument,

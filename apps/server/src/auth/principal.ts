@@ -13,7 +13,8 @@ import {
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
 } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID, type TokenRuleRepo, type WorkspaceRepo } from "@inkade/db";
+import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
+import type { TokenRuleRepo, WorkspaceRepo } from "@inkade/db";
 import type { InkadeAppEnv, Principal } from "../types.ts";
 import type { InkadeAuth } from "./better-auth.ts";
 import { assertEmbedPrincipalActive } from "./embed-session-guard.ts";

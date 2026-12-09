@@ -655,7 +655,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     };
 
     // L5-SYNC-001: pdf_annotation.upsert & delete enforce asset.companionDocumentId === doc.id
-    const inboxPdfAtt = await inkade.repos.attachment.createAttachment("ws_default", {
+    const inboxPdfAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.attachment),
       documentId: asDocumentId(inboxDocId),
       filename: "secret.pdf",
@@ -664,7 +664,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       sha256: sha256Hex("pdf0"),
       storageKey: "secret.pdf",
     });
-    const inboxPdfAsset = await inkade.repos.attachment.createDocumentAsset("ws_default", {
+    const inboxPdfAsset = await inkade.repos.attachment.createDocumentAsset(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.documentAsset),
       attachmentId: inboxPdfAtt.id,
       companionDocumentId: asDocumentId(inboxDocId),
@@ -708,11 +708,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     expect(pdfAttack.results[0]?.errorCode).toBe("FORBIDDEN");
     expect(pdfAttack.results[1]?.status).toBe("rejected");
     expect(pdfAttack.results[1]?.errorCode).toBe("FORBIDDEN");
-    const survivedAsset = await inkade.repos.attachment.getDocumentAssetById("ws_default", inboxPdfAsset.id);
+    const survivedAsset = await inkade.repos.attachment.getDocumentAssetById(asWorkspaceId("ws_default"), inboxPdfAsset.id);
     expect(survivedAsset?.annotations.map((a) => a.id)).toEqual([existingAnnId]);
 
     // L5-SYNC-002: bindReferencedAttachments refuses stealing an attachment already bound to inboxDocId
-    const hijackAtt = await inkade.repos.attachment.createAttachment("ws_default", {
+    const hijackAtt = await inkade.repos.attachment.createAttachment(asWorkspaceId("ws_default"), {
       id: createId(ID_PREFIXES.attachment),
       documentId: asDocumentId(inboxDocId),
       filename: "bound.png",
@@ -740,10 +740,10 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     ]);
     expect(stealRes.results[0]?.status).toBe("rejected");
     expect(stealRes.results[0]?.errorCode).toBe("CONFLICT");
-    expect((await inkade.repos.attachment.getAttachmentById("ws_default", hijackAtt.id))?.documentId).toBe(
+    expect((await inkade.repos.attachment.getAttachmentById(asWorkspaceId("ws_default"), hijackAtt.id))?.documentId).toBe(
       asDocumentId(inboxDocId),
     );
-    expect(await inkade.repos.document.getDocumentById("ws_default", hijackedDocId)).toBeNull();
+    expect(await inkade.repos.document.getDocumentById(asWorkspaceId("ws_default"), hijackedDocId)).toBeNull();
 
     // L5-SYNC-003: document.create against out-of-scope existing ID fails with neutral CONFLICT (no space/policy disclosure)
     const oracleRes = await pushAs(researchToken, "cli_oracle", [
@@ -766,14 +766,14 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     expect(oracleRes.results[0]?.errorMessage).not.toContain(DEFAULT_SPACE_IDS.inbox);
 
     // L5-SYNC-R2-001 & R2-002: highlight.create idempotency collision & highlight_comment.delete cross-doc IDOR
-    const inboxHl = await inkade.repos.revisionLink.createDocumentHighlight("ws_default", asDocumentId(inboxDocId), {
+    const inboxHl = await inkade.repos.revisionLink.createDocumentHighlight(asWorkspaceId("ws_default"), asDocumentId(inboxDocId), {
       quote: "Secret Inbox Doc",
       prefixContext: "",
       suffixContext: "",
       color: "amber",
       noteMarkdown: "Secret note",
     });
-    const inboxCmt = await inkade.repos.revisionLink.createHighlightComment("ws_default", {
+    const inboxCmt = await inkade.repos.revisionLink.createHighlightComment(asWorkspaceId("ws_default"), {
       highlightId: inboxHl.id,
       documentId: asDocumentId(inboxDocId),
       authorType: "human",
@@ -808,7 +808,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
     expect(hlIdorRes.results[1]?.status).toBe("rejected");
     expect(hlIdorRes.results[1]?.errorCode).toBe("FORBIDDEN");
     expect(
-      (await inkade.repos.revisionLink.listHighlightComments("ws_default", inboxHl.id)).some(
+      (await inkade.repos.revisionLink.listHighlightComments(asWorkspaceId("ws_default"), inboxHl.id)).some(
         (c) => c.id === inboxCmt.id,
       ),
     ).toBe(true);
@@ -879,11 +879,11 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
       maxBlobsPerPrincipal: 1,
       maxBytesPerPrincipal: 32,
     });
-    await quotaStore.putChunk("ws_default", sha256Hex("b1"), 0, 1, new TextEncoder().encode("b1"), {
+    await quotaStore.putChunk(asWorkspaceId("ws_default"), sha256Hex("b1"), 0, 1, new TextEncoder().encode("b1"), {
       principalKey: "token:tok_a",
     });
     await expectInkadeError(
-      quotaStore.putChunk("ws_default", sha256Hex("b2"), 0, 1, new TextEncoder().encode("b2"), {
+      quotaStore.putChunk(asWorkspaceId("ws_default"), sha256Hex("b2"), 0, 1, new TextEncoder().encode("b2"), {
         principalKey: "token:tok_a",
       }),
       { code: "RATE_LIMITED", status: 429 },
@@ -923,7 +923,7 @@ describe("Pre-Launch Security & Protocol Regression Gates (L5-01..L5-07 & L4-01)
         }),
       })
     ).json() as { serverCurrentSeq: number };
-    await inkade.repos.document.trashDocument("ws_default", asDocumentId(researchDocId));
+    await inkade.repos.document.trashDocument(asWorkspaceId("ws_default"), asDocumentId(researchDocId));
     const afterTrashDelta = await (
       await fetch(`${baseUrl}/api/v1/sync/pull`, {
         method: "POST",

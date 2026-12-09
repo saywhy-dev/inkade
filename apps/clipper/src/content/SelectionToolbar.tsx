@@ -2,7 +2,7 @@ import {
   formatMarkdownBlockquote,
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
-import type { HighlightColor } from "@inkade/core";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "./page-ui-icons.tsx";
 import { useLayoutEffect, useRef, useState } from "react";

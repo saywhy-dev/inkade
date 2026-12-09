@@ -1,3 +1,4 @@
+import { asWakeEventId } from "@inkade/core";
 import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { DocumentId } from "@inkade/core";
@@ -173,7 +174,7 @@ describe("SZ-09: wake queue ownership and head-of-line isolation", () => {
     expect(stillPending).toHaveLength(0);
     const firstDead = await instance.repos.wake.getWakeEventById(
       DEFAULT_WORKSPACE_ID,
-      firstDeadWakeId,
+      asWakeEventId(firstDeadWakeId),
     );
     expect(firstDead?.deliveryStatus).toBe("skipped");
   });

@@ -1,9 +1,11 @@
 import {
+  INKADE_MCP_TOOL_NAMES,
+  InkadeError,
   asContextPackId,
+  asWorkspaceId,
   clamp,
   countBpeTokens,
   evaluateScopeAccess,
-  InkadeError,
   isDocumentSavedView,
   isSystemInternalDocument,
   resolveAllowedSpaceIds,
@@ -21,7 +23,6 @@ import {
   type Space,
   type SpaceId,
   type UpdateContextPackInput,
-  INKADE_MCP_TOOL_NAMES,
 } from "@inkade/core";
 import {
   assembleContextPack,
@@ -228,7 +229,7 @@ export class ContextPackService {
       }
       if (this.deps.revisionLinkRepo) {
         const highlights = await this.deps.revisionLinkRepo.listDocumentHighlights(
-          workspaceId,
+          asWorkspaceId(workspaceId),
           doc.id,
         );
         const topHighlights = highlights.slice(0, 8);

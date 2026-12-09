@@ -139,9 +139,16 @@ describe("clipper verify-bundles closure gates", () => {
   });
 
   it("rejects an injected page UI that blows the tightened budget", () => {
-    const dir = fixture({ "content-page-ui.js": `(()=>{const p="${"x".repeat(1024 * 1024)}"})();` });
+    const dir = fixture({ "content-page-ui.js": `(()=>{const p="${"x".repeat(700 * 1024)}"})();` });
     expect(() => verifyTargetBundle("chrome", dir)).toThrow(
-      /content-page-ui\.js .* exceeds 1000 KB budget/,
+      /content-page-ui\.js .* exceeds 650 KB budget/,
+    );
+  });
+
+  it("rejects a zod runtime that returns to the injected page UI", () => {
+    const dir = fixture({ "content-page-ui.js": `(()=>{const p="ZodError"})();` });
+    expect(() => verifyTargetBundle("chrome", dir)).toThrow(
+      /content-page-ui\.js contains forbidden heavy dependency marker "ZodError"/,
     );
   });
 });

@@ -14,6 +14,7 @@ import type {
   MutationBatchStatus,
   RevisionId,
   SpaceId,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface CreateAuditLogInput {
@@ -61,17 +62,17 @@ export interface ListAuditLogsOptions {
 }
 
 export interface AuditRepo {
-  createAuditLog(workspaceId: string, input: CreateAuditLogInput): Promise<AuditLogRecord>;
+  createAuditLog(workspaceId: WorkspaceId, input: CreateAuditLogInput): Promise<AuditLogRecord>;
   getAuditLogById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     auditLogId: AuditLogId | string,
   ): Promise<AuditLogRecord | null>;
   listAuditLogs(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListAuditLogsOptions,
   ): Promise<readonly AuditLogRecord[]>;
   listAuditLogsByBatch(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
   ): Promise<readonly AuditLogRecord[]>;
   /**
@@ -79,31 +80,31 @@ export interface AuditRepo {
    * Queried in SQL so it is not limited by the `listAuditLogs` page window (cap: 1000 rows).
    */
   listLaterExternalAuditLogs(
-    workspaceId: string,
-    documentId: DocumentId | string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     afterCreatedAt: string,
     excludeBatchId: AuditBatchId | string | null,
     limit?: number,
   ): Promise<readonly AuditLogRecord[]>;
   markAuditLogsReversed(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     auditLogIds: readonly (AuditLogId | string)[],
     reversedByAuditId: AuditLogId | string,
   ): Promise<void>;
   ensureMutationBatch(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: EnsureMutationBatchInput,
   ): Promise<MutationBatchRecord>;
   getMutationBatchById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
   ): Promise<MutationBatchRecord | null>;
   listMutationBatches(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: { readonly limit?: number | undefined; readonly offset?: number | undefined },
   ): Promise<readonly MutationBatchRecord[]>;
   markMutationBatchReversed(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     batchId: AuditBatchId | string,
     reversedByAuditId: AuditLogId | string,
     status?: MutationBatchStatus,

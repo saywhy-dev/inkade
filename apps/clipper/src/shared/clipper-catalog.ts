@@ -1,4 +1,4 @@
-import type { HighlightColor } from "@inkade/core";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
 import type { InkadeLocale } from "@inkade/i18n/locale";
 import type {
   ClipExtractionMode,

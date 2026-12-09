@@ -11,9 +11,9 @@ import {
   type WorkspaceMembershipSummary,
   type WorkspaceRole,
 } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID } from "../../constants.ts";
+import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import { workspaceMembers, workspaces } from "../../schema/sqlite.ts";
-import type { CreateWorkspaceInput, UpdateWorkspaceInput } from "../ports/workspace.port.ts";
+import type { CreateWorkspaceRecordInput, UpdateWorkspaceInput } from "../ports/workspace.port.ts";
 import { nowIso, syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 import { mapWorkspaceRow } from "./mappers/index.ts";
 import { recordSyncChangeSync } from "./sync-tracker.ts";
@@ -84,7 +84,7 @@ function ensureOwnerMembershipSync(
 
 export function ensureWorkspaceOp(
   ctx: SqliteRepoContext,
-  input: CreateWorkspaceInput,
+  input: CreateWorkspaceRecordInput,
 ): Promise<Workspace> {
   return ctx.tx.runAtomic(() => {
     const existing = ctx.db.select().from(workspaces).where(eq(workspaces.slug, input.slug)).get();
@@ -113,7 +113,7 @@ export function ensureWorkspaceOp(
 
 export function createWorkspaceOp(
   ctx: SqliteRepoContext,
-  input: CreateWorkspaceInput,
+  input: CreateWorkspaceRecordInput,
 ): Promise<Workspace> {
   return ctx.tx.runAtomic(() => {
     const conflict = ctx.db

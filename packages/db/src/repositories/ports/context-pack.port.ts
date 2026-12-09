@@ -3,24 +3,25 @@ import type {
   ContextPackId,
   CreateContextPackInput,
   UpdateContextPackInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface ContextPackRepo {
   listContextPacks(workspaceId: string): Promise<readonly ContextPack[]>;
   getContextPackById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     packId: ContextPackId | string,
   ): Promise<ContextPack | null>;
-  getContextPackBySlug(workspaceId: string, slug: string): Promise<ContextPack | null>;
+  getContextPackBySlug(workspaceId: WorkspaceId, slug: string): Promise<ContextPack | null>;
   createContextPack(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateContextPackInput & { readonly slug: string },
     options?: { readonly id?: string | undefined },
   ): Promise<ContextPack>;
   updateContextPack(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     packId: ContextPackId | string,
     input: UpdateContextPackInput,
   ): Promise<ContextPack>;
-  deleteContextPack(workspaceId: string, packId: ContextPackId | string): Promise<void>;
+  deleteContextPack(workspaceId: WorkspaceId, packId: ContextPackId | string): Promise<void>;
 }

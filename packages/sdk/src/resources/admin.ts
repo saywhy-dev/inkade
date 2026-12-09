@@ -1,4 +1,5 @@
 import type {
+  UploadAttachmentRequest,
   ApiTokenId,
   ApiTokenRecord,
   AttachmentId,
@@ -36,15 +37,7 @@ export interface CreateTokenResponse {
   readonly rawToken: string;
 }
 
-export interface UploadAttachmentInput {
-  readonly id?: AttachmentId | undefined;
-  readonly sha256?: string | undefined;
-  readonly documentId?: DocumentId | null | undefined;
-  readonly filename: string;
-  readonly mimeType?: string | undefined;
-  readonly data: Blob | Uint8Array;
-  readonly extractedText?: string | undefined;
-}
+export type UploadAttachmentInput = UploadAttachmentRequest;
 
 export interface UploadAttachmentResponse {
   readonly attachment: AttachmentRecord;

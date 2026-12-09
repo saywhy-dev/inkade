@@ -1,4 +1,4 @@
-import type { DocumentHighlight, HighlightId } from "@inkade/core";
+import type { DocumentHighlight, HighlightId } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { CloseIcon } from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";

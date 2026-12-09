@@ -13,6 +13,7 @@ import type {
   SpaceId,
   UpdateDocumentInput,
   UserId,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface ListDocumentsOptions {
@@ -71,47 +72,47 @@ export interface UpdateDocumentOptions {
 
 export interface DocumentRepo {
   listDocumentSummaries(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentSummary[]>;
   /** Total rows matching the same filters, ignoring `limit` / `offset`. */
-  countDocumentSummaries(workspaceId: string, options?: ListDocumentsOptions): Promise<number>;
+  countDocumentSummaries(workspaceId: WorkspaceId, options?: ListDocumentsOptions): Promise<number>;
   listDocuments(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListDocumentsOptions,
   ): Promise<readonly DocumentRecord[]>;
-  getDocumentById(workspaceId: string, documentId: string): Promise<DocumentRecord | null>;
-  getDocumentBySlug(workspaceId: string, slug: string): Promise<DocumentRecord | null>;
+  getDocumentById(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord | null>;
+  getDocumentBySlug(workspaceId: WorkspaceId, slug: string): Promise<DocumentRecord | null>;
   findDocumentBySourceUrl(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     sourceUrl: string,
     options?: FindDocumentBySourceUrlOptions,
   ): Promise<DocumentRecord | null>;
-  findActiveDailyDocumentId(workspaceId: string, dailyDate: string): Promise<DocumentId | null>;
+  findActiveDailyDocumentId(workspaceId: WorkspaceId, dailyDate: string): Promise<DocumentId | null>;
   getOrCreateDailyOutline(
-    workspaceId: string,
-    dailySpaceId: string,
+    workspaceId: WorkspaceId,
+    dailySpaceId: SpaceId,
     dailyDate: string,
     title?: string,
   ): Promise<{ readonly document: DocumentRecord; readonly created: boolean }>;
   createDocument(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateDocumentInput,
     options?: CreateDocumentOptions,
   ): Promise<DocumentRecord>;
   updateDocument(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     input: UpdateDocumentInput,
     options?: UpdateDocumentOptions,
   ): Promise<DocumentRecord>;
-  trashDocument(workspaceId: string, documentId: string): Promise<DocumentRecord>;
-  restoreDocument(workspaceId: string, documentId: string): Promise<DocumentRecord>;
-  hardDeleteDocument(workspaceId: string, documentId: string): Promise<void>;
-  markDocumentAgentUpdateRead(workspaceId: string, documentId: string): Promise<DocumentRecord>;
+  trashDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord>;
+  restoreDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord>;
+  hardDeleteDocument(workspaceId: WorkspaceId, documentId: DocumentId): Promise<void>;
+  markDocumentAgentUpdateRead(workspaceId: WorkspaceId, documentId: DocumentId): Promise<DocumentRecord>;
   setDocumentUnreadAgentUpdate(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     unread: boolean,
   ): Promise<DocumentRecord>;
   addDocumentTags(documentId: string, extraTags: readonly string[]): Promise<readonly string[]>;

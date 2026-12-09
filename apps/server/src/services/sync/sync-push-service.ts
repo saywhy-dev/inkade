@@ -1,4 +1,17 @@
 import {
+  InkadeError,
+  SYNC_MAX_PROTOCOL_VERSION,
+  SYNC_MAX_PUSH_BATCH_SIZE,
+  SYNC_MIN_PROTOCOL_VERSION,
+  asDocumentId,
+  asHighlightId,
+  asOutlineNodeId,
+  asSavedViewId,
+  asSpaceId,
+  asTemplateId,
+  asWorkspaceId,
+  computeScopeHash,
+  isInkadeError,
   type DocumentId,
   type HighlightId,
   type InkadeErrorCode,
@@ -13,18 +26,6 @@ import {
   type SyncPushRequest,
   type SyncPushResponse,
   type TemplateId,
-  InkadeError,
-  SYNC_MAX_PROTOCOL_VERSION,
-  SYNC_MAX_PUSH_BATCH_SIZE,
-  SYNC_MIN_PROTOCOL_VERSION,
-  asDocumentId,
-  asHighlightId,
-  asOutlineNodeId,
-  asSavedViewId,
-  asSpaceId,
-  asTemplateId,
-  computeScopeHash,
-  isInkadeError,
 } from "@inkade/core";
 import type {
   AttachmentRepo,
@@ -397,7 +398,7 @@ export class SyncPushService {
     }
     this.lastPrunedAtByWorkspace.set(workspaceId, now);
     const cutoffIso = new Date(now - APPLIED_MUTATION_RETENTION_MS).toISOString();
-    await this.deps.syncRepo.pruneAppliedMutationsOlderThan(workspaceId, cutoffIso);
+    await this.deps.syncRepo.pruneAppliedMutationsOlderThan(asWorkspaceId(workspaceId), cutoffIso);
   }
 
   async push(principal: Principal, req: SyncPushRequest): Promise<SyncPushResponse> {
@@ -569,7 +570,7 @@ export class SyncPushService {
     const entityId = handled.canonicalEntityId ?? handled.canonicalDocumentId;
     if (entityId !== undefined) {
       const entitySeq = await this.deps.syncRepo.getEntityChecksumSeq(
-        workspaceId,
+        asWorkspaceId(workspaceId),
         entityType,
         entityId,
       );
@@ -578,7 +579,7 @@ export class SyncPushService {
       }
       if (entityType !== "document" && handled.canonicalDocumentId !== undefined) {
         const documentSeq = await this.deps.syncRepo.getEntityChecksumSeq(
-          workspaceId,
+          asWorkspaceId(workspaceId),
           "document",
           handled.canonicalDocumentId,
         );

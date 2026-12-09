@@ -121,4 +121,3 @@ export function DrawerBar({ className, ...props }: React.ComponentProps<"div">):
   return <div aria-hidden="true" className={cn("mx-auto my-2 h-1 w-10 rounded-full bg-muted", className)} {...props} />;
 }
 
-export const DrawerContent = DrawerPopup;

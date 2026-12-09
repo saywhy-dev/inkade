@@ -1,4 +1,4 @@
-import { safeDecodeUriComponent } from "@inkade/core";
+import { safeDecodeUriComponent } from "@inkade/core/clipper-lite";
 
 /**
  * Host-neutral HTML/URL safety primitives shared by the Markdown pipeline and the

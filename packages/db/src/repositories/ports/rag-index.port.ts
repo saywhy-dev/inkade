@@ -4,6 +4,7 @@ import type {
   DocumentChunkId,
   DocumentChunkRecord,
   DocumentId,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface DocumentChunkVectorRow {
@@ -16,35 +17,35 @@ export interface DocumentChunkVectorRow {
 
 export interface RagIndexRepo {
   replaceDocumentChunks(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     docId: DocumentId | string,
     chunks: readonly DocumentChunkDraft[],
   ): Promise<readonly DocumentChunkRecord[]>;
   listDocumentChunks(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: {
       readonly docId?: DocumentId | string | undefined;
       readonly docIds?: readonly (DocumentId | string)[] | undefined;
     },
   ): Promise<readonly DocumentChunkRecord[]>;
-  deleteDocumentChunks(workspaceId: string, docId: DocumentId | string): Promise<void>;
+  deleteDocumentChunks(workspaceId: WorkspaceId, docId: DocumentId | string): Promise<void>;
 
   listChunkEmbeddings(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     modelKey: string,
     options?: {
       readonly docIds?: readonly (DocumentId | string)[] | undefined;
     },
   ): Promise<readonly ChunkEmbeddingRecord[]>;
   listDocumentChunkVectors(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: {
       readonly modelKey?: string | undefined;
       readonly docIds?: readonly (DocumentId | string)[] | undefined;
     },
   ): Promise<readonly DocumentChunkVectorRow[]>;
   upsertChunkEmbeddings(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     items: readonly {
       readonly chunkId: DocumentChunkId | string;
       readonly modelKey: string;
@@ -53,7 +54,7 @@ export interface RagIndexRepo {
     }[],
   ): Promise<void>;
   getEmbeddingIndexStats(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     modelKey: string,
   ): Promise<{
     readonly totalChunks: number;

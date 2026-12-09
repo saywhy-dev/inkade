@@ -1,3 +1,4 @@
+import { asDocumentId } from "@inkade/core";
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   createSqliteDatabase,
@@ -141,7 +142,7 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
 
     // A perfectly ordinary concurrent write re-sequences an entity that already sorted before the
     // cursor, which is exactly what broke raw-offset resumption.
-    await ctx.repos.document.updateDocument(ctx.wsId, createdIds[0]!, {
+    await ctx.repos.document.updateDocument(ctx.wsId, asDocumentId(createdIds[0]!), {
       contentMarkdown: `# doc-0 rewritten\n\n${DOC_BODY}`,
     });
 
@@ -200,7 +201,7 @@ describe("SyncPullService keyset pagination & scope revocation tombstones", () =
     const bucketRows = await ctx.repos.sync.listEntityIdsInBuckets(ctx.wsId, scope, bucketFilter);
     const victim = bucketRows[Number(cursorPayload.offset)]!;
 
-    await ctx.repos.document.updateDocument(ctx.wsId, bucketRows[0]!.entityId, {
+    await ctx.repos.document.updateDocument(ctx.wsId, asDocumentId(bucketRows[0]!.entityId), {
       contentMarkdown: `# moved\n\n${BUCKET_DOC_BODY}`,
     });
 

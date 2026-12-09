@@ -3,7 +3,7 @@ import {
   DEFAULT_HIGHLIGHT_CONTEXT_CHARS,
   MAX_HIGHLIGHT_CONTEXT_CHARS,
   MAX_HIGHLIGHT_QUOTE_CHARS,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 import {
   CLIPPER_ROOT_ELEMENT_ID,
   CLIPPER_UI_CHROME_ATTR,

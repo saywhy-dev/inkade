@@ -13,7 +13,7 @@ import type { InkadeSqliteDb } from "../../client.ts";
 import { documentRevisions, documents, outlineNodes } from "../../schema/sqlite.ts";
 import { mapOutlineNodeRow } from "./mappers/index.ts";
 
-export function loadActiveOutlineNodesSync(
+function loadActiveOutlineNodesSync(
   db: InkadeSqliteDb,
   documentId: string,
 ): OutlineNode[] {

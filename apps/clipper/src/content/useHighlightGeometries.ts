@@ -1,5 +1,5 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight } from "@inkade/core";
+import type { DocumentHighlight } from "@inkade/core/clipper-lite";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   computeHighlightGeometries,

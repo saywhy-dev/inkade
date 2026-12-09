@@ -1,5 +1,5 @@
 import { asSpaceId, asUserId, asWorkspaceId, todayLocalDateString, type Workspace } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID } from "./constants.ts";
+import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/core";
 import type { InkadeRepositories } from "./repositories/ports/index.ts";
 
 export { DEFAULT_LOCAL_OWNER_ID };

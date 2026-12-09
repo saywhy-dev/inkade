@@ -7,7 +7,7 @@ import type {
   IconPackPreferencePref,
   SpaceId,
   UiSkinIdPref,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 import type { InkadeLocale } from "@inkade/i18n/locale";
 
 export type ClipExtractionMode = "client-dom" | "server-ingest";

@@ -4,16 +4,19 @@ import type {
   CreateOutlineNodeInput,
   DocumentId,
   DocumentKind,
-  DocumentRevision,
   DocumentRecord,
+  DocumentRevision,
   DocumentTaskRecord,
   ExecutionMode,
   MoveOutlineNodeInput,
   OutlineNode,
+  OutlineNodeId,
   SpaceId,
   TaskPriority,
   TaskSourceEngine,
+  TaskTargetId,
   UpdateOutlineNodeInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface ListOutlineNodesOptions {
@@ -81,43 +84,43 @@ export interface SearchOutlineNodesOptions {
 
 export interface OutlineRepo {
   listOutlineNodes(
-    documentId: string,
+    documentId: DocumentId,
     options?: ListOutlineNodesOptions,
   ): Promise<readonly OutlineNode[]>;
-  getOutlineNodeById(documentId: string, nodeId: string): Promise<OutlineNode | null>;
-  findDocumentIdByNodeId(workspaceId: string, nodeId: string): Promise<DocumentId | null>;
+  getOutlineNodeById(documentId: DocumentId, nodeId: OutlineNodeId): Promise<OutlineNode | null>;
+  findDocumentIdByNodeId(workspaceId: WorkspaceId, nodeId: OutlineNodeId): Promise<DocumentId | null>;
   createOutlineNode(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateOutlineNodeInput,
     options?: OutlineCreateNodeOptions,
   ): Promise<OutlineNode>;
   updateOutlineNode(
-    workspaceId: string,
-    documentId: string,
-    nodeId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    nodeId: OutlineNodeId,
     input: UpdateOutlineNodeInput,
     options?: OutlineNodeMutationOptions,
   ): Promise<OutlineNode>;
   moveOutlineNode(
-    workspaceId: string,
-    documentId: string,
-    nodeId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    nodeId: OutlineNodeId,
     input: MoveOutlineNodeInput,
     options?: OutlineNodeMutationOptions,
   ): Promise<OutlineNode>;
   softDeleteOutlineNode(
-    workspaceId: string,
-    documentId: string,
-    nodeId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
+    nodeId: OutlineNodeId,
     options?: OutlineNodeMutationOptions,
   ): Promise<readonly OutlineNode[]>;
   markNodesRolledOver(
     nodeIds: readonly string[],
-    toDocumentId: string,
+    toDocumentId: DocumentId,
     updatedAt: string,
   ): Promise<void>;
   upsertOutlineNodeFromSnapshot(
-    documentId: string,
+    documentId: DocumentId,
     snapshotNode: OutlineNode,
     computed: {
       readonly contentText: string;
@@ -128,24 +131,24 @@ export interface OutlineRepo {
   ): Promise<void>;
 
   listDocumentTasks(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     filter?: ListDocumentTasksFilter,
   ): Promise<readonly IndexedDocumentTaskRow[]>;
   getDocumentTaskById(
-    workspaceId: string,
-    taskId: string,
+    workspaceId: WorkspaceId,
+    taskId: TaskTargetId,
   ): Promise<IndexedDocumentTaskRow | null>;
 
   findOutlineNodeByIdInWorkspace(
-    workspaceId: string,
-    nodeId: string,
+    workspaceId: WorkspaceId,
+    nodeId: OutlineNodeId,
   ): Promise<WorkspaceOutlineNodeMatch | null>;
   listMirrorNodesOf(
-    workspaceId: string,
-    sourceNodeId: string,
+    workspaceId: WorkspaceId,
+    sourceNodeId: OutlineNodeId,
   ): Promise<readonly WorkspaceOutlineNodeMatch[]>;
   searchOutlineNodes(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     query: string,
     options?: SearchOutlineNodesOptions,
   ): Promise<readonly WorkspaceOutlineNodeMatch[]>;

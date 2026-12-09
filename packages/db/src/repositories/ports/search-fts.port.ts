@@ -1,4 +1,9 @@
-import type { DocumentKind, SearchHit, SpaceId } from "@inkade/core";
+import type {
+  DocumentKind,
+  SearchHit,
+  SpaceId,
+  WorkspaceId,
+} from "@inkade/core";
 
 export interface SearchFtsOptions {
   readonly spaceIds?: readonly SpaceId[] | undefined;
@@ -24,7 +29,7 @@ export interface UpsertFtsEntryInput {
 
 export interface SearchFtsRepo {
   searchFts(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     query: string,
     options?: SearchFtsOptions,
   ): Promise<readonly SearchHit[]>;

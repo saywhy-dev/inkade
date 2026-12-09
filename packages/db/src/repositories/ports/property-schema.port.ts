@@ -1,4 +1,9 @@
-import type { PropertyFieldDefinition, SpacePropertySchema, TemplateId } from "@inkade/core";
+import type {
+  PropertyFieldDefinition,
+  SpacePropertySchema,
+  TemplateId,
+  WorkspaceId,
+} from "@inkade/core";
 
 export interface UpsertSpacePropertySchemaRecordInput {
   readonly spaceId?: string | null | undefined;
@@ -9,14 +14,14 @@ export interface UpsertSpacePropertySchemaRecordInput {
 export interface PropertySchemaRepo {
   listSpacePropertySchemas(workspaceId: string): Promise<readonly SpacePropertySchema[]>;
   getSpacePropertySchema(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     target: {
       readonly spaceId?: string | null | undefined;
       readonly templateId?: TemplateId | string | null | undefined;
     },
   ): Promise<SpacePropertySchema | null>;
   upsertSpacePropertySchema(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: UpsertSpacePropertySchemaRecordInput,
     options?: { readonly id?: string | undefined },
   ): Promise<SpacePropertySchema>;

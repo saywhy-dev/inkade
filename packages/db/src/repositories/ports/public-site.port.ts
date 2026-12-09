@@ -3,6 +3,7 @@ import type {
   PublicSite,
   PublicSiteId,
   UpdatePublicSiteInput,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface CreatePublicSiteRecordInput extends CreatePublicSiteInput {
@@ -12,19 +13,19 @@ export interface CreatePublicSiteRecordInput extends CreatePublicSiteInput {
 export interface PublicSiteRepo {
   listPublicSites(workspaceId: string): Promise<readonly PublicSite[]>;
   getPublicSiteById(
-    workspaceId: string,
-    siteId: PublicSiteId | string,
+    workspaceId: WorkspaceId,
+    siteId: PublicSiteId,
   ): Promise<PublicSite | null>;
   getPublicSiteBySlug(slug: string): Promise<PublicSite | null>;
   createPublicSite(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreatePublicSiteRecordInput,
     options?: { readonly id?: string | undefined },
   ): Promise<PublicSite>;
   updatePublicSite(
-    workspaceId: string,
-    siteId: PublicSiteId | string,
+    workspaceId: WorkspaceId,
+    siteId: PublicSiteId,
     input: UpdatePublicSiteInput,
   ): Promise<PublicSite>;
-  deletePublicSite(workspaceId: string, siteId: PublicSiteId | string): Promise<void>;
+  deletePublicSite(workspaceId: WorkspaceId, siteId: PublicSiteId): Promise<void>;
 }

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { DEFAULT_APPEARANCE_PREFERENCES, DEFAULT_USER_PREFERENCES } from "@inkade/core";
 import {
-  resetPreferencesStoreForTests,
   syncAppearanceToDocument,
   usePreferencesStore,
   USER_PREFERENCES_STORAGE_KEY,
 } from "./preferences-store.ts";
+import { resetPreferencesStoreForTests } from "./preferences-store.test-support.ts";
 
 function installMemoryDom(systemIsDark = false) {
   const store = new Map<string, string>();

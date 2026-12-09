@@ -10,17 +10,13 @@ const MAX_CONTENT_LOADER_BYTES = 15 * 1024;
 /**
  * Injected page-UI budget.
  *
- * Measured after the W2-C runtime split (2024 audit baseline 1,432.7 KB → 948.2 KB):
- *   react-dom 202.1 KB + zod 383.8 KB + scoped i18n (clipper+common, both locales) 85.9 KB +
- *   injected overlay UI/CSS 117.9 KB + 24-glyph icon subset 15.7 KB + react/i18next 56.9 KB +
- *   DOMPurify 32.5 KB + turndown 10.9 KB + misc ≈ 43 KB
- *
- * The remaining zod payload (~384 KB, 40% of the bundle) cannot be removed from this surface
- * without a zod-free `@inkade/core` entry point: every runtime import from the `@inkade/core`
- * barrel (ids/hosts/preferences/normalizers/types) evaluates `z.*` schema constructors at module
- * init, so the whole zod runtime is retained. Track that follow-up in `packages/core`.
+ * W3-B: `@inkade/core/clipper-lite` and the pure `*-pure` modules removed the last zod payload.
+ * Measured with `bun run --cwd apps/clipper build` on this branch:
+ *   970,855 B (W2-C baseline) → 568,001 B (−41.5%); 1,491 KB original → −61.9%.
+ *   react-dom + scoped i18n + overlay UI/CSS + 24-glyph icon subset + react/i18next +
+ *   DOMPurify + turndown + pure core helpers; zod is hard-banned below.
  */
-const MAX_CONTENT_PAGE_UI_BYTES = 1000 * 1024;
+const MAX_CONTENT_PAGE_UI_BYTES = 650 * 1024;
 const MAX_BACKGROUND_BYTES = 1250 * 1024;
 // Runtime Split guardrail:
 // - Injected third-party webpage scripts (content-loader.js, content-page-ui.js) stay strictly
@@ -45,6 +41,9 @@ const FORBIDDEN_PAGE_UI_MARKERS = [
   ...FORBIDDEN_INJECTED_MARKERS,
   "findMainContent",
   "standardizeContent",
+  // zod must never return to the injected page UI via a `@inkade/core` barrel import.
+  "ZodError",
+  "_zod.def",
 ] as const;
 const FORBIDDEN_EXTENSION_PAGE_MARKERS = [
   "useVirtualizer",

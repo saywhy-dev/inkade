@@ -1,4 +1,4 @@
-import type { HighlightColor } from "@inkade/core";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
 import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { CloseIcon, SendIcon } from "./page-ui-icons.tsx";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
