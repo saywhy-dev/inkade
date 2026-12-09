@@ -3,6 +3,7 @@ import { normalizeFilterSegmentForLiquid } from "./filters.ts";
 import {
   neutralizeRawHtmlTags,
   sanitizeInlineScalar,
+  sanitizeSelectorHtml,
   sanitizeVariableValue,
 } from "./sanitize.ts";
 
@@ -174,9 +175,18 @@ function findMatchingDelimiter(template: string, startIdx: number, closeSeq: "}}
 }
 
 function sanitizeDynamicLookupValue(key: string, value: unknown): unknown {
-  // `selectorHtml:` intentionally returns inner HTML (consumed through `| markdown`, which
-  // runs the URL-allowlisted Markdown pipeline), so it stays raw by contract.
-  if (key.startsWith("selectorHtml:")) return value;
+  // `selectorHtml:` still returns page HTML so `| markdown` can run the URL-allowlisted
+  // pipeline, but every active element/handler/URL is stripped first: an interpolation
+  // without `| markdown` must never write executable page markup into the note.
+  if (key.startsWith("selectorHtml:")) {
+    if (typeof value === "string") return sanitizeSelectorHtml(value);
+    if (Array.isArray(value)) {
+      return (value as unknown[]).map((item) =>
+        typeof item === "string" ? sanitizeSelectorHtml(item) : sanitizeVariableValue(item),
+      );
+    }
+    return value;
+  }
   if (key.startsWith("selector:")) {
     if (typeof value === "string") return neutralizeRawHtmlTags(value);
     if (Array.isArray(value)) {

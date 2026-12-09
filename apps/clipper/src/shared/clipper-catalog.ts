@@ -177,6 +177,10 @@ export const AI_PROVIDER_REGISTRY: {
           "content-type": "application/json",
           "x-api-key": apiKey,
           "anthropic-version": "2023-06-01",
+          // Anthropic answers the CORS preflight only when the caller opts into direct browser
+          // access. Extension pages fetch without a host permission, so BYOK Anthropic calls
+          // otherwise always fail with a generic network/CORS error.
+          "anthropic-dangerous-direct-browser-access": "true",
         },
         body: JSON.stringify({
           model,

@@ -5,6 +5,7 @@ import {
   type SendRuntimeResponse,
 } from "../shared/runtime-protocol.ts";
 import {
+  handleEnqueueOfflineActionMessage,
   handleFlushOfflineQueueMessage,
   handleUiDispatchAdeMessage,
 } from "./handlers/ade-and-offline.ts";
@@ -78,6 +79,8 @@ export const BACKGROUND_MESSAGE_ROUTES: {
     handleUiDispatchAdeMessage(msg, sender.tabId, sendResponse),
   [CLIPPER_MESSAGES.flushOfflineQueue]: (_msg, _sender, sendResponse) =>
     handleFlushOfflineQueueMessage(sendResponse),
+  [CLIPPER_MESSAGES.enqueueOfflineAction]: (msg, _sender, sendResponse) =>
+    handleEnqueueOfflineActionMessage(msg, sendResponse),
 };
 
 export function dispatchBackgroundMessage(

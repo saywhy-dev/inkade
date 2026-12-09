@@ -18,6 +18,8 @@ import {
 } from "@inkade/core";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
 import { syncClipPage } from "./clip-sync.ts";
+import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
+import { readResponseBytesCapped } from "./response-body-cap.ts";
 import {
   appendClipToDailySafely,
   lookupClipState,
@@ -215,6 +217,44 @@ export async function syncHighlightToInkade(
   };
 }
 
+
+/** 15 MiB ceiling shared with `prepareClipImages` so one right-click cannot OOM the worker. */
+const MAX_SAVED_IMAGE_BYTES = 15 * 1024 * 1024;
+
+interface FetchedSavedImage {
+  readonly bytes: Uint8Array;
+  readonly sha256: string;
+  readonly mimeType: string;
+  readonly filename: string;
+  readonly attachmentId: ReturnType<typeof createClipperAttachmentId>;
+  readonly downloadUrl: string;
+}
+
+/**
+ * Decodes a `data:image/*;base64,` URL under the byte cap. SVG is refused: it is active content
+ * a page could use to plant script into the attachment. Returns `null` for anything else.
+ */
+export function decodeInlineDataImage(
+  raw: string,
+  maxBytes: number,
+): { readonly bytes: Uint8Array; readonly mimeType: string } | null {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,([a-z0-9+/=\s]+)$/i.exec(raw.trim());
+  if (!match) return null;
+  const mimeType = match[1]!.toLowerCase();
+  if (mimeType === "image/svg+xml" || typeof atob !== "function") return null;
+  let binary: string;
+  try {
+    binary = atob(match[2]!.replace(/\s+/g, ""));
+  } catch {
+    // intentional-fallback: malformed base64 is not a usable inline image
+    return null;
+  }
+  if (binary.length === 0 || binary.length > maxBytes) return null;
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return { bytes, mimeType };
+}
+
 /**
  * Saves a single right-clicked image directly as an attachment-backed Clip document using
  * deterministic `doc_<ulid>` + `att_<ulid>` IDs and document-first -> attachment-second ordering.
@@ -247,37 +287,43 @@ export async function saveImageClipToInkade(
   const fetchImpl =
     input.fetchFn ?? ((u: RequestInfo | URL, init?: RequestInit) => globalThis.fetch(u, init));
 
-  let fetchedImage: {
-    readonly bytes: Uint8Array;
-    readonly sha256: string;
-    readonly mimeType: string;
-    readonly filename: string;
-    readonly attachmentId: ReturnType<typeof createClipperAttachmentId>;
-    readonly downloadUrl: string;
-  } | null = null;
+  let fetchedImage: FetchedSavedImage | null = null;
+
+  const buildFetchedImage = (bytes: Uint8Array, mimeType: string): FetchedSavedImage | null => {
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_SAVED_IMAGE_BYTES) return null;
+    const attachmentId = createClipperAttachmentId();
+    return {
+      bytes,
+      sha256: sha256Hex(bytes),
+      mimeType,
+      filename: inferClipImageFilename(input.imageUrl, mimeType, 0),
+      attachmentId,
+      downloadUrl: buildDeterministicAttachmentDownloadUrl(attachmentId),
+    };
+  };
 
   try {
-    const res = await fetchImpl(input.imageUrl, { method: "GET" });
-    if (res.ok) {
-      const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
-      if (mimeType.startsWith("image/")) {
-        const bytes = new Uint8Array(await res.arrayBuffer());
-        if (bytes.byteLength > 0) {
-          const attachmentId = createClipperAttachmentId();
-          fetchedImage = {
-            bytes,
-            sha256: sha256Hex(bytes),
-            mimeType,
-            filename: inferClipImageFilename(input.imageUrl, mimeType, 0),
-            attachmentId,
-            downloadUrl: buildDeterministicAttachmentDownloadUrl(attachmentId),
-          };
+    // `info.srcUrl` is fully page-controlled. Inline `data:image/*` payloads are decoded here with
+    // the same size cap instead of being fetched; everything else must pass the loopback/private
+    // SSRF guard before the service worker issues any request.
+    const inlineImage = decodeInlineDataImage(input.imageUrl, MAX_SAVED_IMAGE_BYTES);
+    if (inlineImage) {
+      fetchedImage = buildFetchedImage(inlineImage.bytes, inlineImage.mimeType);
+    } else if (isSafeProxyFetchTarget(input.imageUrl)) {
+      const res = await fetchImpl(input.imageUrl, { method: "GET" });
+      if (res.ok) {
+        const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() || "image/png";
+        if (mimeType.startsWith("image/")) {
+          // Streams with a hard 15 MiB cap: a hostile/endless response is cancelled instead of
+          // being buffered whole and then SHA-256'd by the worker.
+          const bytes = await readResponseBytesCapped(res.body, MAX_SAVED_IMAGE_BYTES);
+          if (bytes) fetchedImage = buildFetchedImage(bytes, mimeType);
         }
       }
     }
   } catch {
-    // intentional-fallback: keep the original (already SSRF-checked) image URL when the mirror
-    // fetch fails; the clip content is saved first and can be retried on the next sync.
+    // intentional-fallback: keep the original image URL when the mirror fetch fails; the clip
+    // content is saved first and can be retried on the next sync.
   }
 
   const imageMarkdownUrl = fetchedImage ? fetchedImage.downloadUrl : input.imageUrl;

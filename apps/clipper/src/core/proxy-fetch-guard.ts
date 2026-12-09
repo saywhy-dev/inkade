@@ -94,6 +94,24 @@ function isBlockedIpv6(host: string): boolean {
 }
 
 /**
+ * Public wildcard-DNS providers resolve any `a.b` label to an IP embedded in the hostname, so
+ * `127-0-0-1.nip.io` reaches loopback while looking like an ordinary public domain. The guard
+ * cannot resolve DNS, so these suffixes are rejected outright.
+ */
+const WILDCARD_DNS_SUFFIXES = [
+  "nip.io",
+  "sslip.io",
+  "lvh.me",
+  "localtest.me",
+  "xip.io",
+  "localdomain",
+] as const;
+
+function isWildcardDnsHost(host: string): boolean {
+  return WILDCARD_DNS_SUFFIXES.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+}
+
+/**
  * Fail-closed allowlist for the `INKADE_PROXY_FETCH` background bridge: only absolute http(s)
  * URLs whose host is not loopback/private/link-local/CGNAT/ULA/metadata or a `.local`/`.internal` name.
  */
@@ -110,12 +128,13 @@ export function isSafeProxyFetchTarget(raw: string): boolean {
   const host = parsed.hostname.toLowerCase().replace(/\.$/, "");
   if (!host) return false;
   if (host === "localhost" || host.endsWith(".localhost")) return false;
+  if (isWildcardDnsHost(host)) return false;
   if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".home.arpa")) {
     return false;
   }
   if (host.startsWith("[")) return !isBlockedIpv6(host);
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return !isBlockedIpv4(host);
-  // shortcut: DNS names are not resolved, so a rebinding hostname can still reach a private IP;
-  // upgrade when the background fetch gets a resolver-backed address check.
+  // Although DNS names are not resolved here, the wildcard-DNS suffixes above are rejected
+  // because they deterministically resolve to an IP encoded in the hostname.
   return true;
 }

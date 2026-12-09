@@ -138,7 +138,9 @@ export function handleUiClipArticleMessage(
         const client = createClipperSdkClient(settings);
         const res = await executeUnifiedClip(client, {
           ...clipPayload,
-          dedupeByUrl: true,
+          // Reader "Save" collapses onto the existing clip; region clips opt out so a picked
+          // fragment can never replace a previously captured full-article body.
+          dedupeByUrl: msg.dedupeByUrl ?? true,
           preserveExistingTags: true,
           templates,
           preferTemplateDefaults: true,

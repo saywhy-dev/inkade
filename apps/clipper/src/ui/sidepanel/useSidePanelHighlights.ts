@@ -164,16 +164,21 @@ export function useSidePanelHighlights(options: {
     if (pendingNotesRef.current.size === 0) return;
     const cfg = useClipperSettingsStore.getState().settings;
     if (!cfg.serverUrl || !cfg.token) return;
-    const client = createClipperSdkClient(cfg);
     const entries = [...pendingNotesRef.current.entries()];
-    pendingNotesRef.current.clear();
     for (const [highlightId, noteMarkdown] of entries) {
-      dirtyNoteIdsRef.current.delete(highlightId);
-      void client.highlights.update(highlightId, { noteMarkdown }).catch((err) => {
-        console.warn("[Inkade Clipper] Failed to flush highlight note:", err);
-      });
+      // The dirty/pending entry stays until the request resolves: clearing it up front meant the
+      // last ≤700 ms of typing was lost on close (the browser cancels in-flight fetches) and the
+      // cleared dirty state guaranteed nothing retried it when the panel reopened.
+      void (async () => {
+        await handleUpdateHighlight(highlightId, { noteMarkdown }, { silentToast: true });
+        // `handleUpdateHighlight` keeps the id dirty when the request failed, so a failed flush
+        // stays pending for the next attempt instead of being silently dropped.
+        if (!dirtyNoteIdsRef.current.has(highlightId)) {
+          pendingNotesRef.current.delete(highlightId);
+        }
+      })();
     }
-  }, [dirtyNoteIdsRef]);
+  }, [dirtyNoteIdsRef, handleUpdateHighlight]);
 
   useEffect(() => {
     if (flushPendingNotesRef) {

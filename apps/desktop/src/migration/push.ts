@@ -68,7 +68,17 @@ export async function pushTierEnvelopes(
 
     for (const sentEnv of batch) {
       const res = resultById.get(sentEnv.mutationId);
-      if (res && (res.status === "rejected" || res.status === "conflict")) {
+      // A missing result means the server never confirmed this mutation (partial batch
+      // processing, truncated response, protocol drift). Marking it completed would skip it on
+      // resume and report a silent partial migration, so it fails exactly like a rejection.
+      if (!res) {
+        throw new LocalToRemoteMigrationError(
+          "SYNC_MUTATION_REJECTED",
+          `Migration mutation ${sentEnv.mutationId} (${sentEnv.op.kind}) is missing from the sync push response, so it cannot be confirmed`,
+          createSnapshotCheckpoint(state),
+        );
+      }
+      if (res.status === "rejected" || res.status === "conflict") {
         throw new LocalToRemoteMigrationError(
           "SYNC_MUTATION_REJECTED",
           `Migration mutation ${sentEnv.mutationId} (${sentEnv.op.kind}) failed with status "${res.status}": ${
@@ -77,9 +87,7 @@ export async function pushTierEnvelopes(
           createSnapshotCheckpoint(state),
         );
       }
-      if (res) {
-        onAfterEnvelopeApplied?.(sentEnv, res);
-      }
+      onAfterEnvelopeApplied?.(sentEnv, res);
       state.completedMutationIds.add(sentEnv.mutationId);
       appliedCount += 1;
     }

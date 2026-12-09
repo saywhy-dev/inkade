@@ -17,4 +17,9 @@ export {
   clearOfflineQueue,
 } from "./offline-queue/storage.ts";
 export { getOfflineQueueItemSyncMeta } from "./offline-queue/metadata.ts";
+export {
+  enqueueOfflineActionViaBackground,
+  flushOfflineQueueViaBackground,
+  toOfflineEnqueueRequest,
+} from "./offline-queue/background-writer.ts";
 export { retryOfflineQueueItem, flushOfflineQueue } from "./offline-queue/flush-runner.ts";

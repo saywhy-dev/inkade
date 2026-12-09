@@ -1,7 +1,7 @@
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
-import { flushOfflineQueue } from "../../core/offline-queue.ts";
+import { flushOfflineQueueViaBackground } from "../../core/offline-queue.ts";
 import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { statusError, statusSuccess, type ClipperUiStatus } from "./clipper-ui-helpers.ts";
 
@@ -24,7 +24,9 @@ export function useFlushOfflineQueue(
     if (!serverUrl || !token) return;
     patch({ flushingOffline: true });
     try {
-      const res = await flushOfflineQueue(createClipperSdkClient(settings));
+      // Flush through the background worker so this realm never writes a queue snapshot over an
+      // enqueue that just landed in the single-writer worker.
+      const res = await flushOfflineQueueViaBackground(createClipperSdkClient(settings));
       await refreshOfflineCount();
       const text = t("clipper.offlineQueueFlushed", {
         synced: res.synced,

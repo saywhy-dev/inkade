@@ -3,42 +3,17 @@ import type {
   ClipperBackgroundMessage,
   SendRuntimeResponse,
 } from "../../shared/runtime-protocol.ts";
-import { isSafeProxyFetchTarget } from "../proxy-fetch-guard.ts";
+import { isSafeProxyFetchTarget } from "../../core/proxy-fetch-guard.ts";
+import { readResponseBytesCapped } from "../../core/response-body-cap.ts";
 
 const PROXY_FETCH_TIMEOUT_MS = 10_000;
 const PROXY_FETCH_MAX_BYTES = 2 * 1024 * 1024;
 const PROXY_FETCH_METHODS = new Set(["GET", "HEAD"]);
 
-/** Streams the body, aborting the download once it passes `maxBytes`. Returns null when oversized. */
+/** Streams the body with a hard byte cap. Returns null when oversized. */
 async function readResponseBodyCapped(res: Response, maxBytes: number): Promise<string | null> {
-  if (!res.body) return "";
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (!value) continue;
-      total += value.byteLength;
-      if (total > maxBytes) {
-        await reader.cancel().catch(() => { /* best-effort stream abort after byte cap exceeded */ });
-        return null;
-      }
-      chunks.push(value);
-    }
-  } catch (err) {
-    await reader.cancel().catch(() => { /* best-effort stream abort on read failure */ });
-    throw err;
-  }
-
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(merged);
+  const bytes = await readResponseBytesCapped(res.body, maxBytes);
+  return bytes === null ? null : new TextDecoder().decode(bytes);
 }
 
 export function handleProxyFetchMessage(

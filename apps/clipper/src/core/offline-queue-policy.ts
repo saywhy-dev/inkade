@@ -80,8 +80,9 @@ export function getOfflineQueueBadgeCount(items: readonly ClipperOfflineQueueIte
 }
 
 /**
- * Caps active and dead-letter buckets independently. Overflow dead-letter items transition
- * to `"evicted"` instead of deletion so user-captured content stays intact for recovery.
+ * Caps active and dead-letter buckets independently. Overflow items in *both* buckets transition
+ * to `"evicted"` instead of being deleted, so user-captured content always stays recoverable
+ * (previously the oldest active actions beyond the cap were silently dropped).
  */
 export function capClipperQueueItems(
   items: readonly ClipperOfflineQueueItem[],
@@ -90,7 +91,7 @@ export function capClipperQueueItems(
   const effectiveMaxDead = maxDeadLetterItems > 0 ? maxDeadLetterItems : MAX_DEAD_LETTER_ITEMS;
   const active = items.filter((item) => item.status !== "dead_letter" && item.status !== "evicted");
   const dead = items.filter((item) => item.status === "dead_letter");
-  const dropActiveIds = new Set(
+  const evictActiveIds = new Set(
     active.slice(0, Math.max(0, active.length - MAX_OFFLINE_QUEUE_ITEMS)).map((item) => item.id),
   );
   const evictDeadIds = new Set(
@@ -103,11 +104,12 @@ export function capClipperQueueItems(
           .map((item) => item.id)
       : [],
   );
-  if (dropActiveIds.size === 0 && evictDeadIds.size === 0) return [...items];
-  return items.flatMap((item) => {
-    if (dropActiveIds.has(item.id)) return [];
-    if (evictDeadIds.has(item.id)) return [{ ...item, status: "evicted" as const }];
-    return [item];
+  if (evictActiveIds.size === 0 && evictDeadIds.size === 0) return [...items];
+  return items.map((item) => {
+    if (evictActiveIds.has(item.id) || evictDeadIds.has(item.id)) {
+      return { ...item, status: "evicted" as const, nextRetryAt: null };
+    }
+    return item;
   });
 }
 

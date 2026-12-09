@@ -80,7 +80,10 @@ export async function enqueueOfflineAction(
       attempts: 0,
       status: "pending" as const,
       nextRetryAt: null,
-      lastError: buildInitialQueueError(input.error, createdAt),
+      lastError:
+        input.initialError !== undefined
+          ? input.initialError
+          : buildInitialQueueError(input.error, createdAt),
       ...(targetScope !== null ? { targetScope } : {}),
     } as ClipperOfflineQueueItem;
     const next = capClipperQueueItems([...existing, entry]);

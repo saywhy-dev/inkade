@@ -145,10 +145,14 @@ export function PageUiRoot({
   }, [onBindHandles, pushToast, setHighlightsState, scrollToHighlight, reader.toggleReader]);
 
   const clipArticle = useCallback(
-    async (article: ExtractedArticle) => {
+    async (article: ExtractedArticle, options?: { readonly dedupeByUrl?: boolean | undefined }) => {
       try {
         await runPageAction({
-          message: { type: CLIPPER_MESSAGES.uiClipArticle, article },
+          message: {
+            type: CLIPPER_MESSAGES.uiClipArticle,
+            article,
+            ...(options?.dedupeByUrl === undefined ? {} : { dedupeByUrl: options.dedupeByUrl }),
+          },
           errorKey: "clipper.clipFailed",
           t,
           pushToast,
@@ -316,7 +320,11 @@ export function PageUiRoot({
         onCancel={() => setRegionPickerActive(false)}
         onSelectElement={(element) => {
           setRegionPickerActive(false);
-          void clipArticle(extractRegionFromElement(element, window.location.href));
+          // A region is only a fragment of the page: never let it dedupe onto (and thereby
+          // replace) an existing full-page clip of the same URL.
+          void clipArticle(extractRegionFromElement(element, window.location.href), {
+            dedupeByUrl: false,
+          });
         }}
       />
 

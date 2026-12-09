@@ -505,16 +505,17 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
       ],
       42_501,
     );
-    expect(rules).toHaveLength(1);
+    expect(rules).toHaveLength(2);
     expect(rules[0]?.id).toBe(42_501);
     expect(rules[0]?.action.requestHeaders[0]).toEqual({
       header: "Referer",
       operation: "set",
       value: "https://blog.custom-site.example/post/42",
     });
-    expect(rules[0]?.condition.requestDomains).toEqual([
-      "blog.custom-site.example",
-      "assets.custom-site.example",
+    // One rule per exact mirrored host (never one realm-wide domain set).
+    expect(rules.map((rule) => rule.condition.requestDomains)).toEqual([
+      ["blog.custom-site.example"],
+      ["assets.custom-site.example"],
     ]);
 
     const dnrCalls: Array<{ readonly removeRuleIds?: readonly number[]; readonly addRules?: readonly unknown[] }> = [];

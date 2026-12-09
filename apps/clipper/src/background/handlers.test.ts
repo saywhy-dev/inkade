@@ -17,7 +17,7 @@ import {
 } from "../test-helpers/fixtures.ts";
 import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
 import { handlePageReady } from "./handlers/page-and-pairing.ts";
-import { isSafeProxyFetchTarget } from "./proxy-fetch-guard.ts";
+import { isSafeProxyFetchTarget } from "../core/proxy-fetch-guard.ts";
 import { BACKGROUND_MESSAGE_ROUTES, dispatchBackgroundMessage } from "./router.ts";
 
 const SAMPLE_ARTICLE = makeSampleArticle({
