@@ -89,6 +89,54 @@ function replicaEntityKey(entityType: SyncEntityType, entityId: string): string 
 }
 
 /**
+ * One indexed candidate lookup a store must run to gather every row the pure cascade resolver
+ * might need. `entityType` without `entityId` means "every row of this type" (the highlight-comment
+ * hop, whose `highlightId` lives inside the JSON payload and has no column index).
+ */
+export interface CascadeCandidateFilter {
+  readonly entityType?: SyncEntityType | undefined;
+  readonly entityId?: string | undefined;
+  readonly documentId?: string | undefined;
+  readonly spaceId?: string | undefined;
+}
+
+/**
+ * Narrow, index-friendly candidate filters for {@link collectCascadeDeleteKeys}.
+ *
+ * Loading the whole replica per tombstone is O(deletes × replica) — a 300-tombstone page took 6 s on
+ * a 20 000-entity replica. Every cascade branch can be expressed as a handful of indexed lookups on
+ * the columns each store already indexes, and the union of those lookups is a strict superset of the
+ * rows the pure resolver inspects, so the resolved key set is byte-identical.
+ *
+ * The `space` branch has a second hop (children carrying only `documentId`), so stores must also run
+ * the same `documentId` filter for every document id discovered by the first hop.
+ */
+export function buildCascadeCandidateFilters(
+  del: EntityDeleteRef,
+): readonly CascadeCandidateFilter[] {
+  if (del.entityType === "document") {
+    return [
+      { entityType: "document", entityId: del.entityId },
+      { documentId: del.entityId },
+    ];
+  }
+  if (del.entityType === "space") {
+    return [
+      { entityType: "space", entityId: del.entityId },
+      { spaceId: del.entityId },
+    ];
+  }
+  if (del.entityType === "document_highlight") {
+    return [
+      { entityType: "document_highlight", entityId: del.entityId },
+      { entityType: "highlight_comment" },
+    ];
+  }
+  // Every other entity type deletes exactly its own key: no candidate query is needed at all.
+  return [];
+}
+
+/**
  * Resolves the complete set of replica keys a tombstone must delete, identical on every store:
  *
  * - `document` -> the document row + every entity carrying its `documentId` (outline nodes,

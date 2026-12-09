@@ -1,6 +1,10 @@
-import type { LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
+import type { LocalReplicaStore } from "../types/index.ts";
+import {
+  DEFAULT_MAX_WARM_DOCS,
+  evictColdReplicaDocuments,
+} from "../core/quota-eviction.ts";
 
-export const DEFAULT_MAX_WARM_DOCS = 200 as const;
+export { DEFAULT_MAX_WARM_DOCS } from "../core/quota-eviction.ts";
 
 export interface QuotaDegradationDeps {
   readonly replicaStore: LocalReplicaStore;
@@ -82,44 +86,6 @@ export function isReplicaCorruptionError(err: unknown): boolean {
   });
 }
 
-function isPinnedDocument(entry: StoredSyncEntity): boolean {
-  const data = entry.data;
-  if (typeof data === "object" && data !== null && "pinned" in data) {
-    return data.pinned === true;
-  }
-  return false;
-}
-
-function getDocumentUpdatedMs(entry: StoredSyncEntity): number {
-  const parsed = Date.parse(entry.updatedAt);
-  if (Number.isFinite(parsed)) {
-    return parsed;
-  }
-  if (typeof entry.data === "object" && entry.data !== null && "updatedAt" in entry.data) {
-    const dataUpdatedAt = entry.data.updatedAt;
-    if (typeof dataUpdatedAt === "string") {
-      const fallback = Date.parse(dataUpdatedAt);
-      if (Number.isFinite(fallback)) {
-        return fallback;
-      }
-    }
-  }
-  return entry.syncSeq;
-}
-
-function compareColdDocsOldestFirst(a: StoredSyncEntity, b: StoredSyncEntity): number {
-  const timeDiff = getDocumentUpdatedMs(a) - getDocumentUpdatedMs(b);
-  if (timeDiff !== 0) {
-    return timeDiff;
-  }
-  if (a.syncSeq !== b.syncSeq) {
-    return a.syncSeq - b.syncSeq;
-  }
-  if (a.entityId < b.entityId) return -1;
-  if (a.entityId > b.entityId) return 1;
-  return 0;
-}
-
 function didCacheClearFreeSpace(
   hasCallback: boolean,
   result: boolean | number | void,
@@ -167,15 +133,11 @@ export async function runQuotaDegradationChain(
   }
 
   if (startLevel < 2) {
-    const docs = await deps.replicaStore.listEntities("document");
-    const coldDocs = docs.filter((doc) => !isPinnedDocument(doc));
-    if (coldDocs.length > maxWarmDocs) {
-      coldDocs.sort(compareColdDocsOldestFirst);
-      const excessCount = coldDocs.length - maxWarmDocs;
-      const toEvict = coldDocs.slice(0, excessCount);
-      for (const doc of toEvict) {
-        await deps.replicaStore.deleteByRoot("document", doc.entityId);
-      }
+    const eviction = await evictColdReplicaDocuments({
+      replicaStore: deps.replicaStore,
+      maxWarmDocs,
+    });
+    if (eviction.evictedDocumentIds.length > 0) {
       if (deps.probeSpace === undefined || (await deps.probeSpace())) {
         return 2;
       }
