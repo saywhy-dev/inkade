@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
@@ -80,6 +81,37 @@ function resolveDefaultXFrameOptions(frameAncestors: string): "SAMEORIGIN" | "DE
   if (tokens.length === 1 && tokens[0] === "'self'") return "SAMEORIGIN";
   if (tokens.length === 1 && tokens[0] === "'none'") return "DENY";
   return null;
+}
+
+function closeOwnedSqliteCleanly(sqlite: Database, dbPath: string, logger: ServerLogger): void {
+  let verifiedEmptyWalExit = false;
+  try {
+    const checkpoint = sqlite
+      .query<{ readonly busy: number; readonly log: number; readonly checkpointed: number }, []>(
+        "PRAGMA wal_checkpoint(TRUNCATE);",
+      )
+      .get();
+    if (checkpoint && checkpoint.busy === 0 && checkpoint.log === 0) {
+      const modeRow = sqlite
+        .query<{ readonly journal_mode: string }, []>("PRAGMA journal_mode = DELETE;")
+        .get();
+      verifiedEmptyWalExit = modeRow?.journal_mode?.toLowerCase() === "delete";
+    }
+  } catch (err) {
+    logger.warn({ err }, "Best-effort SQLite WAL checkpoint failed during close");
+  }
+  sqlite.close();
+
+  if (!verifiedEmptyWalExit || !dbPath || dbPath === ":memory:") return;
+  const walPath = `${dbPath}-wal`;
+  const shmPath = `${dbPath}-shm`;
+  try {
+    if (existsSync(walPath) && statSync(walPath).size > 0) return;
+    rmSync(walPath, { force: true });
+    rmSync(shmPath, { force: true });
+  } catch (err) {
+    logger.warn({ err, dbPath }, "Best-effort empty WAL/SHM sidecar cleanup failed during close");
+  }
 }
 
 export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeAppInstance {
@@ -528,12 +560,7 @@ export function createInkadeApp(options: CreateInkadeAppOptions = {}): InkadeApp
       services.semanticSearch.dispose();
       services.wake.dispose();
       if (ownsSqlite) {
-        try {
-          bundle.sqlite.exec("PRAGMA wal_checkpoint(TRUNCATE);");
-        } catch (err) {
-          logger.warn({ err }, "Best-effort SQLite WAL checkpoint failed during close");
-        }
-        bundle.sqlite.close();
+        closeOwnedSqliteCleanly(bundle.sqlite, dbPath, logger);
       }
     },
   };

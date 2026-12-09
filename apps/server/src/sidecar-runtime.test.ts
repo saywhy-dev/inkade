@@ -535,6 +535,8 @@ describe("Sidecar Runtime, Lock, Cloud Guard & Security Hardening", () => {
       expect(exitCode).toBe(0);
       expect(existsSync(join(safeDataDir, "sidecar.lock"))).toBe(false);
       expect(existsSync(discoveryPath)).toBe(false);
+      expect(existsSync(join(safeDataDir, "inkade.db-wal"))).toBe(false);
+      expect(existsSync(join(safeDataDir, "inkade.db-shm"))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
