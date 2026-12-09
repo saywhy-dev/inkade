@@ -1,13 +1,20 @@
 import {
+  evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
   type ApiTokenId,
   type BridgeSessionRecord,
+  type DocumentId,
   type HeartbeatBridgeSessionInput,
+  type ListBridgeSessionsInput,
   type WorkspaceId,
 } from "@inkade/core";
 import type { SseHub } from "../../realtime/sse-hub.ts";
 import type { Principal } from "../../types.ts";
+import {
+  getAllWorkspaceSpaces,
+  loadDocumentMapByIds,
+} from "../scope-guard.ts";
 import { BRIDGE_TOKEN_CAPABILITY_KEY, type WakeServiceRepos } from "./types.ts";
 
 /** The token that registered a bridge session owns every wake addressed to that thread. */
@@ -46,6 +53,69 @@ export async function isForeignSessionOp(
     await findRegisteredSessionOp(repos, principal.workspaceId, externalThreadId),
   );
   return ownerTokenId !== null && ownerTokenId !== principal.tokenId;
+}
+
+/**
+ * Fail-closed ownership guard for any write path that targets a concrete bridge session: a token
+ * may never bind, enqueue to, or steer a session registered by another token.
+ */
+export function assertBridgeSessionNotForeign(
+  principal: Principal,
+  session: BridgeSessionRecord | null | undefined,
+): void {
+  if (principal.kind !== "token") return;
+  const ownerTokenId = ownerTokenIdOfSession(session);
+  if (ownerTokenId !== null && ownerTokenId !== principal.tokenId) {
+    throw new InkadeError(
+      "FORBIDDEN",
+      `Bridge session "${session?.externalThreadId ?? "unknown"}" is bound to another API token`,
+    );
+  }
+}
+
+/**
+ * Lists bridge sessions visible to the caller. Token principals only see sessions they registered,
+ * plus unowned sessions and sessions bound to a document inside their own read scope, so the
+ * endpoint can never enumerate another token's thread ids.
+ */
+export async function listVisibleBridgeSessionsOp(
+  repos: WakeServiceRepos,
+  principal: Principal,
+  options?: ListBridgeSessionsInput,
+): Promise<readonly BridgeSessionRecord[]> {
+  const sessions = await repos.wakeRepo.listBridgeSessions(principal.workspaceId, options);
+  if (principal.kind !== "token" || sessions.length === 0) return sessions;
+
+  const bindings = await repos.threadBindingRepo.listThreadBindings(principal.workspaceId);
+  const boundDocIdByThreadKey = new Map<string, DocumentId>();
+  for (const binding of bindings) {
+    boundDocIdByThreadKey.set(`${binding.adeKind}::${binding.externalThreadId}`, binding.documentId);
+  }
+
+  const allSpaces = await getAllWorkspaceSpaces(repos.spaceRepo, principal.workspaceId);
+  const docCache = await loadDocumentMapByIds(
+    repos.documentRepo,
+    principal.workspaceId,
+    [...new Set(boundDocIdByThreadKey.values())],
+  );
+
+  return sessions.filter((session) => {
+    const ownerTokenId = ownerTokenIdOfSession(session);
+    if (ownerTokenId === principal.tokenId) return true;
+    const boundDocId = boundDocIdByThreadKey.get(
+      `${session.adeKind}::${session.externalThreadId}`,
+    );
+    // Unbound sessions stay discoverable only while nobody owns them (they are claimable).
+    if (!boundDocId) return ownerTokenId === null;
+    const doc = docCache.get(boundDocId);
+    if (!doc || doc.trashedAt !== null) return false;
+    return evaluateScopeAccess(
+      principal.scope,
+      "read",
+      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      allSpaces,
+    ).allowed;
+  });
 }
 
 export async function heartbeatBridgeSessionOp(

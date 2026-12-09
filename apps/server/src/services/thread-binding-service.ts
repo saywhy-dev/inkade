@@ -4,7 +4,6 @@ import {
   evaluateScopeAccess,
   ID_PREFIXES,
   InkadeError,
-  isInkadeError,
   type AdeThreadBinding,
   type AdeThreadStatus,
   type AgentPendingApproval,
@@ -216,19 +215,16 @@ export class ThreadBindingService {
     ]);
 
     if (existing && existing.documentId !== input.documentId) {
-      try {
-        await loadAuthorizedDocument(
-          this.docScopeDeps,
-          principal,
-          existing.documentId,
-          "append",
-          { allowTrashed: true, allSpaces },
-        );
-      } catch (err) {
-        if (!isInkadeError(err) || err.code !== "NOT_FOUND") {
-          throw err;
-        }
-      }
+      // A binding may only be re-parented by a caller who can write the document it is currently
+      // bound to. Swallowing the hidden-document NOT_FOUND would let a scoped token steal another
+      // space's binding (title/summary/pending approval) and hijack its wake routing.
+      await loadAuthorizedDocument(
+        this.docScopeDeps,
+        principal,
+        existing.documentId,
+        "append",
+        { allowTrashed: true, allSpaces },
+      );
     }
 
     const binding = await this.repos.threadBindingRepo.upsertThreadBinding(principal.workspaceId, input);
