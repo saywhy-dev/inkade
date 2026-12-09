@@ -244,6 +244,8 @@ export function createDocsPacksHandlers(
           },
         };
       }
+      // The service/repo already bounds this read (newest DEFAULT_REVISIONS_LIMIT rows); the slice
+      // only narrows it to the tool's own `limit` (<= 100) before MCP projection.
       const revisions = await services.document.listRevisions(principal, resolvedDocId);
       return {
         mode: "list",
