@@ -6,11 +6,18 @@ import {
   auditHealthRatchet,
   auditStrictFrontendHealth,
   buildHealthReport,
+  DECLARATIVE_DATA_FILE_RE,
+  hardMaxLogicFileLines,
   HEALTH_RATCHET_CEILINGS,
   SIZE_EXEMPT_FILES,
   type HealthRatchetCeilings,
 } from "./check-code-health.ts";
-import { planArtifactChecks, runArtifactChecks } from "./check-artifacts.ts";
+import {
+  auditAdePluginsCliParity,
+  auditArtifactFreshness,
+  planArtifactChecks,
+  runArtifactChecks,
+} from "./check-artifacts.ts";
 import {
   auditCoverageRatchet,
   countEffectiveSourceLines,
@@ -500,6 +507,23 @@ export const docStrings = [
     }
   });
 
+  test("check-code-health flags >1000L logic files while exempting declarative dictionaries and brand SVG catalogs", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "packages/core/src/catalog.ts", "export const value = 1;\n");
+    expect(buildHealthReport(repo).giantLogicFiles).toEqual([]);
+
+    const bigLogic = "export const value = 1;\n".repeat(hardMaxLogicFileLines + 1);
+    writeRepoFile(repo, "packages/core/src/engine.ts", bigLogic);
+    writeRepoFile(repo, "packages/ui/src/icons/SiteBrandIcons.tsx", bigLogic);
+    writeRepoFile(repo, "packages/i18n/locales/zh-CN.ts", bigLogic);
+    const report = buildHealthReport(repo);
+
+    expect(report.giantLogicFiles.map((f) => f.file)).toEqual(["packages/core/src/engine.ts"]);
+    expect(report.giantLogicFiles[0]!.lines).toBeGreaterThan(hardMaxLogicFileLines);
+    expect(DECLARATIVE_DATA_FILE_RE.test("packages/ui/src/icons/SiteBrandIcons.tsx")).toBe(true);
+    expect(DECLARATIVE_DATA_FILE_RE.test("packages/i18n/locales/zh-CN.ts")).toBe(true);
+  });
+
   test("check-code-health ratchet ceilings are locked to the live measured baseline with zero slack", () => {
     const live = buildHealthReport();
     expect(live.workspaces).toHaveLength(15);
@@ -575,40 +599,71 @@ export const docStrings = [
     const skip = ["it", "skip"].join(".");
     const only = ["test", "only"].join(".");
     const todo = ["describe", "todo"].join(".");
+    // Comments and string literals must not trigger any skip/only/todo variant.
     writeRepoFile(
       repo,
       "packages/core/src/clean.test.ts",
-      `// ${skip}(\"comment only\");\nexport const ok = true;\n`,
+      [
+        '// test.skipIf(true)("comment only", () => {});',
+        '/* test.concurrent.onlyIf(false)("comment only", () => {}); */',
+        'export const note = "it.failIf(true)";',
+        "export const ok = true;",
+        "",
+      ].join("\n"),
     );
     expect(auditTestHygiene(repo)).toEqual([]);
 
-    writeRepoFile(repo, "apps/web/src/a.test.ts", `${skip}(\"deferred\", () => {});\n`);
-    writeRepoFile(repo, "apps/web/src/b.test.ts", `${only}(\"focused\", () => {});\n`);
-    writeRepoFile(repo, "apps/web/src/c.test.ts", `${todo}(\"missing\", () => {});\n`);
+    writeRepoFile(repo, "apps/web/src/a.test.ts", `${skip}("deferred", () => {});\n`);
+    writeRepoFile(repo, "apps/web/src/b.test.ts", `${only}("focused", () => {});\n`);
+    writeRepoFile(repo, "apps/web/src/c.test.ts", `${todo}("missing", () => {});\n`);
+    writeRepoFile(
+      repo,
+      "apps/web/src/d.test.ts",
+      'test.skipIf(true)("deferred", () => {});\n',
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/e.test.ts",
+      'it.concurrent.onlyIf(false)("focused", () => {});\n',
+    );
+    writeRepoFile(
+      repo,
+      "apps/web/src/f.test.ts",
+      'describe.sequential.failIf(true)("expected failure", () => {});\n',
+    );
     const violations = auditTestHygiene(repo).filter((v) => v.rule === "no-skipped-or-focused-tests");
     expect(violations.map((v) => v.file)).toEqual([
       "apps/web/src/a.test.ts",
       "apps/web/src/b.test.ts",
       "apps/web/src/c.test.ts",
+      "apps/web/src/d.test.ts",
+      "apps/web/src/e.test.ts",
+      "apps/web/src/f.test.ts",
     ]);
+    expect(violations.every((v) => v.detail.includes("skipIf"))).toBe(true);
   });
 
   test("check:artifacts verifies built output, honestly skips unbuilt output and fails bad artifacts", async () => {
     const repo = createTempRepo();
-    expect(planArtifactChecks(repo).map((plan) => plan.kind)).toEqual(["skip", "skip"]);
+    expect(planArtifactChecks(repo).map((plan) => plan.kind)).toEqual(["skip", "skip", "skip"]);
 
+    writeRepoFile(repo, "apps/web/dist/index.html", "html");
     writeRepoFile(repo, "apps/mobile/assets/web-dist/index.html", "html");
     writeRepoFile(repo, "apps/clipper/dist/manifest.json", "{}");
     const plans = planArtifactChecks(repo);
-    expect(plans.map((plan) => plan.kind)).toEqual(["verify", "verify"]);
-    expect(plans[0]!.cmd).toEqual([
+    expect(plans.map((plan) => plan.kind)).toEqual(["verify", "verify", "verify"]);
+    expect(plans.find((plan) => plan.label === "verify:mobile-editor (assets)")!.cmd).toEqual([
       "bun",
       "run",
       "apps/mobile/scripts/verify-mobile-editor-bundle.ts",
       "--target",
       "assets",
     ]);
-    expect(plans[1]!.cmd).toEqual(["bun", "run", "apps/clipper/scripts/verify-bundles.ts"]);
+    expect(plans.find((plan) => plan.label === "verify:clipper-bundles")!.cmd).toEqual([
+      "bun",
+      "run",
+      "apps/clipper/scripts/verify-bundles.ts",
+    ]);
 
     const invoked: string[] = [];
     const failed = await runArtifactChecks(repo, (spec) => {
@@ -622,12 +677,92 @@ export const docStrings = [
       });
     });
     expect(failed).toBe(false);
-    expect(invoked).toEqual(["verify:mobile-editor (assets)", "verify:clipper-bundles"]);
+    expect(invoked).toEqual([
+      "verify:web-bundle-budget",
+      "verify:clipper-bundles",
+      "verify:mobile-editor (assets)",
+    ]);
 
     const passed = await runArtifactChecks(repo, (spec) =>
       Promise.resolve({ label: spec.label, exitCode: 0, durationMs: 0, stdout: "", stderr: "" }),
     );
     expect(passed).toBe(true);
+  });
+
+  test("check:artifacts rejects ade-plugins bridge SHA-256 drift and enforces strict freshness", async () => {
+    const clean = createTempRepo();
+    expect(auditAdePluginsCliParity(clean).passed).toBe(true);
+    expect(auditArtifactFreshness(clean).every((f) => f.status === "unbuilt")).toBe(true);
+    expect(await runArtifactChecks(clean, (spec) =>
+      Promise.resolve({
+        label: spec.label,
+        exitCode: 0,
+        durationMs: 0,
+        stdout: "",
+        stderr: "",
+      }),
+      true,
+    )).toBe(false);
+
+    const repo = createTempRepo();
+    const canonical = "export const bridge = 1;\n";
+    writeRepoFile(repo, "packages/cli/dist/inkade-bridge.mjs", canonical);
+    const plugins = [
+      "claude-code",
+      "codex",
+      "cursor",
+      "opencode",
+      "antigravity",
+      "zed",
+      "cline",
+    ];
+    for (const plugin of plugins) {
+      writeRepoFile(
+        repo,
+        `dist/ade-plugins/${plugin}/skills/inkade/bin/inkade-bridge.mjs`,
+        canonical,
+      );
+    }
+    expect(auditAdePluginsCliParity(repo)).toMatchObject({ passed: true, checked: 7 });
+
+    const partialRepo = createTempRepo();
+    writeRepoFile(partialRepo, "packages/cli/dist/inkade-bridge.mjs", canonical);
+    writeRepoFile(partialRepo, "dist/ade-plugins/README.md", "partial build\n");
+    const partial = auditAdePluginsCliParity(partialRepo);
+    expect(partial.passed).toBe(false);
+    expect(partial.errors.some((e) => e.includes("expected exactly 7"))).toBe(true);
+
+    writeRepoFile(
+      repo,
+      "dist/ade-plugins/codex/skills/inkade/bin/inkade-bridge.mjs",
+      "export const bridge = 2;\n",
+    );
+    const drifted = auditAdePluginsCliParity(repo);
+    expect(drifted.passed).toBe(false);
+    expect(drifted.errors.some((e) => e.includes("W6-01") && e.includes("codex"))).toBe(true);
+    expect(await runArtifactChecks(repo, (spec) =>
+      Promise.resolve({
+        label: spec.label,
+        exitCode: 0,
+        durationMs: 0,
+        stdout: "",
+        stderr: "",
+      }),
+    )).toBe(false);
+
+    // Freshness: old artifact mtime relative to a newer source commit is stale only in strict mode.
+    const freshRepo = createTempRepo();
+    writeRepoFile(freshRepo, "apps/clipper/dist/manifest.json", "{}");
+    const staleFreshness = auditArtifactFreshness(freshRepo, 0);
+    expect(staleFreshness.find((f) => f.id === "clipper-dist")!.status).not.toBe("fresh");
+    expect(
+      await runArtifactChecks(
+        freshRepo,
+        (spec) =>
+          Promise.resolve({ label: spec.label, exitCode: 0, durationMs: 0, stdout: "", stderr: "" }),
+        true,
+      ),
+    ).toBe(false);
   });
 
   test("check-knip hard-fails new dead files/unlisted/unresolved imports and records the dead-export ceiling", () => {

@@ -167,6 +167,37 @@ describe("eslint-plugin-inkade-architecture", () => {
     expect(mutateCall).toEqual([]);
   });
 
+  it("enforces no-inline-debounce-callback for inline arrow/function expressions while allowing stable references", async () => {
+    const inlineArrow = await lintSnippet(
+      "inkade-arch/no-inline-debounce-callback",
+      `export function C() { const save = useDebounceCallback(() => run(), 350); return save; }\n`,
+      "apps/web/src/features/docs/BadDebounce.tsx",
+    );
+    expect(inlineArrow.length).toBe(1);
+    expect(inlineArrow[0]).toContain("useCallback");
+
+    const inlineFunction = await lintSnippet(
+      "inkade-arch/no-inline-debounce-callback",
+      `export function C() { const save = useDebounceCallback(function () { run(); }, 350); return save; }\n`,
+      "packages/editor/src/article/BadDebounce.ts",
+    );
+    expect(inlineFunction.length).toBe(1);
+
+    const stableCallback = await lintSnippet(
+      "inkade-arch/no-inline-debounce-callback",
+      `export function C() { const run = useCallback(() => save(), []); const debounced = useDebounceCallback(run, 350); return debounced; }\n`,
+      "apps/web/src/features/docs/GoodDebounce.tsx",
+    );
+    expect(stableCallback).toEqual([]);
+
+    const unrelatedCall = await lintSnippet(
+      "inkade-arch/no-inline-debounce-callback",
+      `export function C() { return useDebounce(() => 1, 350); }\n`,
+      "apps/web/src/features/docs/OtherHook.tsx",
+    );
+    expect(unrelatedCall).toEqual([]);
+  });
+
   it("enforces boundary rules: no-runtime-in-types-file, no-http-path-in-db, require-zod-route-params", async () => {
     expect(
       (await lintSnippet("inkade-arch/no-runtime-in-types-file", `export function helper() { return 1; }\n`, "packages/core/src/types/bad.ts")).length,

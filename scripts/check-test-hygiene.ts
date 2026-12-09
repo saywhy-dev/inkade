@@ -19,14 +19,20 @@ const ARCHAEOLOGY_TEST_NAME_RE =
   /(?:^|\/)(?:(?:pr|phase|w)\d+[a-z]?[-_].*|hygiene[-_].*|.*-v\d+)\.(?:test|spec)\.tsx?$/i;
 
 const E2E_WAIT_FOR_TIMEOUT_RE = /\bwaitForTimeout\s*\(/;
-const BUN_E_SUBPROCESS_RE = /Bun\.spawnSync\s*\(\s*\[\s*["']bun["']\s*,\s*["']-e["']/;
 const SKIPPED_OR_FOCUSED_TEST_RE =
-  /\b(?:test|it|describe)\s*\.\s*(?:skip|only|todo)\b/;
+  /\b(?:test|it|describe)\s*\.\s*(?:(?:concurrent|sequential)\s*\.\s*)?(?:skipIf|onlyIf|failIf|skip|only|todo)\b/;
 
 function stripLineAndBlockComments(code: string): string {
   return code
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/^\s*\/\/.*$/gm, "");
+    .replace(/\/\/[^\n]*/g, "");
+}
+const BUN_E_SUBPROCESS_RE = /Bun\.spawnSync\s*\(\s*\[\s*["']bun["']\s*,\s*["']-e["']/;
+function stripCommentsAndStrings(code: string): string {
+  return stripLineAndBlockComments(code)
+    .replace(/`(?:\\.|[^`\\])*`/gs, '""')
+    .replace(/"(?:\\.|[^"\\])*"/g, '""')
+    .replace(/'(?:\\.|[^'\\])*'/g, '""');
 }
 
 /**
@@ -53,9 +59,13 @@ export function auditTestHygiene(rootDir = REPO_ROOT): TestHygieneViolation[] {
       });
     }
 
-    const stripped = stripLineAndBlockComments(readFileSync(resolve(rootDir, rel), "utf8"));
+    const source = readFileSync(resolve(rootDir, rel), "utf8");
+    const withoutComments = stripLineAndBlockComments(source);
+    // bun -e detection needs the literal argument strings, so it scans comment-stripped source
+    // while skip/only detection strips strings too to avoid false positives in documentation.
+    const withoutCommentsOrStrings = stripCommentsAndStrings(source);
 
-    if (rel.startsWith("e2e/") && E2E_WAIT_FOR_TIMEOUT_RE.test(stripped)) {
+    if (rel.startsWith("e2e/") && E2E_WAIT_FOR_TIMEOUT_RE.test(withoutCommentsOrStrings)) {
       violations.push({
         rule: "no-e2e-wait-for-timeout",
         file: rel,
@@ -64,18 +74,18 @@ export function auditTestHygiene(rootDir = REPO_ROOT): TestHygieneViolation[] {
       });
     }
 
-    if (SKIPPED_OR_FOCUSED_TEST_RE.test(stripped)) {
+    if (SKIPPED_OR_FOCUSED_TEST_RE.test(withoutCommentsOrStrings)) {
       violations.push({
         rule: "no-skipped-or-focused-tests",
         file: rel,
         detail:
-          "Never commit test/it/describe .skip, .only or .todo; fix the test or remove it instead of leaving a silent hole.",
+          "Never commit test/it/describe .skip, .only, .todo, .skipIf, .onlyIf or .failIf (including .concurrent chains); fix the test or remove it instead of leaving a silent hole.",
       });
     }
 
     if (
       (rel.startsWith("apps/web/") || rel.startsWith("packages/editor/")) &&
-      BUN_E_SUBPROCESS_RE.test(stripped)
+      BUN_E_SUBPROCESS_RE.test(withoutComments)
     ) {
       violations.push({
         rule: "no-bun-e-subprocess-test",
