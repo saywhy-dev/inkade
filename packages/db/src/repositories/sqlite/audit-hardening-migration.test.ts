@@ -110,7 +110,8 @@ describe("0002 audit hardening migration", () => {
             "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
           )
           .all();
-        expect(applied).toHaveLength(7);
+        // 0000..0006 plus the 0007 idempotency ledger migration.
+        expect(applied).toHaveLength(8);
 
         expect(
           upgraded.sqlite

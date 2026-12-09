@@ -3,6 +3,10 @@
  * streaming code stabilization, serialized Markdown entity unescaping, and mustache restoration.
  */
 
+import { parseBlockRefId } from "./syntax-wikilink.ts";
+
+const INKADE_BLOCK_REF_INLINE_RE = /\(\(([^()\n]*)\)\)/g;
+
 export interface MarkdownFenceMatch {
   readonly char: "`" | "~";
   readonly length: number;
@@ -296,8 +300,12 @@ function countIndentColumns(line: string): number {
  * stored Markdown or revision diffs, while leaving fenced code blocks (including
  * blockquote-prefixed fences), indented code blocks, display math blocks, and
  * inline code spans untouched.
+ *
+ * Also restores `((nodeId))` block references whose `_` was escaped by the serializer
+ * (`((blk\_abc123))` -> `((blk_abc123))`) so round-tripping never breaks block refs.
  */
-export function sanitizeSerializedMarkdown(markdown: string): string {
+export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
+  const markdown = unescapeSerializedBlockRefs(rawMarkdown);
   if (!markdown.includes("&amp;")) return markdown;
   const lines = markdown.split("\n");
   let inFenceChar: "`" | "~" | null = null;
@@ -397,6 +405,23 @@ export function sanitizeSerializedMarkdown(markdown: string): string {
   });
 
   return processed.join("\n");
+}
+
+/**
+ * Restores `((nodeId))` block references whose identifier characters were backslash-escaped by a
+ * Markdown serializer (`((blk\_abc123))` -> `((blk_abc123))`), leaving fenced/inline code untouched.
+ * References whose unescaped body is not a safe block-ref id are left exactly as written.
+ */
+function unescapeSerializedBlockRefs(markdown: string): string {
+  if (!markdown.includes("((") || !markdown.includes("\\")) return markdown;
+  return mapMarkdownOutsideCode(markdown, (chunk) => {
+    if (!chunk.includes("((") || !chunk.includes("\\")) return chunk;
+    return chunk.replace(INKADE_BLOCK_REF_INLINE_RE, (whole: string, inner: string) => {
+      if (!inner.includes("\\")) return whole;
+      const refId = parseBlockRefId(inner);
+      return refId === null ? whole : `((${refId}))`;
+    });
+  });
 }
 
 /**

@@ -26,7 +26,7 @@ import {
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   extractSelectionAnchorWithContext,
-  getBubbleMenuPortalTarget,
+  useBubbleMenuPortalTarget,
   useEditorScrollTarget,
   useInstantBubbleScrollSync,
 } from "./floating-menu-helpers.ts";
@@ -66,6 +66,7 @@ export function EditorBubbleMenu({
 }: EditorBubbleMenuProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const scrollTarget = useEditorScrollTarget(editor);
+  const bubbleMenuPortalTarget = useBubbleMenuPortalTarget(editor);
   useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.selection, scrollTarget, !disabled);
   const { drawer, setDrawer, drawerKind, bubbleOptions, shouldShowBubble } =
     useSelectionBubbleController(editor, disabled, scrollTarget);
@@ -92,7 +93,7 @@ export function EditorBubbleMenu({
 
   return (
     <BubbleMenu
-      appendTo={getBubbleMenuPortalTarget}
+      appendTo={bubbleMenuPortalTarget}
       className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       options={bubbleOptions}

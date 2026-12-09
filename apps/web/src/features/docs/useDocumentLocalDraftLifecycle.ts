@@ -26,6 +26,10 @@ import {
   hasNonEmptyNewDocDraftContent,
   resolveDefaultWritableSpaceId,
 } from "../shell/new-doc-draft.ts";
+import {
+  createDocumentIdempotencyKey,
+  markNewDocDraftCreateStarted,
+} from "../shell/new-doc-draft-session.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { allowNextDraftMaterializationNavigation } from "../shell/workspace-shell-store.ts";
 import {
@@ -109,7 +113,9 @@ async function runDraftMaterialization(args: {
   if (isSyncOfflineNow(syncCtx?.engine) && hasSyncEngine) return materializeLocally();
   if (hasSyncEngine) {
     try {
-      const created = await client.documents.create(createInput);
+      const created = await client.documents.create(createInput, {
+        idempotencyKey: createDocumentIdempotencyKey(activeDraftKey),
+      });
       finalizeCreatedDocument(created);
       return created;
     } catch (err) {
@@ -343,6 +349,9 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       if (materializedDocRef.current) return materializedDocRef.current;
       if (materializePromiseRef.current) return materializePromiseRef.current;
       if (isReadOnly) return null;
+      // Mark before dispatch: if the response is lost (slow network / refresh / keepalive), the
+      // draft must be treated as consumed and never restored into the next new document.
+      markNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
       const cur = localDraftRef.current;
       const targetKind = overrides?.kind ?? cur.kind;
       const targetTitle = overrides?.title ?? draftTitleRef.current ?? cur.title;

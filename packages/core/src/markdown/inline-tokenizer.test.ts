@@ -5,6 +5,7 @@ import {
   tokenizeInlineMarkdown,
 } from "./inline-tokenizer.ts";
 import {
+  parseBlockRefId,
   parseWikilinkInner,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,
@@ -44,6 +45,20 @@ describe("packages/core inline-tokenizer & syntax-wikilink", () => {
     });
     expect(tokens).toContainEqual({ kind: "tag", tag: "架构/移动端" });
     expect(tokens).toContainEqual({ kind: "citation", index: 2 });
+  });
+
+  it("round-trips Markdown-escaped block refs back to the exact node id", () => {
+    expect(parseBlockRefId("blk\\_abc123")).toBe("blk_abc123");
+    expect(parseBlockRefId("blk_abc123")).toBe("blk_abc123");
+    expect(parseBlockRefId("blk\\_a(b")).toBeNull();
+    expect(tokenizeInlineMarkdown("See ((blk\\_abc123)) now")).toContainEqual({
+      kind: "blockref",
+      refId: "blk_abc123",
+    });
+    expect(tokenizeInlineMarkdown("((blk_abc123))")).toContainEqual({
+      kind: "blockref",
+      refId: "blk_abc123",
+    });
   });
 
   it("treats 3/6/8-digit CSS hex color literals as plain text instead of inline tags", () => {

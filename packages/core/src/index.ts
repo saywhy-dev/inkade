@@ -114,6 +114,7 @@ export {
   INKADE_CITATION_REGEX,
   INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
+  parseBlockRefId,
   parseWikilinkInner,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,

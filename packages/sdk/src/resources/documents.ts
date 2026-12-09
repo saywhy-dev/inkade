@@ -89,7 +89,10 @@ export interface DocumentsResource {
   getDaily(date: string): Promise<DailyOutlineResponse>;
   create(
     input: CreateDocumentInput,
-    options?: { readonly keepalive?: boolean | undefined },
+    options?: {
+      readonly keepalive?: boolean | undefined;
+      readonly idempotencyKey?: string | undefined;
+    },
   ): Promise<DocumentRecord>;
   scaffold(input: ScaffoldDocumentInput): Promise<DocumentRecord>;
   update(
@@ -193,6 +196,9 @@ function createDocumentCrudMethods(
           method: "POST",
           body: JSON.stringify({ contentMarkdown: "", tags: [], pinned: false, ...input }),
           ...(options?.keepalive ? { keepalive: true } : {}),
+          ...(options?.idempotencyKey
+            ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+            : {}),
         },
       );
       return res.document;

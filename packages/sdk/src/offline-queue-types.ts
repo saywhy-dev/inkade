@@ -33,6 +33,8 @@ export type OfflineMutationPayload =
   | {
       readonly kind: "create_document";
       readonly workspaceId: WorkspaceId;
+      /** Stable server-side dedupe key preserved across queue rehydration and replays. */
+      readonly idempotencyKey?: string | undefined;
       readonly clientTempId?: string | undefined;
       readonly input: CreateDocumentInput;
     }

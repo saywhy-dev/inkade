@@ -68,4 +68,21 @@ describe("markdown code-mask state machine", () => {
       mapMarkdownOutsideCode("a `b` c", (chunk) => chunk.toUpperCase()),
     ).toBe("A `b` C");
   });
+
+  it("restores escaped block-ref ids without touching code fences or inline code", () => {
+    const md = [
+      "See ((blk\\_abc123)) and `((blk\\_inline))`.",
+      "",
+      "```ts",
+      "const x = '((blk\\_fence))';",
+      "```",
+      "",
+      "((nod\\_42))",
+    ].join("\n");
+    const out = sanitizeSerializedMarkdown(md);
+    expect(out).toContain("See ((blk_abc123))");
+    expect(out).toContain("((nod_42))");
+    expect(out).toContain("`((blk\\_inline))`");
+    expect(out).toContain("const x = '((blk\\_fence))';");
+  });
 });

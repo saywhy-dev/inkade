@@ -22,8 +22,11 @@ import {
   sanitizeMermaidSvg,
   setCachedMermaidSvg,
 } from "./mermaid-theme.ts";
+import { createFrameSlicedQueue } from "./viewport-deferred.ts";
 
 let mermaidRenderSeq = 0;
+/** Mermaid layout is CPU-bound; render at most one diagram at a time, one per browser frame. */
+const scheduleMermaidRender = createFrameSlicedQueue(1);
 
 export interface UseMermaidDiagramSvgOptions {
   readonly chart: string;
@@ -83,27 +86,25 @@ export function useMermaidDiagramSvg({
     let cancelled = false;
     const runRender = () => {
       const renderId = `${idPrefix}-${++mermaidRenderSeq}`;
-      void (async () => {
-        try {
-          const rendered = sanitizeMermaidSvg(
-            await renderMermaidDiagram(renderId, trimmed, theme),
-          );
-          if (!rendered) {
-            throw new Error(errorFallbackRef.current);
-          }
-          setCachedMermaidSvg(cacheKey, rendered);
-          prevRenderedChartRef.current = trimmed;
-          if (!cancelled) {
-            setSvg(rendered);
-            setError(null);
-          }
-        } catch (err) {
-          if (!cancelled) {
-            setError(err instanceof Error ? err.message : errorFallbackRef.current);
-            setSvg(null);
-          }
+      void scheduleMermaidRender(async () => {
+        const rendered = sanitizeMermaidSvg(
+          await renderMermaidDiagram(renderId, trimmed, theme),
+        );
+        if (!rendered) {
+          throw new Error(errorFallbackRef.current);
         }
-      })();
+        setCachedMermaidSvg(cacheKey, rendered);
+        prevRenderedChartRef.current = trimmed;
+        if (!cancelled) {
+          setSvg(rendered);
+          setError(null);
+        }
+      }).catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : errorFallbackRef.current);
+          setSvg(null);
+        }
+      });
     };
 
     const isLiveEdit =

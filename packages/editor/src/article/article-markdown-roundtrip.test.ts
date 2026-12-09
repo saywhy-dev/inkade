@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import {
+  parseBlockRefId,
+  tokenizeInlineMarkdown,
   sanitizeSerializedMarkdown,
   splitMarkdownIntoSlides,
   stripLeadingDuplicateTitle,
@@ -80,6 +82,20 @@ describe("ArticleEditor Markdown roundtrip extensions", () => {
     expect(roundtripped).toContain("$BM25_{zh} + \\cos(\\theta)$");
     expect(roundtripped).toContain("[[Welcome to Inkade]]");
     expect(roundtripped).not.toContain("\\[\\[Welcome to Inkade\\]\\]");
+  });
+
+  it("preserves ((blk_...)) block references through MarkdownManager + sanitize roundtrip", () => {
+    const manager = createRoundtripManager();
+    const input = "Reference ((blk_abc123)) twice: ((blk_abc123)).\n";
+    const roundtripped = sanitizeSerializedMarkdown(manager.serialize(manager.parse(input)));
+
+    expect(roundtripped).toContain("((blk_abc123))");
+    expect(roundtripped).not.toContain("\\_abc123");
+    for (const token of tokenizeInlineMarkdown(roundtripped)) {
+      if (token.kind === "blockref") {
+        expect(parseBlockRefId(token.refId)).toBe("blk_abc123");
+      }
+    }
   });
 
   it("preserves Toggle <details>, 2-Columns, Highlights, AdeThreadChip, Images, Code/Mermaid, and Tables losslessly", () => {

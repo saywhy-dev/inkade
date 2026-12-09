@@ -5,6 +5,8 @@ import {
   calendarSubIdSchema,
   createCalendarSubscriptionInputSchema,
   createTaskInputSchema,
+  type DocumentRecord,
+  type OutlineNode,
   listCalendarEventsQuerySchema,
   listTasksQuerySchema,
   rescheduleTaskInputSchema,
@@ -13,9 +15,16 @@ import {
   updateTaskInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import { readIdempotencyKey } from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
+
+type TaskCreateResponse = {
+  readonly node: OutlineNode;
+  readonly document: DocumentRecord;
+  readonly task?: unknown;
+};
 
 const taskParamSchema = z.object({
   taskId: taskTargetIdSchema,
@@ -39,12 +48,32 @@ export function registerTaskRoutes(
   });
 
   router.post("/tasks", zValidate("json", createTaskInputSchema), async (c) => {
-    const result = await services.task.createTask(
-      c.get("principal"),
-      c.req.valid("json"),
-      c.get("execCtx"),
-    );
-    return c.json(result, 201);
+    const principal = c.get("principal");
+    const ctx = c.get("execCtx");
+    const input = c.req.valid("json");
+    const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+
+    const runCreate = async (): Promise<TaskCreateResponse> =>
+      services.task.createTask(principal, input, ctx);
+
+    if (!idempotencyKey) {
+      return c.json(await runCreate(), 201);
+    }
+
+    const outcome = await services.idempotency.run<TaskCreateResponse>({
+      principal,
+      scope: "create_task",
+      key: idempotencyKey,
+      serializeResponse: (value) => value,
+      create: async () => {
+        const value = await runCreate();
+        return { value, resourceId: value.node.id };
+      },
+    });
+    if (outcome.value !== null) {
+      return c.json(outcome.value, outcome.replayed ? 200 : 201);
+    }
+    return c.json(outcome.replayResponse ?? {}, 200);
   });
 
   router.patch(

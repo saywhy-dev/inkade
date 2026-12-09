@@ -14,7 +14,7 @@ import { normalizeExternalUrl, parseInternalDocumentHref } from "../../core/url-
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
-  getBubbleMenuPortalTarget,
+  useBubbleMenuPortalTarget,
   isEditorDragging,
   useEditorScrollTarget,
   useInstantBubbleScrollSync,
@@ -41,6 +41,7 @@ export function LinkBubblePopover({
     selector: (ctx) => String(ctx.editor.getAttributes("link").href ?? ""),
   });
   const scrollTarget = useEditorScrollTarget(editor);
+  const bubbleMenuPortalTarget = useBubbleMenuPortalTarget(editor);
   useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.link, scrollTarget, !disabled);
 
   useEffect(() => {
@@ -107,7 +108,7 @@ export function LinkBubblePopover({
 
   return (
     <BubbleMenu
-      appendTo={getBubbleMenuPortalTarget}
+      appendTo={bubbleMenuPortalTarget}
       className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       options={bubbleOptions}

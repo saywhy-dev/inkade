@@ -117,6 +117,12 @@ export {
   type ShikiThemeKind,
 } from "./shiki-highlighter.ts";
 export {
+  createFrameSlicedQueue,
+  useViewportDeferred,
+  yieldToBrowserFrame,
+  type ViewportDeferredOptions,
+} from "./viewport-deferred.ts";
+export {
   DiffViewer,
   type DiffViewerProps,
 } from "./track-changes/DiffViewer.tsx";

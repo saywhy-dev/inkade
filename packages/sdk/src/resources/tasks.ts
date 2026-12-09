@@ -34,7 +34,10 @@ export interface BatchUpdateTasksResponse {
 export interface TasksResource {
   list(params?: ListTasksParams): Promise<readonly WorkspaceTaskItem[]>;
   listPage(params?: ListTasksParams): Promise<PaginatedTaskListResponse>;
-  create(input: CreateTaskInput): Promise<CreateTaskResponse>;
+  create(
+    input: CreateTaskInput,
+    options?: { readonly idempotencyKey?: string | undefined },
+  ): Promise<CreateTaskResponse>;
   update(taskId: TaskTargetId, input: UpdateTaskInput): Promise<UpdateTaskResponse>;
   batchUpdate(input: BatchUpdateTasksInput): Promise<BatchUpdateTasksResponse>;
   reschedule(input: RescheduleTaskInput): Promise<OutlineNode>;
@@ -74,10 +77,13 @@ export function createTasksResource(transport: InkadeHttpTransport): TasksResour
 
     listPage,
 
-    create(input) {
+    create(input, options) {
       return transport.requestJson<CreateTaskResponse>("/api/v1/tasks", {
         method: "POST",
         body: JSON.stringify(input),
+        ...(options?.idempotencyKey
+          ? { headers: { "Idempotency-Key": options.idempotencyKey } }
+          : {}),
       });
     },
 
