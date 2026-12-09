@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
   parseMobileCanvasMessage,
   type MobileCanvasToHostMessage,
   type MobileHostToCanvasMessage,
@@ -34,13 +35,17 @@ import {
 import {
   applyMobileCanvasTheme,
   clampMobileFontScale,
+  createInitialCanvasDocumentState,
   DEFAULT_MOBILE_CANVAS_THEME,
   extractTocHeadings,
+  isPreloadDocId,
   MOBILE_PRELOAD_DOC_ID,
   parseInitialThemeFromSearch,
   postMobileCanvasMessage,
   registerMobileCanvasBridge,
+  resolveMobileBridgeSessionToken,
   resolveMobileCanvasSkinId,
+  syncProseMirrorImeSuppression,
 } from "./mobile-editor-protocol.ts";
 
 describe("extractTocHeadings", () => {
@@ -1309,5 +1314,212 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
       root.unmount();
       await Promise.resolve();
     });
+  });
+});
+
+function createFakeBridgeWindow(options: {
+  readonly origin: string;
+  readonly protocol: string;
+  readonly search?: string;
+  readonly nativeHost?: boolean;
+}): Window {
+  const win = new EventTarget() as unknown as Window;
+  Object.defineProperty(win, "location", {
+    configurable: true,
+    value: {
+      origin: options.origin,
+      protocol: options.protocol,
+      search: options.search ?? "",
+    },
+  });
+  if (options.nativeHost) {
+    Object.defineProperty(win, "ReactNativeWebView", {
+      configurable: true,
+      value: { postMessage: () => undefined },
+    });
+  }
+  return win;
+}
+
+function dispatchBridgeMessage(
+  win: Window,
+  data: unknown,
+  origin: string,
+  source: unknown,
+): void {
+  const event = new MessageEvent("message", { data: JSON.stringify(data), origin });
+  Object.defineProperty(event, "source", { value: source });
+  win.dispatchEvent(event);
+}
+
+describe("mobile-editor-protocol preload, IME and session-token helpers", () => {
+  test("isPreloadDocId and createInitialCanvasDocumentState normalize every preload sentinel to the placeholder", () => {
+    expect(isPreloadDocId(undefined)).toBe(true);
+    expect(isPreloadDocId(MOBILE_PRELOAD_DOC_ID)).toBe(true);
+    expect(isPreloadDocId("preload")).toBe(true);
+    expect(isPreloadDocId("doc_01ARZ3NDEKTSV4RRFFQ69G5FAV")).toBe(false);
+
+    const preloadState = createInitialCanvasDocumentState("preload");
+    expect(preloadState.documentId).toBe(MOBILE_PRELOAD_DOC_ID);
+    expect(preloadState.hasReceivedDocument).toBe(false);
+    expect(createInitialCanvasDocumentState("doc_real_1").documentId).toBe("doc_real_1");
+  });
+
+  test("syncProseMirrorImeSuppression toggles inputmode on every ProseMirror node and ignores a missing container", () => {
+    const harness = installWebDomHarness({ locale: "en-US" });
+    try {
+      const container = document.createElement("div");
+      container.innerHTML =
+        '<div class="ProseMirror"></div><div class="wrap"><div class="ProseMirror"></div></div>';
+      const pmNodes = Array.from(container.querySelectorAll<HTMLElement>(".ProseMirror"));
+      expect(pmNodes).toHaveLength(2);
+
+      expect(() => syncProseMirrorImeSuppression(null, true)).not.toThrow();
+      syncProseMirrorImeSuppression(container, true);
+      expect(container.dataset.imeSuppressed).toBe("true");
+      for (const pm of pmNodes) {
+        expect(pm.getAttribute("inputmode")).toBe("none");
+      }
+
+      syncProseMirrorImeSuppression(container, false);
+      expect(container.dataset.imeSuppressed).toBeUndefined();
+      for (const pm of pmNodes) {
+        expect(pm.getAttribute("inputmode")).toBeNull();
+      }
+    } finally {
+      harness.cleanup();
+    }
+  });
+
+  test("resolveMobileBridgeSessionToken trims the Bridge v2 token and treats absent search as no token", () => {
+    expect(resolveMobileBridgeSessionToken(undefined)).toBeNull();
+    expect(resolveMobileBridgeSessionToken("")).toBeNull();
+    expect(resolveMobileBridgeSessionToken("?other=1")).toBeNull();
+    expect(resolveMobileBridgeSessionToken(`?${MOBILE_BRIDGE_SESSION_TOKEN_PARAM}=%20tok_bridge%20`)).toBe(
+      "tok_bridge",
+    );
+  });
+});
+
+describe("mobile canvas bridge flush acknowledgements and trust gate edge cases", () => {
+  test("flush_now never emits a flush_ack without a requestId, and failures with a requestId ack ok:false", () => {
+    const posted: string[] = [];
+    const sink = { postMessage: (payload: string) => posted.push(payload) };
+    const win = createFakeBridgeWindow({ origin: "https://app.inkade.test", protocol: "https:" });
+    const cleanup = registerMobileCanvasBridge(
+      (message) => {
+        if (message.kind === "flush_now") {
+          throw new Error("flush exploded");
+        }
+      },
+      { win, doc: null },
+      { sink },
+    );
+    const receive = win.__INKADE_MOBILE_CANVAS_RECEIVE__;
+    expect(typeof receive).toBe("function");
+
+    expect(receive?.({ kind: "set_mode", mode: "edit" })).toBe(true);
+    // No requestId: failure must return false without fabricating an ack payload
+    expect(receive?.({ kind: "flush_now" })).toBe(false);
+    expect(posted).toHaveLength(0);
+
+    expect(receive?.({ kind: "flush_now", requestId: "req_fail" })).toBe(false);
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(posted[0]!)).toMatchObject({
+      kind: "flush_ack",
+      requestId: "req_fail",
+      ok: false,
+      error: "flush exploded",
+    });
+
+    cleanup();
+
+    const okWin = createFakeBridgeWindow({ origin: "https://app.inkade.test", protocol: "https:" });
+    const cleanupOk = registerMobileCanvasBridge(() => undefined, { win: okWin, doc: null }, { sink });
+    posted.length = 0;
+    expect(okWin.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now" })).toBe(true);
+    expect(posted).toHaveLength(0);
+    expect(okWin.__INKADE_MOBILE_CANVAS_RECEIVE__?.({ kind: "flush_now", requestId: "req_ok" })).toBe(
+      true,
+    );
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(posted[0]!)).toMatchObject({
+      kind: "flush_ack",
+      requestId: "req_ok",
+      ok: true,
+    });
+    cleanupOk();
+  });
+
+  test("same-origin gating rejects cross-origin or foreign-source events even with a valid payload", () => {
+    const win = createFakeBridgeWindow({ origin: "https://app.inkade.test", protocol: "https:" });
+    const received: MobileHostToCanvasMessage[] = [];
+    const cleanup = registerMobileCanvasBridge((message) => received.push(message), {
+      win,
+      doc: null,
+    });
+    const message = { kind: "set_mode", mode: "edit" } as const;
+
+    dispatchBridgeMessage(win, message, "https://evil.example", win);
+    expect(received).toEqual([]);
+    dispatchBridgeMessage(win, message, "https://app.inkade.test", {});
+    expect(received).toEqual([]);
+
+    dispatchBridgeMessage(win, message, "https://app.inkade.test", null);
+    expect(received).toEqual([message]);
+    dispatchBridgeMessage(win, message, "https://app.inkade.test", win);
+    expect(received).toEqual([message, message]);
+    cleanup();
+  });
+
+  test("offline shells accept opaque-origin events only with a native host at file:/inkade-app: protocols", () => {
+    const message = { kind: "set_mode", mode: "edit" } as const;
+
+    const appShell = createFakeBridgeWindow({
+      origin: "inkade-app://localhost",
+      protocol: "inkade-app:",
+      nativeHost: true,
+    });
+    const appReceived: MobileHostToCanvasMessage[] = [];
+    const cleanupApp = registerMobileCanvasBridge((msg) => appReceived.push(msg), {
+      win: appShell,
+      doc: null,
+    });
+    dispatchBridgeMessage(appShell, message, "null", appShell);
+    expect(appReceived).toEqual([message]);
+    dispatchBridgeMessage(appShell, message, "null", null);
+    expect(appReceived).toEqual([message, message]);
+    dispatchBridgeMessage(appShell, message, "https://evil.example", appShell);
+    expect(appReceived).toEqual([message, message]);
+    dispatchBridgeMessage(appShell, message, "null", {});
+    expect(appReceived).toEqual([message, message]);
+    cleanupApp();
+
+    const fileShell = createFakeBridgeWindow({
+      origin: "file:///bundle",
+      protocol: "file:",
+      nativeHost: true,
+    });
+    const fileReceived: MobileHostToCanvasMessage[] = [];
+    const cleanupFile = registerMobileCanvasBridge((msg) => fileReceived.push(msg), {
+      win: fileShell,
+      doc: null,
+    });
+    dispatchBridgeMessage(fileShell, message, "null", fileShell);
+    expect(fileReceived).toEqual([message]);
+    cleanupFile();
+
+    const noNativeShell = createFakeBridgeWindow({
+      origin: "inkade-app://localhost",
+      protocol: "inkade-app:",
+    });
+    const noNativeReceived: MobileHostToCanvasMessage[] = [];
+    const cleanupNoNative = registerMobileCanvasBridge((msg) => noNativeReceived.push(msg), {
+      win: noNativeShell,
+      doc: null,
+    });
+    dispatchBridgeMessage(noNativeShell, message, "null", noNativeShell);
+    expect(noNativeReceived).toEqual([]);
+    cleanupNoNative();
   });
 });
