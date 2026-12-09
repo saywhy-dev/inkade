@@ -39,8 +39,8 @@ function findPendingQueuedDocumentIdForUrl(
   url: string,
 ): DocumentId | undefined {
   for (let i = existingItems.length - 1; i >= 0; i -= 1) {
-    const candidate = existingItems[i]!;
-    if (candidate.kind !== "clip-page") continue;
+    const candidate = existingItems[i];
+    if (!candidate || candidate.kind !== "clip-page") continue;
     if (candidate.payload.extracted.url !== url) continue;
     if (candidate.payload.existingDocumentId) return candidate.payload.existingDocumentId;
     const meta = readSyncMetaFromPayload(candidate.payload);

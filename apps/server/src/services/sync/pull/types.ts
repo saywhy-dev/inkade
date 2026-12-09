@@ -106,7 +106,8 @@ export function findKeysetResumeIndex(
   let hi = sorted.length;
   while (lo < hi) {
     const mid = (lo + hi) >>> 1;
-    const cand = sorted[mid]!;
+    const cand = sorted[mid];
+    if (!cand) break;
     if (compareEntityKey(cand, anchor) <= 0) {
       lo = mid + 1;
     } else {

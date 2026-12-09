@@ -18,7 +18,7 @@ import type {
 
 type IdPrefix = (typeof ID_PREFIXES)[keyof typeof ID_PREFIXES];
 
-export function allocateNonCollidingId<P extends IdPrefix>(
+function allocateNonCollidingId<P extends IdPrefix>(
   prefix: P,
   usedIds: Set<string>,
 ): string {
@@ -31,7 +31,7 @@ export function allocateNonCollidingId<P extends IdPrefix>(
   }
 }
 
-export function resolveUniqueSpaceSlug(desiredSlug: string, usedSlugs: Set<string>): string {
+function resolveUniqueSpaceSlug(desiredSlug: string, usedSlugs: Set<string>): string {
   const base = desiredSlug.trim() || "space";
   if (!usedSlugs.has(base)) {
     usedSlugs.add(base);

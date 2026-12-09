@@ -29,7 +29,7 @@ export function withOfflineQueueLock<T>(operation: () => Promise<T>): Promise<T>
   return run;
 }
 
-export async function persistQueueAndBadge(next: ClipperOfflineQueueItem[]): Promise<void> {
+async function persistQueueAndBadge(next: ClipperOfflineQueueItem[]): Promise<void> {
   assertSavedOfflineQueue(await saveOfflineQueueItems(next));
   await updateOfflineBadge(getOfflineQueueBadgeCount(next));
 }

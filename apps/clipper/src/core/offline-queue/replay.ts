@@ -2,6 +2,7 @@ import {
   asDocumentId,
   sha256Hex,
   todayLocalDateString,
+  type DocumentId,
   type SyncMutationEnvelope,
   type SyncMutationOp,
   type SyncPushMutationResult,
@@ -68,6 +69,7 @@ async function prepareClipPageUpdateEntry(
   itemWithMeta: ClipperOfflineQueueItem,
   syncMeta: Awaited<ReturnType<typeof buildQueuedSyncMeta>>,
   cleanPayload: Extract<ClipperOfflineQueueItem, { readonly kind: "clip-page" }>["payload"],
+  entityId: DocumentId,
   effectiveMarkdown: string,
   preparedImages: readonly PreparedClipImage[],
   state: ReplayPrepState,
@@ -80,7 +82,7 @@ async function prepareClipPageUpdateEntry(
   ];
   const rawOp: SyncMutationOp = {
     kind: "document.update_content",
-    entityId: cleanPayload.existingDocumentId!,
+    entityId,
     baseVersion: syncMeta.baseVersion ?? 1,
     contentMarkdown: effectiveMarkdown,
     contentSha256: sha256Hex(effectiveMarkdown),
@@ -100,7 +102,7 @@ async function prepareClipPageUpdateEntry(
     primaryMutationId: syncMeta.mutationId,
     companionMutationIds: [],
     envelopes: [envelope],
-    docId: cleanPayload.existingDocumentId,
+    docId: entityId,
     preparedImages,
   };
 }
@@ -248,6 +250,7 @@ async function prepareClipPageEntry(
       itemWithMeta,
       syncMeta,
       cleanPayload,
+      cleanPayload.existingDocumentId,
       effectiveMarkdown,
       preparedImagesResult.preparedImages,
       state,

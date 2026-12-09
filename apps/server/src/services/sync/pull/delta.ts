@@ -189,8 +189,10 @@ interface BucketStart {
 
 function resolveBucketStart(req: SyncPullRequest, state: SyncWorkspaceStateRecord): BucketStart {
   if (!req.cursor) return { resumeAfterEntityId: null };
+  const bucketFilter = req.bucketFilter;
+  if (!bucketFilter) throw new InkadeError("VALIDATION_ERROR", "bucketFilter is required");
   const cursor = decodeCursor(req.cursor);
-  if (cursor.kind !== "bucket" || cursor.entityType !== req.bucketFilter!.entityType) {
+  if (cursor.kind !== "bucket" || cursor.entityType !== bucketFilter.entityType) {
     throw new InkadeError("VALIDATION_ERROR", "Cursor does not match bucketFilter");
   }
   if (cursor.syncEpoch !== state.syncEpoch) {
@@ -199,7 +201,7 @@ function resolveBucketStart(req: SyncPullRequest, state: SyncWorkspaceStateRecor
   return { resumeAfterEntityId: cursor.afterEntityId ?? null };
 }
 
-export async function pullBucketFilterCore(
+async function pullBucketFilterCore(
   deps: SyncPullServiceDeps,
   wsId: string,
   req: SyncPullRequest,
@@ -210,7 +212,8 @@ export async function pullBucketFilterCore(
   if (start.rebootstrapReason) {
     return buildRebootstrapResponse(ctx, state, start.rebootstrapReason);
   }
-  const filter = req.bucketFilter!;
+  const filter = req.bucketFilter;
+  if (!filter) throw new InkadeError("VALIDATION_ERROR", "bucketFilter is required");
   if (isZeroSpaceScope(ctx.scopeFilter)) {
     return {
       protocolVersion: ctx.protocolVersion,

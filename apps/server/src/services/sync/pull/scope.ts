@@ -89,11 +89,11 @@ export function decodeCursor(raw: string): SyncPullCursor {
   return result.data;
 }
 
-export function isPlainRecord(value: unknown): value is Record<string, unknown> {
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function extractOversizeMeta(data: unknown): SyncPullOversizeMeta | undefined {
+function extractOversizeMeta(data: unknown): SyncPullOversizeMeta | undefined {
   if (!isPlainRecord(data)) return undefined;
   const title = typeof data.title === "string" ? data.title : undefined;
   const version = typeof data.version === "number" ? data.version : undefined;

@@ -25,7 +25,7 @@ import {
 } from "./scope.ts";
 import { buildRebootstrapResponse, packPlanItems } from "./helpers.ts";
 
-export async function buildCvrPlanItemsCore(
+async function buildCvrPlanItemsCore(
   deps: SyncPullServiceDeps,
   wsId: string,
   scopeFilter: PullRequestContext["scopeFilter"],
