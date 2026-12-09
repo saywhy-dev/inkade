@@ -11,8 +11,27 @@ import {
   tokenizeCodeSync,
 } from "../../core/shiki-highlighter.ts";
 import { readStringAttr } from "../../core/extensions/markdown-node-helpers.ts";
+import { createFrameSlicedQueue } from "../../core/viewport-deferred.ts";
 
 export const inkadeShikiHighlightKey = new PluginKey<DecorationSet>("inkadeShikiHighlight");
+
+/** Single key contract shared by the viewport observer and the lazy token request. */
+export function buildCodeBlockViewportKey(canonicalLang: string, code: string): string {
+  return `${canonicalLang}\0${code}`;
+}
+
+/**
+ * Reads only the code source from a NodeView card. The card header carries the language chip and
+ * (once near the viewport) the Copy button; including their text in the key made every async
+ * language load miss the viewport set, so the block stayed unhighlighted forever.
+ */
+export function readCodeBlockSourceText(card: Element): string {
+  return (
+    card.querySelector("[data-node-view-content]")?.textContent ??
+    card.querySelector("code")?.textContent ??
+    ""
+  );
+}
 
 function formatTokenStyle(token: ThemedToken): string | null {
   const htmlStyle = token.htmlStyle;
@@ -76,17 +95,25 @@ function createShikiHighlightPlugin(options: {
 }): Plugin {
   let activeView: EditorView | null = null;
   const pendingBlockLoads = new Set<string>();
+  /** Code keys whose DOM card is near the viewport. Off-screen blocks stay as plain text. */
+  const nearViewportKeys = new Set<string>();
+  const activatedCards = new WeakSet<Element>();
+  let observer: IntersectionObserver | null = null;
+  const scheduleTokenLoad = createFrameSlicedQueue(2);
 
   const requestLanguageHighlight = (code: string, language: string): void => {
     const canonical = resolveShikiLanguage(language);
     if (canonical === "plaintext" || canonical === "mermaid" || !code) return;
-    const dedupeKey = `${canonical}\0${code}`;
+    const dedupeKey = buildCodeBlockViewportKey(canonical, code);
     if (pendingBlockLoads.has(dedupeKey)) return;
+    if (!nearViewportKeys.has(dedupeKey)) return;
     pendingBlockLoads.add(dedupeKey);
 
-    void ensureCodeTokens(code, canonical)
-      .then((ready) => {
-        if (!ready || !activeView || activeView.isDestroyed) return;
+    void scheduleTokenLoad(async () => {
+      await ensureCodeTokens(code, canonical);
+    })
+      .then(() => {
+        if (!activeView || activeView.isDestroyed) return;
         const tr = activeView.state.tr
           .setMeta(inkadeShikiHighlightKey, true)
           .setMeta("addToHistory", false);
@@ -128,11 +155,65 @@ function createShikiHighlightPlugin(options: {
     key: inkadeShikiHighlightKey,
     view(editorView) {
       activeView = editorView;
+
+      const observeCards = (): void => {
+        const cards = editorView.dom.querySelectorAll<HTMLElement>('[data-type="inkade-code-block"]');
+        if (typeof IntersectionObserver === "undefined") {
+          for (const card of cards) {
+            const language = card.getAttribute("data-language") ?? "plaintext";
+            const canonical = resolveShikiLanguage(language);
+            if (canonical !== "plaintext" && canonical !== "mermaid") {
+              nearViewportKeys.add(
+                buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card)),
+              );
+            }
+          }
+          return;
+        }
+        if (!observer) {
+          observer = new IntersectionObserver(
+            (entries) => {
+              let changed = false;
+              for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                const card = entry.target as HTMLElement;
+                const canonical = resolveShikiLanguage(card.getAttribute("data-language") ?? "plaintext");
+                if (canonical !== "plaintext" && canonical !== "mermaid") {
+                  nearViewportKeys.add(
+                    buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card)),
+                  );
+                }
+                activatedCards.add(card);
+                observer?.unobserve(card);
+                changed = true;
+              }
+              if (changed && !editorView.isDestroyed) {
+                editorView.dispatch(
+                  editorView.state.tr
+                    .setMeta(inkadeShikiHighlightKey, true)
+                    .setMeta("addToHistory", false),
+                );
+              }
+            },
+            { rootMargin: "600px 0px" },
+          );
+        }
+        for (const card of cards) {
+          if (activatedCards.has(card)) continue;
+          observer.observe(card);
+        }
+      };
+      observeCards();
+
       return {
         update(view) {
           activeView = view;
+          observeCards();
         },
         destroy() {
+          observer?.disconnect();
+          observer = null;
+          nearViewportKeys.clear();
           if (activeView === editorView) {
             activeView = null;
           }

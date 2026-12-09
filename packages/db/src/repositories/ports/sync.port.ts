@@ -7,6 +7,7 @@ import type {
   SyncEntityType,
   SyncMutationStatus,
   SyncPullBucketFilter,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface SyncWorkspaceStateRecord {
@@ -34,6 +35,8 @@ export interface SyncChangelogRow {
   readonly entityId: string;
   readonly syncSeq: number;
   readonly spaceId: string | null;
+  /** Previous entity space, used to avoid leaking never-owned document ids as tombstones. */
+  readonly prevSpaceId: string | null;
   readonly op: SyncChangelogOp;
   readonly occurredAt: string;
 }
@@ -107,44 +110,44 @@ export interface SyncVisibleRootIds {
 }
 
 export interface SyncRepo {
-  ensureWorkspaceState(workspaceId: string): Promise<SyncWorkspaceStateRecord>;
-  getWorkspaceState(workspaceId: string): Promise<SyncWorkspaceStateRecord | null>;
-  bumpSyncEpoch(workspaceId: string): Promise<SyncWorkspaceStateRecord>;
-  setMinRetainedSeq(workspaceId: string, minRetainedSeq: number): Promise<SyncWorkspaceStateRecord>;
+  ensureWorkspaceState(workspaceId: WorkspaceId): Promise<SyncWorkspaceStateRecord>;
+  getWorkspaceState(workspaceId: WorkspaceId): Promise<SyncWorkspaceStateRecord | null>;
+  bumpSyncEpoch(workspaceId: WorkspaceId): Promise<SyncWorkspaceStateRecord>;
+  setMinRetainedSeq(workspaceId: WorkspaceId, minRetainedSeq: number): Promise<SyncWorkspaceStateRecord>;
 
   recordChanges(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     entries: readonly SyncChangeRecordInput[],
   ): Promise<number>;
 
   getAppliedMutation(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     clientId: string,
     mutationId: string,
   ): Promise<SyncAppliedMutationRecord | null>;
   saveAppliedMutation(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: SaveSyncAppliedMutationInput,
   ): Promise<void>;
-  pruneAppliedMutationsOlderThan(workspaceId: string, cutoffIso: string): Promise<number>;
+  pruneAppliedMutationsOlderThan(workspaceId: WorkspaceId, cutoffIso: string): Promise<number>;
 
   resolveClientAlias(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     clientId: string,
     entityType: SyncEntityType,
     clientEntityId: string,
   ): Promise<string | null>;
   listClientAliases(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     clientId: string,
   ): Promise<readonly SyncClientIdAliasRecord[]>;
   upsertClientAlias(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: UpsertSyncClientAliasInput,
   ): Promise<void>;
 
   listChangelogSince(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     afterSeq: number,
     options?: {
       readonly limit?: number | undefined;
@@ -153,7 +156,7 @@ export interface SyncRepo {
   ): Promise<readonly SyncChangelogRow[]>;
 
   getBootstrapSnapshot(
-    workspaceId: string,
+    workspaceId: WorkspaceId | string,
     scope: SyncScopeFilter,
     options: {
       readonly mode: "bootstrap_hot" | "bootstrap_full";
@@ -163,27 +166,42 @@ export interface SyncRepo {
   ): Promise<SyncBootstrapSnapshotResult>;
 
   listVisibleRootIds(
-    workspaceId: string,
+    workspaceId: WorkspaceId | string,
     scope: SyncScopeFilter,
   ): Promise<SyncVisibleRootIds>;
 
   computeScopedChecksumBuckets(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     scope: SyncScopeFilter,
     entityTypes?: readonly SyncEntityType[],
   ): Promise<readonly SyncChecksumBucket[]>;
 
   listEntityIdsInBuckets(
-    workspaceId: string,
+    workspaceId: WorkspaceId | string,
     scope: SyncScopeFilter,
     filter: SyncPullBucketFilter,
   ): Promise<readonly SyncBootstrapCandidate[]>;
 
+  /**
+   * Returns the authoritative `sync_entity_checksums.entity_seq` for one entity, or `null` when
+   * the entity has no checksum row (deleted / never synced / hidden system entity).
+   *
+   * Push responses must echo this value as `result.syncSeq` so a client replica stores exactly the
+   * seq the server hashes into its bucket checksums (`xxhash64(entityId:entity_seq)`); using the
+   * workspace-global `currentSeq` instead drifts forever whenever a mutation writes more than one
+   * entity (e.g. `outline.batch` -> N nodes + the document).
+   */
+  getEntityChecksumSeq(
+    workspaceId: WorkspaceId,
+    entityType: SyncEntityType,
+    entityId: string,
+  ): Promise<number | null>;
+
   hydrateEntitiesForSync(
-    workspaceId: string,
+    workspaceId: WorkspaceId | string,
     scope: SyncScopeFilter,
     items: readonly { readonly entityType: SyncEntityType; readonly entityId: string; readonly syncSeq: number }[],
   ): Promise<readonly SyncHydratedEntityItem[]>;
 
-  backfillChecksumsIfEmpty(workspaceId: string): Promise<number>;
+  backfillChecksumsIfEmpty(workspaceId: WorkspaceId): Promise<number>;
 }

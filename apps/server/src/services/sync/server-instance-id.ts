@@ -37,6 +37,8 @@ function readPersistedId(filePath: string): string | null {
     const raw = readFileSync(filePath, "utf8").trim();
     return SERVER_INSTANCE_ID_RE.test(raw) ? raw : null;
   } catch {
+    // intentional-fallback: a missing/unreadable instance-id file is expected on first boot and
+    // on read-only filesystems; the caller derives a process-scoped fallback id instead.
     return null;
   }
 }
@@ -93,12 +95,15 @@ export function resolveOrCreateServerInstanceId(dataDir: string): string {
     }
     return candidate;
   } catch {
+    // intentional-fallback: atomic persist can fail on read-only or quota-limited disks; a
+    // process-scoped fallback keeps sync operational, with a fresh id on next process start.
     return getOrCreateFallbackId(resolvedDir);
   } finally {
     try {
       unlinkSync(tmpPath);
     } catch {
-      // ignore if already renamed or never created
+      // intentional-fallback: the temp file is already renamed by the happy path, or was never
+      // created; cleanup failure must not mask the resolved instance id.
     }
   }
 }

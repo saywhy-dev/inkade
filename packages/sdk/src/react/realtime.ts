@@ -44,6 +44,29 @@ export interface UseInkadeRealtimeSyncOptions {
 const DEFAULT_ACTIVE_TOOL_STALE_MS = 15_000;
 
 /**
+ * The server emits `sync.gap` before replaying events whose seq was evicted from the workspace
+ * ring buffer. Core's typed event union does not carry this transport-level signal yet, so it is
+ * recognized structurally here without weakening the event union with `any`.
+ */
+export interface SyncGapSignal {
+  readonly type: "sync.gap";
+  readonly fromSeq: number;
+  readonly currentSeq?: number | undefined;
+  readonly workspaceId?: string | undefined;
+}
+
+export function asSyncGapSignal(event: InkadeEvent): SyncGapSignal | null {
+  const candidate: Record<string, unknown> = { ...event };
+  if (candidate.type !== "sync.gap" || typeof candidate.fromSeq !== "number") return null;
+  return {
+    type: "sync.gap",
+    fromSeq: candidate.fromSeq,
+    ...(typeof candidate.currentSeq === "number" ? { currentSeq: candidate.currentSeq } : {}),
+    ...(typeof candidate.workspaceId === "string" ? { workspaceId: candidate.workspaceId } : {}),
+  };
+}
+
+/**
  * Pure cache-invalidation mapping for persistent Inkade SSE events.
  * Transient `agent.tool.*` activity events intentionally do not invalidate query caches.
  */
@@ -52,6 +75,15 @@ export function applyInkadeEventToQueryCache(
   event: InkadeEvent,
 ): void {
   const docId = event.documentId;
+
+  if (asSyncGapSignal(event)) {
+    // Unknown events were evicted from the SSE replay window: every coarse collection may be
+    // stale, so invalidate the shared read caches and let the sync engine refill from the pull.
+    inkadeInvalidations.documentChanged(queryClient);
+    inkadeInvalidations.spaceChanged(queryClient);
+    inkadeInvalidations.workspaceCounters(queryClient);
+    return;
+  }
 
   switch (event.type) {
     case "entity.changed":
@@ -178,6 +210,7 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly setActiveTools: React.Dispatch<React.SetStateAction<readonly ActiveAgentToolCall[]>>;
   readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
   readonly onSyncPoke?: ((event: InkadeEvent<"sync.poke">) => void) | undefined;
+  readonly onSyncGap?: ((gap: SyncGapSignal) => void) | undefined;
 }
 
 /**
@@ -199,6 +232,7 @@ export function startInkadeRealtimeSyncSubscription({
   setActiveTools,
   onEvent,
   onSyncPoke,
+  onSyncGap,
 }: StartInkadeRealtimeSyncOptions): InkadeSseSubscription {
   setState("connecting");
   setReconnectAttempt(0);
@@ -236,9 +270,14 @@ export function startInkadeRealtimeSyncSubscription({
           setActiveTools((prev) => reduceActiveAgentTools(prev, event));
           return;
         }
-        setLastEventSeq(event.seq);
-        if (event.type === "sync.poke") {
-          onSyncPoke?.(event);
+        const gap = asSyncGapSignal(event);
+        if (gap) {
+          onSyncGap?.(gap);
+        } else {
+          setLastEventSeq(event.seq);
+          if (event.type === "sync.poke") {
+            onSyncPoke?.(event);
+          }
         }
         applyInkadeEventToQueryCache(queryClient, event);
       },
@@ -248,7 +287,7 @@ export function startInkadeRealtimeSyncSubscription({
 
 /**
  * Headless zero-DOM React hook subscribing to Inkade SSE events, updating TanStack Query caches,
- * triggering `SyncEngine.triggerPoke()` on `sync.poke`, tracking reconnection attempts, and
+ * triggering `SyncEngine.triggerPoke()` on `sync.poke` and `sync.gap`, tracking reconnection attempts, and
  * surfacing active MCP tool calls.
  */
 export function useInkadeRealtimeSync(
@@ -314,6 +353,9 @@ export function useInkadeRealtimeSync(
       setActiveTools,
       onEvent: (event) => onEventRef.current?.(event),
       onSyncPoke: () => {
+        syncEngineRef.current?.triggerPoke();
+      },
+      onSyncGap: () => {
         syncEngineRef.current?.triggerPoke();
       },
     });

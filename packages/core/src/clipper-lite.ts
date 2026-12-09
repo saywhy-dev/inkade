@@ -1,0 +1,71 @@
+/**
+ * Zod-free `@inkade/core` subpath for injected/lightweight hosts (Clipper content scripts).
+ *
+ * Every symbol here is re-exported from a pure shared module — no business logic is duplicated.
+ * Importing this entry must never evaluate a `z.*` schema constructor: the Clipper page-UI
+ * budget is verified by `verify-bundles.ts` with a hard zod marker ban.
+ */
+export {
+  asDocumentId,
+  asHighlightId,
+  asSpaceId,
+  type DocumentId,
+  type HighlightId,
+  type SpaceId,
+} from "./ids-pure.ts";
+export {
+  DEFAULT_HOST_KIND,
+  DEFAULT_SERVER_PORT,
+  DEFAULT_SERVER_URL,
+  formatHostDisplayName,
+  getHostBadgeTone,
+  getHostInitials,
+  isNeutralHostKind,
+  normalizeHostKind,
+  type AdeKind,
+  type HostBadgeTone,
+} from "./hosts-pure.ts";
+export {
+  deduplicateTags,
+  emptyStringToUndefined,
+  normalizeTagKey,
+  parseBooleanLike,
+  parseTagListInput,
+  stripTagPrefix,
+} from "./normalizers-pure.ts";
+export {
+  ICON_PACK_PREFERENCES,
+  UI_SKIN_IDS,
+  isEnumValue,
+  type IconPackPreferencePref,
+  type UiSkinIdPref,
+} from "./preferences-pure.ts";
+export {
+  buildHighlightContextFromText,
+  DEFAULT_HIGHLIGHT_CONTEXT_CHARS,
+  matchHighlightAnchor,
+  matchHighlightAnchorContextual,
+  matchHighlightAnchorWithIndex,
+  MAX_HIGHLIGHT_CONTEXT_CHARS,
+  MAX_HIGHLIGHT_QUOTE_CHARS,
+} from "./clipper/anchor-matcher.ts";
+export type { AnchorMatchResult, AnchorSpec, NormalizedTextIndex } from "./clipper/anchor-index.ts";
+export { normalizeClipUrl } from "./clipper/url.ts";
+export { safeDecodeUriComponent } from "./url-pure.ts";
+export { sha256Hex } from "./sync/hash.ts";
+export {
+  computeReadingStats,
+  stripMarkdownToExcerpt,
+  truncateText,
+  type ReadingStats,
+} from "./text.ts";
+
+export type { DocumentHighlight } from "./types/highlights.ts";
+export type { HighlightColor } from "./types/common.ts";
+export type { Space } from "./types/space.ts";
+export type {
+  ClipLookupResult,
+  ClipperTemplate,
+  ClipperTemplateBehavior,
+  ClipperTemplateTrigger,
+} from "./clipper/templates.ts";

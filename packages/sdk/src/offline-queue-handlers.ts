@@ -30,7 +30,11 @@ export const OFFLINE_MUTATION_HANDLERS: {
 } = {
   create_document: {
     async execute(mutation, client, backend) {
-      const created = await client.documents.create(mutation.input);
+      // `mutation.id` is stable across queue rehydration/replays (`offline_create_<draftKey>`),
+      // so a create that reached the server but lost its response is deduped instead of duplicated.
+      const created = await client.documents.create(mutation.input, {
+        idempotencyKey: mutation.idempotencyKey ?? `offline_${mutation.id}`,
+      });
       await backend.putDocument?.(created);
     },
     formatMarkdown(mutation, errorLine) {

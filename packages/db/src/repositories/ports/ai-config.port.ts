@@ -22,10 +22,10 @@ export interface AiSettingsSecretRecord {
 }
 
 export interface AiConfigRepo {
-  getAiSettings(workspaceId: string): Promise<AiSettingsRecord>;
-  getAiSettingsSecret(workspaceId: string): Promise<AiSettingsSecretRecord>;
+  getAiSettings(workspaceId: WorkspaceId): Promise<AiSettingsRecord>;
+  getAiSettingsSecret(workspaceId: WorkspaceId): Promise<AiSettingsSecretRecord>;
   upsertAiSettings(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: UpdateAiSettingsInput,
   ): Promise<AiSettingsRecord>;
 }

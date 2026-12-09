@@ -2,6 +2,7 @@ import { isSafeExportHref, isSafeExternalDeepLink } from "../url.ts";
 import {
   INKADE_CITATION_REGEX,
   isCssHexColorLiteral,
+  parseBlockRefId,
   parseWikilinkInner,
   type ParsedWikilink,
 } from "./syntax-wikilink.ts";
@@ -248,10 +249,10 @@ export function tokenizeInlineMarkdown(
       const closeRef = src.indexOf("))", i + 2);
       const lineBreak = src.indexOf("\n", i + 2);
       if (closeRef > i + 2 && (lineBreak === -1 || closeRef < lineBreak)) {
-        const innerRef = src.slice(i + 2, closeRef).trim();
-        if (innerRef.length > 0 && !innerRef.includes("(")) {
+        const refId = parseBlockRefId(src.slice(i + 2, closeRef));
+        if (refId !== null) {
           flushPlain();
-          tokens.push({ kind: "blockref", refId: innerRef });
+          tokens.push({ kind: "blockref", refId });
           i = closeRef + 2;
           continue;
         }

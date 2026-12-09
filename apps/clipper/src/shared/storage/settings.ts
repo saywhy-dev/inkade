@@ -9,8 +9,8 @@ import {
   isEnumValue,
   normalizeHostKind,
   UI_SKIN_IDS,
-} from "@inkade/core";
-import { DEFAULT_LOCALE, normalizeInkadeLocale } from "@inkade/i18n";
+} from "@inkade/core/clipper-lite";
+import { DEFAULT_LOCALE, normalizeInkadeLocale } from "@inkade/i18n/locale";
 import {
   ACCENT_PRESETS,
   AI_PROVIDER_REGISTRY,

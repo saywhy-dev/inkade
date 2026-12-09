@@ -348,12 +348,13 @@ export class SqliteSyncRepo implements SyncRepo {
             entity_id: string;
             sync_seq: number;
             space_id: string | null;
+            prev_space_id: string | null;
             op: SyncChangelogOp;
             occurred_at: string;
           },
           (string | number)[]
         >(
-          `SELECT workspace_id, entity_type, entity_id, sync_seq, space_id, op, occurred_at
+          `SELECT workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id, op, occurred_at
            FROM sync_changelog
            WHERE workspace_id = ? AND sync_seq > ? ${typeClause}
            ORDER BY sync_seq ASC
@@ -367,6 +368,7 @@ export class SqliteSyncRepo implements SyncRepo {
         entityId: r.entity_id,
         syncSeq: Number(r.sync_seq),
         spaceId: r.space_id,
+        prevSpaceId: r.prev_space_id,
         op: r.op,
         occurredAt: r.occurred_at,
       }));
@@ -399,7 +401,10 @@ export class SqliteSyncRepo implements SyncRepo {
 
       if (options.mode === "bootstrap_hot") {
         const hotLimit = Math.max(1, Math.min(options.hotLimit ?? 100, 500));
-        // Core non-document metadata + most recent hotLimit documents + their child entities
+        // Core non-document metadata + most recent hotLimit documents + their child entities.
+        // A single query keeps the emitted order globally deterministic
+        // (`entity_type ASC, entity_id ASC`) so bootstrap keyset pagination can resume from a
+        // stable anchor after a plan-cache miss instead of re-applying a fragile numeric offset.
         const hotDocs = this.ctx.sqlite
           .query<{ id: string }, (string | number)[]>(
             `SELECT c.entity_id AS id
@@ -412,7 +417,12 @@ export class SqliteSyncRepo implements SyncRepo {
           .all(workspaceId, ...params, hotLimit);
 
         const hotDocIds = hotDocs.map((d) => d.id);
-        const nonDocRows = this.ctx.sqlite
+        const hotDocClause =
+          hotDocIds.length > 0
+            ? `(c.document_id IS NULL OR c.document_id IN (${hotDocIds.map(() => "?").join(", ")}))`
+            : "c.document_id IS NULL";
+
+        const hotRows = this.ctx.sqlite
           .query<
             {
               entity_type: SyncEntityType;
@@ -426,57 +436,26 @@ export class SqliteSyncRepo implements SyncRepo {
             `SELECT c.entity_type, c.entity_id, c.entity_seq, c.space_id, c.document_id
              FROM sync_entity_checksums c
              WHERE c.workspace_id = ?
-               AND c.document_id IS NULL
+               AND ${hotDocClause}
                AND ${clauses.join(" AND ")}
-             ORDER BY c.entity_seq ASC`,
+             ORDER BY c.entity_type ASC, c.entity_id ASC`,
           )
-          .all(workspaceId, ...params);
+          .all(workspaceId, ...hotDocIds, ...params);
 
-        const docAndChildRows: Array<{
-          entity_type: SyncEntityType;
-          entity_id: string;
-          entity_seq: number;
-          space_id: string | null;
-          document_id: string | null;
-        }> = [];
-        if (hotDocIds.length > 0) {
-          const ph = hotDocIds.map(() => "?").join(", ");
-          docAndChildRows.push(
-            ...this.ctx.sqlite
-              .query<
-                {
-                  entity_type: SyncEntityType;
-                  entity_id: string;
-                  entity_seq: number;
-                  space_id: string | null;
-                  document_id: string | null;
-                },
-                (string | number)[]
-              >(
-                `SELECT c.entity_type, c.entity_id, c.entity_seq, c.space_id, c.document_id
-                 FROM sync_entity_checksums c
-                 WHERE c.workspace_id = ?
-                   AND c.document_id IN (${ph})
-                   AND ${clauses.join(" AND ")}
-                 ORDER BY CASE WHEN c.entity_type = 'document' THEN 0 ELSE 1 END, c.entity_seq ASC`,
-              )
-              .all(workspaceId, ...hotDocIds, ...params),
-          );
-        }
-
-        const candidates: SyncBootstrapCandidate[] = [...nonDocRows, ...docAndChildRows].map(
-          (r) => ({
+        return {
+          state,
+          candidates: hotRows.map((r) => ({
             entityType: r.entity_type,
             entityId: r.entity_id,
             syncSeq: Number(r.entity_seq),
             spaceId: r.space_id,
             documentId: r.document_id,
-          }),
-        );
-        return { state, candidates };
+          })),
+        };
       }
 
-      // Full bootstrap ordered deterministically by entity_type rank then entity_seq
+      // Full bootstrap ordered deterministically by the stable `(entity_type, entity_id)` key so
+      // keyset pagination never skips an entity when rows are re-sequenced mid-pagination.
       const allRows = this.ctx.sqlite
         .query<
           {
@@ -491,7 +470,7 @@ export class SqliteSyncRepo implements SyncRepo {
           `SELECT c.entity_type, c.entity_id, c.entity_seq, c.space_id, c.document_id
            FROM sync_entity_checksums c
            WHERE c.workspace_id = ? AND ${clauses.join(" AND ")}
-           ORDER BY c.entity_seq ASC`,
+           ORDER BY c.entity_type ASC, c.entity_id ASC`,
         )
         .all(workspaceId, ...params);
 
@@ -603,7 +582,7 @@ export class SqliteSyncRepo implements SyncRepo {
            AND c.entity_type = ?
            AND c.bucket IN (${bucketPh})
            AND ${clauses.join(" AND ")}
-         ORDER BY c.entity_seq ASC`,
+         ORDER BY c.entity_type ASC, c.entity_id ASC`,
       )
       .all(workspaceId, filter.entityType, ...filter.buckets, ...params);
 
@@ -622,6 +601,23 @@ export class SqliteSyncRepo implements SyncRepo {
     filter: SyncPullBucketFilter,
   ): Promise<readonly SyncBootstrapCandidate[]> {
     return syncToPromise(() => this.listEntityIdsInBucketsSync(workspaceId, scope, filter));
+  }
+
+  getEntityChecksumSeq(
+    workspaceId: string,
+    entityType: SyncEntityType,
+    entityId: string,
+  ): Promise<number | null> {
+    return syncToPromise(() => {
+      const row = this.ctx.sqlite
+        .query<{ entity_seq: number }, [string, string, string]>(
+          `SELECT entity_seq
+           FROM sync_entity_checksums
+           WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?`,
+        )
+        .get(workspaceId, entityType, entityId);
+      return row ? Number(row.entity_seq) : null;
+    });
   }
 
   hydrateEntitiesForSync(

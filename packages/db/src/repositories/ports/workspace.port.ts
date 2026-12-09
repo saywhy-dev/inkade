@@ -19,7 +19,7 @@ import type {
   WorkspaceRole,
 } from "@inkade/core";
 
-export interface CreateWorkspaceInput {
+export interface CreateWorkspaceRecordInput {
   readonly id?: WorkspaceId | undefined;
   readonly slug: string;
   readonly name: string;
@@ -42,33 +42,33 @@ export interface CreateWorkspaceInvitationRepoInput {
 }
 
 export interface WorkspaceRepo {
-  getWorkspaceById(workspaceId: string): Promise<Workspace | null>;
-  ensureWorkspace(input: CreateWorkspaceInput): Promise<Workspace>;
-  createWorkspace(input: CreateWorkspaceInput): Promise<Workspace>;
-  updateWorkspace(workspaceId: string, input: UpdateWorkspaceInput): Promise<Workspace>;
-  deleteWorkspace(workspaceId: string): Promise<void>;
+  getWorkspaceById(workspaceId: WorkspaceId): Promise<Workspace | null>;
+  ensureWorkspace(input: CreateWorkspaceRecordInput): Promise<Workspace>;
+  createWorkspace(input: CreateWorkspaceRecordInput): Promise<Workspace>;
+  updateWorkspace(workspaceId: WorkspaceId, input: UpdateWorkspaceInput): Promise<Workspace>;
+  deleteWorkspace(workspaceId: WorkspaceId): Promise<void>;
   hasRegisteredUsers(): Promise<boolean>;
-  claimWorkspaceOwnerIfUnset(workspaceId: string, ownerUserId: UserId | string): Promise<Workspace>;
+  claimWorkspaceOwnerIfUnset(workspaceId: WorkspaceId, ownerUserId: UserId | string): Promise<Workspace>;
 
   listWorkspacesForUser(userId: UserId | string): Promise<readonly WorkspaceMembershipSummary[]>;
   getWorkspaceMembership(
-    workspaceId: string,
-    userId: UserId | string,
+    workspaceId: WorkspaceId,
+    userId: UserId,
   ): Promise<WorkspaceMember | null>;
   upsertWorkspaceMember(
-    workspaceId: string,
-    userId: UserId | string,
+    workspaceId: WorkspaceId,
+    userId: UserId,
     role: WorkspaceRole,
   ): Promise<WorkspaceMember>;
   listWorkspaceMembers(workspaceId: string): Promise<readonly WorkspaceMember[]>;
   updateWorkspaceMemberRole(
-    workspaceId: string,
-    userId: UserId | string,
+    workspaceId: WorkspaceId,
+    userId: UserId,
     role: WorkspaceRole,
   ): Promise<WorkspaceMember>;
-  removeWorkspaceMember(workspaceId: string, userId: UserId | string): Promise<void>;
-  countWorkspaceOwners(workspaceId: string): Promise<number>;
-  countRealWorkspaceMembers(workspaceId: string): Promise<number>;
+  removeWorkspaceMember(workspaceId: WorkspaceId, userId: UserId): Promise<void>;
+  countWorkspaceOwners(workspaceId: WorkspaceId): Promise<number>;
+  countRealWorkspaceMembers(workspaceId: WorkspaceId): Promise<number>;
 
   createWorkspaceInvitation(
     input: CreateWorkspaceInvitationRepoInput,
@@ -77,56 +77,56 @@ export interface WorkspaceRepo {
   findWorkspaceInvitationByHash(tokenHash: string): Promise<WorkspaceInvitation | null>;
   acceptWorkspaceInvitation(
     id: WorkspaceInvitationId | string,
-    userId: UserId | string,
+    userId: UserId,
     nowIso?: string,
   ): Promise<WorkspaceInvitation | null>;
   revokeWorkspaceInvitation(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     id: WorkspaceInvitationId | string,
     nowIso?: string,
   ): Promise<WorkspaceInvitation>;
 
   listUserSessions(
-    userId: UserId | string,
+    userId: UserId,
     currentSessionId?: string | null,
   ): Promise<readonly UserSessionSummary[]>;
-  revokeUserSession(userId: UserId | string, sessionId: string): Promise<boolean>;
+  revokeUserSession(userId: UserId, sessionId: string): Promise<boolean>;
 
   listDocumentTemplates(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     kind?: DocumentKind,
   ): Promise<readonly DocumentTemplate[]>;
   getDocumentTemplateById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     templateId: TemplateId | string,
   ): Promise<DocumentTemplate | null>;
-  getDefaultDailyTemplate(workspaceId: string): Promise<DocumentTemplate | null>;
+  getDefaultDailyTemplate(workspaceId: WorkspaceId): Promise<DocumentTemplate | null>;
   createDocumentTemplate(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateDocumentTemplateInput,
     options?: { readonly id?: string | undefined },
   ): Promise<DocumentTemplate>;
   updateDocumentTemplate(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     templateId: TemplateId | string,
     input: UpdateDocumentTemplateInput,
   ): Promise<DocumentTemplate>;
-  deleteDocumentTemplate(workspaceId: string, templateId: TemplateId | string): Promise<void>;
+  deleteDocumentTemplate(workspaceId: WorkspaceId, templateId: TemplateId | string): Promise<void>;
 
   listSavedViews(workspaceId: string): Promise<readonly SavedView[]>;
   getSavedViewById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     viewId: SavedViewId | string,
   ): Promise<SavedView | null>;
   createSavedView(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateSavedViewInput,
     options?: { readonly id?: string | undefined },
   ): Promise<SavedView>;
   updateSavedView(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     viewId: SavedViewId | string,
     input: UpdateSavedViewInput,
   ): Promise<SavedView>;
-  deleteSavedView(workspaceId: string, viewId: SavedViewId | string): Promise<void>;
+  deleteSavedView(workspaceId: WorkspaceId, viewId: SavedViewId | string): Promise<void>;
 }

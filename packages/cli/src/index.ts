@@ -7,6 +7,9 @@ import { formatDoctorHumanReport, runDoctor } from "./doctor.ts";
 import { runHookCommand } from "./hook.ts";
 import { resolveMcpTargetBaseUrlWithSecret } from "./local-discovery.ts";
 import { runMcpBridge, type BridgeFetchLike } from "./mcp-bridge.ts";
+import { watchStdinLifetime } from "./stdin-lifetime.ts";
+
+export { watchStdinLifetime } from "./stdin-lifetime.ts";
 import type { IsPidAliveFn } from "./nudge.ts";
 import {
   loadAllHarnessProfiles,
@@ -175,6 +178,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         toolsets: toolsetsFlag,
         input: io?.stdin,
         output: stdout,
+        stderr: io?.stderr ?? process.stderr,
         fetchImpl: io?.fetchImpl,
       });
       return 0;
@@ -227,6 +231,11 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
       const onSignal = () => controller.abort();
       process.once("SIGINT", onSignal);
       process.once("SIGTERM", onSignal);
+      const detachStdin = watchStdinLifetime(
+        io?.stdin ?? process.stdin,
+        onSignal,
+        parsed.flags["exit-on-stdin-eof"] === true,
+      );
       try {
         const watcher = startWatchBridge({
           baseUrl: target.baseUrl,
@@ -241,6 +250,7 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
         });
         await watcher.done;
       } finally {
+        detachStdin();
         process.off("SIGINT", onSignal);
         process.off("SIGTERM", onSignal);
       }
@@ -309,7 +319,8 @@ export async function runCli(argv: readonly string[], io?: CliIo): Promise<numbe
 
     default: {
       stdout.write(
-        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n",
+        "Usage: inkade <mcp|hook|watch|profile|doctor|auth> [--harness <name>] [--url <baseUrl>] [--token <token>] [--toolsets <profiles|sets>] [--session <id>] [--workspace <path>] [--email <email>] [--password <newPassword>] [--db <path>] [--json]\n" +
+          "       --harness defaults to \"any\" (generic auto-discovery via local-server.json / env / --url).\n",
       );
       return parsed.command === undefined || parsed.flags.help === true ? 0 : 1;
     }

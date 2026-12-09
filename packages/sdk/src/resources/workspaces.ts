@@ -1,4 +1,5 @@
 import type {
+  CreateWorkspaceRequest,
   UserId,
   UserSessionSummary,
   Workspace,
@@ -12,10 +13,7 @@ import type {
 } from "@inkade/core";
 import type { InkadeHttpTransport } from "../http-transport.ts";
 
-export interface CreateWorkspaceInput {
-  readonly name: string;
-  readonly slug?: string | undefined;
-}
+export type CreateWorkspaceInput = CreateWorkspaceRequest;
 
 export interface UpdateWorkspaceInput {
   readonly name: string;

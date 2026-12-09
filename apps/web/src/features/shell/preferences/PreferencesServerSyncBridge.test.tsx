@@ -11,9 +11,9 @@ import { createTestInkadeClient } from "../../../test-utils/factories.ts";
 import { renderWithApp, type RenderedAppHandle } from "../../../test-utils/render-with-app.tsx";
 import {
   PreferencesServerSyncBridge,
-  resetPreferencesStoreForTests,
   usePreferencesStore,
 } from "../preferences-store.ts";
+import { resetPreferencesStoreForTests } from "../preferences-store.test-support.ts";
 
 function createPreferencesTestClient(args: {
   readonly serverRecord: UserPreferencesRecord;

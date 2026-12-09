@@ -1,6 +1,6 @@
-import type { DocumentHighlight, HighlightId } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { CloseIcon } from "@inkade/ui/icons";
+import type { DocumentHighlight, HighlightId } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
+import { CloseIcon } from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 
 export interface ReaderTocEntry {

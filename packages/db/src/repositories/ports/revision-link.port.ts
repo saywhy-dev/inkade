@@ -23,6 +23,7 @@ import type {
   UserId,
   WakeEventId,
   WorkspaceHighlightsPageResponse,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface ListWorkspaceHighlightsRepoOptions {
@@ -90,9 +91,9 @@ export interface CreateHighlightCommentRecordInput {
 
 export interface RevisionLinkRepo {
   listRevisions(documentId: string): Promise<readonly DocumentRevision[]>;
-  getRevision(documentId: string, version: number): Promise<DocumentRevision | null>;
-  getRevisionById(revisionId: string): Promise<RevisionWithOutlineSnapshot | null>;
-  getLatestRevision(documentId: string): Promise<DocumentRevision | null>;
+  getRevision(documentId: DocumentId, version: number): Promise<DocumentRevision | null>;
+  getRevisionById(revisionId: RevisionId): Promise<RevisionWithOutlineSnapshot | null>;
+  getLatestRevision(documentId: DocumentId): Promise<DocumentRevision | null>;
   createRevision(input: CreateRevisionRecordInput): Promise<DocumentRevision>;
   markRevisionsReversed(
     revisionIds: readonly (RevisionId | string)[],
@@ -110,67 +111,67 @@ export interface RevisionLinkRepo {
   listOutgoingLinks(workspaceId: string, documentId: string): Promise<readonly DocumentLink[]>;
   listWorkspaceDocumentLinks(workspaceId: string): Promise<readonly WorkspaceDocumentLinkEdge[]>;
   listIncomingLinkSourceDocIds(
-    workspaceId: string,
-    renamedDocId: string,
+    workspaceId: WorkspaceId,
+    renamedDocId: DocumentId,
     oldTitle: string,
   ): Promise<readonly DocumentId[]>;
   syncOutgoingLinks(
-    workspaceId: string,
-    sourceDocumentId: string,
+    workspaceId: WorkspaceId,
+    sourceDocumentId: DocumentId,
     sourceNodeId: string | null,
     markdown: string,
   ): Promise<void>;
 
   listDocumentHighlights(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
   ): Promise<readonly DocumentHighlight[]>;
   listWorkspaceHighlights(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListWorkspaceHighlightsRepoOptions,
   ): Promise<WorkspaceHighlightsPageResponse>;
   getDocumentHighlightById(
-    workspaceId: string,
-    highlightId: HighlightId | string,
+    workspaceId: WorkspaceId,
+    highlightId: HighlightId,
   ): Promise<DocumentHighlight | null>;
   createDocumentHighlight(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     input: CreateDocumentHighlightInput,
     options?: { readonly id?: string | undefined },
   ): Promise<DocumentHighlight>;
   updateDocumentHighlight(
-    workspaceId: string,
-    highlightId: HighlightId | string,
+    workspaceId: WorkspaceId,
+    highlightId: HighlightId,
     input: UpdateDocumentHighlightInput,
   ): Promise<DocumentHighlight>;
-  deleteDocumentHighlight(workspaceId: string, highlightId: HighlightId | string): Promise<void>;
+  deleteDocumentHighlight(workspaceId: WorkspaceId, highlightId: HighlightId): Promise<void>;
 
   listHighlightComments(
-    workspaceId: string,
-    highlightId: HighlightId | string,
+    workspaceId: WorkspaceId,
+    highlightId: HighlightId,
   ): Promise<readonly HighlightComment[]>;
   listDocumentHighlightComments(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
   ): Promise<readonly HighlightComment[]>;
   createHighlightComment(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateHighlightCommentRecordInput,
   ): Promise<HighlightComment>;
   deleteHighlightComment(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     commentId: HighlightCommentId | string,
   ): Promise<void>;
   markHighlightCommentsSentToAgent(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     commentIds: readonly (HighlightCommentId | string)[],
     wakeEventId: WakeEventId | string,
     sentAt: string,
   ): Promise<readonly HighlightComment[]>;
   updateHighlightStatus(
-    workspaceId: string,
-    highlightId: HighlightId | string,
+    workspaceId: WorkspaceId,
+    highlightId: HighlightId,
     input: {
       readonly status: HighlightStatus;
       readonly resolvedAt: string | null;

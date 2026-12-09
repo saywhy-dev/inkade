@@ -5,10 +5,8 @@ import {
   MOBILE_SELECTION_INTENTS,
   parseMobileCanvasMessage,
   parseMobileHostMessage,
-  parseMobileShellWebMessage,
   type MobileCanvasToHostMessage,
   type MobileHostToCanvasMessage,
-  type MobileShellWebToHostMessage,
 } from "./mobile-bridge.ts";
 
 describe("packages/core mobile-bridge", () => {
@@ -336,44 +334,5 @@ describe("packages/core mobile-bridge", () => {
     expect(parseMobileCanvasMessage({ kind: "find_matches", current: 1.5, total: 2 })).toBeNull();
     expect(parseMobileCanvasMessage({ kind: "find_matches", current: 1, total: -3 })).toBeNull();
     expect(parseMobileCanvasMessage({ kind: "open_library_view", spaceId: 123 })).toBeNull();
-  });
-
-  test("parses thin mobile-shell Web-to-Host messages and rejects invalid payloads", () => {
-    const ready: MobileShellWebToHostMessage = { kind: "ready", path: "/daily" };
-    const themeSync: MobileShellWebToHostMessage = {
-      kind: "theme_sync",
-      isDark: false,
-      backgroundColor: "#ffffff",
-      surface: "light",
-      accent: "mono",
-    };
-    const capture: MobileShellWebToHostMessage = {
-      kind: "open_native_capture",
-      target: "clip",
-      url: "https://inkade.app",
-      title: "Spec",
-    };
-    const haptic: MobileShellWebToHostMessage = { kind: "haptic", style: "success" };
-
-    expect(parseMobileShellWebMessage(JSON.stringify(ready))).toEqual(ready);
-    expect(
-      parseMobileShellWebMessage({ kind: "server_unreachable", message: "Failed to fetch" }),
-    ).toEqual({
-      kind: "server_unreachable",
-      message: "Failed to fetch",
-    });
-    expect(parseMobileShellWebMessage(themeSync)).toEqual(themeSync);
-    expect(parseMobileShellWebMessage(capture)).toEqual(capture);
-    expect(parseMobileShellWebMessage({ kind: "open_shell_settings" })).toEqual({
-      kind: "open_shell_settings",
-    });
-    expect(parseMobileShellWebMessage({ kind: "sign_out" })).toEqual({ kind: "sign_out" });
-    expect(parseMobileShellWebMessage(haptic)).toEqual(haptic);
-
-    expect(parseMobileShellWebMessage({ kind: "theme_sync", isDark: true })).toBeNull();
-    expect(parseMobileShellWebMessage({ kind: "haptic", style: "invalid" })).toBeNull();
-    expect(parseMobileShellWebMessage({ kind: "open_external_url", url: "not-a-url" })).toBeNull();
-    expect(parseMobileShellWebMessage({ kind: "open_external_url", url: "javascript:alert(1)" })).toBeNull();
-    expect(parseMobileShellWebMessage({ kind: "open_external_url", url: "ftp:bad" })).toBeNull();
   });
 });

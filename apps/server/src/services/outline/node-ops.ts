@@ -219,8 +219,11 @@ export async function searchWorkspaceNodesOp(
     query,
     {
       ...(allowedSpaceIdList ? { spaceIds: allowedSpaceIdList } : {}),
-      ...(principal.scope?.allowedKinds ? { allowedKinds: principal.scope.allowedKinds } : {}),
-      ...(principal.scope?.tagAllowlist && principal.scope.tagAllowlist.length > 0
+      ...(principal.scope.allowedKinds !== undefined
+        ? { allowedKinds: principal.scope.allowedKinds }
+        : {}),
+      // Preserve an explicit empty `tagAllowlist` (deny-all) instead of dropping it into `undefined`.
+      ...(principal.scope.tagAllowlist !== undefined
         ? { tagAllowlist: principal.scope.tagAllowlist }
         : {}),
       limit: Math.min(Math.max(limit * 2, 10), 100),

@@ -1,31 +1,35 @@
 #!/usr/bin/env bun
 /**
- * Whole-repo code-health metrics. Re-runnable at any time:
+ * Whole-repo code-health metrics with a real, non-retreatable ratchet.
  *
  *   bun run scripts/check-code-health.ts                   # readable summary (never fails)
  *   bun run scripts/check-code-health.ts --json            # machine readable
- *   bun run scripts/check-code-health.ts --strict-frontend # CI gate: converged frontend/shared workspaces + mobile route shells
- *   bun run scripts/check-code-health.ts --strict          # CI gate: fails while any metric is above zero
+ *   bun run scripts/check-code-health.ts --strict-frontend # zero tolerance for the 4 converged workspaces
+ *   bun run scripts/check-code-health.ts --strict          # zero tolerance + whole-repo ratchet ceilings
  *
- * The Wave that lands after this script is expected to drive every metric to 0,
- * which is when `--strict` can be wired into CI.
+ * Every one of the 15 workspaces (10 packages + 5 apps) is scanned. The four
+ * already-converged workspaces stay at structural zero; the remaining eleven are
+ * capped by the measured, only-decreasing ceilings in HEALTH_RATCHET_CEILINGS.
+ * Adding one new oversized file/function, silent catch, hardcoded CJK prompt, or
+ * type-assertion escape makes `bun run check:health:strict` fail immediately.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import * as ts from "typescript";
 import { normalizePosixPath, walkFiles } from "./lib/fs-walk.ts";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
-const SCAN_DIRS = ["packages", "apps", "scripts"] as const;
+export const WORKSPACE_ROOTS = ["packages", "apps"] as const;
+const SCAN_DIRS = [...WORKSPACE_ROOTS, "scripts"] as const;
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".mjs", ".js"] as const;
 const ENTITY_CHANGED_EVENT = ["entity", "changed"].join(".");
 
-/** Declaration-only tables: long by nature, never a decomposition target. */
-export const SIZE_EXEMPT_FILES: ReadonlySet<string> = new Set([
-  "packages/db/src/schema/sqlite.ts",
-  "apps/server/src/application/dispatcher.ts",
-  "apps/server/src/services/index.ts",
-]);
+/**
+ * No production file is exempt any more. Previously `dispatcher.ts` and
+ * `services/index.ts` were described as "declaration-only tables"; they are
+ * real application code and are fully inside the scan.
+ */
+export const SIZE_EXEMPT_FILES: ReadonlySet<string> = new Set<string>();
 
 const MAX_FILE_LINES = 400;
 const MAX_FUNCTION_LINES = 120;
@@ -40,13 +44,30 @@ export const STRICT_FRONTEND_PREFIXES = [
 ] as const;
 const REACT_HOOK_NAMES = new Set(["useState", "useEffect"]);
 
-/** Every metric here is a "structural zeroing" target. */
-const GOALS = {
-  oversizedFiles: 0,
-  oversizedFunctions: 0,
-  oversizedHooks: 0,
-  rawPrimitives: 0,
-  boilerplate: 0,
+const CJK_RE = /[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/;
+/** Curated dictionaries/catalogs are data, not ad-hoc user-facing prompts. */
+const CJK_DICTIONARY_PATH_RE =
+  /(?:^|\/)(?:locales|i18n|dictionar(?:y|ies)|catalogs?)(?:\/|$)|(?:^|\/)(?:registry|descriptors|presets|messages|labels|template-catalog)\.ts$/;
+const LOGGING_CALL_RE = /\b(?:console\s*\.\s*(?:log|warn|error|info|debug)|logger\s*\.\s*\w+)\s*\(/;
+const INTENTIONAL_FALLBACK_RE = /intentional-fallback:/;
+
+/** Measured on every workspace at the W3-A baseline. Only ever decrease. */
+export interface HealthRatchetCeilings {
+  readonly oversizedFiles: number;
+  readonly oversizedFunctions: number;
+  readonly oversizedHooks: number;
+  readonly silentCatches: number;
+  readonly hardcodedCjkStrings: number;
+  readonly typeAssertionEscapes: number;
+}
+
+export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
+  oversizedFiles: 95,
+  oversizedFunctions: 198,
+  oversizedHooks: 10,
+  silentCatches: 361,
+  hardcodedCjkStrings: 68,
+  typeAssertionEscapes: 407,
 } as const;
 
 export interface Finding {
@@ -58,11 +79,15 @@ export interface Finding {
 export interface HealthReport {
   readonly sourceFiles: number;
   readonly sourceLines: number;
+  readonly workspaces: readonly string[];
   readonly staleExemptFiles: readonly string[];
   readonly oversizedFiles: readonly Finding[];
   readonly oversizedFunctions: readonly Finding[];
   readonly oversizedHooks: readonly Finding[];
   readonly oversizedMobileRouteShells: readonly Finding[];
+  readonly silentCatches: readonly Finding[];
+  readonly hardcodedCjkStrings: readonly Finding[];
+  readonly typeAssertionEscapes: readonly Finding[];
   readonly rawPrimitives: { readonly total: number; readonly byLabel: Record<string, number> };
   readonly boilerplate: { readonly total: number; readonly byLabel: Record<string, number> };
 }
@@ -74,6 +99,14 @@ export interface StrictFrontendAuditResult {
   readonly oversizedHooks: readonly Finding[];
   readonly oversizedMobileRouteShells: readonly Finding[];
   readonly diagnostics: readonly string[];
+}
+
+export interface HealthRatchetAuditResult {
+  readonly passed: boolean;
+  readonly zeroToleranceDiagnostics: readonly string[];
+  readonly ratchetDiagnostics: readonly string[];
+  readonly diagnostics: readonly string[];
+  readonly ceilings: HealthRatchetCeilings;
 }
 
 function functionName(node: ts.Node, sourceFile: ts.SourceFile): string {
@@ -129,20 +162,53 @@ function hasWildcardOriginArg(args: ts.NodeArray<ts.Expression>): boolean {
   );
 }
 
+function isSilentCatch(node: ts.CatchClause, sourceFile: ts.SourceFile): boolean {
+  if (INTENTIONAL_FALLBACK_RE.test(node.getText(sourceFile))) return false;
+  const statements = node.block.statements;
+  if (statements.length === 0) return true;
+  const onlyReturnOrEmpty = statements.every(
+    (statement) =>
+      ts.isReturnStatement(statement) || statement.kind === ts.SyntaxKind.EmptyStatement,
+  );
+  if (!onlyReturnOrEmpty) return false;
+  return !statements.some(
+    (statement) =>
+      ts.isReturnStatement(statement) && LOGGING_CALL_RE.test(statement.getText(sourceFile)),
+  );
+}
+
+function isCjkAuditTarget(relPath: string): boolean {
+  return (
+    WORKSPACE_ROOTS.some((root) => relPath.startsWith(`${root}/`)) &&
+    relPath.endsWith(".ts") &&
+    !CJK_DICTIONARY_PATH_RE.test(relPath)
+  );
+}
+
 function measure(
   relPath: string,
   text: string,
 ): {
   functions: Finding[];
   hooks: number;
+  silentCatches: Finding[];
+  cjkStrings: Finding[];
+  assertionEscapes: Finding[];
   rawByLabel: Record<string, number>;
   boilerplateByLabel: Record<string, number>;
 } {
   const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true);
   const functions: Finding[] = [];
+  const silentCatches: Finding[] = [];
+  const cjkStrings: Finding[] = [];
+  const assertionEscapes: Finding[] = [];
   const rawByLabel: Record<string, number> = {};
   const boilerplateByLabel: Record<string, number> = {};
+  const auditCjk = isCjkAuditTarget(relPath);
   let hooks = 0;
+
+  const lineOf = (node: ts.Node): number =>
+    sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
 
   const visit = (node: ts.Node) => {
     if (isFunctionLike(node)) {
@@ -152,6 +218,28 @@ function measure(
       if (lines > MAX_FUNCTION_LINES) {
         functions.push({ file: relPath, name: functionName(node, sourceFile), lines });
       }
+    }
+
+    if (ts.isCatchClause(node) && isSilentCatch(node, sourceFile)) {
+      silentCatches.push({ file: relPath, name: "silent-catch", lines: lineOf(node) });
+    }
+
+    if (
+      ts.isAsExpression(node) &&
+      node.type.kind === ts.SyntaxKind.UnknownKeyword &&
+      ts.isAsExpression(node.parent)
+    ) {
+      assertionEscapes.push({ file: relPath, name: "as unknown as", lines: lineOf(node) });
+    } else if (ts.isNonNullExpression(node)) {
+      assertionEscapes.push({ file: relPath, name: "non-null !", lines: lineOf(node) });
+    }
+
+    if (
+      auditCjk &&
+      (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+      CJK_RE.test(node.text)
+    ) {
+      cjkStrings.push({ file: relPath, name: "cjk-literal", lines: lineOf(node) });
     }
 
     if (ts.isCallExpression(node)) {
@@ -190,7 +278,21 @@ function measure(
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return { functions, hooks, rawByLabel, boilerplateByLabel };
+  return { functions, hooks, silentCatches, cjkStrings, assertionEscapes, rawByLabel, boilerplateByLabel };
+}
+
+function listWorkspaces(repoRoot: string): string[] {
+  const workspaces: string[] = [];
+  for (const root of WORKSPACE_ROOTS) {
+    const dir = resolve(repoRoot, root);
+    if (!existsSync(dir)) continue;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.isDirectory() || (entry.isSymbolicLink() && existsSync(resolve(dir, entry.name)))) {
+        workspaces.push(`${root}/${entry.name}`);
+      }
+    }
+  }
+  return workspaces.sort();
 }
 
 export function buildHealthReport(
@@ -214,6 +316,9 @@ export function buildHealthReport(
   const oversizedFunctions: Finding[] = [];
   const oversizedHooks: Finding[] = [];
   const oversizedMobileRouteShells: Finding[] = [];
+  const silentCatches: Finding[] = [];
+  const hardcodedCjkStrings: Finding[] = [];
+  const typeAssertionEscapes: Finding[] = [];
   const rawByLabel: Record<string, number> = {};
   const boilerplateByLabel: Record<string, number> = {};
   let sourceLines = 0;
@@ -236,6 +341,9 @@ export function buildHealthReport(
       }
       const measured = measure(relPath, text);
       oversizedFunctions.push(...measured.functions);
+      silentCatches.push(...measured.silentCatches);
+      hardcodedCjkStrings.push(...measured.cjkStrings);
+      typeAssertionEscapes.push(...measured.assertionEscapes);
       if (measured.hooks > MAX_HOOKS_PER_FILE) {
         oversizedHooks.push({ file: relPath, lines: measured.hooks });
       }
@@ -254,11 +362,19 @@ export function buildHealthReport(
   return {
     sourceFiles: files.length,
     sourceLines,
+    workspaces: listWorkspaces(repoRoot),
     staleExemptFiles,
     oversizedFiles: oversizedFiles.sort((a, b) => b.lines - a.lines),
     oversizedFunctions: oversizedFunctions.sort((a, b) => b.lines - a.lines),
     oversizedHooks: oversizedHooks.sort((a, b) => b.lines - a.lines),
     oversizedMobileRouteShells: oversizedMobileRouteShells.sort((a, b) => b.lines - a.lines),
+    silentCatches: silentCatches.sort((a, b) => a.file.localeCompare(b.file) || a.lines - b.lines),
+    hardcodedCjkStrings: hardcodedCjkStrings.sort(
+      (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
+    ),
+    typeAssertionEscapes: typeAssertionEscapes.sort(
+      (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
+    ),
     rawPrimitives: { total: sum(rawByLabel), byLabel: rawByLabel },
     boilerplate: { total: sum(boilerplateByLabel), byLabel: boilerplateByLabel },
   };
@@ -269,68 +385,40 @@ function printSummary(report: HealthReport): void {
   console.log("Inkade code health");
   console.log("──────────────────");
   console.log(
-    `source: ${report.sourceFiles} files / ${report.sourceLines} lines (tests & locales excluded)`,
+    `source: ${report.sourceFiles} files / ${report.sourceLines} lines (${report.workspaces.length} workspaces; tests & locales excluded)`,
   );
   if (staleExemptFiles.length > 0) {
     console.log(`stale SIZE_EXEMPT_FILES: ${staleExemptFiles.join(", ")}`);
   }
   console.log("");
-  console.log(
-    `files > ${MAX_FILE_LINES}L: ${oversizedFiles.length}${SIZE_EXEMPT_FILES.size ? ` (exempt: ${[...SIZE_EXEMPT_FILES].join(", ")})` : ""}`,
-  );
-  for (const finding of oversizedFiles) console.log(`  ${finding.lines}L  ${finding.file}`);
+  const ratchetLine = (label: string, value: number, ceiling: number) =>
+    `${label}: ${value} (ratchet ceiling ${ceiling}${value > ceiling ? " — REGRESSION" : ""})`;
+  console.log(ratchetLine(`files > ${MAX_FILE_LINES}L`, oversizedFiles.length, HEALTH_RATCHET_CEILINGS.oversizedFiles));
+  for (const finding of oversizedFiles.slice(0, 20)) console.log(`  ${finding.lines}L  ${finding.file}`);
+  if (oversizedFiles.length > 20) console.log(`  … ${oversizedFiles.length - 20} more (use --json)`);
   console.log("");
-  console.log(`functions/components > ${MAX_FUNCTION_LINES}L: ${oversizedFunctions.length}`);
-  for (const finding of oversizedFunctions.slice(0, 40)) {
+  console.log(ratchetLine(`functions/components > ${MAX_FUNCTION_LINES}L`, oversizedFunctions.length, HEALTH_RATCHET_CEILINGS.oversizedFunctions));
+  for (const finding of oversizedFunctions.slice(0, 20)) {
     console.log(`  ${finding.lines}L  ${finding.file} :: ${finding.name}`);
   }
-  if (oversizedFunctions.length > 40) {
-    console.log(`  … ${oversizedFunctions.length - 40} more (use --json for the full list)`);
-  }
+  if (oversizedFunctions.length > 20) console.log(`  … ${oversizedFunctions.length - 20} more (use --json)`);
   console.log("");
-  console.log(`hooks (useState+useEffect > ${MAX_HOOKS_PER_FILE}) files: ${oversizedHooks.length}`);
+  console.log(ratchetLine(`hooks (useState+useEffect > ${MAX_HOOKS_PER_FILE}) files`, oversizedHooks.length, HEALTH_RATCHET_CEILINGS.oversizedHooks));
   for (const finding of oversizedHooks) console.log(`  ${finding.lines}   ${finding.file}`);
   console.log("");
-  console.log(`raw dangerous primitives: ${report.rawPrimitives.total}`);
-  for (const [label, hits] of Object.entries(report.rawPrimitives.byLabel).sort(
-    (a, b) => b[1] - a[1],
-  )) {
+  console.log(ratchetLine("silent catch { return … }", report.silentCatches.length, HEALTH_RATCHET_CEILINGS.silentCatches));
+  console.log(ratchetLine("hardcoded CJK prompts (.ts)", report.hardcodedCjkStrings.length, HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings));
+  console.log(ratchetLine("type assertion escapes (as unknown as / !)", report.typeAssertionEscapes.length, HEALTH_RATCHET_CEILINGS.typeAssertionEscapes));
+  console.log("");
+  console.log(`raw dangerous primitives (zero-tolerance workspaces): ${report.rawPrimitives.total}`);
+  for (const [label, hits] of Object.entries(report.rawPrimitives.byLabel).sort((a, b) => b[1] - a[1])) {
     console.log(`  ${hits}   ${label}`);
   }
   console.log("");
   console.log(`boilerplate: ${report.boilerplate.total}`);
-  for (const [label, hits] of Object.entries(report.boilerplate.byLabel).sort(
-    (a, b) => b[1] - a[1],
-  )) {
+  for (const [label, hits] of Object.entries(report.boilerplate.byLabel).sort((a, b) => b[1] - a[1])) {
     console.log(`  ${hits}   ${label}`);
   }
-}
-
-function strictFailures(report: HealthReport): string[] {
-  const failures: string[] = [];
-  if (report.staleExemptFiles.length > 0) {
-    failures.push(`staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`);
-  }
-  if (report.oversizedFiles.length > GOALS.oversizedFiles) {
-    failures.push(`oversizedFiles=${report.oversizedFiles.length} (goal ${GOALS.oversizedFiles})`);
-  }
-  if (report.oversizedFunctions.length > GOALS.oversizedFunctions) {
-    failures.push(
-      `oversizedFunctions=${report.oversizedFunctions.length} (goal ${GOALS.oversizedFunctions})`,
-    );
-  }
-  if (report.oversizedHooks.length > GOALS.oversizedHooks) {
-    failures.push(`oversizedHooks=${report.oversizedHooks.length} (goal ${GOALS.oversizedHooks})`);
-  }
-  if (report.rawPrimitives.total > GOALS.rawPrimitives) {
-    failures.push(
-      `rawPrimitives=${report.rawPrimitives.total} (goal ${GOALS.rawPrimitives})`,
-    );
-  }
-  if (report.boilerplate.total > GOALS.boilerplate) {
-    failures.push(`boilerplate=${report.boilerplate.total} (goal ${GOALS.boilerplate})`);
-  }
-  return failures;
 }
 
 function isStrictFrontendFile(relPath: string): boolean {
@@ -375,40 +463,89 @@ export function auditStrictFrontendHealth(report: HealthReport): StrictFrontendA
   };
 }
 
+const CEILING_METRICS = [
+  "oversizedFiles",
+  "oversizedFunctions",
+  "oversizedHooks",
+  "silentCatches",
+  "hardcodedCjkStrings",
+  "typeAssertionEscapes",
+] as const;
+
+export function auditHealthRatchet(
+  report: HealthReport,
+  ceilings: HealthRatchetCeilings = HEALTH_RATCHET_CEILINGS,
+): HealthRatchetAuditResult {
+  const zeroToleranceDiagnostics = [...auditStrictFrontendHealth(report).diagnostics];
+  if (report.staleExemptFiles.length > 0) {
+    zeroToleranceDiagnostics.push(
+      `staleExemptFiles=${report.staleExemptFiles.length} (${report.staleExemptFiles.join(", ")})`,
+    );
+  }
+
+  const ratchetDiagnostics: string[] = [];
+  for (const metric of CEILING_METRICS) {
+    const ceiling = ceilings[metric];
+    if (!Number.isInteger(ceiling) || ceiling < 0) {
+      ratchetDiagnostics.push(`invalid ratchet ceiling ${metric}=${String(ceiling)}`);
+      continue;
+    }
+    const count = report[metric].length;
+    if (count > ceiling) {
+      ratchetDiagnostics.push(`${metric}=${count} exceeds ratchet ceiling ${ceiling} (+${count - ceiling})`);
+    }
+  }
+
+  const diagnostics = [...zeroToleranceDiagnostics, ...ratchetDiagnostics];
+  return {
+    passed: diagnostics.length === 0,
+    zeroToleranceDiagnostics,
+    ratchetDiagnostics,
+    diagnostics,
+    ceilings,
+  };
+}
+
+function reportFailures(title: string, diagnostics: readonly string[]): void {
+  console.error(`${title} FAILED with ${diagnostics.length} violation(s):`);
+  for (const diag of diagnostics) console.error(`  - ${diag}`);
+}
+
 function main(): void {
   const args = new Set(process.argv.slice(2));
   const report = buildHealthReport();
   const strictFrontendMode = args.has("--strict-frontend");
+  const strictMode = args.has("--strict");
 
   if (args.has("--json")) {
     console.log(JSON.stringify(report, null, 2));
-  } else if (!strictFrontendMode || args.has("--strict")) {
+  } else if (!strictFrontendMode || strictMode) {
     printSummary(report);
   }
 
-  if (strictFrontendMode) {
+  if (strictFrontendMode || strictMode) {
     const strictFrontend = auditStrictFrontendHealth(report);
     if (!strictFrontend.passed) {
-      console.error(
-        `code health --strict-frontend FAILED with ${strictFrontend.diagnostics.length} violation(s):`,
-      );
-      for (const diag of strictFrontend.diagnostics) {
-        console.error(`  - ${diag}`);
-      }
+      reportFailures("code health --strict-frontend", strictFrontend.diagnostics);
       process.exit(1);
     }
-    if (!args.has("--json") && !args.has("--strict")) {
+    if (!strictMode && !args.has("--json")) {
       console.log(
         `[check:health:strict] PASS: 0 oversized files/functions/hooks across ${STRICT_FRONTEND_PREFIXES.join(", ")} and all ${MOBILE_ROUTE_SHELL_PREFIX}* route shells <= ${MAX_MOBILE_ROUTE_SHELL_LINES}L.`,
       );
     }
   }
 
-  if (args.has("--strict")) {
-    const failures = strictFailures(report);
-    if (failures.length > 0) {
-      console.error(`\ncode health --strict FAILED: ${failures.join(", ")}`);
+  if (strictMode) {
+    const ratchet = auditHealthRatchet(report);
+    if (!ratchet.passed) {
+      reportFailures("code health --strict ratchet", ratchet.diagnostics);
       process.exit(1);
+    }
+    if (!args.has("--json")) {
+      console.log(
+        `[check:health:strict] PASS: ${report.workspaces.length}/15 workspaces inside only-decreasing ceilings (${CEILING_METRICS.map((m) => `${m}=${report[m].length}/${ratchet.ceilings[m]}`).join(", ")}).`,
+      );
     }
   }
 }

@@ -1,4 +1,4 @@
-import { DEFAULT_SERVER_URL, sha256Hex } from "@inkade/core";
+import { DEFAULT_SERVER_URL, sha256Hex } from "@inkade/core/clipper-lite";
 import {
   asRecord,
   CLIPPER_LOCAL_SECRETS_KEY,

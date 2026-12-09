@@ -1,0 +1,287 @@
+import {
+  asDocumentId,
+  asSpaceId,
+  InkadeError,
+  type SyncPullEntityRecord,
+  type SyncPullRequest,
+  type SyncPullResponse,
+} from "@inkade/core";
+import type { SyncWorkspaceStateRecord } from "@inkade/db";
+import type { Principal } from "../../../types.ts";
+import { CHANGELOG_CHUNK_LIMIT } from "./types.ts";
+import { compareEntityKey as compareKey, findKeysetResumeIndex, isZeroSpaceScope } from "./types.ts";
+import {
+  decodeCursor,
+  encodeCursor,
+  entityLookupKey,
+  isChangelogDeleteVisible,
+  isScopeRevokedDocumentPut,
+  measureRecordBytes,
+  toHydratedPullRecord,
+} from "./scope.ts";
+import { buildRebootstrapResponse, indexHydratedPuts, packPlanItems } from "./helpers.ts";
+import type { PullPlanItem, PullRequestContext, SyncPullServiceDeps } from "./types.ts";
+
+interface DeltaStart {
+  readonly scanSeq: number;
+  readonly rebootstrapReason?: "epoch_mismatch" | "seq_ahead_of_server" | "seq_pruned";
+}
+
+function resolveStartStateChecks(
+  req: SyncPullRequest,
+  state: SyncWorkspaceStateRecord,
+): "epoch_mismatch" | "seq_ahead_of_server" | "seq_pruned" | null {
+  if (req.lastSyncEpoch && req.lastSyncEpoch !== state.syncEpoch) return "epoch_mismatch";
+  if (req.lastSyncSeq > state.currentSeq) return "seq_ahead_of_server";
+  if (req.lastSyncSeq < state.minRetainedSeq) return "seq_pruned";
+  return null;
+}
+
+function resolveDeltaStart(
+  req: SyncPullRequest,
+  state: SyncWorkspaceStateRecord,
+): DeltaStart {
+  const basicReason = resolveStartStateChecks(req, state);
+  if (basicReason) return { scanSeq: req.lastSyncSeq, rebootstrapReason: basicReason };
+  if (!req.cursor) return { scanSeq: req.lastSyncSeq };
+
+  const cursor = decodeCursor(req.cursor);
+  if (cursor.kind !== "delta") {
+    throw new InkadeError("VALIDATION_ERROR", "Cursor does not match delta mode");
+  }
+  if (cursor.syncEpoch !== state.syncEpoch) {
+    return { scanSeq: req.lastSyncSeq, rebootstrapReason: "epoch_mismatch" };
+  }
+  if (cursor.afterSeq > state.currentSeq) {
+    return { scanSeq: cursor.afterSeq, rebootstrapReason: "seq_ahead_of_server" };
+  }
+  if (cursor.afterSeq < state.minRetainedSeq) {
+    return { scanSeq: cursor.afterSeq, rebootstrapReason: "seq_pruned" };
+  }
+  return { scanSeq: cursor.afterSeq };
+}
+
+export async function pullDeltaCore(
+  deps: SyncPullServiceDeps,
+  principal: Principal,
+  req: SyncPullRequest,
+  ctx: PullRequestContext,
+): Promise<SyncPullResponse> {
+  const wsId = principal.workspaceId;
+  const state = await deps.syncRepo.ensureWorkspaceState(wsId);
+  const basicReason = resolveStartStateChecks(req, state);
+  if (basicReason) {
+    return buildRebootstrapResponse(ctx, state, basicReason);
+  }
+  if (req.bucketFilter) {
+    return pullBucketFilterCore(deps, wsId, req, state, ctx);
+  }
+  const start = resolveDeltaStart(req, state);
+  if (start.rebootstrapReason) {
+    return buildRebootstrapResponse(ctx, state, start.rebootstrapReason);
+  }
+
+  let scanSeq = start.scanSeq;
+  if (isZeroSpaceScope(ctx.scopeFilter)) {
+    const finalSeq = Math.max(state.currentSeq, scanSeq);
+    return {
+      protocolVersion: ctx.protocolVersion,
+      serverInstanceId: ctx.serverInstanceId,
+      syncEpoch: state.syncEpoch,
+      serverCurrentSeq: finalSeq,
+      scopeHash: ctx.scopeHash,
+      entries: [],
+      hasMore: false,
+      nextCursor: null,
+      appliedSeq: finalSeq,
+    };
+  }
+
+  const entries: SyncPullEntityRecord[] = [];
+  let accumulatedBytes = 0;
+
+  while (true) {
+    const rows = await deps.syncRepo.listChangelogSince(wsId, scanSeq, {
+      limit: CHANGELOG_CHUNK_LIMIT,
+    });
+    if (rows.length === 0) break;
+
+    const putItems = rows
+      .filter((row) => row.op === "put")
+      .map((row) => ({ entityType: row.entityType, entityId: row.entityId, syncSeq: row.syncSeq }));
+    const hydratedMap = await indexHydratedPuts(deps, wsId, ctx.scopeFilter, putItems);
+
+    for (const row of rows) {
+      let record: SyncPullEntityRecord | null = null;
+      if (row.op === "del") {
+        if (isChangelogDeleteVisible(row, ctx.scopeFilter)) {
+          record = {
+            entityType: row.entityType,
+            entityId: row.entityId,
+            op: "del",
+            syncSeq: row.syncSeq,
+            spaceId: row.spaceId ? asSpaceId(row.spaceId) : null,
+            documentId: row.entityType === "document" ? asDocumentId(row.entityId) : null,
+          };
+        }
+      } else {
+        const item = hydratedMap.get(entityLookupKey(row.entityType, row.entityId));
+        if (item) {
+          record = toHydratedPullRecord(item);
+        } else if (isScopeRevokedDocumentPut(row, ctx.scopeFilter)) {
+          record = {
+            entityType: row.entityType,
+            entityId: row.entityId,
+            op: "del",
+            syncSeq: row.syncSeq,
+            spaceId: null,
+            documentId: asDocumentId(row.entityId),
+          };
+        }
+      }
+
+      if (!record) {
+        scanSeq = row.syncSeq;
+        continue;
+      }
+
+      const recordBytes = measureRecordBytes(record);
+      if (entries.length > 0 && accumulatedBytes + recordBytes > ctx.maxBytes) {
+        return {
+          protocolVersion: ctx.protocolVersion,
+          serverInstanceId: ctx.serverInstanceId,
+          syncEpoch: state.syncEpoch,
+          serverCurrentSeq: Math.max(state.currentSeq, scanSeq),
+          scopeHash: ctx.scopeHash,
+          entries,
+          hasMore: true,
+          nextCursor: encodeCursor({ kind: "delta", syncEpoch: state.syncEpoch, afterSeq: scanSeq }),
+          appliedSeq: scanSeq,
+        };
+      }
+
+      entries.push(record);
+      accumulatedBytes += recordBytes;
+      scanSeq = row.syncSeq;
+    }
+
+    if (rows.length < CHANGELOG_CHUNK_LIMIT) break;
+  }
+
+  const finalSeq = Math.max(state.currentSeq, scanSeq);
+  return {
+    protocolVersion: ctx.protocolVersion,
+    serverInstanceId: ctx.serverInstanceId,
+    syncEpoch: state.syncEpoch,
+    serverCurrentSeq: finalSeq,
+    scopeHash: ctx.scopeHash,
+    entries,
+    hasMore: false,
+    nextCursor: null,
+    appliedSeq: finalSeq,
+  };
+}
+
+interface BucketStart {
+  readonly resumeAfterEntityId: string | null;
+  readonly rebootstrapReason?: "epoch_mismatch";
+}
+
+function resolveBucketStart(req: SyncPullRequest, state: SyncWorkspaceStateRecord): BucketStart {
+  if (!req.cursor) return { resumeAfterEntityId: null };
+  const bucketFilter = req.bucketFilter;
+  if (!bucketFilter) throw new InkadeError("VALIDATION_ERROR", "bucketFilter is required");
+  const cursor = decodeCursor(req.cursor);
+  if (cursor.kind !== "bucket" || cursor.entityType !== bucketFilter.entityType) {
+    throw new InkadeError("VALIDATION_ERROR", "Cursor does not match bucketFilter");
+  }
+  if (cursor.syncEpoch !== state.syncEpoch) {
+    return { resumeAfterEntityId: null, rebootstrapReason: "epoch_mismatch" };
+  }
+  return { resumeAfterEntityId: cursor.afterEntityId ?? null };
+}
+
+async function pullBucketFilterCore(
+  deps: SyncPullServiceDeps,
+  wsId: string,
+  req: SyncPullRequest,
+  state: SyncWorkspaceStateRecord,
+  ctx: PullRequestContext,
+): Promise<SyncPullResponse> {
+  const start = resolveBucketStart(req, state);
+  if (start.rebootstrapReason) {
+    return buildRebootstrapResponse(ctx, state, start.rebootstrapReason);
+  }
+  const filter = req.bucketFilter;
+  if (!filter) throw new InkadeError("VALIDATION_ERROR", "bucketFilter is required");
+  if (isZeroSpaceScope(ctx.scopeFilter)) {
+    return {
+      protocolVersion: ctx.protocolVersion,
+      serverInstanceId: ctx.serverInstanceId,
+      syncEpoch: state.syncEpoch,
+      serverCurrentSeq: state.currentSeq,
+      scopeHash: ctx.scopeHash,
+      entries: [],
+      hasMore: false,
+      nextCursor: null,
+      appliedSeq: Math.max(req.lastSyncSeq, state.currentSeq),
+    };
+  }
+
+  const candidates = await deps.syncRepo.listEntityIdsInBuckets(wsId, ctx.scopeFilter, filter);
+  const orderedCandidates = [...candidates].sort(compareKey);
+  const bucketStartOffset =
+    start.resumeAfterEntityId !== null
+      ? findKeysetResumeIndex(orderedCandidates, {
+          entityType: filter.entityType,
+          entityId: start.resumeAfterEntityId,
+        })
+      : 0;
+  const planItems: PullPlanItem[] = orderedCandidates.map((c) => ({
+    op: "put",
+    entityType: c.entityType,
+    entityId: c.entityId,
+    syncSeq: c.syncSeq,
+  }));
+  const packed = await packPlanItems(
+    deps,
+    wsId,
+    ctx.scopeFilter,
+    planItems,
+    bucketStartOffset,
+    ctx.maxBytes,
+  );
+
+  if (packed.hasMore) {
+    const lastConsumed = planItems[packed.nextOffset - 1];
+    return {
+      protocolVersion: ctx.protocolVersion,
+      serverInstanceId: ctx.serverInstanceId,
+      syncEpoch: state.syncEpoch,
+      serverCurrentSeq: state.currentSeq,
+      scopeHash: ctx.scopeHash,
+      entries: packed.entries,
+      hasMore: true,
+      nextCursor: encodeCursor({
+        kind: "bucket",
+        syncEpoch: state.syncEpoch,
+        entityType: filter.entityType,
+        offset: packed.nextOffset,
+        ...(lastConsumed !== undefined ? { afterEntityId: lastConsumed.entityId } : {}),
+      }),
+      appliedSeq: req.lastSyncSeq,
+    };
+  }
+
+  return {
+    protocolVersion: ctx.protocolVersion,
+    serverInstanceId: ctx.serverInstanceId,
+    syncEpoch: state.syncEpoch,
+    serverCurrentSeq: state.currentSeq,
+    scopeHash: ctx.scopeHash,
+    entries: packed.entries,
+    hasMore: false,
+    nextCursor: null,
+    appliedSeq: Math.max(req.lastSyncSeq, state.currentSeq),
+  };
+}

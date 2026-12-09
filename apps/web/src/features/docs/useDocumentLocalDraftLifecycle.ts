@@ -26,10 +26,16 @@ import {
   hasNonEmptyNewDocDraftContent,
   resolveDefaultWritableSpaceId,
 } from "../shell/new-doc-draft.ts";
+import {
+  clearNewDocDraftCreateStarted,
+  createDocumentIdempotencyKey,
+  markNewDocDraftCreateStarted,
+} from "../shell/new-doc-draft-session.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { allowNextDraftMaterializationNavigation } from "../shell/workspace-shell-store.ts";
 import {
   buildInitialDraftState,
+  clearNewDocDraftCreateMarkerOnDefinitiveFailure,
   createOrQueueMaterializedDraft,
   dispatchKeepaliveCreateDraft,
   persistDraftSnapshotToStorage,
@@ -69,7 +75,7 @@ export interface UseDocumentLocalDraftLifecycleOptions {
   readonly setAutosaveStatus: React.Dispatch<React.SetStateAction<"idle" | "saving" | "saved" | "unsaved">>;
 }
 
-async function runDraftMaterialization(args: {
+export async function runDraftMaterialization(args: {
   readonly syncCtx: ReturnType<typeof useOptionalSyncEngine>;
   readonly localFirstCreateDoc: ReturnType<typeof useLocalFirstCreateDocument>;
   readonly client: InkadeClient;
@@ -100,6 +106,8 @@ async function runDraftMaterialization(args: {
       finalizeCreatedDocument(result.document, undefined, true);
       return result.document;
     } catch (err) {
+      // The local-first enqueue never left the device: no document exists and nothing was queued.
+      clearNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
       inkadeNotifier.error(t("document.createDocFailed"), err);
       return null;
     }
@@ -109,11 +117,14 @@ async function runDraftMaterialization(args: {
   if (isSyncOfflineNow(syncCtx?.engine) && hasSyncEngine) return materializeLocally();
   if (hasSyncEngine) {
     try {
-      const created = await client.documents.create(createInput);
+      const created = await client.documents.create(createInput, {
+        idempotencyKey: createDocumentIdempotencyKey(activeDraftKey),
+      });
       finalizeCreatedDocument(created);
       return created;
     } catch (err) {
       if (isOfflineOrNetworkFailure(err, syncCtx?.engine ?? null)) return materializeLocally();
+      clearNewDocDraftCreateMarkerOnDefinitiveFailure(err, workspaceScope, activeDraftKey);
       inkadeNotifier.error(t("document.createDocFailed"), err);
       return null;
     }
@@ -343,6 +354,9 @@ export function useDocumentLocalDraftLifecycle(options: UseDocumentLocalDraftLif
       if (materializedDocRef.current) return materializedDocRef.current;
       if (materializePromiseRef.current) return materializePromiseRef.current;
       if (isReadOnly) return null;
+      // Mark before dispatch: if the response is lost (slow network / refresh / keepalive), the
+      // draft must be treated as consumed and never restored into the next new document.
+      markNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
       const cur = localDraftRef.current;
       const targetKind = overrides?.kind ?? cur.kind;
       const targetTitle = overrides?.title ?? draftTitleRef.current ?? cur.title;

@@ -1,4 +1,4 @@
-import { t } from "@inkade/i18n";
+import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { saveImageClipToInkade } from "../../core/sync.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";

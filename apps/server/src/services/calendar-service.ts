@@ -100,6 +100,8 @@ function sanitizeTimeZone(tz: string | null | undefined): string {
     Temporal.Now.zonedDateTimeISO(candidate);
     return candidate;
   } catch {
+    // intentional-fallback: caller-supplied timezones are untrusted; an invalid IANA zone falls
+    // back to UTC rather than throwing inside a background calendar sync tick.
     return "UTC";
   }
 }

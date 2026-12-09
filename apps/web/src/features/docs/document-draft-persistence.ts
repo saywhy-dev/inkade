@@ -10,7 +10,7 @@ import {
 } from "@inkade/core";
 import type { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys, type InkadeClient } from "@inkade/sdk";
-import { isRetryableOfflineStatus } from "@inkade/sdk/offline";
+import { isLikelyNetworkError, isRetryableOfflineStatus } from "@inkade/sdk/offline";
 import type { QueryClient } from "@tanstack/react-query";
 import type React from "react";
 import { useMemo, useState } from "react";
@@ -24,6 +24,12 @@ import {
   resolveDefaultWritableSpaceId,
   writeStoredNewDocDraft,
 } from "../shell/new-doc-draft.ts";
+import {
+  clearNewDocDraftCreateStarted,
+  createDocumentIdempotencyKey,
+  hasNewDocDraftCreateStarted,
+  markNewDocDraftCreateStarted,
+} from "../shell/new-doc-draft-session.ts";
 import { inkadeNotifier } from "../shell/notifier.ts";
 import { useWorkspaceTabsStore } from "../shell/workspace-tabs-store.ts";
 
@@ -49,7 +55,14 @@ export function buildInitialDraftState(params: {
   readonly seedKind?: "article" | "outline" | undefined;
 }): LocalDraftState {
   const stored = readStoredNewDocDraft(params.workspaceScope, params.key);
-  if (stored) {
+  const draftWasConsumed = stored !== null && hasNewDocDraftCreateStarted(params.workspaceScope, params.key);
+  if (draftWasConsumed) {
+    // The create already reached the server (possibly with a lost response). Never resurrect a
+    // consumed draft into a fresh /docs/new session: that mixes two documents' content.
+    clearStoredNewDocDraft(params.workspaceScope, params.key);
+    clearNewDocDraftCreateStarted(params.workspaceScope, params.key);
+  }
+  if (stored && !draftWasConsumed) {
     const hasContent = hasNonEmptyNewDocDraftContent(stored);
     return {
       key: params.key,
@@ -121,6 +134,30 @@ export function persistDraftSnapshotToStorage(options: {
   });
 }
 
+function readHttpStatus(error: unknown): number {
+  return error !== null && typeof error === "object" && "status" in error && typeof error.status === "number"
+    ? error.status
+    : 0;
+}
+
+/**
+ * Undo the `markNewDocDraftCreateStarted` consume marker when the create is known to have failed
+ * without creating (or queueing) a document. Authoritative 4xx responses and synchronous
+ * exceptions fall in this class; network uncertainty and retryable statuses must keep the marker
+ * so a delayed/lost response can never resurrect a consumed draft into a different document.
+ */
+export function clearNewDocDraftCreateMarkerOnDefinitiveFailure(
+  error: unknown,
+  workspaceScope: string,
+  activeDraftKey: string,
+): boolean {
+  const status = readHttpStatus(error);
+  const definitive = status > 0 ? !isRetryableOfflineStatus(status) : !isLikelyNetworkError(error);
+  if (!definitive) return false;
+  clearNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
+  return true;
+}
+
 export function dispatchKeepaliveCreateDraft(options: {
   readonly client: InkadeClient;
   readonly workspaceScope: string;
@@ -135,8 +172,12 @@ export function dispatchKeepaliveCreateDraft(options: {
     spaceId: options.draft.spaceId, kind: options.draft.kind, title: options.title,
     contentMarkdown: options.contentMarkdown, tags: options.draft.tags, properties: options.draft.properties,
   });
+  markNewDocDraftCreateStarted(options.workspaceScope, options.activeDraftKey);
   void options.client.documents
-    .create(input, { keepalive: true })
+    .create(input, {
+      keepalive: true,
+      idempotencyKey: createDocumentIdempotencyKey(options.activeDraftKey),
+    })
     .then(() => { if (options.enqueueOnError) clearStoredNewDocDraft(options.workspaceScope, options.activeDraftKey); })
     .catch(() => {
       if (options.enqueueOnError) {
@@ -164,12 +205,16 @@ export async function createOrQueueMaterializedDraft(options: {
   };
   if (typeof navigator !== "undefined" && navigator.onLine === false) return enqueueOffline();
   try {
-    const created = await client.documents.create(createInput);
+    markNewDocDraftCreateStarted(workspaceScope, activeDraftKey);
+    const created = await client.documents.create(createInput, {
+      idempotencyKey: createDocumentIdempotencyKey(activeDraftKey),
+    });
     onCreated(created);
     return created;
   } catch (err) {
     const status = err && typeof err === "object" && "status" in err && typeof err.status === "number" ? err.status : 0;
     if (status === 0 || isRetryableOfflineStatus(status)) return enqueueOffline();
+    clearNewDocDraftCreateMarkerOnDefinitiveFailure(err, workspaceScope, activeDraftKey);
     inkadeNotifier.error(t("document.createDocFailed"), err);
     return null;
   }

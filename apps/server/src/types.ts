@@ -54,6 +54,8 @@ export interface CreateInkadeAppOptions {
   readonly frameAncestors?: string | undefined;
   readonly defaultWorkspaceId?: WorkspaceId | undefined;
   readonly skipSeed?: boolean | undefined;
+  /** Trust `X-Forwarded-For` / `X-Real-IP` for rate limiting. Defaults to env `INKADE_TRUST_PROXY=true`. */
+  readonly trustProxy?: boolean | undefined;
   readonly clipperResolveDns?: DnsResolver | undefined;
   readonly clipperFetch?: FetchFn | undefined;
   readonly calendarResolveDns?: DnsResolver | undefined;

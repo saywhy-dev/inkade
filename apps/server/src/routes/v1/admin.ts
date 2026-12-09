@@ -14,8 +14,15 @@ import {
   updateApiTokenInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import {
+  DEFAULT_TOKEN_MUTATION_MAX_REQUESTS,
+  DEFAULT_TOKEN_MUTATION_WINDOW_MS,
+  isRateLimitDisabled,
+  resolveRateLimitEnvOverride,
+  SlidingWindowRateLimiter,
+} from "../../lib/rate-limiter.ts";
 import type { InkadeServices } from "../../services/index.ts";
-import type { InkadeAppEnv } from "../../types.ts";
+import type { InkadeAppEnv, Principal } from "../../types.ts";
 import { parseOptionalJsonBody } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
 
@@ -24,13 +31,35 @@ export function registerAdminRoutes(
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
 ): void {
+  // Online brute-force / abuse guard for API token minting, rotation, and revocation.
+  const tokenMutationLimiter = new SlidingWindowRateLimiter({
+    maxRequests: resolveRateLimitEnvOverride(
+      "INKADE_TOKEN_MUTATION_MAX_REQUESTS",
+      DEFAULT_TOKEN_MUTATION_MAX_REQUESTS,
+    ),
+    windowMs: resolveRateLimitEnvOverride(
+      "INKADE_TOKEN_MUTATION_WINDOW_MS",
+      DEFAULT_TOKEN_MUTATION_WINDOW_MS,
+    ),
+    message: "Too many API token mutations. Please wait before retrying.",
+  });
+  const tokenMutationRateLimitDisabled = isRateLimitDisabled();
+  const consumeTokenMutationBudget = (principal: Principal): void => {
+    if (tokenMutationRateLimitDisabled) return;
+    tokenMutationLimiter.consume(
+      principal.kind === "user" ? `user:${principal.userId}` : `token:${principal.tokenId}`,
+    );
+  };
+
   router.get("/tokens", async (c) => {
     const tokens = await services.token.listTokens(c.get("principal"));
     return c.json({ tokens });
   });
 
   router.post("/tokens", zValidate("json", createApiTokenInputSchema), async (c) => {
-    const created = await services.token.createToken(c.get("principal"), c.req.valid("json"));
+    const principal = c.get("principal");
+    consumeTokenMutationBudget(principal);
+    const created = await services.token.createToken(principal, c.req.valid("json"));
     return c.json(created, 201);
   });
 
@@ -39,8 +68,10 @@ export function registerAdminRoutes(
     zValidate("param", apiTokenIdParamSchema),
     zValidate("json", updateApiTokenInputSchema),
     async (c) => {
+      const principal = c.get("principal");
+      consumeTokenMutationBudget(principal);
       const token = await services.token.updateToken(
-        c.get("principal"),
+        principal,
         c.req.valid("param").id,
         c.req.valid("json"),
       );
@@ -49,7 +80,9 @@ export function registerAdminRoutes(
   );
 
   router.post("/tokens/:id/revoke", zValidate("param", apiTokenIdParamSchema), async (c) => {
-    const token = await services.token.revokeToken(c.get("principal"), c.req.valid("param").id);
+    const principal = c.get("principal");
+    consumeTokenMutationBudget(principal);
+    const token = await services.token.revokeToken(principal, c.req.valid("param").id);
     return c.json({ token });
   });
 

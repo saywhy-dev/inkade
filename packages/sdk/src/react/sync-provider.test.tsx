@@ -57,7 +57,11 @@ import {
   useInkadeSpaces,
   useInkadeTemplates,
 } from "./queries/index.ts";
-import { startInkadeRealtimeSyncSubscription, useInkadeRealtimeSync } from "./realtime.ts";
+import {
+  applyInkadeEventToQueryCache,
+  startInkadeRealtimeSyncSubscription,
+  useInkadeRealtimeSync,
+} from "./realtime.ts";
 import {
   createActiveEditorRebaseRegistry,
   useLocalFirstCreateDocument,
@@ -78,6 +82,7 @@ import {
   type UseLocalFirstSpaceMutationsResult,
 } from "./sync/index.ts";
 import {
+  SyncEngineContext,
   SyncEngineProvider,
   useOptionalSyncEngine,
   useRegisterActiveEditorRebase,
@@ -1828,5 +1833,83 @@ describe("Wave 3A @inkade/sdk/react SyncEngineProvider & Local-First Bridge", ()
     expect(triggerPokeBox.count).toBeGreaterThanOrEqual(1);
     const hydratedOutlineCheck = await readReplicaOutlineNodes(replicaStore, pokedDocId);
     expect(hydratedOutlineCheck).toEqual([]);
+  });
+
+  test("SSE sync.gap invalidates coarse caches and triggers SyncEngine.triggerPoke()", async () => {
+    const queryClient = createTrackedQueryClient();
+    const invalidated: string[] = [];
+    const originalInvalidate = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = ((options: { readonly queryKey: readonly unknown[] }) => {
+      invalidated.push(JSON.stringify(options.queryKey));
+      return originalInvalidate(options);
+    }) as typeof queryClient.invalidateQueries;
+
+    const gapFrame = {
+      type: "sync.gap",
+      workspaceId: "ws_default",
+      fromSeq: 3,
+      currentSeq: 11,
+    };
+    const ssePayload = `event: sync.gap\ndata: ${JSON.stringify(gapFrame)}\n\n`;
+
+    applyInkadeEventToQueryCache(queryClient, gapFrame as unknown as InkadeEvent);
+    expect(invalidated.some((key) => key.includes('"documents"'))).toBe(true);
+    expect(invalidated.some((key) => key.includes('"workspace-summary"'))).toBe(true);
+    invalidated.length = 0;
+
+    const receivedFromSeq: number[] = [];
+    let directSub: ReturnType<typeof startInkadeRealtimeSyncSubscription> | null = null;
+    directSub = startInkadeRealtimeSyncSubscription({
+      baseUrl: "http://127.0.0.1:3456",
+      queryClient,
+      fetch: () => Promise.resolve(new Response(ssePayload, { status: 200 })),
+      setState: () => {},
+      setReconnectAttempt: () => {},
+      setLastEventSeq: () => {},
+      setActiveTools: () => {},
+      onSyncGap: (gap) => {
+        receivedFromSeq.push(gap.fromSeq);
+        directSub?.unsubscribe();
+      },
+    });
+    await waitForCondition(() => receivedFromSeq.length === 1, { label: "onSyncGap fired" });
+    expect(receivedFromSeq).toEqual([3]);
+    directSub.unsubscribe();
+
+    let pokeCount = 0;
+    const fakeEngine = {
+      triggerPoke: () => {
+        pokeCount += 1;
+      },
+    } as unknown as SyncEngine;
+    const syncContext: SyncEngineContextValue = {
+      engine: fakeEngine,
+      replicaStore: null,
+      outboxStore: null,
+      rebaseRegistry: createActiveEditorRebaseRegistry(),
+      syncState: null,
+    };
+    const sseClient = createInkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      token: "tok_gap_e2e",
+      fetch: () => Promise.resolve(new Response(ssePayload, { status: 200 })),
+    });
+
+    function GapHarness(): null {
+      useInkadeRealtimeSync(queryClient, { enabled: true });
+      return null;
+    }
+
+    await mountInDom(
+      <QueryClientProvider client={queryClient}>
+        <InkadeSdkProvider client={sseClient} queryClient={queryClient}>
+          <SyncEngineContext.Provider value={syncContext}>
+            <GapHarness />
+          </SyncEngineContext.Provider>
+        </InkadeSdkProvider>
+      </QueryClientProvider>,
+    );
+    await waitForCondition(() => pokeCount >= 1, { label: "sync.gap triggerPoke" });
+    expect(pokeCount).toBeGreaterThanOrEqual(1);
   });
 });

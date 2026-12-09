@@ -1,3 +1,4 @@
+import { asAttachmentId } from "@inkade/core";
 import type { DocumentId, DocumentRecord, WorkspaceId } from "@inkade/core";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
@@ -106,7 +107,7 @@ export function purgeDocumentWithinTxOp(
     }
 
     for (const attachmentId of attachmentIds) {
-      await deps.repos.attachmentRepo?.deleteAttachment(workspaceId, attachmentId);
+      await deps.repos.attachmentRepo?.deleteAttachment(workspaceId, asAttachmentId(attachmentId));
     }
 
     await deps.repos.ragIndexRepo?.deleteDocumentChunks(workspaceId, documentId);

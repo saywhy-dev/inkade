@@ -1,4 +1,4 @@
-import { t } from "@inkade/i18n";
+import { t } from "@inkade/i18n/clipper";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import {
   getWebExt,

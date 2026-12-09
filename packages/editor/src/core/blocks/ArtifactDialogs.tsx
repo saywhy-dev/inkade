@@ -5,7 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import {
   Badge,
   Dialog,
-  DialogContent,
+  DialogPopup,
   DialogDescription,
   DialogHeader,
   DialogPanel,
@@ -29,7 +29,7 @@ export function ArtifactSourcesDialog({
 
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-lg">
+      <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{t("inkadeArtifact.sourcesDialogTitle")}</DialogTitle>
           <DialogDescription>{displayTitle}</DialogDescription>
@@ -70,7 +70,7 @@ export function ArtifactSourcesDialog({
             </ul>
           )}
         </DialogPanel>
-      </DialogContent>
+      </DialogPopup>
     </Dialog>
   );
 }
@@ -94,7 +94,7 @@ export function ArtifactFullscreenDialog({
 }): React.ReactElement {
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
-      <DialogContent className="max-w-6xl">
+      <DialogPopup className="max-w-6xl">
         <DialogHeader>
           <DialogTitle>{displayTitle}</DialogTitle>
         </DialogHeader>
@@ -111,7 +111,7 @@ export function ArtifactFullscreenDialog({
             />
           ) : null}
         </DialogPanel>
-      </DialogContent>
+      </DialogPopup>
     </Dialog>
   );
 }

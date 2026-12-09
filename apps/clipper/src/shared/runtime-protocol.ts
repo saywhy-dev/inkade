@@ -1,5 +1,5 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
-import type { ClipperTemplateBehavior, HighlightColor } from "@inkade/core";
+import type { ClipperTemplateBehavior, HighlightColor } from "@inkade/core/clipper-lite";
 import type { ClipExtractionMode } from "./storage/types.ts";
 
 export const CLIPPER_MESSAGES = {

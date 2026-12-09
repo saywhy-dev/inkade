@@ -3,6 +3,7 @@ import type {
   AdeKind,
   ApiTokenId,
   BridgeSessionRecord,
+  DocumentId,
   HeartbeatBridgeSessionInput,
   ListBridgeSessionsInput,
   SpaceId,
@@ -11,6 +12,7 @@ import type {
   WakeReason,
   WakeSenderKind,
   WakeSourcePayload,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface CoalescedWakeFields {
@@ -68,7 +70,7 @@ export interface ClaimUnownedWakeEventsInput {
 
 export interface WakeRepo {
   countRecentWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     filter: {
       readonly bindingId?: string | null | undefined;
       readonly documentId?: string | undefined;
@@ -76,45 +78,45 @@ export interface WakeRepo {
     },
   ): Promise<number>;
   enqueueOrCoalesceWakeEvent(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: EnqueueWakeEventRepoInput,
   ): Promise<{ readonly wake: WakeEnvelope; readonly coalesced: boolean }>;
   listPendingWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListPendingWakeEventsOptions,
   ): Promise<readonly WakeEnvelope[]>;
   /** Moves pending events to `skipped` without delivering them; returns how many left the queue. */
   markWakeEventsSkipped(workspaceId: string, wakeIds: readonly WakeEventId[]): Promise<number>;
   /** Skips up to `limit` pending events whose document is trashed; returns how many left the queue. */
-  skipPendingWakeEventsOnTrashedDocuments(workspaceId: string, limit: number): Promise<number>;
+  skipPendingWakeEventsOnTrashedDocuments(workspaceId: WorkspaceId, limit: number): Promise<number>;
   /** Expires pending events created before `olderThanIso`; returns how many left the queue. */
-  expireStalePendingWakeEvents(workspaceId: string, olderThanIso: string): Promise<number>;
+  expireStalePendingWakeEvents(workspaceId: WorkspaceId, olderThanIso: string): Promise<number>;
   claimPendingWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     wakeIds: readonly string[],
     options?: { readonly markDelivered?: boolean | undefined },
   ): Promise<readonly WakeEnvelope[]>;
-  getWakeEventById(workspaceId: string, wakeId: string): Promise<WakeEnvelope | null>;
+  getWakeEventById(workspaceId: WorkspaceId, wakeId: WakeEventId): Promise<WakeEnvelope | null>;
   ackWakeEvent(
-    workspaceId: string,
-    wakeId: string,
+    workspaceId: WorkspaceId,
+    wakeId: WakeEventId,
     input: AckWakeEventInput,
   ): Promise<WakeEnvelope>;
-  hasPendingUnownedWakeEvents(workspaceId: string, documentId: string): Promise<boolean>;
+  hasPendingUnownedWakeEvents(workspaceId: WorkspaceId, documentId: DocumentId): Promise<boolean>;
   claimUnownedWakeEvents(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: ClaimUnownedWakeEventsInput,
   ): Promise<readonly WakeEnvelope[]>;
   upsertBridgeSession(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: HeartbeatBridgeSessionInput,
   ): Promise<{ readonly session: BridgeSessionRecord; readonly created: boolean }>;
   getBridgeSessionById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     sessionId: string,
   ): Promise<BridgeSessionRecord | null>;
   listBridgeSessions(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListBridgeSessionsInput,
   ): Promise<readonly BridgeSessionRecord[]>;
 }

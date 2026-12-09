@@ -377,7 +377,7 @@ describe("SQLite Transaction Concurrency & Isolation", () => {
             if (existingNodeId) {
               tasks.push(
                 repos.outline
-                  .updateOutlineNode(workspace.id, seedOutline.id, existingNodeId, {
+                  .updateOutlineNode(workspace.id, seedOutline.id, asOutlineNodeId(existingNodeId), {
                     contentMarkdown: `Edited at ${round}-${opIdx}`,
                   })
                   .then(() => {

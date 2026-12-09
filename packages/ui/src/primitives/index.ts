@@ -110,7 +110,6 @@ export {
 } from "./segmented-control.tsx";
 export {
   Select,
-  SelectContent,
   SelectGroup,
   SelectGroupLabel,
   SelectItem,
@@ -232,7 +231,6 @@ export {
 export {
   Dialog,
   DialogClose,
-  DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
@@ -246,7 +244,6 @@ export {
 export {
   AlertDialog,
   AlertDialogClose,
-  AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -260,7 +257,6 @@ export {
   Drawer,
   DrawerBar,
   DrawerClose,
-  DrawerContent,
   DrawerDescription,
   DrawerFooter,
   DrawerHeader,
@@ -279,7 +275,6 @@ export {
   Popover,
   PopoverAnchor,
   PopoverClose,
-  PopoverContent,
   PopoverDescription,
   PopoverHeader,
   PopoverPopup,

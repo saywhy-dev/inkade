@@ -9,6 +9,7 @@ import { SqliteCalendarRepo } from "./calendar.repo.ts";
 import { SqliteContextPackRepo } from "./context-pack.repo.ts";
 import { SqliteDocumentRepo } from "./document.repo.ts";
 import type { SqliteRepoContext } from "./helpers.ts";
+import { SqliteIdempotencyRepo } from "./idempotency.repo.ts";
 import { SqliteIngestRepo } from "./ingest.repo.ts";
 import { SqliteOutlineRepo } from "./outline.repo.ts";
 import { SqlitePreferencesRepo } from "./preferences.repo.ts";
@@ -45,6 +46,7 @@ export function createSqliteRepositories(
     publicSite: new SqlitePublicSiteRepo(ctx),
     propertySchema: new SqlitePropertySchemaRepo(ctx),
     document: new SqliteDocumentRepo(ctx),
+    idempotency: new SqliteIdempotencyRepo(ctx),
     outline: new SqliteOutlineRepo(ctx),
     revisionLink: new SqliteRevisionLinkRepo(ctx),
     threadBinding: new SqliteThreadBindingRepo(ctx),

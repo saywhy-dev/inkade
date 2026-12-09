@@ -1,7 +1,10 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { changePasswordInputSchema, InkadeError } from "@inkade/core";
-import { DEFAULT_LOCAL_OWNER_ID } from "@inkade/db";
+import {
+  changePasswordInputSchema,
+  DEFAULT_LOCAL_OWNER_ID,
+  InkadeError,
+} from "@inkade/core";
 import type { InkadeAuth } from "../../auth/better-auth.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";

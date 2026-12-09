@@ -149,7 +149,8 @@ export async function executeUnifiedClip(
         existingTags = existingLookup.document.tags;
       }
     } catch {
-      /* Proceed without dedupe metadata if lookup fails transiently */
+      // intentional-fallback: transient lookup failure proceeds as a new clip; the server's
+      // deterministic document id still collapses duplicates on replay.
     }
   } else if (existingDocId && input.preserveExistingTags) {
     try {
@@ -157,7 +158,8 @@ export async function executeUnifiedClip(
       existingDocVersion = existingDoc.version;
       existingTags = existingDoc.tags;
     } catch {
-      /* Proceed with provided tags if document fetch fails */
+      // intentional-fallback: retain caller-provided tags when the existing document cannot be
+      // read (missing or out of token scope); tag preservation is best-effort.
     }
   }
 

@@ -1,5 +1,5 @@
-import type { HighlightColor } from "@inkade/core";
-import { initInkadeI18n } from "@inkade/i18n";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
+import { initInkadeI18n } from "@inkade/i18n/clipper";
 import { useEffect, useState } from "react";
 import { isHostnameBlocked } from "../shared/hostname-match.ts";
 import { CLIPPER_STORAGE_KEY } from "../shared/storage/area.ts";

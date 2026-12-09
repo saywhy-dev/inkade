@@ -146,4 +146,3 @@ export function SelectPopup({
   );
 }
 
-export const SelectContent = SelectPopup;

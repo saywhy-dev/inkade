@@ -1,5 +1,5 @@
-import { useInkadeTranslation } from "@inkade/i18n";
-import { CloseIcon, MinusIcon, PlusIcon, RotateCcwIcon } from "@inkade/ui/icons";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
+import { CloseIcon, MinusIcon, PlusIcon, RotateCcwIcon } from "./page-ui-icons.tsx";
 import {
   CLIPPER_READER_FONT_SIZE,
   clampReaderFontSize,

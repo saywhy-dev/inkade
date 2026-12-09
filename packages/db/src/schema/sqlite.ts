@@ -1132,6 +1132,8 @@ export const syncChangelog = sqliteTable(
     entityId: text("entity_id").notNull(),
     syncSeq: integer("sync_seq").notNull(),
     spaceId: text("space_id"),
+    /** Space observed before this changelog row overwrote the checksum snapshot. */
+    prevSpaceId: text("prev_space_id"),
     op: text("op", { enum: SYNC_CHANGELOG_OPS }).notNull(),
     occurredAt: text("occurred_at").notNull(),
   },
@@ -1247,4 +1249,31 @@ export const workspaceInvitations = sqliteTable(
     createdAt: text("created_at").notNull(),
   },
   (table) => [index("idx_workspace_invitations_ws").on(table.workspaceId, table.createdAt)],
+);
+
+/** Client-supplied idempotency ledger for create-style write entries (see `0007_idempotency_keys`). */
+export const idempotencyKeys = sqliteTable(
+  "idempotency_keys",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull(),
+    principalId: text("principal_id").notNull(),
+    scope: text("scope").notNull(),
+    key: text("key").notNull(),
+    requestHash: text("request_hash"),
+    resourceId: text("resource_id"),
+    responseJson: text("response_json"),
+    status: text("status").notNull().default("pending"),
+    createdAt: text("created_at").notNull(),
+    expiresAt: text("expires_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("idempotency_keys_scope_unique").on(
+      table.workspaceId,
+      table.principalId,
+      table.scope,
+      table.key,
+    ),
+    index("idx_idempotency_keys_expires_at").on(table.expiresAt),
+  ],
 );

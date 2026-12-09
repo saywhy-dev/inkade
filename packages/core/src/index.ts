@@ -1,4 +1,5 @@
 export * from "./ids.ts";
+export * from "./contracts.ts";
 export * from "./json.ts";
 export * from "./dates.ts";
 export * from "./format.ts";
@@ -114,6 +115,7 @@ export {
   INKADE_CITATION_REGEX,
   INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
+  parseBlockRefId,
   parseWikilinkInner,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,

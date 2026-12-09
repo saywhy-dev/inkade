@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import { safeDecodeUriComponent } from "./url-pure.ts";
+
+export { safeDecodeUriComponent } from "./url-pure.ts";
+
 /**
  * Shared URL / regex safety primitives. Every URL that crosses a trust boundary
  * (embed bridge, mobile bridge, DOCX import, Garden & standalone HTML export)
@@ -144,15 +148,6 @@ export const safeExternalUrlSchema = z
   .min(1)
   .max(2048)
   .refine(isSafeExternalUrl, "Unsafe external URL");
-
-/** `decodeURIComponent` that never throws `URIError` on malformed `%` sequences. */
-export function safeDecodeUriComponent(raw: string): string {
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
 
 /**
  * Trims whitespace and strips trailing slashes from a service or app base URL.

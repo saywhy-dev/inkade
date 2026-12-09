@@ -1,6 +1,6 @@
-import type { HighlightColor } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { CloseIcon, SendIcon } from "@inkade/ui/icons";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
+import { CloseIcon, SendIcon } from "./page-ui-icons.tsx";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 
 export interface SelectionToolbarPopoversProps {

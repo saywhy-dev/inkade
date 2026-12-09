@@ -235,6 +235,7 @@ export async function saveImageClipToInkade(
     try {
       return new URL(input.pageUrl).hostname;
     } catch {
+      // intentional-fallback: non-URL page sources still get a stable synthetic image filename.
       return "image";
     }
   })();
@@ -275,7 +276,8 @@ export async function saveImageClipToInkade(
       }
     }
   } catch {
-    /* Keep original image URL if fetch fails */
+    // intentional-fallback: keep the original (already SSRF-checked) image URL when the mirror
+    // fetch fails; the clip content is saved first and can be retried on the next sync.
   }
 
   const imageMarkdownUrl = fetchedImage ? fetchedImage.downloadUrl : input.imageUrl;

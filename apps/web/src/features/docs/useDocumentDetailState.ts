@@ -10,6 +10,7 @@ import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge
 import type { InlineDocumentTitleHandle } from "../shell/InlineDocumentTitle.tsx";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
+import { resolveActiveNewDocDraftKey } from "../shell/new-doc-draft-session.ts";
 import { useReaderTypography, useResolvedColorScheme } from "../shell/preferences-store.ts";
 import { useDocumentSplitAndPromote } from "../shell/useDocumentSplitAndPromote.tsx";
 import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
@@ -186,9 +187,9 @@ export function useDocumentDetailState(
   const isXlUp = useMediaQuery(INKADE_MEDIA_QUERIES.xl);
 
   const isDraftRoute = Boolean(isDraftRouteProp && !documentIdProp);
-  const activeDraftKey = draftSeed?.draftKey?.trim() || "default";
-  const editorSessionKey = editorSessionKeyProp ?? (isDraftRoute ? activeDraftKey : (documentIdProp ?? "draft"));
   const workspaceScope = useMemo(() => resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl), [client]);
+  const activeDraftKey = resolveActiveNewDocDraftKey(workspaceScope, draftSeed?.draftKey);
+  const editorSessionKey = editorSessionKeyProp ?? (isDraftRoute ? activeDraftKey : (documentIdProp ?? "draft"));
   const scopeSpaceIds = whoamiQuery.data?.scope?.spaceIds;
   const principalSpaceIds = useMemo(() => (Array.isArray(scopeSpaceIds) ? scopeSpaceIds : null), [scopeSpaceIds]);
 

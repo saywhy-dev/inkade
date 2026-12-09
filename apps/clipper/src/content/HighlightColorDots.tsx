@@ -1,5 +1,5 @@
-import type { HighlightColor } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import type { HighlightColor } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { HIGHLIGHT_COLORS } from "../shared/clipper-catalog.ts";
 
 export interface HighlightColorDotsProps {

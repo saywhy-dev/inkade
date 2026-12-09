@@ -1,5 +1,5 @@
 import "../../test-utils/bootstrap-dom.ts";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   asDocumentId,
   asOutlineNodeId,
@@ -79,6 +79,28 @@ describe("extractTocHeadings", () => {
 });
 
 describe("mobile-editor-protocol helpers", () => {
+  // Bun shares one JS realm across test files in a shard; an earlier DOM harness may have left a
+  // `window` global behind. Isolate it per test so the "no DOM window" assertion is order-proof.
+  let hadWindow = false;
+  let previousWindow: Window | undefined;
+  beforeEach(() => {
+    hadWindow = "window" in globalThis;
+    previousWindow = hadWindow ? globalThis.window : undefined;
+    Reflect.deleteProperty(globalThis, "window");
+  });
+  afterEach(() => {
+    if (hadWindow) {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: previousWindow,
+      });
+    } else {
+      Reflect.deleteProperty(globalThis, "window");
+    }
+  });
+
   test("postMobileCanvasMessage reports delivery success and failure across sinks and ReactNativeWebView", () => {
     const delivered: string[] = [];
     expect(

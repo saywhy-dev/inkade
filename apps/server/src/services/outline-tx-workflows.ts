@@ -68,7 +68,7 @@ export async function syncMirrorClusterForNode(
     while (nextId) {
       if (visited.has(nextId)) break;
       visited.add(nextId);
-      const found = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(workspaceId, nextId);
+      const found = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(workspaceId, asOutlineNodeId(nextId));
       if (!found || found.node.deletedAt !== null) break;
       canonicalMatch = found;
       canonicalId = found.node.id;
@@ -335,7 +335,7 @@ export async function batchMutateOutlineWithTransitionsInTx(
         const updatedNode = await repos.outlineRepo.updateOutlineNode(
           workspaceId,
           doc.id,
-          targetId,
+          asOutlineNodeId(targetId),
           {
             ...(op.contentMarkdown !== undefined ? { contentMarkdown: op.contentMarkdown } : {}),
             ...(op.noteMarkdown !== undefined ? { noteMarkdown: op.noteMarkdown } : {}),
@@ -374,7 +374,7 @@ export async function batchMutateOutlineWithTransitionsInTx(
         const movedNode = await repos.outlineRepo.moveOutlineNode(
           workspaceId,
           doc.id,
-          targetId,
+          asOutlineNodeId(targetId),
           {
             parentNodeId: resolveOptionalNodeId(op.parentNodeId),
             ...(op.afterNodeId !== undefined
@@ -400,7 +400,7 @@ export async function batchMutateOutlineWithTransitionsInTx(
         const deletedSubtree = await repos.outlineRepo.softDeleteOutlineNode(
           workspaceId,
           doc.id,
-          targetId,
+          asOutlineNodeId(targetId),
           { recordRevision: false, timestamp: now },
         );
         for (const removed of deletedSubtree) {

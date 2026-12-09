@@ -120,8 +120,16 @@ export class DexieReplicaStore implements LocalReplicaStore {
       }
 
       if (deletes !== undefined && deletes.length > 0) {
-        const deleteKeys = deletes.map((d) => makeReplicaEntityKey(d.entityType, d.entityId));
-        await this.db.entities.bulkDelete(deleteKeys);
+        // Root tombstones must cascade exactly like `MemoryReplicaStore` (test) and
+        // `SqliteReplicaStore` (Mobile) so Web(IndexedDB) never keeps orphan child entities
+        // (outline_node / document_highlight / highlight_comment / attachment_meta / ...).
+        const keysToDelete = new Set<string>();
+        for (const del of deletes) {
+          for (const key of await this.collectCascadeDeleteKeys(del)) {
+            keysToDelete.add(key);
+          }
+        }
+        await this.db.entities.bulkDelete([...keysToDelete]);
       }
 
       if (metaUpdate !== undefined) {
@@ -135,49 +143,83 @@ export class DexieReplicaStore implements LocalReplicaStore {
 
   async deleteByRoot(entityType: "space" | "document", entityId: string): Promise<number> {
     return this.db.transaction("rw", [this.db.entities], async () => {
-      const keysToDelete = new Set<string>();
-      const rootKey = makeReplicaEntityKey(entityType, entityId);
-      const rootRow = await this.db.entities.get(rootKey);
-      if (rootRow !== undefined) {
-        keysToDelete.add(rootKey);
-      }
-
-      if (entityType === "space") {
-        const spaceChildren = await this.db.entities
-          .where("spaceId")
-          .equals(entityId)
-          .toArray();
-        const docIds: string[] = [];
-        for (const row of spaceChildren) {
-          keysToDelete.add(row.key);
-          if (row.entityType === "document") {
-            docIds.push(row.entityId);
-          }
-        }
-        for (const docId of docIds) {
-          const docChildKeys = await this.db.entities
-            .where("documentId")
-            .equals(docId)
-            .primaryKeys();
-          for (const key of docChildKeys) {
-            keysToDelete.add(key);
-          }
-        }
-      } else {
-        const docChildKeys = await this.db.entities
-          .where("documentId")
-          .equals(entityId)
-          .primaryKeys();
-        for (const key of docChildKeys) {
-          keysToDelete.add(key);
-        }
-      }
-
+      const keysToDelete = await this.collectCascadeDeleteKeys({ entityType, entityId });
       if (keysToDelete.size > 0) {
         await this.db.entities.bulkDelete([...keysToDelete]);
       }
       return keysToDelete.size;
     });
+  }
+
+  /**
+   * Resolves the full cascade key set for one tombstone inside the caller's transaction.
+   * Mirrors `MemoryReplicaStore.deleteByRootSync` / `deleteHighlightAndCommentsSync`:
+   * - `document` -> document row + every entity carrying `documentId`
+   * - `space` -> space row + every entity in that space + children of its documents
+   * - `document_highlight` -> highlight row + its highlight comments
+   * - anything else -> the exact key only
+   */
+  private async collectCascadeDeleteKeys(del: EntityDeleteRef): Promise<Set<string>> {
+    const keysToDelete = new Set<string>();
+    const rootKey = makeReplicaEntityKey(del.entityType, del.entityId);
+    const rootRow = await this.db.entities.get(rootKey);
+    if (rootRow !== undefined) {
+      keysToDelete.add(rootKey);
+    }
+
+    if (del.entityType === "document") {
+      const docChildKeys = await this.db.entities
+        .where("documentId")
+        .equals(del.entityId)
+        .primaryKeys();
+      for (const key of docChildKeys) {
+        keysToDelete.add(key);
+      }
+      return keysToDelete;
+    }
+
+    if (del.entityType === "space") {
+      const spaceChildren = await this.db.entities.where("spaceId").equals(del.entityId).toArray();
+      const docIds: string[] = [];
+      for (const row of spaceChildren) {
+        keysToDelete.add(row.key);
+        if (row.entityType === "document") {
+          docIds.push(row.entityId);
+        }
+      }
+      for (const docId of docIds) {
+        const docChildKeys = await this.db.entities
+          .where("documentId")
+          .equals(docId)
+          .primaryKeys();
+        for (const key of docChildKeys) {
+          keysToDelete.add(key);
+        }
+      }
+      return keysToDelete;
+    }
+
+    if (del.entityType === "document_highlight") {
+      const documentId = rootRow?.documentId;
+      if (documentId !== null && documentId !== undefined) {
+        const commentRows = await this.db.entities
+          .where("[entityType+documentId]")
+          .equals(["highlight_comment", documentId])
+          .toArray();
+        for (const row of commentRows) {
+          if (
+            typeof row.data === "object" &&
+            row.data !== null &&
+            (row.data as { highlightId?: unknown }).highlightId === del.entityId
+          ) {
+            keysToDelete.add(row.key);
+          }
+        }
+      }
+      return keysToDelete;
+    }
+
+    return keysToDelete;
   }
 
   async deleteEntity(entityType: SyncEntityType, entityId: string): Promise<void> {

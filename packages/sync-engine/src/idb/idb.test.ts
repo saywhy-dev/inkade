@@ -668,6 +668,65 @@ describe("@inkade/sync-engine/idb", () => {
     }
   });
 
+  test("4b. applyEntriesMonotonic tombstones cascade like Memory/SQLite replicas (no Web↔Mobile orphan divergence)", async () => {
+    const env = createTestIdbEnv();
+    const replica = new DexieReplicaStore("ns_tombstone_cascade", env);
+
+    try {
+      const doc = asDocumentId("doc_tombstone_1");
+      const otherDoc = asDocumentId("doc_tombstone_2");
+      const highlight = asHighlightId("hl_tombstone_1");
+
+      await replica.applyEntriesMonotonic([
+        makeReplicaEntity("document", doc, 10, 1, { documentId: doc }),
+        makeReplicaEntity("outline_node", "nod_tomb_1", 11, null, { documentId: doc }),
+        makeReplicaEntity("outline_node", "nod_tomb_2", 12, null, { documentId: doc }),
+        makeReplicaEntity("document_highlight", highlight, 13, null, { documentId: doc }),
+        makeReplicaEntity("highlight_comment", "cmt_tomb_1", 14, null, {
+          documentId: doc,
+          data: { id: "cmt_tomb_1", highlightId: highlight },
+        }),
+        makeReplicaEntity("attachment_meta", "att_tomb_1", 15, null, { documentId: doc }),
+        makeReplicaEntity("document_asset", "ast_tomb_1", 16, null, { documentId: doc }),
+        makeReplicaEntity("document", otherDoc, 17, 1, { documentId: otherDoc }),
+        makeReplicaEntity("outline_node", "nod_other", 18, null, { documentId: otherDoc }),
+      ]);
+
+      await replica.applyEntriesMonotonic([], [{ entityType: "document", entityId: doc }]);
+
+      for (const [entityType, entityId] of [
+        ["document", doc],
+        ["outline_node", "nod_tomb_1"],
+        ["outline_node", "nod_tomb_2"],
+        ["document_highlight", highlight],
+        ["highlight_comment", "cmt_tomb_1"],
+        ["attachment_meta", "att_tomb_1"],
+        ["document_asset", "ast_tomb_1"],
+      ] as const) {
+        expect(await replica.getEntity(entityType, entityId)).toBeNull();
+      }
+      expect(await replica.getEntity("document", otherDoc)).not.toBeNull();
+      expect(await replica.getEntity("outline_node", "nod_other")).not.toBeNull();
+
+      // A highlight tombstone must also drop its comments (parity with MemoryReplicaStore).
+      await replica.applyEntriesMonotonic([
+        makeReplicaEntity("document_highlight", highlight, 20, null, { documentId: otherDoc }),
+        makeReplicaEntity("highlight_comment", "cmt_tomb_2", 21, null, {
+          documentId: otherDoc,
+          data: { id: "cmt_tomb_2", highlightId: highlight },
+        }),
+      ]);
+      await replica.applyEntriesMonotonic(
+        [],
+        [{ entityType: "document_highlight", entityId: highlight }],
+      );
+      expect(await replica.getEntity("document_highlight", highlight)).toBeNull();
+      expect(await replica.getEntity("highlight_comment", "cmt_tomb_2")).toBeNull();
+    } finally {
+      await replica.close();
+    }
+  });
+
   test("5. computeLocalBucketChecksums matches computeSyncEntityChecksum parity and deterministic sorting", async () => {
     const env = createTestIdbEnv();
     const replica = new DexieReplicaStore("ns_checksums", env);

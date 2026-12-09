@@ -1,4 +1,3 @@
-import { inkadeQueryKeys } from "../../query-keys.ts";
 import type { ListDocumentsParams, ListTasksParams } from "../../client.ts";
 
 export interface BaseQueryOptions {
@@ -102,4 +101,3 @@ export function nullableStringKey(
   return [...prefix, null, meta];
 }
 
-export { inkadeQueryKeys };

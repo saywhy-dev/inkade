@@ -2,12 +2,21 @@ import {
   deduplicateTags,
   type ClipperTemplate,
   type SpaceId,
-} from "@inkade/core";
+} from "@inkade/core/clipper-lite";
 import { Liquid, type Context, type Emitter, type TagToken } from "liquidjs";
 import { formatMarkdownBlockquote } from "../dom-utils.ts";
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "../extractor.ts";
 import { registerInkadeLiquidFilters, stringifyTemplateValue } from "./filters.ts";
 import { prepareLiquidTemplate } from "./preprocessor.ts";
+import {
+  neutralizeRawHtmlTags,
+  sanitizeInlineScalar,
+  sanitizeLeadingFrontmatter,
+  sanitizeMetadataUrl,
+  sanitizeTemplateVariableMap,
+  sanitizeVariableValue,
+  sanitizeWikilinkScalar,
+} from "./sanitize.ts";
 
 export interface TemplateRenderContext {
   readonly article: ExtractedArticle;
@@ -59,29 +68,39 @@ export function buildBaseVariableMap(ctx: TemplateRenderContext): Record<string,
   const timeStr = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
 
   return {
-    title: ctx.article.title,
-    url: ctx.article.url,
-    domain: ctx.article.meta.domain,
-    author: ctx.article.meta.author ?? "",
-    published: ctx.article.meta.published ?? "",
-    description: ctx.article.meta.description ?? ctx.article.excerpt,
-    excerpt: ctx.article.excerpt,
-    site: ctx.article.meta.site ?? ctx.article.meta.domain,
+    title: sanitizeWikilinkScalar(ctx.article.title),
+    url: sanitizeMetadataUrl(ctx.article.url),
+    domain: sanitizeInlineScalar(ctx.article.meta.domain),
+    author: sanitizeInlineScalar(ctx.article.meta.author ?? ""),
+    published: sanitizeInlineScalar(ctx.article.meta.published ?? ""),
+    description: sanitizeInlineScalar(ctx.article.meta.description ?? ctx.article.excerpt),
+    excerpt: sanitizeInlineScalar(ctx.article.excerpt),
+    site: sanitizeInlineScalar(ctx.article.meta.site ?? ctx.article.meta.domain),
     date: isoDate,
     time: timeStr,
     now: now.toISOString(),
+    // Body payloads are already sanitized by the Markdown pipeline (URL allowlist + tag removal).
     content: ctx.article.markdown,
     selection: ctx.selectionMarkdown?.trim() || ctx.selection?.quote || "",
     highlights: formatHighlightsList(ctx.highlights),
     highlightList: (ctx.highlights ?? []).map((h) => h.quote),
     words: String(ctx.article.meta.wordCount ?? 0),
-    image: ctx.article.meta.image ?? ctx.article.imageUrls[0] ?? "",
+    image: sanitizeMetadataUrl(ctx.article.meta.image ?? ctx.article.imageUrls[0] ?? ""),
     images: [...ctx.article.imageUrls],
-    extractor: ctx.article.extractor,
-    transcript: ctx.article.variables.transcript ?? "",
-    adapter: ctx.article.variables.adapter ?? "",
-    ...ctx.article.variables,
+    extractor: sanitizeInlineScalar(ctx.article.extractor),
+    ...sanitizeArticleVariables(ctx.article.variables),
   };
+}
+
+/** Adapter-provided variables are page-derived; sanitize their string leaves as block text. */
+function sanitizeArticleVariables(
+  variables: Readonly<Record<string, unknown>>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(variables)) {
+    out[key] = sanitizeVariableValue(value);
+  }
+  return out;
 }
 
 const PROMPT_COLLECTOR_KEY = "__inkadePromptsOut";
@@ -137,6 +156,8 @@ const sharedLiquidEngine = createInkadeLiquidEngine();
 
 /**
  * Renders a Liquid template string against a flat variable dictionary (used by both server and clipper).
+ * Every interpolated value is sanitized so page- or user-derived data can never inject raw
+ * HTML tags or break a leading YAML frontmatter block in the produced Markdown.
  */
 export function renderTemplateVariables(
   content: string,
@@ -144,10 +165,10 @@ export function renderTemplateVariables(
 ): string {
   const { source, dynamicScope } = prepareLiquidTemplate(content);
   const rendered: unknown = sharedLiquidEngine.parseAndRenderSync(source, {
-    ...vars,
+    ...sanitizeTemplateVariableMap(vars),
     ...dynamicScope,
   });
-  return stringifyTemplateValue(rendered);
+  return sanitizeLeadingFrontmatter(stringifyTemplateValue(rendered));
 }
 
 /**
@@ -203,10 +224,11 @@ function coercePropertyValue(
   if (type === "list") {
     return trimmed
       .split(/[,，\n]/)
-      .map((s) => s.trim())
+      .map((s) => neutralizeRawHtmlTags(s).trim())
       .filter(Boolean);
   }
-  return trimmed;
+  if (type === "date") return sanitizeInlineScalar(trimmed);
+  return neutralizeRawHtmlTags(trimmed).trim();
 }
 
 /**
@@ -221,22 +243,19 @@ export function renderClipTemplate(
   const promptsOut: PendingAiPrompt[] = [];
   const resolvedDoc = ctx.doc ?? parseArticleSnapshotDocument(ctx.article.htmlSnapshot);
 
-  const title =
+  const title = sanitizeWikilinkScalar(
     renderPreparedBlock(template.titleTemplate, vars, ctx, resolvedDoc, promptsOut).trim() ||
-    ctx.article.title.trim();
+      ctx.article.title,
+  );
   const resolvedVars = { ...vars, title };
-  const contentMarkdown = renderPreparedBlock(
-    template.contentTemplate,
-    resolvedVars,
-    ctx,
-    resolvedDoc,
-    promptsOut,
+  const contentMarkdown = sanitizeLeadingFrontmatter(
+    renderPreparedBlock(template.contentTemplate, resolvedVars, ctx, resolvedDoc, promptsOut),
   )
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
   const tagsRaw = renderPreparedBlock(template.tagsTemplate, resolvedVars, ctx, resolvedDoc, promptsOut);
-  const tags = deduplicateTags(tagsRaw.split(/[,，\n]/));
+  const tags = deduplicateTags(tagsRaw.split(/[,，\n]/).map((tag) => sanitizeInlineScalar(tag)));
 
   const properties: Record<string, unknown> = {};
   for (const prop of template.properties) {
@@ -246,13 +265,9 @@ export function renderClipTemplate(
     }
   }
 
-  const dailyLine = renderPreparedBlock(
-    template.dailyLineTemplate,
-    resolvedVars,
-    ctx,
-    resolvedDoc,
-    promptsOut,
-  ).trim();
+  const dailyLine = sanitizeInlineScalar(
+    renderPreparedBlock(template.dailyLineTemplate, resolvedVars, ctx, resolvedDoc, promptsOut).trim(),
+  );
 
   return {
     title,

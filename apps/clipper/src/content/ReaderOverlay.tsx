@@ -1,6 +1,6 @@
 import type { ExtractedArticle } from "@inkade/clipper-core/dom";
-import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
+import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import {
   BookmarkCheckIcon,
   CloseIcon,
@@ -8,7 +8,7 @@ import {
   ExternalLinkIcon,
   PanelLeftIcon,
   PrinterIcon,
-} from "@inkade/ui/icons";
+} from "./page-ui-icons.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CLIPPER_READER_FONT_SIZE, clampReaderFontSize } from "../shared/clipper-catalog.ts";
 import type {

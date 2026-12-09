@@ -21,7 +21,7 @@ import type {
 import { users } from "../../schema/auth-sqlite.ts";
 import { workspaces } from "../../schema/sqlite.ts";
 import type {
-  CreateWorkspaceInput,
+  CreateWorkspaceRecordInput,
   CreateWorkspaceInvitationRepoInput,
   UpdateWorkspaceInput,
   WorkspaceRepo,
@@ -76,11 +76,11 @@ export class SqliteWorkspaceRepo implements WorkspaceRepo {
     });
   }
 
-  ensureWorkspace(input: CreateWorkspaceInput): Promise<Workspace> {
+  ensureWorkspace(input: CreateWorkspaceRecordInput): Promise<Workspace> {
     return ensureWorkspaceOp(this.ctx, input);
   }
 
-  createWorkspace(input: CreateWorkspaceInput): Promise<Workspace> {
+  createWorkspace(input: CreateWorkspaceRecordInput): Promise<Workspace> {
     return createWorkspaceOp(this.ctx, input);
   }
 

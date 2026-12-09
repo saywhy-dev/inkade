@@ -1,6 +1,6 @@
-import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatIcon, CloseIcon, ExternalLinkIcon, SparklesIcon, TrashIcon } from "@inkade/ui/icons";
+import type { DocumentHighlight, DocumentId, HighlightColor, HighlightId } from "@inkade/core/clipper-lite";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
+import { ChatIcon, CloseIcon, ExternalLinkIcon, SparklesIcon, TrashIcon } from "./page-ui-icons.tsx";
 import React, { useCallback, useState } from "react";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import {

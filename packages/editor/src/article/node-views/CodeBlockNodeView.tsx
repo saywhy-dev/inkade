@@ -12,7 +12,11 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@inkade/ui";
-import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react";
+import {
+  NodeViewWrapper,
+  useReactNodeView,
+  type ReactNodeViewProps,
+} from "@tiptap/react";
 import {
   CheckIcon,
   ChevronDownIcon,
@@ -22,7 +26,7 @@ import {
   SearchIcon,
 } from "@inkade/ui/icons";
 import type React from "react";
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useCopyFeedback } from "../../core/editor-formatters.ts";
 import { useEditorSurface } from "../../core/editor-surface-context.tsx";
 import {
@@ -32,6 +36,7 @@ import {
   useMermaidSvgAutoFit,
 } from "../../core/MermaidZoomView.tsx";
 import { SHIKI_SUPPORTED_LANGUAGES } from "../../core/shiki-highlighter.ts";
+import { useViewportDeferred } from "../../core/viewport-deferred.ts";
 
 type MermaidViewMode = "preview" | "split" | "source";
 
@@ -46,6 +51,44 @@ const MERMAID_VIEW_MODES: ReadonlyArray<{
   { mode: "split", labelKey: "editor.codeMermaidSplit" },
   { mode: "source", labelKey: "editor.codeMermaidSource" },
 ];
+
+/**
+ * TipTap's `NodeViewContent` ref reads `document.getSelection()` to restore the caret whenever it
+ * moves the `contentDOM` into the wrapper. On a document with dozens of code blocks that read forces
+ * a style/layout flush per block (~1.5s total on a 48-block document). Off-screen blocks have no
+ * caret to preserve, so we attach the same contentDOM with the selection read temporarily disabled.
+ */
+function DeferredCodeBlockContent({
+  active,
+  className,
+}: {
+  readonly active: boolean;
+  readonly className?: string | undefined;
+}): React.ReactElement {
+  const { nodeViewContentRef, nodeViewContentChildren } = useReactNodeView();
+  const ref = useCallback(
+    (element: HTMLElement | null) => {
+      if (active || !element || !nodeViewContentRef) {
+        nodeViewContentRef?.(element);
+        return;
+      }
+      const ownerDocument = element.ownerDocument;
+      const originalGetSelection = ownerDocument.getSelection.bind(ownerDocument);
+      ownerDocument.getSelection = () => null;
+      try {
+        nodeViewContentRef(element);
+      } finally {
+        ownerDocument.getSelection = originalGetSelection;
+      }
+    },
+    [active, nodeViewContentRef],
+  );
+  return (
+    <code className={className} data-node-view-content="" ref={ref} style={{ whiteSpace: "pre-wrap" }}>
+      {nodeViewContentChildren}
+    </code>
+  );
+}
 
 function isMobileEditorCanvas(): boolean {
   return (
@@ -74,6 +117,9 @@ export function CodeBlockNodeView({
   });
   const [zoomOpen, setZoomOpen] = useState(false);
   const mermaidPreviewRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
+  // Heavy Mermaid diagrams stay as their source text until the card is near the viewport.
+  const nearViewport = useViewportDeferred(cardRef, { rootMargin: "500px 0px" });
 
   const filteredLanguages = useMemo(() => {
     const q = langQuery.trim().toLowerCase();
@@ -84,7 +130,7 @@ export function CodeBlockNodeView({
   const { safeSvg: safeMermaidSvg, error: mermaidError } = useMermaidDiagramSvg({
     chart: codeText,
     theme,
-    enabled: isMermaid,
+    enabled: isMermaid && nearViewport,
     debounceMs: 180,
     idPrefix: "inkade-ed-mermaid",
     errorFallback: t("reader.mermaidRenderFailed"),
@@ -97,9 +143,39 @@ export function CodeBlockNodeView({
   const showMermaidPreview = isMermaid && (mermaidMode === "preview" || mermaidMode === "split");
   useMermaidSvgAutoFit(mermaidPreviewRef, safeMermaidSvg, showMermaidPreview);
 
+  // First paint for off-screen blocks: plain text + a static language chip. The interactive header
+  // (popover, toolbars, copy/zoom buttons, Mermaid preview) mounts only when the card is near the
+  // viewport, so a 48-code-block document does not commit ~100 Base UI widgets on first paint.
+  if (!nearViewport) {
+    return (
+      <NodeViewWrapper
+        className="inkade-block-code my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground"
+        data-code-deferred="true"
+        data-language={rawLang}
+        data-slot="code-block-card"
+        data-type="inkade-code-block"
+        ref={cardRef}
+      >
+        <div
+          className="not-typeset border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+          contentEditable={false}
+          data-code-header="true"
+        >
+          <span className="font-mono text-[11px] font-medium text-foreground/80">
+            {displayLangLabel}
+          </span>
+        </div>
+        <pre className="!m-0 !rounded-none !border-0 !bg-transparent overflow-x-auto whitespace-pre p-3.5 font-mono text-[13px] leading-relaxed">
+          <DeferredCodeBlockContent active={false} className={`language-${rawLang}`} />
+        </pre>
+      </NodeViewWrapper>
+    );
+  }
+
   return (
     <>
       <NodeViewWrapper
+        ref={cardRef}
         className="inkade-block-code my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground"
         data-language={rawLang}
         data-mermaid-card={isMermaid ? "editor" : undefined}
@@ -290,7 +366,7 @@ export function CodeBlockNodeView({
               !showSourceEditor && "hidden",
             )}
           >
-            <NodeViewContent<"code"> as="code" className={`language-${rawLang}`} />
+            <DeferredCodeBlockContent active className={`language-${rawLang}`} />
           </pre>
         </div>
       </NodeViewWrapper>

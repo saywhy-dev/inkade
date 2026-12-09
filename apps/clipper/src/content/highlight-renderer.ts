@@ -2,7 +2,7 @@ import {
   CLIPPER_ROOT_ELEMENT_ID,
   CLIPPER_UI_CHROME_ATTR,
 } from "@inkade/clipper-core/dom";
-import { matchHighlightAnchor, type AnchorSpec, type DocumentHighlight } from "@inkade/core";
+import { matchHighlightAnchor, type AnchorSpec, type DocumentHighlight } from "@inkade/core/clipper-lite";
 
 export interface TextNodeSegment {
   readonly node: Text;

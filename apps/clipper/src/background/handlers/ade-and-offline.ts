@@ -1,5 +1,5 @@
 import { asDocumentId, formatHostDisplayName } from "@inkade/core";
-import { t } from "@inkade/i18n";
+import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { flushOfflineQueue } from "../../core/offline-queue.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";

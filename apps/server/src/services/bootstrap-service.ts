@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Workspace, WorkspaceId } from "@inkade/core";
+import type { WorkspaceId } from "@inkade/core";
 import { InkadeError } from "@inkade/core";
 import {
   seedDefaultWorkspace,
@@ -8,12 +8,23 @@ import {
 } from "@inkade/db";
 import type { InkadeAuth } from "../auth/better-auth.ts";
 
+/**
+ * Public, unauthenticated-safe projection of the default workspace. The bootstrap endpoint is
+ * reachable before sign-in, so it must never disclose `ownerUserId` (account identifier) or the
+ * workspace's internal `slug`/`name`.
+ */
+export interface BootstrapWorkspaceSummary {
+  readonly id: WorkspaceId;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
 export interface BootstrapStatusResult {
   readonly initialized: boolean;
   readonly hasUsers: boolean;
   readonly allowSignup: boolean;
   readonly authMode: "local-auto" | "better-auth";
-  readonly workspace: Workspace | null;
+  readonly workspace: BootstrapWorkspaceSummary | null;
 }
 
 export interface SetupOwnerInput {
@@ -48,7 +59,13 @@ export class BootstrapService {
       hasUsers,
       allowSignup: !hasUsers || this.deps.allowSignup === true,
       authMode: this.deps.localAutoAuth ? "local-auto" : "better-auth",
-      workspace,
+      workspace: workspace
+        ? {
+            id: workspace.id,
+            createdAt: workspace.createdAt,
+            updatedAt: workspace.updatedAt,
+          }
+        : null,
     };
   }
 

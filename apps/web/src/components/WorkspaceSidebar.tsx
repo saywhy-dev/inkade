@@ -13,7 +13,6 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { inkadeQueryKeys } from "@inkade/sdk";
 import {
   useDeleteSavedViewMutation,
-  useInkadeBootstrap,
   useInkadeSavedViews,
   useInkadeSpaces,
   useInkadeWhoami,
@@ -117,7 +116,6 @@ function SidebarFooterBar({
 
 function useWorkspaceSidebarData() {
   const { t } = useInkadeTranslation();
-  const bootstrapQuery = useInkadeBootstrap();
   const whoamiQuery = useInkadeWhoami();
   const summaryQuery = useInkadeWorkspaceSummary();
   const spacesQuery = useInkadeSpaces();
@@ -128,7 +126,11 @@ function useWorkspaceSidebarData() {
   const spaces = useMemo(() => spacesQuery.data ?? [], [spacesQuery.data]);
   const activeDocs = docsQuery.activeDocs;
   const savedViews = useMemo(() => (savedViewsQuery.data ?? []).filter(isDocumentSavedView), [savedViewsQuery.data]);
-  const workspaceName = bootstrapQuery.data?.workspace?.name ?? t("common.appName");
+  // The unauthenticated `/api/v1/bootstrap` payload is redacted (no workspace name/slug), so the
+  // display label comes from the authenticated membership summary instead.
+  const workspaceName =
+    whoamiQuery.data?.workspaces?.find((ws) => ws.workspaceId === whoamiQuery.data?.workspaceId)
+      ?.name ?? t("common.appName");
   const workspaceInitial = workspaceName.trim().charAt(0).toUpperCase() || "I";
   const spaceDocCountMap = useMemo(() => {
     const map = new Map<string, number>();

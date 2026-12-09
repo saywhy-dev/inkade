@@ -7,8 +7,8 @@ import type {
   IconPackPreferencePref,
   SpaceId,
   UiSkinIdPref,
-} from "@inkade/core";
-import type { InkadeLocale } from "@inkade/i18n";
+} from "@inkade/core/clipper-lite";
+import type { InkadeLocale } from "@inkade/i18n/locale";
 
 export type ClipExtractionMode = "client-dom" | "server-ingest";
 export type ClipperAiProviderKind = "openai-compatible" | "anthropic" | "gemini";

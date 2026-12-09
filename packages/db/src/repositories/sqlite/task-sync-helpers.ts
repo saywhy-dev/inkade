@@ -15,7 +15,7 @@ import { chunkIdsForInArray, loadTagsForDocumentsSync, type SqliteRepoContext } 
 import { mapDocumentTaskRow } from "./mappers/index.ts";
 import { buildDrizzleDocumentScopeConditions } from "./scope-pushdown.ts";
 
-export function isDocRowIndexableForTasks(
+function isDocRowIndexableForTasks(
   doc: Pick<typeof documents.$inferSelect, "visibility" | "trashedAt">,
 ): boolean {
   if (doc.trashedAt !== null) return false;

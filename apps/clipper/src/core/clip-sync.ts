@@ -112,7 +112,8 @@ async function uploadPreparedHtmlSnapshot(
     });
     return uploaded.attachment.id;
   } catch {
-    /* Non-fatal: half-state uploading semantics or subsequent retry handles snapshot */
+    // intentional-fallback: snapshot.html is auxiliary; the clip body already committed, and a
+    // later retry re-uploads the snapshot if needed. Return undefined so callers omit the ref.
     return undefined;
   }
 }

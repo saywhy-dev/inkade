@@ -1,4 +1,4 @@
-import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core";
+import type { DocumentHighlight, DocumentId, HighlightId } from "@inkade/core/clipper-lite";
 import type { Dispatch, SetStateAction } from "react";
 import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
 import { formatErrorMessage } from "../shared/webext.ts";

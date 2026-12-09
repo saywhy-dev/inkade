@@ -106,6 +106,14 @@ export function lookupDocumentMetaForSync(
   };
 }
 
+/** Last recorded space before the current changelog row replaces it. */
+function lookupPreviousSyncSpaceStmt(sqlite: Database) {
+  return sqlite.query<{ space_id: string | null }, [string, string, string]>(
+    `SELECT space_id FROM sync_changelog
+     WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?`,
+  );
+}
+
 /**
  * Atomically records sync changelog entries (with per-entity overwrite compression so table
  * size stays strictly O(entities)) and updates `sync_entity_checksums` inside the active SQLite tx.
@@ -123,14 +131,18 @@ export function recordSyncChangeSync(
   const state = ensureSyncWorkspaceStateSync(sqlite, workspaceId, ts);
   let seq = state.currentSeq;
 
+  // The changelog still carries the pre-move space even when a caller migrated checksums first.
+  const lookupPreviousSpaceStmt = lookupPreviousSyncSpaceStmt(sqlite);
+
   const upsertChangelogStmt = sqlite.query(
     `INSERT INTO sync_changelog (
-       workspace_id, entity_type, entity_id, sync_seq, space_id, op, occurred_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?)
+       workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id, op, occurred_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(workspace_id, entity_type, entity_id)
      DO UPDATE SET
        sync_seq = excluded.sync_seq,
        space_id = excluded.space_id,
+       prev_space_id = excluded.prev_space_id,
        op = excluded.op,
        occurred_at = excluded.occurred_at`,
   );
@@ -170,12 +182,15 @@ export function recordSyncChangeSync(
 
     seq += 1;
     const occurredAt = entry.occurredAt ?? ts;
+    const previousSpaceId =
+      lookupPreviousSpaceStmt.get(workspaceId, entry.entityType, entry.entityId)?.space_id ?? null;
     upsertChangelogStmt.run(
       workspaceId,
       entry.entityType,
       entry.entityId,
       seq,
       entry.spaceId ?? null,
+      previousSpaceId,
       entry.op,
       occurredAt,
     );

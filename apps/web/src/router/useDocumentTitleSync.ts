@@ -103,6 +103,16 @@ export function useDocumentTitleSync(): void {
       return;
     }
 
+    // Public surfaces (share links, digital gardens, quick capture, clipper pairing, mobile canvas)
+    // ship their own meaningful server-rendered `<title>`/og:title. Preserve it rather than
+    // downgrading every one of them to the generic "untitled tab" fallback after hydration.
+    if (staticMeta.isPublic) {
+      const currentTitle = document.title.trim();
+      const untitledFallback = formatAppDocumentTitle(t("tabs.untitled"), appName);
+      document.title = currentTitle.length > 0 && currentTitle !== untitledFallback ? currentTitle : appName;
+      return;
+    }
+
     document.title = appName;
   }, [activeDocId, entities.dailyDate, matchedDoc, matches, pathname, t]);
 }

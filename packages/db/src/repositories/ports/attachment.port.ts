@@ -13,6 +13,7 @@ import type {
   DocumentId,
   PdfAnnotation,
   PdfExtractedPage,
+  WorkspaceId,
 } from "@inkade/core";
 
 export interface ListAttachmentsOptions {
@@ -73,82 +74,82 @@ export interface UpdateDocumentArtifactRepoPatch {
 
 export interface AttachmentRepo {
   createAttachment(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateAttachmentInput,
   ): Promise<AttachmentRecord>;
   getAttachmentById(
-    workspaceId: string,
-    attachmentId: string,
+    workspaceId: WorkspaceId,
+    attachmentId: AttachmentId,
   ): Promise<AttachmentRecord | null>;
   listAttachments(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: ListAttachmentsOptions,
   ): Promise<readonly AttachmentRecord[]>;
   listAttachmentsByDocument(
-    workspaceId: string,
-    documentId: string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
   ): Promise<readonly AttachmentRecord[]>;
-  deleteAttachment(workspaceId: string, attachmentId: string): Promise<void>;
+  deleteAttachment(workspaceId: WorkspaceId, attachmentId: AttachmentId): Promise<void>;
   bindDocumentId(
-    workspaceId: string,
-    attachmentId: string,
+    workspaceId: WorkspaceId,
+    attachmentId: AttachmentId,
     documentId: DocumentId,
   ): Promise<AttachmentRecord | null>;
   updateAttachmentExtraction(
-    workspaceId: string,
-    attachmentId: string,
+    workspaceId: WorkspaceId,
+    attachmentId: AttachmentId,
     extractedText: string | null,
     extractionStatus: AttachmentExtractionStatus,
   ): Promise<AttachmentRecord | null>;
   findOrphanAttachments(workspaceId: string): Promise<readonly AttachmentRecord[]>;
 
   createDocumentAsset(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateDocumentAssetInput,
   ): Promise<DocumentAsset>;
   getDocumentAssetById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     assetId: DocumentAssetId | string,
   ): Promise<DocumentAsset | null>;
   getDocumentAssetByDocumentId(
-    workspaceId: string,
-    documentId: DocumentId | string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
   ): Promise<DocumentAsset | null>;
   listDocumentAssets(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     options?: { readonly assetKind?: AssetKind | undefined },
   ): Promise<readonly DocumentAsset[]>;
   updateDocumentAsset(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     assetId: DocumentAssetId | string,
     patch: UpdateDocumentAssetPatch,
   ): Promise<DocumentAsset>;
   deleteDocumentAsset(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     assetId: DocumentAssetId | string,
   ): Promise<void>;
 
   createDocumentArtifact(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     input: CreateDocumentArtifactRepoInput,
   ): Promise<DocumentArtifact>;
   getDocumentArtifactById(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     artifactId: DocumentArtifactId | string,
     options?: { readonly includeDeleted?: boolean | undefined },
   ): Promise<DocumentArtifact | null>;
   listDocumentArtifactsByDocument(
-    workspaceId: string,
-    documentId: DocumentId | string,
+    workspaceId: WorkspaceId,
+    documentId: DocumentId,
     options?: { readonly includeDeleted?: boolean | undefined },
   ): Promise<readonly DocumentArtifactSummary[]>;
   updateDocumentArtifact(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     artifactId: DocumentArtifactId | string,
     patch: UpdateDocumentArtifactRepoPatch,
   ): Promise<DocumentArtifact>;
   softDeleteDocumentArtifact(
-    workspaceId: string,
+    workspaceId: WorkspaceId,
     artifactId: DocumentArtifactId | string,
   ): Promise<DocumentArtifact>;
 }

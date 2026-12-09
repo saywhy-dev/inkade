@@ -1,14 +1,17 @@
 import type { Hono } from "hono";
 import { z } from "zod";
 import {
+  asDocumentId,
   asSpaceId,
   createDocumentInputSchema,
   dailyDateSchema,
   deleteDocumentQuerySchema,
   documentGraphQuerySchema,
   documentIdParamSchema,
+  type DocumentRecord,
   documentRevisionRestoreParamSchema,
   DOCX_MIME_TYPE,
+  type PropertySchemaValidationResult,
   exportDocumentQuerySchema,
   importConflictPolicySchema,
   linkDocumentTargetInputSchema,
@@ -20,6 +23,10 @@ import {
   updateDocumentInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
+import {
+  computeRequestHash,
+  readIdempotencyKey,
+} from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
@@ -29,6 +36,11 @@ import {
   readMultipartFileOrBase64,
 } from "../http-io.ts";
 import { zValidate } from "../validation.ts";
+
+type DocumentCreateResponse = {
+  readonly document: DocumentRecord;
+  readonly schemaValidation?: PropertySchemaValidationResult | undefined;
+};
 
 function buildDocxImportPayloadFromFields(params: {
   readonly filename: string;
@@ -71,13 +83,55 @@ function registerDocumentCrudRoutes(
   });
 
   router.post("/documents", zValidate("json", createDocumentInputSchema), async (c) => {
-    const result = await dispatcher.dispatch({
-      op: "create_document",
-      principal: c.get("principal"),
-      input: c.req.valid("json"),
-      ctx: c.get("execCtx"),
+    const principal = c.get("principal");
+    const ctx = c.get("execCtx");
+    const input = c.req.valid("json");
+    const idempotencyKey = readIdempotencyKey(c.req.raw.headers);
+
+    const runCreate = async (): Promise<DocumentCreateResponse> => {
+      const result = await dispatcher.dispatch({
+        op: "create_document",
+        principal,
+        input,
+        ctx,
+      });
+      // `UseCaseDispatcher.dispatch` intentionally erases per-op result types at the boundary;
+      // the `create_document` handler always returns `{ document, schemaValidation? }`.
+      return result as DocumentCreateResponse;
+    };
+
+    if (!idempotencyKey) {
+      return c.json(await runCreate(), 201);
+    }
+
+    const outcome = await services.idempotency.run<DocumentCreateResponse>({
+      principal,
+      scope: "create_document",
+      key: idempotencyKey,
+      requestHash: computeRequestHash(input),
+      serializeResponse: (value) => value,
+      replay: async (resourceId) => {
+        try {
+          const document = await services.document.getDocument(principal, asDocumentId(resourceId));
+          const schemaValidation = await services.document.getSchemaValidationHints(
+            principal,
+            document.spaceId,
+            document.properties,
+          );
+          return schemaValidation ? { document, schemaValidation } : { document };
+        } catch {
+          return null;
+        }
+      },
+      create: async () => {
+        const value = await runCreate();
+        return { value, resourceId: value.document.id };
+      },
     });
-    return c.json(result, 201);
+    if (outcome.value !== null) {
+      return c.json(outcome.value, outcome.replayed ? 200 : 201);
+    }
+    return c.json(outcome.replayResponse ?? {}, 200);
   });
 
   router.post("/documents/scaffold", zValidate("json", scaffoldDocumentInputSchema), async (c) => {

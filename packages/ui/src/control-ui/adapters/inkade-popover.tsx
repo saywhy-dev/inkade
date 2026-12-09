@@ -51,4 +51,3 @@ export function PopoverPopup({
   );
 }
 
-export const PopoverContent = PopoverPopup;

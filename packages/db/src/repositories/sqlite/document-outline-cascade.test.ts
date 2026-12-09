@@ -3,10 +3,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  asAttachmentId,
   asDocumentId,
   asOutlineNodeId,
   asUserId,
   asWakeEventId,
+  asWorkspaceId,
   createBriefingJobInputSchema,
   type WakeSourcePayload,
 } from "@inkade/core";
@@ -380,17 +382,17 @@ describe("Document lifecycle, 13-table FK cascades, 0001->0004 upgrade backfill,
       try {
         const repos = createSqliteRepositories(upgraded.sqlite, upgraded.db);
 
-        const doc = await repos.document.getDocumentById("ws_upg", "doc_upg_1");
+        const doc = await repos.document.getDocumentById(asWorkspaceId("ws_upg"), asDocumentId("doc_upg_1"));
         expect(doc?.triage).toMatchObject({
           archived: true,
           noteMarkdown: null,
         });
 
         // 0004 backfills summary_only_doc_ids_json/excluded_doc_ids_json to '[]' while mapper falls back to rules_json
-        const pack = await repos.contextPack.getContextPackById("ws_upg", "pack_upg_1");
+        const pack = await repos.contextPack.getContextPackById(asWorkspaceId("ws_upg"), "pack_upg_1");
         expect(pack?.rules.summaryOnlyDocIds).toEqual([asDocumentId("doc_upg_1")]);
 
-        const att = await repos.attachment.getAttachmentById("ws_upg", "att_upg_1");
+        const att = await repos.attachment.getAttachmentById(asWorkspaceId("ws_upg"), asAttachmentId("att_upg_1"));
         expect(att).toMatchObject({
           extractedText: null,
           extractionStatus: "none",

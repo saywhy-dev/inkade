@@ -1,5 +1,6 @@
 import {
   InkadeError,
+  asOutlineNodeId,
   type DocumentId,
   type OutlineNode,
   type WorkspaceId,
@@ -19,7 +20,7 @@ export async function resolveCanonicalMirrorSource(
   const visited = new Set<string>();
   let current = await repos.outlineRepo.findOutlineNodeByIdInWorkspace(
     workspaceId,
-    candidateNodeId,
+    asOutlineNodeId(candidateNodeId),
   );
   if (!current || current.node.deletedAt !== null) {
     throw new InkadeError("NOT_FOUND", `Outline node "${candidateNodeId}" not found`);

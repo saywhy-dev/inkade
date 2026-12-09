@@ -22,7 +22,7 @@ packages/i18n        (zero internal deps; i18next + react-i18next; zh-CN & en-US
 packages/clipper-core (extractor + markdown + liquidjs templates; shared by clipper & server)
   ├── packages/db       (core + drizzle)
   ├── packages/sdk      (core + fetch/SSE + zero-DOM react hooks + ./embed + ./offline + ./sync)
-  ├── packages/ade-kit  (core + sdk)
+  ├── packages/ade-kit  (core only — zero `@inkade/sdk` references; hosts pair it with `@inkade/sdk` / `@inkade/sdk/react` themselves)
   ├── packages/cli      (core + sdk + ade-kit)
   ├── packages/ui       (i18n + Base UI + Tailwind v4 pure primitives; zero @inkade/core or @inkade/sdk)
   └── packages/editor   (core + i18n + ui + tiptap + shiki + mermaid)
@@ -83,7 +83,7 @@ Never import `apps/*` from `packages/*`.
 
 ```bash
 bun install             # Install workspace dependencies
-bun run check:static    # Run 9 static gates concurrently (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip & deps)
+bun run check:static    # Run 10 static gates concurrently (licenses, i18n, motion, css-tokens, icons, test-hygiene, mcp-ssot, knip, deps, health:strict)
 bun run check:licenses  # Enforce 100% permissive dependency licenses
 bun run check:i18n      # Verify zh-CN / en-US dictionary symmetry & interpolation vars
 bun run check:motion    # Verify UI motion primitive usage

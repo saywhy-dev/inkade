@@ -168,23 +168,72 @@ function matchesSingleOriginPattern(
   }
 }
 
+/**
+ * True when `origin` points at the local machine (loopback host).
+ */
+export function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+  } catch {
+    return false;
+  }
+}
+
+interface TrustedOriginPolicyInput {
+  readonly baseURL?: string | undefined;
+  readonly appOrigin?: string | undefined;
+  readonly allowLoopbackOrigins?: boolean | undefined;
+}
+
+/**
+ * Single source of truth for remote-production origin detection. Both the CORS allowlist and
+ * Better Auth's trustedOrigins must agree: a public deployment never silently trusts
+ * `http://localhost:*` (any local process could drive a credentialed cross-origin request),
+ * while native shell schemes and explicit opt-ins keep working.
+ */
+function resolveTrustedOriginPolicy(options: TrustedOriginPolicyInput): {
+  readonly explicitOrigins: string[];
+  readonly includeLoopbackOrigins: boolean;
+} {
+  const explicitOrigins = [
+    options.baseURL,
+    options.appOrigin,
+    process.env.INKADE_BASE_URL,
+    process.env.INKADE_APP_ORIGIN,
+  ]
+    .map((configuredOrigin) => tryExtractOrigin(configuredOrigin))
+    .filter((origin): origin is string => origin !== null);
+  const hasRemoteProductionOrigin = explicitOrigins.some((origin) => !isLoopbackOrigin(origin));
+  return {
+    explicitOrigins,
+    includeLoopbackOrigins: options.allowLoopbackOrigins ?? !hasRemoteProductionOrigin,
+  };
+}
+
+function trustedOriginSeed(includeLoopbackOrigins: boolean): Set<string> {
+  return new Set<string>(
+    includeLoopbackOrigins ? DEFAULT_LOOPBACK_CORS_ORIGINS : TRUSTED_NATIVE_SHELL_ORIGINS,
+  );
+}
+
 export function buildCorsOriginAllowlist(options: {
   readonly baseURL?: string | undefined;
   readonly appOrigin?: string | undefined;
   readonly trustedOrigins?: readonly string[] | undefined;
   readonly corsOrigins?: readonly string[] | undefined;
   readonly envCorsOrigins?: string | undefined;
+  /**
+   * Forces loopback HTTP(S) origins into the allowlist even when a non-loopback production
+   * `appOrigin`/`baseURL` is configured. Defaults to `true` for local/loopback deployments and
+   * `false` once an explicit remote production origin is configured.
+   */
+  readonly allowLoopbackOrigins?: boolean | undefined;
 }): readonly string[] {
-  const result = new Set<string>(DEFAULT_LOOPBACK_CORS_ORIGINS);
-  for (const configuredOrigin of [
-    options.baseURL,
-    options.appOrigin,
-    process.env.INKADE_BASE_URL,
-    process.env.INKADE_APP_ORIGIN,
-  ]) {
-    const extracted = tryExtractOrigin(configuredOrigin);
-    if (extracted) result.add(extracted);
-  }
+  const { explicitOrigins, includeLoopbackOrigins } = resolveTrustedOriginPolicy(options);
+
+  const result = trustedOriginSeed(includeLoopbackOrigins);
+  for (const extracted of explicitOrigins) result.add(extracted);
   for (const origin of options.trustedOrigins ?? []) {
     if (origin.trim()) result.add(origin.trim());
   }
@@ -206,21 +255,13 @@ export function buildBetterAuthTrustedOrigins(options: {
   readonly trustedOrigins?: readonly string[] | undefined;
   readonly envTrustedOrigins?: string | undefined;
   readonly envCorsOrigins?: string | undefined;
+  readonly allowLoopbackOrigins?: boolean | undefined;
 }): string[] {
-  const origins = new Set<string>([
-    "http://localhost:*",
-    "http://127.0.0.1:*",
-    "http://[::1]:*",
-    "https://localhost:*",
-    "https://127.0.0.1:*",
-    "https://[::1]:*",
-  ]);
+  const { explicitOrigins, includeLoopbackOrigins } = resolveTrustedOriginPolicy(options);
+  const origins = trustedOriginSeed(includeLoopbackOrigins);
 
   const candidates = [
-    tryExtractOrigin(options.baseURL),
-    tryExtractOrigin(options.appOrigin),
-    tryExtractOrigin(process.env.INKADE_BASE_URL),
-    tryExtractOrigin(process.env.INKADE_APP_ORIGIN),
+    ...explicitOrigins,
     ...(options.trustedOrigins ?? []),
     ...parseOriginList(options.envTrustedOrigins ?? process.env.INKADE_TRUSTED_ORIGINS),
     ...parseOriginList(options.envCorsOrigins ?? process.env.INKADE_CORS_ORIGINS),

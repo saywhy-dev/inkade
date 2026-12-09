@@ -12,6 +12,93 @@ export interface SlidingWindowRateLimiterOptions {
 
 const DEFAULT_MAX_KEYS = 2_000;
 
+/** Credential-verifying `/api/auth/*` requests allowed per client key and window. */
+export const DEFAULT_AUTH_BRUTE_FORCE_MAX_REQUESTS = 20;
+export const DEFAULT_AUTH_BRUTE_FORCE_WINDOW_MS = 60_000;
+
+/** API-token mint/rotate/revoke requests allowed per principal and window. */
+export const DEFAULT_TOKEN_MUTATION_MAX_REQUESTS = 120;
+export const DEFAULT_TOKEN_MUTATION_WINDOW_MS = 60_000;
+
+/** Credential-verifying Better Auth sub-paths that must be brute-force limited. */
+const CREDENTIAL_AUTH_PATH_SEGMENTS: ReadonlySet<string> = new Set([
+  "sign-in",
+  "sign-up",
+  "reset-password",
+  "forget-password",
+  "request-password-reset",
+  "send-verification-email",
+  "verify-email",
+  "two-factor",
+]);
+
+/**
+ * True when `path` is a Better Auth endpoint that verifies a secret (password / OTP / reset token)
+ * and therefore needs online brute-force protection.
+ */
+export function isCredentialAuthPath(path: string): boolean {
+  const segments = path.split("/").filter((segment) => segment.length > 0);
+  const authIndex = segments.indexOf("auth");
+  if (authIndex < 0 || segments[authIndex - 1] !== "api") return false;
+  const endpoint = segments[authIndex + 1];
+  return endpoint !== undefined && CREDENTIAL_AUTH_PATH_SEGMENTS.has(endpoint);
+}
+
+/**
+ * Reads a positive integer limit override from the environment, falling back to `fallback`.
+ */
+export function resolveRateLimitEnvOverride(
+  envName: string,
+  fallback: number,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env[envName];
+  if (raw === undefined) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+const requestPeerIps = new WeakMap<Request, string>();
+
+/** Records the authenticated socket/peer address supplied by the HTTP runtime for a request. */
+export function recordRequestPeerIp(req: Request, ip: string): void {
+  const trimmed = ip.trim();
+  if (trimmed.length > 0) requestPeerIps.set(req, trimmed);
+}
+
+/**
+ * Derives a stable per-client rate-limit key. Forwarded headers are consulted only when the
+ * deployment explicitly trusts a proxy; otherwise the socket/peer IP (or the shared fail-closed
+ * fallback) is used, so a client cannot mint unlimited buckets with a forged `X-Forwarded-For`.
+ */
+export function resolveRateLimitClientKey(
+  req: Request,
+  fallback = "anonymous",
+  trustProxy = false,
+): string {
+  if (trustProxy) {
+    const forwarded = req.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = req.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
+  }
+  const peer = requestPeerIps.get(req);
+  if (peer) return `peer:${peer}`;
+  return fallback;
+}
+
+/**
+ * True when rate limiting has been explicitly disabled (test/E2E escape hatch).
+ */
+export function isRateLimitDisabled(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return env.INKADE_RATE_LIMIT_DISABLED === "true";
+}
+
 /**
  * Bounded per-key sliding-window rate limiter shared across server security gates.
  * Evicts expired buckets periodically and bounds total key count to prevent unbounded memory growth.

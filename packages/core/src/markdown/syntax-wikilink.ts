@@ -52,6 +52,25 @@ export const INKADE_WIKILINK_REGEX: RegExp = /\[\[([^[\]]+?)\]\]/g;
 /** Canonical outline block reference syntax `((nodeId))`. */
 export const INKADE_BLOCK_REF_REGEX: RegExp = /\(\(([^()\n]+)\)\)/g;
 
+const BLOCK_REF_UNESCAPE_RE = /\\([_*`~[\]()])/g;
+const SAFE_BLOCK_REF_ID_RE = /^[A-Za-z0-9_:.-]+$/;
+
+/**
+ * Canonicalizes a raw `((...))` block reference body into a usable `nodeId`.
+ *
+ * Markdown serializers escape `_` inside plain text (`((blk\_abc123))`), so the raw captured
+ * body must be unescaped before it can be used as a block reference id. Only ids that stay within
+ * a safe character boundary (alphanumeric + `_:.-`) are accepted; anything else returns `null`
+ * so callers fall back to rendering the raw text instead of a broken reference.
+ */
+export function parseBlockRefId(rawInner: string | null | undefined): string | null {
+  const trimmed = rawInner?.trim();
+  if (!trimmed) return null;
+  const unescaped = trimmed.replace(BLOCK_REF_UNESCAPE_RE, "$1");
+  if (unescaped.length === 0 || !SAFE_BLOCK_REF_ID_RE.test(unescaped)) return null;
+  return unescaped;
+}
+
 /** Canonical `==highlighted text==` syntax shared across TipTap extensions, Remark AST, mobile renderers, and exporters. */
 export const INKADE_HIGHLIGHT_REGEX: RegExp = /==(?!=)(?!\s)([^\n=]|[^\n=][^\n]*?[^\s=])==/g;
 
