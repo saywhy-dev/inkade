@@ -562,7 +562,8 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     await flushOfflineQueue(fail429Client, { now: FIXED_NOW_MS });
     expect(countClipperQueueBuckets(await loadOfflineQueueItems()).activeCount).toBe(100);
 
-    // Enqueueing a 101st active item drops the oldest active (oq_act_0) and keeps 100 active
+    // Enqueueing a 101st active item evicts the oldest active (oq_act_0) instead of deleting it,
+    // so the oldest capture stays recoverable via listClipperEvictedItems.
     await enqueueOfflineAction({
       kind: "ingest-url",
       label: "Act 100",
@@ -570,7 +571,8 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     });
     const afterOverflow = await loadOfflineQueueItems();
     expect(countClipperQueueBuckets(afterOverflow).activeCount).toBe(100);
-    expect(afterOverflow.some((item) => item.id === "oq_act_0")).toBe(false);
+    expect(afterOverflow.find((item) => item.id === "oq_act_0")?.status).toBe("evicted");
+    expect(countClipperQueueBuckets(afterOverflow).evictedCount).toBe(2);
     expect(afterOverflow.some((item) => item.id === "oq_evicted_1")).toBe(true);
 
     // 2. Non-Error initial error serialization preserves readable structured lastError

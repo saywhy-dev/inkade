@@ -1,0 +1,182 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { asDocumentId, asSpaceId } from "@inkade/core";
+import { initInkadeI18n } from "@inkade/i18n";
+import { makeSampleArticle } from "../test-helpers/fixtures.ts";
+import { createDeferredResponse } from "../test-helpers/fixtures.ts";
+import { installWebExtMock, type InstalledWebExtMock } from "../test-helpers/mock-webext.ts";
+import { dispatchBackgroundMessage } from "../background/router.ts";
+import { CLIPPER_MESSAGES } from "../shared/runtime-protocol.ts";
+import {
+  capClipperQueueItems,
+  countClipperQueueBuckets,
+} from "./offline-queue-policy.ts";
+import {
+  enqueueOfflineAction,
+  enqueueOfflineActionViaBackground,
+  flushOfflineQueueViaBackground,
+  listClipperEvictedItems,
+  toOfflineEnqueueRequest,
+} from "./offline-queue.ts";
+import { loadOfflineQueueItems } from "../shared/storage/offline-queue.ts";
+import { recordAttemptedSyncMeta } from "./sync-protocol.ts";
+
+const SAMPLE_ARTICLE = makeSampleArticle({ url: "https://example.com/queue-post" });
+
+function clipPayload(n: number) {
+  return {
+    kind: "clip-page" as const,
+    label: `Clip ${n}`,
+    payload: {
+      extracted: SAMPLE_ARTICLE,
+      spaceId: asSpaceId("spc_inbox"),
+      tags: [] as string[],
+      mode: "client-dom" as const,
+    },
+  };
+}
+
+describe("@inkade/clipper offline queue single-writer & overflow recovery", () => {
+  let webExt: InstalledWebExtMock;
+
+  beforeEach(() => {
+    initInkadeI18n("zh-CN");
+    webExt = installWebExtMock();
+  });
+
+  afterEach(() => {
+    webExt.restore();
+    initInkadeI18n("zh-CN");
+  });
+
+  test("S11-F10: active overflow is evicted (recoverable) instead of silently dropped", () => {
+    const items = Array.from({ length: 103 }, (_, index) => ({
+      id: `oq_${index}`,
+      kind: "ingest-url" as const,
+      payload: { url: `https://example.com/${index}`, tags: [] },
+      label: `Item ${index}`,
+      createdAt: new Date(1_800_000_000_000 + index).toISOString(),
+      attempts: 0,
+      status: "pending" as const,
+      nextRetryAt: null,
+      lastError: null,
+    }));
+
+    const capped = capClipperQueueItems(items);
+    expect(capped).toHaveLength(103);
+    expect(capped.filter((item) => item.status === "evicted")).toHaveLength(3);
+    // The oldest captures are the ones set aside, and they stay in the store.
+    expect(capped.filter((item) => item.status === "evicted").map((item) => item.id)).toEqual([
+      "oq_0",
+      "oq_1",
+      "oq_2",
+    ]);
+    expect(countClipperQueueBuckets(capped)).toMatchObject({
+      activeCount: 100,
+      evictedCount: 3,
+    });
+  });
+
+  test("S11-F10: enqueueing past the active cap keeps every captured clip recoverable", async () => {
+    for (let index = 0; index < 101; index++) {
+      await enqueueOfflineAction(clipPayload(index));
+    }
+    expect(await loadOfflineQueueItems()).toHaveLength(101);
+    const evicted = await listClipperEvictedItems();
+    expect(evicted).toHaveLength(1);
+    expect(evicted[0]?.label).toBe("Clip 0");
+  });
+
+  test("S11-F09: the popup hands enqueues to the background writer and never writes the queue itself", async () => {
+    const requested: unknown[] = [];
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: (msg) => {
+        requested.push(msg);
+        return Promise.resolve({ ok: true });
+      },
+    });
+
+    const error = new TypeError("Failed to fetch");
+    recordAttemptedSyncMeta(error, {
+      mutationId: "mut_attempted",
+      entityId: asDocumentId("doc_attempted"),
+      documentId: asDocumentId("doc_attempted"),
+    });
+    await enqueueOfflineActionViaBackground({ ...clipPayload(1), error });
+
+    // Nothing was written from this realm: the background is the single writer.
+    expect(await loadOfflineQueueItems()).toHaveLength(0);
+    expect(requested).toHaveLength(1);
+    const message = requested[0] as Record<string, unknown>;
+    expect(message).toMatchObject({
+      type: CLIPPER_MESSAGES.enqueueOfflineAction,
+      kind: "clip-page",
+      label: "Clip 1",
+    });
+    expect((message.syncMeta as Record<string, unknown>).mutationId).toBe("mut_attempted");
+    expect((message.initialError as { message?: string }).message).toContain("Failed to fetch");
+  });
+
+  test("S11-F09: the background enqueue route is the single writer and rejects storage failures", async () => {
+    const deferred = createDeferredResponse();
+    expect(
+      dispatchBackgroundMessage(
+        { type: CLIPPER_MESSAGES.enqueueOfflineAction, ...clipPayload(2) },
+        { tabId: 3 },
+        deferred.sendResponse,
+      ),
+    ).toBe(true);
+    expect(await deferred.promise).toEqual({ ok: true });
+    const stored = await loadOfflineQueueItems();
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.label).toBe("Clip 2");
+
+    // Quota failure is reported instead of silently losing the capture.
+    webExt.local.set = () =>
+      Promise.reject(new DOMException("Quota exceeded", "QuotaExceededError"));
+    const failed = createDeferredResponse();
+    dispatchBackgroundMessage(
+      { type: CLIPPER_MESSAGES.enqueueOfflineAction, ...clipPayload(3) },
+      { tabId: 3 },
+      failed.sendResponse,
+    );
+    expect(await failed.promise).toEqual({
+      ok: false,
+      error: "Offline queue storage quota exceeded",
+    });
+  });
+
+  test("S11-F09: enqueue and flush fall back locally only when no background worker is reachable", async () => {
+    webExt.restore();
+    webExt = installWebExtMock({ runtimeSendMessage: () => Promise.resolve(undefined) });
+
+    await enqueueOfflineActionViaBackground(clipPayload(4));
+    expect((await loadOfflineQueueItems()).map((item) => item.label)).toEqual(["Clip 4"]);
+
+    const flushed = await flushOfflineQueueViaBackground({
+      sync: { push: () => Promise.resolve({ results: [] }) },
+    } as never);
+    expect(flushed.remaining).toBeGreaterThanOrEqual(0);
+  });
+
+  test("S11-F09: an offline flush is delegated to the worker acknowledgement", async () => {
+    webExt.restore();
+    webExt = installWebExtMock({
+      runtimeSendMessage: (msg) => {
+        expect(msg).toEqual({ type: CLIPPER_MESSAGES.flushOfflineQueue });
+        return Promise.resolve({ ok: true, synced: 2, remaining: 1, lastError: "HTTP 500" });
+      },
+    });
+
+    const res = await flushOfflineQueueViaBackground({} as never);
+    expect(res).toEqual({ synced: 2, remaining: 1, lastError: "HTTP 500" });
+  });
+
+  test("toOfflineEnqueueRequest keeps deterministic retry metadata across the message boundary", () => {
+    const error = new TypeError("Failed to fetch");
+    recordAttemptedSyncMeta(error, { mutationId: "mut_1", entityId: "doc_1" });
+    const request = toOfflineEnqueueRequest({ ...clipPayload(5), error }, "2026-12-01T00:00:00.000Z");
+    expect(request.syncMeta).toMatchObject({ mutationId: "mut_1", entityId: "doc_1" });
+    expect(request.initialError).toMatchObject({ message: "Failed to fetch" });
+  });
+});

@@ -4,7 +4,7 @@ import type {
   SpaceId,
   SyncMutationEnvelope,
 } from "@inkade/core";
-import type { ClipperOfflineQueueItem } from "../../shared/storage/types.ts";
+import type { ClipperOfflineQueueItem, ClipperOfflineQueueItemError } from "../../shared/storage/types.ts";
 import type { PreparedClipImage } from "../image-mirror.ts";
 import type { ClipperOfflineActionKind } from "../offline-action-registry.ts";
 import type { ClipperQueuedSyncMeta } from "../sync-protocol.ts";
@@ -17,6 +17,24 @@ export type EnqueueOfflineActionInput = {
 }[ClipperOfflineActionKind] & {
   readonly label: string;
   readonly error?: unknown;
+  readonly syncMeta?: Partial<ClipperQueuedSyncMeta> | undefined;
+  /**
+   * Pre-classified queue error. The popup/side panel build it before handing the enqueue to the
+   * background writer, because a structured `postMessage` boundary cannot carry the original
+   * error instance (nor its attached attempted-sync metadata).
+   */
+  readonly initialError?: ClipperOfflineQueueItemError | null | undefined;
+};
+
+/** Serializable form of `EnqueueOfflineActionInput` sent to the single background writer. */
+export type OfflineEnqueueRequest = {
+  readonly [K in ClipperOfflineActionKind]: {
+    readonly kind: K;
+    readonly payload: Extract<ClipperOfflineQueueItem, { readonly kind: K }>["payload"];
+  };
+}[ClipperOfflineActionKind] & {
+  readonly label: string;
+  readonly initialError: ClipperOfflineQueueItemError | null;
   readonly syncMeta?: Partial<ClipperQueuedSyncMeta> | undefined;
 };
 

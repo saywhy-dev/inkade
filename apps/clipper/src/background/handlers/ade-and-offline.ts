@@ -2,6 +2,8 @@ import { asDocumentId, formatHostDisplayName } from "@inkade/core";
 import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { flushOfflineQueue } from "../../core/offline-queue.ts";
+import type { EnqueueOfflineActionInput } from "../../core/offline-queue/types.ts";
+import { enqueueOfflineAction } from "../../core/offline-queue/storage.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";
 import type {
   CLIPPER_MESSAGES,
@@ -64,6 +66,37 @@ export function handleUiDispatchAdeMessage(
         });
       },
     });
+  })();
+  return true;
+}
+
+/**
+ * Single writer for the offline queue: the popup and side panel send their enqueues here instead
+ * of doing a read-modify-write on `chrome.storage.local` from their own realm, which used to let a
+ * background flush snapshot overwrite a freshly captured item.
+ */
+export function handleEnqueueOfflineActionMessage(
+  msg: Extract<
+    ClipperBackgroundMessage,
+    { readonly type: typeof CLIPPER_MESSAGES.enqueueOfflineAction }
+  >,
+  sendResponse: SendRuntimeResponse,
+): boolean {
+  if (!msg.kind || !msg.payload) return false;
+  void (async () => {
+    try {
+      await enqueueOfflineAction({
+        kind: msg.kind,
+        payload: msg.payload,
+        label: msg.label,
+        initialError: msg.initialError,
+        ...(msg.syncMeta ? { syncMeta: msg.syncMeta } : {}),
+      } as EnqueueOfflineActionInput);
+      broadcastClipperStateChanged({ reason: "offline-queued" });
+      sendResponse({ ok: true });
+    } catch (err) {
+      sendResponse({ ok: false, error: formatErrorMessage(err) });
+    }
   })();
   return true;
 }

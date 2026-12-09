@@ -3,6 +3,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { withOfflineFallback } from "../../core/offline-fallback.ts";
+import { enqueueOfflineActionViaBackground } from "../../core/offline-queue.ts";
 import { executeUnifiedClip, resolveTemplatePlanForArticle } from "../../core/unified-clip.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
 import { formatErrorMessage } from "../../shared/webext.ts";
@@ -54,18 +55,37 @@ export function usePopupClipActions(options: {
               token: settings.token.trim(),
             })
           : undefined;
-      const resolved = updateMetadataOnly
-        ? { plan: null, template: null }
-        : await resolveTemplatePlanForArticle({
-            article,
-            templates: state.templates,
-            aiProvider: settings.aiProvider,
-            client: sdkClient,
-            selection: state.selection,
-            selectionMarkdown: state.selectionMarkdown,
-            highlights: state.existingLookup?.highlights,
-            templateIdOverride: state.selectedTemplateId || undefined,
-          });
+      // Template rendering runs LiquidJS and throws on a malformed saved template. Resolve it
+      // inside the guard so the failure surfaces as an error toast and always releases the
+      // submit lock instead of wedging the Clip/Update buttons for the popup's lifetime.
+      let resolved: Awaited<ReturnType<typeof resolveTemplatePlanForArticle>> | {
+        readonly plan: null;
+        readonly template: null;
+      };
+      try {
+        resolved = updateMetadataOnly
+          ? { plan: null, template: null }
+          : await resolveTemplatePlanForArticle({
+              article,
+              templates: state.templates,
+              aiProvider: settings.aiProvider,
+              client: sdkClient,
+              selection: state.selection,
+              selectionMarkdown: state.selectionMarkdown,
+              highlights: state.existingLookup?.highlights,
+              templateIdOverride: state.selectedTemplateId || undefined,
+            });
+      } catch (error) {
+        patch({
+          status: statusError(
+            t("clipper.clipFailed", {
+              error: formatErrorMessage(error, t("common.unknownError")),
+            }),
+          ),
+          submittingClip: false,
+        });
+        return;
+      }
 
       const notePrefix = state.personalNote.trim();
       const callout = formatSummaryAsCallout(state.aiSummaryText);
@@ -158,6 +178,9 @@ export function usePopupClipActions(options: {
             patch({ status: statusSuccess(message) });
           },
           t("clipper.clipQueuedOffline", { title: clipPayload.title }),
+          // Single writer: the queue lives behind the background worker, so a concurrent
+          // background flush can no longer overwrite this freshly queued clip.
+          enqueueOfflineActionViaBackground,
         );
       } catch (error) {
         patch({

@@ -1,4 +1,5 @@
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "@inkade/clipper-core/extractor";
+import type { OfflineEnqueueRequest } from "../core/offline-queue/types.ts";
 import type { ClipperTemplateBehavior, HighlightColor } from "@inkade/core/clipper-lite";
 import type { ClipExtractionMode } from "./storage/types.ts";
 
@@ -23,6 +24,7 @@ export const CLIPPER_MESSAGES = {
   bgClipSelection: "INKADE_BG_CLIP_SELECTION",
   uiDispatchAde: "INKADE_UI_DISPATCH_ADE",
   flushOfflineQueue: "INKADE_FLUSH_OFFLINE_QUEUE",
+  enqueueOfflineAction: "INKADE_ENQUEUE_OFFLINE_ACTION",
   showToast: "INKADE_SHOW_TOAST",
   renderHighlights: "INKADE_RENDER_HIGHLIGHTS",
   scrollToHighlight: "INKADE_SCROLL_TO_HIGHLIGHT",
@@ -111,6 +113,12 @@ export type ClipperBackgroundMessage =
       readonly type: typeof CLIPPER_MESSAGES.uiClipArticle;
       readonly article: ExtractedArticle;
       readonly spaceId?: string | undefined;
+      /**
+       * `true` (default) collapses the save onto an existing clip of the same URL.
+       * Region clips must pass `false`: their `article.markdown` only holds the picked
+       * region, so deduping would overwrite the stored full-article body.
+       */
+      readonly dedupeByUrl?: boolean | undefined;
     }
   | ({ readonly type: typeof CLIPPER_MESSAGES.uiCreateHighlight } & HighlightSyncMessageFields)
   | ({ readonly type: typeof CLIPPER_MESSAGES.bgSyncHighlight } & HighlightSyncMessageFields)
@@ -144,7 +152,8 @@ export type ClipperBackgroundMessage =
       readonly anchor: ExtractedHighlightAnchor;
       readonly prompt?: string | undefined;
     }
-  | { readonly type: typeof CLIPPER_MESSAGES.flushOfflineQueue };
+  | { readonly type: typeof CLIPPER_MESSAGES.flushOfflineQueue }
+  | ({ readonly type: typeof CLIPPER_MESSAGES.enqueueOfflineAction } & OfflineEnqueueRequest);
 
 export type ClipperBackgroundMessageType = ClipperBackgroundMessage["type"];
 

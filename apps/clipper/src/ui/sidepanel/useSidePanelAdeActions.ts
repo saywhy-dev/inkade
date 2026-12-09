@@ -4,6 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { useCallback, useEffect, useRef } from "react";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { withOfflineFallback } from "../../core/offline-fallback.ts";
+import { enqueueOfflineActionViaBackground } from "../../core/offline-queue.ts";
 import { dispatchClipToAde } from "../../core/sync.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";
@@ -180,6 +181,8 @@ export function useSidePanelAdeActions(options: {
           patch({ status: statusSuccess(message) });
         },
         t("clipper.clipQueuedOffline", { title: clipPayload.extracted.title }),
+        // Single writer: queue writes happen only in the background worker.
+        enqueueOfflineActionViaBackground,
       );
     } catch (error) {
       patch({
@@ -322,6 +325,7 @@ export function useSidePanelAdeActions(options: {
           patch({ status: statusSuccess(message) });
         },
         t("clipper.clipQueuedOffline", { title: targetTitle }),
+        enqueueOfflineActionViaBackground,
       );
     } catch (err) {
       patch({
