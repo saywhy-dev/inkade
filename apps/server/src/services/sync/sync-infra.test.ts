@@ -404,7 +404,7 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
     expect(staleErr.details?.attachmentStatus).toBeUndefined();
   });
 
-  test("Import hub: wikilink rebind creates matching latest revision (no skipRevision) & >100-doc import yields per 50 docs and emits 1 sync.poke", async () => {
+  test("Import hub: wikilink rebind creates matching latest revision (no skipRevision) & >100-doc import yields per 50 docs while coalescing import and REST pokes", async () => {
     const { baseUrl, instance } = await startTestServer({ prefix: "inkade-import-yield-" });
     const sdk = createInkadeClient({ baseUrl });
 
@@ -478,6 +478,12 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
       expect(immediateTicksDuringImport).toBeGreaterThanOrEqual(2);
 
       const syncPokes = publishedEvents.filter((e) => e.type === "sync.poke");
+      const importPokes = syncPokes.filter(
+        (e) => (e.payload as { reason?: string }).reason === "import.committed",
+      );
+      const restPokes = syncPokes.filter(
+        (e) => (e.payload as { reason?: string }).reason === "rest_write",
+      );
       const docCreatedEvents = publishedEvents.filter(
         (e) =>
           e.type === "entity.changed" &&
@@ -485,7 +491,11 @@ describe("Wave 1C · M1 Sync Infra, Attachments Half-State, Import Yield & Auth/
           e.payload.action === "created" &&
           e.payload.entityId !== concurrentDoc.id,
       );
-      expect(syncPokes).toHaveLength(1);
+      // 125-doc import coalesces to exactly one import poke; the concurrent REST create adds one
+      // request-scoped REST poke (REST writes must now wake peer clients).
+      expect(importPokes).toHaveLength(1);
+      expect(restPokes).toHaveLength(1);
+      expect(syncPokes).toHaveLength(2);
       expect(docCreatedEvents).toHaveLength(0);
     } finally {
       stopTicking = true;

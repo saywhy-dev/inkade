@@ -6,6 +6,7 @@ import type {
   SpaceId,
   UpdateDocumentInput,
 } from "@inkade/core";
+import { isInkadeApiError } from "../../errors.ts";
 import { inkadeInvalidations } from "../../query-invalidations.ts";
 import { inkadeQueryKeys } from "../../query-keys.ts";
 import type { InkadeMutationOptions } from "../mutations/mutation-helpers.ts";
@@ -30,6 +31,12 @@ export interface LocalFirstPatchDocumentMetaInput {
   readonly propertiesPatch?: Readonly<Record<string, unknown>> | undefined;
   readonly triagePatch?: DocumentTriagePatch | undefined;
   readonly syncBacklinks?: boolean | undefined;
+  /**
+   * Optimistic-lock token for the online path. When provided and stale, the server returns
+   * `409 VERSION_CONFLICT` and the hook restores the authoritative document instead of leaving
+   * a speculative local title/metadata in place.
+   */
+  readonly expectedVersion?: number | undefined;
 }
 
 export interface LocalFirstPatchDocumentMetaResult {
@@ -67,7 +74,12 @@ function buildDirectMetaUpdateInput(
     ...(nextProperties !== undefined ? { properties: nextProperties } : {}),
     ...(vars.triagePatch !== undefined ? { triage: vars.triagePatch } : {}),
     ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
+    ...(vars.expectedVersion !== undefined ? { expectedVersion: vars.expectedVersion } : {}),
   };
+}
+
+function isVersionConflict(error: unknown): boolean {
+  return isInkadeApiError(error) && (error.status === 409 || error.code === "VERSION_CONFLICT");
 }
 
 function applyOptimisticMetaPatch(
@@ -127,18 +139,29 @@ export function useLocalFirstPatchDocumentMeta(
         null;
 
       if (!syncCtx?.engine) {
-        const updated = await requireInkadeClient(sdkCtx?.client ?? null).documents.update(
-          vars.documentId,
-          buildDirectMetaUpdateInput(vars, existingDoc),
-        );
-        queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
-        await Promise.all(
-          inkadeInvalidations.documentChanged(queryClient, {
-            documentId: updated.id,
-            kind: updated.kind,
-          }),
-        );
-        return { document: updated, mutationId: null };
+        const client = requireInkadeClient(sdkCtx?.client ?? null);
+        try {
+          const updated = await client.documents.update(
+            vars.documentId,
+            buildDirectMetaUpdateInput(vars, existingDoc),
+          );
+          queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
+          await Promise.all(
+            inkadeInvalidations.documentChanged(queryClient, {
+              documentId: updated.id,
+              kind: updated.kind,
+            }),
+          );
+          return { document: updated, mutationId: null };
+        } catch (error) {
+          if (isVersionConflict(error)) {
+            // Converge to the server's truth instead of keeping a speculative local value; the
+            // caller's onError still surfaces the conflict to the user.
+            const latest = await client.documents.get(vars.documentId).catch(() => null);
+            if (latest) queryClient.setQueryData(inkadeQueryKeys.document(latest.id), latest);
+          }
+          throw error;
+        }
       }
 
       const nowIso = new Date().toISOString();
@@ -158,21 +181,37 @@ export function useLocalFirstPatchDocumentMeta(
         await applyOptimisticDocToCaches(queryClient, updatedDoc, replicaStore);
       }
 
-      const record = await syncCtx.engine.enqueueMutation({
-        kind: "document.patch_meta",
-        entityId: vars.documentId,
-        patch: {
-          ...(vars.title !== undefined ? { title: vars.title } : {}),
-          ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
-          ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
-          ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),
-          ...(vars.removeTags !== undefined ? { removeTags: vars.removeTags } : {}),
-          ...(vars.propertiesPatch !== undefined ? { propertiesPatch: vars.propertiesPatch } : {}),
-          ...(vars.triagePatch !== undefined ? { triagePatch: vars.triagePatch } : {}),
-          ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
-        },
-      });
-      return { document: updatedDoc, mutationId: record.mutationId };
+      try {
+        const record = await syncCtx.engine.enqueueMutation({
+          kind: "document.patch_meta",
+          entityId: vars.documentId,
+          patch: {
+            ...(vars.title !== undefined ? { title: vars.title } : {}),
+            ...(vars.spaceId !== undefined ? { spaceId: vars.spaceId } : {}),
+            ...(vars.pinned !== undefined ? { pinned: vars.pinned } : {}),
+            ...(vars.addTags !== undefined ? { addTags: vars.addTags } : {}),
+            ...(vars.removeTags !== undefined ? { removeTags: vars.removeTags } : {}),
+            ...(vars.propertiesPatch !== undefined ? { propertiesPatch: vars.propertiesPatch } : {}),
+            ...(vars.triagePatch !== undefined ? { triagePatch: vars.triagePatch } : {}),
+            ...(vars.syncBacklinks !== undefined ? { syncBacklinks: vars.syncBacklinks } : {}),
+          },
+        });
+        return { document: updatedDoc, mutationId: record.mutationId };
+      } catch (error) {
+        // Enqueue failed: roll the optimistic replica/cache write back so the UI does not keep
+        // a change that will never reach the server.
+        if (replicaStore) {
+          if (existingEntity) {
+            await replicaStore.applyEntriesMonotonic([existingEntity]);
+          } else {
+            await replicaStore.deleteEntity("document", vars.documentId);
+          }
+        }
+        if (existingDoc) {
+          queryClient.setQueryData(inkadeQueryKeys.document(vars.documentId), existingDoc);
+        }
+        throw error;
+      }
     },
   });
 }

@@ -53,5 +53,6 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     syncPush: advanced.syncPush,
     syncPull: advanced.syncPull,
     syncChecksums: advanced.syncChecksums,
+    publishRestSyncPoke: core.publishRestSyncPoke,
   };
 }

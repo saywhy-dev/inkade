@@ -385,14 +385,72 @@ export class SqliteDocumentRepo implements DocumentRepo {
       const nextText = mdChanged && parsedNext ? parsedNext.plainText : current.contentText;
       const nextExcerpt = mdChanged && parsedNext ? parsedNext.excerpt : current.excerpt;
       const actorType: ActorType = options?.actorType ?? "human";
-      const shouldRecordRevision = mdChanged && !options?.skipRevision;
-      const nextVersion = shouldRecordRevision ? current.version + 1 : current.version;
+      const nextSourceUrl = input.sourceUrl !== undefined ? input.sourceUrl : current.sourceUrl;
+      const nextSourceMetaJson = encodeOptionalJson(input.sourceMeta, current.sourceMetaJson);
+      const nextPropertiesJson = encodeOptionalJson(input.properties, current.propertiesJson);
+      const nextPinned = input.pinned ?? current.pinned;
+      const prevTriage =
+        input.triage !== undefined
+          ? (this.ctx.db
+              .select()
+              .from(documentTriage)
+              .where(eq(documentTriage.documentId, documentId))
+              .get() ?? null)
+          : null;
+      const nextArchived =
+        input.triage?.archived ?? Boolean(prevTriage?.archived ?? false);
+      const nextSnoozedUntil =
+        input.triage?.snoozedUntil !== undefined
+          ? input.triage.snoozedUntil
+          : (prevTriage?.snoozedUntil ?? null);
+      const nextMarkedUnread =
+        input.triage?.markedUnread ?? Boolean(prevTriage?.markedUnread ?? false);
+      const nextNoteMarkdown =
+        input.triage?.noteMarkdown !== undefined
+          ? input.triage.noteMarkdown
+          : (prevTriage?.noteMarkdown ?? null);
+      const triageChanged =
+        input.triage !== undefined &&
+        (nextArchived !== Boolean(prevTriage?.archived ?? false) ||
+          nextSnoozedUntil !== (prevTriage?.snoozedUntil ?? null) ||
+          nextMarkedUnread !== Boolean(prevTriage?.markedUnread ?? false) ||
+          nextNoteMarkdown !== (prevTriage?.noteMarkdown ?? null));
+      const currentTags =
+        input.tags !== undefined
+          ? (loadTagsForDocumentsSync(this.ctx.db, [documentId]).get(documentId) ?? [])
+          : [];
+      const tagsChanged =
+        input.tags !== undefined &&
+        (input.tags.length !== currentTags.length ||
+          input.tags.some((tag) => !currentTags.includes(tag)));
       const nextUnread =
         input.unreadAgentUpdate !== undefined
           ? input.unreadAgentUpdate
           : actorType === "agent" && mdChanged
             ? true
             : current.unreadAgentUpdate;
+      /**
+       * `version` is the document's monotonic optimistic-concurrency token: ANY substantive
+       * field change must advance it, not only Markdown edits. Otherwise two clients can hold
+       * different titles/tags at the same `version`, and equal-version replica hydration lets a
+       * stale local entity overwrite fresher server state. Revision snapshots stay Markdown-only.
+       */
+      const metadataChanged =
+        nextTitle !== current.title ||
+        nextSlug !== current.slug ||
+        nextSpaceId !== current.spaceId ||
+        mdChanged ||
+        nextSourceUrl !== current.sourceUrl ||
+        nextSourceMetaJson !== current.sourceMetaJson ||
+        nextPropertiesJson !== current.propertiesJson ||
+        nextPinned !== current.pinned ||
+        tagsChanged ||
+        triageChanged ||
+        (input.unreadAgentUpdate !== undefined &&
+          input.unreadAgentUpdate !== current.unreadAgentUpdate) ||
+        (options?.trustTier !== undefined && options.trustTier !== current.trustTier);
+      const shouldRecordRevision = mdChanged && !options?.skipRevision;
+      const nextVersion = metadataChanged ? current.version + 1 : current.version;
       const ts = nowIso();
 
       this.ctx.db
@@ -400,33 +458,17 @@ export class SqliteDocumentRepo implements DocumentRepo {
         .set({
           spaceId: nextSpaceId, title: nextTitle, slug: nextSlug, contentMarkdown: nextMarkdown,
           contentText: nextText, excerpt: nextExcerpt,
-          sourceUrl: input.sourceUrl !== undefined ? input.sourceUrl : current.sourceUrl,
-          sourceMetaJson: encodeOptionalJson(input.sourceMeta, current.sourceMetaJson),
-          propertiesJson: encodeOptionalJson(input.properties, current.propertiesJson),
+          sourceUrl: nextSourceUrl,
+          sourceMetaJson: nextSourceMetaJson,
+          propertiesJson: nextPropertiesJson,
           ...(options?.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
-          version: nextVersion, pinned: input.pinned ?? current.pinned,
+          version: nextVersion, pinned: nextPinned,
           unreadAgentUpdate: nextUnread, lastEditedByType: actorType, updatedAt: ts,
         })
         .where(and(eq(documents.workspaceId, workspaceId), eq(documents.id, documentId)))
         .run();
 
       if (input.triage !== undefined) {
-        const prevTriage = this.ctx.db
-          .select()
-          .from(documentTriage)
-          .where(eq(documentTriage.documentId, documentId))
-          .get();
-        const nextArchived = input.triage.archived ?? Boolean(prevTriage?.archived ?? false);
-        const nextSnoozedUntil =
-          input.triage.snoozedUntil !== undefined
-            ? input.triage.snoozedUntil
-            : (prevTriage?.snoozedUntil ?? null);
-        const nextMarkedUnread =
-          input.triage.markedUnread ?? Boolean(prevTriage?.markedUnread ?? false);
-        const nextNoteMarkdown =
-          input.triage.noteMarkdown !== undefined
-            ? input.triage.noteMarkdown
-            : (prevTriage?.noteMarkdown ?? null);
         this.ctx.db
           .insert(documentTriage)
           .values({

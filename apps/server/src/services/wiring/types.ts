@@ -91,6 +91,8 @@ export interface InkadeServices {
   readonly syncPush: SyncPushService;
   readonly syncPull: SyncPullService;
   readonly syncChecksums: SyncChecksumsService;
+  /** Wakes peer clients after a successful REST document write (workspace-scoped, no payload). */
+  readonly publishRestSyncPoke: (workspaceId: WorkspaceId) => Promise<void>;
 }
 
 export interface CreateInkadeServicesDeps {

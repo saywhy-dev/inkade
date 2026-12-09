@@ -117,6 +117,78 @@ describe("lazy Shiki highlight keys must match the NodeView source DOM", () => {
     }
   });
 
+  it("re-highlights an already-activated block after switching to an unloaded language", async () => {
+    const env = installEditorDomEnv({
+      html: "<!doctype html><body><div id='editor'></div></body>",
+    });
+    const observers: CapturedObserver[] = [];
+    const originalIO = globalThis.IntersectionObserver;
+    Object.defineProperty(globalThis, "IntersectionObserver", {
+      configurable: true,
+      writable: true,
+      value: class {
+        callback: IntersectionObserverCallback;
+        targets: Element[] = [];
+        constructor(callback: IntersectionObserverCallback) {
+          this.callback = callback;
+          observers.push(this);
+        }
+        observe(target: Element) {
+          this.targets.push(target);
+        }
+        unobserve() {}
+        disconnect() {}
+        takeRecords() {
+          return [];
+        }
+      },
+    });
+
+    const first = "const switchProbe = 1;";
+    const next = "val switchProbe = 2;";
+    let editor: Editor | null = null;
+    try {
+      const mount = env.document.getElementById("editor")!;
+      editor = new Editor({
+        element: mount,
+        extensions: [StarterKit.configure({ codeBlock: false }), CodeBlock, ShikiPluginProbe],
+        content: `<pre><code class="language-typescript">${first}</code></pre>`,
+      });
+
+      const card = deferredCard(first);
+      editor.view.dom.appendChild(card);
+      const plugin = inkadeShikiHighlightKey.get(editor.state)!;
+      plugin.spec.view?.(editor.view);
+      const observer = observers.at(-1)!;
+      observer.callback(
+        [{ isIntersecting: true, target: card } as unknown as IntersectionObserverEntry],
+        observer as unknown as IntersectionObserver,
+      );
+      await Bun.sleep(500);
+      const baseline = inkadeShikiHighlightKey.getState(editor.state)?.find(0, editor.state.doc.content.size) ?? [];
+      expect(JSON.stringify(baseline)).toContain("inkade-shiki-token");
+
+      // In-place block update to a grammar that has not been loaded yet.
+      editor.commands.setContent(`<pre><code class="language-kotlin">${next}</code></pre>`);
+      card.setAttribute("data-language", "kotlin");
+      card.querySelector("code")!.textContent = next;
+      editor.view.dispatch(editor.state.tr);
+
+      await Bun.sleep(1200);
+      const after = inkadeShikiHighlightKey.getState(editor.state)?.find(0, editor.state.doc.content.size) ?? [];
+      expect(JSON.stringify(after)).toContain("inkade-shiki-token");
+      expect(after.length).toBeGreaterThan(0);
+    } finally {
+      editor?.destroy();
+      Object.defineProperty(globalThis, "IntersectionObserver", {
+        configurable: true,
+        writable: true,
+        value: originalIO,
+      });
+      env.cleanup();
+    }
+  });
+
   it("ignores the language chip and Copy button text of a full NodeView card when building the key", async () => {
     const env = installEditorDomEnv({
       html: "<!doctype html><body><div id='editor'></div></body>",

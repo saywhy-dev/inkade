@@ -98,15 +98,20 @@ function createShikiHighlightPlugin(options: {
   /** Code keys whose DOM card is near the viewport. Off-screen blocks stay as plain text. */
   const nearViewportKeys = new Set<string>();
   const activatedCards = new WeakSet<Element>();
+  /** Last viewport key registered for an activated card, so in-place language/content edits are detected. */
+  const activeCardKeys = new WeakMap<Element, string>();
   let observer: IntersectionObserver | null = null;
+  let cardAttributeObserver: MutationObserver | null = null;
   const scheduleTokenLoad = createFrameSlicedQueue(2);
 
-  const requestLanguageHighlight = (code: string, language: string): void => {
+  const requestLanguageHighlight = (code: string, language: string, force = false): void => {
     const canonical = resolveShikiLanguage(language);
     if (canonical === "plaintext" || canonical === "mermaid" || !code) return;
     const dedupeKey = buildCodeBlockViewportKey(canonical, code);
     if (pendingBlockLoads.has(dedupeKey)) return;
-    if (!nearViewportKeys.has(dedupeKey)) return;
+    // `force` is used for an in-place language/content change on a block already in the open
+    // document: the user just edited it, so it no longer depends on the viewport card gate.
+    if (!force && !nearViewportKeys.has(dedupeKey)) return;
     pendingBlockLoads.add(dedupeKey);
 
     void scheduleTokenLoad(async () => {
@@ -127,7 +132,7 @@ function createShikiHighlightPlugin(options: {
       });
   };
 
-  const buildDecorations = (doc: PMNode): DecorationSet => {
+  const buildDecorations = (doc: PMNode, forcedKeys?: ReadonlySet<string>): DecorationSet => {
     const decorations: Decoration[] = [];
     const blocks = findChildren(doc, (node) => node.type.name === options.name);
 
@@ -144,7 +149,11 @@ function createShikiHighlightPlugin(options: {
       if (tokens) {
         appendCodeBlockDecorations(block.node, block.pos, tokens, decorations);
       } else {
-        requestLanguageHighlight(text, canonical);
+        requestLanguageHighlight(
+          text,
+          canonical,
+          forcedKeys?.has(buildCodeBlockViewportKey(canonical, text)) === true,
+        );
       }
     }
 
@@ -156,16 +165,21 @@ function createShikiHighlightPlugin(options: {
     view(editorView) {
       activeView = editorView;
 
-      const observeCards = (): void => {
-        const cards = editorView.dom.querySelectorAll<HTMLElement>('[data-type="inkade-code-block"]');
+      const cardViewportKey = (card: HTMLElement): string | null => {
+        const canonical = resolveShikiLanguage(card.getAttribute("data-language") ?? "plaintext");
+        if (canonical === "plaintext" || canonical === "mermaid") return null;
+        return buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card));
+      };
+
+      const observeCards = (view: EditorView): void => {
+        const cards = view.dom.querySelectorAll<HTMLElement>('[data-type="inkade-code-block"]');
         if (typeof IntersectionObserver === "undefined") {
           for (const card of cards) {
-            const language = card.getAttribute("data-language") ?? "plaintext";
-            const canonical = resolveShikiLanguage(language);
-            if (canonical !== "plaintext" && canonical !== "mermaid") {
-              nearViewportKeys.add(
-                buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card)),
-              );
+            const key = cardViewportKey(card);
+            if (key) {
+              nearViewportKeys.add(key);
+              activeCardKeys.set(card, key);
+              activatedCards.add(card);
             }
           }
           return;
@@ -177,11 +191,10 @@ function createShikiHighlightPlugin(options: {
               for (const entry of entries) {
                 if (!entry.isIntersecting) continue;
                 const card = entry.target as HTMLElement;
-                const canonical = resolveShikiLanguage(card.getAttribute("data-language") ?? "plaintext");
-                if (canonical !== "plaintext" && canonical !== "mermaid") {
-                  nearViewportKeys.add(
-                    buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card)),
-                  );
+                const key = cardViewportKey(card);
+                if (key) {
+                  nearViewportKeys.add(key);
+                  activeCardKeys.set(card, key);
                 }
                 activatedCards.add(card);
                 observer?.unobserve(card);
@@ -198,21 +211,67 @@ function createShikiHighlightPlugin(options: {
             { rootMargin: "600px 0px" },
           );
         }
+        const changedActivatedCards: string[] = [];
         for (const card of cards) {
-          if (activatedCards.has(card)) continue;
+          if (activatedCards.has(card)) {
+            // An activated card is never re-observed, but its language or source text can change
+            // in place (e.g. TypeScript -> Kotlin). Register the new key so the pending async
+            // Shiki load is no longer rejected by the viewport gate, and drop the stale key.
+            const nextKey = cardViewportKey(card);
+            const previousKey = activeCardKeys.get(card);
+            if (nextKey !== (previousKey ?? null)) {
+              if (previousKey !== undefined) nearViewportKeys.delete(previousKey);
+              if (nextKey !== null) {
+                nearViewportKeys.add(nextKey);
+                activeCardKeys.set(card, nextKey);
+              } else {
+                activeCardKeys.delete(card);
+              }
+              changedActivatedCards.push(nextKey ?? "");
+            }
+            continue;
+          }
           observer.observe(card);
         }
+        if (changedActivatedCards.length > 0 && !view.isDestroyed) {
+          // Rebuild decorations outside the view-update call to avoid dispatch re-entrancy.
+          queueMicrotask(() => {
+            if (view.isDestroyed) return;
+            view.dispatch(
+              view.state.tr.setMeta(inkadeShikiHighlightKey, true).setMeta("addToHistory", false),
+            );
+          });
+        }
       };
-      observeCards();
+      observeCards(editorView);
+
+      /**
+       * NodeView cards can rewrite `data-language` during an in-place React render without an
+       * accompanying ProseMirror transaction. Watch that attribute so an already-activated card
+       * switching to a not-yet-loaded grammar still registers its viewport key and highlights.
+       */
+      if (typeof MutationObserver !== "undefined") {
+        cardAttributeObserver = new MutationObserver(() => {
+          if (!activeView || activeView.isDestroyed) return;
+          observeCards(activeView);
+        });
+        cardAttributeObserver.observe(editorView.dom, {
+          subtree: true,
+          attributes: true,
+          attributeFilter: ["data-language"],
+        });
+      }
 
       return {
         update(view) {
           activeView = view;
-          observeCards();
+          observeCards(view);
         },
         destroy() {
           observer?.disconnect();
           observer = null;
+          cardAttributeObserver?.disconnect();
+          cardAttributeObserver = null;
           nearViewportKeys.clear();
           if (activeView === editorView) {
             activeView = null;
@@ -237,7 +296,25 @@ function createShikiHighlightPlugin(options: {
           oldBlocks.some((oldBlock, index) => oldBlock.node !== newBlocks[index]?.node);
 
         if (blocksChanged) {
-          return buildDecorations(newState.doc);
+          /**
+           * An in-place edit of an already-rendered block (same block count, at least one changed)
+           * is a user-visible interaction: force its new language key past the viewport gate so
+           * switching TypeScript -> Kotlin highlights immediately even if the card was already
+           * unobserved. A wholesale document replacement (block count change, e.g. opening a
+           * different note) must keep the lazy viewport gate intact.
+           */
+          const forcedKeys = new Set<string>();
+          if (oldBlocks.length === newBlocks.length) {
+            newBlocks.forEach((block, index) => {
+              if (block.node === oldBlocks[index]?.node) return;
+              const attrLang = readStringAttr(block.node.attrs, "language").trim();
+              const canonical = resolveShikiLanguage(attrLang || options.defaultLanguage || "plaintext");
+              if (canonical === "plaintext" || canonical === "mermaid") return;
+              const text = block.node.textContent;
+              if (text) forcedKeys.add(buildCodeBlockViewportKey(canonical, text));
+            });
+          }
+          return buildDecorations(newState.doc, forcedKeys);
         }
         return decorationSet.map(transaction.mapping, transaction.doc);
       },
