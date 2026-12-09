@@ -106,11 +106,52 @@ function newestSourceCommitMs(repoRoot: string): number {
   }
 }
 
+const IGNORED_ARTIFACT_SCAN_DIRS = new Set([
+  "deps",
+  "build",
+  "incremental",
+  ".fingerprint",
+  "examples",
+  "node_modules",
+]);
+
+function newestDirectoryOutputMtimeMs(dir: string, maxDepth: number): number {
+  let newest = 0;
+  const walk = (current: string, depth: number): void => {
+    let entries;
+    try {
+      entries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      // intentional-fallback: skip unreadable or transient artifact directory
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory() && IGNORED_ARTIFACT_SCAN_DIRS.has(entry.name)) continue;
+      const fullPath = join(current, entry.name);
+      try {
+        const st = statSync(fullPath);
+        if (st.isFile()) {
+          if (st.mtimeMs > newest) newest = st.mtimeMs;
+        } else if (st.isDirectory() && depth < maxDepth) {
+          walk(fullPath, depth + 1);
+        }
+      } catch {
+        // intentional-fallback: skip transient or unreadable build entries
+      }
+    }
+  };
+  walk(dir, 0);
+  return newest;
+}
+
 function criticalMtimeMs(repoRoot: string, entry: ArtifactManifestEntry): number {
   const target = resolve(repoRoot, entry.critical);
   if (!existsSync(target)) return 0;
   try {
-    return statSync(target).mtimeMs;
+    const st = statSync(target);
+    if (!st.isDirectory()) return st.mtimeMs;
+    const newestFile = newestDirectoryOutputMtimeMs(target, 4);
+    return newestFile > 0 ? newestFile : st.mtimeMs;
   } catch {
     return 0;
   }

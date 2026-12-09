@@ -753,6 +753,9 @@ export const docStrings = [
     // Freshness: old artifact mtime relative to a newer source commit is stale only in strict mode.
     const freshRepo = createTempRepo();
     writeRepoFile(freshRepo, "apps/clipper/dist/manifest.json", "{}");
+    writeRepoFile(freshRepo, "apps/desktop/src-tauri/target/release/inkade-desktop", "bin");
+    const nestedFreshness = auditArtifactFreshness(freshRepo, Date.now());
+    expect(nestedFreshness.find((f) => f.id === "desktop-tauri-target")!.status).toBe("fresh");
     const staleFreshness = auditArtifactFreshness(freshRepo, 0);
     expect(staleFreshness.find((f) => f.id === "clipper-dist")!.status).not.toBe("fresh");
     expect(
