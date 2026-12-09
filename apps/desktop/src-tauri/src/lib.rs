@@ -1,3 +1,4 @@
+mod ipc_allowlist;
 mod sidecar;
 
 use std::sync::Mutex;
@@ -71,9 +72,11 @@ fn toggle_quick_capture(app: AppHandle, visible: Option<bool>) -> bool {
 }
 
 #[tauri::command]
-fn navigate_main_window(app: AppHandle, path: String) {
+fn navigate_main_window(app: AppHandle, path: String) -> Result<(), String> {
+    let path = ipc_allowlist::validate_internal_route_path(&path)?;
     focus_main_window(&app);
-    let _ = app.emit("inkade://navigate", path);
+    let _ = app.emit("inkade://navigate", path.to_string());
+    Ok(())
 }
 
 #[tauri::command]
@@ -123,6 +126,10 @@ fn send_desktop_notification(
     body: String,
     deep_link: Option<String>,
 ) -> Result<(), String> {
+    if let Some(link) = deep_link.as_deref() {
+        ipc_allowlist::validate_deep_link(link)?;
+    }
+
     app.notification()
         .builder()
         .title(title)
@@ -198,8 +205,13 @@ fn setup_tray(app: &tauri::App) -> tauri::Result<()> {
         true,
         Some(DEFAULT_SHORTCUT),
     )?;
-    let waiting_item =
-        MenuItem::with_id(app, TRAY_MENU_WAITING, "Waiting Input: 0", false, None::<&str>)?;
+    let waiting_item = MenuItem::with_id(
+        app,
+        TRAY_MENU_WAITING,
+        "Waiting Input: 0",
+        false,
+        None::<&str>,
+    )?;
     let sep = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, TRAY_MENU_QUIT, "Quit Inkade", true, None::<&str>)?;
 
