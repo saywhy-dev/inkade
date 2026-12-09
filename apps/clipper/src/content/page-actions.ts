@@ -1,4 +1,4 @@
-import type { useInkadeTranslation } from "@inkade/i18n";
+import type { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { formatErrorMessage, getWebExt } from "../shared/webext.ts";
 
 /** Reply shape every background action these page helpers dispatch answers with. */

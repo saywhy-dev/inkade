@@ -1,4 +1,4 @@
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import {
   ArrowLeftDownIcon,
   ArrowUpRightIcon,
@@ -7,7 +7,7 @@ import {
   ChevronRightIcon,
   CloseIcon,
   RotateCcwIcon,
-} from "@inkade/ui/icons";
+} from "./page-ui-icons.tsx";
 import { INKADE_UI_CHROME_PROPS } from "./overlay-geometry.ts";
 import type { RegionNavCapabilities } from "./region-selector-core.ts";
 

@@ -1,4 +1,4 @@
-import { AlertTriangleIcon, CheckCircleIcon, CloseIcon, InfoCircleIcon } from "@inkade/ui/icons";
+import { AlertTriangleIcon, CheckCircleIcon, CloseIcon, InfoCircleIcon } from "./page-ui-icons.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ToastInput } from "./page-actions.ts";
 

@@ -157,6 +157,7 @@ export function usePopupClipActions(options: {
             setOfflineCount((c) => c + 1);
             patch({ status: statusSuccess(message) });
           },
+          t("clipper.clipQueuedOffline", { title: clipPayload.title }),
         );
       } catch (error) {
         patch({

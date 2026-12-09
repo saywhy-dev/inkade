@@ -1,5 +1,5 @@
 import { CLIPPER_ROOT_ELEMENT_ID } from "@inkade/clipper-core/dom";
-import { useInkadeTranslation } from "@inkade/i18n";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
 import { useEffect, useRef, useState } from "react";
 import { RegionPickerHud, REGION_ROLE_KEYS, type RegionHighlightBox } from "./RegionPickerHud.tsx";
 import {

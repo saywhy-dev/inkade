@@ -8,7 +8,7 @@ import type {
   SpaceId,
   UiSkinIdPref,
 } from "@inkade/core";
-import type { InkadeLocale } from "@inkade/i18n";
+import type { InkadeLocale } from "@inkade/i18n/locale";
 
 export type ClipExtractionMode = "client-dom" | "server-ingest";
 export type ClipperAiProviderKind = "openai-compatible" | "anthropic" | "gemini";
