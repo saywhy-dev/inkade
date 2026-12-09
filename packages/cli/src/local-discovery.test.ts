@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { createReadStream } from "node:fs";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -107,7 +108,7 @@ function startLiveSidecarMock(options?: {
           headers: { "content-type": "text/event-stream" },
         });
       }
-      return new Response("Not Found", { status: 404 });
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
     },
   });
   activeServers.push(server);
@@ -714,5 +715,84 @@ describe("CLI doctor generic harness scope", () => {
       fetchImpl: (input, init) => globalThis.fetch(input, init),
     });
     expect(unknown.checks.find((check) => check.id === "harness_profile")?.status).toBe("fail");
+  });
+});
+
+describe("watch daemon stdin lifetime (no EOF exit for /dev/null)", () => {
+  function daemonFetch(events: string[]): (input: string | URL | Request) => Promise<Response> {
+    return (input) => {
+      const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const pathname = new URL(href).pathname;
+      if (pathname === "/api/v1/health") {
+        return Promise.resolve(Response.json({ ok: true, service: "inkade-server", dialect: "sqlite" }));
+      }
+      if (pathname === "/api/v1/events") {
+        events.push(pathname);
+        const body = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(": connected\n\n"));
+          },
+          cancel() {},
+        });
+        return Promise.resolve(
+          new Response(body, {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          }),
+        );
+      }
+      return Promise.resolve(new Response("Not Found", { status: 404 }));
+    };
+  }
+
+  test("createReadStream('/dev/null') never triggers the EOF lifetime, but SIGINT still stops the bridge", async () => {
+    const stdin = createReadStream("/dev/null");
+    let eofCalls = 0;
+    const detach = watchStdinLifetime(stdin, () => {
+      eofCalls += 1;
+    });
+    await Bun.sleep(30);
+    expect(eofCalls).toBe(0);
+    detach();
+    stdin.destroy();
+
+    const events: string[] = [];
+    const run = runCli(["watch", "--url", "http://127.0.0.1:1"], {
+      stdin: createReadStream("/dev/null"),
+      stderr: { write: () => true },
+      fetchImpl: daemonFetch(events),
+    });
+    const settled = await Promise.race([run.then(() => "settled"), Bun.sleep(60).then(() => "alive")]);
+    expect(settled).toBe("alive");
+    expect(events).toContain("/api/v1/events");
+    process.emit("SIGINT");
+    expect(await run).toBe(0);
+  });
+
+  test("an active PassThrough pipe exits gracefully only after it ends", async () => {
+    const stdin = new PassThrough();
+    const events: string[] = [];
+    const run = runCli(["watch", "--url", "http://127.0.0.1:1"], {
+      stdin,
+      stderr: { write: () => true },
+      fetchImpl: daemonFetch(events),
+    });
+    const settled = await Promise.race([run.then(() => "settled"), Bun.sleep(30).then(() => "alive")]);
+    expect(settled).toBe("alive");
+    expect(events).toContain("/api/v1/events");
+    stdin.end();
+    expect(await run).toBe(0);
+  });
+
+  test("--exit-on-stdin-eof explicitly opts a character device back into EOF lifetime", async () => {
+    const stdin = createReadStream("/dev/null");
+    let eofCalls = 0;
+    const detach = watchStdinLifetime(stdin, () => {
+      eofCalls += 1;
+    }, true);
+    await Bun.sleep(30);
+    expect(eofCalls).toBe(1);
+    detach();
+    stdin.destroy();
   });
 });

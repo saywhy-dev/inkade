@@ -15,6 +15,24 @@ import { createFrameSlicedQueue } from "../../core/viewport-deferred.ts";
 
 export const inkadeShikiHighlightKey = new PluginKey<DecorationSet>("inkadeShikiHighlight");
 
+/** Single key contract shared by the viewport observer and the lazy token request. */
+export function buildCodeBlockViewportKey(canonicalLang: string, code: string): string {
+  return `${canonicalLang}\0${code}`;
+}
+
+/**
+ * Reads only the code source from a NodeView card. The card header carries the language chip and
+ * (once near the viewport) the Copy button; including their text in the key made every async
+ * language load miss the viewport set, so the block stayed unhighlighted forever.
+ */
+export function readCodeBlockSourceText(card: Element): string {
+  return (
+    card.querySelector("[data-node-view-content]")?.textContent ??
+    card.querySelector("code")?.textContent ??
+    ""
+  );
+}
+
 function formatTokenStyle(token: ThemedToken): string | null {
   const htmlStyle = token.htmlStyle;
   if (!htmlStyle) return null;
@@ -86,7 +104,7 @@ function createShikiHighlightPlugin(options: {
   const requestLanguageHighlight = (code: string, language: string): void => {
     const canonical = resolveShikiLanguage(language);
     if (canonical === "plaintext" || canonical === "mermaid" || !code) return;
-    const dedupeKey = `${canonical}\0${code}`;
+    const dedupeKey = buildCodeBlockViewportKey(canonical, code);
     if (pendingBlockLoads.has(dedupeKey)) return;
     if (!nearViewportKeys.has(dedupeKey)) return;
     pendingBlockLoads.add(dedupeKey);
@@ -145,7 +163,9 @@ function createShikiHighlightPlugin(options: {
             const language = card.getAttribute("data-language") ?? "plaintext";
             const canonical = resolveShikiLanguage(language);
             if (canonical !== "plaintext" && canonical !== "mermaid") {
-              nearViewportKeys.add(`${canonical}\0${card.textContent ?? ""}`);
+              nearViewportKeys.add(
+                buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card)),
+              );
             }
           }
           return;
@@ -159,7 +179,9 @@ function createShikiHighlightPlugin(options: {
                 const card = entry.target as HTMLElement;
                 const canonical = resolveShikiLanguage(card.getAttribute("data-language") ?? "plaintext");
                 if (canonical !== "plaintext" && canonical !== "mermaid") {
-                  nearViewportKeys.add(`${canonical}\0${card.textContent ?? ""}`);
+                  nearViewportKeys.add(
+                    buildCodeBlockViewportKey(canonical, readCodeBlockSourceText(card)),
+                  );
                 }
                 activatedCards.add(card);
                 observer?.unobserve(card);
