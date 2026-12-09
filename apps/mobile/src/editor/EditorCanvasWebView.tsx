@@ -32,6 +32,7 @@ import {
   dispatchMobileCanvasToHostMessage,
   type MobileCanvasHostEventHandlers,
 } from "./editor-canvas-url.ts";
+import { resolveMobileExternalLaunchUrl } from "./editor-external-link-policy.ts";
 import {
   buildUpdateSignature,
   createCanvasHandle,
@@ -315,9 +316,12 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             });
             if (policy === "allow_in_webview") return true;
             if (policy === "open_external") {
-              void Linking.openURL(req.url).catch(() => {
-                /* Unsupported external URL scheme on device */
-              });
+              const launchUrl = resolveMobileExternalLaunchUrl(req.url);
+              if (launchUrl !== null) {
+                void Linking.openURL(launchUrl).catch(() => {
+                  /* Unsupported external URL scheme on device */
+                });
+              }
             }
             return false;
           }}
