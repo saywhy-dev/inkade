@@ -232,6 +232,18 @@ export const ProseMirrorOutlineEditor = forwardRef<
         data-ime-composing={isComposingIme ? "true" : undefined}
         onCompositionEnd={() => setIsComposingIme(false)}
         onCompositionStart={() => setIsComposingIme(true)}
+        onMouseDownCapture={(e) => {
+          // Hand focus to the outline view in the same tick as the pointer press: browsers delay
+          // contenteditable focus transfer by 15–120ms, and during that window `document.activeElement`
+          // is still the document title with a selection collapsed to offset 0 (title corruption).
+          const view = viewRef.current;
+          if (!view || readOnly || view.hasFocus()) return;
+          const target = e.target as HTMLElement | null;
+          if (target?.closest("[data-inkade-ui-overlay='true'], input, textarea, button, [role='menu']")) {
+            return;
+          }
+          view.focus();
+        }}
         onMouseLeave={() => setHoverPreview(null)}
         onMouseOver={(e) => setHoverPreview(resolveOutlineHoverPreview(e.target))}
         ref={editorHostRef}

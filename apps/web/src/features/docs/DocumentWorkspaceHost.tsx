@@ -1,9 +1,12 @@
 import { asDocumentId, type DocumentId, type DocumentRecord } from "@inkade/core";
+import { useInkadeClient } from "@inkade/sdk/react";
 import { Outlet, useMatches } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useMemo, useState } from "react";
 import { DocumentDetailView } from "./DocumentDetailView.tsx";
 import type { DocDetailSearchParams, DocNewSearchParams } from "../shell/route-search.ts";
+import { resolveNewDocWorkspaceScope } from "../shell/new-doc-draft.ts";
+import { resolveActiveNewDocDraftKey } from "../shell/new-doc-draft-session.ts";
 
 /**
  * Shared parent host mounted under `/docs` layout route so transitioning `/docs/new` -> `/docs/$docId`
@@ -11,6 +14,11 @@ import type { DocDetailSearchParams, DocNewSearchParams } from "../shell/route-s
  */
 export function DocumentWorkspaceHost(): React.ReactElement {
   const matches = useMatches();
+  const client = useInkadeClient();
+  const workspaceScope = useMemo(
+    () => resolveNewDocWorkspaceScope(client.getConnectionConfig().baseUrl),
+    [client],
+  );
   const [materializedSession, setMaterializedSession] = useState<{
     readonly draftKey: string;
     readonly docId: DocumentId;
@@ -24,9 +32,10 @@ export function DocumentWorkspaceHost(): React.ReactElement {
     const rawDocId = typeof params["docId"] === "string" ? params["docId"].trim() : "";
 
     if (pathname === "/docs/new" || (!rawDocId && matches.some((m) => m.staticData?.tabKind === "doc-new"))) {
-      const draftKey = typeof search.draftKey === "string" && search.draftKey.trim()
-        ? search.draftKey.trim()
-        : "default";
+      const draftKey = resolveActiveNewDocDraftKey(
+        workspaceScope,
+        typeof search.draftKey === "string" ? search.draftKey : undefined,
+      );
       return {
         isDraft: true as const,
         draftKey,
@@ -44,7 +53,7 @@ export function DocumentWorkspaceHost(): React.ReactElement {
       docId,
       docSearch: search,
     };
-  }, [matches]);
+  }, [matches, workspaceScope]);
 
   const handleDraftMaterialized = useCallback((draftKey: string, created: DocumentRecord) => {
     setMaterializedSession({ draftKey, docId: created.id });

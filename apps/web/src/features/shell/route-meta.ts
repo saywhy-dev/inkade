@@ -65,7 +65,10 @@ export const DEFAULT_ROUTE_STATIC_DATA: InkadeRouteStaticData = {
   isSettings: false,
   isPublic: false,
   tabKind: "other",
-  tabTitleKey: "tabs.untitled",
+  // No default title key: routes must opt in explicitly so public surfaces (share links, digital
+  // gardens, quick capture, clipper pairing, mobile canvas) keep their server-rendered `<title>`
+  // instead of being overwritten with the generic "untitled tab" fallback.
+  tabTitleKey: undefined,
 };
 
 export interface RouteMatchLike {
@@ -92,7 +95,7 @@ export function resolveRouteStaticData(
   let isSettings = false;
   let isPublic = false;
   let tabKind: WorkspaceTabRouteKind = "other";
-  let tabTitleKey: WorkspaceTabTitleKey = "tabs.untitled";
+  let tabTitleKey: WorkspaceTabTitleKey | undefined;
 
   for (const match of matches) {
     const data = match.staticData;

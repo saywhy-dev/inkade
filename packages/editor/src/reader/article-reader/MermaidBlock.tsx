@@ -10,6 +10,7 @@ import {
   useMermaidDiagramSvg,
   useMermaidSvgAutoFit,
 } from "../../core/MermaidZoomView.tsx";
+import { useViewportDeferred } from "../../core/viewport-deferred.ts";
 
 export interface MermaidBlockProps {
   readonly chart: string;
@@ -21,17 +22,22 @@ export const MermaidBlock = React.memo(function MermaidBlock({
   theme,
 }: MermaidBlockProps): React.ReactElement {
   const { t } = useInkadeTranslation();
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const svgContainerRef = useRef<HTMLDivElement>(null);
+  const hostRef = useRef<HTMLDivElement>(null);
+  // Diagrams are expensive (layout + sanitize). Defer every diagram outside the first viewport.
+  const nearViewport = useViewportDeferred(hostRef, { rootMargin: "500px 0px" });
   const { safeSvg, error } = useMermaidDiagramSvg({
     chart,
     theme,
+    enabled: nearViewport,
     errorFallback: t("reader.mermaidRenderFailed"),
   });
-  const [zoomOpen, setZoomOpen] = useState(false);
-  const svgContainerRef = useRef<HTMLDivElement>(null);
   useMermaidSvgAutoFit(svgContainerRef, safeSvg, !error && Boolean(safeSvg));
 
   if (error || !safeSvg) {
     return (
+      <div className="relative" data-mermaid-deferred={nearViewport ? undefined : "true"} ref={hostRef}>
       <div className="my-4 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground">
         <div className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80">
           <span className="font-mono font-medium text-foreground/80">{t("reader.mermaidLabel")}</span>
@@ -39,11 +45,12 @@ export const MermaidBlock = React.memo(function MermaidBlock({
         </div>
         <pre className="m-0 border-0 bg-transparent p-3.5 text-xs">{chart}</pre>
       </div>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="relative" data-mermaid-deferred={nearViewport ? undefined : "true"} ref={hostRef}>
       <div
         className="group relative my-5 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-card"
         data-mermaid-card="reader"
@@ -91,6 +98,6 @@ export const MermaidBlock = React.memo(function MermaidBlock({
         safeSvg={safeSvg}
         theme={theme}
       />
-    </>
+    </div>
   );
 });

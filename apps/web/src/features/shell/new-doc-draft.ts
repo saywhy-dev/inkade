@@ -26,6 +26,11 @@ import {
   removeStorageKey,
   writeStorageJson,
 } from "../../lib/storage.ts";
+import {
+  clearNewDocDraftCreateStarted,
+  createDocumentIdempotencyKey,
+  draftStorageKey,
+} from "./new-doc-draft-session.ts";
 
 export interface NewDocDraftSeed {
   readonly draftKey: string;
@@ -46,7 +51,6 @@ export interface StoredNewDocDraft {
   readonly updatedAt: string;
 }
 
-const DRAFT_STORAGE_PREFIX = "inkade:new-doc-draft:v1:";
 const OFFLINE_CREATE_QUEUE_PREFIX = "inkade:offline-create-queue:v1:";
 const AUTH_TOKEN_STORAGE_KEY = "inkade:auth-token";
 
@@ -67,10 +71,6 @@ function readCurrentStoredTokenHash(): string | undefined {
 export function resolveNewDocWorkspaceScope(baseUrl: string | undefined): string {
   const clean = baseUrl?.trim();
   return clean && clean.length > 0 ? clean : "default";
-}
-
-function draftStorageKey(workspaceScope: string, draftKey: string): string {
-  return `${DRAFT_STORAGE_PREFIX}${workspaceScope}:${draftKey}`;
 }
 
 function offlineQueueStorageKey(workspaceScope: string): string {
@@ -158,6 +158,7 @@ export function writeStoredNewDocDraft(
 export function clearStoredNewDocDraft(workspaceScope: string, draftKey: string): void {
   if (typeof window === "undefined") return;
   removeStorageKey(window.localStorage, draftStorageKey(workspaceScope, draftKey));
+  clearNewDocDraftCreateStarted(workspaceScope, draftKey);
 }
 
 export function extractOutlineDraftMarkdownFromOps(
@@ -284,6 +285,7 @@ export async function enqueueOfflineCreateDocumentDraft(
       kind: "create_document",
       workspaceId: workspaceId ?? asWorkspaceId("ws_default"),
       input,
+      idempotencyKey: createDocumentIdempotencyKey(draftKey),
     },
     `offline_create_${draftKey}`,
   );

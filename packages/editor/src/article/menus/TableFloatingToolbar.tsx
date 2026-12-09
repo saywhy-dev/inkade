@@ -29,7 +29,7 @@ import { useCopyFeedback, type InkadeTranslationKey } from "../../core/editor-fo
 import {
   BUBBLE_MENU_PLUGIN_KEYS,
   dispatchBubbleMenuMeta,
-  getBubbleMenuPortalTarget,
+  useBubbleMenuPortalTarget,
   isEditorDragging,
   useEditorScrollTarget,
   useInstantBubbleScrollSync,
@@ -160,6 +160,7 @@ export function TableFloatingToolbar({
   const markdownCopy = useCopyFeedback(1500);
   const csvCopy = useCopyFeedback(1500);
   const scrollTarget = useEditorScrollTarget(editor);
+  const bubbleMenuPortalTarget = useBubbleMenuPortalTarget(editor);
   useInstantBubbleScrollSync(editor, BUBBLE_MENU_PLUGIN_KEYS.table, scrollTarget, !disabled);
 
   useEffect(() => {
@@ -264,7 +265,7 @@ export function TableFloatingToolbar({
 
   return (
     <BubbleMenu
-      appendTo={getBubbleMenuPortalTarget}
+      appendTo={bubbleMenuPortalTarget}
       className="top-0 left-0 z-[var(--z-popup)]"
       editor={editor}
       getReferencedVirtualElement={getTableVirtualElement}

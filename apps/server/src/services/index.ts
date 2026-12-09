@@ -8,6 +8,7 @@ import { AskService, type AskServiceTransport } from "./ask-service.ts";
 import { AttachmentService } from "./attachment-service.ts";
 import { AuditRollbackService } from "./audit-rollback-service.ts";
 import { AuditService } from "./audit-service.ts";
+import { IdempotencyService } from "./idempotency-service.ts";
 import { BriefingService, type BriefingServiceTransport } from "./briefing-service.ts";
 import { BootstrapService } from "./bootstrap-service.ts";
 import { CalendarService } from "./calendar-service.ts";
@@ -59,6 +60,7 @@ import { WorkspaceSaasService } from "./workspace-saas-service.ts";
 import { WorkspaceStatsService } from "./workspace-stats-service.ts";
 
 export interface InkadeServices {
+  readonly idempotency: IdempotencyService;
   readonly artifact: ArtifactService;
   readonly space: SpaceService;
   readonly document: DocumentService;
@@ -537,7 +539,10 @@ export function createInkadeServices(deps: CreateInkadeServicesDeps): InkadeServ
     spaceRepo: deps.repos.space,
   });
 
+  const idempotency = new IdempotencyService(deps.repos.idempotency);
+
   return {
+    idempotency,
     artifact,
     space,
     document,

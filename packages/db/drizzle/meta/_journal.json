@@ -50,6 +50,13 @@
       "when": 1796377700000,
       "tag": "0006_multi_workspace_saas",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796377800000,
+      "tag": "0007_idempotency_keys",
+      "breakpoints": true
     }
   ]
 }

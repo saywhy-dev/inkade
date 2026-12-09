@@ -112,8 +112,22 @@ describe("Workspace declarative shell, route metadata & right rail", () => {
       isSettings: false,
       isPublic: false,
       tabKind: "doc",
-      tabTitleKey: "tabs.untitled",
+      tabTitleKey: undefined,
     });
+  });
+
+  test("public surfaces do not inherit the 'untitled tab' title key", () => {
+    const publicMeta = resolveRouteStaticData([
+      { staticData: { isPublic: true, rightRailCapabilities: [] } },
+      { staticData: { isPublic: true, rightRailCapabilities: [] } },
+    ]);
+    expect(publicMeta.isPublic).toBe(true);
+    expect(publicMeta.tabTitleKey).toBeUndefined();
+
+    const settingsMeta = resolveRouteStaticData([
+      { staticData: { isSettings: true, tabKind: "settings", tabTitleKey: "tabs.settings" } },
+    ]);
+    expect(settingsMeta.tabTitleKey).toBe("tabs.settings");
   });
 
   test("buildWorkspaceTabFromMatches skips public routes and formats doc/daily/feature tabs", () => {

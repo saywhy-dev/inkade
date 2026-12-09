@@ -2,7 +2,7 @@
 
 import { NodeSelection, type Selection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { findClosestScrollAreaViewport } from "@inkade/ui";
 
 export const BUBBLE_MENU_PLUGIN_KEYS = {
@@ -13,14 +13,38 @@ export const BUBBLE_MENU_PLUGIN_KEYS = {
 
 export type BubbleMenuMetaAction = "hide" | "show" | "updatePosition";
 
-export function getActiveInkadeSkin(): string {
+const SKIN_SELECTOR = "[data-skin]:not([role='radio'])";
+
+/**
+ * Resolves the Control UI skin id scoped to the surface that hosts `anchor`.
+ *
+ * Walks up from the given DOM anchor to the nearest `[data-skin]` ancestor so multiple skins can
+ * coexist in one document (split panes, embedded readers, clipper side panels). Only falls back to a
+ * document-wide query when no anchor is supplied or the anchor is detached.
+ */
+export function getActiveInkadeSkin(anchor?: Element | null): string {
   if (typeof document === "undefined") return "inkade";
-  const skinEl = document.querySelector<HTMLElement>("[data-skin]:not([role='radio'])");
+  const scopedSkinEl = anchor instanceof Element ? anchor.closest<HTMLElement>(SKIN_SELECTOR) : null;
+  const skinEl = scopedSkinEl ?? document.querySelector<HTMLElement>(SKIN_SELECTOR);
   return skinEl?.getAttribute("data-skin") ?? "inkade";
 }
 
-export function getBubbleMenuPortalTarget(): HTMLElement {
-  const activeSkin = getActiveInkadeSkin();
+/** Resolves a stable DOM anchor for an editor view without throwing on a destroyed view. */
+export function resolveEditorDomAnchor(editor: Editor | null | undefined): Element | null {
+  if (!editor || editor.isDestroyed) return null;
+  try {
+    return editor.view.dom;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Bubble-menu portal target carrying the skin of the surface that owns `anchor`, so overlay chrome
+ * (menus, toolbars, popovers) always matches its own editor instead of the first skin in the DOM.
+ */
+export function getBubbleMenuPortalTarget(anchor?: Element | null): HTMLElement {
+  const activeSkin = getActiveInkadeSkin(anchor);
   let root = document.getElementById("inkade-bubble-portal-root");
   if (!root) {
     root = document.createElement("div");
@@ -32,6 +56,11 @@ export function getBubbleMenuPortalTarget(): HTMLElement {
     root.setAttribute("data-skin", activeSkin);
   }
   return root;
+}
+
+/** Stable `appendTo` resolver bound to a specific editor instance's own skin scope. */
+export function useBubbleMenuPortalTarget(editor: Editor): () => HTMLElement {
+  return useMemo(() => () => getBubbleMenuPortalTarget(resolveEditorDomAnchor(editor)), [editor]);
 }
 
 export interface SelectionAnchorWithContext {

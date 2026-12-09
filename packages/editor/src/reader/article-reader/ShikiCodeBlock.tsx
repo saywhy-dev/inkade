@@ -2,7 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckIcon, CopyIcon } from "@inkade/ui/icons";
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import { Button } from "@inkade/ui";
 import {
@@ -10,12 +10,16 @@ import {
   highlightCodeToHtml,
   type ShikiThemeKind,
 } from "../../core/shiki-highlighter.ts";
+import { createFrameSlicedQueue, useViewportDeferred } from "../../core/viewport-deferred.ts";
 
 export interface ShikiCodeBlockProps {
   readonly code: string;
   readonly language: string;
   readonly theme: ShikiThemeKind;
 }
+
+/** At most two off-screen-originated highlights may tokenize concurrently after a fast scroll. */
+const scheduleHighlight = createFrameSlicedQueue(2);
 
 export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
   code,
@@ -24,6 +28,8 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
 }: ShikiCodeBlockProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const displayLanguage = language || "text";
+  const cardRef = useRef<HTMLDivElement>(null);
+  const nearViewport = useViewportDeferred(cardRef, { rootMargin: "600px 0px" });
   const [highlightedHtml, setHighlightedHtml] = useState<string | null>(() =>
     getCachedShikiHtml(code, displayLanguage, theme),
   );
@@ -32,6 +38,7 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
   const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1600);
 
   useEffect(() => {
+    if (!nearViewport) return;
     const cached = getCachedShikiHtml(code, displayLanguage, theme);
     if (cached !== null) {
       setHighlightedHtml(cached);
@@ -39,20 +46,20 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
     }
 
     let cancelled = false;
-    void highlightCodeToHtml(code, displayLanguage, theme)
-      .then((html) => {
-        if (!cancelled) {
-          setHighlightedHtml(html);
-        }
-      })
-      .catch(() => {
-        // Fall back to unhighlighted <code> rendering if Shiki fails to load.
-      });
+    void scheduleHighlight(async () => {
+      if (cancelled) return;
+      const html = await highlightCodeToHtml(code, displayLanguage, theme);
+      if (!cancelled) {
+        setHighlightedHtml(html);
+      }
+    }).catch(() => {
+      // Fall back to unhighlighted <code> rendering if Shiki fails to load.
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [code, displayLanguage, theme]);
+  }, [code, displayLanguage, nearViewport, theme]);
 
   const handleCopy = async (): Promise<void> => {
     try {
@@ -66,10 +73,14 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
     }
   };
 
+  const deferred = highlightedHtml === null;
+
   return (
     <div
       className="my-5 overflow-hidden rounded-[var(--radius-panel)] border border-border/80 bg-code text-code-foreground"
+      data-code-deferred={deferred ? "true" : undefined}
       data-slot="code-block-card"
+      ref={cardRef}
     >
       <div
         className="flex items-center justify-between border-b border-[var(--inkade-divider)] bg-muted/40 px-3 py-1.5 text-xs text-foreground/80"

@@ -15,7 +15,7 @@ import {
   useAdeRewriteRunner,
   useFloatingSelectionMenuCoords,
 } from "./AdeInlinePreviewPanel.tsx";
-import { getActiveInkadeSkin } from "./floating-menu-helpers.ts";
+import { getActiveInkadeSkin, resolveEditorDomAnchor } from "./floating-menu-helpers.ts";
 
 export interface AdeInlineActionSelection {
   readonly from: number;
@@ -211,5 +211,8 @@ export function AdeInlineActionMenu({
   );
 
   if (typeof document === "undefined") return content;
-  return createPortal(<div className="contents" data-skin={getActiveInkadeSkin()}>{content}</div>, document.body);
+  return createPortal(
+    <div className="contents" data-skin={getActiveInkadeSkin(resolveEditorDomAnchor(editor))}>{content}</div>,
+    document.body,
+  );
 }

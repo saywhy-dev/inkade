@@ -1,10 +1,11 @@
-import { asSpaceId, ID_PREFIXES, isPrefixedId } from "@inkade/core";
+import { asSpaceId, ID_PREFIXES, isPrefixedId, isValidDailyDate } from "@inkade/core";
 import {
   createRoute,
   createRouter,
   Navigate,
   type StaticDataRouteOption,
 } from "@tanstack/react-router";
+import { InvalidDailyDateView } from "./features/daily/InvalidDailyDateView.tsx";
 import type { WorkspaceTabTitleKey } from "./features/shell/route-meta.ts";
 import {
   dailySearchSchema,
@@ -114,6 +115,9 @@ const dailyDateRoute = createRoute({
   component: function DailyDateRouteComponent() {
     const { date } = dailyDateRoute.useParams();
     const { nodeId, view, kanbanGroup } = dailyDateRoute.useSearch();
+    // Reject impossible calendar dates before mounting the daily workspace so an invalid
+    // `/daily/$date` URL never fires a retry storm of guaranteed-400 API requests.
+    if (!isValidDailyDate(date)) return <InvalidDailyDateView date={date} />;
     return <DailyRouteView date={date} focusNodeId={nodeId} urlState={{ view, kanbanGroup }} />;
   },
 });
