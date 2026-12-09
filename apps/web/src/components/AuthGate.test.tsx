@@ -578,12 +578,15 @@ describe("AuthGate embed ticket race, 401 token cleanup, and first-run setup", (
       expect(bootstrapRequests).toBe(0);
       expect(harness.container.querySelector('[data-testid="app-body"]')).toBeNull();
 
-      const startBtn = harness.container.querySelector<HTMLButtonElement>(
-        '[data-testid="desktop-start-sidecar-btn"]',
+      const startBtn = await waitForCondition(
+        () =>
+          harness!.container.querySelector<HTMLButtonElement>(
+            '[data-testid="desktop-start-sidecar-btn"]',
+          ),
+        { label: "desktop start sidecar button" },
       );
-      expect(startBtn).not.toBeNull();
       await act(async () => {
-        startBtn!.click();
+        startBtn.click();
         await Promise.resolve();
       });
 
