@@ -32,6 +32,7 @@ import {
   dispatchMobileCanvasToHostMessage,
   type MobileCanvasHostEventHandlers,
 } from "./editor-canvas-url.ts";
+import { createCanvasFlushLedger } from "./editor-canvas-flush.ts";
 import { resolveMobileExternalLaunchUrl } from "./editor-external-link-policy.ts";
 import {
   buildUpdateSignature,
@@ -54,8 +55,6 @@ export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers 
   readonly onLoadError?: ((message: string) => void) | undefined;
   readonly testID?: string | undefined;
 }
-
-const MAX_PENDING_CANVAS_FLUSHES = 8;
 
 function pickCanvasHandlers(
   props: EditorCanvasWebViewProps,
@@ -92,8 +91,6 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const lastCanvasMarkdownRef = useRef(document.contentMarkdown);
     const lastUpdateSigRef = useRef("");
     const isDirtyRef = useRef(isDirty);
-    const flushSeqRef = useRef(0);
-    const pendingFlushIdsRef = useRef(new Set<string>());
     const [canvasReady, setCanvasReady] = useState(false);
 
     const latestPropsRef = useRef({
@@ -132,6 +129,11 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       [bridgeSessionToken],
     );
 
+    const flushLedger = useMemo(
+      () => createCanvasFlushLedger({ send: (message) => injectMessageNow(message) }),
+      [injectMessageNow],
+    );
+
     const sendMessage = useCallback(
       (message: MobileHostToCanvasMessage): void => {
         if (message.kind === "document_update") {
@@ -147,21 +149,11 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     );
 
     const flushNow = useCallback(
-      (requestId?: string): void => {
-        if (!canvasReadyRef.current || !webViewRef.current) return;
-        flushSeqRef.current += 1;
-        const nextRequestId = requestId ?? `flush_${flushSeqRef.current}`;
-        pendingFlushIdsRef.current.add(nextRequestId);
-        // A frozen canvas JS thread can leave flushes unacknowledged forever: keep the ledger
-        // bounded so recovery paths stay observable instead of leaking ids.
-        while (pendingFlushIdsRef.current.size > MAX_PENDING_CANVAS_FLUSHES) {
-          const oldest = pendingFlushIdsRef.current.values().next().value;
-          if (oldest === undefined) break;
-          pendingFlushIdsRef.current.delete(oldest);
-        }
-        injectMessageNow({ kind: "flush_now", requestId: nextRequestId });
+      (reason?: string): Promise<boolean> => {
+        if (!canvasReadyRef.current || !webViewRef.current) return Promise.resolve(false);
+        return flushLedger.request(reason);
       },
-      [injectMessageNow],
+      [flushLedger],
     );
 
     useImperativeHandle(ref, () => createCanvasHandle(sendMessage, flushNow), [flushNow, sendMessage]);
@@ -210,20 +202,23 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     useEffect(() => {
       const sub = AppState.addEventListener("change", (nextState) => {
         if ((nextState === "background" || nextState === "inactive") && isDirtyRef.current) {
-          flushNow("appstate_background");
+          void flushNow("appstate_background");
           return;
         }
-        // Unacknowledged background flushes mean the canvas never persisted the draft, so retry
-        // once the JS thread resumes instead of silently dropping the user's edits.
-        if (nextState === "active" && isDirtyRef.current && pendingFlushIdsRef.current.size > 0) {
-          flushNow("appstate_resume_retry");
+        // A background flush that never acked (frozen canvas JS thread) leaves the draft unsaved:
+        // retry once the JS thread resumes instead of silently dropping the user's edits.
+        if (nextState === "active" && isDirtyRef.current) {
+          void flushNow("appstate_resume_retry");
         }
       });
       return () => {
         sub.remove();
-        if (isDirtyRef.current) flushNow("unmount");
+        // Unmount destroys the WebView before any injected flush can run, so the ack-gated flush
+        // resolves as unacknowledged here and the crash-draft fallback persists the latest draft.
+        if (isDirtyRef.current) void flushNow("unmount");
+        flushLedger.settleAll(false);
       };
-    }, [flushNow]);
+    }, [flushLedger, flushNow]);
 
     const handleWebMessage = useCallback(
       (event: WebViewMessageEvent): void => {
@@ -231,7 +226,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           dispatchMobileCanvasToHostMessage(event.nativeEvent.data, {
             ...handlersRef.current,
             onFlushAck: (ack) => {
-              pendingFlushIdsRef.current.delete(ack.requestId);
+              flushLedger.acknowledge(ack.requestId);
               handlersRef.current.onFlushAck?.(ack);
             },
             onReady: (readyDocId) => {
@@ -269,7 +264,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           /* Malformed untrusted WebView payloads are dropped at the bridge boundary. */
         }
       },
-      [bridgeSessionToken, injectMessageNow, pool],
+      [bridgeSessionToken, flushLedger, injectMessageNow, pool],
     );
 
     const canvasBg =
@@ -327,10 +322,10 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
           }}
           onLoadStart={() => {
             // A loading page (reload / origin switch / crash recovery) starts a new handshake
-            // cycle: drop the ready claim and any flush ids the dead context can never ack.
+            // cycle: drop the ready claim and settle flushes the dead context can never ack.
             canvasReadyRef.current = false;
             handshakeGateRef.current.reset();
-            pendingFlushIdsRef.current.clear();
+            flushLedger.settleAll(false);
             setCanvasReady(false);
           }}
           onMessage={handleWebMessage}

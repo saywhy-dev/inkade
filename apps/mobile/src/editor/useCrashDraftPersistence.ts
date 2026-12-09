@@ -2,7 +2,7 @@ import type { DocumentRecord } from "@inkade/core";
 import type React from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { AppState } from "react-native";
-import { saveCrashDraft } from "./crash-drafts.ts";
+import { saveCrashDraft, resolveCrashDraftSnapshot } from "./crash-drafts.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 
 const CRASH_DRAFT_THROTTLE_MS = 1200;
@@ -34,23 +34,20 @@ export function useCrashDraftPersistence(
       throttleTimerRef.current = null;
     }
     const pending = pendingRef.current;
-    if (pending) {
-      pendingRef.current = null;
-      lastSavedAtRef.current = Date.now();
-      saveCrashDraft({ ...pending, updatedAt: lastSavedAtRef.current });
-      return;
-    }
-    if (!document) return;
-    const latestMd = latestDraftMarkdownRef.current;
-    if (isDirtyRef.current && latestMd !== null && latestMd !== document.contentMarkdown) {
-      lastSavedAtRef.current = Date.now();
-      saveCrashDraft({
-        docId: document.id,
-        baseVersion: latestBaseVersionRef.current || document.version,
-        markdown: latestMd,
-        updatedAt: lastSavedAtRef.current,
-      });
-    }
+    pendingRef.current = null;
+    const now = Date.now();
+    const snapshot = resolveCrashDraftSnapshot({
+      documentId: document?.id ?? null,
+      documentMarkdown: document?.contentMarkdown ?? "",
+      baseVersion: latestBaseVersionRef.current || document?.version || 1,
+      latestDraftMarkdown: latestDraftMarkdownRef.current,
+      pendingDraft: pending,
+      isDirty: isDirtyRef.current,
+      updatedAt: now,
+    });
+    if (!snapshot) return;
+    lastSavedAtRef.current = snapshot.updatedAt;
+    saveCrashDraft(snapshot);
   }, [document, isDirtyRef, latestBaseVersionRef, latestDraftMarkdownRef]);
 
   const scheduleCrashDraftSave = useCallback(
@@ -75,11 +72,14 @@ export function useCrashDraftPersistence(
     const sub = AppState.addEventListener("change", (nextState) => {
       if (nextState === "background" || nextState === "inactive") {
         flushCrashDraftNow();
-        if (isDirtyRef.current) canvasRef.current?.flushNow("crash_draft_background");
+        if (isDirtyRef.current) void canvasRef.current?.flushNow("crash_draft_background");
       }
     });
     return () => {
       sub.remove();
+      // Unmount fallback: the WebView is already detached, so persist the newest draft markdown
+      // held by `latestDraftMarkdownRef` (populated by the awaited exit flush) instead of relying
+      // on the canvas autosave that can no longer run.
       flushCrashDraftNow();
     };
   }, [canvasRef, flushCrashDraftNow, isDirtyRef]);
