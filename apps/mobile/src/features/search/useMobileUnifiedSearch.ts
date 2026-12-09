@@ -2,6 +2,7 @@ import type { UnifiedSearchHitInput } from "@inkade/core";
 import { useInkadeUnifiedSearch } from "@inkade/sdk/react";
 import { useCallback, useMemo, useState } from "react";
 import { getActiveMobileSyncStores } from "../../api/client.ts";
+import { useDebouncedSearchQuery } from "../../lib/debounced-search-query.ts";
 import { queryMobileOfflineSearch } from "../../storage/sync-sqlite-store.ts";
 import {
   offlineSearchHitToUnifiedInput,
@@ -28,6 +29,10 @@ export interface UseMobileUnifiedSearchResult {
 /**
  * Fuses server `/api/v1/search` and local native SQLite FTS5 (`queryMobileOfflineSearch`)
  * via `@inkade/sdk/react` `useInkadeUnifiedSearch` + `@inkade/core` `mergeUnifiedSearchHits`.
+ *
+ * The query is debounced (`MOBILE_SEARCH_QUERY_DEBOUNCE_MS`) so a burst of keystrokes triggers a
+ * single FTS5 lookup + remote request instead of one per character; clearing the input settles
+ * immediately.
  */
 export function useMobileUnifiedSearch({
   query,
@@ -36,7 +41,9 @@ export function useMobileUnifiedSearch({
   isOnline,
   limit = 30,
 }: UseMobileUnifiedSearchInput): UseMobileUnifiedSearchResult {
-  const trimmedQuery = query.trim();
+  const rawQuery = query.trim();
+  const trimmedQuery = useDebouncedSearchQuery(query);
+  const isDebouncing = rawQuery.length > 0 && trimmedQuery !== rawQuery;
   const [hasSyncedDocs, setHasSyncedDocs] = useState(true);
 
   const searchLocal = useCallback(
@@ -76,9 +83,9 @@ export function useMobileUnifiedSearch({
   );
 
   const isSearching =
-    trimmedQuery.length > 0 &&
+    rawQuery.length > 0 &&
     results.length === 0 &&
-    (unified.isLocalLoading || (isOnline && unified.isRemoteLoading));
+    (isDebouncing || unified.isLocalLoading || (isOnline && unified.isRemoteLoading));
 
   const errorMessage =
     unified.isError && unified.error
