@@ -66,7 +66,7 @@ function shouldOverwriteDaily(
 ): boolean {
   return (
     isOffline || !existing || nextVersion > existing.document.version ||
-    (nextVersion === existing.document.version && nextNodeCount >= existing.nodes.length)
+    (nextVersion === existing.document.version && nextNodeCount > existing.nodes.length)
   );
 }
 
@@ -221,7 +221,7 @@ async function hydrateDocumentDetailsFromReplica(
           isOffline ||
           !existingCached ||
           doc.version > existingCached.version ||
-          (doc.version === existingCached.version && nodes.length >= cachedNodeLen);
+          (doc.version === existingCached.version && nodes.length > cachedNodeLen);
         if (canOverwriteOutline) {
           queryClient.setQueryData(inkadeQueryKeys.outlineNodes(docId), nodes, setDataOpts);
         }
