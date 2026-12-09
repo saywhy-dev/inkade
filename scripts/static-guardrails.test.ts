@@ -3,18 +3,36 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
+  auditHealthRatchet,
   auditStrictFrontendHealth,
   buildHealthReport,
+  HEALTH_RATCHET_CEILINGS,
   SIZE_EXEMPT_FILES,
+  type HealthRatchetCeilings,
 } from "./check-code-health.ts";
-import { auditLcovRatchet, DEFAULT_COVERAGE_THRESHOLDS } from "./check-coverage-ratchet.ts";
+import { planArtifactChecks, runArtifactChecks } from "./check-artifacts.ts";
+import {
+  auditCoverageRatchet,
+  DEFAULT_COVERAGE_THRESHOLDS,
+  type CoverageThreshold,
+} from "./check-coverage-ratchet.ts";
 import { auditCssTokens } from "./check-css-tokens.ts";
 import { auditIcons } from "./check-icons.ts";
 import { auditLicenses } from "./check-licenses.ts";
 import { auditMcpSsot } from "./check-mcp-ssot.ts";
 import { auditMotion } from "./check-motion.ts";
 import { auditTestHygiene } from "./check-test-hygiene.ts";
+import { auditKnipExports, auditKnipReport, KNIP_BASELINE } from "./check-knip.ts";
 import { applyMutantToSource, collectAstMutants } from "./run-mutation-tests.ts";
+
+const ZERO_CEILINGS: HealthRatchetCeilings = {
+  oversizedFiles: 0,
+  oversizedFunctions: 0,
+  oversizedHooks: 0,
+  silentCatches: 0,
+  hardcodedCjkStrings: 0,
+  typeAssertionEscapes: 0,
+};
 
 const tempDirs: string[] = [];
 
@@ -412,31 +430,218 @@ export const docStrings = [
     ]);
   });
 
-  test("check-coverage-ratchet enforces all configured core LCOV floors and fails on under-covered or missing buckets", () => {
-    expect(DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "packages/sdk/src/")).toBe(true);
-    expect(DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/web/src/lib/")).toBe(true);
-    expect(
-      DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/web/src/features/mobile-editor/"),
-    ).toBe(true);
-    expect(DEFAULT_COVERAGE_THRESHOLDS.some((t) => t.prefix === "apps/mobile/app/")).toBe(true);
-    const passingLcov = DEFAULT_COVERAGE_THRESHOLDS.map(
-      (t) => `SF:${t.prefix}sample.ts\nLF:100\nLH:90\nend_of_record\n`,
-    ).join("");
-    const passRes = auditLcovRatchet(passingLcov);
-    expect(passRes.passed).toBe(true);
-    expect(passRes.results).toHaveLength(DEFAULT_COVERAGE_THRESHOLDS.length);
+  test("check-coverage-ratchet counts real source files and proves 1/17 instrumented files is not 100%", () => {
+    const repo = createTempRepo();
+    for (let index = 0; index < 17; index += 1) {
+      writeRepoFile(repo, `apps/mobile/app/source-${index}.ts`, "export const value = 1;\n".repeat(10));
+    }
+    const threshold: CoverageThreshold = {
+      prefix: "apps/mobile/app/",
+      minLinePct: 90,
+      minTrueSourceLinePct: 80,
+      minInstrumentedFilePct: 90,
+    };
 
-    // Drop packages/core/src/ below 85% and omit apps/mobile/app/ completely
-    const failingLcov = DEFAULT_COVERAGE_THRESHOLDS.filter((t) => t.prefix !== "apps/mobile/app/")
-      .map((t) => {
-        const lh = t.prefix === "packages/core/src/" ? 70 : 90;
-        return `SF:${t.prefix}sample.ts\nLF:100\nLH:${lh}\nend_of_record\n`;
-      })
-      .join("");
-    const failRes = auditLcovRatchet(failingLcov);
-    expect(failRes.passed).toBe(false);
-    const failedPrefixes = failRes.results.filter((r) => !r.passed).map((r) => r.prefix);
-    expect(failedPrefixes).toEqual(["packages/core/src/", "apps/mobile/app/"]);
+    // Only 1 of 17 real source files is instrumented: LCOV says 100%, the honest metric must not.
+    const oneFileLcov = "SF:apps/mobile/app/source-0.ts\nLF:10\nLH:10\nend_of_record\n";
+    const inflated = auditCoverageRatchet(oneFileLcov, repo, [threshold]);
+    const bucket = inflated.results[0]!;
+    expect(bucket.instrumentedFiles).toBe(1);
+    expect(bucket.totalSourceFiles).toBe(17);
+    expect(bucket.instrumentedFilePct).toBeLessThan(10);
+    expect(bucket.linePct).toBe(100);
+    expect(bucket.linesFound).toBe(10);
+    expect(bucket.trueSourceLinePct).toBeLessThan(10);
+    expect(inflated.passed).toBe(false);
+
+    // Positive control: every real source file instrumented and fully covered.
+    const fullLcov = Array.from(
+      { length: 17 },
+      (_, index) => `SF:apps/mobile/app/source-${index}.ts\nLF:10\nLH:10\nend_of_record\n`,
+    ).join("");
+    const honest = auditCoverageRatchet(fullLcov, repo, [threshold]);
+    expect(honest.results[0]!.instrumentedFiles).toBe(17);
+    expect(honest.results[0]!.trueSourceLinePct).toBe(100);
+    expect(honest.passed).toBe(true);
+
+    // 0/0 is a failure, never a pass.
+    const zeroLcov = "SF:apps/mobile/app/source-0.ts\nLF:0\nLH:0\nend_of_record\n";
+    const zeroDenominator = auditCoverageRatchet(zeroLcov, repo, [threshold]);
+    expect(zeroDenominator.passed).toBe(false);
+    expect(zeroDenominator.results[0]!.failures.some((f) => f.includes("0/0"))).toBe(true);
+
+    for (const prefix of [
+      "packages/editor/src/",
+      "apps/web/src/features/",
+      "apps/web/src/components/",
+      "apps/mobile/src/",
+      "apps/mobile/app/",
+      "apps/web/src/features/mobile-editor/",
+    ]) {
+      const configured = DEFAULT_COVERAGE_THRESHOLDS.find((t) => t.prefix === prefix);
+      expect(configured).toBeDefined();
+      expect(configured!.minTrueSourceLinePct).toBeGreaterThan(0);
+      expect(configured!.minInstrumentedFilePct).toBeGreaterThan(0);
+    }
+  });
+
+  test("check-code-health ratchet ceilings are locked to the live measured baseline with zero slack", () => {
+    const live = buildHealthReport();
+    expect(live.workspaces).toHaveLength(15);
+    for (const metric of [
+      "oversizedFiles",
+      "oversizedFunctions",
+      "oversizedHooks",
+      "silentCatches",
+      "hardcodedCjkStrings",
+      "typeAssertionEscapes",
+    ] as const) {
+      expect(live[metric].length).toBe(HEALTH_RATCHET_CEILINGS[metric]);
+    }
+    expect(auditHealthRatchet(live).passed).toBe(true);
+  });
+
+  test("check-code-health --strict blocks injected regressions across all ratchet metrics and converged workspaces", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "packages/core/src/clean.ts", "export const clean = 1;\n");
+    const cleanReport = buildHealthReport(repo);
+    expect(cleanReport.workspaces).toContain("packages/core");
+    expect(auditHealthRatchet(cleanReport, ZERO_CEILINGS).passed).toBe(true);
+
+    writeRepoFile(repo, "packages/core/src/huge.ts", "export const v = 1;\n".repeat(410));
+    writeRepoFile(
+      repo,
+      "packages/core/src/huge-function.ts",
+      `export function giant() {\n${"  const n = 1;\n".repeat(125)}  return 0;\n}\n`,
+    );
+    writeRepoFile(
+      repo,
+      "packages/core/src/silent.ts",
+      "export function read() {\n  try { risky(); } catch { return undefined; }\n}\n",
+    );
+    writeRepoFile(repo, "packages/core/src/prompt.ts", 'export const prompt = "保存成功";\n');
+    writeRepoFile(
+      repo,
+      "packages/core/src/escape.ts",
+      "export const a = { value: 1 } as unknown as { value: number };\nexport const b = a.value!;\n",
+    );
+
+    const regressed = buildHealthReport(repo);
+    expect(regressed.oversizedFiles).toHaveLength(1);
+    expect(regressed.oversizedFunctions).toHaveLength(1);
+    expect(regressed.silentCatches).toHaveLength(1);
+    expect(regressed.hardcodedCjkStrings).toHaveLength(1);
+    expect(regressed.typeAssertionEscapes).toHaveLength(2);
+    const ratchetAudit = auditHealthRatchet(regressed, ZERO_CEILINGS);
+    expect(ratchetAudit.passed).toBe(false);
+    expect(ratchetAudit.ratchetDiagnostics.map((d) => d.split("=")[0])).toEqual([
+      "oversizedFiles",
+      "oversizedFunctions",
+      "silentCatches",
+      "hardcodedCjkStrings",
+      "typeAssertionEscapes",
+    ]);
+    expect(auditHealthRatchet(regressed, HEALTH_RATCHET_CEILINGS).passed).toBe(true);
+
+    // Even with generous ceilings, a converged workspace must stay at structural zero.
+    writeRepoFile(repo, "apps/web/src/huge.ts", "export const v = 1;\n".repeat(410));
+    const strictAudit = auditHealthRatchet(buildHealthReport(repo), HEALTH_RATCHET_CEILINGS);
+    expect(strictAudit.passed).toBe(false);
+    expect(strictAudit.ratchetDiagnostics).toEqual([]);
+    expect(strictAudit.zeroToleranceDiagnostics.some((d) => d.includes("apps/web/src/huge.ts"))).toBe(
+      true,
+    );
+  });
+
+  test("check-test-hygiene rejects injected skipped, focused and todo tests", () => {
+    const repo = createTempRepo();
+    const skip = ["it", "skip"].join(".");
+    const only = ["test", "only"].join(".");
+    const todo = ["describe", "todo"].join(".");
+    writeRepoFile(
+      repo,
+      "packages/core/src/clean.test.ts",
+      `// ${skip}(\"comment only\");\nexport const ok = true;\n`,
+    );
+    expect(auditTestHygiene(repo)).toEqual([]);
+
+    writeRepoFile(repo, "apps/web/src/a.test.ts", `${skip}(\"deferred\", () => {});\n`);
+    writeRepoFile(repo, "apps/web/src/b.test.ts", `${only}(\"focused\", () => {});\n`);
+    writeRepoFile(repo, "apps/web/src/c.test.ts", `${todo}(\"missing\", () => {});\n`);
+    const violations = auditTestHygiene(repo).filter((v) => v.rule === "no-skipped-or-focused-tests");
+    expect(violations.map((v) => v.file)).toEqual([
+      "apps/web/src/a.test.ts",
+      "apps/web/src/b.test.ts",
+      "apps/web/src/c.test.ts",
+    ]);
+  });
+
+  test("check:artifacts verifies built output, honestly skips unbuilt output and fails bad artifacts", async () => {
+    const repo = createTempRepo();
+    expect(planArtifactChecks(repo).map((plan) => plan.kind)).toEqual(["skip", "skip"]);
+
+    writeRepoFile(repo, "apps/mobile/assets/web-dist/index.html", "html");
+    writeRepoFile(repo, "apps/clipper/dist/manifest.json", "{}");
+    const plans = planArtifactChecks(repo);
+    expect(plans.map((plan) => plan.kind)).toEqual(["verify", "verify"]);
+    expect(plans[0]!.cmd).toEqual([
+      "bun",
+      "run",
+      "apps/mobile/scripts/verify-mobile-editor-bundle.ts",
+      "--target",
+      "assets",
+    ]);
+    expect(plans[1]!.cmd).toEqual(["bun", "run", "apps/clipper/scripts/verify-bundles.ts"]);
+
+    const invoked: string[] = [];
+    const failed = await runArtifactChecks(repo, (spec) => {
+      invoked.push(spec.label);
+      return Promise.resolve({
+        label: spec.label,
+        exitCode: 1,
+        durationMs: 0,
+        stdout: "bad artifact",
+        stderr: "",
+      });
+    });
+    expect(failed).toBe(false);
+    expect(invoked).toEqual(["verify:mobile-editor (assets)", "verify:clipper-bundles"]);
+
+    const passed = await runArtifactChecks(repo, (spec) =>
+      Promise.resolve({ label: spec.label, exitCode: 0, durationMs: 0, stdout: "", stderr: "" }),
+    );
+    expect(passed).toBe(true);
+  });
+
+  test("check-knip hard-fails new dead files/unlisted/unresolved imports and records the dead-export ceiling", () => {
+    const clean = JSON.stringify({
+      issues: [{ files: [], dependencies: [], unlisted: [], unresolved: [], binaries: [], exports: [] }],
+    });
+    expect(auditKnipReport(clean).passed).toBe(true);
+    expect(auditKnipExports(clean).count).toBe(0);
+    expect(KNIP_BASELINE.deadExports).toBeGreaterThan(0);
+
+    const regressed = JSON.stringify({
+      issues: [
+        {
+          files: [{ name: "packages/dead.ts" }],
+          dependencies: [],
+          unlisted: [{ name: "ghost" }],
+          unresolved: [{ name: "./missing" }],
+          binaries: [],
+          exports: Array.from({ length: KNIP_BASELINE.deadExports + 1 }, (_, i) => ({ name: `x${i}` })),
+        },
+      ],
+    });
+    const audit = auditKnipReport(regressed);
+    expect(audit.passed).toBe(false);
+    expect(audit.counts).toMatchObject({
+      files: 1,
+      unlisted: 1,
+      unresolved: 1,
+      deadExports: KNIP_BASELINE.deadExports + 1,
+    });
+    expect(auditKnipExports(regressed).passed).toBe(false);
   });
 
   test("run-mutation-tests AST collector extracts executable mutants, applies patches cleanly, and ignores non-executable/for-loop noise", () => {

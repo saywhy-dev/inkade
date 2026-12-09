@@ -3,8 +3,14 @@ import { resolve } from "node:path";
 import { TEST_FILE_SUFFIX_RE, walkFiles } from "./lib/fs-walk.ts";
 import { REPO_ROOT } from "./lib/exec-parallel.ts";
 
+export type TestHygieneRule =
+  | "no-archaeology-test-name"
+  | "no-e2e-wait-for-timeout"
+  | "no-bun-e-subprocess-test"
+  | "no-skipped-or-focused-tests";
+
 export interface TestHygieneViolation {
-  readonly rule: "no-archaeology-test-name" | "no-e2e-wait-for-timeout" | "no-bun-e-subprocess-test";
+  readonly rule: TestHygieneRule;
   readonly file: string;
   readonly detail: string;
 }
@@ -14,6 +20,8 @@ const ARCHAEOLOGY_TEST_NAME_RE =
 
 const E2E_WAIT_FOR_TIMEOUT_RE = /\bwaitForTimeout\s*\(/;
 const BUN_E_SUBPROCESS_RE = /Bun\.spawnSync\s*\(\s*\[\s*["']bun["']\s*,\s*["']-e["']/;
+const SKIPPED_OR_FOCUSED_TEST_RE =
+  /\b(?:test|it|describe)\s*\.\s*(?:skip|only|todo)\b/;
 
 function stripLineAndBlockComments(code: string): string {
   return code
@@ -56,6 +64,15 @@ export function auditTestHygiene(rootDir = REPO_ROOT): TestHygieneViolation[] {
       });
     }
 
+    if (SKIPPED_OR_FOCUSED_TEST_RE.test(stripped)) {
+      violations.push({
+        rule: "no-skipped-or-focused-tests",
+        file: rel,
+        detail:
+          "Never commit test/it/describe .skip, .only or .todo; fix the test or remove it instead of leaving a silent hole.",
+      });
+    }
+
     if (
       (rel.startsWith("apps/web/") || rel.startsWith("packages/editor/")) &&
       BUN_E_SUBPROCESS_RE.test(stripped)
@@ -81,5 +98,7 @@ if (import.meta.main) {
     }
     process.exit(1);
   }
-  console.log("[check:test-hygiene] PASS (0 archaeology names, 0 E2E waitForTimeout, 0 bun -e UI subprocesses).");
+  console.log(
+    "[check:test-hygiene] PASS (0 archaeology names, 0 E2E waitForTimeout, 0 bun -e UI subprocesses, 0 skipped/focused tests).",
+  );
 }
