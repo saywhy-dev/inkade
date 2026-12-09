@@ -117,7 +117,20 @@ module.exports = {
       name: "no-cross-app-imports",
       severity: "error",
       comment:
-        "Apps must stay decoupled (only apps/web may consume apps/desktop bridge).",
+        "apps/web may consume the apps/desktop bridge, but must never import server, clipper, or mobile sources.",
+      from: {
+        path: "^apps/web/src/",
+        pathNot: "\\.(test|spec)\\.(ts|tsx)$",
+      },
+      to: {
+        path: "^apps/(server|clipper|mobile)/",
+      },
+    },
+    {
+      name: "no-non-web-cross-app-imports",
+      severity: "error",
+      comment:
+        "Non-web apps must stay decoupled from every other app; only apps/web is allowed to consume the apps/desktop bridge.",
       from: {
         path: "^apps/(server|clipper|desktop|mobile)/(?:src|app)/",
         pathNot: "\\.(test|spec)\\.(ts|tsx)$",

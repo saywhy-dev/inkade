@@ -32,6 +32,15 @@ const ENTITY_CHANGED_EVENT = ["entity", "changed"].join(".");
 export const SIZE_EXEMPT_FILES: ReadonlySet<string> = new Set<string>();
 
 const MAX_FILE_LINES = 400;
+/** User preference: hundreds of lines are tolerable, but thousand-line logic files are not. */
+export const hardMaxLogicFileLines = 1000;
+/**
+ * Pure declarative data tables (translation dictionaries, icon/SVG catalogs) are data, not
+ * business logic. They are exempt only from the 1000-line logic ceiling, never from the
+ * ordinary 400-line advisory threshold.
+ */
+export const DECLARATIVE_DATA_FILE_RE =
+  /(?:^|\/)locales\/|(?:^|\/)(?:SiteBrandIcons|BrandIcons)\.tsx$/;
 const MAX_FUNCTION_LINES = 120;
 const MAX_HOOKS_PER_FILE = 8;
 export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
@@ -82,6 +91,7 @@ export interface HealthReport {
   readonly workspaces: readonly string[];
   readonly staleExemptFiles: readonly string[];
   readonly oversizedFiles: readonly Finding[];
+  readonly giantLogicFiles: readonly Finding[];
   readonly oversizedFunctions: readonly Finding[];
   readonly oversizedHooks: readonly Finding[];
   readonly oversizedMobileRouteShells: readonly Finding[];
@@ -313,6 +323,7 @@ export function buildHealthReport(
       : [];
 
   const oversizedFiles: Finding[] = [];
+  const giantLogicFiles: Finding[] = [];
   const oversizedFunctions: Finding[] = [];
   const oversizedHooks: Finding[] = [];
   const oversizedMobileRouteShells: Finding[] = [];
@@ -332,6 +343,13 @@ export function buildHealthReport(
       const lineCount = text.split("\n").length;
       if (lineCount > MAX_FILE_LINES && !exemptFiles.has(relPath)) {
         oversizedFiles.push({ file: relPath, lines: lineCount });
+      }
+      if (
+        lineCount > hardMaxLogicFileLines &&
+        !exemptFiles.has(relPath) &&
+        !DECLARATIVE_DATA_FILE_RE.test(relPath)
+      ) {
+        giantLogicFiles.push({ file: relPath, lines: lineCount });
       }
       if (
         relPath.startsWith(MOBILE_ROUTE_SHELL_PREFIX) &&
@@ -365,6 +383,7 @@ export function buildHealthReport(
     workspaces: listWorkspaces(repoRoot),
     staleExemptFiles,
     oversizedFiles: oversizedFiles.sort((a, b) => b.lines - a.lines),
+    giantLogicFiles: giantLogicFiles.sort((a, b) => b.lines - a.lines),
     oversizedFunctions: oversizedFunctions.sort((a, b) => b.lines - a.lines),
     oversizedHooks: oversizedHooks.sort((a, b) => b.lines - a.lines),
     oversizedMobileRouteShells: oversizedMobileRouteShells.sort((a, b) => b.lines - a.lines),
@@ -394,6 +413,8 @@ function printSummary(report: HealthReport): void {
   const ratchetLine = (label: string, value: number, ceiling: number) =>
     `${label}: ${value} (ratchet ceiling ${ceiling}${value > ceiling ? " — REGRESSION" : ""})`;
   console.log(ratchetLine(`files > ${MAX_FILE_LINES}L`, oversizedFiles.length, HEALTH_RATCHET_CEILINGS.oversizedFiles));
+  console.log(`giant logic files > ${hardMaxLogicFileLines}L (declarative dictionaries/SVG catalogs exempt): ${report.giantLogicFiles.length}`);
+  for (const finding of report.giantLogicFiles) console.log(`  ${finding.lines}L  ${finding.file}`);
   for (const finding of oversizedFiles.slice(0, 20)) console.log(`  ${finding.lines}L  ${finding.file}`);
   if (oversizedFiles.length > 20) console.log(`  … ${oversizedFiles.length - 20} more (use --json)`);
   console.log("");

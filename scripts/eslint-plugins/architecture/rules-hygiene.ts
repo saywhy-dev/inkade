@@ -95,6 +95,38 @@ export const hygieneRules: Record<string, EslintRuleModule> = {
     },
   },
 
+  "no-inline-debounce-callback": {
+    meta: {
+      type: "problem",
+      docs: {
+        description:
+          "Disallow inline arrow/function expressions as the first argument of useDebounceCallback (usehooks-ts v3 memoizes on [func, delay, options] and would rebuild the debounced callback every render).",
+      },
+      schema: [],
+      messages: {
+        inlineDebounceCallback:
+          "Wrap the callback passed to useDebounceCallback in useCallback (or pass a stable function reference); an inline function rebuilds the debounced callback on every render and resets timers/effects.",
+      },
+    },
+    create(context: EslintRuleContext) {
+      return {
+        CallExpression(node: AstNodeLike) {
+          const callee = unwrapExpr(node.callee as AstNodeLike | undefined);
+          if (!callee || callee.type !== "Identifier" || callee.name !== "useDebounceCallback") {
+            return;
+          }
+          const firstArg = unwrapExpr((node.arguments as readonly AstNodeLike[] | undefined)?.[0]);
+          if (
+            firstArg?.type === "ArrowFunctionExpression" ||
+            firstArg?.type === "FunctionExpression"
+          ) {
+            context.report({ node: firstArg, messageId: "inlineDebounceCallback" });
+          }
+        },
+      };
+    },
+  },
+
   "no-inline-iso-slice": {
     meta: {
       type: "problem",

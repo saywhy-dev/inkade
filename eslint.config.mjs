@@ -140,6 +140,7 @@ export default [
       "inkade-arch/no-raw-sentinel-literals": "error",
       "inkade-arch/no-raw-storage-or-undo": "error",
       "inkade-arch/no-inline-iso-slice": "error",
+      "inkade-arch/no-inline-debounce-callback": "error",
       "inkade-arch/no-raw-clipper-keys": "error",
       "inkade-arch/no-silent-catch": "error",
       "inkade-arch/no-deep-ternary": "error",
