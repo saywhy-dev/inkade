@@ -25,6 +25,17 @@ declare module "i18next" {
   }
 }
 
+export interface CreateInkadeI18nRuntimeOptions {
+  /**
+   * Registers the catalog for `locale` before it is switched to. Eager entry points already carry
+   * every bundle (so this is never called); `@inkade/i18n/lazy` supplies a dynamic `import()` so the
+   * inactive locale is fetched on demand instead of shipping in the boot chunk.
+   */
+  readonly loadLocaleBundle?:
+    | ((locale: InkadeLocale, instance: I18nInstance) => Promise<void>)
+    | undefined;
+}
+
 /**
  * Builds an isolated i18next runtime over an explicit resource bundle.
  *
@@ -33,7 +44,10 @@ declare module "i18next" {
  * ship exactly the catalog namespaces it renders while sharing 100% of the behaviour, key
  * typing, and zh-CN/en-US single source of truth.
  */
-export function createInkadeI18nRuntime(resources: Resource) {
+export function createInkadeI18nRuntime(
+  resources: Resource,
+  options: CreateInkadeI18nRuntimeOptions = {},
+) {
   const inkadeI18n: I18nInstance = i18next.createInstance();
 
   void inkadeI18n.use(initReactI18next).init({
@@ -71,6 +85,20 @@ export function createInkadeI18nRuntime(resources: Resource) {
     writeStoredLocale(locale);
     syncDocumentLang(locale);
     void inkadeI18n.changeLanguage(locale);
+  }
+
+  /**
+   * Guarantees `locale` (defaults to the detected/preferred locale) is available and switches to it.
+   * Eager runtimes resolve on the next microtask; lazy runtimes await the catalog's dynamic import
+   * first, so callers never observe untranslated keys after the promise settles.
+   */
+  async function ensureInkadeLocaleLoaded(locale?: InkadeLocale): Promise<InkadeLocale> {
+    const target = locale ?? detectInitialLocale();
+    if (!inkadeI18n.hasResourceBundle(target, "translation") && options.loadLocaleBundle) {
+      await options.loadLocaleBundle(target, inkadeI18n);
+    }
+    setInkadeLocale(target);
+    return target;
   }
 
   const t: TFunction<"translation", undefined> = inkadeI18n.t.bind(inkadeI18n);
@@ -127,6 +155,7 @@ export function createInkadeI18nRuntime(resources: Resource) {
     i18n: inkadeI18n,
     resources,
     initInkadeI18n,
+    ensureInkadeLocaleLoaded,
     getInkadeLocale,
     setInkadeLocale,
     t,

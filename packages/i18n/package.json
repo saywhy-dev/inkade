@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./clipper": "./src/clipper.ts",
+    "./lazy": "./src/lazy.ts",
     "./locale": "./src/locale.ts"
   },
   "dependencies": {
