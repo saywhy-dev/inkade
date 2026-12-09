@@ -4,16 +4,21 @@ import { useInkadeClient } from "@inkade/sdk/react";
 import { Button, Card, CardDescription, CardHeader, CardPanel, CardTitle } from "@inkade/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type React from "react";
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useEmbedConfig } from "../lib/embed-config.ts";
 import {
   AuthBootstrapErrorShell,
   AuthDesktopOnboardingShell,
   AuthOfflineWorkspaceShell,
 } from "./auth/AuthGateSupport.tsx";
+// The auth forms pull `zod` + `react-hook-form`; keep them off the authenticated boot path.
+const LazySignInView = lazyNamed(() => import("./auth/SignInView.tsx"), "SignInView");
+const LazyFirstRunSetupView = lazyNamed(
+  () => import("./auth/FirstRunSetupView.tsx"),
+  "FirstRunSetupView",
+);
 import { AuthLoadingSkeleton } from "./auth/AuthLoadingSkeleton.tsx";
-import { FirstRunSetupView } from "./auth/FirstRunSetupView.tsx";
-import { SignInView } from "./auth/SignInView.tsx";
+import { lazyNamed } from "../router/lazy-named.ts";
 import { useDesktopSidecarGate, useEmbedTicketExchange } from "./auth/useAuthBootstrapEffects.ts";
 import { useAuthOfflineFallback } from "./auth/useAuthOfflineFallback.ts";
 
@@ -62,12 +67,14 @@ function AuthWhoamiFailureView({
   const isUnauthorized = error instanceof InkadeApiError && error.status === 401;
   if (isUnauthorized || authMode === "better-auth") {
     return (
-      <SignInView
-        allowSignup={allowSignup}
-        compact={embed}
-        initialError={ticketError}
-        onAuthenticated={onAuthenticated}
-      />
+      <Suspense fallback={<AuthLoadingSkeleton />}>
+        <LazySignInView
+          allowSignup={allowSignup}
+          compact={embed}
+          initialError={ticketError}
+          onAuthenticated={onAuthenticated}
+        />
+      </Suspense>
     );
   }
   return <WhoamiErrorCard error={error} onRetry={onRetry} />;
@@ -200,12 +207,14 @@ export function AuthGate({
   }
   if (!bootstrapQuery.data.initialized) {
     return (
-      <FirstRunSetupView
-        onComplete={() => {
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
-          void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
-        }}
-      />
+      <Suspense fallback={<AuthLoadingSkeleton />}>
+        <LazyFirstRunSetupView
+          onComplete={() => {
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.bootstrap() });
+            void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.whoami() });
+          }}
+        />
+      </Suspense>
     );
   }
   if (whoamiQuery.isPending) return <AuthLoadingSkeleton />;
