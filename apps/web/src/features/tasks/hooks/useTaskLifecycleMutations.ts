@@ -38,6 +38,7 @@ import {
   undoTaskNoteConversion,
   type NoteConversionResult,
 } from "../tasks-mutation-helpers.ts";
+import { createQuickAddTaskOffline } from "../tasks-offline-quick-add.ts";
 import type { QuickAddPreset } from "../types.ts";
 
 export type LocalFirstTaskPatcher = (
@@ -133,9 +134,27 @@ export function useTaskQuickAddAndDeleteMutations(params: {
     {
       mutationFn: (apiClient, vars) => {
         if (isReadOnly) return Promise.reject(new Error("Read-only mode"));
-        return apiClient.tasks.create(
-          buildQuickAddCreateInput({ ...vars, todayStr, tomorrowStr, quickAddPreset, spaceFilter }),
-        );
+        const input = buildQuickAddCreateInput({
+          ...vars,
+          todayStr,
+          tomorrowStr,
+          quickAddPreset,
+          spaceFilter,
+        });
+        return runTaskMutationOnlineWithLocalFirstFallback<{ readonly node: OutlineNode }>({
+          engine: syncCtx?.engine,
+          runOnline: () => apiClient.tasks.create(input),
+          // Offline capture must still create the task, not just show an error.
+          runLocalFirst: () =>
+            createQuickAddTaskOffline({
+              queryClient,
+              vars,
+              input,
+              todayStr,
+              unavailableMessage: t("tasks.quickAddOfflineUnavailable"),
+              createBatch: (batch) => localOutlineBatch.mutateAsync(batch),
+            }),
+        });
       },
       onSuccessInvalidate: ({ queryClient: qc }) => invalidateAllTaskDomainCaches(qc),
     },

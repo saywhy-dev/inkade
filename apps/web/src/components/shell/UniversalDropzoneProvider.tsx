@@ -32,6 +32,24 @@ function hasExternalFiles(event: DragEvent): boolean {
   return types ? Array.from(types).includes("Files") : false;
 }
 
+/**
+ * Surfaces that run their own drop handling (Quick Capture, ProseMirror editors) opt out explicitly.
+ * Every other drop target — including every other dialog — still gets `preventDefault()`, otherwise
+ * the browser falls back to navigating the tab to the dropped `file://` URL and the SPA state is lost.
+ */
+const DROP_OWNED_SELECTOR = '[data-dropzone-owned="true"], .ProseMirror';
+
+type ExternalDropTarget = "owned" | "dialog" | "surface";
+
+function resolveExternalDropTarget(event: DragEvent): ExternalDropTarget {
+  const target = event.target as HTMLElement | null;
+  if (!target) return "surface";
+  if (target.closest(DROP_OWNED_SELECTOR)) return "owned";
+  // Any other dialog (Settings, Create Space, …) neither ingests nor lets the browser navigate.
+  if (target.closest('[role="dialog"]')) return "dialog";
+  return "surface";
+}
+
 function DropzoneProgressToast({
   job,
   onRetry,
@@ -83,14 +101,16 @@ function useWindowExternalDropListener(
     if (disabled || typeof window === "undefined") return;
     const onDragEnter = (event: DragEvent) => {
       if (!hasExternalFiles(event)) return;
-      if ((event.target as HTMLElement | null)?.closest('[data-testid="quick-capture-dialog"], [role="dialog"]')) return;
+      const dropTarget = resolveExternalDropTarget(event);
+      if (dropTarget === "owned") return;
       event.preventDefault();
+      if (dropTarget !== "surface") return;
       dragDepthRef.current += 1;
       setDraggingExternal(true);
     };
     const onDragOver = (event: DragEvent) => {
       if (!hasExternalFiles(event)) return;
-      if ((event.target as HTMLElement | null)?.closest('[data-testid="quick-capture-dialog"], [role="dialog"]')) return;
+      if (resolveExternalDropTarget(event) === "owned") return;
       event.preventDefault();
     };
     const onDragLeave = (event: DragEvent) => {
@@ -102,8 +122,9 @@ function useWindowExternalDropListener(
       if (!hasExternalFiles(event)) return;
       dragDepthRef.current = 0;
       setDraggingExternal(false);
-      if ((event.target as HTMLElement | null)?.closest('[data-testid="quick-capture-dialog"], [role="dialog"], .ProseMirror, [data-testid="quick-capture-composer"]')) return;
+      const dropTarget = resolveExternalDropTarget(event);
       event.preventDefault();
+      if (dropTarget !== "surface") return;
       const firstFile = event.dataTransfer?.files?.[0];
       if (firstFile) onDropFile(firstFile);
     };

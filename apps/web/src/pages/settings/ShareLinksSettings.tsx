@@ -69,11 +69,11 @@ function ShareLinksListGroup({
         let expirySummary = t("settings.shareLinkNeverExpires");
         if (revoked && link.revokedAt) {
           expirySummary = t("settings.shareLinkRevokedAt", {
-            time: formatTimestamp(link.revokedAt, { variant: "iso-full" }),
+            time: formatTimestamp(link.revokedAt, { variant: "local-full" }),
           });
         } else if (link.expiresAt) {
           expirySummary = t("settings.shareLinkExpiresAt", {
-            time: formatTimestamp(link.expiresAt, { variant: "iso-full" }),
+            time: formatTimestamp(link.expiresAt, { variant: "local-full" }),
           });
         }
 
@@ -98,7 +98,7 @@ function ShareLinksListGroup({
               </div>
               <p className="font-mono text-[11px] text-muted-foreground">
                 {t("settings.createdAt", {
-                  date: formatTimestamp(link.createdAt, { variant: "iso-date" }),
+                  date: formatTimestamp(link.createdAt, { variant: "local-date" }),
                 })}
                 {" · "}
                 {expirySummary}
@@ -169,7 +169,7 @@ export function ShareLinksSettings(): React.ReactElement {
                   <span className="font-mono">
                     {link.expiresAt
                       ? t("settings.shareLinkExpiresAt", {
-                          time: formatTimestamp(link.expiresAt, { variant: "iso-full" }),
+                          time: formatTimestamp(link.expiresAt, { variant: "local-full" }),
                         })
                       : t("settings.shareLinkNeverExpires")}
                   </span>

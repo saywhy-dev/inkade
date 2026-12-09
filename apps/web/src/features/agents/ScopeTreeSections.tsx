@@ -30,6 +30,7 @@ import {
 import type React from "react";
 import { getPermissionLabels, listPermissionOptions } from "../shared/scope-labels.ts";
 import type { SpaceSelectionNode } from "./ScopeTreePicker.tsx";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export function ScopePermissionSection({
   value,
@@ -222,6 +223,7 @@ function ScopeTagAllowlistField({
         <Input
           onChange={(e) => onTagDraftChange(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeReactKeyEvent(e)) return;
             if (e.key === "Enter") {
               e.preventDefault();
               onAddTag(tagDraft);

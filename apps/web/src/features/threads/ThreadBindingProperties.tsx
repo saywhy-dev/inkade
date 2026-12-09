@@ -45,8 +45,8 @@ export function ThreadBindingProperties({
     [t("threads.propHost"), formatAdeKindLabel(binding.adeKind, t)],
     [t("threads.propExternalId"), binding.externalThreadId],
     [t("threads.propNode"), binding.nodeId ?? "—"],
-    [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "iso-short" })],
-    [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "iso-short" })],
+    [t("threads.propCreated"), formatTimestamp(binding.createdAt, { variant: "local-short" })],
+    [t("threads.propSynced"), formatTimestamp(binding.lastSyncedAt, { variant: "local-short" })],
   ];
 
   return (

@@ -98,7 +98,7 @@ function VoiceRecorderStatusControl({
           </div>
         </>
       ) : (
-        <Button data-testid="voice-start-recording-btn" disabled={submitting} onClick={() => void recorder.startRecording()} size="xs" type="button" variant="default">
+        <Button data-testid="voice-start-recording-btn" disabled={submitting || recorder.starting} loading={recorder.starting} onClick={() => void recorder.startRecording()} size="xs" type="button" variant="default">
           <MicrophoneAltIcon className="size-3.5" /><span>{t("voice.startRecordingBtn")}</span>
         </Button>
       )}

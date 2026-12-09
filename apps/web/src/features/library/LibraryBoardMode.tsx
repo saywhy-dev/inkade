@@ -81,21 +81,15 @@ function groupDocsByBoardColumn(
   return map;
 }
 
-function buildMovedDocProperties(
-  doc: DocumentSummary,
+/** Key-scoped board move: only the grouped field changes, everything else is rebased server-side. */
+function buildMovedDocPropertyChange(
   effectiveGroupField: string,
   targetBucket: string | null,
-): Record<string, unknown> | null {
-  const nextProps: Record<string, unknown> = { ...(doc.properties ?? {}) };
+): Record<string, unknown> {
   if (effectiveGroupField === "priority") {
-    if (targetBucket === "none" || targetBucket === null) delete nextProps["priority"];
-    else nextProps["priority"] = targetBucket;
-  } else if (targetBucket === null) {
-    delete nextProps[effectiveGroupField];
-  } else {
-    nextProps[effectiveGroupField] = targetBucket;
+    return { priority: targetBucket === "none" || targetBucket === null ? null : targetBucket };
   }
-  return Object.keys(nextProps).length > 0 ? nextProps : null;
+  return { [effectiveGroupField]: targetBucket };
 }
 
 function LibraryBoardToolbar({
@@ -224,7 +218,7 @@ export function LibraryBoardMode({
     const doc = filteredDocs.find((d) => d.id === docId);
     if (!doc) return;
     quickUpdatePropertiesMutation.mutate(
-      { docId, properties: buildMovedDocProperties(doc, effectiveGroupField, targetBucket) },
+      { docId, changes: buildMovedDocPropertyChange(effectiveGroupField, targetBucket) },
       {
         onSuccess: () =>
           inkadeNotifier.success(t("board.movedCardToast", { title: doc.title, column: targetLabel })),

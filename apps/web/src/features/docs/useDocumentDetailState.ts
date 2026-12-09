@@ -163,6 +163,17 @@ function useDocumentDetailWorkflowHooks({
   return { localDraftLifecycle, starter, mirrorAndLinks, promoteOutlineNode, extractArticleSelectionToDoc, mutations, draftAndAutosave, tocAndScroll, reviewActions };
 }
 
+/**
+ * "Keep mine" must submit exactly what the editor holds. `draftMarkdown` is fed by a 260 ms-debounced
+ * editor emit, so resolving a conflict right after typing used to persist a version missing its tail.
+ */
+export function resolveKeepMineMarkdown(
+  editorRef: React.RefObject<{ flushMarkdown(): string } | null>,
+  draftMarkdown: string,
+): string {
+  return editorRef.current?.flushMarkdown() ?? draftMarkdown;
+}
+
 export function useDocumentDetailState(
   props: DocumentDetailViewProps,
   hookOptions?: { readonly silentAckDelayMs?: number | undefined },
@@ -253,7 +264,14 @@ export function useDocumentDetailState(
       conflict: ui.conflict, setConflict: ui.setConflict, hasConflict: Boolean(ui.conflict),
       conflictServerDoc: ui.conflict?.serverDoc ?? null, conflictDiff: wf.draftAndAutosave.conflictDiff,
       acceptServerConflict: wf.reviewActions.acceptServerConflict, applyResolvedDiff: wf.reviewActions.applyResolvedDiff,
-      keepMineConflict: () => ui.conflict?.serverDoc && wf.draftAndAutosave.handleImmediateSave(ui.draftMarkdown, ui.conflict.serverDoc.version),
+      keepMineConflict: () => {
+        const serverDoc = ui.conflict?.serverDoc;
+        if (!serverDoc) return;
+        wf.draftAndAutosave.handleImmediateSave(
+          resolveKeepMineMarkdown(refs.editorRef, ui.draftMarkdown),
+          serverDoc.version,
+        );
+      },
       showAgentDiff: ui.showAgentDiff, setShowAgentDiff: ui.setShowAgentDiff, reviewMode: ui.reviewMode,
       setReviewMode: ui.setReviewMode, agentDiffQuery: secondary.agentDiffQuery, previousRevision: secondary.previousRevision,
       latestRevision: secondary.latestRevision, revisionsQuery: secondary.revisionsQuery, bindingsQuery: secondary.bindingsQuery,

@@ -183,7 +183,7 @@ export function formatDiagnosticsPlainText(
 ): string {
   return sliceLatestDiagnostics(diagnostics)
     .map((entry) => {
-      const ts = formatTimestamp(entry.timestamp, { variant: "iso-seconds" });
+      const ts = formatTimestamp(entry.timestamp, { variant: "local-seconds" });
       return `[${ts}] [${entry.level.toUpperCase()}] [${entry.phase}] ${entry.message}`;
     })
     .join("\n");

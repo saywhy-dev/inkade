@@ -6,6 +6,13 @@ export function isImeEvent(event: Pick<KeyboardEvent, "isComposing" | "keyCode">
   return Boolean(event.isComposing || event.keyCode === 229);
 }
 
+/** React `onKeyDown` counterpart of {@link isImeEvent}. */
+export function isImeReactKeyEvent(event: {
+  readonly nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
+}): boolean {
+  return isImeEvent(event.nativeEvent);
+}
+
 export function isTextEditableEventTarget(target: EventTarget | null): boolean {
   if (!target || typeof Element === "undefined" || !(target instanceof Element)) {
     return false;

@@ -89,6 +89,20 @@ function filterAndSortBindings(
     .sort((a, b) => b.lastSyncedAt.localeCompare(a.lastSyncedAt));
 }
 
+/**
+ * Resolves the detail pane binding without ever swapping in a different thread than the one the
+ * operator picked. A selection filtered out of `visibleBindings` resolves to `null` (empty state)
+ * instead of silently rendering the newest visible thread; the newest thread is only auto-previewed
+ * when nothing is selected at all.
+ */
+export function resolveSelectedVisibleBinding<T extends { readonly id: string; readonly lastSyncedAt: string }>(
+  visibleBindings: readonly T[],
+  selectedId: string | null,
+): T | null {
+  if (selectedId) return visibleBindings.find((binding) => binding.id === selectedId) ?? null;
+  return [...visibleBindings].sort((a, b) => (a.lastSyncedAt < b.lastSyncedAt ? 1 : -1))[0] ?? null;
+}
+
 export function useThreadsWorkspace({
   readonly: readonlyProp,
   urlState,
@@ -148,10 +162,7 @@ export function useThreadsWorkspace({
     () => computeThreadsListModel({ filteredBindings, askView, docTitlesById, unboundLabel: t("threads.groupUnbound") }),
     [askView, docTitlesById, filteredBindings, t],
   );
-  const selectedBinding =
-    visibleBindings.find((binding) => binding.id === selectedId) ??
-    [...visibleBindings].sort((a, b) => (a.lastSyncedAt < b.lastSyncedAt ? 1 : -1))[0] ??
-    null;
+  const selectedBinding = resolveSelectedVisibleBinding(visibleBindings, selectedId);
 
   return {
     t,

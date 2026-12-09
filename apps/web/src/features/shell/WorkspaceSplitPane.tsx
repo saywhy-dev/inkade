@@ -57,6 +57,7 @@ export interface WorkspaceSplitPaneProps {
   readonly onChangeSplitDocId: (docId: DocumentId | null) => void;
   readonly onClose: () => void;
   readonly onSwapPrimary?: ((targetDocId: DocumentId) => void) | undefined;
+  readonly readOnly?: boolean | undefined;
 }
 
 function useSplitPaneDataAndBatches(args: {
@@ -228,6 +229,7 @@ export function WorkspaceSplitPane({
   onChangeSplitDocId,
   onClose,
   onSwapPrimary,
+  readOnly = false,
 }: WorkspaceSplitPaneProps): React.ReactElement {
   useKatexStylesheet();
   const { t } = useInkadeTranslation();
@@ -311,6 +313,7 @@ export function WorkspaceSplitPane({
               client.artifacts.submitComment(artifactId, input)
             }
             primaryDocumentId={primaryDocumentId}
+            readOnly={readOnly}
             readerContentRef={readerContentRef}
             readerFont={resolveReaderFont(typography.fontFamily)}
             readerMeasure={typography.measure}

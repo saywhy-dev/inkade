@@ -140,6 +140,7 @@ function QuickCaptureThoughtField({
           </div>
           <div
             className={`w-full rounded-md transition-colors ${ingest.isDraggingImage ? "bg-primary/5" : ""}`}
+            data-dropzone-owned="true"
             onDragLeave={() => ingest.setIsDraggingImage(false)}
             onDragOver={(e) => { e.preventDefault(); ingest.setIsDraggingImage(true); }}
             onDrop={ingest.handleDrop}

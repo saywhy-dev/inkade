@@ -229,6 +229,23 @@ export function buildUnifiedInboxEntries(options: BuildUnifiedInboxOptions): Uni
   };
 }
 
+/**
+ * Single reconciliation rule for the unread-digest count.
+ *
+ * The client can only build entries from the documents it has loaded (one page), so a digest outside
+ * that page is invisible to it. The server summary is authoritative; snoozed digest entries are
+ * already excluded from the tab/badge surface.
+ */
+export function reconcileUnreadDigestCount(params: {
+  readonly rawDigestCount: number;
+  readonly snoozedDigestCount: number;
+  readonly serverUnreadDigest: number | undefined;
+}): number {
+  const { rawDigestCount, snoozedDigestCount, serverUnreadDigest } = params;
+  if (typeof serverUnreadDigest !== "number") return rawDigestCount;
+  return Math.max(rawDigestCount, Math.max(0, serverUnreadDigest - snoozedDigestCount));
+}
+
 export function countUnifiedInboxActive(options: BuildUnifiedInboxOptions): number {
   return buildUnifiedInboxEntries(options).active.length;
 }

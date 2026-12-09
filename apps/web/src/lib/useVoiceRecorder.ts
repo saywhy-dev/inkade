@@ -88,10 +88,11 @@ async function clearRecoveryRecord(): Promise<void> {
   });
 }
 
-export type VoiceRecorderStatus = "idle" | "recording" | "paused" | "unsupported" | "denied";
+export type VoiceRecorderStatus = "idle" | "starting" | "recording" | "paused" | "unsupported" | "denied";
 
 export interface UseVoiceRecorderResult {
   readonly status: VoiceRecorderStatus;
+  readonly starting: boolean;
   readonly elapsedSec: number;
   readonly audioLevel: number;
   readonly languageHint: AudioLanguageHint;
@@ -168,8 +169,7 @@ function releaseRecorderHardware(
     window.clearInterval(refs.timer.current);
     refs.timer.current = null;
   }
-  refs.stream.current?.getTracks().forEach((track) => track.stop());
-  refs.stream.current = null;
+  stopRefStream(refs);
   if (refs.audioCtx.current) {
     void refs.audioCtx.current.close().catch(() => {
       /* best-effort AudioContext close */
@@ -177,6 +177,11 @@ function releaseRecorderHardware(
     refs.audioCtx.current = null;
   }
   onResetLevel();
+}
+
+function stopRefStream(refs: VoiceRecorderRefs): void {
+  refs.stream.current?.getTracks().forEach((track) => track.stop());
+  refs.stream.current = null;
 }
 
 async function openMediaRecordingSession(
@@ -187,6 +192,8 @@ async function openMediaRecordingSession(
   },
 ): Promise<void> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  // Defensive: never orphan a previously acquired stream when a new session replaces it.
+  stopRefStream(refs);
   refs.stream.current = stream;
   const mimeType = pickSupportedAudioMime();
   refs.mime.current = mimeType;
@@ -223,13 +230,12 @@ function stopActiveMediaRecorder(
   });
 }
 
-export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"): UseVoiceRecorderResult {
-  const [status, setStatus] = useState<VoiceRecorderStatus>("idle");
-  const [elapsedSec, setElapsedSec] = useState(0);
-  const [audioLevel, setAudioLevel] = useState(0);
-  const [languageHint, setLanguageHint] = useState<AudioLanguageHint>(defaultLanguageHint);
-  const [recoverableBlob, setRecoverableBlob] = useState<Blob | null>(null);
-
+function useVoiceRecorderRefs(): {
+  readonly mediaRecorderRef: RefObject<MediaRecorder | null>;
+  readonly chunksRef: RefObject<Blob[]>;
+  readonly timerRef: RefObject<number | null>;
+  readonly refs: RefObject<VoiceRecorderRefs>;
+} {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -241,20 +247,39 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
     mediaRecorder: mediaRecorderRef, stream: streamRef, audioCtx: audioCtxRef,
     chunks: chunksRef, mime: mimeRef, raf: rafRef, timer: timerRef,
   });
+  return { mediaRecorderRef, chunksRef, timerRef, refs };
+}
 
+/** Surfaces an unsaved recording left behind by a crashed tab (IndexedDB crash recovery). */
+function useRecoveryRecordProbe(setRecoverableBlob: (blob: Blob) => void): void {
   useEffect(() => {
     let active = true;
     void loadRecoveryRecord()
       .then((rec) => {
-        if (active && rec) setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
+        if (!active || !rec) return;
+        setRecoverableBlob(new Blob(rec.chunks, { type: rec.mimeType || "audio/webm" }));
       })
-      .catch(() => { /* audio recorder teardown */ });
+      .catch(() => {
+        // intentional-fallback: crash recovery is best-effort; a failed probe must not block capture.
+      });
     return () => { active = false; };
-  }, []);
+  }, [setRecoverableBlob]);
+}
+
+export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"): UseVoiceRecorderResult {
+  const [status, setStatus] = useState<VoiceRecorderStatus>("idle");
+  const [starting, setStarting] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const startingRef = useRef(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [languageHint, setLanguageHint] = useState<AudioLanguageHint>(defaultLanguageHint);
+  const [recoverableBlob, setRecoverableBlob] = useState<Blob | null>(null);
+  const { mediaRecorderRef, chunksRef, timerRef, refs } = useVoiceRecorderRefs();
+  useRecoveryRecordProbe(setRecoverableBlob);
 
   const cleanupHardware = useCallback(
     () => releaseRecorderHardware(refs.current, () => setAudioLevel(0)),
-    [],
+    [refs],
   );
   useEffect(() => cleanupHardware, [cleanupHardware]);
 
@@ -267,6 +292,14 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
       setStatus("unsupported");
       return false;
     }
+    // Re-entrancy guard: a second click while getUserMedia is still pending would overwrite the
+    // stream/recorder refs, orphan the first microphone stream (privacy leak) and interleave two
+    // recorders into the same chunk array (corrupted audio).
+    const existing = mediaRecorderRef.current;
+    if (startingRef.current || (existing && existing.state !== "inactive")) return false;
+    startingRef.current = true;
+    setStarting(true);
+    setStatus("starting");
     try {
       setElapsedSec(0);
       await openMediaRecordingSession(refs.current, {
@@ -279,8 +312,11 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
       cleanupHardware();
       setStatus("denied");
       return false;
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
     }
-  }, [cleanupHardware]);
+  }, [cleanupHardware, mediaRecorderRef, refs]);
 
   const togglePause = useCallback(() => {
     const rec = mediaRecorderRef.current;
@@ -294,7 +330,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
       timerRef.current = window.setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
       setStatus("recording");
     }
-  }, []);
+  }, [mediaRecorderRef, timerRef]);
 
   const stopRecording = useCallback(async (): Promise<Blob | null> => {
     const wasActive = Boolean(
@@ -309,7 +345,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
       setRecoverableBlob(null);
     }
     return blob;
-  }, [cleanupHardware]);
+  }, [cleanupHardware, mediaRecorderRef, refs]);
 
   const cancelRecording = useCallback(() => {
     const rec = mediaRecorderRef.current;
@@ -321,7 +357,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
     setElapsedSec(0);
     void clearRecoveryRecord();
     setRecoverableBlob(null);
-  }, [cleanupHardware]);
+  }, [chunksRef, cleanupHardware, mediaRecorderRef]);
 
   const consumeRecoverableBlob = useCallback(async (): Promise<Blob | null> => {
     const blob = recoverableBlob;
@@ -336,7 +372,7 @@ export function useVoiceRecorder(defaultLanguageHint: AudioLanguageHint = "auto"
   }, []);
 
   return {
-    status, elapsedSec, audioLevel, languageHint, setLanguageHint, recoverableBlob,
+    status, starting, elapsedSec, audioLevel, languageHint, setLanguageHint, recoverableBlob,
     startRecording, togglePause, stopRecording, cancelRecording, consumeRecoverableBlob, discardRecovery,
   };
 }

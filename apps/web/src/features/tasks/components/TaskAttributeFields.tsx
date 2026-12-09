@@ -15,6 +15,7 @@ import {
   getTaskRecurrenceLabelKey,
   TASK_PRIORITY_STYLES,
 } from "../../shared/task-presenters.ts";
+import { isImeReactKeyEvent } from "../../../lib/shortcuts.ts";
 
 export function TaskPriorityButtonsList({
   value,
@@ -145,6 +146,7 @@ export function TaskRecurrenceSelector({
                   setCustomError(false);
                 }}
                 onKeyDown={(e) => {
+                  if (isImeReactKeyEvent(e)) return;
                   if (e.key === "Enter") {
                     e.preventDefault();
                     commitCustom();

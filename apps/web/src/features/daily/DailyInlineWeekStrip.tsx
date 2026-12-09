@@ -109,7 +109,7 @@ export function DailyInlineWeekStrip({
           title={
             reviewedAt
               ? t("daily.reviewedAtTooltip", {
-                  time: formatTimestamp(reviewedAt, { variant: "iso-full" }),
+                  time: formatTimestamp(reviewedAt, { variant: "local-full" }),
                 })
               : t("daily.markReviewedLabel")
           }

@@ -6,6 +6,7 @@ import { useInkadeTemplates } from "@inkade/sdk/react";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
+import { useDebounceCallback } from "usehooks-ts";
 import { z } from "zod";
 import {
   extractUrlHostname,
@@ -83,7 +84,9 @@ function resolveInitialQuickCaptureDraft(
   };
 }
 
-function useQuickCaptureFormState({
+const QUICK_CAPTURE_DRAFT_DEBOUNCE_MS = 400;
+
+export function useQuickCaptureFormState({
   open,
   prefill,
   defaultInboxSpaceId,
@@ -144,10 +147,33 @@ function useQuickCaptureFormState({
     setUi({ ...INITIAL_CAPTURE_UI, showUrlField: Boolean(init.nextUrl), showTagsField: init.hasTags, ingestSpaceId: defaultInboxSpaceId });
   }, [open, prefill, defaultInboxSpaceId, defaultWritableSpaceId, setUi, reset]);
 
+  const persistDraft = useCallback((values: QuickCaptureFormValues): void => {
+    writeQuickCaptureDraft(values);
+  }, []);
+  // `useWatch` changes on every keystroke; a synchronous stringify + localStorage write per
+  // character is a multi-millisecond main-thread block for a pasted long capture.
+  const persistDraftDebounced = useDebounceCallback(
+    persistDraft,
+    QUICK_CAPTURE_DRAFT_DEBOUNCE_MS,
+  );
+
   useEffect(() => {
     if (!open) return;
-    writeQuickCaptureDraft(watchedValues);
-  }, [open, watchedValues]);
+    persistDraftDebounced(watchedValues);
+  }, [open, persistDraftDebounced, watchedValues]);
+
+  useEffect(() => {
+    if (open) return;
+    // Closing the drawer must not drop the last few keystrokes.
+    persistDraftDebounced.flush();
+  }, [open, persistDraftDebounced]);
+
+  useEffect(
+    () => () => {
+      persistDraftDebounced.flush();
+    },
+    [persistDraftDebounced],
+  );
 
   return { form, watchedValues, setValue, getValues };
 }

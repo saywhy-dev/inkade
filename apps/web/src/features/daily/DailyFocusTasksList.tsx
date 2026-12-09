@@ -151,6 +151,7 @@ function DailyFocusTaskRow({
       <div className="mt-0.5 shrink-0">
         <Checkbox
           checked={taskNode.checked === true}
+          disabled={isReadOnly}
           onCheckedChange={(checked) => updateNodeMutation.mutate({ nodeId: taskNode.id, patch: { checked: Boolean(checked) } })}
         />
       </div>

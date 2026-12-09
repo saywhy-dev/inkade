@@ -68,4 +68,28 @@ describe("dates.formatTimestamp extended variants & notifier.withActionAndUndo",
       toastManager.close = origClose;
     }
   });
+
+  test("local-* variants render the viewer's wall clock while iso-* stays UTC", () => {
+    const iso = "2025-01-15T23:30:00+08:00";
+    const parsed = new Date(iso);
+    const pad = (value: number): string => String(value).padStart(2, "0");
+    const localDate = `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())}`;
+    const localHm = `${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+    const localSeconds = `${localHm}:${pad(parsed.getSeconds())}`;
+
+    expect(formatTimestamp(iso, { variant: "local-date" })).toBe(localDate);
+    expect(formatTimestamp(iso, { variant: "local-full" })).toBe(`${localDate} ${localHm}`);
+    expect(formatTimestamp(iso, { variant: "local-seconds" })).toBe(`${localDate} ${localSeconds}`);
+    expect(formatTimestamp(iso, { variant: "local-short" })).toBe(`${localDate.slice(5)} ${localHm}`);
+
+    // Wire/export shapes stay byte-identical (UTC).
+    expect(formatTimestamp(iso, { variant: "iso-full" })).toBe("2025-01-15 15:30");
+    expect(formatTimestamp(iso, { variant: "iso-seconds" })).toBe("2025-01-15 15:30:00");
+    expect(formatTimestamp(iso, { variant: "iso-date" })).toBe("2025-01-15");
+  });
+
+  test("local-* variants never throw on invalid input", () => {
+    expect(formatTimestamp("not-a-date", { variant: "local-full" })).toBe("not-a-date");
+    expect(formatTimestamp("", { variant: "local-date" })).toBe("");
+  });
 });

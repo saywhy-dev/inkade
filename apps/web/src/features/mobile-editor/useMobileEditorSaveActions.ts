@@ -1,5 +1,6 @@
 import {
   asDocumentId,
+  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
   type BatchOutlineNodesResult,
   type DocumentId,
   type OutlineBatchOperation,
@@ -17,6 +18,32 @@ import type { MobileEditorLatestSnapshot } from "./useMobileEditorSelectionActio
 
 const ARTICLE_AUTOSAVE_DEBOUNCE_MS = 650;
 
+/**
+ * Why a canvas-side save never reached the native host. Both cases keep the document dirty so the
+ * host cannot report a save that the editor still holds in memory.
+ */
+export type MobileSaveDeliveryFailure = "payload_too_large" | "delivery_failed";
+
+export interface MobileSaveDeliveryReport {
+  readonly documentId: string;
+  readonly failure: MobileSaveDeliveryFailure | null;
+}
+
+function deliverArticleMarkdown(payload: {
+  readonly documentId: string;
+  readonly markdown: string;
+  readonly expectedVersion: number;
+}): MobileSaveDeliveryFailure | null {
+  if (payload.markdown.length > MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH) return "payload_too_large";
+  const delivered = postMobileCanvasMessage({
+    kind: "save_markdown",
+    documentId: payload.documentId,
+    markdown: payload.markdown,
+    expectedVersion: payload.expectedVersion,
+  });
+  return delivered ? null : "delivery_failed";
+}
+
 export interface UseMobileEditorSaveActionsParams {
   readonly latestRef: React.RefObject<MobileEditorLatestSnapshot>;
   readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
@@ -28,6 +55,7 @@ export interface UseMobileEditorSaveActionsParams {
   readonly setFocusRootId: React.Dispatch<React.SetStateAction<OutlineNodeId | null>>;
   readonly emitDirtyState: (documentId: string, dirty: boolean) => void;
   readonly scheduleSelectionAndTriggerEmit: () => void;
+  readonly reportSaveDelivery: (report: MobileSaveDeliveryReport) => void;
 }
 
 function flushDirtyArticleDraft(params: UseMobileEditorSaveActionsParams): boolean {
@@ -41,12 +69,15 @@ function flushDirtyArticleDraft(params: UseMobileEditorSaveActionsParams): boole
   if (!payload) return false;
 
   params.latestMarkdownRef.current = payload.markdown;
-  postMobileCanvasMessage({
-    kind: "save_markdown",
-    documentId: payload.documentId,
-    markdown: payload.markdown,
-    expectedVersion: payload.expectedVersion,
-  });
+  const failure = deliverArticleMarkdown(payload);
+  if (failure) {
+    // The save never left the canvas: keep the buffer dirty so no UI claims it was persisted.
+    params.dirtySaveGuardRef.current.recordDraft(payload.markdown);
+    params.emitDirtyState(payload.documentId, true);
+    params.reportSaveDelivery({ documentId: payload.documentId, failure });
+    return false;
+  }
+  params.reportSaveDelivery({ documentId: payload.documentId, failure: null });
   params.emitDirtyState(payload.documentId, false);
   params.scheduleSelectionAndTriggerEmit();
   return true;
@@ -72,11 +103,17 @@ function mutateOutlineBatchLocally(
   );
   params.localOutlineNodesRef.current = localResult.nodes;
   params.setLocalOutlineNodes(localResult.nodes);
-  postMobileCanvasMessage({
+  const delivered = postMobileCanvasMessage({
     kind: "outline_batch",
     documentId: current.documentId,
     operations: [...operations],
   });
+  if (!delivered) {
+    params.emitDirtyState(current.documentId, true);
+    params.reportSaveDelivery({ documentId: current.documentId, failure: "delivery_failed" });
+    return Promise.resolve();
+  }
+  params.reportSaveDelivery({ documentId: current.documentId, failure: null });
   params.emitDirtyState(current.documentId, false);
   params.scheduleSelectionAndTriggerEmit();
   return Promise.resolve(localResult);
@@ -94,6 +131,7 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
     setFocusRootId,
     emitDirtyState,
     scheduleSelectionAndTriggerEmit,
+    reportSaveDelivery,
   } = params;
 
   const handleOutlineBatchMutate = useCallback(
@@ -110,6 +148,7 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
           setFocusRootId,
           emitDirtyState,
           scheduleSelectionAndTriggerEmit,
+          reportSaveDelivery,
         },
         operations,
       ),
@@ -120,6 +159,7 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
       latestMarkdownRef,
       latestRef,
       localOutlineNodesRef,
+      reportSaveDelivery,
       scheduleSelectionAndTriggerEmit,
       setFocusRootId,
       setLiveMarkdown,
@@ -153,6 +193,7 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
     setFocusRootId,
     emitDirtyState,
     scheduleSelectionAndTriggerEmit,
+    reportSaveDelivery,
   } = params;
   const outlineActions = useMobileOutlineSaveActions(params);
 
@@ -161,10 +202,12 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
       flushDirtyArticleDraft({
         latestRef, articleEditorRef, dirtySaveGuardRef, latestMarkdownRef, localOutlineNodesRef,
         setLiveMarkdown, setLocalOutlineNodes, setFocusRootId, emitDirtyState, scheduleSelectionAndTriggerEmit,
+        reportSaveDelivery,
       }),
     [
       articleEditorRef, dirtySaveGuardRef, emitDirtyState, latestMarkdownRef, latestRef,
-      localOutlineNodesRef, scheduleSelectionAndTriggerEmit, setFocusRootId, setLiveMarkdown, setLocalOutlineNodes,
+      localOutlineNodesRef, reportSaveDelivery, scheduleSelectionAndTriggerEmit, setFocusRootId,
+      setLiveMarkdown, setLocalOutlineNodes,
     ],
   );
 
@@ -206,17 +249,23 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
       flushArticleDebounced.cancel();
       latestMarkdownRef.current = markdown;
       setLiveMarkdown(markdown);
-      dirtySaveGuardRef.current.syncClean(current.documentId, expectedVersion, markdown);
-      postMobileCanvasMessage({
-        kind: "save_markdown",
+      const failure = deliverArticleMarkdown({
         documentId: current.documentId,
         markdown,
         expectedVersion,
       });
+      if (failure) {
+        dirtySaveGuardRef.current.recordDraft(markdown);
+        emitDirtyState(current.documentId, true);
+        reportSaveDelivery({ documentId: current.documentId, failure });
+        return;
+      }
+      dirtySaveGuardRef.current.syncClean(current.documentId, expectedVersion, markdown);
+      reportSaveDelivery({ documentId: current.documentId, failure: null });
       emitDirtyState(current.documentId, false);
       scheduleSelectionAndTriggerEmit();
     },
-    [dirtySaveGuardRef, emitDirtyState, flushArticleDebounced, latestMarkdownRef, latestRef, scheduleSelectionAndTriggerEmit, setLiveMarkdown],
+    [dirtySaveGuardRef, emitDirtyState, flushArticleDebounced, latestMarkdownRef, latestRef, reportSaveDelivery, scheduleSelectionAndTriggerEmit, setLiveMarkdown],
   );
 
   return useMemo(

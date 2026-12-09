@@ -53,6 +53,34 @@ function resolveSyncPrincipalId(whoami: WhoAmIScopeResponse | undefined): string
     : `token:${whoami.tokenId ?? whoami.tokenName}`;
 }
 
+export interface DisposableRuntime {
+  dispose(): Promise<void> | void;
+}
+
+const scheduledRuntimeDisposals = new Map<DisposableRuntime, number>();
+
+/**
+ * Defers `runtime.dispose()` by one macrotask so React StrictMode's mount → cleanup → mount cycle
+ * (and any other same-tick remount) never leaves the sync engine permanently disposed in dev.
+ * A real unmount still disposes; the next mount of the same runtime simply cancels the timer.
+ */
+export function scheduleRuntimeDispose(runtime: DisposableRuntime): void {
+  const existing = scheduledRuntimeDisposals.get(runtime);
+  if (existing !== undefined) window.clearTimeout(existing);
+  const timer = window.setTimeout(() => {
+    scheduledRuntimeDisposals.delete(runtime);
+    void runtime.dispose();
+  }, 0);
+  scheduledRuntimeDisposals.set(runtime, timer);
+}
+
+export function cancelScheduledRuntimeDispose(runtime: DisposableRuntime): void {
+  const existing = scheduledRuntimeDisposals.get(runtime);
+  if (existing === undefined) return;
+  window.clearTimeout(existing);
+  scheduledRuntimeDisposals.delete(runtime);
+}
+
 function useWebSyncRuntimeLifecycle(
   client: InkadeClient,
   queryClient: QueryClient,
@@ -91,9 +119,12 @@ function useWebSyncRuntimeLifecycle(
   const deferSyncStart = shouldDeferTauriSyncStart(client);
 
   useEffect(() => {
+    // A remount in the same commit (StrictMode) re-enters this effect before the deferred dispose
+    // fires, so the runtime keeps its engine/leader election instead of staying disposed forever.
+    cancelScheduledRuntimeDispose(runtime);
     if (deferSyncStart) {
       return () => {
-        void runtime.dispose();
+        scheduleRuntimeDispose(runtime);
       };
     }
     void runtime
@@ -117,7 +148,7 @@ function useWebSyncRuntimeLifecycle(
     syncEffectiveOnline();
     return () => {
       unsubscribeAuthOffline();
-      void runtime.dispose();
+      scheduleRuntimeDispose(runtime);
     };
   }, [deferSyncStart, queryClient, runtime]);
 

@@ -63,7 +63,7 @@ export function AttachmentsTable({
                   )}
                 </TableCell>
                 <TableCell className="font-mono text-xs text-muted-foreground">
-                  {formatTimestamp(att.createdAt, { variant: "iso-date" })}
+                  {formatTimestamp(att.createdAt, { variant: "local-date" })}
                 </TableCell>
               </TableRow>
             );

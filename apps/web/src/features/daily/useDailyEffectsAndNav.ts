@@ -19,7 +19,7 @@ import { useWorkspaceShellStore } from "../shell/workspace-shell-store.ts";
 import { hasAppliedDailyTemplate } from "./daily-storage.ts";
 import type { DailyViewMode } from "./types.ts";
 
-function useDailyKeyboardShortcuts(params: {
+export function useDailyKeyboardShortcuts(params: {
   readonly activeDate: string;
   readonly goDate: (targetDate: string) => void;
   readonly setFocusRailOpen: (updater: boolean | ((prev: boolean) => boolean)) => void;
@@ -27,12 +27,14 @@ function useDailyKeyboardShortcuts(params: {
 }) {
   useEventListener("keydown", (event: KeyboardEvent) => {
     if (event.defaultPrevented || hasActiveOverlayInDom() || isImeEvent(event)) return;
+    // Editable targets come first: browsers define no default action for Mod+B inside an input, so
+    // a "bold" habit while typing would otherwise flip (and persist) the whole Daily view mode.
+    if (isEditableEventTarget(event.target)) return;
     if ((event.metaKey || event.ctrlKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === "b") {
       event.preventDefault();
       params.setFocusRailOpen((prev) => !prev);
       return;
     }
-    if (isEditableEventTarget(event.target)) return;
     if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey) {
       if (event.key.toLowerCase() === "b") {
         event.preventDefault();

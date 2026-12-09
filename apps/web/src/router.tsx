@@ -87,11 +87,17 @@ const DAILY_STATIC_DATA = workspaceStaticData("daily", "tabs.daily", {
   rightRailCapabilities: ["focus", "inspector", "ask"],
 });
 
+// `replace` keeps `/` out of the history stack: a PWA cold start lands on `start_url: "./"`, and a
+// push would pin the system Back gesture on `/daily` forever.
+export function IndexRouteRedirect(): React.ReactElement {
+  return <Navigate replace to="/daily" />;
+}
+
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
   staticData: DAILY_STATIC_DATA,
-  component: () => <Navigate to="/daily" />,
+  component: IndexRouteRedirect,
 });
 
 const dailyIndexRoute = createRoute({

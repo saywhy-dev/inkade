@@ -1323,7 +1323,17 @@ function createFakeBridgeWindow(options: {
   readonly search?: string;
   readonly nativeHost?: boolean;
 }): Window {
-  const win = new EventTarget() as unknown as Window;
+  // Build the fake window from one realm. Other suites in the same process install their own JSDOM
+  // (which patches `Event` but not `EventTarget`), so mixing the two globals produces an event that
+  // `dispatchEvent` rejects as "not an instance of Event".
+  const realm = typeof window !== "undefined" ? window : null;
+  const TargetCtor = realm?.EventTarget ?? EventTarget;
+  const EventCtor = realm?.Event ?? Event;
+  const win = new TargetCtor() as unknown as Window;
+  Object.defineProperty(win, "__inkadeFakeEventCtor", {
+    configurable: true,
+    value: EventCtor,
+  });
   Object.defineProperty(win, "location", {
     configurable: true,
     value: {
@@ -1347,8 +1357,15 @@ function dispatchBridgeMessage(
   origin: string,
   source: unknown,
 ): void {
-  const event = new MessageEvent("message", { data: JSON.stringify(data), origin });
-  Object.defineProperty(event, "source", { value: source });
+  const EventCtor =
+    (win as unknown as { readonly __inkadeFakeEventCtor?: typeof Event }).__inkadeFakeEventCtor ??
+    Event;
+  const event = new EventCtor("message");
+  Object.defineProperties(event, {
+    data: { value: JSON.stringify(data) },
+    origin: { value: origin },
+    source: { value: source },
+  });
   win.dispatchEvent(event);
 }
 

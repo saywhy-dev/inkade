@@ -23,6 +23,7 @@ import {
   EMBED_SESSION_TOKEN_KEY,
   getActiveWorkspaceId,
   getInkadeClient,
+  resetInkadeClient,
   setActiveWorkspaceId,
   signInWithEmail,
   signOutSession,
@@ -64,6 +65,9 @@ function setupBrowserEnv(options?: {
   if (options?.fetchMock) {
     globalThis.fetch = options.fetchMock;
   }
+  // Each helper call is a fresh browser session. A client cached by an earlier test file in the
+  // same process would otherwise keep the workspace id it was created with.
+  resetInkadeClient();
   return {
     harness,
     localStorage: local,

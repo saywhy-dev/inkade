@@ -28,6 +28,7 @@ import { formatShortId } from "../shared/formatters.ts";
 import { openBindingInHostOrTab } from "../shell/embed-host-bridge.ts";
 import { BINDING_ACTION_DESCRIPTORS, type BindingActionDescriptor } from "./thread-binding-actions.ts";
 import type { ThreadScopePosture } from "./thread-projections.ts";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 const SCOPE_SHIELD_CONFIG: Readonly<
   Record<
@@ -179,6 +180,7 @@ export function ThreadBindingSteeringPanel({
           className="flex-1 text-xs"
           onChange={(e) => onDraftChange(e.target.value)}
           onKeyDown={(e) => {
+            if (isImeReactKeyEvent(e)) return;
             if (e.key === "Enter" && !e.shiftKey && steeringDraft.trim()) {
               e.preventDefault();
               onSend();

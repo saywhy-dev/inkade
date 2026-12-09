@@ -164,7 +164,7 @@ export function PublicSiteArticleView({
         <h1 className="text-2xl font-bold tracking-tight text-foreground sm:text-3xl">{activeDocument.title}</h1>
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           {spaceName ? <Badge size="sm" variant="outline">{spaceName}</Badge> : null}
-          <span>{formatTimestamp(activeDocument.updatedAt, { variant: "iso-date" })}</span>
+          <span>{formatTimestamp(activeDocument.updatedAt, { variant: "local-date" })}</span>
           {activeDocument.tags.map((tag) => <Badge key={tag} size="sm" variant="secondary">#{tag}</Badge>)}
           {propertyBadges.map((item) => <Badge key={item.key} size="sm" variant="outline">{`${item.label}: ${item.displayValue}`}</Badge>)}
         </div>

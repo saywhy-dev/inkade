@@ -12,7 +12,7 @@ import { summarizeDocAde } from "../document-presenters.ts";
 import { DocAdeBadge } from "../LibrarySharedControls.tsx";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import { SchemaInlineCellEditor } from "./cells.tsx";
-import { InlineTagEditorCell } from "./tag-cell.tsx";
+import { InlineTagEditorCell, type LibraryTagChange } from "./tag-cell.tsx";
 import { BUILTIN_COLUMN_IDS } from "./column-registry.ts";
 import {
   PriorityCellEditor,
@@ -146,7 +146,7 @@ export function buildTrailingColumns({
   readonly t: TranslateFn;
   readonly locale: InkadeLocale;
   readonly state: LibraryWorkspaceState;
-  readonly handleUpdateTags: (docId: DocumentId, tags: readonly string[]) => void;
+  readonly handleUpdateTags: (docId: DocumentId, change: LibraryTagChange) => void;
 }): ColumnDef<DocumentSummary>[] {
   return [
     {
@@ -169,7 +169,7 @@ export function buildTrailingColumns({
           doc={row.original}
           isPending={state.quickUpdateTagsMutation.isPending}
           isReadOnly={state.isReadOnly}
-          onUpdateTags={handleUpdateTags}
+          onChangeTags={handleUpdateTags}
         />
       ),
     },

@@ -5,7 +5,7 @@ import { useNavigate } from "@tanstack/react-router";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useEventListener } from "usehooks-ts";
-import { hasActiveOverlayInDom, isEditableEventTarget, isImeEvent } from "../../lib/shortcuts.ts";
+import { hasActiveOverlayInDom, isImeEvent, isTextEditableEventTarget } from "../../lib/shortcuts.ts";
 import { getSettingsSectionEntry, GROUP_LABEL_KEYS } from "./registry.ts";
 import { computeSettingsSearchViewModel, type SettingsSearchViewModel } from "./search-view-model.ts";
 import { SettingsHighlightContext } from "./settings-search-context.tsx";
@@ -13,6 +13,14 @@ import { SettingsMobileHeader } from "./SettingsMobileHeader.tsx";
 import { SettingsNavAction } from "./SettingsNavAction.tsx";
 import { SettingsRailFooter } from "./SettingsRailFooter.tsx";
 import type { SettingsItemMeta, SettingsSectionId } from "./types.ts";
+
+/**
+ * Escape's only competing owners inside Settings are real text-editing controls (the search input,
+ * text fields) and an open overlay. Nav items are `<a>`/`<button>`, so they must not swallow `Esc`.
+ */
+export function shouldSkipSettingsEscape(target: EventTarget | null): boolean {
+  return isTextEditableEventTarget(target) || hasActiveOverlayInDom();
+}
 
 export interface SettingsLayoutProps {
   readonly activeSection: SettingsSectionId;
@@ -142,7 +150,7 @@ export function SettingsLayout({
 
   const onEscapeKeyDown = useCallback((event: KeyboardEvent): void => {
     if (isModal || event.key !== "Escape" || event.defaultPrevented || isImeEvent(event)) return;
-    if (isEditableEventTarget(event.target) || hasActiveOverlayInDom()) return;
+    if (shouldSkipSettingsEscape(event.target)) return;
     event.preventDefault();
     if (onClose) onClose();
     else void navigate({ to: "/daily" });

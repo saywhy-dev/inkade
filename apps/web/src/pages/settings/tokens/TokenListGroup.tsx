@@ -68,11 +68,11 @@ export function TokenListGroup({
               </div>
               <ScopeSentence scope={tok.scope} spaces={spaces} />
               <p className="font-mono text-[11px] text-muted-foreground">
-                {t("settings.createdAt", { date: formatTimestamp(tok.createdAt, { variant: "iso-date" }) })}
+                {t("settings.createdAt", { date: formatTimestamp(tok.createdAt, { variant: "local-date" }) })}
                 {" · "}
                 {tok.lastUsedAt
                   ? t("settings.lastUsedAt", {
-                      time: formatTimestamp(tok.lastUsedAt, { variant: "iso-short" }),
+                      time: formatTimestamp(tok.lastUsedAt, { variant: "local-short" }),
                     })
                   : t("settings.neverUsed")}
               </p>

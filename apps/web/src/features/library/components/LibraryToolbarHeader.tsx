@@ -27,6 +27,7 @@ import { useWorkspaceShellStore } from "../../shell/workspace-shell-store.ts";
 import { LibraryViewSwitcher } from "../LibrarySharedControls.tsx";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import { LibraryDisplayOptionsPopover } from "./LibraryDisplayOptionsPopover.tsx";
+import { formatLibraryCountLabel, resolveLibraryTotalCount } from "../library-count-label.ts";
 
 function openAskForViewScope({
   activeSavedView,
@@ -67,12 +68,16 @@ function LibraryHeaderTitleHeading({
   activeSavedView,
   activeSpace,
   filteredCount,
+  totalCount,
+  hasNextPage,
   surfaceTab,
   onSurfaceTabChange,
 }: {
   readonly activeSavedView: SavedView | null;
   readonly activeSpace: Space | null;
   readonly filteredCount: number;
+  readonly totalCount?: number | null | undefined;
+  readonly hasNextPage: boolean;
   readonly surfaceTab: "documents" | "highlights";
   readonly onSurfaceTabChange: (tab: "documents" | "highlights") => void;
 }): React.ReactElement {
@@ -93,7 +98,7 @@ function LibraryHeaderTitleHeading({
         {headingTitle}
       </h1>
       <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-        {filteredCount}
+        {formatLibraryCountLabel({ loadedCount: filteredCount, hasNextPage, total: totalCount })}
       </span>
       <SegmentedControl
         aria-label={t("library.surfaceSwitchAria")}
@@ -294,6 +299,8 @@ export function LibraryToolbarHeader({
           activeSavedView={activeSavedView}
           activeSpace={activeSpace}
           filteredCount={filteredDocs.length}
+          hasNextPage={Boolean(state.docsQuery.hasNextPage)}
+          totalCount={resolveLibraryTotalCount(state.docsQuery.data?.pages)}
           onSurfaceTabChange={onSurfaceTabChange}
           surfaceTab={surfaceTab}
         />

@@ -98,9 +98,16 @@ export function useAgendaDragDrop({
           item.node.durationMin ?? AGENDA_CONFIG.defaultDurationMin,
         )
       : null;
-    info.event.remove();
-    if (!item || !patch) return;
-    void onUpdateSchedule(item, patch);
+    if (!item || !patch) {
+      info.event.remove();
+      return;
+    }
+    // Keep the projected event until the write settles: on success the task projection takes over,
+    // on failure the anytime row is still there, so either way no duplicate ghost is left behind.
+    const settle = (): void => {
+      info.event.remove();
+    };
+    void Promise.resolve(onUpdateSchedule(item, patch)).then(settle, settle);
   };
 
   const handleEventDrop = (info: EventDropInfo): void => {

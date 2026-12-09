@@ -148,7 +148,7 @@ export function PublicShareHeader({
           <Badge size="sm" variant="info">{t("document.shareSharedBadge")}</Badge>
           <span className="hidden font-mono text-xs text-muted-foreground sm:inline">
             {expiresAt
-              ? t("document.shareExpiresAt", { time: formatTimestamp(expiresAt, { variant: "iso-full" }) })
+              ? t("document.shareExpiresAt", { time: formatTimestamp(expiresAt, { variant: "local-full" }) })
               : t("document.shareNeverExpires")}
           </span>
         </div>

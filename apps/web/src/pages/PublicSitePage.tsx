@@ -9,6 +9,10 @@ import { useMemo, useState } from "react";
 import { usePaperMode, useReaderTypography, useThemePreference } from "../features/shell/preferences-store.ts";
 import { getApiBaseUrl } from "../lib/api.ts";
 import { useKatexStylesheet } from "../lib/katex-css.ts";
+import {
+  formatPublicDocumentTitle,
+  usePublicDocumentTitle,
+} from "../router/public-document-title.ts";
 import { PublicSiteArticleView, PublicSiteHeader, PublicSiteNavSidebar } from "./public/PublicSiteViews.tsx";
 import {
   formatExposedPropertyBadges,
@@ -75,6 +79,18 @@ function usePublicSiteViewModel(slug: string, docSlug: string | undefined, navSe
   };
 }
 
+function buildPublicSiteFeedHref(siteSlug: string): string {
+  return `${normalizeBaseUrl(getApiBaseUrl())}/site/${encodeURIComponent(siteSlug)}/feed.xml`;
+}
+
+/** Garden readers navigate client-side between articles; the tab title must follow. */
+function usePublicSiteTabTitle(siteTitle: string | undefined, documentTitle: string | undefined): void {
+  const { t } = useInkadeTranslation();
+  usePublicDocumentTitle(
+    siteTitle ? formatPublicDocumentTitle([documentTitle, siteTitle], t("common.appName")) : null,
+  );
+}
+
 export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.ReactElement {
   useKatexStylesheet();
   const { t } = useInkadeTranslation();
@@ -97,6 +113,8 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
     syntheticWorkspaceDocs,
     propertyBadges,
   } = usePublicSiteViewModel(slug, docSlug, navSearch);
+
+  usePublicSiteTabTitle(site?.title, activeDocument?.title);
 
   if (isPending) {
     return (
@@ -123,8 +141,7 @@ export function PublicSitePage({ slug, docSlug }: PublicSitePageProps): React.Re
     );
   }
 
-  const base = normalizeBaseUrl(getApiBaseUrl());
-  const rssHref = `${base}/site/${encodeURIComponent(site.slug)}/feed.xml`;
+  const rssHref = buildPublicSiteFeedHref(site.slug);
 
   return (
     <div
