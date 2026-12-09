@@ -43,6 +43,7 @@ export type {
 
 export class PublicSiteService {
   private readonly caches: PublicSiteCacheSet = {
+    selectionCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
     siteIndexCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
     siteDocCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
     feedCache: new BoundedLruCache({ maxEntries: PUBLIC_SITE_CACHE_MAX_ENTRIES }),
@@ -52,6 +53,7 @@ export class PublicSiteService {
 
   private invalidateSiteCaches(siteId: string): void {
     const isTargetSite = (_k: string, entry: CachedSiteValue<unknown>) => entry.siteId === siteId;
+    this.caches.selectionCache.deleteWhere(isTargetSite);
     this.caches.siteIndexCache.deleteWhere(isTargetSite);
     this.caches.siteDocCache.deleteWhere(isTargetSite);
     this.caches.feedCache.deleteWhere(isTargetSite);

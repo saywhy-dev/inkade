@@ -20,6 +20,10 @@ import { createPinnedFetchForTransport } from "../../lib/ssrf-fetch.ts";
 import { createChatLanguageModel, validateAiEndpointUrl } from "../ai-provider-factory.ts";
 import { assertScope } from "../scope-guard.ts";
 import {
+  BRIEFING_GENERATION_TIMEOUT_MS,
+  buildBriefingPrompts,
+} from "./prompts.ts";
+import {
   appendReferencesFooter,
   buildOfflineBriefingMarkdown,
   isChineseBriefingContext,
@@ -95,25 +99,14 @@ async function synthesizeBriefingMarkdown(
     }),
   });
 
-  const systemPrompt = [
-    "You are Inkade's scheduled briefing agent. Write concise, factual Markdown grounded strictly in the provided evidence.",
-    "Cite sources inline using [1], [2], etc. Do not invent facts or links not present in the evidence.",
-  ].join("\n");
-
-  const userPrompt = [
-    `Briefing Job: ${job.name}`,
-    `Date: ${todayLocalDateString()}`,
-    `Instruction: ${renderedPrompt}`,
-    "",
-    "Grounded Evidence:",
-    evidence.evidencePrompt || "(No evidence items available in authorized scope.)",
-  ].join("\n");
+  const prompts = buildBriefingPrompts({ job, renderedPrompt, evidence });
 
   const result = await generateText({
     model,
-    system: systemPrompt,
-    prompt: userPrompt,
+    ...prompts,
     temperature: settings.temperature,
+    // A stalled provider must not block the per-job briefing queue forever.
+    abortSignal: AbortSignal.timeout(BRIEFING_GENERATION_TIMEOUT_MS),
   });
 
   const text = result.text.trim();

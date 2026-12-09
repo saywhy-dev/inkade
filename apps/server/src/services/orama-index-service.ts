@@ -109,7 +109,12 @@ interface OramaBucketSlot {
   opTail: Promise<void>;
   rebuildTail: Promise<void>;
   readonly activeRebuildBuffers: Set<BufferedOramaWrite[]>;
+  /** LRU stamp: a slot keeps every chunk text + vector resident until it goes cold. */
+  lastUsedAt: number;
 }
+
+/** Bounded slot count: idle workspaces / superseded models are dropped instead of leaking memory. */
+const MAX_ORAMA_SLOT_COUNT = 16;
 
 function createCjkTokenizer(): Tokenizer {
   return {
@@ -184,7 +189,10 @@ export class OramaIndexService {
     const dim = Math.max(1, Math.floor(dimensions));
     const key = this.bucketKey(workspaceId, modelKey, dim);
     const existing = this.slots.get(key);
-    if (existing) return existing;
+    if (existing) {
+      existing.lastUsedAt = Date.now();
+      return existing;
+    }
     const slot: OramaBucketSlot = {
       key,
       workspaceId,
@@ -194,9 +202,40 @@ export class OramaIndexService {
       opTail: Promise.resolve(),
       rebuildTail: Promise.resolve(),
       activeRebuildBuffers: new Set<BufferedOramaWrite[]>(),
+      lastUsedAt: Date.now(),
     };
     this.slots.set(key, slot);
+    this.evictColdSlots(key);
     return slot;
+  }
+
+  /**
+   * Drops the least-recently-used slots once the cap is exceeded. In-flight operations keep their
+   * own slot reference, so eviction only releases the retained chunk text and vectors.
+   */
+  private evictColdSlots(protectedKey: string): void {
+    while (this.slots.size > MAX_ORAMA_SLOT_COUNT) {
+      let oldestKey: string | null = null;
+      let oldestUsedAt = Number.POSITIVE_INFINITY;
+      for (const [key, slot] of this.slots) {
+        if (key === protectedKey) continue;
+        if (slot.lastUsedAt < oldestUsedAt) {
+          oldestUsedAt = slot.lastUsedAt;
+          oldestKey = key;
+        }
+      }
+      if (oldestKey === null) return;
+      this.slots.delete(oldestKey);
+    }
+  }
+
+  /** A hydrated bucket for a new model key supersedes every other model bucket of that workspace. */
+  private evictSupersededModelSlots(workspaceId: WorkspaceId, modelKey: string): void {
+    for (const [key, slot] of this.slots) {
+      if (slot.workspaceId === workspaceId && slot.modelKey !== modelKey) {
+        this.slots.delete(key);
+      }
+    }
   }
 
   private runOnSlotOpTail<T>(slot: OramaBucketSlot, fn: () => Promise<T>): Promise<T> {
@@ -274,6 +313,7 @@ export class OramaIndexService {
     entries: readonly OramaChunkEntry[],
   ): Promise<void> {
     const slot = this.getOrCreateSlot(workspaceId, modelKey, dimensions);
+    this.evictSupersededModelSlots(workspaceId, modelKey);
     await this.runOnSlotRebuildTail(slot, async () => {
       // Capture any concurrent upserts/removals arriving while the staging index hydrates off-line.
       const writeBuffer: BufferedOramaWrite[] = [];
@@ -391,6 +431,7 @@ export class OramaIndexService {
     if (!slot) {
       return [];
     }
+    slot.lastUsedAt = Date.now();
 
     return this.runOnSlotOpTail(slot, async () => {
       const bucket = slot.liveBucket;

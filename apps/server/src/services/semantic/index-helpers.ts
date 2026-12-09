@@ -281,6 +281,12 @@ async function hydrateOramaWorkspaceIndex(params: {
   await oramaIndex.replaceWorkspaceIndex(workspaceId, effectiveModelKey, activeDimensions, entries);
 }
 
+/**
+ * Upper bound on the documents a single search request may chunk/embed inline. The rest are
+ * queued for background indexing so one cold search never blocks on the whole library.
+ */
+export const MAX_INLINE_INDEX_DOCS_PER_SEARCH = 10;
+
 export async function ensureHydratedAndIndexed(params: {
   readonly repos: SemanticSearchRepos;
   readonly oramaIndex: OramaIndexService;
@@ -289,6 +295,7 @@ export async function ensureHydratedAndIndexed(params: {
   readonly embedder: EmbeddingProvider;
   readonly fallbackProvider: LocalEmbeddingProvider;
   readonly indexDoc: (doc: DocumentRecord) => Promise<unknown>;
+  readonly scheduleIndex?: ((documentId: DocumentId) => void) | undefined;
 }): Promise<{
   readonly modelKey: string;
   readonly provider: string;
@@ -297,7 +304,7 @@ export async function ensureHydratedAndIndexed(params: {
   readonly chunksById: ReadonlyMap<DocumentChunkId, DocumentChunkRecord>;
   readonly chunksByDocId: ReadonlyMap<DocumentId, readonly DocumentChunkRecord[]>;
 }> {
-  const { repos, oramaIndex, workspaceId, authorizedDocs, embedder, fallbackProvider, indexDoc } = params;
+  const { repos, oramaIndex, workspaceId, authorizedDocs, embedder, fallbackProvider, indexDoc, scheduleIndex } = params;
   const targetModelKey = buildEmbeddingModelKey(embedder.providerName, embedder.model);
   const docIds = authorizedDocs.map((d) => d.id);
   const docMap = new Map(authorizedDocs.map((d) => [d.id, d]));
@@ -313,11 +320,18 @@ export async function ensureHydratedAndIndexed(params: {
   let effectiveModelKey = targetModelKey;
 
   if (docsNeedingIndex.length > 0) {
-    for (const docSummary of docsNeedingIndex) {
+    const inlineDocs = docsNeedingIndex.slice(0, MAX_INLINE_INDEX_DOCS_PER_SEARCH);
+    const deferredDocs = docsNeedingIndex.slice(MAX_INLINE_INDEX_DOCS_PER_SEARCH);
+    for (const docSummary of inlineDocs) {
       const fullDoc = await repos.documentRepo.getDocumentById(workspaceId, docSummary.id);
       if (fullDoc) {
         await indexDoc(fullDoc);
       }
+    }
+    // Everything past the inline budget is indexed in the background (deduplicated per
+    // workspace+document by the indexing service) instead of inside this request.
+    for (const docSummary of deferredDocs) {
+      scheduleIndex?.(docSummary.id);
     }
     chunks = await repos.ragIndexRepo.listDocumentChunks(workspaceId, { docIds });
     embeddings = await repos.ragIndexRepo.listChunkEmbeddings(workspaceId, targetModelKey, {

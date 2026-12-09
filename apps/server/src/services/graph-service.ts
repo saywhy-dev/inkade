@@ -23,6 +23,7 @@ import type {
   OutlineRepo,
   RagIndexRepo,
   RevisionLinkRepo,
+  SearchFtsRepo,
   SpaceRepo,
 } from "@inkade/db";
 import { BoundedLruCache } from "../lib/bounded-cache.ts";
@@ -30,7 +31,7 @@ import { averageVectors, computeLocalTextEmbedding } from "../lib/rag.ts";
 import { collectSpaceSubtreeIds } from "../lib/space-tree-utils.ts";
 import type { Principal } from "../types.ts";
 import type { DocumentService } from "./document-service.ts";
-import { assertScope, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
+import { assertScope, buildScopeFilter, getAllWorkspaceSpaces, listAuthorizedSummaries } from "./scope-guard.ts";
 
 function stripCodeAndWikilinks(markdown: string): string {
   return markdown
@@ -93,11 +94,16 @@ export interface GraphServiceRepos {
   readonly outlineRepo: OutlineRepo;
   readonly revisionLinkRepo: RevisionLinkRepo;
   readonly spaceRepo: SpaceRepo;
+  readonly searchFtsRepo?: SearchFtsRepo | undefined;
   readonly ragIndexRepo?: RagIndexRepo | undefined;
 }
 
 const WORKSPACE_GRAPH_CACHE_MAX_ENTRIES = 64;
 const SEMANTIC_GRAPH_MAX_CANDIDATES = 400;
+/** Hard bounds for the unlinked-mentions panel: no workspace-wide body scan, no unbounded result. */
+const MAX_UNLINKED_MENTION_CANDIDATE_DOCS = 100;
+const MAX_UNLINKED_MENTION_RESULTS = 50;
+const MAX_UNLINKED_MENTION_FALLBACK_DOCS = 100;
 
 function normalizeUnitVector(vec: readonly number[]): Float64Array | null {
   if (vec.length === 0) return null;
@@ -151,23 +157,28 @@ export class GraphService {
     );
     if (terms.length === 0) return [];
 
-    const { documents: authorizedSummaries } = await listAuthorizedSummaries(
-      {
-        documentRepo: this.repos.documentRepo,
-        spaceRepo: this.repos.spaceRepo,
-      },
-      principal,
-    );
-
-    const visibleDocs = authorizedSummaries.filter((doc) => doc.id !== documentId);
+    const candidateDocIds = await this.findMentionCandidateDocIds(principal, terms);
     const mentions: UnlinkedMentionItem[] = [];
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
 
-    for (const doc of visibleDocs) {
+    for (const candidateId of candidateDocIds) {
+      if (candidateId === documentId) continue;
+      if (mentions.length >= MAX_UNLINKED_MENTION_RESULTS) break;
+      const doc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, candidateId);
+      if (!doc || doc.trashedAt !== null || isSystemInternalDocument(doc)) continue;
+      if (
+        !evaluateScopeAccess(
+          principal.scope,
+          "read",
+          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+          allSpaces,
+        ).allowed
+      ) {
+        continue;
+      }
+
       if (doc.kind !== "outline") {
-        const fullDoc = await this.repos.documentRepo.getDocumentById(principal.workspaceId, doc.id);
-        const docMatch = fullDoc?.contentMarkdown
-          ? matchUnlinkedTermsInMarkdown(fullDoc.contentMarkdown, terms)
-          : null;
+        const docMatch = matchUnlinkedTermsInMarkdown(doc.contentMarkdown, terms);
         if (docMatch) {
           mentions.push({
             documentId: doc.id,
@@ -179,29 +190,73 @@ export class GraphService {
             matchCount: docMatch.matchCount,
           });
         }
+        continue;
       }
 
-      if (doc.kind === "outline") {
-        const nodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
-        for (const node of nodes) {
-          const combined = [node.contentMarkdown, node.noteMarkdown].filter(Boolean).join(" ");
-          const nodeMatch = matchUnlinkedTermsInMarkdown(combined, terms);
-          if (nodeMatch) {
-            mentions.push({
-              documentId: doc.id,
-              documentTitle: doc.title,
-              spaceId: doc.spaceId,
-              kind: doc.kind,
-              nodeId: node.id,
-              snippet: nodeMatch.snippet,
-              matchCount: nodeMatch.matchCount,
-            });
-          }
+      const nodes = await this.repos.outlineRepo.listOutlineNodes(doc.id);
+      for (const node of nodes) {
+        if (mentions.length >= MAX_UNLINKED_MENTION_RESULTS) break;
+        const combined = [node.contentMarkdown, node.noteMarkdown].filter(Boolean).join(" ");
+        const nodeMatch = matchUnlinkedTermsInMarkdown(combined, terms);
+        if (nodeMatch) {
+          mentions.push({
+            documentId: doc.id,
+            documentTitle: doc.title,
+            spaceId: doc.spaceId,
+            kind: doc.kind,
+            nodeId: node.id,
+            snippet: nodeMatch.snippet,
+            matchCount: nodeMatch.matchCount,
+          });
         }
       }
     }
 
     return mentions;
+  }
+
+  /**
+   * Narrows the mention scan to documents the FTS index already matched for the title/aliases,
+   * instead of loading every document body and every outline node in the workspace. Falls back to
+   * the authorized summary scan only when no FTS repository is wired (e.g. a unit-test harness).
+   */
+  private async findMentionCandidateDocIds(
+    principal: Principal,
+    terms: readonly string[],
+  ): Promise<DocumentId[]> {
+    const ftsRepo = this.repos.searchFtsRepo;
+    if (!ftsRepo) {
+      const { documents } = await listAuthorizedSummaries(
+        { documentRepo: this.repos.documentRepo, spaceRepo: this.repos.spaceRepo },
+        principal,
+        { maxDocuments: MAX_UNLINKED_MENTION_FALLBACK_DOCS },
+      );
+      return documents.map((d) => d.id);
+    }
+
+    const allSpaces = await getAllWorkspaceSpaces(this.repos.spaceRepo, principal.workspaceId);
+    const scopeFilter = buildScopeFilter(principal, allSpaces);
+    if (scopeFilter.isEmpty) return [];
+
+    const candidateIds: DocumentId[] = [];
+    const seen = new Set<DocumentId>();
+    for (const term of terms) {
+      if (candidateIds.length >= MAX_UNLINKED_MENTION_CANDIDATE_DOCS) break;
+      const hits = await ftsRepo.searchFts(principal.workspaceId, term, {
+        ...(scopeFilter.spaceIds ? { spaceIds: scopeFilter.spaceIds } : {}),
+        ...(scopeFilter.allowedKinds ? { allowedKinds: scopeFilter.allowedKinds } : {}),
+        ...(scopeFilter.tagAllowlist ? { tagAllowlist: scopeFilter.tagAllowlist } : {}),
+        includeSystem: false,
+        limit: MAX_UNLINKED_MENTION_CANDIDATE_DOCS,
+      });
+      for (const hit of hits) {
+        if (seen.has(hit.documentId)) continue;
+        seen.add(hit.documentId);
+        candidateIds.push(hit.documentId);
+        if (candidateIds.length >= MAX_UNLINKED_MENTION_CANDIDATE_DOCS) break;
+      }
+    }
+    return candidateIds;
   }
 
   async getDocumentGraph(

@@ -234,7 +234,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       const evaluateToolCallGate = async (
         call: ParsedToolCallRequest,
       ): Promise<Record<string, unknown> | null> => {
-        if (!(call.toolName in INKADE_TOOL_DEFINITIONS_BY_NAME)) {
+        if (!Object.hasOwn(INKADE_TOOL_DEFINITIONS_BY_NAME, call.toolName)) {
           return null;
         }
         const toolName = call.toolName as InkadeMcpToolName;
