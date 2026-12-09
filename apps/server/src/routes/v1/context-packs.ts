@@ -11,7 +11,7 @@ import {
   updateContextPackInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
-import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
+import { resolveForwardedOrigin, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -20,6 +20,7 @@ export function registerContextPackRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
+  forwardedTrust?: ForwardedTrust,
 ): void {
   router.get("/context-packs", async (c) => {
     const result = await dispatcher.dispatch({
@@ -75,7 +76,7 @@ export function registerContextPackRoutes(
   });
 
   router.get("/connect/status", async (c) => {
-    const origin = resolveForwardedOrigin(c.req.raw);
+    const origin = resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
     const status = await services.contextPack.getConnectStatus(c.get("principal"), origin);
     return c.json(status);
   });

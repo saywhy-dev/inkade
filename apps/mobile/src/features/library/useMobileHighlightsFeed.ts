@@ -30,11 +30,14 @@ export function useMobileHighlightsFeed({
     [color, query.data?.highlights, spaceId],
   );
 
-  return {
-    items,
-    total: query.data?.total ?? items.length,
-    isPending: query.isPending,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  return useMemo(
+    () => ({
+      items,
+      total: query.data?.total ?? items.length,
+      isPending: query.isPending,
+      isError: query.isError,
+      refetch: query.refetch,
+    }),
+    [items, query.data?.total, query.isError, query.isPending, query.refetch],
+  );
 }

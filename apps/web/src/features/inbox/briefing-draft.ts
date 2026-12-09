@@ -10,6 +10,7 @@ import {
   type SpaceId,
   type ThreadBindingId,
 } from "@inkade/core";
+import { t } from "@inkade/i18n";
 
 export interface BriefingDraftState {
   readonly name: string;
@@ -62,9 +63,9 @@ export function createEmptyBriefingDraft(defaultSpaceId: SpaceId | null): Briefi
     includeTasks: true,
     contextPackIds: [],
     targetMode: "daily_section",
-    sectionHeading: "## Agent Briefing",
+    sectionHeading: t("inbox.briefingDefaultSectionHeading"),
     targetSpaceId: defaultSpaceId,
-    titleTemplate: "Agent Briefing · {{date}}",
+    titleTemplate: t("inbox.briefingDefaultTitleTemplate"),
     tagsText: "briefing",
     enabled: true,
   };
@@ -155,10 +156,12 @@ export function buildBriefingJobPayload(
     },
     target: {
       mode: draft.targetMode,
-      sectionHeading: draft.sectionHeading.trim() || "## Agent Briefing",
+      sectionHeading:
+        draft.sectionHeading.trim() || t("inbox.briefingDefaultSectionHeading"),
       targetSpaceId:
         draft.targetMode === "space_article" ? (draft.targetSpaceId ?? defaultArticleSpaceId) : null,
-      titleTemplate: draft.titleTemplate.trim() || "Agent Briefing · {{date}}",
+      titleTemplate:
+        draft.titleTemplate.trim() || t("inbox.briefingDefaultTitleTemplate"),
       tags: tags.length > 0 ? tags : ["briefing"],
     },
     enabled: draft.enabled,

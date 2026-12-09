@@ -7,7 +7,7 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import { CheckIcon, RotateCwIcon, SettingsIcon } from "@inkade/ui/icons";
 import type React from "react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { InkadeTranslate } from "../../core/editor-formatters.ts";
 
 export type IntentId = "polish" | "concise" | "expand" | "translate" | "summarize" | "custom";
@@ -143,7 +143,12 @@ export function useAdeRewriteRunner({
 
   const resetRequestState = useCallback(() => setRequestState(IDLE_AI_REQUEST_STATE), []);
 
-  return { requestState, abortActiveStream, stopToPreview, runAction, resetRequestState };
+  // Stable identity: the action menu keeps `runner` in `useCallback` deps (close / dispatch), so a
+  // fresh object per render made every streamed delta rebuild the menu handlers.
+  return useMemo(
+    () => ({ requestState, abortActiveStream, stopToPreview, runAction, resetRequestState }),
+    [requestState, abortActiveStream, stopToPreview, runAction, resetRequestState],
+  );
 }
 
 export type AiActionRequestState =

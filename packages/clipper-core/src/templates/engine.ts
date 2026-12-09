@@ -7,6 +7,7 @@ import { Liquid, type Context, type Emitter, type TagToken } from "liquidjs";
 import { formatMarkdownBlockquote } from "../dom-utils.ts";
 import type { ExtractedArticle, ExtractedHighlightAnchor } from "../extractor.ts";
 import { registerInkadeLiquidFilters, stringifyTemplateValue } from "./filters.ts";
+import { createLiquidSandboxOptions } from "./liquid-sandbox.ts";
 import { prepareLiquidTemplate } from "./preprocessor.ts";
 import {
   neutralizeRawHtmlTags,
@@ -110,16 +111,11 @@ const PROMPT_COLLECTOR_KEY = "__inkadePromptsOut";
  * and the `inkade_prompt` deferred AI prompt tag.
  */
 export function createInkadeLiquidEngine(): Liquid {
-  const engine = new Liquid({
-    ownPropertyOnly: true,
-    jsTruthy: true,
-    strictFilters: false,
-    strictVariables: false,
-    parseLimit: 1_000_000,
-    renderLimit: 5000,
-    memoryLimit: 50_000_000,
-    outputEscape: stringifyTemplateValue,
-  });
+  const engine = new Liquid(
+    createLiquidSandboxOptions({
+      outputEscape: stringifyTemplateValue,
+    }),
+  );
 
   registerInkadeLiquidFilters(engine);
   const promptArgs = new WeakMap<TagToken, string>();

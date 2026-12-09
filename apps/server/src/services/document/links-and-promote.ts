@@ -16,6 +16,7 @@ import { buildSubtreeMarkdown } from "../document-promote.ts";
 import {
   assertScope,
   getAllWorkspaceSpaces,
+  rethrowAsResourceNotFound,
   resolveOutlineNodeDocumentId,
 } from "../scope-guard.ts";
 import { createDocumentInternalOp } from "./create.ts";
@@ -215,18 +216,27 @@ export async function linkDocumentTargetOp(
     throw new InkadeError("NOT_FOUND", `Target document "${targetDocumentId}" not found`);
   }
 
-  assertScope(
-    principal.scope,
-    "write",
-    { spaceId: sourceDoc.spaceId, kind: sourceDoc.kind, tags: sourceDoc.tags },
-    allSpaces,
-  );
-  assertScope(
-    principal.scope,
-    "read",
-    { spaceId: targetDoc.spaceId, kind: targetDoc.kind, tags: targetDoc.tags },
-    allSpaces,
-  );
+  try {
+    assertScope(
+      principal.scope,
+      "write",
+      { spaceId: sourceDoc.spaceId, kind: sourceDoc.kind, tags: sourceDoc.tags },
+      allSpaces,
+    );
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Document "${sourceDocumentId}" not found`);
+  }
+  // A hidden target must look exactly like an absent target document.
+  try {
+    assertScope(
+      principal.scope,
+      "read",
+      { spaceId: targetDoc.spaceId, kind: targetDoc.kind, tags: targetDoc.tags },
+      allSpaces,
+    );
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Target document "${targetDocumentId}" not found`);
+  }
 
   const outgoing = await deps.repos.revisionLinkRepo.listOutgoingLinks(
     principal.workspaceId,

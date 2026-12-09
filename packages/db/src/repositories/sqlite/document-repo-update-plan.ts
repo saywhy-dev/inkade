@@ -1,0 +1,279 @@
+import { eq } from "drizzle-orm";
+import {
+  InkadeError,
+  type ActorType,
+  type DocumentRecord,
+  parseDocumentOnceCached,
+  type ParsedMarkdownDocument,
+  type UpdateDocumentInput,
+} from "@inkade/core";
+import { documentTriage, documents } from "../../schema/sqlite.ts";
+import type { UpdateDocumentOptions } from "../ports/document.port.ts";
+import {
+  encodeOptionalJson,
+  requireDocumentSync,
+  requireSpaceSync,
+} from "./document-helpers.ts";
+import {
+  addDocumentTagsSync,
+  computeUniqueDocumentSlugSync,
+  loadTagsForDocumentsSync,
+  nowIso,
+  replaceDocumentTagsSync,
+  type SqliteRepoContext,
+} from "./helpers.ts";
+import { hydrateDocumentRowSync } from "./document-repo-hydrate.ts";
+
+/** Row shape shared by the read/validate stage of the update pipeline. */
+type DocumentRow = typeof documents.$inferSelect;
+
+/** Fully resolved, side-effect-free view of the document after applying an update input. */
+export interface DocumentUpdatePlan {
+  readonly current: DocumentRow;
+  readonly nextSpaceId: string;
+  readonly nextTitle: string;
+  readonly nextSlug: string;
+  readonly nextMarkdown: string;
+  readonly nextText: string;
+  readonly nextExcerpt: string;
+  readonly nextSourceUrl: string | null;
+  readonly nextSourceMetaJson: string | null;
+  readonly nextPropertiesJson: string | null;
+  readonly nextPinned: boolean;
+  readonly nextUnread: boolean;
+  readonly nextVersion: number;
+  readonly metadataChanged: boolean;
+  readonly mdChanged: boolean;
+  readonly tagsChanged: boolean;
+  readonly triageChanged: boolean;
+  readonly shouldRecordRevision: boolean;
+  readonly parsedNext: ParsedMarkdownDocument | null;
+  readonly triage: DocumentTriageValues | null;
+  readonly actorType: ActorType;
+  readonly ts: string;
+}
+
+interface DocumentTriageValues {
+  readonly archived: boolean;
+  readonly snoozedUntil: string | null;
+  readonly markedUnread: boolean;
+  readonly noteMarkdown: string | null;
+}
+
+/** Resolves the triage row and the post-update triage values (unchanged when not patched). */
+function resolveNextTriage(
+  ctx: SqliteRepoContext,
+  documentId: string,
+  input: UpdateDocumentInput,
+): { readonly triage: DocumentTriageValues | null; readonly changed: boolean } {
+  if (input.triage === undefined) return { triage: null, changed: false };
+  const prev =
+    ctx.db.select().from(documentTriage).where(eq(documentTriage.documentId, documentId)).get() ??
+    null;
+  const next: DocumentTriageValues = {
+    archived: input.triage.archived ?? Boolean(prev?.archived ?? false),
+    snoozedUntil:
+      input.triage.snoozedUntil !== undefined
+        ? input.triage.snoozedUntil
+        : (prev?.snoozedUntil ?? null),
+    markedUnread: input.triage.markedUnread ?? Boolean(prev?.markedUnread ?? false),
+    noteMarkdown:
+      input.triage.noteMarkdown !== undefined
+        ? input.triage.noteMarkdown
+        : (prev?.noteMarkdown ?? null),
+  };
+  const changed =
+    next.archived !== Boolean(prev?.archived ?? false) ||
+    next.snoozedUntil !== (prev?.snoozedUntil ?? null) ||
+    next.markedUnread !== Boolean(prev?.markedUnread ?? false) ||
+    next.noteMarkdown !== (prev?.noteMarkdown ?? null);
+  return { triage: next, changed };
+}
+
+/** Compares the requested tag set against the stored one. */
+function resolveTagsChanged(
+  ctx: SqliteRepoContext,
+  documentId: string,
+  input: UpdateDocumentInput,
+): boolean {
+  if (input.tags === undefined) return false;
+  const currentTags = loadTagsForDocumentsSync(ctx.db, [documentId]).get(documentId) ?? [];
+  return (
+    input.tags.length !== currentTags.length || input.tags.some((tag) => !currentTags.includes(tag))
+  );
+}
+
+/**
+ * `version` is the document's monotonic optimistic-concurrency token: ANY substantive field
+ * change must advance it, not only Markdown edits. Otherwise two clients can hold different
+ * titles/tags at the same `version`, and equal-version replica hydration lets a stale local
+ * entity overwrite fresher server state. Revision snapshots stay Markdown-only.
+ */
+function resolveMetadataChanged(
+  plan: Omit<DocumentUpdatePlan, "metadataChanged" | "nextVersion" | "shouldRecordRevision">,
+  options: UpdateDocumentOptions | undefined,
+): boolean {
+  const { current } = plan;
+  return (
+    plan.nextTitle !== current.title ||
+    plan.nextSlug !== current.slug ||
+    plan.nextSpaceId !== current.spaceId ||
+    plan.mdChanged ||
+    plan.nextSourceUrl !== current.sourceUrl ||
+    plan.nextSourceMetaJson !== current.sourceMetaJson ||
+    plan.nextPropertiesJson !== current.propertiesJson ||
+    plan.nextPinned !== current.pinned ||
+    plan.tagsChanged ||
+    plan.triageChanged ||
+    (plan.nextUnread !== current.unreadAgentUpdate) ||
+    (options?.trustTier !== undefined && options.trustTier !== current.trustTier)
+  );
+}
+
+/** Validates the expected version, the target space, and resolves the full update plan. */
+export function buildDocumentUpdatePlan(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  documentId: string,
+  input: UpdateDocumentInput,
+  options: UpdateDocumentOptions | undefined,
+): DocumentUpdatePlan {
+  const current = requireDocumentSync(ctx, workspaceId, documentId);
+  if (input.expectedVersion !== undefined && input.expectedVersion !== current.version) {
+    throw new InkadeError(
+      "VERSION_CONFLICT",
+      `Version mismatch for document "${documentId}": expected ${input.expectedVersion}, actual ${current.version}`,
+      { expectedVersion: input.expectedVersion, actualVersion: current.version },
+    );
+  }
+  const nextSpaceId = input.spaceId ?? current.spaceId;
+  if (input.spaceId && input.spaceId !== current.spaceId) {
+    requireSpaceSync(ctx, workspaceId, input.spaceId);
+  }
+
+  const nextTitle = input.title ?? current.title;
+  const nextSlug =
+    input.slug !== undefined
+      ? computeUniqueDocumentSlugSync(ctx.sqlite, workspaceId, input.slug, documentId)
+      : current.slug;
+  const nextMarkdown = input.contentMarkdown ?? current.contentMarkdown;
+  const mdChanged =
+    input.contentMarkdown !== undefined && nextMarkdown !== current.contentMarkdown;
+  const parsedNext =
+    mdChanged || input.tags !== undefined ? parseDocumentOnceCached(nextMarkdown) : null;
+  const actorType: ActorType = options?.actorType ?? "human";
+  const nextUnread =
+    input.unreadAgentUpdate !== undefined
+      ? input.unreadAgentUpdate
+      : actorType === "agent" && mdChanged
+        ? true
+        : current.unreadAgentUpdate;
+  const { triage, changed: triageChanged } = resolveNextTriage(ctx, documentId, input);
+
+  const base = {
+    current,
+    nextSpaceId,
+    nextTitle,
+    nextSlug,
+    nextMarkdown,
+    nextText: mdChanged && parsedNext ? parsedNext.plainText : current.contentText,
+    nextExcerpt: mdChanged && parsedNext ? parsedNext.excerpt : current.excerpt,
+    nextSourceUrl: input.sourceUrl !== undefined ? input.sourceUrl : current.sourceUrl,
+    nextSourceMetaJson: encodeOptionalJson(input.sourceMeta, current.sourceMetaJson),
+    nextPropertiesJson: encodeOptionalJson(input.properties, current.propertiesJson),
+    nextPinned: input.pinned ?? current.pinned,
+    nextUnread,
+    mdChanged,
+    tagsChanged: resolveTagsChanged(ctx, documentId, input),
+    triageChanged,
+    parsedNext,
+    triage,
+    actorType,
+    ts: nowIso(),
+  };
+  const metadataChanged = resolveMetadataChanged(base, options);
+  return {
+    ...base,
+    metadataChanged,
+    nextVersion: metadataChanged ? current.version + 1 : current.version,
+    shouldRecordRevision: mdChanged && !options?.skipRevision,
+  };
+}
+
+/** Applies the plan's document columns (+ optional triage upsert) inside the caller's tx. */
+export function persistDocumentUpdateSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  documentId: string,
+  plan: DocumentUpdatePlan,
+  options: UpdateDocumentOptions | undefined,
+): void {
+  ctx.db
+    .update(documents)
+    .set({
+      spaceId: plan.nextSpaceId,
+      title: plan.nextTitle,
+      slug: plan.nextSlug,
+      contentMarkdown: plan.nextMarkdown,
+      contentText: plan.nextText,
+      excerpt: plan.nextExcerpt,
+      sourceUrl: plan.nextSourceUrl,
+      sourceMetaJson: plan.nextSourceMetaJson,
+      propertiesJson: plan.nextPropertiesJson,
+      ...(options?.trustTier !== undefined ? { trustTier: options.trustTier } : {}),
+      version: plan.nextVersion,
+      pinned: plan.nextPinned,
+      unreadAgentUpdate: plan.nextUnread,
+      lastEditedByType: plan.actorType,
+      updatedAt: plan.ts,
+    })
+    .where(eq(documents.id, documentId))
+    .run();
+  if (!plan.triage) return;
+  const values = { ...plan.triage, documentId, workspaceId, updatedAt: plan.ts };
+  ctx.db
+    .insert(documentTriage)
+    .values(values)
+    .onConflictDoUpdate({
+      target: documentTriage.documentId,
+      set: {
+        archived: plan.triage.archived,
+        snoozedUntil: plan.triage.snoozedUntil,
+        markedUnread: plan.triage.markedUnread,
+        noteMarkdown: plan.triage.noteMarkdown,
+        updatedAt: plan.ts,
+      },
+    })
+    .run();
+}
+
+/** Resolves the post-update tag list (explicit replace / inline merge / unchanged). */
+export function resolveSavedTagsSync(
+  ctx: SqliteRepoContext,
+  documentId: string,
+  input: UpdateDocumentInput,
+  plan: DocumentUpdatePlan,
+): readonly string[] {
+  const inlineTags = plan.parsedNext?.inlineTags ?? [];
+  if (input.tags !== undefined) {
+    return replaceDocumentTagsSync(ctx.db, documentId, [...input.tags, ...inlineTags]);
+  }
+  if (plan.mdChanged && inlineTags.length > 0) {
+    return addDocumentTagsSync(ctx.sqlite, ctx.db, documentId, inlineTags);
+  }
+  return loadTagsForDocumentsSync(ctx.db, [documentId]).get(documentId) ?? [];
+}
+
+/** Re-hydrates the persisted document with the freshly resolved tag list. */
+export function reloadUpdatedDocumentSync(
+  ctx: SqliteRepoContext,
+  workspaceId: string,
+  documentId: string,
+  savedTags: readonly string[],
+): DocumentRecord {
+  return hydrateDocumentRowSync(
+    ctx,
+    requireDocumentSync(ctx, workspaceId, documentId),
+    savedTags,
+  );
+}

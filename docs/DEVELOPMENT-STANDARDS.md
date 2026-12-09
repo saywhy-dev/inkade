@@ -61,8 +61,8 @@
 | **MCP 与协议 SSOT** | 36 工具 100% 键对称、全参数 `.describe()`、`ID_PREFIXES` 唯一且 `*Id` 描述无漂移、`manifest`/`SKILL.template` 对齐 | `bun run check:mcp-ssot`（含于 `check:static`）+ `apps/server/src/mcp/drift-guard.test.ts` | 修改工具先改 `packages/core/src/mcp/tools/*` 与 `ID_PREFIXES` 单一真源 |
 | **i18n / Token / 动效 / 依赖** | 双语 key/插值 100% 对称 + `JSXText`/RN 无障碍/Toast 无裸文案；Skin 不覆盖 L1 `--inkade-*`；动效令牌化；100% 宽松协议；无未解析/失联依赖 | `check:i18n` + `inkade-i18n/no-hardcoded-ui-string`、`check:css-tokens`、`check:motion`、`check:licenses`、`check:knip`、`check:test-hygiene` | `t("...")`；`packages/ui/src/theme/tokens.css` 语义令牌；`OptionalSelect` |
 | **构建产物与同步真相门禁** | PWA 强制 `injectManifest` + `registerType: "prompt"`；Web 首屏 0 WARN/0 FAIL（9 皮肤懒加载）；独立 `dist-mobile-editor <= 7 MiB` 且 0 桌面 chunk；设置页零 `inkade-yjs:` 残留 | `scripts/check-web-bundle-budget.ts` + `bun run build:mobile-editor && bun run verify:mobile-editor` + `OfflineSyncSettings` 回归 | 更新 SW 用 `INKADE_SKIP_WAITING` 提示横幅；刷新移动编辑器走 `sync:web-dist` |
-| **模块健康与双端护栏对等** | `sync-engine`/`sdk`/`web`/`mobile` 0 超 400L 文件 / 0 超 120L 函数 / 0 超 8 Hooks；`apps/mobile/app/**` <= 220L 且全量纳入 ESLint/depcruise/RN 动效审核 | `bun run check:health:strict`（含于 `check:static` 10/10）+ `check:motion`（Web+RN AST） | 超过阈值先拆纯模块与展示组件，路由文件仅保留薄组合壳 |
-| **核心与 UI 回归防线** | 16 核心目录 LCOV 覆盖率棘轮（含 `apps/mobile/app/`、`packages/sdk/src/`、`apps/web/src/*`）；20 目标 AST 变异击杀率 `>= 85%`（含 4 个前端/移动状态机）；11 屏 RN 组件测试、Web+`mobile-editor` E2E、WCAG 2.1 AA、可复跑 Android E2E 与 `macos-15` iOS CI | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e`、`e2e/mobile/android-smoke.ts`、`.github/workflows/mobile-ios-smoke.yml` | 在对应领域 `*.test.ts`、`*.property.test.ts` 与 `apps/mobile/app/__tests__/*.test.tsx` 补充行为与边界测试 |
+| **模块健康与双端护栏对等** | `sync-engine`/`sdk`/`web`/`mobile` 0 超 400L 文件 / 0 超 120L 函数 / 0 超 8 Hooks；`apps/mobile/app/**` <= 220L 且全量纳入 ESLint/depcruise/RN 动效审核 | `bun run check:health:strict`（含于 `check:static` 11/11）+ `check:motion`（Web+RN AST） | 超过阈值先拆纯模块与展示组件，路由文件仅保留薄组合壳 |
+| **核心与 UI 回归防线** | 21 核心目录 LCOV 覆盖率棘轮（含 `apps/server/src/routes/`、`apps/server/src/services/`、`apps/mobile/app/`、`packages/sdk/src/`、`apps/web/src/*`）；25 目标 AST 变异击杀率（19 个安全/同步目标 `>= 85%`、6 个服务/路由目标按实测诚实下限递增，timeout 不计入击杀）；11 屏 RN 组件测试、Web+`mobile-editor` E2E、WCAG 2.1 AA、可复跑 Android E2E 与 `macos-15` iOS CI | `bun run check:coverage`、`bun run test:mutation`、`bun run test:e2e`、`e2e/mobile/android-smoke.ts`、`.github/workflows/mobile-ios-smoke.yml` | 在对应领域 `*.test.ts`、`*.property.test.ts` 与 `apps/mobile/app/__tests__/*.test.tsx` 补充行为与边界测试 |
 
 ---
 
@@ -80,6 +80,7 @@
 
 ## 4. 标准化测试架构规范
 
+- **AST 门禁口径（Wave R2-3）**：`check:test-hygiene` 使用 TypeScript Compiler API AST 遍历（别名 `const t = test`、下标 `test["skip"]`、`.concurrent.skip`、`const { skip } = test` 全覆盖），正则字面量/JSX 撇号不再吞代码；`check:code-health` 同时审计 `.ts` 与 `.tsx` 的 CJK 裸文案，并以 AST 圈复杂度棘轮（单函数 `> 35` 计入 `highComplexityFunctions`，仓级 `maxCyclomaticComplexity`）阻断 70–96 分上帝函数回潮；`check:artifacts` 以**最旧输出文件**判定目录新鲜度（`fresh` / `partially-stale` / `stale`），并对 `apps/web/dist-mobile-editor` ↔ `apps/mobile/assets/web-dist` 做全量文件清单 SHA-256 一致性校验（W1-G OBS-5）。
 - **测试命名与反考古纪律**：测试文件一律以领域能力命名（`*.test.ts` / `*.property.test.ts` / `e2e/*.spec.ts`），严禁 `pr99-*`、`phase12-*`、`w4-*`、`hygiene-*`、`*-v2` 等战役/临时命名（由 `check:test-hygiene` 阻断）。
 - **七套共享测试夹具（直接复用，严禁手写重复 Mock / 环境变量污染）**：
   1. **DB SQLite 夹具**：[`packages/db/src/test-helpers/sqlite-harness.ts`](../packages/db/src/test-helpers/sqlite-harness.ts)（`createTestSqliteContext`、`withTestDb`）。
@@ -98,7 +99,7 @@
 - **质量递增四层防线**：
   - **属性基测试（`fast-check` `*.property.test.ts`）**：覆盖 Scope 交集与安全边界、Markdown GFM 任务双向编辑、离线队列状态机、排序分片与 Deep Link 解析；
   - **覆盖率棘轮（`bun run check:coverage`）**：**16 个核心目录 LCOV 棘轮**（含 `packages/core`、`packages/db/src/repositories`、`packages/sdk/src/`、`packages/sync-engine/src/core/`、`apps/server/src/{auth,mcp,realtime}`、`packages/clipper-core`、`apps/web/src/{lib,features/mobile-editor,features/tasks,features/shell}`、`apps/mobile/app/` 与 `apps/mobile/src/{,storage,theme}`）；
-  - **AST 变异测试（`bun run test:mutation`）**：针对 **20 个安全、同步与前端/移动状态机模块**（含 `inbox-rules.ts`、`credentials.ts`、`mobile-http-transport.ts`、`mobile-editor-protocol.ts` 等）强制 `>= 85%` 变异击杀率；
+  - **AST 变异测试（`bun run test:mutation`）**：针对 **25 个安全、同步、服务与前端/移动状态机模块**（含 `inbox-rules.ts`、`credentials.ts`、`mobile-http-transport.ts`、`mobile-editor-protocol.ts`、`services/scope-guard.ts`、`services/idempotency-service.ts`、`services/task/recurrence.ts`、`services/sync/sync-checksums-service.ts`、`routes/validation.ts` 等）强制变异击杀率下限；**timeout 一律不计入 killed**（超过 10% 单独判失败），且受保护关键目录（`apps/server/src/{routes,services,auth,mcp,realtime,security}`、`packages/{core,sync-engine,db,sdk}/src`）的改动若与变异目标交集为空，门禁 **fail-closed**；
   - **端到端工艺、无障碍与多端烟测门禁**：`bun run test:e2e`（含 `multi-workspace-saas-and-release-gates`、`mobile-editor-bridge`、`a11y-contrast-gates` 零豁免 WCAG 2.1 AA）、可复跑 Android 实机/模拟器套件 `e2e/mobile/android-smoke.ts` 与 `.github/workflows/mobile-ios-smoke.yml`（`macos-15` Xcode iOS Simulator CI）。
 
 ---
@@ -124,7 +125,7 @@
 凡涉及 `packages/core`、`packages/editor`、`packages/sdk`、`packages/sync-engine`、`packages/i18n`、`apps/web/src/features/mobile-editor`、`apps/web/src/index.css` 或 `apps/mobile/**` 的改动，合并前必须按变更半径执行以下同步验证：
 
 1. **静态与编译双端门禁（必跑）**：
-   - `bun run check:static`（10/10：含 `check:i18n`、`check:deps`、`check:css-tokens`、`check:licenses`、`check:motion` [Web+RN]、`check:health:strict`）
+   - `bun run check:static`（11/11：含 `check:i18n`、`check:deps`、`check:css-tokens`、`check:licenses`、`check:motion` [Web+RN]、`check:icons`、`check:mcp-ssot`、`check:knip`、`check:test-hygiene` [TS AST]、`check:health:strict` [含圈复杂度棘轮]、`check:artifacts` [全量文件新鲜度 + SHA-256 清单]）
    - `bun run typecheck`（3/3：覆盖全 workspace 含 `@inkade/mobile`）
    - `bun run lint`（改动验证期可用 `bun run lint:changed`，合入前跑全仓无缓存 `bun run lint`）
 2. **跨端自动化回归（必跑）**：

@@ -2,7 +2,7 @@ import { asSpaceId, DEFAULT_SERVER_URL, normalizeBaseUrl, type Space, type Space
 import { toggleQuickCaptureWindow } from "@inkade/desktop/bridge";
 import { createInkadeClient, type WhoAmIScopeResponse } from "@inkade/sdk";
 import type React from "react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getStoredBearerToken, TOKEN_STORAGE_KEY } from "../../lib/api.ts";
 import { hasActiveOverlayInDom, isImeEvent } from "../../lib/shortcuts.ts";
 import { readStorageString } from "../../lib/storage.ts";
@@ -148,27 +148,35 @@ export function useQuickCapturePageSession() {
     };
   }, [connState.showSettings]);
 
-  const persistConnection = (): void => {
+  const persistConnection = useCallback((): void => {
     saveQuickCaptureConnection({
       serverUrl: normalizeBaseUrl(connState.serverUrl),
       token: connState.token.trim(),
       spaceId: connState.spaceId,
     });
     setConnState((prev) => ({ ...prev, showSettings: false }));
-  };
+  }, [connState]);
 
-  const selectSpaceId = (nextSpaceId: SpaceId | ""): void => {
-    setConnState((prev) => ({ ...prev, spaceId: nextSpaceId }));
-    saveQuickCaptureSpaceId(nextSpaceId);
-  };
+  const selectSpaceId = useCallback(
+    (nextSpaceId: SpaceId | ""): void => {
+      setConnState((prev) => ({ ...prev, spaceId: nextSpaceId }));
+      saveQuickCaptureSpaceId(nextSpaceId);
+    },
+    [],
+  );
 
-  return {
-    connState,
-    setConnState,
-    spaces: sessionData.spaces,
-    whoami: sessionData.whoami,
-    client,
-    persistConnection,
-    selectSpaceId,
-  };
+  // Stable identity: the page feeds this session object into `useLayoutEffect` / provider deps, so a
+  // fresh object per render re-seeded the whoami cache on every unrelated state tick.
+  return useMemo(
+    () => ({
+      connState,
+      setConnState,
+      spaces: sessionData.spaces,
+      whoami: sessionData.whoami,
+      client,
+      persistConnection,
+      selectSpaceId,
+    }),
+    [connState, setConnState, sessionData.spaces, sessionData.whoami, client, persistConnection, selectSpaceId],
+  );
 }

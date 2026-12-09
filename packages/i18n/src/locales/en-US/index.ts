@@ -8,12 +8,14 @@ import { enUSEditor } from "./editor.ts";
 import { mobileEnUS } from "./mobile.ts";
 import { enUSSettings } from "./settings.ts";
 import { enUSSync } from "./sync.ts";
+import { enUSTemplate } from "./template.ts";
 import { enUSWorkspace } from "./workspace.ts";
 
 export const enUS: InkadeTranslationSchema = {
   ...enUSCommon,
   ...enUSWorkspace,
   ...enUSEditor,
+  ...enUSTemplate,
   ...enUSSettings,
   ...enUSSync,
   ...enUSAgent,

@@ -165,12 +165,20 @@ export function registerAttachmentRoutes(
     zValidate("param", attachmentIdParamSchema),
     zValidate("json", attachmentExtractTextBodySchema),
     async (c) => {
-      const attachment = await services.attachment.setAttachmentExtractedText(
-        c.get("principal"),
-        c.req.valid("param").id,
-        c.req.valid("json").extractedText,
-      );
-      return c.json({ attachment });
+      const principal = c.get("principal");
+      const attachmentId = c.req.valid("param").id;
+      try {
+        const attachment = await services.attachment.setAttachmentExtractedText(
+          principal,
+          attachmentId,
+          c.req.valid("json").extractedText,
+        );
+        return c.json({ attachment });
+      } catch (err) {
+        // An attachment whose parent document is hidden or trashed is already a NOT_FOUND from the
+        // service; visible-but-insufficient permissions keep their 403 denial.
+        rethrowAsResourceNotFound(err, `Attachment "${attachmentId}" not found`);
+      }
     },
   );
 

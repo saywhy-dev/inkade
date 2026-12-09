@@ -3,6 +3,90 @@ function firstHeaderValue(raw?: string | null): string | undefined {
   return val || undefined;
 }
 
+/** Schemes a reverse proxy is allowed to assert through `X-Forwarded-Proto`. */
+const ALLOWED_FORWARDED_PROTOCOLS: ReadonlySet<string> = new Set(["http", "https"]);
+
+/**
+ * Hostname label: alphanumerics/underscore at both ends, hyphens and underscores inside.
+ * Anything else (quotes, angle brackets, `@`, `/`, `\`, spaces, control characters, `%`) is
+ * rejected so a hostile forwarded host can never reach `new URL()` or an `href`.
+ */
+const HOST_LABEL_PATTERN = /^[a-z0-9_](?:[a-z0-9_-]*[a-z0-9_])?$/i;
+const IPV6_LITERAL_PATTERN = /^\[[0-9a-f:.]+\]$/i;
+const PORT_PATTERN = /^\d{1,5}$/;
+const MAX_HOSTNAME_LENGTH = 253;
+const MAX_HOST_HEADER_LENGTH = 253 + 6;
+
+/** Reverse-proxy trust hints resolved once per request by the server composition root. */
+export interface ForwardedTrust {
+  readonly trustProxy?: boolean | undefined;
+}
+
+/**
+ * Reads the deployment-level `INKADE_TRUST_PROXY` flag. When it is not exactly `"true"` every
+ * `X-Forwarded-*` header is ignored, so a directly exposed server can never be poisoned by a
+ * client-supplied forwarding header.
+ */
+export function resolveTrustProxyFromEnv(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  return env.INKADE_TRUST_PROXY === "true";
+}
+
+function hasValidHostname(host: string): boolean {
+  if (IPV6_LITERAL_PATTERN.test(host)) return true;
+  if (host.length === 0 || host.length > MAX_HOSTNAME_LENGTH) return false;
+  const labels = host.split(".");
+  return labels.every(
+    (label) => label.length > 0 && label.length <= 63 && HOST_LABEL_PATTERN.test(label),
+  );
+}
+
+function splitHostAndPort(value: string): { readonly host: string; readonly port: string | null } | null {
+  if (value.startsWith("[")) {
+    const close = value.indexOf("]");
+    if (close < 0) return null;
+    const host = value.slice(0, close + 1);
+    const rest = value.slice(close + 1);
+    if (rest === "") return { host, port: null };
+    if (!rest.startsWith(":")) return null;
+    return { host, port: rest.slice(1) };
+  }
+  const colon = value.lastIndexOf(":");
+  if (colon < 0) return { host: value, port: null };
+  // More than one colon outside brackets is a malformed (or un-bracketed IPv6) host header.
+  if (value.indexOf(":") !== colon) return null;
+  return { host: value.slice(0, colon), port: value.slice(colon + 1) };
+}
+
+/**
+ * Validates a `host[:port]` header value and returns its normalized lowercase form, or
+ * `undefined` when the value is not a syntactically legal host. Never throws.
+ */
+export function sanitizeForwardedHostValue(raw?: string | null): string | undefined {
+  const value = firstHeaderValue(raw);
+  if (!value || value.length > MAX_HOST_HEADER_LENGTH) return undefined;
+  const split = splitHostAndPort(value);
+  if (!split) return undefined;
+  if (!hasValidHostname(split.host)) return undefined;
+  if (split.port !== null) {
+    if (!PORT_PATTERN.test(split.port)) return undefined;
+    const portNumber = Number.parseInt(split.port, 10);
+    if (!Number.isFinite(portNumber) || portNumber < 1 || portNumber > 65_535) return undefined;
+  }
+  return split.port === null ? split.host.toLowerCase() : `${split.host.toLowerCase()}:${split.port}`;
+}
+
+/**
+ * Validates `X-Forwarded-Proto` against the strict `http` / `https` allowlist so a poisoned
+ * header can never inject a `javascript://` (or any other) scheme into generated URLs.
+ */
+export function sanitizeForwardedProtoValue(raw?: string | null): "http" | "https" | undefined {
+  const value = firstHeaderValue(raw)?.toLowerCase();
+  if (!value || !ALLOWED_FORWARDED_PROTOCOLS.has(value)) return undefined;
+  return value === "https" ? "https" : "http";
+}
+
 /**
  * Validates and normalizes `X-Forwarded-Prefix` / configured reverse-proxy base path.
  * Rejects protocol-relative URLs, embedded schemes, spaces, and HTML/script characters.
@@ -18,33 +102,72 @@ export function sanitizeForwardedPrefix(raw?: string | null): string {
   return normalized;
 }
 
+function parseRequestUrl(rawUrl: string): URL | null {
+  try {
+    return new URL(rawUrl);
+  } catch {
+    // intentional-fallback: a malformed request URL cannot yield an origin; callers fail closed.
+    return null;
+  }
+}
+
+function resolveTrust(trust?: ForwardedTrust): boolean {
+  return trust?.trustProxy ?? resolveTrustProxyFromEnv();
+}
+
 /**
  * Resolves the external request origin (`scheme://host`) respecting reverse-proxy headers.
+ *
+ * Forwarded headers are consulted **only** when the deployment trusts a proxy, and even then
+ * both `X-Forwarded-Host` and `X-Forwarded-Proto` are strictly validated: an illegal value is
+ * ignored (falling back to the request URL origin) instead of being interpolated into a URL.
+ * This function never throws, so a hostile header can never surface as a 500 that echoes it.
  */
 export function resolveForwardedOrigin(
   req: Request,
   headers?: Pick<Headers, "get">,
+  trust?: ForwardedTrust,
 ): string {
   const h = headers ?? req.headers;
-  const reqUrl = new URL(req.url);
-  const forwardedHost = firstHeaderValue(h.get("x-forwarded-host")) ?? firstHeaderValue(h.get("host"));
-  const forwardedProto = firstHeaderValue(h.get("x-forwarded-proto"));
-  if (forwardedHost) {
-    const proto = forwardedProto || reqUrl.protocol.replace(":", "");
-    return `${proto}://${forwardedHost}`;
+  const reqUrl = parseRequestUrl(req.url);
+  const fallbackOrigin = reqUrl?.origin ?? "http://localhost";
+  if (!resolveTrust(trust)) return fallbackOrigin;
+
+  const forwardedHost = sanitizeForwardedHostValue(h.get("x-forwarded-host"));
+  if (!forwardedHost) return fallbackOrigin;
+
+  const proto =
+    sanitizeForwardedProtoValue(h.get("x-forwarded-proto")) ??
+    (reqUrl?.protocol === "https:" ? "https" : "http");
+  try {
+    const composed = new URL(`${proto}://${forwardedHost}`);
+    return composed.origin;
+  } catch {
+    // intentional-fallback: defensive net; unparseable combinations fall back to the real origin.
+    return fallbackOrigin;
   }
-  return reqUrl.origin;
 }
 
 /**
- * Resolves the forwarded host (without scheme normalization beyond header priority) for host checks.
+ * Resolves the effective request host (without scheme) for host checks.
+ *
+ * `X-Forwarded-Host` wins only when the proxy is trusted; the raw `Host` header is always
+ * syntax-validated before use so no header value can escape into a URL or an HTML attribute.
  */
 export function resolveForwardedHost(
   req: Request,
   headers?: Pick<Headers, "get">,
+  trust?: ForwardedTrust,
 ): string {
   const h = headers ?? req.headers;
-  return firstHeaderValue(h.get("x-forwarded-host")) ?? firstHeaderValue(h.get("host")) ?? new URL(req.url).host;
+  const reqUrl = parseRequestUrl(req.url);
+  if (resolveTrust(trust)) {
+    const forwardedHost = sanitizeForwardedHostValue(h.get("x-forwarded-host"));
+    if (forwardedHost) return forwardedHost;
+  }
+  const hostHeader = sanitizeForwardedHostValue(h.get("host"));
+  if (hostHeader) return hostHeader;
+  return reqUrl?.host ?? "localhost";
 }
 
 /**
@@ -54,10 +177,15 @@ export function resolveForwardedBaseUrl(
   req: Request,
   fallbackBasePath = "",
   headers?: Pick<Headers, "get">,
+  trust?: ForwardedTrust,
 ): { readonly origin: string; readonly prefix: string; readonly baseUrl: string } {
   const h = headers ?? req.headers;
-  const origin = resolveForwardedOrigin(req, h).replace(/\/+$/, "");
-  const prefix = sanitizeForwardedPrefix(h.get("x-forwarded-prefix") ?? fallbackBasePath);
+  const origin = resolveForwardedOrigin(req, h, trust).replace(/\/+$/, "");
+  // A mounted sub-path is only taken from the forwarded header when the proxy is trusted; an
+  // invalid or absent value falls back to the deployment's configured base path.
+  const forwardedPrefix = resolveTrust(trust) ? h.get("x-forwarded-prefix") : null;
+  const prefix =
+    sanitizeForwardedPrefix(forwardedPrefix) || sanitizeForwardedPrefix(fallbackBasePath);
   return {
     origin,
     prefix,

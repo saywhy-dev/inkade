@@ -12,6 +12,8 @@ import {
   MOBILE_TYPESET_PRESETS,
   MOBILE_UI_SKIN_IDS,
   parseMobileHostMessage,
+  postMobileCanvasBridgeMessage,
+  registerMobileCanvasMessageSink,
   stripLeadingDuplicateTitle,
   stripMarkdownSpeakerNotes,
   type DocumentKind,
@@ -21,6 +23,7 @@ import {
   type MobileCanvasThemePayload,
   type MobileCanvasThreadBindingSummary,
   type MobileCanvasToHostMessageInput,
+  type MobileCanvasMessageSink,
   type MobileCanvasTocHeading,
   type MobileHostToCanvasMessage,
 } from "@inkade/core";
@@ -55,9 +58,7 @@ export interface MobileCanvasDocumentState {
   readonly hasReceivedDocument: boolean;
 }
 
-export interface MobileCanvasBridgeSink {
-  readonly postMessage: (payload: string) => void;
-}
+export type MobileCanvasBridgeSink = MobileCanvasMessageSink;
 
 declare global {
   interface Window {
@@ -119,26 +120,32 @@ export function postMobileCanvasMessage(
   message: MobileCanvasToHostMessageInput,
   sink?: MobileCanvasBridgeSink | null,
 ): boolean {
-  const serialized = JSON.stringify(message);
-  if (sink) {
-    try {
-      sink.postMessage(serialized);
-      return true;
-    } catch {
-      /* Bridge sink failure should not throw inside UI event handlers. */
-      return false;
-    }
-  }
-  if (typeof window === "undefined") return false;
+  return postMobileCanvasBridgeMessage(message, sink ?? resolveMobileCanvasNativeSink());
+}
+
+/**
+ * Resolves the platform transport for canvas-to-host messages: the native WebView bridge when the
+ * canvas runs inside the RN host shell, otherwise `null` for desktop/web rendering.
+ */
+export function resolveMobileCanvasNativeSink(): MobileCanvasMessageSink | null {
+  if (typeof window === "undefined") return null;
   const rnWebView = window.ReactNativeWebView;
-  if (typeof rnWebView?.postMessage !== "function") return false;
-  try {
-    rnWebView.postMessage(serialized);
-    return true;
-  } catch {
-    /* WebView host teardown may drop messages during navigation. */
-    return false;
-  }
+  if (typeof rnWebView?.postMessage !== "function") return null;
+  return {
+    postMessage: (payload: string): void => {
+      rnWebView.postMessage?.(payload);
+    },
+  };
+}
+
+/**
+ * Installs the resolved native transport as the process-wide canvas message sink so editor blocks
+ * (e.g. `InkadeViewBlock`) share one trusted channel with the canvas HUD hooks.
+ */
+export function registerMobileCanvasNativeSink(): () => void {
+  const sink = resolveMobileCanvasNativeSink();
+  registerMobileCanvasMessageSink(sink);
+  return () => registerMobileCanvasMessageSink(null);
 }
 
 export interface MobileCanvasBridgeRegistrationOptions {

@@ -215,14 +215,28 @@ export function assertScope(
     // Only concrete resources can be probed for existence. Wildcard targets (e.g. "create a
     // new space") keep their original 403 semantics and never disclose an entity.
     if (target.spaceId !== "*") {
-      const visibleForRead = evaluateScopeAccess(scope, "read", target, allSpaces).allowed;
-      if (!visibleForRead) {
+      // Existence hiding is about *space* visibility: an out-of-scope space makes any resource it
+      // holds unknowable. Kind/tag narrowing is a policy answer for a space the caller can already
+      // see, so it keeps the explicit 403 reason (and never turns a denied create into a 404).
+      const spaceVisibleForRead = evaluateScopeAccess(
+        scope,
+        "read",
+        { spaceId: target.spaceId, resourceType: "space" },
+        allSpaces,
+      ).allowed;
+      if (!spaceVisibleForRead) {
         if (hideUnseen) {
           throw new InkadeError("NOT_FOUND", "Resource not found");
         }
         // Mark hidden-resource denials so REST/MCP boundary normalizers can turn them into
         // 404s, while non-HTTP consumers (e.g. sync push) keep their existing 403 contract.
-        throw new InkadeError("FORBIDDEN", "Resource not found", { hiddenResource: true });
+        // `hiddenResourceType` lets the REST boundary hide *resource* existence (document and its
+        // child rows) without changing the established 403 contract for write denials that name a
+        // space the caller already knows about.
+        throw new InkadeError("FORBIDDEN", "Resource not found", {
+          hiddenResource: true,
+          hiddenResourceType: target.resourceType ?? "document",
+        });
       }
     }
     if (action === "hard_delete" && scope.denyHardDelete) {
@@ -284,8 +298,8 @@ export async function resolveOutlineNodeDocumentId(
   return documentId;
 }
 
-export const DEFAULT_SUMMARY_BATCH_SIZE = 200;
-export const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
+const DEFAULT_SUMMARY_BATCH_SIZE = 200;
+const DEFAULT_MAX_AUTHORIZED_SUMMARY_SCAN = 10_000;
 
 export interface IterateDocumentSummaryBatchesOptions
   extends Omit<ListDocumentsOptions, "limit" | "offset"> {

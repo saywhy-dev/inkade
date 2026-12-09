@@ -13,10 +13,13 @@ import {
 import type { InkadeClient } from "@inkade/sdk";
 import {
   forwardMcpJsonRpcLine,
+  INKADE_DEFAULT_LOCAL_BASE_URL,
   loadAllHarnessProfiles,
   parseCliArgs,
   processWatchWakeEvent,
   resolveEnvFileCredentials,
+  resolveInkadeConnectionOptions,
+  resolveMcpTargetBaseUrl,
   runCli,
   runMcpBridge,
   startWatchBridge,
@@ -79,7 +82,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     const profile = SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME.codex!;
 
     const sseRes = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311/",
+      baseUrl: "http://127.0.0.1:3456/",
       line: JSON.stringify({ jsonrpc: "2.0", id: 7, method: "tools/call", params: {} }),
       profile,
       fetchImpl: () =>
@@ -113,7 +116,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
 
     // HTTP 500 plain-text -> JSON-RPC -32603 error correlated to request id
     const errRes = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       line: JSON.stringify({ jsonrpc: "2.0", id: "req_500", method: "tools/list" }),
       profile,
       fetchImpl: () =>
@@ -137,7 +140,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
 
     // Notification (no id) on HTTP 500 emits no error frame
     const notifErrRes = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       line: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }),
       profile,
       fetchImpl: () => Promise.resolve(new Response("boom", { status: 500 })),
@@ -146,7 +149,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
 
     // HTTP 403 non-JSON-RPC REST error body (e.g. missing sidecar secret) wraps into valid JSON-RPC 2.0 error
     const forbiddenErrRes = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       line: JSON.stringify({ jsonrpc: "2.0", id: 101, method: "initialize" }),
       profile,
       fetchImpl: () =>
@@ -175,7 +178,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
 
     // HTTP 200 non-JSON-RPC HTML/JSON body also wraps into valid JSON-RPC 2.0 error instead of polluting stdout
     const html200Res = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       line: JSON.stringify({ jsonrpc: "2.0", id: 102, method: "tools/list" }),
       profile,
       fetchImpl: () =>
@@ -196,7 +199,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     // Malformed JSON input returns JSON-RPC -32700 parse error without invoking upstream fetch
     let fetchedBadJson = false;
     const parseErrRes = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       line: "{not valid json",
       profile,
       fetchImpl: () => {
@@ -221,7 +224,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     });
 
     const bridgePromise = runMcpBridge({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       profile,
       input,
       output,
@@ -384,10 +387,10 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
       positionals: [],
       flags: { json: true },
     });
-    expect(parseCliArgs(["--url", "http://127.0.0.1:4311", "--json", "doctor"])).toEqual({
+    expect(parseCliArgs(["--url", "http://127.0.0.1:3456", "--json", "doctor"])).toEqual({
       command: "doctor",
       positionals: [],
-      flags: { url: "http://127.0.0.1:4311", json: true },
+      flags: { url: "http://127.0.0.1:3456", json: true },
     });
     expect(parseCliArgs(["--json", "profile", "list"])).toEqual({
       command: "profile",
@@ -398,7 +401,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     expect(
       parseCliArgs([
         "--url",
-        "http://127.0.0.1:4311",
+        "http://127.0.0.1:3456",
         "profile",
         "save",
         "--json",
@@ -407,7 +410,7 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     ).toEqual({
       command: "profile",
       positionals: ["save"],
-      flags: { url: "http://127.0.0.1:4311", json: '{"name":"demo"}' },
+      flags: { url: "http://127.0.0.1:3456", json: '{"name":"demo"}' },
     });
 
     // runCli executes `profile list` even when `--json` precedes `profile`
@@ -448,5 +451,33 @@ describe("@inkade/cli mcp-bridge, watch, profiles, nudge & CLI dispatch", () => 
     });
     expect(helpCode).toBe(0);
     expect(helpOut).toContain("Usage: inkade");
+  });
+
+  test("clean env (no --url / INKADE_URL / discovery file) falls back to the documented :3456 server default", async () => {
+    // Regression lock for DEF-12: the fallback must equal the Server/Desktop Sidecar default
+    // port documented in docs/DEPLOYMENT.md, never a drifting historical port.
+    const cleanEnv: Record<string, string | undefined> = {};
+    expect(resolveInkadeConnectionOptions({ env: cleanEnv })).toEqual({
+      baseUrl: INKADE_DEFAULT_LOCAL_BASE_URL,
+    });
+    expect(INKADE_DEFAULT_LOCAL_BASE_URL).toBe("http://127.0.0.1:3456");
+
+    // Explicit flags/env still win over the fallback
+    expect(resolveInkadeConnectionOptions({ url: "https://explicit.example.com", env: cleanEnv }).baseUrl).toBe(
+      "https://explicit.example.com",
+    );
+    expect(
+      resolveInkadeConnectionOptions({ env: { INKADE_URL: "http://127.0.0.1:4999" } }).baseUrl,
+    ).toBe("http://127.0.0.1:4999");
+
+    // No discovery file + no env in a temp HOME still resolves the documented default
+    const isolatedHome = makeTempDir("inkade-clean-env-");
+    expect(
+      await resolveMcpTargetBaseUrl({
+        env: { HOME: isolatedHome, XDG_CONFIG_HOME: join(isolatedHome, ".config") },
+        homeDir: isolatedHome,
+        fetchImpl: () => Promise.reject(new Error("no discovery expected")),
+      }),
+    ).toBe("http://127.0.0.1:3456");
   });
 });

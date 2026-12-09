@@ -75,9 +75,13 @@ export function useTasksSavedViewMutations({
     onError: (err) => inkadeNotifier.error(t("tasks.savedViewActionFailed"), err),
   });
 
-  return {
-    taskSavedViews,
-    createTaskSavedViewMutation,
-    deleteTaskSavedViewMutation,
-  };
+  // Stable identity: `useTasksFilterAndUrlState` spreads this into its own memoized return object.
+  return useMemo(
+    () => ({
+      taskSavedViews,
+      createTaskSavedViewMutation,
+      deleteTaskSavedViewMutation,
+    }),
+    [taskSavedViews, createTaskSavedViewMutation, deleteTaskSavedViewMutation],
+  );
 }

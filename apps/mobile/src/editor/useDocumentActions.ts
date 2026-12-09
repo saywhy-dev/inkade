@@ -220,7 +220,6 @@ export function useDocumentActions({
   onNavigateBack,
 }: UseDocumentActionsParams) {
   const { t } = useInkadeTranslation();
-  const queryClient = useQueryClient();
   const hapticsEnabled = useAppStore((s) => s.hapticsEnabled);
   const showToast = useAppStore((s) => s.showToast);
 
@@ -270,13 +269,6 @@ export function useDocumentActions({
     [hapticsEnabled, showToast, t],
   );
 
-  const handleOutlineMutated = useCallback(
-    (mutatedDocId: string): void => {
-      void Promise.all(inkadeInvalidations.outlineChanged(queryClient, asDocumentId(mutatedDocId)));
-    },
-    [queryClient],
-  );
-
   const handleOpenLibraryView = useCallback(
     (payload: {
       readonly viewId?: string | undefined;
@@ -303,7 +295,6 @@ export function useDocumentActions({
     handleOpenExternalUrl,
     handleOpenAdeBinding,
     handleCopyText,
-    handleOutlineMutated,
     handleOpenLibraryView,
   };
 }

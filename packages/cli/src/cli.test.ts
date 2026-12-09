@@ -340,7 +340,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
     expect(headers.authorization).toBe("Bearer tok_abc");
 
     const forwarded = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311",
+      baseUrl: "http://127.0.0.1:3456",
       line: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
       profile: SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME.codex!,
       sessionId: "thr_mcp_1",
@@ -422,7 +422,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
 
     let requestedUrl = "";
     const sseResult = await forwardMcpJsonRpcLine({
-      baseUrl: "http://127.0.0.1:4311///",
+      baseUrl: "http://127.0.0.1:3456///",
       line: JSON.stringify({ jsonrpc: "2.0", id: 9, method: "ping", params: {} }),
       profile: SHIPPED_HARNESS_WAKE_PROFILES_BY_NAME.codex!,
       fetchImpl: (input) => {
@@ -436,7 +436,7 @@ describe("Phase 48 — @inkade/cli companion bridge security & dialects", () => 
         );
       },
     });
-    expect(requestedUrl).toBe("http://127.0.0.1:4311/mcp");
+    expect(requestedUrl).toBe("http://127.0.0.1:3456/mcp");
     expect(sseResult.responses).toEqual(['{"part":1,\n"ok":true}']);
 
     const anyAckIds: string[] = [];

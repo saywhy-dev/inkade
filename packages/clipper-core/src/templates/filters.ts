@@ -1,6 +1,7 @@
 import { Liquid } from "liquidjs";
 import { formatMarkdownBlockquote } from "../dom-utils.ts";
 import { htmlToInkadeMarkdown } from "../markdown.ts";
+import { createLiquidSandboxOptions } from "./liquid-sandbox.ts";
 import { sanitizeWikilinkScalar } from "./sanitize.ts";
 
 export function stringifyTemplateValue(value: unknown): string {
@@ -229,13 +230,11 @@ export function normalizeFilterSegmentForLiquid(segment: string): string {
   return `${name}: ${normalizedArgs}`;
 }
 
-const sharedFilterLiquidEngine = new Liquid({
-  ownPropertyOnly: true,
-  jsTruthy: true,
-  strictFilters: false,
-  strictVariables: false,
-  outputEscape: stringifyTemplateValue,
-});
+const sharedFilterLiquidEngine = new Liquid(
+  createLiquidSandboxOptions({
+    outputEscape: stringifyTemplateValue,
+  }),
+);
 registerInkadeLiquidFilters(sharedFilterLiquidEngine);
 
 /**

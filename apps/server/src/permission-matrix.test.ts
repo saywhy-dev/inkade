@@ -1646,6 +1646,8 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       },
     ];
 
+    // Collected so one run reports every contract drift instead of only the first one.
+    const breaches: string[] = [];
     const registeredApiV1Routes = instance.app.routes
       .filter((r) => r.method !== "ALL" && r.path.startsWith("/api/v1/"))
       .map((r) => ({ method: r.method.toUpperCase(), path: r.path }));
@@ -1665,6 +1667,11 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
     // Restricted tokens must not distinguish "exists outside my scope" from "does not exist".
     // These cases intentionally changed from 403 FORBIDDEN to 404 NOT_FOUND so the response is
     // indistinguishable from an absent :id; visible-resource permission denials stay 403.
+    const RESTRICTED_SCOPE_ACTORS: ReadonlySet<ActorKey> = new Set([
+      "readOnly",
+      "appendOnly",
+      "wrongKind",
+    ]);
     const hiddenResourceNotFoundActors: ReadonlyMap<string, ReadonlySet<ActorKey>> = new Map([
       ["GET secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["GET allowed article with wrongKind (clip-only)", new Set(["wrongKind"])],
@@ -1727,6 +1734,37 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
       ["POST /embed/command targeting secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /embed/shell-event targeting secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
       ["POST /viewer-context targeting secret article", new Set(["readOnly", "appendOnly", "wrongKind"])],
+      // Hidden-resource endpoints hardened by the existence-oracle kill switch (all restricted
+      // actors get the same 404 a genuinely absent id returns).
+      ["DELETE /briefings/jobs/:id on secret briefing job", RESTRICTED_SCOPE_ACTORS],
+      ["DELETE /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
+      ["DELETE secret outline node", RESTRICTED_SCOPE_ACTORS],
+      ["GET /documents/daily/:date (daily space outside spcAllowed)", RESTRICTED_SCOPE_ACTORS],
+      ["GET /pdf-assets/:assetId for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
+      ["GET /pdf-assets/:assetId/file for secret PDF asset", RESTRICTED_SCOPE_ACTORS],
+      ["GET secret briefing job", RESTRICTED_SCOPE_ACTORS],
+      ["PATCH /briefings/jobs/:id on secret briefing job", RESTRICTED_SCOPE_ACTORS],
+      ["PATCH /pdf-assets/:assetId/annotations/:annotationId on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
+      ["PATCH secret clip", RESTRICTED_SCOPE_ACTORS],
+      ["PATCH secret outline node", RESTRICTED_SCOPE_ACTORS],
+      ["POST /attachments/:id/extract-text on secret attachment", RESTRICTED_SCOPE_ACTORS],
+      ["POST /briefings/jobs/:id/run on secret briefing job", RESTRICTED_SCOPE_ACTORS],
+      ["POST /clips/ingest-url targeting secret space", RESTRICTED_SCOPE_ACTORS],
+      ["POST /documents/:id/link-target on secret article", RESTRICTED_SCOPE_ACTORS],
+      ["POST /outline-nodes/:id/mirror on secret node", RESTRICTED_SCOPE_ACTORS],
+      ["POST /outline-nodes/:id/move on secret node", RESTRICTED_SCOPE_ACTORS],
+      ["POST /outline-nodes/rollover from secret outline", RESTRICTED_SCOPE_ACTORS],
+      ["POST /pdf-assets/:assetId/annotations on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
+      ["POST /pdf-assets/:assetId/distill-page on secret PDF asset", RESTRICTED_SCOPE_ACTORS],
+      ["POST /pdf/upload targeting secret space", RESTRICTED_SCOPE_ACTORS],
+      ["POST /templates/:id/apply targeting secret space", RESTRICTED_SCOPE_ACTORS],
+      ["POST batch outline mutate on secret outline", RESTRICTED_SCOPE_ACTORS],
+      ["POST create doc in secret space / wrongKind article", RESTRICTED_SCOPE_ACTORS],
+      ["POST outline node on secret outline", RESTRICTED_SCOPE_ACTORS],
+      ["POST patch-section on secret article", RESTRICTED_SCOPE_ACTORS],
+      ["POST reschedule task on secret node", RESTRICTED_SCOPE_ACTORS],
+      ["POST restore revision on secret article", RESTRICTED_SCOPE_ACTORS],
+      ["POST scaffold doc in secret space", RESTRICTED_SCOPE_ACTORS],
     ]);
 
     for (const testCase of restDeniedCases) {
@@ -1744,20 +1782,23 @@ describe("SZ-10 Full Permission Matrix (REST + MCP 100% Fail-Closed)", () => {
         const expectedStatus = actor === "revoked" ? 401 : hiddenNotFound ? 404 : 403;
         if (res.status !== expectedStatus) {
           const text = await res.text();
-          throw new Error(
-            `REST breach on [${testCase.name}] actor=${actor}: expected ${expectedStatus}, got ${res.status} (${text})`,
+          breaches.push(
+            `status [${testCase.name}] actor=${actor}: expected ${expectedStatus}, got ${res.status} (${text})`,
           );
+          continue;
         }
         if (hiddenNotFound) {
           const body = (await res.json()) as { readonly error?: { readonly code?: string } };
           if (body.error?.code !== "NOT_FOUND") {
-            throw new Error(
-              `REST existence leak on [${testCase.name}] actor=${actor}: expected NOT_FOUND, got ${String(body.error?.code)}`,
+            breaches.push(
+              `existence leak [${testCase.name}] actor=${actor}: expected NOT_FOUND, got ${String(body.error?.code)}`,
             );
           }
         }
       }
     }
+
+    expect(breaches).toEqual([]);
 
     // Table-driven REST scope-isolated list/search/export/viewer endpoints
     const assertContextPackClean = (raw: string, actor: Exclude<ActorKey, "revoked">) => {

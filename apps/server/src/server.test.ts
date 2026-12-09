@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { unzipSync } from "fflate";
-import type { InkadeEvent } from "@inkade/core";
+import { asSpaceId, type InkadeEvent } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient, subscribeInkadeEvents } from "@inkade/sdk";
 import { isPlaceholderAuthSecret } from "./auth/better-auth.ts";
@@ -224,7 +224,8 @@ describe("Inkade Server & SDK Integration", () => {
       [alphaSpace.id, alphaSubSpace.id].sort(),
     );
 
-    // Scope blocks secret space, disallowed kind, and missing tagAllowlist.
+    // A space outside the token scope is answered exactly like a nonexistent space (no oracle),
+    // while disallowed kind and missing tagAllowlist stay explicit 403 denials.
     await expectRejectsMatch(
       agentSdk.documents.create({
         spaceId: secretSpace.id,
@@ -233,7 +234,17 @@ describe("Inkade Server & SDK Integration", () => {
         contentMarkdown: "nope",
         tags: ["public"],
       }),
-      { status: 403, code: "FORBIDDEN" },
+      { status: 404, code: "NOT_FOUND" },
+    );
+    await expectRejectsMatch(
+      agentSdk.documents.create({
+        spaceId: asSpaceId("spc_zzzzzzzzzzzz9999"),
+        kind: "article",
+        title: "Absent Space",
+        contentMarkdown: "nope",
+        tags: ["public"],
+      }),
+      { status: 404, code: "NOT_FOUND" },
     );
 
     await expectRejectsMatch(

@@ -6,6 +6,7 @@ import type { LocalReplicaStore, StoredSyncEntity } from "../types/index.ts";
 import { DexieReplicaStore } from "../idb/replica-db.ts";
 import { SqliteReplicaStore } from "../sqlite/replica-store.ts";
 import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import { isReplicaEntrySupersededByPullWatermark } from "./replica-consistency.ts";
 
 interface StoreBundle {
   readonly name: string;
@@ -288,5 +289,20 @@ describe("shared replica consistency core", () => {
       expect((stored?.data as { title?: string }).title).toBe("local");
       expect(stored?.syncSeq).toBe(10);
     }
+  });
+});
+
+describe("pull watermark admission guard", () => {
+  test("rejects entries at or below the durable watermark and admits newer or optimistic ones", () => {
+    // Already consumed: the entity was deleted/superseded at a strictly higher sequence.
+    expect(isReplicaEntrySupersededByPullWatermark(5, 6)).toBe(true);
+    expect(isReplicaEntrySupersededByPullWatermark(6, 6)).toBe(true);
+    // Fresh incremental change.
+    expect(isReplicaEntrySupersededByPullWatermark(7, 6)).toBe(false);
+    // Optimistic local writes (syncSeq = 0) and a missing watermark are never filtered.
+    expect(isReplicaEntrySupersededByPullWatermark(0, 6)).toBe(false);
+    expect(isReplicaEntrySupersededByPullWatermark(5, 0)).toBe(false);
+    expect(isReplicaEntrySupersededByPullWatermark(5, null)).toBe(false);
+    expect(isReplicaEntrySupersededByPullWatermark(5, undefined)).toBe(false);
   });
 });

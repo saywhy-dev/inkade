@@ -8,6 +8,7 @@ import {
   type OutlineNodeId,
   type SpaceId,
 } from "@inkade/core";
+import { t } from "@inkade/i18n/clipper";
 import type { FetchLike, InkadeClient } from "@inkade/sdk";
 import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import type { ClipExtractionMode } from "../shared/storage/types.ts";
@@ -221,7 +222,7 @@ async function upsertClipDocument(
       tags: [...tags],
       sourceMeta,
       ...(input.properties !== undefined ? { properties: input.properties } : {}),
-      changeSummary: "Updated web clip from extension",
+      changeSummary: t("clipper.changeSummaryClipCreated"),
     });
   }
 
@@ -346,7 +347,7 @@ export async function syncClipPage(
       title: finalTitle,
       tags: [...tags],
       ...(input.properties !== undefined ? { properties: input.properties } : {}),
-      changeSummary: "Updated web clip metadata from extension",
+      changeSummary: t("clipper.changeSummaryClipMetadataUpdated"),
     });
     const dailyNode = input.appendToDaily
       ? await appendClipToDailySafely(client, {

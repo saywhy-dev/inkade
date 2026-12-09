@@ -189,7 +189,12 @@ describe("V6 Phase 44: Import Hub, Native PDF, Omnichannel Ingest & Outliner Mir
       `${baseUrl}/api/v1/pdf-assets/${uploaded.asset.id}/file`,
       { headers: { authorization: `Bearer ${inboxOnlyToken}` } },
     );
-    expect(scopedRes.status).toBe(403);
+    // A hidden PDF asset is indistinguishable from an absent one (existence-oracle elimination).
+    expect(scopedRes.status).toBe(404);
+    const absentAssetRes = await fetch(`${baseUrl}/api/v1/pdf-assets/ast_zzzzzzzzzzzz9999/file`, {
+      headers: { authorization: `Bearer ${inboxOnlyToken}` },
+    });
+    expect(absentAssetRes.status).toBe(404);
 
     // Searchable FTS + PDF page chunk indexing
     const ftsHits = await sdk.search.query({ q: "eigenvalue" });

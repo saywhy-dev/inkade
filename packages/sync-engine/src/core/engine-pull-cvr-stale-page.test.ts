@@ -1,0 +1,325 @@
+import { describe, expect, test } from "bun:test";
+import {
+  asDocumentId,
+  asSpaceId,
+  asWorkspaceId,
+  type DocumentRecord,
+  type SyncPullRequest,
+  type SyncPullResponse,
+} from "@inkade/core";
+import type { SyncTransport } from "../types/index.ts";
+import { MemoryOutboxStore } from "./memory-outbox-store.ts";
+import { MemoryReplicaStore } from "./memory-replica-store.ts";
+import { SyncEngine } from "./engine.ts";
+
+/**
+ * Regression coverage for DEF-02 (C-01 `syncEpoch` regression / C-02 CVR-revoked document
+ * resurrected by a pre-CVR delta page that was already in flight).
+ *
+ * The scripted transport reproduces the exact server sequence a scope change can produce:
+ * a delta page is produced at t1 against the old scope, then the CVR reconcile answers at t2
+ * after the document was revoked and the epoch rotated.
+ */
+
+const WS_ID = asWorkspaceId("ws_test01");
+const SPC_A = asSpaceId("spc_01ARZ3NDEKTSV4RRFFQ69G5FA1");
+const REVOKED_DOC = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FB1");
+
+const SCOPE_OLD = "scope_hash_old";
+const SCOPE_NEW = "scope_hash_new";
+const EPOCH_OLD = "evt_epoch_old";
+const EPOCH_NEW = "evt_epoch_new";
+
+function makeRevokedDocRecord(): DocumentRecord {
+  return {
+    id: REVOKED_DOC,
+    workspaceId: WS_ID,
+    spaceId: SPC_A,
+    kind: "article",
+    visibility: "user",
+    title: "Revoked secret",
+    slug: "revoked-secret",
+    dailyDate: null,
+    excerpt: "secret",
+    tags: [],
+    version: 1,
+    pinned: false,
+    unreadAgentUpdate: false,
+    lastEditedByType: "human",
+    trashedAt: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    contentMarkdown: "secret",
+    contentText: "secret",
+  };
+}
+
+function makePullResponse(overrides: Partial<SyncPullResponse>): SyncPullResponse {
+  return {
+    protocolVersion: 2,
+    serverInstanceId: "srv_cvr",
+    syncEpoch: EPOCH_OLD,
+    serverCurrentSeq: 10,
+    scopeHash: SCOPE_OLD,
+    entries: [],
+    hasMore: false,
+    nextCursor: null,
+    appliedSeq: 5,
+    ...overrides,
+  };
+}
+
+const stalePutEntry = {
+  entityType: "document",
+  entityId: REVOKED_DOC,
+  op: "put",
+  syncSeq: 5,
+  spaceId: SPC_A,
+  documentId: REVOKED_DOC,
+  data: makeRevokedDocRecord(),
+} as const;
+
+const revocationTombstone = {
+  entityType: "document",
+  entityId: REVOKED_DOC,
+  op: "del",
+  syncSeq: 6,
+  spaceId: SPC_A,
+  documentId: null,
+} as const;
+
+function createTransport(handlers: {
+  readonly delta: (req: SyncPullRequest, callIndex: number) => Promise<SyncPullResponse>;
+  readonly cvr: (req: SyncPullRequest) => Promise<SyncPullResponse>;
+  readonly onPull?: ((req: SyncPullRequest) => void) | undefined;
+}): SyncTransport {
+  let deltaCalls = 0;
+  return {
+    push: (req) =>
+      Promise.resolve({
+        protocolVersion: 2,
+        syncEpoch: EPOCH_OLD,
+        serverCurrentSeq: 10,
+        results: req.mutations.map((m) => ({
+          mutationId: m.mutationId,
+          status: "applied" as const,
+          canonicalEntityId: m.op.entityId,
+          newVersion: 1,
+          syncSeq: 10,
+        })),
+      }),
+    pull: (req) => {
+      handlers.onPull?.(req);
+      if (req.mode === "cvr_reconcile") return handlers.cvr(req);
+      deltaCalls += 1;
+      return handlers.delta(req, deltaCalls);
+    },
+    checksums: (req) =>
+      Promise.resolve({
+        syncEpoch: req.syncEpoch,
+        serverCurrentSeq: req.clientSyncSeq,
+        stale: false,
+        buckets: [],
+      }),
+    uploadBlobChunk: (sha256, index, totalChunks, bytes) =>
+      Promise.resolve({
+        sha256,
+        chunkIndex: index,
+        totalChunks,
+        receivedChunks: index + 1,
+        complete: index + 1 === totalChunks,
+        byteSize: bytes.byteLength,
+      }),
+    getOversizeEntity: (entityType, entityId) =>
+      Promise.reject(new Error(`Unexpected oversized entity ${entityType}:${entityId}`)),
+    uploadAttachment: (input) =>
+      Promise.resolve({
+        attachment: {
+          id: input.id,
+          workspaceId: WS_ID,
+          documentId: input.documentId ?? null,
+          mimeType: input.mimeType,
+          byteSize: input.bytes.byteLength,
+          sha256: input.sha256,
+          storageKey: `att/${input.id}`,
+          filename: input.filename,
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      }),
+  };
+}
+
+async function seedReadyReplica(replica: MemoryReplicaStore): Promise<void> {
+  await replica.putMeta({
+    key: "primary",
+    syncEpoch: EPOCH_OLD,
+    lastSeq: 5,
+    scopeHash: SCOPE_OLD,
+    bootstrapComplete: true,
+    bootstrapPhase: "ready",
+    bootstrapStartSeq: 0,
+    bootstrapCursor: null,
+    // Keep the checksum phase inside its cooldown so the cycle under test is the pull phase only.
+    lastChecksumAt: 100_000,
+    lastPullAt: 1_000,
+    lastPushAt: 1_000,
+    serverInstanceId: "srv_cvr",
+  });
+}
+
+function createEngine(replica: MemoryReplicaStore, transport: SyncTransport): SyncEngine {
+  return new SyncEngine({
+    namespace: "ns_cvr_stale_page",
+    replicaStore: replica,
+    outboxStore: new MemoryOutboxStore("ns_cvr_stale_page"),
+    transport,
+    now: () => 100_000,
+    checksumCooldownMs: 60_000,
+  });
+}
+
+describe("DEF-02 C-01/C-02: CVR reconcile vs stale pre-CVR delta page", () => {
+  test("drops the pre-CVR page, keeps the rotated epoch, and starts a clean delta pull from the CVR watermark", async () => {
+    const replica = new MemoryReplicaStore("ns_cvr_stale_page_clean");
+    await seedReadyReplica(replica);
+    const pulls: SyncPullRequest[] = [];
+
+    const transport = createTransport({
+      onPull: (req) => {
+        pulls.push(req);
+      },
+      // The stale page: produced before the revoke, already carries the new scope hash and the
+      // revoked document, but still the OLD epoch.
+      delta: (_req, callIndex) =>
+        callIndex === 1
+          ? Promise.resolve(
+              makePullResponse({
+                entries: [stalePutEntry as never],
+                scopeHash: SCOPE_NEW,
+                syncEpoch: EPOCH_OLD,
+                appliedSeq: 5,
+              }),
+            )
+          : Promise.resolve(
+              makePullResponse({
+                entries: [],
+                scopeHash: SCOPE_NEW,
+                syncEpoch: EPOCH_NEW,
+                appliedSeq: 6,
+              }),
+            ),
+      cvr: () =>
+        Promise.resolve(
+          makePullResponse({
+            entries: [revocationTombstone as never],
+            scopeHash: SCOPE_NEW,
+            syncEpoch: EPOCH_NEW,
+            appliedSeq: 5,
+          }),
+        ),
+    });
+
+    const engine = createEngine(replica, transport);
+    await engine.start();
+    await engine.syncNow();
+
+    const meta = await replica.getMeta();
+    expect(meta?.syncEpoch).toBe(EPOCH_NEW);
+    expect(meta?.scopeHash).toBe(SCOPE_NEW);
+    expect(meta?.lastSeq).toBe(6);
+    expect(await replica.getEntity("document", REVOKED_DOC)).toBeNull();
+
+    const cvrCalls = pulls.filter((p) => p.mode === "cvr_reconcile");
+    expect(cvrCalls).toHaveLength(1);
+    const deltaAfterCvr = pulls.filter(
+      (p) => p.mode === "delta" && p.lastSyncEpoch === EPOCH_NEW && p.lastScopeHash === SCOPE_NEW,
+    );
+    expect(deltaAfterCvr.length).toBeGreaterThan(0);
+    // The server echoes the client watermark on CVR pages, so the clean restart resumes from it.
+    expect(deltaAfterCvr[0]?.lastSyncSeq).toBe(5);
+    await engine.stop();
+  });
+
+  test("never regresses the epoch or replays revoked entries when the server keeps answering stale pages", async () => {
+    const replica = new MemoryReplicaStore("ns_cvr_stale_page_loop");
+    await seedReadyReplica(replica);
+    let deltaCalls = 0;
+
+    const transport = createTransport({
+      onPull: (req) => {
+        if (req.mode === "delta") deltaCalls += 1;
+      },
+      // Adversarial (or badly cached) server: every delta page still carries the OLD epoch and
+      // replays the revoked document with its pre-revoke sequence.
+      delta: () =>
+        Promise.resolve(
+          makePullResponse({
+            entries: [stalePutEntry as never],
+            scopeHash: SCOPE_NEW,
+            syncEpoch: EPOCH_OLD,
+            appliedSeq: 5,
+          }),
+        ),
+      cvr: () =>
+        Promise.resolve(
+          makePullResponse({
+            entries: [revocationTombstone as never],
+            scopeHash: SCOPE_NEW,
+            syncEpoch: EPOCH_NEW,
+            appliedSeq: 5,
+          }),
+        ),
+    });
+
+    const engine = createEngine(replica, transport);
+    await engine.start();
+    await engine.syncNow();
+
+    const meta = await replica.getMeta();
+    expect(meta?.syncEpoch).toBe(EPOCH_NEW);
+    // Fail-closed: nothing was applied, so the durable watermark cannot advance.
+    expect(meta?.lastSeq).toBe(5);
+    expect(await replica.getEntity("document", REVOKED_DOC)).toBeNull();
+    // Bounded restart guard: the cycle cannot spin forever on a contradictory server.
+    expect(deltaCalls).toBeLessThanOrEqual(5);
+    await engine.stop();
+  });
+
+  test("rejects entries at or below the durable watermark so a stale put cannot resurrect a revoked entity", async () => {
+    const replica = new MemoryReplicaStore("ns_cvr_watermark_floor");
+    await seedReadyReplica(replica);
+    // Same scope and epoch: no CVR is involved, only the monotonic watermark guard protects us.
+    const newerDoc = asDocumentId("doc_01ARZ3NDEKTSV4RRFFQ69G5FC1");
+    const transport = createTransport({
+      delta: () =>
+        Promise.resolve(
+          makePullResponse({
+            entries: [
+              stalePutEntry as never,
+              {
+                entityType: "document",
+                entityId: newerDoc,
+                op: "put",
+                syncSeq: 7,
+                spaceId: SPC_A,
+                documentId: newerDoc,
+                data: { ...makeRevokedDocRecord(), id: newerDoc, title: "Allowed" },
+              } as never,
+            ],
+            scopeHash: SCOPE_OLD,
+            syncEpoch: EPOCH_OLD,
+            appliedSeq: 7,
+          }),
+        ),
+      cvr: () => Promise.reject(new Error("CVR must not run without a scope change")),
+    });
+
+    const engine = createEngine(replica, transport);
+    await engine.start();
+    await engine.syncNow();
+
+    expect(await replica.getEntity("document", REVOKED_DOC)).toBeNull();
+    expect(await replica.getEntity("document", newerDoc)).not.toBeNull();
+    await engine.stop();
+  });
+});

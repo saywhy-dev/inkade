@@ -22,6 +22,7 @@ import { executeOutlineCommand } from "./mobile-editor-outline-commands.ts";
 import { insertTextAtOutlineTrigger } from "./mobile-editor-outline-selection.ts";
 import {
   applyMobileCanvasTheme,
+  isPreloadDocId,
   syncProseMirrorImeSuppression,
   type MobileCanvasDocumentState,
 } from "./mobile-editor-protocol.ts";
@@ -47,7 +48,6 @@ export interface HostMessageDispatchContext {
   readonly setIsDirty: React.Dispatch<React.SetStateAction<boolean>>;
   readonly setLiveMarkdown: React.Dispatch<React.SetStateAction<string>>;
   readonly setState: React.Dispatch<React.SetStateAction<MobileCanvasDocumentState>>;
-  readonly cancelDebouncedSave: () => void;
   readonly flushImmediately: () => void;
   readonly resetTransientBridgeCursors: () => void;
   readonly clearActiveTrigger: () => void;
@@ -68,11 +68,34 @@ function buildFindTarget(ctx: HostMessageDispatchContext) {
   };
 }
 
+function isSameLoadedDocument(
+  prev: MobileCanvasDocumentState,
+  nextDocumentId: string,
+): boolean {
+  return (
+    prev.hasReceivedDocument &&
+    !isPreloadDocId(prev.documentId) &&
+    !isPreloadDocId(nextDocumentId) &&
+    prev.documentId === nextDocumentId
+  );
+}
+
 function handleInitMessage(
   msg: Extract<MobileHostToCanvasMessage, { readonly kind: "init" }>,
   ctx: HostMessageDispatchContext,
 ): void {
-  ctx.cancelDebouncedSave();
+  const prev = ctx.state;
+  const hasUnsavedEdits = ctx.dirtySaveGuard.isDirty();
+
+  // A stale `init` for the document already on screen (spurious `hello`+`init` replay after a
+  // re-render) must never clobber live canvas edits: flush them and keep the local buffer.
+  if (hasUnsavedEdits && isSameLoadedDocument(prev, msg.documentId)) {
+    ctx.flushImmediately();
+    return;
+  }
+  // Switching documents keeps the outgoing document's draft: flush before replacing the buffer.
+  if (hasUnsavedEdits) ctx.flushImmediately();
+
   const cleanBody =
     msg.documentKind === "outline"
       ? msg.markdown

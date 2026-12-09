@@ -12,6 +12,7 @@ import {
   type SpaceId,
   type SpacePropertySchema,
 } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListDocumentsParams } from "@inkade/sdk";
 import {
   executeQueryWithReplicaFallback,
@@ -185,7 +186,7 @@ export function useLibraryDocsQuery(
             hasMore: offset + pageSlice.length < allMatched.length,
           };
         },
-        emptyErrorMessage: "Library documents are not available offline yet",
+        emptyErrorMessage: t("inbox.offlineLibraryUnavailable"),
       });
     },
     getNextPageParam: (lastPage, allPages) => {

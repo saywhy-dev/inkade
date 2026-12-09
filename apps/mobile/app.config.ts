@@ -49,6 +49,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     // Fail-closed release signing: refuses to sign a release build without a real upload keystore.
     "./plugins/with-android-release-signing.js",
     "./plugins/with-android-monochrome-accent.js",
+    // Release-manifest permission hygiene: no SYSTEM_ALERT_WINDOW (Inkade never draws OS overlays).
+    "./plugins/with-android-permission-hygiene.js",
     "./plugins/with-ios-web-dist.js",
     [
       "expo-splash-screen",

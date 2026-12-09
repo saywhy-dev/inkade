@@ -11,7 +11,7 @@ import type {
 } from "@inkade/core";
 import { router } from "expo-router";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import type { DocumentRelationsTab } from "./DocumentRelationsSheet.tsx";
 import {
@@ -123,7 +123,7 @@ function useBreadcrumbAndInitialNodeNav(args: {
     [canvasRef, selectionState?.zoomBreadcrumb],
   );
 
-  return { handleSelectBreadcrumb };
+  return useMemo(() => ({ handleSelectBreadcrumb }), [handleSelectBreadcrumb]);
 }
 
 function useDocumentModeTransitions(args: {
@@ -183,22 +183,10 @@ function useDocumentModeTransitions(args: {
     [mode, setChrome],
   );
 
-  const handleRequestAiQuickView = useCallback((): void => {
-    setChrome({
-      chromeHidden: false,
-      readerScrollY: 0,
-      quickViewScrollVisible: true,
-      quickViewExpanded: true,
-    });
-  }, [setChrome]);
-
-  return {
-    handleNavigateBack,
-    enterEditMode,
-    exitEditMode,
-    handleScrollDirection,
-    handleRequestAiQuickView,
-  };
+  return useMemo(
+    () => ({ handleNavigateBack, enterEditMode, exitEditMode, handleScrollDirection }),
+    [enterEditMode, exitEditMode, handleNavigateBack, handleScrollDirection],
+  );
 }
 
 /**
@@ -283,24 +271,45 @@ export function useDocumentChromeState({
     setMeta((prev) => ({ ...prev, ready: true }));
   }, []);
 
-  return {
-    mode,
-    activeSheet,
-    setActiveSheet,
-    chromeHidden: chrome.chromeHidden,
-    setChromeHidden,
-    readerScrollY: chrome.readerScrollY,
-    quickViewScrollVisible: chrome.quickViewScrollVisible,
-    quickViewExpanded: chrome.quickViewExpanded,
-    setQuickViewExpanded,
-    tocHeadings: meta.tocHeadings,
-    setTocHeadings,
-    selectionState: meta.selectionState,
-    setSelectionState,
-    canvasError: meta.error,
-    setCanvasError,
-    handleCanvasReady,
-    handleSelectBreadcrumb,
-    ...transitions,
-  };
+  return useMemo(
+    () => ({
+      mode,
+      activeSheet,
+      setActiveSheet,
+      chromeHidden: chrome.chromeHidden,
+      setChromeHidden,
+      readerScrollY: chrome.readerScrollY,
+      quickViewScrollVisible: chrome.quickViewScrollVisible,
+      quickViewExpanded: chrome.quickViewExpanded,
+      setQuickViewExpanded,
+      tocHeadings: meta.tocHeadings,
+      setTocHeadings,
+      selectionState: meta.selectionState,
+      setSelectionState,
+      canvasError: meta.error,
+      setCanvasError,
+      handleCanvasReady,
+      handleSelectBreadcrumb,
+      ...transitions,
+    }),
+    [
+      activeSheet,
+      chrome.chromeHidden,
+      chrome.quickViewExpanded,
+      chrome.quickViewScrollVisible,
+      chrome.readerScrollY,
+      handleCanvasReady,
+      handleSelectBreadcrumb,
+      meta.error,
+      meta.selectionState,
+      meta.tocHeadings,
+      mode,
+      setCanvasError,
+      setChromeHidden,
+      setQuickViewExpanded,
+      setSelectionState,
+      setTocHeadings,
+      transitions,
+    ],
+  );
 }

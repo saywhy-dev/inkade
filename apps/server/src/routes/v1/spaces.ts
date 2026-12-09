@@ -20,7 +20,7 @@ import {
   viewQueryRequestSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
-import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
+import { resolveForwardedOrigin, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import { rethrowAsResourceNotFound } from "../../services/scope-guard.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -31,6 +31,7 @@ export function registerSpaceRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
+  forwardedTrust?: ForwardedTrust,
 ): void {
   router.get("/spaces", zValidate("query", listSpacesQuerySchema), async (c) => {
     const result = await dispatcher.dispatch({
@@ -255,7 +256,7 @@ export function registerSpaceRoutes(
     "/public-sites/:id/export.zip",
     zValidate("param", publicSiteIdParamSchema),
     async (c) => {
-      const origin = resolveForwardedOrigin(c.req.raw);
+      const origin = resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
       const { filename, bytes } = await services.publicSite.exportPublicSiteZip(
         c.get("principal"),
         c.req.valid("param").id,

@@ -2,10 +2,10 @@ import { MOBILE_KV_KEYS } from "./keys.ts";
 import { readKvString, removeKvKey, writeKvString } from "./kv.ts";
 
 export const MAX_READING_PROGRESS_ENTRIES = 200;
-export const MIN_VISIBLE_READING_PROGRESS = 0.05;
-export const MAX_VISIBLE_READING_PROGRESS = 0.98;
-export const MIN_PERSISTED_READING_PROGRESS = 0.02;
-export const COMPLETE_READING_PROGRESS_THRESHOLD = 0.99;
+const MIN_VISIBLE_READING_PROGRESS = 0.05;
+const MAX_VISIBLE_READING_PROGRESS = 0.98;
+const MIN_PERSISTED_READING_PROGRESS = 0.02;
+const COMPLETE_READING_PROGRESS_THRESHOLD = 0.99;
 
 export type ReadingProgressListener = (map: Readonly<Record<string, number>>) => void;
 

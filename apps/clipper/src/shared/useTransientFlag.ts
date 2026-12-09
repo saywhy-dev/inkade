@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 /** Sets a transient value that automatically clears after `durationMs`, cancelling cleanly on re-trigger or unmount. */
 export function useTransientFlag<T>(durationMs = 1500) {
@@ -26,5 +26,7 @@ export function useTransientFlag<T>(durationMs = 1500) {
     [clearTimer, durationMs],
   );
 
-  return { value, trigger };
+  // Stable identity: callers keep this object in `useCallback` deps, so a fresh `{ value, trigger }`
+  // per render invalidated copy/dead-letter handlers on every flag tick.
+  return useMemo(() => ({ value, trigger }), [value, trigger]);
 }

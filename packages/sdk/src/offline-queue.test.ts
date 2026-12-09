@@ -1159,3 +1159,117 @@ describe("packages/sdk offline-queue SZ-07 tiered retry & dead-letter protection
     expect(batchOutline).toContain("- [delete] ");
   });
 });
+
+describe("packages/sdk offline-queue DEF-09 partition-scoped backoff (no head-of-line blocking)", () => {
+  const T0 = Date.parse("2026-01-01T00:00:00.000Z");
+
+  function createMutation(
+    id: string,
+    clientTempId: string,
+    sequence: number,
+    queuedOffsetMs: number,
+    overrides?: {
+      readonly status: "retry_wait";
+      readonly nextRetryAt: string;
+      readonly lastError: { status: number; message: string; at: string };
+    },
+  ) {
+    return {
+      id,
+      kind: "create_document" as const,
+      workspaceId: asWorkspaceId("ws_default"),
+      clientTempId,
+      input: {
+        spaceId: asSpaceId("spc_inbox"),
+        kind: "clip" as const,
+        title: `Draft ${id}`,
+        contentMarkdown: `Body ${id}`,
+      },
+      queuedAt: new Date(T0 + queuedOffsetMs).toISOString(),
+      sequence,
+      attempts: overrides ? 1 : 0,
+      ...(overrides ?? {}),
+    };
+  }
+
+  function notDueYet(queuedOffsetMs: number) {
+    return {
+      status: "retry_wait" as const,
+      nextRetryAt: new Date(T0 + 60_000).toISOString(),
+      lastError: {
+        status: 503,
+        message: "Service unavailable",
+        at: new Date(T0 + queuedOffsetMs).toISOString(),
+      },
+    };
+  }
+
+  function createClient() {
+    const titles: string[] = [];
+    const fakeFetch: FetchLike = (_input, init) => {
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as { title?: string }) : {};
+      const title = body.title ?? "unknown";
+      titles.push(title);
+      return Promise.resolve(
+        jsonResponse(
+          { document: makeTestDocument({ id: asDocumentId("doc_flushed"), title }) },
+          201,
+        ),
+      );
+    };
+    const client = new InkadeClient({
+      baseUrl: "http://127.0.0.1:3456",
+      fetch: fakeFetch,
+    });
+    return { client, titles };
+  }
+
+  test("a not-yet-due retry_wait only blocks its own entity partition so unrelated pendings still flush", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await backend.putMutation(createMutation("mut_a_1", "tmp_doc_a", 1, -10_000, notDueYet(-10_000)));
+    await backend.putMutation(createMutation("mut_b_1", "tmp_doc_b", 2, -9_000));
+    const { client, titles } = createClient();
+
+    const result = await flushOfflineMutationQueue(backend, client, { now: T0 });
+
+    expect(titles).toEqual(["Draft mut_b_1"]);
+    expect(result.applied).toEqual(["mut_b_1"]);
+    expect(result.remaining).toBe(1);
+    const stored = await backend.listMutations();
+    expect(stored.map((m) => m.id)).toEqual(["mut_a_1"]);
+    expect(stored[0]?.status).toBe("retry_wait");
+    expect(stored[0]?.attempts).toBe(1);
+  });
+
+  test("same-entity mutations stay strictly ordered behind a deferred head while other entities flush", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await backend.putMutation(createMutation("mut_a_1", "tmp_doc_a", 1, -10_000, notDueYet(-10_000)));
+    await backend.putMutation(createMutation("mut_a_2", "tmp_doc_a", 2, -9_000));
+    await backend.putMutation(createMutation("mut_b_1", "tmp_doc_b", 3, -8_000));
+    const { client, titles } = createClient();
+
+    const result = await flushOfflineMutationQueue(backend, client, { now: T0 });
+
+    expect(titles).toEqual(["Draft mut_b_1"]);
+    expect(result.applied).toEqual(["mut_b_1"]);
+    expect(result.remaining).toBe(2);
+    const stored = await backend.listMutations();
+    expect(stored.map((m) => m.id)).toEqual(["mut_a_1", "mut_a_2"]);
+    // The same-entity follower was never attempted, so its retry budget is intact.
+    expect(isPendingOfflineMutation(stored[1]!)).toBe(true);
+    expect(stored[1]?.attempts).toBe(0);
+  });
+
+  test("partitioning never lets a follower jump a deferred same-entity head once the window is due", async () => {
+    const backend = new MemoryOfflineCacheBackend();
+    await backend.putMutation(createMutation("mut_a_1", "tmp_doc_a", 1, -10_000, notDueYet(-10_000)));
+    await backend.putMutation(createMutation("mut_a_2", "tmp_doc_a", 2, -9_000));
+    const { client, titles } = createClient();
+
+    const result = await flushOfflineMutationQueue(backend, client, { now: T0 + 60_000 });
+
+    expect(titles).toEqual(["Draft mut_a_1", "Draft mut_a_2"]);
+    expect(result.applied).toEqual(["mut_a_1", "mut_a_2"]);
+    expect(result.remaining).toBe(0);
+  });
+});

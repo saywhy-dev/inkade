@@ -5,7 +5,7 @@ import type {
   ThreadBindingId,
 } from "@inkade/core";
 import type React from "react";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import type { DispatchAdeTarget } from "../shell/DispatchAdeDialog.tsx";
 
 interface DailyDialogTargetsState {
@@ -99,26 +99,44 @@ export function useDailyInteractionState() {
     [],
   );
 
-  return {
-    dispatchTarget: dialogs.dispatchTarget,
-    setDispatchTarget,
-    quotingDocId: dialogs.quotingDocId,
-    setQuotingDocId,
-    schedulePopoverTaskId: dialogs.schedulePopoverTaskId,
-    setSchedulePopoverTaskId,
-    steeringDraftById: steering.draftById,
-    setSteeringDraftById,
-    steeringModeById: steering.modeById,
-    setSteeringModeById,
-    recentApprovalIds: steering.recentApprovalIds,
-    setRecentApprovalIds,
-    extraRolloverDatesById: rolloverState.extraDatesById,
-    setExtraRolloverDatesById,
-    dismissedRolloverDocIds: rolloverState.dismissedRolloverDocIds,
-    setDismissedRolloverDocIds,
-    dismissedTemplateDocIds: rolloverState.dismissedTemplateDocIds,
-    setDismissedTemplateDocIds,
-    serendipitySeedOffset,
-    setSerendipitySeedOffset,
-  };
+  // Stable identity so `{...interactions}` spreads stop invalidating downstream memos/effects.
+  return useMemo(
+    () => ({
+      dispatchTarget: dialogs.dispatchTarget,
+      setDispatchTarget,
+      quotingDocId: dialogs.quotingDocId,
+      setQuotingDocId,
+      schedulePopoverTaskId: dialogs.schedulePopoverTaskId,
+      setSchedulePopoverTaskId,
+      steeringDraftById: steering.draftById,
+      setSteeringDraftById,
+      steeringModeById: steering.modeById,
+      setSteeringModeById,
+      recentApprovalIds: steering.recentApprovalIds,
+      setRecentApprovalIds,
+      extraRolloverDatesById: rolloverState.extraDatesById,
+      setExtraRolloverDatesById,
+      dismissedRolloverDocIds: rolloverState.dismissedRolloverDocIds,
+      setDismissedRolloverDocIds,
+      dismissedTemplateDocIds: rolloverState.dismissedTemplateDocIds,
+      setDismissedTemplateDocIds,
+      serendipitySeedOffset,
+      setSerendipitySeedOffset,
+    }),
+    [
+      dialogs,
+      steering,
+      rolloverState,
+      serendipitySeedOffset,
+      setDispatchTarget,
+      setQuotingDocId,
+      setSchedulePopoverTaskId,
+      setSteeringDraftById,
+      setSteeringModeById,
+      setRecentApprovalIds,
+      setExtraRolloverDatesById,
+      setDismissedRolloverDocIds,
+      setDismissedTemplateDocIds,
+    ],
+  );
 }

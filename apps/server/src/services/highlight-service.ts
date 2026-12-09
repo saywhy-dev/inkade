@@ -38,6 +38,7 @@ import {
   getAllWorkspaceSpaces,
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
+  rethrowAsResourceNotFound,
   type AuthorizedDocument,
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
@@ -62,6 +63,10 @@ export class HighlightService {
     return { documentRepo: this.documentRepo, spaceRepo: this.spaceRepo };
   }
 
+  private static highlightNotFound(highlightId: HighlightId): InkadeError {
+    return new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
+  }
+
   private async loadAuthorizedHighlightDoc(
     principal: Principal,
     highlightId: HighlightId,
@@ -76,18 +81,23 @@ export class HighlightService {
       highlightId,
     );
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
+      throw HighlightService.highlightNotFound(highlightId);
     }
 
-    const { doc, allSpaces } = await loadAuthorizedDocument(
-      this.authDeps,
-      principal,
-      existing.documentId,
-      action,
-      { allowTrashed: action === "soft_delete" },
-    );
-
-    return { highlight: existing, doc, allSpaces };
+    // The parent document load sits behind the child-resource contract: a hidden/unreadable parent
+    // must look exactly like an absent highlight and must never echo the hidden `doc_*` id.
+    try {
+      const { doc, allSpaces } = await loadAuthorizedDocument(
+        this.authDeps,
+        principal,
+        existing.documentId,
+        action,
+        { allowTrashed: action === "soft_delete" },
+      );
+      return { highlight: existing, doc, allSpaces };
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Highlight "${highlightId}" not found`);
+    }
   }
 
   async listHighlights(
@@ -182,15 +192,22 @@ export class HighlightService {
       highlightId,
     );
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
+      throw HighlightService.highlightNotFound(highlightId);
     }
 
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.authDeps,
-      principal,
-      existing.documentId,
-      "write",
-    );
+    let doc: AuthorizedDocument<"write">;
+    try {
+      doc = (
+        await loadAuthorizedActiveDocument(
+          this.authDeps,
+          principal,
+          existing.documentId,
+          "write",
+        )
+      ).doc;
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Highlight "${highlightId}" not found`);
+    }
 
     const updated = await this.revisionLinkRepo.updateDocumentHighlight(
       principal.workspaceId,
@@ -215,16 +232,23 @@ export class HighlightService {
       highlightId,
     );
     if (!existing) {
-      throw new InkadeError("NOT_FOUND", `Highlight "${highlightId}" not found`);
+      throw HighlightService.highlightNotFound(highlightId);
     }
 
-    const { doc } = await loadAuthorizedDocument(
-      this.authDeps,
-      principal,
-      existing.documentId,
-      "soft_delete",
-      { allowTrashed: true },
-    );
+    let doc: AuthorizedDocument<"soft_delete">;
+    try {
+      doc = (
+        await loadAuthorizedDocument(
+          this.authDeps,
+          principal,
+          existing.documentId,
+          "soft_delete",
+          { allowTrashed: true },
+        )
+      ).doc;
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Highlight "${highlightId}" not found`);
+    }
 
     await this.revisionLinkRepo.deleteDocumentHighlight(principal.workspaceId, highlightId);
 

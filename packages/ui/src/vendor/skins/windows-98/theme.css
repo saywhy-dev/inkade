@@ -72,3 +72,35 @@
   --warning-text: var(--badge-yellow-foreground);
   --info-text: var(--badge-blue-foreground);
 }
+
+/*
+ * Windows 98 is a fixed-light skin, so `.dark` must render exactly like light. Every semantic
+ * token that the global `.dark` scope flips has to be re-pinned here, otherwise dark-only values
+ * leak onto a white/#c0c0c0 window: white-alpha selection washes and hairlines that disappear,
+ * a near-white focus ring, a near-black shell ground, dark code-line highlights, and 400-level
+ * ADE status dots that fall under the 3:1 non-text contrast floor on white.
+ * Values are byte-identical to the light-mode bindings in `theme/tokens-surfaces.css` and
+ * `theme/tokens-ade.css`, so light mode is untouched; text pairings stay >= 4.5:1
+ * (foreground 15.9:1, muted-foreground 13.6:1, code-foreground 11.9:1, primary/destructive
+ * foregrounds 16.0:1 / 11.0:1).
+ */
+[data-skin="windows-98"][data-skin],
+.dark [data-skin="windows-98"][data-skin],
+.dark[data-skin="windows-98"][data-skin] {
+  /* shell + selection surfaces */
+  --studio-ground: #f6f5f2;
+  --surface-active: rgba(0, 0, 0, 0.055);
+  /* contextual overlay hairlines and focus indicators (0.48 on white keeps 3.6:1 for non-text UI) */
+  --border-overlay: rgba(0, 0, 0, 0.09);
+  --border-focus: rgba(0, 0, 0, 0.48);
+  /* code block line highlight (light-mode parity with --inkade-surface-code-highlight) */
+  --code-highlight: rgba(0, 0, 0, 0.045);
+  /* sidebar row washes derive from the skin-pinned --foreground, so they never leak dark */
+  /* ADE thread status dots keep the light 500/400 ladder so they stay >= 3:1 on white */
+  --ade-queued: var(--color-neutral-500);
+  --ade-running: var(--color-blue-500);
+  --ade-waiting: var(--color-amber-500);
+  --ade-completed: var(--color-emerald-500);
+  --ade-failed: var(--color-red-500);
+  --ade-archived: var(--color-neutral-400);
+}

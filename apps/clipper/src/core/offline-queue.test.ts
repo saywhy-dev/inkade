@@ -1079,3 +1079,109 @@ describe("apps/clipper offline-queue classification, daily append & dead-letter"
     expect(await loadOfflineQueueItems()).toEqual([]);
   });
 });
+
+describe("apps/clipper offline-queue DEF-09 partition-scoped backoff (no head-of-line blocking)", () => {
+  const NOW = FIXED_NOW_MS;
+  let webExt: InstalledWebExtMock;
+
+  beforeEach(() => {
+    webExt = installWebExtMock();
+  });
+
+  afterEach(() => {
+    webExt.restore();
+  });
+
+  function mockClient(called: string[]) {
+    return {
+      clips: {
+        ingestUrl(input: { url: string }) {
+          called.push(input.url);
+          return Promise.resolve({ document: { id: "doc_flushed_clip" } });
+        },
+      },
+    } as unknown as InkadeClient;
+  }
+
+  test("a not-yet-due retry_wait only defers its own target document so unrelated items still flush", async () => {
+    const poison = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Poison",
+      payload: { url: "https://example.com/poison", tags: [] },
+    });
+    const sameTarget = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Same target follow-up",
+      payload: { url: "https://example.com/poison", tags: [] },
+    });
+    const healthy = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Healthy",
+      payload: { url: "https://example.com/healthy", tags: [] },
+    });
+
+    await saveOfflineQueueItems(
+      (await loadOfflineQueueItems()).map((item) =>
+        item.id === poison.id
+          ? {
+              ...item,
+              status: "retry_wait" as const,
+              nextRetryAt: new Date(NOW + 120_000).toISOString(),
+              lastError: {
+                status: 503,
+                code: "UPSTREAM",
+                message: "gateway down",
+                at: new Date(NOW).toISOString(),
+              },
+            }
+          : item,
+      ),
+    );
+
+    const called: string[] = [];
+    const result = await flushOfflineQueue(mockClient(called), { now: NOW });
+
+    expect(called).toEqual(["https://example.com/healthy"]);
+    expect(result.synced).toBe(1);
+    expect(result.remaining).toBe(2);
+
+    const stored = await loadOfflineQueueItems();
+    expect(stored.map((item) => item.id)).toEqual([poison.id, sameTarget.id]);
+    expect(stored[0]?.status).toBe("retry_wait");
+    // The same-target follower keeps its FIFO position and is never attempted early.
+    expect(stored[1]?.status).toBe("pending");
+    expect(stored[1]?.attempts).toBe(0);
+    expect(healthy.id).toBeTruthy();
+  });
+
+  test("once the backoff window is due the same target flushes in strict FIFO order", async () => {
+    const head = await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Head",
+      payload: { url: "https://example.com/a", tags: [] },
+    });
+    await enqueueOfflineAction({
+      kind: "ingest-url",
+      label: "Follower",
+      payload: { url: "https://example.com/a", tags: [] },
+    });
+    await saveOfflineQueueItems(
+      (await loadOfflineQueueItems()).map((item) =>
+        item.id === head.id
+          ? {
+              ...item,
+              status: "retry_wait" as const,
+              nextRetryAt: new Date(NOW).toISOString(),
+            }
+          : item,
+      ),
+    );
+
+    const called: string[] = [];
+    const result = await flushOfflineQueue(mockClient(called), { now: NOW });
+
+    expect(called).toEqual(["https://example.com/a", "https://example.com/a"]);
+    expect(result.synced).toBe(2);
+    expect(result.remaining).toBe(0);
+  });
+});

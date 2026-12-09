@@ -7,6 +7,7 @@ import {
   type TaskSourceEngine,
   type WorkspaceTaskItem,
 } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
   executeQueryWithReplicaFallback,
@@ -74,7 +75,7 @@ function useInfiniteTasksPages(taskFilter: ListTasksParams) {
             hasMore: offset + slice.length < allLocal.length,
           };
         },
-        emptyErrorMessage: "Tasks are not yet available offline",
+        emptyErrorMessage: t("inbox.offlineTasksUnavailable"),
       });
     },
     getNextPageParam: (lastPage, allPages) =>

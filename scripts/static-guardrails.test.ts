@@ -9,14 +9,18 @@ import {
   DECLARATIVE_DATA_FILE_RE,
   hardMaxLogicFileLines,
   HEALTH_RATCHET_CEILINGS,
+  MAX_FUNCTION_CYCLOMATIC_COMPLEXITY,
   SIZE_EXEMPT_FILES,
   type HealthRatchetCeilings,
 } from "./check-code-health.ts";
 import {
   auditAdePluginsCliParity,
   auditArtifactFreshness,
+  auditMobileEditorAssetParity,
+  buildArtifactDirectoryManifest,
   planArtifactChecks,
   runArtifactChecks,
+  scanDirectoryOutputs,
 } from "./check-artifacts.ts";
 import {
   auditCoverageRatchet,
@@ -31,7 +35,14 @@ import { auditMcpSsot } from "./check-mcp-ssot.ts";
 import { auditMotion } from "./check-motion.ts";
 import { auditTestHygiene } from "./check-test-hygiene.ts";
 import { auditKnipExports, auditKnipReport, KNIP_BASELINE } from "./check-knip.ts";
-import { applyMutantToSource, collectAstMutants } from "./run-mutation-tests.ts";
+import {
+  applyMutantToSource,
+  collectAstMutants,
+  evaluateMutationVerdict,
+  isProtectedMutationSource,
+  MAX_TARGET_TIMEOUT_RATE_PCT,
+  runMutationAudit,
+} from "./run-mutation-tests.ts";
 
 const ZERO_CEILINGS: HealthRatchetCeilings = {
   oversizedFiles: 0,
@@ -40,6 +51,8 @@ const ZERO_CEILINGS: HealthRatchetCeilings = {
   silentCatches: 0,
   hardcodedCjkStrings: 0,
   typeAssertionEscapes: 0,
+  highComplexityFunctions: 0,
+  maxCyclomaticComplexity: 2,
 };
 
 const tempDirs: string[] = [];
@@ -399,6 +412,55 @@ export const docStrings = [
     });
   });
 
+  test("mutation gate fails closed on unconfigured protected sources and never counts timeouts as kills (DEF-04/DEF-18)", async () => {
+    expect(isProtectedMutationSource("apps/server/src/routes/v1/documents.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/services/scope-guard.ts")).toBe(true);
+    expect(isProtectedMutationSource("packages/core/src/scope.ts")).toBe(true);
+    expect(isProtectedMutationSource("apps/server/src/services/scope-guard.test.ts")).toBe(false);
+    expect(isProtectedMutationSource("docs/DEPLOYMENT.md")).toBe(false);
+    expect(isProtectedMutationSource("apps/web/src/index.css")).toBe(false);
+
+    const failClosed = await runMutationAudit({
+      mutateFiles: ["apps/server/src/routes/v1/documents.ts"],
+      reportJsonPath: "/tmp/inkade-test-mutation-fail-closed.json",
+    });
+    expect(failClosed.passed).toBe(false);
+    expect(failClosed.summaries).toEqual([]);
+    expect(failClosed.failure).toEqual({
+      reason: "unmatched-protected-sources",
+      files: ["apps/server/src/routes/v1/documents.ts"],
+    });
+
+    // Docs/styles/test-only changes may skip without a target.
+    const allowedSkip = await runMutationAudit({
+      mutateFiles: ["docs/DEPLOYMENT.md", "apps/web/src/index.css", "packages/core/src/scope.test.ts"],
+      reportJsonPath: "/tmp/inkade-test-mutation-skip.json",
+    });
+    expect(allowedSkip.passed).toBe(true);
+    expect(allowedSkip.summaries).toEqual([]);
+    expect(allowedSkip.failure).toBeUndefined();
+
+    // Timeouts are inconclusive: excluded from the kill rate and capped, never credited as kills.
+    const honestFail = evaluateMutationVerdict({ total: 60, killed: 50, timeouts: 1, minKillRatePct: 85 });
+    expect(honestFail.evaluated).toBe(59);
+    expect(honestFail.killRatePct).toBe(84.75);
+    expect(honestFail.passed).toBe(false);
+    expect(honestFail.failures.some((f) => f.includes("killRatePct"))).toBe(true);
+
+    const timeoutBudget = evaluateMutationVerdict({ total: 10, killed: 9, timeouts: 3, minKillRatePct: 85 });
+    expect(timeoutBudget.killRatePct).toBe(128.57);
+    expect(timeoutBudget.failures.some((f) => f.includes("timeouts are not kills"))).toBe(true);
+    expect(timeoutBudget.passed).toBe(false);
+
+    const allTimedOut = evaluateMutationVerdict({ total: 4, killed: 0, timeouts: 4, minKillRatePct: 85 });
+    expect(allTimedOut.passed).toBe(false);
+    expect(allTimedOut.failures.some((f) => f.includes("every mutant timed out"))).toBe(true);
+
+    const honestPass = evaluateMutationVerdict({ total: 60, killed: 51, timeouts: 1, minKillRatePct: 85 });
+    expect(honestPass.timeoutRatePct).toBeLessThanOrEqual(MAX_TARGET_TIMEOUT_RATE_PCT);
+    expect(honestPass.passed).toBe(true);
+  });
+
   test("check-test-hygiene passes clean domain tests (ignoring comments) and catches archaeology names, E2E waitForTimeout, and bun -e subprocesses", () => {
     const repo = createTempRepo();
     writeRepoFile(
@@ -534,12 +596,57 @@ export const docStrings = [
       "silentCatches",
       "hardcodedCjkStrings",
       "typeAssertionEscapes",
+      "highComplexityFunctions",
     ] as const) {
       // One-way ratchet: paying down debt must never turn green builds red, while any new
       // violation above the locked ceiling still fails immediately.
       expect(live[metric].length).toBeLessThanOrEqual(HEALTH_RATCHET_CEILINGS[metric]);
     }
+    expect(live.maxCyclomaticComplexity).toBeLessThanOrEqual(
+      HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity,
+    );
     expect(auditHealthRatchet(live).passed).toBe(true);
+  });
+
+  test("check-code-health audits .tsx CJK copy and ratchets cyclomatic complexity (DEF-11/OPT-02)", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "apps/web/src/features/shell/copy.ts", 'export const a = "保存";\n');
+    writeRepoFile(repo, "apps/web/src/features/shell/copy.tsx", 'export const b = "删除";\n');
+    const report = buildHealthReport(repo);
+    expect(report.hardcodedCjkStrings.map((f) => f.file).sort()).toEqual([
+      "apps/web/src/features/shell/copy.ts",
+      "apps/web/src/features/shell/copy.tsx",
+    ]);
+    // Type positions, CJK punctuation and curated catalogs are not user-facing copy.
+    writeRepoFile(
+      repo,
+      "apps/web/src/features/shell/typed.ts",
+      'export type Marker = "保存";\nexport const punctuation = "·—→…";\n',
+    );
+    writeRepoFile(repo, "packages/i18n/locales/zh-CN.ts", 'export const copy = "保存";\n');
+    expect(buildHealthReport(repo).hardcodedCjkStrings).toHaveLength(2);
+
+    // Complexity: a branch-heavy god-function must trip the ratchet, a flat one must not.
+    const decisions = Array.from({ length: 40 }, (_, i) => `  if (n > ${i}) { n -= ${i}; }`).join("\n");
+    writeRepoFile(
+      repo,
+      "packages/core/src/branchy.ts",
+      `export function branchy(n: number) {\n${decisions}\n  return n;\n}\n`,
+    );
+    const complex = buildHealthReport(repo);
+    expect(complex.highComplexityFunctions.map((f) => f.name)).toContain("branchy");
+    expect(complex.maxCyclomaticComplexity).toBeGreaterThan(
+      MAX_FUNCTION_CYCLOMATIC_COMPLEXITY,
+    );
+    const tightened = { ...HEALTH_RATCHET_CEILINGS, highComplexityFunctions: 0, maxCyclomaticComplexity: 35 };
+    const complexAudit = auditHealthRatchet(complex, tightened);
+    expect(complexAudit.passed).toBe(false);
+    expect(
+      complexAudit.ratchetDiagnostics.some((d) => d.includes("highComplexityFunctions")),
+    ).toBe(true);
+    expect(
+      complexAudit.ratchetDiagnostics.some((d) => d.includes("maxCyclomaticComplexity")),
+    ).toBe(true);
   });
 
   test("check-code-health --strict blocks injected regressions across all ratchet metrics and converged workspaces", () => {
@@ -766,6 +873,48 @@ export const docStrings = [
         true,
       ),
     ).toBe(false);
+  });
+
+  test("check:artifacts judges directory freshness by the oldest output file and enforces whole-tree SHA-256 parity (DEF-19)", () => {
+    const repo = createTempRepo();
+    writeRepoFile(repo, "apps/web/dist-mobile-editor/index.html", "same");
+    writeRepoFile(repo, "apps/web/dist-mobile-editor/assets/app.js", "same");
+    writeRepoFile(repo, "apps/mobile/assets/web-dist/index.html", "same");
+    writeRepoFile(repo, "apps/mobile/assets/web-dist/assets/app.js", "DRIFTED");
+
+    const stats = scanDirectoryOutputs(join(repo, "apps/web/dist-mobile-editor"), 6);
+    expect(stats.fileCount).toBe(2);
+    expect(stats.oldestMs).toBeGreaterThan(0);
+    expect(stats.staleFiles).toBe(0);
+    expect(scanDirectoryOutputs(join(repo, "apps/web/dist-mobile-editor"), 6, Date.now() + 5_000).staleFiles).toBe(2);
+
+    const source = buildArtifactDirectoryManifest(repo, "apps/web/dist-mobile-editor");
+    expect(source?.entries.map((e) => e.path)).toEqual(["assets/app.js", "index.html"]);
+    expect(source?.digest).toHaveLength(64);
+
+    const drifted = auditMobileEditorAssetParity(repo);
+    expect(drifted.passed).toBe(false);
+    expect(drifted.checkedFiles).toBe(2);
+    expect(drifted.errors.some((e) => e.includes("W1-G OBS-5") && e.includes("assets/app.js"))).toBe(true);
+
+    writeRepoFile(repo, "apps/mobile/assets/web-dist/assets/app.js", "same");
+    const repaired = auditMobileEditorAssetParity(repo);
+    expect(repaired.passed).toBe(true);
+    expect(repaired.pairs[0]!.sourceDigest).toBe(repaired.pairs[0]!.copyDigest);
+
+    // A missing file in the shipped copy is drift too, even with identical index.html.
+    rmSync(join(repo, "apps/mobile/assets/web-dist/assets/app.js"));
+    const missing = auditMobileEditorAssetParity(repo);
+    expect(missing.passed).toBe(false);
+    expect(
+      missing.errors.some((e) => e.includes("file(s) but") || e.includes("is missing")),
+    ).toBe(true);
+
+    // Both trees absent → honest skip, never a false PASS with content.
+    const empty = createTempRepo();
+    const skipped = auditMobileEditorAssetParity(empty);
+    expect(skipped.passed).toBe(true);
+    expect(skipped.checkedFiles).toBe(0);
   });
 
   test("check-knip hard-fails new dead files/unlisted/unresolved imports and records the dead-export ceiling", () => {

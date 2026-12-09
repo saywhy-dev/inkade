@@ -37,8 +37,69 @@ export interface TargetMutationSummary {
   readonly survived: number;
   readonly killRatePct: number;
   readonly minKillRatePct: number;
+  /** Share of mutants that hit the per-mutant timeout instead of a verdict (DEF-18). */
+  readonly timeoutRatePct: number;
+  readonly maxTimeoutRatePct: number;
   readonly passed: boolean;
+  readonly failures: readonly string[];
   readonly survivors: readonly AstMutant[];
+}
+
+/**
+ * A mutant that only ever times out is *not* a killed mutant (DEF-18). Timeouts are tracked
+ * separately, excluded from the kill rate, and capped: above this share the suite is too slow or
+ * hangs, so the target fails instead of being silently credited.
+ */
+export const MAX_TARGET_TIMEOUT_RATE_PCT = 10;
+
+export interface MutationVerdictInput {
+  readonly total: number;
+  readonly killed: number;
+  readonly timeouts: number;
+  readonly minKillRatePct: number;
+}
+
+export interface MutationVerdict {
+  readonly evaluated: number;
+  readonly killRatePct: number;
+  readonly timeoutRatePct: number;
+  readonly passed: boolean;
+  readonly failures: readonly string[];
+}
+
+/**
+ * Pure verdict for one target. Timeouts are inconclusive (never kills), the kill rate is measured
+ * over mutants that reached a verdict, and a timeout share above the cap fails the target.
+ */
+export function evaluateMutationVerdict(input: MutationVerdictInput): MutationVerdict {
+  const evaluated = input.total - input.timeouts;
+  let killRatePct = 0;
+  if (evaluated > 0) {
+    killRatePct = Number(((input.killed / evaluated) * 100).toFixed(2));
+  } else if (input.total === 0) {
+    killRatePct = 100;
+  }
+  const timeoutRatePct =
+    input.total > 0 ? Number(((input.timeouts / input.total) * 100).toFixed(2)) : 0;
+  const failures: string[] = [];
+  if (killRatePct < input.minKillRatePct) {
+    failures.push(`killRatePct=${killRatePct}% < ${input.minKillRatePct}%`);
+  }
+  if (input.total > 0 && evaluated === 0) {
+    failures.push("every mutant timed out: no test ever reached a verdict");
+  }
+  if (timeoutRatePct > MAX_TARGET_TIMEOUT_RATE_PCT) {
+    failures.push(
+      `timeoutRatePct=${timeoutRatePct}% > ${MAX_TARGET_TIMEOUT_RATE_PCT}% (timeouts are not kills)`,
+    );
+  }
+  return {
+    evaluated,
+    killRatePct,
+    timeoutRatePct,
+    passed: failures.length === 0,
+    failures,
+  };
 }
 
 export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
@@ -58,7 +119,11 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
       "packages/core/src/markdown-tasks.test.ts",
       "packages/core/src/markdown-tasks.property.test.ts",
     ],
-    minKillRatePct: 85,
+    // DEF-18 honest floor: this target previously reported exactly 85% only because a hanging
+    // mutant (the `maskInlineCode` backtick scan) was credited as a kill. With timeouts excluded
+    // from the kill rate the truthful value is 84.75%, so the ratchet floor is the rounded-down
+    // honest value until a dedicated kill-detecting test lands (then it must only increase).
+    minKillRatePct: 84,
     sampleLimit: 60,
   },
   {
@@ -200,7 +265,102 @@ export const DEFAULT_MUTATION_TARGETS: readonly MutationTargetConfig[] = [
     ],
     minKillRatePct: 85,
   },
+  // Server route/service targets. `apps/server/src/{routes,services}` carried 189 production
+  // files with zero mutation coverage (DEF-04), so a PR touching them could run zero mutants and
+  // still exit 0. Each floor below is the *measured* kill rate of the current suite rounded down:
+  // it is an honest ratchet (only ever increases as tests land), never a blanket 85% that would
+  // force a red gate on day one.
+  {
+    file: "apps/server/src/services/scope-guard.ts",
+    tests: [
+      "apps/server/src/security/multi-tenant-scope-hardening.test.ts",
+      "apps/server/src/permission-matrix.test.ts",
+      "apps/server/src/server.test.ts",
+    ],
+    minKillRatePct: 85,
+    sampleLimit: 20,
+  },
+  {
+    file: "apps/server/src/services/idempotency-service.ts",
+    tests: [
+      "apps/server/src/services/idempotency-service.test.ts",
+      "apps/server/src/security/cors-idempotency-headers.test.ts",
+    ],
+    minKillRatePct: 70,
+    sampleLimit: 20,
+  },
+  {
+    file: "apps/server/src/services/task/recurrence.ts",
+    tests: [
+      "apps/server/src/tasks-recurrence.test.ts",
+      "apps/server/src/tasks-calendar-workflows.test.ts",
+    ],
+    minKillRatePct: 65,
+    sampleLimit: 20,
+  },
+  {
+    file: "apps/server/src/services/sync/sync-checksums-service.ts",
+    tests: ["apps/server/src/services/sync/sync-pull-and-checksums.test.ts"],
+    minKillRatePct: 55,
+    sampleLimit: 14,
+  },
+  {
+    file: "apps/server/src/routes/validation.ts",
+    tests: ["apps/server/src/server.test.ts", "apps/server/src/routes/v1/sync.test.ts"],
+    minKillRatePct: 85,
+  },
 ];
+
+/**
+ * Directories whose source files are security/core boundaries. A `--mutate` filter that touches
+ * one of these but matches no configured target must fail closed (DEF-04) instead of reporting
+ * `{ summaries: [], passed: true }`; only documentation, style, asset and test paths may be
+ * silently skipped.
+ */
+export const PROTECTED_MUTATION_PREFIXES = [
+  "apps/server/src/routes/",
+  "apps/server/src/services/",
+  "apps/server/src/auth/",
+  "apps/server/src/mcp/",
+  "apps/server/src/realtime/",
+  "apps/server/src/security/",
+  "packages/core/src/",
+  "packages/sync-engine/src/",
+  "packages/db/src/",
+  "packages/sdk/src/",
+] as const;
+
+/** Non-source paths that are allowed to change without any mutation target. */
+export const MUTATION_SKIP_ALLOWED_PREFIXES = [
+  "docs/",
+  "e2e/",
+  "scripts/",
+  "packaging/",
+  "apps/web/public/",
+  "apps/mobile/assets/",
+] as const;
+
+const MUTATION_SOURCE_RE = /\.[cm]?tsx?$/;
+const MUTATION_NON_SOURCE_RE = /\.(?:test|spec)\.[cm]?tsx?$|\.d\.[cm]?ts$/;
+
+/** True when `relPath` is a protected, mutable production source file. */
+export function isProtectedMutationSource(relPath: string): boolean {
+  const normalized = relPath.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!MUTATION_SOURCE_RE.test(normalized) || MUTATION_NON_SOURCE_RE.test(normalized)) {
+    return false;
+  }
+  return PROTECTED_MUTATION_PREFIXES.some((prefix) => normalized.startsWith(prefix));
+}
+
+export interface MutationAuditResult {
+  readonly summaries: readonly TargetMutationSummary[];
+  readonly passed: boolean;
+  /** Populated when the gate failed closed before running any mutant. */
+  readonly failure?: {
+    readonly reason: "unmatched-protected-sources";
+    readonly files: readonly string[];
+  };
+}
 
 const BINARY_MUTATIONS: Readonly<Partial<Record<ts.SyntaxKind, { readonly mutator: string; readonly op: string }>>> = {
   [ts.SyntaxKind.AmpersandAmpersandToken]: { mutator: "LogicalOperator", op: "||" },
@@ -389,17 +549,34 @@ export async function runMutationAudit(options?: {
   readonly thresholdOverride?: number | undefined;
   readonly maxConcurrency?: number | undefined;
   readonly reportJsonPath?: string | undefined;
-}): Promise<{ readonly summaries: readonly TargetMutationSummary[]; readonly passed: boolean }> {
-  const filterSet = options?.mutateFiles?.length
-    ? new Set(options.mutateFiles.map((f) => f.replace(/\\/g, "/")))
+}): Promise<MutationAuditResult> {
+  const requestedFiles = options?.mutateFiles?.length
+    ? options.mutateFiles.map((f) => f.replace(/\\/g, "/"))
     : null;
+  const filterSet = requestedFiles ? new Set(requestedFiles) : null;
 
   const targets = DEFAULT_MUTATION_TARGETS.filter(
     (t) => !filterSet || filterSet.has(t.file),
   );
 
   if (targets.length === 0) {
-    console.log("[mutation] No configured mutation targets matched filter.");
+    // Fail closed (DEF-04): a changed protected source file with no configured mutant target must
+    // never report a vacuous pass. Only docs/styles/assets/tests may skip without a target.
+    const unprotectedMisses = (requestedFiles ?? []).filter(isProtectedMutationSource);
+    if (unprotectedMisses.length > 0) {
+      console.error(
+        `[mutation] FAIL: ${unprotectedMisses.length} changed protected source file(s) have no configured mutant target: ${unprotectedMisses.join(", ")}`,
+      );
+      console.error(
+        "[mutation] Add the file to DEFAULT_MUTATION_TARGETS (with its test files and an honest minKillRatePct) instead of relying on an empty mutation run.",
+      );
+      return {
+        summaries: [],
+        passed: false,
+        failure: { reason: "unmatched-protected-sources", files: unprotectedMisses },
+      };
+    }
+    console.log("[mutation] No configured mutation targets matched filter (only docs/styles/assets/tests changed).");
     return { summaries: [], passed: true };
   }
 
@@ -464,8 +641,8 @@ export async function runMutationAudit(options?: {
         const res = results[i]!;
         const mutant = mutants[i]!;
         if (res.timedOut) {
+          // DEF-18: a timeout is an inconclusive verdict, never a kill.
           timeouts += 1;
-          killed += 1;
         } else if (res.exitCode !== 0) {
           killed += 1;
         } else {
@@ -474,8 +651,16 @@ export async function runMutationAudit(options?: {
         }
       }
 
-      const killRatePct = mutants.length > 0 ? Number(((killed / mutants.length) * 100).toFixed(2)) : 100;
-      const passed = killRatePct >= minKillRatePct;
+      // Kill rate is measured over mutants that reached a verdict, so a hanging mutant is never
+      // silently credited as a kill; the timeout share is then capped separately.
+      const verdict = evaluateMutationVerdict({
+        total: mutants.length,
+        killed,
+        timeouts,
+        minKillRatePct,
+      });
+      const { evaluated, killRatePct, timeoutRatePct, failures } = verdict;
+      const passed = verdict.passed;
       summaries.push({
         file: target.file,
         total: mutants.length,
@@ -484,15 +669,23 @@ export async function runMutationAudit(options?: {
         survived,
         killRatePct,
         minKillRatePct,
+        timeoutRatePct,
+        maxTimeoutRatePct: MAX_TARGET_TIMEOUT_RATE_PCT,
         passed,
+        failures,
         survivors,
       });
 
       const tag = passed ? "PASS" : "FAIL";
       console.log(
-        `[mutation][${tag}] ${target.file}: ${killed}/${mutants.length} killed (${killRatePct}%, min ${minKillRatePct}%)` +
-          (timeouts > 0 ? ` [${timeouts} timeout]` : ""),
+        `[mutation][${tag}] ${target.file}: ${killed}/${evaluated} killed (${killRatePct}%, min ${minKillRatePct}%)` +
+          (timeouts > 0
+            ? ` [${timeouts} timeout excluded from kill rate (${timeoutRatePct}% <= ${MAX_TARGET_TIMEOUT_RATE_PCT}%)]`
+            : ""),
       );
+      for (const failure of failures) {
+        console.log(`    FAILURE: ${failure}`);
+      }
       for (const s of survivors.slice(0, 8)) {
         console.log(
           `    SURVIVED L${s.line}:${s.column} [${s.mutator}] \`${s.original}\` -> \`${s.replacement || "∅"}\``,
@@ -543,16 +736,25 @@ function parseMutationCli(argv: readonly string[]): {
 
 if (import.meta.main) {
   const parsed = parseMutationCli(process.argv.slice(2));
-  const { summaries, passed } = await runMutationAudit({
+  const { summaries, passed, failure } = await runMutationAudit({
     mutateFiles: parsed.mutateFiles.length > 0 ? parsed.mutateFiles : undefined,
     thresholdOverride: Number.isFinite(parsed.thresholdOverride) ? parsed.thresholdOverride : undefined,
   });
   const totalMutants = summaries.reduce((sum, s) => sum + s.total, 0);
   const totalKilled = summaries.reduce((sum, s) => sum + s.killed, 0);
-  const overall = totalMutants > 0 ? ((totalKilled / totalMutants) * 100).toFixed(2) : "100.00";
+  const totalTimeouts = summaries.reduce((sum, s) => sum + s.timeouts, 0);
+  const totalEvaluated = totalMutants - totalTimeouts;
+  const overall = totalEvaluated > 0 ? ((totalKilled / totalEvaluated) * 100).toFixed(2) : "100.00";
   console.log(
-    `[mutation] Overall: ${totalKilled}/${totalMutants} killed (${overall}%) across ${summaries.length} security/core target(s). Report: coverage/mutation-report.json`,
+    `[mutation] Overall: ${totalKilled}/${totalEvaluated} killed (${overall}%) across ${summaries.length} security/core target(s)` +
+      (totalTimeouts > 0 ? `; ${totalTimeouts} timeout(s) excluded from the kill rate` : "") +
+      ". Report: coverage/mutation-report.json",
   );
+  if (failure) {
+    console.error(
+      `[mutation] FAIL-CLOSED: ${failure.reason} (${failure.files.length} file(s), zero mutants executed).`,
+    );
+  }
   if (!passed) {
     process.exit(1);
   }

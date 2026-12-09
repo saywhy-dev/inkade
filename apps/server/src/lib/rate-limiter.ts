@@ -60,6 +60,10 @@ export function resolveRateLimitEnvOverride(
 
 const requestPeerIps = new WeakMap<Request, string>();
 
+/** Number of reverse proxies in front of the server that append to `X-Forwarded-For`. */
+export const DEFAULT_TRUSTED_PROXY_HOPS = 1;
+const MAX_TRUSTED_PROXY_HOPS = 16;
+
 /** Records the authenticated socket/peer address supplied by the HTTP runtime for a request. */
 export function recordRequestPeerIp(req: Request, ip: string): void {
   const trimmed = ip.trim();
@@ -67,23 +71,61 @@ export function recordRequestPeerIp(req: Request, ip: string): void {
 }
 
 /**
+ * Reads the trusted-proxy hop count (`INKADE_TRUSTED_PROXY_HOPS`, default `1`).
+ * The value is clamped so a misconfiguration can never select an attacker-controlled segment.
+ */
+export function resolveTrustedProxyHops(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): number {
+  const raw = env.INKADE_TRUSTED_PROXY_HOPS;
+  if (raw === undefined) return DEFAULT_TRUSTED_PROXY_HOPS;
+  const parsed = Number.parseInt(raw, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) return DEFAULT_TRUSTED_PROXY_HOPS;
+  return Math.min(parsed, MAX_TRUSTED_PROXY_HOPS);
+}
+
+/**
+ * Picks the real client address out of an `X-Forwarded-For` chain by counting trusted proxy hops
+ * **from the right**. Append-mode proxies keep the client-supplied prefix untouched, so the
+ * left-most segment is attacker-controlled and must never be used as a rate-limit key.
+ */
+export function selectForwardedClientIp(
+  forwardedFor: string | null | undefined,
+  trustedHops: number = DEFAULT_TRUSTED_PROXY_HOPS,
+): string | undefined {
+  const parts = (forwardedFor ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  if (parts.length === 0) return undefined;
+  const hops = Number.isFinite(trustedHops) && trustedHops >= 1 ? Math.floor(trustedHops) : 1;
+  const index = Math.max(0, parts.length - hops);
+  const candidate = parts[index];
+  if (!candidate || candidate.length > 64) return undefined;
+  // Only plausible address literals may key a bucket; anything else fails closed to the peer key.
+  if (!/^[0-9a-fA-F:.\[\]]+$/.test(candidate)) return undefined;
+  return candidate;
+}
+
+/**
  * Derives a stable per-client rate-limit key. Forwarded headers are consulted only when the
- * deployment explicitly trusts a proxy; otherwise the socket/peer IP (or the shared fail-closed
- * fallback) is used, so a client cannot mint unlimited buckets with a forged `X-Forwarded-For`.
+ * deployment explicitly trusts a proxy; the address is then selected by trusted hop count from
+ * the right, so rotating the client-supplied `X-Forwarded-For` prefix cannot mint fresh buckets.
  */
 export function resolveRateLimitClientKey(
   req: Request,
   fallback = "anonymous",
   trustProxy = false,
+  trustedProxyHops: number = DEFAULT_TRUSTED_PROXY_HOPS,
 ): string {
   if (trustProxy) {
-    const forwarded = req.headers.get("x-forwarded-for");
-    if (forwarded) {
-      const first = forwarded.split(",")[0]?.trim();
-      if (first) return first;
-    }
+    const forwardedClientIp = selectForwardedClientIp(
+      req.headers.get("x-forwarded-for"),
+      trustedProxyHops,
+    );
+    if (forwardedClientIp) return forwardedClientIp;
     const realIp = req.headers.get("x-real-ip")?.trim();
-    if (realIp) return realIp;
+    if (realIp && /^[0-9a-fA-F:.\[\]]+$/.test(realIp) && realIp.length <= 64) return realIp;
   }
   const peer = requestPeerIps.get(req);
   if (peer) return `peer:${peer}`;

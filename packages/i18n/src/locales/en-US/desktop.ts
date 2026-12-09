@@ -29,6 +29,7 @@ export const enUSDesktop: DeepStringRecord<typeof zhCNDesktop> = {
     remoteUrlPlaceholder: "https://notes.example.com",
     remoteConnectAction: "Connect Server",
     statusErrorPrefix: "Operation failed: {{message}}",
+    sidecarStoppedUnexpectedly: "Local Sidecar stopped unexpectedly during startup.",
 
     migrationTitle: "Mode C Local-to-Remote Migration",
     migrationSubtitle:

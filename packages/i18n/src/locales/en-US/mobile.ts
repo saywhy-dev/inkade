@@ -85,6 +85,7 @@ export const mobileEnUS = {
     triageLater: "Read later",
     triageMoveSpace: "Move to space",
     triageFullDoc: "Open full doc",
+    offlineTasksUnavailable: "Tasks are not yet available in the offline replica",
   },
   library: {
     allSpaces: "All Spaces",

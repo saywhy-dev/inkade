@@ -2,10 +2,21 @@ import {
   ANTI_HOTLINK_HOST_PERMISSIONS,
   buildManifestCommands,
 } from "../src/shared/extension-manifest-meta.ts";
+import { DEFAULT_LOCALE, initInkadeI18n, t } from "@inkade/i18n/clipper";
 
 export type ClipperBrowserTarget = "chrome" | "firefox";
 
-const COMMON_COMMANDS = buildManifestCommands();
+/**
+ * MV3 command `description` strings are user-visible (extension action tooltip + store listing).
+ *
+ * They resolve through `@inkade/i18n/clipper` at build time so the manifest carries zero hardcoded
+ * zh/en literals. The locale is pinned to `DEFAULT_LOCALE` instead of auto-detection: a build host
+ * has no user preference, and `navigator.language` there would make committed manifests depend on
+ * the publishing machine.
+ */
+initInkadeI18n(DEFAULT_LOCALE);
+
+const COMMON_COMMANDS = buildManifestCommands(t);
 
 const SHARED_ICONS = {
   "16": "icons/icon-16.png",

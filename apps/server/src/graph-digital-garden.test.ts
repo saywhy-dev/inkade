@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { unzipSync, strFromU8 } from "fflate";
+import { asDocumentId } from "@inkade/core";
 import { DEFAULT_SPACE_IDS } from "@inkade/db";
 import { createInkadeClient } from "@inkade/sdk";
 import { cleanupAllTestServers, expectInkadeError, startTestServer } from "./test/harness.ts";
@@ -187,10 +188,15 @@ describe("Phase 45 — Workspace WebGL Knowledge Graph & Digital Garden Publishi
       code: "VALIDATION_ERROR",
     });
 
+    // A hidden target document must be indistinguishable from an absent one (no id oracle).
     await expectInkadeError(researchSdk.documents.linkTarget(docAnchor.id, docSecretInbox.id), {
-      status: 403,
-      code: "FORBIDDEN",
+      status: 404,
+      code: "NOT_FOUND",
     });
+    await expectInkadeError(
+      researchSdk.documents.linkTarget(docAnchor.id, asDocumentId("doc_zzzzzzzzzzzz9999")),
+      { status: 404, code: "NOT_FOUND" },
+    );
   });
 
   test("publishes Space & SavedView Digital Gardens with strict guest isolation, RSS/Atom feeds, and static ZIP export", async () => {

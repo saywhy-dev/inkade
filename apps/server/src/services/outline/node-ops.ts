@@ -14,7 +14,11 @@ import type { WorkspaceOutlineNodeMatch } from "@inkade/db";
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  rethrowAsResourceNotFound,
+} from "../scope-guard.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import {
   captureOutlineRevisionAuditOp,
@@ -46,12 +50,16 @@ export async function createNodeOp(
 ): Promise<OutlineNode> {
   const doc = await getActiveOutlineDocOrThrow(deps.repos, principal.workspaceId, input.documentId);
   const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
-  assertScope(
-    principal.scope,
-    "append",
-    { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-    allSpaces,
-  );
+  try {
+    assertScope(
+      principal.scope,
+      "append",
+      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      allSpaces,
+    );
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Document "${input.documentId}" not found`);
+  }
 
   let effectiveInput = input;
   if (input.mirrorOfNodeId) {

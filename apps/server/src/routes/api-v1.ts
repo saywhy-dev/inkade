@@ -61,6 +61,8 @@ export interface ApiV1RouterDeps {
   readonly dispatcher: UseCaseDispatcher;
   readonly principalMiddleware: MiddlewareHandler<InkadeAppEnv>;
   readonly logger?: ServerLogger | undefined;
+  /** Honour `X-Forwarded-*` only when the deployment trusts a reverse proxy. */
+  readonly trustProxy?: boolean | undefined;
 }
 
 export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
@@ -149,7 +151,8 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   });
   registerWorkspaceSaasRoutes(router, services, deps.auth);
   registerAccountRoutes(router, services, deps.auth);
-  registerSpaceRoutes(router, services, dispatcher);
+  const forwardedTrust = { trustProxy: deps.trustProxy === true };
+  registerSpaceRoutes(router, services, dispatcher, forwardedTrust);
   registerDocumentRoutes(router, services, dispatcher);
   registerHighlightRoutes(router, services, dispatcher);
   registerShareLinkRoutes(router, services);
@@ -161,8 +164,8 @@ export function createApiV1Router(deps: ApiV1RouterDeps): Hono<InkadeAppEnv> {
   registerSearchRoutes(router, services, dispatcher);
   registerAdminRoutes(router, services, dispatcher);
   registerAiRoutes(router, services);
-  registerArtifactRoutes(router, services, dispatcher);
-  registerContextPackRoutes(router, services, dispatcher);
+  registerArtifactRoutes(router, services, dispatcher, forwardedTrust);
+  registerContextPackRoutes(router, services, dispatcher, forwardedTrust);
   registerBriefingRoutes(router, services);
   registerPreferencesRoutes(router, services);
   registerImportHubRoutes(router, services);

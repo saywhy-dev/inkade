@@ -1,6 +1,10 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import { isTrustedNativeShellOrigin } from "../auth/origin-policy.ts";
-import { resolveForwardedHost, resolveForwardedOrigin } from "../lib/forwarded-origin.ts";
+import {
+  resolveForwardedHost,
+  resolveForwardedOrigin,
+  type ForwardedTrust,
+} from "../lib/forwarded-origin.ts";
 import {
   isLoopbackHostname,
   matchesSandboxHostname,
@@ -12,8 +16,8 @@ import type { InkadeAppEnv } from "../types.ts";
 import { constantTimeSecretMatch } from "./internal-shutdown.ts";
 import { injectInkadeSandboxRuntime } from "./sandbox-runtime-template.ts";
 
-function extractRequestHostname(req: Request): string {
-  return normalizeHostnameInput(resolveForwardedHost(req));
+function extractRequestHostname(req: Request, forwardedTrust?: ForwardedTrust): string {
+  return normalizeHostnameInput(resolveForwardedHost(req, undefined, forwardedTrust));
 }
 
 function isSandboxPath(pathname: string): boolean {
@@ -40,6 +44,7 @@ function applySameSiteSecurityHeaders(c: Parameters<MiddlewareHandler<InkadeAppE
 
 export interface SandboxIsolationMiddlewareOptions {
   readonly sidecarSecret?: string | null | undefined;
+  readonly trustProxy?: boolean | undefined;
 }
 
 export function createSandboxIsolationMiddleware(
@@ -47,8 +52,9 @@ export function createSandboxIsolationMiddleware(
   options: SandboxIsolationMiddlewareOptions = {},
 ): MiddlewareHandler<InkadeAppEnv> {
   const configuredSidecarSecret = options.sidecarSecret?.trim() || null;
+  const forwardedTrust: ForwardedTrust = { trustProxy: options.trustProxy === true };
   return async (c, next) => {
-    const reqHostname = extractRequestHostname(c.req.raw);
+    const reqHostname = extractRequestHostname(c.req.raw, forwardedTrust);
     const pathname = c.req.path;
     const onSandboxPath = isSandboxPath(pathname);
     const isSandboxHost = matchesSandboxHostname(
@@ -150,7 +156,7 @@ export function createSandboxIsolationMiddleware(
 
         const expectedOrigin = runtimeConfig.hasExplicitAppOrigin
           ? runtimeConfig.appOrigin
-          : resolveForwardedOrigin(c.req.raw);
+          : resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
 
         if (!isTrustedNativeBearerRequest && !isTrustedNativeSidecarRequest) {
           if (secFetchSite !== undefined && secFetchSite !== "same-origin") {
@@ -209,7 +215,9 @@ export function registerSandboxHostRoutes(
   app: Hono<InkadeAppEnv>,
   services: InkadeServices,
   runtimeConfig: SandboxRuntimeConfig,
+  options: SandboxIsolationMiddlewareOptions = {},
 ): void {
+  const forwardedTrust: ForwardedTrust = { trustProxy: options.trustProxy === true };
   app.get("/sandbox/:ticket", async (c) => {
     stripRequestCookies(c.req.raw);
     const ticket = c.req.param("ticket");
@@ -230,7 +238,7 @@ export function registerSandboxHostRoutes(
       );
     }
 
-    const reqHostname = extractRequestHostname(c.req.raw);
+    const reqHostname = extractRequestHostname(c.req.raw, forwardedTrust);
     const expectedSandboxHostname = normalizeHostnameInput(new URL(payload.sandboxOrigin).hostname);
     const hasPerArtifactHost =
       !payload.sameSite ||

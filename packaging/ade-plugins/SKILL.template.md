@@ -12,7 +12,7 @@ This skill pairs **{{HARNESS_TITLE}}** (`--harness {{HARNESS_NAME}}`, Wake Level
 Configure environment variables (never hardcode secrets in committed files):
 
 ```bash
-export INKADE_URL="${INKADE_URL:-http://127.0.0.1:4311}"
+export INKADE_URL="${INKADE_URL:-http://127.0.0.1:3456}"
 export INKADE_TOKEN="ink_..."
 ```
 

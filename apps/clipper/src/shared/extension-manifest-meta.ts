@@ -69,10 +69,18 @@ export type ClipperShortcutLabelKey =
   | "clipper.shortcutRegionPicker"
   | "clipper.shortcutToggleReader";
 
+export type ClipperShortcutDescriptionKey =
+  | "clipper.shortcutOpenPopupDesc"
+  | "clipper.shortcutQuickClipDesc"
+  | "clipper.shortcutClipSelectionDesc"
+  | "clipper.shortcutRegionPickerDesc"
+  | "clipper.shortcutToggleReaderDesc";
+
 export interface ExtensionCommandSpec {
   readonly name: string;
   readonly labelKey: ClipperShortcutLabelKey;
-  readonly description: string;
+  /** `@inkade/i18n/clipper` key for the command description (extension tooltip & store listing). */
+  readonly descriptionKey: ClipperShortcutDescriptionKey;
   readonly fallbackShortcut: string;
   readonly suggestedKey?: {
     readonly default: string;
@@ -85,40 +93,42 @@ export const EXTENSION_COMMAND_SPECS: readonly ExtensionCommandSpec[] = [
   {
     name: EXTENSION_COMMANDS.executeAction,
     labelKey: "clipper.shortcutOpenPopup",
+    descriptionKey: "clipper.shortcutOpenPopupDesc",
     suggestedKey: { default: "Ctrl+Shift+K", mac: "Command+Shift+K" },
-    description: "Open Inkade Web Clipper",
     fallbackShortcut: "⌘⇧K / Ctrl+Shift+K",
   },
   {
     name: EXTENSION_COMMANDS.quickClip,
     labelKey: "clipper.shortcutQuickClip",
+    descriptionKey: "clipper.shortcutQuickClipDesc",
     suggestedKey: { default: "Alt+Shift+C", mac: "Alt+Shift+C" },
-    description: "Quick clip active page to Inkade",
     fallbackShortcut: "⌥⇧C / Alt+Shift+C",
   },
   {
     name: EXTENSION_COMMANDS.clipSelection,
     labelKey: "clipper.shortcutClipSelection",
+    descriptionKey: "clipper.shortcutClipSelectionDesc",
     suggestedKey: { default: "Alt+Shift+H", mac: "Alt+Shift+H" },
-    description: "Save highlighted text to Inkade",
     fallbackShortcut: "⌥⇧H / Alt+Shift+H",
   },
   {
     name: EXTENSION_COMMANDS.regionPicker,
     labelKey: "clipper.shortcutRegionPicker",
+    descriptionKey: "clipper.shortcutRegionPickerDesc",
     suggestedKey: { default: "Alt+Shift+S", mac: "Alt+Shift+S" },
-    description: "Select a webpage region to clip",
     fallbackShortcut: "⌥⇧S / Alt+Shift+S",
   },
   {
     name: EXTENSION_COMMANDS.toggleReader,
     labelKey: "clipper.shortcutToggleReader",
-    description: "Toggle Inkade Reader View",
+    descriptionKey: "clipper.shortcutToggleReaderDesc",
     fallbackShortcut: "",
   },
 ] as const;
 
-export function buildManifestCommands(): Record<
+export function buildManifestCommands(
+  translate: (key: ClipperShortcutDescriptionKey) => string,
+): Record<
   string,
   { readonly description: string; readonly suggested_key?: { readonly default: string; readonly mac: string } }
 > {
@@ -129,7 +139,7 @@ export function buildManifestCommands(): Record<
   for (const spec of EXTENSION_COMMAND_SPECS) {
     out[spec.name] = {
       ...(spec.suggestedKey ? { suggested_key: spec.suggestedKey } : {}),
-      description: spec.description,
+      description: translate(spec.descriptionKey),
     };
   }
   return out;

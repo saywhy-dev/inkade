@@ -1,3 +1,4 @@
+import { t } from "@inkade/i18n";
 import { Extension } from "@tiptap/react";
 import { Plugin, PluginKey } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
@@ -18,7 +19,6 @@ export interface ClickedTemplateVariableEvent {
 
 export interface TemplateSemanticExtensionOptions {
   readonly variables: readonly TemplateVariableSpec[];
-  readonly locale: "zh" | "en";
   readonly sampleValues?: Readonly<Record<string, string>> | undefined;
   readonly onVariableClick?: ((event: ClickedTemplateVariableEvent) => void) | undefined;
 }
@@ -34,13 +34,14 @@ const MD_LIST_RE = /^(\s*(?:[-*+]|\d+\.)\s+)/;
 function resolveVariableTooltip(
   inner: string,
   variables: readonly TemplateVariableSpec[],
-  locale: "zh" | "en",
   sampleValues?: Readonly<Record<string, string>>,
 ): { readonly label: string; readonly tooltip: string; readonly hasFilters: boolean } {
   const parsed = parseVariableExpression(inner);
   const root = parsed.root;
   const spec = variables.find((v) => v.token === root);
-  const baseLabel = spec ? (locale === "zh" ? spec.labelZh : spec.labelEn) : root;
+  // The runtime `t` reads the active locale on every call, so decorations stay in sync with the
+  // current language without rebuilding the extension (which would remount the editor).
+  const baseLabel = spec ? t(spec.labelKey) : root;
   const sample = sampleValues?.[root] ?? spec?.sample ?? "";
   const filterSuffix =
     parsed.filters.length > 0 ? ` · ${parsed.filters.map((f) => f.name).join(" → ")}` : "";
@@ -115,7 +116,6 @@ function buildTemplateDecorations(
         const info = resolveVariableTooltip(
           token.inner,
           options.variables,
-          options.locale,
           options.sampleValues,
         );
         decorations.push(
@@ -170,7 +170,6 @@ export const TemplateTokenDecorationExtension = Extension.create<TemplateSemanti
   addOptions() {
     return {
       variables: [],
-      locale: "zh",
       sampleValues: undefined,
       onVariableClick: undefined,
     };

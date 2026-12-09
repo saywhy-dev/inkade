@@ -83,24 +83,43 @@ function useTasksDisplayModeState(params: {
     [preferences.tasks.showCardDetails, updatePreferences],
   );
 
-  return {
-    canvasWidth: preferences.layout.workspaceCanvasWidth,
-    updatePreferences,
-    viewMode,
-    setViewMode,
-    boardGroupBy,
-    setBoardGroupBy,
-    groupFilter,
-    setGroupFilter,
-    statusFilter,
-    setStatusFilter,
-    quickAddPreset: preferences.tasks.quickAddPreset,
-    setQuickAddPreset,
-    showCompletedInAll: preferences.tasks.showCompletedInAll,
-    setShowCompletedInAll,
-    showCardDetails: preferences.tasks.showCardDetails,
-    setShowCardDetails,
-  };
+  // Stable identity: consumers wire these into `useCallback` deps and effects, so a fresh object
+  // per render would invalidate memos and re-register listeners on every preference tick.
+  return useMemo(
+    () => ({
+      canvasWidth: preferences.layout.workspaceCanvasWidth,
+      updatePreferences,
+      viewMode,
+      setViewMode,
+      boardGroupBy,
+      setBoardGroupBy,
+      groupFilter,
+      setGroupFilter,
+      statusFilter,
+      setStatusFilter,
+      quickAddPreset: preferences.tasks.quickAddPreset,
+      setQuickAddPreset,
+      showCompletedInAll: preferences.tasks.showCompletedInAll,
+      setShowCompletedInAll,
+      showCardDetails: preferences.tasks.showCardDetails,
+      setShowCardDetails,
+    }),
+    [
+      preferences,
+      updatePreferences,
+      viewMode,
+      setViewMode,
+      boardGroupBy,
+      setBoardGroupBy,
+      groupFilter,
+      setGroupFilter,
+      statusFilter,
+      setStatusFilter,
+      setQuickAddPreset,
+      setShowCompletedInAll,
+      setShowCardDetails,
+    ],
+  );
 }
 
 function useTasksFilterFieldSetters(params: {
@@ -148,13 +167,16 @@ function useTasksFilterFieldSetters(params: {
     [onUrlStateChange, setLocalFilters],
   );
 
-  return {
-    setPriorityFilter,
-    setSourceEngineFilter,
-    setSpaceFilter,
-    setTagFilter,
-    setSearchQuery,
-  };
+  return useMemo(
+    () => ({
+      setPriorityFilter,
+      setSourceEngineFilter,
+      setSpaceFilter,
+      setTagFilter,
+      setSearchQuery,
+    }),
+    [setPriorityFilter, setSourceEngineFilter, setSpaceFilter, setTagFilter, setSearchQuery],
+  );
 }
 
 export function useTasksFilterAndUrlState({
@@ -243,20 +265,33 @@ export function useTasksFilterAndUrlState({
     onUrlStateChange?.({ group: "all", status: "all", ...serializeTaskFilterToUrl(DEFAULT_TASK_FILTER_STATE) });
   }, [display, onUrlStateChange]);
 
-  return {
-    ...display,
-    priorityFilter: filterState.priority,
-    sourceEngineFilter: filterState.sourceEngine,
-    spaceFilter: filterState.spaceId,
-    tagFilter: currentTag,
-    searchQuery: filterState.query,
-    ...fieldSetters,
-    activeFilterCount: countActiveTaskFilters(filterState),
-    filterPopoverOpen,
-    setFilterPopoverOpen,
-    activeSavedViewId,
-    ...savedViews,
-    applyTaskSavedView,
-    clearAllTaskFilters,
-  };
+  return useMemo(
+    () => ({
+      ...display,
+      priorityFilter: filterState.priority,
+      sourceEngineFilter: filterState.sourceEngine,
+      spaceFilter: filterState.spaceId,
+      tagFilter: currentTag,
+      searchQuery: filterState.query,
+      ...fieldSetters,
+      activeFilterCount: countActiveTaskFilters(filterState),
+      filterPopoverOpen,
+      setFilterPopoverOpen,
+      activeSavedViewId,
+      ...savedViews,
+      applyTaskSavedView,
+      clearAllTaskFilters,
+    }),
+    [
+      display,
+      filterState,
+      currentTag,
+      fieldSetters,
+      filterPopoverOpen,
+      activeSavedViewId,
+      savedViews,
+      applyTaskSavedView,
+      clearAllTaskFilters,
+    ],
+  );
 }

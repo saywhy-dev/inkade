@@ -21,6 +21,22 @@ import { SKIN_DEFAULT_ICON_PACKS } from "../icons/icon-packs-meta.ts";
 import type { InkadeIconPackPreference } from "../icons/icon-types.ts";
 import { preloadIconPack } from "../icons/packs.tsx";
 
+/**
+ * Control UI owns collision-aware popup list sizing in `@layer components`
+ * (`popup-lists.css`: `max-block-size: min(var(--cui-popup-list-max-height, 20rem), var(--available-height))`
+ * plus an internal scroll viewport). A Tailwind `max-h-*` utility lives in `@layer utilities`, so it wins the
+ * cascade and hard-locks the list (512px), clipping the top of the popup on short viewports
+ * (375x667: clipped 102px, no inner scrolling). Raise the clamp variable instead: wide screens stay roomy,
+ * narrow screens shrink with `--available-height` and keep every option reachable by internal scrolling.
+ */
+export interface SelectPopupListStyle extends React.CSSProperties {
+  readonly "--cui-popup-list-max-height": string;
+}
+
+export const SELECT_POPUP_LIST_STYLE: SelectPopupListStyle = {
+  "--cui-popup-list-max-height": "32rem",
+};
+
 const STANDARD_SKIN_IDS: readonly InkadeSkinId[] = [
   "inkade",
   "minimal",
@@ -247,10 +263,11 @@ export function SkinSelectControl({
         <SelectPopup
           align="end"
           alignItemWithTrigger={false}
-          className="w-80 max-h-[min(32rem,calc(100dvh-6rem))]"
+          className="w-80"
           data-testid="ui-skin-select-popup"
           onPointerLeave={() => onPreviewChange?.(null)}
           side="bottom"
+          style={SELECT_POPUP_LIST_STYLE}
         >
           <SelectGroup>
             <SelectGroupLabel>{t("settings.uiSkinGroupStandard")}</SelectGroupLabel>

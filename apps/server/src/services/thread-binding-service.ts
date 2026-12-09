@@ -37,6 +37,7 @@ import {
   loadAuthorizedActiveDocument,
   loadAuthorizedDocument,
   resolvePrincipalActorKey,
+  rethrowAsResourceNotFound,
 } from "./scope-guard.ts";
 import type { WakeService } from "./wake-service.ts";
 import { publishDocumentEntityChanged } from "../realtime/entity-events.ts";
@@ -57,6 +58,22 @@ export class ThreadBindingService {
     windowMs: DEFAULT_STEER_RATE_LIMIT_WINDOW_MS,
     message: "Thread steering rate limit exceeded. Please wait before sending again.",
   });
+
+  /**
+   * Runs a binding-scoped authorization step behind the child-resource contract: an unreadable or
+   * hidden parent document must be indistinguishable from an absent thread binding, and the error
+   * must never echo the hidden `doc_*` id.
+   */
+  private async withBindingNotFound<T>(
+    bindingId: ThreadBindingId,
+    run: () => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await run();
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Thread binding "${bindingId}" not found`);
+    }
+  }
 
   constructor(
     private readonly repos: ThreadBindingServiceRepos,
@@ -150,11 +167,13 @@ export class ThreadBindingService {
     }
 
     const consumeSteering = options?.consumeSteering === true;
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.docScopeDeps,
-      principal,
-      binding.documentId,
-      consumeSteering ? "append" : "read",
+    const { doc } = await this.withBindingNotFound(bindingId, () =>
+      loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        binding.documentId,
+        consumeSteering ? "append" : "read",
+      ),
     );
 
     if (consumeSteering && binding.steeringQueue && binding.steeringQueue.some((n) => !n.deliveredAt)) {
@@ -233,11 +252,13 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.docScopeDeps,
-      principal,
-      binding.documentId,
-      "append",
+    const { doc } = await this.withBindingNotFound(bindingId, () =>
+      loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        binding.documentId,
+        "append",
+      ),
     );
 
     const normalizedInput: UpdateThreadBindingInput =
@@ -282,11 +303,13 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.docScopeDeps,
-      principal,
-      binding.documentId,
-      "write",
+    const { doc } = await this.withBindingNotFound(bindingId, () =>
+      loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        binding.documentId,
+        "write",
+      ),
     );
 
     const now = new Date().toISOString();
@@ -394,11 +417,13 @@ export class ThreadBindingService {
       principal.kind === "user" || principal.scope.allowGovernanceMutation === true
         ? "append"
         : "write";
-    const { doc } = await loadAuthorizedActiveDocument(
-      this.docScopeDeps,
-      principal,
-      binding.documentId,
-      requiredAction,
+    const { doc } = await this.withBindingNotFound(bindingId, () =>
+      loadAuthorizedActiveDocument(
+        this.docScopeDeps,
+        principal,
+        binding.documentId,
+        requiredAction,
+      ),
     );
 
     const actorRateKey = `${principal.workspaceId}::${resolvePrincipalActorKey(principal)}`;
@@ -473,11 +498,13 @@ export class ThreadBindingService {
         throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
       }
 
-      const { doc } = await loadAuthorizedActiveDocument(
-        this.docScopeDeps,
-        principal,
-        binding.documentId,
-        "append",
+      const { doc } = await this.withBindingNotFound(bindingId, () =>
+        loadAuthorizedActiveDocument(
+          this.docScopeDeps,
+          principal,
+          binding.documentId,
+          "append",
+        ),
       );
 
       const claimed = await this.repos.threadBindingRepo.claimThreadBinding(
@@ -537,14 +564,17 @@ export class ThreadBindingService {
         throw new InkadeError("NOT_FOUND", `Thread binding "${input.bindingId}" not found`);
       }
       // Enforce scope on the existing binding's owning document BEFORE any mutation or readback.
-      await loadAuthorizedActiveDocument(
-        this.docScopeDeps,
-        principal,
-        existingBinding.documentId,
-        "append",
-        { allSpaces },
+      const bindingDocumentId = existingBinding.documentId;
+      await this.withBindingNotFound(input.bindingId, () =>
+        loadAuthorizedActiveDocument(
+          this.docScopeDeps,
+          principal,
+          bindingDocumentId,
+          "append",
+          { allSpaces },
+        ),
       );
-      if (input.documentId && existingBinding.documentId !== input.documentId) {
+      if (input.documentId && bindingDocumentId !== input.documentId) {
         throw new InkadeError(
           "FORBIDDEN",
           `Thread binding "${input.bindingId}" does not belong to document "${input.documentId}"`,
@@ -665,12 +695,14 @@ export class ThreadBindingService {
       throw new InkadeError("NOT_FOUND", `Thread binding "${bindingId}" not found`);
     }
 
-    const { doc } = await loadAuthorizedDocument(
-      this.docScopeDeps,
-      principal,
-      binding.documentId,
-      "soft_delete",
-      { allowTrashed: true },
+    const { doc } = await this.withBindingNotFound(bindingId, () =>
+      loadAuthorizedDocument(
+        this.docScopeDeps,
+        principal,
+        binding.documentId,
+        "soft_delete",
+        { allowTrashed: true },
+      ),
     );
 
     await this.repos.threadBindingRepo.deleteThreadBinding(principal.workspaceId, bindingId);

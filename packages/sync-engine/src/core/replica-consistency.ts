@@ -61,6 +61,29 @@ export function resolveAppliedReplicaSyncSeq(
   return incoming.syncSeq;
 }
 
+/**
+ * Durable-watermark admission guard for pull pages.
+ *
+ * The server scans the changelog strictly after the client watermark (`sync_seq > lastSyncSeq`), so
+ * an entry at or below that watermark is a replayed change the client already superseded (for
+ * example a page produced before a CVR reconcile revoked the entity — its tombstone sits at a
+ * strictly higher sequence). Admitting such an entry would resurrect a revoked document with a
+ * stale `syncSeq`, so it must be dropped. `syncSeq = 0` optimistic writes and a missing watermark
+ * are never filtered.
+ */
+export function isReplicaEntrySupersededByPullWatermark(
+  entrySyncSeq: number,
+  appliedSeqFloor: number | null | undefined,
+): boolean {
+  if (appliedSeqFloor === null || appliedSeqFloor === undefined || appliedSeqFloor <= 0) {
+    return false;
+  }
+  if (entrySyncSeq <= 0) {
+    return false;
+  }
+  return entrySyncSeq <= appliedSeqFloor;
+}
+
 function replicaEntityKey(entityType: SyncEntityType, entityId: string): string {
   return `${entityType}:${entityId}`;
 }

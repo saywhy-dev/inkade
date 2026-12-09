@@ -43,6 +43,13 @@ export const DECLARATIVE_DATA_FILE_RE =
   /(?:^|\/)locales\/|(?:^|\/)(?:SiteBrandIcons|BrandIcons)\.tsx$/;
 const MAX_FUNCTION_LINES = 120;
 const MAX_HOOKS_PER_FILE = 8;
+/**
+ * Cyclomatic-complexity ratchet (OPT-02). Functions above this score are counted into an
+ * only-decreasing ceiling so a 70-96 score god-function can never reappear unnoticed. The
+ * historical worst offenders (`sync-hydrate.ts` 96, `document.repo.ts` 84,
+ * `outline-diff-ops.ts` 66) are the Wave R3 paydown target; the ceiling only ever shrinks.
+ */
+export const MAX_FUNCTION_CYCLOMATIC_COMPLEXITY = 35;
 export const MAX_MOBILE_ROUTE_SHELL_LINES = 220;
 export const MOBILE_ROUTE_SHELL_PREFIX = "apps/mobile/app/";
 export const STRICT_FRONTEND_PREFIXES = [
@@ -54,13 +61,30 @@ export const STRICT_FRONTEND_PREFIXES = [
 const REACT_HOOK_NAMES = new Set(["useState", "useEffect"]);
 
 const CJK_RE = /[\u3400-\u9FFF\u3000-\u303F\uFF00-\uFFEF]/;
+/** Only real ideographs/kana count as user-facing copy; CJK punctuation alone is benign. */
+const CJK_COPY_RE = /[\u3040-\u30FF\u3400-\u9FFF\uF900-\uFAFF]/;
+/** Benign technical tokens that legitimately carry CJK glyphs. */
+export const CJK_BENIGN_TOKEN_ALLOWLIST: ReadonlySet<string> = new Set([
+  "zh-CN",
+  "zh_CN",
+  "中文字体",
+  "微软雅黑",
+  "宋体",
+  "仿宋",
+  "黑体",
+  "PingFang SC",
+  "Microsoft YaHei",
+]);
 /** Curated dictionaries/catalogs are data, not ad-hoc user-facing prompts. */
 const CJK_DICTIONARY_PATH_RE =
   /(?:^|\/)(?:locales|i18n|dictionar(?:y|ies)|catalogs?)(?:\/|$)|(?:^|\/)(?:registry|descriptors|presets|messages|labels|template-catalog)\.ts$/;
 const LOGGING_CALL_RE = /\b(?:console\s*\.\s*(?:log|warn|error|info|debug)|logger\s*\.\s*\w+)\s*\(/;
 const INTENTIONAL_FALLBACK_RE = /intentional-fallback:/;
 
-/** Measured on every workspace at the W3-A baseline. Only ever decrease. */
+/**
+ * Measured after the Wave R3-A convergence (mobile canvas host split + template i18n migration).
+ * Every value is the live whole-repo measurement and may only ever decrease.
+ */
 export interface HealthRatchetCeilings {
   readonly oversizedFiles: number;
   readonly oversizedFunctions: number;
@@ -68,15 +92,24 @@ export interface HealthRatchetCeilings {
   readonly silentCatches: number;
   readonly hardcodedCjkStrings: number;
   readonly typeAssertionEscapes: number;
+  readonly highComplexityFunctions: number;
+  readonly maxCyclomaticComplexity: number;
 }
 
 export const HEALTH_RATCHET_CEILINGS: HealthRatchetCeilings = {
-  oversizedFiles: 94,
-  oversizedFunctions: 195,
+  oversizedFiles: 93,
+  oversizedFunctions: 192,
   oversizedHooks: 9,
-  silentCatches: 214,
-  hardcodedCjkStrings: 68,
-  typeAssertionEscapes: 303,
+  silentCatches: 213,
+  // 97 = 68 pre-existing `.ts` literals + 29 `.tsx` UI literals that the old `.ts`-only CJK
+  // audit could not even see (DEF-11). Coverage expansion, not a regression: the ceiling is frozen
+  // at the newly measured value and may only ever decrease.
+  hardcodedCjkStrings: 97,
+  typeAssertionEscapes: 297,
+  // OPT-02: functions scoring > 35 and the repo-wide worst score, both measured after the honest
+  // per-function scope fix and the R2-2 complexity paydown.
+  highComplexityFunctions: 35,
+  maxCyclomaticComplexity: 66,
 } as const;
 
 export interface Finding {
@@ -98,6 +131,10 @@ export interface HealthReport {
   readonly silentCatches: readonly Finding[];
   readonly hardcodedCjkStrings: readonly Finding[];
   readonly typeAssertionEscapes: readonly Finding[];
+  /** Highest function cyclomatic score in the repo. */
+  readonly maxCyclomaticComplexity: number;
+  /** Functions above `MAX_FUNCTION_CYCLOMATIC_COMPLEXITY`; `lines` carries the score. */
+  readonly highComplexityFunctions: readonly Finding[];
   readonly rawPrimitives: { readonly total: number; readonly byLabel: Record<string, number> };
   readonly boilerplate: { readonly total: number; readonly byLabel: Record<string, number> };
 }
@@ -187,12 +224,72 @@ function isSilentCatch(node: ts.CatchClause, sourceFile: ts.SourceFile): boolean
   );
 }
 
-function isCjkAuditTarget(relPath: string): boolean {
+/**
+ * CJK copy audit covers `.ts` **and** `.tsx` (DEF-11): the old `.ts`-only test ignored every
+ * React component/prompt, which is exactly where hardcoded UI copy lives.
+ */
+export function isCjkAuditTarget(relPath: string): boolean {
   return (
     WORKSPACE_ROOTS.some((root) => relPath.startsWith(`${root}/`)) &&
-    relPath.endsWith(".ts") &&
+    (relPath.endsWith(".ts") || relPath.endsWith(".tsx")) &&
+    !relPath.endsWith(".d.ts") &&
     !CJK_DICTIONARY_PATH_RE.test(relPath)
   );
+}
+
+/** String literals in type positions, import/export specifiers and JSON-ish keys are not UI copy. */
+function isNonCopyStringPosition(node: ts.Node): boolean {
+  const parent = node.parent;
+  if (!parent) return true;
+  if (ts.isTypeNode(parent)) return true;
+  if (ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) return true;
+  if (ts.isExternalModuleReference(parent)) return true;
+  if (ts.isPropertyAssignment(parent) && parent.name === node) return true;
+  return false;
+}
+
+/** Cyclomatic complexity: 1 + every branch/decision point inside the function body. */
+const CYCLOMATIC_DECISION_KINDS: ReadonlySet<ts.SyntaxKind> = new Set<ts.SyntaxKind>([
+  ts.SyntaxKind.IfStatement,
+  ts.SyntaxKind.ConditionalExpression,
+  ts.SyntaxKind.CaseClause,
+  ts.SyntaxKind.ForStatement,
+  ts.SyntaxKind.ForInStatement,
+  ts.SyntaxKind.ForOfStatement,
+  ts.SyntaxKind.WhileStatement,
+  ts.SyntaxKind.DoStatement,
+  ts.SyntaxKind.CatchClause,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.QuestionQuestionToken,
+]);
+
+function isFunctionBoundary(node: ts.Node): boolean {
+  return (
+    ts.isFunctionDeclaration(node) ||
+    ts.isFunctionExpression(node) ||
+    ts.isArrowFunction(node) ||
+    ts.isMethodDeclaration(node) ||
+    ts.isConstructorDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) ||
+    ts.isSetAccessorDeclaration(node)
+  );
+}
+
+/** Score one function; nested functions are attributed to their own scope. */
+export function cyclomaticComplexity(node: ts.Node): number {
+  const root =
+    ts.isVariableDeclaration(node) && node.initializer && isFunctionBoundary(node.initializer)
+      ? node.initializer
+      : node;
+  let score = 1;
+  const walk = (current: ts.Node) => {
+    if (current !== root && isFunctionBoundary(current)) return;
+    if (CYCLOMATIC_DECISION_KINDS.has(current.kind)) score += 1;
+    ts.forEachChild(current, walk);
+  };
+  ts.forEachChild(root, walk);
+  return score;
 }
 
 function measure(
@@ -204,11 +301,16 @@ function measure(
   silentCatches: Finding[];
   cjkStrings: Finding[];
   assertionEscapes: Finding[];
+  highComplexity: Finding[];
+  maxComplexity: number;
   rawByLabel: Record<string, number>;
   boilerplateByLabel: Record<string, number>;
 } {
-  const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true);
+  const sourceKind = relPath.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(relPath, text, ts.ScriptTarget.Latest, true, sourceKind);
   const functions: Finding[] = [];
+  const highComplexity: Finding[] = [];
+  let maxComplexity = 1;
   const silentCatches: Finding[] = [];
   const cjkStrings: Finding[] = [];
   const assertionEscapes: Finding[] = [];
@@ -227,6 +329,11 @@ function measure(
       const lines = endLine - startLine + 1;
       if (lines > MAX_FUNCTION_LINES) {
         functions.push({ file: relPath, name: functionName(node, sourceFile), lines });
+      }
+      const score = cyclomaticComplexity(node);
+      if (score > maxComplexity) maxComplexity = score;
+      if (score > MAX_FUNCTION_CYCLOMATIC_COMPLEXITY) {
+        highComplexity.push({ file: relPath, name: functionName(node, sourceFile), lines: score });
       }
     }
 
@@ -247,7 +354,10 @@ function measure(
     if (
       auditCjk &&
       (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-      CJK_RE.test(node.text)
+      CJK_RE.test(node.text) &&
+      CJK_COPY_RE.test(node.text) &&
+      !CJK_BENIGN_TOKEN_ALLOWLIST.has(node.text) &&
+      !isNonCopyStringPosition(node)
     ) {
       cjkStrings.push({ file: relPath, name: "cjk-literal", lines: lineOf(node) });
     }
@@ -288,7 +398,17 @@ function measure(
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return { functions, hooks, silentCatches, cjkStrings, assertionEscapes, rawByLabel, boilerplateByLabel };
+  return {
+    functions,
+    hooks,
+    silentCatches,
+    cjkStrings,
+    assertionEscapes,
+    highComplexity,
+    maxComplexity,
+    rawByLabel,
+    boilerplateByLabel,
+  };
 }
 
 function listWorkspaces(repoRoot: string): string[] {
@@ -330,6 +450,8 @@ export function buildHealthReport(
   const silentCatches: Finding[] = [];
   const hardcodedCjkStrings: Finding[] = [];
   const typeAssertionEscapes: Finding[] = [];
+  const highComplexityFunctions: Finding[] = [];
+  let maxCyclomaticComplexity = 1;
   const rawByLabel: Record<string, number> = {};
   const boilerplateByLabel: Record<string, number> = {};
   let sourceLines = 0;
@@ -362,6 +484,10 @@ export function buildHealthReport(
       silentCatches.push(...measured.silentCatches);
       hardcodedCjkStrings.push(...measured.cjkStrings);
       typeAssertionEscapes.push(...measured.assertionEscapes);
+      highComplexityFunctions.push(...measured.highComplexity);
+      if (measured.maxComplexity > maxCyclomaticComplexity) {
+        maxCyclomaticComplexity = measured.maxComplexity;
+      }
       if (measured.hooks > MAX_HOOKS_PER_FILE) {
         oversizedHooks.push({ file: relPath, lines: measured.hooks });
       }
@@ -394,6 +520,8 @@ export function buildHealthReport(
     typeAssertionEscapes: typeAssertionEscapes.sort(
       (a, b) => a.file.localeCompare(b.file) || a.lines - b.lines,
     ),
+    maxCyclomaticComplexity,
+    highComplexityFunctions: highComplexityFunctions.sort((a, b) => b.lines - a.lines),
     rawPrimitives: { total: sum(rawByLabel), byLabel: rawByLabel },
     boilerplate: { total: sum(boilerplateByLabel), byLabel: boilerplateByLabel },
   };
@@ -428,8 +556,18 @@ function printSummary(report: HealthReport): void {
   for (const finding of oversizedHooks) console.log(`  ${finding.lines}   ${finding.file}`);
   console.log("");
   console.log(ratchetLine("silent catch { return … }", report.silentCatches.length, HEALTH_RATCHET_CEILINGS.silentCatches));
-  console.log(ratchetLine("hardcoded CJK prompts (.ts)", report.hardcodedCjkStrings.length, HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings));
+  console.log(ratchetLine("hardcoded CJK prompts (.ts/.tsx)", report.hardcodedCjkStrings.length, HEALTH_RATCHET_CEILINGS.hardcodedCjkStrings));
   console.log(ratchetLine("type assertion escapes (as unknown as / !)", report.typeAssertionEscapes.length, HEALTH_RATCHET_CEILINGS.typeAssertionEscapes));
+  console.log(
+    ratchetLine(
+      `functions with cyclomatic complexity > ${MAX_FUNCTION_CYCLOMATIC_COMPLEXITY}`,
+      report.highComplexityFunctions.length,
+      HEALTH_RATCHET_CEILINGS.highComplexityFunctions,
+    ) + ` [max ${report.maxCyclomaticComplexity} / ceiling ${HEALTH_RATCHET_CEILINGS.maxCyclomaticComplexity}]`,
+  );
+  for (const finding of report.highComplexityFunctions.slice(0, 10)) {
+    console.log(`  complexity ${finding.lines}  ${finding.file} :: ${finding.name}`);
+  }
   console.log("");
   console.log(`raw dangerous primitives (zero-tolerance workspaces): ${report.rawPrimitives.total}`);
   for (const [label, hits] of Object.entries(report.rawPrimitives.byLabel).sort((a, b) => b[1] - a[1])) {
@@ -491,6 +629,7 @@ const CEILING_METRICS = [
   "silentCatches",
   "hardcodedCjkStrings",
   "typeAssertionEscapes",
+  "highComplexityFunctions",
 ] as const;
 
 export function auditHealthRatchet(
@@ -515,6 +654,12 @@ export function auditHealthRatchet(
     if (count > ceiling) {
       ratchetDiagnostics.push(`${metric}=${count} exceeds ratchet ceiling ${ceiling} (+${count - ceiling})`);
     }
+  }
+
+  if (report.maxCyclomaticComplexity > ceilings.maxCyclomaticComplexity) {
+    ratchetDiagnostics.push(
+      `maxCyclomaticComplexity=${report.maxCyclomaticComplexity} exceeds ceiling ${ceilings.maxCyclomaticComplexity}`,
+    );
   }
 
   const diagnostics = [...zeroToleranceDiagnostics, ...ratchetDiagnostics];

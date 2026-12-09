@@ -92,7 +92,10 @@ function useCaptureFormState(params: CaptureIncomingParams) {
     };
   }, [parsedIncoming.detectedUrl]);
 
-  return { parsedIncoming, form, setForm, clipboardUrl, selectedSpaceId, setSelectedSpaceId };
+  return useMemo(
+    () => ({ parsedIncoming, form, setForm, clipboardUrl, selectedSpaceId, setSelectedSpaceId }),
+    [clipboardUrl, form, parsedIncoming, selectedSpaceId],
+  );
 }
 
 function useCaptureMutations() {
@@ -106,7 +109,10 @@ function useCaptureMutations() {
         kind: data.document.kind,
       }),
   });
-  return { createDoc, dailyAppend, ingestClip };
+  return useMemo(
+    () => ({ createDoc, dailyAppend, ingestClip }),
+    [createDoc, dailyAppend, ingestClip],
+  );
 }
 
 async function runCaptureSubmit(params: {
@@ -238,18 +244,34 @@ export function useCaptureSubmission(params: CaptureIncomingParams) {
     }
   }, [client, connection.status, defaultSpaceId, formState.form, hapticsEnabled, isOnline, mutations, showToast, submitting, t]);
 
-  return {
-    form: formState.form,
-    setField,
-    selectTarget,
-    clipboardUrl: formState.clipboardUrl,
-    applyClipboardUrl,
-    visibleSpaces,
-    defaultSpaceId,
-    setSelectedSpaceId: formState.setSelectedSpaceId,
-    submitting,
-    hasIncomingUrl: Boolean(formState.parsedIncoming.url),
-    hasIncomingText: Boolean(formState.parsedIncoming.content),
-    handleSubmit,
-  };
+  return useMemo(
+    () => ({
+      form: formState.form,
+      setField,
+      selectTarget,
+      clipboardUrl: formState.clipboardUrl,
+      applyClipboardUrl,
+      visibleSpaces,
+      defaultSpaceId,
+      setSelectedSpaceId: formState.setSelectedSpaceId,
+      submitting,
+      hasIncomingUrl: Boolean(formState.parsedIncoming.url),
+      hasIncomingText: Boolean(formState.parsedIncoming.content),
+      handleSubmit,
+    }),
+    [
+      applyClipboardUrl,
+      defaultSpaceId,
+      formState.clipboardUrl,
+      formState.form,
+      formState.parsedIncoming.content,
+      formState.parsedIncoming.url,
+      formState.setSelectedSpaceId,
+      handleSubmit,
+      selectTarget,
+      setField,
+      submitting,
+      visibleSpaces,
+    ],
+  );
 }

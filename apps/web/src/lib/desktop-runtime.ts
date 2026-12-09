@@ -6,6 +6,7 @@ import {
   type StartLocalSidecarInput,
   type TauriRuntimeBridge,
 } from "@inkade/desktop/bridge";
+import { t } from "@inkade/i18n";
 import type { InkadeClient } from "@inkade/sdk";
 import {
   getEffectiveServerBaseUrl,
@@ -192,7 +193,9 @@ export async function bootstrapDesktopSidecarIfNeeded(
       return {
         kind: "needs_onboarding",
         initialMode: "local",
-        error: "Local Sidecar stopped unexpectedly during startup.",
+        // Translate before it leaves the bootstrap call so the onboarding surface renders a
+        // localized sentence instead of raw English nested inside a localized prefix.
+        error: t("desktop.sidecarStoppedUnexpectedly"),
       };
     } catch (error) {
       // intentional-fallback: best-effort operation failed; return structured fallback result

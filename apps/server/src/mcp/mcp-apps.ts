@@ -25,7 +25,7 @@ import {
 export { type BuildMcpAppsCardHtmlOptions };
 
 export const MCP_APPS_UI_EXTENSION = "io.modelcontextprotocol/ui" as const;
-export const MCP_APP_RESOURCE_MIME_TYPE = "text/html;profile=mcp-app" as const;
+const MCP_APP_RESOURCE_MIME_TYPE = "text/html;profile=mcp-app" as const;
 export const SHOW_INKADE_VIEW_TOOL_NAME = "show_inkade_view" as const;
 
 function isCapabilityEntryEnabled(value: unknown): boolean {

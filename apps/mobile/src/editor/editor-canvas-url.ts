@@ -68,8 +68,6 @@ export interface MobileCanvasHostEventHandlers {
         readonly operations: readonly ParsedOutlineBatchOperation[];
       }) => void)
     | undefined;
-  readonly onOutlineMutated?: ((documentId: string) => void) | undefined;
-  readonly onRequestAiQuickView?: ((documentId: string) => void) | undefined;
   readonly onFindMatches?:
     | ((payload: { readonly current: number; readonly total: number }) => void)
     | undefined;
@@ -155,7 +153,7 @@ export function buildMobileEditorUrl(
   if (theme.motionProfile) params.set("motion", theme.motionProfile);
   if (theme.uiSkinId) params.set("skin", theme.uiSkinId);
   if (typeof theme.fontScale === "number" && Number.isFinite(theme.fontScale)) {
-    params.set("scale", String(Math.min(1.6, Math.max(0.8, theme.fontScale))));
+    params.set("scale", String(clampCanvasFontScale(theme.fontScale)));
   }
 
   return appendMobileBridgeSessionToken(
@@ -184,10 +182,27 @@ export function buildInjectHostMessageScript(
   return `(function(){try{var msg=${safePayload};if(typeof window.__INKADE_MOBILE_CANVAS_RECEIVE__==="function"){${receiveCall};}else if(typeof window.postMessage==="function"){${fallbackCall};}}catch(_err){}})(); true;`;
 }
 
+const MOBILE_CANVAS_MIN_FONT_SCALE = 0.8 as const;
+const MOBILE_CANVAS_MAX_FONT_SCALE = 1.6 as const;
+
 /**
- * Maps a resolved React Native `MobileTheme` into the canonical Bridge v2 canvas theme payload.
+ * Clamps the OS/accessibility font scale into the range accepted by the Bridge v2 schema so the
+ * canvas never receives a payload the validator would reject.
  */
-export function buildThemePayloadFromMobileTheme(theme: MobileTheme): MobileCanvasThemePayload {
+export function clampCanvasFontScale(fontScale: number | undefined): number {
+  if (typeof fontScale !== "number" || !Number.isFinite(fontScale) || fontScale <= 0) return 1;
+  return Math.min(MOBILE_CANVAS_MAX_FONT_SCALE, Math.max(MOBILE_CANVAS_MIN_FONT_SCALE, fontScale));
+}
+
+/**
+ * Maps a resolved React Native `MobileTheme` plus the device/OS text scale into the canonical
+ * Bridge v2 canvas theme payload. `fontScale` is the system Accessibility text size
+ * (`useWindowDimensions().fontScale`), which the WebView cannot observe on its own.
+ */
+export function buildThemePayloadFromMobileTheme(
+  theme: MobileTheme,
+  options?: { readonly fontScale?: number | undefined },
+): MobileCanvasThemePayload {
   return {
     surface: theme.surface,
     accent: theme.accentPreset,
@@ -197,6 +212,7 @@ export function buildThemePayloadFromMobileTheme(theme: MobileTheme): MobileCanv
     fontSize: theme.fontSize,
     typeset: theme.typesetPreset,
     motionProfile: theme.motionProfile,
+    fontScale: clampCanvasFontScale(options?.fontScale),
   };
 }
 
@@ -275,12 +291,6 @@ export function dispatchMobileCanvasToHostMessage(
         documentId: message.documentId,
         operations: message.operations,
       });
-      break;
-    case "outline_mutated":
-      handlers.onOutlineMutated?.(message.documentId);
-      break;
-    case "request_ai_quickview":
-      handlers.onRequestAiQuickView?.(message.documentId);
       break;
     case "find_matches":
       handlers.onFindMatches?.({ current: message.current, total: message.total });

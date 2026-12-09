@@ -5,7 +5,7 @@ import {
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MobileFindController } from "./mobile-editor-find.ts";
 import {
   applyMobileCanvasTheme,
@@ -14,6 +14,7 @@ import {
   parseInitialThemeFromSearch,
   postMobileCanvasMessage,
   registerMobileCanvasBridge,
+  registerMobileCanvasNativeSink,
   resolveMobileBridgeSessionToken,
   type MobileCanvasDocumentState,
 } from "./mobile-editor-protocol.ts";
@@ -68,6 +69,12 @@ export function useMobileEditorHostSync({
     theme.surface === "dark" || theme.surface === "dark-dimmed" ? "dark" : "light",
   );
 
+  // Always dispatch through the newest handler while the handshake effect stays mount-scoped.
+  const handlerRef = useRef(handleIncomingHostMessage);
+  useLayoutEffect(() => {
+    handlerRef.current = handleIncomingHostMessage;
+  }, [handleIncomingHostMessage]);
+
   useLayoutEffect(() => {
     setEffectiveTheme(applyMobileCanvasTheme(theme));
   }, [theme]);
@@ -105,8 +112,12 @@ export function useMobileEditorHostSync({
     state.mode,
   ]);
 
+  // One handshake per mounted canvas / document cycle. The ready emission must never depend on
+  // re-render churn: a repeated `ready` makes the native host reply `hello` + `init`, which would
+  // reset dirty state, local outline nodes, and quietly cancel the 650ms autosave debounce.
   useEffect(() => {
-    const cleanup = registerMobileCanvasBridge(handleIncomingHostMessage);
+    const cleanupBridge = registerMobileCanvasBridge((message) => handlerRef.current(message));
+    const cleanupSink = registerMobileCanvasNativeSink();
     const readyDocId = isPreloadDocId(initialDocId) ? MOBILE_PRELOAD_DOC_ID : initialDocId;
     const sessionToken = resolveMobileBridgeSessionToken(window.location.search);
     postMobileCanvasMessage({
@@ -115,8 +126,11 @@ export function useMobileEditorHostSync({
       protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
       ...(sessionToken ? { sessionToken } : {}),
     });
-    return cleanup;
-  }, [handleIncomingHostMessage, initialDocId]);
+    return () => {
+      cleanupBridge();
+      cleanupSink();
+    };
+  }, [initialDocId]);
 
   return { theme, setTheme, effectiveTheme };
 }

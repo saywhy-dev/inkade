@@ -47,6 +47,31 @@ describe("auth rate limit proxy trust", () => {
     }
   });
 
+  test("rotating the client-supplied XFF prefix cannot bypass the credential limiter (trustProxy=true)", async () => {
+    const restore = useEnv();
+    try {
+      const harness = await startTestServer({
+        localAutoAuth: false,
+        trustProxy: true,
+      });
+      const baseUrl = harness.baseUrl;
+      try {
+        // An append-mode proxy keeps the client-supplied left-most entry untouched and appends the
+        // real peer address. Rotating the prefix must not mint a fresh bucket.
+        const statuses: number[] = [];
+        for (let i = 0; i < 5; i += 1) {
+          statuses.push((await signIn(baseUrl, `198.51.100.${i + 1}, 203.0.113.200`)).status);
+        }
+        expect(statuses.slice(0, 2).every((status) => status !== 429)).toBe(true);
+        expect(statuses.slice(2).every((status) => status === 429)).toBe(true);
+      } finally {
+        await harness.cleanup();
+      }
+    } finally {
+      restore();
+    }
+  });
+
   test("explicit trustProxy=true buckets distinct forwarded client IPs separately", async () => {
     const restore = useEnv();
     try {

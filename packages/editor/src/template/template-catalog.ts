@@ -1,3 +1,5 @@
+import type { InkadeTranslationKey } from "../core/editor-formatters.ts";
+
 export type TemplateEditorPreset = "clipper" | "document";
 
 export type TemplateVariableCategory = "basic" | "content" | "dynamic" | "ai";
@@ -6,8 +8,8 @@ export interface TemplateVariableSpec {
   readonly token: string;
   readonly insertText: string;
   readonly category: TemplateVariableCategory;
-  readonly labelZh: string;
-  readonly labelEn: string;
+  /** Canonical `@inkade/i18n` key under `template.variables.{preset}`. */
+  readonly labelKey: InkadeTranslationKey;
   readonly sample: string;
 }
 
@@ -15,8 +17,8 @@ export interface TemplateFilterSpec {
   readonly name: string;
   readonly hasArg: boolean;
   readonly defaultArg?: string | undefined;
-  readonly descZh: string;
-  readonly descEn: string;
+  /** Canonical `@inkade/i18n` key under `template.filters`. */
+  readonly descKey: InkadeTranslationKey;
 }
 
 export interface ParsedTemplateFilterStep {
@@ -44,31 +46,31 @@ export interface TemplateSyntaxDiagnostic {
 }
 
 export const INKADE_TEMPLATE_FILTERS: readonly TemplateFilterSpec[] = [
-  { name: "trim", hasArg: false, descZh: "去除首尾空白", descEn: "Trim whitespace" },
-  { name: "lower", hasArg: false, descZh: "转为小写", descEn: "Lowercase" },
-  { name: "upper", hasArg: false, descZh: "转为大写", descEn: "Uppercase" },
-  { name: "capitalize", hasArg: false, descZh: "首字母大写", descEn: "Capitalize first letter" },
-  { name: "title", hasArg: false, descZh: "标题首字母大写", descEn: "Title case" },
-  { name: "truncate", hasArg: true, defaultArg: "120", descZh: "截断并加省略号", descEn: "Truncate length" },
-  { name: "replace", hasArg: true, defaultArg: '"old", "new"', descZh: "替换文本", descEn: "Replace text" },
-  { name: "slice", hasArg: true, defaultArg: "0, 80", descZh: "切片截取", descEn: "Slice range" },
-  { name: "strip_tags", hasArg: false, descZh: "剥离 HTML 标签", descEn: "Strip HTML tags" },
-  { name: "markdown", hasArg: false, descZh: "HTML 转 Markdown", descEn: "HTML to Markdown" },
-  { name: "blockquote", hasArg: false, descZh: "转为引用块", descEn: "Format as blockquote" },
-  { name: "callout", hasArg: true, defaultArg: '"NOTE"', descZh: "转为 Callout 块", descEn: "Format as callout" },
-  { name: "wikilink", hasArg: false, descZh: "包装为 [[双链]]", descEn: "Wrap as [[wikilink]]" },
-  { name: "slug", hasArg: false, descZh: "生成 URL Slug", descEn: "Slugify text" },
-  { name: "encode_uri", hasArg: false, descZh: "URI 编码", descEn: "Encode URI component" },
-  { name: "date", hasArg: true, defaultArg: '"YYYY-MM-DD"', descZh: "格式化日期", descEn: "Format date" },
-  { name: "default", hasArg: true, defaultArg: '"Untitled"', descZh: "空值回退默认", descEn: "Fallback value" },
-  { name: "split", hasArg: true, defaultArg: '","', descZh: "拆分为列表", descEn: "Split into array" },
-  { name: "join", hasArg: true, defaultArg: '", "', descZh: "列表拼接文本", descEn: "Join list items" },
-  { name: "first", hasArg: false, descZh: "取首项", descEn: "First element" },
-  { name: "last", hasArg: false, descZh: "取末项", descEn: "Last element" },
-  { name: "length", hasArg: false, descZh: "求长度", descEn: "Length / count" },
-  { name: "unique", hasArg: false, descZh: "列表去重", descEn: "Deduplicate list" },
-  { name: "map", hasArg: true, defaultArg: '"- {{item}}"', descZh: "映射列表项", descEn: "Map list items" },
-  { name: "json", hasArg: false, descZh: "序列化 JSON", descEn: "Serialize as JSON" },
+  { name: "trim", hasArg: false, descKey: "template.filters.trim" },
+  { name: "lower", hasArg: false, descKey: "template.filters.lower" },
+  { name: "upper", hasArg: false, descKey: "template.filters.upper" },
+  { name: "capitalize", hasArg: false, descKey: "template.filters.capitalize" },
+  { name: "title", hasArg: false, descKey: "template.filters.title" },
+  { name: "truncate", hasArg: true, defaultArg: "120", descKey: "template.filters.truncate" },
+  { name: "replace", hasArg: true, defaultArg: '"old", "new"', descKey: "template.filters.replace" },
+  { name: "slice", hasArg: true, defaultArg: "0, 80", descKey: "template.filters.slice" },
+  { name: "strip_tags", hasArg: false, descKey: "template.filters.strip_tags" },
+  { name: "markdown", hasArg: false, descKey: "template.filters.markdown" },
+  { name: "blockquote", hasArg: false, descKey: "template.filters.blockquote" },
+  { name: "callout", hasArg: true, defaultArg: '"NOTE"', descKey: "template.filters.callout" },
+  { name: "wikilink", hasArg: false, descKey: "template.filters.wikilink" },
+  { name: "slug", hasArg: false, descKey: "template.filters.slug" },
+  { name: "encode_uri", hasArg: false, descKey: "template.filters.encode_uri" },
+  { name: "date", hasArg: true, defaultArg: '"YYYY-MM-DD"', descKey: "template.filters.date" },
+  { name: "default", hasArg: true, defaultArg: '"Untitled"', descKey: "template.filters.default" },
+  { name: "split", hasArg: true, defaultArg: '","', descKey: "template.filters.split" },
+  { name: "join", hasArg: true, defaultArg: '", "', descKey: "template.filters.join" },
+  { name: "first", hasArg: false, descKey: "template.filters.first" },
+  { name: "last", hasArg: false, descKey: "template.filters.last" },
+  { name: "length", hasArg: false, descKey: "template.filters.length" },
+  { name: "unique", hasArg: false, descKey: "template.filters.unique" },
+  { name: "map", hasArg: true, defaultArg: '"- {{item}}"', descKey: "template.filters.map" },
+  { name: "json", hasArg: false, descKey: "template.filters.json" },
 ];
 
 const KNOWN_FILTER_NAMES = new Set<string>([
@@ -88,35 +90,35 @@ const KNOWN_FILTER_NAMES = new Set<string>([
 ]);
 
 export const DOCUMENT_TEMPLATE_VARIABLES: readonly TemplateVariableSpec[] = [
-  { token: "title", insertText: "{{title}}", category: "basic", labelZh: "文档标题", labelEn: "Document Title", sample: "Architecture RFC" },
-  { token: "date", insertText: "{{date}}", category: "basic", labelZh: "当前日期", labelEn: "Current Date", sample: "2026-12-06" },
-  { token: "time", insertText: "{{time}}", category: "basic", labelZh: "当前时间", labelEn: "Current Time", sample: "21:30" },
-  { token: "datetime", insertText: "{{datetime}}", category: "basic", labelZh: "日期时间", labelEn: "Date & Time", sample: "2026-12-06 21:30" },
-  { token: "space", insertText: "{{space}}", category: "basic", labelZh: "所属空间", labelEn: "Space Name", sample: "Research" },
-  { token: "author", insertText: "{{author}}", category: "basic", labelZh: "作者", labelEn: "Author", sample: "Inkade User" },
-  { token: "tags", insertText: "{{tags}}", category: "basic", labelZh: "标签列表", labelEn: "Tags", sample: "rfc, architecture" },
+  { token: "title", insertText: "{{title}}", category: "basic", labelKey: "template.variables.document.title", sample: "Architecture RFC" },
+  { token: "date", insertText: "{{date}}", category: "basic", labelKey: "template.variables.document.date", sample: "2026-12-06" },
+  { token: "time", insertText: "{{time}}", category: "basic", labelKey: "template.variables.document.time", sample: "21:30" },
+  { token: "datetime", insertText: "{{datetime}}", category: "basic", labelKey: "template.variables.document.datetime", sample: "2026-12-06 21:30" },
+  { token: "space", insertText: "{{space}}", category: "basic", labelKey: "template.variables.document.space", sample: "Research" },
+  { token: "author", insertText: "{{author}}", category: "basic", labelKey: "template.variables.document.author", sample: "Inkade User" },
+  { token: "tags", insertText: "{{tags}}", category: "basic", labelKey: "template.variables.document.tags", sample: "rfc, architecture" },
 ];
 
 export const CLIPPER_TEMPLATE_VARIABLES: readonly TemplateVariableSpec[] = [
-  { token: "title", insertText: "{{title}}", category: "basic", labelZh: "页面标题", labelEn: "Page Title", sample: "Understanding Local-First Software" },
-  { token: "url", insertText: "{{url}}", category: "basic", labelZh: "规范化链接", labelEn: "Normalized URL", sample: "https://inkandswitch.com/local-first" },
-  { token: "domain", insertText: "{{domain}}", category: "basic", labelZh: "站点域名", labelEn: "Domain", sample: "inkandswitch.com" },
-  { token: "site", insertText: "{{site}}", category: "basic", labelZh: "站点名称", labelEn: "Site Name", sample: "Ink & Switch" },
-  { token: "author", insertText: "{{author}}", category: "basic", labelZh: "文章作者", labelEn: "Author", sample: "Martin Kleppmann" },
-  { token: "published", insertText: "{{published}}", category: "basic", labelZh: "发布时间", labelEn: "Published Date", sample: "2026-11-18" },
-  { token: "date", insertText: "{{date}}", category: "basic", labelZh: "剪藏日期", labelEn: "Clip Date", sample: "2026-12-06" },
-  { token: "time", insertText: "{{time}}", category: "basic", labelZh: "剪藏时间", labelEn: "Clip Time", sample: "21:30" },
-  { token: "wordCount", insertText: "{{wordCount}}", category: "basic", labelZh: "正文字数", labelEn: "Word Count", sample: "2480" },
-  { token: "content", insertText: "{{content}}", category: "content", labelZh: "清洗后正文", labelEn: "Clean Markdown Body", sample: "# Article Content…" },
-  { token: "excerpt", insertText: "{{excerpt}}", category: "content", labelZh: "正文摘要", labelEn: "Excerpt", sample: "Local-first software keeps data on your device…" },
-  { token: "selection", insertText: "{{selection}}", category: "content", labelZh: "当前划词选区", labelEn: "Active Selection", sample: "Selected paragraph…" },
-  { token: "highlights", insertText: "{{highlights}}", category: "content", labelZh: "本页高亮汇总", labelEn: "Page Highlights", sample: "> Highlighted quote…" },
-  { token: "transcript", insertText: "{{transcript}}", category: "content", labelZh: "视频/播客字幕", labelEn: "Video / Podcast Transcript", sample: "[00:12] Opening…" },
-  { token: "meta:description", insertText: "{{meta:description}}", category: "dynamic", labelZh: "Meta 描述", labelEn: "Meta Description", sample: "Essay on local-first apps" },
-  { token: "meta:og:image", insertText: "{{meta:og:image}}", category: "dynamic", labelZh: "封面图 URL", labelEn: "OG Cover Image", sample: "https://example.com/cover.png" },
-  { token: "schema:headline", insertText: "{{schema:headline}}", category: "dynamic", labelZh: "Schema 标题", labelEn: "Schema.org Field", sample: "Structured Headline" },
-  { token: "selector:h1", insertText: "{{selector:h1}}", category: "dynamic", labelZh: "CSS 选择器文本", labelEn: "CSS Selector Text", sample: "Main Heading" },
-  { token: 'prompt:"..."', insertText: '{{"Summarize key takeaways in 3 bullet points"}}', category: "ai", labelZh: "AI 提示词求值", labelEn: "AI Prompt Output", sample: "✨ AI generated summary" },
+  { token: "title", insertText: "{{title}}", category: "basic", labelKey: "template.variables.clipper.title", sample: "Understanding Local-First Software" },
+  { token: "url", insertText: "{{url}}", category: "basic", labelKey: "template.variables.clipper.url", sample: "https://inkandswitch.com/local-first" },
+  { token: "domain", insertText: "{{domain}}", category: "basic", labelKey: "template.variables.clipper.domain", sample: "inkandswitch.com" },
+  { token: "site", insertText: "{{site}}", category: "basic", labelKey: "template.variables.clipper.site", sample: "Ink & Switch" },
+  { token: "author", insertText: "{{author}}", category: "basic", labelKey: "template.variables.clipper.author", sample: "Martin Kleppmann" },
+  { token: "published", insertText: "{{published}}", category: "basic", labelKey: "template.variables.clipper.published", sample: "2026-11-18" },
+  { token: "date", insertText: "{{date}}", category: "basic", labelKey: "template.variables.clipper.date", sample: "2026-12-06" },
+  { token: "time", insertText: "{{time}}", category: "basic", labelKey: "template.variables.clipper.time", sample: "21:30" },
+  { token: "wordCount", insertText: "{{wordCount}}", category: "basic", labelKey: "template.variables.clipper.wordCount", sample: "2480" },
+  { token: "content", insertText: "{{content}}", category: "content", labelKey: "template.variables.clipper.content", sample: "# Article Content…" },
+  { token: "excerpt", insertText: "{{excerpt}}", category: "content", labelKey: "template.variables.clipper.excerpt", sample: "Local-first software keeps data on your device…" },
+  { token: "selection", insertText: "{{selection}}", category: "content", labelKey: "template.variables.clipper.selection", sample: "Selected paragraph…" },
+  { token: "highlights", insertText: "{{highlights}}", category: "content", labelKey: "template.variables.clipper.highlights", sample: "> Highlighted quote…" },
+  { token: "transcript", insertText: "{{transcript}}", category: "content", labelKey: "template.variables.clipper.transcript", sample: "[00:12] Opening…" },
+  { token: "meta:description", insertText: "{{meta:description}}", category: "dynamic", labelKey: "template.variables.clipper.metaDescription", sample: "Essay on local-first apps" },
+  { token: "meta:og:image", insertText: "{{meta:og:image}}", category: "dynamic", labelKey: "template.variables.clipper.ogImage", sample: "https://example.com/cover.png" },
+  { token: "schema:headline", insertText: "{{schema:headline}}", category: "dynamic", labelKey: "template.variables.clipper.schemaHeadline", sample: "Structured Headline" },
+  { token: "selector:h1", insertText: "{{selector:h1}}", category: "dynamic", labelKey: "template.variables.clipper.selectorText", sample: "Main Heading" },
+  { token: 'prompt:"..."', insertText: '{{"Summarize key takeaways in 3 bullet points"}}', category: "ai", labelKey: "template.variables.clipper.prompt", sample: "✨ AI generated summary" },
 ];
 
 export function getVariablesForPreset(

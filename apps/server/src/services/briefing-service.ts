@@ -40,7 +40,11 @@ import type {
   BriefingServiceTransport,
   ListBriefingJobsResult,
 } from "./briefing/types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "./scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  rethrowAsResourceNotFound,
+} from "./scope-guard.ts";
 import { publishSpaceEntityChanged } from "../realtime/entity-events.ts";
 
 export type {
@@ -115,6 +119,29 @@ export class BriefingService {
     };
   }
 
+  /**
+   * Job-scoped scope gate: a job living in a space the caller cannot read must be indistinguishable
+   * from an absent job (and must never surface the hidden id).
+   */
+  private assertJobTargetScope(
+    principal: Principal,
+    jobId: BriefingJobId,
+    action: "read" | "append" | "write",
+    targetSpaceId: Parameters<typeof assertScope>[2]["spaceId"],
+    allSpaces: Awaited<ReturnType<typeof getAllWorkspaceSpaces>>,
+  ): void {
+    try {
+      assertScope(
+        principal.scope,
+        action,
+        { spaceId: targetSpaceId, resourceType: "space" },
+        allSpaces,
+      );
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Briefing job "${jobId}" not found`);
+    }
+  }
+
   async getJob(principal: Principal, jobId: BriefingJobId): Promise<AgentBriefingJobRecord> {
     const [job, allSpaces] = await Promise.all([
       this.deps.briefingRepo.getBriefingJobById(principal.workspaceId, jobId),
@@ -124,12 +151,7 @@ export class BriefingService {
       throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
     }
     const targetSpaceId = resolveTargetSpaceId(job, allSpaces);
-    assertScope(
-      principal.scope,
-      "read",
-      { spaceId: targetSpaceId, resourceType: "space" },
-      allSpaces,
-    );
+    this.assertJobTargetScope(principal, jobId, "read", targetSpaceId, allSpaces);
     return enrichJobNextRun(job);
   }
 
@@ -193,19 +215,21 @@ export class BriefingService {
     }
 
     const oldSpaceId = resolveTargetSpaceId(existing, allSpaces);
-    assertScope(
-      principal.scope,
+    this.assertJobTargetScope(
+      principal,
+      jobId,
       existing.target.mode === "daily_section" ? "append" : "write",
-      { spaceId: oldSpaceId, resourceType: "space" },
+      oldSpaceId,
       allSpaces,
     );
 
     const nextTarget = input.target ?? existing.target;
     const nextSpaceId = resolveTargetSpaceId({ target: nextTarget }, allSpaces);
-    assertScope(
-      principal.scope,
+    this.assertJobTargetScope(
+      principal,
+      jobId,
       nextTarget.mode === "daily_section" ? "append" : "write",
-      { spaceId: nextSpaceId, resourceType: "space" },
+      nextSpaceId,
       allSpaces,
     );
 
@@ -239,12 +263,7 @@ export class BriefingService {
       throw new InkadeError("NOT_FOUND", `Briefing job "${jobId}" not found`);
     }
     const targetSpaceId = resolveTargetSpaceId(existing, allSpaces);
-    assertScope(
-      principal.scope,
-      "write",
-      { spaceId: targetSpaceId, resourceType: "space" },
-      allSpaces,
-    );
+    this.assertJobTargetScope(principal, jobId, "write", targetSpaceId, allSpaces);
 
     await this.deps.briefingRepo.deleteBriefingJob(principal.workspaceId, jobId);
     const liveCron = this.activeCronJobs.get(jobId);
@@ -353,12 +372,7 @@ export class BriefingService {
           : job.target.mode === "daily_section"
             ? "append"
             : "write";
-      assertScope(
-        principal.scope,
-        requiredTargetPerm,
-        { spaceId: targetSpaceId, resourceType: "space" },
-        allSpaces,
-      );
+      this.assertJobTargetScope(principal, jobId, requiredTargetPerm, targetSpaceId, allSpaces);
 
       return executeBriefingJob({
         deps: this.deps,

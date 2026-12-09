@@ -13,7 +13,7 @@ import {
   type LocalFirstOutlineBatchInput,
 } from "@inkade/sdk/react";
 import { useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { triggerImpactHaptic, triggerOutcomeHaptic } from "../../lib/haptics.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import {
@@ -198,12 +198,23 @@ export function useMobileTaskActions() {
     [applyTaskPatch, hapticsEnabled],
   );
 
-  return {
-    undoToast,
-    dismissUndoToast,
-    toggleTaskDone,
-    deferTaskToTomorrow,
-    updateTaskPriority,
-    isMutating: markdownPatch.isPending || outlineBatch.isPending,
-  };
+  return useMemo(
+    () => ({
+      undoToast,
+      dismissUndoToast,
+      toggleTaskDone,
+      deferTaskToTomorrow,
+      updateTaskPriority,
+      isMutating: markdownPatch.isPending || outlineBatch.isPending,
+    }),
+    [
+      deferTaskToTomorrow,
+      dismissUndoToast,
+      markdownPatch.isPending,
+      outlineBatch.isPending,
+      toggleTaskDone,
+      undoToast,
+      updateTaskPriority,
+    ],
+  );
 }

@@ -12,7 +12,7 @@ import {
 import type { StorageDialect } from "@inkade/db";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import type { EmbedTicketManager } from "../../auth/embed-ticket.ts";
-import { resolveForwardedOrigin } from "../../lib/forwarded-origin.ts";
+import { resolveForwardedOrigin, type ForwardedTrust } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -63,9 +63,10 @@ export async function servePublicSiteFeedResponse(
   slug: string,
   req: Request,
   ifNoneMatch?: string | null,
+  forwardedTrust?: ForwardedTrust,
 ): Promise<Response> {
   const reqUrl = new URL(req.url);
-  const origin = resolveForwardedOrigin(req);
+  const origin = resolveForwardedOrigin(req, undefined, forwardedTrust);
   const format = reqUrl.searchParams.get("format") === "atom" ? "atom" : "rss";
   const { xml, etag } = await services.publicSite.generatePublicFeedXmlCached(slug, {
     origin,

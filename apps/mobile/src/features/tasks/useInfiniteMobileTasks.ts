@@ -1,4 +1,5 @@
 import { getTaskProjectionRowKey, type WorkspaceTaskItem } from "@inkade/core";
+import { t } from "@inkade/i18n";
 import { inkadeQueryKeys, type ListTasksParams } from "@inkade/sdk";
 import {
   executeQueryWithReplicaFallback,
@@ -48,7 +49,7 @@ export function useInfiniteMobileTasks(
             hasMore: offset + slice.length < allLocal.length,
           };
         },
-        emptyErrorMessage: "Tasks are not yet available in the offline replica",
+        emptyErrorMessage: t("mobile.inbox.offlineTasksUnavailable"),
       });
     },
     getNextPageParam: (lastPage, allPages) =>
@@ -69,15 +70,28 @@ export function useInfiniteMobileTasks(
   const pages = query.data?.pages;
   const total = pages && pages.length > 0 ? (pages[pages.length - 1]?.total ?? tasks.length) : 0;
 
-  return {
-    tasks,
-    total,
-    hasNextPage: query.hasNextPage,
-    isFetchingNextPage: query.isFetchingNextPage,
-    fetchNextPage: query.fetchNextPage,
-    isPending: query.isPending,
-    isError: query.isError,
-    error: query.error,
-    refetch: query.refetch,
-  };
+  return useMemo(
+    () => ({
+      tasks,
+      total,
+      hasNextPage: query.hasNextPage,
+      isFetchingNextPage: query.isFetchingNextPage,
+      fetchNextPage: query.fetchNextPage,
+      isPending: query.isPending,
+      isError: query.isError,
+      error: query.error,
+      refetch: query.refetch,
+    }),
+    [
+      query.error,
+      query.fetchNextPage,
+      query.hasNextPage,
+      query.isError,
+      query.isFetchingNextPage,
+      query.isPending,
+      query.refetch,
+      tasks,
+      total,
+    ],
+  );
 }

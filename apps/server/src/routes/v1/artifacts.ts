@@ -11,6 +11,7 @@ import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
 import {
   extractClientOriginFromHeaders,
   resolveForwardedOrigin,
+  type ForwardedTrust,
 } from "../../lib/forwarded-origin.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
@@ -20,6 +21,7 @@ export function registerArtifactRoutes(
   router: Hono<InkadeAppEnv>,
   services: InkadeServices,
   dispatcher: UseCaseDispatcher,
+  forwardedTrust?: ForwardedTrust,
 ): void {
   router.get("/documents/:id/artifacts", zValidate("param", documentIdParamSchema), async (c) => {
     const artifacts = await services.artifact.listArtifacts(
@@ -104,7 +106,7 @@ export function registerArtifactRoutes(
     "/artifacts/:id/sandbox-ticket",
     zValidate("param", documentArtifactIdParamSchema),
     async (c) => {
-      const serverOrigin = resolveForwardedOrigin(c.req.raw);
+      const serverOrigin = resolveForwardedOrigin(c.req.raw, undefined, forwardedTrust);
       const clientOrigin = extractClientOriginFromHeaders(
         c.req.header("origin"),
         c.req.header("referer"),

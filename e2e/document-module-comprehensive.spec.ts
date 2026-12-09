@@ -181,7 +181,10 @@ test.describe("Document Module Comprehensive Audit & Responsive Contracts", () =
     await page.getByRole("button", { name: /Mermaid 图表/ }).click();
     const mermaidCard = pm.locator('[data-type="inkade-code-block"][data-language="mermaid"]').first();
     await expect(mermaidCard).toBeVisible();
-    await expect(mermaidCard.locator("svg").first()).toBeVisible();
+    await expect(async () => {
+      await mermaidCard.scrollIntoViewIfNeeded();
+      await expect(mermaidCard.locator("svg").first()).toBeVisible({ timeout: 1_500 });
+    }).toPass({ timeout: 15_000 });
     await mermaidCard.getByRole("button", { name: "分栏" }).click();
     await expect(mermaidCard.locator("pre")).toBeVisible();
 

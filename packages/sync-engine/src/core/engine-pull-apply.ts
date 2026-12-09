@@ -21,7 +21,16 @@ import {
   isTokenRevokedError,
   KNOWN_ENTITY_TYPES,
 } from "./engine-helpers.ts";
+import { isReplicaEntrySupersededByPullWatermark } from "./replica-consistency.ts";
 import type { EngineHydratedPullBatch, EngineRuntimeContext } from "./engine-types.ts";
+
+export interface HydratePullEntriesOptions {
+  /**
+   * Exclusive durable server-sequence watermark the page was requested from (`lastSyncSeq`).
+   * Entries at or below it are stale replays of already superseded changes.
+   */
+  readonly appliedSeqFloor?: number | null | undefined;
+}
 
 async function collectDeletePullEntry(
   ctx: EngineRuntimeContext,
@@ -75,6 +84,7 @@ async function fetchAndVerifyOversizeEntity(
 export async function hydratePullEntries(
   ctx: EngineRuntimeContext,
   entries: readonly SyncPullEntityRecord[],
+  options?: HydratePullEntriesOptions,
 ): Promise<EngineHydratedPullBatch> {
   const puts: StoredSyncEntity[] = [];
   const deletes: EntityDeleteRef[] = [];
@@ -86,7 +96,9 @@ export async function hydratePullEntries(
     if (!KNOWN_ENTITY_TYPES.has(entry.entityType)) {
       continue;
     }
-
+    if (isReplicaEntrySupersededByPullWatermark(entry.syncSeq, options?.appliedSeqFloor)) {
+      continue;
+    }
     if (entry.op === "del") {
       await collectDeletePullEntry(ctx, entry, deletes, searchDeletes);
       continue;

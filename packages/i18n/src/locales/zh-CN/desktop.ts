@@ -20,6 +20,7 @@ export const zhCNDesktop = {
     remoteUrlPlaceholder: "https://notes.example.com",
     remoteConnectAction: "连接自部署服务器",
     statusErrorPrefix: "操作失败：{{message}}",
+    sidecarStoppedUnexpectedly: "本地 Sidecar 在启动过程中意外停止。",
 
     migrationTitle: "Mode C 本地到远程迁移向导",
     migrationSubtitle: "将桌面端本地单机知识库无损迁移或合并到自部署 Inkade 服务器。",

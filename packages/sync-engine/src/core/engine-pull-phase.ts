@@ -12,10 +12,25 @@ import { createInitialMeta } from "./engine-helpers.ts";
 import { applyHydratedPullBatch, hydratePullEntries } from "./engine-pull-apply.ts";
 import type { EngineRuntimeContext } from "./engine-types.ts";
 
+/**
+ * Bounded guard against a pull cycle that can never reach a consistent page. A scope hash that
+ * keeps disagreeing with the reconciled meta, or a delta page carrying a foreign `syncEpoch`,
+ * means the in-flight response was produced before the CVR reconcile (or the server is
+ * inconsistent). Such a page is fail-closed: it is discarded, never applied, and the cycle
+ * restarts from the durable meta at most this many times before the next sync cycle takes over.
+ */
+const MAX_PULL_CYCLE_RESTARTS = 3;
+
+/**
+ * Mode C root-container reconciliation after a scope-hash change.
+ *
+ * Returns the post-CVR authoritative meta (durable watermark, rotated `syncEpoch`, new
+ * `scopeHash`) or `null` when the server demanded a full rebootstrap instead.
+ */
 export async function runCvrReconcile(
   ctx: EngineRuntimeContext,
   currentMeta: ReplicaSyncMeta,
-): Promise<SyncPullResponse | null> {
+): Promise<ReplicaSyncMeta | null> {
   const [spaces, docs] = await Promise.all([
     ctx.replicaStore.listEntities("space"),
     ctx.replicaStore.listEntities("document"),
@@ -26,7 +41,7 @@ export async function runCvrReconcile(
   };
 
   let cursor: string | null = null;
-  let lastPage: SyncPullResponse | null = null;
+  let watermark = currentMeta.lastSeq;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -36,7 +51,7 @@ export async function runCvrReconcile(
           minProtocolVersion: SYNC_MIN_PROTOCOL_VERSION,
           maxProtocolVersion: SYNC_MAX_PROTOCOL_VERSION,
           mode: "cvr_reconcile",
-          lastSyncSeq: currentMeta.lastSeq,
+          lastSyncSeq: watermark,
           ...(currentMeta.syncEpoch ? { lastSyncEpoch: currentMeta.syncEpoch } : {}),
           cvrRoots,
           ...(cursor !== null ? { cursor } : {}),
@@ -44,7 +59,6 @@ export async function runCvrReconcile(
         { signal },
       ),
     );
-    lastPage = res;
 
     if (res.rebootstrapRequired) {
       await ctx.recordDiagnostic(
@@ -59,11 +73,13 @@ export async function runCvrReconcile(
     }
 
     const hydrated = await hydratePullEntries(ctx, res.entries);
+    watermark = Math.max(watermark, res.appliedSeq);
     await applyHydratedPullBatch(ctx, hydrated, {
       syncEpoch: res.syncEpoch,
       scopeHash: res.scopeHash,
       serverInstanceId: res.serverInstanceId,
       lastPullAt: ctx.now(),
+      lastSeq: watermark,
     });
 
     if (!res.hasMore || res.nextCursor === null) {
@@ -77,16 +93,44 @@ export async function runCvrReconcile(
     "pull",
     "Completed Mode C root-container CVR reconciliation after scope change",
   );
-  return lastPage;
+  const postCvrMeta = await ctx.replicaStore.getMeta();
+  return postCvrMeta ?? { ...currentMeta, lastSeq: watermark };
 }
 
 export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
   let cursor: string | null = null;
-  let cvrTriggeredThisCycle = false;
+  let cvrReconciledThisCycle = false;
+  let restarts = 0;
+
+  /**
+   * Drops the current (stale) page and restarts the delta pull from the durable meta.
+   * Returns `false` once the bounded restart budget is exhausted.
+   */
+  const restartFromAuthoritativeWatermark = async (reason: string): Promise<boolean> => {
+    if (restarts >= MAX_PULL_CYCLE_RESTARTS) {
+      await ctx.recordDiagnostic(
+        "error",
+        "pull",
+        `Discarded an inconsistent pull page after ${restarts} bounded restarts (${reason})`,
+      );
+      await ctx.refreshState();
+      return false;
+    }
+    restarts += 1;
+    cursor = null;
+    await ctx.recordDiagnostic(
+      "warn",
+      "pull",
+      `Discarded a stale pull page and restarted the delta pull from the authoritative watermark (${reason})`,
+    );
+    await ctx.refreshState();
+    return true;
+  };
 
   while (ctx.canHitNetwork() && !ctx.state.stopController.signal.aborted) {
     const meta = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
     const prevScopeHash = meta.scopeHash;
+    const prevScopeEpoch = meta.syncEpoch;
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
       ctx.transport.pull(
         {
@@ -115,15 +159,33 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
       return;
     }
 
-    if (!cvrTriggeredThisCycle && prevScopeHash !== null && res.scopeHash !== prevScopeHash) {
-      cvrTriggeredThisCycle = true;
-      const cvrResult = await runCvrReconcile(ctx, meta);
-      if (cvrResult === null) {
+    // Scope changed: this page was produced against the previous scope, so its entries and
+    // cursor are pre-CVR and must never be applied or persisted.
+    if (prevScopeHash !== null && res.scopeHash !== prevScopeHash) {
+      if (cvrReconciledThisCycle) {
+        if (!(await restartFromAuthoritativeWatermark("scope_hash_mismatch_after_cvr"))) return;
+        continue;
+      }
+      cvrReconciledThisCycle = true;
+      const postCvrMeta = await runCvrReconcile(ctx, meta);
+      if (postCvrMeta === null) {
         return;
       }
+      if (!(await restartFromAuthoritativeWatermark("cvr_reconcile_completed"))) return;
+      continue;
     }
 
-    const hydrated = await hydratePullEntries(ctx, res.entries);
+    // The server signals an epoch rotation exclusively through `rebootstrapRequired`, so a normal
+    // page carrying a different epoch than the one we requested is a stale pre-CVR response:
+    // applying it would regress `meta.syncEpoch` and replay already revoked entries.
+    if (prevScopeEpoch !== null && res.syncEpoch !== prevScopeEpoch) {
+      if (!(await restartFromAuthoritativeWatermark("stale_sync_epoch"))) return;
+      continue;
+    }
+
+    const hydrated = await hydratePullEntries(ctx, res.entries, {
+      appliedSeqFloor: meta.lastSeq,
+    });
     const isFinalPage = !res.hasMore || res.nextCursor === null;
     await applyHydratedPullBatch(ctx, hydrated, {
       syncEpoch: res.syncEpoch,

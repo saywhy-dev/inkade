@@ -52,6 +52,7 @@ import {
   isUnrestrictedAdmin,
   loadAuthorizedActiveDocument,
   loadDocumentMapByIds,
+  rethrowAsResourceNotFound,
   type LoadAuthorizedDocumentDeps,
 } from "./scope-guard.ts";
 import type { DocumentService } from "./document-service.ts";
@@ -305,20 +306,30 @@ export class PdfService {
       this.deps.spaceRepo,
       principal.workspaceId,
     );
+    const assetNotFound = new InkadeError(
+      "NOT_FOUND",
+      `Document asset "${asset.id}" not found`,
+    );
     if (asset.companionDocumentId) {
       const doc = await this.deps.documentRepo.getDocumentById(
         principal.workspaceId,
         asset.companionDocumentId,
       );
       if (doc) {
-        assertScope(
-          principal.scope,
-          action,
-          { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-          allSpaces,
-        );
+        // A companion document outside the caller's read scope must not be distinguishable from an
+        // absent asset (previously a 403 hiddenResource denial).
+        try {
+          assertScope(
+            principal.scope,
+            action,
+            { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+            allSpaces,
+          );
+        } catch (err) {
+          rethrowAsResourceNotFound(err, `Document asset "${asset.id}" not found`);
+        }
         if (doc.trashedAt !== null) {
-          throw new InkadeError("NOT_FOUND", `Document asset "${asset.id}" not found`);
+          throw assetNotFound;
         }
         return;
       }

@@ -216,22 +216,44 @@ export function useOptionsQueueAndAi(options: {
     [onStatus, t],
   );
 
-  return {
-    aiForm,
-    testingAi,
-    offlineQueue,
-    setOfflineQueue,
-    refreshQueueItems,
-    flushingQueue,
-    busyQueueId,
-    copiedQueueId: copiedQueueFlag.value,
-    buildClient,
-    handleAiProviderChange,
-    handleTestAi,
-    handleFlushQueue,
-    handleRetryQueueItem,
-    handleCopyQueueMarkdown,
-    handleClearQueue,
-    handleRemoveQueueItem,
-  };
+  // Stable identity: `useOptionsController` spreads this into a `useEffect` dep list, so a fresh
+  // object per render re-ran the queue bootstrap effect and replayed the whole options load.
+  return useMemo(
+    () => ({
+      aiForm,
+      testingAi,
+      offlineQueue,
+      setOfflineQueue,
+      refreshQueueItems,
+      flushingQueue,
+      busyQueueId,
+      copiedQueueId: copiedQueueFlag.value,
+      buildClient,
+      handleAiProviderChange,
+      handleTestAi,
+      handleFlushQueue,
+      handleRetryQueueItem,
+      handleCopyQueueMarkdown,
+      handleClearQueue,
+      handleRemoveQueueItem,
+    }),
+    [
+      aiForm,
+      testingAi,
+      offlineQueue,
+      setOfflineQueue,
+      refreshQueueItems,
+      flushingQueue,
+      busyQueueId,
+      copiedQueueFlag.value,
+      buildClient,
+      handleAiProviderChange,
+      handleTestAi,
+      handleFlushQueue,
+      handleRetryQueueItem,
+      handleCopyQueueMarkdown,
+      handleClearQueue,
+      handleRemoveQueueItem,
+    ],
+  );
 }

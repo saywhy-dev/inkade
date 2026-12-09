@@ -10,7 +10,11 @@ import {
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  rethrowAsResourceNotFound,
+} from "../scope-guard.ts";
 import { getDocumentOp, resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import type { DocumentServiceDeps } from "./types.ts";
 
@@ -84,12 +88,16 @@ export async function restoreRevisionOp(
     );
   }
   const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
-  assertScope(
-    principal.scope,
-    "write",
-    { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
-    allSpaces,
-  );
+  try {
+    assertScope(
+      principal.scope,
+      "write",
+      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
+      allSpaces,
+    );
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Document "${documentId}" not found`);
+  }
 
   const rev = await deps.repos.revisionLinkRepo.getRevision(documentId, targetVersion);
   if (!rev) {

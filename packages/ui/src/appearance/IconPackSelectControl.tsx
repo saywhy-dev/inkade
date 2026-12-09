@@ -22,6 +22,7 @@ import {
 } from "../icons/icon-packs-meta.ts";
 import type { InkadeIconPackId, InkadeIconPackPreference } from "../icons/icon-types.ts";
 import { preloadIconPack } from "../icons/packs.tsx";
+import { SELECT_POPUP_LIST_STYLE } from "./SkinSelectControl.tsx";
 
 type IconPackSettingsKey =
   | "settings.iconPackSolarLinear"
@@ -190,10 +191,11 @@ export function IconPackSelectControl({
         <SelectPopup
           align="end"
           alignItemWithTrigger={false}
-          className="w-80 max-h-[min(32rem,calc(100dvh-6rem))]"
+          className="w-80"
           data-testid="icon-pack-select-popup"
           onPointerLeave={() => onPreviewChange?.(null)}
           side="bottom"
+          style={SELECT_POPUP_LIST_STYLE}
         >
           <SelectGroup>
             <SelectGroupLabel>{t("settings.iconPackGroupAuto")}</SelectGroupLabel>

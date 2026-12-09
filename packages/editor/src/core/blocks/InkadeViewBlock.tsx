@@ -2,11 +2,11 @@
 
 import type {
   DocumentId,
-  MobileCanvasToHostMessageInput,
   Space,
   ViewQueryRequestInput,
   ViewQueryResponse,
 } from "@inkade/core";
+import { postMobileCanvasBridgeMessage } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import type { SortingState } from "@tanstack/react-table";
 import {
@@ -138,18 +138,14 @@ export function InkadeViewBlock({
       onExpandView({ spaceId, query });
       return;
     }
-    if (!isMobileCanvas || typeof window === "undefined") return;
-    const message: MobileCanvasToHostMessageInput = {
+    if (!isMobileCanvas) return;
+    // Single trusted canvas transport shared with the mobile-editor bridge hooks, so embedded
+    // blocks never reach into `window.ReactNativeWebView` behind the Bridge v2 session token.
+    postMobileCanvasBridgeMessage({
       kind: "open_library_view",
       ...(spaceId ? { spaceId } : {}),
       ...(query ? { query } : {}),
-    };
-    const rnWebView = (
-      window as Window & {
-        readonly ReactNativeWebView?: { readonly postMessage?: (raw: string) => void };
-      }
-    ).ReactNativeWebView;
-    rnWebView?.postMessage?.(JSON.stringify(message));
+    });
   };
 
   const renderStageBody = (): React.ReactNode => {

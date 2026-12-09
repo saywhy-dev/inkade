@@ -206,7 +206,7 @@ export function useSidePanelAdeActions(options: {
           title: nextTitle,
           tags: nextTags,
           ...(state.spaceId ? { spaceId: state.spaceId } : {}),
-          changeSummary: "Updated clip metadata from side panel",
+          changeSummary: t("clipper.changeSummaryClipMetadataSavedSidePanel"),
         });
         const currentLookup = useSidePanelStore.getState().lookup;
         if (currentLookup) {

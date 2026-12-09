@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, type Stats } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import {
   runCommandStep,
@@ -78,12 +78,16 @@ export const ARTIFACT_MANIFEST: readonly ArtifactManifestEntry[] = [
   },
 ] as const;
 
-export type ArtifactFreshnessStatus = "fresh" | "stale" | "unbuilt";
+export type ArtifactFreshnessStatus = "fresh" | "partially-stale" | "stale" | "unbuilt";
 
 export interface ArtifactFreshness {
   readonly id: string;
   readonly status: ArtifactFreshnessStatus;
   readonly detail: string;
+  /** Output files in the artifact root (0 for single-file artifacts). */
+  readonly fileCount: number;
+  /** Files older than the newest source commit — the DEF-19 blind spot. */
+  readonly staleFiles: number;
 }
 
 export interface ArtifactHashAudit {
@@ -115,8 +119,32 @@ const IGNORED_ARTIFACT_SCAN_DIRS = new Set([
   "node_modules",
 ]);
 
-function newestDirectoryOutputMtimeMs(dir: string, maxDepth: number): number {
+export interface DirectoryOutputStats {
+  /** Newest output file mtime. */
+  readonly newestMs: number;
+  /** Oldest output file mtime — a partially rebuilt directory keeps a stale one. */
+  readonly oldestMs: number;
+  readonly fileCount: number;
+  readonly oldestFile: string | null;
+  /** Files whose mtime predates the supplied cutoff (0 cutoff reports 0). */
+  readonly staleFiles: number;
+}
+
+/**
+ * DEF-19: freshness of a directory artifact must be judged by its *oldest* output file, not only
+ * by the single newest one. Using the newest file let a partially rebuilt directory (one fresh
+ * index.html plus ten stale chunks) pass as "fresh".
+ */
+export function scanDirectoryOutputs(
+  dir: string,
+  maxDepth: number,
+  cutoffMs = 0,
+): DirectoryOutputStats {
   let newest = 0;
+  let oldest = 0;
+  let fileCount = 0;
+  let staleFiles = 0;
+  let oldestFile: string | null = null;
   const walk = (current: string, depth: number): void => {
     let entries;
     try {
@@ -131,7 +159,13 @@ function newestDirectoryOutputMtimeMs(dir: string, maxDepth: number): number {
       try {
         const st = statSync(fullPath);
         if (st.isFile()) {
+          fileCount += 1;
           if (st.mtimeMs > newest) newest = st.mtimeMs;
+          if (cutoffMs > 0 && st.mtimeMs < cutoffMs) staleFiles += 1;
+          if (oldest === 0 || st.mtimeMs < oldest) {
+            oldest = st.mtimeMs;
+            oldestFile = fullPath;
+          }
         } else if (st.isDirectory() && depth < maxDepth) {
           walk(fullPath, depth + 1);
         }
@@ -141,20 +175,37 @@ function newestDirectoryOutputMtimeMs(dir: string, maxDepth: number): number {
     }
   };
   walk(dir, 0);
-  return newest;
+  return { newestMs: newest, oldestMs: oldest, fileCount, oldestFile, staleFiles };
 }
 
-function criticalMtimeMs(repoRoot: string, entry: ArtifactManifestEntry): number {
-  const target = resolve(repoRoot, entry.critical);
-  if (!existsSync(target)) return 0;
-  try {
-    const st = statSync(target);
-    if (!st.isDirectory()) return st.mtimeMs;
-    const newestFile = newestDirectoryOutputMtimeMs(target, 4);
-    return newestFile > 0 ? newestFile : st.mtimeMs;
-  } catch {
-    return 0;
+/**
+ * Freshness is judged over the whole artifact root directory (all files), falling back to the
+ * declared critical file when the root is a single file. A partially rebuilt directory keeps an
+ * old file, so the oldest output decides — never the newest one alone (DEF-19).
+ */
+function artifactFreshnessScope(
+  repoRoot: string,
+  entry: ArtifactManifestEntry,
+  cutoffMs: number,
+): { readonly path: string; readonly ms: number; readonly stats: DirectoryOutputStats | null } {
+  const artifactPath = resolve(repoRoot, entry.path);
+  const critical = resolve(repoRoot, entry.critical);
+  const artifactStat = statSyncSafe(artifactPath);
+  if (artifactStat?.isDirectory()) {
+    const stats = scanDirectoryOutputs(artifactPath, 6, cutoffMs);
+    if (stats.oldestMs > 0) return { path: entry.path, ms: stats.oldestMs, stats };
   }
+  const criticalStat = statSyncSafe(critical);
+  if (!criticalStat) return { path: entry.critical, ms: 0, stats: null };
+  if (criticalStat.isDirectory()) {
+    const stats = scanDirectoryOutputs(critical, 6, cutoffMs);
+    return {
+      path: entry.critical,
+      ms: stats.oldestMs > 0 ? stats.oldestMs : criticalStat.mtimeMs,
+      stats,
+    };
+  }
+  return { path: entry.critical, ms: criticalStat.mtimeMs, stats: null };
 }
 
 /**
@@ -169,28 +220,78 @@ export function auditArtifactFreshness(
   return ARTIFACT_MANIFEST.map((entry) => {
     const critical = resolve(repoRoot, entry.critical);
     if (!existsSync(critical)) {
-      return { id: entry.id, status: "unbuilt", detail: `${entry.critical} missing` };
+      return {
+        id: entry.id,
+        status: "unbuilt",
+        detail: `${entry.critical} missing`,
+        fileCount: 0,
+        staleFiles: 0,
+      };
     }
-    const artifactMs = criticalMtimeMs(repoRoot, entry);
-    if (artifactMs === 0) {
-      return { id: entry.id, status: "unbuilt", detail: `${entry.critical} unreadable` };
+    const scope = artifactFreshnessScope(repoRoot, entry, sourceCommitMs);
+    if (scope.ms === 0) {
+      return {
+        id: entry.id,
+        status: "unbuilt",
+        detail: `${entry.critical} unreadable`,
+        fileCount: 0,
+        staleFiles: 0,
+      };
     }
-    if (sourceCommitMs > 0 && artifactMs < sourceCommitMs) {
+    const fileCount = scope.stats?.fileCount ?? 0;
+    const newestMs = scope.stats?.newestMs ?? scope.ms;
+    const singleFileIsStale = sourceCommitMs > 0 && scope.ms < sourceCommitMs;
+    const staleFiles = scope.stats?.staleFiles ?? (singleFileIsStale ? 1 : 0);
+    let scopeLabel = `${scope.path} mtime ${new Date(scope.ms).toISOString()}`;
+    if (scope.stats) {
+      scopeLabel =
+        `${scope.path} ${fileCount} file(s), newest ${new Date(newestMs).toISOString()}, ` +
+        `oldest ${new Date(scope.ms).toISOString()}`;
+    }
+
+    if (newestMs > nowMs + 60_000) {
       return {
         id: entry.id,
         status: "stale",
-        detail: `${entry.critical} mtime ${new Date(artifactMs).toISOString()} < source commit ${new Date(sourceCommitMs).toISOString()}`,
+        detail: `${scope.path} mtime is in the future`,
+        fileCount,
+        staleFiles,
       };
     }
-    if (artifactMs > nowMs + 60_000) {
+    if (sourceCommitMs > 0 && newestMs < sourceCommitMs) {
       return {
         id: entry.id,
         status: "stale",
-        detail: `${entry.critical} mtime is in the future`,
+        detail: `${scopeLabel} < source commit ${new Date(sourceCommitMs).toISOString()} (nothing rebuilt)`,
+        fileCount,
+        staleFiles,
       };
     }
-    return { id: entry.id, status: "fresh", detail: `${entry.critical} present` };
+    if (staleFiles > 0) {
+      return {
+        id: entry.id,
+        status: "partially-stale",
+        detail: `${staleFiles}/${fileCount} file(s) predate source commit ${new Date(sourceCommitMs).toISOString()} (${scopeLabel})`,
+        fileCount,
+        staleFiles,
+      };
+    }
+    return {
+      id: entry.id,
+      status: "fresh",
+      detail: `${critical} present (${scopeLabel})`,
+      fileCount,
+      staleFiles,
+    };
   });
+}
+
+function statSyncSafe(path: string): Stats | null {
+  try {
+    return statSync(path);
+  } catch {
+    return null;
+  }
 }
 
 function sha256Hex(bytes: Uint8Array): string {
@@ -255,6 +356,143 @@ export function auditAdePluginsCliParity(repoRoot: string = REPO_ROOT): Artifact
   return { passed: errors.length === 0, errors, checked: bridges.length };
 }
 
+export interface ArtifactDirectoryManifestEntry {
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytes: number;
+}
+
+export interface ArtifactDirectoryManifest {
+  readonly root: string;
+  readonly entries: readonly ArtifactDirectoryManifestEntry[];
+  /** SHA-256 over the sorted `path\0sha256` lines: one comparable digest per directory. */
+  readonly digest: string;
+}
+
+/**
+ * Full-file content manifest for a directory artifact: every file's relative path, byte length
+ * and SHA-256. W1-G OBS-5 was open because only the newest mtime was compared, so two directories
+ * with the same file count and a fresh index.html could drift silently.
+ */
+export function buildArtifactDirectoryManifest(
+  repoRoot: string,
+  relRoot: string,
+  maxDepth = 8,
+): ArtifactDirectoryManifest | null {
+  const root = resolve(repoRoot, relRoot);
+  if (!existsSync(root)) return null;
+  const entries: ArtifactDirectoryManifestEntry[] = [];
+  const walk = (current: string, depth: number): void => {
+    let dirEntries;
+    try {
+      dirEntries = readdirSync(current, { withFileTypes: true });
+    } catch {
+      // intentional-fallback: unreadable artifact subdirectory is reported by digest mismatch
+      return;
+    }
+    for (const entry of dirEntries) {
+      if (entry.isDirectory() && IGNORED_ARTIFACT_SCAN_DIRS.has(entry.name)) continue;
+      const full = join(current, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < maxDepth) walk(full, depth + 1);
+        continue;
+      }
+      let bytes: Buffer;
+      try {
+        bytes = readFileSync(full);
+      } catch {
+        continue;
+      }
+      entries.push({
+        path: relative(root, full).replace(/\\/g, "/"),
+        sha256: sha256Hex(bytes),
+        bytes: bytes.byteLength,
+      });
+    }
+  };
+  walk(root, 0);
+  entries.sort((a, b) => a.path.localeCompare(b.path));
+  const digest = sha256Hex(Buffer.from(entries.map((e) => `${e.path}\0${e.sha256}`).join("\n")));
+  return { root: relRoot, entries, digest };
+}
+
+/**
+ * `apps/web/dist-mobile-editor` (Vite source) and `apps/mobile/assets/web-dist` (the copy shipped
+ * inside the APK) must stay byte-identical for the whole file list, not just `index.html`.
+ */
+export const MOBILE_EDITOR_ASSET_PAIRS = [
+  { id: "mobile-editor-assets", source: "apps/web/dist-mobile-editor", copy: "apps/mobile/assets/web-dist" },
+] as const;
+
+export interface ArtifactDirectoryParityAudit {
+  readonly passed: boolean;
+  readonly errors: readonly string[];
+  readonly checkedFiles: number;
+  readonly pairs: ReadonlyArray<{
+    readonly id: string;
+    readonly source: string;
+    readonly copy: string;
+    readonly sourceDigest: string | null;
+    readonly copyDigest: string | null;
+    readonly fileCount: number;
+  }>;
+}
+
+export function auditMobileEditorAssetParity(
+  repoRoot: string = REPO_ROOT,
+  maxDepth = 8,
+): ArtifactDirectoryParityAudit {
+  const errors: string[] = [];
+  const pairs: Array<ArtifactDirectoryParityAudit["pairs"][number]> = [];
+  let checkedFiles = 0;
+
+  for (const pair of MOBILE_EDITOR_ASSET_PAIRS) {
+    const source = buildArtifactDirectoryManifest(repoRoot, pair.source, maxDepth);
+    const copy = buildArtifactDirectoryManifest(repoRoot, pair.copy, maxDepth);
+    if (!source || !copy) {
+      pairs.push({
+        id: pair.id,
+        source: pair.source,
+        copy: pair.copy,
+        sourceDigest: source?.digest ?? null,
+        copyDigest: copy?.digest ?? null,
+        fileCount: 0,
+      });
+      continue;
+    }
+    checkedFiles += source.entries.length;
+    pairs.push({
+      id: pair.id,
+      source: pair.source,
+      copy: pair.copy,
+      sourceDigest: source.digest,
+      copyDigest: copy.digest,
+      fileCount: source.entries.length,
+    });
+    if (source.entries.length !== copy.entries.length) {
+      errors.push(
+        `${pair.id}: ${pair.source} has ${source.entries.length} file(s) but ${pair.copy} has ${copy.entries.length}`,
+      );
+      continue;
+    }
+    const copyByPath = new Map(copy.entries.map((entry) => [entry.path, entry]));
+    for (const entry of source.entries) {
+      const mirror = copyByPath.get(entry.path);
+      if (!mirror) {
+        errors.push(`${pair.id}: ${pair.copy} is missing ${entry.path}`);
+        continue;
+      }
+      if (mirror.sha256 !== entry.sha256) {
+        errors.push(
+          `${pair.id}: ${entry.path} sha256=${mirror.sha256} != source ${entry.sha256} (W1-G OBS-5 asset drift)`,
+        );
+      }
+    }
+  }
+
+  return { passed: errors.length === 0, errors, checkedFiles, pairs };
+}
+
 /**
  * Artifacts are verified only when they exist; a missing artifact is reported
  * honestly as a skip, never as a false PASS. A built-but-broken artifact always
@@ -311,6 +549,18 @@ export async function runArtifactChecks(
     passed = false;
   } else if (parity.checked > 0) {
     console.log(`[check:artifacts] PASS ade-plugins/CLI SHA-256 parity (${parity.checked} bridges)`);
+  }
+
+  const assetParity = auditMobileEditorAssetParity(rootDir);
+  if (!assetParity.passed) {
+    for (const error of assetParity.errors) console.error(`[check:artifacts] FAIL ${error}`);
+    passed = false;
+  } else if (assetParity.checkedFiles > 0) {
+    console.log(
+      `[check:artifacts] PASS mobile-editor asset SHA-256 parity (${assetParity.checkedFiles} files, ${assetParity.pairs.length} directory pair)`,
+    );
+  } else {
+    console.log("[check:artifacts] [SKIP: mobile-editor assets not built] asset SHA-256 parity");
   }
 
   const freshness = auditArtifactFreshness(rootDir);

@@ -1,5 +1,6 @@
 import { inferClipImageFilename } from "@inkade/clipper-core";
 import { sha256Hex, type AttachmentId, type DocumentId } from "@inkade/core";
+import { t } from "@inkade/i18n/clipper";
 import { isInkadeApiError, type FetchLike, type InkadeClient } from "@inkade/sdk";
 import { extractReferencedAttachmentIds } from "@inkade/sync-engine";
 import { withTemporaryImageRefererRules } from "./dnr-rules.ts";
@@ -348,7 +349,10 @@ export async function mirrorImagesAndPatchDocument(
       await client.documents.update(input.documentId, {
         ...(input.expectedVersion !== undefined ? { expectedVersion: input.expectedVersion } : {}),
         ...(hasMarkdownChanges
-          ? { contentMarkdown: prepared.updatedMarkdown, changeSummary: "Mirrored clip images" }
+          ? {
+              contentMarkdown: prepared.updatedMarkdown,
+              changeSummary: t("clipper.changeSummaryClipImagesMirrored"),
+            }
           : {}),
         sourceMeta: {
           ...(input.baseSourceMeta ?? {}),

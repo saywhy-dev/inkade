@@ -91,6 +91,91 @@ const ALLOWED_TECHNICAL_TOKENS = new Set([
   "mermaid",
 ]);
 
+/** Locale identifiers whose comparison selects copy instead of routing through @inkade/i18n. */
+const LOCALE_IDENTIFIERS = new Set([
+  "locale",
+  "lang",
+  "language",
+  "currentLocale",
+  "resolvedLocale",
+  "activeLocale",
+  "preferredLocale",
+]);
+
+/** Locale tags are routing values, not user-facing copy. */
+const LANGUAGE_TAGS = new Set(["zh", "en", "zh-cn", "en-us", "zh-tw", "ja", "ja-jp"]);
+
+/**
+ * Bilingual copy bypasses (OPT-01). There are no exceptions any more: the Liquid template token
+ * catalog under `packages/editor/src/template/` migrated to `@inkade/i18n`, so any locale-forked
+ * branch or `labelZh/labelEn/descZh/descEn` field anywhere in `packages/*` or `apps/*` fails lint.
+ */
+const BILINGUAL_FIELD_ALLOWED_PATHS: readonly string[] = [];
+const BILINGUAL_FIELD_RE =
+  /^(?:label|desc|description|title|text|message|name|help|hint|placeholder|summary|tooltip)(?:Zh|En|Cn|Tw|Ja)$/;
+
+/** Object/TS property key name for a static (non-computed) key node. */
+function staticPropertyKeyName(key: AstNodeLike | undefined): string | null {
+  if (key?.type === "Identifier" && typeof key.name === "string") return key.name;
+  if (key?.type === "Literal" && typeof key.value === "string") return key.value;
+  return null;
+}
+
+function isBilingualFieldAllowed(normalizedPath: string): boolean {
+  return BILINGUAL_FIELD_ALLOWED_PATHS.some((allowed) => normalizedPath.includes(allowed));
+}
+
+function isLocaleIdentifierExpr(node: AstNodeLike | null | undefined): boolean {
+  if (!node) return false;
+  if (node.type === "Identifier" && typeof node.name === "string") {
+    return LOCALE_IDENTIFIERS.has(node.name);
+  }
+  if (node.type === "MemberExpression") {
+    const prop = node.property as AstNodeLike | undefined;
+    if (
+      !node.computed &&
+      prop?.type === "Identifier" &&
+      typeof prop.name === "string" &&
+      LOCALE_IDENTIFIERS.has(prop.name)
+    ) {
+      return true;
+    }
+    const obj = node.object as AstNodeLike | undefined;
+    if (
+      prop?.type === "Identifier" &&
+      prop.name === "language" &&
+      obj?.type === "Identifier" &&
+      obj.name === "i18n"
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isLanguageTagLiteral(node: AstNodeLike | null | undefined): boolean {
+  return (
+    node?.type === "Literal" &&
+    typeof node.value === "string" &&
+    LANGUAGE_TAGS.has(node.value.trim().toLowerCase())
+  );
+}
+
+/** True when a comparison tests a locale identifier against a zh/en style language tag. */
+function isLocaleLanguageComparison(node: AstNodeLike | null | undefined): boolean {
+  if (!node || node.type !== "BinaryExpression") return false;
+  const operator = node.operator;
+  if (operator !== "===" && operator !== "!==" && operator !== "==" && operator !== "!=") {
+    return false;
+  }
+  const left = node.left as AstNodeLike | undefined;
+  const right = node.right as AstNodeLike | undefined;
+  return (
+    (isLocaleIdentifierExpr(left) && isLanguageTagLiteral(right)) ||
+    (isLocaleIdentifierExpr(right) && isLanguageTagLiteral(left))
+  );
+}
+
 function isMeaningfulHumanText(raw: unknown): raw is string {
   if (typeof raw !== "string") return false;
   const trimmed = raw.trim();
@@ -238,10 +323,83 @@ export const inkadeI18nPlugin = {
             'Hardcoded user-facing string {{value}} inside JSX expression. Use t("...") from @inkade/i18n.',
           hardcodedJsxText:
             'Hardcoded user-facing JSX text {{value}}. Use t("...") from @inkade/i18n.',
+          bilingualLocaleBranch:
+            'Bilingual branch on {{locale}} returning hardcoded copy {{value}}. Route both languages through @inkade/i18n t(...) instead of forking UI copy by locale.',
+          bilingualBypassField:
+            'Bilingual bypass field "{{field}}" (e.g. labelZh/labelEn/descEn) duplicates user-facing copy outside @inkade/i18n. Use translation keys in zh-CN and en-US catalogs.',
         },
       },
       create(context: EslintRuleContext) {
+        const normalized = (context.filename ?? context.getFilename?.() ?? "").replace(/\\/g, "/");
+        const bilingualAllowlist = isBilingualFieldAllowed(normalized);
+
+        const reportBranchStrings = (
+          branch: AstNodeLike | undefined,
+          reportNode: AstNodeLike,
+          localeLabel: string,
+        ) => {
+          const found: HardcodedStringHit[] = [];
+          collectHardcodedStrings(branch, found);
+          for (const hit of found) {
+            if (LANGUAGE_TAGS.has(hit.value.trim().toLowerCase())) continue;
+            context.report({
+              node: reportNode,
+              messageId: "bilingualLocaleBranch",
+              data: {
+                locale: localeLabel,
+                value: JSON.stringify(hit.value.trim().slice(0, 48)),
+              },
+            });
+            return;
+          }
+        };
+
         return {
+          ConditionalExpression(node: AstNodeLike) {
+            const test = node.test as AstNodeLike | undefined;
+            if (!isLocaleLanguageComparison(test)) return;
+            const localeLabel = LOCALE_IDENTIFIERS.has(
+              ((test?.left as AstNodeLike | undefined)?.name as string) ?? "",
+            )
+              ? String((test?.left as AstNodeLike | undefined)?.name)
+              : "locale";
+            reportBranchStrings(node.consequent as AstNodeLike | undefined, node, localeLabel);
+            reportBranchStrings(node.alternate as AstNodeLike | undefined, node, localeLabel);
+          },
+
+          ...(bilingualAllowlist
+            ? {}
+            : {
+                Property(node: AstNodeLike) {
+                  const keyName = staticPropertyKeyName(node.key as AstNodeLike | undefined);
+                  if (!keyName || !BILINGUAL_FIELD_RE.test(keyName)) return;
+                  context.report({
+                    node,
+                    messageId: "bilingualBypassField",
+                    data: { field: keyName },
+                  });
+                },
+                MemberExpression(node: AstNodeLike) {
+                  const prop = node.property as AstNodeLike | undefined;
+                  if (prop?.type !== "Identifier" || typeof prop.name !== "string") return;
+                  if (!BILINGUAL_FIELD_RE.test(prop.name)) return;
+                  context.report({
+                    node,
+                    messageId: "bilingualBypassField",
+                    data: { field: prop.name },
+                  });
+                },
+                TSPropertySignature(node: AstNodeLike) {
+                  const keyName = staticPropertyKeyName(node.key as AstNodeLike | undefined);
+                  if (!keyName || !BILINGUAL_FIELD_RE.test(keyName)) return;
+                  context.report({
+                    node,
+                    messageId: "bilingualBypassField",
+                    data: { field: keyName },
+                  });
+                },
+              }),
+
           JSXAttribute(node: AstNodeLike) {
             const nameNode = node.name as AstNodeLike | undefined;
             const attrName =

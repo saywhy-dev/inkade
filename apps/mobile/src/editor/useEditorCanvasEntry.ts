@@ -1,7 +1,7 @@
 import type { MobileCanvasThemePayload } from "@inkade/core";
 import { useInkadeLocale } from "@inkade/i18n";
 import { useEffect, useMemo, useRef } from "react";
-import { Platform } from "react-native";
+import { Platform, useWindowDimensions } from "react-native";
 import {
   hasBundledWebDist,
   resolveOfflineShellOrigin,
@@ -37,6 +37,7 @@ export interface MobileEditorEntryConfig {
 export function useEditorCanvasEntry(docId: string): MobileEditorEntryConfig {
   const { locale } = useInkadeLocale();
   const { theme } = useMobileTheme();
+  const systemFontScale = useWindowDimensions().fontScale;
   const connection = useAppStore((s) => s.connection);
   const bundledShellOrigin = useAppStore((s) => s.bundledShellOrigin);
   const bundledShellResolved = useAppStore((s) => s.bundledShellResolved);
@@ -81,7 +82,10 @@ export function useEditorCanvasEntry(docId: string): MobileEditorEntryConfig {
     return connectedBaseUrl?.trim().replace(/\/+$/, "") ?? null;
   }, [connectedBaseUrl, entryResolution]);
 
-  const themePayload = useMemo(() => buildThemePayloadFromMobileTheme(theme), [theme]);
+  const themePayload = useMemo(
+    () => buildThemePayloadFromMobileTheme(theme, { fontScale: systemFontScale }),
+    [systemFontScale, theme],
+  );
   const initialThemeRef = useRef(themePayload);
 
   const entryUri = useMemo(() => {

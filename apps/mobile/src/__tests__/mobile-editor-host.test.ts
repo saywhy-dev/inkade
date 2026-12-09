@@ -376,8 +376,6 @@ describe("dispatchMobileCanvasToHostMessage Bridge v2 routing & safety", () => {
       onDispatchSelection: (p: { readonly quote: string }) => received.push(`quote:${p.quote}`),
       onCopyText: (text: string) => received.push(`copy:${text}`),
       onOpenExternalUrl: (url: string) => received.push(`ext:${url}`),
-      onOutlineMutated: (docId: string) => received.push(`outline_mut:${docId}`),
-      onRequestAiQuickView: (docId: string) => received.push(`quickview:${docId}`),
     };
 
     const validMessages: readonly unknown[] = [
@@ -420,8 +418,6 @@ describe("dispatchMobileCanvasToHostMessage Bridge v2 routing & safety", () => {
       { kind: "dispatch_selection", documentId: "doc_1", quote: "Key passage" },
       { kind: "copy_text", text: "inkade://doc/doc_1" },
       { kind: "open_external_url", url: "https://inkade.app" },
-      { kind: "outline_mutated", documentId: "doc_1" },
-      { kind: "request_ai_quickview", documentId: "doc_1" },
     ];
 
     for (const msg of validMessages) {
@@ -444,8 +440,6 @@ describe("dispatchMobileCanvasToHostMessage Bridge v2 routing & safety", () => {
       "quote:Key passage",
       "copy:inkade://doc/doc_1",
       "ext:https://inkade.app",
-      "outline_mut:doc_1",
-      "quickview:doc_1",
     ]);
 
     // Unsafe or malformed messages are strictly dropped without firing handlers

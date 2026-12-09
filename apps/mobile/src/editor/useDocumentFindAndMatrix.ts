@@ -1,17 +1,10 @@
-import type { DocumentId, MobileCanvasMode, MobileEditorCommand } from "@inkade/core";
+import type { DocumentId, MobileCanvasMode } from "@inkade/core";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { BackHandler, Keyboard, Platform } from "react-native";
-import { saveDocumentReadingProgress } from "../storage/reading-progress.ts";
-import {
-  closeFormatMatrixWithImeRestore,
-  dismissEditorKeyboardAndMatrix,
-  execFormatMatrixCommand,
-  openFormatMatrixWithImeDismiss,
-} from "./editor-canvas-protocol.ts";
-import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
-
-const READING_PROGRESS_THROTTLE_MS = 1000;
+import type { EditorCanvasWebViewHandle } from "./editor-canvas-handle.ts";
+import { useFormatMatrixControls } from "./useFormatMatrixControls.ts";
+import { useReadingProgressTracker } from "./useReadingProgressTracker.ts";
 
 interface FindState {
   readonly open: boolean;
@@ -34,47 +27,6 @@ export interface UseDocumentFindAndMatrixParams {
   readonly onClearSheet: () => void;
   readonly onRevealChrome: () => void;
   readonly onExitEditMode: () => void;
-}
-
-function useReadingProgressTracker(documentId: DocumentId | undefined) {
-  const progressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingProgressRef = useRef<{ readonly docId: string; readonly progress: number } | null>(
-    null,
-  );
-  const lastProgressSavedAtRef = useRef<number>(0);
-
-  const flushPendingReadingProgress = useCallback((): void => {
-    if (progressTimerRef.current !== null) {
-      clearTimeout(progressTimerRef.current);
-      progressTimerRef.current = null;
-    }
-    const pending = pendingProgressRef.current;
-    if (!pending) return;
-    pendingProgressRef.current = null;
-    lastProgressSavedAtRef.current = Date.now();
-    saveDocumentReadingProgress(pending.docId, pending.progress);
-  }, []);
-
-  useEffect(() => () => flushPendingReadingProgress(), [flushPendingReadingProgress]);
-
-  const handleScrollProgress = useCallback(
-    (progress: number): void => {
-      if (!documentId || !Number.isFinite(progress)) return;
-      pendingProgressRef.current = { docId: documentId, progress };
-      const elapsed = Date.now() - lastProgressSavedAtRef.current;
-      if (elapsed >= READING_PROGRESS_THROTTLE_MS) {
-        flushPendingReadingProgress();
-        return;
-      }
-      if (progressTimerRef.current === null) {
-        const waitMs = Math.max(50, READING_PROGRESS_THROTTLE_MS - elapsed);
-        progressTimerRef.current = setTimeout(() => flushPendingReadingProgress(), waitMs);
-      }
-    },
-    [documentId, flushPendingReadingProgress],
-  );
-
-  return { flushPendingReadingProgress, handleScrollProgress };
 }
 
 function useAndroidDocumentBackHandler(args: {
@@ -147,16 +99,21 @@ export function useDocumentFindAndMatrix({
   onExitEditMode,
 }: UseDocumentFindAndMatrixParams) {
   const [find, setFind] = useState<FindState>(INITIAL_FIND_STATE);
-  const [formatMatrixOpen, setFormatMatrixOpen] = useState(false);
   const { flushPendingReadingProgress, handleScrollProgress } =
     useReadingProgressTracker(documentId);
+  const {
+    formatMatrixOpen,
+    handleToggleFormatMatrix,
+    handleCloseFormatMatrix,
+    handleDismissEditorKeyboard,
+    handleFormatMatrixCommand,
+  } = useFormatMatrixControls(canvasRef);
 
   useEffect(() => {
     flushPendingReadingProgress();
     setFind(INITIAL_FIND_STATE);
-    closeFormatMatrixWithImeRestore(canvasRef.current);
-    setFormatMatrixOpen(false);
-  }, [canvasRef, documentId, flushPendingReadingProgress, initialMode]);
+    handleCloseFormatMatrix();
+  }, [canvasRef, documentId, flushPendingReadingProgress, handleCloseFormatMatrix, initialMode]);
 
   const handleCloseFind = useCallback((): void => {
     Keyboard.dismiss();
@@ -167,10 +124,9 @@ export function useDocumentFindAndMatrix({
   const handleOpenFind = useCallback((): void => {
     onClearSheet();
     onRevealChrome();
-    closeFormatMatrixWithImeRestore(canvasRef.current);
-    setFormatMatrixOpen(false);
+    handleCloseFormatMatrix();
     setFind((prev) => ({ ...prev, open: true }));
-  }, [canvasRef, onClearSheet, onRevealChrome]);
+  }, [handleCloseFormatMatrix, onClearSheet, onRevealChrome]);
 
   const handleChangeFindQuery = useCallback(
     (nextQuery: string): void => {
@@ -196,34 +152,6 @@ export function useDocumentFindAndMatrix({
     [],
   );
 
-  const handleToggleFormatMatrix = useCallback((): void => {
-    setFormatMatrixOpen((prev) => {
-      if (!prev) {
-        openFormatMatrixWithImeDismiss(canvasRef.current, () => Keyboard.dismiss());
-        return true;
-      }
-      closeFormatMatrixWithImeRestore(canvasRef.current);
-      return false;
-    });
-  }, [canvasRef]);
-
-  const handleCloseFormatMatrix = useCallback((): void => {
-    closeFormatMatrixWithImeRestore(canvasRef.current);
-    setFormatMatrixOpen(false);
-  }, [canvasRef]);
-
-  const handleDismissEditorKeyboard = useCallback((): void => {
-    dismissEditorKeyboardAndMatrix(canvasRef.current, () => Keyboard.dismiss());
-    setFormatMatrixOpen(false);
-  }, [canvasRef]);
-
-  const handleFormatMatrixCommand = useCallback(
-    (command: MobileEditorCommand, payload?: Readonly<Record<string, unknown>>): void => {
-      execFormatMatrixCommand(canvasRef.current, command, payload);
-    },
-    [canvasRef],
-  );
-
   useAndroidDocumentBackHandler({
     hasActiveSheet,
     findOpen: find.open,
@@ -235,20 +163,38 @@ export function useDocumentFindAndMatrix({
     onExitEditMode,
   });
 
-  return {
-    findOpen: find.open,
-    findQuery: find.query,
-    findMatches: find.matches,
-    formatMatrixOpen,
-    handleOpenFind,
-    handleCloseFind,
-    handleChangeFindQuery,
-    handleFindStep,
-    handleFindMatches,
-    handleToggleFormatMatrix,
-    handleCloseFormatMatrix,
-    handleDismissEditorKeyboard,
-    handleFormatMatrixCommand,
-    handleScrollProgress,
-  };
+  return useMemo(
+    () => ({
+      findOpen: find.open,
+      findQuery: find.query,
+      findMatches: find.matches,
+      formatMatrixOpen,
+      handleOpenFind,
+      handleCloseFind,
+      handleChangeFindQuery,
+      handleFindStep,
+      handleFindMatches,
+      handleToggleFormatMatrix,
+      handleCloseFormatMatrix,
+      handleDismissEditorKeyboard,
+      handleFormatMatrixCommand,
+      handleScrollProgress,
+    }),
+    [
+      find.matches,
+      find.open,
+      find.query,
+      formatMatrixOpen,
+      handleChangeFindQuery,
+      handleCloseFind,
+      handleCloseFormatMatrix,
+      handleDismissEditorKeyboard,
+      handleFindMatches,
+      handleFindStep,
+      handleFormatMatrixCommand,
+      handleOpenFind,
+      handleScrollProgress,
+      handleToggleFormatMatrix,
+    ],
+  );
 }

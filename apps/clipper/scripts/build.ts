@@ -7,6 +7,7 @@ import {
   readdirSync,
   renameSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -268,6 +269,13 @@ for (const [srcRel, destRel] of [
 
 if (existsSync(iconsDir)) {
   cpSync(iconsDir, join(stageDir, "icons"), { recursive: true });
+  // `fs.cpSync` preserves source mtimes, which made copied extension icons look older than the
+  // last source commit and tripped the artifact freshness gate (DEF-19). Stamped outputs must
+  // carry their real build time, so normalize every copied icon here.
+  const iconsBuildTime = new Date();
+  for (const icon of readdirSync(join(stageDir, "icons"))) {
+    utimesSync(join(stageDir, "icons", icon), iconsBuildTime, iconsBuildTime);
+  }
 }
 
 const targets: readonly ClipperBrowserTarget[] = ["chrome", "firefox"];

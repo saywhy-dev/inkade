@@ -37,11 +37,18 @@ export interface CoverageBucketResult {
  * LCOV reports; floors use the lower observed whole-percentage value (shard-level
  * LCOV merges shift LF slightly between runs). A 1/17 instrumented file can never
  * masquerade as 100%.
+ *
+ * `apps/server/src/routes/` and `apps/server/src/services/` are explicit buckets (DEF-05):
+ * 189 production files previously matched no prefix at all, so deleting every route/service
+ * test left `check:coverage` green. Floors are the measured LCOV values minus a 2-4 point
+ * jitter margin (routes 91.02% -> 87, services 86.12% -> 82).
  */
 export const DEFAULT_COVERAGE_THRESHOLDS: readonly CoverageThreshold[] = [
   { prefix: "packages/core/src/", minLinePct: 85, minTrueSourceLinePct: 91, minInstrumentedFilePct: 100 },
   { prefix: "packages/db/src/repositories/", minLinePct: 85, minTrueSourceLinePct: 91, minInstrumentedFilePct: 98 },
   { prefix: "apps/server/src/auth/", minLinePct: 85, minTrueSourceLinePct: 88, minInstrumentedFilePct: 100 },
+  { prefix: "apps/server/src/routes/", minLinePct: 87, minTrueSourceLinePct: 87, minInstrumentedFilePct: 95 },
+  { prefix: "apps/server/src/services/", minLinePct: 82, minTrueSourceLinePct: 80, minInstrumentedFilePct: 90 },
   { prefix: "apps/server/src/mcp/", minLinePct: 80, minTrueSourceLinePct: 82, minInstrumentedFilePct: 100 },
   { prefix: "apps/server/src/realtime/", minLinePct: 85, minTrueSourceLinePct: 94, minInstrumentedFilePct: 100 },
   { prefix: "packages/clipper-core/src/", minLinePct: 80, minTrueSourceLinePct: 80, minInstrumentedFilePct: 96 },

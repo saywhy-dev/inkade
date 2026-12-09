@@ -76,6 +76,24 @@ function transitionToRetryWait(
   };
 }
 
+/**
+ * Entity/document partition of one queued mutation. Mutations sharing a partition are strictly
+ * ordered FIFO against each other; different partitions are independent, so a poisoned item must
+ * never stall the whole queue (see {@link flushOfflineMutationQueue}).
+ */
+export function offlineMutationPartitionKey(mutation: OfflineQueuedMutation): string {
+  switch (mutation.kind) {
+    case "update_document":
+    case "batch_outline":
+      return `document:${mutation.documentId}`;
+    case "create_document":
+      // A follow-up offline edit of the just-created draft carries the same client temp id.
+      return `document:${mutation.clientTempId ?? mutation.id}`;
+    case "daily_append":
+      return `daily:${mutation.date}`;
+  }
+}
+
 export async function enqueueOfflineMutationWithCache(
   backend: OfflineMutationBackend,
   payload: OfflineMutationPayload,
@@ -253,6 +271,10 @@ async function handleNonConflictFailure(
  * Retryable errors (408/429/5xx/network) preserve the item in `retry_wait` with exponential
  * backoff and halt FIFO immediately; 401 pauses FIFO via `onAuthRequired` without burning
  * retry attempts unless `retryOnUnauthorized` is explicitly `true`.
+ *
+ * Backoff deferral is partitioned per entity/document: an item still inside its `retry_wait`
+ * window only blocks its own partition, so unrelated healthy mutations are never head-of-line
+ * blocked by one poison item while same-entity order is preserved.
  */
 export function flushOfflineMutationQueue(
   backend: OfflineMutationBackend,
@@ -297,12 +319,21 @@ async function flushOfflineMutationQueueInner(
   };
   const respectBackoff = options?.respectBackoff ?? true;
   const retryOnUnauthorized = options?.retryOnUnauthorized ?? false;
+  // Entity/document partitions whose head is still waiting for its backoff window. Later
+  // mutations of the same entity stay behind it (strict per-entity FIFO), while unrelated
+  // healthy mutations keep flushing instead of being starved by one poison item.
+  const blockedPartitions = new Set<string>();
 
   for (const mutation of queue) {
     if (isDeadLetterOfflineMutation(mutation) || isEvictedOfflineMutation(mutation)) continue;
+    const partitionKey = offlineMutationPartitionKey(mutation);
+    if (blockedPartitions.has(partitionKey)) continue;
     if (respectBackoff && isRetryWaitOfflineMutation(mutation) && mutation.nextRetryAt) {
       const retryAtMs = Date.parse(mutation.nextRetryAt);
-      if (Number.isFinite(retryAtMs) && retryAtMs > nowMs) break;
+      if (Number.isFinite(retryAtMs) && retryAtMs > nowMs) {
+        blockedPartitions.add(partitionKey);
+        continue;
+      }
     }
 
     try {

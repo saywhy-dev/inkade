@@ -1,11 +1,8 @@
 import {
-  MOBILE_BRIDGE_PROTOCOL_VERSION,
   type AdeThreadBinding,
   type DocumentHighlight,
   type DocumentRecord,
   type MobileCanvasMode,
-  type MobileCanvasThemePayload,
-  type MobileEditorCommand,
   type MobileHostToCanvasMessage,
   type OutlineNode,
 } from "@inkade/core";
@@ -35,29 +32,16 @@ import {
   dispatchMobileCanvasToHostMessage,
   type MobileCanvasHostEventHandlers,
 } from "./editor-canvas-url.ts";
+import {
+  buildUpdateSignature,
+  createCanvasHandle,
+  type EditorCanvasWebViewHandle,
+} from "./editor-canvas-handle.ts";
+import { createCanvasHandshakeGate, planCanvasHandshake } from "./editor-canvas-handshake.ts";
 import { useEditorCanvasPool } from "./EditorCanvasPool.tsx";
 import { useEditorCanvasEntry } from "./useEditorCanvasEntry.ts";
 
-export interface EditorCanvasWebViewHandle {
-  readonly sendMessage: (message: MobileHostToCanvasMessage) => void;
-  readonly flushNow: (requestId?: string) => void;
-  readonly execCommand: (
-    command: MobileEditorCommand,
-    payload?: Readonly<Record<string, unknown>>,
-  ) => void;
-  readonly insertAtTrigger: (
-    text: string,
-    replaceFrom?: number,
-    replaceTo?: number,
-  ) => void;
-  readonly scrollToHeading: (headingId: string) => void;
-  readonly setMode: (mode: MobileCanvasMode) => void;
-  readonly setImeSuppressed: (suppressed: boolean) => void;
-  readonly syncTheme: (theme: MobileCanvasThemePayload) => void;
-  readonly findSetQuery: (query: string) => void;
-  readonly findStep: (direction: "next" | "prev") => void;
-  readonly findClose: () => void;
-}
+export type { EditorCanvasWebViewHandle };
 
 export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers {
   readonly document: DocumentRecord;
@@ -70,48 +54,7 @@ export interface EditorCanvasWebViewProps extends MobileCanvasHostEventHandlers 
   readonly testID?: string | undefined;
 }
 
-interface CanvasDocSnapshot {
-  readonly document: DocumentRecord;
-  readonly outlineNodes?: readonly OutlineNode[] | undefined;
-  readonly highlights?: readonly DocumentHighlight[] | undefined;
-  readonly bindings?: readonly AdeThreadBinding[] | undefined;
-}
-
-function buildUpdateSignature(input: CanvasDocSnapshot): string {
-  const outlineCount = input.outlineNodes?.length ?? 0;
-  const outlineLatest = input.outlineNodes?.[outlineCount - 1]?.updatedAt ?? "";
-  const hlKey = (input.highlights ?? []).map((h) => `${h.id}:${h.updatedAt}`).join(",");
-  const bindingKey = (input.bindings ?? []).map((b) => `${b.id}:${b.status}:${b.lastSyncedAt}`).join(",");
-  return `${input.document.id}|${input.document.version}|${input.document.title}|${input.document.contentMarkdown.length}|${outlineCount}:${outlineLatest}|${hlKey}|${bindingKey}`;
-}
-
-function createCanvasHandle(
-  sendMessage: (message: MobileHostToCanvasMessage) => void,
-  flushNow: (requestId?: string) => void,
-): EditorCanvasWebViewHandle {
-  return {
-    sendMessage,
-    flushNow,
-    execCommand: (command, payload) => {
-      sendMessage({ kind: "exec_command", command, ...(payload ? { payload } : {}) });
-    },
-    insertAtTrigger: (text, replaceFrom, replaceTo) => {
-      sendMessage({
-        kind: "insert_at_trigger",
-        text,
-        ...(replaceFrom !== undefined ? { replaceFrom } : {}),
-        ...(replaceTo !== undefined ? { replaceTo } : {}),
-      });
-    },
-    scrollToHeading: (headingId) => sendMessage({ kind: "scroll_to_heading", headingId }),
-    setMode: (nextMode) => sendMessage({ kind: "set_mode", mode: nextMode }),
-    setImeSuppressed: (suppressed) => sendMessage({ kind: "set_ime_suppressed", suppressed }),
-    syncTheme: (nextTheme) => sendMessage({ kind: "theme_change", theme: nextTheme }),
-    findSetQuery: (query) => sendMessage({ kind: "find_set_query", query }),
-    findStep: (direction) => sendMessage({ kind: "find_step", direction }),
-    findClose: () => sendMessage({ kind: "find_close" }),
-  };
-}
+const MAX_PENDING_CANVAS_FLUSHES = 8;
 
 function pickCanvasHandlers(
   props: EditorCanvasWebViewProps,
@@ -142,6 +85,7 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
     const entry = useEditorCanvasEntry(mountDocId);
     const webViewRef = useRef<WebView<object> | null>(null);
     const canvasReadyRef = useRef(false);
+    const handshakeGateRef = useRef(createCanvasHandshakeGate());
     const initializedDocIdRef = useRef<string | null>(null);
     const pendingMessagesRef = useRef<MobileHostToCanvasMessage[]>([]);
     const lastCanvasMarkdownRef = useRef(document.contentMarkdown);
@@ -207,6 +151,13 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
         flushSeqRef.current += 1;
         const nextRequestId = requestId ?? `flush_${flushSeqRef.current}`;
         pendingFlushIdsRef.current.add(nextRequestId);
+        // A frozen canvas JS thread can leave flushes unacknowledged forever: keep the ledger
+        // bounded so recovery paths stay observable instead of leaking ids.
+        while (pendingFlushIdsRef.current.size > MAX_PENDING_CANVAS_FLUSHES) {
+          const oldest = pendingFlushIdsRef.current.values().next().value;
+          if (oldest === undefined) break;
+          pendingFlushIdsRef.current.delete(oldest);
+        }
         injectMessageNow({ kind: "flush_now", requestId: nextRequestId });
       },
       [injectMessageNow],
@@ -259,6 +210,12 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
       const sub = AppState.addEventListener("change", (nextState) => {
         if ((nextState === "background" || nextState === "inactive") && isDirtyRef.current) {
           flushNow("appstate_background");
+          return;
+        }
+        // Unacknowledged background flushes mean the canvas never persisted the draft, so retry
+        // once the JS thread resumes instead of silently dropping the user's edits.
+        if (nextState === "active" && isDirtyRef.current && pendingFlushIdsRef.current.size > 0) {
+          flushNow("appstate_resume_retry");
         }
       });
       return () => {
@@ -279,18 +236,16 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
             onReady: (readyDocId) => {
               canvasReadyRef.current = true;
               setCanvasReady(true);
+              handlersRef.current.onReady?.(readyDocId);
               const snap = latestPropsRef.current;
-              if (snap.activeOrigin) pool.markPrewarmed(snap.activeOrigin);
-              initializedDocIdRef.current = snap.document.id;
-              lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
-              lastUpdateSigRef.current = buildUpdateSignature(snap);
-              injectMessageNow({
-                kind: "hello",
-                protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+              // Depth-in-depth for DEF-01: a replayed `ready` inside one page/document cycle is
+              // absorbed here, so a duplicate handshake can never re-send `hello` + `init` and wipe
+              // the canvas's live dirty buffer. A real reload resets the gate in `onLoadStart`.
+              const plan = planCanvasHandshake({
+                gate: handshakeGateRef.current,
+                readyDocumentId: readyDocId,
                 sessionToken: bridgeSessionToken,
-              });
-              injectMessageNow(
-                toMobileCanvasInitMessage({
+                init: toMobileCanvasInitMessage({
                   document: snap.document,
                   theme: snap.themePayload,
                   mode: snap.mode,
@@ -298,11 +253,15 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
                   highlights: snap.highlights,
                   outlineNodes: snap.outlineNodes,
                 }),
-              );
-              const queued = pendingMessagesRef.current;
+                queued: pendingMessagesRef.current,
+              });
+              if (!plan.accept) return;
+              if (snap.activeOrigin) pool.markPrewarmed(snap.activeOrigin);
+              initializedDocIdRef.current = snap.document.id;
+              lastCanvasMarkdownRef.current = snap.document.contentMarkdown;
+              lastUpdateSigRef.current = buildUpdateSignature(snap);
               pendingMessagesRef.current = [];
-              for (const msg of queued) injectMessageNow(msg);
-              handlersRef.current.onReady?.(readyDocId);
+              for (const message of [...plan.messages, ...plan.drained]) injectMessageNow(message);
             },
           });
         } catch {
@@ -361,6 +320,14 @@ export const EditorCanvasWebView = forwardRef<EditorCanvasWebViewHandle, EditorC
               });
             }
             return false;
+          }}
+          onLoadStart={() => {
+            // A loading page (reload / origin switch / crash recovery) starts a new handshake
+            // cycle: drop the ready claim and any flush ids the dead context can never ack.
+            canvasReadyRef.current = false;
+            handshakeGateRef.current.reset();
+            pendingFlushIdsRef.current.clear();
+            setCanvasReady(false);
           }}
           onMessage={handleWebMessage}
           onError={(evt) => {

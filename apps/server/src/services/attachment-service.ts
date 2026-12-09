@@ -338,6 +338,19 @@ export class AttachmentService {
     return updated;
   }
 
+  /**
+   * Attachments whose parent document is unreadable (orphaned, hidden, or trashed) may only be read
+   * by an unrestricted workspace admin; everyone else gets the same `NOT_FOUND` an absent attachment
+   * produces, so attachment ids cannot be probed for existence.
+   */
+  private assertCanReadUnboundAttachment(
+    principal: Principal,
+    attachmentId: AttachmentId,
+  ): void {
+    if (isUnrestrictedAdmin(principal)) return;
+    throw new InkadeError("NOT_FOUND", `Attachment "${attachmentId}" not found`);
+  }
+
   async getAttachment(principal: Principal, attachmentId: AttachmentId): Promise<AttachmentRecord> {
     const attachment = await this.attachmentRepo.getAttachmentById(
       principal.workspaceId,
@@ -348,8 +361,7 @@ export class AttachmentService {
     }
 
     if (!attachment.documentId) {
-      const allSpaces = await getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId);
-      assertAdminPrincipal(principal, allSpaces);
+      this.assertCanReadUnboundAttachment(principal, attachmentId);
       return attachment;
     }
 
@@ -362,8 +374,9 @@ export class AttachmentService {
       );
     } catch (err) {
       if (isInkadeError(err) && err.code === "NOT_FOUND") {
-        const allSpaces = await getAllWorkspaceSpaces(this.spaceRepo, principal.workspaceId);
-        assertAdminPrincipal(principal, allSpaces);
+        // The parent document is hidden, trashed, or gone: an unreadable attachment must be
+        // indistinguishable from an absent one (previously a 403 admin-requirement oracle).
+        this.assertCanReadUnboundAttachment(principal, attachmentId);
         return attachment;
       }
       throw err;

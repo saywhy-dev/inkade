@@ -7,6 +7,7 @@ import {
   isClientDeterministicId,
   type SyncPushRequest,
 } from "@inkade/core";
+import { t } from "@inkade/i18n/clipper";
 import { createInkadeClient, type FetchLike } from "@inkade/sdk";
 import { jsonResponse, makeSampleArticle } from "../test-helpers/fixtures.ts";
 import { syncClipPage } from "./clip-sync.ts";
@@ -466,7 +467,7 @@ describe("@inkade/clipper image-mirror & syncClipPage edge contracts", () => {
       title: "Renamed Title",
       tags: ["curated"],
       properties: { rating: 5 },
-      changeSummary: "Updated web clip metadata from extension",
+      changeSummary: t("clipper.changeSummaryClipMetadataUpdated"),
     });
 
     // 3. pure HTML snapshot upload (document-first via sync/push with deterministic doc_ & att_ + sha256)

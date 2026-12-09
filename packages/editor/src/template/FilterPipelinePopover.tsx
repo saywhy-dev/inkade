@@ -19,7 +19,6 @@ export interface FilterPipelinePopoverProps {
   readonly anchorRect: DOMRect | null;
   readonly innerExpr: string;
   readonly sampleValue?: string | undefined;
-  readonly locale: "zh" | "en";
   readonly onApply: (nextRawToken: string) => void;
   readonly onClose: () => void;
 }
@@ -28,7 +27,6 @@ export function FilterPipelinePopover({
   anchorRect,
   innerExpr,
   sampleValue,
-  locale,
   onApply,
   onClose,
 }: FilterPipelinePopoverProps): React.ReactElement | null {
@@ -105,10 +103,9 @@ export function FilterPipelinePopover({
       (f) =>
         !q ||
         f.name.toLowerCase().includes(q) ||
-        f.descZh.toLowerCase().includes(q) ||
-        f.descEn.toLowerCase().includes(q),
+        t(f.descKey).toLowerCase().includes(q),
     ).slice(0, 8);
-  }, [filterSearch]);
+  }, [filterSearch, t]);
 
   const serialized = serializeVariableExpression({ root: rootVar, filters: steps });
 
@@ -213,7 +210,7 @@ export function FilterPipelinePopover({
                   ])
                 }
                 size="xs"
-                title={locale === "zh" ? spec.descZh : spec.descEn}
+                title={t(spec.descKey)}
                 type="button"
                 variant="outline"
               >

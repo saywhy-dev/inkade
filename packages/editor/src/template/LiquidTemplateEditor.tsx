@@ -106,8 +106,7 @@ export function LiquidTemplateEditor({
   disabled = false,
   className,
 }: LiquidTemplateEditorProps): React.ReactElement {
-  const { t, i18n } = useInkadeTranslation();
-  const locale: "zh" | "en" = i18n.language.toLowerCase().startsWith("en") ? "en" : "zh";
+  const { t } = useInkadeTranslation();
   const [mode, setMode] = useState<"semantic" | "source">("semantic");
   const [toolbarPickerOpen, setToolbarPickerOpen] = useState(false);
 
@@ -153,10 +152,9 @@ export function LiquidTemplateEditor({
       (v) =>
         !q ||
         v.token.toLowerCase().includes(q) ||
-        v.labelZh.toLowerCase().includes(q) ||
-        v.labelEn.toLowerCase().includes(q),
+        t(v.labelKey).toLowerCase().includes(q),
     );
-  }, [variables, inlineQuery]);
+  }, [variables, inlineQuery, t]);
 
   const groupedAllVariables = useMemo(() => {
     const order: readonly TemplateVariableCategory[] = ["basic", "content", "dynamic", "ai"];
@@ -229,14 +227,13 @@ export function LiquidTemplateEditor({
         : []),
       TemplateTokenDecorationExtension.configure({
         variables,
-        locale,
         sampleValues,
         onVariableClick: (ev) => {
           if (!disabled) setClickedVar(ev);
         },
       }),
     ],
-    [placeholder, variables, locale, sampleValues, disabled],
+    [placeholder, variables, sampleValues, disabled],
   );
 
   const insertSnippetRef = useRef<(snippet: string, useInlineRange?: boolean) => void>(() => {});
@@ -472,12 +469,12 @@ export function LiquidTemplateEditor({
                       <CommandGroup heading={categoryLabel(group.category)} key={group.category}>
                         {group.items.map((item) => {
                           const preview = sampleValues?.[item.token] ?? item.sample;
-                          const label = locale === "zh" ? item.labelZh : item.labelEn;
+                          const label = t(item.labelKey);
                           return (
                             <CommandItem
                               key={item.token}
                               onSelect={() => insertSnippet(item.insertText, false)}
-                              value={`${item.token} ${item.labelZh} ${item.labelEn}`}
+                              value={`${item.token} ${label}`}
                             >
                               <div className="grid w-full min-w-0 grid-cols-[9rem_minmax(0,1fr)_auto] items-center gap-2">
                                 <span className="inline-flex min-w-0 items-center">
@@ -681,9 +678,7 @@ export function LiquidTemplateEditor({
                         {`{{${item.token}}}`}
                       </span>
                     </span>
-                    <span className="truncate font-medium">
-                      {locale === "zh" ? item.labelZh : item.labelEn}
-                    </span>
+                    <span className="truncate font-medium">{t(item.labelKey)}</span>
                     <span className="max-w-20 shrink-0 truncate text-right text-[11px] text-muted-foreground">
                       {preview}
                     </span>
@@ -699,7 +694,6 @@ export function LiquidTemplateEditor({
         <FilterPipelinePopover
           anchorRect={clickedVar.anchorRect}
           innerExpr={clickedVar.inner}
-          locale={locale}
           onApply={(nextRaw) => {
             editor
               .chain()

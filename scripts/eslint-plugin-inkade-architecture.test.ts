@@ -306,4 +306,72 @@ describe("eslint-plugin-inkade-architecture", () => {
     );
     expect(violations).toHaveLength(7);
   });
+
+  it("blocks new bilingual copy branches and labelZh/labelEn bypass fields while keeping language switchers clean", async () => {
+    const bilingualBranch = await lintSnippet(
+      "inkade-i18n/no-hardcoded-ui-string",
+      `export function Label({ locale }: { locale: string }) {
+  return <span>{locale === "zh" ? "保存草稿" : "Save draft"}</span>;
+}\n`,
+      "apps/web/src/features/shell/BadLocaleBranch.tsx",
+    );
+    expect(bilingualBranch.filter((v) => v.includes("Bilingual branch on locale"))).toHaveLength(2);
+    expect(bilingualBranch.some((v) => v.includes("保存草稿"))).toBe(true);
+
+    const bypassField = await lintSnippet(
+      "inkade-i18n/no-hardcoded-ui-string",
+      `export const catalog = [{ labelZh: "保存", labelEn: "Save" }];\nexport interface Entry { readonly descZh: string; readonly descEn: string; }\n`,
+      "packages/ui/src/labels/BadBypass.ts",
+    );
+    expect(bypassField.map((v) => v.split(":")[0])).toEqual([
+      "inkade-i18n/no-hardcoded-ui-string",
+      "inkade-i18n/no-hardcoded-ui-string",
+      "inkade-i18n/no-hardcoded-ui-string",
+      "inkade-i18n/no-hardcoded-ui-string",
+    ]);
+    expect(bypassField.every((v) => v.includes("Bilingual bypass field"))).toBe(true);
+
+    // A language switcher only swaps locale tags — no UI copy fork.
+    expect(
+      await lintSnippet(
+        "inkade-i18n/no-hardcoded-ui-string",
+        `export function useSwitch(locale: string) { return locale === "zh-CN" ? "en-US" : "zh-CN"; }\n`,
+        "apps/clipper/src/ui/popup/useLocaleSwitch.ts",
+      ),
+    ).toEqual([]);
+
+    // The Liquid template catalog migrated to @inkade/i18n: no path is exempt any more.
+    expect(
+      await lintSnippet(
+        "inkade-i18n/no-hardcoded-ui-string",
+        `export const filters = [{ descZh: "去除空白", descEn: "Trim whitespace" }];\n`,
+        "packages/editor/src/template/template-catalog.ts",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("blocks unstable effect/bridge dependency arrays (OPT-03) without flagging stable deps", async () => {
+    const unstable = await lintSnippet(
+      "inkade-arch/no-inline-debounce-callback",
+      `export function useBridge({ onReady }: { onReady: () => void }) {
+  useEffect(() => { onReady(); }, [() => onReady()]);
+  useEffect(() => { onReady(); }, [{ channel: "inkade" }]);
+  return null;
+}\n`,
+      "apps/web/src/features/mobile-editor/useBridgeHandshake.ts",
+    );
+    expect(unstable).toHaveLength(2);
+    expect(unstable.every((v) => v.includes("is re-created every render"))).toBe(true);
+
+    expect(
+      await lintSnippet(
+        "inkade-arch/no-inline-debounce-callback",
+        `export function useBridge({ channel, onReady }: { channel: string; onReady: () => void }) {
+  useEffect(() => { onReady(); }, [channel, onReady]);
+  return null;
+}\n`,
+        "apps/web/src/features/mobile-editor/useBridgeHandshake.ts",
+      ),
+    ).toEqual([]);
+  });
 });

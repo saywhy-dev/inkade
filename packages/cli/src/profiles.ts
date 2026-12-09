@@ -225,6 +225,14 @@ export function resolveSessionIdFromContext(
   return undefined;
 }
 
+/**
+ * Single source of truth for the clean-environment fallback origin. Must stay in lockstep with
+ * the Server/Desktop Sidecar default port (`PORT` default 3456, see docs/DEPLOYMENT.md) so a
+ * `doctor`/`mcp` run with no `--url`, no `INKADE_URL`, and no `local-server.json` still reaches
+ * the documented default server.
+ */
+export const INKADE_DEFAULT_LOCAL_BASE_URL = "http://127.0.0.1:3456";
+
 export function resolveInkadeConnectionOptions(options?: {
   readonly url?: string | undefined;
   readonly token?: string | undefined;
@@ -235,7 +243,7 @@ export function resolveInkadeConnectionOptions(options?: {
     options?.url?.trim() ||
     env.INKADE_URL?.trim() ||
     env.INKADE_BASE_URL?.trim() ||
-    "http://127.0.0.1:4311";
+    INKADE_DEFAULT_LOCAL_BASE_URL;
   const token = options?.token?.trim() || env.INKADE_TOKEN?.trim() || undefined;
   return {
     baseUrl: normalizeBaseUrl(rawUrl),

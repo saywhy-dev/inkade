@@ -7,12 +7,14 @@ import { zhCNEditor } from "./editor.ts";
 import { mobileZhCN } from "./mobile.ts";
 import { zhCNSettings } from "./settings.ts";
 import { zhCNSync } from "./sync.ts";
+import { zhCNTemplate } from "./template.ts";
 import { zhCNWorkspace } from "./workspace.ts";
 
 export const zhCN = {
   ...zhCNCommon,
   ...zhCNWorkspace,
   ...zhCNEditor,
+  ...zhCNTemplate,
   ...zhCNSettings,
   ...zhCNSync,
   ...zhCNAgent,

@@ -9,7 +9,7 @@ import type {
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 import {
   detectArticleTriggerFromHandle,
@@ -118,14 +118,24 @@ export function useMobileEditorHostCallbacks(
     postMobileCanvasMessage({ kind: "open_external_url", url });
   }, []);
 
-  return {
-    handleNavigateWikilink,
-    handleOpenBinding,
-    handleOpenMarginaliaSheet,
-    handleDispatchSelection,
-    handleCopyText,
-    handleOpenExternalUrl,
-  };
+  return useMemo(
+    () => ({
+      handleNavigateWikilink,
+      handleOpenBinding,
+      handleOpenMarginaliaSheet,
+      handleDispatchSelection,
+      handleCopyText,
+      handleOpenExternalUrl,
+    }),
+    [
+      handleCopyText,
+      handleDispatchSelection,
+      handleNavigateWikilink,
+      handleOpenBinding,
+      handleOpenMarginaliaSheet,
+      handleOpenExternalUrl,
+    ],
+  );
 }
 
 export function useMobileEditorSelectionActions(params: {
@@ -221,10 +231,13 @@ export function useMobileEditorSelectionActions(params: {
     clearActiveTrigger();
   }, [clearActiveTrigger, scheduleSelectionAndTriggerEmit]);
 
-  return {
-    emitDirtyState,
-    clearActiveTrigger,
-    scheduleSelectionAndTriggerEmit,
-    handleClearTriggerOnModeExit,
-  };
+  return useMemo(
+    () => ({
+      emitDirtyState,
+      clearActiveTrigger,
+      scheduleSelectionAndTriggerEmit,
+      handleClearTriggerOnModeExit,
+    }),
+    [clearActiveTrigger, emitDirtyState, handleClearTriggerOnModeExit, scheduleSelectionAndTriggerEmit],
+  );
 }

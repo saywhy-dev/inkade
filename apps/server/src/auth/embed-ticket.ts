@@ -3,10 +3,10 @@ import { EphemeralTicketStore } from "../lib/ephemeral-ticket-store.ts";
 import { sha256Hex } from "./tokens.ts";
 import type { Principal } from "../types.ts";
 
-export const DEFAULT_EMBED_TICKET_TTL_MS = 60_000;
-export const DEFAULT_EMBED_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
-export const DEFAULT_MAX_EMBED_TICKETS = 10_000;
-export const DEFAULT_MAX_EMBED_SESSIONS = 10_000;
+const DEFAULT_EMBED_TICKET_TTL_MS = 60_000;
+const DEFAULT_EMBED_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+const DEFAULT_MAX_EMBED_TICKETS = 10_000;
+const DEFAULT_MAX_EMBED_SESSIONS = 10_000;
 const PRUNE_THROTTLE_MS = 60_000;
 
 interface TicketEntry {

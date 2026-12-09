@@ -13,6 +13,7 @@ import {
   assertScope,
   getAllWorkspaceSpaces,
   resolveOutlineNodeDocumentId,
+  rethrowAsResourceNotFound,
 } from "../scope-guard.ts";
 import { resolveCanonicalMirrorSource, syncMirrorClusterOp } from "./mirrors.ts";
 import { reconcileRecurrenceOnUpdateOp } from "./recurrence.ts";
@@ -42,12 +43,18 @@ export async function updateNodeWithResultOp(
       deps.repos.outlineRepo.getOutlineNodeById(documentId, nodeId),
       getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId),
     ]);
-    assertScope(
-      principal.scope,
-      "write",
-      { spaceId: activeDoc.spaceId, kind: activeDoc.kind, tags: activeDoc.tags },
-      allSpaces,
-    );
+    // A hidden parent document must be indistinguishable from an absent node, and the error must
+    // never name the hidden `doc_*` id.
+    try {
+      assertScope(
+        principal.scope,
+        "write",
+        { spaceId: activeDoc.spaceId, kind: activeDoc.kind, tags: activeDoc.tags },
+        allSpaces,
+      );
+    } catch (err) {
+      rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
+    }
 
     let effectiveUpdateInput = input;
     if (input.mirrorOfNodeId !== undefined && input.mirrorOfNodeId !== null) {
@@ -138,12 +145,16 @@ export async function moveNodeOp(
     (await resolveOutlineNodeDocumentId(deps.repos.outlineRepo, principal.workspaceId, nodeId));
   const doc = await getActiveOutlineDocOrThrow(deps.repos, principal.workspaceId, documentId);
   const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
-  assertScope(
-    principal.scope,
-    "write",
-    { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-    allSpaces,
-  );
+  try {
+    assertScope(
+      principal.scope,
+      "write",
+      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      allSpaces,
+    );
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
+  }
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
   const moved = await deps.repos.outlineRepo.moveOutlineNode(
@@ -192,12 +203,16 @@ export async function softDeleteNodeOp(
     (await resolveOutlineNodeDocumentId(deps.repos.outlineRepo, principal.workspaceId, nodeId));
   const doc = await getActiveOutlineDocOrThrow(deps.repos, principal.workspaceId, documentId);
   const allSpaces = await getAllWorkspaceSpaces(deps.repos.spaceRepo, principal.workspaceId);
-  assertScope(
-    principal.scope,
-    "soft_delete",
-    { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
-    allSpaces,
-  );
+  try {
+    assertScope(
+      principal.scope,
+      "soft_delete",
+      { spaceId: doc.spaceId, kind: doc.kind, tags: doc.tags },
+      allSpaces,
+    );
+  } catch (err) {
+    rethrowAsResourceNotFound(err, `Outline node "${nodeId}" not found`);
+  }
 
   const batchCtx = deps.auditService?.ensureActiveBatchContext(principal, ctx);
   const deleted = await deps.repos.outlineRepo.softDeleteOutlineNode(

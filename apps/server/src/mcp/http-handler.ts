@@ -82,6 +82,8 @@ export interface InkadeMcpHttpHandlerDeps {
   readonly embedTickets: EmbedTicketManager;
   readonly configuredBasePath: string;
   readonly logger?: ServerLogger | undefined;
+  /** Honour `X-Forwarded-*` for card base URLs only when the deployment trusts a proxy. */
+  readonly trustProxy?: boolean | undefined;
 }
 
 /**
@@ -92,8 +94,16 @@ export interface InkadeMcpHttpHandlerDeps {
  */
 export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
   const { repos, services, sseHub, embedTickets, configuredBasePath } = deps;
+  const forwardedTrust = { trustProxy: deps.trustProxy === true };
   const mcpAppCardStore = new McpAppsCardStore();
   const mcpClientSessions = new EphemeralTicketStore<StoredMcpSession>({
+    ttlMs: MCP_SESSION_TTL_MS,
+    maxEntries: MAX_MCP_SESSIONS,
+    pruneThrottleMs: 0,
+  });
+  // Tombstones for sessions terminated with `DELETE /mcp`. Bounded + TTL-scoped so a terminated id
+  // is rejected for exactly as long as a live session id would have been accepted.
+  const terminatedMcpSessions = new EphemeralTicketStore<true>({
     ttlMs: MCP_SESSION_TTL_MS,
     maxEntries: MAX_MCP_SESSIONS,
     pruneThrottleMs: 0,
@@ -108,6 +118,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       const existing = mcpClientSessions.get(reqMcpSessionId);
       if (existing && existing.principalKey === principalKey) {
         mcpClientSessions.delete(reqMcpSessionId);
+        terminatedMcpSessions.set(reqMcpSessionId, true);
       }
     }
 
@@ -127,6 +138,28 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
         // Let StreamableHTTPServerTransport return standard JSON-RPC parse error (-32700)
         hasParsedBody = false;
       }
+    }
+
+    // A session terminated with `DELETE /mcp` must never execute another request, even if the
+    // client keeps replaying the stale `mcp-session-id`. A fresh `initialize` always mints a new
+    // session, so legitimate reconnects are unaffected.
+    if (
+      reqMcpSessionId &&
+      c.req.method !== "DELETE" &&
+      terminatedMcpSessions.get(reqMcpSessionId) &&
+      !(hasParsedBody && extractInitializeCapabilities(parsedBody).isInitialize)
+    ) {
+      return c.json(
+        {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32001,
+            message: "Session not found: this MCP session was terminated by DELETE /mcp.",
+          },
+        },
+        404,
+      );
     }
 
     const nowUiHeader = c.req.header("x-inkade-mcp-ui")?.trim().toLowerCase();
@@ -324,7 +357,12 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
       }
     }
 
-    const requestOrigin = resolveForwardedBaseUrl(c.req.raw, configuredBasePath).baseUrl;
+    const requestOrigin = resolveForwardedBaseUrl(
+      c.req.raw,
+      configuredBasePath,
+      undefined,
+      forwardedTrust,
+    ).baseUrl;
     const mcpServer = createInkadeMcpServer(principal, services, {
       sseHub,
       spaceRepo: repos.space,

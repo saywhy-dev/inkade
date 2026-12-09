@@ -112,8 +112,6 @@ export function DocumentCanvasSurface({
             onDispatchSelection={ctrl.handleDispatchSelection}
             onCopyText={ctrl.handleCopyText}
             onOpenExternalUrl={ctrl.handleOpenExternalUrl}
-            onOutlineMutated={ctrl.handleOutlineMutated}
-            onRequestAiQuickView={ctrl.handleRequestAiQuickView}
             onFindMatches={ctrl.handleFindMatches}
             onOpenLibraryView={ctrl.handleOpenLibraryView}
             onLoadError={ctrl.setCanvasError}

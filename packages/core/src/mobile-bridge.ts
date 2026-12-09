@@ -387,18 +387,9 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
     highlightId: z.string().min(1).optional(),
   }),
   z.object({
-    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
-    kind: z.literal("request_ai_quickview"),
-    documentId: z.string().min(1),
-  }),
-  z.object({
     kind: z.literal("outline_batch"),
     documentId: z.string().min(1),
     operations: z.array(outlineBatchOperationSchema),
-  }),
-  z.object({
-    kind: z.literal("outline_mutated"),
-    documentId: z.string().min(1),
   }),
   z.object({
     kind: z.literal("find_matches"),
@@ -440,6 +431,45 @@ export function parseMobileHostMessage(raw: unknown): MobileHostToCanvasMessage 
 export function parseMobileCanvasMessage(raw: unknown): MobileCanvasToHostMessage | null {
   const parsed = mobileCanvasToHostMessageSchema.safeParse(unwrapBridgePayload(raw));
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * Single trusted transport for canvas-to-host messages.
+ */
+export interface MobileCanvasMessageSink {
+  readonly postMessage: (payload: string) => void;
+}
+
+let registeredCanvasSink: MobileCanvasMessageSink | null = null;
+
+/**
+ * Installs the one transport every canvas surface (`mobile-editor` HUD, reader stages, embedded
+ * `inkade-view` blocks) must post through. Hosts register the native WebView bridge once per
+ * canvas page mount and clear it on unmount, so no surface ever reaches into
+ * `window.ReactNativeWebView` behind the session-token boundary.
+ */
+export function registerMobileCanvasMessageSink(sink: MobileCanvasMessageSink | null): void {
+  registeredCanvasSink = sink;
+}
+
+/**
+ * Posts a `MobileCanvasToHostMessage` through the registered sink (or the explicit override used
+ * by host adapters and unit tests). Returns `false` when no canvas host is attached, which is the
+ * normal case for desktop/web rendering of the same editor blocks.
+ */
+export function postMobileCanvasBridgeMessage(
+  message: MobileCanvasToHostMessageInput,
+  sink?: MobileCanvasMessageSink | null,
+): boolean {
+  const target = sink ?? registeredCanvasSink;
+  if (!target) return false;
+  try {
+    target.postMessage(JSON.stringify(message));
+    return true;
+  } catch {
+    /* Host teardown or a rejected sink must never throw inside a UI event handler. */
+    return false;
+  }
 }
 
 export const MOBILE_CAPTURE_TARGETS = ["daily", "inbox", "clip"] as const;

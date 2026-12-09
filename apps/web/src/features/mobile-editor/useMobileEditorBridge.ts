@@ -73,7 +73,7 @@ export interface MobileEditorBridgeController {
   readonly handleOpenExternalUrl: (url: string) => void;
 }
 
-function useMobileEditorBridgeRefs(localOutlineNodes: readonly OutlineNode[]) {
+function useMobileEditorBridgeRefs() {
   const canvasRootRef = useRef<HTMLDivElement | null>(null);
   const articleEditorRef = useRef<ArticleEditorHandle | null>(null);
   const outlineEditorRef = useRef<ProseMirrorOutlineEditorHandle | null>(null);
@@ -89,7 +89,7 @@ function useMobileEditorBridgeRefs(localOutlineNodes: readonly OutlineNode[]) {
   const lastDirtyEmittedRef = useRef<boolean>(false);
   const lastProgressEmittedRef = useRef<number>(-1);
   const latestMarkdownRef = useRef<string>("");
-  const localOutlineNodesRef = useRef<readonly OutlineNode[]>(localOutlineNodes);
+  const localOutlineNodesRef = useRef<readonly OutlineNode[]>([]);
   const setThemeRef = useRef<React.Dispatch<React.SetStateAction<MobileCanvasThemePayload>>>(() => {});
 
   const resetTransientBridgeCursors = useCallback((): void => {
@@ -105,26 +105,48 @@ function useMobileEditorBridgeRefs(localOutlineNodes: readonly OutlineNode[]) {
     }
   }, []);
 
-  return {
-    canvasRootRef,
-    articleEditorRef,
-    outlineEditorRef,
-    dirtySaveGuardRef,
-    scrollTrackerRef,
-    findControllerRef,
-    activeTriggerRef,
-    imeSuppressedRef,
-    lastArticleSelectionRef,
-    lastSelectionJsonRef,
-    lastTriggerJsonRef,
-    lastTocJsonRef,
-    lastDirtyEmittedRef,
-    lastProgressEmittedRef,
-    latestMarkdownRef,
-    localOutlineNodesRef,
-    setThemeRef,
-    resetTransientBridgeCursors,
-  };
+  return useMemo(
+    () => ({
+      canvasRootRef,
+      articleEditorRef,
+      outlineEditorRef,
+      dirtySaveGuardRef,
+      scrollTrackerRef,
+      findControllerRef,
+      activeTriggerRef,
+      imeSuppressedRef,
+      lastArticleSelectionRef,
+      lastSelectionJsonRef,
+      lastTriggerJsonRef,
+      lastTocJsonRef,
+      lastDirtyEmittedRef,
+      lastProgressEmittedRef,
+      latestMarkdownRef,
+      localOutlineNodesRef,
+      setThemeRef,
+      resetTransientBridgeCursors,
+    }),
+    [
+      activeTriggerRef,
+      articleEditorRef,
+      canvasRootRef,
+      dirtySaveGuardRef,
+      findControllerRef,
+      imeSuppressedRef,
+      lastArticleSelectionRef,
+      lastDirtyEmittedRef,
+      lastProgressEmittedRef,
+      lastSelectionJsonRef,
+      lastTocJsonRef,
+      lastTriggerJsonRef,
+      latestMarkdownRef,
+      localOutlineNodesRef,
+      outlineEditorRef,
+      resetTransientBridgeCursors,
+      scrollTrackerRef,
+      setThemeRef,
+    ],
+  );
 }
 
 function useCanvasDocumentDerived(state: MobileCanvasDocumentState, liveMarkdown: string) {
@@ -192,7 +214,6 @@ function buildHostDispatchContext(params: {
     setIsDirty: params.setIsDirty,
     setLiveMarkdown: params.setLiveMarkdown,
     setState: params.setState,
-    cancelDebouncedSave: saveActions.cancelDebouncedSave,
     flushImmediately: saveActions.flushImmediately,
     resetTransientBridgeCursors: refs.resetTransientBridgeCursors,
     clearActiveTrigger: selectionActions.clearActiveTrigger,
@@ -252,7 +273,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   const [liveMarkdown, setLiveMarkdown] = useState("");
   const [localOutlineNodes, setLocalOutlineNodes] = useState<readonly OutlineNode[]>([]);
 
-  const refs = useMobileEditorBridgeRefs(localOutlineNodes);
+  const refs = useMobileEditorBridgeRefs();
   const derived = useCanvasDocumentDerived(state, liveMarkdown);
   const latestRef = useRef<MobileEditorLatestSnapshot>({ state, focusRootId, isDirty, t });
 
@@ -295,17 +316,34 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     [refs.imeSuppressedRef],
   );
 
-  const handleIncomingHostMessage = useCallback(
-    (msg: MobileHostToCanvasMessage): void => {
+  // The host dispatcher is rebuilt every commit so a message always observes the newest state,
+  // yet the exported reference stays frozen: Bridge v2 listeners are registered once per mount.
+  const dispatchRef = useRef<(msg: MobileHostToCanvasMessage) => void>(() => {});
+  useLayoutEffect(() => {
+    dispatchRef.current = (msg: MobileHostToCanvasMessage): void => {
       dispatchMobileHostMessage(
         msg,
         buildHostDispatchContext({
-          snapshot: latestRef.current, refs, saveActions, selectionActions,
-          setLocalOutlineNodes, setFocusRootId, setIsDirty, setLiveMarkdown, setState, setImeSuppressed,
+          snapshot: latestRef.current,
+          refs,
+          saveActions,
+          selectionActions,
+          setLocalOutlineNodes,
+          setFocusRootId,
+          setIsDirty,
+          setLiveMarkdown,
+          setState,
+          setImeSuppressed,
         }),
       );
+    };
+  });
+
+  const handleIncomingHostMessage = useCallback(
+    (msg: MobileHostToCanvasMessage): void => {
+      dispatchRef.current(msg);
     },
-    [refs, saveActions, selectionActions, setImeSuppressed],
+    [],
   );
 
   const { theme, setTheme, effectiveTheme } = useMobileEditorHostSync({

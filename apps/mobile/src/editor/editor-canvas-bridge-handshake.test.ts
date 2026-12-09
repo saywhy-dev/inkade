@@ -8,9 +8,12 @@ import {
   appendMobileBridgeSessionToken,
   buildInjectHostMessageScript,
   buildMobileEditorUrl,
+  buildThemePayloadFromMobileTheme,
+  clampCanvasFontScale,
   createMobileBridgeSessionToken,
   dispatchMobileCanvasToHostMessage,
 } from "./editor-canvas-url.ts";
+import { buildMobileTheme } from "../theme/tokens.ts";
 
 const theme: MobileCanvasThemePayload = {
   surface: "light",
@@ -71,5 +74,20 @@ describe("Bridge v2 native session token and flush_ack", () => {
         protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
       },
     ]);
+  });
+
+  test("forwards the OS/accessibility font scale into the Bridge v2 theme payload", () => {
+    const mobileTheme = buildMobileTheme({ preference: "light", accentPreset: "indigo" });
+    expect(buildThemePayloadFromMobileTheme(mobileTheme, { fontScale: 1.3 }).fontScale).toBe(1.3);
+    expect(buildThemePayloadFromMobileTheme(mobileTheme, { fontScale: 3 }).fontScale).toBe(1.6);
+    expect(buildThemePayloadFromMobileTheme(mobileTheme, { fontScale: 0.1 }).fontScale).toBe(0.8);
+    expect(buildThemePayloadFromMobileTheme(mobileTheme).fontScale).toBe(1);
+  });
+
+  test("clamps non-finite accessibility scales back to a safe default", () => {
+    expect(clampCanvasFontScale(Number.NaN)).toBe(1);
+    expect(clampCanvasFontScale(0)).toBe(1);
+    expect(clampCanvasFontScale(undefined)).toBe(1);
+    expect(clampCanvasFontScale(1.15)).toBe(1.15);
   });
 });

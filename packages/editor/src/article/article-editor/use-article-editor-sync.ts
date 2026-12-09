@@ -413,11 +413,16 @@ export function useArticleEditorSync({
     };
   }, [docId, editor, lastEmittedMarkdownRef, markdownEmitter, onChangeMarkdownRef]);
 
-  return {
-    uploading,
-    markdownEmitter,
-    flushMarkdown,
-    handleFileInsert,
-    handleSourceChange,
-  };
+  // Stable identity: `useArticleEditorController` keeps this object in `useCallback` deps, so a
+  // fresh bundle per render rebuilt `handleSwitchMode` and re-fired mode-sync effects.
+  return useMemo(
+    () => ({
+      uploading,
+      markdownEmitter,
+      flushMarkdown,
+      handleFileInsert,
+      handleSourceChange,
+    }),
+    [uploading, markdownEmitter, flushMarkdown, handleFileInsert, handleSourceChange],
+  );
 }

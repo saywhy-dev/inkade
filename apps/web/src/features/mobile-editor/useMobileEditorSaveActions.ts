@@ -8,7 +8,7 @@ import {
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useDebounceCallback } from "usehooks-ts";
 import type { DirtySaveGuard } from "./mobile-editor-guards.ts";
 import { applyOutlineBatchOpsLocally } from "./mobile-editor-mappers.ts";
@@ -135,7 +135,10 @@ function useMobileOutlineSaveActions(params: UseMobileEditorSaveActionsParams) {
     [scheduleSelectionAndTriggerEmit, setFocusRootId],
   );
 
-  return { handleOutlineBatchMutate, handleFocusRootChange };
+  return useMemo(
+    () => ({ handleOutlineBatchMutate, handleFocusRootChange }),
+    [handleFocusRootChange, handleOutlineBatchMutate],
+  );
 }
 
 export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsParams) {
@@ -174,10 +177,6 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
     flushArticleDebounced.cancel();
     flushArticleIfDirty();
   }, [flushArticleDebounced, flushArticleIfDirty]);
-
-  const cancelDebouncedSave = useCallback((): void => {
-    flushArticleDebounced.cancel();
-  }, [flushArticleDebounced]);
 
   const handleArticleDirtyChange = useCallback((): void => {
     const { state: current } = latestRef.current;
@@ -220,12 +219,20 @@ export function useMobileEditorSaveActions(params: UseMobileEditorSaveActionsPar
     [dirtySaveGuardRef, emitDirtyState, flushArticleDebounced, latestMarkdownRef, latestRef, scheduleSelectionAndTriggerEmit, setLiveMarkdown],
   );
 
-  return {
-    flushImmediately,
-    cancelDebouncedSave,
-    handleArticleDirtyChange,
-    handleArticleChangeMarkdown,
-    handleArticleSave,
-    ...outlineActions,
-  };
+  return useMemo(
+    () => ({
+      flushImmediately,
+      handleArticleDirtyChange,
+      handleArticleChangeMarkdown,
+      handleArticleSave,
+      ...outlineActions,
+    }),
+    [
+      flushImmediately,
+      handleArticleChangeMarkdown,
+      handleArticleDirtyChange,
+      handleArticleSave,
+      outlineActions,
+    ],
+  );
 }

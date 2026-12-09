@@ -16,7 +16,7 @@ import {
   type OfflineRetryItemResult,
 } from "../offline-queue-policy.ts";
 import { hasSyncPushSupport } from "../sync-protocol.ts";
-import { isSyncPushBatchEligible } from "./replay-shared.ts";
+import { clipperQueueItemPartitionKey, isSyncPushBatchEligible } from "./replay-shared.ts";
 import { flushSyncEligibleRun } from "./flush.ts";
 import {
   isForeignScopeQueueItem,
@@ -96,6 +96,7 @@ function collectSyncEligibleRun(
   activeScope: string | null,
   respectBackoff: boolean,
   nowMs: number,
+  blockedPartitions: ReadonlySet<string>,
 ): { readonly run: ClipperOfflineQueueItem[]; readonly endIndex: number } {
   const run: ClipperOfflineQueueItem[] = [items[startIndex]!];
   let j = startIndex + 1;
@@ -103,6 +104,7 @@ function collectSyncEligibleRun(
     const nextItem = items[j]!;
     if (isForeignScopeQueueItem(nextItem, activeScope)) break;
     if (nextItem.status === "dead_letter" || nextItem.status === "evicted") break;
+    if (blockedPartitions.has(clipperQueueItemPartitionKey(nextItem))) break;
     if (respectBackoff && nextItem.status === "retry_wait" && nextItem.nextRetryAt) {
       const retryAtMs = Date.parse(nextItem.nextRetryAt);
       if (Number.isFinite(retryAtMs) && retryAtMs > nowMs) break;
@@ -144,6 +146,9 @@ export async function flushOfflineQueue(
     const remaining: ClipperOfflineQueueItem[] = [];
     const useSyncPushBatch = hasSyncPushSupport(client);
     const aliasMap = new Map<string, string>();
+    // Partitions whose head is still inside its retry window (or just failed). Same-entity items
+    // stay behind it, unrelated partitions keep flushing instead of being starved.
+    const blockedPartitions = new Set<string>();
 
     let i = 0;
     while (i < items.length) {
@@ -157,9 +162,17 @@ export async function flushOfflineQueue(
         i += 1;
         continue;
       }
+      const partitionKey = clipperQueueItemPartitionKey(item);
+      if (blockedPartitions.has(partitionKey)) {
+        remaining.push(item);
+        i += 1;
+        continue;
+      }
       if (shouldDeferToBackoff(item, respectBackoff, nowMs)) {
-        remaining.push(...items.slice(i));
-        break;
+        blockedPartitions.add(partitionKey);
+        remaining.push(item);
+        i += 1;
+        continue;
       }
 
       if (useSyncPushBatch && isSyncPushBatchEligible(item)) {
@@ -169,14 +182,18 @@ export async function flushOfflineQueue(
           activeScope,
           respectBackoff,
           nowMs,
+          blockedPartitions,
         );
         const batchOutcome = await flushSyncEligibleRun(client, run, items, nowMs, aliasMap);
         synced += batchOutcome.synced;
         remaining.push(...batchOutcome.remaining);
         if (batchOutcome.lastError) lastError = batchOutcome.lastError;
         if (batchOutcome.stoppedOnRetryWait) {
-          remaining.push(...items.slice(endIndex));
-          break;
+          for (const failed of batchOutcome.remaining) {
+            if (failed.status !== "dead_letter") {
+              blockedPartitions.add(clipperQueueItemPartitionKey(failed));
+            }
+          }
         }
         i = endIndex;
         continue;

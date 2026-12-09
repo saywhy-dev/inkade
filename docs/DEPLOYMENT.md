@@ -64,7 +64,16 @@ INKADE_APP_ORIGIN=https://notes.example.com
 INKADE_SANDBOX_ORIGIN=https://{id}.inkade-sandbox.example
 # Or enable degraded single-domain sandbox mode if you only own one hostname:
 # INKADE_SANDBOX_SAME_SITE=true
+# Reverse-proxy hop count used to resolve the client IP for rate limiting
+# (`X-Forwarded-For` is read from the right, default 1, clamped to 0..16):
+# INKADE_TRUSTED_PROXY_HOPS=1
 ```
+
+> **`INKADE_TRUSTED_PROXY_HOPS`** (`apps/server/src/lib/rate-limiter.ts`): the number of reverse
+> proxies in front of Inkade. With the default `1` a single Nginx/Caddy/Tunnel hop is trusted and
+> the *right-most* `X-Forwarded-For` entry becomes the rate-limit identity; `0` disables
+> `X-Forwarded-For` entirely (direct connections only); invalid/out-of-range values fall back to
+> the clamped default rather than trusting a client-supplied header chain.
 
 ### Step 2: Start the Container
 
@@ -74,6 +83,9 @@ curl -fsS http://127.0.0.1:3456/api/v1/health
 ```
 
 > **Owner Initialization Lock (`INKADE_ALLOW_SIGNUP`)**: On first boot (0 users in the database), visit `https://notes.example.com` and create the workspace owner account. Once the first user exists, `/api/auth/sign-up/*` automatically returns `403 SIGNUP_DISABLED` and hides the Sign-Up tab unless `INKADE_ALLOW_SIGNUP=true` is explicitly set.
+
+> **Default port**: the server binds `PORT` (default **`3456`**); every example below assumes
+> `127.0.0.1:3456`, so expose exactly that upstream from your proxy.
 
 ### Step 3: Reverse Proxy Configuration
 

@@ -11,7 +11,11 @@ import {
 import type { ExecutionContext } from "../../application/execution-context.ts";
 import { publishDocumentEntityChanged } from "../../realtime/entity-events.ts";
 import type { Principal } from "../../types.ts";
-import { assertScope, getAllWorkspaceSpaces } from "../scope-guard.ts";
+import {
+  assertScope,
+  getAllWorkspaceSpaces,
+  rethrowAsResourceNotFound,
+} from "../scope-guard.ts";
 import { syncRenamedDocumentBacklinks } from "./backlinks.ts";
 import { normalizePropertiesInput, resolveUpdatedTrustTier } from "./trust-and-props.ts";
 import type { DocumentServiceDeps } from "./types.ts";
@@ -39,33 +43,40 @@ function validateDocumentUpdateScopes(
     );
   }
 
-  assertScope(
-    principal.scope,
-    "write",
-    { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
-    allSpaces,
-  );
-
-  if (input.spaceId && input.spaceId !== current.spaceId) {
+  // A document hidden by scope must be indistinguishable from an absent one, and the error must
+  // name the requested document id only.
+  const documentNotFound = `Document "${current.id}" not found`;
+  try {
     assertScope(
       principal.scope,
       "write",
-      { spaceId: input.spaceId, kind: current.kind, tags: input.tags ?? current.tags },
+      { spaceId: current.spaceId, kind: current.kind, tags: current.tags },
       allSpaces,
     );
-  }
 
-  if (input.tags !== undefined) {
-    assertScope(
-      principal.scope,
-      "write",
-      {
-        spaceId: input.spaceId ?? current.spaceId,
-        kind: current.kind,
-        tags: input.tags,
-      },
-      allSpaces,
-    );
+    if (input.spaceId && input.spaceId !== current.spaceId) {
+      assertScope(
+        principal.scope,
+        "write",
+        { spaceId: input.spaceId, kind: current.kind, tags: input.tags ?? current.tags },
+        allSpaces,
+      );
+    }
+
+    if (input.tags !== undefined) {
+      assertScope(
+        principal.scope,
+        "write",
+        {
+          spaceId: input.spaceId ?? current.spaceId,
+          kind: current.kind,
+          tags: input.tags,
+        },
+        allSpaces,
+      );
+    }
+  } catch (err) {
+    rethrowAsResourceNotFound(err, documentNotFound);
   }
 }
 
