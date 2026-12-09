@@ -34,6 +34,7 @@ describe("apps/clipper withOfflineFallback", () => {
       (message) => {
         queued.push(message);
       },
+      t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
     );
 
     expect(result).toBe("clip-created");
@@ -49,6 +50,7 @@ describe("apps/clipper withOfflineFallback", () => {
       (message) => {
         queued.push(message);
       },
+      t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
     );
 
     expect(result).toBeNull();
@@ -103,6 +105,7 @@ describe("apps/clipper withOfflineFallback", () => {
       (message) => {
         queued.push(message);
       },
+      t("clipper.clipQueuedOffline", { title: sample.title }),
     );
 
     expect(outcome).toBeNull();
@@ -130,6 +133,7 @@ describe("apps/clipper withOfflineFallback", () => {
       (message) => {
         queued.push(message);
       },
+      t("clipper.clipQueuedOffline", { title: INGEST_PAYLOAD.label }),
     ).catch((caught: unknown) => caught);
 
     expect(error).toBe(failure);

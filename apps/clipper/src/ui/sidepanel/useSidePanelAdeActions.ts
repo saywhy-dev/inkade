@@ -179,6 +179,7 @@ export function useSidePanelAdeActions(options: {
           setOfflineCount((c) => c + 1);
           patch({ status: statusSuccess(message) });
         },
+        t("clipper.clipQueuedOffline", { title: clipPayload.extracted.title }),
       );
     } catch (error) {
       patch({
@@ -320,6 +321,7 @@ export function useSidePanelAdeActions(options: {
           setOfflineCount((c) => c + 1);
           patch({ status: statusSuccess(message) });
         },
+        t("clipper.clipQueuedOffline", { title: targetTitle }),
       );
     } catch (err) {
       patch({

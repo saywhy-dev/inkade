@@ -412,7 +412,12 @@ describe("Session isolation & CSP enforcement", () => {
     expect(tauriCsp).toContain("script-src 'self';");
     expect(tauriCsp).toContain("ipc:");
     expect(tauriCsp).toContain("http://ipc.localhost");
-    expect(tauriCsp).toContain("frame-src 'self' blob: https: http:");
+    // Desktop narrows framing to the app itself plus the loopback artifact sandbox origin
+    // (sidecar `http://127.0.0.1:<port>/sandbox/<ticket>`); arbitrary public https/http framing is gone.
+    expect(tauriCsp).toContain("frame-src 'self' blob: http://127.0.0.1:* http://localhost:*");
+    expect(tauriCsp).not.toMatch(/frame-src[^;]*https:/);
+    expect(tauriCsp).toContain("object-src 'none'");
+    expect(tauriCsp).toContain("base-uri 'self'");
     expect(tauriCsp).not.toContain("'unsafe-eval'");
     expect(tauriCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
 

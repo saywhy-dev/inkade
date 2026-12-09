@@ -1,5 +1,5 @@
 import type { DocumentHighlight } from "@inkade/core";
-import { t } from "@inkade/i18n";
+import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { syncHighlightToInkade, syncSelectionClipToInkade } from "../../core/sync.ts";
 import { CLIPPER_MESSAGES } from "../../shared/runtime-protocol.ts";

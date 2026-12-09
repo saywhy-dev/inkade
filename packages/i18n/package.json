@@ -5,7 +5,9 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./clipper": "./src/clipper.ts",
+    "./locale": "./src/locale.ts"
   },
   "dependencies": {
     "i18next": "^25.8.0",

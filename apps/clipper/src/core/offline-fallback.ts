@@ -1,4 +1,3 @@
-import { t } from "@inkade/i18n";
 import { enqueueOfflineAction, type EnqueueOfflineActionInput } from "./offline-queue.ts";
 import { isRetryableNetworkError } from "./offline-queue-policy.ts";
 
@@ -7,6 +6,10 @@ import { isRetryableNetworkError } from "./offline-queue-policy.ts";
  * deterministic sync metadata (`mutationId`, `entityId`, `partitionKey`, `clientId`)
  * when it fails with a retryable network error, reusing any IDs generated during the failed attempt.
  *
+ * `queuedMessage` is translated by the caller's own i18n surface: the injected content script and the
+ * service worker render the scoped `@inkade/i18n/clipper` catalog while the popup/side panel render
+ * the full catalog, so this core helper must stay i18n-instance agnostic.
+ *
  * Resolves with the action result, or `null` once the action is queued.
  * Non-retryable errors and offline-queue write failures rethrow to the caller.
  */
@@ -14,13 +17,14 @@ export async function withOfflineFallback<T>(
   action: () => Promise<T>,
   offline: EnqueueOfflineActionInput,
   onQueued: (message: string) => void | Promise<void>,
+  queuedMessage: string,
 ): Promise<T | null> {
   try {
     return await action();
   } catch (error) {
     if (!isRetryableNetworkError(error)) throw error;
     await enqueueOfflineAction({ ...offline, error });
-    await onQueued(t("clipper.clipQueuedOffline", { title: offline.label }));
+    await onQueued(queuedMessage);
     return null;
   }
 }

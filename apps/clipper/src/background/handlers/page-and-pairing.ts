@@ -1,4 +1,4 @@
-import { t } from "@inkade/i18n";
+import { t } from "@inkade/i18n/clipper";
 import {
   createClipperSdkClient,
   lookupClipState,

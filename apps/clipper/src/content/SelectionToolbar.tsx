@@ -3,8 +3,8 @@ import {
   type ExtractedHighlightAnchor,
 } from "@inkade/clipper-core/dom";
 import type { HighlightColor } from "@inkade/core";
-import { useInkadeTranslation } from "@inkade/i18n";
-import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "@inkade/ui/icons";
+import { useInkadeTranslation } from "@inkade/i18n/clipper";
+import { ChatPlusIcon, CopyIcon, EyeOffIcon, ScissorsIcon, SparklesIcon } from "./page-ui-icons.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
 import { HighlightColorDots } from "./HighlightColorDots.tsx";
 import {

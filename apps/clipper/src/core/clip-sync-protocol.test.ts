@@ -657,6 +657,7 @@ describe("@inkade/clipper Wave 4C deterministic sync protocol & idempotent repla
         payload: { title: "noop", url: "https://example.com/n" },
       },
       () => {},
+      "queued",
     );
     expect(fallbackOut).toBe("ok");
   });

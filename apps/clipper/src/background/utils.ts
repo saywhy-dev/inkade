@@ -5,7 +5,7 @@ import {
 } from "@inkade/clipper-core/extractor";
 import { BUILTIN_CLIPPER_TEMPLATES } from "@inkade/clipper-core/templates";
 import type { ClipLookupResult, ClipperTemplate } from "@inkade/core";
-import { initInkadeI18n, t } from "@inkade/i18n";
+import { initInkadeI18n, t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../core/connection.ts";
 import { withOfflineFallback } from "../core/offline-fallback.ts";
 import {
@@ -238,12 +238,17 @@ export async function runBackgroundSyncAction(options: {
   const { delivery, offlineAction, run } = options;
   try {
     if (offlineAction) {
-      await withOfflineFallback(run, offlineAction, (message) => {
-        if (delivery.mode === "toast") {
-          return notifyTabToast(delivery.tabId, "info", message);
-        }
-        delivery.sendResponse({ ok: true, queued: true, message });
-      });
+      await withOfflineFallback(
+        run,
+        offlineAction,
+        (message) => {
+          if (delivery.mode === "toast") {
+            return notifyTabToast(delivery.tabId, "info", message);
+          }
+          delivery.sendResponse({ ok: true, queued: true, message });
+        },
+        t("clipper.clipQueuedOffline", { title: offlineAction.label }),
+      );
       return;
     }
     await run();

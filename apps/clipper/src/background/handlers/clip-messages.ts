@@ -1,5 +1,5 @@
 import { asDocumentId, asSpaceId } from "@inkade/core";
-import { t } from "@inkade/i18n";
+import { t } from "@inkade/i18n/clipper";
 import { createClipperSdkClient } from "../../core/connection.ts";
 import { executeUnifiedClip } from "../../core/unified-clip.ts";
 import type {

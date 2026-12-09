@@ -170,6 +170,17 @@ host.destroy();
 
 `useEmbedBridge` inside `apps/web` locks `parentOrigin` from the first valid `host.hello` message so subsequent incoming commands reject mismatched origins.
 
+#### Origin lock, `document.referrer` and the `host.hello` handshake (OBS-1)
+
+The embedded app never trusts `event.origin` blindly. `apps/web/src/lib/embed-bridge.ts` (`useEmbedBridgeLifecycle`) plus `apps/web/src/lib/embed-bridge/protocol.ts` implement a two-stage origin lock:
+
+1. **`document.referrer` pre-lock.** Before any message is exchanged, `resolveParentOriginFromReferrer(document.referrer)` runs; when the referrer parses to an `http:`/`https:` origin it is locked as `parentOrigin` immediately. The referrer therefore always wins over `host.hello` — a third-party page that frames Inkade cannot take over the handshake from the real embedding document.
+2. **`host.hello` fallback lock.** When the referrer is empty — `<iframe referrerpolicy="no-referrer">`, an upstream `Referrer-Policy: no-referrer`, or a browser-stripped cross-origin referrer — no pre-lock happens. The **first** `host.hello` whose `event.source === window.parent` and whose origin passes `isHttpOrigin()` (a `null` origin from a sandboxed or `file:` frame is rejected) locks `parentOrigin`; every message that arrives before that lock, and every message from a different origin afterwards, is dropped (`if (lockedOriginRef.current === null) return`).
+3. **Handshake order.** A host must send `host.hello` first (`hostId`, `hostName`, `capabilities`, optional `theme` / `projectContext` / `cssVars`); Inkade answers with `inkade.ready` (`{ version, currentPath }`). Only after `host.hello` are `host.navigate`, `host.goto_anchor`, `host.theme_changed`, `host.context_changed` and `host.response` accepted.
+4. **Outbound direction.** Replies use `window.parent.postMessage(msg, parentOrigin)`; while no origin is locked nothing is posted (`postMessageToEmbedHost` returns `false`). Top-level embed sessions (`window.parent === window` with `?embed=1&embedTicket=…`) mirror the same messages to the server through `auth.emitEmbedShellEvent` instead of `postMessage`.
+
+Practical consequences for hosts: keep the referrer intact (or accept the `host.hello`-only lock), always embed with an explicit `https:`/`http:` origin, and never rely on wildcard `postMessage(..., "*")` — Inkade will not answer it.
+
 Embedded hosts can also select a Control UI skin (`inkade` / `refined` / `modern-apple` / `linear`); Inkade applies it only as `data-skin` on the app content subtree, never on `<html>`, and never locks `colorScheme` or `motion`. Hosts must not set those attributes themselves.
 
 > **Deprecated — host CSS bridge**: `@inkade/ui/host-bridge.css` and the old `.inkade-host-bridge` / `[data-inkade-host]` style layer have been removed. Hosts that need to pass surface/text/accent tokens must use Mode B (`?embed=1` + `inkade.embed.v1`); the embedded app applies them through `applyHostCssVars()` in `apps/web/src/lib/embed-bridge.ts` (`host.setTheme(...)` / `cssVars` payload).
