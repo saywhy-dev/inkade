@@ -40,7 +40,7 @@ function readDocFromInfinite(data: unknown, docId: DocumentId): DocumentSummary 
 }
 
 /** Cache snapshot of a document, preferring the detail record and falling back to list pages. */
-export function readCachedLibraryDoc(
+function readCachedLibraryDoc(
   queryClient: QueryClient,
   docId: DocumentId,
 ): DocumentSummary | DocumentRecord | null {
@@ -53,7 +53,7 @@ export function readCachedLibraryDoc(
   return null;
 }
 
-export function toLibraryInlineSnapshot(
+function toLibraryInlineSnapshot(
   doc: Pick<DocumentSummary, "properties" | "tags"> | null,
 ): LibraryInlineSnapshot {
   return {

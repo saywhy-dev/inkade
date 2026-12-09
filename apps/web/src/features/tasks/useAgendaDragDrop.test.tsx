@@ -140,7 +140,7 @@ describe("useAgendaDragDrop rollback wiring", () => {
     }
     const rendered = await renderWithApp(<Probe />);
     expect(handle.current).not.toBeNull();
-    return { handles: handle.current!, unmount: rendered.unmount };
+    return { handles: handle.current!, unmount: () => rendered.unmount() };
   }
 
   test("a rejected reschedule reverts the dropped event", async () => {

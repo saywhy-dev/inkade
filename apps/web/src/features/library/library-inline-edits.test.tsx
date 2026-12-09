@@ -13,7 +13,7 @@ import { act } from "react";
 import { installWebDomHarness, waitForCondition, type WebDomHarness } from "../../test-utils/dom-harness.ts";
 import { renderWithApp } from "../../test-utils/render-with-app.tsx";
 import { createTestInkadeClient, makeTestDoc } from "../../test-utils/factories.ts";
-import { useLibraryMutations } from "./useLibraryMutations.ts";
+import { useLibraryMutations, type UseLibraryMutationsOptions } from "./useLibraryMutations.ts";
 
 const DOC_ID = asDocumentId("doc_inline_edit");
 
@@ -35,7 +35,7 @@ function makeSummary(overrides: Partial<DocumentSummary> = {}): DocumentSummary 
     tags: ["alpha"],
     ...overrides,
   });
-  return summary as DocumentSummary;
+  return summary;
 }
 
 type DocumentsUpdate = (id: string, input: UpdateDocumentInput) => Promise<DocumentRecord>;
@@ -51,7 +51,7 @@ function installRecordingClient(): {
     return Promise.resolve(
       makeTestDoc({
         id: asDocumentId(id),
-        properties: (input.properties ?? null) as Record<string, unknown> | null,
+        properties: input.properties ?? null,
         tags: input.tags ?? [],
       }),
     );
@@ -63,7 +63,7 @@ function installRecordingClient(): {
   return { client, calls };
 }
 
-function createHarness(t: (key: string, values?: Record<string, unknown>) => string) {
+function createHarness(t: UseLibraryMutationsOptions["t"]) {
   return {
     t,
     activeSavedView: null,
@@ -79,9 +79,7 @@ function createHarness(t: (key: string, values?: Record<string, unknown>) => str
   };
 }
 
-const tStub = ((key: string) => key) as unknown as ReturnType<
-  typeof import("@inkade/i18n").useInkadeTranslation
->["t"];
+const tStub = ((key: string) => key) as unknown as UseLibraryMutationsOptions["t"];
 
 describe("Library inline property/tag edits", () => {
   let harness: WebDomHarness;
@@ -118,14 +116,14 @@ describe("Library inline property/tag edits", () => {
           return deferred.then(() =>
             makeTestDoc({
               id: asDocumentId(id),
-              properties: (input.properties ?? null) as Record<string, unknown> | null,
+              properties: input.properties ?? null,
             }),
           );
         }
         return Promise.resolve(
           makeTestDoc({
             id: asDocumentId(id),
-            properties: (input.properties ?? null) as Record<string, unknown> | null,
+            properties: input.properties ?? null,
           }),
         );
       },

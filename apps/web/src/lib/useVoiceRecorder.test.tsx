@@ -10,11 +10,17 @@ interface FakeTrack {
   stop(): void;
 }
 
-function createFakeStream(): { stream: MediaStream; tracks: FakeTrack[] } {
-  const tracks: FakeTrack[] = [{ kind: "audio", stop: mock() }];
+function createFakeStream(): {
+  stream: MediaStream;
+  tracks: FakeTrack[];
+  stopTrack: ReturnType<typeof mock>;
+} {
+  const stopTrack = mock();
+  const tracks: FakeTrack[] = [{ kind: "audio", stop: stopTrack }];
   return {
     stream: { getTracks: () => tracks } as unknown as MediaStream,
     tracks,
+    stopTrack,
   };
 }
 
@@ -106,7 +112,7 @@ describe("useVoiceRecorder re-entrancy", () => {
     expect(await secondStart!).toBe(false);
     expect(recorderRef.current!.starting).toBe(true);
 
-    const { stream, tracks } = createFakeStream();
+    const { stream, stopTrack } = createFakeStream();
     await act(async () => {
       pendingResolvers[0]?.(stream);
       await Promise.resolve();
@@ -123,7 +129,7 @@ describe("useVoiceRecorder re-entrancy", () => {
     await act(async () => {
       blob = await recorderRef.current!.stopRecording();
     });
-    expect(tracks[0]!.stop).toHaveBeenCalledTimes(1);
+    expect(stopTrack).toHaveBeenCalledTimes(1);
     expect(recorderRef.current!.status).toBe("idle");
     expect(blob).toBeNull();
 
@@ -133,7 +139,7 @@ describe("useVoiceRecorder re-entrancy", () => {
   test("a start while already recording is a no-op instead of replacing the live recorder", async () => {
     const created: FakeMediaRecorderInstance[] = [];
     defineMediaRecorder(created);
-    const getUserMedia = mock(async () => createFakeStream().stream);
+    const getUserMedia = mock(() => Promise.resolve(createFakeStream().stream));
     Object.defineProperty(globalThis.navigator, "mediaDevices", {
       configurable: true,
       value: { getUserMedia },
@@ -162,6 +168,7 @@ describe("useVoiceRecorder re-entrancy", () => {
 
     await act(async () => {
       recorderRef.current!.cancelRecording();
+      await Promise.resolve();
     });
     await rendered.unmount();
   });
