@@ -129,6 +129,37 @@ describe("packages/core sync deterministic IDs & hashing", () => {
     expect(a).not.toBe(d);
   });
 
+  test("createDailyTemplateNodeId and computeSyncNamespaceId reject each blank or non-integer input independently", () => {
+    expect(() => createDailyTemplateNodeId("", "2026-12-07", "tpl_daily", 0)).toThrow(
+      /requires non-empty workspaceId, date and templateId/,
+    );
+    expect(() => createDailyTemplateNodeId("ws_default", "   ", "tpl_daily", 0)).toThrow(
+      /requires non-empty workspaceId, date and templateId/,
+    );
+    expect(() => createDailyTemplateNodeId("ws_default", "2026-12-07", "\t", 0)).toThrow(
+      /requires non-empty workspaceId, date and templateId/,
+    );
+    expect(() => createDailyTemplateNodeId("ws_default", "2026-12-07", "tpl_daily", 1.5)).toThrow(
+      /requires a non-negative integer index/,
+    );
+    expect(() => createDailyTemplateNodeId("ws_default", "2026-12-07", "tpl_daily", -1)).toThrow(
+      /requires a non-negative integer index/,
+    );
+
+    expect(() => computeSyncNamespaceId("", "ws_default", "usr_1")).toThrow(
+      /requires non-empty serverIdentity, workspaceId and principalId/,
+    );
+    expect(() => computeSyncNamespaceId("  ", "ws_default", "usr_1")).toThrow(
+      /requires non-empty serverIdentity, workspaceId and principalId/,
+    );
+    expect(() => computeSyncNamespaceId("https://notes.example.com", "", "usr_1")).toThrow(
+      /requires non-empty serverIdentity, workspaceId and principalId/,
+    );
+    expect(() => computeSyncNamespaceId("https://notes.example.com", "ws_default", " ")).toThrow(
+      /requires non-empty serverIdentity, workspaceId and principalId/,
+    );
+  });
+
   test("sha256Hex matches standard NIST test vector without WebCrypto", () => {
     expect(sha256Hex("hello")).toBe(
       "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
