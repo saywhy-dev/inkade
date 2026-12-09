@@ -80,7 +80,8 @@ export class ClipperService {
           headers.referer = parsedReferer.toString();
         }
       } catch {
-        // Ignore malformed referer URL
+        // intentional-fallback: a malformed caller-supplied referer is simply dropped; the fetch
+        // still proceeds with the SSRF-checked headers so one bad header cannot block a clip.
       }
     }
 
@@ -123,7 +124,8 @@ export class ClipperService {
         candidates.push(imgOriginReferer);
       }
     } catch {
-      // Ignore invalid URL here; safeFetchExternal enforces validation
+      // intentional-fallback: the image host is not a parseable URL; the referer candidate list
+      // still includes the source page and no-referrer, both validated by safeFetchExternal.
     }
     candidates.push(undefined);
 
@@ -155,6 +157,8 @@ export class ClipperService {
       const validated = await assertSafeExternalUrl(rawUrl.trim(), this.resolveDns);
       return validated.toString();
     } catch {
+      // intentional-fallback: fail closed on unvalidated/unsafe metadata URLs by omitting the
+      // field; the clip itself is unaffected and no external request is made for this URL.
       return undefined;
     }
   }

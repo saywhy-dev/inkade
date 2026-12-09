@@ -44,6 +44,8 @@ export async function validateAiEndpointUrl(
   try {
     parsed = new URL(trimmed);
   } catch {
+    // intentional-fallback: an unparseable base URL is a caller validation error, not a network
+    // failure; normalize it to VALIDATION_ERROR so the API layer returns a stable 400 contract.
     throw new InkadeError("VALIDATION_ERROR", "Invalid AI base URL");
   }
 
@@ -167,7 +169,8 @@ export function extractUpstreamErrorMessage(err: unknown, fallback = "Failed to 
         if (parsed.error?.message) return parsed.error.message;
         if (parsed.message) return parsed.message;
       } catch {
-        // ignore JSON parse errors
+        // intentional-fallback: provider error bodies are not guaranteed to be JSON. Keep the
+        // raw `message`/fallback below so diagnostics stay useful without leaking response bytes.
       }
     }
     if (typeof rec.message === "string" && rec.message.trim()) {

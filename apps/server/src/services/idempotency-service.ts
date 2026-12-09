@@ -22,6 +22,8 @@ function parseStoredResponse(raw: string | null): unknown {
   try {
     return JSON.parse(raw) as unknown;
   } catch {
+    // intentional-fallback: a truncated/tampered cached response is treated as a cache miss so
+    // the request is recomputed under the normal idempotency ledger (never a non-idempotent write).
     return undefined;
   }
 }

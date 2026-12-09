@@ -131,7 +131,8 @@ export class ExportService {
             filename: attachment.filename,
           });
         } catch {
-          // Graceful fallback when attachment is missing or outside caller scope
+          // intentional-fallback: referenced media outside the caller's scope or already deleted
+          // is omitted from the export; emitting the document body still succeeds fail-closed.
         }
       }
     }
