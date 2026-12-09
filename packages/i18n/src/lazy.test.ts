@@ -41,13 +41,13 @@ describe("@inkade/i18n/lazy deferred locale loading", () => {
   });
 
   it("loads an unbundled locale automatically when switched via setInkadeLocale and ignores stale switches", async () => {
-    let resolveEn: (() => Promise<void>) | null = null;
+    const holder: { resolveEn: (() => Promise<void>) | null } = { resolveEn: null };
     const runtime = createInkadeI18nRuntime(
       { "zh-CN": { translation: zhCN } },
       {
         loadLocaleBundle: (locale, instance) =>
           new Promise<void>((resolve) => {
-            resolveEn = async () => {
+            holder.resolveEn = async () => {
               const { enUS } = await import("./locales/en-US.ts");
               instance.addResourceBundle(locale, "translation", enUS, true, true);
               resolve();
@@ -60,7 +60,7 @@ describe("@inkade/i18n/lazy deferred locale loading", () => {
     runtime.setInkadeLocale("en-US");
     // Before the lazy chunk resolves, switch back to zh-CN: stale en-US load must not win.
     runtime.setInkadeLocale("zh-CN");
-    await resolveEn?.();
+    await holder.resolveEn?.();
     await Promise.resolve();
     expect(runtime.getInkadeLocale()).toBe("zh-CN");
 

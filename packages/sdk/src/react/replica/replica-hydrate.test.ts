@@ -146,7 +146,10 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
   test("invalidates active document list queries (not refetchType:none) when changedDocumentIds arrive online", async () => {
     const queryClient = new QueryClient();
     const store = await seedReplica("synced v2", 2);
-    const invalidatedCalls: Array<{ readonly queryKey?: readonly unknown[]; readonly refetchType?: string }> = [];
+    const invalidatedCalls: Array<{
+      readonly queryKey?: readonly unknown[] | undefined;
+      readonly refetchType?: string | undefined;
+    }> = [];
     const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
     queryClient.invalidateQueries = ((filters?: {
       readonly queryKey?: readonly unknown[];
