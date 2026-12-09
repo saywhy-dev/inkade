@@ -345,17 +345,59 @@ export function findMatchingMarkdownTask(
   tasks: readonly ExtractedMarkdownTask[],
   selector: MarkdownTaskSelector,
 ): ExtractedMarkdownTask | undefined {
-  return (
-    (selector.blockKey
-      ? tasks.find((task) => task.blockKey === selector.blockKey)
-      : undefined) ??
-    (selector.lineIndex !== undefined && selector.lineIndex !== null
-      ? tasks.find((task) => task.lineIndex === selector.lineIndex)
-      : undefined) ??
-    (selector.title
-      ? tasks.find((task) => task.title.toLowerCase() === selector.title?.trim().toLowerCase())
-      : undefined)
-  );
+  const expectedTitle = selector.title?.trim().toLowerCase() ?? "";
+  const byBlockKey = selector.blockKey
+    ? tasks.find((task) => task.blockKey === selector.blockKey)
+    : undefined;
+  if (byBlockKey) return byBlockKey;
+
+  // `lineIndex` is only a corroborating hint: it must agree with the expected title when one is
+  // supplied, otherwise a stale replica (task renamed/reordered on another device) would patch
+  // whichever task now happens to sit on that line.
+  if (selector.lineIndex !== undefined && selector.lineIndex !== null) {
+    const byLineIndex = tasks.find((task) => task.lineIndex === selector.lineIndex);
+    if (byLineIndex && (!expectedTitle || byLineIndex.title.toLowerCase() === expectedTitle)) {
+      return byLineIndex;
+    }
+  }
+
+  return expectedTitle
+    ? tasks.find((task) => task.title.toLowerCase() === expectedTitle)
+    : undefined;
+}
+
+/**
+ * Splits Markdown into line bodies plus each line's original terminator (`\r\n`, `\r`, `\n`, or `""`
+ * for a trailing line) so single-line edits can be re-joined without rewriting every other line's
+ * line endings.
+ */
+function splitMarkdownLinesPreservingEol(markdown: string): {
+  readonly lines: string[];
+  readonly eols: string[];
+} {
+  const lines: string[] = [];
+  const eols: string[] = [];
+  const lineBreakRegex = /\r\n|\r|\n/g;
+  let cursor = 0;
+  let match = lineBreakRegex.exec(markdown);
+  while (match) {
+    lines.push(markdown.slice(cursor, match.index));
+    eols.push(match[0]);
+    cursor = match.index + match[0].length;
+    match = lineBreakRegex.exec(markdown);
+  }
+  lines.push(markdown.slice(cursor));
+  eols.push("");
+  return { lines, eols };
+}
+
+function joinMarkdownLinesPreservingEol(lines: readonly string[], eols: readonly string[]): string {
+  let out = "";
+  for (let index = 0; index < lines.length; index += 1) {
+    out += lines[index] ?? "";
+    out += eols[index] ?? "";
+  }
+  return out;
 }
 
 function resolveNextTaskBody(
@@ -387,10 +429,7 @@ export function updateMarkdownTaskLine(
 
   if (!target) return null;
 
-  const usesCrlf = markdown.includes("\r\n");
-  const eol = usesCrlf ? "\r\n" : "\n";
-  const normalized = normalizeLineEndings(markdown);
-  const lines = normalized.split("\n");
+  const { lines, eols } = splitMarkdownLinesPreservingEol(markdown);
   const rawLine = lines[target.lineIndex];
   if (rawLine === undefined) return null;
 
@@ -422,7 +461,7 @@ export function updateMarkdownTaskLine(
 
   const bodyParts = [nextBody, ...metaTokens].filter((part) => part.length > 0);
   lines[target.lineIndex] = `${prefixStart}${nextCompleted ? "x" : " "}${prefixEnd}${bodyParts.join(" ")}`;
-  const nextMarkdown = lines.join(eol);
+  const nextMarkdown = joinMarkdownLinesPreservingEol(lines, eols);
   const reExtracted = extractMarkdownTasks(nextMarkdown);
   const updatedTask =
     reExtracted.find((task) => task.lineIndex === target.lineIndex) ?? {
@@ -545,14 +584,17 @@ export function removeMarkdownTaskLine(
 
   if (!target) return null;
 
-  const usesCrlf = markdown.includes("\r\n");
-  const eol = usesCrlf ? "\r\n" : "\n";
-  const normalized = normalizeLineEndings(markdown);
-  const lines = normalized.split("\n");
+  const { lines, eols } = splitMarkdownLinesPreservingEol(markdown);
   if (lines[target.lineIndex] === undefined) return null;
+  // Drop the removed line's own terminator so every surviving line keeps its original line ending.
+  // Removing the final (unterminated) line instead drops the preceding terminator, otherwise the
+  // document would gain a trailing newline it never had.
+  const terminatorIndex =
+    eols[target.lineIndex] === "" ? Math.max(0, target.lineIndex - 1) : target.lineIndex;
+  eols.splice(terminatorIndex, 1);
   lines.splice(target.lineIndex, 1);
   return {
-    markdown: lines.join(eol),
+    markdown: joinMarkdownLinesPreservingEol(lines, eols),
     removedTask: target,
   };
 }

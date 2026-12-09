@@ -150,6 +150,61 @@ describe("@inkade/core clipper contracts", () => {
     ).toBe(true);
   });
 
+  test("clipper templates whose contentTemplate contains fenced code round-trip without loss", () => {
+    const base = {
+      id: "tpl_code",
+      name: "Code clip",
+      description: "Clips into a fenced block",
+      triggers: [{ type: "url-prefix" as const, pattern: "https://github.com/" }],
+      behavior: "create" as const,
+      titleTemplate: "{{title}}",
+      tagsTemplate: "",
+      properties: [],
+      appendToDaily: false,
+      dailyLineTemplate: "- [[{{title}}]] ({{url}})",
+      mirrorImages: true,
+      saveHtmlSnapshot: true,
+    };
+    const contentTemplates = [
+      "```js\n{{content}}\n```",
+      "before\n\n```\nplain fence\n```\n\nafter",
+      "````md\n```js\n{{content}}\n```\n````",
+      "~~~~\nnot a backtick fence\n~~~~",
+      "tail ```json inline``` fence",
+    ];
+
+    for (const contentTemplate of contentTemplates) {
+      const template = clipperTemplateSchema.parse({ ...base, contentTemplate });
+      const docTemplate = serializeClipperTemplateToDocumentTemplate(template);
+      expect(
+        parseClipperTemplateFromDocumentTemplate({
+          kind: docTemplate.kind,
+          contentMarkdown: docTemplate.contentMarkdown,
+        }),
+      ).toEqual(template);
+    }
+
+    // The serialized fence is always longer than any backtick run inside the JSON payload.
+    const fenced = clipperTemplateSchema.parse({ ...base, contentTemplate: "````js\n{{content}}\n````" });
+    const serialized = serializeClipperTemplateToDocumentTemplate(fenced);
+    const fenceRun = /^(`{3,})json$/m.exec(serialized.contentMarkdown)?.[1] ?? "";
+    expect(fenceRun.length).toBe(5);
+    expect(serialized.contentMarkdown).toContain(`\n${fenceRun}\n`);
+  });
+
+  test("clipper template parsing stays backwards compatible with legacy 3-backtick payloads", () => {
+    const legacy = clipperTemplateSchema.parse({ id: "tpl_legacy", name: "Legacy" });
+    const json = JSON.stringify(legacy, null, 2);
+    const parsed = parseClipperTemplateFromDocumentTemplate({
+      kind: "clip",
+      contentMarkdown: `<!-- inkade-clipper-template:v1 -->\n\`\`\`json\n${json}\n\`\`\`\n`,
+    });
+    expect(parsed?.id).toBe("tpl_legacy");
+    expect(parseClipperTemplateFromDocumentTemplate({ kind: "article", contentMarkdown: json })).toBe(
+      null,
+    );
+  });
+
   test("matchHighlightAnchorContextual uses surrounding context to anchor repeated partial quotes", () => {
     const doc = [
       "Section One: Designing resilient offline workflows keeps editors responsive when disconnected cleanly.",

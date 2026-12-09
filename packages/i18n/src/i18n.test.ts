@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import {
   enUS,
+  ensureInkadeLocaleLoaded,
   getInkadeLocale,
   initInkadeI18n,
   setInkadeLocale,
@@ -31,6 +32,15 @@ function extractPlaceholders(value: string): string[] {
 describe("@inkade/i18n", () => {
   afterEach(() => {
     setInkadeLocale("zh-CN");
+  });
+
+  it("ensureInkadeLocaleLoaded applies an already-bundled locale on the eager runtime", async () => {
+    await ensureInkadeLocaleLoaded("en-US");
+    expect(getInkadeLocale()).toBe("en-US");
+    expect(t("outline.rolloverBanner", { count: 2 })).toContain("2 unfinished");
+
+    await ensureInkadeLocaleLoaded("zh-CN");
+    expect(getInkadeLocale()).toBe("zh-CN");
   });
 
   it("keeps zh-CN and en-US keys and interpolation variables 100% symmetric", () => {

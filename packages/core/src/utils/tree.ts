@@ -35,8 +35,12 @@ export function collectSubtreeIds<TId extends string>(
   const visited = new Set<TId>([rootId]);
   const queue: TId[] = [...(childrenByParent.get(rootId) ?? [])];
 
-  while (queue.length > 0) {
-    const nextId = queue.shift();
+  // Index cursor instead of `queue.shift()`: shifting is O(n) per removal, which made a wide subtree
+  // traversal quadratic in the number of nodes.
+  let head = 0;
+  while (head < queue.length) {
+    const nextId = queue[head];
+    head += 1;
     if (!nextId || visited.has(nextId)) continue;
     visited.add(nextId);
     result.push(nextId);

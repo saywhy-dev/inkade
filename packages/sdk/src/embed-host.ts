@@ -245,17 +245,28 @@ function createEmbedSseRelaySubscription(
   onMessage: (msg: InkadeToHostMessage) => void,
 ): InkadeSseSubscription | null {
   if (!serverBaseUrl || !options.authToken) return null;
+  const hasSessionScope = options.embedSessionId !== undefined;
+  let reportedUnscopedDrop = false;
   return subscribeInkadeEvents(
     { baseUrl: serverBaseUrl, token: options.authToken, fetch: fetchFn },
     {
       onEvent: (event) => {
         if (isDestroyed() || event.type !== "embed.shell_event") return;
         if (event.payload.direction !== "inkade_to_host") return;
-        if (
-          options.embedSessionId &&
-          event.payload.embedSessionId &&
-          event.payload.embedSessionId !== options.embedSessionId
-        ) {
+        const eventSessionId = event.payload.embedSessionId;
+        // Fail closed on session scoping: two embed panels (or a WebView + tab) share one token, so a
+        // relay host must never execute another session's `spawn_thread` / `open_url` / copy request.
+        if (hasSessionScope) {
+          if (eventSessionId !== options.embedSessionId) return;
+        } else if (eventSessionId) {
+          if (!reportedUnscopedDrop) {
+            reportedUnscopedDrop = true;
+            options.onRelayError?.(
+              new Error(
+                `embed shell event for session "${eventSessionId}" ignored: host has no embedSessionId`,
+              ),
+            );
+          }
           return;
         }
         onMessage(event.payload.message);

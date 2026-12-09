@@ -32,6 +32,13 @@ export type TaskSourceEngine = (typeof TASK_SOURCE_ENGINES)[number];
 export const taskSourceEngineSchema = z.enum(TASK_SOURCE_ENGINES);
 export const scheduledStartMinSchema = z.number().int().min(0).max(1439);
 
+/**
+ * Upper bound for a single outline node's inline Markdown. Outline nodes are rendered inline
+ * (`tokenizeInlineMarkdown`), shipped in every sync payload, and re-read on every list render, so an
+ * unbounded value lets one agent-created bullet turn into a multi-MB node.
+ */
+export const OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH = 200_000;
+
 export interface OutlineNode {
   readonly id: OutlineNodeId;
   readonly documentId: DocumentId;
@@ -127,7 +134,7 @@ export const createOutlineNodeInputSchema = z.object({
   afterNodeId: outlineNodeIdSchema.nullable().optional(),
   beforeNodeId: outlineNodeIdSchema.nullable().optional(),
   orderKey: outlineOrderKeySchema.optional(),
-  contentMarkdown: z.string(),
+  contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH),
   noteMarkdown: z.string().optional(),
   checked: z.boolean().nullable().default(null),
   collapsed: z.boolean().default(false),
@@ -147,7 +154,7 @@ export type CreateOutlineNodeInput = z.input<typeof createOutlineNodeInputSchema
 export type ParsedCreateOutlineNodeInput = z.infer<typeof createOutlineNodeInputSchema>;
 
 export const updateOutlineNodeInputSchema = z.object({
-  contentMarkdown: z.string().optional(),
+  contentMarkdown: z.string().max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH).optional(),
   noteMarkdown: z.string().optional(),
   checked: z.boolean().nullable().optional(),
   collapsed: z.boolean().optional(),

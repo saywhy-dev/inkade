@@ -233,9 +233,11 @@ export function computeLineAwareDiffTokens(oldText: string, newText: string): In
       newText &&
       lineLeadingBlockMarker(oldText) !== lineLeadingBlockMarker(newText)
     ) {
+      // Replace the whole line, but never inject a newline that exists on neither side: the token
+      // stream must still rebuild `newText` byte-for-byte (`SuggestionHunkCard` renders it verbatim).
       return [
         { kind: "delete", text: oldText },
-        { kind: "insert", text: `\n${newText}` },
+        { kind: "insert", text: newText },
       ];
     }
     return computeWordDiffTokens(oldText, newText);

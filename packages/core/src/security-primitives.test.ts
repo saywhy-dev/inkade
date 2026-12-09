@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import {
+  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
   asSpaceId,
+  batchOutlineNodesInputSchema,
   clipperTemplateTriggerSchema,
   compileSafeRegex,
   createDocumentInputSchema,
+  createOutlineNodeInputSchema,
   isSafeExportHref,
   isSafeExportSrc,
   isSafeExternalDeepLink,
@@ -15,6 +18,7 @@ import {
   safeDecodeUriComponent,
   safeExternalUrlSchema,
   updateDocumentInputSchema,
+  updateOutlineNodeInputSchema,
 } from "./index.ts";
 
 describe("glob ReDoS elimination", () => {
@@ -310,5 +314,38 @@ describe("safe URL primitives", () => {
       ).toBe(false);
       expect(updateDocumentInputSchema.safeParse({ sourceUrl: invalid }).success).toBe(false);
     }
+  });
+});
+
+describe("outline node inline Markdown bounds", () => {
+  test("caps outline node contentMarkdown so one agent bullet cannot become a multi-MB node", () => {
+    const documentId = "doc_outline_bound";
+    const atLimit = "a".repeat(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH);
+    const overLimit = `${atLimit}a`;
+
+    expect(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH).toBe(200_000);
+    expect(
+      createOutlineNodeInputSchema.safeParse({ documentId, contentMarkdown: atLimit }).success,
+    ).toBe(true);
+    expect(
+      createOutlineNodeInputSchema.safeParse({ documentId, contentMarkdown: overLimit }).success,
+    ).toBe(false);
+    expect(updateOutlineNodeInputSchema.safeParse({ contentMarkdown: overLimit }).success).toBe(
+      false,
+    );
+
+    // Batch ops inherit the same bound from the create/update domain schemas.
+    expect(
+      batchOutlineNodesInputSchema.safeParse({
+        documentId,
+        operations: [{ op: "create", contentMarkdown: overLimit }],
+      }).success,
+    ).toBe(false);
+    expect(
+      batchOutlineNodesInputSchema.safeParse({
+        documentId,
+        operations: [{ op: "update", nodeId: "nod_bound_1", contentMarkdown: overLimit }],
+      }).success,
+    ).toBe(false);
   });
 });

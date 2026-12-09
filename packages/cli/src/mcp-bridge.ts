@@ -233,6 +233,8 @@ export interface ForwardMcpLineOptions {
   readonly mcpSessionId?: string | undefined;
   readonly toolsets?: string | undefined;
   readonly fetchImpl?: BridgeFetchLike | undefined;
+  /** Aborts the upstream call (bridge request timeout or `notifications/cancelled`). */
+  readonly signal?: AbortSignal | undefined;
 }
 
 export interface ForwardMcpResult {
@@ -280,6 +282,7 @@ export async function forwardMcpJsonRpcLine(
       method: "POST",
       headers,
       body: trimmed,
+      ...(options.signal ? { signal: options.signal } : {}),
     });
     const nextSessionId = res.headers.get("mcp-session-id") ?? options.mcpSessionId;
     const rawBody = await res.text();
@@ -357,6 +360,44 @@ export interface RunMcpBridgeOptions {
 }
 
 const DEFAULT_MCP_BRIDGE_HEALTH_TIMEOUT_MS = 1500 as const;
+const DEFAULT_MCP_BRIDGE_REQUEST_TIMEOUT_MS = 60_000 as const;
+const MCP_BRIDGE_REQUEST_TIMEOUT_ENV = "INKADE_MCP_REQUEST_TIMEOUT_MS";
+
+/**
+ * Per-request upstream budget for the stdio bridge (`INKADE_MCP_REQUEST_TIMEOUT_MS`, 60s default).
+ * Without it a single hung `/mcp` call wedged the whole JSON-RPC channel forever.
+ */
+export function resolveMcpBridgeRequestTimeoutMs(
+  env: Readonly<Record<string, string | undefined>> | undefined = process.env,
+): number {
+  const raw = env?.[MCP_BRIDGE_REQUEST_TIMEOUT_ENV]?.trim();
+  if (!raw) return DEFAULT_MCP_BRIDGE_REQUEST_TIMEOUT_MS;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_MCP_BRIDGE_REQUEST_TIMEOUT_MS;
+  return Math.min(Math.floor(parsed), 10 * 60_000);
+}
+
+/** `notifications/cancelled` carries the id of the request it cancels in `params.requestId`. */
+function parseCancelledRequestId(rawLine: string): JsonRpcId | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawLine) as unknown;
+  } catch {
+    // intentional-fallback: not JSON at all; the forwarder reports the parse error itself
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  if (record.method !== "notifications/cancelled") return undefined;
+  if (record.id !== undefined) return undefined;
+  const params = record.params;
+  if (typeof params !== "object" || params === null || Array.isArray(params)) return undefined;
+  const requestId = (params as Record<string, unknown>).requestId;
+  if (typeof requestId === "string" || typeof requestId === "number" || requestId === null) {
+    return requestId;
+  }
+  return undefined;
+}
 
 /**
  * One-line OBS-2 diagnostic for the degenerate case where the bridge never completed a
@@ -396,9 +437,18 @@ async function buildUnreachableServerWarning(options: {
   return `inkade mcp: warning: Inkade server at ${options.baseUrl} is unreachable (${reason}); no MCP handshake completed. Start Inkade or run \`inkade doctor\`.`;
 }
 
+/** Resolves `null` as soon as `signal` aborts, so a request slot never waits on a hung upstream call. */
+function waitForAbortSignal(signal: AbortSignal): Promise<null> {
+  if (signal.aborted) return Promise.resolve(null);
+  return new Promise<null>((resolve) => {
+    signal.addEventListener("abort", () => resolve(null), { once: true });
+  });
+}
+
 export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> {
   const input = options.input ?? process.stdin;
   const output = options.output ?? process.stdout;
+  const stderr = options.stderr ?? process.stderr;
   const target = await resolveMcpTargetBaseUrlWithSecret({
     explicitUrl: options.baseUrl,
     profileServerUrl: options.profile.serverUrl,
@@ -411,34 +461,93 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
   });
   const baseUrl = target.baseUrl;
   const sidecarSecret = options.sidecarSecret ?? target.sidecarSecret;
+  const requestTimeoutMs = resolveMcpBridgeRequestTimeoutMs(options.env ?? process.env);
   const rl = createInterface({ input, crlfDelay: Infinity });
+  const inFlight = new Map<JsonRpcId, AbortController>();
+  const pending = new Set<Promise<void>>();
   let mcpSessionId: string | undefined;
   let successfulForwards = 0;
   let lastTransportError: string | undefined;
 
+  // One `write()` per response keeps every stdout JSON-RPC line whole even when several concurrent
+  // dispatches settle in the same tick.
+  const writeResponses = (payloads: readonly string[]): void => {
+    for (const payload of payloads) output.write(`${payload}\n`);
+  };
+
+  const dispatchLine = async (trimmed: string): Promise<void> => {
+    const reqInfo = inspectJsonRpcRequestLine(trimmed);
+    const controller = new AbortController();
+    for (const id of reqInfo.requestIds) inFlight.set(id, controller);
+
+    let abortedBy: "timeout" | "cancelled" | null = null;
+    const timer = setTimeout(() => {
+      abortedBy = "timeout";
+      controller.abort(new Error(`request timed out after ${requestTimeoutMs}ms`));
+    }, requestTimeoutMs);
+    timer.unref?.();
+
+    try {
+      const forwardPromise = forwardMcpJsonRpcLine({
+        baseUrl,
+        line: trimmed,
+        profile: options.profile,
+        sessionId: options.sessionId,
+        workspacePath: options.workspacePath,
+        token: options.token,
+        sidecarSecret,
+        mcpSessionId,
+        toolsets: options.toolsets,
+        fetchImpl: options.fetchImpl,
+        signal: controller.signal,
+      });
+      const result = await Promise.race([forwardPromise, waitForAbortSignal(controller.signal)]);
+      if (result === null) {
+        const reason =
+          abortedBy === "timeout"
+            ? `timed out after ${requestTimeoutMs}ms`
+            : "cancelled by notifications/cancelled";
+        const errorResponse = buildJsonRpcErrorResponse(
+          reqInfo,
+          -32603,
+          `Inkade MCP bridge error: request ${reason}`,
+        );
+        if (errorResponse) writeResponses([errorResponse]);
+        void forwardPromise.catch(() => undefined);
+        return;
+      }
+      if (result.mcpSessionId) mcpSessionId = result.mcpSessionId;
+      if (result.transportError) {
+        lastTransportError = result.transportError;
+      } else {
+        successfulForwards += 1;
+      }
+      writeResponses(result.responses);
+    } finally {
+      clearTimeout(timer);
+      for (const id of reqInfo.requestIds) {
+        if (inFlight.get(id) === controller) inFlight.delete(id);
+      }
+    }
+  };
+
   for await (const line of rl) {
-    const res = await forwardMcpJsonRpcLine({
-      baseUrl,
-      line,
-      profile: options.profile,
-      sessionId: options.sessionId,
-      workspacePath: options.workspacePath,
-      token: options.token,
-      sidecarSecret,
-      mcpSessionId,
-      toolsets: options.toolsets,
-      fetchImpl: options.fetchImpl,
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    // Cancellation must reach the abort before the cancelled call's slot is released, and must never
+    // queue behind the request it cancels (that is what used to wedge the whole channel).
+    const cancelledId = parseCancelledRequestId(trimmed);
+    if (cancelledId !== undefined) {
+      inFlight.get(cancelledId)?.abort(new Error("cancelled by notifications/cancelled"));
+    }
+    const task = dispatchLine(trimmed).catch((error: unknown) => {
+      lastTransportError = error instanceof Error ? error.message : String(error);
     });
-    mcpSessionId = res.mcpSessionId;
-    if (res.transportError) {
-      lastTransportError = res.transportError;
-    } else {
-      successfulForwards += 1;
-    }
-    for (const payload of res.responses) {
-      output.write(`${payload}\n`);
-    }
+    pending.add(task);
+    void task.finally(() => pending.delete(task));
   }
+
+  await Promise.allSettled([...pending]);
 
   if (successfulForwards === 0) {
     const warning = await buildUnreachableServerWarning({
@@ -448,7 +557,7 @@ export async function runMcpBridge(options: RunMcpBridgeOptions): Promise<void> 
       healthTimeoutMs: options.healthTimeoutMs,
     });
     if (warning) {
-      (options.stderr ?? process.stderr).write(`${warning}\n`);
+      stderr.write(`${warning}\n`);
     }
   }
 }

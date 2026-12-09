@@ -47,4 +47,19 @@ describe("inline tag extraction hex color filtering", () => {
     expect(extractInlineTags(markdown)).toEqual(expected);
     expect(parseDocumentOnce(markdown).inlineTags).toEqual(expected);
   });
+
+  it("memoizes by input string without leaking cached arrays into caller mutations", () => {
+    const markdown = "Ship #release notes with `#ignored` and #docs";
+    const first = extractInlineTags(markdown);
+    expect(first).toEqual(["release", "docs"]);
+
+    first.push("mutated-by-caller");
+    expect(extractInlineTags(markdown)).toEqual(["release", "docs"]);
+    expect(extractInlineTags(markdown)).not.toBe(extractInlineTags(markdown));
+
+    // Large documents deliberately bypass the inline cache and stay correct.
+    const huge = `${markdown}\n${"filler text\n".repeat(600)}`;
+    expect(huge.length).toBeGreaterThan(4_096);
+    expect(extractInlineTags(huge)).toEqual(["release", "docs"]);
+  });
 });

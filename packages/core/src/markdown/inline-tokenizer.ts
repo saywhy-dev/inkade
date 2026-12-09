@@ -21,6 +21,7 @@ export type InlineToken =
   | { readonly kind: "citation"; readonly index: number };
 
 const WORD_OR_UNDERSCORE_RE = /[\p{L}\p{N}_]/u;
+const WHITESPACE_RE = /\s/;
 const TAG_BODY_RE = /^([a-zA-Z0-9_\u4e00-\u9fa5][a-zA-Z0-9_/\-\u4e00-\u9fa5]*)/;
 const TAG_BOUNDARY_BEFORE_RE = /[\s(（【「]/;
 
@@ -41,15 +42,18 @@ export function isSafeInlineMarkdownHref(rawUrl: string): boolean {
   return isSafeExportHref(trimmed) || isSafeExternalDeepLink(trimmed);
 }
 
-function findClosingInlineCode(src: string, openIdx: number): { endIdx: number; inner: string } | null {
+function findClosingInlineCode(
+  src: string,
+  openIdx: number,
+  lineEnd: number,
+): { endIdx: number; inner: string } | null {
   let tickEnd = openIdx + 1;
   while (tickEnd < src.length && src[tickEnd] === "`") {
     tickEnd += 1;
   }
   const tickLen = tickEnd - openIdx;
   let scan = tickEnd;
-  while (scan < src.length) {
-    if (src[scan] === "\n") return null;
+  while (scan < lineEnd) {
     if (src[scan] === "`") {
       let runEnd = scan + 1;
       while (runEnd < src.length && src[runEnd] === "`") {
@@ -66,92 +70,186 @@ function findClosingInlineCode(src: string, openIdx: number): { endIdx: number; 
   return null;
 }
 
-function findDelimitedPair(
+type ForwardOccurrenceIndex = (fromIndex: number) => number;
+
+/**
+ * Amortized-O(1) "first occurrence of `needle` at or after `fromIndex`" lookup.
+ *
+ * The tokenizer only queries with monotonically non-decreasing indexes, so one forward cursor keeps
+ * the whole pass linear instead of re-walking the rest of the document for every candidate opener
+ * (the previous `while (scan < src.length)` rescans made `"**a ".repeat(16_000)` take ~10s).
+ */
+function createForwardOccurrenceIndex(src: string, needle: string): ForwardOccurrenceIndex {
+  let scannedFrom = 0;
+  let found = src.indexOf(needle);
+  return (fromIndex: number): number => {
+    if (fromIndex < scannedFrom) return src.indexOf(needle, fromIndex);
+    while (found !== -1 && found < fromIndex) {
+      scannedFrom = found + 1;
+      found = src.indexOf(needle, scannedFrom);
+    }
+    return found;
+  };
+}
+
+interface DelimitedCloserIndex {
+  readonly positions: readonly number[];
+  cursor: number;
+}
+
+/**
+ * Per-tokenize-pass scan state. Every expensive "next useful position" question is answered from a
+ * precomputed forward index (built once per pass) instead of a fresh full-to-EOL rescan, which keeps
+ * `tokenizeInlineMarkdown` O(N) for adversarial single-line input.
+ */
+interface InlineScanContext {
+  readonly src: string;
+  readonly nextDoubleCloseBracket: ForwardOccurrenceIndex;
+  readonly nextDoubleCloseParen: ForwardOccurrenceIndex;
+  readonly delimitedClosers: Map<string, DelimitedCloserIndex>;
+  readonly bracketMatches: Map<number, number>;
+  readonly parenMatches: Map<number, number>;
+  bracketMatchesBuilt: boolean;
+  parenMatchesBuilt: boolean;
+  /** Index of the first `\n` at or after the current cursor, or `src.length` when the rest is one line. */
+  lineEnd: number;
+}
+
+function createInlineScanContext(src: string): InlineScanContext {
+  const firstLineBreak = src.indexOf("\n");
+  return {
+    src,
+    nextDoubleCloseBracket: createForwardOccurrenceIndex(src, "]]"),
+    nextDoubleCloseParen: createForwardOccurrenceIndex(src, "))"),
+    delimitedClosers: new Map(),
+    bracketMatches: new Map(),
+    parenMatches: new Map(),
+    bracketMatchesBuilt: false,
+    parenMatchesBuilt: false,
+    lineEnd: firstLineBreak === -1 ? src.length : firstLineBreak,
+  };
+}
+
+/**
+ * Escape-aware, newline-bounded `[` → `]` pairing: `matches.get(openIndex)` is the first `]` that
+ * closes `openIndex` (exactly what the per-opener depth scan used to compute, but in one pass).
+ */
+function buildBracketMatches(src: string, matches: Map<number, number>): void {
+  const openBrackets: number[] = [];
+  let i = 0;
+  while (i < src.length) {
+    const ch = src.charAt(i);
+    if (ch === "\\" && i + 1 < src.length) {
+      i += 2;
+      continue;
+    }
+    if (ch === "\n") {
+      openBrackets.length = 0;
+    } else if (ch === "[") {
+      openBrackets.push(i);
+    } else if (ch === "]") {
+      const openBracket = openBrackets.pop();
+      if (openBracket !== undefined) matches.set(openBracket, i);
+    }
+    i += 1;
+  }
+}
+
+/** Multi-line markdown-link URL scans abort on spaces and newlines, so those reset the paren stack. */
+function buildParenMatches(src: string, matches: Map<number, number>): void {
+  const openParens: number[] = [];
+  for (let i = 0; i < src.length; i += 1) {
+    const ch = src.charAt(i);
+    if (ch === " " || ch === "\n") {
+      openParens.length = 0;
+    } else if (ch === "(") {
+      openParens.push(i);
+    } else if (ch === ")") {
+      const openParen = openParens.pop();
+      if (openParen !== undefined) matches.set(openParen, i);
+    }
+  }
+}
+
+function buildDelimitedCloserPositions(
   src: string,
+  delim: string,
+  requireWordBoundaries: boolean,
+): number[] {
+  const len = delim.length;
+  const positions: number[] = [];
+  for (let scan = src.indexOf(delim, 1); scan !== -1; scan = src.indexOf(delim, scan + 1)) {
+    const charBeforeClose = src.charAt(scan - 1);
+    if (!charBeforeClose || WHITESPACE_RE.test(charBeforeClose)) continue;
+    const charAfterClose = src.charAt(scan + len);
+    if (len === 1 && (charAfterClose === delim || charBeforeClose === delim)) continue;
+    if (requireWordBoundaries && !isWordBoundaryChar(charAfterClose)) continue;
+    positions.push(scan);
+  }
+  return positions;
+}
+
+function getDelimitedCloserIndex(
+  ctx: InlineScanContext,
+  delim: string,
+  requireWordBoundaries: boolean,
+): DelimitedCloserIndex {
+  const cacheKey = requireWordBoundaries ? `${delim}\u0000w` : delim;
+  const cached = ctx.delimitedClosers.get(cacheKey);
+  if (cached) return cached;
+  const created: DelimitedCloserIndex = {
+    positions: buildDelimitedCloserPositions(ctx.src, delim, requireWordBoundaries),
+    cursor: 0,
+  };
+  ctx.delimitedClosers.set(cacheKey, created);
+  return created;
+}
+
+function findDelimitedPair(
+  ctx: InlineScanContext,
   startIdx: number,
   delim: string,
   requireWordBoundaries = false,
 ): { endIdx: number; inner: string } | null {
   const len = delim.length;
-  const openCharAfter = src[startIdx + len];
-  if (!openCharAfter || /\s/.test(openCharAfter)) return null;
-  if (delim.length === 1 && openCharAfter === delim) return null;
-  if (requireWordBoundaries && !isWordBoundaryChar(src[startIdx - 1])) {
-    return null;
-  }
+  const openCharAfter = ctx.src[startIdx + len];
+  if (!openCharAfter || WHITESPACE_RE.test(openCharAfter)) return null;
+  if (len === 1 && openCharAfter === delim) return null;
+  if (requireWordBoundaries && !isWordBoundaryChar(ctx.src[startIdx - 1])) return null;
 
-  let scan = startIdx + len;
-  while (scan < src.length) {
-    if (src[scan] === "\n") return null;
-    if (src.startsWith(delim, scan)) {
-      const charBeforeClose = src[scan - 1];
-      const charAfterClose = src[scan + len];
-      if (charBeforeClose && !/\s/.test(charBeforeClose) && scan > startIdx + len) {
-        if (len === 1 && (charAfterClose === delim || src[scan - 1] === delim)) {
-          scan += 1;
-          continue;
-        }
-        if (!requireWordBoundaries || isWordBoundaryChar(charAfterClose)) {
-          return {
-            endIdx: scan + len,
-            inner: src.slice(startIdx + len, scan),
-          };
-        }
-      }
-    }
-    scan += 1;
+  const closers = getDelimitedCloserIndex(ctx, delim, requireWordBoundaries);
+  const minCloser = startIdx + len + 1;
+  let closer = closers.positions[closers.cursor];
+  while (closer !== undefined && closer < minCloser) {
+    closers.cursor += 1;
+    closer = closers.positions[closers.cursor];
   }
-  return null;
+  if (closer === undefined || closer >= ctx.lineEnd) return null;
+  return { endIdx: closer + len, inner: ctx.src.slice(startIdx + len, closer) };
 }
 
 function parseMarkdownLinkAt(
-  src: string,
+  ctx: InlineScanContext,
   openBracketIdx: number,
 ): { endIdx: number; label: string; url: string } | null {
+  const src = ctx.src;
   if (src[openBracketIdx + 1] === "[") return null;
-  let scan = openBracketIdx + 1;
-  let bracketDepth = 1;
-  let closeBracket = -1;
-  while (scan < src.length) {
-    const ch = src[scan];
-    if (ch === "\n") return null;
-    if (ch === "\\" && scan + 1 < src.length) {
-      scan += 2;
-      continue;
-    }
-    if (ch === "[") bracketDepth += 1;
-    else if (ch === "]") {
-      bracketDepth -= 1;
-      if (bracketDepth === 0) {
-        closeBracket = scan;
-        break;
-      }
-    }
-    scan += 1;
+  if (!ctx.bracketMatchesBuilt) {
+    buildBracketMatches(src, ctx.bracketMatches);
+    ctx.bracketMatchesBuilt = true;
   }
+  const closeBracket = ctx.bracketMatches.get(openBracketIdx) ?? -1;
   if (closeBracket < 0 || src[closeBracket + 1] !== "(") return null;
 
-  let urlScan = closeBracket + 2;
-  let parenDepth = 1;
-  while (urlScan < src.length) {
-    const ch = src[urlScan];
-    if (ch === "\n" || /\s/.test(ch ?? "")) {
-      if (ch === " " && parenDepth > 0) return null;
-      if (ch === "\n") return null;
-    }
-    if (ch === "(") parenDepth += 1;
-    else if (ch === ")") {
-      parenDepth -= 1;
-      if (parenDepth === 0) {
-        const label = src.slice(openBracketIdx + 1, closeBracket);
-        const url = src.slice(closeBracket + 2, urlScan).trim();
-        if (!url) return null;
-        return { endIdx: urlScan + 1, label, url };
-      }
-    }
-    urlScan += 1;
+  if (!ctx.parenMatchesBuilt) {
+    buildParenMatches(src, ctx.parenMatches);
+    ctx.parenMatchesBuilt = true;
   }
-  return null;
+  const closeParen = ctx.parenMatches.get(closeBracket + 1) ?? -1;
+  if (closeParen < 0) return null;
+  const url = src.slice(closeBracket + 2, closeParen).trim();
+  if (!url) return null;
+  return { endIdx: closeParen + 1, label: src.slice(openBracketIdx + 1, closeBracket), url };
 }
 
 function matchCitationAtIndex(src: string, index: number): { readonly num: number; readonly length: number } | null {
@@ -174,6 +272,7 @@ export function tokenizeInlineMarkdown(
 ): InlineToken[] {
   const tokens: InlineToken[] = [];
   const allowCitations = Boolean(options.allowCitations);
+  const ctx = createInlineScanContext(src);
   let i = 0;
   let plainBuf = "";
 
@@ -185,6 +284,11 @@ export function tokenizeInlineMarkdown(
   };
 
   while (i < src.length) {
+    while (ctx.lineEnd < i) {
+      const nextLineBreak = src.indexOf("\n", ctx.lineEnd + 1);
+      ctx.lineEnd = nextLineBreak === -1 ? src.length : nextLineBreak;
+    }
+    const lineEnd = ctx.lineEnd;
     const ch = src.charAt(i);
 
     if (ch === "\\" && i + 1 < src.length && /[\\`*_[\]()~=#$]/.test(src.charAt(i + 1))) {
@@ -194,7 +298,7 @@ export function tokenizeInlineMarkdown(
     }
 
     if (ch === "`") {
-      const code = findClosingInlineCode(src, i);
+      const code = findClosingInlineCode(src, i, lineEnd);
       if (code) {
         flushPlain();
         tokens.push({ kind: "code", value: code.inner });
@@ -205,9 +309,8 @@ export function tokenizeInlineMarkdown(
 
     if (ch === "[") {
       if (src[i + 1] === "[") {
-        const closeWiki = src.indexOf("]]", i + 2);
-        const lineBreak = src.indexOf("\n", i + 2);
-        if (closeWiki > i + 2 && (lineBreak === -1 || closeWiki < lineBreak)) {
+        const closeWiki = ctx.nextDoubleCloseBracket(i + 2);
+        if (closeWiki > i + 2 && closeWiki < lineEnd) {
           const rawInner = src.slice(i + 2, closeWiki);
           if (!rawInner.includes("[")) {
             const parsed = parseWikilinkInner(rawInner);
@@ -221,7 +324,7 @@ export function tokenizeInlineMarkdown(
         }
       }
 
-      const mdLink = parseMarkdownLinkAt(src, i);
+      const mdLink = parseMarkdownLinkAt(ctx, i);
       if (mdLink) {
         flushPlain();
         tokens.push({
@@ -246,9 +349,8 @@ export function tokenizeInlineMarkdown(
     }
 
     if (ch === "(" && src[i + 1] === "(") {
-      const closeRef = src.indexOf("))", i + 2);
-      const lineBreak = src.indexOf("\n", i + 2);
-      if (closeRef > i + 2 && (lineBreak === -1 || closeRef < lineBreak)) {
+      const closeRef = ctx.nextDoubleCloseParen(i + 2);
+      if (closeRef > i + 2 && closeRef < lineEnd) {
         const refId = parseBlockRefId(src.slice(i + 2, closeRef));
         if (refId !== null) {
           flushPlain();
@@ -260,7 +362,7 @@ export function tokenizeInlineMarkdown(
     }
 
     if (ch === "=" && src[i + 1] === "=" && src[i + 2] !== "=") {
-      const hl = findDelimitedPair(src, i, "==", false);
+      const hl = findDelimitedPair(ctx, i, "==", false);
       if (hl) {
         flushPlain();
         tokens.push({ kind: "highlight", inner: hl.inner });
@@ -271,7 +373,7 @@ export function tokenizeInlineMarkdown(
 
     if (ch === "*") {
       const delim = src[i + 1] === "*" ? "**" : "*";
-      const match = findDelimitedPair(src, i, delim, false);
+      const match = findDelimitedPair(ctx, i, delim, false);
       if (match) {
         flushPlain();
         tokens.push({ kind: delim === "**" ? "bold" : "italic", inner: match.inner });
@@ -282,7 +384,7 @@ export function tokenizeInlineMarkdown(
 
     if (ch === "_") {
       const delim = src[i + 1] === "_" ? "__" : "_";
-      const match = findDelimitedPair(src, i, delim, true);
+      const match = findDelimitedPair(ctx, i, delim, true);
       if (match) {
         flushPlain();
         tokens.push({ kind: delim === "__" ? "bold" : "italic", inner: match.inner });
@@ -292,7 +394,7 @@ export function tokenizeInlineMarkdown(
     }
 
     if (ch === "~" && src[i + 1] === "~") {
-      const strike = findDelimitedPair(src, i, "~~", false);
+      const strike = findDelimitedPair(ctx, i, "~~", false);
       if (strike) {
         flushPlain();
         tokens.push({ kind: "strike", inner: strike.inner });

@@ -6,7 +6,10 @@ import { ENTITY_INVALIDATION_DISPATCH } from "../entity-invalidation-dispatch.ts
 import { inkadeInvalidations } from "../query-invalidations.ts";
 import { subscribeInkadeEvents, type InkadeSseSubscription } from "../sse.ts";
 import { useOptionalInkadeSdkContext } from "./provider.tsx";
+import { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
 import { useOptionalSyncEngine } from "./sync-provider.tsx";
+
+export { asSyncGapSignal, type SyncGapSignal } from "./realtime-sync-gap.ts";
 
 export type RealtimeConnectionState =
   | "idle"
@@ -42,29 +45,6 @@ export interface UseInkadeRealtimeSyncOptions {
 }
 
 const DEFAULT_ACTIVE_TOOL_STALE_MS = 15_000;
-
-/**
- * The server emits `sync.gap` before replaying events whose seq was evicted from the workspace
- * ring buffer. Core's typed event union does not carry this transport-level signal yet, so it is
- * recognized structurally here without weakening the event union with `any`.
- */
-export interface SyncGapSignal {
-  readonly type: "sync.gap";
-  readonly fromSeq: number;
-  readonly currentSeq?: number | undefined;
-  readonly workspaceId?: string | undefined;
-}
-
-export function asSyncGapSignal(event: InkadeEvent): SyncGapSignal | null {
-  const candidate: Record<string, unknown> = { ...event };
-  if (candidate.type !== "sync.gap" || typeof candidate.fromSeq !== "number") return null;
-  return {
-    type: "sync.gap",
-    fromSeq: candidate.fromSeq,
-    ...(typeof candidate.currentSeq === "number" ? { currentSeq: candidate.currentSeq } : {}),
-    ...(typeof candidate.workspaceId === "string" ? { workspaceId: candidate.workspaceId } : {}),
-  };
-}
 
 /**
  * Pure cache-invalidation mapping for persistent Inkade SSE events.
@@ -204,6 +184,8 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly fetch?: FetchLike | undefined;
   readonly initialRetryDelayMs?: number | undefined;
   readonly maxRetryDelayMs?: number | undefined;
+  /** Last applied event id/seq, replayed by the server so a rebind (token rotation, remount) loses nothing. */
+  readonly lastEventId?: string | number | undefined;
   readonly setState: React.Dispatch<React.SetStateAction<RealtimeConnectionState>>;
   readonly setReconnectAttempt: React.Dispatch<React.SetStateAction<number>>;
   readonly setLastEventSeq: React.Dispatch<React.SetStateAction<number | null>>;
@@ -227,6 +209,7 @@ export function startInkadeRealtimeSyncSubscription({
   fetch: fetchImpl,
   initialRetryDelayMs,
   maxRetryDelayMs,
+  lastEventId,
   setState,
   setReconnectAttempt,
   setLastEventSeq,
@@ -248,6 +231,7 @@ export function startInkadeRealtimeSyncSubscription({
       ...(fetchImpl ? { fetch: fetchImpl } : {}),
       ...(initialRetryDelayMs !== undefined ? { initialRetryDelayMs } : {}),
       ...(maxRetryDelayMs !== undefined ? { maxRetryDelayMs } : {}),
+      ...(lastEventId !== undefined && lastEventId !== null ? { lastEventId } : {}),
     },
     {
       onOpen: () => {
@@ -317,6 +301,13 @@ export function useInkadeRealtimeSync(
   const [activeTools, setActiveTools] = useState<readonly ActiveAgentToolCall[]>([]);
   const onEventRef = useRef(options.onEvent);
   const syncEngineRef = useRef(syncContext?.engine ?? null);
+  /**
+   * Last applied event seq, kept across effect teardown. Embed tickets rotate short-lived tokens, so
+   * the subscription is rebuilt often; without resuming `last-event-id` every rebuild silently drops
+   * the transient events (`wake.enqueued`, `agent.tool.*`) produced inside that window.
+   */
+  const lastEventSeqRef = useRef<number | null>(null);
+  const resumeScopeRef = useRef<string | null>(null);
 
   useEffect(() => {
     onEventRef.current = options.onEvent;
@@ -342,6 +333,14 @@ export function useInkadeRealtimeSync(
       return;
     }
 
+    const resumeScope = `${baseUrl}\u0000${String(workspaceId ?? "")}`;
+    if (resumeScopeRef.current !== resumeScope) {
+      // A different server/workspace must not resume from another stream's sequence numbers.
+      resumeScopeRef.current = resumeScope;
+      lastEventSeqRef.current = null;
+    }
+    const resumeFromSeq = lastEventSeqRef.current;
+
     const sub = startInkadeRealtimeSyncSubscription({
       queryClient,
       baseUrl,
@@ -351,11 +350,15 @@ export function useInkadeRealtimeSync(
       fetch: fetchImpl,
       initialRetryDelayMs: defaults?.initialRetryDelayMs,
       maxRetryDelayMs: defaults?.maxRetryDelayMs,
+      lastEventId: resumeFromSeq ?? undefined,
       setState,
       setReconnectAttempt,
       setLastEventSeq,
       setActiveTools,
-      onEvent: (event) => onEventRef.current?.(event),
+      onEvent: (event) => {
+        lastEventSeqRef.current = event.seq;
+        onEventRef.current?.(event);
+      },
       onSyncPoke: () => {
         syncEngineRef.current?.triggerPoke();
       },

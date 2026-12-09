@@ -45,6 +45,18 @@ function openEventStream(): Response {
   });
 }
 
+/** A 200 SSE response whose body ends immediately (buffering proxy / graceful restart shape). */
+function immediatelyClosedEventStream(): Response {
+  return new Response(
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.close();
+      },
+    }),
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
+}
+
 describe("packages/sdk SSE auth fatal vs retryable handling", () => {
   test("403 is fatal immediately: onError + onFatal once, no reconnect", async () => {
     let calls = 0;
@@ -126,9 +138,89 @@ describe("packages/sdk SSE auth fatal vs retryable handling", () => {
     sub.unsubscribe();
 
     expect(calls).toBe(3);
-    expect(reconnectDelays).toEqual([1, 2]);
+    // Full jitter randomizes each window, so only the growing caps are asserted here.
+    expect(reconnectDelays).toHaveLength(2);
+    expect(reconnectDelays[0]).toBeLessThanOrEqual(1);
+    expect(reconnectDelays[1]).toBeLessThanOrEqual(2);
     expect(fatals).toHaveLength(1);
     expect(fatals[0]?.status).toBe(401);
+  });
+
+  test("a 200 response with an immediately-closed body escalates backoff instead of hot-looping", async () => {
+    // Deterministic full jitter: delay = floor(0.5 * cappedDelay).
+    const originalRandom = Math.random;
+    Math.random = () => 0.5;
+    let calls = 0;
+    const reconnectAttempts: number[] = [];
+    const reconnectDelays: number[] = [];
+    const fetchFn: FetchLike = () => {
+      calls += 1;
+      return Promise.resolve(immediatelyClosedEventStream());
+    };
+
+    const sub = subscribeInkadeEvents(
+      { baseUrl: BASE_URL, fetch: fetchFn, initialRetryDelayMs: 8, maxRetryDelayMs: 1_000 },
+      {
+        onEvent: () => {},
+        onOpen: () => {},
+        onReconnect: (attempt, delayMs) => {
+          reconnectAttempts.push(attempt);
+          reconnectDelays.push(delayMs);
+        },
+      },
+    );
+    try {
+      await waitForCondition(() => reconnectAttempts.length >= 4, {
+        label: "escalating SSE reconnect for an empty 200 stream",
+      });
+    } finally {
+      sub.unsubscribe();
+      Math.random = originalRandom;
+    }
+
+    expect(calls).toBeGreaterThanOrEqual(4);
+    expect(reconnectAttempts.slice(0, 4)).toEqual([1, 2, 3, 4]);
+    expect(reconnectDelays.slice(0, 4)).toEqual([4, 8, 16, 32]);
+  });
+
+  test("counters reset only after the stream delivers real bytes", async () => {
+    const encoder = new TextEncoder();
+    let calls = 0;
+    const reconnectAttempts: number[] = [];
+    const received: InkadeEvent[] = [];
+    const fatals: InkadeApiError[] = [];
+    const fetchFn: FetchLike = () => {
+      calls += 1;
+      if (calls <= 2) return Promise.resolve(immediatelyClosedEventStream());
+      if (calls === 3) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(`id: 1\ndata: ${JSON.stringify(sampleEvent)}\n\n`));
+            controller.close();
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }),
+        );
+      }
+      return Promise.resolve(apiErrorResponse(403, "FORBIDDEN", "Scope denied"));
+    };
+
+    const sub = subscribeInkadeEvents(
+      { baseUrl: BASE_URL, fetch: fetchFn, initialRetryDelayMs: 1, maxRetryDelayMs: 2 },
+      {
+        onEvent: (event) => received.push(event),
+        onFatal: (error) => fatals.push(error),
+        onReconnect: (attempt) => reconnectAttempts.push(attempt),
+      },
+    );
+    await waitForCondition(() => fatals.length === 1, { label: "fatal SSE after healthy stream" });
+    sub.unsubscribe();
+
+    expect(received).toHaveLength(1);
+    // Two empty 200s escalate (attempts 1, 2); the healthy stream then reset the counter, so the next
+    // reconnect starts again at attempt 1.
+    expect(reconnectAttempts.slice(0, 3)).toEqual([1, 2, 1]);
   });
 
   test("honors Retry-After integer seconds for the reconnect delay", async () => {

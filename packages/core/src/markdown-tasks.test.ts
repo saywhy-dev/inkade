@@ -381,4 +381,52 @@ describe("markdown GFM task AST extractor and surgical updater", () => {
     const missedNullIndex = findMatchingMarkdownTask(extracted, { lineIndex: null, title: "Nonexistent" });
     expect(missedNullIndex).toBeUndefined();
   });
+
+  test("stale lineIndex never toggles the wrong task when the title no longer matches", () => {
+    const staleReplica = "# List\n\n- [ ] Task B\n- [ ] Task C\n";
+    const staleTask = extractMarkdownTasks(staleReplica)[0]!;
+    const selector = {
+      blockKey: staleTask.blockKey,
+      title: staleTask.title,
+      lineIndex: staleTask.lineIndex,
+    };
+
+    // Another device renamed Task B; the current document holds an unrelated task on that line.
+    const currentDocument = "# List\n\n- [ ] Buy gift for Anna\n- [ ] Task C\n";
+    const patched = updateMarkdownTaskLine(currentDocument, selector, { completed: true });
+    expect(patched).toBeNull();
+    expect(updateMarkdownTaskLine(currentDocument, selector, { completed: true })).toBeNull();
+
+    // When the title still exists elsewhere, the title (not the stale line) wins.
+    const reorderedDocument = "# List\n\n- [ ] Buy gift for Anna\n- [ ] Task B\n";
+    const reordered = updateMarkdownTaskLine(reorderedDocument, selector, { completed: true });
+    expect(reordered?.markdown).toBe("# List\n\n- [ ] Buy gift for Anna\n- [x] Task B\n");
+    expect(reordered?.updatedTask.title).toBe("Task B");
+
+    expect(
+      removeMarkdownTaskLine(currentDocument, { lineIndex: 2, title: "Task B" }),
+    ).toBeNull();
+  });
+
+  test("toggling or removing one task preserves every other line's original line ending", () => {
+    const mixed = "First paragraph with LF.\n- [ ] Task one 📅2026-02-01\r\nSecond paragraph with CRLF.\n- [ ] Task two\nTail line.\n";
+    const taskOne = extractMarkdownTasks(mixed)[0]!;
+    const toggled = updateMarkdownTaskLine(mixed, { blockKey: taskOne.blockKey }, { completed: true });
+    expect(toggled?.markdown).toBe(
+      "First paragraph with LF.\n- [x] Task one 📅2026-02-01\r\nSecond paragraph with CRLF.\n- [ ] Task two\nTail line.\n",
+    );
+    expect(Buffer.byteLength(toggled!.markdown)).toBe(Buffer.byteLength(mixed));
+
+    const removed = removeMarkdownTaskLine(mixed, { blockKey: taskOne.blockKey });
+    expect(removed?.markdown).toBe(
+      "First paragraph with LF.\nSecond paragraph with CRLF.\n- [ ] Task two\nTail line.\n",
+    );
+
+    // Documents with lone-CR terminators keep them too.
+    const crOnly = "Intro\r- [ ] Lone CR task\rTail\r";
+    const crTask = extractMarkdownTasks(crOnly)[0]!;
+    expect(updateMarkdownTaskLine(crOnly, { blockKey: crTask.blockKey }, { completed: true })?.markdown).toBe(
+      "Intro\r- [x] Lone CR task\rTail\r",
+    );
+  });
 });

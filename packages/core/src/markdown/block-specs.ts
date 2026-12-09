@@ -101,7 +101,7 @@ export const GFM_CALLOUT_BLOCK_REGEX: RegExp = new RegExp(
 
 export function normalizeCalloutKind(raw: unknown): GfmCalloutKind {
   const value = (typeof raw === "string" ? raw : "note").trim().toLowerCase();
-  return value in GFM_CALLOUT_SPEC_MAP ? (value as GfmCalloutKind) : "note";
+  return Object.hasOwn(GFM_CALLOUT_SPEC_MAP, value) ? (value as GfmCalloutKind) : "note";
 }
 
 export interface HighlightColorSpec {
@@ -164,5 +164,7 @@ export const HIGHLIGHT_COLOR_PATTERN = HIGHLIGHT_COLORS.join("|");
 
 export function normalizeHighlightColor(raw: unknown): HighlightColor {
   const value = (typeof raw === "string" ? raw : "amber").trim().toLowerCase();
-  return value in HIGHLIGHT_COLOR_SPEC_MAP ? (value as HighlightColor) : "amber";
+  return Object.hasOwn(HIGHLIGHT_COLOR_SPEC_MAP, value)
+    ? (value as HighlightColor)
+    : "amber";
 }

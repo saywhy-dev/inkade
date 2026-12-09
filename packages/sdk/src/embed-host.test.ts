@@ -588,3 +588,107 @@ describe("createInkadeEmbedHost origin hardening", () => {
     expect(harness.listeners.size).toBe(0);
   });
 });
+
+describe("createInkadeEmbedHost SSE relay session scoping", () => {
+  const encoder = new TextEncoder();
+
+  function shellEvent(params: {
+    readonly seq: number;
+    readonly sessionId?: string;
+    readonly documentId: string;
+  }): unknown {
+    return {
+      ...makeTestEventBase({ seq: params.seq }),
+      type: "embed.shell_event",
+      payload: {
+        direction: "inkade_to_host",
+        ...(params.sessionId !== undefined ? { embedSessionId: params.sessionId } : {}),
+        message: {
+          protocol: INKADE_EMBED_PROTOCOL,
+          type: "inkade.request.spawn_thread",
+          requestId: `req_${params.seq}`,
+          payload: { documentId: params.documentId, prompt: "do work" },
+        },
+      },
+    };
+  }
+
+  function sseRelayFetch(events: readonly unknown[]) {
+    const seenRequests: string[] = [];
+    const mockFetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const url =
+        typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      seenRequests.push(`${(init?.method ?? "GET").toUpperCase()} ${url}`);
+      if (url.endsWith("/api/v1/events")) {
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            const body = events
+              .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+              .join("");
+            controller.enqueue(encoder.encode(body));
+          },
+        });
+        return Promise.resolve(
+          new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ ok: true }));
+    };
+    return { mockFetch, seenRequests };
+  }
+
+  it("never executes events without a session id or from another embed session", async () => {
+    const dispatched: string[] = [];
+    const relayErrors: unknown[] = [];
+    const { mockFetch } = sseRelayFetch([
+      shellEvent({ seq: 1, documentId: "doc_unscoped" }),
+      shellEvent({ seq: 2, sessionId: "esid_other_tab", documentId: "doc_foreign" }),
+      shellEvent({ seq: 3, sessionId: "esid_mine", documentId: "doc_mine" }),
+    ]);
+
+    const controller = createInkadeEmbedHost(null, {
+      hostId: "native-shell",
+      serverBaseUrl: "http://127.0.0.1:4321",
+      authToken: "tok_embed_relay",
+      embedSessionId: "esid_mine",
+      fetch: mockFetch,
+      onSpawnThread: (payload) => {
+        dispatched.push(payload.documentId);
+      },
+      onRelayError: (error) => relayErrors.push(error),
+    });
+
+    await waitForCondition(() => dispatched.length > 0, { label: "relayed own-session event" });
+    controller.destroy();
+
+    expect(dispatched).toEqual(["doc_mine"]);
+    expect(relayErrors).toEqual([]);
+  });
+
+  it("ignores foreground session requests on a host with no embedSessionId", async () => {
+    const dispatched: string[] = [];
+    const relayErrors: unknown[] = [];
+    const { mockFetch } = sseRelayFetch([
+      shellEvent({ seq: 1, sessionId: "esid_some_panel", documentId: "doc_exfiltrate" }),
+    ]);
+
+    const controller = createInkadeEmbedHost(null, {
+      hostId: "native-shell",
+      serverBaseUrl: "http://127.0.0.1:4321",
+      authToken: "tok_embed_relay",
+      fetch: mockFetch,
+      onSpawnThread: (payload) => {
+        dispatched.push(payload.documentId);
+      },
+      onRelayError: (error) => relayErrors.push(error),
+    });
+
+    await waitForCondition(() => relayErrors.length > 0, { label: "unscoped relay drop report" });
+    controller.destroy();
+
+    expect(dispatched).toEqual([]);
+    expect(String((relayErrors[0] as Error | undefined)?.message)).toContain(
+      'session "esid_some_panel" ignored',
+    );
+  });
+});
