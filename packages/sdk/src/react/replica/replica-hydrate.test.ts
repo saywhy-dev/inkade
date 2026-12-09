@@ -151,13 +151,10 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
       readonly refetchType?: string | undefined;
     }> = [];
     const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
-    queryClient.invalidateQueries = ((filters?: {
-      readonly queryKey?: readonly unknown[];
-      readonly refetchType?: string;
-    }) => {
+    queryClient.invalidateQueries = (filters, options) => {
       invalidatedCalls.push({ queryKey: filters?.queryKey, refetchType: filters?.refetchType });
-      return origInvalidate(filters as Parameters<typeof origInvalidate>[0]);
-    }) as typeof queryClient.invalidateQueries;
+      return origInvalidate(filters, options);
+    };
 
     await hydrateQueryClientFromReplica(queryClient, store, {
       online: true,
