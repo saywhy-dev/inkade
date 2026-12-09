@@ -7,6 +7,7 @@ import { Button, cn, getHostToneStyle, Input } from "@inkade/ui";
 import { ChevronDownIcon, PlusIcon, ShieldCheckIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useState } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface AgentComposerCollapsedBannerProps {
   readonly adeKind: AdeKind;
@@ -122,7 +123,7 @@ export function AgentComposerTopBar({
                     className="h-6 w-28 text-[11px]"
                     onChange={(e) => setCustomHostDraft(e.target.value)}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") {
+                      if (e.key === "Enter" && !isImeReactKeyEvent(e)) {
                         e.preventDefault();
                         e.stopPropagation();
                         submitCustomHost();

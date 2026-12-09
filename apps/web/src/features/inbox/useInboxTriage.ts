@@ -10,7 +10,12 @@ import { getTodayDailyDate } from "../shell/dates.ts";
 import { useReadOnlyMode, useShellEnvironment } from "../shell/embed-host-bridge.ts";
 import { useAppNavigation } from "../shell/navigation.ts";
 import { useResolvedColorScheme, useUserPreferences } from "../shell/preferences-store.ts";
-import { buildUnifiedInboxEntries, type UnifiedInboxCounts, type UnifiedInboxEntry } from "./inbox-engine.ts";
+import {
+  buildUnifiedInboxEntries,
+  reconcileUnreadDigestCount,
+  type UnifiedInboxCounts,
+  type UnifiedInboxEntry,
+} from "./inbox-engine.ts";
 import { useInboxLocalState } from "./inbox-local-state.ts";
 import type { InboxFilterTab, InboxViewProps } from "./types.ts";
 import { useInboxAgentControl } from "./useInboxAgentControl.ts";
@@ -27,7 +32,11 @@ function adjustTabCountsWithServerDigest(
 ): UnifiedInboxCounts {
   if (typeof serverUnreadDigest !== "number") return rawTabCounts;
   const snoozedDigestCount = snoozedItems.filter((item) => item.kind === "digest").length;
-  const adjustedDigest = Math.max(rawTabCounts.digest, Math.max(0, serverUnreadDigest - snoozedDigestCount));
+  const adjustedDigest = reconcileUnreadDigestCount({
+    rawDigestCount: rawTabCounts.digest,
+    snoozedDigestCount,
+    serverUnreadDigest,
+  });
   if (adjustedDigest === rawTabCounts.digest) return rawTabCounts;
   return {
     ...rawTabCounts,

@@ -4,7 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import type React from "react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-function useInboxTriageNoteDraft(
+export function useInboxTriageNoteDraft(
   doc: DocumentSummary,
   savedNote: string,
   onSaveTriageNote?: (doc: DocumentSummary, noteMarkdown: string | null) => Promise<void>,
@@ -34,8 +34,16 @@ function useInboxTriageNoteDraft(
     onSaveRef.current = onSaveTriageNote;
   }, [doc, draft, onSaveTriageNote, savedNote]);
 
+  const flushNoteRef = useRef<() => void>(() => undefined);
+  const mountedRef = useRef(true);
+
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      // React does not dispatch `blur` on unmount: without flushing here the last 500 ms of a
+      // private triage note is silently dropped when the pane is replaced or the route changes.
+      if (debounceTimerRef.current) flushNoteRef.current();
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
       if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
       debounceTimerRef.current = null;
@@ -54,12 +62,17 @@ function useInboxTriageNoteDraft(
     if (latest === savedNoteRef.current.trim()) return;
     void saveCb(docRef.current, latest || null)
       .then(() => {
+        if (!mountedRef.current) return;
         setJustSaved(true);
         if (savedBadgeTimerRef.current) clearTimeout(savedBadgeTimerRef.current);
         savedBadgeTimerRef.current = setTimeout(() => setJustSaved(false), 1800);
       })
       .catch(() => undefined);
   };
+
+  useLayoutEffect(() => {
+    flushNoteRef.current = flushNote;
+  });
 
   const handleChange = (next: string): void => {
     setLocalEdit({ docId: doc.id, base: savedNote, value: next });

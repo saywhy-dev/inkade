@@ -2,6 +2,7 @@
 
 import {
   createOrderKeyBetween,
+  parseIsoToLocalCalendarDate,
   parseQuickTaskSyntax,
   type AdeThreadBinding,
   type CreateOutlineNodeInput,
@@ -77,7 +78,7 @@ function dispatchKanbanCardDrop(params: {
   }
 }
 
-function buildKanbanQuickAddInput(params: {
+export function buildKanbanQuickAddInput(params: {
   readonly documentId: DocumentId;
   readonly groupBy: KanbanGroupMode;
   readonly currentDate?: string | undefined;
@@ -88,7 +89,12 @@ function buildKanbanQuickAddInput(params: {
   const { documentId, groupBy, currentDate, column, text, childrenMap } = params;
   const siblings = childrenMap.get(column.targetParentId) ?? [];
   const lastSibling = siblings[siblings.length - 1] ?? null;
-  const parsed = parseQuickTaskSyntax(text);
+  // Relative phrases (明天/tomorrow/下周一) must resolve against the board's own day, not the
+  // real "today", or the new card lands outside the day the operator is looking at.
+  const parsed = parseQuickTaskSyntax(
+    text,
+    currentDate ? parseIsoToLocalCalendarDate(currentDate) : undefined,
+  );
   const effectivePriority = parsed.priority ?? (groupBy === "priority" ? column.targetPriority : undefined);
   const effectiveDate = parsed.scheduledDate !== undefined ? parsed.scheduledDate : currentDate;
   return {

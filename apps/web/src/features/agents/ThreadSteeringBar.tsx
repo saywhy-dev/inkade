@@ -5,6 +5,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Input, ThinkingIndicator } from "@inkade/ui";
 import { SendAltIcon } from "@inkade/ui/icons";
 import type React from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export interface ThreadSteeringBarProps {
   readonly binding: AdeThreadBinding;
@@ -68,6 +69,8 @@ export function ThreadSteeringBar({
       className="flex-1 text-xs"
       onChange={(event) => onDraftChange(event.target.value)}
       onKeyDown={(event) => {
+        // Confirming a pinyin candidate with Enter must not send a truncated steering note.
+        if (isImeReactKeyEvent(event)) return;
         if (event.key === "Enter" && !event.shiftKey && trimmedDraft) {
           event.preventDefault();
           submit();

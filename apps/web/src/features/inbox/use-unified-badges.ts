@@ -1,5 +1,5 @@
 import { resolveInboxSpaceId } from "@inkade/core";
-import { buildUnifiedInboxEntries } from "./inbox-engine.ts";
+import { buildUnifiedInboxEntries, reconcileUnreadDigestCount } from "./inbox-engine.ts";
 import {
   useInkadeBriefingRuns,
   useInkadeDocuments,
@@ -97,9 +97,13 @@ export function useUnifiedWorkspaceBadges(): UnifiedWorkspaceBadges {
         ? inboxResult.counts.exceptions
         : (summary?.failedBriefingsCount ?? 0);
 
-    const totalUnreadDigestCount = hasDocsLoaded
-      ? inboxResult.counts.digest
-      : (summary?.unreadDigestDocsCount ?? 0);
+    // Same reconciliation the Inbox tab uses: a digest outside the loaded 300-document page is
+    // invisible to the client model, so the sidebar badge must not disagree with the Inbox tab.
+    const totalUnreadDigestCount = reconcileUnreadDigestCount({
+      rawDigestCount: inboxResult.counts.digest,
+      snoozedDigestCount: inboxResult.snoozed.filter((item) => item.kind === "digest").length,
+      serverUnreadDigest: summary?.unreadDigestDocsCount,
+    });
 
     return {
       inboxExceptionsCount,

@@ -17,7 +17,10 @@ import {
 import { CalendarIcon, CheckIcon, FlagIcon, InboxIcon, SunIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { getTaskPriorityLabelKey, TASK_PRIORITY_STYLES } from "../shared/task-presenters.ts";
-import { buildQuickSchedulePresets } from "./schedule-presets.ts";
+import {
+  buildQuickSchedulePresets,
+  type SchedulePresetDescriptor,
+} from "./schedule-presets.ts";
 
 export interface TasksBulkActionBarProps {
   readonly isPending: boolean;
@@ -29,6 +32,17 @@ export interface TasksBulkActionBarProps {
   readonly selectedIds: readonly OutlineNodeId[];
   readonly todayStr: string;
   readonly visibleOrderedTasks: readonly WorkspaceTaskItem[];
+}
+
+/**
+ * Bulk schedule preset patch. "Anytime" must clear the start minute too: leaving a stale
+ * `scheduledStartMin` behind shows a time without a date and can resurface as an unintended block.
+ */
+export function buildBulkSchedulePresetPatch(
+  preset: Pick<SchedulePresetDescriptor, "id" | "targetDate">,
+): Pick<BatchUpdateTasksInput, "scheduledDate" | "scheduledSlot" | "scheduledStartMin"> {
+  if (preset.id !== "anytime") return { scheduledDate: preset.targetDate };
+  return { scheduledDate: preset.targetDate, scheduledSlot: null, scheduledStartMin: null };
 }
 
 const BULK_PRESET_ICONS: Readonly<
@@ -86,8 +100,7 @@ export function TasksBulkActionBar({
             onClick={() =>
               onBatchUpdate({
                 nodeIds: [...selectedIds],
-                scheduledDate: preset.targetDate,
-                ...(preset.id === "anytime" ? { scheduledSlot: null } : {}),
+                ...buildBulkSchedulePresetPatch(preset),
               })
             }
             size="xs"

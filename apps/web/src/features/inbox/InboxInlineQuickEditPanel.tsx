@@ -4,6 +4,7 @@ import { useInkadeTranslation } from "@inkade/i18n";
 import { Button, Textarea } from "@inkade/ui";
 import type React from "react";
 import { useRef, useState } from "react";
+import { isImeReactKeyEvent } from "../../lib/shortcuts.ts";
 
 export function InboxInlineQuickEditPanel({
   fullDoc,
@@ -35,6 +36,7 @@ export function InboxInlineQuickEditPanel({
         className="min-h-0 resize-none border-0 bg-transparent px-0 py-0 text-base font-semibold leading-snug shadow-none [field-sizing:content] focus-visible:ring-0"
         onChange={(e) => setTitleDraft(e.target.value.replace(/\r?\n/g, " "))}
         onKeyDown={(e) => {
+          if (isImeReactKeyEvent(e)) return;
           if (e.key === "Enter") {
             e.preventDefault();
             composerRef.current?.focus();

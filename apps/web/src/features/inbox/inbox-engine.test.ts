@@ -16,6 +16,7 @@ import {
   getDocInboxSnoozedUntil,
   isDocInboxUnread,
   isInboxArchivedDoc,
+  reconcileUnreadDigestCount,
 } from "./inbox-engine.ts";
 import {
   isSystemInternalDocument,
@@ -428,5 +429,43 @@ describe("inbox core unification", () => {
     expect(doneIds).toEqual(["done:bnd_apr_done"]);
     expect(runIds).toEqual(["apr:bnd_apr_running"]);
     expect(result.counts.exceptions).toBe(3);
+  });
+
+  test("reconciles the unread digest count against the server summary minus snoozed digests", () => {
+    // Client model only sees its loaded page; the server count wins when it is larger.
+    expect(
+      reconcileUnreadDigestCount({
+        rawDigestCount: 0,
+        snoozedDigestCount: 0,
+        serverUnreadDigest: 12,
+      }),
+    ).toBe(12);
+
+    // Snoozed digests are excluded from both sides.
+    expect(
+      reconcileUnreadDigestCount({
+        rawDigestCount: 3,
+        snoozedDigestCount: 2,
+        serverUnreadDigest: 5,
+      }),
+    ).toBe(3);
+
+    // Never go below the client-visible count (server lag), never negative.
+    expect(
+      reconcileUnreadDigestCount({
+        rawDigestCount: 4,
+        snoozedDigestCount: 9,
+        serverUnreadDigest: 2,
+      }),
+    ).toBe(4);
+
+    // Without a server summary the raw count is used unchanged.
+    expect(
+      reconcileUnreadDigestCount({
+        rawDigestCount: 7,
+        snoozedDigestCount: 1,
+        serverUnreadDigest: undefined,
+      }),
+    ).toBe(7);
   });
 });
