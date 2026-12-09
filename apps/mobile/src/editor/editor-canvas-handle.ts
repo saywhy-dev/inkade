@@ -12,7 +12,11 @@ import type {
 /** Imperative surface the native document shell drives on the canvas WebView. */
 export interface EditorCanvasWebViewHandle {
   readonly sendMessage: (message: MobileHostToCanvasMessage) => void;
-  readonly flushNow: (requestId?: string) => void;
+  /**
+   * Asks the canvas to flush its dirty buffer; resolves `true` on `flush_ack` and `false` when
+   * the canvas is not ready, the ack times out (250 ms), or the WebView tears down first.
+   */
+  readonly flushNow: (reason?: string) => Promise<boolean>;
   readonly execCommand: (
     command: MobileEditorCommand,
     payload?: Readonly<Record<string, unknown>>,
@@ -55,7 +59,7 @@ export function buildUpdateSignature(input: CanvasDocSnapshot): string {
 /** Builds the imperative canvas handle by narrowing the two transport primitives. */
 export function createCanvasHandle(
   sendMessage: (message: MobileHostToCanvasMessage) => void,
-  flushNow: (requestId?: string) => void,
+  flushNow: (reason?: string) => Promise<boolean>,
 ): EditorCanvasWebViewHandle {
   return {
     sendMessage,

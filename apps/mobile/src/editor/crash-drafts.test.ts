@@ -16,6 +16,7 @@ import {
   createMobileEditorRebaseHandler,
   findRecoverableCrashDraft,
   readCrashDraft,
+  resolveCrashDraftSnapshot,
   saveCrashDraft,
   type CrashDraftKvAdapter,
 } from "./crash-drafts.ts";
@@ -285,5 +286,117 @@ describe("createMobileEditorRebaseHandler & ActiveEditorRebaseRegistry integrati
       orphanedHighlightIds: [],
     });
     expect(wrongDocResult).toEqual({ applied: false });
+  });
+});
+
+describe("resolveCrashDraftSnapshot (unmount crash-draft fallback)", () => {
+  const documentMarkdown = "# Saved body";
+
+  test("persists the newest latestDraftMarkdownRef instead of an older throttled pending snapshot", () => {
+    const snapshot = resolveCrashDraftSnapshot({
+      documentId: "doc_unmount",
+      documentMarkdown,
+      baseVersion: 7,
+      latestDraftMarkdown: "# Saved body\n\nLast words typed in the debounce window",
+      pendingDraft: {
+        docId: "doc_unmount",
+        baseVersion: 7,
+        markdown: "# Saved body\n\nStale throttled snapshot",
+      },
+      isDirty: true,
+      updatedAt: 1_700_000_000_000,
+    });
+
+    expect(snapshot).toEqual({
+      docId: "doc_unmount",
+      baseVersion: 7,
+      markdown: "# Saved body\n\nLast words typed in the debounce window",
+      updatedAt: 1_700_000_000_000,
+    });
+  });
+
+  test("falls back to the pending snapshot markdown when no latest draft is known", () => {
+    const snapshot = resolveCrashDraftSnapshot({
+      documentId: "doc_unmount",
+      documentMarkdown,
+      baseVersion: 3,
+      latestDraftMarkdown: null,
+      pendingDraft: { docId: "doc_unmount", baseVersion: 3, markdown: "# Pending body" },
+      isDirty: true,
+      updatedAt: 1_700_000_000_001,
+    });
+
+    expect(snapshot?.markdown).toBe("# Pending body");
+  });
+
+  test("persists a pending snapshot that belongs to a previously open document", () => {
+    const snapshot = resolveCrashDraftSnapshot({
+      documentId: "doc_next",
+      documentMarkdown: "",
+      baseVersion: 1,
+      latestDraftMarkdown: null,
+      pendingDraft: { docId: "doc_previous", baseVersion: 9, markdown: "# Previous body" },
+      isDirty: false,
+      updatedAt: 5,
+    });
+
+    expect(snapshot).toEqual({
+      docId: "doc_previous",
+      baseVersion: 9,
+      markdown: "# Previous body",
+      updatedAt: 5,
+    });
+  });
+
+  test("skips clean documents whose draft equals the saved body", () => {
+    expect(
+      resolveCrashDraftSnapshot({
+        documentId: "doc_clean",
+        documentMarkdown,
+        baseVersion: 2,
+        latestDraftMarkdown: documentMarkdown,
+        pendingDraft: null,
+        isDirty: false,
+        updatedAt: 1,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveCrashDraftSnapshot({
+        documentId: "doc_clean",
+        documentMarkdown,
+        baseVersion: 2,
+        latestDraftMarkdown: documentMarkdown,
+        pendingDraft: null,
+        isDirty: true,
+        updatedAt: 1,
+      }),
+    ).toBeNull();
+  });
+
+  test("returns null without a document id and clamps the timestamp", () => {
+    expect(
+      resolveCrashDraftSnapshot({
+        documentId: null,
+        documentMarkdown: "",
+        baseVersion: 1,
+        latestDraftMarkdown: "# Draft",
+        pendingDraft: null,
+        isDirty: true,
+        updatedAt: 0,
+      }),
+    ).toBeNull();
+
+    expect(
+      resolveCrashDraftSnapshot({
+        documentId: "doc_ts",
+        documentMarkdown: "",
+        baseVersion: 1,
+        latestDraftMarkdown: "# Draft",
+        pendingDraft: null,
+        isDirty: true,
+        updatedAt: 0,
+      })?.updatedAt,
+    ).toBe(1);
   });
 });

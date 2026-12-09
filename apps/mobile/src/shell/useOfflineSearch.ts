@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getActiveMobileSyncStores } from "../api/client.ts";
+import { useDebouncedSearchQuery } from "../lib/debounced-search-query.ts";
 import {
   queryMobileOfflineSearch,
   type MobileOfflineSearchResult,
@@ -8,6 +9,9 @@ import {
 /**
  * Queries the local SQLite FTS5 index (`SqliteFtsSearchIndex`) synchronously/locally with
  * 0ms network dependency so offline mobile search returns CJK, English, and camelCase hits.
+ *
+ * The query is debounced so each keystroke does not run its own FTS5 query plus up to `limit`
+ * `replicaStore.getEntity` reads on the JS thread; clearing the input settles immediately.
  */
 export function useOfflineSearch(query: string, limit = 15): {
   readonly results: readonly MobileOfflineSearchResult[];
@@ -26,9 +30,10 @@ export function useOfflineSearch(query: string, limit = 15): {
     hasSyncedDocs: true,
     error: null,
   });
+  const debouncedQuery = useDebouncedSearchQuery(query);
 
   useEffect(() => {
-    const trimmed = query.trim();
+    const trimmed = debouncedQuery.trim();
     if (!trimmed) {
       setState({ results: [], searching: false, hasSyncedDocs: true, error: null });
       return;
@@ -61,7 +66,7 @@ export function useOfflineSearch(query: string, limit = 15): {
     return () => {
       cancelled = true;
     };
-  }, [query, limit]);
+  }, [debouncedQuery, limit]);
 
   return state;
 }

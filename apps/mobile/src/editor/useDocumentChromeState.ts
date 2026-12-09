@@ -18,6 +18,7 @@ import {
   resolveQuickViewVisibleForScroll,
   shouldHideReaderChrome,
 } from "./editor-canvas-mappers.ts";
+import { exitDocumentWithFlush } from "./editor-exit-navigation.ts";
 import { dismissEditorKeyboardAndMatrix } from "./editor-canvas-protocol.ts";
 import type { EditorCanvasWebViewHandle } from "./EditorCanvasWebView.tsx";
 
@@ -135,14 +136,20 @@ function useDocumentModeTransitions(args: {
   readonly setChrome: React.Dispatch<React.SetStateAction<ReaderChromeState>>;
 }) {
   const { mode, isDirty, canvasRef, setMode, setActiveSheet, setChrome } = args;
+  const exitInFlightRef = useRef(false);
 
   const handleNavigateBack = useCallback((): void => {
-    if (isDirty) canvasRef.current?.flushNow("navigate_back");
-    if (router.canGoBack()) {
-      router.back();
-      return;
-    }
-    router.replace("/");
+    // Guard re-entrant taps while the exit waits for the canvas `flush_ack`. Awaiting it (250 ms
+    // ceiling) before `router.back()` unmounts the WebView keeps the last autosave window alive.
+    if (exitInFlightRef.current) return;
+    exitInFlightRef.current = true;
+    void exitDocumentWithFlush({
+      canvas: canvasRef.current,
+      isDirty,
+      navigation: router,
+    }).finally(() => {
+      exitInFlightRef.current = false;
+    });
   }, [canvasRef, isDirty]);
 
   const enterEditMode = useCallback((): void => {
@@ -153,16 +160,19 @@ function useDocumentModeTransitions(args: {
   }, [canvasRef, setChrome, setMode]);
 
   const exitEditMode = useCallback((): void => {
-    canvasRef.current?.flushNow("done_edit");
-    dismissEditorKeyboardAndMatrix(canvasRef.current, () => Keyboard.dismiss());
-    setActiveSheet(null);
-    setMode("read");
-    setChrome((prev) => ({
-      ...prev,
-      chromeHidden: false,
-      readerScrollY: 0,
-      quickViewScrollVisible: true,
-    }));
+    void (async () => {
+      // Let the canvas flush the in-flight keystrokes before leaving edit mode.
+      await canvasRef.current?.flushNow("done_edit");
+      dismissEditorKeyboardAndMatrix(canvasRef.current, () => Keyboard.dismiss());
+      setActiveSheet(null);
+      setMode("read");
+      setChrome((prev) => ({
+        ...prev,
+        chromeHidden: false,
+        readerScrollY: 0,
+        quickViewScrollVisible: true,
+      }));
+    })();
   }, [canvasRef, setActiveSheet, setChrome, setMode]);
 
   const handleScrollDirection = useCallback(

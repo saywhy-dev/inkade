@@ -13,6 +13,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { formatErrorMessage } from "../../lib/errors.ts";
 import { triggerOutcomeHaptic } from "../../lib/haptics.ts";
+import { useWorkspaceDocumentPool } from "../../lib/useWorkspaceDocumentPool.ts";
 import { useAppStore } from "../../store/app-store.ts";
 import {
   buildSevenDayStrip,
@@ -56,7 +57,7 @@ export function useDailyTabState(rawDateParam: string | string[] | undefined) {
 
   const dailyDoc = dailyQuery.data?.document;
   const dailyNodes = dailyQuery.data?.nodes ?? EMPTY_DAILY_NODES;
-  const workspaceDocs = workspaceDocsQuery.documents;
+  const workspaceDocs = useWorkspaceDocumentPool(workspaceDocsQuery.documents);
 
   const formattedDateLabel = useMemo(
     () => formatDailyHeaderDate(selectedDate, locale),

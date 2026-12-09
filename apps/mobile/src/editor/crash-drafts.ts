@@ -61,6 +61,58 @@ function isValidCrashDraftRecord(value: unknown, expectedDocId: string): value i
 }
 
 /**
+ * Selects the crash draft that must be persisted for a document, preferring the newest known
+ * draft markdown over a throttled pending snapshot so the last autosave window is never lost.
+ */
+export interface CrashDraftSnapshotInput {
+  readonly documentId: string | null | undefined;
+  readonly documentMarkdown: string;
+  readonly baseVersion: number;
+  readonly latestDraftMarkdown: string | null | undefined;
+  readonly pendingDraft?:
+    | {
+        readonly docId: string;
+        readonly baseVersion: number;
+        readonly markdown: string;
+      }
+    | null
+    | undefined;
+  readonly isDirty: boolean;
+  readonly updatedAt: number;
+}
+
+export function resolveCrashDraftSnapshot(
+  input: CrashDraftSnapshotInput,
+): MobileCrashDraft | null {
+  const pending = input.pendingDraft ?? null;
+  const activeDocId = (input.documentId ?? "").trim();
+  const updatedAt = Math.max(1, Math.floor(input.updatedAt));
+
+  // A pending snapshot that belongs to another document (document switch / rapid back) is the
+  // only record of that document's unsaved text, so persist it verbatim.
+  if (pending && (activeDocId.length === 0 || pending.docId.trim() !== activeDocId)) {
+    return {
+      docId: pending.docId.trim(),
+      baseVersion: pending.baseVersion,
+      markdown: pending.markdown,
+      updatedAt,
+    };
+  }
+
+  const latestMarkdown = input.latestDraftMarkdown ?? pending?.markdown ?? null;
+  if (!activeDocId || latestMarkdown === null) return null;
+  if (!input.isDirty && pending === null) return null;
+  if (latestMarkdown === input.documentMarkdown && pending === null) return null;
+
+  return {
+    docId: activeDocId,
+    baseVersion: pending?.baseVersion ?? input.baseVersion,
+    markdown: latestMarkdown,
+    updatedAt,
+  };
+}
+
+/**
  * Persists a dirty document draft snapshot into SQLite KV so abrupt app kills or crashes
  * never drop unsaved mobile edits.
  */
