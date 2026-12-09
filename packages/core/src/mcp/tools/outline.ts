@@ -17,6 +17,7 @@ import {
   TASK_SOURCE_ENGINES,
   dailyDateSchema,
   outlineBatchOperationSchema,
+  OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH,
   scheduledStartMinSchema,
   taskSourceEngineSchema,
 } from "../../types/index.ts";
@@ -79,7 +80,10 @@ export const OUTLINE_MCP_TOOL_DEFINITIONS = {
         .nullable()
         .optional()
         .describe(`Insert before sibling ${ID_PREFIXES.outlineNode}_*.`),
-      contentMarkdown: z.string().describe("Bullet Markdown text."),
+      contentMarkdown: z
+        .string()
+        .max(OUTLINE_NODE_CONTENT_MARKDOWN_MAX_LENGTH)
+        .describe("Bullet Markdown text."),
       noteMarkdown: z.string().optional().describe("Multi-line Markdown note."),
       checked: z.boolean().nullable().default(null).describe("null=bullet, false=open task, true=done."),
       collapsed: z.boolean().default(false).describe("Collapse children (default false)."),
