@@ -85,15 +85,10 @@ import {
   WidgetIcon,
 } from "../icons/index.ts";
 import { SketchStrokeRuntime } from "../vendor/skins/sketch/sketch-stroke-runtime.tsx";
-import {
-  DEFAULT_INKADE_SKIN_ID,
-  INKADE_SKIN_IDS,
-  type InkadeSkinId,
-  isInkadeSkinId,
-} from "./skin-ids.ts";
-import { loadControlUiSkinCss } from "./skin-loader.ts";
+import { DEFAULT_INKADE_SKIN_ID, isFixedLightInkadeSkin, type InkadeSkinId } from "./skin-ids.ts";
+import { isControlUiSkinLoaded, loadControlUiSkinCss } from "./skin-loader.ts";
 
-export { DEFAULT_INKADE_SKIN_ID, INKADE_SKIN_IDS, isInkadeSkinId, type InkadeSkinId };
+export { DEFAULT_INKADE_SKIN_ID, INKADE_SKIN_IDS, isInkadeSkinId, type InkadeSkinId } from "./skin-ids.ts";
 
 /**
  * Inkade skin contract. `colorScheme` and `motion` are intentionally excluded:
@@ -249,6 +244,40 @@ export function createInkadeSkin(overrides: Partial<InkadeSkin> = {}): InkadeSki
 export const inkadeSkin: InkadeSkin = createInkadeSkin();
 
 /**
+ * Keeps `data-skin` on the last skin whose stylesheet actually exists.
+ *
+ * `data-skin` used to be applied on the very first render while the lazy CSS chunk was still in
+ * flight, so a persisted `xp`/`sketch`/`windows-98` workspace painted the unbranded @ctrl-ui base
+ * palette and then visibly flipped to the real skin (two colour flashes on every cold load).
+ * The previous loaded skin stays active until the target chunk resolves.
+ */
+function useLoadedSkinId(skinId: InkadeSkinId): InkadeSkinId {
+  const [loadedSkinId, setLoadedSkinId] = React.useState<InkadeSkinId>(() =>
+    isControlUiSkinLoaded(skinId) ? skinId : DEFAULT_INKADE_SKIN_ID,
+  );
+
+  useEffect(() => {
+    if (isControlUiSkinLoaded(skinId)) {
+      setLoadedSkinId(skinId);
+      return undefined;
+    }
+    let cancelled = false;
+    void loadControlUiSkinCss(skinId)
+      .then(() => {
+        if (!cancelled) setLoadedSkinId(skinId);
+      })
+      .catch(() => {
+        /* Keep the previous loaded skin styling if the lazy stylesheet fails to load. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [skinId]);
+
+  return loadedSkinId;
+}
+
+/**
  * Scopes Control UI tokens to the app content subtree. `data-skin` must never be
  * placed on <html> — that would activate Control UI's root skin scope.
  */
@@ -260,15 +289,16 @@ export function InkadeSkinBoundary({
   skin?: InkadeSkin | undefined;
 }): React.ReactElement {
   const { packId } = useIconPack();
-  useEffect(() => {
-    void loadControlUiSkinCss(skin.id).catch(() => {
-      /* Keep base tokens intact if a lazy skin stylesheet fails to load. */
-    });
-  }, [skin.id]);
+  const activeSkinId = useLoadedSkinId(skin.id);
   return (
     <SkinProvider skin={skin}>
-      <div className="contents" data-icon-pack={packId} data-skin={skin.id}>
-        {skin.id === "sketch" ? <SketchStrokeRuntime /> : null}
+      <div
+        className="contents"
+        data-fixed-light={isFixedLightInkadeSkin(activeSkinId) ? "true" : undefined}
+        data-icon-pack={packId}
+        data-skin={activeSkinId}
+      >
+        {activeSkinId === "sketch" ? <SketchStrokeRuntime /> : null}
         {children}
       </div>
     </SkinProvider>

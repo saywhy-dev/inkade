@@ -48,6 +48,37 @@ describe("space-icon", () => {
     expect(isEmojiIcon(null)).toBe(false);
   });
 
+  it("ignores inherited Object.prototype keys in icon and colour lookups", () => {
+    // `Space.icon` is unconstrained workspace data (`z.string().max(64)`) coming from REST/MCP/sync,
+    // so a persisted "constructor" must render the Folder fallback instead of crashing the app.
+    for (const prototypeKey of ["constructor", "valueOf", "hasOwnProperty", "__proto__"]) {
+      expect(isEmojiIcon(prototypeKey)).toBe(false);
+      expect(resolveSpaceIconComponent(prototypeKey)).toBe(SPACE_ICON_REGISTRY.Folder);
+    }
+    expect(getSpaceColorToken("constructor").id).toBe("slate");
+
+    const svgHtml = renderToStaticMarkup(
+      React.createElement(SpaceIcon, { icon: "constructor", color: "constructor" }),
+    );
+    expect(svgHtml).toContain("data-slot=\"space-icon-svg\"");
+    expect(svgHtml).toContain("text-slate-600");
+
+    const monoHtml = renderToStaticMarkup(
+      React.createElement(SpaceIcon, { icon: "valueOf", color: "toString", tone: "mono" }),
+    );
+    expect(monoHtml).toContain("data-slot=\"space-icon-svg\"");
+
+    const pickerHtml = renderToStaticMarkup(
+      React.createElement(SpaceIconPicker, {
+        icon: "constructor",
+        color: "hasOwnProperty",
+        onIconChange: () => {},
+        onColorChange: () => {},
+      }),
+    );
+    expect(pickerHtml).toContain("data-icon=\"Folder\"");
+  });
+
   it("renders emoji, Kubai SVG, chip wrapper, SpaceColorBadge, and SpaceIconPicker", () => {
     const emojiHtml = renderToStaticMarkup(
       React.createElement(SpaceIcon, { icon: "🧪", color: "teal", withChip: true }),

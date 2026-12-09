@@ -1,4 +1,5 @@
 import { useInkadeTranslation } from "@inkade/i18n";
+import { useMemo } from "react";
 
 /** i18n keys backing Control UI's hardcoded English defaults. */
 export const CONTROL_UI_LABEL_KEYS = {
@@ -37,5 +38,7 @@ export function buildControlUiLabels(t: ControlUiTranslate): ControlUiLabels {
 
 export function useControlUiLabels(): ControlUiLabels {
   const { t } = useInkadeTranslation();
-  return buildControlUiLabels((key) => t(key));
+  // `t` is stable across re-renders (react-i18next re-binds it only on language change), so the 18
+  // translated labels are built once per language instead of on every render of every adapter.
+  return useMemo(() => buildControlUiLabels(t), [t]);
 }

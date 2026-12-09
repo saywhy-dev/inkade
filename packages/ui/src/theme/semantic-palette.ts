@@ -176,7 +176,9 @@ export const SEMANTIC_PALETTE: Readonly<Record<SemanticHue, SemanticPaletteEntry
 };
 
 export function getSemanticHueEntry(hue?: string | null): SemanticPaletteEntry {
-  if (hue && hue in SEMANTIC_PALETTE) {
+  // `in` would walk Object.prototype, so `hue: "constructor"` (persisted workspace data) returned
+  // the Object constructor and crashed every consumer that read `.id` off it.
+  if (hue && Object.hasOwn(SEMANTIC_PALETTE, hue)) {
     return SEMANTIC_PALETTE[hue as SemanticHue];
   }
   return SEMANTIC_PALETTE.slate;
