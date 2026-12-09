@@ -23,6 +23,7 @@ import { Linking } from "react-native";
 import { triggerOutcomeHaptic, triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { findMobileWorkspaceDocByTarget } from "./editor-canvas-mappers.ts";
+import { formatMobileWikilinkTarget } from "./document-wikilink-target.ts";
 
 export interface UseDocumentActionsParams {
   readonly document: DocumentRecord | undefined;
@@ -158,16 +159,19 @@ function useDocumentSelectionAndHighlightActions(
       }
 
       void triggerSelectionHaptic(hapticsEnabled);
+      const backlink = document
+        ? formatMobileWikilinkTarget(document, t("common.untitled"))
+        : displayTitle;
       router.push({
         pathname: "/capture",
         params: {
           target: "inbox",
           title: displayTitle,
-          text: `> ${cleanQuote}\n\n[[${displayTitle}]]`,
+          text: `> ${cleanQuote}\n\n${backlink}`,
         },
       });
     },
-    [displayTitle, document?.version, hapticsEnabled, highlightMutations.create, queryClient, showToast, t],
+    [displayTitle, document, hapticsEnabled, highlightMutations.create, queryClient, showToast, t],
   );
 
   const handleToggleResolveHighlight = useCallback(

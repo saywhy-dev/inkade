@@ -16,6 +16,7 @@ export interface MobileOfflineSearchStores {
 
 export interface MobileOfflineSearchResult extends SyncSearchHit {
   readonly title: string;
+  readonly slug: string;
   readonly kind: DocumentKind;
   readonly excerpt: string;
   readonly tags: readonly string[];
@@ -48,6 +49,7 @@ export async function queryMobileOfflineSearch(
       );
       const data = isPlainRecord(entity?.data) ? entity.data : null;
       const title = data && typeof data.title === "string" ? data.title : "";
+      const slug = data && typeof data.slug === "string" ? data.slug : "";
       let excerpt = "";
       if (data && typeof data.excerpt === "string") {
         excerpt = data.excerpt;
@@ -61,6 +63,7 @@ export async function queryMobileOfflineSearch(
       return {
         ...hit,
         title,
+        slug,
         kind: parseDocumentKindSafe(data?.kind),
         excerpt,
         tags,

@@ -1,5 +1,4 @@
 import {
-  resolveDocumentDisplayTitle,
   type DocumentId,
   type DocumentSummary,
   type MobileCanvasTrigger,
@@ -28,6 +27,11 @@ import { triggerSelectionHaptic } from "../lib/haptics.ts";
 import { useOfflineSearch } from "../shell/useOfflineSearch.ts";
 import { useAppStore } from "../store/app-store.ts";
 import { useMobileTheme } from "../theme/ThemeProvider.tsx";
+import {
+  buildDocCandidates,
+  type MobileDocCandidate,
+} from "./document-trigger-candidates.ts";
+import { formatMobileWikilinkTarget } from "./document-wikilink-target.ts";
 
 export interface DocumentTriggerSheetProps {
   readonly visible: boolean;
@@ -61,12 +65,6 @@ interface SlashBlockOption {
     | "editor.slashBlockquoteDesc"
     | "editor.slashCodeBlockDesc"
     | "editor.slashDividerDesc";
-}
-
-interface DocCandidate {
-  readonly id: string;
-  readonly title: string;
-  readonly subtitle: string;
 }
 
 const SLASH_BLOCK_OPTIONS: readonly SlashBlockOption[] = [
@@ -107,39 +105,6 @@ function renderBlockOptionIcon(command: MobileEditorCommand, color: string): Rea
   }
 }
 
-function buildDocCandidates(
-  currentDocumentId: DocumentId,
-  offlineHits: readonly { readonly id: string; readonly title: string; readonly excerpt: string }[],
-  workspaceDocs: readonly DocumentSummary[],
-  query: string,
-  untitledLabel: string,
-): readonly DocCandidate[] {
-  const seen = new Set<string>();
-  const out: DocCandidate[] = [];
-  const lowered = query.trim().toLowerCase();
-
-  for (const hit of offlineHits) {
-    if (hit.id === currentDocumentId || seen.has(hit.id)) continue;
-    seen.add(hit.id);
-    out.push({ id: hit.id, title: hit.title.trim() || untitledLabel, subtitle: hit.excerpt.trim() });
-  }
-
-  for (const doc of workspaceDocs) {
-    if (doc.trashedAt !== null || doc.id === currentDocumentId || seen.has(doc.id)) continue;
-    const title = resolveDocumentDisplayTitle(doc, untitledLabel);
-    const matchesQuery =
-      !lowered ||
-      title.toLowerCase().includes(lowered) ||
-      doc.slug.toLowerCase().includes(lowered) ||
-      doc.tags.some((tag) => tag.toLowerCase().includes(lowered));
-    if (!matchesQuery) continue;
-    seen.add(doc.id);
-    out.push({ id: doc.id, title, subtitle: doc.excerpt.trim() });
-    if (out.length >= 24) break;
-  }
-  return out;
-}
-
 function buildTagCandidates(workspaceDocs: readonly DocumentSummary[], query: string): readonly string[] {
   const counts = new Map<string, number>();
   for (const doc of workspaceDocs) {
@@ -161,8 +126,8 @@ function TriggerDocCandidatesList({
   candidates,
   onSelect,
 }: {
-  readonly candidates: readonly DocCandidate[];
-  readonly onSelect: (candidate: DocCandidate) => void;
+  readonly candidates: readonly MobileDocCandidate[];
+  readonly onSelect: (candidate: MobileDocCandidate) => void;
 }): React.ReactElement {
   const { t } = useInkadeTranslation();
   const { theme } = useMobileTheme();
@@ -175,7 +140,7 @@ function TriggerDocCandidatesList({
         <MobileRow
           key={item.id}
           surface="popover"
-          title={item.title}
+          title={item.displayTitle}
           subtitle={item.subtitle || undefined}
           leading={<DocumentTextIcon size={18} color={theme.colors.actionTint} />}
           showDivider={idx < candidates.length - 1}
@@ -264,9 +229,10 @@ export function DocumentTriggerSheet({
     [kind, query, workspaceDocs],
   );
 
-  const handleSelectDoc = (candidate: DocCandidate): void => {
+  const handleSelectDoc = (candidate: MobileDocCandidate): void => {
     void triggerSelectionHaptic(hapticsEnabled);
-    onInsertText(`[[${candidate.title}]] `, trigger?.from, trigger?.to);
+    const wikilink = formatMobileWikilinkTarget(candidate, untitledLabel);
+    onInsertText(`${wikilink} `, trigger?.from, trigger?.to);
     onClose();
   };
   const handleSelectTag = (tag: string): void => {
