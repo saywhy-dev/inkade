@@ -346,3 +346,143 @@ describe("processInboxKeyDown", () => {
     });
   });
 });
+
+describe("processInboxKeyDown blocking-question keys", () => {
+  function makeBlockingQuestionDeps(decisions: Array<Record<string, unknown>>, dispatched: unknown[]) {
+    const binding = {
+      id: "thb_blocking_1",
+      pendingApproval: {
+        id: "appr_pending_1",
+        action: "Delete 3 documents",
+        risk: "high",
+        options: ["Approve delete", "Keep documents"],
+        decision: null,
+      },
+    };
+    const item = {
+      id: "exceptions:thb_blocking_1",
+      kind: "blocking_question",
+      bucket: "exceptions",
+      priority: 0,
+      sortAt: "2026-12-04T00:00:00Z",
+      title: "Agent needs approval",
+      subtitle: "Delete 3 documents",
+      unread: true,
+      snoozedUntil: null,
+      binding,
+    };
+    const selectedDoc = {
+      id: "doc_blocking_1",
+      spaceId: "spc_inbox",
+      kind: "clip",
+      title: "Clip Note",
+      slug: "clip-note",
+      tags: [],
+      pinned: false,
+      archivedAt: null,
+      trashedAt: null,
+      unreadAgentUpdate: false,
+      visibility: "user",
+      triage: { archived: false, snoozedUntil: null, markedUnread: false },
+      excerpt: "",
+      version: 1,
+      createdAt: "2026-12-04T00:00:00Z",
+      updatedAt: "2026-12-04T00:00:00Z",
+    };
+    return {
+      isReadOnly: false,
+      dispatchTarget: null,
+      moveMenuOpen: false,
+      snoozePopoverOpen: false,
+      filteredItems: [item],
+      selectedItem: item,
+      selectedDoc,
+      selectedFullDoc: null,
+      hasReviewDiff: false,
+      todayStr: "2026-12-04",
+      scrollToIndexRef: { current: null },
+      setSelectedItemId: () => undefined,
+      setCustomSnoozeDate: () => undefined,
+      setSnoozePopoverOpen: () => undefined,
+      setMoveMenuOpen: () => undefined,
+      setDispatchTarget: (target: unknown) => {
+        dispatched.push(target);
+      },
+      clearReadMutation: { isPending: false, mutate: () => undefined },
+      approveBindingMutation: {
+        isPending: false,
+        mutateAsync: (vars: Record<string, unknown>) => {
+          decisions.push(vars);
+          return Promise.resolve();
+        },
+      },
+      toggleUnreadMutation: { isPending: false, mutate: () => undefined },
+      archiveBindingMutation: { isPending: false, mutate: () => undefined },
+      dismissBriefingMutation: { isPending: false, mutate: () => undefined },
+      convertToArticleMutation: { isPending: false, mutate: () => undefined },
+      markReadMutation: { isPending: false, mutate: () => undefined },
+      archiveOutMutation: { isPending: false, mutate: () => undefined },
+      trashMutation: { isPending: false, mutate: () => undefined },
+    } as unknown as Parameters<typeof processInboxKeyDown>[1];
+  }
+
+  function keyEvent(key: string): KeyboardEvent {
+    return {
+      key,
+      shiftKey: false,
+      metaKey: false,
+      ctrlKey: false,
+      altKey: false,
+      isComposing: false,
+      keyCode: key.charCodeAt(0),
+      defaultPrevented: false,
+      target: globalThis.document.body,
+      preventDefault: () => undefined,
+      stopPropagation: () => undefined,
+    } as unknown as KeyboardEvent;
+  }
+
+  it("never denies a pending approval on the documented D dispatch shortcut", () => {
+    withDom(() => {
+      const decisions: Array<Record<string, unknown>> = [];
+      const dispatched: unknown[] = [];
+      const deps = makeBlockingQuestionDeps(decisions, dispatched);
+
+      processInboxKeyDown(keyEvent("d"), deps);
+
+      expect(decisions).toEqual([]);
+      expect(dispatched).toHaveLength(1);
+      expect(dispatched[0]).toMatchObject({ documentId: "doc_blocking_1" });
+    });
+  });
+
+  it("approves through the numbered option shortcut", () => {
+    withDom(() => {
+      const decisions: Array<Record<string, unknown>> = [];
+      const dispatched: unknown[] = [];
+      const deps = makeBlockingQuestionDeps(decisions, dispatched);
+
+      processInboxKeyDown(keyEvent("2"), deps);
+
+      expect(dispatched).toEqual([]);
+      expect(decisions).toHaveLength(1);
+      expect(decisions[0]).toMatchObject({
+        approvalId: "appr_pending_1",
+        decision: "approved",
+        note: "Keep documents",
+      });
+    });
+  });
+
+  it("does not approve on a bare A press either", () => {
+    withDom(() => {
+      const decisions: Array<Record<string, unknown>> = [];
+      const dispatched: unknown[] = [];
+      const deps = makeBlockingQuestionDeps(decisions, dispatched);
+
+      processInboxKeyDown(keyEvent("a"), deps);
+
+      expect(decisions).toEqual([]);
+    });
+  });
+});

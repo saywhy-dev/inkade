@@ -5,12 +5,17 @@ import { CloseIcon, PlusIcon } from "@inkade/ui/icons";
 import type React from "react";
 import { useMemo, useState } from "react";
 
+export interface LibraryTagChange {
+  readonly addTags?: readonly string[] | undefined;
+  readonly removeTags?: readonly string[] | undefined;
+}
+
 export interface InlineTagEditorCellProps {
   readonly doc: DocumentSummary;
   readonly allWorkspaceTags: readonly string[];
   readonly isReadOnly: boolean;
   readonly isPending: boolean;
-  readonly onUpdateTags: (docId: DocumentId, tags: readonly string[]) => void;
+  readonly onChangeTags: (docId: DocumentId, change: LibraryTagChange) => void;
 }
 
 /** Isolates tag popover open/draft state per cell so typing never triggers table-level column rebuilds. */
@@ -19,7 +24,7 @@ export function InlineTagEditorCell({
   allWorkspaceTags,
   isReadOnly,
   isPending,
-  onUpdateTags,
+  onChangeTags,
 }: InlineTagEditorCellProps): React.ReactElement {
   const { t } = useInkadeTranslation();
   const [open, setOpen] = useState(false);
@@ -71,7 +76,7 @@ export function InlineTagEditorCell({
                 const cleanTag = stripTagPrefix(draft);
                 if (!cleanTag) return;
                 if (!doc.tags.includes(cleanTag)) {
-                  onUpdateTags(doc.id, [...doc.tags, cleanTag]);
+                  onChangeTags(doc.id, { addTags: [cleanTag] });
                 }
                 setDraft("");
               }}
@@ -94,12 +99,7 @@ export function InlineTagEditorCell({
                   <button
                     className="inline-flex cursor-pointer items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-destructive/15 hover:text-destructive"
                     key={tag}
-                    onClick={() =>
-                      onUpdateTags(
-                        doc.id,
-                        doc.tags.filter((item) => item !== tag),
-                      )
-                    }
+                    onClick={() => onChangeTags(doc.id, { removeTags: [tag] })}
                     type="button"
                   >
                     <span>{tag}</span>
@@ -118,7 +118,7 @@ export function InlineTagEditorCell({
                   <button
                     className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-border/70 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:bg-muted hover:text-foreground"
                     key={tag}
-                    onClick={() => onUpdateTags(doc.id, [...doc.tags, tag])}
+                    onClick={() => onChangeTags(doc.id, { addTags: [tag] })}
                     type="button"
                   >
                     <PlusIcon className="size-2.5" />

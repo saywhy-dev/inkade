@@ -6,23 +6,10 @@ import { roundToTwoDecimals } from "../../shared/formatters.ts";
 import type { LibraryWorkspaceState } from "../useLibraryWorkspace.ts";
 import { buildBaseColumns, buildTrailingColumns } from "./builtin-columns.tsx";
 import { SchemaInlineCellEditor } from "./cells.tsx";
+import type { LibraryTagChange } from "./tag-cell.tsx";
 import { PROPERTY_FIELD_STRATEGIES } from "./property-field-strategies.ts";
 
 type TranslateFn = ReturnType<typeof useInkadeTranslation>["t"];
-
-function buildUpdatedPropertyPayload(
-  doc: DocumentSummary,
-  fieldKey: string,
-  nextValue: unknown,
-): Record<string, unknown> | null {
-  const nextProps: Record<string, unknown> = { ...(doc.properties ?? {}) };
-  if (nextValue === undefined || nextValue === null || nextValue === "") {
-    delete nextProps[fieldKey];
-  } else {
-    nextProps[fieldKey] = nextValue;
-  }
-  return Object.keys(nextProps).length > 0 ? nextProps : null;
-}
 
 function buildSchemaColumns({
   t,
@@ -85,17 +72,21 @@ export function useLibraryTableColumns({
   const { locale } = useInkadeLocale();
   const mutateTags = state.quickUpdateTagsMutation.mutate;
   const handleUpdateTags = useCallback(
-    (docId: DocumentId, tags: readonly string[]) => {
-      mutateTags({ docId, tags: [...tags] });
+    (docId: DocumentId, change: LibraryTagChange) => {
+      // Add/remove intent: the mutation rebases it on the freshest tag list, so adding
+      // `alpha` then `beta` from the same popover keeps both.
+      mutateTags({ docId, ...change });
     },
     [mutateTags],
   );
   const mutateProperties = state.quickUpdatePropertiesMutation.mutate;
   const handleSaveProperty = useCallback(
     (doc: DocumentSummary, fieldKey: string, nextValue: unknown) => {
+      // Key-scoped change: the mutation rebases it on the freshest cached snapshot, so a second
+      // cell edit in the same round-trip cannot revert the first one.
       mutateProperties({
         docId: doc.id,
-        properties: buildUpdatedPropertyPayload(doc, fieldKey, nextValue),
+        changes: { [fieldKey]: nextValue === "" ? null : nextValue },
       });
     },
     [mutateProperties],

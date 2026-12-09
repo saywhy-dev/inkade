@@ -2,6 +2,7 @@ import { isSafeExternalUrl } from "@inkade/core";
 import { ArticleEditor } from "@inkade/editor/article";
 import { ProseMirrorOutlineEditor } from "@inkade/editor/outline";
 import { ArticleReader } from "@inkade/editor/reader";
+import { useInkadeTranslation } from "@inkade/i18n";
 import { cn, createInkadeSkin, InkadeSkinBoundary } from "@inkade/ui/primitives";
 import type React from "react";
 import { useCallback, useMemo } from "react";
@@ -152,6 +153,7 @@ export function MobileEditorCanvasPage({
   docId,
 }: MobileEditorCanvasPageProps): React.ReactElement {
   useKatexStylesheet();
+  const { t } = useInkadeTranslation();
   const bridge = useMobileEditorBridge(docId);
   const { state, theme } = bridge;
 
@@ -193,6 +195,15 @@ export function MobileEditorCanvasPage({
         onClickCapture={handleClickCapture}
         ref={bridge.canvasRootRef}
       >
+        {bridge.saveDeliveryFailure && !isPrewarming ? (
+          <p
+            className="sticky top-0 z-10 border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-xs text-destructive"
+            data-slot="mobile-save-delivery-warning"
+            role="status"
+          >
+            {t("document.saveFailed")}
+          </p>
+        ) : null}
         <MobileEditorCanvasBody bridge={bridge} />
       </div>
     </InkadeSkinBoundary>

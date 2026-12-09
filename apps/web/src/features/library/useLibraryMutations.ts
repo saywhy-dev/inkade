@@ -16,9 +16,16 @@ import {
   useLocalFirstPatchDocumentMeta,
   useOptionalSyncEngine,
 } from "@inkade/sdk/react";
+import { useQueryClient } from "@tanstack/react-query";
 import { inkadeNotifier } from "../shell/notifier.ts";
+import { enqueueLibraryDocumentWrite } from "./hooks/library-doc-write-queue.ts";
 import {
-  buildLibraryPropertiesPatch,
+  applyTagChanges,
+  readFreshestLibrarySnapshot,
+  writeCachedLibrarySnapshot,
+} from "./hooks/library-inline-snapshots.ts";
+import { writeLibraryPropertiesInline } from "./hooks/library-inline-writes.ts";
+import {
   buildLibraryTagsDiffPatch,
   runLibraryWriteWithLocalFallback,
 } from "./hooks/library-mutation-helpers.ts";
@@ -93,21 +100,31 @@ function useLibraryQuickCoreMutations(
 ) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const queryClient = useQueryClient();
+
+  const inlineFallback = (docId: DocumentId) => {
+    const fallbackDoc = allDocs.find((d) => d.id === docId);
+    return { properties: fallbackDoc?.properties ?? {}, tags: fallbackDoc?.tags ?? [] };
+  };
 
   const quickUpdatePropertiesMutation = useInkadeMutation<
     DocumentRecord | null,
-    { readonly docId: DocumentId; readonly properties: Record<string, unknown> | null }
+    {
+      readonly docId: DocumentId;
+      /** Key-scoped change; `null` removes the property. Merged onto the freshest snapshot. */
+      readonly changes: Readonly<Record<string, unknown>>;
+    }
   >(
     {
-      mutationFn: (client, { docId, properties }) =>
-        runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+      mutationFn: (client, { docId, changes }) =>
+        writeLibraryPropertiesInline({
+          client,
+          docId,
+          changes,
+          queryClient,
           engine: syncCtx?.engine,
-          runOnline: () => client.documents.update(docId, { properties }),
-          runLocalFirst: async () => {
-            const prevProps = allDocs.find((d) => d.id === docId)?.properties;
-            const propertiesPatch = buildLibraryPropertiesPatch(prevProps, properties);
-            return (await localPatchMeta.mutateAsync({ documentId: docId, propertiesPatch })).document;
-          },
+          localPatchMeta: (input) => localPatchMeta.mutateAsync(input),
+          fallback: inlineFallback(docId),
         }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
@@ -115,7 +132,10 @@ function useLibraryQuickCoreMutations(
     {
       networkMode: "always",
       onSuccess: () => inkadeNotifier.success(t("library.quickEditCellSaved")),
-      onError: (err) => inkadeNotifier.error(t("library.quickEditCellFailed"), err),
+      onError: (err, variables) => {
+        void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
+        inkadeNotifier.error(t("library.quickEditCellFailed"), err);
+      },
     },
   );
 
@@ -173,29 +193,52 @@ function useLibraryQuickTagAndPriorityMutations(
 ) {
   const syncCtx = useOptionalSyncEngine();
   const localPatchMeta = useLocalFirstPatchDocumentMeta();
+  const queryClient = useQueryClient();
 
   const quickUpdateTagsMutation = useInkadeMutation<
     DocumentRecord | null,
-    { readonly docId: DocumentId; readonly tags: readonly string[] }
+    {
+      readonly docId: DocumentId;
+      /** Add/remove intent; merged onto the freshest tag list so rapid edits compose. */
+      readonly addTags?: readonly string[] | undefined;
+      readonly removeTags?: readonly string[] | undefined;
+    }
   >(
     {
-      mutationFn: (client, { docId, tags }) =>
-        runLibraryWriteWithLocalFallback<DocumentRecord | null>({
-          engine: syncCtx?.engine,
-          runOnline: () => client.documents.update(docId, { tags: [...tags] }),
-          runLocalFirst: async () => {
-            const prevTags = allDocs.find((d) => d.id === docId)?.tags ?? [];
-            const diff = buildLibraryTagsDiffPatch(prevTags, tags);
-            return (await localPatchMeta.mutateAsync({ documentId: docId, ...diff })).document;
-          },
-        }),
+      mutationFn: (client, { docId, addTags, removeTags }) => {
+        const tagChange = { addTags, removeTags };
+        const fallbackDoc = allDocs.find((d) => d.id === docId);
+        const base = readFreshestLibrarySnapshot(queryClient, docId, {
+          properties: fallbackDoc?.properties ?? {},
+          tags: fallbackDoc?.tags ?? [],
+        });
+        writeCachedLibrarySnapshot(queryClient, docId, {
+          properties: base.properties,
+          tags: applyTagChanges(base.tags, tagChange),
+        });
+        return enqueueLibraryDocumentWrite(docId, () => {
+          const fresh = readFreshestLibrarySnapshot(queryClient, docId, base);
+          const tags = applyTagChanges(fresh.tags, tagChange);
+          return runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+            engine: syncCtx?.engine,
+            runOnline: () => client.documents.update(docId, { tags }),
+            runLocalFirst: async () => {
+              const diff = buildLibraryTagsDiffPatch(fresh.tags, tags);
+              return (await localPatchMeta.mutateAsync({ documentId: docId, ...diff })).document;
+            },
+          });
+        });
+      },
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId }),
     },
     {
       networkMode: "always",
       onSuccess: () => inkadeNotifier.success(t("library.tagsUpdatedToast")),
-      onError: (err) => inkadeNotifier.error(t("library.tagsUpdateFailed"), err),
+      onError: (err, variables) => {
+        void inkadeInvalidations.documentChanged(queryClient, { documentId: variables.docId });
+        inkadeNotifier.error(t("library.tagsUpdateFailed"), err);
+      },
     },
   );
 
@@ -204,22 +247,16 @@ function useLibraryQuickTagAndPriorityMutations(
     { readonly doc: DocumentSummary; readonly priority: TaskPriority }
   >(
     {
-      mutationFn: (client, { doc, priority }) => {
-        const nextProps: Record<string, unknown> = { ...(doc.properties ?? {}) };
-        if (priority === "none") delete nextProps["priority"];
-        else nextProps["priority"] = priority;
-        return runLibraryWriteWithLocalFallback<DocumentRecord | null>({
+      mutationFn: (client, { doc, priority }) =>
+        writeLibraryPropertiesInline({
+          client,
+          docId: doc.id,
+          changes: { priority: priority === "none" ? null : priority },
+          queryClient,
           engine: syncCtx?.engine,
-          runOnline: () => client.documents.update(doc.id, { properties: nextProps }),
-          runLocalFirst: async () =>
-            (
-              await localPatchMeta.mutateAsync({
-                documentId: doc.id,
-                propertiesPatch: { priority: priority === "none" ? null : priority },
-              })
-            ).document,
-        });
-      },
+          localPatchMeta: (input) => localPatchMeta.mutateAsync(input),
+          fallback: { properties: doc.properties ?? {}, tags: doc.tags },
+        }),
       onSuccessInvalidate: ({ variables, queryClient }) =>
         inkadeInvalidations.documentChanged(queryClient, { documentId: variables.doc.id }),
     },

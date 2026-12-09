@@ -36,7 +36,10 @@ import {
 } from "./mobile-editor-protocol.ts";
 import { useMobileEditorHostSync } from "./useMobileEditorHostSync.ts";
 import { useMobileEditorListeners } from "./useMobileEditorListeners.ts";
-import { useMobileEditorSaveActions } from "./useMobileEditorSaveActions.ts";
+import {
+  useMobileEditorSaveActions,
+  type MobileSaveDeliveryFailure,
+} from "./useMobileEditorSaveActions.ts";
 import {
   useMobileEditorHostCallbacks,
   useMobileEditorSelectionActions,
@@ -54,6 +57,8 @@ export interface MobileEditorBridgeController {
   readonly tocHeadings: readonly MobileCanvasTocHeading[];
   readonly focusRootId: OutlineNodeId | null;
   readonly isDirty: boolean;
+  /** Set when the last save never reached the native host; the canvas keeps the buffer dirty. */
+  readonly saveDeliveryFailure: MobileSaveDeliveryFailure | null;
   readonly imeSuppressed: boolean;
   readonly canvasRootRef: React.RefObject<HTMLDivElement | null>;
   readonly articleEditorRef: React.RefObject<ArticleEditorHandle | null>;
@@ -236,6 +241,8 @@ function buildMobileBridgeController(params: {
   readonly outlineNodes: readonly OutlineNode[];
   readonly focusRootId: OutlineNodeId | null;
   readonly isDirty: boolean;
+  /** Set when the last save never reached the native host; the canvas keeps the buffer dirty. */
+  readonly saveDeliveryFailure: MobileSaveDeliveryFailure | null;
   readonly imeSuppressed: boolean;
   readonly refs: MobileEditorBridgeRefs;
   readonly saveActions: MobileEditorSaveActions;
@@ -249,6 +256,7 @@ function buildMobileBridgeController(params: {
     outlineNodes: params.outlineNodes,
     focusRootId: params.focusRootId,
     isDirty: params.isDirty,
+    saveDeliveryFailure: params.saveDeliveryFailure,
     imeSuppressed: params.imeSuppressed,
     canvasRootRef: params.refs.canvasRootRef,
     articleEditorRef: params.refs.articleEditorRef,
@@ -269,6 +277,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
   );
   const [focusRootId, setFocusRootId] = useState<OutlineNodeId | null>(null);
   const [isDirty, setIsDirty] = useState(false);
+  const [saveDeliveryFailure, setSaveDeliveryFailure] = useState<MobileSaveDeliveryFailure | null>(null);
   const [imeSuppressed, setImeSuppressedState] = useState(false);
   const [liveMarkdown, setLiveMarkdown] = useState("");
   const [localOutlineNodes, setLocalOutlineNodes] = useState<readonly OutlineNode[]>([]);
@@ -294,6 +303,13 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     setIsDirty,
   });
 
+  const reportSaveDelivery = useCallback(
+    (report: { readonly documentId: string; readonly failure: MobileSaveDeliveryFailure | null }): void => {
+      setSaveDeliveryFailure(report.failure);
+    },
+    [],
+  );
+
   const saveActions = useMobileEditorSaveActions({
     latestRef,
     articleEditorRef: refs.articleEditorRef,
@@ -305,6 +321,7 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
     setFocusRootId,
     emitDirtyState: selectionActions.emitDirtyState,
     scheduleSelectionAndTriggerEmit: selectionActions.scheduleSelectionAndTriggerEmit,
+    reportSaveDelivery,
   });
 
   const hostCallbacks = useMobileEditorHostCallbacks(latestRef);
@@ -369,6 +386,6 @@ export function useMobileEditorBridge(initialDocId: string): MobileEditorBridgeC
 
   return buildMobileBridgeController({
     state, theme, effectiveTheme, derived, outlineNodes: localOutlineNodes,
-    focusRootId, isDirty, imeSuppressed, refs, saveActions, hostCallbacks,
+    focusRootId, isDirty, saveDeliveryFailure, imeSuppressed, refs, saveActions, hostCallbacks,
   });
 }

@@ -134,7 +134,9 @@ export function TasksWorkspaceContent({
           onToggleSubtask={(subtaskId, nextChecked) =>
             state.toggleSubtaskMutation.mutate({ subtaskId, nextChecked })
           }
-          onUpdateSchedule={(item, patch) => state.updateScheduleMutation.mutate({ item, patch })}
+          onUpdateSchedule={(item, patch) =>
+            state.updateScheduleMutation.mutateAsync({ item, patch }).then(() => undefined)
+          }
           readonly={state.isReadOnly}
           schedulePendingNodeId={schedulePendingNodeId}
           spacesById={state.spaceById}
@@ -156,7 +158,9 @@ export function TasksWorkspaceContent({
           onToggleComplete={(item, nextChecked) =>
             state.toggleTodoMutation.mutate({ node: item.node, item, nextChecked })
           }
-          onUpdateSchedule={(item, patch) => state.updateScheduleMutation.mutate({ item, patch })}
+          onUpdateSchedule={(item, patch) =>
+            state.updateScheduleMutation.mutateAsync({ item, patch }).then(() => undefined)
+          }
           readonly={state.isReadOnly}
           schedulePendingNodeId={schedulePendingNodeId}
           spacesById={state.spaceById}

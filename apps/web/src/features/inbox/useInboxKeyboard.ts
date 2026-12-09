@@ -76,7 +76,6 @@ interface InboxKeyboardDeps {
 
 function handleBlockingQuestionShortcut(
   event: KeyboardEvent,
-  lowerKey: string,
   selectedItem: UnifiedInboxEntry,
   approveBindingMutation: InboxKeyboardDeps["approveBindingMutation"],
 ): boolean {
@@ -89,21 +88,17 @@ function handleBlockingQuestionShortcut(
     Number.isFinite(digit) && digit >= 1 && digit <= optionCount
       ? pending.options?.[digit - 1]
       : undefined;
-  const decision = option
-    ? "approved"
-    : lowerKey === "a"
-      ? "approved"
-      : lowerKey === "d"
-        ? "denied"
-        : null;
-  if (!decision) return false;
+  // Only the numbered option shortcuts (`1`..`n`) belong to a blocking question. Bare letter keys
+  // stay owned by the document shortcuts, so the documented `D` (dispatch ADE) can never silently
+  // deny a pending agent action; denying stays on the explicit button / card-level Escape.
+  if (!option) return false;
   event.preventDefault();
   void approveBindingMutation
     .mutateAsync({
       bindingId: selectedItem.binding.id,
       approvalId: pending.id,
-      decision,
-      ...(option ? { note: option } : {}),
+      decision: "approved",
+      note: option,
     })
     .catch(() => undefined);
   return true;
@@ -247,7 +242,7 @@ export function processInboxKeyDown(event: KeyboardEvent, deps: InboxKeyboardDep
 
   const item = deps.selectedItem;
   if (!item) return;
-  if (!deps.isReadOnly && handleBlockingQuestionShortcut(event, lowerKey, item, deps.approveBindingMutation)) {
+  if (!deps.isReadOnly && handleBlockingQuestionShortcut(event, item, deps.approveBindingMutation)) {
     return;
   }
   if (lowerKey === "h") {

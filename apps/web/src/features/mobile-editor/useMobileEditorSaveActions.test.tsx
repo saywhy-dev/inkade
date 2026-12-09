@@ -1,0 +1,191 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  asDocumentId,
+  MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH,
+  registerMobileCanvasMessageSink,
+  type MobileCanvasToHostMessage,
+  type OutlineNode,
+  type OutlineNodeId,
+} from "@inkade/core";
+import type { ArticleEditorHandle } from "@inkade/editor/article";
+import type React from "react";
+import { act } from "react";
+import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
+import { renderWithApp } from "../../test-utils/render-with-app.tsx";
+import { createDirtySaveGuard } from "./mobile-editor-guards.ts";
+import {
+  useMobileEditorSaveActions,
+  type MobileSaveDeliveryReport,
+} from "./useMobileEditorSaveActions.ts";
+import type { MobileEditorLatestSnapshot } from "./useMobileEditorSelectionActions.ts";
+
+function createHarnessParams(flushedMarkdown: string) {
+  const guard = createDirtySaveGuard();
+  guard.syncClean("doc_article", 4, "");
+  guard.markDirty();
+  guard.recordDraft(flushedMarkdown);
+  const dirtyStates: Array<{ documentId: string; dirty: boolean }> = [];
+  const deliveryReports: MobileSaveDeliveryReport[] = [];
+  const latestRef: React.RefObject<MobileEditorLatestSnapshot> = {
+    current: {
+      state: {
+        documentId: "doc_article",
+        title: "Article",
+        documentKind: "article",
+        markdown: flushedMarkdown,
+        version: 4,
+        sourceUrl: null,
+        mode: "edit",
+        bindings: [],
+        highlights: [],
+        outlineNodes: undefined,
+        hasReceivedDocument: true,
+      },
+      focusRootId: null,
+      isDirty: true,
+      t: ((key: string) => key) as unknown as MobileEditorLatestSnapshot["t"],
+    },
+  };
+  const articleEditorRef: React.RefObject<ArticleEditorHandle | null> = {
+    current: {
+      flushMarkdown: () => flushedMarkdown,
+      hasPendingChanges: () => true,
+    } as unknown as ArticleEditorHandle,
+  };
+  const params = {
+    latestRef,
+    articleEditorRef,
+    dirtySaveGuardRef: { current: guard } as React.RefObject<ReturnType<typeof createDirtySaveGuard>>,
+    latestMarkdownRef: { current: flushedMarkdown } as React.RefObject<string>,
+    localOutlineNodesRef: { current: [] } as React.RefObject<readonly OutlineNode[]>,
+    setLiveMarkdown: (() => undefined) as React.Dispatch<React.SetStateAction<string>>,
+    setLocalOutlineNodes: (() => undefined) as React.Dispatch<
+      React.SetStateAction<readonly OutlineNode[]>
+    >,
+    setFocusRootId: (() => undefined) as React.Dispatch<React.SetStateAction<OutlineNodeId | null>>,
+    emitDirtyState: (documentId: string, dirty: boolean) => {
+      dirtyStates.push({ documentId, dirty });
+    },
+    scheduleSelectionAndTriggerEmit: () => undefined,
+    reportSaveDelivery: (report: MobileSaveDeliveryReport) => {
+      deliveryReports.push(report);
+    },
+  };
+  return { params, guard, dirtyStates, deliveryReports };
+}
+
+describe("useMobileEditorSaveActions delivery guard", () => {
+  let harness: WebDomHarness;
+
+  beforeEach(() => {
+    harness = installWebDomHarness();
+  });
+
+  afterEach(() => {
+    registerMobileCanvasMessageSink(null);
+    harness.cleanup();
+  });
+
+  test("a markdown payload above the 5 MiB bridge ceiling keeps the document dirty and never posts a save", async () => {
+    const posted: MobileCanvasToHostMessage[] = [];
+    registerMobileCanvasMessageSink({ postMessage: (payload) => posted.push(JSON.parse(payload)) });
+    const oversized = "a".repeat(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH + 1);
+    const { params, guard, dirtyStates, deliveryReports } = createHarnessParams(oversized);
+    const handle: { current: ReturnType<typeof useMobileEditorSaveActions> | null } = { current: null };
+    function Probe(): null {
+      handle.current = useMobileEditorSaveActions(params);
+      return null;
+    }
+    const rendered = await renderWithApp(<Probe />);
+
+    await act(async () => {
+      handle.current!.flushImmediately();
+    });
+
+    expect(posted.some((message) => message.kind === "save_markdown")).toBe(false);
+    expect(dirtyStates.at(-1)).toEqual({ documentId: "doc_article", dirty: true });
+    expect(deliveryReports.at(-1)).toEqual({ documentId: "doc_article", failure: "payload_too_large" });
+    expect(guard.isDirty()).toBe(true);
+
+    await rendered.unmount();
+  });
+
+  test("a rejected host sink keeps the document dirty instead of reporting a successful save", async () => {
+    registerMobileCanvasMessageSink({
+      postMessage: () => {
+        throw new Error("host bridge torn down");
+      },
+    });
+    const { params, guard, dirtyStates, deliveryReports } = createHarnessParams("Fresh body");
+    const handle: { current: ReturnType<typeof useMobileEditorSaveActions> | null } = { current: null };
+    function Probe(): null {
+      handle.current = useMobileEditorSaveActions(params);
+      return null;
+    }
+    const rendered = await renderWithApp(<Probe />);
+
+    await act(async () => {
+      handle.current!.flushImmediately();
+    });
+
+    expect(dirtyStates.at(-1)).toEqual({ documentId: "doc_article", dirty: true });
+    expect(deliveryReports.at(-1)).toEqual({ documentId: "doc_article", failure: "delivery_failed" });
+    expect(guard.isDirty()).toBe(true);
+
+    await rendered.unmount();
+  });
+
+  test("a delivered save posts once and clears the dirty state", async () => {
+    const posted: MobileCanvasToHostMessage[] = [];
+    registerMobileCanvasMessageSink({ postMessage: (payload) => posted.push(JSON.parse(payload)) });
+    const { params, guard, dirtyStates, deliveryReports } = createHarnessParams("Saved body");
+    const handle: { current: ReturnType<typeof useMobileEditorSaveActions> | null } = { current: null };
+    function Probe(): null {
+      handle.current = useMobileEditorSaveActions(params);
+      return null;
+    }
+    const rendered = await renderWithApp(<Probe />);
+
+    await act(async () => {
+      handle.current!.flushImmediately();
+    });
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toMatchObject({
+      kind: "save_markdown",
+      documentId: asDocumentId("doc_article"),
+      markdown: "Saved body",
+      expectedVersion: 4,
+    });
+    expect(dirtyStates.at(-1)).toEqual({ documentId: "doc_article", dirty: false });
+    expect(deliveryReports.at(-1)).toEqual({ documentId: "doc_article", failure: null });
+    expect(guard.isDirty()).toBe(false);
+
+    await rendered.unmount();
+  });
+
+  test("an explicit editor save above the ceiling does not sync-clean the guard", async () => {
+    const posted: MobileCanvasToHostMessage[] = [];
+    registerMobileCanvasMessageSink({ postMessage: (payload) => posted.push(JSON.parse(payload)) });
+    const { params, guard, dirtyStates, deliveryReports } = createHarnessParams("Body");
+    const handle: { current: ReturnType<typeof useMobileEditorSaveActions> | null } = { current: null };
+    function Probe(): null {
+      handle.current = useMobileEditorSaveActions(params);
+      return null;
+    }
+    const rendered = await renderWithApp(<Probe />);
+
+    const oversized = "b".repeat(MOBILE_BRIDGE_MAX_MARKDOWN_LENGTH + 1);
+    await act(async () => {
+      handle.current!.handleArticleSave(oversized, 9);
+    });
+
+    expect(posted).toHaveLength(0);
+    expect(guard.isDirty()).toBe(true);
+    expect(dirtyStates.at(-1)).toEqual({ documentId: "doc_article", dirty: true });
+    expect(deliveryReports.at(-1)?.failure).toBe("payload_too_large");
+
+    await rendered.unmount();
+  });
+});
