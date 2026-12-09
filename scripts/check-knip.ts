@@ -6,12 +6,12 @@ import { runCommandStep, REPO_ROOT } from "./lib/exec-parallel.ts";
  * can drive them down and Wave 4 can tighten the ceiling.
  */
 export const KNIP_BASELINE = {
-  files: 4,
+  files: 3,
   dependencies: 0,
   unlisted: 0,
   unresolved: 0,
   binaries: 0,
-  deadExports: 434,
+  deadExports: 432,
 } as const;
 
 export type KnipStrictKind = "files" | "dependencies" | "unlisted" | "unresolved" | "binaries";

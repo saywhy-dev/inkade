@@ -181,7 +181,7 @@ async function processPushBatchResults(
   return { synced, remaining, lastError, stoppedOnRetryWait };
 }
 
-export async function executePreparedPushBatch(
+async function executePreparedPushBatch(
   client: InkadeClient,
   batch: readonly PreparedSyncReplayEntry[],
   clientId: string,

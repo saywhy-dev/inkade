@@ -1,4 +1,9 @@
-import { InkadeError, type SyncPullRequest, type SyncPullResponse } from "@inkade/core";
+import {
+  InkadeError,
+  type SyncPullRequest,
+  type SyncPullResponse,
+  type WorkspaceId,
+} from "@inkade/core";
 import type { SyncBootstrapCandidate, SyncWorkspaceStateRecord } from "@inkade/db";
 import type { Principal } from "../../../types.ts";
 import type {
@@ -29,7 +34,7 @@ interface BootstrapSnapshot {
 async function resolveBootstrapSnapshot(
   deps: SyncPullServiceDeps,
   caches: BootstrapCaches,
-  wsId: string,
+  wsId: WorkspaceId,
   req: SyncPullRequest,
   mode: "bootstrap_hot" | "bootstrap_full",
   ctx: PullRequestContext,

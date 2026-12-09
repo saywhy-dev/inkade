@@ -81,10 +81,10 @@ export class SyncPullService {
       scopeFilter,
       [{ entityType, entityId, syncSeq: 0 }],
     );
-    if (hydrated.length === 0) {
+    const item = hydrated[0];
+    if (!item) {
       throw new InkadeError("NOT_FOUND", `Sync entity "${entityType}:${entityId}" not found`);
     }
-    const item = hydrated[0]!;
     const serialized = JSON.stringify(item.data) ?? "null";
     return {
       entityType: item.entityType,
