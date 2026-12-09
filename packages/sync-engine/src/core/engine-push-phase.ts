@@ -284,9 +284,18 @@ export async function runPushPhase(ctx: EngineRuntimeContext): Promise<void> {
     await settlePushBatchResults(ctx, frozenBatch, pushRes);
 
     const meta = (await ctx.replicaStore.getMeta()) ?? createInitialMeta();
+    const epochRotatedDuringPush =
+      meta.syncEpoch !== null && pushRes.syncEpoch !== meta.syncEpoch;
+    if (epochRotatedDuringPush) {
+      await ctx.recordDiagnostic(
+        "warn",
+        "push",
+        `Server syncEpoch changed during push (${meta.syncEpoch} -> ${pushRes.syncEpoch}); preserving local epoch so pull phase triggers rebootstrap`,
+      );
+    }
     await ctx.replicaStore.putMeta({
       ...meta,
-      syncEpoch: pushRes.syncEpoch,
+      syncEpoch: epochRotatedDuringPush ? meta.syncEpoch : pushRes.syncEpoch,
       lastPushAt: ctx.now(),
     });
     await ctx.refreshState();

@@ -29,6 +29,10 @@ async function runHotBootstrapStage(
   let hotCursor: string | null =
     existingMeta.bootstrapPhase === "hot" ? existingMeta.bootstrapCursor : null;
   let lockedHotSeq = existingMeta.bootstrapStartSeq;
+  let expectedEpoch: string | null =
+    existingMeta.bootstrapPhase === "hot" ? existingMeta.syncEpoch : null;
+  let expectedScopeHash: string | null =
+    existingMeta.bootstrapPhase === "hot" ? existingMeta.scopeHash : null;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -49,6 +53,17 @@ async function runHotBootstrapStage(
       await resetReplicaForBootstrapRetry(ctx, "Hot", res.rebootstrapReason);
       return "rebootstrap";
     }
+
+    if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", "epoch_changed_mid_bootstrap");
+      return "rebootstrap";
+    }
+    if (expectedScopeHash !== null && res.scopeHash !== expectedScopeHash) {
+      await resetReplicaForBootstrapRetry(ctx, "Hot", "scope_changed_mid_bootstrap");
+      return "rebootstrap";
+    }
+    expectedEpoch = res.syncEpoch;
+    expectedScopeHash = res.scopeHash;
 
     if (lockedHotSeq === null) {
       lockedHotSeq = res.bootstrapStartSeq ?? res.serverCurrentSeq;
@@ -80,6 +95,8 @@ async function runFullBootstrapStage(
     metaBeforeFull.bootstrapPhase === "full" ? metaBeforeFull.bootstrapCursor : null;
   let lockedStartSeq: number | null =
     fullCursor !== null ? metaBeforeFull.bootstrapStartSeq : null;
+  let expectedEpoch: string | null = metaBeforeFull.syncEpoch;
+  let expectedScopeHash: string | null = metaBeforeFull.scopeHash;
 
   while (true) {
     const res: SyncPullResponse = await ctx.callWithTimeout((signal) =>
@@ -100,6 +117,17 @@ async function runFullBootstrapStage(
       await resetReplicaForBootstrapRetry(ctx, "Full", res.rebootstrapReason);
       return { status: "rebootstrap" };
     }
+
+    if (expectedEpoch !== null && res.syncEpoch !== expectedEpoch) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", "epoch_changed_between_stages");
+      return { status: "rebootstrap" };
+    }
+    if (expectedScopeHash !== null && res.scopeHash !== expectedScopeHash) {
+      await resetReplicaForBootstrapRetry(ctx, "Full", "scope_changed_between_stages");
+      return { status: "rebootstrap" };
+    }
+    expectedEpoch = res.syncEpoch;
+    expectedScopeHash = res.scopeHash;
 
     if (lockedStartSeq === null) {
       lockedStartSeq = res.bootstrapStartSeq ?? res.serverCurrentSeq;
