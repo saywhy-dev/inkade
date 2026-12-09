@@ -73,17 +73,33 @@ export function deleteHighlightWithUndo(params: {
     onCommit: () => {
       if (committed || undone) return;
       committed = true;
-      void sendBgMessage<{ readonly ok: boolean; readonly error?: string }>({
-        type: CLIPPER_MESSAGES.uiDeleteHighlight,
-        highlightId: highlight.id,
-        documentId,
-      }).catch((err) => {
-        setHighlights((prev) => [highlight, ...prev]);
-        pushToast({
-          kind: "error",
-          text: t("clipper.highlightFailed", { error: formatErrorMessage(err) }),
-        });
-      });
+      void (async () => {
+        try {
+          // The background reports API failures by *resolving* `{ ok: false }`, so checking the
+          // acknowledgement (not only a rejected promise) is what keeps the overlay in sync with
+          // the server instead of silently dropping a highlight that still exists remotely.
+          const res = await sendBgMessage<{ readonly ok: boolean; readonly error?: string }>({
+            type: CLIPPER_MESSAGES.uiDeleteHighlight,
+            highlightId: highlight.id,
+            documentId,
+          });
+          if (res?.ok !== true) {
+            setHighlights((prev) => [highlight, ...prev]);
+            pushToast({
+              kind: "error",
+              text: t("clipper.highlightFailed", {
+                error: res?.error || t("common.unknownError"),
+              }),
+            });
+          }
+        } catch (err) {
+          setHighlights((prev) => [highlight, ...prev]);
+          pushToast({
+            kind: "error",
+            text: t("clipper.highlightFailed", { error: formatErrorMessage(err) }),
+          });
+        }
+      })();
     },
     onAction: () => {
       undone = true;

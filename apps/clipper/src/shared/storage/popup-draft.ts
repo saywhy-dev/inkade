@@ -79,22 +79,58 @@ function pruneLru<T extends { readonly savedAt: number }>(
   return next;
 }
 
+/**
+ * Monotonic discard generations, one per draft key.
+ *
+ * `clearPopupDraft` bumps the generation for its key synchronously (and `clearAllPopupDrafts`
+ * bumps every known key). A `savePopupDraft` captures the generation when it is called and
+ * re-checks it after its awaited storage read, so a save that resolves *after* a discard is
+ * dropped instead of resurrecting the clipped draft (`bodyEditedManually` would otherwise make
+ * that stale body win over a fresh extraction).
+ */
+const draftDiscardGenerations = new Map<string, number>();
+
+/** Serializes save/clear read-modify-write sequences so they cannot interleave. */
+let popupDraftWriteChain: Promise<unknown> = Promise.resolve();
+
+function withPopupDraftLock<T>(operation: () => Promise<T>): Promise<T> {
+  const run = popupDraftWriteChain.then(operation, operation);
+  popupDraftWriteChain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function bumpDraftDiscardGeneration(key: string): void {
+  draftDiscardGenerations.set(key, (draftDiscardGenerations.get(key) ?? 0) + 1);
+}
+
+function currentDraftGeneration(key: string): number {
+  return draftDiscardGenerations.get(key) ?? 0;
+}
+
 export async function savePopupDraft(
   draft: Omit<PopupDraft, "savedAt">,
   nowMs: number = Date.now(),
 ): Promise<void> {
   const key = toDraftKey(draft.url);
   if (!key) return;
-  const area = getSessionOrLocalArea();
-  const current =
-    (await readStored(area, CLIPPER_POPUP_DRAFT_KEY, (raw) => parseEnvelope(raw, nowMs))) ?? {
-      entries: {},
-    };
-  const nextEntries = pruneLru({
-    ...current.entries,
-    [key]: { ...draft, savedAt: nowMs },
+  const startedGeneration = currentDraftGeneration(key);
+  await withPopupDraftLock(async () => {
+    if (currentDraftGeneration(key) !== startedGeneration) return;
+    const area = getSessionOrLocalArea();
+    const current =
+      (await readStored(area, CLIPPER_POPUP_DRAFT_KEY, (raw) => parseEnvelope(raw, nowMs))) ?? {
+        entries: {},
+      };
+    if (currentDraftGeneration(key) !== startedGeneration) return;
+    const nextEntries = pruneLru({
+      ...current.entries,
+      [key]: { ...draft, savedAt: nowMs },
+    });
+    await writeStored(area, CLIPPER_POPUP_DRAFT_KEY, { entries: nextEntries });
   });
-  await writeStored(area, CLIPPER_POPUP_DRAFT_KEY, { entries: nextEntries });
 }
 
 export async function loadPopupDraft(
@@ -114,24 +150,30 @@ export async function loadPopupDraft(
 export async function clearPopupDraft(url?: string): Promise<void> {
   const area = getSessionOrLocalArea();
   if (!url) {
-    await removeStored(area, CLIPPER_POPUP_DRAFT_KEY);
+    for (const key of [...draftDiscardGenerations.keys()]) bumpDraftDiscardGeneration(key);
+    await withPopupDraftLock(() => removeStored(area, CLIPPER_POPUP_DRAFT_KEY));
     return;
   }
   const key = toDraftKey(url);
-  const current = await readStored(area, CLIPPER_POPUP_DRAFT_KEY, (raw) =>
-    parseEnvelope(raw, Date.now()),
-  );
-  if (!current || !(key in current.entries)) return;
-  const nextEntries = { ...current.entries };
-  delete nextEntries[key];
-  if (Object.keys(nextEntries).length === 0) {
-    await removeStored(area, CLIPPER_POPUP_DRAFT_KEY);
-  } else {
-    await writeStored(area, CLIPPER_POPUP_DRAFT_KEY, { entries: nextEntries });
-  }
+  // Bumped before the lock so both a queued and an in-flight save observe the discard.
+  bumpDraftDiscardGeneration(key);
+  await withPopupDraftLock(async () => {
+    const current = await readStored(area, CLIPPER_POPUP_DRAFT_KEY, (raw) =>
+      parseEnvelope(raw, Date.now()),
+    );
+    if (!current || !(key in current.entries)) return;
+    const nextEntries = { ...current.entries };
+    delete nextEntries[key];
+    if (Object.keys(nextEntries).length === 0) {
+      await removeStored(area, CLIPPER_POPUP_DRAFT_KEY);
+    } else {
+      await writeStored(area, CLIPPER_POPUP_DRAFT_KEY, { entries: nextEntries });
+    }
+  });
 }
 
 export async function clearAllPopupDrafts(): Promise<void> {
+  for (const key of [...draftDiscardGenerations.keys()]) bumpDraftDiscardGeneration(key);
   const area = getSessionOrLocalArea();
   await Promise.all([
     removeStored(area, CLIPPER_POPUP_DRAFT_KEY),
