@@ -79,10 +79,16 @@ export function useDocumentTitleSync(): void {
     }
 
     if (activeDocId) {
-      const docTitle = matchedDoc
-        ? resolveDocumentDisplayTitle(matchedDoc, t("tabs.untitled"))
-        : t("tabs.untitled");
-      document.title = formatAppDocumentTitle(docTitle, appName);
+      // While the document is still loading there is no title to show yet. Falling back to the
+      // "untitled" copy flashes a wrong (and private-looking) label for the first frames.
+      if (!matchedDoc) {
+        document.title = appName;
+        return;
+      }
+      document.title = formatAppDocumentTitle(
+        resolveDocumentDisplayTitle(matchedDoc, t("tabs.untitled")),
+        appName,
+      );
       return;
     }
 
@@ -104,14 +110,10 @@ export function useDocumentTitleSync(): void {
     }
 
     // Public surfaces (share links, digital gardens, quick capture, clipper pairing, mobile canvas)
-    // ship their own meaningful server-rendered `<title>`/og:title. Preserve it rather than
-    // downgrading every one of them to the generic "untitled tab" fallback after hydration.
-    if (staticMeta.isPublic) {
-      const currentTitle = document.title.trim();
-      const untitledFallback = formatAppDocumentTitle(t("tabs.untitled"), appName);
-      document.title = currentTitle.length > 0 && currentTitle !== untitledFallback ? currentTitle : appName;
-      return;
-    }
+    // ship a meaningful server-rendered `<title>`/og:title, and each public page updates it itself
+    // (`usePublicDocumentTitle`) after client-side navigation. Never overwrite it here: doing so
+    // either downgraded the SSR title or kept the previous article's title forever.
+    if (staticMeta.isPublic) return;
 
     document.title = appName;
   }, [activeDocId, entities.dailyDate, matchedDoc, matches, pathname, t]);
