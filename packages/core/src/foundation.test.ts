@@ -5,6 +5,7 @@ import {
   DEFAULT_SPACE_SLUGS,
   DOCUMENT_KIND_CAPABILITIES,
   HIGHLIGHT_COLORS,
+  FORBIDDEN_SPACE_ICON_KEYS,
   ID_PREFIXES,
   INKADE_FENCE_LANGS,
   INKADE_TOOL_DEFINITIONS_BY_NAME,
@@ -21,6 +22,7 @@ import {
   buildPdfCitationUri,
   buildTimeSlots,
   classifyInkadeFenceLang,
+  createSpaceInputSchema,
   coercedBooleanSchema,
   computeReadingStats,
   containsCjk,
@@ -58,6 +60,7 @@ import {
   stripMarkdownToExcerpt,
   stripTagPrefix,
   truncateText,
+  updateSpaceInputSchema,
   upsertDocumentArtifactStrictSchema,
   validatePropertiesAgainstSchema,
 } from "./index.ts";
@@ -185,6 +188,11 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
     expect(parseInternalDocumentHref("/docs/spc_wrong")).toBeNull();
     expect(parseInternalDocumentHref("//evil.com/docs/doc_123")).toBeNull();
 
+    // Prototype-chain hosts must not resolve to Object members (they used to return the constructor).
+    for (const protoHost of ["constructor", "__proto__", "toString", "valueOf", "hasOwnProperty"]) {
+      expect(parseInkadeDeepLink(`inkade://${protoHost}`)).toBeNull();
+    }
+
     expect(sanitizeRelativeWebPath("/library?sort=title")).toBe("/library?sort=title");
     expect(sanitizeRelativeWebPath("//evil.com")).toBe("/daily");
     expect(sanitizeRelativeWebPath("/\\evil.com")).toBe("/daily");
@@ -293,6 +301,22 @@ describe("core foundation modules, deep links, normalizers & schema invariants",
 
     expect(SUPPORTED_LOCALES).toEqual(["zh-CN", "en-US"]);
     expect(localeSchema.safeParse("zh-CN").success).toBe(true);
+  });
+
+  test("space icon schema rejects prototype property names while accepting emoji/semantic keys", () => {
+    for (const protoKey of [...FORBIDDEN_SPACE_ICON_KEYS, "  ConStructor  "]) {
+      expect(createSpaceInputSchema.safeParse({ name: "Space", icon: protoKey }).success).toBe(
+        false,
+      );
+      expect(updateSpaceInputSchema.safeParse({ icon: protoKey }).success).toBe(false);
+    }
+
+    for (const icon of ["💡", "kubai:folder", "book-open", "图标"]) {
+      expect(createSpaceInputSchema.parse({ name: "Space", icon }).icon).toBe(icon);
+      expect(updateSpaceInputSchema.parse({ icon }).icon).toBe(icon);
+    }
+    // `null` clears an icon on update.
+    expect(updateSpaceInputSchema.parse({ icon: null }).icon).toBeNull();
   });
 
   test("P0 contract fixes enforce branded IDs, valid calendar dates, and MCP SSOT consistency", () => {

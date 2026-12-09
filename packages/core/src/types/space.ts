@@ -26,11 +26,38 @@ export interface Space {
   readonly updatedAt: string;
 }
 
+/**
+ * Prototype-chain members that must never be accepted as a space `icon` key: host icon registries look
+ * icons up by string, so `constructor` / `__proto__` / `toString` resolve to inherited members instead
+ * of an icon and leak `Object` internals into rendering.
+ */
+export const FORBIDDEN_SPACE_ICON_KEYS = [
+  "constructor",
+  "__proto__",
+  "prototype",
+  "toString",
+  "valueOf",
+  "hasOwnProperty",
+] as const;
+
+const FORBIDDEN_SPACE_ICON_KEY_SET: ReadonlySet<string> = new Set(
+  FORBIDDEN_SPACE_ICON_KEYS.map((key) => key.toLowerCase()),
+);
+
+export const spaceIconSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(64)
+  .refine((value) => !FORBIDDEN_SPACE_ICON_KEY_SET.has(value.toLowerCase()), {
+    message: "Icon must not be a JavaScript prototype property name",
+  });
+
 export const createSpaceInputSchema = z.object({
   parentId: spaceIdSchema.nullable().default(null),
   name: z.string().trim().min(1).max(120),
   slug: z.string().trim().min(1).max(120).optional(),
-  icon: z.string().trim().min(1).max(64).optional(),
+  icon: spaceIconSchema.optional(),
   color: z.string().trim().min(1).max(32).optional(),
   defaultKind: documentKindSchema.optional(),
   sortOrder: z.number().int().optional(),
@@ -42,7 +69,7 @@ export const updateSpaceInputSchema = z.object({
   parentId: spaceIdSchema.nullable().optional(),
   name: z.string().trim().min(1).max(120).optional(),
   slug: z.string().trim().min(1).max(120).optional(),
-  icon: z.string().trim().min(1).max(64).nullable().optional(),
+  icon: spaceIconSchema.nullable().optional(),
   color: z.string().trim().min(1).max(32).nullable().optional(),
   defaultKind: documentKindSchema.nullable().optional(),
   sortOrder: z.number().int().optional(),

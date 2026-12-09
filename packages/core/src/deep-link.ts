@@ -248,7 +248,7 @@ export function parseInkadeDeepLink(rawUrl: string): InkadeDeepLinkRoute | null 
   if (host === "pdf") return parsePdfDeepLink(segments, trimmed);
   if (host === "thread" || host === "threads") return parseThreadDeepLink(host, segments);
   if (host === "capture" || host === "inbox") return parseCaptureOrInboxDeepLink(host, parsed);
-  if (host in STATIC_HOST_ROUTES) {
+  if (Object.hasOwn(STATIC_HOST_ROUTES, host)) {
     return STATIC_HOST_ROUTES[host as keyof typeof STATIC_HOST_ROUTES];
   }
   if (host === "settings") return parseSettingsDeepLink(segments);

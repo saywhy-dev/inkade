@@ -23,15 +23,16 @@ export function isToolPermittedByScope(
   if (PERMISSION_RANK[tool.requiredPermission] > PERMISSION_RANK[scope.permission]) {
     return false;
   }
-  if (
-    tool.requiredKinds &&
-    tool.requiredKinds.length > 0 &&
-    scope.allowedKinds &&
-    scope.allowedKinds.length > 0
-  ) {
-    const allowedSet = new Set<DocumentKind>(scope.allowedKinds);
-    if (!tool.requiredKinds.some((kind) => allowedSet.has(kind))) {
-      return false;
+  // `allowedKinds !== undefined` is restricted. An empty array is the documented zero-scope deny-all
+  // (`evaluateScopeAccess` / `hasEmptyWriteScope`), so no tool survives it — including kind-less
+  // space/admin writes that would otherwise slip past the kind intersection below.
+  if (scope.allowedKinds !== undefined) {
+    if (scope.allowedKinds.length === 0) return false;
+    if (tool.requiredKinds && tool.requiredKinds.length > 0) {
+      const allowedSet = new Set<DocumentKind>(scope.allowedKinds);
+      if (!tool.requiredKinds.some((kind) => allowedSet.has(kind))) {
+        return false;
+      }
     }
   }
   return true;

@@ -30,6 +30,10 @@ describe("markdown block-specs single source of truth", () => {
 
     expect(normalizeCalloutKind("unknown")).toBe("note");
     expect(normalizeCalloutKind(null)).toBe("note");
+    // Prototype-chain names must fall back to the default instead of resolving to Object members.
+    for (const protoKey of ["constructor", "__proto__", "prototype", "toString", "valueOf"]) {
+      expect(normalizeCalloutKind(protoKey)).toBe("note");
+    }
   });
 
   it("derives highlight specs strictly from HIGHLIGHT_COLORS", () => {
@@ -39,5 +43,8 @@ describe("markdown block-specs single source of truth", () => {
       expect(normalizeHighlightColor(color.toUpperCase())).toBe(color);
     }
     expect(normalizeHighlightColor("neon")).toBe("amber");
+    for (const protoKey of ["constructor", "__proto__", "prototype", "hasOwnProperty"]) {
+      expect(normalizeHighlightColor(protoKey)).toBe("amber");
+    }
   });
 });

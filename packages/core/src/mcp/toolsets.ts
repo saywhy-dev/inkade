@@ -62,7 +62,7 @@ export function parseMcpToolsets(raw?: string | null): readonly McpToolset[] {
   const invalid: string[] = [];
 
   for (const token of tokens) {
-    if (token in MCP_TOOLSET_PROFILES) {
+    if (Object.hasOwn(MCP_TOOLSET_PROFILES, token)) {
       for (const ts of MCP_TOOLSET_PROFILES[token as McpToolsetProfile]) {
         selected.add(ts);
       }

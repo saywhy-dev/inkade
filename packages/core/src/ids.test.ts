@@ -104,6 +104,11 @@ describe("@inkade/core ids, dates, markdown & tool definitions", () => {
       "admin",
     ]);
 
+    // Prototype-chain keys must be reported as invalid tokens, not iterated as toolsets.
+    for (const protoToken of ["constructor", "__proto__", "hasOwnProperty"]) {
+      expect(() => parseMcpToolsets(protoToken)).toThrow();
+    }
+
     const readKnowledgeScope: TokenScope = {
       spaceIds: "*",
       includeDescendants: true,
@@ -122,5 +127,44 @@ describe("@inkade/core ids, dates, markdown & tool definitions", () => {
     expect(filtered.hiddenByScope.has("upsert_document")).toBe(true);
     expect(filtered.hiddenByScope.has("create_upload_url")).toBe(true);
     expect(filtered.hiddenByToolset.has("get_daily_outline")).toBe(true);
+  });
+
+  test("selectVisibleMcpTools fails closed for the deny-all `allowedKinds: []` scope", () => {
+    const denyAllKindsScope: TokenScope = {
+      spaceIds: "*",
+      includeDescendants: true,
+      permission: "write",
+      denyHardDelete: true,
+      allowedKinds: [],
+    };
+    const filtered = selectVisibleMcpTools(
+      denyAllKindsScope,
+      parseMcpToolsets(undefined),
+      INKADE_TOOL_DEFINITIONS,
+    );
+
+    expect(filtered.visible).toEqual([]);
+    expect(filtered.hiddenByScope.size).toBe(INKADE_TOOL_DEFINITIONS.length);
+    expect(filtered.hiddenByScope.has("ensure_space_path")).toBe(true);
+    expect(filtered.hiddenByScope.has("upsert_space_schema")).toBe(true);
+    expect(filtered.hiddenByScope.has("append_outline_node")).toBe(true);
+
+    // A non-empty `allowedKinds` still only narrows kind-scoped tools.
+    const articleOnly = selectVisibleMcpTools(
+      { ...denyAllKindsScope, allowedKinds: ["article"] },
+      parseMcpToolsets(undefined),
+      INKADE_TOOL_DEFINITIONS,
+    );
+    expect(articleOnly.hiddenByScope.has("get_daily_outline")).toBe(true);
+    expect(articleOnly.hiddenByScope.has("clip_url")).toBe(true);
+    expect(articleOnly.hiddenByScope.has("scaffold_document")).toBe(false);
+    expect(articleOnly.hiddenByScope.has("whoami_scope")).toBe(false);
+
+    // Omitting `allowedKinds` keeps the historical "all kinds" behavior.
+    const { allowedKinds: _omitted, ...unrestricted }: TokenScope = denyAllKindsScope;
+    expect(
+      selectVisibleMcpTools(unrestricted, parseMcpToolsets("core"), INKADE_TOOL_DEFINITIONS).visible
+        .length,
+    ).toBeGreaterThan(0);
   });
 });
