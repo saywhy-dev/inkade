@@ -1,6 +1,9 @@
 import {
   extractToc,
   MOBILE_ACCENT_PRESETS,
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  MOBILE_BRIDGE_SESSION_TOKEN_FIELD,
+  MOBILE_BRIDGE_SESSION_TOKEN_PARAM,
   MOBILE_MOTION_PROFILES,
   MOBILE_PAPER_MODES,
   MOBILE_READER_FONT_SIZES,
@@ -58,7 +61,7 @@ export interface MobileCanvasBridgeSink {
 
 declare global {
   interface Window {
-    __INKADE_MOBILE_CANVAS_RECEIVE__?: (raw: unknown) => boolean;
+    __INKADE_MOBILE_CANVAS_RECEIVE__?: (raw: unknown, sessionToken?: string) => boolean;
     ReactNativeWebView?: {
       postMessage?: (data: string) => void;
     };
@@ -138,32 +141,83 @@ export function postMobileCanvasMessage(
   }
 }
 
+export interface MobileCanvasBridgeRegistrationOptions {
+  readonly sessionToken?: string | null | undefined;
+  readonly sink?: MobileCanvasBridgeSink | null | undefined;
+}
+
+/**
+ * Reads the per-WebView Bridge v2 session token that the native host appends to the canvas URL.
+ */
+export function resolveMobileBridgeSessionToken(search?: string | null): string | null {
+  if (!search) return null;
+  const token = new URLSearchParams(search).get(MOBILE_BRIDGE_SESSION_TOKEN_PARAM)?.trim();
+  return token ? token : null;
+}
+
 export function registerMobileCanvasBridge(
   onMessage: (message: MobileHostToCanvasMessage) => void,
   targets?: {
     readonly win?: Window | null | undefined;
     readonly doc?: Document | null | undefined;
   },
+  options?: MobileCanvasBridgeRegistrationOptions,
 ): () => void {
   const win = targets && "win" in targets ? targets.win : typeof window !== "undefined" ? window : null;
   const doc =
     targets && "doc" in targets ? targets.doc : typeof document !== "undefined" ? document : null;
+  const sessionToken =
+    options?.sessionToken?.trim() ||
+    (win ? resolveMobileBridgeSessionToken(win.location.search) : null);
 
-  const dispatchRaw = (raw: unknown): boolean => {
-    const parsed = parseMobileHostMessage(raw);
+  const dispatchRaw = (raw: unknown, providedToken?: string | null): boolean => {
+    const envelope = unwrapBridgeSessionEnvelope(raw);
+    if (sessionToken && (providedToken ?? envelope.token) !== sessionToken) return false;
+    const parsed = parseMobileHostMessage(envelope.payload);
     if (!parsed) return false;
-    onMessage(parsed);
+    try {
+      onMessage(parsed);
+    } catch (error) {
+      if (parsed.kind === "flush_now" && parsed.requestId) {
+        postMobileCanvasMessage(
+          {
+            kind: "flush_ack",
+            requestId: parsed.requestId,
+            ok: false,
+            error: error instanceof Error ? error.message.slice(0, 2000) : "flush failed",
+            protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+          },
+          options?.sink,
+        );
+      }
+      return false;
+    }
+    if (parsed.kind === "flush_now" && parsed.requestId) {
+      postMobileCanvasMessage(
+        {
+          kind: "flush_ack",
+          requestId: parsed.requestId,
+          ok: true,
+          protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+        },
+        options?.sink,
+      );
+    }
     return true;
   };
 
+  const receive = (raw: unknown, providedToken?: string): boolean =>
+    dispatchRaw(raw, providedToken);
+
   const handleMessageEvent = (event: Event): void => {
     const messageEvent = event as MessageEvent<unknown>;
+    if (!win || !isTrustedCanvasMessageEvent(win, messageEvent)) return;
     dispatchRaw(messageEvent.data);
   };
 
   if (win) {
     win.addEventListener("message", handleMessageEvent);
-    win.__INKADE_MOBILE_CANVAS_RECEIVE__ = dispatchRaw;
+    win.__INKADE_MOBILE_CANVAS_RECEIVE__ = receive;
   }
   if (doc) {
     doc.addEventListener("message", handleMessageEvent);
@@ -172,7 +226,7 @@ export function registerMobileCanvasBridge(
   return () => {
     if (win) {
       win.removeEventListener("message", handleMessageEvent);
-      if (win.__INKADE_MOBILE_CANVAS_RECEIVE__ === dispatchRaw) {
+      if (win.__INKADE_MOBILE_CANVAS_RECEIVE__ === receive) {
         delete win.__INKADE_MOBILE_CANVAS_RECEIVE__;
       }
     }
@@ -180,6 +234,48 @@ export function registerMobileCanvasBridge(
       doc.removeEventListener("message", handleMessageEvent);
     }
   };
+}
+
+function hasNativeBridgeHost(win: Window): boolean {
+  return typeof win.ReactNativeWebView?.postMessage === "function";
+}
+
+function isOfflineWebViewLocation(win: Window): boolean {
+  const protocol = win.location?.protocol;
+  return protocol === "file:" || protocol === "inkade-app:";
+}
+
+function isTrustedCanvasMessageEvent(win: Window, event: MessageEvent<unknown>): boolean {
+  const sameOrigin = event.origin === win.location.origin;
+  if (sameOrigin && (event.source === win || event.source === null)) return true;
+  // Offline bundled shells use an opaque origin; only accept them when the native bridge exists.
+  return (
+    event.origin === "null" &&
+    (event.source === win || event.source === null) &&
+    hasNativeBridgeHost(win) &&
+    isOfflineWebViewLocation(win)
+  );
+}
+
+function unwrapBridgeSessionEnvelope(raw: unknown): { payload: unknown; token: string | null } {
+  let candidate = raw;
+  if (typeof candidate === "string") {
+    try {
+      candidate = JSON.parse(candidate) as unknown;
+    } catch (error) {
+      if (error instanceof SyntaxError) return { payload: raw, token: null };
+      throw error;
+    }
+  }
+  if (candidate && typeof candidate === "object" && MOBILE_BRIDGE_SESSION_TOKEN_FIELD in candidate) {
+    const envelope = candidate as Record<string, unknown>;
+    const token = envelope[MOBILE_BRIDGE_SESSION_TOKEN_FIELD];
+    return {
+      payload: envelope.message,
+      token: typeof token === "string" && token.length > 0 ? token : null,
+    };
+  }
+  return { payload: candidate, token: null };
 }
 
 export function resolveMobileCanvasSkinId(theme: MobileCanvasThemePayload): InkadeSkinId {

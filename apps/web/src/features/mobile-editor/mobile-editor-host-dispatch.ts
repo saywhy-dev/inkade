@@ -246,6 +246,8 @@ export function dispatchMobileHostMessage(
   ctx: HostMessageDispatchContext,
 ): void {
   switch (msg.kind) {
+    case "hello":
+      return;
     case "init":
       handleInitMessage(msg, ctx);
       return;

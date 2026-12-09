@@ -423,6 +423,64 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     ).toBe("windows-98");
   });
 
+  test("rejects cross-origin/cross-source messages and restricts the native receive hook to trusted callers", () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const received: MobileHostToCanvasMessage[] = [];
+    const posted: MobileCanvasToHostMessage[] = [];
+    const cleanup = registerMobileCanvasBridge(
+      (msg) => received.push(msg),
+      undefined,
+      {
+        sessionToken: "trusted_session",
+        sink: {
+          postMessage: (payload) => {
+            const parsed = parseMobileCanvasMessage(payload);
+            if (parsed) posted.push(parsed);
+          },
+        },
+      },
+    );
+    const message = { kind: "set_mode", mode: "edit" } as const;
+
+    window.dispatchEvent(
+      new window.MessageEvent("message", { data: JSON.stringify(message), origin: "https://evil.example" }),
+    );
+    window.dispatchEvent(
+      new window.MessageEvent("message", {
+        data: JSON.stringify(message),
+        origin: window.location.origin,
+        source: {} as MessageEventSource,
+      }),
+    );
+    expect(received).toEqual([]);
+
+    window.dispatchEvent(
+      new window.MessageEvent("message", {
+        data: JSON.stringify(message),
+        origin: window.location.origin,
+        source: window,
+      }),
+    );
+    expect(received).toEqual([]);
+
+    window.dispatchEvent(
+      new window.MessageEvent("message", {
+        data: JSON.stringify({ __inkade_mobile_bridge_token: "trusted_session", message }),
+        origin: window.location.origin,
+        source: window,
+      }),
+    );
+    expect(received).toEqual([message]);
+
+    expect(window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(message)).toBe(false);
+    expect(
+      window.__INKADE_MOBILE_CANVAS_RECEIVE__?.(message, "trusted_session"),
+    ).toBe(true);
+    expect(received).toEqual([message, message]);
+
+    cleanup();
+  });
+
   test("receives host messages via window message, document message (Android), and __INKADE_MOBILE_CANVAS_RECEIVE__", () => {
     harness = installWebDomHarness({ locale: "en-US" });
     const received: MobileHostToCanvasMessage[] = [];
@@ -431,11 +489,15 @@ describe("mobile canvas bridge dispatch, theme application & page integration", 
     window.dispatchEvent(
       new window.MessageEvent("message", {
         data: JSON.stringify({ kind: "set_mode", mode: "edit" }),
+        origin: window.location.origin,
+        source: window,
       }),
     );
     document.dispatchEvent(
       new window.MessageEvent("message", {
         data: JSON.stringify({ kind: "scroll_to_heading", headingId: "intro" }),
+        origin: window.location.origin,
+        source: null,
       }),
     );
     expect(typeof window.__INKADE_MOBILE_CANVAS_RECEIVE__).toBe("function");

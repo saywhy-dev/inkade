@@ -13,6 +13,8 @@ export interface AndroidManifestApplicationNode {
 
 export declare const DEFAULT_CLEARTEXT_DOMAINS: readonly string[];
 export declare const NETWORK_SECURITY_CONFIG_REF: string;
+export declare const ALLOW_BACKUP_ATTR: string;
+export declare const TOOLS_REPLACE_ATTR: string;
 export declare function normalizeCleartextDomains(
   domains?: readonly string[] | null,
 ): string[];

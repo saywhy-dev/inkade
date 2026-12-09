@@ -1,6 +1,7 @@
-import type {
-  MobileCanvasThemePayload,
-  MobileHostToCanvasMessage,
+import {
+  MOBILE_BRIDGE_PROTOCOL_VERSION,
+  type MobileCanvasThemePayload,
+  type MobileHostToCanvasMessage,
 } from "@inkade/core";
 import type { ArticleEditorHandle } from "@inkade/editor/article";
 import type React from "react";
@@ -13,6 +14,7 @@ import {
   parseInitialThemeFromSearch,
   postMobileCanvasMessage,
   registerMobileCanvasBridge,
+  resolveMobileBridgeSessionToken,
   type MobileCanvasDocumentState,
 } from "./mobile-editor-protocol.ts";
 
@@ -106,7 +108,13 @@ export function useMobileEditorHostSync({
   useEffect(() => {
     const cleanup = registerMobileCanvasBridge(handleIncomingHostMessage);
     const readyDocId = isPreloadDocId(initialDocId) ? MOBILE_PRELOAD_DOC_ID : initialDocId;
-    postMobileCanvasMessage({ kind: "ready", documentId: readyDocId });
+    const sessionToken = resolveMobileBridgeSessionToken(window.location.search);
+    postMobileCanvasMessage({
+      kind: "ready",
+      documentId: readyDocId,
+      protocolVersion: MOBILE_BRIDGE_PROTOCOL_VERSION,
+      ...(sessionToken ? { sessionToken } : {}),
+    });
     return cleanup;
   }, [handleIncomingHostMessage, initialDocId]);
 
