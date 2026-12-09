@@ -108,7 +108,10 @@ export function useOutlineNodeActions({
               ? batchRes.created.find((n) => n.contentMarkdown === expectedText)
               : undefined);
         } else if (resolvedId) {
-          nodeObj = latestRef.current.activeById.get(asOutlineNodeId(resolvedId));
+          nodeObj =
+            latestRef.current.activeById.get(asOutlineNodeId(resolvedId)) ??
+            lastSyncedNodesRef.current.find((n) => n.deletedAt === null && n.id === resolvedId) ??
+            nodeObj;
         }
       }
       return nodeObj ?? null;

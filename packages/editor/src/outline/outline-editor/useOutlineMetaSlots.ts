@@ -1,7 +1,7 @@
 import { type AdeThreadBinding, type DocumentId, type OutlineNodeId } from "@inkade/core";
 import type { EditorView } from "@tiptap/pm/view";
 import type React from "react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getOutlineItemAttrs } from "../outline-schema.ts";
 import { resolveOutlineNodeMetaViewModel } from "./outline-meta-view-model.ts";
 import { markRefreshDecosTr } from "./pm-helpers.ts";
@@ -25,6 +25,16 @@ function buildBindingsSignature(bindings: readonly AdeThreadBinding[]): string {
     .join("|");
 }
 
+function buildRolloverDatesSignature(
+  rolloverDocDatesById?: ReadonlyMap<DocumentId, string>,
+): string {
+  if (!rolloverDocDatesById || rolloverDocDatesById.size === 0) return "";
+  return [...rolloverDocDatesById.entries()]
+    .map(([docId, date]) => `${docId}:${date}`)
+    .sort()
+    .join("|");
+}
+
 export function useOutlineMetaSlots({
   viewRef,
   metaSlotsMapRef,
@@ -40,6 +50,10 @@ export function useOutlineMetaSlots({
   const lastMetaSnapshotRef = useRef<
     ReadonlyArray<{ readonly nodeId: string; readonly el: HTMLElement; readonly signature: string }>
   >([]);
+  const rolloverDocDatesRef = useRef(rolloverDocDatesById);
+  useLayoutEffect(() => {
+    rolloverDocDatesRef.current = rolloverDocDatesById;
+  });
 
   const syncMetaSlotsState = useCallback(() => {
     const view = viewRef.current;
@@ -77,7 +91,7 @@ export function useOutlineMetaSlots({
               attrs,
               activeById,
               bindingsByNode,
-              rolloverDocDatesById,
+              rolloverDocDatesRef.current,
             );
             activeSnapshot.push({ nodeId: id, el, signature: vm.signature });
           }
@@ -104,14 +118,15 @@ export function useOutlineMetaSlots({
 
     lastMetaSnapshotRef.current = activeSnapshot;
     setMetaSlotEntries(activeSnapshot.map(({ nodeId, el }) => ({ nodeId, el })));
-  }, [latestRef, metaSlotsMapRef, rolloverDocDatesById, viewRef]);
+  }, [latestRef, metaSlotsMapRef, viewRef]);
 
   const bindingsSignature = buildBindingsSignature(bindings);
+  const rolloverDatesSignature = buildRolloverDatesSignature(rolloverDocDatesById);
   const prevRefreshKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     const view = viewRef.current;
-    const refreshKey = `${highlightedNodeId ?? ""}|${bindingsSignature}`;
+    const refreshKey = `${highlightedNodeId ?? ""}|${bindingsSignature}|${rolloverDatesSignature}`;
     if (!view || prevRefreshKeyRef.current === refreshKey) return;
     prevRefreshKeyRef.current = refreshKey;
 
@@ -123,7 +138,14 @@ export function useOutlineMetaSlots({
       isApplyingExternalRef.current = false;
     }
     requestAnimationFrame(() => syncMetaSlotsState());
-  }, [bindingsSignature, highlightedNodeId, isApplyingExternalRef, syncMetaSlotsState, viewRef]);
+  }, [
+    bindingsSignature,
+    highlightedNodeId,
+    isApplyingExternalRef,
+    rolloverDatesSignature,
+    syncMetaSlotsState,
+    viewRef,
+  ]);
 
   return {
     metaSlotEntries,

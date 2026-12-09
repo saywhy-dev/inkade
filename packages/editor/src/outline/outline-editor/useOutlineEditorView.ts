@@ -91,8 +91,44 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
   const activeNodeViewsRef = useRef<Set<OutlineItemNodeView>>(new Set());
   const prevReadOnlyRef = useRef<boolean>(readOnly);
   const rolloverDocDatesRef = useRef(rolloverDocDatesById);
+  const callbacksRef = useRef({
+    setActiveTrigger,
+    setTriggerIndex,
+    updateTriggerFromView,
+    setNodeMenu,
+    setDeleteGuard,
+    resetSyncScope,
+    scheduleFlush,
+    flushPendingSnapshot,
+    syncMetaSlotsState,
+    syncHighlightScroll,
+    executeToggleTodo,
+    executeToggleTodoCheckbox,
+    executeDeferNode,
+    executeToggleCollapse,
+    executeAddOrFocusNote,
+    executeProtectedDelete,
+  });
   useLayoutEffect(() => {
     rolloverDocDatesRef.current = rolloverDocDatesById;
+    callbacksRef.current = {
+      setActiveTrigger,
+      setTriggerIndex,
+      updateTriggerFromView,
+      setNodeMenu,
+      setDeleteGuard,
+      resetSyncScope,
+      scheduleFlush,
+      flushPendingSnapshot,
+      syncMetaSlotsState,
+      syncHighlightScroll,
+      executeToggleTodo,
+      executeToggleTodoCheckbox,
+      executeDeferNode,
+      executeToggleCollapse,
+      executeAddOrFocusNote,
+      executeProtectedDelete,
+    };
   });
 
   useEffect(() => {
@@ -100,7 +136,7 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     if (!host) return;
 
     const mountFocusRoot = latestRef.current.focusRootId;
-    resetSyncScope(mountFocusRoot);
+    callbacksRef.current.resetSyncScope(mountFocusRoot);
     const initialDoc = outlineToProseMirrorDoc(
       latestRef.current.nodes,
       latestRef.current.focusRootId,
@@ -126,11 +162,11 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       onZoomIn: (nodeId) => {
         if (nodeId.trim()) latestRef.current.setFocusRootId(asOutlineNodeId(nodeId));
       },
-      onToggleTodo: (itemPos) => executeToggleTodoCheckbox(itemPos),
-      onToggleCollapse: (itemPos) => executeToggleCollapse(itemPos),
-      onAddNote: (itemPos) => executeAddOrFocusNote(itemPos),
+      onToggleTodo: (itemPos) => callbacksRef.current.executeToggleTodoCheckbox(itemPos),
+      onToggleCollapse: (itemPos) => callbacksRef.current.executeToggleCollapse(itemPos),
+      onAddNote: (itemPos) => callbacksRef.current.executeAddOrFocusNote(itemPos),
       onOpenNodeMenu: (itemPos, nodeId, sourceBindingId, rect) => {
-        setNodeMenu({
+        callbacksRef.current.setNodeMenu({
           itemPos,
           nodeId,
           sourceBindingId,
@@ -151,12 +187,14 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
           latestRef,
           undoHandler: undo,
           redoHandler: redo,
-          executeToggleTodo,
-          executeDeferNode,
-          executeToggleCollapse,
-          executeAddOrFocusNote,
-          executeProtectedDelete,
-          setDeleteGuard,
+          executeToggleTodo: (itemPos, nodeId) => callbacksRef.current.executeToggleTodo(itemPos, nodeId),
+          executeDeferNode: (itemPos, target, knownNodeId) =>
+            callbacksRef.current.executeDeferNode(itemPos, target, knownNodeId),
+          executeToggleCollapse: (itemPos, nodeId) => callbacksRef.current.executeToggleCollapse(itemPos, nodeId),
+          executeAddOrFocusNote: (itemPos, nodeId) => callbacksRef.current.executeAddOrFocusNote(itemPos, nodeId),
+          executeProtectedDelete: (itemPos, nodeId, sourceBindingId, force) =>
+            callbacksRef.current.executeProtectedDelete(itemPos, nodeId, sourceBindingId, force),
+          setDeleteGuard: (value) => callbacksRef.current.setDeleteGuard(value),
         }),
         keymap(baseKeymap),
         decoPlugin,
@@ -191,13 +229,13 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
         }
 
         if (!isApplyingExternalRef.current && tr.docChanged) {
-          scheduleFlush(false);
+          callbacksRef.current.scheduleFlush(false);
         }
         if (tr.docChanged || tr.selectionSet) {
-          updateTriggerFromView(view);
+          callbacksRef.current.updateTriggerFromView(view);
         }
         if (tr.docChanged) {
-          requestAnimationFrame(() => syncMetaSlotsState());
+          requestAnimationFrame(() => callbacksRef.current.syncMetaSlotsState());
         }
       },
       handleKeyDown: (v, event) =>
@@ -206,17 +244,18 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
           event,
           activeTriggerRef,
           triggerSelectionRef,
-          setTriggerIndex,
-          setActiveTrigger,
+          setTriggerIndex: (value) => callbacksRef.current.setTriggerIndex(value),
+          setActiveTrigger: (value) => callbacksRef.current.setActiveTrigger(value),
         }),
-      handlePaste: (v, event) => handleOutlinePaste(v, event, latestRef, scheduleFlush),
+      handlePaste: (v, event) =>
+        handleOutlinePaste(v, event, latestRef, (immediate) => callbacksRef.current.scheduleFlush(immediate)),
       handleClick: (_v, _pos, event) => handleOutlineClick(event, latestRef),
     });
 
     const metaSlotsMap = metaSlotsMapRef.current;
     viewRef.current = view;
     setSearchView(view);
-    syncHighlightScroll();
+    callbacksRef.current.syncHighlightScroll();
     committedSessionKeyRef.current = effectiveEditorKey;
     committedSessionRef.current = {
       documentId: latestRef.current.documentId,
@@ -224,21 +263,21 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
       onBatchMutate: latestRef.current.onBatchMutate,
     };
     const handleUnloadFlush = (): void => {
-      flushPendingSnapshot(view, committedSessionRef.current);
+      callbacksRef.current.flushPendingSnapshot(view, committedSessionRef.current);
     };
     if (typeof window !== "undefined") {
       window.addEventListener("beforeunload", handleUnloadFlush);
       window.addEventListener("pagehide", handleUnloadFlush);
     }
-    requestAnimationFrame(() => syncMetaSlotsState());
+    requestAnimationFrame(() => callbacksRef.current.syncMetaSlotsState());
 
     return () => {
       if (typeof window !== "undefined") {
         window.removeEventListener("beforeunload", handleUnloadFlush);
         window.removeEventListener("pagehide", handleUnloadFlush);
       }
-      flushPendingSnapshot(view, committedSessionRef.current);
-      resetSyncScope(mountFocusRoot);
+      callbacksRef.current.flushPendingSnapshot(view, committedSessionRef.current);
+      callbacksRef.current.resetSyncScope(mountFocusRoot);
       setSearchView((prev) => (prev === view ? null : prev));
       view.destroy();
       viewRef.current = null;
@@ -249,27 +288,11 @@ export function useOutlineEditorView(options: UseOutlineEditorViewOptions) {
     activeTriggerRef,
     editorHostRef,
     effectiveEditorKey,
-    executeAddOrFocusNote,
-    executeDeferNode,
-    executeProtectedDelete,
-    executeToggleCollapse,
-    executeToggleTodo,
-    executeToggleTodoCheckbox,
-    flushPendingSnapshot,
     isApplyingExternalRef,
     lastSyncedNodesRef,
     latestRef,
     metaSlotsMapRef,
-    resetSyncScope,
-    scheduleFlush,
-    setActiveTrigger,
-    setDeleteGuard,
-    setNodeMenu,
-    setTriggerIndex,
-    syncHighlightScroll,
-    syncMetaSlotsState,
     triggerSelectionRef,
-    updateTriggerFromView,
     viewRef,
   ]);
 

@@ -1307,4 +1307,51 @@ describe("Outline single-writer sync, zoom scope & SSE reconciliation", () => {
       });
     }
   });
+
+  it("keeps EditorView mounted and focused when rolloverDocDatesById updates", () => {
+    const env = useTestDom();
+    const baseNodes = [
+      makeNode({ id: "n1", contentMarkdown: "Deferred task", orderKey: "a0" }),
+    ];
+    const mountNode = env.document.getElementById("outline-root")!;
+    const root = createRoot(mountNode);
+    try {
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            nodes={baseNodes}
+            rolloverDocDatesById={new Map()}
+          />,
+        );
+      });
+      const pmBefore = mountNode.querySelector<HTMLElement>(".ProseMirror");
+      expect(pmBefore).not.toBeNull();
+      pmBefore!.focus();
+      expect(env.document.activeElement).toBe(pmBefore);
+
+      act(() => {
+        root.render(
+          <ProseMirrorOutlineEditor
+            documentId={asDocumentId("doc_sync")}
+            nodes={[
+              {
+                ...baseNodes[0]!,
+                rolledOverToDocId: asDocumentId("doc_tomorrow"),
+              },
+            ]}
+            rolloverDocDatesById={new Map([[asDocumentId("doc_tomorrow"), "2026-12-10"]])}
+          />,
+        );
+      });
+
+      const pmAfter = mountNode.querySelector<HTMLElement>(".ProseMirror");
+      expect(pmAfter).toBe(pmBefore);
+      expect(env.document.activeElement).toBe(pmBefore);
+    } finally {
+      act(() => {
+        root.unmount();
+      });
+    }
+  });
 });
