@@ -1,128 +1,142 @@
-import { existsSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import {
+  auditMobileEditorBundle,
+  MOBILE_EDITOR_MAX_BYTES,
+  type MobileEditorBundleAudit,
+} from "./mobile-editor-bundle-contract.ts";
 
-export const MOBILE_EDITOR_MAX_BYTES = 7 * 1024 * 1024;
+export {
+  FORBIDDEN_MOBILE_EDITOR_TOKENS,
+  MOBILE_EDITOR_FORBIDDEN_ARTIFACTS,
+  MOBILE_EDITOR_MAX_BYTES,
+  type BundleFileEntry,
+  type MobileEditorBundleAudit,
+} from "./mobile-editor-bundle-contract.ts";
 
-export const FORBIDDEN_MOBILE_EDITOR_TOKENS = [
-  "pdf.worker",
-  "vendor-pdf",
-  "vendor-graph",
-  "vendor-calendar",
-  "vendor-temporal",
-  "SettingsModal",
-  "solar-duotone",
-  "phosphor",
-  "pixel",
-] as const;
+/**
+ * Which physical bundle is audited:
+ * - `source`: the Vite build output `apps/web/dist-mobile-editor`
+ * - `assets`: the payload actually packaged into the APK/IPA `apps/mobile/assets/web-dist`
+ * - `both`: (default) both directories, so a stale/forbidden assets copy can never pass the gate
+ */
+export type MobileEditorAuditTarget = "both" | "source" | "assets";
 
-export interface BundleFileEntry {
-  readonly path: string;
-  readonly bytes: number;
-}
-
-export interface MobileEditorBundleAudit {
-  readonly distDir: string;
-  readonly fileCount: number;
-  readonly totalBytes: number;
-  readonly maxBytes: number;
-  readonly largestFiles: readonly BundleFileEntry[];
-  readonly forbiddenMatches: readonly string[];
+export interface MobileEditorVerification {
+  readonly target: MobileEditorAuditTarget;
+  readonly audits: readonly MobileEditorBundleAudit[];
   readonly errors: readonly string[];
 }
 
-function walkBundleFiles(rootDir: string, currentDir = rootDir): BundleFileEntry[] {
-  const results: BundleFileEntry[] = [];
-  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
-    const full = join(currentDir, entry.name);
-    if (entry.isDirectory()) {
-      results.push(...walkBundleFiles(rootDir, full));
-    } else if (entry.isFile()) {
-      results.push({
-        path: relative(rootDir, full).replace(/\\/g, "/"),
-        bytes: statSync(full).size,
-      });
-    }
-  }
-  return results;
+function resolveMobileRoot(): string {
+  return resolve(dirname(import.meta.path), "..");
 }
 
-export function verifyMobileEditorBundle(distDirOverride?: string): MobileEditorBundleAudit {
-  const mobileRoot = resolve(dirname(import.meta.path), "..");
+/** Resolves the absolute bundle directories audited for a given target selection. */
+export function resolveMobileEditorBundleDirs(
+  target: MobileEditorAuditTarget = "both",
+  mobileRoot: string = resolveMobileRoot(),
+): readonly { readonly label: string; readonly dir: string }[] {
   const repoRoot = resolve(mobileRoot, "../..");
-  const distDir = resolve(distDirOverride ?? join(repoRoot, "apps/web/dist-mobile-editor"));
-  const errors: string[] = [];
+  const sourceDir = join(repoRoot, "apps/web/dist-mobile-editor");
+  const assetsDir = join(mobileRoot, "assets/web-dist");
+  if (target === "source") return [{ label: "source", dir: sourceDir }];
+  if (target === "assets") return [{ label: "assets", dir: assetsDir }];
+  return [
+    { label: "source", dir: sourceDir },
+    { label: "assets", dir: assetsDir },
+  ];
+}
 
-  if (!existsSync(distDir)) {
-    errors.push(
-      `Missing mobile-editor dist directory at "${distDir}". Run \`bun run build:mobile-editor\` first.`,
-    );
-    return {
-      distDir,
-      fileCount: 0,
-      totalBytes: 0,
-      maxBytes: MOBILE_EDITOR_MAX_BYTES,
-      largestFiles: [],
-      forbiddenMatches: [],
-      errors,
-    };
-  }
-
-  if (!existsSync(join(distDir, "index.html"))) {
-    errors.push(`Missing required entry file "${join(distDir, "index.html")}".`);
-  }
-
-  const files = walkBundleFiles(distDir);
-  const totalBytes = files.reduce((sum, entry) => sum + entry.bytes, 0);
-  if (totalBytes > MOBILE_EDITOR_MAX_BYTES) {
-    errors.push(
-      `Mobile editor bundle size ${(totalBytes / (1024 * 1024)).toFixed(2)} MiB (${totalBytes} bytes) exceeds 7.00 MiB budget (${MOBILE_EDITOR_MAX_BYTES} bytes).`,
-    );
-  }
-
-  const forbiddenMatches: string[] = [];
-  for (const file of files) {
-    const lowerPath = file.path.toLowerCase();
-    for (const token of FORBIDDEN_MOBILE_EDITOR_TOKENS) {
-      if (lowerPath.includes(token.toLowerCase())) {
-        forbiddenMatches.push(`${file.path} (matched "${token}")`);
-      }
-    }
-  }
-  if (forbiddenMatches.length > 0) {
-    errors.push(`Forbidden desktop-only chunks found: ${forbiddenMatches.join(", ")}`);
-  }
-
-  const largestFiles = [...files].sort((a, b) => b.bytes - a.bytes).slice(0, 12);
-  return {
-    distDir,
-    fileCount: files.length,
-    totalBytes,
-    maxBytes: MOBILE_EDITOR_MAX_BYTES,
-    largestFiles,
-    forbiddenMatches,
-    errors,
-  };
+/**
+ * Audits the lean mobile-editor bundle for both the Vite build output and the payload that is
+ * actually packaged into the native app, enforcing the zero service worker / zero PWA manifest /
+ * zero forbidden chunk / `<= 7 MiB` contract on each.
+ */
+export function verifyMobileEditorBundle(
+  options: {
+    readonly target?: MobileEditorAuditTarget | undefined;
+    readonly mobileRoot?: string | undefined;
+    readonly dirs?: readonly { readonly label: string; readonly dir: string }[] | undefined;
+  } = {},
+): MobileEditorVerification {
+  const target = options.target ?? "both";
+  const dirs =
+    options.dirs ??
+    resolveMobileEditorBundleDirs(target, options.mobileRoot ?? resolveMobileRoot());
+  const audits = dirs.map((entry) => auditMobileEditorBundle(entry.dir));
+  const errors = audits.flatMap((audit, index) => {
+    const label = dirs[index]?.label ?? "bundle";
+    return audit.errors.map((error) => `[${label}] ${error}`);
+  });
+  return { target, audits, errors };
 }
 
 function formatKiB(bytes: number): string {
   return `${(bytes / 1024).toFixed(1)} KiB`;
 }
 
-if (import.meta.main) {
-  const audit = verifyMobileEditorBundle(process.argv[2]);
-  const totalMiB = (audit.totalBytes / (1024 * 1024)).toFixed(2);
-  const budgetMiB = (audit.maxBytes / (1024 * 1024)).toFixed(2);
-  console.log(
-    `[verify:mobile-editor] ${audit.fileCount} files, ${totalMiB} MiB / ${budgetMiB} MiB (${audit.totalBytes} bytes) in ${audit.distDir}`,
-  );
-  for (const entry of audit.largestFiles) {
-    console.log(`  - ${entry.path}: ${formatKiB(entry.bytes)}`);
+function parseCliTarget(argv: readonly string[]): {
+  readonly target: MobileEditorAuditTarget;
+  readonly explicitDirs: readonly string[];
+} {
+  let target: MobileEditorAuditTarget = "both";
+  const explicitDirs: string[] = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === undefined) continue;
+    if (arg === "--target") {
+      const value = argv[index + 1];
+      if (value === "both" || value === "source" || value === "assets") {
+        target = value;
+        index += 1;
+      }
+      continue;
+    }
+    if (arg.startsWith("--target=")) {
+      const value = arg.slice("--target=".length);
+      if (value === "both" || value === "source" || value === "assets") {
+        target = value;
+      }
+      continue;
+    }
+    if (!arg.startsWith("-")) {
+      explicitDirs.push(arg);
+    }
   }
-  if (audit.errors.length > 0) {
-    for (const err of audit.errors) {
+  return { target, explicitDirs };
+}
+
+if (import.meta.main) {
+  const { target, explicitDirs } = parseCliTarget(process.argv.slice(2));
+  const verification =
+    explicitDirs.length > 0
+      ? verifyMobileEditorBundle({
+          target,
+          dirs: explicitDirs.map((dir, index) => ({
+            label: explicitDirs.length === 1 ? "bundle" : `bundle#${index + 1}`,
+            dir: resolve(dir),
+          })),
+        })
+      : verifyMobileEditorBundle({ target });
+
+  const budgetMiB = (MOBILE_EDITOR_MAX_BYTES / (1024 * 1024)).toFixed(2);
+  console.log(`[verify:mobile-editor] target=${verification.target}`);
+  for (const audit of verification.audits) {
+    const totalMiB = (audit.totalBytes / (1024 * 1024)).toFixed(2);
+    console.log(
+      `[verify:mobile-editor] ${audit.fileCount} files, ${totalMiB} MiB / ${budgetMiB} MiB (${audit.totalBytes} bytes) in ${audit.distDir}`,
+    );
+    for (const entry of audit.largestFiles) {
+      console.log(`  - ${entry.path}: ${formatKiB(entry.bytes)}`);
+    }
+  }
+  if (verification.errors.length > 0) {
+    for (const err of verification.errors) {
       console.error(`[FAIL] ${err}`);
     }
     process.exit(1);
   }
-  console.log("[PASS] Standalone mobile-editor bundle satisfies size and chunk isolation budgets.");
+  console.log(
+    "[PASS] Lean mobile-editor bundle satisfies size, full-PWA isolation, and forbidden-chunk budgets on every audited target.",
+  );
 }

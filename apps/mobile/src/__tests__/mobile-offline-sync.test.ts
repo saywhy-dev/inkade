@@ -600,17 +600,25 @@ describe("Wave 4B M4 Mobile Offline Shell & Dual-Zone SQLite", () => {
       );
 
       mkdirSync(join(sourceDir, "assets"), { recursive: true });
-      writeFileSync(join(sourceDir, "index.html"), "<!doctype html><html></html>");
+      writeFileSync(
+        join(sourceDir, "index.html"),
+        '<!doctype html><html><body><script src="./mobile-editor-init.js"></script></body></html>',
+      );
+      writeFileSync(join(sourceDir, "mobile-editor-init.js"), "document.documentElement.dataset.mobileEditor='true';");
       writeFileSync(join(sourceDir, "assets/app.js"), "console.log('inkade');");
 
       mkdirSync(targetDir, { recursive: true });
       writeFileSync(join(targetDir, "stale.txt"), "remove me");
 
       const result = syncWebDistDirectory({ sourceDir, targetDir });
-      expect(result.copiedFiles).toBe(2);
+      expect(result.copiedFiles).toBe(3);
       expect(existsSync(join(targetDir, "index.html"))).toBe(true);
       expect(existsSync(join(targetDir, "assets/app.js"))).toBe(true);
       expect(existsSync(join(targetDir, "stale.txt"))).toBe(false);
+
+      // Fail-closed: a full Web PWA source (service worker) must never be bundled into the app.
+      writeFileSync(join(sourceDir, "sw.js"), "self.addEventListener('fetch', () => {});");
+      expect(() => syncWebDistDirectory({ sourceDir, targetDir })).toThrow(/Refusing to use/);
     } finally {
       rmSync(tempRoot, { recursive: true, force: true });
     }
@@ -821,7 +829,7 @@ class MainApplication : Application(), ReactApplication {
     ).toBe("allow_in_webview");
   });
 
-  test("Android Release config plugin injects usesCleartextTraffic=true and MainApplication registers InkadeOfflineWebViewPackage", async () => {
+  test("Android Release config plugin pins HTTPS-only network security config and registers InkadeOfflineWebViewPackage", async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const plugin = require("../../plugins/with-android-offline-webview.js") as ((
       cfg: Record<string, unknown>,
@@ -839,15 +847,31 @@ class MainApplication : Application(), ReactApplication {
       applyOfflineWebViewMainApplication: (contents: string, pkg: string) => string;
     };
 
-    const configured = plugin({ name: "Inkade", slug: "inkade", android: { package: "app.inkade.mobile" } });
+    const configured = plugin({
+      name: "Inkade",
+      slug: "inkade",
+      android: { package: "app.inkade.mobile" },
+    });
     const manifestMod = configured.mods?.android?.manifest;
     expect(typeof manifestMod).toBe("function");
     const modInput = {
       modResults: { manifest: { application: [{ $: {} as Record<string, string> }] } },
       modRequest: { platformProjectRoot: "/tmp/unused" },
     };
+    modInput.modResults.manifest.application[0]!.$["android:usesCleartextTraffic"] = "true";
     const updated = await manifestMod!(modInput);
-    expect(updated.modResults.manifest.application[0]?.$["android:usesCleartextTraffic"]).toBe("true");
+    const applicationAttributes = updated.modResults.manifest.application[0]?.$ ?? {};
+    expect(applicationAttributes["android:usesCleartextTraffic"]).toBeUndefined();
+    expect(applicationAttributes["android:networkSecurityConfig"]).toBe(
+      "@xml/network_security_config",
+    );
+
+    const securityXmlPlugin = plugin as unknown as {
+      buildNetworkSecurityConfigXml: (options?: { cleartextDomains?: string[] }) => string;
+    };
+    const securityXml = securityXmlPlugin.buildNetworkSecurityConfigXml();
+    expect(securityXml).toContain('<base-config cleartextTrafficPermitted="false">');
+    expect(securityXml).toContain(">10.0.2.2</domain>");
 
     const sampleMainApp = [
       "package app.inkade.mobile",

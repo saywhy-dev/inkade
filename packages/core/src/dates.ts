@@ -286,3 +286,236 @@ export function formatRelativeTime(
     ? isoDate.slice(0, 10)
     : formatLocalIsoDate(new Date(parsed));
 }
+
+/**
+ * Daily calendar formatting SSOT shared by Web, Desktop, and Native-First Mobile.
+ *
+ * Every helper here is pure, IO-free, timezone-independent for `YYYY-MM-DD` inputs (weekday
+ * indices are derived from the local calendar triple, never from UTC offsets), and backed by
+ * explicit lookup tables instead of `Intl`/ICU so Android Hermes, iOS JSC, and V8 emit
+ * byte-identical strings for the same date + locale.
+ */
+
+const DAILY_WEEKDAY_SHORT_EN = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+] as const;
+
+const DAILY_WEEKDAY_LONG_EN = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+] as const;
+
+const DAILY_WEEKDAY_SHORT_ZH = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
+
+const DAILY_WEEKDAY_LONG_ZH = [
+  "星期日",
+  "星期一",
+  "星期二",
+  "星期三",
+  "星期四",
+  "星期五",
+  "星期六",
+] as const;
+
+const DAILY_MONTH_SHORT_EN = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+const DAILY_MONTH_LONG_EN = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
+
+/** Calendar parts resolved from a strict `YYYY-MM-DD` Daily date. */
+export interface DailyCalendarParts {
+  readonly isoDate: string;
+  readonly year: number;
+  readonly monthIndex0: number;
+  readonly dayOfMonth: number;
+  readonly weekdayIndex: number;
+}
+
+/** Returns true when a locale tag is Chinese (`zh`, `zh-CN`, `zh-Hans-CN`, ...). */
+export function isZhLikeLocale(locale: string): boolean {
+  return locale.trim().toLowerCase().startsWith("zh");
+}
+
+function normalizeWeekdayIndex(weekdayIndex: number): number {
+  const floored = Number.isFinite(weekdayIndex) ? Math.floor(weekdayIndex) : 0;
+  return ((floored % 7) + 7) % 7;
+}
+
+function normalizeMonthIndex0(monthIndex0: number): number {
+  const floored = Number.isFinite(monthIndex0) ? Math.floor(monthIndex0) : 0;
+  return ((floored % 12) + 12) % 12;
+}
+
+/**
+ * Resolves strict `YYYY-MM-DD` calendar parts (including weekday index) or `null` when invalid.
+ */
+export function resolveDailyCalendarParts(isoDate: string): DailyCalendarParts | null {
+  const trimmed = isoDate.trim().slice(0, 10);
+  const parsed = parseLocalIsoDate(trimmed);
+  if (!parsed) return null;
+  return {
+    isoDate: trimmed,
+    year: parsed.getFullYear(),
+    monthIndex0: parsed.getMonth(),
+    dayOfMonth: parsed.getDate(),
+    weekdayIndex: parsed.getDay(),
+  };
+}
+
+/**
+ * Shifts a strict `YYYY-MM-DD` Daily date by whole calendar days, returning `null` when invalid.
+ */
+export function shiftIsoCalendarDate(isoDate: string, deltaDays: number): string | null {
+  const parts = resolveDailyCalendarParts(isoDate);
+  if (!parts) return null;
+  const safeDelta = Number.isFinite(deltaDays) ? Math.trunc(deltaDays) : 0;
+  const shifted = shiftLocalCalendarDate(
+    new Date(parts.year, parts.monthIndex0, parts.dayOfMonth),
+    safeDelta,
+  );
+  return formatLocalIsoDate(shifted);
+}
+
+/** Formats a weekday index (`0..6`, Sunday-first) as `周日..周六` / `Sun..Sat`. */
+export function formatDailyWeekdayShort(weekdayIndex: number, locale: string): string {
+  const index = normalizeWeekdayIndex(weekdayIndex);
+  return isZhLikeLocale(locale)
+    ? (DAILY_WEEKDAY_SHORT_ZH[index] ?? DAILY_WEEKDAY_SHORT_ZH[0])
+    : (DAILY_WEEKDAY_SHORT_EN[index] ?? DAILY_WEEKDAY_SHORT_EN[0]);
+}
+
+/** Formats `(year, monthIndex0)` as `2026年12月` / `December 2026`. */
+export function formatDailyMonthYearLabel(
+  year: number,
+  monthIndex0: number,
+  locale: string,
+): string {
+  const safeMonth0 = normalizeMonthIndex0(monthIndex0);
+  const safeYear = Number.isFinite(year) ? Math.trunc(year) : 0;
+  if (isZhLikeLocale(locale)) return `${safeYear}年${safeMonth0 + 1}月`;
+  return `${DAILY_MONTH_LONG_EN[safeMonth0] ?? DAILY_MONTH_LONG_EN[0]} ${safeYear}`;
+}
+
+/** Formats `YYYY-MM-DD` as a short month-day string (`12月5日` / `Dec 5`). */
+export function formatDailyShortCalendarDate(isoDate: string, locale: string): string {
+  const parts = resolveDailyCalendarParts(isoDate);
+  if (!parts) return isoDate;
+  if (isZhLikeLocale(locale)) return `${parts.monthIndex0 + 1}月${parts.dayOfMonth}日`;
+  const month = DAILY_MONTH_SHORT_EN[parts.monthIndex0] ?? DAILY_MONTH_SHORT_EN[0];
+  return `${month} ${parts.dayOfMonth}`;
+}
+
+/**
+ * Formats `YYYY-MM-DD` as the compact Mobile Daily header (`12月8日 · 周二` / `Dec 8 · Tue`).
+ */
+export function formatDailyHeaderDate(isoDate: string, locale: string): string {
+  const parts = resolveDailyCalendarParts(isoDate);
+  if (!parts) return isoDate;
+  const weekday = formatDailyWeekdayShort(parts.weekdayIndex, locale);
+  if (isZhLikeLocale(locale)) {
+    return `${parts.monthIndex0 + 1}月${parts.dayOfMonth}日 · ${weekday}`;
+  }
+  const month = DAILY_MONTH_SHORT_EN[parts.monthIndex0] ?? DAILY_MONTH_SHORT_EN[0];
+  return `${month} ${parts.dayOfMonth} · ${weekday}`;
+}
+
+/**
+ * Formats `YYYY-MM-DD` as the full Daily heading (`2026 年 12 月 8 日 · 星期二` /
+ * `Tuesday, Dec 8, 2026`).
+ */
+export function formatDailyHeading(isoDate: string, locale: string): string {
+  const parts = resolveDailyCalendarParts(isoDate);
+  if (!parts) return isoDate;
+  if (isZhLikeLocale(locale)) {
+    const weekday = DAILY_WEEKDAY_LONG_ZH[parts.weekdayIndex] ?? DAILY_WEEKDAY_LONG_ZH[0];
+    return `${parts.year} 年 ${parts.monthIndex0 + 1} 月 ${parts.dayOfMonth} 日 · ${weekday}`;
+  }
+  const weekday = DAILY_WEEKDAY_LONG_EN[parts.weekdayIndex] ?? DAILY_WEEKDAY_LONG_EN[0];
+  const month = DAILY_MONTH_SHORT_EN[parts.monthIndex0] ?? DAILY_MONTH_SHORT_EN[0];
+  return `${weekday}, ${month} ${parts.dayOfMonth}, ${parts.year}`;
+}
+
+/**
+ * Formats `YYYY-MM-DD` as the compact Daily heading used in nav popovers (`12/8 周二` / `Tue 12/8`).
+ */
+export function formatDailyCompactHeading(isoDate: string, locale: string): string {
+  const parts = resolveDailyCalendarParts(isoDate);
+  if (!parts) return isoDate;
+  const weekday = formatDailyWeekdayShort(parts.weekdayIndex, locale);
+  const monthDay = `${parts.monthIndex0 + 1}/${parts.dayOfMonth}`;
+  return isZhLikeLocale(locale) ? `${monthDay} ${weekday}` : `${weekday} ${monthDay}`;
+}
+
+/**
+ * Formats an agenda week range `[startIsoDate, endIsoDateExclusive)` with locale-aware
+ * compression (`2026 年 12 月 1 日 – 7 日` / `Dec 1 – 7, 2026`).
+ */
+export function formatDailyWeekRange(
+  startIsoDate: string,
+  endIsoDateExclusive: string,
+  locale: string,
+): string {
+  const startParts = resolveDailyCalendarParts(startIsoDate);
+  const endParts = resolveDailyCalendarParts(endIsoDateExclusive);
+  if (!startParts || !endParts) {
+    return formatDailyHeading(startIsoDate.slice(0, 10), locale);
+  }
+  const lastDayIso = shiftIsoCalendarDate(endParts.isoDate, -1);
+  const lastParts = lastDayIso ? resolveDailyCalendarParts(lastDayIso) : null;
+  if (!lastParts) {
+    return formatDailyHeading(startParts.isoDate, locale);
+  }
+  const sameYear = startParts.year === lastParts.year;
+  const sameMonth = sameYear && startParts.monthIndex0 === lastParts.monthIndex0;
+
+  if (isZhLikeLocale(locale)) {
+    const startFull = `${startParts.year} 年 ${startParts.monthIndex0 + 1} 月 ${startParts.dayOfMonth} 日`;
+    if (sameMonth) return `${startFull} – ${lastParts.dayOfMonth} 日`;
+    if (sameYear) {
+      return `${startFull} – ${lastParts.monthIndex0 + 1} 月 ${lastParts.dayOfMonth} 日`;
+    }
+    return `${startFull} – ${lastParts.year} 年 ${lastParts.monthIndex0 + 1} 月 ${lastParts.dayOfMonth} 日`;
+  }
+
+  const startShort = `${DAILY_MONTH_SHORT_EN[startParts.monthIndex0] ?? DAILY_MONTH_SHORT_EN[0]} ${startParts.dayOfMonth}`;
+  const lastShort = `${DAILY_MONTH_SHORT_EN[lastParts.monthIndex0] ?? DAILY_MONTH_SHORT_EN[0]} ${lastParts.dayOfMonth}`;
+  if (sameMonth) return `${startShort} – ${lastParts.dayOfMonth}, ${lastParts.year}`;
+  if (sameYear) return `${startShort} – ${lastShort}, ${lastParts.year}`;
+  return `${startShort}, ${startParts.year} – ${lastShort}, ${lastParts.year}`;
+}

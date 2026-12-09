@@ -135,6 +135,16 @@
    - 在隔离 Android 15 模拟器（严禁触碰物理测试机）运行 `bun run e2e/mobile/android-smoke.ts --apk apps/mobile/android/app/build/outputs/apk/release/app-release.apk` 验证全链路 14 步（含 Scoped Token 鉴权、4 主 Tab、Tasks/Search/Capture、Read/Edit/Revisions Sheet、Dark/Light 实时切肤、Shell 诊断、多工作区切换与 0 logcat 崩溃），并对截图执行委托式视觉检查（`0 P0 / 0 P1`）。
    - iOS 侧本地执行 `bun run --cwd apps/mobile export:ios`，并由 `.github/workflows/mobile-ios-smoke.yml` 在 `macos-15` GitHub Actions 运行 Xcode iOS Simulator 冒烟；若本机缺少 Xcode Simulator 运行时，须在本地验收记录中诚实标注。
 
+### 5.4 多端交付契约（Wave 2 · W2-B 沉淀）
+
+以下 5 条把「日期文案 / 内嵌产物 / Android 发布安全 / 明文流量 / 死协议」从人工约定升级为**机器门禁**，任何触及对应模块的改动都必须保持：
+
+1. **Daily 日期文案 SSOT**：Daily 标题、紧凑标题、星期与月日短格式一律委托 `packages/core/src/dates.ts`（`formatDailyHeading` / `formatDailyCompactHeading` / `formatDailyHeaderDate` / `formatDailyShortCalendarDate` / `formatDailyWeekdayShort` / `formatDailyMonthYearLabel` / `formatDailyWeekRange` / `shiftIsoCalendarDate`）。该模块以**纯 TS 查表**实现（不依赖 `Intl`/ICU），保证 Android Hermes、iOS JSC 与 V8 对同一「日期 + locale」输出**字节一致**。禁止在 `apps/web` 或 `apps/mobile` 内私建 `ZH_WEEKDAYS` / `EN_MONTHS_*` 分叉表；`scripts/daily-date-parity.test.ts` 以 370 天 × 2 locale 矩阵断言双端与 SSOT 输出 100% 相等。
+2. **内嵌产物契约 fail-closed**：`apps/mobile/scripts/sync-web-dist.ts` 在复制前用 `mobile-editor-bundle-contract.ts` 预检源目录，命中 `sw.js` / `manifest.webmanifest` / `prewarm-manifest.json`、桌面专用 chunk 令牌（`vendor-pdf`、`pdf.worker`、`vendor-graph`、`vendor-calendar`、`vendor-temporal` 等）、PWA `index.html` 标记（`registerSW` / `serviceWorker`）或总量 `> 7 MiB` 时**直接抛错拒绝同步**；`bun run verify:mobile-editor` 默认同时审计 `apps/web/dist-mobile-editor` 与真正打进 APK/IPA 的 `apps/mobile/assets/web-dist`（`--target both|source|assets`），因此「只审计构建目录、放过打包目录」的门禁失明被永久关闭。
+3. **Android 发布签名 fail-closed**：`apps/mobile/plugins/with-android-release-signing.js` 在 prebuild 时删除模板默认的 `release { signingConfig signingConfigs.debug }`，改为读取 `INKADE_ANDROID_UPLOAD_STORE_FILE` / `_STORE_PASSWORD` / `_KEY_ALIAS` / `_KEY_PASSWORD`（兼容 `gradle.properties`）；未配置正式 keystore 时**抛 `GradleException` 拒绝签名发布版**，仅 `INKADE_ALLOW_DEBUG_RELEASE_SIGNING=true`（本地 QA 逃生门）才回退 debug keystore 并打印醒目告警。prebuild 后由 `bun run --cwd apps/mobile verify:android-security` 复核生成物。
+4. **明文流量最小化**：Android 侧彻底移除全局 `android:usesCleartextTraffic="true"`，改为 `android:networkSecurityConfig="@xml/network_security_config"`：`<base-config cleartextTrafficPermitted="false">` 默认拒绝公网明文，仅在 `<domain-config>` 精确放通 `localhost` / `127.0.0.1` / `10.0.2.2` 及通过插件 `cleartextDomains` 或 `INKADE_ANDROID_CLEARTEXT_DOMAINS` 显式注入的自托管局域网主机（域名白名单校验，拒绝 scheme / 通配符 / 路径）。
+5. **零消费者协议即刻删除**：`packages/core/src/mobile-bridge.ts` 只保留有真实双端消费者的 Bridge v2 消息（host↔canvas + capture targets）。不得保留「只有单测在测」的死协议（如已删除的 `mobileShellWebToHostMessageSchema` / `parseMobileShellWebMessage`）；新增消息必须同时接入 Web `features/mobile-editor` 与 Mobile `src/editor`。
+
 ### 5.3 离线同步状态机不变量（Wave 1 · W1-B 沉淀）
 
 以下 7 条是「客户端副本 == 服务端权威」的**永久不变量**，任何触及 `apps/server/src/services/sync/**`、`packages/db/src/repositories/sqlite/sync.repo.ts`、`packages/sync-engine/**` 或 `apps/server/src/{realtime,routes/v1/realtime.ts}` 的改动都必须保持：
