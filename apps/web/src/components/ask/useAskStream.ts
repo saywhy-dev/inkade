@@ -11,7 +11,7 @@ import {
 } from "@inkade/core";
 import { useInkadeTranslation } from "@inkade/i18n";
 import { useInkadeClient } from "@inkade/sdk/react";
-import { useCallback, useReducer, useRef } from "react";
+import { useCallback, useEffect, useReducer, useRef } from "react";
 
 interface AskStreamBase {
   readonly submittedQuestion: string;
@@ -170,6 +170,16 @@ export function useAskStream(targetLanguage: "zh-CN" | "en-US") {
   const client = useInkadeClient();
   const [state, dispatch] = useReducer(askStreamReducer, INITIAL_ASK_STREAM_STATE);
   const abortRef = useRef<AbortController | null>(null);
+
+  // Leaving `/ask` (or navigating anywhere) must not leave a model-backed SSE generation running
+  // with nobody listening.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+    },
+    [],
+  );
 
   const stopStream = useCallback(() => {
     abortRef.current?.abort();
