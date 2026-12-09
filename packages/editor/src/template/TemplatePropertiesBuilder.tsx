@@ -79,6 +79,7 @@ export function parseTemplatePropertiesJson(raw: string): {
     }
     return { rows, errorKind: "none" };
   } catch (error) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return {
       rows: [],
       errorKind: "syntax",

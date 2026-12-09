@@ -80,6 +80,7 @@ function normalizeErrorPayload(error: unknown): {
   try {
     return { name: "Error", message: redactSensitiveErrorText(JSON.stringify(error)) };
   } catch {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { name: "Error", message: redactSensitiveErrorText(String(error)) };
   }
 }

@@ -145,10 +145,10 @@ async function executeOutlineBatch(
   let documentId: DocumentId | null = null;
   let nodes: readonly OutlineNode[] = [];
 
-  for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+  for (const [chunkIndex, chunk] of chunks.entries()) {
     const chunkInput: BatchOutlineNodesRequestInput = {
       ...(input.documentId !== undefined ? { documentId: input.documentId } : {}),
-      operations: chunks[chunkIndex]!.map((op) => rewriteOutlineBatchOp(op, tempIdMap)),
+      operations: chunk.map((op) => rewriteOutlineBatchOp(op, tempIdMap)),
     };
     try {
       const result = await requestOutlineBatch(transport, chunkInput, options);
@@ -173,8 +173,12 @@ async function executeOutlineBatch(
     }
   }
 
+  if (!documentId) {
+    throw new Error("Outline batch chunking completed without a document id");
+  }
+
   return {
-    documentId: documentId!,
+    documentId,
     tempIdMap,
     created,
     updated,

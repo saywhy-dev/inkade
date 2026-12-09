@@ -37,10 +37,9 @@ export function buildSectionIndexFromTree(
     const startOffset = child.position?.start.offset ?? 0;
     const headingEndOffset = child.position?.end.offset ?? startOffset;
 
-    while (
-      stack.length > 0 &&
-      (entries[stack[stack.length - 1]!.entryIdx]?.depth ?? 0) >= child.depth
-    ) {
+    while (stack.length > 0) {
+      const top = stack.at(-1);
+      if (!top || (entries[top.entryIdx]?.depth ?? 0) < child.depth) break;
       const closed = stack.pop();
       if (closed) {
         const closedEntry = entries[closed.entryIdx];
@@ -50,7 +49,8 @@ export function buildSectionIndexFromTree(
       }
     }
 
-    const parent = stack.length > 0 ? entries[stack[stack.length - 1]!.entryIdx] : undefined;
+    const top = stack.at(-1);
+    const parent = top ? entries[top.entryIdx] : undefined;
     const path = parent ? [...parent.path, text] : [text];
     const slugPath = parent ? [...parent.slugPath, slug] : [slug];
 

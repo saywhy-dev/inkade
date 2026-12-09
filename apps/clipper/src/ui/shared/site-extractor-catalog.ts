@@ -500,6 +500,7 @@ export function inspectUrlForSiteRules(
   try {
     parsed = new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return makeInvalidUrlInspection(trimmed);
   }
 

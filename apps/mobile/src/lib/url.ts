@@ -28,6 +28,7 @@ export function normalizeServerBaseUrl(raw: string): string | null {
     const pathname = parsed.pathname === "/" ? "" : parsed.pathname;
     return normalizeBaseUrl(`${parsed.protocol}//${parsed.host}${pathname}`);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

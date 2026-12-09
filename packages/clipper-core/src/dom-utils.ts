@@ -44,6 +44,7 @@ export function safeParseUrl(rawUrl: string): URL | null {
   try {
     return new URL(rawUrl);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -113,6 +114,7 @@ export function resolveAbsoluteHttpUrl(
     }
     return resolved.toString();
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

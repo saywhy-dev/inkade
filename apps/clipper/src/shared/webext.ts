@@ -216,6 +216,7 @@ export function originPatternForUrl(rawUrl: string): string | null {
     }
     return `${parsed.protocol}//${parsed.host}/*`;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -235,6 +236,7 @@ export async function hasHostOriginPermission(rawUrl: string): Promise<boolean> 
   try {
     return await ext.permissions.contains({ origins: [pattern] });
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -250,6 +252,7 @@ export async function requestHostOriginPermission(rawUrl: string): Promise<boole
   try {
     return await ext.permissions.request({ origins: [pattern] });
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -326,6 +329,7 @@ export async function resolveTargetTab(preferredTabId?: number | null): Promise<
     const allTabs = await ext.tabs.query({});
     return [...allTabs].reverse().find((tab) => !isRestrictedTabUrl(tab.url)) ?? null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -361,6 +365,7 @@ export async function sendMessageEnsuringScript<T = unknown>(
     const retry = await ext.tabs.sendMessage<T | undefined>(tabId, message);
     return retry ?? null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

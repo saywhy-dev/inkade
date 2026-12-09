@@ -67,6 +67,7 @@ async function loadAttachmentOutcome(
     const url = `${base}/api/v1/attachments/${encodeURIComponent(attachmentId)}/download`;
     response = await deps.fetchFn(url, { method: "GET", credentials: "include", headers, signal });
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { status: "unavailable", reason: attachmentErrorMessage(err) };
   }
   if (
@@ -79,6 +80,7 @@ async function loadAttachmentOutcome(
   try {
     return { status: "ready", blob: await response.blob() };
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { status: "unavailable", reason: attachmentErrorMessage(err) };
   }
 }
@@ -160,6 +162,7 @@ function commitOutcome(
     state.liveEntries.add(entry);
     return acquireEntry(state, entry);
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { status: "unavailable", reason: attachmentErrorMessage(err) };
   }
 }

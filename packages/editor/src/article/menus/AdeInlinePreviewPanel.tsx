@@ -192,6 +192,7 @@ export function useFloatingSelectionMenuCoords(
             Math.max(18, c.bottom - c.top),
           );
         } catch {
+          // intentional-fallback: best-effort operation failed; use safe fallback value
           return new DOMRect(160, 160, 1, 18);
         }
       },

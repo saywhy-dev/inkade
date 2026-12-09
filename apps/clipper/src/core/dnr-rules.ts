@@ -31,6 +31,7 @@ export function buildSessionImageRefererRules(
     if (parsedSource.protocol !== "http:" && parsedSource.protocol !== "https:") return [];
     referer = parsedSource.toString();
   } catch {
+    // intentional-fallback: best-effort collection failed; empty result is a safe fallback
     return [];
   }
 
@@ -142,6 +143,7 @@ export async function installImageRefererRules(): Promise<boolean> {
     });
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

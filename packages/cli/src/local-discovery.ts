@@ -108,6 +108,7 @@ export function parseLocalServerDiscoveryPayload(
   try {
     parsedUrl = new URL(rawUrl);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 
@@ -154,6 +155,7 @@ export async function discoverLocalSidecarServer(
     }
     rawJson = JSON.parse(readFileSync(discoveryPath, "utf8")) as unknown;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 
@@ -194,6 +196,7 @@ export async function discoverLocalSidecarServer(
     }
     return parsed;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   } finally {
     clearTimeout(timer);

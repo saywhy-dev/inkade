@@ -23,6 +23,7 @@ export function buildTimestampLink(pageUrl: string, seconds: number): string {
     parsed.searchParams.set("t", String(Math.max(0, Math.floor(seconds))));
     return parsed.toString();
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return pageUrl;
   }
 }
@@ -76,6 +77,7 @@ function extractInlineJsonObject(doc: Document, marker: string): Record<string, 
           try {
             return JSON.parse(text.slice(startBrace, i + 1)) as Record<string, unknown>;
           } catch {
+            // intentional-fallback: best-effort lookup failed; absence is a valid fallback
             return null;
           }
         }

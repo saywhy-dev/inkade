@@ -263,6 +263,7 @@ export function registerMcpAppsExtension(options: RegisterMcpAppsOptions): void 
           ],
         };
       } catch (error) {
+        // intentional-fallback: convert the tool error into a structured MCP error response
         return wrapToolError(error);
       }
     },

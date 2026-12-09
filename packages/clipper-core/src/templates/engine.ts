@@ -181,6 +181,7 @@ export function parseArticleSnapshotDocument(htmlSnapshot?: string): Document | 
   try {
     return new DOMParser().parseFromString(htmlSnapshot, "text/html");
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

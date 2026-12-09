@@ -321,6 +321,7 @@ export async function highlightCodeToHtml(
       shikiHtmlCache.set(cacheKey, fallbackHtml);
       return fallbackHtml;
     } catch {
+      // intentional-fallback: best-effort lookup failed; absence is a valid fallback
       return null;
     }
   }
@@ -363,6 +364,7 @@ export function tokenizeCodeSync(
     shikiTokensCache.set(cacheKey, result.tokens);
     return result.tokens;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -399,6 +401,7 @@ export async function ensureCodeTokens(code: string, language: string): Promise<
     shikiTokensCache.set(cacheKey, result.tokens);
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

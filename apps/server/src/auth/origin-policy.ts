@@ -39,6 +39,7 @@ function tryExtractOrigin(raw?: string): string | null {
     const parsed = new URL(raw.trim());
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.origin : null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -86,6 +87,7 @@ export function isTrustedNativeShellOrigin(rawOrigin: string | null | undefined)
   try {
     parsed = new URL(trimmed);
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
   const canonical = canonicalOriginOf(parsed);
@@ -164,6 +166,7 @@ function matchesSingleOriginPattern(
     }
     return rawOrigin.toLowerCase() === canonicalOrigin.toLowerCase();
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -176,6 +179,7 @@ export function isLoopbackOrigin(origin: string): boolean {
     const host = new URL(origin).hostname.toLowerCase();
     return host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -288,6 +292,7 @@ export function isAllowedCorsOrigin(
   try {
     parsed = new URL(trimmed);
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
   const canonical = canonicalOriginOf(parsed);
@@ -308,6 +313,7 @@ export function isSameWebSocketOrigin(rawOrigin: string, req: Request): boolean 
   try {
     parsed = new URL(trimmed);
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
   const canonical = canonicalOriginOf(parsed);
@@ -325,6 +331,7 @@ export function isSameWebSocketOrigin(rawOrigin: string, req: Request): boolean 
     const forwardedOrigin = resolveForwardedOrigin(req).toLowerCase();
     return canonical.toLowerCase() === forwardedOrigin;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

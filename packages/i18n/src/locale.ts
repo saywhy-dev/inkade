@@ -25,6 +25,7 @@ export function readStoredLocale(): InkadeLocale | null {
     const stored = window.localStorage?.getItem(LOCALE_STORAGE_KEY);
     return stored === "zh-CN" || stored === "en-US" ? stored : null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -35,6 +36,7 @@ export function writeStoredLocale(locale: InkadeLocale): boolean {
     window.localStorage?.setItem(LOCALE_STORAGE_KEY, locale);
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

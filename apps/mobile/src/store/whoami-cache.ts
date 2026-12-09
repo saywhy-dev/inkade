@@ -234,6 +234,7 @@ export function loadCachedWhoami(expectedBinding?: WhoamiCacheBinding): WhoAmISc
     }
     return validateWhoAmIScopeResponse(parsed);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

@@ -173,6 +173,7 @@ export async function copyTextWithHostFallback(text: string): Promise<boolean> {
       await navigator.clipboard.writeText(text);
       return true;
     } catch {
+      // intentional-fallback: best-effort check failed; treat as false
       return false;
     }
   }

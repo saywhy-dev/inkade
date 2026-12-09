@@ -63,6 +63,7 @@ export function TriggerCommandMenu({
       const pos = Math.min(triggerMatch.rangeTo, editor.state.doc.content.size);
       return toDomRect(editor.view.coordsAtPos(pos));
     } catch {
+      // intentional-fallback: best-effort operation failed; use safe fallback value
       return toDomRect({ left: 120, top: 120, width: 1, height: 18 });
     }
   }, [editor, triggerMatch.rangeTo]);

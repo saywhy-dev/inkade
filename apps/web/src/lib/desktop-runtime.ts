@@ -61,6 +61,7 @@ function isLoopbackHttpUrl(url: string): boolean {
         parsed.hostname === "[::1]")
     );
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -165,6 +166,7 @@ export async function bootstrapDesktopSidecarIfNeeded(
       return { kind: "ready", mode: "local", status: current };
     }
   } catch (error) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return {
       kind: "needs_onboarding",
       initialMode: readDesktopModePreference() ?? "local",
@@ -193,6 +195,7 @@ export async function bootstrapDesktopSidecarIfNeeded(
         error: "Local Sidecar stopped unexpectedly during startup.",
       };
     } catch (error) {
+      // intentional-fallback: best-effort operation failed; return structured fallback result
       return {
         kind: "needs_onboarding",
         initialMode: "local",

@@ -374,8 +374,11 @@ function extractRollbackTargetId(entry: AuditLogRecord): AuditLogId | null {
 function sortDocumentEntriesChronologically(entries: readonly AuditLogRecord[]): AuditLogRecord[] {
   if (entries.length <= 1) return [...entries];
 
-  const firstTs = Date.parse(entries[0]!.createdAt);
-  const lastTs = Date.parse(entries[entries.length - 1]!.createdAt);
+  const firstEntry = entries[0];
+  const lastEntry = entries.at(-1);
+  if (!firstEntry || !lastEntry) return [...entries];
+  const firstTs = Date.parse(firstEntry.createdAt);
+  const lastTs = Date.parse(lastEntry.createdAt);
   const inputLooksDescending = Number.isFinite(firstTs) && Number.isFinite(lastTs) && firstTs > lastTs;
 
   // Build revision link precedence (afterRevisionId -> beforeRevisionId) to break same-ms ties cleanly.
@@ -456,8 +459,7 @@ export function computeLedgerCascade(
   const rolledBackIds = new Set<AuditLogId>();
   const cancelledRollbackIds = new Set<AuditLogId>();
 
-  for (let i = 0; i < laterEntries.length; i++) {
-    const entry = laterEntries[i]!;
+  for (const [i, entry] of laterEntries.entries()) {
     if (entry.decision !== "allowed") continue;
     const rolledTargetId = extractRollbackTargetId(entry);
     if (!rolledTargetId) continue;
@@ -465,7 +467,8 @@ export function computeLedgerCascade(
     if (rolledTargetId === targetId) {
       // Target itself was rolled back at `entry`; earlier post-target edits before `entry` were already reverted.
       for (let j = 0; j <= i; j++) {
-        rolledBackIds.add(laterEntries[j]!.id);
+        const rolledEntry = laterEntries.at(j);
+        if (rolledEntry) rolledBackIds.add(rolledEntry.id);
       }
       cancelledRollbackIds.add(entry.id);
       continue;
@@ -474,7 +477,8 @@ export function computeLedgerCascade(
     const rolledIdx = laterEntries.findIndex((candidate) => candidate.id === rolledTargetId);
     if (rolledIdx >= 0 && rolledIdx < i) {
       for (let j = rolledIdx; j < i; j++) {
-        rolledBackIds.add(laterEntries[j]!.id);
+        const rolledEntry = laterEntries.at(j);
+        if (rolledEntry) rolledBackIds.add(rolledEntry.id);
       }
       cancelledRollbackIds.add(entry.id);
     }

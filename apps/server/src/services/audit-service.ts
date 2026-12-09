@@ -264,7 +264,9 @@ function summarizeRecentAuditBatches(
     if (!entry.batchId) continue;
     if (entry.action === "audit.rollback" || entry.action === "audit.batch_rollback") continue;
     if (!entry.documentId && !entry.reversible) continue;
-    const grp = getOrCreateBatchGroup(groups, entry);
+    const batchId = entry.batchId;
+    if (!batchId) continue;
+    const grp = getOrCreateBatchGroup(groups, batchId, entry);
     accumulateAuditEntryIntoGroup(grp, entry);
   }
 
@@ -276,9 +278,9 @@ function summarizeRecentAuditBatches(
 
 function getOrCreateBatchGroup(
   groups: Map<string, MutableAuditBatchGroup>,
+  batchId: AuditBatchId,
   entry: AuditLogRecord,
 ): MutableAuditBatchGroup {
-  const batchId = entry.batchId!;
   const existing = groups.get(batchId);
   if (existing) return existing;
   const created: MutableAuditBatchGroup = {

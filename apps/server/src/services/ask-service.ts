@@ -637,8 +637,7 @@ export class AskService {
     let runningTokens = 0;
     const maxContextTokens = depth === "detailed" ? 10_000 : 6000;
     const perBlockCap = depth === "detailed" ? 1100 : 750;
-    for (let i = 0; i < evidenceItems.length; i++) {
-      const item = evidenceItems[i]!;
+    for (const [i, item] of evidenceItems.entries()) {
       const citeNum = i + 1;
       const meta = [
         `[${citeNum}] ${item.title} (${item.docId})`,

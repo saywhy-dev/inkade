@@ -71,6 +71,7 @@ async function consumeSseEvents<TEvent>(
       try {
         event = JSON.parse(payload) as TEvent;
       } catch {
+        // intentional-fallback: best-effort lookup failed; undefined is a valid fallback
         return;
       }
       onEvent(event);

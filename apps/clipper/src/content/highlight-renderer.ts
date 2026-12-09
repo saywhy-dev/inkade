@@ -177,6 +177,7 @@ export function mapOffsetSpanToRange(
     range.setEnd(endpoints.endNode, endpoints.endOffset);
     return range;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

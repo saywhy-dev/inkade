@@ -38,6 +38,7 @@ export function getDefaultTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return "UTC";
   }
 }

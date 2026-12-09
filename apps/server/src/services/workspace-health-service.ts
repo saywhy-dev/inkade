@@ -122,7 +122,8 @@ export class WorkspaceHealthService {
       if (groupedDuplicateIds.has(sig)) return;
       groupedDuplicateIds.add(sig);
 
-      const primary = sorted[0]!;
+      const primary = sorted[0];
+      if (!primary) return;
       findings.push({
         id: groupId,
         kind: "duplicate_docs",
@@ -378,8 +379,8 @@ async function applyMergeDuplicates(
       "merge_duplicates requires at least 2 distinct documents",
     );
   }
-  const primaryId = input.primaryDocumentId ?? uniqueIds[0]!;
-  if (!uniqueIds.includes(primaryId)) {
+  const primaryId = input.primaryDocumentId ?? uniqueIds[0];
+  if (!primaryId || !uniqueIds.includes(primaryId)) {
     throw new InkadeError(
       "VALIDATION_ERROR",
       "primaryDocumentId must be included in documentIds",

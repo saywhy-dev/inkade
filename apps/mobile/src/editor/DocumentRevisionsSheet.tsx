@@ -44,6 +44,7 @@ function formatRevisionTimestamp(iso: string, locale: string): string {
       minute: "2-digit",
     }).format(date);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return date.toLocaleString();
   }
 }

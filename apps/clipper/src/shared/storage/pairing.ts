@@ -37,6 +37,7 @@ function parsePendingPairingSession(
   try {
     parsedOrigin = new URL(obj.expectedOrigin);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
   if (

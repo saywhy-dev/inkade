@@ -41,6 +41,7 @@ async function probeSingleCandidate(
     }
     return null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   } finally {
     if (timer !== undefined) clearTimeout(timer);

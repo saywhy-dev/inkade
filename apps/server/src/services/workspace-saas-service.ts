@@ -97,8 +97,9 @@ export class WorkspaceSaasService {
 
     const task = (async (): Promise<WorkspaceMembershipSummary> => {
       const existing = await this.deps.workspaceRepo.listWorkspacesForUser(user.userId);
-      if (existing.length > 0) {
-        return existing[0]!;
+      const existingWorkspace = existing[0];
+      if (existingWorkspace) {
+        return existingWorkspace;
       }
       const label = user.name?.trim();
       const workspaceName = (label ? `${label}'s Workspace` : "Personal Workspace").slice(0, 120);

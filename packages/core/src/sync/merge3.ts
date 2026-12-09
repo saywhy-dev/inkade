@@ -150,7 +150,7 @@ function hasBrokenMarkdownTableLines(markdown: string): boolean {
 
   let inTableExpectedCols: number | null = null;
   for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i]!;
+    const line = lines[i] ?? "";
     const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
     if (fenceMatch?.[1]) {
       const marker = fenceMatch[1];
@@ -210,6 +210,7 @@ function validateMarkdownAstIntegrity(markdown: string): boolean {
   try {
     tree = parseAst(markdown);
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 

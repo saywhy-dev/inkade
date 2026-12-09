@@ -141,6 +141,7 @@ function extractSafeDisplayMediaUrl(raw: unknown): string | null {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     return parsed.toString();
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

@@ -493,6 +493,7 @@ export class SyncPushService {
           this.dispatchOperation(principal, idempotencyClientKey, rewrittenOp),
         );
       } catch (err) {
+        // intentional-fallback: map mutation error to a rejected structured result
         return {
           result: mapMutationErrorToRejectedResult(envelope.mutationId, err),
           mutated: false,

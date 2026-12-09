@@ -16,16 +16,13 @@ import {
 } from "../markdown/syntax.ts";
 
 export {
-  createInkadeLightRemarkPlugins,
   createInkadeMarkdownUrlTransform,
   INKADE_BLOCK_REF_REGEX,
   INKADE_CALLOUT_HEADER_REGEX,
   INKADE_HIGHLIGHT_REGEX,
   INKADE_WIKILINK_REGEX,
-  maskMarkdownCodeBlocksAndSpans,
   parseWikilinkInner,
   remarkInkadeCallouts,
-  remarkInkadeContainers,
   remarkInkadeHighlights,
   remarkInkadeWikilinks,
   type GfmCalloutKind,

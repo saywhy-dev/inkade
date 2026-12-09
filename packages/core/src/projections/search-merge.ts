@@ -82,7 +82,7 @@ function buildCharIndexLowerMap(text: string): {
   let lowered = "";
   const indexMap: number[] = [];
   for (let i = 0; i < text.length; i += 1) {
-    const lowerCh = text[i]!.toLowerCase();
+    const lowerCh = text.charAt(i).toLowerCase();
     for (let k = 0; k < lowerCh.length; k += 1) {
       indexMap.push(i);
     }

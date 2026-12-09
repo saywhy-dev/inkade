@@ -389,7 +389,7 @@ export function sanitizeSerializedMarkdown(rawMarkdown: string): string {
 
     const listMatch = /^( *)((?:[-*+]|\d{1,9}[.)]) +)/.exec(rest);
     if (listMatch && indent < listContentIndent + 4) {
-      listContentIndent = listMatch[1]!.length + listMatch[2]!.length;
+      listContentIndent = (listMatch[1] ?? "").length + (listMatch[2] ?? "").length;
       prevLineKind = "list";
     } else if (/^ {0,3}(?:#{1,6}(?:\s|$)|<!--|(?:[-*_] *){3,}$)/.test(rest)) {
       prevLineKind = "other";

@@ -74,7 +74,7 @@ export function createClipperMutationId(): string {
   return `mut_${createClientDeterministicId(ID_PREFIXES.event).slice(ID_PREFIXES.event.length + 1)}`;
 }
 
-export function createClipperClientId(): string {
+function createClipperClientId(): string {
   return `cli_${createClientDeterministicId(ID_PREFIXES.event).slice(ID_PREFIXES.event.length + 1)}`;
 }
 
@@ -86,7 +86,7 @@ export function hasSyncPushSupport(client: InkadeClient | null | undefined): boo
   return typeof client?.sync?.push === "function";
 }
 
-export function hasSyncBlobChunkSupport(client: InkadeClient | null | undefined): boolean {
+function hasSyncBlobChunkSupport(client: InkadeClient | null | undefined): boolean {
   return typeof client?.sync?.uploadBlobChunk === "function";
 }
 
@@ -147,32 +147,6 @@ export function allocateClipperSyncIdentity(preferredClientId?: string): Promise
   });
 }
 
-export async function getClipperSyncClientId(): Promise<string> {
-  return withSyncClientLock(async () => {
-    const area = getLocalOnlyArea();
-    const canPersist = area !== null || typeof globalThis.localStorage !== "undefined";
-    const stored = canPersist
-      ? await readStored(area, SYNC_CLIENT_STATE_KEY, parseSyncClientState)
-      : memoryFallbackClientState;
-    if (stored) {
-      return stored.clientId;
-    }
-    const created: PersistedSyncClientState = {
-      clientId: createClipperClientId(),
-      nextSeq: 1,
-    };
-    memoryFallbackClientState = created;
-    if (canPersist) {
-      try {
-        await writeStored(area, SYNC_CLIENT_STATE_KEY, created);
-      } catch {
-        /* Best-effort clientId persistence */
-      }
-    }
-    return created.clientId;
-  });
-}
-
 export function recordAttemptedSyncMeta(
   error: unknown,
   meta: Partial<ClipperQueuedSyncMeta>,
@@ -195,7 +169,7 @@ export function consumeAttemptedSyncMeta(
   return found;
 }
 
-export function mapSyncPushErrorCodeToStatus(errorCode: string | undefined): number {
+function mapSyncPushErrorCodeToStatus(errorCode: string | undefined): number {
   switch (errorCode) {
     case "UNAUTHORIZED":
       return 401;
@@ -391,7 +365,7 @@ export async function pushSingleSyncMutation(
   }
 }
 
-export function isDocumentRecord(value: unknown): value is DocumentRecord {
+function isDocumentRecord(value: unknown): value is DocumentRecord {
   if (!isPlainRecord(value)) return false;
   return (
     typeof value.id === "string" &&

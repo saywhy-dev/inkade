@@ -185,10 +185,10 @@ export function tokenizeInlineMarkdown(
   };
 
   while (i < src.length) {
-    const ch = src[i]!;
+    const ch = src.charAt(i);
 
-    if (ch === "\\" && i + 1 < src.length && /[\\`*_[\]()~=#$]/.test(src[i + 1]!)) {
-      plainBuf += src[i + 1]!;
+    if (ch === "\\" && i + 1 < src.length && /[\\`*_[\]()~=#$]/.test(src.charAt(i + 1))) {
+      plainBuf += src.charAt(i + 1);
       i += 2;
       continue;
     }
@@ -367,7 +367,7 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
   };
 
   for (let t = 0; t < normalizedTitle.length; t += 1) {
-    const expected = normalizedTitle[t]!;
+    const expected = normalizedTitle.charAt(t);
     if (expected === " ") {
       let sawSpace = false;
       while (p < safeExcerpt.length) {
@@ -376,7 +376,7 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
           p += 2;
           continue;
         }
-        if (/\s/.test(safeExcerpt[p]!)) {
+        if (/\s/.test(safeExcerpt.charAt(p))) {
           sawSpace = true;
           p += 1;
           continue;
@@ -388,7 +388,7 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
     }
 
     skipHighlightMarkers();
-    if (p >= safeExcerpt.length || safeExcerpt[p]!.toLowerCase() !== expected) {
+    if (p >= safeExcerpt.length || safeExcerpt.charAt(p).toLowerCase() !== expected) {
       return safeExcerpt;
     }
     p += 1;
@@ -417,7 +417,7 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
     return "";
   }
 
-  const boundaryChar = safeExcerpt[p]!;
+  const boundaryChar = safeExcerpt.charAt(p);
   if (!/\s/.test(boundaryChar) && !EXCERPT_TITLE_SEPARATOR_RE.test(boundaryChar)) {
     return safeExcerpt;
   }
@@ -439,7 +439,7 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
       p < safeExcerpt.length &&
       (safeExcerpt[p] === " " ||
         safeExcerpt[p] === "\t" ||
-        EXCERPT_TITLE_SEPARATOR_RE.test(safeExcerpt[p]!))
+        EXCERPT_TITLE_SEPARATOR_RE.test(safeExcerpt.charAt(p)))
     ) {
       if (inHighlight && isHighlightMarkerAt(safeExcerpt, p)) {
         inHighlight = false;
@@ -452,7 +452,7 @@ export function stripLeadingDuplicateExcerptTitle(excerpt: string, title: string
       inHighlight = false;
       p += 2;
     }
-    while (p < safeExcerpt.length && /\s/.test(safeExcerpt[p]!)) {
+    while (p < safeExcerpt.length && /\s/.test(safeExcerpt.charAt(p))) {
       p += 1;
     }
   }

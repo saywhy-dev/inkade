@@ -25,6 +25,7 @@ export function normalizeClipperScopeServerUrl(raw: string): string {
     const pathname = parsed.pathname === "/" ? "" : parsed.pathname;
     return `${parsed.protocol}//${parsed.host}${pathname}`.replace(/\/+$/, "");
   } catch {
+    // intentional-fallback: best-effort parse failed; empty string is a safe fallback
     return "";
   }
 }

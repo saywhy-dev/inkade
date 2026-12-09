@@ -37,6 +37,7 @@ function readMetaContent(doc: Document, metaKey: string): string {
       }
     }
   } catch {
+    // intentional-fallback: best-effort parse failed; empty string is a safe fallback
     return "";
   }
   return "";
@@ -160,6 +161,7 @@ export function resolveDynamicLookup(expr: string, ctx?: DynamicLookupContext): 
           .map((el) => (el.textContent ?? "").trim().slice(0, MAX_DYNAMIC_TEXT_CHARS));
         return texts.length <= 1 ? (texts[0] ?? "") : texts.filter(Boolean);
       } catch {
+        // intentional-fallback: best-effort parse failed; empty string is a safe fallback
         return "";
       }
     }
@@ -175,6 +177,7 @@ export function resolveDynamicLookup(expr: string, ctx?: DynamicLookupContext): 
       try {
         return ctx.doc.querySelector(css)?.innerHTML?.trim().slice(0, MAX_DYNAMIC_HTML_CHARS) ?? "";
       } catch {
+        // intentional-fallback: best-effort parse failed; empty string is a safe fallback
         return "";
       }
     }

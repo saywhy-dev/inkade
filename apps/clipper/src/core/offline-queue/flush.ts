@@ -200,6 +200,7 @@ async function executePreparedPushBatch(
     });
     return processPushBatchResults(client, batch, response, nowMs, aliasMap);
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return handlePushBatchError(client, batch, clientId, nowMs, aliasMap, err);
   }
 }

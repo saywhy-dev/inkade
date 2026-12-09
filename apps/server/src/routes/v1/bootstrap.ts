@@ -95,6 +95,7 @@ export function registerPublicBootstrapRoutes(
         timestamp: new Date().toISOString(),
       });
     } catch {
+      // intentional-fallback: best-effort operation failed; use safe fallback value
       return c.json(
         {
           ok: false,

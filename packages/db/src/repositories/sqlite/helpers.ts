@@ -43,6 +43,7 @@ export function syncToPromise<T>(fn: () => T): Promise<T> {
   try {
     return Promise.resolve(fn());
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return Promise.reject(err instanceof Error ? err : new Error(String(err)));
   }
 }

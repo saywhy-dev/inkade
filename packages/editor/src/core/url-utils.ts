@@ -45,6 +45,7 @@ function normalizeHttpOrHttpsUrl(trimmed: string): string | null {
     }
     return /^https?:/i.test(trimmed) ? trimmed : candidate;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

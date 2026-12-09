@@ -103,6 +103,7 @@ export function isSafeProxyFetchTarget(raw: string): boolean {
   try {
     parsed = new URL(raw);
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
   if (parsed.username || parsed.password) return false;

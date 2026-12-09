@@ -8,6 +8,7 @@ function isRegularFile(filePath: string): boolean {
   try {
     return existsSync(filePath) && statSync(filePath).isFile();
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

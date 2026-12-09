@@ -61,6 +61,7 @@ function parsePersistedEntries(raw: string | null): ProgressEntry[] {
       ? entries.slice(entries.length - MAX_READING_PROGRESS_ENTRIES)
       : entries;
   } catch {
+    // intentional-fallback: best-effort collection failed; empty result is a safe fallback
     return [];
   }
 }

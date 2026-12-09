@@ -143,6 +143,7 @@ export async function ensureScriptInjected(tabId: number, file: string): Promise
     });
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

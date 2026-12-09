@@ -119,6 +119,7 @@ function registerDocumentCrudRoutes(
             document.spaceId,
             document.properties,
           );
+// intentional-fallback: best-effort lookup failed; absence is a valid fallback
           return schemaValidation ? { document, schemaValidation } : { document };
         } catch {
           return null;

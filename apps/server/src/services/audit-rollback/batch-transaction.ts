@@ -134,9 +134,9 @@ async function rollbackOneBatchDocument(
     };
   }
 
-  const targetRevision = await deps.revisionLinkRepo.getRevisionById(
-    ctx.earliestEntry.beforeRevisionId!,
-  );
+  const beforeRevisionId = ctx.earliestEntry.beforeRevisionId;
+  if (!beforeRevisionId) return null;
+  const targetRevision = await deps.revisionLinkRepo.getRevisionById(beforeRevisionId);
   if (!targetRevision) return null;
 
   const outcome = await restoreOneDocumentInTx(deps, principal, {

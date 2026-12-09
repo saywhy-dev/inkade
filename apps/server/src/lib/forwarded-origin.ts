@@ -81,6 +81,7 @@ export function extractClientOriginFromHeaders(
   try {
     return new URL(ref).origin;
   } catch {
+    // intentional-fallback: best-effort lookup failed; undefined is a valid fallback
     return undefined;
   }
 }

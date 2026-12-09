@@ -73,6 +73,7 @@ function inspectJsonRpcRequestLine(rawLine: string): ParsedJsonRpcRequestLine {
   try {
     parsed = JSON.parse(rawLine) as unknown;
   } catch {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { validJson: false, isBatch: false, requestIds: [] };
   }
   if (Array.isArray(parsed)) {
@@ -128,6 +129,7 @@ function inspectUpstreamJsonRpcBody(rawBody: string): {
     }
     return { isJsonRpc20: isJsonRpc20Object(parsed), parsed };
   } catch {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { isJsonRpc20: false };
   }
 }

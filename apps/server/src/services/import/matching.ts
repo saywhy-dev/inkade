@@ -45,10 +45,11 @@ export async function findExistingMatch(
   targetSpaceId: SpaceId,
   matchFingerprint: FingerprintMatcher,
 ): Promise<DocumentSummary | null> {
-  if (candidate.sourceUrl) {
+  const candidateSourceUrl = candidate.sourceUrl;
+  if (candidateSourceUrl) {
     const byUrl = existingDocs.find(
       (d) =>
-        d.sourceUrl && d.sourceUrl.trim().toLowerCase() === candidate.sourceUrl!.toLowerCase(),
+        d.sourceUrl && d.sourceUrl.trim().toLowerCase() === candidateSourceUrl.toLowerCase(),
     );
     if (byUrl) return byUrl;
   }

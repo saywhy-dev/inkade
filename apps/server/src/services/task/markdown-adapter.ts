@@ -82,13 +82,14 @@ export class MarkdownTaskEngineAdapter implements TaskEngineAdapter {
     const patched = applyMarkdownTaskLinePatch(doc.contentMarkdown, indexed, patch, nextCompleted);
 
     let deletedSpawnedNodeId: OutlineNodeId | null = null;
-    if (patched.deletedSpawnedTask) {
+    const deletedSpawnedTask = patched.deletedSpawnedTask;
+    if (deletedSpawnedTask) {
       const preRows = await this.outlineRepo.listDocumentTasks(principal.workspaceId, {
         sourceEngine: "markdown",
         spaceId: doc.spaceId,
       });
       const deletedRow = preRows.find(
-        (row) => row.task.docId === doc.id && row.task.blockKey === patched.deletedSpawnedTask!.blockKey,
+        (row) => row.task.docId === doc.id && row.task.blockKey === deletedSpawnedTask.blockKey,
       );
       if (deletedRow) {
         deletedSpawnedNodeId = asOutlineNodeId(deletedRow.task.id);

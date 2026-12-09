@@ -37,6 +37,7 @@ export function getAppBasePath(): string {
         const parsed = new URL(href, window.location.origin);
         return sanitizeAppBasePath(parsed.pathname);
       } catch {
+        // intentional-fallback: best-effort operation failed; use safe fallback value
         return sanitizeAppBasePath(href);
       }
     }

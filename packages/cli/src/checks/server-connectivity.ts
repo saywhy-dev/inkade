@@ -58,6 +58,7 @@ export async function fetchJsonSafely(
       data: parsed,
     };
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return {
       ok: false,
       status: 0,

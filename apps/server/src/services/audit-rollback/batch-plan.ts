@@ -192,7 +192,8 @@ async function resolveDocRollbackContext(
   allSpaces: readonly Space[],
   force: boolean,
 ): Promise<{ context?: BatchDocRollbackContext; conflict?: BatchRollbackConflict } | null> {
-  const earliestEntry = docBatchEntries[0]!;
+  const earliestEntry = docBatchEntries[0];
+  if (!earliestEntry) return null;
   const isCreatedImport = isCreatedImportEntry(earliestEntry);
   let doc;
   try {
@@ -213,7 +214,14 @@ async function resolveDocRollbackContext(
     );
   }
   if (!isCreatedImport) {
-    const targetRev = await deps.revisionLinkRepo.getRevisionById(earliestEntry.beforeRevisionId!);
+    const beforeRevisionId = earliestEntry.beforeRevisionId;
+    if (!beforeRevisionId) {
+      throw new InkadeError(
+        "NOT_FOUND",
+        `Revision "${earliestEntry.beforeRevisionId}" not found for document "${doc.id}"`,
+      );
+    }
+    const targetRev = await deps.revisionLinkRepo.getRevisionById(beforeRevisionId);
     if (!targetRev || targetRev.documentId !== doc.id) {
       throw new InkadeError(
         "NOT_FOUND",

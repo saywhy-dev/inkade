@@ -194,6 +194,7 @@ export function formatInspectorCount(value: number, locale?: string): string {
   try {
     return new Intl.NumberFormat(locale || undefined).format(safe);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return new Intl.NumberFormat().format(safe);
   }
 }

@@ -42,16 +42,12 @@ export function parsePdfCitationUri(uri: string): ParsedPdfCitationUri | null {
   const rectRaw = params.get("rect");
   if (rectRaw) {
     const parts = rectRaw.split(",").map((s) => Number.parseFloat(s));
+    const [x = 0, y = 0, width = 0, height = 0] = parts;
     if (
       parts.length === 4 &&
       parts.every((n) => Number.isFinite(n) && n >= 0 && n <= 1)
     ) {
-      rect = {
-        x: parts[0]!,
-        y: parts[1]!,
-        width: parts[2]!,
-        height: parts[3]!,
-      };
+      rect = { x, y, width, height };
     }
   }
 

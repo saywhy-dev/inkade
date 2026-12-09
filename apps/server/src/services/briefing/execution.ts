@@ -231,6 +231,7 @@ export async function executeBriefingJob(params: {
       ctx,
     });
   } catch (err) {
+    // intentional-fallback: return a structured failure result from the upstream error
     return fail(extractUpstreamErrorMessage(err, "Briefing execution failed"));
   }
 }

@@ -86,6 +86,7 @@ export function formatArtifactSourceTime(iso: string): string {
       hour12: false,
     }).format(new Date(parsed));
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return iso;
   }
 }

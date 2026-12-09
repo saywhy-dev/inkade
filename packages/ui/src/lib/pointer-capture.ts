@@ -6,6 +6,7 @@ export function trySetPointerCapture(target: Element, pointerId: number): boolea
     target.setPointerCapture?.(pointerId);
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -21,6 +22,7 @@ export function tryReleasePointerCapture(target: Element, pointerId: number): bo
     target.releasePointerCapture?.(pointerId);
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

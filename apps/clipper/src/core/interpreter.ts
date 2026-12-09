@@ -220,6 +220,7 @@ function parseJsonSummaryPayload(raw: string): { summary: string; tags: string[]
     if (!summary && tags.length === 0) return null;
     return { summary, tags };
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

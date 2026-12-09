@@ -99,7 +99,7 @@ function findFuzzyRangeInNormalizedIndex(
   const fuzzyMatches = findFuzzyMatchesInNormalized(normalizedLower, candidateLower);
   if (fuzzyMatches.length === 0) return null;
 
-  let bestNormStart = fuzzyMatches[0]!;
+  let bestNormStart = fuzzyMatches.at(0) ?? 0;
   let bestScore = -1;
   for (const normStart of fuzzyMatches) {
     const score = scoreContextSimilarity(
@@ -134,11 +134,11 @@ export function matchExactHighlightAnchor(
   }
 
   if (exactMatches.length === 1) {
-    const start = exactMatches[0]!;
+    const start = exactMatches.at(0) ?? 0;
     return { start, end: start + quote.length, exact: true };
   }
   if (exactMatches.length > 1) {
-    let bestStart = exactMatches[0]!;
+    let bestStart = exactMatches.at(0) ?? 0;
     let bestScore = -1;
     for (const start of exactMatches) {
       const score = scoreContextSimilarity(text, start, start + quote.length, prefix, suffix);

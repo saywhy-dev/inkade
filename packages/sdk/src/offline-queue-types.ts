@@ -210,6 +210,7 @@ function extractOfflineErrorMessage(error: unknown): string {
   try {
     return JSON.stringify(error) ?? "Unknown offline error";
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return "Unknown offline error";
   }
 }

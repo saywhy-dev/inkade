@@ -205,6 +205,7 @@ export function useCopyFeedback(delayMs = 1500): UseCopyFeedbackResult {
           return true;
         }
       } catch {
+        // intentional-fallback: best-effort check failed; treat as false
         return false;
       }
       return false;

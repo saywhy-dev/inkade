@@ -123,6 +123,7 @@ export function parseDefuddleSync(defuddle: Defuddle): DefuddleResponse | null {
   try {
     return defuddle.parse();
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -132,6 +133,7 @@ export async function parseDefuddleAsync(defuddle: Defuddle): Promise<DefuddleRe
   try {
     return await defuddle.parseAsync();
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

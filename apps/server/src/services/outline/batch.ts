@@ -101,7 +101,10 @@ async function resolveBatchTargetDocumentId(
         .filter((id): id is DocumentId => typeof id === "string" && id.length > 0),
     ),
   ];
-  if (explicitDocIds.length === 1) return explicitDocIds[0]!;
+  if (explicitDocIds.length === 1) {
+    const onlyDocId = explicitDocIds[0];
+    if (onlyDocId) return onlyDocId;
+  }
   if (explicitDocIds.length > 1) {
     throw new InkadeError(
       "VALIDATION_ERROR",

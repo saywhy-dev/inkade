@@ -34,7 +34,7 @@ export function formatBytes(bytes: number, options?: FormatBytesOptions): string
         ? 1
         : 2;
 
-  return `${scaled.toFixed(decimals)} ${units[unitIndex]!}`;
+  return `${scaled.toFixed(decimals)} ${units[unitIndex] ?? "B"}`;
 }
 
 /**

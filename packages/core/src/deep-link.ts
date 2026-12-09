@@ -94,6 +94,7 @@ export function parseInkadeDeepLink(rawUrl: string): InkadeDeepLinkRoute | null 
   try {
     parsed = new URL(trimmed);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 

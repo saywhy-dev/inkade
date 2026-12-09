@@ -105,6 +105,7 @@ export function normalizeServerUrl(raw: string): string {
     const pathname = parsed.pathname === "/" ? "" : parsed.pathname;
     return `${parsed.protocol}//${parsed.host}${pathname}`.replace(/\/+$/, "");
   } catch {
+    // intentional-fallback: best-effort parse failed; empty string is a safe fallback
     return "";
   }
 }
@@ -161,32 +162,73 @@ function sanitizeAiProvider(
   };
 }
 
-function sanitizeSettings(
-  raw: Partial<ClipperSettings> | null | undefined,
+/** Falls back to the pristine defaults when nothing has been persisted yet. */
+function buildDefaultClipperSettings(
   localSecrets?: { token?: string; aiApiKey?: string } | null,
 ): ClipperSettings {
-  if (!raw) {
-    return {
-      ...DEFAULT_CLIPPER_SETTINGS,
-      ...(localSecrets?.token ? { token: localSecrets.token.trim() } : {}),
-      aiProvider: sanitizeAiProvider(undefined, localSecrets?.aiApiKey),
-    };
-  }
-  const highlightColor: HighlightColor = findCatalogOption(
-    HIGHLIGHT_COLORS,
-    raw.highlightColor,
-    DEFAULT_CLIPPER_SETTINGS.highlightColor,
-  ).id;
-  const clipMode: ClipExtractionMode = findCatalogOption(
-    CLIP_MODES,
-    raw.clipMode,
-    DEFAULT_CLIPPER_SETTINGS.clipMode,
-  ).id;
-  const defaultAdeKind: AdeKind = normalizeHostKind(raw.defaultAdeKind);
+  return {
+    ...DEFAULT_CLIPPER_SETTINGS,
+    ...(localSecrets?.token ? { token: localSecrets.token.trim() } : {}),
+    aiProvider: sanitizeAiProvider(undefined, localSecrets?.aiApiKey),
+  };
+}
+
+/**
+ * Normalizes reader typography and theme preferences, applying the default per field when the
+ * persisted value is missing or out of range.
+ */
+function sanitizeReaderPreferences(
+  raw: Partial<ClipperSettings>,
+): Pick<
+  ClipperSettings,
+  "readerTheme" | "readerFontSize" | "readerFontFamily" | "readerLineHeight" | "readerWidth"
+> {
   const readerTheme: ClipperReaderTheme = findCatalogOption(
     READER_THEMES,
     raw.readerTheme,
     DEFAULT_CLIPPER_SETTINGS.readerTheme,
+  ).id;
+  return {
+    readerTheme,
+    readerFontSize: clampReaderFontSize(raw.readerFontSize),
+    readerFontFamily:
+      raw.readerFontFamily === "serif" ||
+      raw.readerFontFamily === "sans" ||
+      raw.readerFontFamily === "mono"
+        ? raw.readerFontFamily
+        : DEFAULT_CLIPPER_SETTINGS.readerFontFamily,
+    readerLineHeight:
+      raw.readerLineHeight === "compact" ||
+      raw.readerLineHeight === "standard" ||
+      raw.readerLineHeight === "relaxed"
+        ? raw.readerLineHeight
+        : DEFAULT_CLIPPER_SETTINGS.readerLineHeight,
+    readerWidth:
+      raw.readerWidth === "narrow" || raw.readerWidth === "default" || raw.readerWidth === "wide"
+        ? raw.readerWidth
+        : DEFAULT_CLIPPER_SETTINGS.readerWidth,
+  };
+}
+
+/**
+ * Normalizes the visual appearance preferences (highlight color, surface/accent themes, skin and
+ * icon pack) shared by the popup and local clipper pages.
+ */
+function sanitizeAppearancePreferences(
+  raw: Partial<ClipperSettings>,
+): Pick<
+  ClipperSettings,
+  | "highlightColor"
+  | "surfaceTheme"
+  | "accentPreset"
+  | "uiSkinId"
+  | "iconPackPreference"
+  | "followMainAppAppearance"
+> {
+  const highlightColor: HighlightColor = findCatalogOption(
+    HIGHLIGHT_COLORS,
+    raw.highlightColor,
+    DEFAULT_CLIPPER_SETTINGS.highlightColor,
   ).id;
   const surfaceTheme: ClipperSurfaceTheme = findCatalogOption(
     SURFACE_THEMES,
@@ -198,8 +240,58 @@ function sanitizeSettings(
     raw.accentPreset,
     DEFAULT_CLIPPER_SETTINGS.accentPreset,
   ).id;
-  const readerFontSize = clampReaderFontSize(raw.readerFontSize);
+  return {
+    highlightColor,
+    surfaceTheme,
+    accentPreset,
+    uiSkinId: isEnumValue(UI_SKIN_IDS, raw.uiSkinId)
+      ? raw.uiSkinId
+      : DEFAULT_CLIPPER_SETTINGS.uiSkinId,
+    iconPackPreference: isEnumValue(ICON_PACK_PREFERENCES, raw.iconPackPreference)
+      ? raw.iconPackPreference
+      : DEFAULT_CLIPPER_SETTINGS.iconPackPreference,
+    followMainAppAppearance:
+      typeof raw.followMainAppAppearance === "boolean"
+        ? raw.followMainAppAppearance
+        : DEFAULT_CLIPPER_SETTINGS.followMainAppAppearance,
+  };
+}
 
+/** Keeps only string tags and de-duplicates them while preserving order. */
+function sanitizeDefaultTags(raw: Partial<ClipperSettings>): string[] {
+  if (!Array.isArray(raw.defaultTags)) return [];
+  return deduplicateTags(raw.defaultTags.filter((tag): tag is string => typeof tag === "string"));
+}
+
+/** Normalizes the disabled-toolbar domain list to trimmed, lowercased, unique values. */
+function sanitizeDisabledToolbarDomains(raw: Partial<ClipperSettings>): string[] {
+  if (!Array.isArray(raw.disabledToolbarDomains)) return [];
+  return [
+    ...new Set(
+      raw.disabledToolbarDomains
+        .filter((d): d is string => typeof d === "string")
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+function sanitizeSettings(
+  raw: Partial<ClipperSettings> | null | undefined,
+  localSecrets?: { token?: string; aiApiKey?: string } | null,
+): ClipperSettings {
+  if (!raw) {
+    return buildDefaultClipperSettings(localSecrets);
+  }
+
+  const clipMode: ClipExtractionMode = findCatalogOption(
+    CLIP_MODES,
+    raw.clipMode,
+    DEFAULT_CLIPPER_SETTINGS.clipMode,
+  ).id;
+  const defaultAdeKind: AdeKind = normalizeHostKind(raw.defaultAdeKind);
+  const reader = sanitizeReaderPreferences(raw);
+  const appearance = sanitizeAppearancePreferences(raw);
   const normalizedServerUrl =
     typeof raw.serverUrl === "string" ? normalizeServerUrl(raw.serverUrl) : "";
 
@@ -216,9 +308,7 @@ function sanitizeSettings(
       typeof raw.defaultSpaceId === "string" && raw.defaultSpaceId.trim()
         ? asSpaceId(raw.defaultSpaceId)
         : "",
-    defaultTags: Array.isArray(raw.defaultTags)
-      ? deduplicateTags(raw.defaultTags.filter((tag): tag is string => typeof tag === "string"))
-      : [],
+    defaultTags: sanitizeDefaultTags(raw),
     clipMode,
     mirrorImages:
       typeof raw.mirrorImages === "boolean"
@@ -236,7 +326,7 @@ function sanitizeSettings(
       typeof raw.saveHtmlSnapshot === "boolean"
         ? raw.saveHtmlSnapshot
         : DEFAULT_CLIPPER_SETTINGS.saveHtmlSnapshot,
-    highlightColor,
+    highlightColor: appearance.highlightColor,
     showFloatingToolbar:
       typeof raw.showFloatingToolbar === "boolean"
         ? raw.showFloatingToolbar
@@ -254,46 +344,17 @@ function sanitizeSettings(
       typeof raw.autoClosePopupOnClip === "boolean"
         ? raw.autoClosePopupOnClip
         : DEFAULT_CLIPPER_SETTINGS.autoClosePopupOnClip,
-    readerTheme,
-    readerFontSize,
-    readerFontFamily:
-      raw.readerFontFamily === "serif" ||
-      raw.readerFontFamily === "sans" ||
-      raw.readerFontFamily === "mono"
-        ? raw.readerFontFamily
-        : DEFAULT_CLIPPER_SETTINGS.readerFontFamily,
-    readerLineHeight:
-      raw.readerLineHeight === "compact" ||
-      raw.readerLineHeight === "standard" ||
-      raw.readerLineHeight === "relaxed"
-        ? raw.readerLineHeight
-        : DEFAULT_CLIPPER_SETTINGS.readerLineHeight,
-    readerWidth:
-      raw.readerWidth === "narrow" || raw.readerWidth === "default" || raw.readerWidth === "wide"
-        ? raw.readerWidth
-        : DEFAULT_CLIPPER_SETTINGS.readerWidth,
-    surfaceTheme,
-    accentPreset,
-    uiSkinId: isEnumValue(UI_SKIN_IDS, raw.uiSkinId)
-      ? raw.uiSkinId
-      : DEFAULT_CLIPPER_SETTINGS.uiSkinId,
-    iconPackPreference: isEnumValue(ICON_PACK_PREFERENCES, raw.iconPackPreference)
-      ? raw.iconPackPreference
-      : DEFAULT_CLIPPER_SETTINGS.iconPackPreference,
-    followMainAppAppearance:
-      typeof raw.followMainAppAppearance === "boolean"
-        ? raw.followMainAppAppearance
-        : DEFAULT_CLIPPER_SETTINGS.followMainAppAppearance,
-    disabledToolbarDomains: Array.isArray(raw.disabledToolbarDomains)
-      ? [
-          ...new Set(
-            raw.disabledToolbarDomains
-              .filter((d): d is string => typeof d === "string")
-              .map((d) => d.trim().toLowerCase())
-              .filter(Boolean),
-          ),
-        ]
-      : [],
+    readerTheme: reader.readerTheme,
+    readerFontSize: reader.readerFontSize,
+    readerFontFamily: reader.readerFontFamily,
+    readerLineHeight: reader.readerLineHeight,
+    readerWidth: reader.readerWidth,
+    surfaceTheme: appearance.surfaceTheme,
+    accentPreset: appearance.accentPreset,
+    uiSkinId: appearance.uiSkinId,
+    iconPackPreference: appearance.iconPackPreference,
+    followMainAppAppearance: appearance.followMainAppAppearance,
+    disabledToolbarDomains: sanitizeDisabledToolbarDomains(raw),
     locale: normalizeInkadeLocale(raw.locale),
     aiProvider: sanitizeAiProvider(raw.aiProvider, localSecrets?.aiApiKey),
   };

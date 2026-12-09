@@ -89,6 +89,7 @@ export function cloneDocumentWithFlattenedShadowDom(doc: Document): Document {
     }
     return clonedDoc;
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return doc.cloneNode(true) as Document;
   }
 }

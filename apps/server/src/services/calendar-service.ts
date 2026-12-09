@@ -201,8 +201,10 @@ function buildCalendarEventCacheRecords(icsEvents: readonly IcsEvent[]): CachedE
   const overridesByKey = new Map<string, WinningRecurrenceOverride>();
   for (const ev of rawOverrides) {
     const master = mastersByUid.get(ev.uid);
-    const isAllDayKey = master?.start?.type === "DATE" || ev.recurrenceId!.value.type === "DATE";
-    const recKey = formatRecurrenceKey(ev.recurrenceId!.value.date, isAllDayKey);
+    const recurrenceId = ev.recurrenceId;
+    if (!recurrenceId) continue;
+    const isAllDayKey = master?.start?.type === "DATE" || recurrenceId.value.type === "DATE";
+    const recKey = formatRecurrenceKey(recurrenceId.value.date, isAllDayKey);
     const mapKey = `${ev.uid}\u0000${recKey}`;
     const prev = overridesByKey.get(mapKey);
     const winner = pickHigherSequenceEvent(prev?.event, ev);
@@ -688,7 +690,9 @@ function expandRecurringCalendarEvent(params: {
     const occurrences = rule.between(searchAfter, searchBefore, true);
 
     for (let i = 0; i < occurrences.length && i < MAX_RRULE_INSTANCES_PER_EVENT; i++) {
-      const occInstant = occurrences[i]!.toInstant();
+      const occurrence = occurrences.at(i);
+      if (!occurrence) continue;
+      const occInstant = occurrence.toInstant();
       const occEndInstant = Temporal.Instant.fromEpochNanoseconds(
         occInstant.epochNanoseconds + durationNs,
       );

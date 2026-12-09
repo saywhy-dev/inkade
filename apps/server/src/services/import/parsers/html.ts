@@ -120,6 +120,7 @@ export function decodeHtmlBytes(bytes: Uint8Array): string {
   try {
     return new TextDecoder(charset).decode(bytes);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return new TextDecoder("utf-8").decode(bytes);
   }
 }

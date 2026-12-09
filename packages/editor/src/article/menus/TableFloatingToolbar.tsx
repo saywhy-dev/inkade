@@ -241,6 +241,7 @@ export function TableFloatingToolbar({
         contextElement: tableEl,
       };
     } catch {
+      // intentional-fallback: best-effort lookup failed; absence is a valid fallback
       return null;
     }
   }, [editor]);

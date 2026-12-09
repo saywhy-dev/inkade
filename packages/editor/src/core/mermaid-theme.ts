@@ -230,6 +230,7 @@ export function fitMountedMermaidSvgViewBox(container: HTMLElement | null): void
   try {
     inv = ctm.inverse();
   } catch {
+    // intentional-fallback: best-effort lookup failed; undefined is a valid fallback
     return;
   }
 

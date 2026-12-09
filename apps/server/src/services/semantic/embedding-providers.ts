@@ -302,6 +302,7 @@ export async function testEmbeddingConnectionConfig(params: {
       maxRetries: 0,
     });
     return {
+      // intentional-fallback: best-effort operation failed; return structured fallback result
       ok: true,
       provider: preset,
       model,

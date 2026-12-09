@@ -392,6 +392,7 @@ export function createInkadeMcpHttpHandler(deps: InkadeMcpHttpHandlerDeps) {
             headers,
           });
         } catch {
+          // intentional-fallback: best-effort operation failed; use safe fallback value
           return new Response(rawTransportText, {
             status: response.status,
             statusText: response.statusText,

@@ -91,8 +91,7 @@ export function formatHighlightsReviewMarkdown(options: FormatHighlightsReviewOp
     );
   }
 
-  for (let i = 0; i < positioned.length; i++) {
-    const entry = positioned[i]!;
+  for (const [i, entry] of positioned.entries()) {
     const { highlight, comments = [] } = entry.item;
     const idx = i + 1;
     const sectionTag = entry.headingPath ? ` · ${entry.headingPath}` : "";

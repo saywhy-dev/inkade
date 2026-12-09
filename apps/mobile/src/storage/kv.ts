@@ -45,6 +45,7 @@ export function readKvString(key: string): string | null {
   try {
     return resolveDriver().getItemSync(key);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return memoryFallback.getItemSync(key);
   }
 }

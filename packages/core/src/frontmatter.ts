@@ -420,6 +420,7 @@ export function parseInkadeViewBlock(yamlSource: string): ParseInkadeViewBlockRe
     }
     return { ok: true, spec: parsed.data };
   } catch (err) {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return {
       ok: false,
       error: err instanceof Error ? err.message : "Invalid YAML in inkade-view block",

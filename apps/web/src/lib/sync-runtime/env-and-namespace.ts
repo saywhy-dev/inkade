@@ -58,6 +58,7 @@ export function resolveServerOrigin(
     try {
       return new URL(candidate).origin;
     } catch {
+      // intentional-fallback: best-effort operation failed; use safe fallback value
       return candidate;
     }
   }

@@ -66,127 +66,161 @@ export function isSafeArchiveEntryPath(rawPath: string): boolean {
  *    declared size and the budgets, so a forged (too small) `originalSize` header aborts
  *    the inflate instead of expanding a zip bomb.
  */
-export function safeUnzipEntries(
-  bytes: Uint8Array,
-  options: SafeUnzipOptions,
-): SafeUnzipEntry[] {
-  const label = options.archiveLabel?.trim() || "Archive";
-  const maxCompressed = options.maxCompressedBytes ?? DEFAULT_MAX_COMPRESSED_BYTES;
-  const maxEntryBytes = options.maxEntryBytes ?? options.maxTotalBytes;
-  const maxCompressionRatio = options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO;
+interface UnzipLimits {
+  readonly label: string;
+  readonly maxEntries: number;
+  readonly maxTotalBytes: number;
+  readonly maxEntryBytes: number;
+  readonly maxCompressionRatio: number;
+}
 
+/** Mutable cursor shared between the entry-header and data callbacks of one extraction. */
+interface ExtractionState {
+  entries: SafeUnzipEntry[];
+  entryCount: number;
+  totalBytes: number;
+  entryBytes: number;
+  declaredEntryBytes: number;
+  currentPath: string;
+  skipEntry: boolean;
+  chunks: Uint8Array[];
+}
+
+/** Rejects empty input and archives larger than the compressed-size ceiling before parsing. */
+function assertArchiveEnvelope(bytes: Uint8Array, maxCompressed: number, label: string): void {
   if (bytes.byteLength === 0) {
     throw invalid(`${label} is empty`);
   }
   if (bytes.byteLength > maxCompressed) {
     throw invalid(`${label} compressed size exceeds ${maxCompressed} bytes`);
   }
+}
 
-  const entries: SafeUnzipEntry[] = [];
-  let entryCount = 0;
-  let totalBytes = 0;
-  let entryBytes = 0;
-  let declaredEntryBytes = 0;
-  let currentPath = "";
-  let skipEntry = false;
-  let chunks: Uint8Array[] = [];
+/**
+ * Checks the sizes declared in one entry's header before any of its data inflates: per-entry byte
+ * budget, physically impossible DEFLATE ratios, and the configured compression-ratio ceiling.
+ */
+function assertDeclaredEntryLimits(file: UnzipFile, path: string, limits: UnzipLimits): void {
+  const declaredCompressed = file.size;
+  const declaredOriginal = file.originalSize;
+  if (
+    typeof declaredCompressed !== "number" ||
+    typeof declaredOriginal !== "number" ||
+    declaredCompressed <= 0 ||
+    declaredOriginal <= 0
+  ) {
+    return;
+  }
+  if (declaredOriginal > limits.maxEntryBytes) {
+    throw invalid(
+      `${limits.label} entry "${path}" declares an uncompressed size above the ${limits.maxEntryBytes} byte per-entry limit`,
+    );
+  }
+  if (
+    declaredCompressed >= IMPOSSIBLE_RATIO_DIVISOR &&
+    declaredOriginal * IMPOSSIBLE_RATIO_DIVISOR < declaredCompressed
+  ) {
+    throw invalid(`${limits.label} entry "${path}" declares an impossible compression ratio`);
+  }
+  if (
+    declaredOriginal > RATIO_EXEMPT_BYTES &&
+    declaredOriginal > declaredCompressed * limits.maxCompressionRatio
+  ) {
+    throw invalid(
+      `${limits.label} entry "${path}" exceeds the maximum compression ratio of ${limits.maxCompressionRatio}`,
+    );
+  }
+}
 
-  const unzip = new Unzip((file: UnzipFile) => {
-    entryCount += 1;
-    if (entryCount > options.maxEntries) {
-      throw invalid(`${label} exceeds maximum ${options.maxEntries} entries`);
+/** Pushes the fully assembled entry (unless it was a directory) and resets the per-entry buffers. */
+function finishEntry(state: ExtractionState): void {
+  // Directory entries carry no payload; they still go through the byte accounting above.
+  if (state.skipEntry) {
+    state.chunks = [];
+    return;
+  }
+  const entry = new Uint8Array(state.entryBytes);
+  let offset = 0;
+  for (const chunk of state.chunks) {
+    entry.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  state.entries.push({ path: state.currentPath, bytes: entry });
+  state.chunks = [];
+}
+
+/**
+ * Builds the per-entry `ondata` callback: accounts the real bytes of every inflated chunk against
+ * the declared size and both budgets, so a forged header aborts before a zip bomb expands.
+ */
+function createEntryDataHandler(
+  state: ExtractionState,
+  limits: UnzipLimits,
+  path: string,
+): (err: FlateError | null, chunk: Uint8Array, final: boolean) => void {
+  return (err, chunk, final) => {
+    if (err) {
+      throw err instanceof InkadeError
+        ? err
+        : invalid(`${limits.label} archive is corrupt: ${err.message}`);
+    }
+    if (!chunk || chunk.byteLength === 0) {
+      if (final) finishEntry(state);
+      return;
+    }
+
+    state.entryBytes += chunk.byteLength;
+    if (state.declaredEntryBytes > 0 && state.entryBytes > state.declaredEntryBytes) {
+      throw invalid(
+        `${limits.label} entry "${path}" inflated past its declared uncompressed size, refusing the archive`,
+      );
+    }
+    if (state.entryBytes > limits.maxEntryBytes) {
+      throw invalid(
+        `${limits.label} entry "${path}" inflated past the ${limits.maxEntryBytes} byte per-entry limit`,
+      );
+    }
+    state.totalBytes += chunk.byteLength;
+    if (state.totalBytes > limits.maxTotalBytes) {
+      throw invalid(`${limits.label} uncompressed size exceeds ${limits.maxTotalBytes} bytes`);
+    }
+    state.chunks.push(chunk);
+    if (final) finishEntry(state);
+  };
+}
+
+/** Builds the entry-start callback: validates count, path and declared sizes, then starts inflate. */
+function createEntryHandler(
+  state: ExtractionState,
+  limits: UnzipLimits,
+): (file: UnzipFile) => void {
+  return (file) => {
+    state.entryCount += 1;
+    if (state.entryCount > limits.maxEntries) {
+      throw invalid(`${limits.label} exceeds maximum ${limits.maxEntries} entries`);
     }
     if (!isSafeArchiveEntryPath(file.name)) {
-      throw invalid(`${label} contains an unsafe entry path "${file.name}"`);
+      throw invalid(`${limits.label} contains an unsafe entry path "${file.name}"`);
     }
 
     const path = file.name.trim();
-    const declaredCompressed = file.size;
-    const declaredOriginal = file.originalSize;    if (
-      typeof declaredCompressed === "number" &&
-      typeof declaredOriginal === "number" &&
-      declaredCompressed > 0 &&
-      declaredOriginal > 0
-    ) {
-      if (declaredOriginal > maxEntryBytes) {
-        throw invalid(
-          `${label} entry "${path}" declares an uncompressed size above the ${maxEntryBytes} byte per-entry limit`,
-        );
-      }
-      if (
-        declaredCompressed >= IMPOSSIBLE_RATIO_DIVISOR &&
-        declaredOriginal * IMPOSSIBLE_RATIO_DIVISOR < declaredCompressed
-      ) {
-        throw invalid(`${label} entry "${path}" declares an impossible compression ratio`);
-      }
-      if (
-        declaredOriginal > RATIO_EXEMPT_BYTES &&
-        declaredOriginal > declaredCompressed * maxCompressionRatio
-      ) {
-        throw invalid(
-          `${label} entry "${path}" exceeds the maximum compression ratio of ${maxCompressionRatio}`,
-        );
-      }
-    }
+    assertDeclaredEntryLimits(file, path, limits);
 
-    currentPath = path;
-    skipEntry = path.endsWith("/");
-    entryBytes = 0;
-    declaredEntryBytes = declaredOriginal ?? 0;
-    chunks = [];
+    state.currentPath = path;
+    state.skipEntry = path.endsWith("/");
+    state.entryBytes = 0;
+    state.declaredEntryBytes = file.originalSize ?? 0;
+    state.chunks = [];
 
     // `final` is the only completion signal: the first entry's data is delivered after
     // `start()` returns, so entries are finalized here rather than right after starting.
-    file.ondata = (err: FlateError | null, chunk: Uint8Array, final: boolean) => {
-      if (err) {
-        throw err instanceof InkadeError ? err : invalid(`${label} archive is corrupt: ${err.message}`);
-      }
-      if (!chunk || chunk.byteLength === 0) {
-        if (final) finishEntry();
-        return;
-      }
-
-      entryBytes += chunk.byteLength;
-      if (declaredEntryBytes > 0 && entryBytes > declaredEntryBytes) {
-        throw invalid(
-          `${label} entry "${path}" inflated past its declared uncompressed size, refusing the archive`,
-        );
-      }
-      if (entryBytes > maxEntryBytes) {
-        throw invalid(
-          `${label} entry "${path}" inflated past the ${maxEntryBytes} byte per-entry limit`,
-        );
-      }
-      totalBytes += chunk.byteLength;
-      if (totalBytes > options.maxTotalBytes) {
-        throw invalid(
-          `${label} uncompressed size exceeds ${options.maxTotalBytes} bytes`,
-        );
-      }
-      chunks.push(chunk);
-      if (final) finishEntry();
-    };
-
+    file.ondata = createEntryDataHandler(state, limits, path);
     file.start();
-  });
+  };
+}
 
-  function finishEntry(): void {
-    // Directory entries carry no payload; they still go through the byte accounting above.
-    if (skipEntry) {
-      chunks = [];
-      return;
-    }
-    const entry = new Uint8Array(entryBytes);
-    let offset = 0;
-    for (const chunk of chunks) {
-      entry.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    entries.push({ path: currentPath, bytes: entry });
-    chunks = [];
-  }
-
-  unzip.register(UnzipInflate);
+/** Feeds the compressed archive to the inflater in bounded slices, normalizing corrupt errors. */
+function inflateArchive(unzip: Unzip, bytes: Uint8Array, label: string): void {
   try {
     for (let offset = 0; offset < bytes.byteLength; offset += INPUT_SLICE_BYTES) {
       const end = Math.min(offset + INPUT_SLICE_BYTES, bytes.byteLength);
@@ -195,8 +229,42 @@ export function safeUnzipEntries(
   } catch (err) {
     throw err instanceof InkadeError
       ? err
-      : invalid(`${label} archive is corrupt: ${err instanceof Error ? err.message : String(err)}`);
+      : invalid(
+          `${label} archive is corrupt: ${err instanceof Error ? err.message : String(err)}`,
+        );
   }
+}
 
-  return entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+export function safeUnzipEntries(
+  bytes: Uint8Array,
+  options: SafeUnzipOptions,
+): SafeUnzipEntry[] {
+  const label = options.archiveLabel?.trim() || "Archive";
+  const maxCompressed = options.maxCompressedBytes ?? DEFAULT_MAX_COMPRESSED_BYTES;
+  const limits: UnzipLimits = {
+    label,
+    maxEntries: options.maxEntries,
+    maxTotalBytes: options.maxTotalBytes,
+    maxEntryBytes: options.maxEntryBytes ?? options.maxTotalBytes,
+    maxCompressionRatio: options.maxCompressionRatio ?? DEFAULT_MAX_COMPRESSION_RATIO,
+  };
+
+  assertArchiveEnvelope(bytes, maxCompressed, label);
+
+  const state: ExtractionState = {
+    entries: [],
+    entryCount: 0,
+    totalBytes: 0,
+    entryBytes: 0,
+    declaredEntryBytes: 0,
+    currentPath: "",
+    skipEntry: false,
+    chunks: [],
+  };
+
+  const unzip = new Unzip(createEntryHandler(state, limits));
+  unzip.register(UnzipInflate);
+  inflateArchive(unzip, bytes, label);
+
+  return state.entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }
