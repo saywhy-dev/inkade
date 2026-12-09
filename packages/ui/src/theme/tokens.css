@@ -6,7 +6,7 @@
 @import "./shiki.css";
 @import "./fullcalendar.css";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *));
 
 /* L1 Layout Geometry & Layering Contract (framework-owned; skins MUST NOT declare --inkade-*) */
 :root {
@@ -22,6 +22,10 @@
   --inkade-measure-default: 72ch;
   --inkade-measure-wide: 88ch;
   --inkade-board-lane-min: 18rem;
+  /* Touch hit-box growth budget: containers may expand a `[data-touch-expand]` control by at most
+     half of their own inter-control gap, so adjacent invisible hit boxes touch but never overlap. */
+  --inkade-touch-expand-inline-pad: 0px;
+  --inkade-touch-expand-block-pad: 0px;
   --z-raised: 10;
   --z-sticky: 20;
   --z-rail: 25;

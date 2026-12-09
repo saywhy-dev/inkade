@@ -18,6 +18,10 @@ describe("Lazy Shiki highlighter & codeBlock extension", () => {
     expect(resolveShikiLanguage("sh")).toBe("bash");
     expect(resolveShikiLanguage("mermaid")).toBe("mermaid");
     expect(resolveShikiLanguage("unknown-custom-lang")).toBe("plaintext");
+    // Prototype keys are not own registrations: `in` used to resolve them to Object.prototype members.
+    expect(resolveShikiLanguage("constructor")).toBe("plaintext");
+    expect(resolveShikiLanguage("toString")).toBe("plaintext");
+    expect(resolveShikiLanguage("hasOwnProperty")).toBe("plaintext");
     expect(SHIKI_SUPPORTED_LANGUAGES).toContain("typescript");
     expect(SHIKI_SUPPORTED_LANGUAGES).toContain("mermaid");
   });

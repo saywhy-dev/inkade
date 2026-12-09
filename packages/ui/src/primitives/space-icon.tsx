@@ -145,19 +145,19 @@ const EMOJI_LEADING_REGEX = /^[\p{Extended_Pictographic}\p{Emoji_Presentation}]/
 export function isEmojiIcon(icon?: string | null): boolean {
   if (!icon) return false;
   const trimmed = icon.trim();
-  if (!trimmed || trimmed in SPACE_ICON_REGISTRY) return false;
+  if (!trimmed || Object.hasOwn(SPACE_ICON_REGISTRY, trimmed)) return false;
   return EMOJI_LEADING_REGEX.test(trimmed);
 }
 
 export function resolveSpaceIconComponent(icon?: string | null): SpaceIconComponent {
-  if (icon && icon in SPACE_ICON_REGISTRY) {
+  if (icon && Object.hasOwn(SPACE_ICON_REGISTRY, icon)) {
     return SPACE_ICON_REGISTRY[icon as SpaceIconName];
   }
   return FolderLayered;
 }
 
 function resolveSpaceDuotoneComponent(icon?: string | null): SpaceIconComponent {
-  if (icon && icon in SPACE_DUOTONE_REGISTRY) {
+  if (icon && Object.hasOwn(SPACE_DUOTONE_REGISTRY, icon)) {
     return SPACE_DUOTONE_REGISTRY[icon as SpaceIconName];
   }
   return FolderDuotone;
@@ -325,7 +325,7 @@ export function SpaceIconPicker({
 }: SpaceIconPickerProps): React.ReactElement {
   const reducedMotion = useReducedMotion();
   const activeColor = getSpaceColorToken(color);
-  const activeIconName: string = icon && icon in SPACE_ICON_REGISTRY ? icon : "Folder";
+  const activeIconName: string = icon && Object.hasOwn(SPACE_ICON_REGISTRY, icon) ? icon : "Folder";
 
   return (
     <div className={cn("flex flex-col gap-3", className)} data-slot="space-icon-picker">

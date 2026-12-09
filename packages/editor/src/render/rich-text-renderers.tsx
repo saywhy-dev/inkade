@@ -57,7 +57,7 @@ function RichBlockquote({
   const attrs = rest as Record<string, unknown>;
   const rawCallout = attrs["data-callout"];
   const calloutKind =
-    typeof rawCallout === "string" && rawCallout in GFM_CALLOUT_SPEC_MAP
+    typeof rawCallout === "string" && Object.hasOwn(GFM_CALLOUT_SPEC_MAP, rawCallout)
       ? (rawCallout as GfmCalloutKind)
       : undefined;
   const customTitle =

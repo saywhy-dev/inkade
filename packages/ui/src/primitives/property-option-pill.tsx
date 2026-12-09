@@ -32,7 +32,8 @@ export function getPropertyOptionColorStyle(
   color?: OptionPillColor | null,
 ): PropertyOptionColorStyle {
   const entry = getSemanticHueEntry(color);
-  return PROPERTY_OPTION_COLOR_STYLES[entry.id];
+  // `entry` is always a real palette row now, but a future hue without a matching style must not crash.
+  return PROPERTY_OPTION_COLOR_STYLES[entry.id] ?? PROPERTY_OPTION_COLOR_STYLES.slate;
 }
 
 export interface PropertyOptionPillProps {

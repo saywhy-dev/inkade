@@ -60,7 +60,7 @@ export function InlineCallout({
         <button
           aria-label={dismissLabel ?? t("composites.dismissAria")}
           data-touch-expand="true"
-          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
+          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md opacity-70 transition-opacity [--inkade-touch-expand-block-pad:6px] [--inkade-touch-expand-inline-pad:3px] hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--border-focus)]"
           onClick={onDismiss}
           type="button"
         >

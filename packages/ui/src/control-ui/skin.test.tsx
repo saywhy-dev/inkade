@@ -19,6 +19,8 @@ import {
   loadControlUiSkinCss,
   preloadControlUiSkinCss,
 } from "./skin-loader.ts";
+import { INKADE_FIXED_LIGHT_SKIN_IDS, isFixedLightInkadeSkin } from "./skin-ids.ts";
+import { SEMANTIC_HUES, SEMANTIC_PALETTE, type SemanticPaletteEntry } from "../theme/semantic-palette.ts";
 
 const controlUiDir = resolve(import.meta.dir);
 const distUiDir = join(controlUiDir, "../../node_modules/@ctrl-ui/react/dist/ui");
@@ -155,6 +157,112 @@ describe("Control UI closed stylesheet", () => {
   });
 });
 
+describe("InkadeSkinBoundary first-paint skin gating", () => {
+  let gatingDom: JSDOM;
+  let gatingCreateRoot: typeof CreateRootFn;
+  const gatingPreviousGlobals = new Map<string, PropertyDescriptor | undefined>();
+
+  function boundaryAttributes(container: HTMLElement): { skin: string | null; fixedLight: string | null } {
+    const boundary = container.querySelector("[data-skin]");
+    return {
+      skin: boundary?.getAttribute("data-skin") ?? null,
+      fixedLight: boundary?.getAttribute("data-fixed-light") ?? null,
+    };
+  }
+
+  beforeAll(() => {
+    gatingDom = new JSDOM("<!doctype html><html><body><div id='root'></div></body></html>", {
+      url: "http://localhost/",
+    });
+    const globals: Record<string, unknown> = {
+      window: gatingDom.window,
+      document: gatingDom.window.document,
+      navigator: gatingDom.window.navigator,
+      Node: gatingDom.window.Node,
+      Element: gatingDom.window.Element,
+      HTMLElement: gatingDom.window.HTMLElement,
+      MutationObserver: gatingDom.window.MutationObserver,
+      IS_REACT_ACT_ENVIRONMENT: true,
+    };
+    for (const [key, value] of Object.entries(globals)) {
+      gatingPreviousGlobals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+      Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+    }
+    const req = createRequire(import.meta.url);
+    gatingCreateRoot = (req("react-dom/client") as { readonly createRoot: typeof CreateRootFn }).createRoot;
+  });
+
+  afterAll(() => {
+    gatingDom.window.close();
+    for (const [key, descriptor] of gatingPreviousGlobals) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+  });
+
+  it("keeps the bundled skin until the lazy stylesheet lands, then applies the target skin and its fixed-light marker", async () => {
+    const container = gatingDom.window.document.getElementById("root") as HTMLElement;
+    const root = gatingCreateRoot(container);
+    expect(isControlUiSkinLoaded("xp")).toBe(false);
+
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "xp" })}>
+          <span data-testid="child">content</span>
+        </InkadeSkinBoundary>,
+      );
+    });
+
+    // `data-skin` is only applied once the target stylesheet exists: applying it on the first render
+    // painted the unbranded @ctrl-ui palette and then visibly flipped to the skin (cold-load FOUC).
+    expect(boundaryAttributes(container)).toEqual({ skin: "inkade", fixedLight: null });
+    expect(gatingDom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
+
+    await act(async () => {
+      await loadControlUiSkinCss("xp");
+    });
+
+    expect(isControlUiSkinLoaded("xp")).toBe(true);
+    expect(boundaryAttributes(container)).toEqual({ skin: "xp", fixedLight: "true" });
+
+    // Switching to another unloaded, non-fixed-light skin keeps the previous skin active…
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary skin={createInkadeSkin({ id: "minimal" })}>
+          <span data-testid="child">content</span>
+        </InkadeSkinBoundary>,
+      );
+    });
+    expect(boundaryAttributes(container)).toEqual({ skin: "xp", fixedLight: "true" });
+
+    await act(async () => {
+      await loadControlUiSkinCss("minimal");
+    });
+    expect(boundaryAttributes(container)).toEqual({ skin: "minimal", fixedLight: null });
+    expect(container.querySelector('[data-testid="child"]')?.textContent).toBe("content");
+
+    act(() => {
+      root.unmount();
+    });
+  });
+
+  it("applies the bundled default skin synchronously without any fixed-light marker", () => {
+    const container = gatingDom.window.document.getElementById("root") as HTMLElement;
+    const root = gatingCreateRoot(container);
+    act(() => {
+      root.render(
+        <InkadeSkinBoundary>
+          <span data-testid="child">content</span>
+        </InkadeSkinBoundary>,
+      );
+    });
+    expect(boundaryAttributes(container)).toEqual({ skin: "inkade", fixedLight: null });
+    act(() => {
+      root.unmount();
+    });
+  });
+});
+
 describe("Control UI lazy skin loader", () => {
   it("treats the default inkade skin as synchronously loaded with zero async import", async () => {
     expect(isControlUiSkinLoaded(DEFAULT_INKADE_SKIN_ID)).toBe(true);
@@ -261,7 +369,9 @@ describe("InkadeSkinBoundary DOM scope", () => {
         </InkadeSkinBoundary>,
       );
     });
-    await flushSkinLoad("mastra");
+    await act(async () => {
+      await flushSkinLoad("mastra");
+    });
     expect(isControlUiSkinLoaded("mastra")).toBe(true);
     expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("mastra");
 
@@ -272,7 +382,9 @@ describe("InkadeSkinBoundary DOM scope", () => {
         </InkadeSkinBoundary>,
       );
     });
-    await flushSkinLoad("rig");
+    await act(async () => {
+      await flushSkinLoad("rig");
+    });
     expect(isControlUiSkinLoaded("rig")).toBe(true);
     expect(container.querySelector("[data-skin]")?.getAttribute("data-skin")).toBe("rig");
 
@@ -283,7 +395,9 @@ describe("InkadeSkinBoundary DOM scope", () => {
         </InkadeSkinBoundary>,
       );
     });
-    await flushSkinLoad("sketch");
+    await act(async () => {
+      await flushSkinLoad("sketch");
+    });
 
     expect(isControlUiSkinLoaded("sketch")).toBe(true);
     expect(dom.window.document.documentElement.hasAttribute("data-skin")).toBe(false);
@@ -293,5 +407,251 @@ describe("InkadeSkinBoundary DOM scope", () => {
     act(() => {
       root.unmount();
     });
+  });
+});
+
+
+/* -------------------------------------------------------------------------------------------------
+ * Control UI touch targets
+ *
+ * The 44px `::after` overlay used to be applied to every Control UI control, so the later sibling in
+ * a `gap-1` row won every overlapping hit test (outline gutter: grip -> collapse, chevron -> zoom-in,
+ * bullet -> zoom-in plus 16px into the line's text).
+ * ---------------------------------------------------------------------------------------------- */
+function readTouchDensityBlock(): string {
+  const css = readFileSync(join(controlUiDir, "control-ui.css"), "utf8");
+  const start = css.indexOf("@media (max-width: 767px), (pointer: coarse) {");
+  expect(start).toBeGreaterThan(-1);
+  // Drop comments so selector assertions only see real rules.
+  return css.slice(start).replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+describe("Control UI touch targets", () => {
+  it("never blanket-expands generic buttons, tabs, segmented items, or the outline drag handle", () => {
+    const block = readTouchDensityBlock();
+    for (const forbiddenSelector of [
+      "[data-outline-handle]",
+      "button[data-control-family]",
+      "button[data-slot]",
+      '[data-slot="segmented-control-item"]',
+      '[role="tab"]',
+    ]) {
+      expect({ forbiddenSelector, present: block.includes(forbiddenSelector) }).toEqual({
+        forbiddenSelector,
+        present: false,
+      });
+    }
+    expect(block).toContain("[data-touch-expand] {");
+    expect(block).toContain("[data-touch-expand]::after {");
+  });
+
+  it("caps the opt-in hit box to the control's own slot so adjacent targets can only touch", () => {
+    const block = readTouchDensityBlock();
+    // A fixed `inline-size: 44px` is what made neighbours overlap: the box must stay inside
+    // `100%` of the control plus whatever pad its container declares (default 0px).
+    expect(block).toContain(
+      "inline-size: min(44px, calc(100% + 2 * var(--inkade-touch-expand-inline-pad, 0px)));",
+    );
+    expect(block).toContain(
+      "block-size: min(44px, calc(100% + 2 * var(--inkade-touch-expand-block-pad, 0px)));",
+    );
+    expect(block).not.toMatch(/(?<!min-)inline-size:\s*44px;/);
+    expect(block).not.toMatch(/(?<!min-)block-size:\s*44px;/);
+    expect(block).toContain("pointer-events: auto;");
+  });
+
+  it("lets the outline gutter declare gap-bounded pads instead of stealing neighbour taps", () => {
+    const outlineCss = readFileSync(
+      join(repoRoot, "packages/editor/src/outline/outline-editor/outline-editor.css"),
+      "utf8",
+    );
+    const start = outlineCss.indexOf('[data-outline-gutter="true"] {');
+    expect(start).toBeGreaterThan(-1);
+    const gutterBlock = outlineCss.slice(start, start + 220);
+    // Gutter controls are 16px wide with a 2px gap, so each may only grow by 1px horizontally.
+    expect(gutterBlock).toContain("--inkade-touch-expand-inline-pad: 1px;");
+    expect(gutterBlock).toContain("--inkade-touch-expand-block-pad: 4px;");
+  });
+});
+
+/* -------------------------------------------------------------------------------------------------
+ * Fixed-light skin palette contrast
+ *
+ * `windows-98` always paints a classic light window on a #c0c0c0 face. `dark:text-*-300` variants
+ * used to still apply under `html.dark` (1.00-1.26:1), and the light `text-*-700/800` shades measured
+ * 2.8-4.3:1 on the tinted face.
+ * ---------------------------------------------------------------------------------------------- */
+const repoRoot = resolve(controlUiDir, "../../../..");
+const windows98ThemeCss = readFileSync(
+  join(repoRoot, "packages/ui/src/vendor/skins/windows-98/theme.css"),
+  "utf8",
+);
+const tokensCss = readFileSync(join(repoRoot, "packages/ui/src/theme/tokens.css"), "utf8");
+const WINDOWS_98_FACE = "#c0c0c0";
+const tailwindThemeCss = readFileSync(
+  createRequire(import.meta.url).resolve("tailwindcss/theme.css", {
+    paths: [join(repoRoot, "apps/web/package.json")],
+  }),
+  "utf8",
+);
+
+function resolveTailwindColor(name: string): string {
+  const match = new RegExp(`--color-${name}: ([^;]+);`).exec(tailwindThemeCss);
+  if (!match?.[1]) throw new Error(`Unknown Tailwind colour "${name}"`);
+  return match[1];
+}
+
+interface LinearRgb {
+  readonly r: number;
+  readonly g: number;
+  readonly b: number;
+}
+
+function oklchToLinearRgb(value: string): LinearRgb {
+  const match = /oklch\(\s*([\d.]+)(%?)\s+([\d.]+)\s+([\d.]+)\s*\)/.exec(value);
+  if (!match) throw new Error(`Unsupported colour syntax: ${value}`);
+  const rawLightness = Number(match[1]);
+  const l = match[2] === "%" ? rawLightness / 100 : rawLightness;
+  const c = Number(match[3]);
+  const radians = (Number(match[4]) * Math.PI) / 180;
+  const a = c * Math.cos(radians);
+  const b = c * Math.sin(radians);
+  const lPrime = l + 0.3963377774 * a + 0.2158037573 * b;
+  const mPrime = l - 0.1055613458 * a - 0.0638541728 * b;
+  const sPrime = l - 0.0894841775 * a - 1.291485548 * b;
+  const lms = [lPrime ** 3, mPrime ** 3, sPrime ** 3] as const;
+  const clamp = (channel: number): number => Math.min(1, Math.max(0, channel));
+  return {
+    r: clamp(4.0767416621 * lms[0] - 3.3077115913 * lms[1] + 0.2309699292 * lms[2]),
+    g: clamp(-1.2684380046 * lms[0] + 2.6097574011 * lms[1] - 0.3413193965 * lms[2]),
+    b: clamp(-0.0041960863 * lms[0] - 0.7034186147 * lms[1] + 1.707614701 * lms[2]),
+  };
+}
+
+function srgbToLinear(channel: number): number {
+  return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+}
+
+function hexToLinearRgb(hex: string): LinearRgb {
+  const value = Number.parseInt(hex.slice(1), 16);
+  return {
+    r: srgbToLinear(((value >> 16) & 0xff) / 255),
+    g: srgbToLinear(((value >> 8) & 0xff) / 255),
+    b: srgbToLinear((value & 0xff) / 255),
+  };
+}
+
+function relativeLuminance({ r, g, b }: LinearRgb): number {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function tintOnFace(over: LinearRgb, alpha: number): LinearRgb {
+  const base = hexToLinearRgb(WINDOWS_98_FACE);
+  return {
+    r: base.r * (1 - alpha) + over.r * alpha,
+    g: base.g * (1 - alpha) + over.g * alpha,
+    b: base.b * (1 - alpha) + over.b * alpha,
+  };
+}
+
+function contrastRatio(a: number, b: number): number {
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+function readWindows98ShadeOverrides(): ReadonlyMap<string, string> {
+  const overrides = new Map<string, string>();
+  const pattern = /--color-([a-z]+)-(\d{3}):\s*var\(--color-\1-(\d{3})\);/g;
+  for (const match of windows98ThemeCss.matchAll(pattern)) {
+    overrides.set(`${match[1]}-${match[2]}`, `${match[1]}-${match[3]}`);
+  }
+  return overrides;
+}
+
+interface PaletteTextShade {
+  readonly field: keyof SemanticPaletteEntry;
+  readonly hue: string;
+  readonly shade: string;
+}
+
+const PALETTE_TEXT_FIELDS = [
+  "optionBadgeClass",
+  "hostBadgeClass",
+  "hostPillClass",
+] as const satisfies readonly (keyof SemanticPaletteEntry)[];
+
+function readPaletteTextShades(dark: boolean): PaletteTextShade[] {
+  const shades: PaletteTextShade[] = [];
+  for (const hue of SEMANTIC_HUES) {
+    for (const field of PALETTE_TEXT_FIELDS) {
+      const classString = SEMANTIC_PALETTE[hue][field];
+      const pattern = dark
+        ? /dark:text-([a-z]+)-(\d{3})/g
+        : /(?<!dark:)text-([a-z]+)-(\d{3})/g;
+      for (const match of classString.matchAll(pattern)) {
+        const [, hue, shade] = match;
+        if (hue && shade) shades.push({ field, hue, shade });
+      }
+    }
+  }
+  return shades;
+}
+
+describe("fixed-light skin palette contrast", () => {
+  it("keeps every semantic badge/pill text shade at WCAG AA on the Win98 silver face", () => {
+    const overrides = readWindows98ShadeOverrides();
+    const shades = readPaletteTextShades(false);
+    expect(shades.length).toBeGreaterThanOrEqual(SEMANTIC_HUES.length);
+
+    for (const { field, hue, shade } of shades) {
+      const effective = overrides.get(`${hue}-${shade}`) ?? `${hue}-${shade}`;
+      const [effectiveHue, effectiveShade] = effective.split("-");
+      const foreground = relativeLuminance(
+        oklchToLinearRgb(resolveTailwindColor(`${effectiveHue}-${effectiveShade}`)),
+      );
+      // Worst case: the pill's own hue tint (hostPillClass uses 12%) darkens the face behind dark text.
+      const tintedFace = tintOnFace(
+        oklchToLinearRgb(resolveTailwindColor(`${effectiveHue}-500`)),
+        0.12,
+      );
+      const ratio = contrastRatio(foreground, relativeLuminance(tintedFace));
+      expect({ hue, field, effective, pass: ratio >= 4.5 }).toEqual({
+        hue,
+        field,
+        effective,
+        pass: true,
+      });
+    }
+  });
+
+  it("documents the dark-only shades that must stay excluded from fixed-light subtrees", () => {
+    const darkShades = readPaletteTextShades(true);
+    expect(darkShades.length).toBeGreaterThan(0);
+    const ratioByKey = new Map<string, number>();
+    for (const { hue, shade } of darkShades) {
+      const foreground = relativeLuminance(oklchToLinearRgb(resolveTailwindColor(`${hue}-${shade}`)));
+      ratioByKey.set(`${hue}-${shade}`, contrastRatio(foreground, relativeLuminance(hexToLinearRgb(WINDOWS_98_FACE))));
+    }
+    // These dark-surface text shades measure 1.00-1.26:1 on the silver face (the reported P2).
+    for (const [key, ratio] of ratioByKey) {
+      expect({ key, belowAaFloor: ratio < 3 }).toEqual({ key, belowAaFloor: true });
+    }
+    expect(Number(ratioByKey.get("indigo-300")?.toFixed(2))).toBeCloseTo(1.1, 1);
+  });
+
+  it("gates the `dark` utility variant on the fixed-light marker and marks those skins", () => {
+    // Without this guard, `html.dark` still activates `dark:text-*-300` inside a fixed-light skin.
+    expect(tokensCss).toContain(
+      "@custom-variant dark (&:is(.dark *):not([data-fixed-light], [data-fixed-light] *));",
+    );
+    expect([...INKADE_FIXED_LIGHT_SKIN_IDS]).toEqual(["xp", "windows-98"]);
+    expect(isFixedLightInkadeSkin("windows-98")).toBe(true);
+    expect(isFixedLightInkadeSkin("xp")).toBe(true);
+    expect(isFixedLightInkadeSkin("inkade")).toBe(false);
+    expect(windows98ThemeCss).toContain("color-scheme: light;");
+    // Every palette hue must be re-pointed, otherwise one hue keeps its 2.8-4.3:1 shade.
+    for (const hue of SEMANTIC_HUES) {
+      expect(windows98ThemeCss).toContain(`--color-${hue}-700: var(--color-${hue}-900);`);
+      expect(windows98ThemeCss).toContain(`--color-${hue}-800: var(--color-${hue}-900);`);
+    }
   });
 });

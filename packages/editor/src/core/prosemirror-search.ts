@@ -7,6 +7,7 @@ import {
   type Transaction,
 } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
+import { findFoldedMatches } from "./case-fold-search.ts";
 
 export interface SearchMatchRange {
   readonly from: number;
@@ -45,11 +46,6 @@ export function findSearchMatches(
     return [];
   }
 
-  const needle = caseSensitive ? query : query.toLowerCase();
-  if (!needle) {
-    return [];
-  }
-
   const results: SearchMatchRange[] = [];
 
   doc.descendants((node, pos) => {
@@ -80,23 +76,17 @@ export function findSearchMatches(
     }
 
     const rawText = chars.join("");
-    const haystack = caseSensitive ? rawText : rawText.toLowerCase();
-
-    let offset = 0;
-    while (offset <= haystack.length - needle.length) {
-      const idx = haystack.indexOf(needle, offset);
-      if (idx === -1) {
-        break;
-      }
-      const startPos = positions[idx];
-      const endPos = positions[idx + needle.length - 1];
+    // Folded offsets are translated back to original (and therefore ProseMirror) positions, so a
+    // length-changing fold such as `İ` -> `i̇` can no longer highlight or replace the wrong range.
+    for (const match of findFoldedMatches(rawText, query, caseSensitive)) {
+      const startPos = positions[match.start];
+      const endPos = positions[match.end - 1];
       if (startPos !== undefined && endPos !== undefined) {
         results.push({
           from: startPos,
           to: endPos + 1,
         });
       }
-      offset = idx + Math.max(1, needle.length);
     }
 
     return false;

@@ -2,6 +2,7 @@ import {
   asSpaceId,
   asWorkspaceId,
   formatPropertyScalar,
+  isSafeExternalUrl,
   type DocumentSummary,
   type PropertyFieldDefinition,
   type PropertyFieldType,
@@ -155,6 +156,12 @@ const VIEW_FIELD_RENDERERS: Readonly<Partial<Record<PropertyFieldType, FieldRend
   url: (raw) => {
     if (typeof raw !== "string") {
       return <span className="text-xs text-foreground">{formatPropertyScalar(raw)}</span>;
+    }
+    // `properties.url` is agent/MCP/import-authored data, so it goes through the same allowlist as
+    // every other href sink. Unsafe schemes (`javascript:`, `data:`, `file:`, `inkade:`) render as
+    // inert text instead of a clickable navigation target.
+    if (!isSafeExternalUrl(raw)) {
+      return <span className="text-xs text-foreground">{raw}</span>;
     }
     return (
       <a

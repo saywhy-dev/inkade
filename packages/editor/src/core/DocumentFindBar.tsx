@@ -63,6 +63,7 @@ export function DocumentFindBar({
   const [showReplace, setShowReplace] = useState(initialShowReplace);
   const [status, setStatus] = useState<FindMatchStatus>(EMPTY_STATUS);
   const queryInputRef = useRef<HTMLInputElement | null>(null);
+  const appliedQueryRef = useRef<{ query: string; caseSensitive: boolean } | null>(null);
   const latestTextRef = useRef({ textareaValue, onTextareaValueChange });
 
   useEffect(() => {
@@ -105,13 +106,25 @@ export function DocumentFindBar({
 
   useEffect(() => {
     if (!open) {
+      appliedQueryRef.current = null;
       engine.clear();
       setStatus(EMPTY_STATUS);
       return;
     }
+    const applied = appliedQueryRef.current;
+    appliedQueryRef.current = { query, caseSensitive };
+    if (applied && applied.query === query && applied.caseSensitive === caseSensitive) {
+      // Only the searched text changed (source-mode typing). Revalidate through the
+      // caret-preserving path: `setQuery` would reset the selection to match #1 and steal focus
+      // from the textarea on every keystroke.
+      if (!engine.refreshMatches) return;
+      setStatus(engine.refreshMatches(query, caseSensitive));
+      return;
+    }
     setStatus(engine.setQuery(query, caseSensitive));
-    return () => engine.clear();
   }, [open, query, caseSensitive, engine, textareaValue]);
+
+  useEffect(() => () => engine.clear(), [engine]);
 
   useEffect(() => {
     if (!open || !engine.subscribe) return;

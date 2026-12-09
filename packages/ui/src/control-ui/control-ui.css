@@ -283,7 +283,7 @@
 
 /* Mobile touch density: Web + native WebView share this production bundle.
    Primary/navigation buttons grow visibly; compact secondary controls keep their
-   visual density and gain an invisible 44px hit box instead. */
+   visual density and opt into an invisible hit box via `[data-touch-expand]` instead. */
 @media (max-width: 767px), (pointer: coarse) {
   [data-skin] [data-slot="app-mobile-nav"] a,
   [data-skin] [data-slot="app-mobile-nav"] button {
@@ -296,27 +296,24 @@
     min-block-size: 44px;
   }
 
-  [data-skin] button[data-control-family],
-  [data-skin] button[data-slot],
-  [data-skin] [data-slot="segmented-control-item"],
-  [data-skin] [role="tab"],
-  [data-outline-handle],
+  /* Touch expansion is strictly opt-in. A blanket 44px `::after` on every button/tab/segmented
+     item painted over the control's neighbours, so the later sibling in a `gap-1` row swallowed
+     the earlier one's taps (outline gutter: grip → collapse, chevron → zoom-in, plus 16px into the
+     line's text). The hit box now never leaves the control's own inline slot plus the pad its
+     container explicitly declares, so two adjacent boxes can touch but never overlap.
+     `[data-outline-handle]` grows no box at all: the drag grip sits 2px from the chevron and must
+     keep a 1:1 target, otherwise the whole gutter is unreachable on touch. */
   [data-touch-expand] {
     position: relative;
   }
 
-  [data-skin] button[data-control-family]::after,
-  [data-skin] button[data-slot]::after,
-  [data-skin] [data-slot="segmented-control-item"]::after,
-  [data-skin] [role="tab"]::after,
-  [data-outline-handle]::after,
   [data-touch-expand]::after {
     content: "";
     position: absolute;
     inset-block-start: 50%;
     inset-inline-start: 50%;
-    inline-size: 44px;
-    block-size: 44px;
+    inline-size: min(44px, calc(100% + 2 * var(--inkade-touch-expand-inline-pad, 0px)));
+    block-size: min(44px, calc(100% + 2 * var(--inkade-touch-expand-block-pad, 0px)));
     transform: translate(-50%, -50%);
     pointer-events: auto;
   }
