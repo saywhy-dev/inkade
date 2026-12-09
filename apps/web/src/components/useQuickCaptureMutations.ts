@@ -42,6 +42,46 @@ export interface UseQuickCaptureMutationsParams {
   readonly onClose: () => void;
 }
 
+export interface CaptureAdeBindingInput {
+  readonly docId: DocumentId;
+  readonly nodeId?: OutlineNodeId | null | undefined;
+  readonly title: string;
+  readonly excerpt: string;
+}
+
+/**
+ * Attaches the "queued for ADE" thread binding *after* the capture document already exists.
+ *
+ * The binding write is a secondary side effect: when it fails the capture is still committed, so the
+ * caller must never surface this as a capture failure (that would invite a duplicate retry).
+ */
+export async function attachCaptureAdeBinding(params: {
+  readonly client: ReturnType<typeof useInkadeClient>;
+  readonly queryClient: QueryClient;
+  readonly input: CaptureAdeBindingInput;
+}): Promise<boolean> {
+  const { client, queryClient, input } = params;
+  try {
+    await client.threadBindings.upsert({
+      documentId: input.docId,
+      nodeId: input.nodeId ?? null,
+      adeKind: "any",
+      externalThreadId: `thr_pending_${Date.now().toString(36)}`,
+      title: input.title,
+      status: "queued",
+      lastSummary: input.excerpt,
+      unreadResult: false,
+    });
+    await Promise.all(inkadeInvalidations.threadBindingChanged(queryClient));
+    return true;
+  } catch {
+    // intentional-fallback: the capture document already committed; a failed optional ADE binding
+    // must degrade to a warning toast instead of surfacing a failed capture (which invites a retry
+    // and duplicates the document).
+    return false;
+  }
+}
+
 export async function resolveExistingDailyDocumentId(params: {
   readonly todayDate: string;
   readonly queryClient: QueryClient;
@@ -218,16 +258,23 @@ export function useQuickCaptureMutations(params: UseQuickCaptureMutationsParams)
         if (isOffline) successTitle = t("desktop.offlineQueuedStatus");
         else if (result.mode === "daily") successTitle = t("dialogs.appendedToDaily");
         inkadeNotifier.success(successTitle, desc);
-        if (values.markForAde && result.docId && !isOffline) {
-          await client.threadBindings.upsert({
-            documentId: result.docId, nodeId: result.nodeId, adeKind: "any",
-            externalThreadId: `thr_pending_${Date.now().toString(36)}`, title: result.title,
-            status: "queued", lastSummary: truncateText(trimmed, 240), unreadResult: false,
-          });
-          await Promise.all(inkadeInvalidations.threadBindingChanged(queryClient));
-        }
+        // The document is committed at this point: close the drawer and drop the draft before the
+        // secondary ADE binding, so a failed binding can never look like a failed capture.
         clearQuickCaptureDraft();
         params.onClose();
+        if (values.markForAde && result.docId && !isOffline) {
+          const bound = await attachCaptureAdeBinding({
+            client,
+            queryClient,
+            input: {
+              docId: result.docId,
+              nodeId: result.nodeId,
+              title: result.title,
+              excerpt: truncateText(trimmed, 240),
+            },
+          });
+          if (!bound) inkadeNotifier.error(t("quickCapture.adeBindingFailed"));
+        }
       } catch (err) {
         inkadeNotifier.error(t("dialogs.quickCaptureFailed"), err);
       } finally {

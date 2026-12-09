@@ -105,4 +105,65 @@ describe("UniversalDropzoneProvider", () => {
       await handle.unmount();
     }
   });
+
+  it("cancels every drop that lands on a dialog without its own drop handling", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <UniversalDropzoneProvider onOpenDocument={() => {}} spaces={[makeTestSpace()]}>
+        <div>Child</div>
+      </UniversalDropzoneProvider>,
+      { container: harness.container },
+    );
+    try {
+      const dialog = harness.window.document.createElement("div");
+      dialog.setAttribute("role", "dialog");
+      harness.window.document.body.appendChild(dialog);
+
+      const enter = new Event("dragenter", { bubbles: true, cancelable: true });
+      Object.defineProperty(enter, "dataTransfer", { value: { types: ["Files"], files: [] } });
+      const drop = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", {
+        value: { types: ["Files"], files: [new File(["x"], "image.png")] },
+      });
+      act(() => {
+        dialog.dispatchEvent(enter);
+        dialog.dispatchEvent(drop);
+      });
+
+      // Without preventDefault the browser navigates the whole SPA to `file:///…`.
+      expect(enter.defaultPrevented).toBe(true);
+      expect(drop.defaultPrevented).toBe(true);
+      // Dialogs without drop handling must not ingest the file either, nor show the overlay.
+      expect(harness.container.querySelector('[data-testid="universal-dropzone-progress"]')).toBeNull();
+      expect(harness.container.querySelector('[data-testid="universal-dropzone-overlay"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
+
+  it("lets an explicitly owned drop surface handle its own drop", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const handle = await renderWithApp(
+      <UniversalDropzoneProvider onOpenDocument={() => {}} spaces={[makeTestSpace()]}>
+        <div>Child</div>
+      </UniversalDropzoneProvider>,
+      { container: harness.container },
+    );
+    try {
+      const owned = harness.window.document.createElement("div");
+      owned.setAttribute("data-dropzone-owned", "true");
+      harness.window.document.body.appendChild(owned);
+
+      const enter = new Event("dragenter", { bubbles: true, cancelable: true });
+      Object.defineProperty(enter, "dataTransfer", { value: { types: ["Files"], files: [] } });
+      act(() => {
+        owned.dispatchEvent(enter);
+      });
+
+      expect(enter.defaultPrevented).toBe(false);
+      expect(harness.container.querySelector('[data-testid="universal-dropzone-overlay"]')).toBeNull();
+    } finally {
+      await handle.unmount();
+    }
+  });
 });

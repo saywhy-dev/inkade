@@ -616,6 +616,7 @@ export const zhCNWorkspace = {
     quickAddCreatedForDateToast: "已加入 {{date}} 待办",
     quickAddCreatedAnytimeToast: "已加入随手记待办",
     quickAddCreateFailed: "添加待办失败",
+    quickAddOfflineUnavailable: "当前离线，且尚未缓存可写入该日期的日记大纲，请联网后再试一次",
     whenLabel: "安排日程",
     whenToday: "今天",
     whenTonight: "今晚",
@@ -1185,6 +1186,9 @@ export const zhCNWorkspace = {
     undoAlreadyReversedToast: "该批次中的 {{skipped}} 篇文档此前已全部撤回",
     undoFailedToast: "整批撤回失败",
     presetCreatedToast: "已从预设创建简报任务",
+  },
+  quickCapture: {
+    adeBindingFailed: "已保存，但未能标记为待派发 ADE，可在文档中重新派发",
   },
   healthAudit: {
     drawerTitle: "知识库体检",

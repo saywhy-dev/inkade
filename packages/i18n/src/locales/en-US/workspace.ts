@@ -619,6 +619,7 @@ export const enUSWorkspace = {
     quickAddCreatedForDateToast: "Task added for {{date}}",
     quickAddCreatedAnytimeToast: "Task added to Anytime",
     quickAddCreateFailed: "Failed to add task",
+    quickAddOfflineUnavailable: "You are offline and the daily outline for that date is not cached yet. Reconnect and try again.",
     whenLabel: "When",
     whenToday: "Today",
     whenTonight: "Tonight",
@@ -1194,6 +1195,9 @@ export const enUSWorkspace = {
     undoAlreadyReversedToast: "All {{skipped}} document(s) in this batch were already rolled back",
     undoFailedToast: "Failed to undo briefing batch",
     presetCreatedToast: "Briefing created from preset",
+  },
+  quickCapture: {
+    adeBindingFailed: "Saved, but it could not be queued for ADE — dispatch it again from the document",
   },
   healthAudit: {
     drawerTitle: "Library Health Audit",
