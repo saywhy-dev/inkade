@@ -168,3 +168,26 @@ export async function recoverOrphanedInFlightMutations(
     });
   });
 }
+
+/**
+ * Durability sweep for staged attachment blobs, the blob-side twin of
+ * {@link recoverOrphanedInFlightMutations}.
+ *
+ * `AttachmentSyncManager.flushPendingBlobs` writes `status: "uploading"` durably before the network
+ * call and only reverts it in that same call's `catch`. A process death during the upload (tab
+ * close, iOS suspension/termination, WebView kill, power loss) therefore stranded the blob in
+ * `uploading` forever: the next flush skipped it and the orphan GC treats a still-referenced blob as
+ * live, so the attachment never reached the server and its download URL 404'd permanently.
+ * Resetting every `uploading` row back to `pending_upload` on engine start makes uploads resumable.
+ */
+export async function recoverOrphanedPendingBlobs(ctx: EngineRuntimeContext): Promise<void> {
+  await ctx.serializeOutboxOp(async () => {
+    const blobs = await ctx.outboxStore.listPendingBlobSummaries();
+    for (const blob of blobs) {
+      if (blob.status !== "uploading") continue;
+      await ctx.outboxStore.updatePendingBlob(blob.attachmentId, {
+        status: "pending_upload",
+      });
+    }
+  });
+}

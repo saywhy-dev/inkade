@@ -160,6 +160,9 @@ class FaultInjectingOutboxStore implements LocalOutboxStore {
   listPendingBlobs() {
     return this.inner.listPendingBlobs();
   }
+  listPendingBlobSummaries() {
+    return this.inner.listPendingBlobSummaries();
+  }
   updatePendingBlob(id: Parameters<LocalOutboxStore["updatePendingBlob"]>[0], p: Parameters<LocalOutboxStore["updatePendingBlob"]>[1]) {
     return this.inner.updatePendingBlob(id, p);
   }
@@ -177,6 +180,9 @@ class FaultInjectingOutboxStore implements LocalOutboxStore {
   }
   listMergeReviews() {
     return this.inner.listMergeReviews();
+  }
+  listMergeReviewSummaries() {
+    return this.inner.listMergeReviewSummaries();
   }
   dismissMergeReview(id: string) {
     return this.inner.dismissMergeReview(id);

@@ -70,7 +70,12 @@ export class AttachmentSyncManager {
     const orphanedIds: AttachmentId[] = [];
 
     for (const blob of blobs) {
-      if (blob.status !== "pending_upload") {
+      // `uploading` is a resumable state, not a terminal one: the row is written durably *before*
+      // the network call and only reverted by the same call's `catch`. If the process dies mid-
+      // upload (tab close, mobile suspension, WebView kill) nothing else ever picks the blob up
+      // again, so the attachment would 404 forever. The server upload is idempotent by
+      // `attachmentId` + `sha256`, so a stuck `uploading` row is safe to retry here.
+      if (blob.status === "uploaded") {
         continue;
       }
       if (options.signal?.aborted) {
