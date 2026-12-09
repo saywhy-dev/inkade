@@ -594,6 +594,7 @@ export async function restoreOutlineRevisionInTx(
     const beforeRevision = await repos.revisionLinkRepo.getLatestRevision(currentDoc.id);
     await repos.revisionLinkRepo.ensureOutlineBaselineRevision(currentDoc, now);
 
+    const snapshotNodeIds = new Set(targetRevision.outlineSnapshot.map((n) => n.id));
     const existingNodes = await repos.outlineRepo.listOutlineNodes(currentDoc.id);
     if (existingNodes.length > 0) {
       const existingIdSet = new Set(existingNodes.map((n) => n.id));
@@ -602,6 +603,7 @@ export async function restoreOutlineRevisionInTx(
           await repos.outlineRepo.softDeleteOutlineNode(workspaceId, currentDoc.id, node.id, {
             recordRevision: false,
             timestamp: now,
+            preserveBindingNodeIds: snapshotNodeIds,
           });
         }
       }

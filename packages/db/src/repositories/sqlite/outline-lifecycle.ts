@@ -135,8 +135,14 @@ export function softDeleteOutlineNodeSync(
   // `ade_thread_bindings.node_id` has ON DELETE SET NULL, but soft delete never fires it. Unbind
   // every binding that pointed into the deleted subtree inside this same transaction so clients
   // never observe a dangling node reference, and sync the unbound bindings to replicas.
+  // Revision rollbacks pass `preserveBindingNodeIds` for nodes that will immediately be restored
+  // inside the same transaction so surviving node bindings are preserved intact.
+  const preserveBindingIds = options?.preserveBindingNodeIds;
+  const bindingDetachNodeIds = preserveBindingIds
+    ? subtreeIds.filter((id) => !preserveBindingIds.has(id))
+    : subtreeIds;
   const unboundBindingIds: string[] = [];
-  for (const chunk of chunkIdsForInArray(subtreeIds)) {
+  for (const chunk of chunkIdsForInArray(bindingDetachNodeIds)) {
     const affected = ctx.db
       .select({ id: adeThreadBindings.id })
       .from(adeThreadBindings)

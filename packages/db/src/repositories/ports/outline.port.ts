@@ -37,6 +37,7 @@ export interface OutlineNodeMutationOptions {
   readonly executionMode?: ExecutionMode | undefined;
   readonly recordRevision?: boolean | undefined;
   readonly timestamp?: string | undefined;
+  readonly preserveBindingNodeIds?: ReadonlySet<string> | undefined;
 }
 
 export interface OutlineCreateNodeOptions extends OutlineNodeMutationOptions {

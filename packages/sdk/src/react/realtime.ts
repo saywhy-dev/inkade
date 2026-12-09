@@ -211,6 +211,7 @@ export interface StartInkadeRealtimeSyncOptions {
   readonly onEvent?: ((event: InkadeEvent) => void) | undefined;
   readonly onSyncPoke?: ((event: InkadeEvent<"sync.poke">) => void) | undefined;
   readonly onSyncGap?: ((gap: SyncGapSignal) => void) | undefined;
+  readonly onDomainMutation?: ((event: InkadeEvent) => void) | undefined;
 }
 
 /**
@@ -233,6 +234,7 @@ export function startInkadeRealtimeSyncSubscription({
   onEvent,
   onSyncPoke,
   onSyncGap,
+  onDomainMutation,
 }: StartInkadeRealtimeSyncOptions): InkadeSseSubscription {
   setState("connecting");
   setReconnectAttempt(0);
@@ -277,6 +279,8 @@ export function startInkadeRealtimeSyncSubscription({
           setLastEventSeq(event.seq);
           if (event.type === "sync.poke") {
             onSyncPoke?.(event);
+          } else if (event.type === "entity.changed") {
+            onDomainMutation?.(event);
           }
         }
         applyInkadeEventToQueryCache(queryClient, event);
@@ -356,6 +360,9 @@ export function useInkadeRealtimeSync(
         syncEngineRef.current?.triggerPoke();
       },
       onSyncGap: () => {
+        syncEngineRef.current?.triggerPoke();
+      },
+      onDomainMutation: () => {
         syncEngineRef.current?.triggerPoke();
       },
     });

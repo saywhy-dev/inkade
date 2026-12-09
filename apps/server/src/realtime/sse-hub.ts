@@ -72,6 +72,17 @@ export function isEventVisibleToScope(
   subscriberIdentity?: SseSubscriberIdentity,
 ): boolean {
   if (envelope.type === "sync.poke") {
+    if (envelope.payload.reason === "rest_write") {
+      // Narrowly scoped tokens already receive scope-filtered domain events; suppress workspace-wide
+      // REST pokes so out-of-scope document writes never create a cross-space activity side-channel.
+      const isUnrestricted =
+        scope.spaceIds === "*" &&
+        (!scope.tagAllowlist || scope.tagAllowlist.length === 0) &&
+        (!scope.allowedKinds || scope.allowedKinds.length === 0);
+      if (!isUnrestricted) {
+        return false;
+      }
+    }
     return true;
   }
 
