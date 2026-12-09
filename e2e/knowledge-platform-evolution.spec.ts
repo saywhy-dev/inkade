@@ -696,7 +696,8 @@ test.describe("Inkade V6 Enterprise Evolution (Phase 40-46 E2E)", () => {
     const crossSpaceResp = await request.get(`/api/v1/documents/${inboxSecret.id}`, {
       headers: { authorization: `Bearer ${scopedToken.rawToken}` },
     });
-    expect(crossSpaceResp.status()).toBe(403);
+    // Out-of-scope document reads normalize to 404 NOT_FOUND to prevent existence oracles.
+    expect(crossSpaceResp.status()).toBe(404);
   });
 
   test("T44: Obsidian Import Hub Dry-Run/Commit/Rollback, PDF upload/FTS/coordinate highlight & Outline Mirror sync", async ({

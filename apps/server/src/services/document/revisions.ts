@@ -40,13 +40,17 @@ export async function getRevisionDiffOp(
     deps.repos.revisionLinkRepo.getRevision(documentId, fromVersion),
     deps.repos.revisionLinkRepo.getRevision(documentId, toVersion),
   ]);
-  if (!fromRev) {
+  const fromMarkdown = fromRev?.contentMarkdown;
+  if (fromMarkdown === undefined) {
     throw new InkadeError(
       "NOT_FOUND",
       `Revision v${fromVersion} not found for document "${documentId}"`,
     );
   }
-  if (!toRev) {
+  // Metadata-only updates advance `doc.version` without writing a duplicate content revision;
+  // when diffing up to the document's live version, fall back to its canonical contentMarkdown.
+  const toMarkdown = toRev?.contentMarkdown ?? (toVersion === doc.version ? doc.contentMarkdown : undefined);
+  if (toMarkdown === undefined) {
     throw new InkadeError(
       "NOT_FOUND",
       `Revision v${toVersion} not found for document "${documentId}"`,
@@ -56,7 +60,7 @@ export async function getRevisionDiffOp(
     documentId,
     fromVersion,
     toVersion,
-    diff: computeRevisionDiff(fromRev.contentMarkdown, toRev.contentMarkdown, {
+    diff: computeRevisionDiff(fromMarkdown, toMarkdown, {
       filename: `${doc.slug}.md`,
     }),
   };

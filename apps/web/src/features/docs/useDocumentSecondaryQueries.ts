@@ -86,21 +86,28 @@ function useDocumentOutlineAndRevisionQueries({
 
   const revisionsQuery = useInkadeRevisions(documentId);
   const shareLinksQuery = useInkadeShareLinks(documentId, { enabled: Boolean(documentId && shareOpen) });
-  const agentDiffQuery = useInkadeRevisionDiff(
-    documentId,
-    Math.max(1, (doc?.version ?? 1) - 1),
-    doc?.version ?? 1,
-    { enabled: Boolean(documentId && doc && showAgentDiff && doc.version > 1) },
-  );
-
   const latestRevision = useMemo(() => {
     const revs = revisionsQuery.data ?? [];
     return doc ? (revs.find((r) => r.version === doc.version) ?? revs[0] ?? null) : null;
   }, [revisionsQuery.data, doc]);
   const previousRevision = useMemo(() => {
     const revs = revisionsQuery.data ?? [];
-    return doc && doc.version > 1 ? (revs.find((r) => r.version === doc.version - 1) ?? null) : null;
-  }, [revisionsQuery.data, doc]);
+    if (!doc) return null;
+    const anchorVersion = latestRevision?.version ?? doc.version;
+    let best: (typeof revs)[number] | null = null;
+    for (const rev of revs) {
+      if (rev.version < anchorVersion && (!best || rev.version > best.version)) {
+        best = rev;
+      }
+    }
+    return best;
+  }, [revisionsQuery.data, doc, latestRevision]);
+  const agentDiffQuery = useInkadeRevisionDiff(
+    documentId,
+    previousRevision?.version ?? Math.max(1, (doc?.version ?? 1) - 1),
+    latestRevision?.version ?? doc?.version ?? 1,
+    { enabled: Boolean(documentId && doc && showAgentDiff && previousRevision !== null) },
+  );
   const activeShareLinks = useMemo(() => filterActiveShareLinks(shareLinksQuery.data), [shareLinksQuery.data]);
 
   return {
