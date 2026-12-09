@@ -1,0 +1,224 @@
+import "../../test-utils/bootstrap-dom.ts";
+import { describe, expect, it } from "bun:test";
+import { asDocumentId, asSpaceId } from "@inkade/core";
+import type { InkadeClient } from "@inkade/sdk";
+import { parseSuperCommandQuery } from "../../features/shell/super-command-parser.ts";
+import { makeTestDoc, makeTestSpace } from "../../test-utils/factories.ts";
+import {
+  buildCommandActiveFilterChips,
+  detectClipUrlFromQuery,
+  filterCommandRecentDocs,
+  filterCommandSearchHits,
+  runCommandPaletteSearch,
+} from "./command-filters.ts";
+
+const SPACE = makeTestSpace({ id: asSpaceId("spc_filter"), name: "Research Notes", slug: "research-notes" });
+const OTHER_SPACE = makeTestSpace({ id: asSpaceId("spc_other"), name: "Other", slug: "other" });
+const DOC = makeTestDoc({
+  id: asDocumentId("doc_filter"),
+  spaceId: SPACE.id,
+  title: "Filter Doc",
+  tags: ["alpha"],
+  unreadAgentUpdate: true,
+  updatedAt: "2026-12-02T00:00:00.000Z",
+});
+const HIT = {
+  entityType: "document" as const,
+  documentId: DOC.id,
+  nodeId: null,
+  spaceId: SPACE.id,
+  kind: "article" as const,
+  title: DOC.title,
+  snippet: DOC.excerpt,
+  tags: DOC.tags,
+  score: 1,
+  updatedAt: DOC.updatedAt,
+};
+
+function parsed(raw: string) {
+  return parseSuperCommandQuery(raw, "2026-12-01");
+}
+
+describe("command filters", () => {
+  it("detects only valid absolute http(s) clip urls", () => {
+    expect((detectClipUrlFromQuery("https://example.com/a?b=1") ?? "")).toContain(
+      "https://example.com/a?b=1",
+    );
+    expect(detectClipUrlFromQuery("see https://example.com")).toBeNull();
+    expect(detectClipUrlFromQuery("ftp://example.com")).toBeNull();
+    expect(detectClipUrlFromQuery("")).toBeNull();
+  });
+
+  it("filters recent docs by scope, quick tag, daily blank docs and recent visits", () => {
+    const dailyBlank = makeTestDoc({
+      id: asDocumentId("doc_daily_blank"),
+      spaceId: SPACE.id,
+      kind: "outline",
+      dailyDate: "2026-12-01",
+      title: "2026-12-01",
+      slug: "2026-12-01",
+      tags: [],
+      excerpt: "# 2026-12-01\n\n",
+    });
+    const context = {
+      spaceNameById: new Map([[SPACE.id, SPACE.name], [OTHER_SPACE.id, OTHER_SPACE.name]]),
+      spaceSlugById: new Map([[SPACE.id, SPACE.slug], [OTHER_SPACE.id, OTHER_SPACE.slug]]),
+      waitingDocIds: new Set([DOC.id]),
+    };
+    const docs = [
+      DOC,
+      makeTestDoc({ id: asDocumentId("doc_other"), spaceId: OTHER_SPACE.id, tags: ["beta"] }),
+      dailyBlank,
+    ];
+
+    expect(
+      filterCommandRecentDocs({
+        activeDocs: docs,
+        effectiveScopeSpace: SPACE,
+        quickTagFilter: "alpha",
+        parsedLive: parsed(""),
+        lockedSpaceSlug: undefined,
+        recentVisitTimestamps: {},
+        filterContext: context,
+      }).map((doc) => doc.id),
+    ).toEqual([DOC.id]);
+
+    expect(
+      filterCommandRecentDocs({
+        activeDocs: docs,
+        effectiveScopeSpace: null,
+        quickTagFilter: null,
+        parsedLive: parsed(""),
+        lockedSpaceSlug: "daily",
+        recentVisitTimestamps: { [dailyBlank.id]: 10, [DOC.id]: 5 },
+        filterContext: context,
+      })[0]?.id,
+    ).toBe(dailyBlank.id);
+
+    expect(
+      filterCommandRecentDocs({
+        activeDocs: docs,
+        effectiveScopeSpace: null,
+        quickTagFilter: null,
+        parsedLive: parsed("space:research"),
+        lockedSpaceSlug: undefined,
+        recentVisitTimestamps: {},
+        filterContext: context,
+      }).map((doc) => doc.id),
+    ).toEqual([DOC.id, dailyBlank.id]);
+  });
+
+  it("filters search hits by scope, tags, unread, waiting and space query", () => {
+    const base = {
+      rawHits: [HIT],
+      isCommandMode: false,
+      debouncedTextLength: 3,
+      effectiveScopeSpace: null,
+      quickTagFilter: null,
+      docById: new Map([[DOC.id, DOC]]),
+      waitingDocIds: new Set([DOC.id]),
+      spaceNameById: new Map([[SPACE.id, SPACE.name]]),
+      spaceSlugById: new Map([[SPACE.id, SPACE.slug]]),
+    };
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("") })).toEqual([HIT]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), isCommandMode: true })).toEqual([]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), debouncedTextLength: 0 })).toEqual([]);
+    expect(
+      filterCommandSearchHits({ ...base, parsedLive: parsed(""), effectiveScopeSpace: OTHER_SPACE }),
+    ).toEqual([]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), quickTagFilter: "beta" })).toEqual([]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed(""), quickTagFilter: "#alpha" })).toEqual([HIT]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("is:unread") })).toEqual([HIT]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("@waiting") })).toEqual([HIT]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("space:missing") })).toEqual([]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("space:research") })).toEqual([HIT]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("#beta") })).toEqual([]);
+    expect(filterCommandSearchHits({ ...base, parsedLive: parsed("space:research #alpha") })).toEqual([HIT]);
+  });
+
+  it("builds active filter chips for tags, quick tag, space, kind and flags", () => {
+    const formatters = {
+      tag: (tag: string) => `#${tag}`,
+      space: (space: string) => `@${space}`,
+      kind: (kind: string) => `kind:${kind}`,
+      unread: "Unread",
+      waiting: "Waiting",
+    };
+    expect(
+      buildCommandActiveFilterChips({
+        parsedLive: parsed("space:research #alpha kind:article is:unread @waiting"),
+        quickTagFilter: "beta",
+        resolvedSpace: SPACE,
+        formatters,
+      }),
+    ).toEqual([
+      { key: "tag:alpha", label: "#alpha" },
+      { key: "quick-tag:beta", label: "#beta" },
+      { key: "space:research", label: "@Research Notes" },
+      { key: "kind:article", label: "kind:article" },
+      { key: "is:unread", label: "Unread" },
+      { key: "@waiting", label: "Waiting" },
+    ]);
+    expect(
+      buildCommandActiveFilterChips({
+        parsedLive: parsed("space:unknown"),
+        quickTagFilter: "alpha",
+        resolvedSpace: null,
+        formatters,
+      }),
+    ).toEqual([
+      { key: "quick-tag:alpha", label: "#alpha" },
+      { key: "space:unknown", label: "@unknown" },
+    ]);
+  });
+
+  it("runs hybrid and keyword searches with success and fallback callbacks", () => {
+    let semanticCalls = 0;
+    let keywordCalls = 0;
+    const client = {
+      search: {
+        semantic: () => {
+          semanticCalls += 1;
+          return Promise.resolve({ hits: [HIT] });
+        },
+        query: () => {
+          keywordCalls += 1;
+          return Promise.resolve([HIT]);
+        },
+      },
+    } as unknown as InkadeClient;
+    const success: string[] = [];
+    const fallback: unknown[] = [];
+
+    expect(
+      runCommandPaletteSearch({
+        client,
+        searchMode: "hybrid",
+        q: "alpha",
+        spaceId: SPACE.id,
+        kind: "article",
+        tag: "alpha",
+        onSemanticSuccess: () => success.push("hybrid"),
+        onSemanticFallback: (err) => fallback.push(err),
+      }),
+    ).resolves.toEqual([{ ...HIT, matchSource: undefined }]);
+    expect(semanticCalls).toBe(1);
+    expect(success).toEqual(["hybrid"]);
+
+    expect(
+      runCommandPaletteSearch({
+        client,
+        searchMode: "keyword",
+        q: "alpha",
+        spaceId: undefined,
+        kind: undefined,
+        tag: undefined,
+        onSemanticSuccess: () => success.push("keyword"),
+        onSemanticFallback: (err) => fallback.push(err),
+      }),
+    ).resolves.toEqual([{ ...HIT, matchSource: "keyword" }]);
+    expect(keywordCalls).toBe(1);
+    expect(success).toEqual(["hybrid", "keyword"]);
+    expect(fallback).toEqual([]);
+  });
+});
