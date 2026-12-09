@@ -4,7 +4,6 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
-  type DocumentSummary,
   type OutlineNode,
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
@@ -22,6 +21,7 @@ import {
   readReplicaSpaces,
   readReplicaTemplates,
 } from "./replica-readers.ts";
+import { buildHydratedInfinitePages } from "./replica-hydrate-pages.ts";
 import { readReplicaWorkspaceSummary } from "./replica-summary.ts";
 import { readReplicaTasks } from "./replica-tasks.ts";
 
@@ -70,54 +70,6 @@ function shouldOverwriteDaily(
   );
 }
 
-function buildInfinitePage(
-  documents: readonly DocumentSummary[],
-  total: number,
-  offset: number,
-  trashedOnly: boolean | undefined,
-): Record<string, unknown> {
-  const nextOffset = offset + documents.length;
-  const hasMore = nextOffset < total;
-  return trashedOnly === true
-    ? { documents, total, hasMore, nextOffset, rewoundToZero: false }
-    : { documents, total, hasMore };
-}
-
-function buildHydratedInfinitePages(
-  filtered: readonly DocumentSummary[],
-  trashedOnly: boolean | undefined,
-  existingData: unknown,
-): { readonly pages: readonly Record<string, unknown>[]; readonly pageParams: readonly number[] } {
-  const existingPages =
-    isPlainRecord(existingData) && Array.isArray(existingData.pages) ? existingData.pages : null;
-  const firstPage = existingPages && isPlainRecord(existingPages[0]) ? existingPages[0] : null;
-  const firstDocs = firstPage && Array.isArray(firstPage.documents) ? firstPage.documents : null;
-  const isPaginated =
-    existingPages !== null &&
-    (existingPages.length > 1 || firstPage?.hasMore === true) &&
-    firstDocs !== null &&
-    firstDocs.length > 0;
-  if (!isPaginated) {
-    return {
-      pages: [buildInfinitePage(filtered, filtered.length, 0, trashedOnly)],
-      pageParams: [0],
-    };
-  }
-  const pageSize = firstDocs.length;
-  const pageCount = Math.max(1, existingPages.length);
-  const pages: Record<string, unknown>[] = [];
-  const pageParams: number[] = [];
-  for (let i = 0; i < pageCount; i += 1) {
-    const offset = i * pageSize;
-    if (i > 0 && offset >= filtered.length) break;
-    pages.push(
-      buildInfinitePage(filtered.slice(offset, offset + pageSize), filtered.length, offset, trashedOnly),
-    );
-    pageParams.push(offset);
-  }
-  return { pages, pageParams };
-}
-
 /**
  * Refreshes every active/cached `documents` query key (including paginated infinite library keys
  * and trashed lists) in `QueryClient` from `LocalReplicaStore` without wiping cached data.
@@ -133,20 +85,33 @@ export async function hydrateDocumentListsFromReplica(
   const isOffline = options?.online === false;
   const setDataOpts =
     options?.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
+  /** Online, the server is authoritative: only fill list entries it has not populated yet. */
+  const setListSafely = <T,>(queryKey: readonly unknown[], value: T): void => {
+    if (isOffline) {
+      queryClient.setQueryData(queryKey, value, setDataOpts);
+      return;
+    }
+    if (queryClient.getQueryData(queryKey) === undefined) {
+      queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });
+    }
+  };
   const cachedQueries = queryClient
     .getQueryCache()
     .findAll({ queryKey: inkadeQueryKeys.documentsPrefix() });
 
   const defaultList = await readReplicaDocuments(replicaStore, {});
-  queryClient.setQueryData(inkadeQueryKeys.documents({}), defaultList, setDataOpts);
+  setListSafely(inkadeQueryKeys.documents({}), defaultList);
 
   for (const query of cachedQueries) {
     if (isDocumentListFilterQueryKey(query.queryKey)) {
       const filter = query.queryKey[2];
       if (Object.keys(filter).length === 0) continue;
       if (!isOffline && filter.trashedOnly === true) continue;
+      // Online, a server-queried list (FTS `q` ranking, pagination, freshly created docs) is
+      // authoritative: replica substring matching must never replace it on a sync tick.
+      if (!isOffline && query.state.data !== undefined) continue;
       const filtered = await readReplicaDocuments(replicaStore, filter);
-      queryClient.setQueryData(query.queryKey, filtered, setDataOpts);
+      setListSafely(query.queryKey, filtered);
       continue;
     }
     if (isOffline && isInfiniteDocumentListQueryKey(query.queryKey)) {

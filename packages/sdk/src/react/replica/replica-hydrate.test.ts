@@ -77,3 +77,53 @@ describe("hydrateQueryClientFromReplica document tie-break", () => {
     );
   });
 });
+
+describe("hydrateQueryClientFromReplica online document list authority", () => {
+  test("never overwrites server-queried q/paginated lists while online", async () => {
+    const queryClient = new QueryClient();
+    const store = await seedReplica("replica copy", 2);
+    const searchKey = inkadeQueryKeys.documents({ q: "foo" });
+    const allKey = inkadeQueryKeys.documents({});
+    const infiniteKey = [...inkadeQueryKeys.documents({}), "infinite"] as const;
+
+    const serverSearchHit = [{ ...makeDoc("server FTS hit", 3), id: asDocumentId("doc_server_hit") }];
+    const serverAllDocs = [makeDoc("server all", 3)];
+    const serverPages = { pages: [{ documents: serverAllDocs, total: 1, hasMore: false }], pageParams: [0] };
+    queryClient.setQueryData(searchKey, serverSearchHit);
+    queryClient.setQueryData(allKey, serverAllDocs);
+    queryClient.setQueryData(infiniteKey, serverPages);
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+
+    expect(queryClient.getQueryData(searchKey)).toEqual(serverSearchHit);
+    expect(queryClient.getQueryData(allKey)).toEqual(serverAllDocs);
+    expect(queryClient.getQueryData(infiniteKey)).toEqual(serverPages);
+  });
+
+  test("still fills empty list entries online and fully overwrites them offline", async () => {
+    const queryClient = new QueryClient();
+    const store = await seedReplica("replica copy", 2);
+    const absentKey = inkadeQueryKeys.documents({ spaceId: SPACE_ID });
+    // A mounted-but-unresolved query: the entry exists in the cache with no data yet.
+    queryClient.getQueryCache().build(queryClient, { queryKey: absentKey });
+    expect(queryClient.getQueryData(absentKey)).toBeUndefined();
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+
+    const filled = queryClient.getQueryData<readonly DocumentRecord[]>(absentKey);
+    expect(filled?.map((doc) => doc.id)).toEqual([DOC_ID]);
+    expect(queryClient.getQueryData<readonly DocumentRecord[]>(inkadeQueryKeys.documents({}))).toHaveLength(1);
+
+    const serverDocs = [makeDoc("server all", 3)];
+    queryClient.setQueryData(inkadeQueryKeys.documents({}), serverDocs);
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+    expect(queryClient.getQueryData(inkadeQueryKeys.documents({}))).toEqual(serverDocs);
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: false });
+    expect(
+      queryClient.getQueryData<readonly DocumentRecord[]>(inkadeQueryKeys.documents({}))?.map(
+        (doc) => doc.title,
+      ),
+    ).toEqual(["replica copy"]);
+  });
+});
