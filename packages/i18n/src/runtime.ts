@@ -68,10 +68,45 @@ export function createInkadeI18nRuntime(
 
   syncDocumentLang(normalizeInkadeLocale(inkadeI18n.language));
 
+  let localeSwitchSeq = 0;
+  const pendingLoads = new Map<InkadeLocale, Promise<void>>();
+
+  function loadLocaleOnce(locale: InkadeLocale): Promise<void> {
+    if (inkadeI18n.hasResourceBundle(locale, "translation") || !options.loadLocaleBundle) {
+      return Promise.resolve();
+    }
+    const existing = pendingLoads.get(locale);
+    if (existing) return existing;
+    const pending = options.loadLocaleBundle(locale, inkadeI18n).finally(() => {
+      pendingLoads.delete(locale);
+    });
+    pendingLoads.set(locale, pending);
+    return pending;
+  }
+
+  function applyLocaleChange(locale: InkadeLocale): void {
+    const seq = ++localeSwitchSeq;
+    if (!inkadeI18n.hasResourceBundle(locale, "translation") && options.loadLocaleBundle) {
+      void loadLocaleOnce(locale)
+        .then(() => {
+          if (seq !== localeSwitchSeq) return;
+          return inkadeI18n.changeLanguage(locale);
+        })
+        .catch(() => {
+          // intentional-fallback: keep fallback catalog active if dynamic locale chunk fails
+        });
+      return;
+    }
+    void inkadeI18n.changeLanguage(locale);
+  }
+
   function initInkadeI18n(locale?: InkadeLocale): InkadeLocale {
     const target = locale ?? detectInitialLocale();
-    if (inkadeI18n.language !== target) {
-      void inkadeI18n.changeLanguage(target);
+    if (
+      inkadeI18n.language !== target ||
+      !inkadeI18n.hasResourceBundle(target, "translation")
+    ) {
+      applyLocaleChange(target);
     }
     syncDocumentLang(target);
     return target;
@@ -84,7 +119,7 @@ export function createInkadeI18nRuntime(
   function setInkadeLocale(locale: InkadeLocale): void {
     writeStoredLocale(locale);
     syncDocumentLang(locale);
-    void inkadeI18n.changeLanguage(locale);
+    applyLocaleChange(locale);
   }
 
   /**
@@ -94,9 +129,7 @@ export function createInkadeI18nRuntime(
    */
   async function ensureInkadeLocaleLoaded(locale?: InkadeLocale): Promise<InkadeLocale> {
     const target = locale ?? detectInitialLocale();
-    if (!inkadeI18n.hasResourceBundle(target, "translation") && options.loadLocaleBundle) {
-      await options.loadLocaleBundle(target, inkadeI18n);
-    }
+    await loadLocaleOnce(target);
     setInkadeLocale(target);
     return target;
   }

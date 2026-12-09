@@ -4,6 +4,7 @@ import {
   type DocumentId,
   type DocumentKind,
   type DocumentRecord,
+  type DocumentSummary,
   type OutlineNode,
 } from "@inkade/core";
 import type { LocalReplicaStore, StoredSyncEntity } from "@inkade/sync-engine";
@@ -70,6 +71,23 @@ function shouldOverwriteDaily(
   );
 }
 
+function mergeMonotonicOnlineDocumentList(
+  existing: readonly DocumentSummary[],
+  replicaList: readonly DocumentSummary[],
+): readonly DocumentSummary[] | null {
+  const replicaById = new Map(replicaList.map((doc) => [doc.id, doc] as const));
+  let changed = false;
+  const next = existing.map((cached) => {
+    const incoming = replicaById.get(cached.id);
+    if (incoming && incoming.version > cached.version) {
+      changed = true;
+      return incoming;
+    }
+    return cached;
+  });
+  return changed ? next : null;
+}
+
 /**
  * Refreshes every active/cached `documents` query key (including paginated infinite library keys
  * and trashed lists) in `QueryClient` from `LocalReplicaStore` without wiping cached data.
@@ -83,16 +101,31 @@ export async function hydrateDocumentListsFromReplica(
   },
 ): Promise<void> {
   const isOffline = options?.online === false;
+  const preserveExistingOnlineLists = options?.online === true;
   const setDataOpts =
     options?.updatedAt !== undefined ? { updatedAt: options.updatedAt } : undefined;
-  /** Online, the server is authoritative: only fill list entries it has not populated yet. */
-  const setListSafely = <T,>(queryKey: readonly unknown[], value: T): void => {
-    if (isOffline) {
+  /**
+   * Online background sync ticks never replace server-authoritative lists (preserving FTS5 `q`
+   * rankings and freshly REST-created docs not yet pulled into the replica), but they do
+   * monotonically upgrade existing list rows when the synced replica carries a strictly newer
+   * server version (`incoming.version > cached.version`).
+   */
+  const setListSafely = (
+    queryKey: readonly unknown[],
+    value: readonly DocumentSummary[],
+  ): void => {
+    if (!preserveExistingOnlineLists) {
       queryClient.setQueryData(queryKey, value, setDataOpts);
       return;
     }
-    if (queryClient.getQueryData(queryKey) === undefined) {
+    const existing = queryClient.getQueryData<readonly DocumentSummary[]>(queryKey);
+    if (existing === undefined) {
       queryClient.setQueryData(queryKey, value, setDataOpts ?? { updatedAt: 0 });
+      return;
+    }
+    const upgraded = mergeMonotonicOnlineDocumentList(existing, value);
+    if (upgraded) {
+      queryClient.setQueryData(queryKey, upgraded, setDataOpts);
     }
   };
   const cachedQueries = queryClient
@@ -107,9 +140,15 @@ export async function hydrateDocumentListsFromReplica(
       const filter = query.queryKey[2];
       if (Object.keys(filter).length === 0) continue;
       if (!isOffline && filter.trashedOnly === true) continue;
-      // Online, a server-queried list (FTS `q` ranking, pagination, freshly created docs) is
-      // authoritative: replica substring matching must never replace it on a sync tick.
-      if (!isOffline && query.state.data !== undefined) continue;
+      // Online FTS5 search lists (`q`) cannot be replicated by substring matching: never touch
+      // an already-populated server search list during an online sync tick.
+      if (
+        preserveExistingOnlineLists &&
+        query.state.data !== undefined &&
+        Boolean(filter.q?.trim())
+      ) {
+        continue;
+      }
       const filtered = await readReplicaDocuments(replicaStore, filter);
       setListSafely(query.queryKey, filtered);
       continue;
@@ -250,8 +289,9 @@ function invalidateOnlineDerivedCaches(
   hasBootstrap: boolean,
   changedDocumentIds?: readonly DocumentId[],
 ): void {
+  const hasChangedDocuments = Boolean(changedDocumentIds && changedDocumentIds.length > 0);
   const replicaHydratedPrefixes: readonly (readonly unknown[])[] = [
-    inkadeQueryKeys.documentsPrefix(),
+    ...(hasChangedDocuments ? [] : [inkadeQueryKeys.documentsPrefix()]),
     inkadeQueryKeys.spacesPrefix(),
     inkadeQueryKeys.savedViews(),
     inkadeQueryKeys.templatesPrefix(),
@@ -266,7 +306,11 @@ function invalidateOnlineDerivedCaches(
     void queryClient.invalidateQueries({ queryKey, refetchType: "none" });
   }
 
-  if (changedDocumentIds && changedDocumentIds.length > 0) {
+  if (hasChangedDocuments && changedDocumentIds) {
+    // Online sync ticks intentionally avoid overwriting server-authoritative document lists from
+    // the local replica, so once real document mutations land (`sync/push` or `sync/pull`),
+    // active document list queries must refetch to converge on the authoritative server version.
+    void queryClient.invalidateQueries({ queryKey: inkadeQueryKeys.documentsPrefix() });
     for (const documentId of changedDocumentIds) {
       inkadeInvalidations.graph(queryClient, documentId);
       inkadeInvalidations.taskChanged(queryClient);
@@ -336,7 +380,7 @@ export async function hydrateQueryClientFromReplica(
   if (hasBootstrap || docEntities.length > 0) {
     await hydrateDocumentListsFromReplica(queryClient, replicaStore, {
       ...(options.updatedAt !== undefined ? { updatedAt: options.updatedAt } : {}),
-      ...(options.online !== undefined ? { online: options.online } : {}),
+      online: !isOffline,
     });
   }
 

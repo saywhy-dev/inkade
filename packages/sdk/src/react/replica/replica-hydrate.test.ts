@@ -8,7 +8,10 @@ import {
 import { MemoryReplicaStore } from "@inkade/sync-engine";
 import { QueryClient } from "@tanstack/react-query";
 import { inkadeQueryKeys } from "../../query-keys.ts";
-import { hydrateQueryClientFromReplica } from "./replica-hydrate.ts";
+import {
+  hydrateDocumentListsFromReplica,
+  hydrateQueryClientFromReplica,
+} from "./replica-hydrate.ts";
 import { buildReplicaEntityRecord } from "./replica-readers.ts";
 
 const DOC_ID = asDocumentId("doc_hydrate_strict");
@@ -125,5 +128,59 @@ describe("hydrateQueryClientFromReplica online document list authority", () => {
         (doc) => doc.title,
       ),
     ).toEqual(["replica copy"]);
+  });
+
+  test("direct hydrateDocumentListsFromReplica without online:true applies optimistic local mutations", async () => {
+    const queryClient = new QueryClient();
+    const inboxKey = inkadeQueryKeys.documents({ limit: 300 });
+    queryClient.setQueryData(inboxKey, [makeDoc("before optimistic edit", 1)]);
+    const store = await seedReplica("after optimistic edit", 2);
+
+    await hydrateDocumentListsFromReplica(queryClient, store);
+
+    expect(
+      queryClient.getQueryData<readonly DocumentRecord[]>(inboxKey)?.map((doc) => doc.title),
+    ).toEqual(["after optimistic edit"]);
+  });
+
+  test("invalidates active document list queries (not refetchType:none) when changedDocumentIds arrive online", async () => {
+    const queryClient = new QueryClient();
+    const store = await seedReplica("synced v2", 2);
+    const invalidatedCalls: Array<{ readonly queryKey?: readonly unknown[]; readonly refetchType?: string }> = [];
+    const origInvalidate = queryClient.invalidateQueries.bind(queryClient);
+    queryClient.invalidateQueries = ((filters?: {
+      readonly queryKey?: readonly unknown[];
+      readonly refetchType?: string;
+    }) => {
+      invalidatedCalls.push({ queryKey: filters?.queryKey, refetchType: filters?.refetchType });
+      return origInvalidate(filters as Parameters<typeof origInvalidate>[0]);
+    }) as typeof queryClient.invalidateQueries;
+
+    await hydrateQueryClientFromReplica(queryClient, store, {
+      online: true,
+      changedDocumentIds: [DOC_ID],
+    });
+
+    const docsInvalidation = invalidatedCalls.find(
+      (call) => JSON.stringify(call.queryKey) === JSON.stringify(inkadeQueryKeys.documentsPrefix()),
+    );
+    expect(docsInvalidation).toBeDefined();
+    expect(docsInvalidation?.refetchType).toBeUndefined();
+  });
+
+  test("online sync tick monotonically upgrades stale v1 rows to synced v2 without dropping server-only docs", async () => {
+    const queryClient = new QueryClient();
+    const inboxKey = inkadeQueryKeys.documents({ spaceId: SPACE_ID, limit: 500 });
+    const serverOnlyDoc = { ...makeDoc("fresh REST doc", 1), id: asDocumentId("doc_rest_only") };
+    queryClient.setQueryData(inboxKey, [makeDoc("stale v1", 1), serverOnlyDoc]);
+    const store = await seedReplica("synced v2", 2);
+
+    await hydrateQueryClientFromReplica(queryClient, store, { online: true });
+
+    const hydrated = queryClient.getQueryData<readonly DocumentRecord[]>(inboxKey);
+    expect(hydrated?.map((d) => `${d.id}:${d.title}:v${d.version}`)).toEqual([
+      `${DOC_ID}:synced v2:v2`,
+      "doc_rest_only:fresh REST doc:v1",
+    ]);
   });
 });
