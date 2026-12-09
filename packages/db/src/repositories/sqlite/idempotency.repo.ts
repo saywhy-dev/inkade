@@ -24,6 +24,8 @@ function mapRow(row: typeof idempotencyKeys.$inferSelect): IdempotencyKeyRecord 
     status: row.status === "completed" ? "completed" : "pending",
     createdAt: row.createdAt,
     expiresAt: row.expiresAt,
+    pendingExpiresAt: row.pendingExpiresAt ?? null,
+    claimToken: row.claimToken ?? null,
   };
 }
 
@@ -52,8 +54,9 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
       this.ctx.sqlite
         .query(
           `INSERT INTO idempotency_keys
-             (id, workspace_id, principal_id, scope, key, request_hash, resource_id, response_json, status, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'pending', ?, ?)
+             (id, workspace_id, principal_id, scope, key, request_hash, resource_id, response_json,
+              status, created_at, expires_at, pending_expires_at, claim_token)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'pending', ?, ?, ?, ?)
            ON CONFLICT (workspace_id, principal_id, scope, key) DO NOTHING`,
         )
         .run(
@@ -65,15 +68,66 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
           input.requestHash,
           input.createdAt,
           input.expiresAt,
+          input.pendingExpiresAt,
+          input.claimToken,
         );
 
-      const row = this.ctx.db
+      let row = this.ctx.db
         .select()
         .from(idempotencyKeys)
         .where(this.scopeWhere(input))
         .get();
       if (!row) {
         throw new Error("idempotency claim row vanished after upsert");
+      }
+      if (row.id === input.id) {
+        return { claimed: true, record: mapRow(row) };
+      }
+      if (row.status === "completed") {
+        return { claimed: false, record: mapRow(row) };
+      }
+
+      // Stale-lease reclaim: a crashed owner that never completed leaves a `pending` row behind.
+      // Reclaim atomically only when its short lease has elapsed (or, for legacy rows written
+      // before the lease column existed, when `created_at` is older than the lease window).
+      // `id = ?` guards against two reclaimers racing; the loser observes the winner's row.
+      const nowIso = new Date().toISOString();
+      const reclaim = this.ctx.sqlite
+        .query(
+          `UPDATE idempotency_keys
+           SET id = ?, request_hash = ?, created_at = ?, expires_at = ?,
+               pending_expires_at = ?, claim_token = ?, resource_id = NULL, response_json = NULL
+           WHERE workspace_id = ? AND principal_id = ? AND scope = ? AND key = ?
+             AND status = 'pending' AND id = ?
+             AND (
+               (pending_expires_at IS NOT NULL AND pending_expires_at < ?)
+               OR (pending_expires_at IS NULL AND created_at < ?)
+             )`,
+        )
+        .run(
+          input.id,
+          input.requestHash,
+          input.createdAt,
+          input.expiresAt,
+          input.pendingExpiresAt,
+          input.claimToken,
+          input.workspaceId,
+          input.principalId,
+          input.scope,
+          input.key,
+          row.id,
+          nowIso,
+          input.staleBeforeIso,
+        );
+      if (reclaim.changes === 1) {
+        row = this.ctx.db
+          .select()
+          .from(idempotencyKeys)
+          .where(this.scopeWhere(input))
+          .get();
+        if (!row) {
+          throw new Error("idempotency claim row vanished after reclaim");
+        }
       }
       return { claimed: row.id === input.id, record: mapRow(row) };
     });
@@ -88,7 +142,7 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
           `UPDATE idempotency_keys
            SET resource_id = ?, response_json = ?, status = 'completed'
            WHERE workspace_id = ? AND principal_id = ? AND scope = ? AND key = ?
-             AND request_hash = ? AND status = 'pending'`,
+             AND request_hash = ? AND claim_token = ? AND status = 'pending'`,
         )
         .run(
           input.resourceId,
@@ -98,6 +152,7 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
           input.scope,
           input.key,
           input.requestHash,
+          input.claimToken,
         );
       if (result.changes !== 1) {
         throw new Error("idempotency claim is no longer pending; refusing to overwrite completed row");
@@ -105,9 +160,19 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
     });
   }
 
-  release(scope: IdempotencyScope): Promise<void> {
+  release(scope: IdempotencyScope, claimToken?: string): Promise<void> {
     return syncToPromise(() => {
-      this.ctx.db.delete(idempotencyKeys).where(this.scopeWhere(scope)).run();
+      if (claimToken === undefined) {
+        this.ctx.db.delete(idempotencyKeys).where(this.scopeWhere(scope)).run();
+        return;
+      }
+      this.ctx.sqlite
+        .query(
+          `DELETE FROM idempotency_keys
+           WHERE workspace_id = ? AND principal_id = ? AND scope = ? AND key = ?
+             AND status = 'pending' AND claim_token = ?`,
+        )
+        .run(scope.workspaceId, scope.principalId, scope.scope, scope.key, claimToken);
     });
   }
 

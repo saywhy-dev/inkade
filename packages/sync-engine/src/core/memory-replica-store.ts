@@ -1,6 +1,5 @@
 import {
   computeSyncEntityChecksum,
-  isPlainRecord,
   type DocumentId,
   type SpaceId,
   type SyncChecksumBucket,
@@ -12,6 +11,11 @@ import type {
   ReplicaSyncMeta,
   StoredSyncEntity,
 } from "../types/index.ts";
+import {
+  collectCascadeDeleteKeys,
+  resolveAppliedReplicaSyncSeq,
+  shouldApplyIncomingReplicaEntity,
+} from "./replica-consistency.ts";
 
 function createDefaultReplicaMeta(): ReplicaSyncMeta {
   return {
@@ -32,34 +36,6 @@ function createDefaultReplicaMeta(): ReplicaSyncMeta {
 
 function entityStoreKey(entityType: SyncEntityType, entityId: string): string {
   return `${entityType}:${entityId}`;
-}
-
-function shouldSkipStaleEntity(
-  incoming: StoredSyncEntity,
-  current: StoredSyncEntity,
-): boolean {
-  if (incoming.version !== null && current.version !== null) {
-    if (incoming.version < current.version) {
-      return true;
-    }
-    if (
-      incoming.version === current.version &&
-      incoming.syncSeq > 0 &&
-      current.syncSeq > 0 &&
-      incoming.syncSeq < current.syncSeq
-    ) {
-      return true;
-    }
-    return false;
-  }
-  if (
-    incoming.syncSeq > 0 &&
-    current.syncSeq > 0 &&
-    incoming.syncSeq < current.syncSeq
-  ) {
-    return true;
-  }
-  return false;
 }
 
 /**
@@ -129,32 +105,20 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     for (const incoming of entries) {
       const key = entityStoreKey(incoming.entityType, incoming.entityId);
       const current = this.entities.get(key);
-      if (current && shouldSkipStaleEntity(incoming, current)) {
+      if (!shouldApplyIncomingReplicaEntity(current, incoming)) {
         skippedStaleCount += 1;
         continue;
       }
-      const normalizedSyncSeq =
-        incoming.syncSeq === 0 && current && current.syncSeq > 0
-          ? current.syncSeq
-          : incoming.syncSeq;
       this.entities.set(key, {
         ...incoming,
         key,
-        syncSeq: normalizedSyncSeq,
+        syncSeq: resolveAppliedReplicaSyncSeq(incoming, current),
       });
       appliedCount += 1;
     }
 
     for (const del of deletes ?? []) {
-      if (del.entityType === "space") {
-        this.deleteByRootSync("space", del.entityId);
-      } else if (del.entityType === "document") {
-        this.deleteByRootSync("document", del.entityId);
-      } else if (del.entityType === "document_highlight") {
-        this.deleteHighlightAndCommentsSync(del.entityId);
-      } else {
-        this.entities.delete(entityStoreKey(del.entityType, del.entityId));
-      }
+      this.deleteCascadeSync(del);
     }
 
     if (metaUpdate) {
@@ -165,69 +129,21 @@ export class MemoryReplicaStore implements LocalReplicaStore {
     return Promise.resolve({ appliedCount, skippedStaleCount });
   }
 
-  private deleteHighlightAndCommentsSync(highlightId: string): number {
+  private deleteCascadeSync(del: EntityDeleteRef): number {
+    const keysToDelete = collectCascadeDeleteKeys(del, [...this.entities.values()]);
     let deleted = 0;
-    const hlKey = entityStoreKey("document_highlight", highlightId);
-    if (this.entities.delete(hlKey)) {
-      deleted += 1;
-    }
-    for (const [key, entity] of this.entities) {
-      if (
-        entity.entityType === "highlight_comment" &&
-        isPlainRecord(entity.data) &&
-        entity.data.highlightId === highlightId
-      ) {
-        this.entities.delete(key);
-        deleted += 1;
-      }
-    }
-    return deleted;
-  }
-
-  private deleteByRootSync(entityType: "space" | "document", entityId: string): number {
-    let deleted = 0;
-    if (entityType === "document") {
-      for (const [key, entity] of this.entities) {
-        const isTargetDoc = entity.entityType === "document" && entity.entityId === entityId;
-        const isChild = entity.documentId === entityId;
-        if (isTargetDoc || isChild) {
-          this.entities.delete(key);
-          deleted += 1;
-        }
-      }
-      return deleted;
-    }
-
-    const docIdsInSpace = new Set<string>();
-    for (const entity of this.entities.values()) {
-      if (entity.entityType === "document" && entity.spaceId === entityId) {
-        docIdsInSpace.add(entity.entityId);
-      }
-    }
-
-    for (const [key, entity] of this.entities) {
-      const isTargetSpace = entity.entityType === "space" && entity.entityId === entityId;
-      const belongsToSpace = entity.spaceId === entityId;
-      const belongsToSpaceDoc =
-        entity.documentId !== null && docIdsInSpace.has(entity.documentId);
-      if (isTargetSpace || belongsToSpace || belongsToSpaceDoc) {
-        this.entities.delete(key);
-        deleted += 1;
-      }
+    for (const key of keysToDelete) {
+      if (this.entities.delete(key)) deleted += 1;
     }
     return deleted;
   }
 
   deleteByRoot(entityType: "space" | "document", entityId: string): Promise<number> {
-    return Promise.resolve(this.deleteByRootSync(entityType, entityId));
+    return Promise.resolve(this.deleteCascadeSync({ entityType, entityId }));
   }
 
   deleteEntity(entityType: SyncEntityType, entityId: string): Promise<void> {
-    if (entityType === "document_highlight") {
-      this.deleteHighlightAndCommentsSync(entityId);
-    } else {
-      this.entities.delete(entityStoreKey(entityType, entityId));
-    }
+    this.deleteCascadeSync({ entityType, entityId });
     return Promise.resolve();
   }
 

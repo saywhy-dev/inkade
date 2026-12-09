@@ -18,6 +18,10 @@ export interface IdempotencyKeyRecord {
   readonly status: IdempotencyKeyStatus;
   readonly createdAt: string;
   readonly expiresAt: string;
+  /** Short lease that lets another attempt reclaim a crashed `pending` row. */
+  readonly pendingExpiresAt: string | null;
+  /** Unique token of the current claimant; completion must present the same token. */
+  readonly claimToken: string | null;
 }
 
 export interface IdempotencyScope {
@@ -32,6 +36,12 @@ export interface ClaimIdempotencyKeyInput extends IdempotencyScope {
   readonly id: string;
   readonly createdAt: string;
   readonly expiresAt: string;
+  /** End of the short claim lease; after this a crashed pending row may be reclaimed. */
+  readonly pendingExpiresAt: string;
+  /** Unique token that must be echoed by `complete` to prove claim ownership. */
+  readonly claimToken: string;
+  /** A pending row whose lease ended before this ISO instant is considered stale. */
+  readonly staleBeforeIso: string;
 }
 
 export interface ClaimIdempotencyKeyResult {
@@ -43,6 +53,8 @@ export interface ClaimIdempotencyKeyResult {
 
 export interface CompleteIdempotencyKeyInput extends IdempotencyScope {
   readonly requestHash: string;
+  /** Must equal the current row's `claim_token`; a rotated (stale) owner is rejected. */
+  readonly claimToken: string;
   readonly resourceId: string;
   readonly responseJson: string;
 }
@@ -56,6 +68,10 @@ export interface IdempotencyRepo {
   find(scope: IdempotencyScope): Promise<IdempotencyKeyRecord | null>;
   claim(input: ClaimIdempotencyKeyInput): Promise<ClaimIdempotencyKeyResult>;
   complete(input: CompleteIdempotencyKeyInput): Promise<void>;
-  release(scope: IdempotencyScope): Promise<void>;
+  /**
+   * Releases a failed claim. When `claimToken` is supplied the delete is conditional, so a zombie
+   * owner whose lease was already reclaimed cannot delete the new owner's row.
+   */
+  release(scope: IdempotencyScope, claimToken?: string): Promise<void>;
   purgeExpired(nowIso: string): Promise<number>;
 }

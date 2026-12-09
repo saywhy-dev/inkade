@@ -17,8 +17,8 @@ describe("Drizzle Single-Source Migrations & CJK FTS5", () => {
           "SELECT hash, created_at FROM __drizzle_migrations ORDER BY created_at ASC",
         )
         .all();
-      // 0000..0006 plus the 0007 idempotency ledger migration.
-      expect(migrations1).toHaveLength(8);
+      // 0000..0007 plus the 0008 sync/idempotency hardening migration.
+      expect(migrations1).toHaveLength(9);
 
       const highlightColumns = bundle1.sqlite
         .query<{ name: string }, []>("PRAGMA table_info(document_highlights)")

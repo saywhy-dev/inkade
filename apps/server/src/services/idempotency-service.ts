@@ -9,6 +9,11 @@ export const IDEMPOTENCY_KEY_HEADER = "idempotency-key";
 export const IDEMPOTENCY_KEY_ALIAS_HEADER = "x-inkade-idempotency-key";
 /** Dedupe window for a replayed create. Long enough to cover refresh/retry storms and offline replay. */
 export const DEFAULT_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
+/**
+ * Short lease owned by an in-flight claim. A crashed process that leaves a `pending` row behind is
+ * reclaimed after this window instead of blocking the key for the full 24h dedupe TTL.
+ */
+export const DEFAULT_IDEMPOTENCY_PENDING_LEASE_MS = 45 * 1_000;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 const MIN_IDEMPOTENCY_KEY_LENGTH = 8;
 const SAFE_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_:.~-]+$/;
@@ -89,6 +94,8 @@ export interface IdempotentCreateRequest<T> {
   /** Canonical SHA-256 of the request payload; recorded on the claim and checked on replay. */
   readonly requestHash?: string | undefined;
   readonly ttlMs?: number | undefined;
+  /** Overrides the crash-recovery lease for this claim (default 45s). */
+  readonly pendingLeaseMs?: number | undefined;
   /** Optional fallback for legacy ledger rows that have no stored response body. */
   readonly replay?: ((resourceId: string) => Promise<T | null>) | undefined;
   /** Serializes the successful response body for byte-identical replays. Defaults to the resource id. */
@@ -109,8 +116,14 @@ export interface IdempotentCreateRequest<T> {
  */
 export class IdempotencyService {
   private readonly queues = new Map<string, Promise<void>>();
+  private readonly pendingLeaseMs: number;
 
-  constructor(private readonly repo: IdempotencyRepo) {}
+  constructor(
+    private readonly repo: IdempotencyRepo,
+    options?: { readonly pendingLeaseMs?: number | undefined },
+  ) {
+    this.pendingLeaseMs = options?.pendingLeaseMs ?? DEFAULT_IDEMPOTENCY_PENDING_LEASE_MS;
+  }
 
   private serialize<T>(queueKey: string, run: () => Promise<T>): Promise<T> {
     const previous = this.queues.get(queueKey) ?? Promise.resolve();
@@ -197,9 +210,23 @@ export class IdempotencyService {
   ): Promise<IdempotentCreateOutcome<T>> {
     const base = this.baseScope(request);
     const ttlMs = request.ttlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS;
+    const leaseMs = request.pendingLeaseMs ?? this.pendingLeaseMs;
     const now = new Date();
     const nowIso = now.toISOString();
-    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+
+    const makeClaimInput = () => {
+      const claimNow = new Date();
+      return {
+        ...base,
+        requestHash: request.requestHash ?? "",
+        id: `idem_${crypto.randomUUID()}`,
+        createdAt: claimNow.toISOString(),
+        expiresAt: new Date(claimNow.getTime() + ttlMs).toISOString(),
+        pendingExpiresAt: new Date(claimNow.getTime() + leaseMs).toISOString(),
+        claimToken: crypto.randomUUID(),
+        staleBeforeIso: new Date(claimNow.getTime() - leaseMs).toISOString(),
+      };
+    };
 
     // Opportunistic GC keeps the ledger bounded without a dedicated scheduler.
     await this.repo.purgeExpired(nowIso).catch(() => 0);
@@ -214,13 +241,7 @@ export class IdempotencyService {
       );
     }
 
-    const claimInput = {
-      ...base,
-      requestHash: request.requestHash ?? "",
-      id: `idem_${crypto.randomUUID()}`,
-      createdAt: nowIso,
-      expiresAt,
-    };
+    let claimInput = makeClaimInput();
     let claim = await this.repo.claim(claimInput);
     if (!claim.claimed) {
       if (claim.record.status === "completed") {
@@ -234,8 +255,9 @@ export class IdempotencyService {
       // A pending row belongs to another server instance: wait for it instead of creating.
       const settled = await this.waitForPending(base, request);
       if (settled) return settled;
-      // The other attempt failed and released its claim: retry exactly once.
-      claim = await this.repo.claim({ ...claimInput, id: `idem_${crypto.randomUUID()}` });
+      // The other attempt failed and released its claim: retry exactly once with a fresh owner.
+      claimInput = makeClaimInput();
+      claim = await this.repo.claim(claimInput);
       if (!claim.claimed) {
         if (claim.record.status === "completed") {
           const replayed = await this.replayCompleted(claim.record, request);
@@ -250,6 +272,7 @@ export class IdempotencyService {
       await this.repo.complete({
         ...base,
         requestHash: claimInput.requestHash,
+        claimToken: claimInput.claimToken,
         resourceId: created.resourceId,
         responseJson: JSON.stringify(
           request.serializeResponse ? request.serializeResponse(created.value) : { resourceId: created.resourceId },
@@ -257,7 +280,8 @@ export class IdempotencyService {
       });
       return { value: created.value, replayed: false, replayResponse: undefined };
     } catch (error) {
-      await this.repo.release(base).catch(() => undefined);
+      // Conditional release: never delete a row that a newer owner already reclaimed.
+      await this.repo.release(base, claimInput.claimToken).catch(() => undefined);
       throw error;
     }
   }

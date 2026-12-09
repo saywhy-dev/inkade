@@ -106,12 +106,49 @@ export function lookupDocumentMetaForSync(
   };
 }
 
-/** Last recorded space before the current changelog row replaces it. */
-function lookupPreviousSyncSpaceStmt(sqlite: Database) {
-  return sqlite.query<{ space_id: string | null }, [string, string, string]>(
-    `SELECT space_id FROM sync_changelog
+interface PreviousSyncSnapshotRow {
+  readonly space_id: string | null;
+  readonly prev_space_ids_json: string | null;
+  readonly prev_kind: string | null;
+  readonly prev_tags_json: string | null;
+}
+
+/** Last recorded revocation snapshot before the current changelog row replaces it. */
+function lookupPreviousSyncSnapshotStmt(sqlite: Database) {
+  return sqlite.query<PreviousSyncSnapshotRow, [string, string, string]>(
+    `SELECT space_id, prev_space_ids_json, prev_kind, prev_tags_json FROM sync_changelog
      WHERE workspace_id = ? AND entity_type = ? AND entity_id = ?`,
   );
+}
+
+/** Document kind (existence probe) and its current tags, captured before the row is overwritten. */
+function lookupDocumentKindStmt(sqlite: Database) {
+  return sqlite.query<{ kind: string }, [string, string]>(
+    `SELECT kind FROM documents WHERE workspace_id = ? AND id = ?`,
+  );
+}
+
+function lookupDocumentTagsStmt(sqlite: Database) {
+  return sqlite.query<{ tag: string }, [string]>(
+    `SELECT tag FROM document_tags WHERE document_id = ? ORDER BY tag ASC`,
+  );
+}
+
+function parseStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((value): value is string => typeof value === "string");
+  } catch {
+    // intentional-fallback: a corrupt historical snapshot degrades to "unknown" (null), never
+    // silently claiming the document had no tags/spaces.
+    return [];
+  }
+}
+
+function serializeSortedSet(values: ReadonlySet<string>): string {
+  return JSON.stringify([...values].sort());
 }
 
 /**
@@ -132,17 +169,23 @@ export function recordSyncChangeSync(
   let seq = state.currentSeq;
 
   // The changelog still carries the pre-move space even when a caller migrated checksums first.
-  const lookupPreviousSpaceStmt = lookupPreviousSyncSpaceStmt(sqlite);
+  const lookupPreviousSnapshotStmt = lookupPreviousSyncSnapshotStmt(sqlite);
+  const lookupDocKindStmt = lookupDocumentKindStmt(sqlite);
+  const lookupDocTagsStmt = lookupDocumentTagsStmt(sqlite);
 
   const upsertChangelogStmt = sqlite.query(
     `INSERT INTO sync_changelog (
-       workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id, op, occurred_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id,
+       prev_space_ids_json, prev_kind, prev_tags_json, op, occurred_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(workspace_id, entity_type, entity_id)
      DO UPDATE SET
        sync_seq = excluded.sync_seq,
        space_id = excluded.space_id,
        prev_space_id = excluded.prev_space_id,
+       prev_space_ids_json = excluded.prev_space_ids_json,
+       prev_kind = excluded.prev_kind,
+       prev_tags_json = excluded.prev_tags_json,
        op = excluded.op,
        occurred_at = excluded.occurred_at`,
   );
@@ -182,15 +225,42 @@ export function recordSyncChangeSync(
 
     seq += 1;
     const occurredAt = entry.occurredAt ?? ts;
-    const previousSpaceId =
-      lookupPreviousSpaceStmt.get(workspaceId, entry.entityType, entry.entityId)?.space_id ?? null;
+    const previous = lookupPreviousSnapshotStmt.get(
+      workspaceId,
+      entry.entityType,
+      entry.entityId,
+    );
+
+    // Cumulative space history: every space the entity ever occupied (including the immediate
+    // previous one) so A->B->C->D never loses the A-scoped revocation tombstone.
+    const previousSpaceIds = new Set(parseStringArray(previous?.prev_space_ids_json));
+    if (previous?.space_id) previousSpaceIds.add(previous.space_id);
+
+    let previousKind = previous?.prev_kind ?? null;
+    let previousTagsJson = previous?.prev_tags_json ?? null;
+    if (entry.entityType === "document") {
+      const docRow = lookupDocKindStmt.get(workspaceId, entry.entityId);
+      const previousTags = new Set(parseStringArray(previous?.prev_tags_json));
+      // Only claim "known tags" when we can actually observe the document or already hold a
+      // historical snapshot; otherwise keep NULL so scoped pulls fail closed via rebootstrap.
+      const tagsKnown = docRow !== null || previousTagsJson !== null;
+      if (docRow !== null) {
+        for (const row of lookupDocTagsStmt.all(entry.entityId)) previousTags.add(row.tag);
+      }
+      previousKind = entry.kind ?? docRow?.kind ?? previousKind;
+      previousTagsJson = tagsKnown ? serializeSortedSet(previousTags) : null;
+    }
+
     upsertChangelogStmt.run(
       workspaceId,
       entry.entityType,
       entry.entityId,
       seq,
       entry.spaceId ?? null,
-      previousSpaceId,
+      previous?.space_id ?? null,
+      serializeSortedSet(previousSpaceIds),
+      previousKind,
+      previousTagsJson,
       entry.op,
       occurredAt,
     );

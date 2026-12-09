@@ -45,7 +45,27 @@ class MemoryIdempotencyRepo implements IdempotencyRepo {
     this.claimCount += 1;
     const key = scopeKey(input);
     const existing = this.rows.get(key);
-    if (existing) return Promise.resolve({ claimed: false, record: existing });
+    if (existing) {
+      if (existing.status === "completed") {
+        return Promise.resolve({ claimed: false, record: existing });
+      }
+      const nowIso = new Date().toISOString();
+      const stale =
+        (existing.pendingExpiresAt !== null && existing.pendingExpiresAt < nowIso) ||
+        (existing.pendingExpiresAt === null && existing.createdAt < input.staleBeforeIso);
+      if (!stale) return Promise.resolve({ claimed: false, record: existing });
+      const reclaimed: IdempotencyKeyRecord = {
+        ...input,
+        workspaceId: input.workspaceId,
+        principalId: input.principalId,
+        resourceId: null,
+        responseJson: null,
+        requestHash: input.requestHash,
+        status: "pending",
+      };
+      this.rows.set(key, reclaimed);
+      return Promise.resolve({ claimed: true, record: reclaimed });
+    }
     const record: IdempotencyKeyRecord = {
       ...input,
       workspaceId: input.workspaceId,
@@ -63,6 +83,9 @@ class MemoryIdempotencyRepo implements IdempotencyRepo {
     const key = scopeKey(input);
     const existing = this.rows.get(key);
     if (!existing) return Promise.resolve();
+    if (existing.status !== "pending" || existing.claimToken !== input.claimToken) {
+      return Promise.resolve();
+    }
     this.rows.set(key, {
       ...existing,
       status: "completed",
@@ -73,8 +96,13 @@ class MemoryIdempotencyRepo implements IdempotencyRepo {
     return Promise.resolve();
   }
 
-  release(scope: IdempotencyScope): Promise<void> {
-    this.rows.delete(scopeKey(scope));
+  release(scope: IdempotencyScope, claimToken?: string): Promise<void> {
+    const key = scopeKey(scope);
+    const existing = this.rows.get(key);
+    if (claimToken !== undefined && existing?.claimToken !== claimToken) {
+      return Promise.resolve();
+    }
+    this.rows.delete(key);
     return Promise.resolve();
   }
 
@@ -253,14 +281,18 @@ describe("IdempotencyService", () => {
   test("a pending row that never completes fails closed with CONFLICT instead of creating", async () => {
     const repo = new MemoryIdempotencyRepo();
     const service = new IdempotencyService(repo);
+    const stuckNow = new Date();
     await repo.claim({
       workspaceId: principal.workspaceId,
       principalId: resolvePrincipalId(principal),
       scope: "create_document",
       key: "draft_stuck_key_123",
       id: "idem_stuck",
-      createdAt: new Date().toISOString(),
-      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      createdAt: stuckNow.toISOString(),
+      expiresAt: new Date(stuckNow.getTime() + 60_000).toISOString(),
+      pendingExpiresAt: new Date(stuckNow.getTime() + 45_000).toISOString(),
+      claimToken: "claim_stuck_token",
+      staleBeforeIso: new Date(stuckNow.getTime() - 45_000).toISOString(),
       requestHash: computeRequestHash({ title: "stuck" }),
     });
     let attempts = 0;
@@ -284,5 +316,111 @@ describe("IdempotencyService", () => {
       message: "Idempotency request is already in progress",
     });
     expect(attempts).toBe(0);
+  });
+
+  test("reclaims a stale pending claim left by a crashed process", async () => {
+    const bundle = createSqliteDatabase(":memory:");
+    try {
+      const repos = createSqliteRepositories(bundle.sqlite, bundle.db);
+      const service = new IdempotencyService(repos.idempotency);
+      const key = "stale_pending_key_123";
+      const now = Date.now();
+      // A crashed owner never wrote a lease column (legacy row): created_at is the only signal.
+      bundle.sqlite
+        .query(
+          `INSERT INTO idempotency_keys
+             (id, workspace_id, principal_id, scope, key, request_hash, resource_id, response_json,
+              status, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'pending', ?, ?)`,
+        )
+        .run(
+          "idem_stale_crashed",
+          principal.workspaceId,
+          resolvePrincipalId(principal),
+          "create_document",
+          key,
+          computeRequestHash({ title: "stale" }),
+          new Date(now - 2 * 60 * 60 * 1_000).toISOString(),
+          new Date(now + DEFAULT_IDEMPOTENCY_TTL_MS).toISOString(),
+        );
+
+      let createCalls = 0;
+      const outcome = await service.run({
+        principal,
+        scope: "create_document",
+        key,
+        requestHash: computeRequestHash({ title: "stale" }),
+        replay: () => Promise.resolve(null),
+        create: () => {
+          createCalls += 1;
+          return Promise.resolve({ value: { id: "doc_recovered" }, resourceId: "doc_recovered" });
+        },
+      });
+
+      expect(outcome.replayed).toBe(false);
+      expect(createCalls).toBe(1);
+      expect(outcome.value).toEqual({ id: "doc_recovered" });
+    } finally {
+      bundle.sqlite.close();
+    }
+  });
+
+  test("a stale claim owner cannot complete after the lease is reclaimed", async () => {
+    const bundle = createSqliteDatabase(":memory:");
+    try {
+      const repo = createSqliteRepositories(bundle.sqlite, bundle.db).idempotency;
+      const base = {
+        workspaceId: principal.workspaceId,
+        principalId: resolvePrincipalId(principal),
+        scope: "create_document",
+        key: "fenced_claim_key_123",
+        requestHash: computeRequestHash({ title: "fenced" }),
+      };
+      const now = Date.now();
+      const first = await repo.claim({
+        ...base,
+        id: "idem_fenced_first",
+        createdAt: new Date(now - 60 * 60 * 1_000).toISOString(),
+        expiresAt: new Date(now + DEFAULT_IDEMPOTENCY_TTL_MS).toISOString(),
+        pendingExpiresAt: new Date(now - 30 * 60 * 1_000).toISOString(),
+        claimToken: "claim_token_first",
+        staleBeforeIso: new Date(now - 45_000).toISOString(),
+      });
+      expect(first.claimed).toBe(true);
+
+      const second = await repo.claim({
+        ...base,
+        id: "idem_fenced_second",
+        createdAt: new Date(now).toISOString(),
+        expiresAt: new Date(now + DEFAULT_IDEMPOTENCY_TTL_MS).toISOString(),
+        pendingExpiresAt: new Date(now + 45_000).toISOString(),
+        claimToken: "claim_token_second",
+        staleBeforeIso: new Date(now - 45_000).toISOString(),
+      });
+      expect(second.claimed).toBe(true);
+
+      let staleCompletionError: unknown = null;
+      try {
+        await repo.complete({
+          ...base,
+          claimToken: "claim_token_first",
+          resourceId: "doc_zombie",
+          responseJson: "{}",
+        });
+      } catch (error) {
+        staleCompletionError = error;
+      }
+      expect(staleCompletionError).toBeInstanceOf(Error);
+
+      await repo.complete({
+        ...base,
+        claimToken: "claim_token_second",
+        resourceId: "doc_live",
+        responseJson: "{}",
+      });
+      expect((await repo.find(base))?.resourceId).toBe("doc_live");
+    } finally {
+      bundle.sqlite.close();
+    }
   });
 });

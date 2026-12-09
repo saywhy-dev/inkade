@@ -1134,6 +1134,12 @@ export const syncChangelog = sqliteTable(
     spaceId: text("space_id"),
     /** Space observed before this changelog row overwrote the checksum snapshot. */
     prevSpaceId: text("prev_space_id"),
+    /** Cumulative JSON array of every space this entity has ever occupied (A->B->C revocation). */
+    prevSpaceIdsJson: text("prev_space_ids_json"),
+    /** Document kind the scoped token could have observed before the latest change. */
+    prevKind: text("prev_kind"),
+    /** Cumulative JSON array of tags the document ever carried (scoped tag tombstone safety). */
+    prevTagsJson: text("prev_tags_json"),
     op: text("op", { enum: SYNC_CHANGELOG_OPS }).notNull(),
     occurredAt: text("occurred_at").notNull(),
   },
@@ -1266,6 +1272,10 @@ export const idempotencyKeys = sqliteTable(
     status: text("status").notNull().default("pending"),
     createdAt: text("created_at").notNull(),
     expiresAt: text("expires_at").notNull(),
+    /** Short lease after which a crashed `pending` row may be reclaimed by another attempt. */
+    pendingExpiresAt: text("pending_expires_at"),
+    /** Unique token owned by the claimant; completion is rejected once it rotates. */
+    claimToken: text("claim_token"),
   },
   (table) => [
     uniqueIndex("idempotency_keys_scope_unique").on(
@@ -1275,5 +1285,6 @@ export const idempotencyKeys = sqliteTable(
       table.key,
     ),
     index("idx_idempotency_keys_expires_at").on(table.expiresAt),
+    index("idx_idempotency_keys_pending_expires_at").on(table.pendingExpiresAt),
   ],
 );
