@@ -17,6 +17,7 @@ import { resolveRouteStaticData, type WorkspaceRightRailKind } from "../../featu
 import { usePersistedPaneWidth } from "../../features/shell/use-persisted-pane-width.ts";
 import { ViewHeaderVariantProvider } from "../../features/shell/ViewHeaderBar.tsx";
 import { PANE_WIDTH_BOUNDS } from "../../features/shell/workspace-commands.ts";
+import { useReadOnlyMode } from "../../features/shell/embed-host-bridge.ts";
 import { useWorkspaceShellStore } from "../../features/shell/workspace-shell-store.ts";
 import { useWorkspaceTabsStore } from "../../features/shell/workspace-tabs-store.ts";
 import { useEmbedConfig } from "../../lib/embed-config.ts";
@@ -93,6 +94,7 @@ function WorkspaceMainCanvas({
   if (hideMobileNav) nonManagedPaddingClass = "pb-4";
   else if (isSettingsRoute) nonManagedPaddingClass = "pb-[calc(1rem+env(safe-area-inset-bottom,0px))] md:pb-0";
 
+  const isReadOnly = useReadOnlyMode();
   const mainElement = paneManaged ? (
     <main className={cn("flex min-h-0 flex-1 flex-col overflow-hidden", hideMobileNav ? "pb-0" : "pb-[calc(var(--inkade-mobile-nav-h)+0.75rem+env(safe-area-inset-bottom,0px))] md:pb-0")}>
       {children}
@@ -134,7 +136,7 @@ function WorkspaceMainCanvas({
               if (primaryDocId && primaryDocId !== targetDocId) { setSplitDocId(primaryDocId); setSplitMode("doc"); }
               void router.navigate({ to: "/docs/$docId", params: { docId: targetDocId } });
             }}
-            primaryDocumentId={primaryDocId} splitDocId={splitDocId} splitMode={splitMode}
+            primaryDocumentId={primaryDocId} readOnly={isReadOnly} splitDocId={splitDocId} splitMode={splitMode}
           />
         </Suspense>
       </ResizablePanel>

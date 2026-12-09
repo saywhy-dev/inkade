@@ -64,7 +64,7 @@ export function AuditLogsTable({
                 {entry.reason ?? entry.summary ?? "—"}
               </TableCell>
               <TableCell className="font-mono text-[11px] text-muted-foreground">
-                {formatTimestamp(entry.createdAt, { variant: "iso-seconds" })}
+                {formatTimestamp(entry.createdAt, { variant: "local-seconds" })}
               </TableCell>
             </TableRow>
           ))}

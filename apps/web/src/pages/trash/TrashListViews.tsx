@@ -95,7 +95,7 @@ export function TrashDocumentRow({
           {doc.trashedAt && (
             <span className="font-mono text-xs tabular-nums text-muted-foreground">
               {t("trash.trashedAt", {
-                time: formatTimestamp(doc.trashedAt, { variant: "iso-seconds" }),
+                time: formatTimestamp(doc.trashedAt, { variant: "local-seconds" }),
               })}
             </span>
           )}

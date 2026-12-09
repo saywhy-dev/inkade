@@ -47,7 +47,7 @@ function RssFeedsList({
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {feed.lastFetchedAt
                 ? t("ingestHub.rssLastSynced", {
-                    time: formatTimestamp(feed.lastFetchedAt, { variant: "iso-short" }),
+                    time: formatTimestamp(feed.lastFetchedAt, { variant: "local-short" }),
                   })
                 : t("ingestHub.rssNeverSynced")}
             </p>

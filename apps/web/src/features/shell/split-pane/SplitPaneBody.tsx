@@ -40,6 +40,8 @@ export interface SplitPaneBodyProps {
   readonly splitDocNodes: readonly OutlineNode[] | undefined;
   readonly splitDocNodesPending: boolean;
   readonly findOpen: boolean;
+  /** Read-only principals must not be offered mutating outline affordances in the split pane. */
+  readonly readOnly: boolean;
   readonly readerContentRef: React.RefObject<HTMLDivElement | null>;
   readonly workspaceDocs: readonly DocumentSummary[];
   readonly spaces: readonly Space[];
@@ -154,6 +156,7 @@ export function SplitPaneBody(props: SplitPaneBodyProps): React.ReactElement {
           onOpenDocument={props.onOpenWikilink}
           onOpenMirroredSource={props.onOpenMirroredSource}
           onSearchWorkspaceNodes={props.onSearchWorkspaceNodes}
+          readOnly={props.readOnly}
           rootTitle={outlineSurface.rootTitle}
           workspaceDocs={props.workspaceDocs}
         />

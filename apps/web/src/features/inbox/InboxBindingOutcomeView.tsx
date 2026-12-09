@@ -154,7 +154,7 @@ export function InboxBindingOutcomeView(props: InboxBindingOutcomeViewProps): Re
           </div>
           <p className="text-xs text-muted-foreground">
             {evidence
-              ? t("inbox.completionEvidence", { time: formatTimestamp(evidence.at, { variant: "iso-short" }) })
+              ? t("inbox.completionEvidence", { time: formatTimestamp(evidence.at, { variant: "local-short" }) })
               : t("inbox.completionClaimed")}
           </p>
         </div>

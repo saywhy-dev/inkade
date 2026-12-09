@@ -45,7 +45,7 @@ function WebhookList({ webhooks, onDelete }: WebhookListProps): React.ReactEleme
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {wh.lastUsedAt
                 ? t("ingestHub.webhookLastUsed", {
-                    time: formatTimestamp(wh.lastUsedAt, { variant: "iso-short" }),
+                    time: formatTimestamp(wh.lastUsedAt, { variant: "local-short" }),
                   })
                 : t("ingestHub.webhookNeverUsed")}
             </p>

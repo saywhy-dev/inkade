@@ -79,7 +79,13 @@ export type TimestampFormatVariant =
   | "month-day"
   | "hm"
   | "iso-seconds"
-  | "iso-date";
+  | "iso-date"
+  // Local wall-clock mirrors of the `iso-*` shapes. `iso-*` stays UTC so wire/test/export output is
+  // byte-stable; every user-facing "when did this happen" string must use the `local-*` variants.
+  | "local-short"
+  | "local-full"
+  | "local-seconds"
+  | "local-date";
 
 export interface FormatTimestampOptions {
   readonly variant?: TimestampFormatVariant | undefined;
@@ -104,6 +110,10 @@ export function formatTimestamp(
       variant === "iso-full" ||
       variant === "iso-seconds" ||
       variant === "iso-date" ||
+      variant === "local-short" ||
+      variant === "local-full" ||
+      variant === "local-seconds" ||
+      variant === "local-date" ||
       variant === "date-only"
     ) {
       return iso.slice(0, 10);
@@ -135,6 +145,14 @@ export function formatTimestamp(
       return parsed.toISOString().slice(0, 19).replace("T", " ");
     case "iso-date":
       return parsed.toISOString().slice(0, 10);
+    case "local-short":
+      return format(parsed, "MM-dd HH:mm");
+    case "local-full":
+      return format(parsed, "yyyy-MM-dd HH:mm");
+    case "local-seconds":
+      return format(parsed, "yyyy-MM-dd HH:mm:ss");
+    case "local-date":
+      return format(parsed, "yyyy-MM-dd");
     case "locale":
     default:
       return parsed.toLocaleString(locale);

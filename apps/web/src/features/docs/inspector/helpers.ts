@@ -108,9 +108,9 @@ export function buildAttachmentDownloadUrl(baseUrl: string, attachmentId: string
   return trimmed ? `${trimmed}${path}` : path;
 }
 
-/** Formats an ISO timestamp concisely (`MM-DD HH:mm` or `YYYY-MM-DD HH:mm`). */
+/** Formats an ISO timestamp concisely in the viewer's local time (`MM-DD HH:mm` / `YYYY-MM-DD HH:mm`). */
 export function formatInspectorTimestamp(iso: string, includeYear = true): string {
-  return formatTimestamp(iso, { variant: includeYear ? "iso-full" : "iso-short" });
+  return formatTimestamp(iso, { variant: includeYear ? "local-full" : "local-short" });
 }
 
 /** Returns true when a Space schema field is unset/blank. */

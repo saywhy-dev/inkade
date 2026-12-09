@@ -29,6 +29,7 @@ import { PresentationModal } from "./PresentationModal.tsx";
 import { type DocumentDetailViewProps, EMPTY_BINDINGS, EMPTY_HIGHLIGHTS } from "./types.ts";
 import { useContextualResurfacing, type ContextualResurfacingState } from "./useContextualResurfacing.ts";
 import { type DocumentDetailState, useDocumentDetailState } from "./useDocumentDetailState.ts";
+import { insertContextualWikilink } from "./contextual-wikilink-insert.ts";
 
 export type { DocumentDetailViewProps };
 
@@ -208,10 +209,14 @@ function DocumentDetailBodyContent({
               <ContextualRelatedBadge
                 hits={contextualResurfacing.hits} onDismiss={contextualResurfacing.dismissHit}
                 onInsertWikilink={!state.isReadOnly && supportsDirectMarkdown ? (hit) => {
-                  const base = (stage.editing ? stage.editorRef.current?.flushMarkdown() ?? draft.markdown : doc.contentMarkdown) || "";
-                  const nextMarkdown = base.trimEnd() ? `${base.trimEnd()}\n\n[[${hit.title}]]\n` : `[[${hit.title}]]\n`;
-                  draft.handleDraftMarkdownChange(nextMarkdown);
-                  stage.handleImmediateSave(nextMarkdown, doc.version);
+                  const { markdown } = insertContextualWikilink({
+                    editing: Boolean(stage.editing),
+                    editor: stage.editorRef.current,
+                    currentMarkdown: (stage.editing ? draft.markdown : doc.contentMarkdown) || "",
+                    title: hit.title,
+                  });
+                  draft.handleDraftMarkdownChange(markdown);
+                  stage.handleImmediateSave(markdown, doc.version);
                   contextualResurfacing.dismissHit(hit.documentId);
                 } : undefined}
                 onOpenDocument={(targetId) => navigation.openDocument(targetId)}

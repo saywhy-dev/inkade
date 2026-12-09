@@ -91,7 +91,7 @@ function ThreadsMasterListRow({
         </span>
         <span aria-hidden="true">·</span>
         <span className="shrink-0 whitespace-nowrap tabular-nums">
-          {formatTimestamp(binding.lastSyncedAt, { variant: "iso-short" })}
+          {formatTimestamp(binding.lastSyncedAt, { variant: "local-short" })}
         </span>
         {binding.lastSummary ? (
           <>

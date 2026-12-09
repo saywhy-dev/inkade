@@ -51,7 +51,7 @@ export function ShareLinkRow({
         </Badge>
         <span className="truncate font-mono text-[11px] text-muted-foreground">
           {link.expiresAt
-            ? formatTimestamp(link.expiresAt, { variant: "iso-date" })
+            ? formatTimestamp(link.expiresAt, { variant: "local-date" })
             : t("inspector.shareExpiryNever")}
         </span>
       </div>
