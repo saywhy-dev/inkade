@@ -121,7 +121,9 @@ export function matchHighlightAnchorContextualWithIndex(
     return null;
   }
 
-  let best = candidatePositions[0]!;
+  const firstCandidate = candidatePositions[0];
+  if (!firstCandidate) return null;
+  let best = firstCandidate;
   let bestScore = -1;
   for (const cand of candidatePositions) {
     const score = scoreContextSimilarity(

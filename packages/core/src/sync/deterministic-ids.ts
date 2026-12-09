@@ -30,7 +30,7 @@ function readRandomUnitFloat(): number {
   const getRandomValues = cryptoObj?.getRandomValues;
   if (typeof getRandomValues === "function") {
     getRandomValues.call(cryptoObj, prngBuf);
-    return prngBuf[0]! / 0x1_0000_0000;
+    return (prngBuf.at(0) ?? 0) / 0x1_0000_0000;
   }
   // Deterministic xorshift32 fallback when `crypto.getRandomValues` is unavailable
   // (e.g. unpolyfilled Hermes): no `Date.now()` / `Math.random()` entropy, so identical

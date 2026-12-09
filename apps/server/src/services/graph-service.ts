@@ -119,7 +119,7 @@ function dotNormalized(a: Float64Array, b: Float64Array): number {
   if (a.length !== b.length || a.length === 0) return 0;
   let dot = 0;
   for (let i = 0; i < a.length; i++) {
-    dot += a[i]! * b[i]!;
+    dot += (a.at(i) ?? 0) * (b.at(i) ?? 0);
   }
   if (dot > 1) return 1;
   if (dot < -1) return -1;
@@ -517,7 +517,8 @@ export class GraphService {
     const poolStoredVecs = new Array<Float64Array | null>(semanticPool.length);
     const poolFallbackVecs = new Array<Float64Array | null>(semanticPool.length);
     for (let i = 0; i < semanticPool.length; i++) {
-      const doc = semanticPool[i]!;
+      const doc = semanticPool[i];
+      if (!doc) continue;
       const stored = primaryStoredMap?.get(doc.id);
       poolStoredVecs[i] = stored ? normalizeUnitVector(stored) : null;
       poolFallbackVecs[i] = null;
@@ -526,7 +527,8 @@ export class GraphService {
     const getPoolFallback = (idx: number): Float64Array | null => {
       const existing = poolFallbackVecs[idx] ?? null;
       if (existing !== null) return existing;
-      const doc = semanticPool[idx]!;
+      const doc = semanticPool[idx];
+      if (!doc) return null;
       const computed = normalizeUnitVector(
         computeLocalTextEmbedding(
           `${doc.title}\n${doc.tags.join(" ")}\n${doc.excerpt}`,
@@ -543,10 +545,12 @@ export class GraphService {
     >();
 
     for (let i = 0; i < semanticPool.length; i++) {
-      const a = semanticPool[i]!;
+      const a = semanticPool[i];
+      if (!a) continue;
       const storedA = poolStoredVecs[i] ?? null;
       for (let j = i + 1; j < semanticPool.length; j++) {
-        const b = semanticPool[j]!;
+        const b = semanticPool[j];
+        if (!b) continue;
         const pairKey = makeUndirectedDocumentPairKey(a.id, b.id);
         if (explicitPairs.has(pairKey)) continue;
 

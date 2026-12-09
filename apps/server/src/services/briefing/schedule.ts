@@ -66,6 +66,7 @@ export function computeNextRunAt(
       probe.stop();
     }
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

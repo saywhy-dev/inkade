@@ -387,6 +387,7 @@ export const mobileCanvasToHostMessageSchema = z.discriminatedUnion("kind", [
     highlightId: z.string().min(1).optional(),
   }),
   z.object({
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     kind: z.literal("request_ai_quickview"),
     documentId: z.string().min(1),
   }),

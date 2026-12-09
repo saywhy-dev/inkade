@@ -76,7 +76,7 @@ export function parseIndentedMarkdownToOutlineEntries(
     const { contentMarkdown, checked } = stripListAndTodoPrefix(rawLine);
     if (!contentMarkdown && checked === null) continue;
 
-    while (stack.length > 1 && indent <= stack[stack.length - 1]!.indent) {
+    while (stack.length > 1 && indent <= (stack.at(-1)?.indent ?? -1)) {
       stack.pop();
     }
 
@@ -90,7 +90,9 @@ export function parseIndentedMarkdownToOutlineEntries(
       }>,
     };
 
-    stack[stack.length - 1]!.children.push(entry);
+    const parentFrame = stack.at(-1);
+    if (!parentFrame) break;
+    parentFrame.children.push(entry);
     stack.push({ indent, children: entry.children });
   }
 

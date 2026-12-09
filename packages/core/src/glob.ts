@@ -36,7 +36,7 @@ function countWildcardTokens(pattern: string): number {
   let escaped = false;
   let inClass = false;
   for (let i = 0; i < pattern.length; i += 1) {
-    const ch = pattern[i]!;
+    const ch = pattern.charAt(i);
     if (escaped) {
       escaped = false;
       continue;
@@ -110,18 +110,18 @@ function parseClass(
   const ranges: Array<readonly [string, string]> = [];
   let closed = false;
   while (i < pattern.length) {
-    const ch = pattern[i]!;
+    const ch = pattern.charAt(i);
     if (ch === "]") {
       closed = true;
       break;
     }
     if (ch === "\\" && i + 1 < pattern.length) {
-      chars.add(pattern[i + 1]!);
+      chars.add(pattern.charAt(i + 1));
       i += 2;
       continue;
     }
     if (pattern[i + 1] === "-" && pattern[i + 2] !== undefined && pattern[i + 2] !== "]") {
-      ranges.push([ch, pattern[i + 2]!]);
+      ranges.push([ch, pattern.charAt(i + 2)]);
       i += 3;
       continue;
     }
@@ -135,9 +135,9 @@ function parseClass(
 function tokenize(expanded: string): GlobProgram {
   const tokens: GlobToken[] = [];
   for (let i = 0; i < expanded.length; i += 1) {
-    const ch = expanded[i]!;
+    const ch = expanded.charAt(i);
     if (ch === "\\" && i + 1 < expanded.length) {
-      tokens.push({ kind: "literal", ch: expanded[i + 1]! });
+      tokens.push({ kind: "literal", ch: expanded.charAt(i + 1) });
       i += 1;
       continue;
     }
@@ -192,7 +192,8 @@ function matchesProgram(tokens: GlobProgram, target: string): boolean {
   let farther: Uint8Array | null = null;
 
   for (let j = m - 1; j >= 0; j -= 1) {
-    const token = tokens[j]!;
+    const token = tokens[j];
+    if (!token) continue;
     const cur = new Uint8Array(n + 1);
     // `**/` may match zero path segments and a trailing `/**` may match nothing, so
     // both `**` + `/` and `/` + `**` get an epsilon transition past both tokens.
@@ -204,7 +205,7 @@ function matchesProgram(tokens: GlobProgram, target: string): boolean {
         : null;
 
     for (let i = n; i >= 0; i -= 1) {
-      const ch = i < n ? target[i]! : "";
+      const ch = target.charAt(i);
       let ok = false;
       switch (token.kind) {
         case "literal":

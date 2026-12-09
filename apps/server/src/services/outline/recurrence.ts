@@ -61,10 +61,15 @@ async function spawnNextRecurrenceNodeOp(
     }
   }
 
+  const recurrenceRule = currentSource.recurrenceRule;
+  if (!recurrenceRule) {
+    return { updatedNode: currentSource, spawnedNextNode: null };
+  }
+
   const nextDate = resolveRecurrenceNextDate(
     currentSource.scheduledDate,
     doc.dailyDate,
-    currentSource.recurrenceRule!,
+    recurrenceRule,
   );
   let targetDoc = doc;
   if (doc.dailyDate !== null) {

@@ -78,6 +78,7 @@ async function outboxDbExists(swSelf: SwGlobalScope, dbName: string): Promise<bo
     const existingDbs = await swSelf.indexedDB.databases();
     return existingDbs.some((entry) => entry.name === dbName);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return true;
   }
 }
@@ -242,6 +243,7 @@ export async function handleSwAttachmentDownload(
   try {
     networkResponse = await fetch(request);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return Response.error();
   }
 

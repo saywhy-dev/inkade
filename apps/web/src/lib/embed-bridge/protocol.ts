@@ -73,6 +73,7 @@ export function resolveParentOriginFromReferrer(
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
     return parsed.hostname ? parsed.origin : null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -90,6 +91,7 @@ export function isHttpOrigin(raw: string | undefined): raw is string {
       (parsed.protocol === "http:" || parsed.protocol === "https:") && Boolean(parsed.hostname)
     );
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

@@ -99,6 +99,7 @@ export function extractSelectionMarkdown(
     const md = htmlToInkadeMarkdown(container.innerHTML);
     return absolutizeRelativeMarkdownUrls(md || selection.toString().trim(), pageUrl);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return selection.toString().trim();
   }
 }

@@ -35,6 +35,7 @@ export function resolveEditorDomAnchor(editor: Editor | null | undefined): Eleme
   try {
     return editor.view.dom;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -96,6 +97,7 @@ export function isEditorDragging(editor: Editor): boolean {
   try {
     return Boolean(editor.view.dragging);
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -176,6 +178,7 @@ export function resolveEditorScrollTarget(editor: Editor): HTMLElement | Window 
       parent = parent.parentElement;
     }
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return window;
   }
 

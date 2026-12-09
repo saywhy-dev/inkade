@@ -225,6 +225,7 @@ export class SqliteTransactionRunner implements TransactionRunner {
       try {
         return Promise.resolve(this.runSavepointSync(currentDepth, fn, "runAtomic"));
       } catch (err) {
+        // intentional-fallback: best-effort operation failed; use safe fallback value
         return Promise.reject(err instanceof Error ? err : new Error(String(err)));
       }
     }

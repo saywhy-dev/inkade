@@ -46,7 +46,7 @@ function buildMarkdownStrippedIndex(text: string): {
       i += 2;
       continue;
     }
-    const ch = text[i]!;
+    const ch = text.charAt(i);
     if (ch === "`") {
       i += 1;
       continue;

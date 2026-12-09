@@ -6,16 +6,6 @@ export {
 } from "./create-base-extensions.ts";
 export { InkadeHighlightMark } from "./highlight.ts";
 export {
-  buildFencedBlockMarkdownHandlers,
-  readBooleanAttr,
-  readNumberAttr,
-  readOptionalStringAttr,
-  readStringAttr,
-  readTokenBoolean,
-  readTokenRecord,
-  readTokenString,
-  renderMarkdownChildren,
-  setCursorIntoNode,
   type DefineFencedBlockExtensionConfig,
 } from "./markdown-node-helpers.ts";
 export {

@@ -164,6 +164,7 @@ export function readMobilePreferencesSyncMeta(): MobilePreferencesSyncMeta | nul
     const preferences = parseUserPreferences(parsed.preferences);
     return { principalKey, updatedAt, pendingPatch, preferences };
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

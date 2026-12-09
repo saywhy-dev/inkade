@@ -18,10 +18,10 @@ function rotl64(value: bigint, bits: bigint): bigint {
 
 function readU32LE(bytes: Uint8Array, offset: number): bigint {
   return (
-    BigInt(bytes[offset]!) |
-    (BigInt(bytes[offset + 1]!) << 8n) |
-    (BigInt(bytes[offset + 2]!) << 16n) |
-    (BigInt(bytes[offset + 3]!) << 24n)
+    BigInt(bytes.at(offset) ?? 0) |
+    (BigInt(bytes.at(offset + 1) ?? 0) << 8n) |
+    (BigInt(bytes.at(offset + 2) ?? 0) << 16n) |
+    (BigInt(bytes.at(offset + 3) ?? 0) << 24n)
   );
 }
 
@@ -98,7 +98,7 @@ export function xxhash64(input: string | Uint8Array, seed = 0n): bigint {
   }
 
   while (offset < len) {
-    hash ^= (BigInt(bytes[offset]!) * PRIME64_5) & MASK64;
+    hash ^= (BigInt(bytes.at(offset) ?? 0) * PRIME64_5) & MASK64;
     hash = (rotl64(hash, 11n) * PRIME64_1) & MASK64;
     offset += 1;
   }

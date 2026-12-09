@@ -16,7 +16,7 @@ import { useClipperSettingsStore } from "../stores/settings-store.ts";
 import { usePopupClipActions } from "./usePopupClipActions.ts";
 import { usePopupHighlightActions } from "./usePopupHighlightActions.ts";
 
-export function usePopupActions(deps: {
+interface PopupActionDeps {
   readonly userEditedFormRef: MutableRefObject<boolean>;
   readonly markUserEdited: () => void;
   readonly discardDraft: () => void;
@@ -32,13 +32,11 @@ export function usePopupActions(deps: {
     catalog: readonly ClipperTemplate[],
     baseTags: readonly string[],
   ) => Promise<unknown>;
-}) {
-  const { t } = useInkadeTranslation();
-  const { locale, setLocale } = useInkadeLocale();
-  const settings = useClipperSettingsStore((s) => s.settings);
-  const saveSettingsPatch = useClipperSettingsStore((s) => s.saveSettingsPatch);
-  const patch = usePopupStore((s) => s.patch);
+}
 
+/** Owns the auto-close timer lifecycle and exposes the post-clip scheduling callback. */
+function useAutoCloseScheduler(): () => void {
+  const autoCloseEnabled = useClipperSettingsStore((s) => s.settings.autoClosePopupOnClip);
   const autoCloseTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
@@ -48,19 +46,32 @@ export function usePopupActions(deps: {
     };
   }, []);
 
-  const scheduleAutoCloseIfEnabled = useCallback(() => {
-    if (!settings.autoClosePopupOnClip || typeof window === "undefined") return;
+  return useCallback(() => {
+    if (!autoCloseEnabled || typeof window === "undefined") return;
     autoCloseTimerRef.current = window.setTimeout(() => window.close(), 1200);
-  }, [settings.autoClosePopupOnClip]);
+  }, [autoCloseEnabled]);
+}
 
-  const handleToggleLocale = useCallback(async () => {
+/** Toggles between the two shipped locales and persists the choice to settings. */
+function useLocaleToggleAction(): () => Promise<void> {
+  const { locale, setLocale } = useInkadeLocale();
+  const saveSettingsPatch = useClipperSettingsStore((s) => s.saveSettingsPatch);
+
+  return useCallback(async () => {
     const nextLocale = locale === "zh-CN" ? "en-US" : "zh-CN";
     const saved = await saveSettingsPatch({ locale: nextLocale });
     setInkadeLocale(saved.locale);
     setLocale(saved.locale);
   }, [locale, saveSettingsPatch, setLocale]);
+}
 
-  const handleGrantOriginPermission = useCallback(async () => {
+/** Requests host-origin permission for the active tab and retries extraction when granted. */
+function useGrantOriginPermissionAction(deps: PopupActionDeps): () => Promise<void> {
+  const { t } = useInkadeTranslation();
+  const defaultTags = useClipperSettingsStore((s) => s.settings.defaultTags);
+  const patch = usePopupStore((s) => s.patch);
+
+  return useCallback(async () => {
     const activeTab = usePopupStore.getState().activeTab;
     if (!activeTab?.url) return;
     const granted = await requestHostOriginPermission(activeTab.url);
@@ -71,18 +82,27 @@ export function usePopupActions(deps: {
         : statusError(t("clipper.hostPermDenied")),
     });
     if (granted && activeTab.id) {
-      void deps.extractFromTab(activeTab, usePopupStore.getState().templates, settings.defaultTags);
+      void deps.extractFromTab(activeTab, usePopupStore.getState().templates, defaultTags);
     }
-  }, [deps, patch, settings.defaultTags, t]);
+  }, [deps, patch, defaultTags, t]);
+}
 
-  const handleTriggerTabUi = useCallback(async (messageType: TabUiTriggerMessageType) => {
+/** Triggers one of the in-page tab UI actions, then closes the popup. */
+function useTriggerTabUiAction(): (messageType: TabUiTriggerMessageType) => Promise<void> {
+  return useCallback(async (messageType: TabUiTriggerMessageType) => {
     const tabId = usePopupStore.getState().activeTab?.id;
     if (!tabId) return;
     await sendMessageEnsuringScript(tabId, "content-page-ui.js", { type: messageType });
     if (typeof window !== "undefined") window.close();
   }, []);
+}
 
-  const handleSelectTemplate = useCallback(
+/** Selects a template and applies its preview when an extraction is ready. */
+function useSelectTemplateAction(deps: PopupActionDeps): (templateId: string) => void {
+  const patch = usePopupStore((s) => s.patch);
+  const defaultTags = useClipperSettingsStore((s) => s.settings.defaultTags);
+
+  return useCallback(
     (templateId: string) => {
       const state = usePopupStore.getState();
       patch({ selectedTemplateId: templateId });
@@ -91,16 +111,23 @@ export function usePopupActions(deps: {
         deps.applyTemplatePreview(
           tpl,
           state.extraction.article,
-          settings.defaultTags,
+          defaultTags,
           state.existingLookup?.highlights,
         );
         deps.markUserEdited();
       }
     },
-    [deps, patch, settings.defaultTags],
+    [deps, patch, defaultTags],
   );
+}
 
-  const handleRunAiEnrich = useCallback(async () => {
+/** Runs the AI summary/tag enrichment against the current extraction. */
+function useRunAiEnrichAction(deps: PopupActionDeps): () => Promise<void> {
+  const { t } = useInkadeTranslation();
+  const settings = useClipperSettingsStore((s) => s.settings);
+  const patch = usePopupStore((s) => s.patch);
+
+  return useCallback(async () => {
     const state = usePopupStore.getState();
     if (state.extraction.status !== "ready") return;
     const serverConn =
@@ -137,6 +164,15 @@ export function usePopupActions(deps: {
       patch({ aiEnriching: false });
     }
   }, [deps, patch, settings.aiProvider, settings.serverUrl, settings.token, t]);
+}
+
+export function usePopupActions(deps: PopupActionDeps) {
+  const scheduleAutoCloseIfEnabled = useAutoCloseScheduler();
+  const handleToggleLocale = useLocaleToggleAction();
+  const handleGrantOriginPermission = useGrantOriginPermissionAction(deps);
+  const handleTriggerTabUi = useTriggerTabUiAction();
+  const handleSelectTemplate = useSelectTemplateAction(deps);
+  const handleRunAiEnrich = useRunAiEnrichAction(deps);
 
   const handleClipPage = usePopupClipActions({
     discardDraft: deps.discardDraft,

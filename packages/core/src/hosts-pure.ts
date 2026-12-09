@@ -77,7 +77,9 @@ export function getHostInitials(kind: string | null | undefined): string {
   const normalized = (kind ?? "").trim().toLowerCase();
   const parts = normalized.split(/[._-]+/).filter(Boolean);
   if (parts.length >= 2) {
-    return `${parts[0]!.charAt(0)}${parts[1]!.charAt(0)}`.toUpperCase();
+    const first = parts.at(0) ?? "";
+    const second = parts.at(1) ?? "";
+    return `${first.charAt(0)}${second.charAt(0)}`.toUpperCase();
   }
   const single = parts[0] ?? normalized;
   if (single.length >= 2) {
@@ -96,5 +98,5 @@ export function getHostBadgeTone(kind: string | null | undefined): HostBadgeTone
   for (let i = 0; i < normalized.length; i += 1) {
     hash = (hash * 31 + normalized.charCodeAt(i)) >>> 0;
   }
-  return HOST_BADGE_TONES[hash % HOST_BADGE_TONES.length]!;
+  return HOST_BADGE_TONES[hash % HOST_BADGE_TONES.length] ?? "amber";
 }

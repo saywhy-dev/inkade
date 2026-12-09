@@ -211,6 +211,7 @@ function getRelativeTimeFormatter(locale: string): Intl.RelativeTimeFormat | nul
         style: "narrow",
       });
     } catch {
+      // intentional-fallback: best-effort lookup failed; absence is a valid fallback
       return null;
     }
   }

@@ -44,6 +44,7 @@ async function extractAuthErrorMessage(response: Response): Promise<string> {
       return parsed.error.message.trim();
     }
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return raw.trim().slice(0, 200);
   }
   return "Failed to change password";

@@ -205,6 +205,7 @@ function readSidecarLockPayload(lockPath: string): Partial<SidecarLockPayload> |
       ...(createdAt !== undefined ? { createdAt } : {}),
     };
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

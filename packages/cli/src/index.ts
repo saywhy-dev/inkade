@@ -342,6 +342,7 @@ function isDirectEntrypoint(): boolean {
   try {
     return realpathSync(argv1) === realpathSync(fileURLToPath(import.meta.url));
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

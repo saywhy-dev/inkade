@@ -8,11 +8,11 @@ import {
 } from "@inkade/core";
 import type { SyncBlobPutChunkOptions, SyncBlobStager } from "./types.ts";
 
-export const SYNC_BLOB_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
-export const SYNC_BLOB_MAX_CHUNKS = 4096;
-export const DEFAULT_SYNC_BLOB_TTL_MS = 24 * 60 * 60 * 1000;
-export const DEFAULT_SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL = 64;
-export const DEFAULT_SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL = 128 * 1024 * 1024;
+const SYNC_BLOB_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+const SYNC_BLOB_MAX_CHUNKS = 4096;
+const DEFAULT_SYNC_BLOB_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_SYNC_BLOB_MAX_BLOBS_PER_PRINCIPAL = 64;
+const DEFAULT_SYNC_BLOB_MAX_BYTES_PER_PRINCIPAL = 128 * 1024 * 1024;
 
 export interface SyncBlobStoreOptions {
   readonly maxBlobsPerPrincipal?: number | undefined;

@@ -24,45 +24,51 @@ export interface GfmCalloutSpec {
  * Single source of truth for GFM callout variants across remark AST transforms,
  * TipTap callout extensions/node views, slash commands, diff grouping, mobile renderers, and HTML export.
  */
+const CALLOUT_NOTE: GfmCalloutSpec = {
+  kind: "note",
+  i18nKey: "reader.calloutNote",
+  titleClass: "text-info-text",
+  iconId: "info",
+};
+const CALLOUT_TIP: GfmCalloutSpec = {
+  kind: "tip",
+  i18nKey: "reader.calloutTip",
+  titleClass: "text-success-text",
+  iconId: "lightbulb",
+};
+const CALLOUT_IMPORTANT: GfmCalloutSpec = {
+  kind: "important",
+  i18nKey: "reader.calloutImportant",
+  titleClass: "text-violet-600 dark:text-violet-400",
+  iconId: "danger-circle",
+};
+const CALLOUT_WARNING: GfmCalloutSpec = {
+  kind: "warning",
+  i18nKey: "reader.calloutWarning",
+  titleClass: "text-warning-text",
+  iconId: "danger-triangle",
+};
+const CALLOUT_CAUTION: GfmCalloutSpec = {
+  kind: "caution",
+  i18nKey: "reader.calloutCaution",
+  titleClass: "text-destructive-text",
+  iconId: "shield-warning",
+};
+
 export const GFM_CALLOUT_SPECS: readonly GfmCalloutSpec[] = [
-  {
-    kind: "note",
-    i18nKey: "reader.calloutNote",
-    titleClass: "text-info-text",
-    iconId: "info",
-  },
-  {
-    kind: "tip",
-    i18nKey: "reader.calloutTip",
-    titleClass: "text-success-text",
-    iconId: "lightbulb",
-  },
-  {
-    kind: "important",
-    i18nKey: "reader.calloutImportant",
-    titleClass: "text-violet-600 dark:text-violet-400",
-    iconId: "danger-circle",
-  },
-  {
-    kind: "warning",
-    i18nKey: "reader.calloutWarning",
-    titleClass: "text-warning-text",
-    iconId: "danger-triangle",
-  },
-  {
-    kind: "caution",
-    i18nKey: "reader.calloutCaution",
-    titleClass: "text-destructive-text",
-    iconId: "shield-warning",
-  },
-] as const;
+  CALLOUT_NOTE,
+  CALLOUT_TIP,
+  CALLOUT_IMPORTANT,
+  CALLOUT_WARNING,
+  CALLOUT_CAUTION,
+];
 
 export const GFM_CALLOUT_SPEC_MAP: Readonly<Record<GfmCalloutKind, GfmCalloutSpec>> = {
-  note: GFM_CALLOUT_SPECS[0]!,
-  tip: GFM_CALLOUT_SPECS[1]!,
-  important: GFM_CALLOUT_SPECS[2]!,
-  warning: GFM_CALLOUT_SPECS[3]!,
-  caution: GFM_CALLOUT_SPECS[4]!,
+  note: CALLOUT_NOTE,
+  tip: CALLOUT_TIP,
+  important: CALLOUT_IMPORTANT,
+  warning: CALLOUT_WARNING,
+  caution: CALLOUT_CAUTION,
 };
 
 export const CALLOUT_KINDS: readonly GfmCalloutKind[] = GFM_CALLOUT_SPECS.map((spec) => spec.kind);

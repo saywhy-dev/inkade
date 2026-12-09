@@ -91,6 +91,7 @@ export function normalizeClipUrl(
     const qs = searchParams.toString();
     return `${protocol}//${host}${pathname}${qs ? `?${qs}` : ""}`;
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return trimmed;
   }
 }

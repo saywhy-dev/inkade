@@ -102,6 +102,7 @@ export function resolveEnvFileCredentials(
       try {
         return { fullPath, mtimeMs: statSync(fullPath).mtimeMs };
       } catch {
+        // intentional-fallback: best-effort lookup failed; absence is a valid fallback
         return null;
       }
     })

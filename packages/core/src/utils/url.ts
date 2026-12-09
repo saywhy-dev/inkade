@@ -12,6 +12,7 @@ export function tryParseOrigin(raw?: string | null): URL | null {
     }
     return null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

@@ -119,6 +119,7 @@ export function parseClipperTemplateFromDocumentTemplate(
     const validated = clipperTemplateSchema.safeParse(parsedJson);
     return validated.success ? validated.data : null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

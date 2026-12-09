@@ -17,6 +17,7 @@ export function isValidOrderKey(orderKey: string): boolean {
     generateKeyBetween(null, orderKey);
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

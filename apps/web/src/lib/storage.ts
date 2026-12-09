@@ -5,6 +5,7 @@ export function readStorageRaw(storage: Storage | undefined, key: string): strin
   try {
     return storage.getItem(key);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -26,6 +27,7 @@ export function writeStorageString(
     storage.setItem(key, value);
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -45,6 +47,7 @@ export function readStorageJson<T>(storage: Storage | undefined, key: string): T
   try {
     return JSON.parse(raw) as T;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -57,6 +60,7 @@ export function writeStorageJson(
   try {
     return writeStorageString(storage, key, JSON.stringify(value));
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

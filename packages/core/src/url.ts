@@ -33,6 +33,7 @@ function fromCodePointOrEmpty(code: number): string {
   try {
     return String.fromCodePoint(code);
   } catch {
+    // intentional-fallback: best-effort parse failed; empty string is a safe fallback
     return "";
   }
 }
@@ -88,6 +89,7 @@ export function isSafeExternalUrl(raw: string): boolean {
     const parsed = new URL(value);
     return EXTERNAL_SCHEMES.has(parsed.protocol.replace(/:$/, "")) && parsed.hostname.length > 0;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -111,6 +113,7 @@ export function isSafeExportHref(raw: string): boolean {
     const parsed = new URL(value);
     return EXTERNAL_SCHEMES.has(parsed.protocol.replace(/:$/, "")) && parsed.hostname.length > 0;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -169,6 +172,7 @@ export function extractSourceDomain(sourceUrl?: string | null): string | null {
     const hostname = parsed.hostname.replace(/^www\./i, "");
     return hostname || null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -250,6 +254,16 @@ function rememberRegex(key: string, value: RegExp | null): RegExp | null {
   return value;
 }
 
+/** Consumes a group prefix (`?:`, `?=`, `?!`, `?<=`, `?<!`, `?<name>`) so its `?` is not read as a quantifier. */
+function skipGroupPrefix(pattern: string, openIndex: number): number {
+  if (pattern.charAt(openIndex + 1) !== "?") return openIndex;
+  if (pattern.charAt(openIndex + 2) !== "<") return openIndex + 1;
+  const next = pattern.charAt(openIndex + 3);
+  if (next === "=" || next === "!") return openIndex + 3;
+  const nameEnd = pattern.indexOf(">", openIndex + 3);
+  return nameEnd === -1 ? pattern.length : nameEnd;
+}
+
 /**
  * Static guard for user-supplied regular expressions. Refuses quantified groups that
  * already contain a quantifier or an alternation, backreferences and more than one
@@ -278,7 +292,7 @@ export function isSafeRegexPattern(pattern: string): boolean {
   let inClass = false;
 
   for (let i = 0; i < pattern.length; i += 1) {
-    const ch = pattern[i]!;
+    const ch = pattern.charAt(i);
     if (escaped) {
       escaped = false;
       pendingRisk = "none";
@@ -300,18 +314,7 @@ export function isSafeRegexPattern(pattern: string): boolean {
     if (ch === "(") {
       groups.push({ unbounded: false, alternation: false, bounded: false });
       pendingRisk = "none";
-      // Consume the group prefix (`?:`, `?=`, `?!`, `?<=`, `?<!`, `?<name>`) so its
-      // question mark is not mistaken for a quantifier.
-      if (pattern[i + 1] === "?") {
-        if (pattern[i + 2] === "<" && (pattern[i + 3] === "=" || pattern[i + 3] === "!")) {
-          i += 3;
-        } else if (pattern[i + 2] === "<") {
-          const nameEnd = pattern.indexOf(">", i + 3);
-          i = nameEnd === -1 ? pattern.length : nameEnd;
-        } else {
-          i += 1;
-        }
-      }
+      i = skipGroupPrefix(pattern, i);
       continue;
     }
     if (ch === ")") {
@@ -325,7 +328,8 @@ export function isSafeRegexPattern(pattern: string): boolean {
             ? "bounded"
             : "none";
       if (pendingRisk !== "none" && groups.length > 0) {
-        const parent = groups[groups.length - 1]!;
+        const parent = groups.at(-1);
+        if (!parent) return false;
         if (closed.unbounded) parent.unbounded = true;
         if (closed.alternation) parent.alternation = true;
         parent.bounded = true;
@@ -333,7 +337,8 @@ export function isSafeRegexPattern(pattern: string): boolean {
       continue;
     }
     if (ch === "|") {
-      if (groups.length > 0) groups[groups.length - 1]!.alternation = true;
+      const parent = groups.at(-1);
+      if (parent) parent.alternation = true;
       pendingRisk = "none";
       continue;
     }
@@ -366,9 +371,11 @@ export function isSafeRegexPattern(pattern: string): boolean {
     if (unbounded) {
       unboundedQuantifiers += 1;
       if (unboundedQuantifiers > 1) return false;
-      if (groups.length > 0) groups[groups.length - 1]!.unbounded = true;
-    } else if (groups.length > 0) {
-      groups[groups.length - 1]!.bounded = true;
+      const parent = groups.at(-1);
+      if (parent) parent.unbounded = true;
+    } else {
+      const parent = groups.at(-1);
+      if (parent) parent.bounded = true;
     }
     pendingRisk = "none";
   }
@@ -385,6 +392,7 @@ export function compileSafeRegex(pattern: string, flags = "i"): RegExp | null {
   try {
     return rememberRegex(key, new RegExp(pattern, flags));
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return rememberRegex(key, null);
   }
 }

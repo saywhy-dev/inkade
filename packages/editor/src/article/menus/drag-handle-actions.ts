@@ -15,6 +15,7 @@ export function resolveTopLevelBlockPos(editor: Editor, pos: number): number {
     const resolved = editor.state.doc.resolve(Math.min(pos, editor.state.doc.content.size));
     return resolved.depth >= 1 ? resolved.before(1) : pos;
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return pos;
   }
 }
@@ -57,6 +58,7 @@ export function resolveBlockInsertPos(
       targetNode: currentNode,
     };
   } catch {
+    // intentional-fallback: best-effort operation failed; return structured fallback result
     return { insertPos: pos + node.nodeSize, nodePos: pos, targetNode: node };
   }
 }

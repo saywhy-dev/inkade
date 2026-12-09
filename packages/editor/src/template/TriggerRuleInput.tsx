@@ -46,6 +46,7 @@ function buildPatternFromCurrentUrl(type: TriggerRuleType, rawUrl: string): stri
     }
     return null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

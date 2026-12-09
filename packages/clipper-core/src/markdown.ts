@@ -386,6 +386,7 @@ export function nodeToInkadeMarkdown(node: Node, service?: TurndownService): str
       .replace(/\n{3,}/g, "\n\n")
       .trim();
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return (node.textContent ?? "").replace(/\n{3,}/g, "\n\n").trim();
   }
 }
@@ -399,6 +400,7 @@ export function htmlToInkadeMarkdown(html: string): string {
       .replace(/\n{3,}/g, "\n\n")
       .trim();
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return fallbackTrustedTypesHtmlToMarkdown(html);
   }
 }

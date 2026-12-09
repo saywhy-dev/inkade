@@ -181,7 +181,7 @@ export async function syncFeedOp(
     for (const item of items) {
       const rawUrl = item.url?.trim();
       const urlKey = rawUrl?.toLowerCase();
-      if (urlKey) {
+      if (rawUrl && urlKey) {
         if (seenUrls.has(urlKey)) {
           skippedCount += 1;
           continue;
@@ -189,7 +189,7 @@ export async function syncFeedOp(
         seenUrls.add(urlKey);
         const existingDoc = await deps.documentRepo.findDocumentBySourceUrl(
           principal.workspaceId,
-          rawUrl!,
+          rawUrl,
           { includeTrashed: false, includeSystem: false },
         );
         if (existingDoc) {

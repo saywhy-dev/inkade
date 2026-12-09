@@ -35,7 +35,7 @@ const HEADING_LEVEL_MAP = [
   HeadingLevel.HEADING_6,
 ] as const;
 
-export function renderSummaryBoxParagraph(
+function renderSummaryBoxParagraph(
   headingLabel: string,
   lines: readonly string[],
   fillHex = "F4F4F5",
@@ -61,7 +61,7 @@ export function renderSummaryBoxParagraph(
  * Fenced code blocks. Inkade-owned blocks (`inkade-pending` / `inkade-view` / `inkade-artifact`)
  * become readable summary boxes instead of raw YAML, so an export never hides a live section.
  */
-export function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
+function renderCodeBlock(node: Code, state: DocxBuildState): DocxDocChild[] {
   const lang = (node.lang ?? "").trim().toLowerCase();
 
   if (lang === "inkade-pending") {
@@ -165,7 +165,7 @@ function renderArtifactBlock(node: Code, state: DocxBuildState): DocxDocChild[] 
   return [headerBox];
 }
 
-export function renderList(
+function renderList(
   list: List,
   state: DocxBuildState,
   depth: number,
@@ -208,7 +208,7 @@ export function renderList(
   return out;
 }
 
-export function renderTable(table: MdTable, state: DocxBuildState): DocxDocChild[] {
+function renderTable(table: MdTable, state: DocxBuildState): DocxDocChild[] {
   const rows = table.children;
   if (rows.length === 0) return [];
   const colCount = Math.max(1, ...rows.map((r) => r.children.length));
@@ -274,7 +274,7 @@ function renderTableCell(
   });
 }
 
-export function renderBlockNode(
+function renderBlockNode(
   node: BlockContent | Nodes,
   state: DocxBuildState,
   insideQuote = false,

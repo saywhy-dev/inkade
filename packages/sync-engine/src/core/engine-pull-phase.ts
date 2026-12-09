@@ -137,6 +137,9 @@ export async function runPullPhase(ctx: EngineRuntimeContext): Promise<void> {
     if (isFinalPage) {
       break;
     }
-    cursor = res.nextCursor!;
+    if (res.nextCursor === null) {
+      break;
+    }
+    cursor = res.nextCursor;
   }
 }

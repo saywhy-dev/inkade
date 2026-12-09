@@ -128,6 +128,7 @@ export function parseJsonWithSchema<T>(
     const res = schema.safeParse(parsed);
     return res.success ? res.data : fallback;
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return fallback;
   }
 }

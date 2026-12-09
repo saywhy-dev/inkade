@@ -159,6 +159,7 @@ async function openMobileSyncRegistryExecutor(): Promise<SqliteExecutor | null> 
   try {
     return await registryExecutorPromise;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -171,6 +172,7 @@ function readKnownNamespacesFromKv(): string[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((item): item is string => typeof item === "string" && item.trim().length > 0);
   } catch {
+    // intentional-fallback: best-effort collection failed; empty result is a safe fallback
     return [];
   }
 }

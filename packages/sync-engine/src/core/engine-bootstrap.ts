@@ -124,7 +124,10 @@ async function runFullBootstrapStage(
     if (isFinalPage) {
       return { status: "completed", lockedStartSeq };
     }
-    fullCursor = res.nextCursor!;
+    if (res.nextCursor === null) {
+      throw new Error("Bootstrap page reported hasMore without a nextCursor");
+    }
+    fullCursor = res.nextCursor;
   }
 }
 

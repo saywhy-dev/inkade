@@ -257,6 +257,7 @@ export function useTemplateManagerState({
         error: null,
       };
     } catch (err) {
+      // intentional-fallback: best-effort operation failed; return structured fallback result
       return {
         matched: null,
         plan: null,

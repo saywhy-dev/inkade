@@ -8,6 +8,7 @@ export function safeDecodeUriComponent(raw: string): string {
     // eslint-disable-next-line no-restricted-syntax
     return decodeURIComponent(raw);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return raw;
   }
 }

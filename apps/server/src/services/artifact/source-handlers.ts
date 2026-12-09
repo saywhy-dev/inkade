@@ -148,6 +148,7 @@ export const ARTIFACT_SOURCE_HANDLERS: {
           ...decoded,
         };
       } catch (err) {
+        // intentional-fallback: return a structured attachment error result
         return {
           kind: "attachment",
           ...(source.label ? { label: source.label } : {}),

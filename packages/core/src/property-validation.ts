@@ -18,6 +18,7 @@ function isValidHttpOrAttachmentUrl(value: string): boolean {
     const parsed = new URL(trimmed);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

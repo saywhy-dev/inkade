@@ -46,8 +46,8 @@ export function findExistingSpawnedMarkdownOccurrence(
   const normalizedBody = sourceTask.bodyMarkdown.trim().toLowerCase();
   const tasks = extractMarkdownTasks(markdown);
   for (let i = tasks.length - 1; i >= 0; i--) {
-    const candidate = tasks[i]!;
-    if (candidate.lineIndex === sourceTask.lineIndex) continue;
+    const candidate = tasks[i];
+    if (!candidate || candidate.lineIndex === sourceTask.lineIndex) continue;
     if (candidate.scheduledDate !== nextDate) continue;
     if (candidate.recurrenceRule !== sourceTask.recurrenceRule) continue;
     const candidateTitle = candidate.title.trim().toLowerCase();
@@ -69,8 +69,8 @@ export function findUneditedSpawnedMarkdownOccurrence(
 ): ExtractedMarkdownTask | null {
   const tasks = extractMarkdownTasks(markdown);
   for (let i = tasks.length - 1; i >= 0; i--) {
-    const candidate = tasks[i]!;
-    if (candidate.lineIndex === sourceTask.lineIndex) continue;
+    const candidate = tasks[i];
+    if (!candidate || candidate.lineIndex === sourceTask.lineIndex) continue;
     if (candidate.completed !== false) continue;
     if (candidate.bodyMarkdown !== sourceTask.bodyMarkdown) continue;
     if (candidate.scheduledDate !== nextDate) continue;

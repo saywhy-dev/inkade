@@ -91,6 +91,7 @@ async function resolveSecureStore(): Promise<SecureStoreLike | null> {
     }
     return mod;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -111,6 +112,7 @@ function parseStoredCredentialsJson(raw: string): StoredConnectionCredentials | 
       ...(token ? { token } : {}),
     };
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

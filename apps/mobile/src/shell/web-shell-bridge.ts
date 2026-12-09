@@ -119,6 +119,7 @@ export function classifyWebViewNavigation(
     req = new URL(clean);
     base = new URL(baseUrl);
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return "block";
   }
 

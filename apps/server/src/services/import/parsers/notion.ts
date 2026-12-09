@@ -136,7 +136,8 @@ function parseNotionCsvDatabase(
   const { fields, keyByHeader } = inferCsvPropertySchema(headers, parsed.data);
   const fieldByKey = new Map(fields.map((f) => [f.key, f]));
 
-  const titleHeader = headers[0]!;
+  const titleHeader = headers[0];
+  if (!titleHeader) return { docs: [], schema: null, warnings };
   const docs = parsed.data.map((row, rowIdx) =>
     toNotionRowDoc({
       entry,

@@ -10,10 +10,10 @@ import {
   pushSingleSyncMutation,
 } from "./sync-protocol.ts";
 
-export const MAX_MIRRORED_IMAGES = 30;
+const MAX_MIRRORED_IMAGES = 30;
 export const MAX_SINGLE_IMAGE_BYTES = 15 * 1024 * 1024;
 export const MAX_TOTAL_MIRROR_BYTES = 60 * 1024 * 1024;
-export const IMAGE_MIRROR_CONCURRENCY = 4;
+const IMAGE_MIRROR_CONCURRENCY = 4;
 
 export interface PreparedClipImage {
   readonly originalUrl: string;

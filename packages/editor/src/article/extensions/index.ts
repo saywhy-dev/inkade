@@ -3,7 +3,6 @@ export { InkadeCalloutExtension } from "./callout.ts";
 export { InkadeCodeBlockExtension } from "./code-block.ts";
 export { InkadeColumnExtension, InkadeColumnsExtension } from "./columns.ts";
 export {
-  ARTICLE_TYPOGRAPHY_EXTENSION,
   createArticleEditorExtensions,
   type CreateEditorExtensionsOptions,
 } from "./create-extensions.ts";
@@ -15,22 +14,8 @@ export { InkadeViewExtension } from "./inkade-view.ts";
 export { InkadeInlineMathExtension, InkadeMathBlockExtension } from "./math.ts";
 export { InkadeNodeRangeExtension } from "./node-range.ts";
 export {
-  createSearchReplacePlugin,
-  dispatchClearSearch,
-  dispatchFindNextMatch,
-  dispatchFindPreviousMatch,
-  dispatchReplaceAllMatches,
-  dispatchReplaceCurrentMatch,
-  dispatchSetSearchTerm,
-  findSearchMatches,
-  getSearchReplaceState,
   InkadeSearchReplaceExtension,
-  replaceActiveMatchTransaction,
-  replaceAllMatchesTransaction,
-  scrollActiveSearchMatchIntoView,
   searchReplacePluginKey,
-  setSearchQueryTransaction,
-  stepSearchMatchTransaction,
   type SearchMatchRange,
   type SearchReplacePluginState,
 } from "../../core/tiptap-search-bridge.ts";

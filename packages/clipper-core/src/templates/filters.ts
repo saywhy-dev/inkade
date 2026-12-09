@@ -16,6 +16,7 @@ export function stringifyTemplateValue(value: unknown): string {
     try {
       return JSON.stringify(value) ?? "";
     } catch {
+      // intentional-fallback: best-effort parse failed; empty string is a safe fallback
       return "";
     }
   }

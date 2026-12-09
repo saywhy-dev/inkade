@@ -18,6 +18,11 @@ export interface SplitMarkdownSlidesResult {
 
 const SPEAKER_NOTES_COMMENT_REGEX = /<!--\s*notes\s*:([\s\S]*?)-->/gi;
 
+/** mdast positions are usually present on parsed nodes; fall back to the document bounds. */
+function nodeOffset(node: RootContent, edge: "start" | "end", fallback: number): number {
+  return node.position?.[edge].offset ?? fallback;
+}
+
 function normalizeSpeakerNoteBody(rawBody: string): string {
   const normalized = normalizeLineEndings(rawBody);
   const lines = normalized.split("\n");
@@ -201,8 +206,8 @@ function splitSlidesByThematicBreaks(
   const rawChunks: string[] = [];
   let cursor = 0;
   for (const br of thematicBreaks) {
-    const start = br.position!.start.offset!;
-    const end = br.position!.end.offset!;
+    const start = nodeOffset(br, "start", cursor);
+    const end = nodeOffset(br, "end", start);
     rawChunks.push(body.slice(cursor, start));
     cursor = end;
   }
@@ -247,7 +252,9 @@ function splitSlidesByH2Headings(
   effectiveTitle: string,
 ): SplitMarkdownSlidesResult {
   const slides: MarkdownPresentationSlide[] = [];
-  const firstH2Start = h2Nodes[0]!.position!.start.offset!;
+  const firstH2 = h2Nodes[0];
+  if (!firstH2) return { slides: [] };
+  const firstH2Start = nodeOffset(firstH2, "start", 0);
   const coverCleaned = extractAndStripSpeakerNotes(body.slice(0, firstH2Start));
   let coverMarkdown = coverCleaned.markdown;
 
@@ -271,11 +278,10 @@ function splitSlidesByH2Headings(
     });
   }
 
-  for (let i = 0; i < h2Nodes.length; i += 1) {
-    const h2 = h2Nodes[i]!;
-    const start = h2.position!.start.offset!;
-    const end =
-      i + 1 < h2Nodes.length ? h2Nodes[i + 1]!.position!.start.offset! : body.length;
+  for (const [i, h2] of h2Nodes.entries()) {
+    const start = nodeOffset(h2, "start", body.length);
+    const nextH2 = h2Nodes[i + 1];
+    const end = nextH2 ? nodeOffset(nextH2, "start", body.length) : body.length;
     const sectionCleaned = extractAndStripSpeakerNotes(body.slice(start, end));
     const sectionTitle =
       mdastToString(h2).trim() ||

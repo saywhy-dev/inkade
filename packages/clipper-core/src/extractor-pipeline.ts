@@ -63,6 +63,7 @@ export function attemptAdapterSync(
         );
     return candidate && !isPromiseLike(candidate) ? candidate : null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
@@ -86,6 +87,7 @@ export async function attemptAdapterAsync(
       options?.siteAdapters ?? BUILTIN_SITE_ADAPTERS,
     );
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

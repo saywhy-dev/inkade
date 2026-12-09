@@ -114,6 +114,7 @@ export function isLoopbackHostname(hostname: string): boolean {
     }
     return parsed.range() === "loopback";
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -476,35 +477,11 @@ function stripJsCommentsPreservingStrings(code: string): string {
  * Statically validates single-file artifact HTML against size limits, CSP restrictions,
  * and consistency with declared `capabilities`.
  */
-export function validateArtifactHtml(
-  html: string,
-  capabilities: ArtifactHtmlValidationCapabilities = {},
-): ArtifactHtmlValidationResult {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-
-  if (typeof html !== "string" || html.trim().length === 0) {
-    return {
-      valid: false,
-      byteSize: 0,
-      title: null,
-      errors: ["Artifact htmlSource must be a non-empty HTML string."],
-      warnings: [],
-    };
-  }
-
-  const byteSize = new TextEncoder().encode(html).byteLength;
-  if (byteSize > ARTIFACT_HTML_MAX_BYTES) {
-    errors.push(
-      `Artifact HTML size (${byteSize} bytes) exceeds the ${ARTIFACT_HTML_MAX_BYTES} byte (512 KiB) limit.`,
-    );
-  }
-
-  const title = extractHtmlTitle(html);
-  if (!title) {
-    errors.push("Artifact HTML must contain a non-empty <title> element.");
-  }
-
+/**
+ * Static markup rules that never depend on declared capabilities: external scripts, forms,
+ * `<base>`, and meta CSP/refresh directives are all forbidden in sandboxed artifacts.
+ */
+function validateStaticHtmlMarkup(html: string, errors: string[]): void {
   if (/<script\b[^>]*\bsrc\s*=/i.test(html)) {
     errors.push("External <script src=...> tags are forbidden inside sandboxed artifacts; inline all scripts.");
   }
@@ -520,29 +497,38 @@ export function validateArtifactHtml(
   if (/<meta\b[^>]*http-equiv\s*=\s*["']?(?:content-security-policy|refresh)\b/i.test(html)) {
     errors.push("Meta Content-Security-Policy and refresh directives are forbidden inside sandboxed artifacts.");
   }
+}
 
-  const declaredNetwork = capabilities.network;
+/** Parses `capabilities.network` into a set of allowed https origins, recording invalid entries. */
+function collectAllowedNetworkOrigins(
+  declaredNetwork: ArtifactHtmlValidationCapabilities["network"],
+  errors: string[],
+): Set<string> {
   const allowedNetworkOrigins = new Set<string>();
-  if (Array.isArray(declaredNetwork)) {
-    const networkEntries: readonly string[] = declaredNetwork.filter(
-      (item): item is string => typeof item === "string",
-    );
-    for (const entry of networkEntries) {
-      let parsed: URL;
-      try {
-        parsed = new URL(entry);
-      } catch {
-        errors.push(`Declared capabilities.network origin "${entry}" is not a valid URL.`);
-        continue;
-      }
-      if (parsed.protocol !== "https:") {
-        errors.push(`Declared capabilities.network origin "${entry}" must use https://.`);
-        continue;
-      }
-      allowedNetworkOrigins.add(parsed.origin);
-    }
-  }
+  if (!Array.isArray(declaredNetwork)) return allowedNetworkOrigins;
 
+  const networkEntries: readonly string[] = declaredNetwork.filter(
+    (item): item is string => typeof item === "string",
+  );
+  for (const entry of networkEntries) {
+    let parsed: URL;
+    try {
+      parsed = new URL(entry);
+    } catch {
+      errors.push(`Declared capabilities.network origin "${entry}" is not a valid URL.`);
+      continue;
+    }
+    if (parsed.protocol !== "https:") {
+      errors.push(`Declared capabilities.network origin "${entry}" must use https://.`);
+      continue;
+    }
+    allowedNetworkOrigins.add(parsed.origin);
+  }
+  return allowedNetworkOrigins;
+}
+
+/** Concatenates inline script bodies with JS comments stripped to avoid false-positive matches. */
+function collectScriptContents(html: string): string {
   const scriptBlocks: string[] = [];
   const scriptRegex = /<script\b[^>]*>([\s\S]*?)<\/script>/gi;
   let scriptMatch: RegExpExecArray | null;
@@ -551,8 +537,11 @@ export function validateArtifactHtml(
       scriptBlocks.push(stripJsCommentsPreservingStrings(scriptMatch[1]));
     }
   }
-  const combinedScripts = scriptBlocks.join("\n");
+  return scriptBlocks.join("\n");
+}
 
+/** Collects the capability names referenced via `inkade.use("...")` in the stripped scripts. */
+function collectCapabilityCalls(combinedScripts: string): Set<string> {
   const capCalls = new Set<string>();
   const useRegex = /\binkade\s*(?:\?\.)?\.\s*use\s*\(\s*["']([a-zA-Z0-9_-]+)["']\s*\)/g;
   let useMatch: RegExpExecArray | null;
@@ -561,7 +550,15 @@ export function validateArtifactHtml(
       capCalls.add(useMatch[1]);
     }
   }
+  return capCalls;
+}
 
+/** Flags `inkade.use(...)` calls whose capability was not declared (or is not recognized). */
+function validateCapabilityCalls(
+  capCalls: Set<string>,
+  capabilities: ArtifactHtmlValidationCapabilities,
+  errors: string[],
+): void {
   for (const cap of capCalls) {
     if (cap === "theme" && capabilities.theme !== true) {
       errors.push('Artifact calls inkade.use("theme") without declaring capabilities.theme: true.');
@@ -573,7 +570,15 @@ export function validateArtifactHtml(
       errors.push(`Artifact requests unknown window.inkade capability "${cap}".`);
     }
   }
+}
 
+/** Flags outbound fetch/WebSocket/EventSource/XHR calls that are non-HTTPS or undeclared. */
+function validateNetworkCalls(
+  combinedScripts: string,
+  declaredNetwork: ArtifactHtmlValidationCapabilities["network"],
+  allowedNetworkOrigins: Set<string>,
+  errors: string[],
+): void {
   const networkCallRegex =
     /(?:\bfetch\s*\(|\bnew\s+(?:WebSocket|EventSource)\s*\(|\bXMLHttpRequest\b[\s\S]{0,120}\.open\s*\([^,]+,)\s*["'](https?:\/\/[^"']+|wss?:\/\/[^"']+)["']/gi;
   let netMatch: RegExpExecArray | null;
@@ -596,6 +601,46 @@ export function validateArtifactHtml(
       );
     }
   }
+}
+
+export function validateArtifactHtml(
+  html: string,
+  capabilities: ArtifactHtmlValidationCapabilities = {},
+): ArtifactHtmlValidationResult {
+  if (typeof html !== "string" || html.trim().length === 0) {
+    return {
+      valid: false,
+      byteSize: 0,
+      title: null,
+      errors: ["Artifact htmlSource must be a non-empty HTML string."],
+      warnings: [],
+    };
+  }
+
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  const byteSize = new TextEncoder().encode(html).byteLength;
+  if (byteSize > ARTIFACT_HTML_MAX_BYTES) {
+    errors.push(
+      `Artifact HTML size (${byteSize} bytes) exceeds the ${ARTIFACT_HTML_MAX_BYTES} byte (512 KiB) limit.`,
+    );
+  }
+
+  const title = extractHtmlTitle(html);
+  if (!title) {
+    errors.push("Artifact HTML must contain a non-empty <title> element.");
+  }
+
+  validateStaticHtmlMarkup(html, errors);
+
+  const declaredNetwork = capabilities.network;
+  const allowedNetworkOrigins = collectAllowedNetworkOrigins(declaredNetwork, errors);
+
+  const combinedScripts = collectScriptContents(html);
+  const capCalls = collectCapabilityCalls(combinedScripts);
+  validateCapabilityCalls(capCalls, capabilities, errors);
+  validateNetworkCalls(combinedScripts, declaredNetwork, allowedNetworkOrigins, errors);
 
   if (capabilities.sources === true && !capCalls.has("sources")) {
     warnings.push('capabilities.sources is true, but script does not reference inkade.use("sources").');

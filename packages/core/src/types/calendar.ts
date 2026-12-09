@@ -66,6 +66,7 @@ const calendarFeedUrlSchema = z
         const parsed = new URL(value);
         return parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "webcal:";
       } catch {
+        // intentional-fallback: best-effort check failed; treat as false
         return false;
       }
     },

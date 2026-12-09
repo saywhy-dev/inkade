@@ -48,6 +48,7 @@ export function isCaptureHttpUrl(value: string): boolean {
     const parsed = new URL(trimmed);
     return parsed.protocol === "http:" || parsed.protocol === "https:";
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }
@@ -57,6 +58,7 @@ export function extractUrlHostname(url: string | null | undefined): string | nul
   try {
     return new URL(url).hostname.replace(/^www\./i, "") || null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }

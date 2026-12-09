@@ -84,6 +84,7 @@ export function MathBlockNodeView({
         throwOnError: false,
       });
     } catch {
+      // intentional-fallback: best-effort parse failed; empty string is a safe fallback
       return "";
     }
   }, [latex]);

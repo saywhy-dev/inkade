@@ -52,6 +52,7 @@ export function isValidTaskRecurrenceRule(value: string): boolean {
     });
     return true;
   } catch {
+    // intentional-fallback: best-effort check failed; treat as false
     return false;
   }
 }

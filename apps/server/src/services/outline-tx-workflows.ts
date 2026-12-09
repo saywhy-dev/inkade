@@ -201,7 +201,8 @@ function orderSnapshotTopologically(snapshot: readonly OutlineNode[]): OutlineNo
   const queue: Array<string | null> = [null];
   const visited = new Set<string>();
   while (queue.length > 0) {
-    const parentId = queue.shift()!;
+    const parentId = queue.shift();
+    if (parentId === undefined) break;
     for (const node of childrenByParent.get(parentId) ?? []) {
       if (visited.has(node.id)) continue;
       visited.add(node.id);
@@ -427,7 +428,8 @@ export async function batchMutateOutlineWithTransitionsInTx(
     const seenTransitionIds = new Set<OutlineNodeId>();
     const updatedTransitions: BatchUpdatedNodeTransition[] = [];
     for (let i = updated.length - 1; i >= 0; i -= 1) {
-      const candidate = updated[i]!;
+      const candidate = updated[i];
+      if (!candidate) continue;
       if (seenTransitionIds.has(candidate.id) || deletedIdSet.has(candidate.id)) {
         continue;
       }

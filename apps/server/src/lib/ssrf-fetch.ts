@@ -115,6 +115,7 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
     }
     return parsed.range() !== "unicast";
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return true;
   }
 }
@@ -134,6 +135,7 @@ function isCloudMetadataOrBlockedRangeIp(rawIp: string): boolean {
     }
     return BLOCKED_CLOUD_METADATA_RANGES.has(parsed.range());
   } catch {
+    // intentional-fallback: best-effort operation failed; use safe fallback value
     return true;
   }
 }

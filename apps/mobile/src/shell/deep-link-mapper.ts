@@ -187,6 +187,7 @@ export function mapDeepLinkToShellAction(url: string): DeepLinkShellAction | nul
   try {
     parsed = new URL(candidate);
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
   if (parsed.protocol !== "inkade:") return null;

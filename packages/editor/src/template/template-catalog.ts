@@ -339,6 +339,7 @@ export function evaluateTriggerRulePreview(
         matchedSegment: hit?.[0],
       };
     } catch (error) {
+      // intentional-fallback: best-effort operation failed; return structured fallback result
       return {
         valid: false,
         matched: false,
@@ -372,6 +373,7 @@ export function evaluateTriggerRulePreview(
         matchedSegment: hit?.[0],
       };
     } catch (error) {
+      // intentional-fallback: best-effort operation failed; return structured fallback result
       return {
         valid: false,
         matched: false,

@@ -145,6 +145,7 @@ export function getSecureRandomBytes(
     const decoded = decodeBase64ToUint8Array(encoded);
     return decoded.byteLength === size ? decoded : null;
   } catch {
+    // intentional-fallback: best-effort lookup failed; absence is a valid fallback
     return null;
   }
 }
