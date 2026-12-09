@@ -75,9 +75,16 @@ export async function runSingleFlightSaveLoop(args: {
       flight.pendingSilent = true;
       return true;
     }
-  } catch {
+  } catch (error) {
+    // A deterministic 4xx/network failure never advances `latestAckVersion`, so the `finally`
+    // convergence below cannot clear "saving". Surface the failed save as "unsaved" here and
+    // keep the draft dirty; otherwise the status machine is stuck forever.
     flight.state.pendingMarkdown = null;
     flight.pendingSilent = true;
+    if (!flight.disposed && flight.docId === payload.targetDocId) {
+      setAutosaveStatus("unsaved");
+    }
+    void error;
     return false;
   } finally {
     if (flight.docId === payload.targetDocId) {

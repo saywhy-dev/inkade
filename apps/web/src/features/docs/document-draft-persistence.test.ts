@@ -3,8 +3,9 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { asSpaceId, type CreateDocumentInput } from "@inkade/core";
 import { t } from "@inkade/i18n";
 import { installWebDomHarness, type WebDomHarness } from "../../test-utils/dom-harness.ts";
-import { createTestInkadeClient } from "../../test-utils/factories.ts";
-import { writeStoredNewDocDraft } from "../shell/new-doc-draft.ts";
+import { QueryClient } from "@tanstack/react-query";
+import { createTestInkadeClient, makeTestDoc } from "../../test-utils/factories.ts";
+import { readStoredNewDocDraft, writeStoredNewDocDraft } from "../shell/new-doc-draft.ts";
 import {
   clearNewDocDraftCreateStarted,
   hasNewDocDraftCreateStarted,
@@ -14,6 +15,7 @@ import {
   buildInitialDraftState,
   clearNewDocDraftCreateMarkerOnDefinitiveFailure,
   createOrQueueMaterializedDraft,
+  promoteAndSyncCreatedDraft,
 } from "./document-draft-persistence.ts";
 
 const SCOPE = "http://localhost:3456";
@@ -124,5 +126,44 @@ describe("new-doc create failure must not eat the local draft", () => {
     });
 
     expect(hasNewDocDraftCreateStarted(SCOPE, DRAFT_KEY)).toBe(true);
+  });
+
+  it("marks autosave unsaved and keeps the draft when the materialized-doc sync update fails with 4xx", async () => {
+    harness = installWebDomHarness({ locale: "en-US" });
+    const created = makeTestDoc({ contentMarkdown: "# Test Document\n\nolder body" });
+    const liveMd = "# Test Document\n\nnewer body";
+    writeStoredNewDocDraft(SCOPE, {
+      draftKey: DRAFT_KEY,
+      kind: "article",
+      spaceId: asSpaceId("spc_research"),
+      title: "Test Document",
+      contentMarkdown: liveMd,
+      tags: [],
+      properties: null,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    });
+    const client = createTestInkadeClient();
+    client.documents.update = () =>
+      Promise.reject(Object.assign(new Error("VERSION_CONFLICT"), { status: 409 }));
+    const statuses: string[] = [];
+
+    promoteAndSyncCreatedDraft({
+      created,
+      liveMd,
+      client,
+      queryClient: new QueryClient(),
+      workspaceScope: SCOPE,
+      activeDraftKey: DRAFT_KEY,
+      t,
+      materializedDocRef: { current: null },
+      latestDraftRef: { current: liveMd },
+      onSaveSuccessRef: { current: null },
+      setIsDirty: () => {},
+      setAutosaveStatus: (value) => statuses.push(String(value)),
+    });
+    await Bun.sleep(0);
+
+    expect(statuses.at(-1)).toBe("unsaved");
+    expect(readStoredNewDocDraft(SCOPE, DRAFT_KEY)?.contentMarkdown).toBe(liveMd);
   });
 });

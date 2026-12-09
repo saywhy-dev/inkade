@@ -202,7 +202,14 @@ async function hydrateDocumentDetailsFromReplica(
       const existingCached = queryClient.getQueryData<DocumentRecord>(
         inkadeQueryKeys.document(docId),
       );
-      if (!existingCached || doc.version >= existingCached.version) {
+      /**
+       * Strictly newer only. Equal versions can hold different content (a REST response just
+       * fetched from the server vs. a replica that has not pulled yet); accepting the replica
+       * on `>=` lets that stale copy evict the authoritative QueryCache entry, so a reload
+       * shows an older title. `version` is monotonic for every substantive write since the
+       * repository now advances it for metadata changes too.
+       */
+      if (!existingCached || doc.version > existingCached.version) {
         queryClient.setQueryData(inkadeQueryKeys.document(docId), doc, setDataOpts);
       }
       if (doc.kind === "outline") {

@@ -20,6 +20,7 @@ export interface CoreServices {
   readonly oramaIndex: OramaIndexService;
   readonly semanticSearch: SemanticSearchService;
   readonly notifyDocumentChanged: (workspaceId: WorkspaceId, documentId: DocumentId) => void;
+  readonly publishRestSyncPoke: (workspaceId: WorkspaceId) => Promise<void>;
   readonly wake: WakeService;
   readonly space: SpaceService;
   readonly outline: OutlineService;
@@ -54,6 +55,32 @@ function createCoreIndexing(deps: CreateInkadeServicesDeps) {
       oramaIndex,
     },
   );
+  /**
+   * Wakes every other client after a REST document write. REST writes already append
+   * `sync_changelog` rows inside the repository transaction, but without a `sync.poke`
+   * subscribers never start a pull, so their local replica (and reload hydration) stays on
+   * the previous title/version. The poke is workspace-scoped exactly like the sync-push and
+   * import publishers; `sync.poke` carries no document payload, so no cross-space leak.
+   */
+  const publishRestSyncPoke = async (workspaceId: WorkspaceId): Promise<void> => {
+    try {
+      const state = await deps.repos.sync.ensureWorkspaceState(workspaceId);
+      deps.sseHub.publish({
+        type: "sync.poke",
+        workspaceId,
+        spaceId: null,
+        actorType: "human",
+        payload: {
+          syncSeq: state.currentSeq,
+          syncEpoch: state.syncEpoch,
+          reason: "rest_write",
+        },
+      });
+    } catch (error) {
+      deps.logger?.warn({ err: error, workspaceId }, "Failed to publish REST sync.poke");
+    }
+  };
+
   const notifyDocumentChanged = (workspaceId: WorkspaceId, documentId: DocumentId): void => {
     semanticSearch.scheduleIndexDocument(workspaceId, documentId);
     deps.onDocumentChanged?.(workspaceId, documentId);
@@ -115,7 +142,7 @@ function createCoreIndexing(deps: CreateInkadeServicesDeps) {
       deleteAttachmentBlobs: (keys) => attachment.deleteBlobsByStorageKeys(keys),
     },
   );
-  return { audit, oramaIndex, semanticSearch, notifyDocumentChanged, wake, space, outline, attachment, document };
+  return { audit, oramaIndex, semanticSearch, notifyDocumentChanged, publishRestSyncPoke, wake, space, outline, attachment, document };
 }
 
 function createCoreSupport(

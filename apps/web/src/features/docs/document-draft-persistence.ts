@@ -257,7 +257,13 @@ export function promoteAndSyncCreatedDraft(options: {
       queryClient.setQueryData(inkadeQueryKeys.document(updated.id), updated);
       clearStoredNewDocDraft(workspaceScope, activeDraftKey);
       if (latestDraftRef.current === liveMd) { setIsDirty(false); setAutosaveStatus("saved"); }
-    }).catch(() => undefined);
+    }).catch((error: unknown) => {
+      // Never swallow the rejection: a 4xx here would otherwise leave the status stuck on
+      // "saving" forever. Keep the draft (do not clear storage) and let autosave retry.
+      setAutosaveStatus("unsaved");
+      setIsDirty(true);
+      inkadeNotifier.error(t("document.saveFailed"), error);
+    });
     return;
   }
   clearStoredNewDocDraft(workspaceScope, activeDraftKey);

@@ -39,9 +39,10 @@ export function CopyButton({
   const { t } = useInkadeTranslation();
   const [copied, setCopied] = useState(false);
   const [, copyToClipboard] = useCopyToClipboard();
-  const scheduleResetCopied = useDebounceCallback(() => {
-    setCopied(false);
-  }, resetDelayMs);
+  // `useDebounceCallback` memoizes on the callback identity; an inline arrow would rebuild the
+  // debounced instance on every render and drop the pending reset timer.
+  const resetCopied = useCallback(() => setCopied(false), []);
+  const scheduleResetCopied = useDebounceCallback(resetCopied, resetDelayMs);
 
   const resolvedLabel = label ?? t("common.copy");
   const resolvedCopiedLabel = copiedLabel ?? t("common.copied");

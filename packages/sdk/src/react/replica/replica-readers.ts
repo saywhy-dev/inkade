@@ -320,18 +320,45 @@ export async function readReplicaDailyOutline(
   return { document: matchedDoc, nodes, created: false };
 }
 
-/** Helper to build a `StoredSyncEntity` preserving monotonic `syncSeq` and `version`. */
+interface ReplicaEntityWriteMeta {
+  readonly existing?: StoredSyncEntity | null | undefined;
+  readonly spaceId?: StoredSyncEntity["spaceId"] | undefined;
+  readonly documentId?: StoredSyncEntity["documentId"] | undefined;
+  readonly version?: number | null | undefined;
+  readonly updatedAt: string;
+  /**
+   * Local optimistic writes keep the last server-known `version` and use `syncSeq: 0` so the
+   * monotonic replica guard lets the authoritative server entry replace them at the same
+   * version. The domain version must never be fabricated here: a speculative `+1` could outrank
+   * the real server version and make a later pull look stale.
+   */
+  readonly optimistic?: boolean | undefined;
+}
+
+function resolveReplicaVersion(meta: ReplicaEntityWriteMeta): number | null {
+  const explicit = meta.version;
+  if (explicit !== undefined) return explicit;
+  return meta.existing?.version ?? null;
+}
+
+function resolveReplicaSyncSeq(meta: ReplicaEntityWriteMeta): number {
+  if (meta.optimistic ?? true) return 0;
+  return meta.existing?.syncSeq ?? 0;
+}
+
+/** ISO-8601 timestamps compare lexically; never let a local clock rollback rewind `updatedAt`. */
+function resolveReplicaUpdatedAt(meta: ReplicaEntityWriteMeta): string {
+  const previous = meta.existing?.updatedAt;
+  if (previous !== undefined && previous > meta.updatedAt) return previous;
+  return meta.updatedAt;
+}
+
+/** Builds a `StoredSyncEntity` with monotonic `syncSeq` / `version` and non-regressing `updatedAt`. */
 export function buildReplicaEntityRecord<T>(
   entityType: StoredSyncEntity["entityType"],
   entityId: string,
   data: T,
-  meta: {
-    readonly existing?: StoredSyncEntity | null | undefined;
-    readonly spaceId?: StoredSyncEntity["spaceId"] | undefined;
-    readonly documentId?: StoredSyncEntity["documentId"] | undefined;
-    readonly version?: number | null | undefined;
-    readonly updatedAt: string;
-  },
+  meta: ReplicaEntityWriteMeta,
 ): StoredSyncEntity<T> {
   return {
     key: `${entityType}:${entityId}`,
@@ -340,9 +367,9 @@ export function buildReplicaEntityRecord<T>(
     spaceId: meta.spaceId !== undefined ? meta.spaceId : (meta.existing?.spaceId ?? null),
     documentId:
       meta.documentId !== undefined ? meta.documentId : (meta.existing?.documentId ?? null),
-    syncSeq: meta.existing?.syncSeq ?? 0,
-    version: meta.version !== undefined ? meta.version : (meta.existing?.version ?? null),
-    updatedAt: meta.updatedAt,
+    syncSeq: resolveReplicaSyncSeq(meta),
+    version: resolveReplicaVersion(meta),
+    updatedAt: resolveReplicaUpdatedAt(meta),
     data,
   };
 }

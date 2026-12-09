@@ -2,7 +2,7 @@
 
 import { useInkadeTranslation } from "@inkade/i18n";
 import { CheckIcon, CopyIcon } from "@inkade/ui/icons";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useCopyToClipboard, useDebounceCallback } from "usehooks-ts";
 import { Button } from "@inkade/ui";
 import {
@@ -35,7 +35,9 @@ export const ShikiCodeBlock = React.memo(function ShikiCodeBlock({
   );
   const [copied, setCopied] = useState(false);
   const [, copyToClipboard] = useCopyToClipboard();
-  const scheduleResetCopied = useDebounceCallback(() => setCopied(false), 1600);
+  // Stable identity so `useDebounceCallback` does not rebuild (and drop the timer) each render.
+  const resetCopied = useCallback(() => setCopied(false), []);
+  const scheduleResetCopied = useDebounceCallback(resetCopied, 1600);
 
   useEffect(() => {
     if (!nearViewport) return;
