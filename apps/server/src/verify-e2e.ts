@@ -449,7 +449,9 @@ async function runJourney4IsolationAndHotUpdate(
   try {
     await restrictedSdk.documents.getDaily("2026-11-24");
   } catch (err: unknown) {
-    if ((err as { status?: number }).status === 403) dailyBlocked = true;
+    // Read-only out-of-scope GET /documents/daily/:date never attempts an implicit append write;
+    // it falls back to read semantics and returns 404 (anti-existence-oracle).
+    if ((err as { status?: number }).status === 404) dailyBlocked = true;
   }
   assert.equal(dailyBlocked, true);
 
