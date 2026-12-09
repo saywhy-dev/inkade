@@ -348,12 +348,13 @@ export class SqliteSyncRepo implements SyncRepo {
             entity_id: string;
             sync_seq: number;
             space_id: string | null;
+            prev_space_id: string | null;
             op: SyncChangelogOp;
             occurred_at: string;
           },
           (string | number)[]
         >(
-          `SELECT workspace_id, entity_type, entity_id, sync_seq, space_id, op, occurred_at
+          `SELECT workspace_id, entity_type, entity_id, sync_seq, space_id, prev_space_id, op, occurred_at
            FROM sync_changelog
            WHERE workspace_id = ? AND sync_seq > ? ${typeClause}
            ORDER BY sync_seq ASC
@@ -367,6 +368,7 @@ export class SqliteSyncRepo implements SyncRepo {
         entityId: r.entity_id,
         syncSeq: Number(r.sync_seq),
         spaceId: r.space_id,
+        prevSpaceId: r.prev_space_id,
         op: r.op,
         occurredAt: r.occurred_at,
       }));

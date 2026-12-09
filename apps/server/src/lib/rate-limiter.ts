@@ -58,19 +58,35 @@ export function resolveRateLimitEnvOverride(
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+const requestPeerIps = new WeakMap<Request, string>();
+
+/** Records the authenticated socket/peer address supplied by the HTTP runtime for a request. */
+export function recordRequestPeerIp(req: Request, ip: string): void {
+  const trimmed = ip.trim();
+  if (trimmed.length > 0) requestPeerIps.set(req, trimmed);
+}
+
 /**
- * Derives a stable per-client rate-limit key. Forwarded client IPs are preferred so that a
- * reverse-proxied deployment limits the real caller, otherwise all traffic shares one bucket
- * (fail-closed: never unbounded).
+ * Derives a stable per-client rate-limit key. Forwarded headers are consulted only when the
+ * deployment explicitly trusts a proxy; otherwise the socket/peer IP (or the shared fail-closed
+ * fallback) is used, so a client cannot mint unlimited buckets with a forged `X-Forwarded-For`.
  */
-export function resolveRateLimitClientKey(req: Request, fallback = "anonymous"): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+export function resolveRateLimitClientKey(
+  req: Request,
+  fallback = "anonymous",
+  trustProxy = false,
+): string {
+  if (trustProxy) {
+    const forwarded = req.headers.get("x-forwarded-for");
+    if (forwarded) {
+      const first = forwarded.split(",")[0]?.trim();
+      if (first) return first;
+    }
+    const realIp = req.headers.get("x-real-ip")?.trim();
+    if (realIp) return realIp;
   }
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
+  const peer = requestPeerIps.get(req);
+  if (peer) return `peer:${peer}`;
   return fallback;
 }
 

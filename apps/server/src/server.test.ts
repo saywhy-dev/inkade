@@ -828,7 +828,16 @@ describe("Inkade Server & SDK Integration", () => {
     expect(derived).toContain("https://app.example.com");
     expect(derived).toContain("https://extra.example.com");
     expect(derived).toContain("https://cors.example.com");
-    expect(derived).toContain("http://localhost:*");
+    // Remote production origins must not implicitly trust loopback web origins, but native
+    // shells stay trusted and an explicit opt-in can restore loopback deliberately.
+    expect(derived).not.toContain("http://localhost:*");
+    expect(derived).toContain("tauri://localhost");
+    expect(
+      buildBetterAuthTrustedOrigins({
+        baseURL: "https://notes.example.com",
+        allowLoopbackOrigins: true,
+      }),
+    ).toContain("http://localhost:*");
 
     // 2. Single-owner registration lock (allowSignup=false by default after owner setup)
     const { baseUrl } = await startTestServer({ localAutoAuth: false });

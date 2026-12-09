@@ -167,7 +167,7 @@ export async function startTestServer(
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch: (req) => instance.fetch(req),
+    fetch: (req, server) => instance.fetch(req, server),
     idleTimeout: 30,
   });
 

@@ -19,3 +19,9 @@ CREATE TABLE IF NOT EXISTS `idempotency_keys` (
 CREATE UNIQUE INDEX IF NOT EXISTS `idempotency_keys_scope_unique` ON `idempotency_keys` (`workspace_id`, `principal_id`, `scope`, `key`);
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS `idx_idempotency_keys_expires_at` ON `idempotency_keys` (`expires_at`);
+--> statement-breakpoint
+-- Additive columns: safe for databases that already applied an earlier revision of this
+-- unpublished migration (the ledger table is created above when missing).
+ALTER TABLE `idempotency_keys` ADD COLUMN `request_hash` text;
+--> statement-breakpoint
+ALTER TABLE `sync_changelog` ADD COLUMN `prev_space_id` text;

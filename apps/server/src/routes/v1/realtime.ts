@@ -169,8 +169,14 @@ export function registerRealtimeRoutes(
         lastSeq !== null
           ? deps.sseHub.openReplayWindow(lastSeq, principal.workspaceId)
           : null;
+      let replayWindowClosed = false;
+      const closeReplayWindowOnce = (): void => {
+        if (replayWindowClosed) return;
+        replayWindowClosed = true;
+        replayWindow?.close();
+      };
       if (replayWindow) {
-        cleanupFns.push(() => replayWindow.close());
+        cleanupFns.push(closeReplayWindowOnce);
       }
 
       const unsubscribe = deps.sseHub.subscribe({
@@ -192,43 +198,56 @@ export function registerRealtimeRoutes(
           void stream.close();
         },
       });
-      cleanupFns.push(unsubscribe);
+      let unsubscribed = false;
+      const unsubscribeOnce = (): void => {
+        if (unsubscribed) return;
+        unsubscribed = true;
+        unsubscribe();
+      };
+      cleanupFns.push(unsubscribeOnce);
 
       if (replayWindow && lastSeq !== null) {
-        if (replayWindow.gapFromSeq !== null) {
-          // Explicit gap signal: events before this seq were evicted from the workspace ring
-          // buffer, so the client must reconcile through a delta pull / checksum sweep.
-          await stream.writeSSE({
-            event: "sync.gap",
-            data: JSON.stringify({
-              type: "sync.gap",
-              workspaceId: principal.workspaceId,
-              fromSeq: replayWindow.gapFromSeq,
-              currentSeq: deps.sseHub.currentSeq,
-            }),
-          });
+        try {
+          if (replayWindow.gapFromSeq !== null) {
+            // Explicit gap signal: events before this seq were evicted from the workspace ring
+            // buffer, so the client must reconcile through a delta pull / checksum sweep.
+            await stream.writeSSE({
+              event: "sync.gap",
+              data: JSON.stringify({
+                type: "sync.gap",
+                workspaceId: principal.workspaceId,
+                fromSeq: replayWindow.gapFromSeq,
+                currentSeq: deps.sseHub.currentSeq,
+              }),
+            });
+          }
+          const visibleMissed = await deps.sseHub.filterEventsForScope(
+            replayWindow.events,
+            principal.workspaceId,
+            initialScope,
+            subscriberIdentity,
+          );
+          for (const evt of visibleMissed) {
+            if (closed) break;
+            replayedSeqs.add(evt.seq);
+            await writeEvent(evt);
+          }
+          replaying = false;
+          while (staged.length > 0) {
+            const evt = staged.shift();
+            if (evt === undefined) break;
+            if (closed) break;
+            if (replayedSeqs.has(evt.seq)) continue;
+            await writeEvent(evt);
+          }
+          replayedSeqs.clear();
+        } catch (error) {
+          // A throwing scope filter / write must never leave a replay window or subscriber behind.
+          unsubscribeOnce();
+          throw error;
+        } finally {
+          closeReplayWindowOnce();
         }
-        const visibleMissed = await deps.sseHub.filterEventsForScope(
-          replayWindow.events,
-          principal.workspaceId,
-          initialScope,
-          subscriberIdentity,
-        );
-        for (const evt of visibleMissed) {
-          if (closed) break;
-          replayedSeqs.add(evt.seq);
-          await writeEvent(evt);
-        }
-        replaying = false;
-        while (staged.length > 0) {
-          const evt = staged.shift();
-          if (evt === undefined) break;
-          if (closed) break;
-          if (replayedSeqs.has(evt.seq)) continue;
-          await writeEvent(evt);
-        }
-        replayedSeqs.clear();
-        replayWindow.close();
       }
 
       const keepAliveTimer = setInterval(() => {

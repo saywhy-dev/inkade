@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { InkadeError } from "@inkade/core";
-import type { IdempotencyRepo } from "@inkade/db";
+import type { IdempotencyRepo, IdempotencyScope } from "@inkade/db";
 import type { Principal } from "../types.ts";
 
 /** Canonical request header carrying a client-generated idempotency key. */
@@ -11,12 +12,32 @@ export const DEFAULT_IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1_000;
 const MAX_IDEMPOTENCY_KEY_LENGTH = 200;
 const MIN_IDEMPOTENCY_KEY_LENGTH = 8;
 const SAFE_IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9_:.~-]+$/;
+/** Total wait budget for a pending key claimed by another server instance. */
+const PENDING_POLL_DELAYS_MS = [25, 50, 100, 200, 400, 600, 600] as const;
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const sorted: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      sorted[key] = canonicalize(record[key]);
+    }
+    return sorted;
+  }
+  return value;
+}
 
 /**
- * Reads and validates a client idempotency key from request headers.
- * Returns `null` when absent (callers then behave exactly as before) and throws `VALIDATION_ERROR`
- * when present but malformed, so a broken key can never silently degrade into non-idempotent writes.
+ * Deterministic SHA-256 of a request payload with recursively sorted object keys. A key reused
+ * with a different payload must never replay a response created for the original request.
  */
+export function computeRequestHash(payload: unknown): string {
+  return createHash("sha256")
+    .update(JSON.stringify(canonicalize(payload) ?? null))
+    .digest("hex");
+}
+
 function parseStoredResponse(raw: string | null): unknown {
   if (!raw) return undefined;
   try {
@@ -65,6 +86,8 @@ export interface IdempotentCreateRequest<T> {
   readonly principal: Principal;
   readonly scope: string;
   readonly key: string;
+  /** Canonical SHA-256 of the request payload; recorded on the claim and checked on replay. */
+  readonly requestHash?: string | undefined;
   readonly ttlMs?: number | undefined;
   /** Optional fallback for legacy ledger rows that have no stored response body. */
   readonly replay?: ((resourceId: string) => Promise<T | null>) | undefined;
@@ -81,6 +104,8 @@ export interface IdempotentCreateRequest<T> {
  * first attempt instead of creating another one. Concurrent calls with the same key are serialized
  * in-process and additionally claimed atomically in SQLite, so a slow/lossy network that retries a
  * create (keepalive on unload, offline queue replay, user refresh) can only ever produce one row.
+ * A pending claim owned by another process is polled until completion or fail-closed rejection; it
+ * is never treated as a cache miss.
  */
 export class IdempotencyService {
   private readonly queues = new Map<string, Promise<void>>();
@@ -109,55 +134,114 @@ export class IdempotencyService {
     return this.serialize(queueKey, () => this.runExclusive(request));
   }
 
-  private async runExclusive<T>(
-    request: IdempotentCreateRequest<T>,
-  ): Promise<IdempotentCreateOutcome<T>> {
+  private baseScope<T>(request: IdempotentCreateRequest<T>): IdempotencyScope {
     const { principal, scope, key } = request;
-    const ttlMs = request.ttlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS;
-    const now = new Date();
-    const nowIso = now.toISOString();
-    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
-    const base = {
+    return {
       workspaceId: principal.workspaceId,
       principalId: resolvePrincipalId(principal),
       scope,
       key,
     };
+  }
+
+  private async replayCompleted<T>(
+    record: Awaited<ReturnType<IdempotencyRepo["find"]>>,
+    request: IdempotentCreateRequest<T>,
+  ): Promise<IdempotentCreateOutcome<T> | null> {
+    if (record === null) return null;
+    if (
+      request.requestHash !== undefined &&
+      record.requestHash !== null &&
+      record.requestHash !== request.requestHash
+    ) {
+      throw new InkadeError(
+        "CONFLICT",
+        "Idempotency-Key reused with different request payload",
+      );
+    }
+    const storedResponse = parseStoredResponse(record.responseJson);
+    if (storedResponse !== undefined) {
+      return { value: null, replayed: true, replayResponse: storedResponse };
+    }
+    if (request.replay && record.resourceId) {
+      const replayed = await request.replay(record.resourceId);
+      if (replayed !== null) {
+        return { value: replayed, replayed: true, replayResponse: undefined };
+      }
+    }
+    return null;
+  }
+
+  private async waitForPending<T>(
+    scope: IdempotencyScope,
+    request: IdempotentCreateRequest<T>,
+  ): Promise<IdempotentCreateOutcome<T> | null> {
+    for (const delay of PENDING_POLL_DELAYS_MS) {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      const current = await this.repo.find(scope);
+      if (current === null) return null;
+      if (current.status === "completed") {
+        const replayed = await this.replayCompleted(current, request);
+        if (replayed) return replayed;
+        throw new InkadeError(
+          "CONFLICT",
+          "Idempotency request completed but its resource is no longer available",
+        );
+      }
+    }
+    throw new InkadeError("CONFLICT", "Idempotency request is already in progress");
+  }
+
+  private async runExclusive<T>(
+    request: IdempotentCreateRequest<T>,
+  ): Promise<IdempotentCreateOutcome<T>> {
+    const base = this.baseScope(request);
+    const ttlMs = request.ttlMs ?? DEFAULT_IDEMPOTENCY_TTL_MS;
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
 
     // Opportunistic GC keeps the ledger bounded without a dedicated scheduler.
     await this.repo.purgeExpired(nowIso).catch(() => 0);
 
     const existing = await this.repo.find(base);
-    if (existing && existing.status === "completed" && existing.resourceId) {
-      const storedResponse = parseStoredResponse(existing.responseJson);
-      if (storedResponse !== undefined) {
-        return { value: null, replayed: true, replayResponse: storedResponse };
-      }
-      if (request.replay) {
-        const replayed = await request.replay(existing.resourceId);
-        if (replayed !== null) {
-          return { value: replayed, replayed: true, replayResponse: undefined };
-        }
-      }
-      // Resource is gone (hard-deleted): fall through and rebuild it under the same key.
+    if (existing?.status === "completed") {
+      const replayed = await this.replayCompleted(existing, request);
+      if (replayed) return replayed;
+      throw new InkadeError(
+        "CONFLICT",
+        "Idempotency request completed but its resource is no longer available",
+      );
     }
 
-    const claim = await this.repo.claim({
+    const claimInput = {
       ...base,
+      requestHash: request.requestHash ?? "",
       id: `idem_${crypto.randomUUID()}`,
       createdAt: nowIso,
       expiresAt,
-    });
-    if (!claim.claimed && claim.record.status === "completed" && claim.record.resourceId) {
-      const storedResponse = parseStoredResponse(claim.record.responseJson);
-      if (storedResponse !== undefined) {
-        return { value: null, replayed: true, replayResponse: storedResponse };
+    };
+    let claim = await this.repo.claim(claimInput);
+    if (!claim.claimed) {
+      if (claim.record.status === "completed") {
+        const replayed = await this.replayCompleted(claim.record, request);
+        if (replayed) return replayed;
+        throw new InkadeError(
+          "CONFLICT",
+          "Idempotency request completed but its resource is no longer available",
+        );
       }
-      if (request.replay) {
-        const replayed = await request.replay(claim.record.resourceId);
-        if (replayed !== null) {
-          return { value: replayed, replayed: true, replayResponse: undefined };
+      // A pending row belongs to another server instance: wait for it instead of creating.
+      const settled = await this.waitForPending(base, request);
+      if (settled) return settled;
+      // The other attempt failed and released its claim: retry exactly once.
+      claim = await this.repo.claim({ ...claimInput, id: `idem_${crypto.randomUUID()}` });
+      if (!claim.claimed) {
+        if (claim.record.status === "completed") {
+          const replayed = await this.replayCompleted(claim.record, request);
+          if (replayed) return replayed;
         }
+        throw new InkadeError("CONFLICT", "Idempotency request is already in progress");
       }
     }
 
@@ -165,6 +249,7 @@ export class IdempotencyService {
       const created = await request.create();
       await this.repo.complete({
         ...base,
+        requestHash: claimInput.requestHash,
         resourceId: created.resourceId,
         responseJson: JSON.stringify(
           request.serializeResponse ? request.serializeResponse(created.value) : { resourceId: created.resourceId },

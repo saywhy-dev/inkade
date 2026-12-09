@@ -15,7 +15,10 @@ import {
   updateTaskInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
-import { readIdempotencyKey } from "../../services/idempotency-service.ts";
+import {
+  computeRequestHash,
+  readIdempotencyKey,
+} from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import { zValidate } from "../validation.ts";
@@ -64,6 +67,7 @@ export function registerTaskRoutes(
       principal,
       scope: "create_task",
       key: idempotencyKey,
+      requestHash: computeRequestHash(input),
       serializeResponse: (value) => value,
       create: async () => {
         const value = await runCreate();

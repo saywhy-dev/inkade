@@ -191,9 +191,9 @@ export function isChangelogDeleteVisible(row: SyncChangelogRow, scope: SyncScope
  * Safety: the emitted tombstone carries only `entityType + entityId + syncSeq` (no title, body,
  * space, kind or tag metadata), is restricted to `document` roots (children are cascaded locally by
  * `LocalReplicaStore` tombstone semantics), and is only produced for rows inside the same workspace.
- * Documents excluded purely by `allowedKinds` / `tagAllowlist` while still inside an allowed space
- * stay fail-closed: a changelog row has no previous kind/tag snapshot, so emitting an id there
- * could leak the existence of a document the token never had access to.
+ * `prev_space_id` records the entity space before the latest checksum overwrite, so a document that
+ * moved out of an allowed space can be removed immediately, while a document that was created and
+ * edited exclusively outside the token's spaces never produces a tombstone (no existence oracle).
  */
 export function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScopeFilter): boolean {
   if (row.op !== "put" || row.entityType !== "document") {
@@ -202,10 +202,10 @@ export function isScopeRevokedDocumentPut(row: SyncChangelogRow, scope: SyncScop
   if (isZeroSpaceScope(scope) || scope.allowedSpaceIds === "*") {
     return false;
   }
-  if (row.spaceId === null) {
+  if (row.prevSpaceId === null) {
     return false;
   }
-  return !scope.allowedSpaceIds.includes(asSpaceId(row.spaceId));
+  return scope.allowedSpaceIds.includes(asSpaceId(row.prevSpaceId));
 }
 
 export function cvrPutTierRank(entityType: SyncEntityType): number {

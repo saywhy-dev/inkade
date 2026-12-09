@@ -94,12 +94,51 @@ export function parseLcovRecords(lcovText: string): Map<string, LcovRecord> {
   return records;
 }
 
+function isTypeOnlyStatement(statement: ts.Statement): boolean {
+  if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) return true;
+  if (ts.isImportDeclaration(statement)) return statement.importClause?.isTypeOnly === true;
+  if (ts.isExportDeclaration(statement)) {
+    if (statement.isTypeOnly) return true;
+    const clause = statement.exportClause;
+    return (
+      clause !== undefined &&
+      ts.isNamedExports(clause) &&
+      clause.elements.length > 0 &&
+      clause.elements.every((element) => element.isTypeOnly)
+    );
+  }
+  if (ts.isFunctionDeclaration(statement) && statement.body === undefined) return true;
+  if (ts.isVariableStatement(statement)) {
+    return statement.declarationList.declarations.some(
+      (declaration) =>
+        (ts.getCombinedModifierFlags(declaration) & ts.ModifierFlags.Ambient) !== 0,
+    );
+  }
+  if (
+    ts.canHaveModifiers(statement) &&
+    ts.getModifiers(statement)?.some((modifier) => modifier.kind === ts.SyntaxKind.DeclareKeyword)
+  ) {
+    return true;
+  }
+  return ts.isEmptyStatement(statement);
+}
+
 /**
  * Executable-line estimate for a source file LCOV did not instrument: count
  * distinct lines carrying real TypeScript tokens, skipping blank lines,
  * comments and declaration-only trivia. These lines enter the denominator at 0 hits.
+ * Pure type/interface modules have no runtime statements and contribute zero lines.
  */
 export function countEffectiveSourceLines(text: string): number {
+  const parsed = ts.createSourceFile(
+    "coverage-source.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    false,
+    ts.ScriptKind.TS,
+  );
+  if (!parsed.statements.some((statement) => !isTypeOnlyStatement(statement))) return 0;
+
   const lineStarts = [0];
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] === "\n") lineStarts.push(i + 1);

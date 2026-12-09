@@ -14,6 +14,7 @@ import { syncToPromise, type SqliteRepoContext } from "./helpers.ts";
 function mapRow(row: typeof idempotencyKeys.$inferSelect): IdempotencyKeyRecord {
   return {
     id: row.id,
+    requestHash: row.requestHash ?? null,
     workspaceId: row.workspaceId as WorkspaceId,
     principalId: row.principalId,
     scope: row.scope,
@@ -51,8 +52,8 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
       this.ctx.sqlite
         .query(
           `INSERT INTO idempotency_keys
-             (id, workspace_id, principal_id, scope, key, resource_id, response_json, status, created_at, expires_at)
-           VALUES (?, ?, ?, ?, ?, NULL, NULL, 'pending', ?, ?)
+             (id, workspace_id, principal_id, scope, key, request_hash, resource_id, response_json, status, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, 'pending', ?, ?)
            ON CONFLICT (workspace_id, principal_id, scope, key) DO NOTHING`,
         )
         .run(
@@ -61,6 +62,7 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
           input.principalId,
           input.scope,
           input.key,
+          input.requestHash,
           input.createdAt,
           input.expiresAt,
         );
@@ -79,15 +81,27 @@ export class SqliteIdempotencyRepo implements IdempotencyRepo {
 
   complete(input: CompleteIdempotencyKeyInput): Promise<void> {
     return syncToPromise(() => {
-      this.ctx.db
-        .update(idempotencyKeys)
-        .set({
-          resourceId: input.resourceId,
-          responseJson: input.responseJson,
-          status: "completed",
-        })
-        .where(this.scopeWhere(input))
-        .run();
+      // Conditional completion stops a stale slower writer from overwriting a newer claim:
+      // only the caller that still owns the pending row may publish its response.
+      const result = this.ctx.sqlite
+        .query(
+          `UPDATE idempotency_keys
+           SET resource_id = ?, response_json = ?, status = 'completed'
+           WHERE workspace_id = ? AND principal_id = ? AND scope = ? AND key = ?
+             AND request_hash = ? AND status = 'pending'`,
+        )
+        .run(
+          input.resourceId,
+          input.responseJson,
+          input.workspaceId,
+          input.principalId,
+          input.scope,
+          input.key,
+          input.requestHash,
+        );
+      if (result.changes !== 1) {
+        throw new Error("idempotency claim is no longer pending; refusing to overwrite completed row");
+      }
     });
   }
 

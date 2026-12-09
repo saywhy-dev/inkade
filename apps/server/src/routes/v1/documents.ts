@@ -23,7 +23,10 @@ import {
   updateDocumentInputSchema,
 } from "@inkade/core";
 import type { UseCaseDispatcher } from "../../application/dispatcher.ts";
-import { readIdempotencyKey } from "../../services/idempotency-service.ts";
+import {
+  computeRequestHash,
+  readIdempotencyKey,
+} from "../../services/idempotency-service.ts";
 import type { InkadeServices } from "../../services/index.ts";
 import type { InkadeAppEnv } from "../../types.ts";
 import {
@@ -105,6 +108,7 @@ function registerDocumentCrudRoutes(
       principal,
       scope: "create_document",
       key: idempotencyKey,
+      requestHash: computeRequestHash(input),
       serializeResponse: (value) => value,
       replay: async (resourceId) => {
         try {

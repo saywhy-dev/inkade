@@ -1132,6 +1132,8 @@ export const syncChangelog = sqliteTable(
     entityId: text("entity_id").notNull(),
     syncSeq: integer("sync_seq").notNull(),
     spaceId: text("space_id"),
+    /** Space observed before this changelog row overwrote the checksum snapshot. */
+    prevSpaceId: text("prev_space_id"),
     op: text("op", { enum: SYNC_CHANGELOG_OPS }).notNull(),
     occurredAt: text("occurred_at").notNull(),
   },
@@ -1258,6 +1260,7 @@ export const idempotencyKeys = sqliteTable(
     principalId: text("principal_id").notNull(),
     scope: text("scope").notNull(),
     key: text("key").notNull(),
+    requestHash: text("request_hash"),
     resourceId: text("resource_id"),
     responseJson: text("response_json"),
     status: text("status").notNull().default("pending"),
